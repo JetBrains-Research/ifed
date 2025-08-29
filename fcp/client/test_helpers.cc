@@ -29,6 +29,7 @@
 #include "absl/strings/string_view.h"
 #include "fcp/base/monitoring.h"
 #include "fcp/protos/plan.pb.h"
+#include "fcp/protos/example.pb.h"
 #include "google/protobuf/message_lite.h"
 #include "google/protobuf/repeated_field.h"
 #include "google/protobuf/repeated_ptr_field.h"
@@ -37,6 +38,7 @@ namespace fcp {
 namespace client {
 
 using ::google::internal::federated::plan::Dataset;
+using ::google::internal::dataset::Example;
 
 SimpleExampleIterator::SimpleExampleIterator(
     std::vector<const char*> examples) {
@@ -87,23 +89,23 @@ absl::StatusOr<std::string> SimpleExampleIterator::Next() {
   return absl::OutOfRangeError("");
 }
 
-std::string ExtractSingleString(const tensorflow::Example& example,
+std::string ExtractSingleString(const Example& example,
                                 const char key[]) {
   return example.features().feature().at(key).bytes_list().value().at(0);
 }
 
 google::protobuf::RepeatedPtrField<std::string> ExtractRepeatedString(
-    const tensorflow::Example& example, const char key[]) {
+    const Example& example, const char key[]) {
   return example.features().feature().at(key).bytes_list().value();
 }
 
-int64_t ExtractSingleInt64(const tensorflow::Example& example,
+int64_t ExtractSingleInt64(const Example& example,
                            const char key[]) {
   return example.features().feature().at(key).int64_list().value().at(0);
 }
 
 google::protobuf::RepeatedField<int64_t> ExtractRepeatedInt64(
-    const tensorflow::Example& example, const char key[]) {
+    const Example& example, const char key[]) {
   return example.features().feature().at(key).int64_list().value();
 }
 

@@ -17,8 +17,8 @@ load("@grpc//bazel:python_rules.bzl", "py_proto_library")
 load("//fcp:config.bzl", "FCP_COPTS")
 
 package(
+    default_visibility = ["//visibility:public"],
     licenses = ["notice"],  # Apache 2.0
-    visibility = ["//visibility:public"],
 )
 
 # Interfaces used by the engine & protocol. These require platform specific
@@ -34,7 +34,6 @@ cc_library(
         "secagg_event_publisher.h",
         "stats.h",
     ],
-    visibility = ["//visibility:public"],
     deps = [
         ":diag_codes_cc_proto",
         ":histogram_counters_cc_proto",
@@ -617,6 +616,8 @@ cc_library(
         "//fcp/client/opstats:opstats_db",
         "//fcp/client/opstats:opstats_logger",
         "//fcp/confidentialcompute:cose",
+        "//fcp/protos:example_cc_proto",
+        "//fcp/protos:feature_cc_proto",
         "//fcp/protos:federated_api_cc_proto",
         "//fcp/protos:opstats_cc_proto",
         "//fcp/protos:plan_cc_proto",
@@ -629,7 +630,6 @@ cc_library(
         "@abseil-cpp//absl/strings:cord",
         "@abseil-cpp//absl/time",
         "@googletest//:gtest_main",
-        "@org_tensorflow//tensorflow/core:protos_all_cc",
         "@protobuf",
     ],
 )

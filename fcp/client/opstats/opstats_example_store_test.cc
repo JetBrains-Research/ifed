@@ -38,8 +38,8 @@
 #include "fcp/protos/opstats.pb.h"
 #include "fcp/protos/plan.pb.h"
 #include "fcp/testing/testing.h"
-#include "tensorflow/core/example/example.pb.h"
-#include "tensorflow/core/example/feature.pb.h"
+#include "fcp/protos/example.pb.h"
+#include "fcp/protos/feature.pb.h"
 
 namespace fcp {
 namespace client {
@@ -48,6 +48,8 @@ namespace {
 
 using ::google::internal::federated::plan::ExampleSelector;
 using ::google::internal::federatedml::v2::RetryWindow;
+using ::google::internal::dataset::Example;
+using ::google::internal::dataset::Feature;
 using ::google::protobuf::util::TimeUtil;
 using ::testing::ElementsAreArray;
 using ::testing::Return;
@@ -85,7 +87,7 @@ class OpStatsExampleStoreTest : public testing::Test {
   }
 
   static void VerifyExample(
-      const tensorflow::Example& example, absl::string_view session,
+      const Example& example, absl::string_view session,
       absl::string_view population, absl::string_view task_name,
       absl::string_view error, int64_t bytes_downloaded, int64_t bytes_uploaded,
       int64_t network_duration_ms, const std::vector<int64_t>& event_types,
@@ -217,11 +219,11 @@ TEST_F(OpStatsExampleStoreTest, Success) {
   std::unique_ptr<ExampleIterator> iterator = std::move(iterator_or.value());
   absl::StatusOr<std::string> example_or = iterator->Next();
   ASSERT_TRUE(example_or.ok());
-  tensorflow::Example example_last;
+  Example example_last;
   ASSERT_TRUE(example_last.ParseFromString(example_or.value()));
   example_or = iterator->Next();
   ASSERT_TRUE(example_or.ok());
-  tensorflow::Example example_first;
+  Example example_first;
   ASSERT_TRUE(example_first.ParseFromString(example_or.value()));
 
   // Check if the examples contain the expected data. Opstats examples are
@@ -265,7 +267,7 @@ TEST_F(OpStatsExampleStoreTest, EmptyDataSupportsNeetContext) {
   std::unique_ptr<ExampleIterator> iterator = std::move(iterator_or.value());
   absl::StatusOr<std::string> example_or = iterator->Next();
   ASSERT_OK(example_or);
-  tensorflow::Example example;
+  Example example;
   example.ParseFromString(*example_or);
   auto supports_neet_context =
       ExtractSingleInt64(example, kSupportsNeetContext);
@@ -312,7 +314,7 @@ TEST_F(OpStatsExampleStoreTest, DataIsFilteredBySelectionCriteria) {
   std::unique_ptr<ExampleIterator> iterator = std::move(iterator_or.value());
   absl::StatusOr<std::string> example_or = iterator->Next();
   ASSERT_TRUE(example_or.ok());
-  tensorflow::Example example;
+  Example example;
   example.ParseFromString(example_or.value());
   auto event_type_list = ExtractRepeatedInt64(example, kEventsEventType);
   ASSERT_EQ(event_type_list.at(0),
@@ -359,7 +361,7 @@ TEST_F(OpStatsExampleStoreTest, SelectionCriteriaOnlyContainsBeginTime) {
   std::unique_ptr<ExampleIterator> iterator = std::move(iterator_or.value());
   absl::StatusOr<std::string> example_or = iterator->Next();
   ASSERT_TRUE(example_or.ok());
-  tensorflow::Example example;
+  Example example;
   example.ParseFromString(example_or.value());
   auto event_type_list = ExtractRepeatedInt64(example, kEventsEventType);
   ASSERT_EQ(event_type_list.at(0),
@@ -407,7 +409,7 @@ TEST_F(OpStatsExampleStoreTest, SelectionCriteriaOnlyContainsEndTime) {
   std::unique_ptr<ExampleIterator> iterator = std::move(iterator_or.value());
   absl::StatusOr<std::string> example_or = iterator->Next();
   ASSERT_TRUE(example_or.ok());
-  tensorflow::Example example;
+  Example example;
   example.ParseFromString(example_or.value());
   auto event_type_list = ExtractRepeatedInt64(example, kEventsEventType);
   ASSERT_EQ(event_type_list.at(0),
@@ -459,7 +461,7 @@ TEST_F(OpStatsExampleStoreTest,
   std::unique_ptr<ExampleIterator> iterator = std::move(iterator_or.value());
   absl::StatusOr<std::string> example_or = iterator->Next();
   EXPECT_OK(example_or);
-  tensorflow::Example example;
+  Example example;
   example.ParseFromString(example_or.value());
   auto event_type_list = ExtractRepeatedInt64(example, kEventsEventType);
   ASSERT_EQ(event_type_list.at(0),
@@ -509,7 +511,7 @@ TEST_F(OpStatsExampleStoreTest,
   std::unique_ptr<ExampleIterator> iterator = std::move(iterator_or.value());
   absl::StatusOr<std::string> example_or = iterator->Next();
   ASSERT_OK(example_or);
-  tensorflow::Example example;
+  Example example;
   example.ParseFromString(*example_or);
   auto supports_neet_context =
       ExtractSingleInt64(example, kSupportsNeetContext);
@@ -588,7 +590,7 @@ TEST_F(OpStatsExampleStoreTest, FullSerialization) {
   std::unique_ptr<ExampleIterator> iterator = std::move(iterator_or.value());
   absl::StatusOr<std::string> example_or = iterator->Next();
   ASSERT_TRUE(example_or.ok());
-  tensorflow::Example example;
+  Example example;
   example.ParseFromString(example_or.value());
 
   // Verify the example contains all the correct information.
@@ -774,7 +776,7 @@ TEST_F(OpStatsExampleStoreTest, FullSerializationWithPhaseStats) {
   // These examples are returned in reverse order.
   absl::StatusOr<std::string> serialized_example_1 = iterator->Next();
   ASSERT_TRUE(serialized_example_1.ok());
-  tensorflow::Example example_1;
+  Example example_1;
   example_1.ParseFromString(*serialized_example_1);
 
   int64_t bytes_downloaded_task_3 = eligibility_checkin_bytes_downloaded +
@@ -808,7 +810,7 @@ TEST_F(OpStatsExampleStoreTest, FullSerializationWithPhaseStats) {
 
   absl::StatusOr<std::string> serialized_example_2 = iterator->Next();
   ASSERT_TRUE(serialized_example_2.ok());
-  tensorflow::Example example_2;
+  Example example_2;
   example_2.ParseFromString(*serialized_example_2);
 
   int64_t bytes_downloaded_task_2 = eligibility_checkin_bytes_downloaded +
@@ -837,7 +839,7 @@ TEST_F(OpStatsExampleStoreTest, FullSerializationWithPhaseStats) {
 
   absl::StatusOr<std::string> serialized_example_3 = iterator->Next();
   ASSERT_TRUE(serialized_example_3.ok());
-  tensorflow::Example example_3;
+  Example example_3;
   example_3.ParseFromString(*serialized_example_3);
 
   int64_t bytes_downloaded_task_1 = eligibility_checkin_bytes_downloaded +

@@ -15,6 +15,8 @@ bazel_dep(name = "differential_privacy_common", repo_name = "com_google_differen
 bazel_dep(name = "differential_privacy_cc", repo_name = "com_google_cc_differential_privacy")
 bazel_dep(name = "libcppbor", repo_name = "libcppbor")
 bazel_dep(name = "bazel_skylib", version = "1.8.1")
+bazel_dep(name = "protodatastore_cpp", repo_name = "protodatastore_cpp")
+bazel_dep(name = "re2", version = "2025-08-12")
 
 # Setup
 maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
@@ -63,4 +65,9 @@ local_path_override(
 local_path_override(
     module_name = "libcppbor",
     path = "3p/libcppbor",
+)
+
+local_path_override(
+    module_name = "protodatastore_cpp",
+    path = "3p/protodatastore_cpp",
 )

@@ -47,7 +47,7 @@ cc_library(
     name = "opstats_logger_impl",
     srcs = ["opstats_logger_impl.cc"],
     hdrs = ["opstats_logger_impl.h"],
-    copts = FCP_COPTS,
+    copts = FCP_COPTS + ["-Wno-deprecated-declarations"],
     deps = [
         ":opstats_db",
         ":opstats_logger",
@@ -70,6 +70,7 @@ cc_library(
 cc_test(
     name = "opstats_logger_impl_test",
     srcs = ["opstats_logger_impl_test.cc"],
+    copts = ["-Wno-deprecated-declarations"],
     deps = [
         ":opstats_logger",
         ":opstats_logger_impl",
@@ -94,6 +95,7 @@ cc_library(
     name = "opstats_example_store",
     srcs = ["opstats_example_store.cc"],
     hdrs = ["opstats_example_store.h"],
+    copts = ["-Wno-deprecated-declarations"],
     deps = [
         ":opstats_logger",
         ":opstats_utils",
@@ -118,6 +120,7 @@ cc_library(
 cc_test(
     name = "opstats_example_store_test",
     srcs = ["opstats_example_store_test.cc"],
+    copts = ["-Wno-deprecated-declarations"],
     deps = [
         ":opstats_example_store",
         "//fcp/client:diag_codes_cc_proto",
@@ -137,6 +140,7 @@ cc_library(
     name = "opstats_utils",
     srcs = ["opstats_utils.cc"],
     hdrs = ["opstats_utils.h"],
+    copts = ["-Wno-deprecated-declarations"],
     deps = [
         "//fcp/base",
         "//fcp/protos:federated_api_cc_proto",
@@ -144,14 +148,15 @@ cc_library(
         "@abseil-cpp//absl/container:flat_hash_map",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/time",
-        "@com_googlesource_code_re2//:re2",
         "@protobuf",
+        "@re2",
     ],
 )
 
 cc_test(
     name = "opstats_utils_test",
     srcs = ["opstats_utils_test.cc"],
+    copts = ["-Wno-deprecated-declarations"],
     deps = [
         ":opstats_utils",
         "//fcp/protos:opstats_cc_proto",
@@ -167,6 +172,7 @@ cc_library(
     name = "pds_backed_opstats_db",
     srcs = ["pds_backed_opstats_db.cc"],
     hdrs = ["pds_backed_opstats_db.h"],
+    copts = ["-Wno-deprecated-declarations"],
     deps = [
         ":opstats_db",
         "//fcp/base",
@@ -191,6 +197,7 @@ cc_library(
 cc_test(
     name = "pds_backed_opstats_db_test",
     srcs = ["pds_backed_opstats_db_test.cc"],
+    copts = ["-Wno-deprecated-declarations"],
     deps = [
         ":opstats_db",
         ":pds_backed_opstats_db",
