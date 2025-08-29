@@ -18,7 +18,7 @@
 load("//fcp:config.bzl", "FCP_COPTS")
 
 package(
-    default_visibility = ["//fcp:internal"],
+    default_visibility = ["//visibility:public"],
     licenses = ["notice"],  # Apache 2.0
 )
 
@@ -34,7 +34,7 @@ cc_library(
     ],
     deps = [
         "//fcp/secagg/shared",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -50,7 +50,7 @@ cc_library(
         "//fcp/secagg/client",
         "//fcp/secagg/client:state_transition_listener",
         "//fcp/secagg/shared:cc_proto",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -66,7 +66,7 @@ cc_library(
     copts = FCP_COPTS,
     deps = [
         "//fcp/secagg/shared",
-        "@com_google_absl//absl/container:node_hash_map",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/container:node_hash_map",
+        "@googletest//:gtest_main",
     ],
 )

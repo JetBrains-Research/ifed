@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@com_github_grpc_grpc//bazel:python_rules.bzl", "py_proto_library")
+load("@grpc//bazel:python_rules.bzl", "py_proto_library")
 
 package(
     default_visibility = [
@@ -37,11 +37,11 @@ proto_library(
     deps = [
         "//fcp/protos:federated_api_proto",
         "//fcp/secagg/shared:proto",
-        "@com_google_googleapis//google/api:annotations_proto",
-        "@com_google_googleapis//google/longrunning:operations_proto",
-        "@com_google_googleapis//google/rpc:code_proto",
-        "@com_google_googleapis//google/rpc:status_proto",
-        "@com_google_protobuf//:duration_proto",
+        "@googleapis//google/api:annotations_proto",
+        "@googleapis//google/longrunning:operations_proto",
+        "@googleapis//google/rpc:code_proto",
+        "@googleapis//google/rpc:status_proto",
+        "@protobuf//:duration_proto",
         "@oak//proto/attestation:endorsement_proto",
         "@oak//proto/attestation:evidence_proto",
     ],

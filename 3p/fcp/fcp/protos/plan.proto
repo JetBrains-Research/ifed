@@ -17,11 +17,11 @@ syntax = "proto3";
 package google.internal.federated.plan;
 
 import "google/protobuf/any.proto";
-import "tensorflow/core/framework/tensor.proto";
+/*import "tensorflow/core/framework/tensor.proto";
 import "tensorflow/core/framework/tensor_shape.proto";
 import "tensorflow/core/framework/types.proto";
 import "tensorflow/core/protobuf/saver.proto";
-import "tensorflow/core/protobuf/struct.proto";
+import "tensorflow/core/protobuf/struct.proto";*/
 
 option java_package = "com.google.internal.federated.plan";
 option java_multiple_files = true;
@@ -44,7 +44,7 @@ option java_outer_classname = "PlanProto";
 message CheckpointOp {
   // An optional standard saver def. If not provided, only the
   // op(s) below will be executed. This must be a version 1 SaverDef.
-  tensorflow.SaverDef saver_def = 1;
+  // tensorflow.SaverDef saver_def = 1;
 
   // An optional operation to run before the saver_def is executed for
   // restore.
@@ -104,7 +104,7 @@ message SideChannel {
     repeated Dimension dimension = 3;
 
     // The data type anticipated by the server-side graph.
-    tensorflow.DataType dtype = 4;
+    // tensorflow.DataType dtype = 4;
 
     // SecureAggregation will compute sum modulo this modulus.
     message FixedModulus {
@@ -457,7 +457,7 @@ message TensorflowSpec {
   //   - All placeholders in the TF graph must be listed here, with the
   //     exception of the dataset_token which is explicitly set above (otherwise
   //     TensorFlow will fail to execute).
-  repeated tensorflow.TensorSpecProto input_tensor_specs = 2;
+  // repeated tensorflow.TensorSpecProto input_tensor_specs = 2;
 
   // TensorSpecs that should be fetched from TF after execution.
   //
@@ -468,7 +468,7 @@ message TensorflowSpec {
   // Assertions:
   //   - The set of tensor names here must strictly match the tensor names
   //     designated as outputs in the corresponding IORouter (if any exist).
-  repeated tensorflow.TensorSpecProto output_tensor_specs = 3;
+  // repeated tensorflow.TensorSpecProto output_tensor_specs = 3;
 
   // Node names in the graph that should be executed, but the output not
   // returned.
@@ -484,7 +484,7 @@ message TensorflowSpec {
   // Map of Tensor names to constant inputs.
   // Note: tensors specified via this message should not be included in
   // input_tensor_specs.
-  map<string, tensorflow.TensorProto> constant_inputs = 5;
+  // map<string, tensorflow.TensorProto> constant_inputs = 5;
 
   // The fields below are added by OnDevicePersonalization module.
   // Specifies an example selection procedure.
@@ -987,13 +987,13 @@ message ServerAggregationConfig {
 
   // Describes an argument to the aggregation operation.
   message IntrinsicArg {
-    oneof arg {
+    /*oneof arg {
       // Refers to a tensor within the checkpoint provided by each client.
-      tensorflow.TensorSpecProto input_tensor = 2;
+      // tensorflow.TensorSpecProto input_tensor = 2;
 
       // Refers to a tensor within the intermediate server state checkpoint.
-      tensorflow.TensorSpecProto state_tensor = 3;
-    }
+      // tensorflow.TensorSpecProto state_tensor = 3;
+    }*/
   }
 
   // List of arguments for the aggregation operation. The arguments can be
@@ -1005,7 +1005,7 @@ message ServerAggregationConfig {
   repeated IntrinsicArg intrinsic_args = 4;
 
   // List of server-side outputs produced by the aggregation operation.
-  repeated tensorflow.TensorSpecProto output_tensors = 5;
+  // repeated tensorflow.TensorSpecProto output_tensors = 5;
 
   // List of inner aggregation intrinsics. This can be used to delegate parts
   // of the aggregation logic (e.g. a groupby intrinsic may want to delegate

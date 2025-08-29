@@ -102,9 +102,9 @@ def tracing_schema_cc_library(
         ],
         deps = [
             ":" + name + "_fb",
-            "@com_google_absl//absl/base:core_headers",
-            "@com_google_absl//absl/strings",
-            "@com_google_absl//absl/memory",
+            "@abseil-cpp//absl/base:core_headers",
+            "@abseil-cpp//absl/strings",
+            "@abseil-cpp//absl/memory",
             "@flatbuffers//:flatbuffers",
             "//fcp/base",
         ],

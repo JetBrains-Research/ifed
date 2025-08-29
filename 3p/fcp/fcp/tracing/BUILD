@@ -16,7 +16,7 @@ load("@flatbuffers//:build_defs.bzl", "flatbuffer_cc_library")
 load("//fcp:config.bzl", "FCP_COPTS")
 
 package(
-    default_visibility = ["//fcp:internal"],
+    default_visibility = ["//visibility:public"],
     licenses = ["notice"],  # Apache 2.0
 )
 
@@ -63,10 +63,10 @@ cc_library(
         ":tracing_severity",
         "//fcp/base",
         "//fcp/base:error",
-        "@com_google_absl//absl/base:core_headers",
-        "@com_google_absl//absl/container:flat_hash_map",
-        "@com_google_absl//absl/synchronization",
-        "@com_google_absl//absl/time",
+        "@abseil-cpp//absl/base:core_headers",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/synchronization",
+        "@abseil-cpp//absl/time",
         "@flatbuffers",
     ],
 )
@@ -90,11 +90,11 @@ cc_library(
         ":tracing",
         ":tracing_severity",
         "//fcp/base:source_location",
-        "@com_google_absl//absl/base:core_headers",
-        "@com_google_absl//absl/container:flat_hash_map",
-        "@com_google_absl//absl/container:flat_hash_set",
-        "@com_google_absl//absl/synchronization",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/base:core_headers",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/container:flat_hash_set",
+        "@abseil-cpp//absl/synchronization",
+        "@googletest//:gtest_main",
         "@flatbuffers",
     ],
 )
@@ -111,7 +111,7 @@ cc_library(
     deps = [
         ":tracing",
         "//fcp/base",
-        "@com_google_protobuf//:protobuf",
+        "@protobuf//:protobuf",
         "@flatbuffers",
     ],
 )
@@ -124,7 +124,7 @@ cc_test(
     copts = FCP_COPTS,
     deps = [
         ":tracing",
-        "@com_google_absl//absl/hash:hash_testing",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/hash:hash_testing",
+        "@googletest//:gtest_main",
     ],
 )

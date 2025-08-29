@@ -19,7 +19,7 @@ load("//fcp:config.bzl", "FCP_COPTS")
 load("//fcp/tracing:build_defs.bzl", "tracing_schema_cc_library")
 
 package(
-    default_visibility = ["//fcp:internal"],
+    default_visibility = ["//visibility:public"],
     licenses = ["notice"],  # Apache 2.0
 )
 
@@ -52,12 +52,12 @@ cc_library(
     copts = FCP_COPTS,
     visibility = ["//visibility:public"],
     deps = [
-        "@com_google_absl//absl/base:core_headers",
-        "@com_google_absl//absl/log:absl_log",
-        "@com_google_absl//absl/status",
-        "@com_google_absl//absl/status:statusor",
-        "@com_google_absl//absl/strings",
-        "@com_google_absl//absl/strings:cord",
+        "@abseil-cpp//absl/base:core_headers",
+        "@abseil-cpp//absl/log:absl_log",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:cord",
     ],
 )
 
@@ -80,7 +80,7 @@ cc_test(
     copts = FCP_COPTS,
     deps = [
         ":bounds",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -103,7 +103,7 @@ cc_test(
     copts = FCP_COPTS,
     deps = [
         ":meta",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -127,8 +127,8 @@ cc_test(
         ":reentrancy_guard",
         ":scheduler",
         "//fcp/testing",
-        "@com_google_absl//absl/synchronization",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/synchronization",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -144,8 +144,8 @@ cc_library(
     deps = [
         ":base",
         "@boringssl//:crypto",
-        "@com_google_absl//absl/strings",
-        "@com_google_absl//absl/types:span",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/types:span",
     ],
 )
 
@@ -157,9 +157,9 @@ cc_test(
     copts = FCP_COPTS,
     deps = [
         ":random_token",
-        "@com_google_absl//absl/container:flat_hash_set",
-        "@com_google_absl//absl/hash:hash_testing",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/container:flat_hash_set",
+        "@abseil-cpp//absl/hash:hash_testing",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -177,8 +177,8 @@ cc_library(
         ":meta",
         ":scheduler",
         ":unique_value",
-        "@com_google_absl//absl/base:core_headers",
-        "@com_google_absl//absl/synchronization",
+        "@abseil-cpp//absl/base:core_headers",
+        "@abseil-cpp//absl/synchronization",
     ],
 )
 
@@ -190,10 +190,10 @@ cc_test(
         ":base",
         ":future",
         ":meta",
-        "@com_google_absl//absl/base:core_headers",
-        "@com_google_absl//absl/synchronization",
-        "@com_google_absl//absl/time",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/base:core_headers",
+        "@abseil-cpp//absl/synchronization",
+        "@abseil-cpp//absl/time",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -206,9 +206,9 @@ cc_test(
     copts = FCP_COPTS,
     deps = [
         ":base",
-        "@com_google_absl//absl/base:log_severity",
-        "@com_google_absl//absl/strings:str_format",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/base:log_severity",
+        "@abseil-cpp//absl/strings:str_format",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -222,8 +222,8 @@ cc_test(
     deps = [
         ":base",
         "//fcp/testing",
-        "@com_google_absl//absl/strings:cord",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/strings:cord",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -238,7 +238,7 @@ cc_library(
     copts = FCP_COPTS,
     deps = [
         ":base",
-        "@com_google_absl//absl/synchronization",
+        "@abseil-cpp//absl/synchronization",
     ],
 )
 
@@ -253,8 +253,8 @@ cc_test(
         ":base",
         ":scheduler",
         "//fcp/testing",
-        "@com_google_absl//absl/synchronization",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/synchronization",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -268,7 +268,7 @@ cc_test(
     deps = [
         ":base",
         ":unique_value",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -291,8 +291,8 @@ cc_test(
     deps = [
         ":base",
         ":unique_value",
-        "@com_google_absl//absl/strings",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -327,8 +327,8 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":base",
-        "@com_github_grpc_grpc//:grpc++",
-        "@com_google_absl//absl/status",
+        "@grpc//:grpc++",
+        "@abseil-cpp//absl/status",
     ],
 )
 
@@ -346,7 +346,7 @@ cc_test(
         "//fcp/testing:result_matchers",
         "//fcp/testing:tracing",
         "//fcp/tracing:test_tracing_recorder",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -368,7 +368,7 @@ cc_test(
     copts = FCP_COPTS,
     deps = [
         ":source_location",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -395,7 +395,7 @@ cc_test(
         "//fcp/testing",
         "//fcp/testing:result_matchers",
         "//fcp/testing:tracing",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -410,8 +410,8 @@ cc_test(
     srcs = ["process_unique_id_test.cc"],
     deps = [
         ":process_unique_id",
-        "@com_google_absl//absl/container:flat_hash_set",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/container:flat_hash_set",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -426,8 +426,8 @@ cc_library(
     copts = FCP_COPTS,
     deps = [
         ":base",
-        "@com_google_absl//absl/synchronization",
-        "@com_google_absl//absl/time",
+        "@abseil-cpp//absl/synchronization",
+        "@abseil-cpp//absl/time",
     ],
 )
 
@@ -454,8 +454,8 @@ cc_test(
     copts = FCP_COPTS,
     deps = [
         ":simulated_clock",
-        "@com_google_absl//absl/time",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/time",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -467,9 +467,9 @@ cc_test(
     copts = FCP_COPTS,
     deps = [
         ":clock",
-        "@com_google_absl//absl/synchronization",
-        "@com_google_absl//absl/time",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/synchronization",
+        "@abseil-cpp//absl/time",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -478,8 +478,8 @@ cc_library(
     srcs = ["time_util.cc"],
     hdrs = ["time_util.h"],
     deps = [
-        "@com_google_absl//absl/time",
-        "@com_google_protobuf//:protobuf",
+        "@abseil-cpp//absl/time",
+        "@protobuf//:protobuf",
     ],
 )
 
@@ -489,7 +489,7 @@ cc_test(
     deps = [
         ":time_util",
         "//fcp/testing",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -500,8 +500,8 @@ cc_library(
     copts = FCP_COPTS,
     deps = [
         ":base",
-        "@com_google_absl//absl/synchronization",
-        "@com_google_absl//absl/time",
+        "@abseil-cpp//absl/synchronization",
+        "@abseil-cpp//absl/time",
     ],
 )
 
@@ -513,8 +513,8 @@ cc_test(
         ":clock",
         ":scheduler",
         ":wall_clock_stopwatch",
-        "@com_google_absl//absl/time",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/time",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -530,9 +530,9 @@ cc_library(
     deps = [
         ":base",
         "@boringssl//:crypto",
-        "@com_google_absl//absl/functional:function_ref",
-        "@com_google_absl//absl/strings",
-        "@com_google_absl//absl/strings:cord",
+        "@abseil-cpp//absl/functional:function_ref",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:cord",
     ],
 )
 
@@ -542,9 +542,9 @@ cc_test(
     copts = FCP_COPTS,
     deps = [
         ":digest",
-        "@com_google_absl//absl/strings",
-        "@com_google_absl//absl/strings:cord",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:cord",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -558,11 +558,11 @@ cc_library(
     ],
     copts = FCP_COPTS,
     deps = [
-        "@com_google_absl//absl/status",
-        "@com_google_absl//absl/status:statusor",
-        "@com_google_absl//absl/strings",
-        "@com_google_absl//absl/strings:cord",
-        "@com_google_protobuf//:protobuf",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:cord",
+        "@protobuf//:protobuf",
     ],
 )
 
@@ -573,6 +573,6 @@ cc_test(
     deps = [
         ":compression",
         "//fcp/testing",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )

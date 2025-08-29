@@ -19,7 +19,7 @@ load("//fcp:config.bzl", "FCP_COPTS")
 load("//fcp/tracing:build_defs.bzl", "tracing_schema_cc_library")
 
 package(
-    default_visibility = ["//fcp:internal"],
+    default_visibility = ["//visibility:public"],
     licenses = ["notice"],  # Apache 2.0
 )
 
@@ -32,7 +32,7 @@ cc_library(
     name = "experiments_interface",
     hdrs = ["experiments_interface.h"],
     copts = FCP_COPTS,
-    deps = ["@com_google_absl//absl/strings"],
+    deps = ["@abseil-cpp//absl/strings"],
 )
 
 cc_library(
@@ -58,10 +58,10 @@ cc_library(
         "//fcp/secagg/shared",
         "//fcp/secagg/shared:cc_proto",
         "//fcp/tracing",
-        "@com_google_absl//absl/container:flat_hash_map",
-        "@com_google_absl//absl/container:node_hash_map",
-        "@com_google_absl//absl/status",
-        "@com_google_absl//absl/time",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/container:node_hash_map",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/time",
     ],
 )
 
@@ -114,7 +114,7 @@ cc_library(
         "secagg_server_state.h",
         "secagg_trace_utility.h",
     ],
-    copts = FCP_COPTS,
+    copts = FCP_COPTS + ["-Wno-deprecated-declarations"],
     deps = [
         ":experiments_interface",
         ":experiments_names",
@@ -133,13 +133,13 @@ cc_library(
         "//fcp/secagg/shared",
         "//fcp/secagg/shared:cc_proto",
         "//fcp/tracing",
-        "@com_google_absl//absl/base:core_headers",
-        "@com_google_absl//absl/container:flat_hash_map",
-        "@com_google_absl//absl/container:flat_hash_set",
-        "@com_google_absl//absl/container:node_hash_set",
-        "@com_google_absl//absl/strings",
-        "@com_google_absl//absl/synchronization",
-        "@com_google_absl//absl/time",
+        "@abseil-cpp//absl/base:core_headers",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/container:flat_hash_set",
+        "@abseil-cpp//absl/container:node_hash_set",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/synchronization",
+        "@abseil-cpp//absl/time",
     ],
 )
 
@@ -166,7 +166,7 @@ cc_library(
     deps = [
         ":secret_sharing_graph",
         "//fcp/base",
-        "@com_google_absl//absl/strings",
+        "@abseil-cpp//absl/strings",
     ],
 )
 
@@ -184,7 +184,7 @@ cc_library(
         ":secret_sharing_graph",
         "//fcp/base",
         "@boringssl//:crypto",
-        "@com_google_absl//absl/strings",
+        "@abseil-cpp//absl/strings",
     ],
 )
 
@@ -217,7 +217,7 @@ cc_test(
         ":distribution_utilities",
         "//fcp/base",
         "//fcp/testing",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -241,7 +241,7 @@ cc_test(
         "//fcp/testing",
         "//fcp/testing:parse_text_proto",
         "//fcp/tracing:test_tracing_recorder",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -278,12 +278,12 @@ cc_test(
         "//fcp/secagg/testing/server:server_mocks",
         "//fcp/testing",
         "//fcp/tracing:test_tracing_recorder",
-        "@com_google_absl//absl/container:flat_hash_map",
-        "@com_google_absl//absl/container:flat_hash_set",
-        "@com_google_absl//absl/container:node_hash_map",
-        "@com_google_absl//absl/container:node_hash_set",
-        "@com_google_absl//absl/strings",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/container:flat_hash_set",
+        "@abseil-cpp//absl/container:node_hash_map",
+        "@abseil-cpp//absl/container:node_hash_set",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -294,8 +294,8 @@ cc_test(
         ":secret_sharing_graph",
         ":secret_sharing_graph_factory",
         "//fcp/testing",
-        "@com_google_absl//absl/status",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/status",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -306,8 +306,8 @@ cc_test(
         ":secret_sharing_graph",
         ":secret_sharing_graph_factory",
         "//fcp/testing",
-        "@com_google_absl//absl/status",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/status",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -318,7 +318,7 @@ cc_test(
         ":graph_parameter_finder",
         ":server_cc_proto",
         "//fcp/testing",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -335,8 +335,8 @@ cc_library(
         "//fcp/base:clock",
         "//fcp/base:reentrancy_guard",
         "//fcp/base:scheduler",
-        "@com_google_absl//absl/synchronization",
-        "@com_google_absl//absl/time",
+        "@abseil-cpp//absl/synchronization",
+        "@abseil-cpp//absl/time",
     ],
 )
 
@@ -349,9 +349,9 @@ cc_test(
         "//fcp/base",
         "//fcp/base:scheduler",
         "//fcp/base:simulated_clock",
-        "@com_google_absl//absl/synchronization",
-        "@com_google_absl//absl/time",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/synchronization",
+        "@abseil-cpp//absl/time",
+        "@googletest//:gtest_main",
     ],
 )
 

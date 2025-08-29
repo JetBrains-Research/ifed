@@ -16,7 +16,7 @@ load("//fcp:config.bzl", "FCP_COPTS")
 load("//fcp/tracing:build_defs.bzl", "tracing_schema_cc_library")
 
 package(
-    default_visibility = ["//fcp:internal"],
+    default_visibility = ["//visibility:public"],
     licenses = ["notice"],  # Apache 2.0
 )
 
@@ -37,7 +37,7 @@ cc_library(
     deps = [
         "//fcp/base:error",
         "//fcp/base:result",
-        "@com_google_googletest//:gtest",
+        "@googletest//:gtest",
     ],
 )
 
@@ -48,8 +48,8 @@ cc_library(
     copts = FCP_COPTS,
     deps = [
         "//fcp/base",
-        "@com_google_absl//absl/strings",
-        "@com_google_protobuf//:protobuf",
+        "@abseil-cpp//absl/strings",
+        "@protobuf//:protobuf",
     ],
 )
 
@@ -62,11 +62,11 @@ cc_library(
     deps = [
         ":parse_text_proto",
         "//fcp/base",
-        "@com_google_absl//absl/flags:flag",
-        "@com_google_absl//absl/status",
-        "@com_google_absl//absl/strings",
-        "@com_google_googletest//:gtest",
-        "@com_google_protobuf//:protobuf",
+        "@abseil-cpp//absl/flags:flag",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest",
+        "@protobuf//:protobuf",
     ],
 )
 
@@ -98,7 +98,7 @@ cc_test(
         "//fcp/base:result",
         "//fcp/base:tracing_schema",
         "//fcp/tracing:test_tracing_recorder",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -113,8 +113,8 @@ cc_test(
         ":test_messages_cc_proto",
         ":testing",
         "//fcp/base",
-        "@com_google_absl//absl/flags:flag",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/flags:flag",
+        "@googletest//:gtest_main",
     ],
 )
 

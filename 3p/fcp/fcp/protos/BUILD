@@ -12,9 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@com_github_grpc_grpc//bazel:cc_grpc_library.bzl", "cc_grpc_library")
-load("@com_github_grpc_grpc//bazel:python_rules.bzl", "py_proto_library")
-load("@org_tensorflow//tensorflow/core/platform:build_config.bzl", "tf_proto_library")
+load("@grpc//bazel:cc_grpc_library.bzl", "cc_grpc_library")
+load("@grpc//bazel:python_rules.bzl", "py_proto_library")
 
 default_visibility = [
     "//visibility:public",
@@ -34,9 +33,9 @@ proto_library(
     srcs = ["federated_api.proto"],
     deps = [
         "//fcp/secagg/shared:proto",
-        "@com_google_googleapis//google/rpc:code_proto",
-        "@com_google_protobuf//:any_proto",
-        "@com_google_protobuf//:duration_proto",
+        "@googleapis//google/rpc:code_proto",
+        "@protobuf//:any_proto",
+        "@protobuf//:duration_proto",
     ],
 )
 
@@ -66,19 +65,22 @@ cc_grpc_library(
 # --------------------------------------------------------------------
 # plan.proto
 
-# Using tf_proto_library to get dependencies to TF protos built correctly.
-tf_proto_library(
+proto_library(
     name = "plan_proto",
     srcs = ["plan.proto"],
-    protodeps = [
-        "@org_tensorflow//tensorflow/core:protos_all",
-    ],
-    visibility = default_visibility,
+    deps = [
+        "@protobuf//:any_proto",
+    ]
 )
 
-alias(
-    name = "plan_py_pb2",
-    actual = "plan_proto_py",
+cc_proto_library(
+    name = "plan_proto_cc",
+    deps = [":plan_proto"]
+)
+
+py_proto_library(
+    name = "plan_proto_py",
+    deps = [":plan_proto"],
 )
 
 java_proto_library(
@@ -102,8 +104,8 @@ proto_library(
     srcs = ["opstats.proto"],
     deps = [
         ":federated_api_proto",
-        "@com_google_protobuf//:duration_proto",
-        "@com_google_protobuf//:timestamp_proto",
+        "@protobuf//:duration_proto",
+        "@protobuf//:timestamp_proto",
     ],
 )
 
@@ -115,20 +117,18 @@ cc_proto_library(
 # --------------------------------------------------------------------
 # population_eligibility_spec.proto
 
-# tf_proto_library generates a _cc target for us.
-tf_proto_library(
+proto_library(
     name = "population_eligibility_spec_proto",
     srcs = ["population_eligibility_spec.proto"],
-    protodeps = [
+    deps = [
         ":plan_proto",
+        "@protobuf//:duration_proto",
     ],
 )
 
-# Our cc protos follow the pattern `_cc_proto`, but tf_proto_library generates
-# `_proto_cc`. Add an alias here to make it consistent
-alias(
-    name = "population_eligibility_spec_cc_proto",
-    actual = "population_eligibility_spec_proto_cc",
+cc_proto_library(
+    name = "population_eligibility_spec_proto_cc",
+    deps = [":population_eligibility_spec_proto"],
 )
 
 java_proto_library(
@@ -136,9 +136,9 @@ java_proto_library(
     deps = [":population_eligibility_spec_proto"],
 )
 
-alias(
-    name = "population_eligibility_spec_py_pb2",
-    actual = "population_eligibility_spec_proto_py",
+py_proto_library(
+    name = "population_eligibility_spec_proto_py",
+    deps = [":population_eligibility_spec_proto"],
 )
 
 # --------------------------------------------------------------------

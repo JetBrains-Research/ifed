@@ -18,7 +18,7 @@
 load("//fcp:config.bzl", "FCP_COPTS")
 
 package(
-    default_visibility = ["//fcp:internal"],
+    default_visibility = ["//visibility:public"],
     licenses = ["notice"],  # Apache 2.0
 )
 
@@ -40,8 +40,8 @@ cc_library(
         "//fcp/secagg/server:tracing_schema",
         "//fcp/secagg/shared",
         "//fcp/tracing",
-        "@com_google_absl//absl/container:flat_hash_map",
-        "@com_google_absl//absl/container:node_hash_map",
-        "@com_google_absl//absl/status",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/container:node_hash_map",
+        "@abseil-cpp//absl/status",
     ],
 )

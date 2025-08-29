@@ -18,7 +18,7 @@
 load("//fcp:config.bzl", "FCP_COPTS")
 
 package(
-    default_visibility = ["//fcp:internal"],
+    default_visibility = ["//visibility:public"],
     licenses = ["notice"],  # Apache 2.0
 )
 
@@ -71,9 +71,9 @@ cc_library(
         "//fcp/base",
         "//fcp/secagg/shared",
         "//fcp/secagg/shared:cc_proto",
-        "@com_google_absl//absl/container:node_hash_map",
-        "@com_google_absl//absl/strings",
-        "@com_google_absl//absl/synchronization",
+        "@abseil-cpp//absl/container:node_hash_map",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/synchronization",
     ],
 )
 
@@ -93,7 +93,7 @@ cc_test(
         "//fcp/secagg/testing:client_mocks",
         "//fcp/secagg/testing:common_mocks",
         "//fcp/testing",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -122,7 +122,7 @@ cc_test(
         "//fcp/secagg/testing:client_mocks",
         "//fcp/secagg/testing:common_mocks",
         "//fcp/testing",
-        "@com_google_absl//absl/container:node_hash_map",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/container:node_hash_map",
+        "@googletest//:gtest_main",
     ],
 )

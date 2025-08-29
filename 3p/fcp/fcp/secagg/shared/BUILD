@@ -18,7 +18,7 @@
 load("//fcp:config.bzl", "FCP_COPTS")
 
 package(
-    default_visibility = ["//fcp:internal"],
+    default_visibility = ["//visibility:public"],
     licenses = ["notice"],  # Apache 2.0
 )
 
@@ -27,7 +27,7 @@ proto_library(
     srcs = ["secagg_messages.proto"],
     visibility = ["//visibility:public"],
     deps = [
-        "@com_google_protobuf//:any_proto",
+        "@protobuf//:any_proto",
     ],
 )
 
@@ -78,16 +78,16 @@ cc_library(
         ":cc_proto",
         "//fcp/base",
         "@boringssl//:crypto",
-        "@com_google_absl//absl/base:core_headers",
-        "@com_google_absl//absl/base:endian",
-        "@com_google_absl//absl/container:flat_hash_map",
-        "@com_google_absl//absl/container:node_hash_map",
-        "@com_google_absl//absl/numeric:bits",
-        "@com_google_absl//absl/numeric:int128",
-        "@com_google_absl//absl/status:statusor",
-        "@com_google_absl//absl/strings",
-        "@com_google_absl//absl/synchronization",
-        "@com_google_absl//absl/types:span",
+        "@abseil-cpp//absl/base:core_headers",
+        # "@abseil-cpp//absl/base:endian",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/container:node_hash_map",
+        "@abseil-cpp//absl/numeric:bits",
+        "@abseil-cpp//absl/numeric:int128",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/synchronization",
+        "@abseil-cpp//absl/types:span",
     ],
 )
 
@@ -100,7 +100,7 @@ cc_test(
     copts = FCP_COPTS,
     deps = [
         ":shared",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -113,8 +113,8 @@ cc_test(
     copts = FCP_COPTS,
     deps = [
         ":shared",
-        "@com_google_absl//absl/strings",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -127,7 +127,7 @@ cc_test(
     copts = FCP_COPTS,
     deps = [
         ":shared",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -140,7 +140,7 @@ cc_test(
     copts = FCP_COPTS,
     deps = [
         ":shared",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -152,7 +152,7 @@ cc_test(
     deps = [
         ":shared",
         "//fcp/secagg/testing:common_mocks",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -165,7 +165,7 @@ cc_test(
     copts = FCP_COPTS,
     deps = [
         ":shared",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -178,11 +178,11 @@ cc_test(
     copts = FCP_COPTS,
     deps = [
         ":shared",
-        "@com_google_absl//absl/container:flat_hash_map",
-        "@com_google_absl//absl/container:node_hash_map",
-        "@com_google_absl//absl/numeric:bits",
-        "@com_google_absl//absl/strings",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/container:node_hash_map",
+        "@abseil-cpp//absl/numeric:bits",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -196,9 +196,9 @@ cc_test(
     linkstatic = 1,
     deps = [
         ":shared",
-        "@com_google_absl//absl/numeric:bits",
-        "@com_google_absl//absl/strings",
-        "@com_google_benchmark//:benchmark_main",
+        "@abseil-cpp//absl/numeric:bits",
+        "@abseil-cpp//absl/strings",
+        "@google_benchmark//:benchmark_main",
     ],
 )
 
@@ -211,7 +211,7 @@ cc_test(
     copts = FCP_COPTS,
     deps = [
         ":shared",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -224,7 +224,7 @@ cc_test(
     copts = FCP_COPTS,
     deps = [
         ":shared",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -238,7 +238,7 @@ cc_test(
     linkstatic = 1,
     deps = [
         ":shared",
-        "@com_google_benchmark//:benchmark_main",
+        "@google_benchmark//:benchmark_main",
     ],
 )
 
@@ -252,7 +252,7 @@ cc_test(
     deps = [
         ":shared",
         "//fcp/secagg/testing:common_mocks",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -265,6 +265,6 @@ cc_binary(
     copts = FCP_COPTS,
     deps = [
         ":shared",
-        "@com_google_benchmark//:benchmark_main",
+        "@google_benchmark//:benchmark_main",
     ],
 )

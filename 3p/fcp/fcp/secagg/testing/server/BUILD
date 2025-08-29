@@ -15,7 +15,7 @@
 load("//fcp:config.bzl", "FCP_COPTS")
 
 package(
-    default_visibility = ["//fcp:internal"],
+    default_visibility = ["//visibility:public"],
     licenses = ["notice"],  # Apache 2.0
 )
 
@@ -32,7 +32,7 @@ cc_library(
         "//fcp/secagg/server:send_to_clients_interface",
         "//fcp/secagg/server:server_cc_proto",
         "//fcp/secagg/shared:cc_proto",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 

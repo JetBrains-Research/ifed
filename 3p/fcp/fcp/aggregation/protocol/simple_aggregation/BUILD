@@ -17,7 +17,7 @@
 load("//fcp:config.bzl", "FCP_COPTS")
 
 package(
-    default_visibility = ["//fcp/aggregation:internal"],
+    default_visibility = ["//visibility:public"],
     licenses = ["notice"],  # Apache 2.0
 )
 
@@ -26,22 +26,9 @@ cc_library(
     hdrs = ["latency_aggregator.h"],
     copts = FCP_COPTS,
     deps = [
-        "@com_google_absl//absl/status",
-        "@com_google_absl//absl/status:statusor",
-        "@com_google_absl//absl/time",
-    ],
-)
-
-cc_test(
-    name = "latency_aggregator_test",
-    srcs = ["latency_aggregator_test.cc"],
-    copts = FCP_COPTS,
-    deps = [
-        ":latency_aggregator",
-        "//fcp/base",
-        "//fcp/testing",
-        "@com_google_absl//absl/time",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/time",
     ],
 )
 
@@ -52,7 +39,7 @@ cc_library(
     copts = FCP_COPTS,
     deps = [
         "//fcp/base:clock",
-        "@com_google_absl//absl/time",
+        "@abseil-cpp//absl/time",
     ],
 )
 
@@ -64,9 +51,9 @@ cc_test(
         ":cancelable_callback",
         "//fcp/base:clock",
         "//fcp/base:simulated_clock",
-        "@com_google_absl//absl/synchronization",
-        "@com_google_absl//absl/time",
-        "@com_google_googletest//:gtest_main",
+        "@abseil-cpp//absl/synchronization",
+        "@abseil-cpp//absl/time",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -93,44 +80,16 @@ cc_library(
         "//fcp/aggregation/protocol:resource_resolver",
         "//fcp/base",
         "//fcp/base:clock",
-        "@com_google_absl//absl/base:core_headers",
-        "@com_google_absl//absl/container:flat_hash_map",
-        "@com_google_absl//absl/memory",
-        "@com_google_absl//absl/status",
-        "@com_google_absl//absl/status:statusor",
-        "@com_google_absl//absl/strings",
-        "@com_google_absl//absl/strings:cord",
-        "@com_google_absl//absl/strings:str_format",
-        "@com_google_absl//absl/synchronization",
-        "@com_google_absl//absl/time",
+        "@abseil-cpp//absl/base:core_headers",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/memory",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:cord",
+        "@abseil-cpp//absl/strings:str_format",
+        "@abseil-cpp//absl/synchronization",
+        "@abseil-cpp//absl/time",
     ],
     alwayslink = 1,
-)
-
-cc_test(
-    name = "simple_aggregation_test",
-    srcs = ["simple_aggregation_protocol_test.cc"],
-    copts = FCP_COPTS,
-    deps = [
-        ":simple_aggregation",
-        "//fcp/aggregation/core:aggregator",
-        "//fcp/aggregation/core:intrinsic",
-        "//fcp/aggregation/core:tensor",
-        "//fcp/aggregation/core:tensor_cc_proto",
-        "//fcp/aggregation/protocol:cc_proto",
-        "//fcp/aggregation/protocol:configuration_cc_proto",
-        "//fcp/aggregation/testing",
-        "//fcp/aggregation/testing:mocks",
-        "//fcp/aggregation/testing:test_data",
-        "//fcp/base",
-        "//fcp/base:scheduler",
-        "//fcp/base:simulated_clock",
-        "//fcp/testing",
-        "@com_google_absl//absl/status",
-        "@com_google_absl//absl/status:statusor",
-        "@com_google_absl//absl/strings:cord",
-        "@com_google_absl//absl/synchronization",
-        "@com_google_absl//absl/time",
-        "@com_google_googletest//:gtest_main",
-    ],
 )

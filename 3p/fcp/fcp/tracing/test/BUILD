@@ -33,7 +33,7 @@ cc_test(
     deps = [
         ":tracing_schema",
         "//fcp/tracing:test_tracing_recorder",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
         "@flatbuffers",
     ],
 )
@@ -50,9 +50,8 @@ cc_test(
         "//fcp/base",
         "//fcp/testing",
         "//fcp/tracing",
-        "@com_google_absl//absl/strings",
-        "@com_google_googletest//:gtest_main",
-        "@com_googlesource_code_re2//:re2",
+        "@abseil-cpp//absl/strings",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -63,7 +62,7 @@ cc_test(
     deps = [
         ":test_api_message_cc_proto",
         "//fcp/tracing:tracing_context_utils",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -80,10 +79,9 @@ cc_test(
         "//fcp/base:scheduler",
         "//fcp/testing",
         "//fcp/tracing",
-        "@com_google_absl//absl/strings",
-        "@com_google_absl//absl/time",
-        "@com_google_googletest//:gtest_main",
-        "@com_googlesource_code_re2//:re2",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/time",
+        "@googletest//:gtest_main",
     ],
 )
 

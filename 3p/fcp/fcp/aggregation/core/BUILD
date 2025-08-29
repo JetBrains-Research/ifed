@@ -14,15 +14,11 @@
 
 # Aggregation Core API
 
-load("@com_github_grpc_grpc//bazel:python_rules.bzl", "py_proto_library")
+load("@grpc//bazel:python_rules.bzl", "py_proto_library")
 load("//fcp:config.bzl", "FCP_COPTS")
 
 package(
-    default_visibility = [
-        "//fcp/aggregation:internal",
-        "//fcp/client:__pkg__",
-        "//fcp/client/engine:__pkg__",
-    ],
+    default_visibility = ["//visibility:public"],
     licenses = ["notice"],  # Apache 2.0
 )
 
@@ -85,15 +81,12 @@ cc_library(
         "tensor_spec.h",
     ],
     copts = FCP_COPTS,
-    visibility = [
-        "//visibility:public",
-    ],
     deps = [
         ":tensor_cc_proto",
         "//fcp/base",
-        "@com_google_absl//absl/strings",
-        "@com_google_absl//absl/types:span",
-        "@com_google_protobuf//:protobuf",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/types:span",
+        "@protobuf//:protobuf",
     ],
 )
 
@@ -118,8 +111,8 @@ cc_library(
         ":tensor",
         ":tensor_cc_proto",
         "//fcp/base",
-        "@com_google_absl//absl/container:flat_hash_map",
-        "@com_google_absl//absl/synchronization",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/synchronization",
     ],
 )
 
@@ -156,7 +149,7 @@ cc_library(
         "group_by_aggregator.h",
         "one_dim_grouping_aggregator.h",
     ],
-    copts = FCP_COPTS,
+    copts = FCP_COPTS + ["-Wno-deprecated-declarations"],
     deps = [
         ":agg_core_cc_proto",
         ":aggregator",
@@ -167,85 +160,20 @@ cc_library(
         ":tensor_cc_proto",
         ":vector_string_data",
         "//fcp/base",
-        "@com_google_absl//absl/container:fixed_array",
-        "@com_google_absl//absl/container:flat_hash_map",
-        "@com_google_absl//absl/container:flat_hash_set",
-        "@com_google_absl//absl/container:node_hash_map",
-        "@com_google_absl//absl/log:check",
-        "@com_google_absl//absl/random",
-        "@com_google_absl//absl/status:statusor",
-        "@com_google_absl//absl/strings",
-        "@com_google_absl//absl/types:span",
+        "@abseil-cpp//absl/container:fixed_array",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/container:flat_hash_set",
+        "@abseil-cpp//absl/container:node_hash_map",
+        "@abseil-cpp//absl/log:check",
+        "@abseil-cpp//absl/random",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/types:span",
         "@com_google_cc_differential_privacy//algorithms:numerical-mechanisms",
         "@com_google_cc_differential_privacy//algorithms:partition-selection",
-        "@com_google_protobuf//:protobuf",
+        "@protobuf//:protobuf",
     ],
     alwayslink = 1,
-)
-
-cc_test(
-    name = "tensor_test",
-    srcs = [
-        "tensor_data_test.cc",
-        "tensor_shape_test.cc",
-        "tensor_spec_test.cc",
-        "tensor_test.cc",
-    ],
-    copts = FCP_COPTS,
-    deps = [
-        ":tensor",
-        ":tensor_cc_proto",
-        "//fcp/aggregation/testing",
-        "//fcp/aggregation/testing:test_data",
-        "//fcp/base",
-        "//fcp/testing",
-        "@com_google_googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "agg_vector_test",
-    srcs = ["agg_vector_test.cc"],
-    copts = FCP_COPTS,
-    deps = [
-        ":tensor",
-        "//fcp/aggregation/testing:test_data",
-        "@com_google_googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "aggregator_test",
-    srcs = [
-        "agg_vector_aggregator_test.cc",
-    ],
-    copts = FCP_COPTS,
-    deps = [
-        ":agg_core_cc_proto",
-        ":aggregator",
-        ":tensor",
-        ":tensor_cc_proto",
-        "//fcp/aggregation/testing",
-        "//fcp/aggregation/testing:test_data",
-        "//fcp/base",
-        "//fcp/testing",
-        "@com_google_googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "tensor_aggregator_registry_test",
-    srcs = [
-        "tensor_aggregator_registry_test.cc",
-    ],
-    copts = FCP_COPTS,
-    deps = [
-        ":aggregator",
-        ":intrinsic",
-        "//fcp/base",
-        "//fcp/testing",
-        "@com_google_googletest//:gtest_main",
-    ],
 )
 
 cc_library(
@@ -262,7 +190,7 @@ cc_library(
     ],
     deps = [
         ":tensor",
-        "@com_google_absl//absl/container:fixed_array",
+        "@abseil-cpp//absl/container:fixed_array",
     ],
 )
 
@@ -276,203 +204,6 @@ cc_library(
     hdrs = ["dp_fedsql_constants.h"],
 )
 
-cc_test(
-    name = "federated_mean_test",
-    srcs = ["federated_mean_test.cc"],
-    copts = FCP_COPTS,
-    deps = [
-        ":agg_core_cc_proto",
-        ":aggregation_cores",
-        ":aggregator",
-        ":intrinsic",
-        ":tensor",
-        "//fcp/aggregation/testing",
-        "//fcp/aggregation/testing:test_data",
-        "//fcp/base",
-        "//fcp/testing",
-        "@com_google_googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "federated_sum_test",
-    srcs = ["federated_sum_test.cc"],
-    copts = FCP_COPTS,
-    deps = [
-        ":agg_core_cc_proto",
-        ":aggregation_cores",
-        ":aggregator",
-        ":tensor",
-        "//fcp/aggregation/testing",
-        "//fcp/aggregation/testing:test_data",
-        "//fcp/testing",
-        "@com_google_googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "input_tensor_list_test",
-    srcs = ["input_tensor_list_test.cc"],
-    deps = [
-        ":tensor",
-        "//fcp/aggregation/testing:test_data",
-        "@com_google_googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "composite_key_combiner_test",
-    srcs = ["composite_key_combiner_test.cc"],
-    deps = [
-        ":aggregation_cores",
-        ":aggregator",
-        ":tensor",
-        ":tensor_cc_proto",
-        "//fcp/aggregation/testing",
-        "//fcp/aggregation/testing:test_data",
-        "//fcp/base",
-        "//fcp/testing",
-        "@com_google_googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "dp_composite_key_combiner_test",
-    srcs = ["dp_composite_key_combiner_test.cc"],
-    deps = [
-        ":aggregation_cores",
-        ":aggregator",
-        ":tensor",
-        ":tensor_cc_proto",
-        "//fcp/aggregation/testing",
-        "//fcp/aggregation/testing:test_data",
-        "//fcp/base",
-        "//fcp/testing",
-        "@com_google_absl//absl/types:span",
-        "@com_google_googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "mutable_vector_data_test",
-    srcs = ["mutable_vector_data_test.cc"],
-    deps = [
-        ":tensor",
-        "//fcp/testing",
-        "@com_google_googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "vector_string_data_test",
-    srcs = ["vector_string_data_test.cc"],
-    deps = [
-        ":tensor",
-        ":vector_string_data",
-        "//fcp/testing",
-        "@com_google_googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "mutable_string_data_test",
-    srcs = ["mutable_string_data_test.cc"],
-    deps = [
-        ":mutable_string_data",
-        ":tensor",
-        "//fcp/testing",
-        "@com_google_absl//absl/strings",
-        "@com_google_googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "one_dim_grouping_aggregator_test",
-    srcs = ["one_dim_grouping_aggregator_test.cc"],
-    deps = [
-        ":agg_core_cc_proto",
-        ":aggregation_cores",
-        ":tensor",
-        "//fcp/aggregation/testing",
-        "//fcp/aggregation/testing:test_data",
-        "//fcp/base",
-        "//fcp/testing",
-        "@com_google_googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "group_by_aggregator_test",
-    srcs = ["group_by_aggregator_test.cc"],
-    deps = [
-        ":aggregation_cores",
-        ":aggregator",
-        ":intrinsic",
-        ":tensor",
-        ":tensor_cc_proto",
-        "//fcp/aggregation/testing",
-        "//fcp/aggregation/testing:test_data",
-        "//fcp/base",
-        "//fcp/testing",
-        "@com_google_googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "dp_group_by_aggregator_test",
-    srcs = ["dp_group_by_aggregator_test.cc"],
-    deps = [
-        ":aggregation_cores",
-        ":aggregator",
-        ":dp_fedsql_constants",
-        ":intrinsic",
-        ":tensor",
-        ":tensor_cc_proto",
-        "//fcp/aggregation/testing",
-        "//fcp/aggregation/testing:test_data",
-        "//fcp/base",
-        "//fcp/testing",
-        "@com_google_googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "grouping_federated_sum_test",
-    srcs = ["grouping_federated_sum_test.cc"],
-    copts = FCP_COPTS,
-    deps = [
-        ":aggregation_cores",
-        ":aggregator",
-        ":intrinsic",
-        ":tensor",
-        "//fcp/aggregation/testing",
-        "//fcp/aggregation/testing:test_data",
-        "//fcp/base",
-        "//fcp/testing",
-        "@com_google_googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "dp_grouping_federated_sum_test",
-    srcs = ["dp_grouping_federated_sum_test.cc"],
-    copts = FCP_COPTS,
-    deps = [
-        ":aggregation_cores",
-        ":aggregator",
-        ":dp_fedsql_constants",
-        ":intrinsic",
-        ":tensor",
-        ":tensor_cc_proto",
-        "//fcp/aggregation/testing",
-        "//fcp/aggregation/testing:test_data",
-        "//fcp/base",
-        "//fcp/testing",
-        "@com_google_absl//absl/strings",
-        "@com_google_googletest//:gtest_main",
-    ],
-)
-
 cc_binary(
     name = "federated_sum_bench",
     testonly = 1,
@@ -484,7 +215,7 @@ cc_binary(
         ":aggregator",
         ":intrinsic",
         ":tensor",
-        "@com_google_benchmark//:benchmark_main",
+        "@google_benchmark//:benchmark_main",
     ],
 )
 
@@ -501,6 +232,6 @@ cc_binary(
         ":mutable_string_data",
         ":tensor",
         ":tensor_cc_proto",
-        "@com_google_benchmark//:benchmark_main",
+        "@google_benchmark//:benchmark_main",
     ],
 )
