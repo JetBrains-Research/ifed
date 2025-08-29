@@ -1,3 +1,0 @@
-include "fcp/tracing/tracing_schema_common.fbs";
-
-table TagTooLong (tag: "LONGT") {}

@@ -1,4 +1,0 @@
-${TIME} ${ID}: BEGIN
-${TIME} ${ID}: BEGIN SpanWithId { id: 2 } parent: 0
-${TIME} ${ID}: END SpanWithId { id: 2 }
-${TIME} ${ID}: END
