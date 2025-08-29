@@ -2,6 +2,8 @@
 Federated Compute platform, built from scratch
 
 # Development
+## Strategy
+- FCP will be fully rebuilt during the time, so there is no need to form it as 3p-dependency: we won't update it with github sync
 ## Dependencies
 ### Patch explanation
 - Differential privacy dependency is built as git subtree, because our code needs subfoler module (cc) and not the root one. Selected approach is make a subtree from the repo and use local_path_override on it.

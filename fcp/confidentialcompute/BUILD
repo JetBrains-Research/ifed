@@ -54,7 +54,7 @@ cc_library(
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/time",
         "@protobuf//:protobuf",
-        # "@libcppbor",
+        "@libcppbor",
     ],
 )
 
