@@ -23,11 +23,11 @@ java_test(
         "//fcp/client/http/java:jni_java_proto",
         "//fcp/java_src/main/java/com/google/fcp/client",
         "//fcp/java_src/main/java/com/google/fcp/client/http",
-        "@com_google_googleapis//google/rpc:rpc_java_proto",
-        "@protobuf//:protobuf_java",
+        "@googleapis//google/rpc:rpc_java_proto",
         "@maven//:com_google_guava_guava",
         "@maven//:com_google_truth_truth",
         "@maven//:junit_junit",
         "@maven//:org_mockito_mockito_core",
+        "@protobuf//:protobuf_java",
     ],
 )

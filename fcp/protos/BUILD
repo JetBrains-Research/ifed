@@ -70,12 +70,12 @@ proto_library(
     srcs = ["plan.proto"],
     deps = [
         "@protobuf//:any_proto",
-    ]
+    ],
 )
 
 cc_proto_library(
     name = "plan_proto_cc",
-    deps = [":plan_proto"]
+    deps = [":plan_proto"],
 )
 
 py_proto_library(
@@ -152,4 +152,41 @@ proto_library(
 java_proto_library(
     name = "task_eligibility_context_java_proto",
     deps = [":task_eligibility_context_proto"],
+)
+
+# --------------------------------------------------------------------
+# feature.proto
+
+proto_library(
+    name = "feature_proto",
+    srcs = ["feature.proto"],
+)
+
+java_proto_library(
+    name = "feature_java_proto",
+    deps = [":feature_proto"],
+)
+
+cc_proto_library(
+    name = "feature_cc_proto",
+    deps = [":feature_proto"],
+)
+
+# --------------------------------------------------------------------
+# example.proto
+
+proto_library(
+    name = "example_proto",
+    srcs = ["example.proto"],
+    deps = [":feature_proto"],
+)
+
+java_proto_library(
+    name = "example_java_proto",
+    deps = [":example_proto"],
+)
+
+cc_proto_library(
+    name = "example_cc_proto",
+    deps = [":example_proto"],
 )

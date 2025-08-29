@@ -13,9 +13,7 @@
 # limitations under the License.
 
 package(
-    default_visibility = [
-        "//fcp:internal",
-    ],
+    default_visibility = ["//visibility:public"],
     licenses = ["notice"],  # Apache 2.0
 )
 
@@ -44,7 +42,7 @@ cc_test(
         "//fcp/testing",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -71,7 +69,7 @@ cc_library(
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:cord",
         "@abseil-cpp//absl/time",
-        "@protobuf//:protobuf",
+        "@protobuf",
     ],
 )
 
@@ -100,7 +98,7 @@ cc_library(
         "@abseil-cpp//absl/strings:cord",
         "@abseil-cpp//absl/synchronization",
         "@abseil-cpp//absl/time",
-        "@protobuf//:protobuf",
+        "@protobuf",
         "@protodatastore_cpp//protostore:file-storage",
         "@protodatastore_cpp//protostore:proto-data-store",
     ],
@@ -120,7 +118,7 @@ cc_test(
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings:cord",
         "@abseil-cpp//absl/time",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -135,7 +133,7 @@ cc_library(
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:cord",
         "@abseil-cpp//absl/time",
-        "@com_google_googletest//:gtest_main",
-        "@protobuf//:protobuf",
+        "@googletest//:gtest_main",
+        "@protobuf",
     ],
 )

@@ -13,9 +13,7 @@
 # limitations under the License.
 
 package(
-    default_visibility = [
-        "//fcp:internal",
-    ],
+    default_visibility = ["//visibility:public"],
     licenses = ["notice"],  # Apache 2.0
 )
 
@@ -42,7 +40,7 @@ cc_library(
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:str_format",
-        "@com_google_googleapis//google/rpc:status_cc_proto",
+        "@googleapis//google/rpc:status_cc_proto",
     ],
 )
 
@@ -54,8 +52,8 @@ cc_test(
         "//fcp/base",
         "//fcp/testing",
         "@abseil-cpp//absl/status",
-        "@com_google_googleapis//google/rpc:status_cc_proto",
-        "@com_google_googletest//:gtest_main",
+        "@googleapis//google/rpc:status_cc_proto",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -89,7 +87,7 @@ cc_library(
         "@abseil-cpp//absl/strings:cord",
         "@abseil-cpp//absl/synchronization",
         "@abseil-cpp//absl/time",
-        "@protobuf//:protobuf",
+        "@protobuf",
     ],
 )
 
@@ -117,8 +115,8 @@ cc_test(
         "@abseil-cpp//absl/strings:cord",
         "@abseil-cpp//absl/synchronization",
         "@abseil-cpp//absl/time",
-        "@com_google_googletest//:gtest_main",
-        "@protobuf//:protobuf",
+        "@googletest//:gtest_main",
+        "@protobuf",
     ],
 )
 
@@ -169,9 +167,9 @@ cc_library(
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:cord",
         "@abseil-cpp//absl/time",
-        "@com_google_googleapis//google/longrunning:longrunning_cc_proto",
-        "@com_google_googleapis//google/rpc:code_cc_proto",
-        "@protobuf//:protobuf",
+        "@googleapis//google/longrunning:longrunning_cc_proto",
+        "@googleapis//google/rpc:code_cc_proto",
+        "@protobuf",
     ],
 )
 
@@ -213,10 +211,10 @@ cc_test(
         "@abseil-cpp//absl/strings:cord",
         "@abseil-cpp//absl/synchronization",
         "@abseil-cpp//absl/time",
-        "@com_google_googleapis//google/longrunning:longrunning_cc_proto",
-        "@com_google_googleapis//google/rpc:code_cc_proto",
-        "@com_google_googletest//:gtest_main",
-        "@protobuf//:protobuf",
+        "@googleapis//google/longrunning:longrunning_cc_proto",
+        "@googleapis//google/rpc:code_cc_proto",
+        "@googletest//:gtest_main",
+        "@protobuf",
     ],
 )
 
@@ -241,8 +239,8 @@ cc_library(
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/time",
-        "@com_google_googleapis//google/rpc:code_cc_proto",
-        "@protobuf//:protobuf",
+        "@googleapis//google/rpc:code_cc_proto",
+        "@protobuf",
     ],
 )
 
@@ -268,9 +266,9 @@ cc_test(
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/time",
-        "@com_google_googleapis//google/longrunning:longrunning_cc_proto",
-        "@com_google_googleapis//google/rpc:code_cc_proto",
-        "@com_google_googletest//:gtest_main",
+        "@googleapis//google/longrunning:longrunning_cc_proto",
+        "@googleapis//google/rpc:code_cc_proto",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -293,8 +291,8 @@ cc_library(
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/time",
-        "@com_google_googleapis//google/longrunning:longrunning_cc_proto",
-        "@protobuf//:protobuf",
+        "@googleapis//google/longrunning:longrunning_cc_proto",
+        "@protobuf",
     ],
 )
 
@@ -319,7 +317,7 @@ cc_test(
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/time",
-        "@com_google_googletest//:gtest_main",
-        "@protobuf//:protobuf",
+        "@googletest//:gtest_main",
+        "@protobuf",
     ],
 )

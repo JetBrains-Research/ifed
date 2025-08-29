@@ -13,9 +13,7 @@
 # limitations under the License.
 
 package(
-    default_visibility = [
-        "//fcp:internal",
-    ],
+    default_visibility = ["//visibility:public"],
     licenses = ["notice"],  # Apache 2.0
 )
 
@@ -40,9 +38,9 @@ java_library(
         "//fcp/client/http/java:java_http_client",
         "//fcp/client/http/java:jni_java_proto",
         "//fcp/java_src/main/java/com/google/fcp/client",
-        "@com_google_googleapis//google/rpc:rpc_java_proto",
-        "@protobuf//:protobuf_java",
+        "@googleapis//google/rpc:rpc_java_proto",
         "@maven//:com_google_code_findbugs_jsr305",
         "@maven//:com_google_guava_guava",
+        "@protobuf//:protobuf_java",
     ],
 )

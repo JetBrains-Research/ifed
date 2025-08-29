@@ -12,12 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-default_visibility = [
-    "//fcp:internal",
-]
-
 package(
-    default_visibility = default_visibility,
+    default_visibility = ["//visibility:public"],
     licenses = ["notice"],  # Apache 2.0
 )
 
@@ -49,13 +45,13 @@ cc_library(
         "//fcp/client/http:http_client",
         "//fcp/client/http:http_client_util",
         "//fcp/jni:jni_util",
-        "@bazel_tools//tools/jdk:jni",
         "@abseil-cpp//absl/base:core_headers",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/synchronization",
-        "@com_google_googleapis//google/rpc:status_cc_proto",
+        "@bazel_tools//tools/jdk:jni",
+        "@googleapis//google/rpc:status_cc_proto",
     ],
     alwayslink = 1,
 )

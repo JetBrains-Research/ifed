@@ -34,33 +34,35 @@
 #include "fcp/client/simple_task_environment.h"
 #include "fcp/protos/federated_api.pb.h"
 #include "fcp/protos/opstats.pb.h"
-#include "tensorflow/core/example/example.pb.h"
-#include "tensorflow/core/example/feature.pb.h"
+#include "fcp/protos/example.pb.h"
+#include "fcp/protos/feature.pb.h"
 
 namespace fcp {
 namespace client {
 namespace opstats {
 
 using ::google::internal::federated::plan::ExampleSelector;
+using ::google::internal::dataset::Feature;
+using ::google::internal::dataset::Example;
 using ::google::protobuf::util::TimeUtil;
 
 namespace {
 
-tensorflow::Feature CreateFeatureFromString(const std::string& str) {
-  tensorflow::Feature feature;
+Feature CreateFeatureFromString(const std::string& str) {
+  Feature feature;
   feature.mutable_bytes_list()->add_value(str);
   return feature;
 }
 
-tensorflow::Feature CreateFeatureFromInt(int64_t value) {
-  tensorflow::Feature feature;
+Feature CreateFeatureFromInt(int64_t value) {
+  Feature feature;
   feature.mutable_int64_list()->add_value(value);
   return feature;
 }
 
-tensorflow::Feature CreateFeatureFromStringVector(
+Feature CreateFeatureFromStringVector(
     const std::vector<std::string>& values) {
-  tensorflow::Feature feature;
+  Feature feature;
   auto* bytes_list = feature.mutable_bytes_list();
   for (const auto& value : values) {
     bytes_list->add_value(value);
@@ -68,9 +70,9 @@ tensorflow::Feature CreateFeatureFromStringVector(
   return feature;
 }
 
-tensorflow::Feature CreateFeatureFromIntVector(
+Feature CreateFeatureFromIntVector(
     const std::vector<int64_t>& values) {
-  tensorflow::Feature feature;
+  Feature feature;
   auto* int64_list = feature.mutable_int64_list();
   for (const auto& value : values) {
     int64_list->add_value(value);
@@ -80,7 +82,7 @@ tensorflow::Feature CreateFeatureFromIntVector(
 
 std::string CreateExample(const OperationalStats& op_stats,
                           int64_t earliest_trustworthy_time) {
-  tensorflow::Example example;
+  Example example;
   auto* feature_map = example.mutable_features()->mutable_feature();
   (*feature_map)[kPopulationName] =
       CreateFeatureFromString(op_stats.population_name());

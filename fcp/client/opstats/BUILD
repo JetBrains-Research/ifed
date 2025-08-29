@@ -15,9 +15,7 @@
 load("//fcp:config.bzl", "FCP_COPTS")
 
 package(
-    default_visibility = [
-        "//fcp:internal",
-    ],
+    default_visibility = ["//visibility:public"],
     licenses = ["notice"],  # Apache 2.0
 )
 
@@ -65,7 +63,7 @@ cc_library(
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/synchronization",
         "@abseil-cpp//absl/time",
-        "@protobuf//:protobuf",
+        "@protobuf",
     ],
 )
 
@@ -86,8 +84,8 @@ cc_test(
         "//fcp/protos:opstats_cc_proto",
         "//fcp/testing",
         "@abseil-cpp//absl/time",
-        "@com_google_googletest//:gtest_main",
-        "@protobuf//:protobuf",
+        "@googletest//:gtest_main",
+        "@protobuf",
         "@protodatastore_cpp//protostore:file-storage",
     ],
 )
@@ -104,6 +102,8 @@ cc_library(
         "//fcp/client:interfaces",
         "//fcp/client:simple_task_environment",
         "//fcp/client/engine:example_iterator_factory",
+        "//fcp/protos:example_cc_proto",
+        "//fcp/protos:feature_cc_proto",
         "//fcp/protos:federated_api_cc_proto",
         "//fcp/protos:opstats_cc_proto",
         "//fcp/protos:plan_cc_proto",
@@ -111,8 +111,7 @@ cc_library(
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/time",
-        "@protobuf//:protobuf",
-        "@org_tensorflow//tensorflow/core:protos_all_cc",
+        "@protobuf",
     ],
 )
 
@@ -124,17 +123,13 @@ cc_test(
         "//fcp/client:diag_codes_cc_proto",
         "//fcp/client:simple_task_environment",
         "//fcp/client:test_helpers",
-        "//fcp/protos:federated_api_cc_proto",
-        "//fcp/protos:opstats_cc_proto",
-        "//fcp/protos:plan_cc_proto",
         "//fcp/testing",
         "@abseil-cpp//absl/container:flat_hash_map",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
-        "@com_google_googletest//:gtest_main",
-        "@protobuf//:protobuf",
-        "@org_tensorflow//tensorflow/core:protos_all_cc",
+        "@googletest//:gtest_main",
+        "@protobuf",
     ],
 )
 
@@ -149,8 +144,8 @@ cc_library(
         "@abseil-cpp//absl/container:flat_hash_map",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/time",
-        "@protobuf//:protobuf",
         "@com_googlesource_code_re2//:re2",
+        "@protobuf",
     ],
 )
 
@@ -163,9 +158,8 @@ cc_test(
         "//fcp/testing",
         "@abseil-cpp//absl/container:flat_hash_map",
         "@abseil-cpp//absl/time",
-        "@com_google_googletest//:gtest_main",
-        "@protobuf//:protobuf",
-        "@com_googlesource_code_re2//:re2",
+        "@googletest//:gtest_main",
+        "@protobuf",
     ],
 )
 
@@ -188,7 +182,7 @@ cc_library(
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/synchronization",
         "@abseil-cpp//absl/time",
-        "@protobuf//:protobuf",
+        "@protobuf",
         "@protodatastore_cpp//protostore:file-storage",
         "@protodatastore_cpp//protostore:proto-data-store",
     ],
@@ -212,8 +206,8 @@ cc_test(
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/synchronization",
         "@abseil-cpp//absl/time",
-        "@com_google_googletest//:gtest_main",
-        "@protobuf//:protobuf",
+        "@googletest//:gtest_main",
+        "@protobuf",
         "@protodatastore_cpp//protostore:file-storage",
     ],
 )

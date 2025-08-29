@@ -13,9 +13,7 @@
 # limitations under the License.
 
 package(
-    default_visibility = [
-        "//fcp:internal",
-    ],
+    default_visibility = ["//visibility:public"],
     licenses = ["notice"],  # Apache 2.0
 )
 
@@ -69,7 +67,7 @@ cc_test(
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:cord",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
         "@oak//proto/attestation:endorsement_cc_proto",
         "@oak//proto/attestation:evidence_cc_proto",
     ],
@@ -107,7 +105,7 @@ cc_test(
         "@abseil-cpp//absl/log:log_entry",
         "@abseil-cpp//absl/log:log_sink",
         "@abseil-cpp//absl/log:log_sink_registry",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
         "@oak//proto/attestation:endorsement_cc_proto",
         "@oak//proto/attestation:evidence_cc_proto",
     ],

@@ -13,15 +13,12 @@
 # limitations under the License.
 
 load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
-load("@com_github_grpc_grpc//bazel:python_rules.bzl", "py_proto_library")
-load("@org_tensorflow//tensorflow/core/platform:build_config.bzl", "tf_proto_library")
+load("@grpc//bazel:python_rules.bzl", "py_proto_library")
 load("//fcp:config.bzl", "FCP_COPTS")
 
 package(
-    default_visibility = [
-        "//fcp:internal",
-    ],
     licenses = ["notice"],  # Apache 2.0
+    visibility = ["//visibility:public"],
 )
 
 # Interfaces used by the engine & protocol. These require platform specific
@@ -78,7 +75,7 @@ cc_library(
         "//fcp/protos:federated_api_cc_proto",
         "@abseil-cpp//absl/random",
         "@abseil-cpp//absl/time",
-        "@protobuf//:protobuf",
+        "@protobuf",
     ],
 )
 
@@ -105,7 +102,7 @@ cc_test(
     deps = [
         ":test_helpers",
         "@abseil-cpp//absl/time",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -182,7 +179,6 @@ cc_library(
         "//fcp/protos:plan_cc_proto",
         "//fcp/protos:population_eligibility_spec_cc_proto",
         "//fcp/protos/federatedcompute:federated_compute_cc_proto",
-        "@boringssl//:crypto",
         "@abseil-cpp//absl/container:flat_hash_map",
         "@abseil-cpp//absl/random",
         "@abseil-cpp//absl/status",
@@ -190,11 +186,12 @@ cc_library(
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:cord",
         "@abseil-cpp//absl/time",
-        "@protobuf//:protobuf",
+        "@boringssl//:crypto",
         "@org_tensorflow//tensorflow/core:framework",
         "@org_tensorflow//tensorflow/core:protos_all_cc",
         "@org_tensorflow//tensorflow/core/platform:tstring",
         "@org_tensorflow//tensorflow/core/platform:types",
+        "@protobuf",
     ] + TF_OPTIONAL_DEPS,
 )
 
@@ -259,10 +256,10 @@ cc_library(
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/time",
-        "@protobuf//:protobuf",
         "@com_googlesource_code_re2//:re2",
         "@org_tensorflow//tensorflow/core:framework",
         "@org_tensorflow//tensorflow/core:protos_all_cc",
+        "@protobuf",
     ],
 )
 
@@ -285,10 +282,10 @@ cc_test(
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/time",
-        "@com_google_googletest//:gtest_main",
-        "@protobuf//:protobuf",
+        "@googletest//:gtest_main",
         "@org_tensorflow//tensorflow/core:framework",
         "@org_tensorflow//tensorflow/core/example:example_protos_cc",
+        "@protobuf",
     ],
 )
 
@@ -339,8 +336,8 @@ cc_test(
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/time",
-        "@com_google_googletest//:gtest_main",
-        "@protobuf//:protobuf",
+        "@googletest//:gtest_main",
+        "@protobuf",
     ],
 )
 
@@ -386,7 +383,7 @@ cc_library(
         "@abseil-cpp//absl/strings:cord",
         "@abseil-cpp//absl/synchronization",
         "@abseil-cpp//absl/time",
-        "@protobuf//:protobuf",
+        "@protobuf",
     ],
 )
 
@@ -417,8 +414,8 @@ cc_test(
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/time",
-        "@com_google_googletest//:gtest_main",
-        "@protobuf//:protobuf",
+        "@googletest//:gtest_main",
+        "@protobuf",
     ],
 )
 
@@ -476,7 +473,7 @@ cc_test(
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/synchronization",
         "@abseil-cpp//absl/time",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -500,8 +497,8 @@ cc_library(
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
-        "@com_google_googletest//:gtest",
-        "@protobuf//:protobuf",
+        "@googletest//:gtest",
+        "@protobuf",
     ],
 )
 
@@ -546,9 +543,9 @@ cc_library(
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/types:span",
-        "@protobuf//:protobuf",
         "@org_tensorflow_federated//tensorflow_federated/cc/core/impl/aggregation/core:tensor",
         "@org_tensorflow_federated//tensorflow_federated/cc/core/impl/aggregation/core:tensor_cc_proto",
+        "@protobuf",
     ],
 )
 
@@ -559,7 +556,7 @@ cc_test(
         ":converters",
         ":example_query_result_cc_proto",
         "@abseil-cpp//absl/strings",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
         "@org_tensorflow_federated//tensorflow_federated/cc/core/impl/aggregation/core:tensor",
         "@org_tensorflow_federated//tensorflow_federated/cc/core/impl/aggregation/core:tensor_cc_proto",
         "@org_tensorflow_federated//tensorflow_federated/cc/core/impl/aggregation/testing",
@@ -576,7 +573,7 @@ cc_library(
         "//fcp/protos:plan_cc_proto",
         "@abseil-cpp//absl/base:core_headers",
         "@abseil-cpp//absl/synchronization",
-        "@protobuf//:protobuf",
+        "@protobuf",
     ],
 )
 
@@ -590,8 +587,8 @@ cc_test(
         "//fcp/protos:plan_cc_proto",
         "//fcp/testing",
         "@abseil-cpp//absl/strings",
-        "@com_google_googletest//:gtest_main",
-        "@protobuf//:protobuf",
+        "@googletest//:gtest_main",
+        "@protobuf",
     ],
 )
 
@@ -631,9 +628,9 @@ cc_library(
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:cord",
         "@abseil-cpp//absl/time",
-        "@com_google_googletest//:gtest_main",
-        "@protobuf//:protobuf",
+        "@googletest//:gtest_main",
         "@org_tensorflow//tensorflow/core:protos_all_cc",
+        "@protobuf",
     ],
 )
 
@@ -650,22 +647,17 @@ java_proto_library(
 
 cc_proto_library(
     name = "histogram_counters_cc_proto",
-    visibility = [
-        "//assistant/ondevice/federated/plan_engine:__pkg__",
-        "//fcp:internal",
-    ],
     deps = [":histogram_counters_proto"],
 )
 
 # Protocol buffers for FL Runner. These do not get serialized to disk.
-tf_proto_library(
+proto_library(
     name = "fl_runner_proto",
     srcs = ["fl_runner.proto"],
-    protodeps = [
+    deps = [
         "//fcp/client/engine:engine_proto",
         "@org_tensorflow//tensorflow/core:protos_all",
     ],
-    visibility = ["//visibility:public"],
 )
 
 java_proto_library(
@@ -694,10 +686,6 @@ java_proto_library(
 
 cc_proto_library(
     name = "diag_codes_cc_proto",
-    visibility = [
-        "//assistant/ondevice/federated/plan_engine:__pkg__",
-        "//fcp:internal",
-    ],
     deps = [":diag_codes_proto"],
 )
 

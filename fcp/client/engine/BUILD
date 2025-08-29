@@ -15,12 +15,8 @@
 load("@org_tensorflow//tensorflow/core/platform:build_config.bzl", "tf_proto_library")
 load("//fcp:config.bzl", "FCP_COPTS")
 
-default_visibility = [
-    "//fcp:internal",
-]
-
 package(
-    default_visibility = default_visibility,
+    default_visibility = ["//visibility:public"],
     licenses = ["notice"],  # Apache 2.0
 )
 
@@ -110,8 +106,7 @@ cc_test(
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/strings:cord",
         "@abseil-cpp//absl/strings:str_format",
-        "@com_google_googletest//:gtest_main",
-        "@protobuf//:protobuf",
+        "@googletest//:gtest_main",
         "@org_tensorflow//tensorflow/c:checkpoint_reader",
         "@org_tensorflow//tensorflow/c:tf_status_headers",
         "@org_tensorflow//tensorflow/c:tf_status_helper",
@@ -122,6 +117,7 @@ cc_test(
         "@org_tensorflow_federated//tensorflow_federated/cc/core/impl/aggregation/core:tensor_cc_proto",
         "@org_tensorflow_federated//tensorflow_federated/cc/core/impl/aggregation/protocol:checkpoint_header",
         "@org_tensorflow_federated//tensorflow_federated/cc/core/impl/aggregation/testing:test_data",
+        "@protobuf",
     ],
 )
 
@@ -143,9 +139,9 @@ cc_library(
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/synchronization",
-        "@protobuf//:protobuf",
         "@org_tensorflow//tensorflow/core:core_cpu",
         "@org_tensorflow//tensorflow/core:framework",
+        "@protobuf",
     ],
 )
 
@@ -157,9 +153,9 @@ cc_test(
         "//fcp/base",
         "//fcp/testing",
         "@abseil-cpp//absl/status:statusor",
-        "@com_google_googletest//:gtest_main",
-        "@protobuf//:protobuf",
+        "@googletest//:gtest_main",
         "@org_tensorflow//tensorflow/core:protos_all_cc",
+        "@protobuf",
     ],
 )
 
@@ -208,7 +204,6 @@ cc_library(
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings:str_format",
-        "@protobuf//:protobuf",
         "@org_tensorflow//tensorflow/core:framework",
         "@org_tensorflow//tensorflow/lite:framework",
         "@org_tensorflow//tensorflow/lite:framework_experimental",
@@ -218,6 +213,7 @@ cc_library(
         "@org_tensorflow//tensorflow/lite/delegates/flex:util",
         "@org_tensorflow//tensorflow/lite/delegates/utils:simple_delegate",
         "@org_tensorflow//tensorflow/lite/kernels:builtin_ops",
+        "@protobuf",
     ],
 )
 
@@ -239,7 +235,7 @@ cc_test(
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/time",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
         "@org_tensorflow//tensorflow/core/kernels:string_join_op",
         "@org_tensorflow//tensorflow/core/ops:string_ops_op_lib",
         "@org_tensorflow//tensorflow/core/platform:tstring",
@@ -295,7 +291,7 @@ cc_test(
     deps = [
         ":caching_error_reporter",
         "@abseil-cpp//absl/strings",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
         "@org_tensorflow//tensorflow/lite/core/api:error_reporter",
     ],
 )

@@ -57,7 +57,7 @@ cc_test(
     deps = [
         ":curl_http_client",
         "//fcp/client/http:http_client_util",
-        "@com_google_googletest//:gtest_main",
+        "@googletest//:gtest_main",
     ],
 )
 
