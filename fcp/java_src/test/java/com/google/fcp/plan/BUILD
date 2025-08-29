@@ -22,7 +22,7 @@ java_test(
     deps = [
         "//fcp/java_src/main/java/com/google/fcp/plan",
         "//fcp/java_src/main/java/com/google/fcp/tensorflow:app_files",
-        "@com_google_protobuf//java/core",
+        "@protobuf//java/core",
         "@maven//:com_google_guava_guava",
         "@maven//:com_google_truth_truth",
         "@maven//:junit_junit",

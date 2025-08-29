@@ -20,19 +20,14 @@ java_library(
     srcs = [
         "AggregationSession.java",
     ],
-    runtime_deps = [
-        "//fcp/java_src/main/java/com/google/fcp/aggregation/jni:libaggregation-jni.so",
-    ],
     deps = [
         ":aggregation_exception",
         "//fcp/aggregation/core:tensor_java_proto",
         "//fcp/aggregation/protocol:configuration_java_proto",
-        "//fcp/java_src/main/java/com/google/fcp/tensorflow:native_handle",
-        "//fcp/java_src/main/java/com/google/fcp/tensorflow:protos_all_java_proto",
         "//fcp/protos:plan_java_proto",
-        "@com_google_protobuf//java/core",
         "@maven//:com_google_code_findbugs_jsr305",
         "@maven//:com_google_guava_guava",
+        "@protobuf//java/core",
     ],
 )
 
@@ -40,4 +35,12 @@ java_library(
     name = "aggregation_exception",
     srcs = ["AggregationException.java"],
     deps = [],
+)
+
+java_library(
+    name = "aggregation_session_factory",
+    srcs = ["AggregationSessionFactory.java"],
+    deps = [
+        ":aggregation",
+    ],
 )

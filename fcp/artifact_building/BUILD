@@ -46,7 +46,7 @@ py_test(
     deps = [
         ":checkpoint_utils",
         "//fcp/protos:plan_py_pb2",
-        "@com_google_protobuf//:protobuf_python",
+        "@protobuf//:protobuf_python",
         "@pypi_absl_py//:pkg",
         "@pypi_numpy//:pkg",
         "@pypi_tensorflow//:pkg",
@@ -225,7 +225,7 @@ py_test(
     srcs_version = "PY3",
     deps = [
         ":tensor_utils",
-        "@com_google_protobuf//:protobuf_python",
+        "@protobuf//:protobuf_python",
         "@pypi_absl_py//:pkg",
         "@pypi_tensorflow//:pkg",
     ],

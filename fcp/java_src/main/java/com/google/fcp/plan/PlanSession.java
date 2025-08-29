@@ -13,12 +13,12 @@
 // limitations under the License.
 package com.google.fcp.plan;
 
-import com.google.fcp.tensorflow.AppFiles;
 import com.google.internal.federated.plan.OutputMetric;
 import com.google.internal.federated.plan.ServerPhase;
 import com.google.protobuf.ByteString;
 import java.util.Optional;
 import java.util.Set;
+import java.nio.file.Path;
 
 /**
  * Objects which implement this interface encapsulate the selection of a specific execution plan
@@ -43,7 +43,7 @@ public interface PlanSession {
    * @throws {@link IllegalStateException} if a phase session has already been created or a
    *     ServerPhase does not exist.
    */
-  PhaseSession createPhaseSession(Optional<ByteString> checkpoint, Optional<AppFiles> appFiles);
+  PhaseSession createPhaseSession(Optional<ByteString> checkpoint, Optional<Path> appFiles);
 
   /**
    * Retrieves the plan's server phase, which represents the plan for aggregating multiple client

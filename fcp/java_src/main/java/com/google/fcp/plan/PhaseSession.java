@@ -16,7 +16,7 @@ package com.google.fcp.plan;
 import com.google.protobuf.ByteString;
 import java.util.Map;
 import java.util.Optional;
-import org.tensorflow.framework.TensorProto;
+import fcp.aggregation.Tensor.TensorProto;
 
 /**
  * Describes an interface to the state of a population.

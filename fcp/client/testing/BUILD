@@ -31,10 +31,10 @@ cc_library(
         "//fcp/client:simple_task_environment",
         "//fcp/protos:federated_api_cc_proto",
         "//fcp/protos:plan_proto_cc",
-        "@com_google_absl//absl/container:flat_hash_map",
-        "@com_google_absl//absl/status",
-        "@com_google_absl//absl/status:statusor",
-        "@com_google_absl//absl/strings",
+        "@abseil-cpp//absl/container:flat_hash_map",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:statusor",
+        "@abseil-cpp//absl/strings",
     ],
 )
 
@@ -46,7 +46,7 @@ cc_test(
         ":utils",
         "//fcp/protos:plan_cc_proto",
         "//fcp/testing",
-        "@com_google_absl//absl/status:statusor",
+        "@abseil-cpp//absl/status:statusor",
         "@com_google_googletest//:gtest_main",
     ],
 )

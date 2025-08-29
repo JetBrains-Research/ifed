@@ -28,7 +28,7 @@ java_test(
         "//fcp/java_src/main/java/com/google/fcp/tensorflow:app_files",
         "//fcp/java_src/main/java/com/google/fcp/tensorflow:protos_all_java_proto",
         "//fcp/protos:plan_java_proto",
-        "@com_google_protobuf//java/core",
+        "@protobuf//java/core",
         "@maven//:com_google_guava_guava",
         "@maven//:com_google_truth_truth",
         "@maven//:junit_junit",
