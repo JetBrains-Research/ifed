@@ -1,0 +1,40 @@
+bazel_dep(name = "grpc", version = "1.74.1")
+bazel_dep(name = "googleapis", version = "0.0.0-20250826-a92cee39")
+bazel_dep(name = "protobuf", version = "32.0")
+bazel_dep(name = "oak", version = "")
+bazel_dep(name = "rules_jvm_external", version = "6.8")
+bazel_dep(name = "google_benchmark", version = "1.9.4")
+bazel_dep(name = "googletest", version = "1.17.0")
+bazel_dep(name = "abseil-cpp", version = "20250814.0")
+bazel_dep(name = "flatbuffers", version = "25.2.10")
+bazel_dep(name = "boringssl", version = "0.20250818.0")
+bazel_dep(name = "differential_privacy_common", repo_name = "com_google_differential_privacy")
+bazel_dep(name = "differential_privacy_cc", repo_name = "com_google_cc_differential_privacy")
+
+# Setup
+maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
+maven.install(
+    artifacts = [
+        "com.google.auto.value:auto-value:1.11.0",
+    ],
+    repositories = [
+        "https://repo1.maven.org/maven2",
+    ],
+)
+use_repo(maven, "maven")
+
+git_override(
+    module_name = "oak",
+    commit = "b718fd88b233a023dd8049971dc438d668327275",
+    remote = "https://github.com/project-oak/oak.git",
+)
+
+local_path_override(
+    module_name = "differential_privacy_common",
+    path = "3p/differential_privacy",
+)
+
+local_path_override(
+    module_name = "differential_privacy_cc",
+    path = "3p/differential_privacy/cc",
+)
