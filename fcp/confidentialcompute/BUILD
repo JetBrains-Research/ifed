@@ -61,6 +61,7 @@ cc_library(
 cc_test(
     name = "cose_test",
     srcs = ["cose_test.cc"],
+    copts = ["-Wno-deprecated-declarations"],
     deps = [
         ":cose",
         "//fcp/testing",
@@ -95,6 +96,7 @@ cc_library(
 cc_test(
     name = "crypto_test",
     srcs = ["crypto_test.cc"],
+    copts = ["-Wno-deprecated-declarations"],
     deps = [
         ":cose",
         ":crypto",

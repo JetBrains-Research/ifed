@@ -30,7 +30,7 @@ cc_library(
     hdrs = [
         "aes_secagg_server_protocol_impl.h",
     ],
-    copts = FCP_COPTS,
+    copts = FCP_COPTS + ["-Wno-deprecated-this-capture"],
     deps = [
         "//fcp/base",
         "//fcp/secagg/server:experiments_names",
