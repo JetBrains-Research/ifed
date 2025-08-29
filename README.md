@@ -9,7 +9,7 @@ Federated Compute platform, built from scratch
 ### Manage
 1. See dependency sources: `git remote -v`
 2. See dependency commit:  `git log --grep="git-subtree-split:" --pretty=fuller`
-3. Change the commit: `git subtree pull --prefix=3p/differential_privacy_cc differential_privacy <commit-hash> --squash`
+3. Change the commit: `git subtree pull --prefix=3p/<path> <upstream> <commit-hash> --squash`
 4. Remove dependency: `git remote remove old_upstream`
 5. Add dependency upstream:
 ```
