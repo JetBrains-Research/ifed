@@ -26,3 +26,7 @@ replay_pid*
 # Bazel
 bazel-*
 .eclipse/**
+
+# IDE
+.idea/
+.vscode/

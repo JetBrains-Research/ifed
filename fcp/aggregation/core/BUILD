@@ -24,6 +24,7 @@ package(
 
 # TODO(team): Create a "core" library that bundles all core libraries together.
 
+# todo: move to general place
 proto_library(
     name = "tensor_proto",
     srcs = ["tensor.proto"],
@@ -86,7 +87,7 @@ cc_library(
         "//fcp/base",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/types:span",
-        "@protobuf//:protobuf",
+        "@protobuf",
     ],
 )
 
@@ -171,7 +172,7 @@ cc_library(
         "@abseil-cpp//absl/types:span",
         "@com_google_cc_differential_privacy//algorithms:numerical-mechanisms",
         "@com_google_cc_differential_privacy//algorithms:partition-selection",
-        "@protobuf//:protobuf",
+        "@protobuf",
     ],
     alwayslink = 1,
 )
