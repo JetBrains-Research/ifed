@@ -63,7 +63,7 @@ proto_library(
     srcs = ["summary.proto"],
     deps = [
         ":data-proto",
-        "@com_google_protobuf//:any_proto",
+        "@protobuf//:any_proto",
     ],
 )
 

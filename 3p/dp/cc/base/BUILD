@@ -29,7 +29,7 @@ cc_library(
     hdrs = ["percentile.h"],
     deps = [
         "//proto:util-lib",
-        "@com_google_protobuf//:protobuf_lite",
+        "@protobuf//:protobuf_lite",
     ],
 )
 

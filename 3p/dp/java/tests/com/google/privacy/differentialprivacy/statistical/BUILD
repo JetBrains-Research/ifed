@@ -38,7 +38,7 @@ java_test(
         "//main/com/google/privacy/differentialprivacy/testing:reference_noise",
         "//main/com/google/privacy/differentialprivacy/testing:statistical_utils",
         "@com_google_differential_privacy//proto/testing:statistical_tests_java_proto",
-        "@com_google_protobuf//:protobuf_java",
+        "@protobuf//:protobuf_java",
         artifact(
             "com.google.guava:guava",
             repository_name = "differential_privacy_java_deps",
@@ -70,7 +70,7 @@ java_test(
         "//main/com/google/privacy/differentialprivacy/testing:reference_noise",
         "//main/com/google/privacy/differentialprivacy/testing:statistical_utils",
         "@com_google_differential_privacy//proto/testing:statistical_tests_java_proto",
-        "@com_google_protobuf//:protobuf_java",
+        "@protobuf//:protobuf_java",
         artifact(
             "com.google.guava:guava",
             repository_name = "differential_privacy_java_deps",
@@ -102,7 +102,7 @@ java_test(
         "//main/com/google/privacy/differentialprivacy/testing:reference_noise",
         "//main/com/google/privacy/differentialprivacy/testing:statistical_utils",
         "@com_google_differential_privacy//proto/testing:statistical_tests_java_proto",
-        "@com_google_protobuf//:protobuf_java",
+        "@protobuf//:protobuf_java",
         artifact(
             "com.google.guava:guava",
             repository_name = "differential_privacy_java_deps",
@@ -134,7 +134,7 @@ java_test(
         "//main/com/google/privacy/differentialprivacy/testing:reference_noise",
         "//main/com/google/privacy/differentialprivacy/testing:statistical_utils",
         "@com_google_differential_privacy//proto/testing:statistical_tests_java_proto",
-        "@com_google_protobuf//:protobuf_java",
+        "@protobuf//:protobuf_java",
         artifact(
             "com.google.guava:guava",
             repository_name = "differential_privacy_java_deps",
@@ -166,7 +166,7 @@ java_test(
         "//main/com/google/privacy/differentialprivacy/testing:reference_noise",
         "//main/com/google/privacy/differentialprivacy/testing:statistical_utils",
         "@com_google_differential_privacy//proto/testing:statistical_tests_java_proto",
-        "@com_google_protobuf//:protobuf_java",
+        "@protobuf//:protobuf_java",
         artifact(
             "com.google.guava:guava",
             repository_name = "differential_privacy_java_deps",
@@ -198,7 +198,7 @@ java_test(
         "//main/com/google/privacy/differentialprivacy/testing:reference_noise",
         "//main/com/google/privacy/differentialprivacy/testing:statistical_utils",
         "@com_google_differential_privacy//proto/testing:statistical_tests_java_proto",
-        "@com_google_protobuf//:protobuf_java",
+        "@protobuf//:protobuf_java",
         artifact(
             "com.google.guava:guava",
             repository_name = "differential_privacy_java_deps",
@@ -230,7 +230,7 @@ java_test(
         "//main/com/google/privacy/differentialprivacy/testing:reference_noise",
         "//main/com/google/privacy/differentialprivacy/testing:statistical_utils",
         "@com_google_differential_privacy//proto/testing:statistical_tests_java_proto",
-        "@com_google_protobuf//:protobuf_java",
+        "@protobuf//:protobuf_java",
         artifact(
             "com.google.guava:guava",
             repository_name = "differential_privacy_java_deps",
@@ -260,7 +260,7 @@ java_test(
         "//main/com/google/privacy/differentialprivacy",
         "//main/com/google/privacy/differentialprivacy/testing:statistical_utils",
         "@com_google_differential_privacy//proto/testing:statistical_tests_java_proto",
-        "@com_google_protobuf//:protobuf_java",
+        "@protobuf//:protobuf_java",
         artifact(
             "com.google.guava:guava",
             repository_name = "differential_privacy_java_deps",

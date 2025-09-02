@@ -1,4 +1,4 @@
-// Copyright 2024 Google LLC
+// Copyright 2023 Google LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -11,31 +11,31 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-package com.google.fcp.aggregation;
+//
+////////////////////////////////////////////////////////////////////////////////
 
-/** Exception thrown when interaction with aggregation fails. */
-public final class AggregationException extends Exception {
+package com.google.ondevicepersonalization.federatedcompute.shuffler.common;
 
-  // Equivalent to org.tensorflow.framework.Code.UNKNOWN
-  public static final int UNKNOWN = 2;
+public final class EngineException extends Exception {
+
   private final int errorCode;
 
-  public AggregationException(String message) {
+  public EngineException(String message) {
     super(message);
-    this.errorCode = UNKNOWN;
+    this.errorCode = 2; // org.tensorflow.framework.Code.UNKNOWN
   }
 
-  public AggregationException(String message, Throwable t) {
+  public EngineException(String message, Throwable t) {
     super(message, t);
-    this.errorCode = UNKNOWN;
+    this.errorCode = 2;
   }
 
-  public AggregationException(int errorCode, String message) {
+  public EngineException(int errorCode, String message) {
     super(message);
     this.errorCode = errorCode;
   }
 
-  public AggregationException(int errorCode, String message, Throwable t) {
+  public EngineException(int errorCode, String message, Throwable t) {
     super(message, t);
     this.errorCode = errorCode;
   }

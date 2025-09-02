@@ -23,5 +23,5 @@ load(":differential_privacy_deps.bzl", "differential_privacy_deps")
 differential_privacy_deps()
 
 # Protobuf transitive dependencies.
-load("@com_google_protobuf//:protobuf_deps.bzl", "protobuf_deps")
+load("@protobuf//:protobuf_deps.bzl", "protobuf_deps")
 protobuf_deps()

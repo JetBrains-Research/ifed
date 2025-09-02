@@ -32,12 +32,6 @@ java_library(
 )
 
 java_library(
-    name = "aggregation_exception",
-    srcs = ["AggregationException.java"],
-    deps = [],
-)
-
-java_library(
     name = "aggregation_session_factory",
     srcs = ["AggregationSessionFactory.java"],
     deps = [

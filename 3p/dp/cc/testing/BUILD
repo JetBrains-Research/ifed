@@ -116,7 +116,7 @@ cc_library(
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
         "@com_google_cc_differential_privacy//base:status_macros",
-        "@com_google_protobuf//:protobuf",
+        "@protobuf//:protobuf",
     ],
 )
 
@@ -131,7 +131,7 @@ cc_test(
         "//base/testing:proto_matchers",
         "@com_google_differential_privacy//proto/testing:statistical_tests_cc_proto",
         "@com_google_googletest//:gtest_main",
-        "@com_google_protobuf//:protobuf",
+        "@protobuf//:protobuf",
     ],
 )
 
