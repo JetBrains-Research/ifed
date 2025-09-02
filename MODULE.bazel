@@ -20,6 +20,7 @@ bazel_dep(name = "rules_java", version = "8.15.1")
 bazel_dep(name = "rules_jvm_external", version = "6.8")
 bazel_dep(name = "rules_proto", version = "7.1.0")
 bazel_dep(name = "rules_python", version = "1.6.0-rc0")
+bazel_dep(name = "rules_spring", version = "2.6.3")
 
 # Setup
 maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
@@ -55,6 +56,11 @@ maven.install(
         "com.google.auth:google-auth-library-oauth2-http:1.31.0",
         "com.google.protobuf:protobuf-java:4.29.3",
         "com.google.protobuf:protobuf-java-util:4.29.3",
+        "io.micrometer:micrometer-core:1.16.0-M2",
+        "org.springframework.boot:spring-boot-starter-actuator:4.0.0-M2",
+        "org.springframework.boot:spring-boot-loader:4.0.0-M2",
+        "io.micrometer:micrometer-registry-prometheus:1.16.0-M2",
+        "com.google.cloud:google-cloud-logging-logback:0.132.14-alpha",
     ],
     generate_compat_repositories = True,
     known_contributing_modules = [

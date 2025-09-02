@@ -171,7 +171,7 @@ public class TaskAssignmentCoreImpl implements TaskAssignmentCore {
                 .attemptId(0)
                 .assignmentId(assignmentId)
                 .build())
-        .filter(assignment -> assignment.getStatus() == Status.LOCAL_COMPLETED)
+        .filter(assignment -> assignment.status() == Status.LOCAL_COMPLETED)
         .map(
             assignment1 ->
                 blobManager.generateUploadGradientDescription(assignment1, compressionFormat))
@@ -239,8 +239,8 @@ public class TaskAssignmentCoreImpl implements TaskAssignmentCore {
 
   private UploadInstruction convertToUploadInstruction(BlobDescription blobDescription) {
     return UploadInstruction.newBuilder()
-        .setUploadLocation(blobDescription.getUrl())
-        .putAllExtraRequestHeaders(blobDescription.getHeaders())
+        .setUploadLocation(blobDescription.url())
+        .putAllExtraRequestHeaders(blobDescription.headers())
         // client side only supports gzip, always return gzip for now
         .setCompressionFormat(ResourceCompressionFormat.RESOURCE_COMPRESSION_FORMAT_GZIP)
         .build();

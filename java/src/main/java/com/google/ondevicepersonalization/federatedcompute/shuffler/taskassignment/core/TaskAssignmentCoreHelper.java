@@ -121,30 +121,30 @@ public class TaskAssignmentCoreHelper {
       CompressionFormat format) {
     EligibilityTaskInfo eligibilityTaskInfo =
         createEligibilityTaskInfo(
-            assignmentEntity.getIterationId(), iterationEntity.getIterationInfo().getTaskInfo());
+            assignmentEntity.iterationId(), iterationEntity.getIterationInfo().getTaskInfo());
     IterationId deviceCheckpointIterationId =
         IterationId.builder()
-            .populationName(assignmentEntity.getPopulationName())
-            .taskId(assignmentEntity.getTaskId())
-            .iterationId(assignmentEntity.getBaseOnResultId())
+            .populationName(assignmentEntity.populationName())
+            .taskId(assignmentEntity.taskId())
+            .iterationId(assignmentEntity.baseOnResultId())
             .build();
     AssignmentId assignmentId =
         AssignmentId.builder()
-            .populationName(assignmentEntity.getPopulationName())
-            .taskId(assignmentEntity.getTaskId())
-            .iterationId(assignmentEntity.getIterationId())
-            .attemptId(assignmentEntity.getAttemptId())
-            .assignmentId(assignmentEntity.getSessionId())
+            .populationName(assignmentEntity.populationName())
+            .taskId(assignmentEntity.taskId())
+            .iterationId(assignmentEntity.iterationId())
+            .attemptId(assignmentEntity.attemptId())
+            .assignmentId(assignmentEntity.sessionId())
             .build();
 
     TaskAssignment.Builder builder =
         TaskAssignment.newBuilder()
-            .setPopulationName(assignmentEntity.getPopulationName())
-            .setTaskId(String.valueOf(assignmentEntity.getTaskId()))
-            .setAggregationId(String.valueOf(assignmentEntity.getIterationId()))
-            .setAssignmentId(assignmentEntity.getSessionId())
+            .setPopulationName(assignmentEntity.populationName())
+            .setTaskId(String.valueOf(assignmentEntity.taskId()))
+            .setAggregationId(String.valueOf(assignmentEntity.iterationId()))
+            .setAssignmentId(assignmentEntity.sessionId())
             .setTaskName(
-                createTaskName(assignmentEntity.getPopulationName(), assignmentEntity.getTaskId()))
+                createTaskName(assignmentEntity.populationName(), assignmentEntity.taskId()))
             .setInitCheckpoint(
                 convert(
                     blobManager.generateDownloadCheckpointDescription(
@@ -167,20 +167,20 @@ public class TaskAssignmentCoreHelper {
     // client and server only support gzip format for now
     return format == CompressionFormat.GZIP
         ? Resource.newBuilder()
-            .setUri(blobDescription.getUrl())
+            .setUri(blobDescription.url())
             .setCompressionFormat(ResourceCompressionFormat.RESOURCE_COMPRESSION_FORMAT_GZIP)
             .build()
-        : Resource.newBuilder().setUri(blobDescription.getUrl()).build();
+        : Resource.newBuilder().setUri(blobDescription.url()).build();
   }
 
   private static String createAssignmentUri(AssignmentEntity entity) {
     return "/population/"
-        + entity.getPopulationName()
+        + entity.populationName()
         + "/task/"
-        + entity.getTaskId()
+        + entity.taskId()
         + "/aggregation/"
-        + entity.getIterationId()
+        + entity.iterationId()
         + "/task-assignment/"
-        + entity.getSessionId();
+        + entity.sessionId();
   }
 }
