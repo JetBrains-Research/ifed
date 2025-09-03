@@ -72,6 +72,7 @@ public class TaskAssignmentApplication {
    * @return A CommandLineRunner bean configured to print bean names
    */
   @Bean
+  @org.springframework.context.annotation.Profile("gcp")
   public CommandLineRunner commandLineRunner(ApplicationContext ctx) {
     return args -> {
       System.out.println("Let's inspect the beans provided by Spring Boot:");

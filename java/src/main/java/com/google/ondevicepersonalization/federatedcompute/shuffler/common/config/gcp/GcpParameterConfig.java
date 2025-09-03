@@ -21,6 +21,7 @@ import com.google.ondevicepersonalization.federatedcompute.shuffler.common.Compr
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -547,16 +548,20 @@ public class GcpParameterConfig {
 
   @Bean
   @Qualifier("modelCdnSigningKeyValue")
-  public String modelCdnSigningKeyValue(String modelCdnSigningKeyName) {
+  public String modelCdnSigningKeyValue(Optional<String> modelCdnSigningKeyName) {
+    if (!modelCdnSigningKeyName.isPresent()) {
+      return null;
+    }
+
     // Pull the key A/B directed by the key name.
     String paramKey = "MODEL_CDN_SIGNING_KEY_VALUE";
     String modelCdnSigningKeyValue = null;
-    if (!Strings.isNullOrEmpty(modelCdnSigningKeyName)) {
-      if (modelCdnSigningKeyName.endsWith("a")) {
+    if (!Strings.isNullOrEmpty(modelCdnSigningKeyName.get())) {
+      if (modelCdnSigningKeyName.get().endsWith("a")) {
         logger.info("Registering modelCdnSigningKeyValueA");
         modelCdnSigningKeyValue = googleCloudArgs.getModelCdnSigningKeyValueA();
         paramKey += "_A";
-      } else if (modelCdnSigningKeyName.endsWith("b")) {
+      } else if (modelCdnSigningKeyName.get().endsWith("b")) {
         logger.info("Registering modelCdnSigningKeyValueB");
         modelCdnSigningKeyValue = googleCloudArgs.getModelCdnSigningKeyValueB();
         paramKey += "_B";

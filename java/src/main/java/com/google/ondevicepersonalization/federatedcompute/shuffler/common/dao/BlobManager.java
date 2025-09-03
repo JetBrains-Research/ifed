@@ -26,7 +26,7 @@ public interface BlobManager {
   public BlobDescription generateUploadGradientDescription(
       AssignmentEntity assignment, CompressionFormat format);
 
-  /** Geneates the file locations where the Collector scans for device uploaded gradients. */
+  /** Generates the file locations where the Collector scans for device uploaded gradients. */
   public BlobDescription[] generateDownloadGradientDescriptions(IterationEntity iteration);
 
   /** Generates the file location where Aggregator uploads the aggregated gradient. */
