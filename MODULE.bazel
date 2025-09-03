@@ -21,6 +21,7 @@ bazel_dep(name = "rules_jvm_external", version = "6.8")
 bazel_dep(name = "rules_proto", version = "7.1.0")
 bazel_dep(name = "rules_python", version = "1.6.0-rc0")
 bazel_dep(name = "rules_spring", version = "2.6.3")
+bazel_dep(name = "rules_oci", version = "2.2.6")
 
 # Setup
 maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
@@ -92,6 +93,7 @@ local_path_override(
     path = "3p/dp/cc",
 )
 
+# todo: use refs to jb repo clones
 local_path_override(
     module_name = "libcppbor",
     path = "3p/libcppbor",
@@ -101,3 +103,14 @@ local_path_override(
     module_name = "protodatastore_cpp",
     path = "3p/protodatastore_cpp",
 )
+
+oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
+oci.pull(
+    name = "spanner_emulator_base",
+    image = "gcr.io/cloud-spanner-emulator/emulator:latest",
+    digest = "sha256:15030dbba87c4fba50265cc80e62278eb41925d24d3a54c30563eff06304bf58",
+    platforms = [
+        "linux/arm64",
+    ],
+)
+use_repo(oci, "spanner_emulator_base")

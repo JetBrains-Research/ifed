@@ -16,7 +16,17 @@ package(default_visibility = ["//visibility:public"])
 
 filegroup(
     name = "taskassignment_properties",
-    srcs = ["taskassignment.properties"],
+    srcs = [
+        "taskassignment.properties",
+        "taskassignment.test.properties",
+    ],
+)
+
+genrule(
+    name = "taskassignment_test_cmd",
+    srcs = ["taskassignment.test.properties"],
+    outs = ["jcommander.properties"],
+    cmd = "cp $(SRCS) $(@)",
 )
 
 filegroup(
@@ -48,4 +58,3 @@ filegroup(
     name = "logback_spring",
     srcs = ["logback-spring.xml"],
 )
-

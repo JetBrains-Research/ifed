@@ -32,7 +32,7 @@ public class DaoConfigurations {
   @Bean
   @Qualifier("taskDatabaseClient")
   DatabaseClient provideTaskDatabaseClient(
-      String projectId, String spannerInstance, String taskDatabaseName) {
+          String projectId, String spannerInstance, String taskDatabaseName) {
     SpannerOptions options = SpannerOptions.newBuilder().setProjectId(projectId).build();
     Spanner spanner = options.getService();
     DatabaseId db = DatabaseId.of(options.getProjectId(), spannerInstance, taskDatabaseName);

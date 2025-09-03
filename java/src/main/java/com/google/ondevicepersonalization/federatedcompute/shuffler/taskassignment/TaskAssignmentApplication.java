@@ -45,7 +45,9 @@ public class TaskAssignmentApplication {
    */
   public static void main(String[] args) {
     // Change the config name from "application.properties" to "taskassignment.properties".
-    System.setProperty(Constants.SPRING_CONFIG_NAME, "taskassignment");
+    //System.setProperty(Constants.SPRING_CONFIG_NAME, "taskassignment");
+    // ytodo: change on prod
+    System.setProperty(Constants.SPRING_CONFIG_NAME, "taskassignment.test");
 
     // Starts application.
     SpringApplication app = new SpringApplication(TaskAssignmentApplication.class);

@@ -47,6 +47,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
+@org.springframework.context.annotation.Profile("gcp")
 @ComponentScan({
   "com.google.ondevicepersonalization.federatedcompute.shuffler.common.dao",
   "com.google.ondevicepersonalization.federatedcompute.shuffler.common.security"

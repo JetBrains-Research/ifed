@@ -18,6 +18,7 @@ package com.google.ondevicepersonalization.federatedcompute.shuffler.common.conf
 
 import com.beust.jcommander.JCommander;
 import com.beust.jcommander.defaultprovider.EnvironmentVariableDefaultProvider;
+import com.beust.jcommander.defaultprovider.PropertyFileDefaultProvider;
 import com.google.cloud.secretmanager.v1.SecretManagerServiceClient;
 import com.google.ondevicepersonalization.federatedcompute.shuffler.common.Constants;
 import java.io.IOException;
@@ -34,10 +35,12 @@ public class Configurations {
   @Bean
   GoogleCloudArgs provideGoogleCloudArgs() {
     GoogleCloudArgs googleCloudArgs = new GoogleCloudArgs();
+    var provider = new PropertyFileDefaultProvider();
     JCommander command =
         JCommander.newBuilder()
             .addObject(googleCloudArgs)
-            .defaultProvider(new EnvironmentVariableDefaultProvider(Constants.FCP_OPTS, "--/"))
+            //.defaultProvider(new EnvironmentVariableDefaultProvider(Constants.FCP_OPTS, "--/"))
+            .defaultProvider(provider)
             .build();
     command.parse();
     return googleCloudArgs;
@@ -75,7 +78,8 @@ public class Configurations {
   }
 
   @Bean
+  @org.springframework.context.annotation.Profile("gcp")
   SecretManagerServiceClient provideSecretManagerServiceClient() throws IOException {
-    return SecretManagerServiceClient.create();
-  }
+      return SecretManagerServiceClient.create();
+    }
 }

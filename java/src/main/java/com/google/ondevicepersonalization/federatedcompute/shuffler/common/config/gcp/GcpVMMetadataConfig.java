@@ -36,7 +36,8 @@ public class GcpVMMetadataConfig {
 
   @Bean
   @Qualifier("projectId")
-  public String projectId(
+  @org.springframework.context.annotation.Profile("gcp")
+  public String projectIdGcp(
       GoogleCloudArgs googleCloudArgs, GcpVMMetadataServiceClient gcpVMMetadataServiceClient)
       throws IOException {
     String gcpProjectId = googleCloudArgs.getProjectId();
@@ -45,6 +46,13 @@ public class GcpVMMetadataConfig {
     }
     logger.info("Registering gcpProjectId parameter as: " + gcpProjectId);
     return gcpProjectId;
+  }
+
+  @Bean(name = "projectId")
+  @Qualifier("projectId")
+  @org.springframework.context.annotation.Profile("local")
+  public String projectIdLocal(GoogleCloudArgs googleCloudArgs) throws IOException {
+    return googleCloudArgs.getProjectId();
   }
 
   @Bean

@@ -23,7 +23,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 
-@Configuration
+/*@Configuration
 @EnableAutoConfiguration
 @ComponentScan({"com.google.ondevicepersonalization.federatedcompute.shuffler.common.security"})
 public class AuthenticationFilterRegistrationBean {
@@ -39,7 +39,7 @@ public class AuthenticationFilterRegistrationBean {
     // Enable in create task assignment and report result. Springboot only allows wildcard in the
     // end of a path matching pattern.
     registrationBean.setUrlPatterns(
-        /* urlPatterns= */ Collections.singletonList("/taskassignment/v1/population/*"));
+        Collections.singletonList("/taskassignment/v1/population/*"));
     return registrationBean;
   }
-}
+}*/

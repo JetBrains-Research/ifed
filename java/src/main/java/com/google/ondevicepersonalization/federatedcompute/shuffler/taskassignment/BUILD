@@ -21,14 +21,18 @@ springboot(
     name = "task_assignment_application",
     boot_app_class = "com.google.ondevicepersonalization.federatedcompute.shuffler.taskassignment.TaskAssignmentApplication",
     # use the spring boot 3 launcher
-    boot_launcher_class = 'org.springframework.boot.loader.launch.JarLauncher',
+    boot_launcher_class = "org.springframework.boot.loader.launch.JarLauncher",
     java_library = ":task_assignment",
 )
 
 java_library(
     name = "task_assignment",
     srcs = ["TaskAssignmentApplication.java"],
-    resources = ["//java/src/main/resources:taskassignment_properties", "//java/src/main/resources:logback_spring"],
+    resources = [
+        "//java/src/main/resources:logback_spring",
+        "//java/src/main/resources:taskassignment_properties",
+        "//java/src/main/resources:taskassignment_test_cmd",
+    ],
     deps = [
         "//java/src/main/java/com/google/ondevicepersonalization/federatedcompute/shuffler/common:constants",
         "//java/src/main/java/com/google/ondevicepersonalization/federatedcompute/shuffler/common:guid_unique_id_generator",
@@ -47,9 +51,9 @@ java_library(
         "//java/src/main/java/com/google/ondevicepersonalization/federatedcompute/shuffler/common/security:key_attestation_config",
         "//java/src/main/java/com/google/ondevicepersonalization/federatedcompute/shuffler/taskassignment/controllers:task_assignment_controller",
         "//java/src/main/java/com/google/ondevicepersonalization/federatedcompute/shuffler/taskassignment/core:task_assignment_core_impl",
+        "@maven//:com_google_cloud_google_cloud_logging_logback",
         "@maven//:com_google_cloud_google_cloud_spanner",
         "@maven//:com_google_cloud_google_cloud_storage",
-        "@maven//:com_google_cloud_google_cloud_logging_logback",
         "@maven//:io_micrometer_micrometer_registry_prometheus",
         "@maven//:org_springframework_boot_spring_boot",
         "@maven//:org_springframework_boot_spring_boot_autoconfigure",

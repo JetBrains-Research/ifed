@@ -15,12 +15,27 @@
 -->
 
 <configuration>
+    <!-- Default console appender for all profiles -->
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder class="ch.qos.logback.classic.encoder.PatternLayoutEncoder">
+            <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <!-- Use console logging by default -->
+    <root level="INFO">
+        <appender-ref ref="STDOUT" />
+    </root>
+
+    <!-- When running with Spring profile 'gcp', also send logs to Cloud Logging -->
     <springProfile name="gcp">
         <appender name="CLOUD" class="com.google.cloud.logging.logback.LoggingAppender">
             <flushLevel>WARN</flushLevel>
             <redirectToStdout>true</redirectToStdout>
         </appender>
-        <root level="info">
+        <logger name="org.springframework" level="INFO" />
+        <root level="INFO">
+            <appender-ref ref="STDOUT" />
             <appender-ref ref="CLOUD" />
         </root>
     </springProfile>

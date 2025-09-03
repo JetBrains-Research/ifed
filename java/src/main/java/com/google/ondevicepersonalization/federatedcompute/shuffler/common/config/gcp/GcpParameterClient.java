@@ -26,19 +26,27 @@ import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
+
+public interface GcpParameterClient {
+  public Optional<String> getParameter(String param);
+}
 
 /** Parameter client implementation for getting runtime parameters from GCP secret manager */
 @Component
-public final class GcpParameterClient {
+@org.springframework.context.annotation.Profile("gcp")
+final class GcpParameterClientGcp implements GcpParameterClient {
 
-  private static final Logger logger = LoggerFactory.getLogger(GcpParameterClient.class);
+  private static final Logger logger = LoggerFactory.getLogger(GcpParameterClientGcp.class);
   private static final String DEFAULT_PARAM_PREFIX = "fc";
 
   private final SecretManagerServiceClient secretManagerServiceClient;
   private final String projectId;
   private final String environment;
 
-  public GcpParameterClient(
+  public GcpParameterClientGcp(
       SecretManagerServiceClient secretManagerServiceClient, String projectId, String env) {
     this.secretManagerServiceClient = secretManagerServiceClient;
     this.projectId = projectId;
@@ -66,5 +74,32 @@ public final class GcpParameterClient {
     }
 
     return Optional.of(response.getPayload().getData().toStringUtf8());
+  }
+}
+
+@Component
+@org.springframework.context.annotation.Profile("local")
+final class GcpParameterClientLocal implements GcpParameterClient {
+  public Optional<String> getParameter(String param) {
+    return Optional.empty();
+  }
+}
+
+@Configuration
+class GcpParameterClientConfig {
+  @Bean(name = "gcpParameterClient")
+  @Profile("gcp")
+  GcpParameterClient gcpParameterClientGcp(
+          SecretManagerServiceClient secretManagerServiceClient,
+          String projectId,
+          String env
+  ) {
+    return new GcpParameterClientGcp(secretManagerServiceClient, projectId, env);
+  }
+
+  @Bean(name = "gcpParameterClient")
+  @Profile("local")
+  GcpParameterClient gcpParameterClientLocal() {
+    return new GcpParameterClientLocal();
   }
 }
