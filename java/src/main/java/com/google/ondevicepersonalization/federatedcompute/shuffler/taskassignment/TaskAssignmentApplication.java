@@ -63,25 +63,4 @@ public class TaskAssignmentApplication {
   InstantSource provideTimeSource() {
     return InstantSource.system();
   }
-
-  /**
-   * Creates a CommandLineRunner bean that prints a list of all beans provided by the Spring Boot
-   * application context. This bean executes after the application has started.
-   *
-   * @param ctx The Spring application context, providing access to beans
-   * @return A CommandLineRunner bean configured to print bean names
-   */
-  @Bean
-  @org.springframework.context.annotation.Profile("gcp")
-  public CommandLineRunner commandLineRunner(ApplicationContext ctx) {
-    return args -> {
-      System.out.println("Let's inspect the beans provided by Spring Boot:");
-
-      String[] beanNames = ctx.getBeanDefinitionNames();
-      Arrays.sort(beanNames);
-      for (String beanName : beanNames) {
-        System.out.println(beanName);
-      }
-    };
-  }
 }

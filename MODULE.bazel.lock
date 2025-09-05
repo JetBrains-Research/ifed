@@ -1858,7 +1858,7 @@
     "@@rules_oci+//oci:extensions.bzl%oci": {
       "general": {
         "bzlTransitiveDigest": "B6Av/zLwmTeec8gW9xdDBJLi8Cez0PapDRNbezgelZI=",
-        "usagesDigest": "iR5z9GANM3685SAieINU7scWqOYcS9BiFPizZtedlh4=",
+        "usagesDigest": "Dekx0llZ6kH33FnxdJtmr+mt3eKtCPoGhcRjt0c1EVA=",
         "recordedFileInputs": {},
         "recordedDirentsInputs": {},
         "envVariables": {},
@@ -1876,6 +1876,19 @@
               "bazel_tags": []
             }
           },
+          "spanner_emulator_base_linux_amd64": {
+            "repoRuleId": "@@rules_oci+//oci/private:pull.bzl%oci_pull",
+            "attributes": {
+              "www_authenticate_challenges": {},
+              "scheme": "https",
+              "registry": "gcr.io",
+              "repository": "cloud-spanner-emulator/emulator",
+              "identifier": "sha256:15030dbba87c4fba50265cc80e62278eb41925d24d3a54c30563eff06304bf58",
+              "platform": "linux/amd64",
+              "target_name": "spanner_emulator_base_linux_amd64",
+              "bazel_tags": []
+            }
+          },
           "spanner_emulator_base": {
             "repoRuleId": "@@rules_oci+//oci/private:pull.bzl%oci_alias",
             "attributes": {
@@ -1886,7 +1899,8 @@
               "repository": "cloud-spanner-emulator/emulator",
               "identifier": "sha256:15030dbba87c4fba50265cc80e62278eb41925d24d3a54c30563eff06304bf58",
               "platforms": {
-                "@@platforms//cpu:arm64": "@spanner_emulator_base_linux_arm64"
+                "@@platforms//cpu:arm64": "@spanner_emulator_base_linux_arm64",
+                "@@platforms//cpu:x86_64": "@spanner_emulator_base_linux_amd64"
               },
               "bzlmod_repository": "spanner_emulator_base",
               "reproducible": true
@@ -2038,7 +2052,8 @@
         "moduleExtensionMetadata": {
           "explicitRootModuleDirectDeps": [
             "spanner_emulator_base",
-            "spanner_emulator_base_linux_arm64"
+            "spanner_emulator_base_linux_arm64",
+            "spanner_emulator_base_linux_amd64"
           ],
           "explicitRootModuleDirectDevDeps": [],
           "useAllRepos": "NO",

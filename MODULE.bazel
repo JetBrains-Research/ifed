@@ -18,10 +18,11 @@ bazel_dep(name = "protodatastore_cpp", repo_name = "protodatastore_cpp")
 bazel_dep(name = "re2", version = "2025-08-12")
 bazel_dep(name = "rules_java", version = "8.15.1")
 bazel_dep(name = "rules_jvm_external", version = "6.8")
+bazel_dep(name = "rules_oci", version = "2.2.6")
 bazel_dep(name = "rules_proto", version = "7.1.0")
 bazel_dep(name = "rules_python", version = "1.6.0-rc0")
 bazel_dep(name = "rules_spring", version = "2.6.3")
-bazel_dep(name = "rules_oci", version = "2.2.6")
+bazel_dep(name = "rules_kotlin", version = "2.1.4")
 
 # Setup
 maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
@@ -30,38 +31,41 @@ maven.install(
         "co.nstant.in:cbor:0.9",
         "com.beust:jcommander:1.82",
         "com.google.api.grpc:proto-google-cloud-secretmanager-v1:2.73.0",
-        "com.google.auto.value:auto-value:1.11.0",
+        "com.google.api.grpc:proto-google-common-protos:2.51.0",
+        "com.google.auth:google-auth-library-oauth2-http:1.31.0",
         "com.google.auto.value:auto-value-annotations:1.11.0",
+        "com.google.auto.value:auto-value:1.11.0",
+        "com.google.cloud:google-cloud-logging-logback:0.132.14-alpha",
         "com.google.cloud:google-cloud-secretmanager:2.73.0",
         "com.google.cloud:google-cloud-spanner:6.99.0",
+        "com.google.cloud:google-cloud-storage:2.56.0",
         "com.google.code.findbugs:jsr305:3.0.2",
         "com.google.code.gson:gson:2.11.0",
         "com.google.errorprone:error_prone_annotations:2.38.0",
         "com.google.guava:guava:33.4.8-jre",
+        "com.google.protobuf:protobuf-java-util:4.29.3",
+        "com.google.protobuf:protobuf-java:4.29.3",
         "com.google.truth:truth:1.4.2",
+        "io.micrometer:micrometer-core:1.16.0-M2",
+        "io.micrometer:micrometer-registry-prometheus:1.16.0-M2",
+        "jakarta.servlet:jakarta.servlet-api:6.1.0",
         "junit:junit:4.13.2",
         "org.apache.httpcomponents.client5:httpclient5:5.5",
+        "org.immutables:value-annotations:2.11.3",
+        "org.immutables:value:2.11.3",
         "org.mockito:mockito-core:5.19.0",
         "org.projectlombok:lombok:1.18.38",
         "org.slf4j:slf4j-api:2.0.17",
         "org.springframework:spring-beans:7.0.0-M8",
         "org.springframework:spring-context:7.0.0-M8",
-        "com.google.cloud:google-cloud-storage:2.56.0",
         "org.springframework:spring-webmvc:7.0.0-M8",
-        "jakarta.servlet:jakarta.servlet-api:6.1.0",
         "org.springframework.boot:spring-boot-autoconfigure:4.0.0-M2",
-        "org.springframework.boot:spring-boot-starter-web:4.0.0-M2",
-        "org.immutables:value:2.11.3",
-        "org.immutables:value-annotations:2.11.3",
-        "com.google.api.grpc:proto-google-common-protos:2.51.0",
-        "com.google.auth:google-auth-library-oauth2-http:1.31.0",
-        "com.google.protobuf:protobuf-java:4.29.3",
-        "com.google.protobuf:protobuf-java-util:4.29.3",
-        "io.micrometer:micrometer-core:1.16.0-M2",
-        "org.springframework.boot:spring-boot-starter-actuator:4.0.0-M2",
         "org.springframework.boot:spring-boot-loader:4.0.0-M2",
-        "io.micrometer:micrometer-registry-prometheus:1.16.0-M2",
-        "com.google.cloud:google-cloud-logging-logback:0.132.14-alpha",
+        "org.springframework.boot:spring-boot-starter-actuator:4.0.0-M2",
+        "org.springframework.boot:spring-boot-starter-web:4.0.0-M2",
+        "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2",
+        "org.jspecify:jspecify:1.0.0",
+        "javax.servlet:servlet-api:2.5",
     ],
     generate_compat_repositories = True,
     known_contributing_modules = [
@@ -75,7 +79,11 @@ maven.install(
         "https://repo1.maven.org/maven2",
     ],
 )
-use_repo(maven, "co_nstant_in_cbor", "maven")
+use_repo(
+    maven,
+    "co_nstant_in_cbor",
+    "maven",
+)
 
 git_override(
     module_name = "oak",
@@ -107,10 +115,11 @@ local_path_override(
 oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
 oci.pull(
     name = "spanner_emulator_base",
-    image = "gcr.io/cloud-spanner-emulator/emulator:latest",
     digest = "sha256:15030dbba87c4fba50265cc80e62278eb41925d24d3a54c30563eff06304bf58",
+    image = "gcr.io/cloud-spanner-emulator/emulator:latest",
     platforms = [
         "linux/arm64",
+        "linux/amd64",
     ],
 )
-use_repo(oci, "spanner_emulator_base")
+use_repo(oci, "spanner_emulator_base", "spanner_emulator_base_linux_amd64", "spanner_emulator_base_linux_arm64")

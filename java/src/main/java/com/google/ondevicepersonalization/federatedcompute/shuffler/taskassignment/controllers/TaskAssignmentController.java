@@ -16,6 +16,7 @@
 
 package com.google.ondevicepersonalization.federatedcompute.shuffler.taskassignment.controllers;
 
+import com.google.internal.federatedcompute.v1.NoEligibilityEvalConfigured;
 import com.google.ondevicepersonalization.federatedcompute.proto.CreateTaskAssignmentRequest;
 import com.google.ondevicepersonalization.federatedcompute.proto.CreateTaskAssignmentResponse;
 import com.google.ondevicepersonalization.federatedcompute.proto.ReportResultRequest;
@@ -25,6 +26,7 @@ import com.google.ondevicepersonalization.federatedcompute.shuffler.common.loggi
 import com.google.ondevicepersonalization.federatedcompute.shuffler.taskassignment.core.TaskAssignmentCore;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import org.jspecify.annotations.NonNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -36,6 +38,11 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import com.google.internal.federatedcompute.v1.EligibilityEvalTaskRequest;
+import com.google.internal.federatedcompute.v1.EligibilityEvalTaskResponse;
+import com.google.internal.federatedcompute.v1.ForwardingInfo;
+
+import java.util.UUID;
 
 /** The task assignment controller. */
 @RestController
@@ -53,6 +60,27 @@ public class TaskAssignmentController {
   public TaskAssignmentController(TaskAssignmentCore taskAssignment, MeterRegistry meterRegistry) {
     this.taskAssignment = taskAssignment;
     this.meterRegistry = meterRegistry;
+  }
+
+  @PostMapping("v1/test/{populationName}:request")
+  public ResponseEntity<@NonNull String> createEligibilityEvalTask(
+          @PathVariable String populationName, @RequestBody String request) {
+    return ResponseEntity.status(HttpStatus.CREATED).body("Hello World!" + request);
+  }
+
+  @ResponseProto(EligibilityEvalTaskResponse.class)
+  @PostMapping("v1/eligibilityevaltasks/{populationName}:request")
+  public ResponseEntity<@NonNull EligibilityEvalTaskResponse> createEligibilityEvalTask(
+          @PathVariable String populationName, @RequestBody EligibilityEvalTaskRequest request) {
+    UUID session_id = UUID.randomUUID();
+    var forward = ForwardingInfo.newBuilder().setTargetUriPrefix("http://localhost:8083").build();
+    var response = EligibilityEvalTaskResponse.newBuilder()
+            .setSessionId(session_id.toString())
+            .setTaskAssignmentForwardingInfo(forward)
+            .setNoEligibilityEvalConfigured(NoEligibilityEvalConfigured.newBuilder().getDefaultInstanceForType())
+            .build();
+
+    return ResponseEntity.status(HttpStatus.CREATED).body(response);
   }
 
   @ResponseProto(CreateTaskAssignmentResponse.class)

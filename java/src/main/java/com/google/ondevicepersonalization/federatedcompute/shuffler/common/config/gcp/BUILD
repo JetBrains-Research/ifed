@@ -43,17 +43,26 @@ java_library(
 
 java_library(
     name = "configurations",
-    srcs = ["Configurations.java"],
+    srcs = [
+        "Configurations.java",
+        "GzipDecompressFilter.java",
+    ],
     deps = [
-        "google_cloud_args",
         "encryption_args",
+        "google_cloud_args",
         "security_args",
         "//java/src/main/java/com/google/ondevicepersonalization/federatedcompute/shuffler/common:constants",
         "@maven//:com_beust_jcommander",
         "@maven//:com_google_cloud_google_cloud_secretmanager",
+        "@maven//:jakarta_servlet_jakarta_servlet_api",
+        "@maven//:javax_servlet_servlet_api",
         "@maven//:org_apache_httpcomponents_client5_httpclient5",
         "@maven//:org_springframework_spring_beans",
         "@maven//:org_springframework_spring_context",
+        "@maven//:org_springframework_spring_web",
+        "@maven//:org_springframework_boot_spring_boot",
+        "@maven//:org_springframework_boot_spring_boot_autoconfigure",
+        "@maven//:org_springframework_boot_spring_boot_starter_web",
     ],
 )
 

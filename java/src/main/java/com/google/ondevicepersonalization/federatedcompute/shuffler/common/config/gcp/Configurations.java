@@ -17,6 +17,7 @@
 package com.google.ondevicepersonalization.federatedcompute.shuffler.common.config.gcp;
 
 import com.beust.jcommander.JCommander;
+import com.google.ondevicepersonalization.federatedcompute.shuffler.common.config.gcp.GzipDecompressFilter;
 import com.beust.jcommander.defaultprovider.EnvironmentVariableDefaultProvider;
 import com.beust.jcommander.defaultprovider.PropertyFileDefaultProvider;
 import com.google.cloud.secretmanager.v1.SecretManagerServiceClient;
@@ -27,6 +28,8 @@ import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.web.filter.CommonsRequestLoggingFilter;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 
 /** Configuration for parameters */
 @Configuration
@@ -81,5 +84,31 @@ public class Configurations {
   @org.springframework.context.annotation.Profile("gcp")
   SecretManagerServiceClient provideSecretManagerServiceClient() throws IOException {
       return SecretManagerServiceClient.create();
-    }
+  }
+
+  @Bean
+  CommonsRequestLoggingFilter requestLoggingFilter() {
+    CommonsRequestLoggingFilter f = new CommonsRequestLoggingFilter();
+    f.setIncludeQueryString(true);
+    f.setIncludeHeaders(true); // careful with sensitive data
+    f.setIncludeClientInfo(true);
+    f.setIncludePayload(true);
+    f.setMaxPayloadLength(10_000);
+    f.setAfterMessagePrefix("REQUEST DATA : ");
+    // If your version exposes it, toggle detailed logging:
+    // f.setEnableLoggingRequestDetails(true);
+    return f;
+  }
+
+  @Bean
+  public FilterRegistrationBean<GzipDecompressFilter> gzipFilter() {
+    FilterRegistrationBean<GzipDecompressFilter> registrationBean = new FilterRegistrationBean<>();
+    registrationBean.setFilter(new GzipDecompressFilter());
+    registrationBean.setName("gzipDecompressFilter");
+    registrationBean.addUrlPatterns("/*");
+    registrationBean.setDispatcherTypes(jakarta.servlet.DispatcherType.REQUEST, jakarta.servlet.DispatcherType.ASYNC);
+    registrationBean.setOrder(1);
+    registrationBean.setMatchAfter(false);
+    return registrationBean;
+  }
 }
