@@ -16,11 +16,12 @@
 
 package com.google.ondevicepersonalization.federatedcompute.shuffler.taskassignment.core;
 
+import com.google.internal.federatedcompute.v1.ForwardingInfo;
 import com.google.internal.federatedcompute.v1.Resource;
 import com.google.internal.federatedcompute.v1.ResourceCompressionFormat;
 import com.google.ondevicepersonalization.federatedcompute.proto.EligibilityPolicyEvalSpec;
 import com.google.ondevicepersonalization.federatedcompute.proto.EligibilityTaskInfo;
-import com.google.ondevicepersonalization.federatedcompute.proto.TaskAssignment;
+import com.google.internal.federatedcompute.v1.TaskAssignment;
 import com.google.ondevicepersonalization.federatedcompute.proto.TaskInfo;
 import com.google.ondevicepersonalization.federatedcompute.shuffler.common.CompressionUtils.CompressionFormat;
 import com.google.ondevicepersonalization.federatedcompute.shuffler.common.RandomGenerator;
@@ -119,9 +120,9 @@ public class TaskAssignmentCoreHelper {
       IterationEntity iterationEntity,
       AssignmentEntity assignmentEntity,
       CompressionFormat format) {
-    EligibilityTaskInfo eligibilityTaskInfo =
+    /*EligibilityTaskInfo eligibilityTaskInfo =
         createEligibilityTaskInfo(
-            assignmentEntity.iterationId(), iterationEntity.getIterationInfo().getTaskInfo());
+            assignmentEntity.iterationId(), iterationEntity.getIterationInfo().getTaskInfo());*/
     IterationId deviceCheckpointIterationId =
         IterationId.builder()
             .populationName(assignmentEntity.populationName())
@@ -137,14 +138,18 @@ public class TaskAssignmentCoreHelper {
             .assignmentId(assignmentEntity.sessionId())
             .build();
 
+    // todo: tmp, use real when aggregator is ready
+    var forward = ForwardingInfo.newBuilder().setTargetUriPrefix("http://localhost:8083").build();
     TaskAssignment.Builder builder =
         TaskAssignment.newBuilder()
-            .setPopulationName(assignmentEntity.populationName())
-            .setTaskId(String.valueOf(assignmentEntity.taskId()))
+            .setAggregationDataForwardingInfo(forward)
+            //.setPopulationName(assignmentEntity.populationName())
+            //.setTaskId(String.valueOf(assignmentEntity.taskId()))
             .setAggregationId(String.valueOf(assignmentEntity.iterationId()))
-            .setAssignmentId(assignmentEntity.sessionId())
+            //.setAssignmentId(assignmentEntity.sessionId())
             .setTaskName(
                 createTaskName(assignmentEntity.populationName(), assignmentEntity.taskId()))
+            .setSessionId(assignmentEntity.sessionId())
             .setInitCheckpoint(
                 convert(
                     blobManager.generateDownloadCheckpointDescription(
@@ -152,9 +157,9 @@ public class TaskAssignmentCoreHelper {
                     format))
             .setPlan(
                 convert(
-                    blobManager.generateDownloadDevicePlanDescription(assignmentEntity), format))
-            .setSelfUri(createAssignmentUri(assignmentEntity))
-            .setEligibilityTaskInfo(eligibilityTaskInfo);
+                    blobManager.generateDownloadDevicePlanDescription(assignmentEntity), format));
+            //.setSelfUri(createAssignmentUri(assignmentEntity))
+            //.setEligibilityTaskInfo(eligibilityTaskInfo);
 
     return Optional.of(builder.build());
   }

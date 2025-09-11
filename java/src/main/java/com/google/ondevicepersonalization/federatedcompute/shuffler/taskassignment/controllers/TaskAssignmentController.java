@@ -16,14 +16,15 @@
 
 package com.google.ondevicepersonalization.federatedcompute.shuffler.taskassignment.controllers;
 
-import com.google.internal.federatedcompute.v1.NoEligibilityEvalConfigured;
-import com.google.ondevicepersonalization.federatedcompute.proto.CreateTaskAssignmentRequest;
-import com.google.ondevicepersonalization.federatedcompute.proto.CreateTaskAssignmentResponse;
+import com.google.internal.federated.plan.PopulationEligibilitySpec;
+import com.google.internal.federatedcompute.v1.*;
+import com.google.longrunning.Operation;
 import com.google.ondevicepersonalization.federatedcompute.proto.ReportResultRequest;
 import com.google.ondevicepersonalization.federatedcompute.proto.ReportResultResponse;
 import com.google.ondevicepersonalization.federatedcompute.shuffler.common.CompressionUtils.CompressionFormat;
 import com.google.ondevicepersonalization.federatedcompute.shuffler.common.logging.ResponseProto;
 import com.google.ondevicepersonalization.federatedcompute.shuffler.taskassignment.core.TaskAssignmentCore;
+import com.google.protobuf.Any;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import org.jspecify.annotations.NonNull;
@@ -38,9 +39,6 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
-import com.google.internal.federatedcompute.v1.EligibilityEvalTaskRequest;
-import com.google.internal.federatedcompute.v1.EligibilityEvalTaskResponse;
-import com.google.internal.federatedcompute.v1.ForwardingInfo;
 
 import java.util.UUID;
 
@@ -72,44 +70,64 @@ public class TaskAssignmentController {
   @PostMapping("v1/eligibilityevaltasks/{populationName}:request")
   public ResponseEntity<@NonNull EligibilityEvalTaskResponse> createEligibilityEvalTask(
           @PathVariable String populationName, @RequestBody EligibilityEvalTaskRequest request) {
+    // todo: build better eligibility with policies
+    // todo: configure prefix on agent: /taskassignment and make apigw route w/o prefix
     UUID session_id = UUID.randomUUID();
     var forward = ForwardingInfo.newBuilder().setTargetUriPrefix("http://localhost:8083").build();
+    var spec = PopulationEligibilitySpec.newBuilder()
+            // .setEligibilityPolicies() // todo: not needed for now
+            .addTaskInfo(PopulationEligibilitySpec.TaskInfo.newBuilder()
+                    .setTaskName("yuraaka-test-task")
+                    .setTaskAssignmentMode(PopulationEligibilitySpec.TaskInfo.TaskAssignmentMode.TASK_ASSIGNMENT_MODE_MULTIPLE)
+                    .build())
+            .build();
     var response = EligibilityEvalTaskResponse.newBuilder()
             .setSessionId(session_id.toString())
             .setTaskAssignmentForwardingInfo(forward)
-            .setNoEligibilityEvalConfigured(NoEligibilityEvalConfigured.newBuilder().getDefaultInstanceForType())
+            .setEligibilityEvalTask(EligibilityEvalTask.newBuilder()
+                    .setPopulationEligibilitySpec(Resource.newBuilder()
+                            .setInlineResource(Resource.InlineResource.newBuilder()
+                                    .setData(spec.toByteString())
+                                    .build())
+                            .build())
+                    .build())
             .build();
 
     return ResponseEntity.status(HttpStatus.CREATED).body(response);
   }
 
-  @ResponseProto(CreateTaskAssignmentResponse.class)
-  @PostMapping("/taskassignment/v1/population/{populationName}:create-task-assignment")
-  public ResponseEntity<CreateTaskAssignmentResponse> createTaskAssignment(
-      @PathVariable String populationName, @RequestBody CreateTaskAssignmentRequest request) {
-
+  @ResponseProto(PerformMultipleTaskAssignmentsRequest.class)
+  @PostMapping("/v1/populations/{population}/taskassignments/{session}:performmultiple")
+  public ResponseEntity<@NonNull PerformMultipleTaskAssignmentsResponse> createMultipleTaskAssignments(
+          @PathVariable String population,
+          @PathVariable String session,
+          @RequestBody PerformMultipleTaskAssignmentsRequest request
+  ) {
     final Timer.Sample sample = Timer.start();
     // All clients versions support uploading gzip gradient, and gzip is the only
     // compression format supported by server, hard code it to gzip for now
-    CreateTaskAssignmentResponse response =
-        taskAssignment.createTaskAssignment(
-            populationName,
+    // todo: support more the one task assignment
+    var ta = taskAssignment.createTaskAssignment(
+            population,
             request.getClientVersion().getVersionCode(),
             "",
             CompressionFormat.GZIP);
-    if (response.hasRejectionInfo()) {
+
+    var response = PerformMultipleTaskAssignmentsResponse.newBuilder();
+    if (ta.isEmpty()) {
       sample.stop(
-          buildTimerWithPopulationAndResult(
-              meterRegistry,
-              CREATE_TASK_ASSIGNMENT_TIMER_NAME,
-              populationName,
-              response.getRejectionInfo().getReason().getValueDescriptor().getName()));
-      return ResponseEntity.status(HttpStatus.OK).body(response);
+              buildTimerWithPopulationAndResult(
+                      meterRegistry,
+                      CREATE_TASK_ASSIGNMENT_TIMER_NAME,
+                      population,
+                      "no task assignment for population"));
+      return ResponseEntity.status(HttpStatus.OK).body(response.build());
     } else {
+      response.addTaskAssignments(ta.get());
       sample.stop(
-          buildTimerWithPopulationAndResult(
-              meterRegistry, CREATE_TASK_ASSIGNMENT_TIMER_NAME, populationName, RESULT_CREATED));
-      return ResponseEntity.status(HttpStatus.CREATED).body(response);
+              buildTimerWithPopulationAndResult(
+                      meterRegistry, CREATE_TASK_ASSIGNMENT_TIMER_NAME, population, RESULT_CREATED));
+      return ResponseEntity.status(HttpStatus.CREATED).body(response.build());
     }
   }
 

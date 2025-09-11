@@ -33,7 +33,10 @@ public class DaoConfigurations {
   @Qualifier("taskDatabaseClient")
   DatabaseClient provideTaskDatabaseClient(
           String projectId, String spannerInstance, String taskDatabaseName) {
-    SpannerOptions options = SpannerOptions.newBuilder().setProjectId(projectId).build();
+    SpannerOptions options = SpannerOptions.newBuilder()
+            .setProjectId(projectId)
+            .setEmulatorHost("localhost:9010")  // todo: move to config
+            .build();
     Spanner spanner = options.getService();
     DatabaseId db = DatabaseId.of(options.getProjectId(), spannerInstance, taskDatabaseName);
     DatabaseClient dbClient = spanner.getDatabaseClient(db);

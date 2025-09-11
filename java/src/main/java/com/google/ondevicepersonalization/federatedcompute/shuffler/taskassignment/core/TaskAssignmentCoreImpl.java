@@ -18,12 +18,8 @@ package com.google.ondevicepersonalization.federatedcompute.shuffler.taskassignm
 
 import static com.google.ondevicepersonalization.federatedcompute.shuffler.common.dao.CheckInResult.ITERATION_NOT_ACTIVE;
 
-import com.google.internal.federatedcompute.v1.RejectionInfo;
-import com.google.internal.federatedcompute.v1.RejectionReason;
-import com.google.internal.federatedcompute.v1.ResourceCompressionFormat;
-import com.google.internal.federatedcompute.v1.RetryWindow;
-import com.google.ondevicepersonalization.federatedcompute.proto.CreateTaskAssignmentResponse;
-import com.google.ondevicepersonalization.federatedcompute.proto.TaskAssignment;
+import com.google.internal.federatedcompute.v1.*;
+import com.google.internal.federatedcompute.v1.TaskAssignment;
 import com.google.ondevicepersonalization.federatedcompute.proto.UploadInstruction;
 import com.google.ondevicepersonalization.federatedcompute.shuffler.common.CompressionUtils.CompressionFormat;
 import com.google.ondevicepersonalization.federatedcompute.shuffler.common.UniqueIdGenerator;
@@ -68,7 +64,7 @@ public class TaskAssignmentCoreImpl implements TaskAssignmentCore {
     this.taskAssignmentCoreHelper = taskAssignmentCoreHelper;
   }
 
-  public CreateTaskAssignmentResponse createTaskAssignment(
+  public Optional<TaskAssignment> createTaskAssignment(
       String populationName, String clientVersion, String correlationId, CompressionFormat format) {
     // Check which tasks with the given population name are available for check in
     Map<IterationEntity, CheckInResult> activeIterations =
@@ -81,7 +77,7 @@ public class TaskAssignmentCoreImpl implements TaskAssignmentCore {
                 .min(Long::compare)
                 .orElse(ITERATION_NOT_ACTIVE.code()));
     if (checkInResult != CheckInResult.SUCCESS) {
-      return createTaskAssignmentResponseWithRejectionInfo(checkInResult);
+      return Optional.empty();
     }
     // Handle traffic selection for iterations with possible check in success.
     List<IterationEntity> openIterations =
@@ -92,33 +88,21 @@ public class TaskAssignmentCoreImpl implements TaskAssignmentCore {
     Optional<IterationEntity> selectIterationEntity =
         taskAssignmentCoreHelper.selectIterationEntity(openIterations);
 
-    if (selectIterationEntity.isEmpty()) {
       // The SUCCESS entries contains only tasks with zero weight
       // Consider tasks with zero weight to be NOT_ACTIVE for now.
-      return createTaskAssignmentResponseWithRejectionInfo(ITERATION_NOT_ACTIVE);
-    }
-
-    Optional<TaskAssignment> ta =
-        assignmentDao
-            .createAssignment(selectIterationEntity.get(), correlationId, idGenerator.generate())
-            .flatMap(
-                assignmentEntity ->
-                    taskAssignmentCoreHelper.createTaskAssignment(
-                        selectIterationEntity.get(), assignmentEntity, format));
-
-    if (ta.isPresent()) {
-      return CreateTaskAssignmentResponse.newBuilder().setTaskAssignment(ta.get()).build();
-    } else {
-      throw new IllegalStateException("Failed to create task assignment");
-    }
+      return selectIterationEntity.flatMap(iterationEntity -> assignmentDao
+              .createAssignment(iterationEntity, correlationId, idGenerator.generate())
+              .flatMap(assignmentEntity ->
+                      taskAssignmentCoreHelper.createTaskAssignment(
+                              iterationEntity, assignmentEntity, format)));
   }
 
-  private CreateTaskAssignmentResponse createTaskAssignmentResponseWithRejectionInfo(
+  private StartTaskAssignmentResponse createTaskAssignmentResponseWithRejectionInfo(
       CheckInResult checkInResult) {
-    CreateTaskAssignmentResponse.Builder builder = CreateTaskAssignmentResponse.newBuilder();
+    StartTaskAssignmentResponse.Builder builder = StartTaskAssignmentResponse.newBuilder();
     logger.info("CreateTaskAssignment rejection due to check in result {}", checkInResult);
     switch (checkInResult) {
-      case ITERATION_FULL ->
+      case ITERATION_FULL, ITERATION_NOT_OPEN ->
           builder.setRejectionInfo(
               RejectionInfo.newBuilder()
                   .setReason(RejectionReason.Enum.NO_TASK_AVAILABLE)
@@ -126,15 +110,7 @@ public class TaskAssignmentCoreImpl implements TaskAssignmentCore {
                       RetryWindow.newBuilder()
                           .setDelayMin(Duration.newBuilder().setSeconds(60))
                           .setDelayMax(Duration.newBuilder().setSeconds(300))));
-      case ITERATION_NOT_OPEN ->
-          builder.setRejectionInfo(
-              RejectionInfo.newBuilder()
-                  .setReason(RejectionReason.Enum.NO_TASK_AVAILABLE)
-                  .setRetryWindow(
-                      RetryWindow.newBuilder()
-                          .setDelayMin(Duration.newBuilder().setSeconds(60))
-                          .setDelayMax(Duration.newBuilder().setSeconds(300))));
-      case CLIENT_VERSION_MISMATCH ->
+        case CLIENT_VERSION_MISMATCH ->
           builder.setRejectionInfo(
               RejectionInfo.newBuilder()
                   .setReason(RejectionReason.Enum.CLIENT_VERSION_MISMATCH)

@@ -16,6 +16,8 @@
 
 package com.google.ondevicepersonalization.federatedcompute.shuffler.taskassignment.core;
 
+import com.google.internal.federatedcompute.v1.StartTaskAssignmentResponse;
+import com.google.internal.federatedcompute.v1.TaskAssignment;
 import com.google.ondevicepersonalization.federatedcompute.proto.CreateTaskAssignmentResponse;
 import com.google.ondevicepersonalization.federatedcompute.proto.UploadInstruction;
 import com.google.ondevicepersonalization.federatedcompute.shuffler.common.CompressionUtils.CompressionFormat;
@@ -23,7 +25,7 @@ import java.util.Optional;
 
 /** The task assignment service core. */
 public interface TaskAssignmentCore {
-  public CreateTaskAssignmentResponse createTaskAssignment(
+  public Optional<TaskAssignment> createTaskAssignment(
       String populationName, String clientVersion, String correlationId, CompressionFormat format);
 
   // Get result upload instruction.
