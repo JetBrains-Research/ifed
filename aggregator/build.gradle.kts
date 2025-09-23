@@ -5,15 +5,19 @@ plugins {
 
     // Apply the Application plugin to add support for building an executable JVM application.
     application
+    alias(libs.plugins.kotlinPluginSerialization)
 }
 
 dependencies {
-    // Project "app" depends on project "utils". (Project paths are separated with ":", so ":utils" refers to the top-level "utils" project.)
-    // implementation(project(":utils"))
+    // Ktor server dependencies
+    implementation(libs.bundles.ktorServer)
+    implementation(libs.bundles.kotlinxEcosystem)
+
+    // SLF4J provider: use Logback Classic
+    implementation(libs.logbackClassic)
 }
 
 application {
     // Define the Fully Qualified Name for the application main class
-    // (Note that Kotlin compiles `App.kt` to a class with FQN `com.example.app.AppKt`.)
     mainClass = "org.jetbrains.aggregator.AppKt"
 }
