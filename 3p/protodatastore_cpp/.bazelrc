@@ -1,3 +1,0 @@
-build --cxxopt=-std=c++20
-build --per_file_copt=+^//@-Werror
-build --output_filter='^//((?!(external):).)*$'
