@@ -1,3 +1,5 @@
+import com.google.protobuf.gradle.id
+
 plugins {
     // Apply the shared build logic from a convention plugin.
     // The shared code is located in `buildSrc/src/main/kotlin/kotlin-jvm.gradle.kts`.
@@ -6,15 +8,28 @@ plugins {
     // Apply the Application plugin to add support for building an executable JVM application.
     application
     alias(libs.plugins.kotlinPluginSerialization)
+    alias(libs.plugins.protobuf)
 }
 
 dependencies {
     // Ktor server dependencies
     implementation(libs.bundles.ktorServer)
     implementation(libs.bundles.kotlinxEcosystem)
-
-    // SLF4J provider: use Logback Classic
     implementation(libs.logbackClassic)
+    implementation(libs.protobuf)
+}
+
+protobuf {
+    protoc {
+        artifact = "com.google.protobuf:protoc:${libs.versions.protobuf.get()}"
+    }
+    generateProtoTasks {
+        all().forEach { task ->
+            task.plugins {
+                id("kotlin")
+            }
+        }
+    }
 }
 
 application {

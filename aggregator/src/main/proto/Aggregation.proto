@@ -1,0 +1,9 @@
+syntax = "proto3";
+
+package org.jetbrains.aggregator.api;
+
+option java_multiple_files = true;
+
+message Aggregation {
+  string request_id = 1;
+}

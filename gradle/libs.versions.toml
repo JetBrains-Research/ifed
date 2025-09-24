@@ -3,13 +3,15 @@
 # https://docs.gradle.org/current/userguide/platforms.html#sub::toml-dependencies-format
 
 [versions]
-kotlin = "2.2.10"
+kotlin = "2.2.20"
 kotlinxDatetime = "0.6.2"
 kotlinxSerializationJSON = "1.8.1"
 kotlinxCoroutines = "1.10.2"
 ktor = "3.0.1"
 kotlinx-slf4j = "1.7.3"
 logback = "1.5.13"
+protobuf = "4.32.1"
+protobufPlugin = "0.9.5"
 
 [libraries]
 kotlinGradlePlugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
@@ -22,6 +24,7 @@ ktorContentNegotiation = { module = "io.ktor:ktor-server-content-negotiation-jvm
 ktorSerializationKotlinxJson = { module = "io.ktor:ktor-serialization-kotlinx-json-jvm", version.ref = "ktor" }
 kotlinx-coroutines-slf4j = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-slf4j", version.ref = "kotlinx-slf4j" }
 logbackClassic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+protobuf = { module = "com.google.protobuf:protobuf-kotlin", version.ref = "protobuf"}
 
 
 # Libraries can be bundled together for easier import
@@ -31,3 +34,4 @@ ktorServer = ["ktorServerCore", "ktorServerNetty", "ktorContentNegotiation", "kt
 
 [plugins]
 kotlinPluginSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+protobuf = {id = "com.google.protobuf", version.ref = "protobufPlugin"}

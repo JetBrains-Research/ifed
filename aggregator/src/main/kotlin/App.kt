@@ -10,8 +10,21 @@ import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import org.jetbrains.aggregator.api.Aggregation
+
+/* TODO
+- define in- and out-messages
+  - see in odp
+- write pubsub client
+- make pubsub emulator
+- make a tool, that send message to emulator and prints output message
+ */
 
 fun main() {
+    val message = Aggregation.newBuilder()
+        .setRequestId("123")
+        .build()
+
     val port = System.getenv("PORT")?.toIntOrNull() ?: 8080
     embeddedServer(Netty, port = port) {
         install(ContentNegotiation) {
