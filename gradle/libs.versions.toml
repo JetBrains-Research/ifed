@@ -8,10 +8,12 @@ kotlinxDatetime = "0.6.2"
 kotlinxSerializationJSON = "1.8.1"
 kotlinxCoroutines = "1.10.2"
 ktor = "3.0.1"
-kotlinx-slf4j = "1.7.3"
 logback = "1.5.13"
 protobuf = "4.32.1"
 protobufPlugin = "0.9.5"
+gcloudPubSub = "1.141.5"
+grpcKotlin = "1.5.0"
+shadowJar = "9.2.2"
 
 [libraries]
 kotlinGradlePlugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
@@ -22,16 +24,18 @@ ktorServerCore = { module = "io.ktor:ktor-server-core-jvm", version.ref = "ktor"
 ktorServerNetty = { module = "io.ktor:ktor-server-netty-jvm", version.ref = "ktor" }
 ktorContentNegotiation = { module = "io.ktor:ktor-server-content-negotiation-jvm", version.ref = "ktor" }
 ktorSerializationKotlinxJson = { module = "io.ktor:ktor-serialization-kotlinx-json-jvm", version.ref = "ktor" }
-kotlinx-coroutines-slf4j = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-slf4j", version.ref = "kotlinx-slf4j" }
 logbackClassic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 protobuf = { module = "com.google.protobuf:protobuf-kotlin", version.ref = "protobuf"}
-
+gcloudPubSub = { module = "com.google.cloud:google-cloud-pubsub", version.ref = "gcloudPubSub" }
+grpcKotlinStub = {module = "io.grpc:grpc-kotlin-stub", version.ref = "grpcKotlin" }
 
 # Libraries can be bundled together for easier import
 [bundles]
 kotlinxEcosystem = ["kotlinxDatetime", "kotlinxSerialization", "kotlinxCoroutines"]
 ktorServer = ["ktorServerCore", "ktorServerNetty", "ktorContentNegotiation", "ktorSerializationKotlinxJson"]
+protobuf = ["protobuf", "grpcKotlinStub"]
 
 [plugins]
 kotlinPluginSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
-protobuf = {id = "com.google.protobuf", version.ref = "protobufPlugin"}
+protobuf = { id = "com.google.protobuf", version.ref = "protobufPlugin" }
+shadowJar = { id = "com.gradleup.shadow", version.ref = "shadowJar" }

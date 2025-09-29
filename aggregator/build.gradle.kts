@@ -9,6 +9,7 @@ plugins {
     application
     alias(libs.plugins.kotlinPluginSerialization)
     alias(libs.plugins.protobuf)
+    alias(libs.plugins.shadowJar)
 }
 
 dependencies {
@@ -16,23 +17,42 @@ dependencies {
     implementation(libs.bundles.ktorServer)
     implementation(libs.bundles.kotlinxEcosystem)
     implementation(libs.logbackClassic)
-    implementation(libs.protobuf)
+    implementation(libs.bundles.protobuf)
+    implementation(libs.gcloudPubSub)
+    //implementation(platform("com.google.cloud:libraries-bom:26.68.0"))
+    implementation(project(":common"))
+    implementation(project(":common"))
 }
 
 protobuf {
     protoc {
         artifact = "com.google.protobuf:protoc:${libs.versions.protobuf.get()}"
     }
+    plugins {
+        id("grpckt") {
+            artifact = "io.grpc:protoc-gen-grpc-kotlin:${libs.versions.grpcKotlin.get()}:jdk8@jar"
+        }
+    }
     generateProtoTasks {
         all().forEach { task ->
             task.plugins {
+                id("grpckt")
+            }
+            task.builtins {
                 id("kotlin")
             }
         }
     }
 }
 
+val main = "org.jetbrains.ifed.aggregator.MainKt"
 application {
-    // Define the Fully Qualified Name for the application main class
-    mainClass = "org.jetbrains.aggregator.AppKt"
+    mainClass.set(main)
+}
+
+tasks.shadowJar {
+    archiveClassifier.set("all")
+    manifest {
+        attributes(mapOf("Main-Class" to main))
+    }
 }

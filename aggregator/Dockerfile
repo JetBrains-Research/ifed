@@ -1,0 +1,11 @@
+FROM eclipse-temurin:17-jdk-jammy AS build
+WORKDIR /workspace
+COPY . .
+RUN ./gradlew --no-daemon :aggregator:clean shadowJar
+
+FROM eclipse-temurin:17-jre-jammy AS runtime
+RUN useradd -ms /bin/bash appuser
+USER appuser
+WORKDIR /app
+COPY --from=build /workspace/aggregator/build/libs/*-all.jar /app/app.jar
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

@@ -1,9 +1,42 @@
 syntax = "proto3";
-
 package org.jetbrains.aggregator.api;
-
 option java_multiple_files = true;
 
-message Aggregation {
+message AggregationRequest {
   string request_id = 1;
+  Location plan = 2;
+  LocationGroup checkpoints = 3;
+  Location aggregatedCheckpoint = 4;
+}
+
+message AggregationNotification {
+  string request_id = 1;
+
+  oneof result {
+    AggregationSuccess success = 10;
+    AggregationError error = 11;
+  }
+}
+
+message LocationRoot {
+  oneof root_type {
+    string gcs_bucket = 2;
+    string local_directory = 3;
+  }
+}
+
+message Location {
+  string target = 1;
+  LocationRoot root = 2;
+}
+
+message LocationGroup {
+  LocationRoot root = 1;
+  string group_prefix = 2;
+  repeated string targets = 3;
+}
+
+message AggregationSuccess {}
+message AggregationError {
+  string reason = 1;
 }

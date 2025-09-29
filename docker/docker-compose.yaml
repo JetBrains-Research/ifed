@@ -1,0 +1,46 @@
+networks:
+  local:
+    driver: bridge
+
+services:
+  pubsub-broker:
+    networks:
+      - local
+    build:
+      context: pubsub/broker
+      dockerfile: Dockerfile
+    env_file:
+      - pubsub/broker/config.dev.env
+    ports:
+      - "60000-60099:60000-60099"
+    healthcheck:
+      test: [ "CMD", "curl", "-fsS", "http://localhost:60000" ]
+      interval: 5s
+      timeout: 1s
+      retries: 5
+  aggregator:
+    networks:
+      - local
+    build:
+      context: ..
+      dockerfile: aggregator/Dockerfile
+    env_file:
+      - ../aggregator/config.dev.env
+    ports:
+      - "60200-60299:60200-60299"
+    depends_on:
+      pubsub-broker:
+        condition: service_healthy # todo: wait for init
+
+  pubsub-init:
+    networks:
+      - local
+    build:
+      context: ..
+      dockerfile: docker/pubsub/init/Dockerfile
+    env_file:
+      - ../aggregator/config.dev.env
+    depends_on:
+      pubsub-broker:
+        condition: service_healthy # todo: wait for init
+

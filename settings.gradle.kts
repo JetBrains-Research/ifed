@@ -22,3 +22,5 @@ plugins {
 include(":aggregator")
 
 rootProject.name = "ifed"
+include("docker:pubsub:init")
+include("common")
