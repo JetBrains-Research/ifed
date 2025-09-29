@@ -2,15 +2,11 @@ plugins {
     kotlin("jvm")
 }
 
-group = "org.jetbrains"
-version = "unspecified"
-
 repositories {
     mavenCentral()
 }
 
 dependencies {
-    testImplementation(kotlin("test"))
 }
 
 kotlin {

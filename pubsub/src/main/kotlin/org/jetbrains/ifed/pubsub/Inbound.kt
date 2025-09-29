@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.aggregator
+package org.jetbrains.ifed.pubsub
 
 data class Inbound<T>(
     val msg: T,

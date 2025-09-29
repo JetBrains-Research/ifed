@@ -13,15 +13,18 @@ plugins {
 }
 
 dependencies {
-    // Ktor server dependencies
     implementation(libs.bundles.ktorServer)
     implementation(libs.bundles.kotlinxEcosystem)
     implementation(libs.logbackClassic)
     implementation(libs.bundles.protobuf)
     implementation(libs.gcloudPubSub)
-    //implementation(platform("com.google.cloud:libraries-bom:26.68.0"))
     implementation(project(":common"))
-    implementation(project(":common"))
+    implementation(project(":pubsub"))
+    implementation(project(":pubsub:gcp"))
+
+    testImplementation("org.junit.jupiter:junit-jupiter:5.11.3")
+    testImplementation("org.testcontainers:testcontainers:1.20.3")
+    testImplementation("org.testcontainers:junit-jupiter:1.20.3")
 }
 
 protobuf {
@@ -55,4 +58,9 @@ tasks.shadowJar {
     manifest {
         attributes(mapOf("Main-Class" to main))
     }
+}
+
+tasks.test {
+    systemProperty("projectDir", project.projectDir.absolutePath)
+    useJUnitPlatform()
 }

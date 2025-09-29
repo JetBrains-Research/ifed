@@ -1,35 +1,23 @@
-# ifed
+# IFED Services 
 
-Sample HTTP server using Ktor with optional Google Cloud Pub/Sub integration.
+This is a platform for federated computations.
 
-This project uses [Gradle](https://gradle.org/).
-To build and run the application, use the Gradle tool window or run it directly from the terminal:
-
+## Development
+### Build
 - Build and run: `./gradlew :aggregator:run`
 - Build only: `./gradlew build`
 - Checks: `./gradlew check`
 - Clean: `./gradlew clean`
 
-Server defaults:
-- Binds to port 8080 by default. You can change it via `PORT` env var.
-- Endpoints:
-  - `GET /` -> plain text greeting
-  - `GET /ping` -> JSON `{ "ok": true }`
-  - `GET /time` -> JSON with current ISO time
+### Conventions
+- All the topics MUST start with `TOPIC_<service_name>` prefix. It allows to create them uniformly in docker compose.
+- All subscription names MUST be created on top of the topic name: `TOPIC_<service_name>_sub`
+- All the services MUST have environment configuration in form of the files `config.{env-type}.env`, where `env-type` is
+one of the following: `dev`, `test`, `prod`.
+- Dockerfiles are placed inside a project folder.
+- Always expose a range of ports in docker compose for each service. Every service has 
+its own port range. For details see `docker-compose.yml`.
 
-Examples:
-- `curl http://localhost:8080/`
-- `curl http://localhost:8080/ping`
-- `curl http://localhost:8080/time`
-
-Notes:
-- This project uses a version catalog (see `gradle/libs.versions.toml`) to declare and version dependencies.
-- Shared build logic lives in a convention plugin under `buildSrc`.
-
-Pub/Sub (optional):
-- Set environment variables to enable on startup:
-  - GCP_PROJECT or PUBSUB_PROJECT_ID
-  - PUBSUB_TOPIC_ID (to publish)
-  - PUBSUB_SUBSCRIPTION_ID (to subscribe)
-  - PUBSUB_EMULATOR_HOST (if using the local emulator)
-- On startup, if variables are present, the app will start a subscriber and publish a sample AggregationRequest to the topic.
+## Local testing
+1. Go to docker folder: `cd docker`
+2. Run: `docker-compose up`

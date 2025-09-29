@@ -1,5 +1,4 @@
 plugins {
-    // id("buildsrc.convention.kotlin-jvm")
     application
     kotlin("jvm")
     alias(libs.plugins.shadowJar)
@@ -20,7 +19,7 @@ kotlin {
     jvmToolchain(17)
 }
 
-val main = "org.jetbrains.ifed.docker.pubsub.init.MainKt"
+val main = "org.jetbrains.ifed.pubsub.gcp.init.MainKt"
 application {
     mainClass.set(main)
 }

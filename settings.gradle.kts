@@ -19,8 +19,9 @@ plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "0.8.0"
 }
 
-include(":aggregator")
-
 rootProject.name = "ifed"
-include("docker:pubsub:init")
+include(":aggregator")
 include("common")
+include("pubsub")
+include("pubsub:gcp")
+include("pubsub:gcp:init")

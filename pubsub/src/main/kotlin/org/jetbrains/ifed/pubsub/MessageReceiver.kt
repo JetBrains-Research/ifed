@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.aggregator
+package org.jetbrains.ifed.pubsub
 
 import kotlinx.coroutines.flow.Flow
 
