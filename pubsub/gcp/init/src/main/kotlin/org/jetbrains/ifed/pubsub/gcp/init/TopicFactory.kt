@@ -11,7 +11,7 @@ class TopicFactory(val context: PubSubContext) : AutoCloseable {
     }
 
     private val settings = TopicAdminSettings.newBuilder()
-        .setTransportChannelProvider(context.channelProvider)
+        .setTransportChannelProvider(context.emulatorChannel.createProvider())
         .setCredentialsProvider(context.credentialsProvider)
         .build()
 
@@ -19,9 +19,8 @@ class TopicFactory(val context: PubSubContext) : AutoCloseable {
 
     fun create(topicId: String): Topic {
         val topicName = TopicName.of(context.projectId, topicId)
-        log.info("Creating topic {}", topicName)
         val topic = admin.createTopic(topicName)
-        log.info("Done.")
+        log.info("Topic {} is created", topicName)
         return topic
     }
 

@@ -13,6 +13,7 @@ dependencies {
     implementation(libs.logbackClassic)
     implementation(libs.gcloudPubSub)
     implementation(project(":common"))
+    implementation(project(":pubsub:gcp"))
 }
 
 kotlin {

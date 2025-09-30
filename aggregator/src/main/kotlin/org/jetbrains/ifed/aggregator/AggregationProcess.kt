@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.aggregator.api.AggregationRequest
 import org.jetbrains.aggregator.api.AggregationStatus
 import org.jetbrains.aggregator.api.AggregationSuccess
+import org.jetbrains.org.jetbrains.ifed.pubsub.gcp.GcpEmulatorChannel
 import org.jetbrains.org.jetbrains.ifed.pubsub.gcp.GcpReceiver
 import org.jetbrains.org.jetbrains.ifed.pubsub.gcp.GcpSender
 import org.slf4j.LoggerFactory
@@ -21,8 +22,9 @@ class AggregationProcess(ctx: AggregationContext) : AutoCloseable {
     private val statusTopicName = TopicName.of(ctx.projectId, ctx.statusTopicId)
     private val requestSubscriptionName = SubscriptionName.of(ctx.projectId, ctx.requestSubscriptionId)
     private val parser: Parser<AggregationRequest> = AggregationRequest.parser()
-    private val requestStream = GcpReceiver(requestSubscriptionName, ctx.userAgent, parser, ctx.emulatorHost)
-    private val statusStream = GcpSender<AggregationStatus>(statusTopicName, ctx.userAgent, ctx.emulatorHost)
+    private val emulatorChannel = ctx.emulatorHost?.let { GcpEmulatorChannel(it) }
+    private val requestStream = GcpReceiver(requestSubscriptionName, ctx.userAgent, parser, emulatorChannel)
+    private val statusStream = GcpSender<AggregationStatus>(statusTopicName, ctx.userAgent, emulatorChannel)
 
     suspend fun run() = requestStream.flow()
         .buffer()
@@ -51,10 +53,8 @@ class AggregationProcess(ctx: AggregationContext) : AutoCloseable {
         }
 
     override fun close() {
-        try {
-            requestStream.close()
-        } catch (_: Exception) {
-        }
-        // MessageSender is not AutoCloseable; nothing to close
+        requestStream.close()
+        statusStream.close()
+        emulatorChannel?.close()
     }
 }

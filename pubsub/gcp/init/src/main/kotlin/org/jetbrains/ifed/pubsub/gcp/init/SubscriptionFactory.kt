@@ -14,7 +14,7 @@ class SubscriptionFactory(val context: PubSubContext) : AutoCloseable {
     }
 
     val settings: SubscriptionAdminSettings = SubscriptionAdminSettings.newBuilder()
-        .setTransportChannelProvider(context.channelProvider)
+        .setTransportChannelProvider(context.emulatorChannel.createProvider())
         .setCredentialsProvider(context.credentialsProvider)
         .build()
 
@@ -23,7 +23,6 @@ class SubscriptionFactory(val context: PubSubContext) : AutoCloseable {
     fun create(topicId: String, subscriptionId: String): Subscription {
         val topicName = TopicName.of(context.projectId, topicId)
         val subscriptionName = SubscriptionName.of(context.projectId, subscriptionId)
-        log.info("Creating subscription {}", subscriptionName)
         val sub = admin.createSubscription(
             subscriptionName,
             topicName,
@@ -31,7 +30,7 @@ class SubscriptionFactory(val context: PubSubContext) : AutoCloseable {
             0
         )
 
-        log.info("Done.")
+        log.info("Subscription {} is created", subscriptionName)
         return sub
     }
 

@@ -2,9 +2,7 @@ package org.jetbrains.org.jetbrains.ifed.pubsub.gcp
 
 import com.google.api.gax.core.InstantiatingExecutorProvider
 import com.google.api.gax.core.NoCredentialsProvider
-import com.google.api.gax.grpc.GrpcTransportChannel
 import com.google.api.gax.rpc.FixedHeaderProvider
-import com.google.api.gax.rpc.FixedTransportChannelProvider
 import com.google.cloud.pubsub.v1.AckReplyConsumer
 import com.google.cloud.pubsub.v1.MessageReceiver
 import com.google.cloud.pubsub.v1.Subscriber
@@ -12,8 +10,6 @@ import com.google.protobuf.MessageLite
 import com.google.protobuf.Parser
 import com.google.pubsub.v1.PubsubMessage
 import com.google.pubsub.v1.SubscriptionName
-import io.grpc.ManagedChannel
-import io.grpc.ManagedChannelBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.awaitClose
@@ -28,7 +24,7 @@ class GcpReceiver<T : MessageLite>(
     private val subscriptionName: SubscriptionName,
     userAgent: String,
     private val parser: Parser<T>,
-    private val emulatorHost: String?,
+    private val emulatorChannel: GcpEmulatorChannel?,
     concurrency: Int = 2
 ) : org.jetbrains.ifed.pubsub.MessageReceiver<T>, AutoCloseable {
     companion object {
@@ -36,7 +32,6 @@ class GcpReceiver<T : MessageLite>(
     }
 
     private val headers = mapOf("user-agent" to userAgent)
-    private var channel: ManagedChannel? = null
     private var subscriber: Subscriber? = null
     private val executorProvider = InstantiatingExecutorProvider.newBuilder()
         .setExecutorThreadCount(concurrency)
@@ -79,31 +74,14 @@ class GcpReceiver<T : MessageLite>(
         } catch (t: Throwable) {
             log.error("Error stopping subscriber for {}", subscriptionName, t)
         }
-
-        try {
-            channel?.shutdown()
-            val terminated = channel?.awaitTermination(5, TimeUnit.SECONDS)
-            if (!terminated!!) {
-                log.warn("Channel did not terminate within timeout")
-            }
-        } catch (err: Throwable) {
-            log.error("Error while closing channel", err)
-        }
     }
 
     private fun createSubscriber(receiver: MessageReceiver): Subscriber {
         val builder = Subscriber.newBuilder(subscriptionName.toString(), receiver)
-        if (emulatorHost != null) {
-            log.info("Using emulator host for subscriber: {}", emulatorHost)
-            channel = ManagedChannelBuilder.forTarget(emulatorHost)
-                .usePlaintext()
-                .build()
-
-            val channelProvider = FixedTransportChannelProvider.create(GrpcTransportChannel.create(channel))
-            val credentialsProvider = NoCredentialsProvider.create()
-            builder.setEndpoint(emulatorHost)
-            builder.setChannelProvider(channelProvider)
-            builder.setCredentialsProvider(credentialsProvider)
+        emulatorChannel?.let {
+            builder.setChannelProvider(it.createProvider())
+            builder.setCredentialsProvider(NoCredentialsProvider.create())
+            builder.setEndpoint(it.endpoint)
         }
 
         return builder
