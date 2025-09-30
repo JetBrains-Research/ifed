@@ -25,6 +25,7 @@ dependencies {
     // todo: move to common place
     testImplementation(platform("org.junit:junit-bom:5.11.3"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.3")
+    testImplementation(project(":pubsub:gcp:init"))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.3")
     testImplementation("org.testcontainers:testcontainers:1.21.3")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

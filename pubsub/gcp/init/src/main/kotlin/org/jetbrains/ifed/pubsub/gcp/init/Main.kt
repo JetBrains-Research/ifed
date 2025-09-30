@@ -3,7 +3,6 @@ package org.jetbrains.ifed.pubsub.gcp.init
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.map
-import kotlin.use
 import requireEnv
 
 fun parseTopics(): Flow<String> =
@@ -27,5 +26,11 @@ suspend fun main() {
     )
 
     TopicFactory(context).use { factory -> parseTopics().collect { factory.create(it) } }
-    SubscriptionFactory(context).use { factory -> parseSubscriptions().collect { factory.create(it) } }
+    SubscriptionFactory(context).use { factory ->
+        parseSubscriptions().collect { subscriptionId ->
+            // name magic: for convenience, we assume that subscription name is topic name + "-sub"
+            val topicId = subscriptionId.removeSuffix("-sub")
+            factory.create(topicId, subscriptionId)
+        }
+    }
 }

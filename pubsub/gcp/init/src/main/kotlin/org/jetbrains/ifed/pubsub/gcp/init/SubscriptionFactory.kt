@@ -20,8 +20,7 @@ class SubscriptionFactory(val context: PubSubContext) : AutoCloseable {
 
     val admin: SubscriptionAdminClient = SubscriptionAdminClient.create(settings)
 
-    fun create(subscriptionId: String): Subscription {
-        val topicId = subscriptionId.removeSuffix("-sub")
+    fun create(topicId: String, subscriptionId: String): Subscription {
         val topicName = TopicName.of(context.projectId, topicId)
         val subscriptionName = SubscriptionName.of(context.projectId, subscriptionId)
         log.info("Creating subscription {}", subscriptionName)
