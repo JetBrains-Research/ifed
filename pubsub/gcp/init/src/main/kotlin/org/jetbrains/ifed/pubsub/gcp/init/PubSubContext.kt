@@ -11,6 +11,6 @@ class PubSubContext(emulatorHost: String, val projectId: String) {
         .usePlaintext()
         .build()
 
-    val channelProvider = FixedTransportChannelProvider.create(GrpcTransportChannel.create(channel))
-    val credentialsProvider = NoCredentialsProvider.create()
+    val channelProvider: FixedTransportChannelProvider = FixedTransportChannelProvider.create(GrpcTransportChannel.create(channel))
+    val credentialsProvider: NoCredentialsProvider = NoCredentialsProvider.create()
 }

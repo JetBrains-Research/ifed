@@ -22,9 +22,13 @@ dependencies {
     implementation(project(":pubsub"))
     implementation(project(":pubsub:gcp"))
 
+    // todo: move to common place
+    testImplementation(platform("org.junit:junit-bom:5.11.3"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.3")
-    testImplementation("org.testcontainers:testcontainers:1.20.3")
-    testImplementation("org.testcontainers:junit-jupiter:1.20.3")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.3")
+    testImplementation("org.testcontainers:testcontainers:1.21.3")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    testImplementation("org.testcontainers:junit-jupiter:1.21.3")
 }
 
 protobuf {
