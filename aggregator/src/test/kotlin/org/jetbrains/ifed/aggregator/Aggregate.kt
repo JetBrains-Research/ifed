@@ -1,10 +1,20 @@
 package org.jetbrains.ifed.aggregator
 
 // Kotlin
+import com.google.pubsub.v1.SubscriptionName
+import com.google.pubsub.v1.TopicName
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.aggregator.api.AggregationRequest
+import org.jetbrains.aggregator.api.AggregationStatus
 import org.jetbrains.ifed.pubsub.gcp.init.PubSubContext
 import org.jetbrains.ifed.pubsub.gcp.init.SubscriptionFactory
 import org.jetbrains.ifed.pubsub.gcp.init.TopicFactory
+import org.jetbrains.org.jetbrains.ifed.pubsub.gcp.GcpReceiver
+import org.jetbrains.org.jetbrains.ifed.pubsub.gcp.GcpSender
 import org.junit.jupiter.api.Test
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -31,13 +41,13 @@ class AggregatorTest {
         val env: ComposeContainer = ComposeContainer(composeFile)
             .withServices(PUBSUB_SERVICE)
             .withExposedService(PUBSUB_SERVICE, PUBSUB_PORT)
-            .withLocalCompose(true)
+            .withLocalCompose(true) // todo: fix it
             .withEnv("PORT", PUBSUB_PORT.toString())
             .waitingFor(PUBSUB_SERVICE, Wait.forListeningPort())
             .withLogConsumer(PUBSUB_SERVICE) {
                 val line = it.utf8String.trimEnd()
                 if (line.isNotEmpty() && !line.contains("channelRead")
-                    && !line.contains("Detected non-HTTP/2 connection")
+                    && !line.contains("HTTP/2 connection")
                 ) {
                     log.info("[DOCKER] $line")
                 }
@@ -45,21 +55,52 @@ class AggregatorTest {
     }
 
     @Test
-    fun parsesMessages() = runTest {
+    fun testParsesMessages() = runTest {
         val host = env.getServiceHost(PUBSUB_SERVICE, PUBSUB_PORT)
         val port = env.getServicePort(PUBSUB_SERVICE, PUBSUB_PORT)
         val emulatorHost = "$host:$port"
         val pubsubContext = PubSubContext(emulatorHost, PROJECT_ID)
-        TopicFactory(pubsubContext).use {
-            it.create("request-topic")
+        val requestTopic = TopicFactory(pubsubContext).use {
             it.create("status-topic")
+            it.create("request-topic")
         }
 
-        SubscriptionFactory(pubsubContext).use {
+        val statusSub = SubscriptionFactory(pubsubContext).use {
             it.create("request-topic", "request-sub")
+            it.create("status-topic", "status-sub")
         }
 
-        // apply aggregator logic
-        // check results
+        val aggregationContext = AggregationContext(
+            projectId = PROJECT_ID,
+            requestSubscriptionId = "request-sub",
+            statusTopicId = "status-topic",
+            userAgent = "AggregatorTest",
+            port = 8080,
+            emulatorHost = emulatorHost,
+        )
+
+        val topicName = TopicName.parse(requestTopic.name)
+        val subName = SubscriptionName.parse(statusSub.name)
+        val statusParser = AggregationStatus.parser()
+        val aggregationJob = launch {
+            AggregationProcess(aggregationContext).use { it.run() }
+        }
+
+        GcpSender<AggregationRequest>(topicName, "", emulatorHost).use {
+            it.send(AggregationRequest.newBuilder().setRequestId("1").build())
+            it.send(AggregationRequest.newBuilder().setRequestId("2").build())
+            it.send(AggregationRequest.newBuilder().setRequestId("3").build())
+        }
+
+        GcpReceiver(subName, "", statusParser, emulatorHost).use { statusStream ->
+            val statuses = statusStream.flow().map { it.ack(); it.msg }.take(3).toList()
+            assert(statuses.size == 3)
+            assert(statuses.map { it.requestId }.toSet() == setOf("1", "2", "3"))
+        }
+
+        aggregationJob.cancel()
+        aggregationJob.join()
+        pubsubContext.channel.shutdown() // todo: make better
+        // todo: why test terminates too long?
     }
 }

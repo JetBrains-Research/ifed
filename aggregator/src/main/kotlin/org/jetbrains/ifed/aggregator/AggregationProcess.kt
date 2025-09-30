@@ -1,34 +1,33 @@
 package org.jetbrains.ifed.aggregator
 
 import com.google.protobuf.Parser
+import com.google.pubsub.v1.SubscriptionName
+import com.google.pubsub.v1.TopicName
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.withContext
-import org.jetbrains.aggregator.api.AggregationNotification
 import org.jetbrains.aggregator.api.AggregationRequest
+import org.jetbrains.aggregator.api.AggregationStatus
 import org.jetbrains.aggregator.api.AggregationSuccess
-import org.jetbrains.ifed.pubsub.MessageReceiver
-import org.jetbrains.ifed.pubsub.MessageSender
 import org.jetbrains.org.jetbrains.ifed.pubsub.gcp.GcpReceiver
 import org.jetbrains.org.jetbrains.ifed.pubsub.gcp.GcpSender
 import org.slf4j.LoggerFactory
 
-class AggregationProcess(
-    private val requestStream: MessageReceiver<AggregationRequest>,
-    private val statusStream: MessageSender<AggregationNotification>,
-) : AutoCloseable {
+class AggregationProcess(ctx: AggregationContext) : AutoCloseable {
     companion object {
         private val log = LoggerFactory.getLogger(AggregationProcess::class.java)
     }
 
-    constructor(ctx: AggregationContext) : this(
-        GcpReceiver(ctx.projectId, ctx.requestSubscriptionId, ctx.userAgent, AggregationRequest.parser()),
-        GcpSender(ctx.projectId, ctx.statusTopicId, ctx.userAgent)
-    )
+    private val statusTopicName = TopicName.of(ctx.projectId, ctx.statusTopicId)
+    private val requestSubscriptionName = SubscriptionName.of(ctx.projectId, ctx.requestSubscriptionId)
+    private val parser: Parser<AggregationRequest> = AggregationRequest.parser()
+    private val requestStream = GcpReceiver(requestSubscriptionName, ctx.userAgent, parser, ctx.emulatorHost)
+    private val statusStream = GcpSender<AggregationStatus>(statusTopicName, ctx.userAgent, ctx.emulatorHost)
 
     suspend fun run() = requestStream.flow()
-            .buffer()
-            .collect { req -> withContext(NonCancellable) {
+        .buffer()
+        .collect { req ->
+            withContext(NonCancellable) {
                 log.info("[Aggregator] Received request: {}", req.msg.requestId)
                 try {
                     // todo: logic
@@ -39,21 +38,23 @@ class AggregationProcess(
                     return@withContext
                 }
 
-                val notification = AggregationNotification.newBuilder()
+                val status = AggregationStatus.newBuilder()
                     .setRequestId(req.msg.requestId)
                     .setSuccess(AggregationSuccess.newBuilder().build())
                     .build()
                 try {
-                    statusStream.send(notification)
+                    statusStream.send(status)
                 } catch (t: Throwable) {
                     log.error("Failed to send notification for request={}", req.msg.requestId, t)
                 }
-            } }
+            }
+        }
 
     override fun close() {
         try {
             requestStream.close()
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
         // MessageSender is not AutoCloseable; nothing to close
     }
 }

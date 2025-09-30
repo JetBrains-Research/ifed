@@ -9,7 +9,7 @@ message AggregationRequest {
   Location aggregatedCheckpoint = 4;
 }
 
-message AggregationNotification {
+message AggregationStatus {
   string request_id = 1;
 
   oneof result {

@@ -7,11 +7,7 @@ import io.ktor.server.netty.*
 import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
 import org.slf4j.LoggerFactory
 import requireEnv
 import kotlin.coroutines.cancellation.CancellationException
@@ -32,18 +28,19 @@ fun AggregationContext.Companion.fromEnv() = AggregationContext(
     requestSubscriptionId = requireEnv("SUBSCRIPTION_AGGREGATOR_REQUEST"),
     userAgent = requireEnv("AGGREGATOR_USER_AGENT"),
     port = requireEnv("PORT").toInt(),
+    emulatorHost = System.getenv("PUBSUB_EMULATOR_HOST"),
 )
 
 fun startServer(port: Int) = embeddedServer(Netty, port = port) {
-        install(ContentNegotiation) {
-            json()
+    install(ContentNegotiation) {
+        json()
+    }
+    routing {
+        get("/") {
+            call.respondText("Ok")
         }
-        routing {
-            get("/") {
-                call.respondText("Ok")
-            }
-        }
-    }.start(wait = false)
+    }
+}.start(wait = false)
 
 suspend fun main(): Unit = coroutineScope {
     log.info("Starting Aggregator")
