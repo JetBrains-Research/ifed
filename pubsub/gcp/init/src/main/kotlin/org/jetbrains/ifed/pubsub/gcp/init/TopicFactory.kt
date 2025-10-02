@@ -11,7 +11,7 @@ class TopicFactory(val context: PubSubContext) : AutoCloseable {
     }
 
     private val settings = TopicAdminSettings.newBuilder()
-        .setTransportChannelProvider(context.emulatorChannel.createProvider())
+        .setTransportChannelProvider(context.channel.provider)
         .setCredentialsProvider(context.credentialsProvider)
         .build()
 

@@ -9,7 +9,7 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.aggregator.api.AggregationRequest
 import org.jetbrains.aggregator.api.AggregationStatus
 import org.jetbrains.aggregator.api.AggregationSuccess
-import org.jetbrains.org.jetbrains.ifed.pubsub.gcp.GcpEmulatorChannel
+import org.jetbrains.org.jetbrains.ifed.pubsub.gcp.GcpChannel
 import org.jetbrains.org.jetbrains.ifed.pubsub.gcp.GcpReceiver
 import org.jetbrains.org.jetbrains.ifed.pubsub.gcp.GcpSender
 import org.slf4j.LoggerFactory
@@ -22,15 +22,15 @@ class AggregationProcess(ctx: AggregationContext) : AutoCloseable {
     private val statusTopicName = TopicName.of(ctx.projectId, ctx.statusTopicId)
     private val requestSubscriptionName = SubscriptionName.of(ctx.projectId, ctx.requestSubscriptionId)
     private val parser: Parser<AggregationRequest> = AggregationRequest.parser()
-    private val emulatorChannel = ctx.emulatorHost?.let { GcpEmulatorChannel(it) }
-    private val requestStream = GcpReceiver(requestSubscriptionName, ctx.userAgent, parser, emulatorChannel)
-    private val statusStream = GcpSender<AggregationStatus>(statusTopicName, ctx.userAgent, emulatorChannel)
+    private val channel = ctx.pubsubEndpoint?.let { GcpChannel(it) }
+    private val requestStream = GcpReceiver(requestSubscriptionName, ctx.userAgent, parser, channel)
+    private val statusStream = GcpSender<AggregationStatus>(statusTopicName, ctx.userAgent, channel)
 
     suspend fun run() = requestStream.flow()
         .buffer()
         .collect { req ->
             withContext(NonCancellable) {
-                log.info("[Aggregator] Received request: {}", req.msg.requestId)
+                log.debug("[Aggregator] Received request: {}", req.msg.requestId)
                 try {
                     // todo: logic
                     req.ack()
@@ -55,6 +55,6 @@ class AggregationProcess(ctx: AggregationContext) : AutoCloseable {
     override fun close() {
         requestStream.close()
         statusStream.close()
-        emulatorChannel?.close()
+        channel?.close()
     }
 }

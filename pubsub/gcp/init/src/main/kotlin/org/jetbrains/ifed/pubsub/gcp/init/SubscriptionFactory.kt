@@ -14,7 +14,7 @@ class SubscriptionFactory(val context: PubSubContext) : AutoCloseable {
     }
 
     val settings: SubscriptionAdminSettings = SubscriptionAdminSettings.newBuilder()
-        .setTransportChannelProvider(context.emulatorChannel.createProvider())
+        .setTransportChannelProvider(context.channel.provider)
         .setCredentialsProvider(context.credentialsProvider)
         .build()
 

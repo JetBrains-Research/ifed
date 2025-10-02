@@ -3,7 +3,7 @@ package org.jetbrains.ifed.pubsub.gcp.init
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.map
-import org.jetbrains.org.jetbrains.ifed.pubsub.gcp.GcpEmulatorChannel
+import org.jetbrains.org.jetbrains.ifed.pubsub.gcp.GcpChannel
 import requireEnv
 
 fun parseTopics(): Flow<String> =
@@ -21,7 +21,7 @@ fun parseSubscriptions(): Flow<String> =
         .map { it.trim() }
 
 suspend fun main() {
-    GcpEmulatorChannel(requireEnv("PUBSUB_EMULATOR_HOST")).use { channel ->
+    GcpChannel(requireEnv("PUBSUB_EMULATOR_HOST")).use { channel ->
         val context = PubSubContext(
             channel,
             requireEnv("PROJECT_ID"),

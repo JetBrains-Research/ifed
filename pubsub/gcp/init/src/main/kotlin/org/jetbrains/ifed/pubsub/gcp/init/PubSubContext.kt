@@ -1,8 +1,10 @@
 package org.jetbrains.ifed.pubsub.gcp.init
 
 import com.google.api.gax.core.NoCredentialsProvider
-import org.jetbrains.org.jetbrains.ifed.pubsub.gcp.GcpEmulatorChannel
+import org.jetbrains.org.jetbrains.ifed.pubsub.gcp.GcpChannel
 
-class PubSubContext(val emulatorChannel: GcpEmulatorChannel, val projectId: String) {
+data class PubSubContext(
+    val channel: GcpChannel,
+    val projectId: String,
     val credentialsProvider: NoCredentialsProvider = NoCredentialsProvider.create()
-}
+)

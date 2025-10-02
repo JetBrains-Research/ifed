@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
 class GcpSender<T : MessageLite>(
     private val topicName: TopicName,
     userAgent: String,
-    private val emulatorChannel: GcpEmulatorChannel?,
+    private val channel: GcpChannel?,
 ) : MessageSender<T>, AutoCloseable {
     companion object {
         private val log = LoggerFactory.getLogger(GcpSender::class.java)
@@ -47,8 +47,8 @@ class GcpSender<T : MessageLite>(
     private fun createPublisher(): Publisher {
         val builder = Publisher.newBuilder(topicName)
         builder.setHeaderProvider(FixedHeaderProvider.create(headers))
-        emulatorChannel?.let {
-            builder.setChannelProvider(it.createProvider())
+        channel?.let {
+            builder.setChannelProvider(it.provider)
             builder.setCredentialsProvider(NoCredentialsProvider.create())
             builder.setEndpoint(it.endpoint)
         }

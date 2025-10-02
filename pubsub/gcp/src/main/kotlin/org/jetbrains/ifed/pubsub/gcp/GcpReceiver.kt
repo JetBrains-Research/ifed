@@ -24,7 +24,7 @@ class GcpReceiver<T : MessageLite>(
     private val subscriptionName: SubscriptionName,
     userAgent: String,
     private val parser: Parser<T>,
-    private val emulatorChannel: GcpEmulatorChannel?,
+    private val channel: GcpChannel?,
     concurrency: Int = 2
 ) : org.jetbrains.ifed.pubsub.MessageReceiver<T>, AutoCloseable {
     companion object {
@@ -78,8 +78,8 @@ class GcpReceiver<T : MessageLite>(
 
     private fun createSubscriber(receiver: MessageReceiver): Subscriber {
         val builder = Subscriber.newBuilder(subscriptionName.toString(), receiver)
-        emulatorChannel?.let {
-            builder.setChannelProvider(it.createProvider())
+        channel?.let {
+            builder.setChannelProvider(it.provider)
             builder.setCredentialsProvider(NoCredentialsProvider.create())
             builder.setEndpoint(it.endpoint)
         }

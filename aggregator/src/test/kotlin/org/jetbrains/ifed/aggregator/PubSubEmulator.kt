@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.aggregator
 
 import org.jetbrains.ifed.aggregator.AggregatorTest.Companion.rootDir
+import org.jetbrains.org.jetbrains.ifed.pubsub.gcp.GcpChannel
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.testcontainers.containers.GenericContainer
@@ -34,9 +35,12 @@ class PubSubEmulator(port: Int) : AutoCloseable {
         container.start()
     }
 
-    val endpoint: String by lazy { "${container.host}:${container.firstMappedPort}" }
+    val channel: GcpChannel by lazy {
+        GcpChannel("${container.host}:${container.firstMappedPort}")
+    }
 
     override fun close() {
+        channel.close()
         val name = container.containerName
         try {
             log.debug("Stopping container for $name")

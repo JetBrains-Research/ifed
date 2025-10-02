@@ -28,7 +28,7 @@ fun AggregationContext.Companion.fromEnv() = AggregationContext(
     requestSubscriptionId = requireEnv("SUBSCRIPTION_AGGREGATOR_REQUEST"),
     userAgent = requireEnv("AGGREGATOR_USER_AGENT"),
     port = requireEnv("PORT").toInt(),
-    emulatorHost = System.getenv("PUBSUB_EMULATOR_HOST"),
+    pubsubEndpoint = System.getenv("PUBSUB_EMULATOR_HOST"),
 )
 
 fun startServer(port: Int) = embeddedServer(Netty, port = port) {
