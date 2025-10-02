@@ -5,6 +5,7 @@
         </encoder>
     </appender>
     <logger name="org.jetbrains.ifed" level="INFO"/>
+    <logger name="org.testcontainers" level="WARN"/>
     <root level="WARN">
         <appender-ref ref="STDOUT"/>
     </root>
