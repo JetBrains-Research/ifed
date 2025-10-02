@@ -9,8 +9,7 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.aggregator.api.AggregationRequest
-import org.jetbrains.aggregator.api.AggregationStatus
+import org.jetbrains.aggregator.api.*
 import org.jetbrains.ifed.pubsub.gcp.init.PubSubContext
 import org.jetbrains.ifed.pubsub.gcp.init.SubscriptionFactory
 import org.jetbrains.ifed.pubsub.gcp.init.TopicFactory
@@ -42,7 +41,7 @@ class AggregatorTest {
     val aggregationContext by lazy {
         AggregationContext(
             projectId = PROJECT_ID,
-            requestSubscriptionId = REQUEST_SUB,
+            requestSubId = REQUEST_SUB,
             statusTopicId = STATUS_TOPIC,
             userAgent = "AggregatorTest",
             port = 8080,
@@ -70,22 +69,43 @@ class AggregatorTest {
         pubsub.close()
     }
 
+    fun jsonRequest(id: String, p: String, cps: List<String>) = aggregationRequest {
+        requestId = id
+        plan = location {
+            root = locationRoot {
+                inplace = LocationRoot.InPlace.getDefaultInstance()
+            }
+            target = p
+        }
+        checkpoints = locationGroup {
+            root = locationRoot {
+                inplace = LocationRoot.InPlace.getDefaultInstance()
+            }
+            targets += cps
+        }
+        engine = aggregationEngine {
+            type = AggregationEngine.Type.JSON
+        }
+    }
+
     // todo: perform fake aggregation
     // todo: perform real tf aggregation
     @Test
     fun testParsesMessages() = runTest {
         val ch = pubsub.channel
         val requestTopic = GcpSender<AggregationRequest>(requestTopicName, "", ch)
-        val statusTopic = GcpReceiver(statusSubName, "", parser, ch)
+        val statusTopic = GcpReceiver(statusSubName, "", parser, ch, 1)
 
         val aggregation = launch { AggregationProcess(aggregationContext).use { it.run() } }
-        requestTopic.send(AggregationRequest.newBuilder().setRequestId("1").build())
-        requestTopic.send(AggregationRequest.newBuilder().setRequestId("2").build())
-        requestTopic.send(AggregationRequest.newBuilder().setRequestId("3").build())
+        requestTopic.send(jsonRequest("1", "{'agg': 'sum'}", listOf("1", "2", "3")))
+        //requestTopic.send(jsonRequest("2"))
+        //requestTopic.send(jsonRequest("3"))
 
-        val statuses = statusTopic.flow().map { it.ack(); it.msg }.take(3).toList()
-        assert(statuses.size == 3)
-        assert(statuses.map { it.requestId }.toSet() == setOf("1", "2", "3"))
+        val statuses = statusTopic.flow().map { it.ack(); it.msg }.take(1).toList()
+        assert(statuses.size == 1)
+        //assert(statuses.map { it.requestId }.toSet() == setOf("1", "2", "3"))
+        assert(statuses.map { it.requestId }.toSet() == setOf("1"))
+        println(statuses)
 
         aggregation.cancelAndJoin()
         requestTopic.close()

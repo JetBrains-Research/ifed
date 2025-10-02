@@ -25,10 +25,11 @@ private val log = LoggerFactory.getLogger("App")
 fun AggregationContext.Companion.fromEnv() = AggregationContext(
     projectId = requireEnv("PROJECT_ID"),
     statusTopicId = requireEnv("TOPIC_AGGREGATOR_STATUS"),
-    requestSubscriptionId = requireEnv("SUBSCRIPTION_AGGREGATOR_REQUEST"),
+    requestSubId = requireEnv("SUBSCRIPTION_AGGREGATOR_REQUEST"),
     userAgent = requireEnv("AGGREGATOR_USER_AGENT"),
     port = requireEnv("PORT").toInt(),
     pubsubEndpoint = System.getenv("PUBSUB_EMULATOR_HOST"),
+    concurrency = System.getenv("READ_CONCURRENCY")?.toInt() ?: Runtime.getRuntime().availableProcessors(),
 )
 
 fun startServer(port: Int) = embeddedServer(Netty, port = port) {

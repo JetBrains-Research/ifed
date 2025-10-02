@@ -25,7 +25,7 @@ class GcpReceiver<T : MessageLite>(
     userAgent: String,
     private val parser: Parser<T>,
     private val channel: GcpChannel?,
-    concurrency: Int = 2
+    concurrency: Int
 ) : org.jetbrains.ifed.pubsub.MessageReceiver<T>, AutoCloseable {
     companion object {
         private val log = LoggerFactory.getLogger(GcpReceiver::class.java)

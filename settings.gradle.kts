@@ -25,3 +25,6 @@ include("common")
 include("pubsub")
 include("pubsub:gcp")
 include("pubsub:gcp:init")
+
+include("aggregator:engine")
+include("aggregator:engine:json")

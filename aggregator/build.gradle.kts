@@ -21,6 +21,8 @@ dependencies {
     implementation(project(":common"))
     implementation(project(":pubsub"))
     implementation(project(":pubsub:gcp"))
+    implementation(project(":aggregator:engine"))
+    implementation(project(":aggregator:engine:json"))
 
     testImplementation(project(":pubsub:gcp:init"))
     testImplementation(platform(libs.junitBom))

@@ -2,11 +2,21 @@ syntax = "proto3";
 package org.jetbrains.aggregator.api;
 option java_multiple_files = true;
 
+message AggregationEngine {
+  enum Type {
+    JSON = 0;
+    TFF = 1;
+  }
+
+  Type type = 1;
+  string version = 2;
+}
+
 message AggregationRequest {
   string request_id = 1;
   Location plan = 2;
   LocationGroup checkpoints = 3;
-  Location aggregatedCheckpoint = 4;
+  AggregationEngine engine = 4;
 }
 
 message AggregationStatus {
@@ -19,15 +29,17 @@ message AggregationStatus {
 }
 
 message LocationRoot {
+  message InPlace {}
   oneof root_type {
-    string gcs_bucket = 2;
-    string local_directory = 3;
+    string gcs_bucket = 1;      // data is stored in google cloud storage bucket, target holds a reference to it
+    string local_directory = 2; // data is stored on a local disk, target holds filepath
+    InPlace inplace = 3;        // data is stored in the message, target contains a content
   }
 }
 
 message Location {
-  string target = 1;
-  LocationRoot root = 2;
+  LocationRoot root = 1;
+  string target = 2;
 }
 
 message LocationGroup {
@@ -36,7 +48,10 @@ message LocationGroup {
   repeated string targets = 3;
 }
 
-message AggregationSuccess {}
+message AggregationSuccess {
+  Location aggregatedCheckpoint = 1;
+}
+
 message AggregationError {
   string reason = 1;
 }
