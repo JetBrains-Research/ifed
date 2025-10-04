@@ -8,8 +8,8 @@ import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.coroutines.*
+import org.jetbrains.ifed.common.requireEnv
 import org.slf4j.LoggerFactory
-import requireEnv
 import kotlin.coroutines.cancellation.CancellationException
 
 /* TODO

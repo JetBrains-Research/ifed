@@ -1,7 +1,7 @@
 package org.jetbrains.ifed.aggregator
 
 import org.jetbrains.ifed.aggregator.AggregatorTest.Companion.rootDir
-import org.jetbrains.org.jetbrains.ifed.pubsub.gcp.GcpChannel
+import org.jetbrains.ifed.pubsub.gcp.GcpChannel
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.testcontainers.containers.GenericContainer

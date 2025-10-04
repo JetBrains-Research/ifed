@@ -31,8 +31,8 @@ message AggregationStatus {
 message LocationRoot {
   message InPlace {}
   oneof root_type {
-    string gcs_bucket = 1;      // data is stored in google cloud storage bucket, target holds a reference to it
-    string local_directory = 2; // data is stored on a local disk, target holds filepath
+    string gcs = 1;      // data is stored in google cloud storage bucket, target holds a reference to it
+    string fs = 2; // data is stored on a local disk, target holds filepath
     InPlace inplace = 3;        // data is stored in the message, target contains a content
   }
 }
@@ -44,8 +44,7 @@ message Location {
 
 message LocationGroup {
   LocationRoot root = 1;
-  string group_prefix = 2;
-  repeated string targets = 3;
+  repeated string target = 2;
 }
 
 message AggregationSuccess {

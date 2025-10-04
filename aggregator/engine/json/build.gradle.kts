@@ -1,5 +1,6 @@
 plugins {
     kotlin("jvm")
+    alias(libs.plugins.kotlinPluginSerialization)
 }
 
 repositories {
@@ -8,7 +9,9 @@ repositories {
 
 dependencies {
     implementation(libs.bundles.kotlinxEcosystem)
+    implementation(libs.logbackClassic)
     implementation(project(":aggregator:engine"))
+    implementation(project(":common"))
 
     testImplementation(kotlin("test"))
 }

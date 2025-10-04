@@ -1,7 +1,7 @@
 package org.jetbrains.ifed.aggregator.engine
 
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.channels.ReceiveChannel
 
 interface AggregationEngine {
-    suspend fun aggregate(plan: String, checkpoints: Flow<String>): String
+    suspend fun aggregate(plan: String, checkpoints: ReceiveChannel<String>): String
 }

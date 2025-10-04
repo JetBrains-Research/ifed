@@ -1,4 +1,4 @@
-package org.jetbrains.org.jetbrains.ifed.pubsub.gcp
+package org.jetbrains.ifed.pubsub.gcp
 
 import com.google.api.gax.grpc.GrpcTransportChannel
 import com.google.api.gax.rpc.FixedTransportChannelProvider

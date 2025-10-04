@@ -3,8 +3,8 @@ package org.jetbrains.ifed.pubsub.gcp.init
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.map
-import org.jetbrains.org.jetbrains.ifed.pubsub.gcp.GcpChannel
-import requireEnv
+import org.jetbrains.ifed.common.requireEnv
+import org.jetbrains.ifed.pubsub.gcp.GcpChannel
 
 fun parseTopics(): Flow<String> =
     System.getenv()

@@ -1,4 +1,4 @@
-package org.jetbrains.org.jetbrains.ifed.pubsub.gcp
+package org.jetbrains.ifed.pubsub.gcp
 
 import com.google.api.gax.core.NoCredentialsProvider
 import com.google.api.gax.rpc.FixedHeaderProvider
