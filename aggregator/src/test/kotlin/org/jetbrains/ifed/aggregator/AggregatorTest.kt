@@ -200,14 +200,14 @@ class AggregatorTest {
         val aggregation = launch { AggregationProcess(aggCtx).use { it.run() } }
         val requestTopic = requestTopic()
         val statusTopic = statusTopic()
-        val resultPath = tempDir.resolve("result.json")
+        val resultPath = tempDir.resolve("result.bin")
         try {
             requestTopic.send(
                 fileRequest(
                     "1",
-                    resource("testFileJsonMessages/input/plan.json"),
+                    resource("testFileTffMessages/input/plan.bin"),
                     listOf("1", "2", "3").map {
-                        resource("testFileMessages/input/checkpoint$it.json")
+                        resource("testFileTffMessages/input/checkpoint$it.bin")
                     },
                     result = resultPath,
                     engine = AggregationEngine.Type.TFF
@@ -218,7 +218,7 @@ class AggregatorTest {
             val status = statuses.first()
             assert(status.requestId == "1")
             assert(status.success.checkpoint.path == resultPath.toString())
-            val expectedResult = resource("testFileJsonMessages/expected/result.json").toFile().readText()
+            val expectedResult = resource("testFileTffMessages/expected/result.bin").toFile().readText()
             val actualResult = resultPath.toFile().readText()
             assert(expectedResult == actualResult)
         } finally {
