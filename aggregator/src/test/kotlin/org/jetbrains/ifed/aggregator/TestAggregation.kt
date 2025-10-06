@@ -14,12 +14,13 @@ import org.jetbrains.ifed.pubsub.gcp.GcpSender
 import org.jetbrains.ifed.pubsub.gcp.init.PubSubContext
 import org.jetbrains.ifed.pubsub.gcp.init.SubscriptionFactory
 import org.jetbrains.ifed.pubsub.gcp.init.TopicFactory
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.testcontainers.junit.jupiter.Container
+import org.testcontainers.junit.jupiter.Testcontainers
 import java.io.File
 
-//@Testcontainers
+@Testcontainers
 class AggregatorTest {
     companion object {
         const val PROJECT_ID = "test-project"
@@ -32,8 +33,8 @@ class AggregatorTest {
         val rootDir: File = File(projectDir).parentFile
     }
 
-    private lateinit var pubsub: PubSubEmulator
-
+    @Container
+    val pubsub = PubSubEmulator(60000)
     val aggregationContext by lazy {
         AggregationContext(
             projectId = PROJECT_ID,
@@ -47,7 +48,6 @@ class AggregatorTest {
 
     @BeforeEach
     fun setUp() {
-        pubsub = PubSubEmulator(60000)
         val psCtx = PubSubContext(pubsub.channel, PROJECT_ID)
         TopicFactory(psCtx).use {
             it.create(STATUS_TOPIC)
@@ -58,11 +58,6 @@ class AggregatorTest {
             it.create(REQUEST_TOPIC, REQUEST_SUB)
             it.create(STATUS_TOPIC, STATUS_SUB)
         }
-    }
-
-    @AfterEach
-    fun tearDown() {
-        pubsub.close()
     }
 
     fun jsonRequest(id: String, p: String, cps: List<String>) = aggregationRequest {
@@ -97,7 +92,7 @@ class AggregatorTest {
         pubsub.channel,
         1
     )
-    
+
     // todo: perform real tf aggregation
     @Test
     fun testParsesMessages() = runTest {

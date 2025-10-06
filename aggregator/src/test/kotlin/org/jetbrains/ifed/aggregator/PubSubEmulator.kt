@@ -7,9 +7,10 @@ import org.slf4j.LoggerFactory
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.wait.strategy.Wait
 import org.testcontainers.images.builder.ImageFromDockerfile
+import org.testcontainers.lifecycle.Startable
 import java.time.Duration
 
-class PubSubEmulator(port: Int) : AutoCloseable {
+class PubSubEmulator(port: Int) : Startable {
     companion object {
         val log: Logger = LoggerFactory.getLogger(PubSubEmulator::class.java)
     }
@@ -31,15 +32,15 @@ class PubSubEmulator(port: Int) : AutoCloseable {
             }
         }
 
-    init {
-        container.start()
-    }
-
     val channel: GcpChannel by lazy {
         GcpChannel("${container.host}:${container.firstMappedPort}")
     }
 
-    override fun close() {
+    override fun start() {
+        container.start()
+    }
+
+    override fun stop() {
         channel.close()
         val name = container.containerName
         try {
