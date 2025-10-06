@@ -32,11 +32,14 @@ fun AggregationContext.Companion.fromEnv() = AggregationContext(
     port = requireEnv("PORT").toInt(),
     pubsubEndpoint = System.getenv("PUBSUB_EMULATOR_HOST"),
     concurrency = System.getenv("READ_CONCURRENCY")?.toInt() ?: Runtime.getRuntime().availableProcessors(),
-    storageContext = StorageContext(
+    storage = StorageContext(
         type = ObjectStorageType.valueOf(requireEnv("STORAGE_TYPE")),
         prefix = System.getenv("STORAGE_PREFIX"),
         bucketName = System.getenv("STORAGE_BUCKET"),
     ),
+    engine = EngineContext(
+        batchSize = System.getenv("ENGINE_BATCH_SIZE")?.toInt() ?: 1,
+    )
 )
 
 fun startServer(port: Int) = embeddedServer(Netty, port = port) {

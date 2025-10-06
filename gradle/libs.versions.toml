@@ -18,6 +18,7 @@ shadowJar = "9.2.2"
 testcontainers = "1.21.3"
 junitBom = "5.11.3"
 junitPlatform = "1.11.3"
+tffEngine = "1.0.0"
 
 [libraries]
 kotlinGradlePlugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
@@ -33,6 +34,8 @@ logbackClassic = { module = "ch.qos.logback:logback-classic", version.ref = "log
 protobuf = { module = "com.google.protobuf:protobuf-kotlin", version.ref = "protobuf" }
 gcloudPubSub = { module = "com.google.cloud:google-cloud-pubsub", version.ref = "gcloudPubSub" }
 grpcKotlinStub = { module = "io.grpc:grpc-kotlin-stub", version.ref = "grpcKotlin" }
+tffEngineOsx = { module = "org.jetbrains:tff-engine-osx", version.ref = "tffEngine" }
+tffEngineLinux = { module = "org.jetbrains:tff-engine-linux", version.ref = "tffEngine" }
 
 kotlinCoroutinesTest = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
 testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
@@ -48,6 +51,7 @@ kotlinxEcosystem = ["kotlinxDatetime", "kotlinxSerialization", "kotlinxCoroutine
 ktorServer = ["ktorServerCore", "ktorServerNetty", "ktorContentNegotiation", "ktorSerializationKotlinxJson"]
 protobuf = ["protobuf", "grpcKotlinStub"]
 testcontainers = ["testcontainers", "testcontainersJunit"]
+tffEngine = ["tffEngineOsx", "tffEngineLinux"]
 
 [plugins]
 kotlinPluginSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

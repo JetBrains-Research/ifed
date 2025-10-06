@@ -10,7 +10,8 @@ data class AggregationContext(
     val port: Int,
     val pubsubEndpoint: String?,
     val concurrency: Int = 1,
-    val storageContext: StorageContext,
+    val storage: StorageContext,
+    val engine: EngineContext = EngineContext(),
 ) {
     companion object
 }

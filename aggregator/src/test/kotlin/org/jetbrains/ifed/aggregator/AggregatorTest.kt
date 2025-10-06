@@ -49,7 +49,7 @@ class AggregatorTest {
         userAgent = "AggregatorTest",
         port = 8080,
         pubsubEndpoint = pubsub.channel.endpoint,
-        storageContext = storageContext,
+        storage = storageContext,
     )
 
     @BeforeEach
@@ -83,23 +83,24 @@ class AggregatorTest {
         }
     }
 
-    fun fileRequest(id: String, plan: Path, checkpoints: List<Path>, result: Path) = aggregationRequest {
-        requestId = id
-        this.plan = objectReference {
-            path = plan.toString()
-        }
-        this.checkpoints = objectGroupReference {
-            ref += checkpoints.map {
-                objectReference {
-                    path = it.toString()
+    fun fileRequest(id: String, plan: Path, checkpoints: List<Path>, result: Path, engine: AggregationEngine.Type) =
+        aggregationRequest {
+            requestId = id
+            this.plan = objectReference {
+                path = plan.toString()
+            }
+            this.checkpoints = objectGroupReference {
+                ref += checkpoints.map {
+                    objectReference {
+                        path = it.toString()
+                    }
                 }
             }
+            resultPath = result.toString()
+            this.engine = aggregationEngine {
+                type = engine
+            }
         }
-        resultPath = result.toString()
-        engine = aggregationEngine {
-            type = AggregationEngine.Type.JSON
-        }
-    }
 
     fun resource(path: String): Path =
         Paths.get(requireNotNull(javaClass.classLoader.getResource(path)) {
@@ -125,7 +126,7 @@ class AggregatorTest {
 
     // todo: perform real tf aggregation
     @Test
-    fun testInplaceMessages() = runTest {
+    fun testInplaceJsonMessages() = runTest {
         val aggCtx = makeAggregationContext(
             StorageContext(
                 type = ObjectStorageType.INPLACE,
@@ -150,7 +151,7 @@ class AggregatorTest {
     }
 
     @Test
-    fun testFileMessages() = runTest {
+    fun testFileJsonMessages() = runTest {
         val aggCtx = makeAggregationContext(
             StorageContext(
                 type = ObjectStorageType.FILE,
@@ -165,11 +166,12 @@ class AggregatorTest {
             requestTopic.send(
                 fileRequest(
                     "1",
-                    resource("testFileMessages/input/plan.json"),
+                    resource("testFileJsonMessages/input/plan.json"),
                     listOf("1", "2", "3").map {
-                        resource("testFileMessages/input/checkpoint$it.json")
+                        resource("testFileJsonMessages/input/checkpoint$it.json")
                     },
-                    result = resultPath
+                    result = resultPath,
+                    engine = AggregationEngine.Type.JSON
                 )
             )
             val statuses = statusTopic.flow().map { it.ack(); it.msg }.take(1).toList()
@@ -177,7 +179,46 @@ class AggregatorTest {
             val status = statuses.first()
             assert(status.requestId == "1")
             assert(status.success.checkpoint.path == resultPath.toString())
-            val expectedResult = resource("testFileMessages/expected/result.json").toFile().readText()
+            val expectedResult = resource("testFileJsonMessages/expected/result.json").toFile().readText()
+            val actualResult = resultPath.toFile().readText()
+            assert(expectedResult == actualResult)
+        } finally {
+            requestTopic.close()
+            statusTopic.close()
+            aggregation.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun testFileTffMessages() = runTest {
+        val aggCtx = makeAggregationContext(
+            StorageContext(
+                type = ObjectStorageType.FILE,
+            )
+        )
+
+        val aggregation = launch { AggregationProcess(aggCtx).use { it.run() } }
+        val requestTopic = requestTopic()
+        val statusTopic = statusTopic()
+        val resultPath = tempDir.resolve("result.json")
+        try {
+            requestTopic.send(
+                fileRequest(
+                    "1",
+                    resource("testFileJsonMessages/input/plan.json"),
+                    listOf("1", "2", "3").map {
+                        resource("testFileMessages/input/checkpoint$it.json")
+                    },
+                    result = resultPath,
+                    engine = AggregationEngine.Type.TFF
+                )
+            )
+            val statuses = statusTopic.flow().map { it.ack(); it.msg }.take(1).toList()
+            assert(statuses.size == 1)
+            val status = statuses.first()
+            assert(status.requestId == "1")
+            assert(status.success.checkpoint.path == resultPath.toString())
+            val expectedResult = resource("testFileJsonMessages/expected/result.json").toFile().readText()
             val actualResult = resultPath.toFile().readText()
             assert(expectedResult == actualResult)
         } finally {
