@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.aggregator.api.*
 import org.jetbrains.ifed.objectStorage.ObjectStorageType
+import org.jetbrains.ifed.objectStorage.StorageContext
 import org.jetbrains.ifed.pubsub.gcp.GcpReceiver
 import org.jetbrains.ifed.pubsub.gcp.GcpSender
 import org.jetbrains.ifed.pubsub.gcp.init.PubSubContext
@@ -19,9 +20,12 @@ import org.jetbrains.objectStorage.api.objectGroupReference
 import org.jetbrains.objectStorage.api.objectReference
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import java.io.File
+import java.nio.file.Path
+import java.nio.file.Paths
 
 @Testcontainers
 class AggregatorTest {
@@ -38,17 +42,15 @@ class AggregatorTest {
 
     @Container
     val pubsub = PubSubEmulator(60000)
-    val aggregationContext by lazy {
-        AggregationContext(
-            projectId = PROJECT_ID,
-            requestSubId = REQUEST_SUB,
-            statusTopicId = STATUS_TOPIC,
-            userAgent = "AggregatorTest",
-            port = 8080,
-            pubsubEndpoint = pubsub.channel.endpoint,
-            storageType = ObjectStorageType.INPLACE
-        )
-    }
+    fun makeAggregationContext(storageContext: StorageContext) = AggregationContext(
+        projectId = PROJECT_ID,
+        requestSubId = REQUEST_SUB,
+        statusTopicId = STATUS_TOPIC,
+        userAgent = "AggregatorTest",
+        port = 8080,
+        pubsubEndpoint = pubsub.channel.endpoint,
+        storageContext = storageContext,
+    )
 
     @BeforeEach
     fun setUp() {
@@ -64,7 +66,7 @@ class AggregatorTest {
         }
     }
 
-    fun jsonRequest(id: String, plan: String, checkpoints: List<String>) = aggregationRequest {
+    fun inplaceRequest(id: String, plan: String, checkpoints: List<String>) = aggregationRequest {
         requestId = id
         this.plan = objectReference {
             content = com.google.protobuf.ByteString.copyFrom(plan.encodeToByteArray())
@@ -81,6 +83,29 @@ class AggregatorTest {
         }
     }
 
+    fun fileRequest(id: String, plan: Path, checkpoints: List<Path>, result: Path) = aggregationRequest {
+        requestId = id
+        this.plan = objectReference {
+            path = plan.toString()
+        }
+        this.checkpoints = objectGroupReference {
+            ref += checkpoints.map {
+                objectReference {
+                    path = it.toString()
+                }
+            }
+        }
+        resultPath = result.toString()
+        engine = aggregationEngine {
+            type = AggregationEngine.Type.JSON
+        }
+    }
+
+    fun resource(path: String): Path =
+        Paths.get(requireNotNull(javaClass.classLoader.getResource(path)) {
+            "Resource not found: $path"
+        }.toURI())
+
     fun requestTopic() = GcpSender<AggregationRequest>(
         TopicName.of(PROJECT_ID, REQUEST_TOPIC),
         "test-agent",
@@ -95,19 +120,66 @@ class AggregatorTest {
         1
     )
 
+    @TempDir
+    lateinit var tempDir: Path
+
     // todo: perform real tf aggregation
     @Test
-    fun testParsesMessages() = runTest {
-        val aggregation = launch { AggregationProcess(aggregationContext).use { it.run() } }
+    fun testInplaceMessages() = runTest {
+        val aggCtx = makeAggregationContext(
+            StorageContext(
+                type = ObjectStorageType.INPLACE,
+            )
+        )
+
+        val aggregation = launch { AggregationProcess(aggCtx).use { it.run() } }
         val requestTopic = requestTopic()
         val statusTopic = statusTopic()
         try {
-            requestTopic.send(jsonRequest("1", """{"agg": "sum"}""", listOf("1", "2", "3")))
+            requestTopic.send(inplaceRequest("1", """{"agg": "sum"}""", listOf("1", "2", "3")))
             val statuses = statusTopic.flow().map { it.ack(); it.msg }.take(1).toList()
             assert(statuses.size == 1)
             val status = statuses.first()
             assert(status.requestId == "1")
             assert(status.success.checkpoint.content.toStringUtf8() == "6")
+        } finally {
+            requestTopic.close()
+            statusTopic.close()
+            aggregation.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun testFileMessages() = runTest {
+        val aggCtx = makeAggregationContext(
+            StorageContext(
+                type = ObjectStorageType.FILE,
+            )
+        )
+
+        val aggregation = launch { AggregationProcess(aggCtx).use { it.run() } }
+        val requestTopic = requestTopic()
+        val statusTopic = statusTopic()
+        val resultPath = tempDir.resolve("result.json")
+        try {
+            requestTopic.send(
+                fileRequest(
+                    "1",
+                    resource("testFileMessages/input/plan.json"),
+                    listOf("1", "2", "3").map {
+                        resource("testFileMessages/input/checkpoint$it.json")
+                    },
+                    result = resultPath
+                )
+            )
+            val statuses = statusTopic.flow().map { it.ack(); it.msg }.take(1).toList()
+            assert(statuses.size == 1)
+            val status = statuses.first()
+            assert(status.requestId == "1")
+            assert(status.success.checkpoint.path == resultPath.toString())
+            val expectedResult = resource("testFileMessages/expected/result.json").toFile().readText()
+            val actualResult = resultPath.toFile().readText()
+            assert(expectedResult == actualResult)
         } finally {
             requestTopic.close()
             statusTopic.close()

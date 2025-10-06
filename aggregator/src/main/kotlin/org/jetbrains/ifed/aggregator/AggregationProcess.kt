@@ -25,7 +25,7 @@ class AggregationProcess(ctx: AggregationContext) : AutoCloseable {
     private val channel = ctx.pubsubEndpoint?.let { GcpChannel(it) }
     private val requestStream = GcpReceiver(requestSubscriptionName, ctx.userAgent, parser, channel, ctx.concurrency)
     private val statusStream = GcpSender<AggregationStatus>(statusTopicName, ctx.userAgent, channel)
-    private val storage = createObjectStorage(ctx.storageType)
+    private val storage = createObjectStorage(ctx.storageContext)
     private val engines = AggregationEngineProvider()
 
     suspend fun run() = requestStream.flow()

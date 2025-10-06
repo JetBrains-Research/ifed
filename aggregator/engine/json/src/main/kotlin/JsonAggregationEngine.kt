@@ -19,11 +19,15 @@ private data class Plan(
 class JsonAggregationEngine : AggregationEngine {
     override suspend fun aggregate(plan: ByteString, checkpoints: ReceiveChannel<ByteString>): ByteString {
         val agg = Json.decodeFromString<Plan>(plan.decodeToString()).agg
-        if (agg == "sum") {
-            val cps = checkpoints.map { it.decodeToString().toInt() }.toList()
-            return cps.sum().toString().encodeToByteString()
+        return if (agg == "sum") {
+            checkpoints
+                .map { it.decodeToString().toInt() }
+                .toList()
+                .sum()
+                .toString()
+                .encodeToByteString()
+        } else {
+            throw IllegalArgumentException("Only sum aggregation is supported, but got '$agg'")
         }
-
-        throw IllegalArgumentException("Only sum aggregation is supported, but got '$agg'")
     }
 }

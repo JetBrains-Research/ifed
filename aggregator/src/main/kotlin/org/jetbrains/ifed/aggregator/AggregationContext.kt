@@ -1,6 +1,6 @@
 package org.jetbrains.ifed.aggregator
 
-import org.jetbrains.ifed.objectStorage.ObjectStorageType
+import org.jetbrains.ifed.objectStorage.StorageContext
 
 data class AggregationContext(
     val projectId: String,
@@ -10,7 +10,7 @@ data class AggregationContext(
     val port: Int,
     val pubsubEndpoint: String?,
     val concurrency: Int = 1,
-    val storageType: ObjectStorageType,
+    val storageContext: StorageContext,
 ) {
     companion object
 }
