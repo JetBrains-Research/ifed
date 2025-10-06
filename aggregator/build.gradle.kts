@@ -1,11 +1,7 @@
 import com.google.protobuf.gradle.id
 
 plugins {
-    // Apply the shared build logic from a convention plugin.
-    // The shared code is located in `buildSrc/src/main/kotlin/kotlin-jvm.gradle.kts`.
     id("buildsrc.convention.kotlin-jvm")
-
-    // Apply the Application plugin to add support for building an executable JVM application.
     application
     alias(libs.plugins.kotlinPluginSerialization)
     alias(libs.plugins.protobuf)
@@ -19,6 +15,7 @@ dependencies {
     implementation(libs.bundles.protobuf)
     implementation(libs.gcloudPubSub)
     implementation(project(":common"))
+    implementation(project(":objectStorage"))
     implementation(project(":pubsub"))
     implementation(project(":pubsub:gcp"))
     implementation(project(":aggregator:engine"))

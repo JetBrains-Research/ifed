@@ -9,6 +9,7 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.coroutines.*
 import org.jetbrains.ifed.common.requireEnv
+import org.jetbrains.ifed.objectStorage.ObjectStorageType
 import org.slf4j.LoggerFactory
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -30,6 +31,7 @@ fun AggregationContext.Companion.fromEnv() = AggregationContext(
     port = requireEnv("PORT").toInt(),
     pubsubEndpoint = System.getenv("PUBSUB_EMULATOR_HOST"),
     concurrency = System.getenv("READ_CONCURRENCY")?.toInt() ?: Runtime.getRuntime().availableProcessors(),
+    storageType = ObjectStorageType.valueOf(requireEnv("STORAGE_TYPE")),
 )
 
 fun startServer(port: Int) = embeddedServer(Netty, port = port) {

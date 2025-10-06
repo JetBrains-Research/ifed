@@ -1,5 +1,7 @@
 syntax = "proto3";
-package org.jetbrains.aggregator.api;
+import "ObjectStorage.proto";
+package org.jetbrains.ifed.aggregator.api;
+
 option java_multiple_files = true;
 
 message AggregationEngine {
@@ -14,12 +16,13 @@ message AggregationEngine {
 
 message AggregationRequest {
   string request_id = 1;
-  Location plan = 2;
-  LocationGroup checkpoints = 3;
-  AggregationEngine engine = 4;
+  objectStorage.api.ObjectReference plan = 2;
+  objectStorage.api.ObjectGroupReference checkpoints = 3;
+  string resultPath = 4;
+  AggregationEngine engine = 5;
 }
 
-message AggregationStatus {
+message AggregationStatus {// todo: AggregationResult
   string request_id = 1;
 
   oneof result {
@@ -28,27 +31,8 @@ message AggregationStatus {
   }
 }
 
-message LocationRoot {
-  message InPlace {}
-  oneof root_type {
-    string gcs = 1;      // data is stored in google cloud storage bucket, target holds a reference to it
-    string fs = 2; // data is stored on a local disk, target holds filepath
-    InPlace inplace = 3;        // data is stored in the message, target contains a content
-  }
-}
-
-message Location {
-  LocationRoot root = 1;
-  string target = 2;
-}
-
-message LocationGroup {
-  LocationRoot root = 1;
-  repeated string target = 2;
-}
-
 message AggregationSuccess {
-  Location aggregatedCheckpoint = 1;
+  objectStorage.api.ObjectReference checkpoint = 1;
 }
 
 message AggregationError {

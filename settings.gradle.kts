@@ -28,3 +28,4 @@ include("pubsub:gcp:init")
 
 include("aggregator:engine")
 include("aggregator:engine:json")
+include("objectStorage")

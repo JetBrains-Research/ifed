@@ -1,0 +1,14 @@
+syntax = "proto3";
+package org.jetbrains.objectStorage.api;
+option java_multiple_files = true;
+
+message ObjectReference {
+  string path = 1;
+  string checksum = 2;
+  bytes content = 3; // filled only for InPlace storage type
+}
+
+message ObjectGroupReference {
+  string prefix = 1;
+  repeated ObjectReference ref = 2;
+}

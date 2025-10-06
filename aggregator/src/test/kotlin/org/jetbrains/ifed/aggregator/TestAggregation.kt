@@ -8,12 +8,15 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.aggregator.api.*
+import org.jetbrains.ifed.aggregator.api.*
+import org.jetbrains.ifed.objectStorage.ObjectStorageType
 import org.jetbrains.ifed.pubsub.gcp.GcpReceiver
 import org.jetbrains.ifed.pubsub.gcp.GcpSender
 import org.jetbrains.ifed.pubsub.gcp.init.PubSubContext
 import org.jetbrains.ifed.pubsub.gcp.init.SubscriptionFactory
 import org.jetbrains.ifed.pubsub.gcp.init.TopicFactory
+import org.jetbrains.objectStorage.api.objectGroupReference
+import org.jetbrains.objectStorage.api.objectReference
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.testcontainers.junit.jupiter.Container
@@ -42,7 +45,8 @@ class AggregatorTest {
             statusTopicId = STATUS_TOPIC,
             userAgent = "AggregatorTest",
             port = 8080,
-            pubsubEndpoint = pubsub.channel.endpoint
+            pubsubEndpoint = pubsub.channel.endpoint,
+            storageType = ObjectStorageType.INPLACE
         )
     }
 
@@ -60,19 +64,17 @@ class AggregatorTest {
         }
     }
 
-    fun jsonRequest(id: String, p: String, cps: List<String>) = aggregationRequest {
+    fun jsonRequest(id: String, plan: String, checkpoints: List<String>) = aggregationRequest {
         requestId = id
-        plan = location {
-            root = locationRoot {
-                inplace = LocationRoot.InPlace.getDefaultInstance()
-            }
-            target = p
+        this.plan = objectReference {
+            content = com.google.protobuf.ByteString.copyFrom(plan.encodeToByteArray())
         }
-        checkpoints = locationGroup {
-            root = locationRoot {
-                inplace = LocationRoot.InPlace.getDefaultInstance()
+        this.checkpoints = objectGroupReference {
+            ref += checkpoints.map {
+                objectReference {
+                    content = com.google.protobuf.ByteString.copyFrom(it.encodeToByteArray())
+                }
             }
-            target += cps
         }
         engine = aggregationEngine {
             type = AggregationEngine.Type.JSON
@@ -105,7 +107,7 @@ class AggregatorTest {
             assert(statuses.size == 1)
             val status = statuses.first()
             assert(status.requestId == "1")
-            assert(status.success.aggregatedCheckpoint.target == "6")
+            assert(status.success.checkpoint.content.toStringUtf8() == "6")
         } finally {
             requestTopic.close()
             statusTopic.close()

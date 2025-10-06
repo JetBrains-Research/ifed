@@ -2,10 +2,14 @@ package org.jetbrains.ifed.aggregator.engine.json
 
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.channels.toList
+import kotlinx.io.bytestring.ByteString
+import kotlinx.io.bytestring.decodeToString
+import kotlinx.io.bytestring.encodeToByteString
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.jetbrains.ifed.aggregator.engine.AggregationEngine
 import org.jetbrains.ifed.common.map
+
 
 @Serializable
 private data class Plan(
@@ -13,11 +17,11 @@ private data class Plan(
 )
 
 class JsonAggregationEngine : AggregationEngine {
-    override suspend fun aggregate(plan: String, checkpoints: ReceiveChannel<String>): String {
-        val agg = Json.decodeFromString<Plan>(plan).agg
+    override suspend fun aggregate(plan: ByteString, checkpoints: ReceiveChannel<ByteString>): ByteString {
+        val agg = Json.decodeFromString<Plan>(plan.decodeToString()).agg
         if (agg == "sum") {
-            val cps = checkpoints.map { it.toInt() }.toList()
-            return cps.sum().toString()
+            val cps = checkpoints.map { it.decodeToString().toInt() }.toList()
+            return cps.sum().toString().encodeToByteString()
         }
 
         throw IllegalArgumentException("Only sum aggregation is supported, but got '$agg'")
