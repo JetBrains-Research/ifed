@@ -14,6 +14,7 @@ dependencies {
     implementation(libs.logbackClassic)
     implementation(libs.bundles.protobuf)
     implementation(libs.gcloudPubSub)
+    implementation(libs.gcloudStorage)
     implementation(project(":common"))
     implementation(project(":objectStorage"))
     implementation(project(":pubsub"))

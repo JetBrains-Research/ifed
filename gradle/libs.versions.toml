@@ -13,6 +13,7 @@ logback = "1.5.13"
 protobuf = "4.32.1"
 protobufPlugin = "0.9.5"
 gcloudPubSub = "1.141.5"
+gcloudStorage = "2.58.0"
 grpcKotlin = "1.5.0"
 shadowJar = "9.2.2"
 testcontainers = "1.21.3"
@@ -33,12 +34,14 @@ ktorSerializationKotlinxJson = { module = "io.ktor:ktor-serialization-kotlinx-js
 logbackClassic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 protobuf = { module = "com.google.protobuf:protobuf-kotlin", version.ref = "protobuf" }
 gcloudPubSub = { module = "com.google.cloud:google-cloud-pubsub", version.ref = "gcloudPubSub" }
+gcloudStorage = { module = "com.google.cloud:google-cloud-storage", version.ref = "gcloudStorage" }
 grpcKotlinStub = { module = "io.grpc:grpc-kotlin-stub", version.ref = "grpcKotlin" }
 tffEngineOsx = { module = "org.jetbrains:tff-engine-osx", version.ref = "tffEngine" }
 tffEngineLinux = { module = "org.jetbrains:tff-engine-linux", version.ref = "tffEngine" }
 
 kotlinCoroutinesTest = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
 testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
+testcontainersGCloud = { module = "org.testcontainers:gcloud", version.ref = "testcontainers" }
 testcontainersJunit = { module = "org.testcontainers:junit-jupiter", version.ref = "testcontainers" }
 junitBom = { module = "org.junit:junit-bom", version.ref = "junitBom" }
 junitJupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junitBom" }
@@ -50,7 +53,7 @@ junitPlatformLauncher = { module = "org.junit.platform:junit-platform-launcher",
 kotlinxEcosystem = ["kotlinxDatetime", "kotlinxSerialization", "kotlinxCoroutines", "kotlinxIoCore"]
 ktorServer = ["ktorServerCore", "ktorServerNetty", "ktorContentNegotiation", "ktorSerializationKotlinxJson"]
 protobuf = ["protobuf", "grpcKotlinStub"]
-testcontainers = ["testcontainers", "testcontainersJunit"]
+testcontainers = ["testcontainers", "testcontainersJunit", "testcontainersGCloud"]
 tffEngine = ["tffEngineOsx", "tffEngineLinux"]
 
 [plugins]

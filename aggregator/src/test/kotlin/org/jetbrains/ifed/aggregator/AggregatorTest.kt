@@ -21,11 +21,14 @@ import org.jetbrains.objectStorage.api.objectReference
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.testcontainers.containers.DatastoreEmulatorContainer
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
+import org.testcontainers.utility.DockerImageName
 import java.io.File
 import java.nio.file.Path
 import java.nio.file.Paths
+
 
 @Testcontainers
 class AggregatorTest {
@@ -42,6 +45,12 @@ class AggregatorTest {
 
     @Container
     val pubsub = PubSubEmulator(60000)
+
+    @Container
+    var gcs: DatastoreEmulatorContainer = DatastoreEmulatorContainer(
+        DockerImageName.parse("gcr.io/google.com/cloudsdktool/google-cloud-cli:441.0.0-emulators")
+    )
+
     fun makeAggregationContext(storageContext: StorageContext) = AggregationContext(
         projectId = PROJECT_ID,
         requestSubId = REQUEST_SUB,
@@ -226,5 +235,29 @@ class AggregatorTest {
             statusTopic.close()
             aggregation.cancelAndJoin()
         }
+    }
+
+    @Test
+    fun testGcs() {
+
+        /*StorageSettings.newBuilder().setEndpoint(gcs.emulatorEndpoint).build()
+
+        val options: DatastoreOptions = DatastoreOptions
+            .newBuilder()
+            .setHost(gcs.emulatorEndpoint)
+            .setCredentials(NoCredentials.getInstance())
+            .setRetrySettings(ServiceOptions.getNoRetrySettings())
+            .setProjectId(gcs.projectId)
+            .build()
+        val datastore: Datastore = options.getService()
+
+        val key: Key? = datastore.newKeyFactory().setKind("Task").newKey("sample")
+        val entity: Entity? = Entity.newBuilder(key).set("description", "my description").build()
+        datastore.put(entity)
+        assertThat(datastore.get(key).getString("description")).isEqualTo("my description")
+        }*/
+
+        //val endpoint = gcs.emulatorEndpoint
+        //throw Exception("GCS: $endpoint")
     }
 }
