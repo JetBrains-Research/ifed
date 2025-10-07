@@ -1,7 +1,6 @@
 package org.jetbrains.ifed.aggregator
 
-import com.google.pubsub.v1.SubscriptionName
-import com.google.pubsub.v1.TopicName
+import com.google.cloud.storage.BucketInfo
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.take
@@ -21,10 +20,8 @@ import org.jetbrains.objectStorage.api.objectReference
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import org.testcontainers.containers.DatastoreEmulatorContainer
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
-import org.testcontainers.utility.DockerImageName
 import java.io.File
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -47,9 +44,7 @@ class AggregatorTest {
     val pubsub = PubSubEmulator(60000)
 
     @Container
-    var gcs: DatastoreEmulatorContainer = DatastoreEmulatorContainer(
-        DockerImageName.parse("gcr.io/google.com/cloudsdktool/google-cloud-cli:441.0.0-emulators")
-    )
+    val storage = StorageEmulator(PROJECT_ID, 60100)
 
     fun makeAggregationContext(storageContext: StorageContext) = AggregationContext(
         projectId = PROJECT_ID,
@@ -117,13 +112,15 @@ class AggregatorTest {
         }.toURI())
 
     fun requestTopic() = GcpSender<AggregationRequest>(
-        TopicName.of(PROJECT_ID, REQUEST_TOPIC),
+        PROJECT_ID,
+        REQUEST_TOPIC,
         "test-agent",
         pubsub.channel
     )
 
     fun statusTopic() = GcpReceiver(
-        SubscriptionName.of(PROJECT_ID, STATUS_SUB),
+        PROJECT_ID,
+        STATUS_SUB,
         "test-agent",
         AggregationStatus.parser(),
         pubsub.channel,
@@ -239,6 +236,29 @@ class AggregatorTest {
 
     @Test
     fun testGcs() {
+        val bucket = storage.client.create(BucketInfo.of("my-new-bucket"))
+        println("BUCKET: ${bucket.name}")
+
+        /*println("GCS: ${gcs.emulatorEndpoint}")
+        val options = StorageOptions.newBuilder()
+            .setProjectId(gcs.projectId)
+            .setHost("http://${gcs.emulatorEndpoint}")
+            .setRetrySettings(ServiceOptions.getNoRetrySettings())
+            .setCredentials(NoCredentials.getInstance())
+            .build()
+
+        options.service.use { storage ->
+            val bucket = storage.create(BucketInfo.of("my-new-bucket"))
+            println("BUCKET: ${bucket.name}")
+        }*/
+
+
+        // The name for the new bucket
+        //val bucketName: String? = args[0] // "my-new-bucket";
+
+
+        // Creates the new bucket
+        //val bucket: Bucket? = storage.create(BucketInfo.of(bucketName))
 
         /*StorageSettings.newBuilder().setEndpoint(gcs.emulatorEndpoint).build()
 
@@ -250,8 +270,8 @@ class AggregatorTest {
             .setProjectId(gcs.projectId)
             .build()
         val datastore: Datastore = options.getService()
-
-        val key: Key? = datastore.newKeyFactory().setKind("Task").newKey("sample")
+        */
+        /*val key: Key? = datastore.newKeyFactory().setKind("Task").newKey("sample")
         val entity: Entity? = Entity.newBuilder(key).set("description", "my description").build()
         datastore.put(entity)
         assertThat(datastore.get(key).getString("description")).isEqualTo("my description")

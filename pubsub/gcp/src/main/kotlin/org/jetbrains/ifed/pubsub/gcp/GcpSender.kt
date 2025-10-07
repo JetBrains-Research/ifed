@@ -13,7 +13,8 @@ import org.slf4j.LoggerFactory
 import java.util.concurrent.TimeUnit
 
 class GcpSender<T : MessageLite>(
-    private val topicName: TopicName,
+    projectId: String,
+    topicId: String,
     userAgent: String,
     private val channel: GcpChannel?,
 ) : MessageSender<T>, AutoCloseable {
@@ -21,6 +22,7 @@ class GcpSender<T : MessageLite>(
         private val log = LoggerFactory.getLogger(GcpSender::class.java)
     }
 
+    private val topicName = TopicName.of(projectId, topicId)
     private val headers = mapOf("user-agent" to userAgent)
     private val publisher by lazy { createPublisher() }
 

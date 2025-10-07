@@ -1,8 +1,6 @@
 package org.jetbrains.ifed.aggregator
 
 import com.google.protobuf.Parser
-import com.google.pubsub.v1.SubscriptionName
-import com.google.pubsub.v1.TopicName
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.withContext
@@ -19,12 +17,11 @@ class AggregationProcess(ctx: AggregationContext) : AutoCloseable {
         private val log = LoggerFactory.getLogger(AggregationProcess::class.java)
     }
 
-    private val statusTopicName = TopicName.of(ctx.projectId, ctx.statusTopicId)
-    private val requestSubscriptionName = SubscriptionName.of(ctx.projectId, ctx.requestSubId)
     private val parser: Parser<AggregationRequest> = AggregationRequest.parser()
     private val channel = ctx.pubsubEndpoint?.let { GcpChannel(it) }
-    private val requestStream = GcpReceiver(requestSubscriptionName, ctx.userAgent, parser, channel, ctx.concurrency)
-    private val statusStream = GcpSender<AggregationStatus>(statusTopicName, ctx.userAgent, channel)
+    private val requestStream =
+        GcpReceiver(ctx.projectId, ctx.requestSubId, ctx.userAgent, parser, channel, ctx.concurrency)
+    private val statusStream = GcpSender<AggregationStatus>(ctx.projectId, ctx.statusTopicId, ctx.userAgent, channel)
     private val storage = createObjectStorage(ctx.storage)
     private val engines = AggregationEngineProvider(ctx.engine)
 

@@ -10,6 +10,7 @@ import org.testcontainers.images.builder.ImageFromDockerfile
 import org.testcontainers.lifecycle.Startable
 import java.time.Duration
 
+// pass which topics and subscriptions to create
 class PubSubEmulator(port: Int) : Startable {
     companion object {
         val log: Logger = LoggerFactory.getLogger(PubSubEmulator::class.java)

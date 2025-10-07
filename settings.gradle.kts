@@ -24,7 +24,7 @@ include(":aggregator")
 include("common")
 include("pubsub")
 include("pubsub:gcp")
-include("pubsub:gcp:init")
+include("pubsub:gcp:emulator")
 
 include("aggregator:engine")
 include("aggregator:engine:json")

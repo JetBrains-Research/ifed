@@ -21,7 +21,8 @@ import org.slf4j.LoggerFactory
 import java.util.concurrent.TimeUnit
 
 class GcpReceiver<T : MessageLite>(
-    private val subscriptionName: SubscriptionName,
+    projectId: String,
+    subscriptionId: String,
     userAgent: String,
     private val parser: Parser<T>,
     private val channel: GcpChannel?,
@@ -30,7 +31,8 @@ class GcpReceiver<T : MessageLite>(
     companion object {
         private val log = LoggerFactory.getLogger(GcpReceiver::class.java)
     }
-
+    
+    private val subscriptionName = SubscriptionName.of(projectId, subscriptionId)
     private val headers = mapOf("user-agent" to userAgent)
     private var subscriber: Subscriber? = null
     private val executorProvider = InstantiatingExecutorProvider.newBuilder()
