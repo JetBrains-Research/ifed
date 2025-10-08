@@ -10,7 +10,7 @@ repositories {
 dependencies {
     implementation(libs.bundles.kotlinxEcosystem)
     implementation(libs.logbackClassic)
-    implementation(project(":aggregator:engine"))
+    implementation(project(":aggregator:engine:api"))
     implementation(project(":common"))
 }
 

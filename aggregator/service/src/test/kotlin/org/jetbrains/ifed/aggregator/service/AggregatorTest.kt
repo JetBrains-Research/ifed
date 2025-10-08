@@ -1,6 +1,7 @@
-package org.jetbrains.ifed.aggregator
+package org.jetbrains.ifed.aggregator.service
 
 import com.google.cloud.storage.BucketInfo
+import com.google.protobuf.ByteString
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.take
@@ -22,7 +23,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
-import java.io.File
 import java.nio.file.Path
 import java.nio.file.Paths
 
@@ -34,12 +34,11 @@ class AggregatorTest {
         const val REQUEST_TOPIC = "request-topic"
         const val STATUS_TOPIC = "status-topic"
 
-        val projectDir = requireNotNull(System.getProperty("projectDir"))
-        val rootDir: File = File(projectDir).parentFile
+        val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
     }
 
     @Container
-    val pubsub = PubSubEmulator(60000)
+    val pubsub = PubSubEmulator(60000, rootDir)
 
     @Container
     val storage = StorageEmulator(PROJECT_ID, 60100)
@@ -71,12 +70,12 @@ class AggregatorTest {
     fun inplaceRequest(id: String, plan: String, checkpoints: List<String>) = aggregationRequest {
         requestId = id
         this.plan = objectReference {
-            content = com.google.protobuf.ByteString.copyFrom(plan.encodeToByteArray())
+            content = ByteString.copyFrom(plan.encodeToByteArray())
         }
         this.checkpoints = objectGroupReference {
             ref += checkpoints.map {
                 objectReference {
-                    content = com.google.protobuf.ByteString.copyFrom(it.encodeToByteArray())
+                    content = ByteString.copyFrom(it.encodeToByteArray())
                 }
             }
         }

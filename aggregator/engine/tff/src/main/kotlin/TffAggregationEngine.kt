@@ -5,7 +5,7 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.chunked
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.io.bytestring.ByteString
-import org.jetbrains.ifed.aggregator.engine.AggregationEngine
+import org.jetbrains.ifed.aggregator.engine.api.AggregationEngine
 import org.jetbrains.tff.engine.AggregationSession
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory

@@ -1,5 +1,3 @@
-import com.google.protobuf.gradle.id
-
 plugins {
     id("buildsrc.convention.kotlin-jvm")
     application
@@ -17,11 +15,12 @@ dependencies {
     implementation(project(":objectStorage"))
     implementation(project(":pubsub"))
     implementation(project(":pubsub:gcp"))
-    implementation(project(":aggregator:engine"))
+    implementation(project(":aggregator:api"))
+    implementation(project(":aggregator:engine:api"))
     implementation(project(":aggregator:engine:json"))
     implementation(project(":aggregator:engine:tff"))
-    testImplementation(project(":pubsub:gcp:emulator"))
 
+    testImplementation(project(":pubsub:gcp:emulator"))
     testImplementation(platform(libs.junitBom))
     testImplementation(platform(libs.gcloudBom))
     testImplementation(libs.gcloudPubSub)
@@ -32,28 +31,7 @@ dependencies {
     testRuntimeOnly(libs.junitPlatformLauncher)
 }
 
-protobuf {
-    protoc {
-        artifact = "com.google.protobuf:protoc:${libs.versions.protobuf.get()}"
-    }
-    plugins {
-        id("grpckt") {
-            artifact = "io.grpc:protoc-gen-grpc-kotlin:${libs.versions.grpcKotlin.get()}:jdk8@jar"
-        }
-    }
-    generateProtoTasks {
-        all().forEach { task ->
-            task.plugins {
-                id("grpckt")
-            }
-            task.builtins {
-                id("kotlin")
-            }
-        }
-    }
-}
-
-val main = "org.jetbrains.ifed.aggregator.MainKt"
+val main = "org.jetbrains.ifed.aggregator.service.MainKt"
 application {
     mainClass.set(main)
 }
@@ -66,6 +44,6 @@ tasks.shadowJar {
 }
 
 tasks.test {
-    systemProperty("projectDir", project.projectDir.absolutePath)
+    systemProperty("projectDir", rootProject.projectDir.absolutePath)
     useJUnitPlatform()
 }

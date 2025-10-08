@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.aggregator
+package org.jetbrains.ifed.aggregator.service
 
 import com.google.protobuf.Parser
 import kotlinx.coroutines.NonCancellable

@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.aggregator.engine
+package org.jetbrains.ifed.aggregator.engine.api
 
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.io.bytestring.ByteString

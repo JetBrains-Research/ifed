@@ -1,6 +1,5 @@
-package org.jetbrains.ifed.aggregator
+package org.jetbrains.ifed.aggregator.service
 
-import org.jetbrains.ifed.aggregator.AggregatorTest.Companion.rootDir
 import org.jetbrains.ifed.pubsub.gcp.GcpChannel
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -8,16 +7,17 @@ import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.wait.strategy.Wait
 import org.testcontainers.images.builder.ImageFromDockerfile
 import org.testcontainers.lifecycle.Startable
+import java.nio.file.Path
 import java.time.Duration
 
 // pass which topics and subscriptions to create
-class PubSubEmulator(port: Int) : Startable {
+class PubSubEmulator(port: Int, rootDir: Path) : Startable {
     companion object {
         val log: Logger = LoggerFactory.getLogger(PubSubEmulator::class.java)
     }
 
     private val image: ImageFromDockerfile = ImageFromDockerfile("ifed-pubsub-broker")
-        .withDockerfile(rootDir.resolve("docker/pubsub/broker/Dockerfile").toPath())
+        .withDockerfile(rootDir.resolve("docker/pubsub/broker/Dockerfile"))
 
     private val container = GenericContainer(image)
         .withEnv("PORT", port.toString())

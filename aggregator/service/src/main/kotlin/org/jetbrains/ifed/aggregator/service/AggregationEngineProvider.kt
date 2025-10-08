@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.aggregator
+package org.jetbrains.ifed.aggregator.service
 
 import org.jetbrains.ifed.aggregator.api.AggregationEngine
 import org.jetbrains.ifed.aggregator.engine.json.JsonAggregationEngine

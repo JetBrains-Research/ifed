@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.aggregator
+package org.jetbrains.ifed.aggregator.service
 
 import com.google.cloud.NoCredentials
 import com.google.cloud.storage.Storage
