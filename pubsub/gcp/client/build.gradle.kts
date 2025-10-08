@@ -12,7 +12,7 @@ dependencies {
     implementation(libs.bundles.protobuf)
     implementation(platform(libs.gcloudBom))
     implementation(libs.gcloudPubSub)
-    implementation(project(":pubsub"))
+    implementation(project(":pubsub:api"))
 }
 
 kotlin {

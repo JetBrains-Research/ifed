@@ -14,7 +14,8 @@ dependencies {
     implementation(platform(libs.gcloudBom))
     implementation(libs.gcloudPubSub)
     implementation(project(":common"))
-    implementation(project(":pubsub:gcp"))
+    implementation(project(":pubsub:api"))
+    implementation(project(":pubsub:gcp:client"))
 }
 
 kotlin {
