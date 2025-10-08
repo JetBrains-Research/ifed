@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.aggregator.service
+package org.jetbrains.pubsub.gcp.server
 
 import org.jetbrains.ifed.pubsub.gcp.GcpChannel
 import org.slf4j.Logger
@@ -16,8 +16,8 @@ class PubSubEmulator(port: Int, rootDir: Path) : Startable {
         val log: Logger = LoggerFactory.getLogger(PubSubEmulator::class.java)
     }
 
-    private val image: ImageFromDockerfile = ImageFromDockerfile("ifed-pubsub-broker")
-        .withDockerfile(rootDir.resolve("docker/pubsub/broker/Dockerfile"))
+    private val image: ImageFromDockerfile = ImageFromDockerfile("ifed-pubsub-server")
+        .withDockerfile(rootDir.resolve("pubsub/gcp/server/Dockerfile"))
 
     private val container = GenericContainer(image)
         .withEnv("PORT", port.toString())

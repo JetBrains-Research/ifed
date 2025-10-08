@@ -21,6 +21,7 @@ dependencies {
     implementation(project(":aggregator:engine:tff"))
 
     testImplementation(project(":pubsub:gcp:init"))
+    testImplementation(project(":pubsub:gcp:server"))
     testImplementation(platform(libs.junitBom))
     testImplementation(platform(libs.gcloudBom))
     testImplementation(libs.gcloudPubSub)

@@ -18,6 +18,7 @@ import org.jetbrains.ifed.pubsub.gcp.init.SubscriptionFactory
 import org.jetbrains.ifed.pubsub.gcp.init.TopicFactory
 import org.jetbrains.objectStorage.api.objectGroupReference
 import org.jetbrains.objectStorage.api.objectReference
+import org.jetbrains.pubsub.gcp.server.PubSubEmulator
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir

@@ -2,14 +2,14 @@ networks:
   local:
     driver: bridge
 services:
-  pubsub-broker:
+  pubsub-server:
     networks:
       - local
     build:
-      context: pubsub/broker
+      context: pubsub/gcp/server
       dockerfile: Dockerfile
     env_file:
-      - pubsub/broker/config.dev.env
+      - pubsub/gcp/server/config.dev.env
     ports:
       - "60000-60099:60000-60099"
     healthcheck:
@@ -21,21 +21,21 @@ services:
     networks:
       - local
     build:
-      context: ..
+      #context: pubsub/gcp/init # todo: move to single init container
       dockerfile: pubsub/gcp/init/Dockerfile
     env_file:
-      - ../aggregator/config.dev.env
+      - aggregator/service/config.dev.env
     depends_on:
-      pubsub-broker:
+      pubsub-server:
         condition: service_healthy
   aggregator:
     networks:
       - local
     build:
-      context: ..
-      dockerfile: aggregator/Dockerfile
+      #context: aggregator/service
+      dockerfile: aggregator/service/Dockerfile
     env_file:
-      - ../aggregator/config.dev.env
+      - aggregator/service/config.dev.env
     ports:
       - "60100-60199:60100-60199"
     depends_on:
