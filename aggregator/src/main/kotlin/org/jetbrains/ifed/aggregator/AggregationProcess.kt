@@ -20,7 +20,7 @@ class AggregationProcess(ctx: AggregationContext) : AutoCloseable {
     private val parser: Parser<AggregationRequest> = AggregationRequest.parser()
     private val channel = ctx.pubsubEndpoint?.let { GcpChannel(it) }
     private val requestStream =
-        GcpReceiver(ctx.projectId, ctx.requestSubId, ctx.userAgent, parser, channel, ctx.concurrency)
+        GcpReceiver(ctx.projectId, ctx.requestTopicId, ctx.userAgent, parser, channel, ctx.concurrency)
     private val statusStream = GcpSender<AggregationStatus>(ctx.projectId, ctx.statusTopicId, ctx.userAgent, channel)
     private val storage = createObjectStorage(ctx.storage)
     private val engines = AggregationEngineProvider(ctx.engine)

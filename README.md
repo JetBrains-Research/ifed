@@ -16,7 +16,7 @@ This is a platform for federated computations.
 ### Conventions
 
 - All the topics MUST start with `TOPIC_<service_name>` prefix. It allows creating them uniformly in docker compose.
-- All subscription names MUST be created on top of the topic name: `TOPIC_<service_name>_sub`
+- All subscription names MUST be created with the same names as their topics.
 - All the services MUST have environment configuration in form of the files `config.{env-type}.env`, where `env-type` is
   one of the following: `dev`, `test`, `prod`.
 - Dockerfiles are placed inside a project folder.

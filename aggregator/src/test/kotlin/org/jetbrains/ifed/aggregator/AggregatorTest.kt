@@ -32,9 +32,7 @@ class AggregatorTest {
     companion object {
         const val PROJECT_ID = "test-project"
         const val REQUEST_TOPIC = "request-topic"
-        const val REQUEST_SUB = "request-sub"
         const val STATUS_TOPIC = "status-topic"
-        const val STATUS_SUB = "status-sub"
 
         val projectDir = requireNotNull(System.getProperty("projectDir"))
         val rootDir: File = File(projectDir).parentFile
@@ -48,7 +46,7 @@ class AggregatorTest {
 
     fun makeAggregationContext(storageContext: StorageContext) = AggregationContext(
         projectId = PROJECT_ID,
-        requestSubId = REQUEST_SUB,
+        requestTopicId = REQUEST_TOPIC,
         statusTopicId = STATUS_TOPIC,
         userAgent = "AggregatorTest",
         port = 8080,
@@ -65,8 +63,8 @@ class AggregatorTest {
         }
 
         SubscriptionFactory(psCtx).use {
-            it.create(REQUEST_TOPIC, REQUEST_SUB)
-            it.create(STATUS_TOPIC, STATUS_SUB)
+            it.create(REQUEST_TOPIC, REQUEST_TOPIC)
+            it.create(STATUS_TOPIC, STATUS_TOPIC)
         }
     }
 
@@ -120,7 +118,7 @@ class AggregatorTest {
 
     fun statusTopic() = GcpReceiver(
         PROJECT_ID,
-        STATUS_SUB,
+        STATUS_TOPIC,
         "test-agent",
         AggregationStatus.parser(),
         pubsub.channel,

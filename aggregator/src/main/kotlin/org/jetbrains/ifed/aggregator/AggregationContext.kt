@@ -4,7 +4,7 @@ import org.jetbrains.ifed.objectStorage.StorageContext
 
 data class AggregationContext(
     val projectId: String,
-    val requestSubId: String,
+    val requestTopicId: String,
     val statusTopicId: String,
     val userAgent: String,
     val port: Int,
