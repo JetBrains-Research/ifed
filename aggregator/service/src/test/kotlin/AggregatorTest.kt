@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.aggregator.service
 
-import com.google.cloud.storage.BucketInfo
 import com.google.protobuf.ByteString
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.map
@@ -11,15 +10,9 @@ import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.aggregator.api.*
 import org.jetbrains.ifed.objectStorage.ObjectStorageType
 import org.jetbrains.ifed.objectStorage.StorageContext
-import org.jetbrains.ifed.pubsub.gcp.GcpReceiver
-import org.jetbrains.ifed.pubsub.gcp.GcpSender
-import org.jetbrains.ifed.pubsub.gcp.init.PubSubContext
-import org.jetbrains.ifed.pubsub.gcp.init.SubscriptionFactory
-import org.jetbrains.ifed.pubsub.gcp.init.TopicFactory
 import org.jetbrains.objectStorage.api.objectGroupReference
 import org.jetbrains.objectStorage.api.objectReference
 import org.jetbrains.pubsub.gcp.server.PubSubEmulator
-import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.testcontainers.junit.jupiter.Container
@@ -39,34 +32,10 @@ class AggregatorTest {
     }
 
     @Container
-    val pubsub = PubSubEmulator(60000, rootDir)
+    val pubsub = PubSubEmulator(60000, rootDir, PROJECT_ID)
 
-    @Container
-    val storage = StorageEmulator(PROJECT_ID, 60100)
-
-    fun makeAggregationContext(storageContext: StorageContext) = AggregationContext(
-        projectId = PROJECT_ID,
-        requestTopicId = REQUEST_TOPIC,
-        statusTopicId = STATUS_TOPIC,
-        userAgent = "AggregatorTest",
-        port = 8080,
-        pubsubEndpoint = pubsub.channel.endpoint,
-        storage = storageContext,
-    )
-
-    @BeforeEach
-    fun setUp() {
-        val psCtx = PubSubContext(pubsub.channel, PROJECT_ID)
-        TopicFactory(psCtx).use {
-            it.create(STATUS_TOPIC)
-            it.create(REQUEST_TOPIC)
-        }
-
-        SubscriptionFactory(psCtx).use {
-            it.create(REQUEST_TOPIC, REQUEST_TOPIC)
-            it.create(STATUS_TOPIC, STATUS_TOPIC)
-        }
-    }
+    //@Container
+    //val storage = StorageEmulator(60100, PROJECT_ID)
 
     fun inplaceRequest(id: String, plan: String, checkpoints: List<String>) = aggregationRequest {
         requestId = id
@@ -109,37 +78,26 @@ class AggregatorTest {
             "Resource not found: $path"
         }.toURI())
 
-    fun requestTopic() = GcpSender<AggregationRequest>(
-        PROJECT_ID,
-        REQUEST_TOPIC,
-        "test-agent",
-        pubsub.channel
-    )
-
-    fun statusTopic() = GcpReceiver(
-        PROJECT_ID,
-        STATUS_TOPIC,
-        "test-agent",
-        AggregationStatus.parser(),
-        pubsub.channel,
-        1
-    )
-
     @TempDir
     lateinit var tempDir: Path
 
-    // todo: perform real tf aggregation
     @Test
     fun testInplaceJsonMessages() = runTest {
-        val aggCtx = makeAggregationContext(
-            StorageContext(
+        val ctx = AggregationContext(
+            projectId = PROJECT_ID,
+            requestTopicId = REQUEST_TOPIC,
+            statusTopicId = STATUS_TOPIC,
+            userAgent = "AggregatorTest",
+            port = 8080,
+            pubsubEndpoint = pubsub.endpoint,
+            storage = StorageContext(
                 type = ObjectStorageType.INPLACE,
-            )
+            ),
         )
 
-        val aggregation = launch { AggregationProcess(aggCtx).use { it.run() } }
-        val requestTopic = requestTopic()
-        val statusTopic = statusTopic()
+        val aggregation = launch { AggregationProcess(ctx).use { it.run() } }
+        val requestTopic = pubsub.topicIn<AggregationRequest>(REQUEST_TOPIC)
+        val statusTopic = pubsub.topicOut(STATUS_TOPIC, AggregationStatus.parser())
         try {
             requestTopic.send(inplaceRequest("1", """{"agg": "sum"}""", listOf("1", "2", "3")))
             val statuses = statusTopic.flow().map { it.ack(); it.msg }.take(1).toList()
@@ -156,15 +114,21 @@ class AggregatorTest {
 
     @Test
     fun testFileJsonMessages() = runTest {
-        val aggCtx = makeAggregationContext(
-            StorageContext(
+        val ctx = AggregationContext(
+            projectId = PROJECT_ID,
+            requestTopicId = REQUEST_TOPIC,
+            statusTopicId = STATUS_TOPIC,
+            userAgent = "AggregatorTest",
+            port = 8080,
+            pubsubEndpoint = pubsub.endpoint,
+            storage = StorageContext(
                 type = ObjectStorageType.FILE,
-            )
+            ),
         )
 
-        val aggregation = launch { AggregationProcess(aggCtx).use { it.run() } }
-        val requestTopic = requestTopic()
-        val statusTopic = statusTopic()
+        val aggregation = launch { AggregationProcess(ctx).use { it.run() } }
+        val requestTopic = pubsub.topicIn<AggregationRequest>(REQUEST_TOPIC)
+        val statusTopic = pubsub.topicOut(STATUS_TOPIC, AggregationStatus.parser())
         val resultPath = tempDir.resolve("result.json")
         try {
             requestTopic.send(
@@ -195,15 +159,21 @@ class AggregatorTest {
 
     @Test
     fun testFileTffMessages() = runTest {
-        val aggCtx = makeAggregationContext(
-            StorageContext(
+        val ctx = AggregationContext(
+            projectId = PROJECT_ID,
+            requestTopicId = REQUEST_TOPIC,
+            statusTopicId = STATUS_TOPIC,
+            userAgent = "AggregatorTest",
+            port = 8080,
+            pubsubEndpoint = pubsub.endpoint,
+            storage = StorageContext(
                 type = ObjectStorageType.FILE,
-            )
+            ),
         )
 
-        val aggregation = launch { AggregationProcess(aggCtx).use { it.run() } }
-        val requestTopic = requestTopic()
-        val statusTopic = statusTopic()
+        val aggregation = launch { AggregationProcess(ctx).use { it.run() } }
+        val requestTopic = pubsub.topicIn<AggregationRequest>(REQUEST_TOPIC)
+        val statusTopic = pubsub.topicOut(STATUS_TOPIC, AggregationStatus.parser())
         val resultPath = tempDir.resolve("result.bin")
         try {
             requestTopic.send(
@@ -234,8 +204,8 @@ class AggregatorTest {
 
     @Test
     fun testGcs() {
-        val bucket = storage.client.create(BucketInfo.of("my-new-bucket"))
-        println("BUCKET: ${bucket.name}")
+        //val bucket = storage.client.create(BucketInfo.of("my-new-bucket"))
+        //println("BUCKET: ${bucket.name}")
 
         /*println("GCS: ${gcs.emulatorEndpoint}")
         val options = StorageOptions.newBuilder()

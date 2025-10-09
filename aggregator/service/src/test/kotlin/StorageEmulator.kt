@@ -7,8 +7,8 @@ import org.testcontainers.containers.GenericContainer
 import org.testcontainers.utility.DockerImageName
 
 class StorageEmulator(
+    private val port: Int,
     private val projectId: String,
-    private val port: Int
 ) : GenericContainer<StorageEmulator>(
     DockerImageName.parse("fsouza/fake-gcs-server:1.52.3")
 ) {
