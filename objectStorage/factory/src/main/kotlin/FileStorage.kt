@@ -21,7 +21,6 @@ class FileStorage(private val rootPath: Path) : ObjectStorage {
         targetFile.writeBytes(content.toByteArray())
         objectReference {
             this.path = path
-            checksum = content.checksum()
         }
     }
 }

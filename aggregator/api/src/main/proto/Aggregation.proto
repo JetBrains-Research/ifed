@@ -1,25 +1,16 @@
 syntax = "proto3";
 import "ObjectStorage.proto";
+import "AggregationEngine.proto";
 package org.jetbrains.ifed.aggregator.api.proto;
 
 option java_multiple_files = true;
-
-message AggregationEngine {// todo: move to engine.api
-  enum Type {
-    JSON = 0;
-    TFF = 1;
-  }
-
-  Type type = 1;
-  string version = 2;
-}
 
 message AggregationRequest {
   string request_id = 1;
   objectStorage.api.proto.ObjectReference plan = 2;
   objectStorage.api.proto.ObjectGroupReference checkpoints = 3;
   string resultPath = 4;
-  AggregationEngine engine = 5;
+  aggregator.engine.api.proto.AggregationEngine engine = 5;
 }
 
 message AggregationStatus {// todo: AggregationResult

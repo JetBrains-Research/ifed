@@ -1,17 +1,23 @@
 package org.jetbrains.ifed.aggregator.service
 
-import com.google.protobuf.ByteString
+//import com.google.protobuf.ByteString
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.ifed.aggregator.api.proto.*
+import kotlinx.io.bytestring.ByteString
+import org.jetbrains.ifed.aggregator.api.proto.AggregationRequest
+import org.jetbrains.ifed.aggregator.api.proto.AggregationStatus
+import org.jetbrains.ifed.aggregator.api.proto.aggregationRequest
+import org.jetbrains.ifed.aggregator.engine.api.proto.AggregationEngine
+import org.jetbrains.ifed.aggregator.engine.api.proto.aggregationEngine
 import org.jetbrains.ifed.objectStorage.api.proto.objectGroupReference
 import org.jetbrains.ifed.objectStorage.api.proto.objectReference
 import org.jetbrains.ifed.objectStorage.factory.ObjectStorageType
 import org.jetbrains.ifed.objectStorage.factory.StorageContext
+import org.jetbrains.ifed.pubsub.gcp.server.StorageEmulator
 import org.jetbrains.pubsub.gcp.server.PubSubEmulator
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -27,6 +33,8 @@ class AggregatorTest {
         const val PROJECT_ID = "test-project"
         const val REQUEST_TOPIC = "request-topic"
         const val STATUS_TOPIC = "status-topic"
+        const val BUCKET_NAME = "test-bucket"
+        const val BUCKET_PREFIX = "test/prefix"
 
         val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
     }
@@ -40,12 +48,12 @@ class AggregatorTest {
     fun inplaceRequest(id: String, plan: String, checkpoints: List<String>) = aggregationRequest {
         requestId = id
         this.plan = objectReference {
-            content = ByteString.copyFrom(plan.encodeToByteArray())
+            content = com.google.protobuf.ByteString.copyFrom(plan.encodeToByteArray())
         }
         this.checkpoints = objectGroupReference {
             ref += checkpoints.map {
                 objectReference {
-                    content = ByteString.copyFrom(it.encodeToByteArray())
+                    content = com.google.protobuf.ByteString.copyFrom(it.encodeToByteArray())
                 }
             }
         }
@@ -203,49 +211,76 @@ class AggregatorTest {
     }
 
     @Test
-    fun testGcs() {
-        //val bucket = storage.client.create(BucketInfo.of("my-new-bucket"))
-        //println("BUCKET: ${bucket.name}")
+    fun testGcs() = runTest {
+        StorageEmulator(60100, PROJECT_ID, rootDir).use { storage ->
+            storage.start()
+            val bucket = storage.createBucket(BUCKET_NAME, BUCKET_PREFIX)
 
-        /*println("GCS: ${gcs.emulatorEndpoint}")
-        val options = StorageOptions.newBuilder()
-            .setProjectId(gcs.projectId)
-            .setHost("http://${gcs.emulatorEndpoint}")
-            .setRetrySettings(ServiceOptions.getNoRetrySettings())
-            .setCredentials(NoCredentials.getInstance())
-            .build()
+            val ctx = AggregationContext(
+                projectId = PROJECT_ID,
+                requestTopicId = REQUEST_TOPIC,
+                statusTopicId = STATUS_TOPIC,
+                userAgent = "AggregatorTest",
+                port = 8080,
+                pubsubEndpoint = pubsub.endpoint,
+                storage = StorageContext(
+                    type = ObjectStorageType.GCP,
+                    bucketName = BUCKET_NAME,
+                    prefix = BUCKET_PREFIX,
+                    endpoint = storage.endpoint,
+                    projectId = PROJECT_ID,
+                ),
+            )
 
-        options.service.use { storage ->
-            val bucket = storage.create(BucketInfo.of("my-new-bucket"))
-            println("BUCKET: ${bucket.name}")
-        }*/
+            val aggregation = launch { AggregationProcess(ctx).use { it.run() } }
+            val requestTopic = pubsub.topicIn<AggregationRequest>(REQUEST_TOPIC)
+            val statusTopic = pubsub.topicOut(STATUS_TOPIC, AggregationStatus.parser())
+            val planPath = Path.of("input/plan.bin")
+            val checkpointPaths = listOf("1", "2", "3").map { Path.of("input/checkpoint$it.bin") }
+            val resultPath = Path.of("output/result.bin")
+            val resourceBasePath = Path.of("testFileTffMessages")
+            bucket.write(
+                planPath.toString(),
+                ByteString(
+                    resource(
+                        resourceBasePath.resolve(planPath).toString()
+                    ).toFile().readBytes()
+                )
+            )
 
+            checkpointPaths.forEach {
+                val resourcePath = resourceBasePath.resolve(it)
+                bucket.write(
+                    it.toString(),
+                    ByteString(resource(resourcePath.toString()).toFile().readBytes())
+                )
+            }
 
-        // The name for the new bucket
-        //val bucketName: String? = args[0] // "my-new-bucket";
+            try {
+                requestTopic.send(
+                    fileRequest(
+                        "1",
+                        Path.of("input/plan.bin"),
+                        listOf("1", "2", "3").map { Path.of("input/checkpoint$it.bin") },
+                        result = resultPath,
+                        engine = AggregationEngine.Type.TFF
+                    )
+                )
+                val statuses = statusTopic.flow().map { it.ack(); it.msg }.take(1).toList()
+                assert(statuses.size == 1)
+                val status = statuses.first()
+                assert(status.requestId == "1")
+                assert(status.success.checkpoint.path == resultPath.toString())
 
-
-        // Creates the new bucket
-        //val bucket: Bucket? = storage.create(BucketInfo.of(bucketName))
-
-        /*StorageSettings.newBuilder().setEndpoint(gcs.emulatorEndpoint).build()
-
-        val options: DatastoreOptions = DatastoreOptions
-            .newBuilder()
-            .setHost(gcs.emulatorEndpoint)
-            .setCredentials(NoCredentials.getInstance())
-            .setRetrySettings(ServiceOptions.getNoRetrySettings())
-            .setProjectId(gcs.projectId)
-            .build()
-        val datastore: Datastore = options.getService()
-        */
-        /*val key: Key? = datastore.newKeyFactory().setKind("Task").newKey("sample")
-        val entity: Entity? = Entity.newBuilder(key).set("description", "my description").build()
-        datastore.put(entity)
-        assertThat(datastore.get(key).getString("description")).isEqualTo("my description")
-        }*/
-
-        //val endpoint = gcs.emulatorEndpoint
-        //throw Exception("GCS: $endpoint")
+                val expectedResult =
+                    ByteString(resource("testFileTffMessages/expected/result.bin").toFile().readBytes())
+                val actualResult = bucket.read(objectReference { path = resultPath.toString() })
+                assert(expectedResult == actualResult)
+            } finally {
+                requestTopic.close()
+                statusTopic.close()
+                aggregation.cancelAndJoin()
+            }
+        }
     }
 }

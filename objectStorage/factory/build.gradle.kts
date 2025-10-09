@@ -9,5 +9,5 @@ dependencies {
     implementation(libs.logbackClassic)
     implementation(libs.bundles.protobuf)
     implementation(project(":objectStorage:api"))
-    implementation(project(":objectStorage:gcp"))
+    implementation(project(":objectStorage:gcp:client"))
 }

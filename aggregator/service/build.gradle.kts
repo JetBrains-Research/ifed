@@ -23,6 +23,7 @@ dependencies {
 
     testImplementation(project(":pubsub:gcp:init"))
     testImplementation(project(":pubsub:gcp:server"))
+    testImplementation(project(":objectStorage:gcp:server"))
     testImplementation(platform(libs.junitBom))
     testImplementation(platform(libs.gcloudBom))
     testImplementation(libs.gcloudPubSub)

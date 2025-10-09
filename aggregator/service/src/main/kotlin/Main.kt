@@ -36,6 +36,8 @@ fun AggregationContext.Companion.fromEnv() = AggregationContext(
         type = ObjectStorageType.valueOf(requireEnv("STORAGE_TYPE")),
         prefix = System.getenv("STORAGE_PREFIX"),
         bucketName = System.getenv("STORAGE_BUCKET"),
+        projectId = requireEnv("PROJECT_ID"),
+        endpoint = System.getenv("STORAGE_EMULATOR_HOST"),
     ),
     engine = EngineContext(
         batchSize = System.getenv("ENGINE_BATCH_SIZE")?.toInt() ?: 1,

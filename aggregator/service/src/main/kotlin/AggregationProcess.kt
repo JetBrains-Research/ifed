@@ -23,7 +23,7 @@ class AggregationProcess(ctx: AggregationContext) : AutoCloseable {
         GcpReceiver(ctx.projectId, ctx.requestTopicId, ctx.userAgent, parser, channel, ctx.concurrency)
     private val statusStream = GcpSender<AggregationStatus>(ctx.projectId, ctx.statusTopicId, ctx.userAgent, channel)
     private val storage = createObjectStorage(ctx.storage)
-    private val engines = AggregationEngineProvider(ctx.engine)
+    private val engines = EngineFactory(ctx.engine)
 
     suspend fun run() = requestStream.flow()
         .buffer()
@@ -49,7 +49,7 @@ class AggregationProcess(ctx: AggregationContext) : AutoCloseable {
     }
 
     private suspend fun aggregate(req: AggregationRequest) = try {
-        val engine = engines.provide(req.engine.type)
+        val engine = engines.create(req.engine.type)
         val plan = storage.read(req.plan)
         val checkpoints = storage.read(req.checkpoints).map { it.content }// to channel
         val result = engine.aggregate(plan, checkpoints)

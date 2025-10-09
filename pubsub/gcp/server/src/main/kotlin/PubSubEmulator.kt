@@ -73,7 +73,6 @@ class PubSubEmulator(
         .withExposedPorts(port)
         .waitingFor(Wait.forListeningPort())
         .withStartupTimeout(Duration.ofMinutes(3))
-        .withReuse(true)
         .withLogConsumer {
             val line = it.utf8String.trimEnd()
             if (line.isNotEmpty() && !line.contains("channelRead")
