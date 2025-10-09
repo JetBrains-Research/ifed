@@ -17,7 +17,6 @@ import org.testcontainers.lifecycle.Startable
 import java.nio.file.Path
 import java.time.Duration
 
-// pass which topics and subscriptions to create
 class PubSubEmulator(
     port: Int,
     rootDir: Path,
@@ -66,7 +65,7 @@ class PubSubEmulator(
         }
     }
 
-    private val image: ImageFromDockerfile = ImageFromDockerfile("ifed-pubsub-server")
+    private val image: ImageFromDockerfile = ImageFromDockerfile("ifed-pubsub-server:local", false)
         .withDockerfile(rootDir.resolve("pubsub/gcp/server/Dockerfile"))
 
     private val container = GenericContainer(image)
@@ -74,6 +73,7 @@ class PubSubEmulator(
         .withExposedPorts(port)
         .waitingFor(Wait.forListeningPort())
         .withStartupTimeout(Duration.ofMinutes(3))
+        .withReuse(true)
         .withLogConsumer {
             val line = it.utf8String.trimEnd()
             if (line.isNotEmpty() && !line.contains("channelRead")
