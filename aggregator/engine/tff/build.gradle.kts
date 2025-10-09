@@ -1,13 +1,6 @@
 plugins {
-    kotlin("jvm")
+    id("buildsrc.convention.kotlin-jvm")
     alias(libs.plugins.kotlinPluginSerialization)
-}
-
-repositories {
-    mavenCentral()
-    maven {
-        url = uri("https://packages.jetbrains.team/maven/p/fed/maven")
-    }
 }
 
 dependencies {
@@ -20,10 +13,6 @@ dependencies {
     testImplementation(libs.junitJupiter)
     testImplementation(libs.kotlinCoroutinesTest)
     testRuntimeOnly(libs.junitPlatformLauncher)
-}
-
-kotlin {
-    jvmToolchain(17)
 }
 
 tasks.test {

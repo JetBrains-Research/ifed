@@ -1,9 +1,5 @@
 plugins {
-    kotlin("jvm")
-}
-
-repositories {
-    mavenCentral()
+    id("buildsrc.convention.kotlin-jvm")
 }
 
 dependencies {
@@ -13,8 +9,4 @@ dependencies {
     implementation(platform(libs.gcloudBom))
     implementation(libs.gcloudPubSub)
     implementation(project(":pubsub:api"))
-}
-
-kotlin {
-    jvmToolchain(17)
 }

@@ -42,6 +42,7 @@ This is a platform for federated computations.
 3. Proto-messages always have package suffix `proto`:
    Example: `jetbrains.org.ifed.aggregator.service.api.proto.AggregateRequest`
 4. Do not use packages in filesystem, use them only in file declarations.
+5. On every build.gradle.kts file should be `id("buildsrc.convention.kotlin-jvm")`
 
 #### Docker
 

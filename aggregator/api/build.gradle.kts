@@ -7,7 +7,7 @@ plugins {
 
 dependencies {
     implementation(libs.bundles.protobuf)
-    implementation(project(":objectStorage:api2"))
+    implementation(project(":objectStorage:api"))
 }
 
 protobuf {

@@ -1,11 +1,7 @@
 plugins {
+    id("buildsrc.convention.kotlin-jvm")
     application
-    kotlin("jvm")
     alias(libs.plugins.shadowJar)
-}
-
-repositories {
-    mavenCentral()
 }
 
 dependencies {
@@ -16,10 +12,6 @@ dependencies {
     implementation(project(":common"))
     implementation(project(":pubsub:api"))
     implementation(project(":pubsub:gcp:client"))
-}
-
-kotlin {
-    jvmToolchain(17)
 }
 
 val main = "org.jetbrains.ifed.pubsub.gcp.init.MainKt"

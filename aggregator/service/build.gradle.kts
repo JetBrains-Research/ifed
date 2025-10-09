@@ -12,7 +12,7 @@ dependencies {
     implementation(libs.logbackClassic)
     implementation(libs.bundles.protobuf)
     implementation(project(":common"))
-    implementation(project(":objectStorage:api2"))
+    implementation(project(":objectStorage:api"))
     implementation(project(":objectStorage:factory"))
     implementation(project(":pubsub:api"))
     implementation(project(":pubsub:gcp:client"))

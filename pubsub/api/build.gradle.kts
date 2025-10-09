@@ -1,15 +1,7 @@
 plugins {
-    kotlin("jvm")
-}
-
-repositories {
-    mavenCentral()
+    id("buildsrc.convention.kotlin-jvm")
 }
 
 dependencies {
     implementation(libs.bundles.kotlinxEcosystem)
-}
-
-kotlin {
-    jvmToolchain(17)
 }

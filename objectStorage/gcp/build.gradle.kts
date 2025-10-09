@@ -8,5 +8,5 @@ dependencies {
     implementation(libs.bundles.kotlinxEcosystem)
     implementation(libs.logbackClassic)
     implementation(libs.bundles.protobuf)
-    implementation(project(":objectStorage:api2"))
+    implementation(project(":objectStorage:api"))
 }
