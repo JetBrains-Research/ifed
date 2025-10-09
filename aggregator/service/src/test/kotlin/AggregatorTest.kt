@@ -7,11 +7,11 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.ifed.aggregator.api.*
-import org.jetbrains.ifed.objectStorage.ObjectStorageType
-import org.jetbrains.ifed.objectStorage.StorageContext
-import org.jetbrains.objectStorage.api.objectGroupReference
-import org.jetbrains.objectStorage.api.objectReference
+import org.jetbrains.ifed.aggregator.api.proto.*
+import org.jetbrains.ifed.objectStorage.api.proto.objectGroupReference
+import org.jetbrains.ifed.objectStorage.api.proto.objectReference
+import org.jetbrains.ifed.objectStorage.factory.ObjectStorageType
+import org.jetbrains.ifed.objectStorage.factory.StorageContext
 import org.jetbrains.pubsub.gcp.server.PubSubEmulator
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir

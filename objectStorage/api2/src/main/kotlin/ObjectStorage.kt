@@ -1,12 +1,12 @@
-package org.jetbrains.ifed.objectStorage
+package org.jetbrains.ifed.objectStorage.api
 
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.channels.consumeEach
 import kotlinx.io.bytestring.ByteString
-import org.jetbrains.objectStorage.api.ObjectGroupReference
-import org.jetbrains.objectStorage.api.ObjectReference
-import org.jetbrains.objectStorage.api.objectGroupReference
+import org.jetbrains.ifed.objectStorage.api.proto.ObjectGroupReference
+import org.jetbrains.ifed.objectStorage.api.proto.ObjectReference
+import org.jetbrains.ifed.objectStorage.api.proto.objectGroupReference
 
 data class ObjectItem(val ref: ObjectReference, val content: ByteString)
 

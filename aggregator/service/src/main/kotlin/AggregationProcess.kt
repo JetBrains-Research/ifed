@@ -4,9 +4,9 @@ import com.google.protobuf.Parser
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.withContext
-import org.jetbrains.ifed.aggregator.api.*
+import org.jetbrains.ifed.aggregator.api.proto.*
 import org.jetbrains.ifed.common.map
-import org.jetbrains.ifed.objectStorage.createObjectStorage
+import org.jetbrains.ifed.objectStorage.factory.createObjectStorage
 import org.jetbrains.ifed.pubsub.gcp.GcpChannel
 import org.jetbrains.ifed.pubsub.gcp.GcpReceiver
 import org.jetbrains.ifed.pubsub.gcp.GcpSender

@@ -1,5 +1,7 @@
-package org.jetbrains.ifed.objectStorage
+package org.jetbrains.ifed.objectStorage.factory
 
+import org.jetbrains.ifed.objectStorage.api.ObjectStorage
+import org.jetbrains.ifed.objectStorage.gcp.GcpStorage
 import java.nio.file.Path
 
 enum class ObjectStorageType {

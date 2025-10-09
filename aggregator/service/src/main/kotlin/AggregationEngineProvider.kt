@@ -1,6 +1,6 @@
 package org.jetbrains.ifed.aggregator.service
 
-import org.jetbrains.ifed.aggregator.api.AggregationEngine
+import org.jetbrains.ifed.aggregator.api.proto.AggregationEngine
 import org.jetbrains.ifed.aggregator.engine.json.JsonAggregationEngine
 import org.jetbrains.ifed.aggregator.engine.tff.TffAggregationEngine
 

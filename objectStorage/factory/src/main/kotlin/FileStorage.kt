@@ -1,10 +1,11 @@
-package org.jetbrains.ifed.objectStorage
+package org.jetbrains.ifed.objectStorage.factory
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.io.bytestring.ByteString
-import org.jetbrains.objectStorage.api.ObjectReference
-import org.jetbrains.objectStorage.api.objectReference
+import org.jetbrains.ifed.objectStorage.api.ObjectStorage
+import org.jetbrains.ifed.objectStorage.api.proto.ObjectReference
+import org.jetbrains.ifed.objectStorage.api.proto.objectReference
 import java.nio.file.Path
 import kotlin.io.path.div
 

@@ -20,7 +20,7 @@ plugins {
 }
 
 rootProject.name = "ifed"
-include(":aggregator")
+include("aggregator")
 include("aggregator:api")
 include("aggregator:engine")
 include("aggregator:engine:api")
@@ -35,3 +35,6 @@ include("pubsub:gcp")
 include("pubsub:gcp:client")
 include("pubsub:gcp:init")
 include("pubsub:gcp:server")
+include("objectStorage:factory")
+include("objectStorage:gcp")
+include("objectStorage:api2")

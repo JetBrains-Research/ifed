@@ -1,6 +1,6 @@
 package org.jetbrains.ifed.aggregator.service
 
-import org.jetbrains.ifed.objectStorage.StorageContext
+import org.jetbrains.ifed.objectStorage.factory.StorageContext
 
 data class AggregationContext(
     val projectId: String,

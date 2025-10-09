@@ -9,8 +9,8 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.coroutines.*
 import org.jetbrains.ifed.common.requireEnv
-import org.jetbrains.ifed.objectStorage.ObjectStorageType
-import org.jetbrains.ifed.objectStorage.StorageContext
+import org.jetbrains.ifed.objectStorage.factory.ObjectStorageType
+import org.jetbrains.ifed.objectStorage.factory.StorageContext
 import org.slf4j.LoggerFactory
 import kotlin.coroutines.cancellation.CancellationException
 

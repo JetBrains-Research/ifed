@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.objectStorage
+package org.jetbrains.ifed.objectStorage.factory
 
 import kotlinx.io.bytestring.ByteString
 import java.security.MessageDigest

@@ -1,8 +1,9 @@
-package org.jetbrains.ifed.objectStorage
+package org.jetbrains.ifed.objectStorage.factory
 
 import kotlinx.io.bytestring.ByteString
-import org.jetbrains.objectStorage.api.ObjectReference
-import org.jetbrains.objectStorage.api.objectReference
+import org.jetbrains.ifed.objectStorage.api.ObjectStorage
+import org.jetbrains.ifed.objectStorage.api.proto.ObjectReference
+import org.jetbrains.ifed.objectStorage.api.proto.objectReference
 
 internal class InplaceStorge : ObjectStorage {
     override suspend fun read(ref: ObjectReference) = ByteString(ref.content.toByteArray())
