@@ -42,9 +42,6 @@ class AggregatorTest {
     @Container
     val pubsub = PubSubEmulator(60000, rootDir, PROJECT_ID)
 
-    //@Container
-    //val storage = StorageEmulator(60100, PROJECT_ID)
-
     fun inplaceRequest(id: String, plan: String, checkpoints: List<String>) = aggregationRequest {
         requestId = id
         this.plan = objectReference {
