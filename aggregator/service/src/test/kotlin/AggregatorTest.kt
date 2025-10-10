@@ -95,7 +95,6 @@ class AggregatorTest {
             projectId = PROJECT_ID,
             requestTopicId = REQUEST_TOPIC,
             statusTopicId = STATUS_TOPIC,
-            userAgent = "AggregatorTest",
             port = 8080,
             pubsubEndpoint = pubsub.endpoint,
             storage = StorageContext(
@@ -126,7 +125,6 @@ class AggregatorTest {
             projectId = PROJECT_ID,
             requestTopicId = REQUEST_TOPIC,
             statusTopicId = STATUS_TOPIC,
-            userAgent = "AggregatorTest",
             port = 8080,
             pubsubEndpoint = pubsub.endpoint,
             storage = StorageContext(
@@ -171,7 +169,6 @@ class AggregatorTest {
             projectId = PROJECT_ID,
             requestTopicId = REQUEST_TOPIC,
             statusTopicId = STATUS_TOPIC,
-            userAgent = "AggregatorTest",
             port = 8080,
             pubsubEndpoint = pubsub.endpoint,
             storage = StorageContext(
@@ -220,11 +217,10 @@ class AggregatorTest {
                 projectId = PROJECT_ID,
                 requestTopicId = REQUEST_TOPIC,
                 statusTopicId = STATUS_TOPIC,
-                userAgent = "AggregatorTest",
                 port = 8080,
                 pubsubEndpoint = pubsub.endpoint,
                 storage = StorageContext(
-                    type = ObjectStorageType.GCP,
+                    type = ObjectStorageType.GCS,
                     bucketName = BUCKET_NAME,
                     prefix = BUCKET_PREFIX,
                     endpoint = storage.endpoint,

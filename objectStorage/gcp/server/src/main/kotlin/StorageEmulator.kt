@@ -2,7 +2,7 @@ package org.jetbrains.ifed.pubsub.gcp.server
 
 import org.jetbrains.ifed.objectStorage.api.ObjectStorage
 import org.jetbrains.ifed.objectStorage.gcp.client.GcpBucket
-import org.jetbrains.ifed.pubsub.gcp.init.BucketFactory
+import org.jetbrains.ifed.objectStorage.gcp.init.BucketFactory
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.testcontainers.containers.GenericContainer

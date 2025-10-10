@@ -6,7 +6,7 @@ import java.nio.file.Path
 
 enum class ObjectStorageType {
     INPLACE,
-    GCP,
+    GCS,
     FILE,
 }
 
@@ -19,7 +19,7 @@ data class StorageContext(
 ) {
     init {
         when (type) {
-            ObjectStorageType.GCP -> require(bucketName.isNotBlank()) { "Bucket name must not be blank" }
+            ObjectStorageType.GCS -> require(bucketName.isNotBlank()) { "Bucket name must not be blank" }
             else -> {}
         }
     }
@@ -28,7 +28,7 @@ data class StorageContext(
 fun createObjectStorage(ctx: StorageContext): ObjectStorage {
     val storage = when (ctx.type) {
         ObjectStorageType.INPLACE -> InplaceStorge()
-        ObjectStorageType.GCP -> GcpBucket(
+        ObjectStorageType.GCS -> GcpBucket(
             ctx.projectId,
             ctx.endpoint,
             ctx.bucketName,

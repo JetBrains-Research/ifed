@@ -2,7 +2,7 @@ networks:
   local:
     driver: bridge
 services:
-  pubsub-server:
+  pubsub:
     networks:
       - local
     build:
@@ -17,27 +17,44 @@ services:
       interval: 5s
       timeout: 1s
       retries: 5
-  pubsub-init:
+  object-storage:
     networks:
       - local
     build:
-      #context: pubsub/gcp/init # todo: move to single init container
-      dockerfile: pubsub/gcp/init/Dockerfile
+      context: objectStorage/gcp/server
+      dockerfile: Dockerfile
+    env_file:
+      - objectStorage/gcp/server/config.dev.env
+    ports:
+      - "60200-60299:60200-60299"
+    healthcheck:
+      test: [ "CMD", "nc", "-z", "localhost", "60200" ]
+      interval: 5s
+      timeout: 1s
+      retries: 5
+  testenv:
+    networks:
+      - local
+    build:
+      context: .
+      dockerfile: testenv/Dockerfile
     env_file:
       - aggregator/service/config.dev.env
     depends_on:
-      pubsub-server:
+      pubsub:
+        condition: service_healthy
+      object-storage:
         condition: service_healthy
   aggregator:
     networks:
       - local
     build:
-      #context: aggregator/service
+      context: .
       dockerfile: aggregator/service/Dockerfile
     env_file:
       - aggregator/service/config.dev.env
     ports:
       - "60100-60199:60100-60199"
     depends_on:
-      pubsub-init:
+      testenv:
         condition: service_completed_successfully

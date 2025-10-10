@@ -1,11 +1,12 @@
-FROM eclipse-temurin:17-jdk-jammy AS build
+FROM gradle:jdk17 AS build
 WORKDIR /workspace
 COPY . .
-RUN ./gradlew --no-daemon :aggregator:clean shadowJar
+RUN --mount=type=cache,target=/root/.gradle/caches,id=gradle-caches-aggregator \
+    --mount=type=cache,target=/root/.gradle/wrapper,id=gradle-caches-aggregator \
+    --mount=type=cache,target=/workspace/.gradle,id=gradle-caches-aggregator \
+    gradle :aggregator:service:shadowJar --no-daemon
 
 FROM eclipse-temurin:17-jre-jammy AS runtime
-RUN useradd -ms /bin/bash appuser
-USER appuser
 WORKDIR /app
-COPY --from=build /workspace/aggregator/build/libs/*-all.jar /app/app.jar
+COPY --from=build /workspace/aggregator/service/build/libs/*-all.jar /app/app.jar
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

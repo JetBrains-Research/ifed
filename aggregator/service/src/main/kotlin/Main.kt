@@ -22,20 +22,19 @@ import kotlin.coroutines.cancellation.CancellationException
 - configure ack timeout
  */
 
-private val log = LoggerFactory.getLogger("App")
+private val log = LoggerFactory.getLogger("Aggregator")
 
 fun AggregationContext.Companion.fromEnv() = AggregationContext(
     projectId = requireEnv("PROJECT_ID"),
     statusTopicId = requireEnv("TOPIC_AGGREGATOR_STATUS"),
     requestTopicId = requireEnv("TOPIC_AGGREGATOR_REQUEST"),
-    userAgent = requireEnv("AGGREGATOR_USER_AGENT"),
     port = requireEnv("PORT").toInt(),
     pubsubEndpoint = System.getenv("PUBSUB_EMULATOR_HOST"),
     concurrency = System.getenv("READ_CONCURRENCY")?.toInt() ?: Runtime.getRuntime().availableProcessors(),
     storage = StorageContext(
         type = ObjectStorageType.valueOf(requireEnv("STORAGE_TYPE")),
         prefix = System.getenv("STORAGE_PREFIX"),
-        bucketName = System.getenv("STORAGE_BUCKET"),
+        bucketName = System.getenv("STORAGE_BUCKET_AGGREGATOR"),
         projectId = requireEnv("PROJECT_ID"),
         endpoint = System.getenv("STORAGE_EMULATOR_HOST"),
     ),

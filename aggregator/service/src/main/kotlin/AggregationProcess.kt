@@ -14,14 +14,28 @@ import org.slf4j.LoggerFactory
 
 class AggregationProcess(ctx: AggregationContext) : AutoCloseable {
     companion object {
+        const val USER_AGENT = "ifed-aggregator"
         private val log = LoggerFactory.getLogger(AggregationProcess::class.java)
     }
 
     private val parser: Parser<AggregationRequest> = AggregationRequest.parser()
     private val channel = ctx.pubsubEndpoint?.let { GcpChannel(it) }
-    private val requestStream =
-        GcpReceiver(ctx.projectId, ctx.requestTopicId, ctx.userAgent, parser, channel, ctx.concurrency)
-    private val statusStream = GcpSender<AggregationStatus>(ctx.projectId, ctx.statusTopicId, ctx.userAgent, channel)
+    private val requestStream = GcpReceiver(
+        ctx.projectId,
+        ctx.requestTopicId,
+        USER_AGENT,
+        parser,
+        channel,
+        ctx.concurrency
+    )
+
+    private val statusStream = GcpSender<AggregationStatus>(
+        ctx.projectId,
+        ctx.statusTopicId,
+        USER_AGENT,
+        channel
+    )
+    
     private val storage = createObjectStorage(ctx.storage)
     private val engines = EngineFactory(ctx.engine)
 

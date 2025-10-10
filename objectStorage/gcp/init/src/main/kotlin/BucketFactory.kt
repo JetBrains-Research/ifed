@@ -1,7 +1,6 @@
-package org.jetbrains.ifed.pubsub.gcp.init
+package org.jetbrains.ifed.objectStorage.gcp.init
 
 import com.google.cloud.NoCredentials
-import com.google.cloud.storage.Bucket
 import com.google.cloud.storage.BucketInfo
 import com.google.cloud.storage.Storage
 import com.google.cloud.storage.StorageOptions
@@ -19,8 +18,10 @@ class BucketFactory(projectId: String, endpoint: String) {
         .build()
         .service
 
-    // todo: remove gcp from iface
-    fun create(bucketName: String): Bucket = client.create(BucketInfo.of(bucketName)).also {
-        log.info("Storage bucket created: $bucketName")
+    fun create(bucketName: String) {
+        client.delete(bucketName)
+        client.create(BucketInfo.of(bucketName)).also {
+            log.info("Storage bucket created: $bucketName")
+        }
     }
 }
