@@ -14,14 +14,6 @@ import org.jetbrains.ifed.objectStorage.factory.StorageContext
 import org.slf4j.LoggerFactory
 import kotlin.coroutines.cancellation.CancellationException
 
-/* TODO
-- make a tool, that send message to emulator and prints output message
-
-= for production
-- configure dead-letter topic
-- configure ack timeout
- */
-
 private val log = LoggerFactory.getLogger("Aggregator")
 
 fun AggregationContext.Companion.fromEnv() = AggregationContext(
