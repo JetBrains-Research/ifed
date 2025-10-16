@@ -2,8 +2,8 @@ package org.jetbrains.ifed.aggregator.service
 
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.application.*
+import io.ktor.server.cio.*
 import io.ktor.server.engine.*
-import io.ktor.server.netty.*
 import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
@@ -12,7 +12,7 @@ import org.jetbrains.ifed.common.requireEnv
 import org.jetbrains.ifed.objectStorage.factory.ObjectStorageType
 import org.jetbrains.ifed.objectStorage.factory.StorageContext
 import org.slf4j.LoggerFactory
-import kotlin.coroutines.cancellation.CancellationException
+import sun.misc.Signal
 
 private val log = LoggerFactory.getLogger("Aggregator")
 
@@ -35,7 +35,7 @@ fun AggregationContext.Companion.fromEnv() = AggregationContext(
     )
 )
 
-fun startServer(port: Int) = embeddedServer(Netty, port = port) {
+fun createServer(port: Int) = embeddedServer(CIO, port = port) {
     install(ContentNegotiation) {
         json()
     }
@@ -44,24 +44,27 @@ fun startServer(port: Int) = embeddedServer(Netty, port = port) {
             call.respondText("Ok")
         }
     }
-}.start(wait = false)
+}
 
 suspend fun main(): Unit = coroutineScope {
     log.info("Starting Aggregator")
     val context = AggregationContext.fromEnv()
     log.info("Aggregator context: {}", context)
-    val httpServer = startServer(context.port)
     val aggregationJob = launch(SupervisorJob() + Dispatchers.Default) {
         AggregationProcess(context).use { it.run() }
     }
 
-    try {
-        awaitCancellation()
-    } catch (_: CancellationException) {
-        log.info("Aggregator is cancelled")
-    } finally {
-        httpServer.stop(1000, 2000)
-        aggregationJob.join()
-        log.info("Aggregator server is stopped gracefully")
+    val shutdown = CompletableDeferred<Unit>()
+    Signal.handle(Signal("TERM")) {
+        shutdown.complete(Unit)
     }
+
+    val httpServer = createServer(context.port)
+    httpServer.start(wait = false)
+    shutdown.await()
+    log.info("Stopping http server...")
+    httpServer.stop()
+    log.info("Stopping aggregation job...")
+    aggregationJob.cancelAndJoin()
+    log.info("Aggregator is stopped gracefully")
 }

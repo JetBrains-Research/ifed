@@ -61,8 +61,7 @@ This is a platform for federated computations.
 #### Docker
 
 1. Dockerfiles are placed inside the project folder of the corresponding service.
-2. Always expose a range of ports in docker compose for each service. Every service has its own port range. For details
-   see `docker-compose.yml`.
+2. The main port for every service is `8000` and described by PORT environment variable, if there is no special var for it.
 
 ### Testing
 

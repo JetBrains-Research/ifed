@@ -6,7 +6,7 @@ data class AggregationContext(
     val projectId: String,
     val requestTopicId: String,
     val statusTopicId: String,
-    val port: Int,
+    val port: Int = 8000,
     val pubsubEndpoint: String?,
     val concurrency: Int = 1,
     val storage: StorageContext,

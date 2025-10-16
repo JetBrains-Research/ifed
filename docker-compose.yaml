@@ -8,30 +8,20 @@ services:
     build:
       context: pubsub/gcp/server
       dockerfile: Dockerfile
-    env_file:
-      - pubsub/gcp/server/config.dev.env
-    ports:
-      - "60000-60099:60000-60099"
     healthcheck:
-      test: [ "CMD", "curl", "-fsS", "http://localhost:60000" ]
-      interval: 5s
-      timeout: 1s
-      retries: 5
+      test: [ "CMD-SHELL", "curl -fsS http://localhost:$$PORT" ]
+      start_period: 5s
+      start_interval: 1s
   object-storage:
     networks:
       - local
     build:
       context: objectStorage/gcp/server
       dockerfile: Dockerfile
-    env_file:
-      - objectStorage/gcp/server/config.dev.env
-    ports:
-      - "60200-60299:60200-60299"
     healthcheck:
-      test: [ "CMD", "nc", "-z", "localhost", "60200" ]
-      interval: 5s
-      timeout: 1s
-      retries: 5
+      test: [ "CMD-SHELL", "nc -z localhost $$PORT" ]
+      start_period: 5s
+      start_interval: 1s
   testenv:
     networks:
       - local
@@ -53,8 +43,6 @@ services:
       dockerfile: aggregator/service/Dockerfile
     env_file:
       - aggregator/service/config.dev.env
-    ports:
-      - "60100-60199:60100-60199"
     depends_on:
       testenv:
         condition: service_completed_successfully

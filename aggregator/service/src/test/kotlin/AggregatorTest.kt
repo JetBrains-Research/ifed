@@ -40,7 +40,7 @@ class AggregatorTest {
     }
 
     @Container
-    val pubsub = PubSubEmulator(60000, rootDir, PROJECT_ID)
+    val pubsub = PubSubEmulator(rootDir, PROJECT_ID)
 
     fun inplaceRequest(id: String, plan: String, checkpoints: List<String>) = aggregationRequest {
         requestId = id
@@ -92,7 +92,6 @@ class AggregatorTest {
             projectId = PROJECT_ID,
             requestTopicId = REQUEST_TOPIC,
             statusTopicId = STATUS_TOPIC,
-            port = 8080,
             pubsubEndpoint = pubsub.endpoint,
             storage = StorageContext(
                 type = ObjectStorageType.INPLACE,
@@ -122,7 +121,6 @@ class AggregatorTest {
             projectId = PROJECT_ID,
             requestTopicId = REQUEST_TOPIC,
             statusTopicId = STATUS_TOPIC,
-            port = 8080,
             pubsubEndpoint = pubsub.endpoint,
             storage = StorageContext(
                 type = ObjectStorageType.FILE,
@@ -166,7 +164,6 @@ class AggregatorTest {
             projectId = PROJECT_ID,
             requestTopicId = REQUEST_TOPIC,
             statusTopicId = STATUS_TOPIC,
-            port = 8080,
             pubsubEndpoint = pubsub.endpoint,
             storage = StorageContext(
                 type = ObjectStorageType.FILE,
@@ -206,7 +203,7 @@ class AggregatorTest {
 
     @Test
     fun testGcs() = runTest {
-        StorageEmulator(60100, PROJECT_ID, rootDir).use { storage ->
+        StorageEmulator(PROJECT_ID, rootDir).use { storage ->
             storage.start()
             val bucket = storage.createBucket(BUCKET_NAME, BUCKET_PREFIX)
 
@@ -214,7 +211,6 @@ class AggregatorTest {
                 projectId = PROJECT_ID,
                 requestTopicId = REQUEST_TOPIC,
                 statusTopicId = STATUS_TOPIC,
-                port = 8080,
                 pubsubEndpoint = pubsub.endpoint,
                 storage = StorageContext(
                     type = ObjectStorageType.GCS,

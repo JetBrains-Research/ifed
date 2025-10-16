@@ -18,7 +18,6 @@ import java.nio.file.Path
 import java.time.Duration
 
 class PubSubEmulator(
-    port: Int,
     rootDir: Path,
     private val projectId: String,
 ) : Startable {
@@ -27,6 +26,7 @@ class PubSubEmulator(
         const val USER_AGENT = "test-agent"
     }
 
+    private val port: Int = 8000
     val endpoint: String by lazy { "${container.host}:${container.firstMappedPort}" }
 
     fun <T : MessageLite> topicIn(name: String): GcpSender<T> {

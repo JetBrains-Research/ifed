@@ -12,7 +12,6 @@ import java.nio.file.Path
 import java.time.Duration
 
 class StorageEmulator(
-    private val port: Int,
     private val projectId: String,
     rootDir: Path,
 ) : GenericContainer<StorageEmulator>(
@@ -23,6 +22,7 @@ class StorageEmulator(
         val log: Logger = LoggerFactory.getLogger(StorageEmulator::class.java)
     }
 
+    private val port: Int = 8000
     val endpoint: String by lazy {
         "http://$host:${getMappedPort(port)}"
     }
