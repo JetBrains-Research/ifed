@@ -9,7 +9,7 @@ kotlinxSerializationJSON = "1.8.1"
 kotlinxCoroutines = "1.10.2"
 kotlinxIoCore = "0.8.0"
 ktor = "3.0.1"
-logback = "1.5.13"
+logback = "1.5.19"
 protobuf = "4.32.1"
 protobufPlugin = "0.9.5"
 gcloudBom = "26.69.0"
@@ -31,16 +31,12 @@ ktorContentNegotiation = { module = "io.ktor:ktor-server-content-negotiation-jvm
 ktorSerializationKotlinxJson = { module = "io.ktor:ktor-serialization-kotlinx-json-jvm", version.ref = "ktor" }
 logbackClassic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 protobuf = { module = "com.google.protobuf:protobuf-kotlin", version.ref = "protobuf" }
-
 gcloudBom = { module = "com.google.cloud:libraries-bom", version.ref = "gcloudBom" }
 gcloudPubSub = { module = "com.google.cloud:google-cloud-pubsub" }
 gcloudStorage = { module = "com.google.cloud:google-cloud-storage" }
-
-
 grpcKotlinStub = { module = "io.grpc:grpc-kotlin-stub", version.ref = "grpcKotlin" }
 tffEngineOsx = { module = "org.jetbrains:tff-engine-osx", version.ref = "tffEngine" }
 tffEngineLinux = { module = "org.jetbrains:tff-engine-linux", version.ref = "tffEngine" }
-
 kotlinCoroutinesTest = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
 testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
 testcontainersGCloud = { module = "org.testcontainers:gcloud", version.ref = "testcontainers" }
@@ -49,8 +45,6 @@ junitBom = { module = "org.junit:junit-bom", version.ref = "junitBom" }
 junitJupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junitPlatformLauncher = { module = "org.junit.platform:junit-platform-launcher" }
 
-
-# Libraries can be bundled together for easier import
 [bundles]
 kotlinxEcosystem = ["kotlinxDatetime", "kotlinxSerialization", "kotlinxCoroutines", "kotlinxIoCore"]
 ktorServer = ["ktorServerCore", "ktorServerCio", "ktorContentNegotiation", "ktorSerializationKotlinxJson"]

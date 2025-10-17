@@ -14,6 +14,7 @@ dependencies {
     testImplementation(libs.junitJupiter)
     testImplementation(libs.kotlinCoroutinesTest)
     testImplementation(libs.bundles.testcontainers)
+    testImplementation(project(":workflow:temporal:server"))
     testRuntimeOnly(libs.junitPlatformLauncher)
 }
 
