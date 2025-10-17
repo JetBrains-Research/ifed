@@ -1,0 +1,35 @@
+plugins {
+    id("buildsrc.convention.kotlin-jvm")
+    application
+    alias(libs.plugins.shadowJar)
+}
+
+dependencies {
+    implementation(libs.bundles.ktorServer)
+    implementation(libs.bundles.kotlinxEcosystem)
+    implementation(libs.logbackClassic)
+    implementation(project(":common"))
+
+    testImplementation(platform(libs.junitBom))
+    testImplementation(libs.junitJupiter)
+    testImplementation(libs.kotlinCoroutinesTest)
+    testImplementation(libs.bundles.testcontainers)
+    testRuntimeOnly(libs.junitPlatformLauncher)
+}
+
+val main = "org.jetbrains.ifed.tasker.service.MainKt"
+application {
+    mainClass.set(main)
+}
+
+tasks.shadowJar {
+    archiveClassifier.set("all")
+    manifest {
+        attributes(mapOf("Main-Class" to main))
+    }
+}
+
+tasks.test {
+    systemProperty("projectDir", rootProject.projectDir.absolutePath)
+    useJUnitPlatform()
+}

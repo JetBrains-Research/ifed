@@ -1,0 +1,13 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Tasker" type="JetRunConfigurationType">
+    <envs>
+      <env name="PORT" value="10000" />
+    </envs>
+    <option name="MAIN_CLASS_NAME" value="org.jetbrains.ifed.tasker.service.MainKt" />
+    <module name="ifed.tasker.service.main" />
+    <shortenClasspath name="NONE" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>
