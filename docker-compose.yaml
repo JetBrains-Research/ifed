@@ -46,24 +46,24 @@ services:
     depends_on:
       testenv:
         condition: service_completed_successfully
-  orchestrator-database:
+  workflow-database:
     networks:
       - local
     build:
-      context: orchestrator/temporal/database
+      context: workflow/temporal/database
       dockerfile: Dockerfile
     healthcheck:
       test: [ "CMD-SHELL", "test -S /var/run/postgresql/.s.PGSQL.$${PGPORT} || exit 1" ]
       start_period: 5s
       start_interval: 1s
-  orchestrator-server: # todo: rename to workflow-server
+  workflow-server: # todo: rename to workflow-server
     networks:
       - local
     build:
-      context: orchestrator/temporal/server
+      context: workflow/temporal/server
       dockerfile: Dockerfile
     env_file:
-      - orchestrator/temporal/server/config.dev.env
+      - workflow/temporal/server/config.dev.env
     depends_on:
-      orchestrator-database:
+      workflow-database:
         condition: service_healthy
