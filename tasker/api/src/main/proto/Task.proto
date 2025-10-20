@@ -1,0 +1,41 @@
+syntax = "proto3";
+import "AggregationEngine.proto";
+import "ObjectStorage.proto";
+package org.jetbrains.ifed.tasker.api.proto;
+option java_multiple_files = true;
+
+message Range {
+  int32 start = 1;
+  int32 end = 2;
+}
+
+message Population {
+  string name = 1;
+  Range version = 2;  // todo: support
+  Range cardinality = 3;  // how many agents to use for task computations
+}
+
+message Computation {
+  aggregator.engine.api.proto.AggregationEngine engine = 3; // todo: rename to FederatedEngine and move to common place
+  objectStorage.api.proto.ObjectReference plan = 4;
+  objectStorage.api.proto.ObjectReference init_checkpoint = 5;
+  int32 iteration_count = 6;
+}
+
+message CreateTaskRequest {
+  Population population = 1;
+  Computation computation = 2;
+  objectStorage.api.proto.Storage storage = 3;
+}
+
+message CreateTaskResponse {
+  string task_id = 1;
+}
+
+message TaskStatusRequest {
+
+}
+
+message TaskStatusResponse {
+
+}

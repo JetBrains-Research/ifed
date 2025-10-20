@@ -2,7 +2,23 @@ syntax = "proto3";
 package org.jetbrains.ifed.objectStorage.api.proto;
 option java_multiple_files = true;
 
-message ObjectReference {
+enum StorageType {
+  INPLACE = 0;
+  GCS = 1;
+  FILE = 2;
+}
+
+message Storage {
+  StorageType type = 1;
+  string prefix = 2;
+
+  // @note only for StorageType.GCS
+  string bucketName = 3;
+  string emulatorEndpoint = 4;
+  string projectId = 5;
+}
+
+message ObjectReference {// todo: rename to Reference
   string path = 1;
   string checksum = 2;
   bytes content = 3; // filled only for InPlace storage type

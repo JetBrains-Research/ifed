@@ -8,6 +8,7 @@ import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.coroutines.*
+import org.jetbrains.ifed.common.createServer
 import org.jetbrains.ifed.common.requireEnv
 import org.jetbrains.ifed.objectStorage.factory.ObjectStorageType
 import org.jetbrains.ifed.objectStorage.factory.StorageContext
@@ -34,17 +35,6 @@ fun AggregationContext.Companion.fromEnv() = AggregationContext(
         batchSize = System.getenv("ENGINE_BATCH_SIZE")?.toInt() ?: 1,
     )
 )
-
-fun createServer(port: Int) = embeddedServer(CIO, port = port) {
-    install(ContentNegotiation) {
-        json()
-    }
-    routing {
-        get("/") {
-            call.respondText("Ok")
-        }
-    }
-}
 
 suspend fun main(): Unit = coroutineScope {
     log.info("Starting Aggregator")

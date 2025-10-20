@@ -93,3 +93,4 @@ Encodes/decodes TFF-formatted checkpoints to/from JSON.
 - Tool for sending/receiving messages from/to Pubsub
 - Pubsub ack timeout
 - Setup [Temporal visibility](https://docs.temporal.io/self-hosted-guide/visibility)
+- Multibucket support

@@ -15,7 +15,6 @@ class WorkflowDatabase(rootDir: Path, network: Network) : Startable {
         val log: Logger = LoggerFactory.getLogger(WorkflowDatabase::class.java)
     }
 
-    val port: String by lazy { container.firstMappedPort.toString() }
     val host: String by lazy { container.containerName.removePrefix("/") }
 
     override fun start() {
@@ -23,13 +22,10 @@ class WorkflowDatabase(rootDir: Path, network: Network) : Startable {
     }
 
     override fun stop() {
-        val name = container.containerName
         try {
-            log.debug("Stopping container for $name")
             container.stop()
-            log.debug("Container stopped for $name")
         } catch (t: Throwable) {
-            log.error("Error stopping container for $name: $t")
+            log.error("Error stopping container for ${container.containerName}: $t")
         }
     }
 

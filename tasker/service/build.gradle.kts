@@ -9,6 +9,9 @@ dependencies {
     implementation(libs.bundles.kotlinxEcosystem)
     implementation(libs.logbackClassic)
     implementation(project(":common"))
+    implementation(project(":tasker:api"))
+    implementation("io.temporal:temporal-sdk:1.22.3")
+    implementation(project(":objectStorage:factory"))
 
     testImplementation(platform(libs.junitBom))
     testImplementation(libs.junitJupiter)
@@ -16,6 +19,7 @@ dependencies {
     testImplementation(libs.bundles.testcontainers)
     testImplementation(project(":workflow:temporal:server"))
     testRuntimeOnly(libs.junitPlatformLauncher)
+    testImplementation(libs.bundles.ktorClient)
 }
 
 val main = "org.jetbrains.ifed.tasker.service.MainKt"

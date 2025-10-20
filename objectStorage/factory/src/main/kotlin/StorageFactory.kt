@@ -10,6 +10,7 @@ enum class ObjectStorageType {
     FILE,
 }
 
+// todo: deprecate in favor to proto
 data class StorageContext(
     val type: ObjectStorageType,
     val prefix: String = "",
