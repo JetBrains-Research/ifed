@@ -1,0 +1,19 @@
+syntax = "proto3";
+import "AggregationEngine.proto";
+import "ObjectStorage.proto";
+import "Task.proto";
+package org.jetbrains.ifed.tasker.api.proto;
+option java_multiple_files = true;
+
+message CreateTaskRequest {
+  Task task = 1;
+}
+
+message CreateTaskResponse {
+  string task_id = 1;
+}
+
+message TaskStatusResponse {
+  string task_id = 1;
+  TaskStatus status = 2;
+}

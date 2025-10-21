@@ -18,6 +18,7 @@ shadowJar = "9.2.2"
 testcontainers = "1.21.3"
 junitBom = "6.0.0"
 tffEngine = "1.0.0"
+temporal = "1.30.1"
 
 [libraries]
 kotlinGradlePlugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
@@ -48,6 +49,7 @@ testcontainersJunit = { module = "org.testcontainers:junit-jupiter", version.ref
 junitBom = { module = "org.junit:junit-bom", version.ref = "junitBom" }
 junitJupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junitPlatformLauncher = { module = "org.junit.platform:junit-platform-launcher" }
+temporal = { module = "io.temporal:temporal-sdk", version.ref = "temporal" }
 
 [bundles]
 kotlinxEcosystem = ["kotlinxDatetime", "kotlinxSerialization", "kotlinxCoroutines", "kotlinxIoCore"]

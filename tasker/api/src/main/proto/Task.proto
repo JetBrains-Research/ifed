@@ -11,8 +11,7 @@ message Range {
 
 message Population {
   string name = 1;
-  Range version = 2;  // todo: support
-  Range cardinality = 3;  // how many agents to use for task computations
+  Range cardinality = 2;  // how many agents to use for task computations
 }
 
 message Computation {
@@ -22,20 +21,26 @@ message Computation {
   int32 iteration_count = 6;
 }
 
-message CreateTaskRequest {
+message Task {
   Population population = 1;
   Computation computation = 2;
   objectStorage.api.proto.Storage storage = 3;
 }
 
-message CreateTaskResponse {
-  string task_id = 1;
+enum TaskPhase {
+  INIT = 0;
+  SUBMITTED = 1;
+  ASSIGNING = 2;
+  GATHERING = 3;
+  AGGREGATING = 4;
+  DONE = 5;
 }
 
-message TaskStatusRequest {
-
-}
-
-message TaskStatusResponse {
-
+message TaskStatus {
+  TaskPhase phase = 1;
+  int32 progress = 2;
+  oneof result {
+    objectStorage.api.proto.ObjectReference checkpoint = 3;
+    string error = 4;
+  }
 }

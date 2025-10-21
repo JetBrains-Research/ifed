@@ -1,7 +1,7 @@
 package org.jetbrains.ifed.workflow.temporal.server
 
 import org.jetbrains.ifed.common.readEnvFile
-import org.jetbrains.ifed.workflow.temporal.database.WorkflowDatabase
+import org.jetbrains.ifed.workflow.temporal.database.createWorkflowDatabase
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.testcontainers.containers.GenericContainer
@@ -19,14 +19,9 @@ class WorkflowServer(rootDir: Path) : Startable {
     }
 
     val endpoint by lazy { "${container.host}:${container.firstMappedPort}" }
-    val database = WorkflowDatabase(rootDir, network)
+    val database = createWorkflowDatabase(rootDir, network)
 
     override fun start() {
-        log.debug("Starting container for workflow database")
-        database.start()
-        container
-            .withEnv("POSTGRES_SEEDS", database.host)
-            .withEnv("VISIBILITY_POSTGRES_SEEDS", database.host)
         log.debug("Starting container for workflow server")
         container.start()
         log.debug("Container for workflow database started")
@@ -35,29 +30,36 @@ class WorkflowServer(rootDir: Path) : Startable {
     override fun stop() {
         val name = container.containerName
         try {
-            log.debug("Stopping container for $name")
+            log.debug("Stopping container for {}", name)
             container.stop()
-            log.debug("Container stopped for $name")
+            log.debug("Container stopped for {}", name)
         } catch (t: Throwable) {
             log.error("Error stopping container for $name: $t")
         }
 
-        database.stop()
+        //database.stop()
     }
 
     private val image = ImageFromDockerfile("ifed-workflow-server:local", false)
         .withDockerfile(rootDir.resolve("workflow/temporal/server/Dockerfile"))
 
     private val container = GenericContainer(image)
-        .waitingFor(Wait.forListeningPort())
+        .waitingFor(
+            Wait.forHttp("/api/v1/namespaces/default")
+                .forPort(8001)
+                .forStatusCode(200)
+                .withStartupTimeout(Duration.ofMinutes(3))
+        )
         .withStartupTimeout(Duration.ofMinutes(3))
         .withEnv(readEnvFile(rootDir.resolve("workflow/temporal/server/config.dev.env")))
-        .withExposedPorts(8000)
+        .dependsOn(database)
+        .withExposedPorts(8000, 8001)
         .withNetwork(network)
+        .withNetworkAliases("workflow-server")
         .withLogConsumer {
             val line = it.utf8String.trimEnd()
             if (line.isNotEmpty()) {
-                WorkflowDatabase.Companion.log.info("[DOCKER] $line")
+                log.info("[DOCKER] $line")
             }
         }
 }

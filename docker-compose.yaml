@@ -64,6 +64,8 @@ services:
       dockerfile: Dockerfile
     env_file:
       - workflow/temporal/server/config.dev.env
+    ports:
+      - "60442:8001"
     depends_on:
       workflow-database:
         condition: service_healthy

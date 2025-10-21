@@ -1,41 +1,23 @@
 package org.jetbrains.ifed.workflow.temporal.database
 
-import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.Network
 import org.testcontainers.containers.wait.strategy.Wait
 import org.testcontainers.images.builder.ImageFromDockerfile
-import org.testcontainers.lifecycle.Startable
 import java.nio.file.Path
 import java.time.Duration
 
-class WorkflowDatabase(rootDir: Path, network: Network) : Startable {
-    companion object {
-        val log: Logger = LoggerFactory.getLogger(WorkflowDatabase::class.java)
-    }
-
-    val host: String by lazy { container.containerName.removePrefix("/") }
-
-    override fun start() {
-        container.start()
-    }
-
-    override fun stop() {
-        try {
-            container.stop()
-        } catch (t: Throwable) {
-            log.error("Error stopping container for ${container.containerName}: $t")
-        }
-    }
-
-    private val image = ImageFromDockerfile("ifed-workflow-database:local", false)
+fun createWorkflowDatabase(rootDir: Path, network: Network): GenericContainer<*> {
+    val log = LoggerFactory.getLogger("WorkflowDatabase")
+    val image = ImageFromDockerfile("ifed-workflow-database:local", false)
         .withDockerfile(rootDir.resolve("workflow/temporal/database/Dockerfile"))
 
-    private val container = GenericContainer(image)
+    return GenericContainer(image)
         .waitingFor(Wait.forListeningPort())
         .withStartupTimeout(Duration.ofMinutes(3))
         .withNetwork(network)
+        .withNetworkAliases("workflow-database")
         .withExposedPorts(8000)
         .withLogConsumer {
             val line = it.utf8String.trimEnd()

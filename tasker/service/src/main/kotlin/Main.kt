@@ -3,10 +3,14 @@ package org.jetbrains.ifed.tasker.service
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import org.jetbrains.ifed.common.requireEnv
+import org.jetbrains.ifed.tasker.temporal.TemporalContext
+import org.jetbrains.ifed.tasker.temporal.TemporalCore
 import sun.misc.Signal
 
 fun TaskerContext.Companion.fromEnv() = TaskerContext(
     port = requireEnv("PORT").toInt(),
+    workflowServer = requireEnv("WORKFLOW_SERVER"),
+    workflowTaskQueue = requireEnv("WORKFLOW_TASK_QUEUE"),
 )
 
 suspend fun main(): Unit = coroutineScope {
@@ -16,8 +20,10 @@ suspend fun main(): Unit = coroutineScope {
         shutdown.complete(Unit)
     }
 
-    TaskerServer(context).use { server ->
-        server.start()
-        shutdown.await()
+    val temporalCtx = TemporalContext(context.workflowServer, context.workflowTaskQueue)
+    TemporalCore(temporalCtx).use { core ->
+        TaskerServer(core, context.port).use {
+            shutdown.await()
+        }
     }
 }

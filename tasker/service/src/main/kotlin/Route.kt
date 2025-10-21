@@ -6,24 +6,38 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import org.jetbrains.ifed.tasker.api.proto.CreateTaskRequest
 import org.jetbrains.ifed.tasker.api.proto.createTaskResponse
-import java.util.*
+import org.jetbrains.ifed.tasker.api.proto.taskStatusResponse
+import org.jetbrains.ifed.tasker.api.service.ComputationCore
 
-fun Application.routes() {
+fun Application.routes(core: ComputationCore) {
     routing {
         route("/api/v1/tasks") {
             post("/") {
                 val request = call.receive<CreateTaskRequest>()
-                // todo: start task in temporal
                 val response = createTaskResponse {
-                    this.taskId = UUID.randomUUID().toString()
+                    taskId = core.createTask(request.task)
                 }
-
-                call.respond(response)
+                call.respond(response.toByteArray())
             }
             get("/{task-id}") {
                 val taskId = call.parameters["task-id"]
-                // todo: find in temporal task by id
-                call.respondText("Task $taskId")
+                if (taskId == null) {
+                    call.respondText("Task ID is required")
+                    return@get
+                }
+
+                val task = core.find(taskId)
+                if (task == null) {
+                    call.respondText("Task $taskId not found")
+                    call.respond(404)
+                    return@get
+                }
+
+                val response = taskStatusResponse {
+                    status = task.status()
+                }
+
+                call.respond(response.toByteArray())
             }
         }
     }
