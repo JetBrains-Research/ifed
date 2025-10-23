@@ -8,7 +8,6 @@ import io.temporal.worker.WorkerFactory
 import org.jetbrains.ifed.tasker.api.proto.Task
 import org.jetbrains.ifed.tasker.api.service.ComputationCore
 import org.jetbrains.ifed.tasker.api.service.ComputationTask
-import java.util.*
 
 data class TemporalContext(
     val serverEndpoint: String,
@@ -26,6 +25,7 @@ class TemporalTask(
     }
 }
 
+// todo: split by roles: worker / starter
 class TemporalCore(private val context: TemporalContext) : ComputationCore, AutoCloseable {
     companion object {
         private val log = org.slf4j.LoggerFactory.getLogger(TemporalCore::class.java)
@@ -43,21 +43,20 @@ class TemporalCore(private val context: TemporalContext) : ComputationCore, Auto
     }
 
     override fun createTask(spec: Task): String {
-        val taskId = UUID.randomUUID().toString()
         val workflow = client.newWorkflowStub(
             ComputationWorkflow::class.java,
             WorkflowOptions.newBuilder()
                 .setTaskQueue(context.taskQueue)
-                .setWorkflowId(taskId)
                 .build()
         )
 
-        log.info("Starting workflow for computation task: $taskId")
-        WorkflowClient.start { workflow.execute(spec) }
-        return taskId
+        // todo: set a timeout for execution
+        val started = WorkflowClient.start { workflow.execute(spec) }
+        log.info("Starting workflow for computation task: ${started.workflowId}")
+        return started.workflowId
     }
 
-    override fun find(taskId: String): ComputationTask? {
+    override fun findTask(taskId: String): ComputationTask? {
         try {
             val workflow = client.newWorkflowStub(
                 ComputationWorkflow::class.java,
@@ -89,6 +88,7 @@ class TemporalCore(private val context: TemporalContext) : ComputationCore, Auto
     }
 
     private fun createWorkflowClient(): WorkflowClient {
+        // todo: support TLS
         val service = WorkflowServiceStubs.newServiceStubs(
             WorkflowServiceStubsOptions.newBuilder()
                 .setTarget(context.serverEndpoint)

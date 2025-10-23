@@ -12,6 +12,7 @@ import org.jetbrains.ifed.pubsub.gcp.GcpReceiver
 import org.jetbrains.ifed.pubsub.gcp.GcpSender
 import org.slf4j.LoggerFactory
 
+// todo: rewrite using temporal worker and aggregation activity
 class AggregationProcess(ctx: AggregationContext) : AutoCloseable {
     companion object {
         const val USER_AGENT = "ifed-aggregator"
@@ -35,7 +36,7 @@ class AggregationProcess(ctx: AggregationContext) : AutoCloseable {
         USER_AGENT,
         channel
     )
-    
+
     private val storage = createObjectStorage(ctx.storage)
     private val engines = EngineFactory(ctx.engine)
 

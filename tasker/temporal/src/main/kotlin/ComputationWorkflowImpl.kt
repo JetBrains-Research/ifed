@@ -8,7 +8,13 @@ import org.jetbrains.ifed.tasker.api.proto.TaskStatus
 import org.jetbrains.ifed.tasker.api.proto.taskStatus
 import java.time.Duration
 
+// todo: handle cancels -- remove artifacts
+// todo: state -- to activities
 class ComputationWorkflowImpl : ComputationWorkflow {
+    companion object {
+        private val log = Workflow.getLogger(ComputationWorkflowImpl::class.java)
+    }
+
     private var status: TaskStatus = taskStatus {
         phase = TaskPhase.INIT
     }
@@ -31,6 +37,7 @@ class ComputationWorkflowImpl : ComputationWorkflow {
             phase = TaskPhase.SUBMITTED
         }
 
+        //Async.function {  }
         activity.aggregate()
         Workflow.sleep(1000)
         status = taskStatus {

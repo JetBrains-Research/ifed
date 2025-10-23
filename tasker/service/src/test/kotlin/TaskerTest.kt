@@ -21,6 +21,8 @@ import org.testcontainers.junit.jupiter.Testcontainers
 import java.nio.file.Path
 
 
+// todo: read about extensions: https://junit.org/junit5/docs/current/user-guide/#extensions-registration-programmatic
+// todo: use TestWorkflowExtension/TestActivityExtension
 @Testcontainers
 class TaskerTest {
     companion object {
@@ -40,11 +42,26 @@ class TaskerTest {
         val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
     }
 
+    fun createTaskRequest(pop: String) = createTaskRequest {
+        task = task {
+            population = population {
+                name = pop
+                cardinality = range {
+                    start = 1
+                    end = 10
+                }
+            }
+            computation = computation {
+                iterationCount = 5
+            }
+        }
+    }
+
     @Test
     fun testHealthCheck() = runTest {
         class DummyCore : ComputationCore {
             override fun createTask(spec: Task) = TODO("Not yet implemented")
-            override fun find(taskId: String) = TODO("Not yet implemented")
+            override fun findTask(taskId: String) = TODO("Not yet implemented")
         }
 
         val core = DummyCore()
@@ -57,7 +74,7 @@ class TaskerTest {
     }
 
     @Test
-    fun testTaskCreation() = runTest {
+    fun testTaskWorkflow() = runTest {
         val workflowServer = WorkflowServer(rootDir).also { it.start() }
         val core = TemporalCore(
             TemporalContext(
@@ -69,21 +86,7 @@ class TaskerTest {
         val tasker = TaskerServer(core)
         try {
             val port = tasker.port()
-            val request = createTaskRequest {
-                task = task {
-                    population = population {
-                        name = "test-population"
-                        cardinality = range {
-                            start = 1
-                            end = 10
-                        }
-                    }
-                    computation = computation {
-                        iterationCount = 5
-                    }
-                }
-            }
-
+            val request = createTaskRequest(pop = "test-population")
             val response = client.post("http://localhost:$port/api/v1/tasks/") {
                 contentType(ContentType.Application.ProtoBuf)
                 setBody(request.toByteArray())
@@ -93,6 +96,15 @@ class TaskerTest {
             val taskResponse = CreateTaskResponse.parseFrom(response.readRawBytes())
             assertNotNull(taskResponse.taskId)
             assertTrue(taskResponse.taskId.isNotEmpty())
+
+            val responseStatus = client.get("http://localhost:$port/api/v1/tasks/${taskResponse.taskId}") {
+                contentType(ContentType.Application.ProtoBuf)
+            }
+
+            assertEquals(HttpStatusCode.OK, responseStatus.status)
+            val taskStatus = TaskStatusResponse.parseFrom(responseStatus.readRawBytes())
+            println("Task status: $taskStatus")
+
         } finally {
             tasker.close()
             core.close()

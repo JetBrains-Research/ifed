@@ -6,5 +6,5 @@ import io.temporal.activity.ActivityMethod
 @ActivityInterface
 interface ComputationActivity {
     @ActivityMethod
-    fun aggregate() // client checkpoints
+    fun executeIteration()
 }

@@ -9,6 +9,7 @@ import org.jetbrains.ifed.tasker.api.proto.createTaskResponse
 import org.jetbrains.ifed.tasker.api.proto.taskStatusResponse
 import org.jetbrains.ifed.tasker.api.service.ComputationCore
 
+// todo: split roles more explicitly: ComputationCore, AssignmentCore, AggregationCore, ...
 fun Application.routes(core: ComputationCore) {
     routing {
         route("/api/v1/tasks") {
@@ -26,7 +27,7 @@ fun Application.routes(core: ComputationCore) {
                     return@get
                 }
 
-                val task = core.find(taskId)
+                val task = core.findTask(taskId)
                 if (task == null) {
                     call.respondText("Task $taskId not found")
                     call.respond(404)
