@@ -6,7 +6,7 @@ package org.jetbrains.ifed.tasker.api.proto;
 option java_multiple_files = true;
 
 message CreateTaskRequest {
-  Task task = 1;
+  //Task task = 1;
 }
 
 message CreateTaskResponse {
@@ -15,5 +15,5 @@ message CreateTaskResponse {
 
 message TaskStatusResponse {
   string task_id = 1;
-  TaskStatus status = 2;
+  //TaskStatus status = 2;
 }

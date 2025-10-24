@@ -15,7 +15,7 @@ data class TemporalContext(
 )
 
 class TemporalTask(
-    private val workflow: ComputationWorkflow,
+    private val workflow: Workflow,
     override val taskId: String
 ) : ComputationTask {
     override fun status() = workflow.status()
@@ -38,13 +38,13 @@ class TemporalCore(private val context: TemporalContext) : ComputationCore, Auto
         log.info("Starting Temporal worker...")
         val worker = factory.newWorker(context.taskQueue)
         worker.registerWorkflowImplementationTypes(ComputationWorkflowImpl::class.java)
-        worker.registerActivitiesImplementations(ComputationActivityImpl())
+        worker.registerActivitiesImplementations(ActivityImpl())
         factory.start()
     }
 
     override fun createTask(spec: Task): String {
         val workflow = client.newWorkflowStub(
-            ComputationWorkflow::class.java,
+            Workflow::class.java,
             WorkflowOptions.newBuilder()
                 .setTaskQueue(context.taskQueue)
                 .build()
@@ -59,7 +59,7 @@ class TemporalCore(private val context: TemporalContext) : ComputationCore, Auto
     override fun findTask(taskId: String): ComputationTask? {
         try {
             val workflow = client.newWorkflowStub(
-                ComputationWorkflow::class.java,
+                Workflow::class.java,
                 taskId
             )
 

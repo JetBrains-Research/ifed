@@ -8,9 +8,11 @@ dependencies {
     implementation(libs.logbackClassic)
     implementation(project(":common"))
     implementation(project(":tasker:api"))
-    implementation("io.temporal:temporal-sdk:1.22.3")
+    implementation(libs.temporal)
     implementation(project(":objectStorage:factory"))
     implementation(project(":tasker:api"))
+    implementation(project(":aggregator:engine:api"))
+    implementation(project(":objectStorage:api"))
 
     testImplementation(platform(libs.junitBom))
     testImplementation(libs.junitJupiter)
