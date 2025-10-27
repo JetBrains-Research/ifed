@@ -10,6 +10,7 @@ import org.jetbrains.ifed.objectStorage.api.proto.objectGroupReference
 
 data class ObjectItem(val ref: ObjectReference, val content: ByteString)
 
+// todo: replace with new types
 interface ObjectStorage {
     suspend fun read(ref: ObjectReference): ByteString
     suspend fun write(path: String, content: ByteString): ObjectReference

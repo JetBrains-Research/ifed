@@ -15,7 +15,7 @@ data class TemporalContext(
 )
 
 class TemporalTask(
-    private val workflow: Workflow,
+    private val workflow: ComputationTaskWorkflow,
     override val taskId: String
 ) : ComputationTask {
     override fun status() = workflow.status()

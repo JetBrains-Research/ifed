@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.tasker.temporal
 
-import io.temporal.activity.ActivityInterface
 import io.temporal.common.SearchAttributeKey
 import io.temporal.common.SearchAttributeUpdate
 import io.temporal.common.SearchAttributes
@@ -43,22 +42,6 @@ interface AgentAssignmentWorkflow {
     fun submit(submission: AgentSubmission)
 }
 
-@WorkflowInterface
-interface CheckpointAggregationWorkflow {
-    @WorkflowMethod
-    fun execute(spec: CheckpointAggregation): CheckpointAggregationResult
-}
-
-@ActivityInterface
-interface ComputationActivity {
-    fun startIteration(spec: ComputationIteration): ComputationIterationStatus
-    fun tryIterationResult(iterationId: String): ComputationIterationResult?
-}
-
-@ActivityInterface
-interface AgentAssignmentActivity {
-    fun broadcastAssign(query: ComputationIterationQuery): List<ComputationIterationStatus>
-}
 
 val assignableKey: SearchAttributeKey<Boolean> = SearchAttributeKey.forBoolean("assignable")
 /*
@@ -209,13 +192,13 @@ class AgentAssignmentWorkflowImpl : AgentAssignmentWorkflow {
         private val log = Workflow.getLogger(ComputationIterationWorkflowImpl::class.java)
     }
 
-    private val performanceQueue = Workflow.newWorkflowQueue<AgentPerformance>(1)
+    private val assignmentQueue = Workflow.newWorkflowQueue<AgentPerformance>(1)
     private val submissionQueue = Workflow.newWorkflowQueue<AgentSubmission>(1)
 
     override fun execute(assignment: AgentAssignment): AgentAssignmentResult {
         val performanceTimeout = Duration.ofMinutes(assignment.assignToPerformTimeoutMinutes.toLong())
         val assignmentId = Workflow.getInfo().workflowId
-        val performance = performanceQueue.poll(performanceTimeout)
+        val performance = assignmentQueue.poll(performanceTimeout)
             ?: throw Workflow.wrap(
                 RuntimeException("No performance received in time from assignment $assignmentId")
             )
@@ -238,7 +221,7 @@ class AgentAssignmentWorkflowImpl : AgentAssignmentWorkflow {
     }
 
     override fun perform(performance: AgentPerformance) {   // todo: participate?
-        performanceQueue.put(performance)
+        assignmentQueue.put(performance)
     }
 
     override fun submit(submission: AgentSubmission) {
@@ -278,9 +261,11 @@ class AgentAssignmentWorkflowImpl : AgentAssignmentWorkflow {
     }
 }
 
+// todo: Driver, Assigner, Aggregator
 /*class AgentAssignmentActivityImpl(private val workflowClient: WorkflowClient) : AgentAssignmentActivity {
     override fun broadcastAssign(query: ComputationIterationQuery): List<ComputationIterationStatus> {
         // Build search query
+        Stream<WorkflowExecutionMetadata> workflows = WorkflowClient.listExecutions("WorkflowType=\"MyWorkflow\"");
         val searchQuery = buildString {
             append("PopulationId='${query.populationId}'")
             if (query.status.isNotEmpty()) {
