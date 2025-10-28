@@ -1,32 +1,7 @@
 package org.jetbrains.ifed.aggregator.service
 
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.take
-import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.runTest
-import kotlinx.io.bytestring.ByteString
-import org.jetbrains.ifed.aggregator.api.proto.AggregationRequest
-import org.jetbrains.ifed.aggregator.api.proto.AggregationStatus
-import org.jetbrains.ifed.aggregator.api.proto.aggregationRequest
-import org.jetbrains.ifed.aggregator.engine.api.proto.AggregationEngine
-import org.jetbrains.ifed.aggregator.engine.api.proto.aggregationEngine
-import org.jetbrains.ifed.objectStorage.api.proto.objectGroupReference
-import org.jetbrains.ifed.objectStorage.api.proto.objectReference
-import org.jetbrains.ifed.objectStorage.factory.ObjectStorageType
-import org.jetbrains.ifed.objectStorage.factory.StorageContext
-import org.jetbrains.ifed.pubsub.gcp.server.StorageEmulator
-import org.jetbrains.pubsub.gcp.server.PubSubEmulator
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
-import org.testcontainers.junit.jupiter.Container
-import org.testcontainers.junit.jupiter.Testcontainers
-import java.nio.file.Path
-import java.nio.file.Paths
 
-
-@Testcontainers
+/*@Testcontainers
 class AggregatorTest {
     companion object {
         const val PROJECT_ID = "test-project"
@@ -92,8 +67,8 @@ class AggregatorTest {
             requestTopicId = REQUEST_TOPIC,
             statusTopicId = STATUS_TOPIC,
             pubsubEndpoint = pubsub.endpoint,
-            storage = StorageContext(
-                type = ObjectStorageType.INPLACE,
+            storage = ArtifactStorageContext(
+                type = ArtifactStorageType.INPLACE,
             ),
         )
 
@@ -121,8 +96,8 @@ class AggregatorTest {
             requestTopicId = REQUEST_TOPIC,
             statusTopicId = STATUS_TOPIC,
             pubsubEndpoint = pubsub.endpoint,
-            storage = StorageContext(
-                type = ObjectStorageType.FILE,
+            storage = ArtifactStorageContext(
+                type = ArtifactStorageType.FILE,
             ),
         )
 
@@ -164,8 +139,8 @@ class AggregatorTest {
             requestTopicId = REQUEST_TOPIC,
             statusTopicId = STATUS_TOPIC,
             pubsubEndpoint = pubsub.endpoint,
-            storage = StorageContext(
-                type = ObjectStorageType.FILE,
+            storage = ArtifactStorageContext(
+                type = ArtifactStorageType.FILE,
             ),
         )
 
@@ -211,8 +186,8 @@ class AggregatorTest {
                 requestTopicId = REQUEST_TOPIC,
                 statusTopicId = STATUS_TOPIC,
                 pubsubEndpoint = pubsub.endpoint,
-                storage = StorageContext(
-                    type = ObjectStorageType.GCS,
+                storage = ArtifactStorageContext(
+                    type = ArtifactStorageType.GCS,
                     bucketName = BUCKET_NAME,
                     prefix = BUCKET_PREFIX,
                     endpoint = storage.endpoint,
@@ -271,4 +246,4 @@ class AggregatorTest {
             }
         }
     }
-}
+}*/

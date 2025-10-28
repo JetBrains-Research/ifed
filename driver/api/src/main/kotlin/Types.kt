@@ -1,8 +1,8 @@
 package org.jetbrains.ifed.driver.api
 
 import org.jetbrains.ifed.engine.api.ComputationEngine
-import org.jetbrains.ifed.objectStorage.api.ArtefactReference
-import org.jetbrains.ifed.objectStorage.api.ArtefactStorage
+import org.jetbrains.ifed.objectStorage.api.ArtifactReference
+import org.jetbrains.ifed.objectStorage.api.ArtifactStorageSpec
 import java.time.Duration
 
 data class Range(
@@ -17,9 +17,9 @@ data class Population(
 
 data class Computation(
     val engine: ComputationEngine,
-    val plan: ArtefactReference,
-    val sourceCheckpoint: ArtefactReference,
-    val targetCheckpoint: ArtefactReference,
+    val plan: ArtifactReference,
+    val sourceCheckpoint: ArtifactReference,
+    val targetCheckpoint: ArtifactReference,
     val tempDir: String,
     val assignToSubmitTimeout: Duration,
     val startToAssignTimeout: Duration,
@@ -29,12 +29,12 @@ data class Computation(
 data class FederatedTask(
     val population: Population,
     val computation: Computation,
-    val storage: ArtefactStorage,
+    val storage: ArtifactStorageSpec,
     val iterationCount: Int,
 )
 
 data class FederatedTaskResult(
-    val targetCheckpoint: ArtefactReference,
+    val targetCheckpoint: ArtifactReference,
 )
 
 data class FederatedIteration(
@@ -42,25 +42,25 @@ data class FederatedIteration(
     val iterationNumber: Int,
     val population: Population,
     val computation: Computation,
-    val storage: ArtefactStorage,
+    val storage: ArtifactStorageSpec,
 )
 
-data class RemoteAgent(
+data class AssignedAgent(
     val agentId: String
 )
 
-data class FederatedIterationAssignment(
+data class IterationAssignment(
     val engine: ComputationEngine,
-    val plan: ArtefactReference,
+    val plan: ArtifactReference,
 
-    val storage: ArtefactStorage,
+    val storage: ArtifactStorageSpec,
     val baseDir: String,
-    val sourceCheckpoint: ArtefactReference,
-    val targetCheckpoint: ArtefactReference,
+    val sourceCheckpoint: ArtifactReference,
+    val targetCheckpoint: ArtifactReference,
 )
 
 data class FederatedIterationResult(
-    val targetCheckpoint: ArtefactReference,
+    val targetCheckpoint: ArtifactReference,
 )
 
 data class FederatedIterationQuery(
@@ -71,11 +71,11 @@ data class FederatedIterationQueryResult(
     val iterationIds: List<String>,
 )
 
-data class RemoteAgentAssignment(
+data class AgentIterationAssignment(
     val agentId: String,
 )
 
-data class RemoteAgentSubmission(
+data class AgentIterationSubmission(
     val agentId: String,
-    val checkpoint: ArtefactReference,
+    val checkpoint: ArtifactReference,
 )

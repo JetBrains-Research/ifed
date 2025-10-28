@@ -1,0 +1,40 @@
+package org.jetbrains.ifed.objectStorage.factory
+
+import kotlinx.io.bytestring.ByteString
+import org.jetbrains.ifed.objectStorage.api.ArtifactReference
+import org.jetbrains.ifed.objectStorage.api.ArtifactStorage
+import java.security.MessageDigest
+
+private fun ByteString.checksum(): String = MessageDigest.getInstance("SHA-256").let {
+    it.update(this.toByteArray())
+    it.digest().toHexString()
+}
+
+class ChecksumMismatchException(
+    path: String,
+    expected: String,
+    actual: String
+) : Exception("Checksum mismatch for '$path': expected $expected, got $actual")
+
+class ChecksumAwareStorage(private val storage: ArtifactStorage) : ArtifactStorage by storage {
+    override suspend fun write(path: String, content: ByteString): ArtifactReference {
+        return storage.write(path, content).copy(
+            checksum = content.checksum()
+        )
+    }
+
+    override suspend fun read(ref: ArtifactReference): ByteString {
+        val expected = ref.checksum
+        val content = storage.read(ref)
+        if (expected.isEmpty()) {
+            return content
+        }
+
+        val actual = content.checksum()
+        if (actual != expected) {
+            throw ChecksumMismatchException(ref.path, expected, actual)
+        }
+
+        return content
+    }
+}

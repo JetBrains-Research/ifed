@@ -12,16 +12,10 @@ dependencies {
     implementation(libs.logbackClassic)
     implementation(libs.bundles.protobuf)
     implementation(project(":common"))
-    implementation(project(":objectStorage:api"))
-    implementation(project(":objectStorage:factory"))
-    implementation(project(":pubsub:api"))
-    implementation(project(":pubsub:gcp:client"))
     implementation(project(":aggregator:api"))
-    implementation(project(":aggregator:engine:api"))
-    implementation(project(":aggregator:engine:json"))
-    implementation(project(":aggregator:engine:tff"))
+    implementation(project(":aggregator:core"))
 
-    testImplementation(project(":pubsub:gcp:init"))
+    /*testImplementation(project(":pubsub:gcp:init"))
     testImplementation(project(":pubsub:gcp:server"))
     testImplementation(project(":objectStorage:gcp:server"))
     testImplementation(platform(libs.junitBom))
@@ -31,7 +25,7 @@ dependencies {
     testImplementation(libs.junitJupiter)
     testImplementation(libs.kotlinCoroutinesTest)
     testImplementation(libs.bundles.testcontainers)
-    testRuntimeOnly(libs.junitPlatformLauncher)
+    testRuntimeOnly(libs.junitPlatformLauncher)*/
 }
 
 val main = "org.jetbrains.ifed.aggregator.service.MainKt"

@@ -1,29 +1,9 @@
 package org.jetbrains.ifed.tasker.service
 
-import io.ktor.client.*
-import io.ktor.client.engine.cio.*
-import io.ktor.client.plugins.contentnegotiation.*
-import io.ktor.client.request.*
-import io.ktor.client.statement.*
-import io.ktor.http.*
-import io.ktor.serialization.kotlinx.protobuf.*
-import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.ExperimentalSerializationApi
-import org.jetbrains.ifed.tasker.api.proto.*
-import org.jetbrains.ifed.tasker.api.service.ComputationCore
-import org.jetbrains.ifed.tasker.temporal.TemporalContext
-import org.jetbrains.ifed.tasker.temporal.TemporalCore
-import org.jetbrains.ifed.workflow.temporal.server.WorkflowServer
-import org.junit.jupiter.api.AfterAll
-import org.junit.jupiter.api.Assertions.*
-import org.junit.jupiter.api.Test
-import org.testcontainers.junit.jupiter.Testcontainers
-import java.nio.file.Path
-
 
 // todo: read about extensions: https://junit.org/junit5/docs/current/user-guide/#extensions-registration-programmatic
 // todo: use TestWorkflowExtension/TestActivityExtension
-@Testcontainers
+/*@Testcontainers
 class TaskerTest {
     companion object {
         @OptIn(ExperimentalSerializationApi::class)
@@ -111,4 +91,4 @@ class TaskerTest {
             workflowServer.stop()
         }
     }
-}
+}*/

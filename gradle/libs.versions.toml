@@ -37,7 +37,6 @@ ktorSerializationKotlinxProtobuf = { module = "io.ktor:ktor-serialization-kotlin
 logbackClassic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 protobuf = { module = "com.google.protobuf:protobuf-kotlin", version.ref = "protobuf" }
 gcloudBom = { module = "com.google.cloud:libraries-bom", version.ref = "gcloudBom" }
-gcloudPubSub = { module = "com.google.cloud:google-cloud-pubsub" }
 gcloudStorage = { module = "com.google.cloud:google-cloud-storage" }
 grpcKotlinStub = { module = "io.grpc:grpc-kotlin-stub", version.ref = "grpcKotlin" }
 tffEngineOsx = { module = "org.jetbrains:tff-engine-osx", version.ref = "tffEngine" }

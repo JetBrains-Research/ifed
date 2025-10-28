@@ -6,8 +6,8 @@ import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.aggregator.api.AggregationActivity
 import org.jetbrains.ifed.aggregator.api.AggregationTask
 import org.jetbrains.ifed.driver.api.*
-import org.jetbrains.ifed.objectStorage.api.ArtefactGroupReference
-import org.jetbrains.ifed.objectStorage.api.ArtefactReference
+import org.jetbrains.ifed.objectStorage.api.ArtifactGroupReference
+import org.jetbrains.ifed.objectStorage.api.ArtifactReference
 import java.time.Duration
 
 // todo: write tests...
@@ -16,13 +16,13 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         private val log = Workflow.getLogger(FederatedIterationWorkflowImpl::class.java)
     }
 
-    private val assignmentQueue = Workflow.newWorkflowQueue<RemoteAgentAssignment>(Int.MAX_VALUE)
-    private val submissionQueue = Workflow.newWorkflowQueue<RemoteAgentSubmission>(Int.MAX_VALUE)
+    private val assignmentQueue = Workflow.newWorkflowQueue<AssignedAgent>(Int.MAX_VALUE)
+    private val submissionQueue = Workflow.newWorkflowQueue<AgentIterationSubmission>(Int.MAX_VALUE)
     private lateinit var spec: FederatedIteration
 
     override fun execute(iteration: FederatedIteration): FederatedIterationResult {
         spec = iteration
-        val submissions = mutableMapOf<String, RemoteAgentSubmission>()
+        val submissions = mutableMapOf<String, AgentIterationSubmission>()
         while (submissions.size < iteration.population.cardinality.min) {
             val assignmentLimit = iteration.population.cardinality.max - submissions.size
             val assignments = collectAssignments(assignmentLimit, iteration.computation.startToAssignTimeout)
@@ -48,12 +48,13 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         val aggregationResult = aggregator.aggregate(
             AggregationTask(
                 plan = iteration.computation.plan,
-                sourceCheckpoints = ArtefactGroupReference(
+                sourceCheckpoints = ArtifactGroupReference(
                     dir = iteration.computation.tempDir,
                     refs = submissions.map { it.value.checkpoint }
                 ),
                 targetCheckpoint = iteration.computation.targetCheckpoint,
                 engine = iteration.computation.engine,
+                storage = iteration.storage,
             )
         )
 
@@ -62,20 +63,20 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         )
     }
 
-    override fun assignAgent(assignment: RemoteAgentAssignment) {
-        assignmentQueue.put(assignment)
+    override fun assignAgent(agent: AssignedAgent) {
+        assignmentQueue.put(agent)
     }
 
-    override fun submitAgent(submission: RemoteAgentSubmission) {
+    override fun submitAgent(submission: AgentIterationSubmission) {
         submissionQueue.put(submission)
     }
 
-    override fun getAssignment(agent: RemoteAgent) = FederatedIterationAssignment(
+    override fun getAssignment(agent: AssignedAgent) = IterationAssignment(
         // todo: generate signed url
         storage = spec.storage,
         baseDir = spec.computation.tempDir,
         plan = spec.computation.plan,
-        targetCheckpoint = ArtefactReference(path = "a/${agent.agentId}/checkpoint"),
+        targetCheckpoint = ArtifactReference(path = "a/${agent.agentId}/checkpoint"),
         sourceCheckpoint = spec.computation.sourceCheckpoint,
         engine = spec.computation.engine,
     )
@@ -96,8 +97,8 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         assignments: Set<String>,
         limit: Int,
         timeout: Duration
-    ): Map<String, RemoteAgentSubmission> {
-        val submissions = mutableMapOf<String, RemoteAgentSubmission>()
+    ): Map<String, AgentIterationSubmission> {
+        val submissions = mutableMapOf<String, AgentIterationSubmission>()
         while (submissions.size < limit) {
             val submission = submissionQueue.poll(timeout) ?: return submissions
             if (submission.agentId !in assignments) {

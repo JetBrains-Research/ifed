@@ -1,0 +1,89 @@
+package org.jetbrains.ifed.assigner
+
+import io.temporal.workflow.Workflow
+import org.jetbrains.ifed.driver.api.AgentIterationSubmission
+import org.jetbrains.ifed.driver.api.AssignedAgent
+import org.jetbrains.ifed.driver.api.FederatedIterationWorkflow
+
+class AgentSessionWorkflowImpl : AgentSessionWorkflow {
+    companion object {
+        private val log = Workflow.getLogger(AgentSessionWorkflowImpl::class.java)
+    }
+
+    private val assignmentQueue = Workflow.newWorkflowQueue<AgentAssignment>(1)
+    private val submissionQueue = Workflow.newWorkflowQueue<IterationSubmission>(Int.MAX_VALUE)
+
+    override fun execute(context: AgentSessionContext): AgentSessionResult {
+        val agentId = Workflow.getInfo().workflowId
+        val assignment = assignmentQueue.poll(context.evalToAssignTimeout)
+            ?: throw Workflow.wrap(
+                RuntimeException("No assignment received in time from session $agentId")
+            )
+
+        val eligible = context.iterationIds
+        val assigned = assignment.iterationIds
+        val effective = eligible intersect assigned
+        broadcastAssignment(effective, agentId)
+        val submissions = mutableListOf<IterationSubmission>()
+        while (submissions.size < effective.size) {
+            val submission = submissionQueue.poll(context.assignToSubmitTimeout)
+                ?: throw Workflow.wrap(
+                    RuntimeException("No submission received in time from session $agentId")
+                )
+
+            if (submission.iterationId in effective) {
+                sendSubmission(submission, agentId)
+                submissions.add(submission)
+            } else {
+                log.debug("Ignoring submission for iteration ${submission.iterationId} because it's not assigned to $agentId")
+            }
+        }
+
+        return AgentSessionResult(submissions = submissions)
+    }
+
+    override fun assign(assignment: AgentAssignment) {
+        assignmentQueue.put(assignment)
+    }
+
+    override fun submit(submission: IterationSubmission) {
+        submissionQueue.put(submission)
+    }
+
+    private fun broadcastAssignment(iterationIds: Set<String>, agentId: String) {
+        iterationIds.forEach { iterationId ->
+            val iterationWorkflow = Workflow.newExternalWorkflowStub(
+                FederatedIterationWorkflow::class.java,
+                iterationId
+            )
+
+            try {
+                iterationWorkflow.assignAgent(AssignedAgent(agentId))
+            } catch (e: Exception) {
+                /// @note it's a normal case when the iteration is already completed because
+                // we always over-assign agents
+                log.debug("Failed to assign agent $agentId to iteration $iterationId", e)
+            }
+        }
+    }
+
+    private fun sendSubmission(submission: IterationSubmission, agentId: String) {
+        val iterationWorkflow = Workflow.newExternalWorkflowStub(
+            FederatedIterationWorkflow::class.java,
+            submission.iterationId
+        )
+
+        try {
+            iterationWorkflow.submitAgent(
+                AgentIterationSubmission(
+                    agentId = agentId,
+                    submission.checkpoint
+                )
+            )
+        } catch (e: Exception) {
+            /// @note it's a normal case when the iteration is already completed because
+            // we always over-assign agents
+            log.debug("Failed to submit agent $agentId results to iteration ${submission.iterationId}", e)
+        }
+    }
+}

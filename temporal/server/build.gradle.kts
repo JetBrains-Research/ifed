@@ -1,0 +1,12 @@
+plugins {
+    id("buildsrc.convention.kotlin-jvm")
+}
+
+// todo: move to ifed/temporal
+dependencies {
+    implementation(libs.bundles.kotlinxEcosystem)
+    implementation(libs.logbackClassic)
+    implementation(libs.bundles.testcontainers)
+    implementation(project(":common"))
+    implementation(project(":temporal:database"))
+}

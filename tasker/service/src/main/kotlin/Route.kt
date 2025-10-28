@@ -16,7 +16,7 @@ fun Application.routes(core: ComputationCore) {
             post("/") {
                 val request = call.receive<CreateTaskRequest>()
                 val response = createTaskResponse {
-                    taskId = core.createTask(request.task)
+                    //taskId = core.createTask(request.task)
                 }
                 call.respond(response.toByteArray())
             }
@@ -35,7 +35,7 @@ fun Application.routes(core: ComputationCore) {
                 }
 
                 val response = taskStatusResponse {
-                    status = task.status()
+                    //status = task.status()
                 }
 
                 call.respond(response.toByteArray())

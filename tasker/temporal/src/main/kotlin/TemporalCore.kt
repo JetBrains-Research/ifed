@@ -1,14 +1,5 @@
 package org.jetbrains.ifed.tasker.temporal
 
-import io.temporal.client.WorkflowClient
-import io.temporal.client.WorkflowOptions
-import io.temporal.serviceclient.WorkflowServiceStubs
-import io.temporal.serviceclient.WorkflowServiceStubsOptions
-import io.temporal.worker.WorkerFactory
-import org.jetbrains.ifed.tasker.api.proto.Task
-import org.jetbrains.ifed.tasker.api.service.ComputationCore
-import org.jetbrains.ifed.tasker.api.service.ComputationTask
-
 data class TemporalContext(
     val serverEndpoint: String,
     val taskQueue: String,
@@ -18,7 +9,7 @@ class TemporalTask(
     private val workflow: ComputationTaskWorkflow,
     override val taskId: String
 ) : ComputationTask {
-    override fun status() = workflow.status()
+    override fun status() = TODO("Not yet implemented")
 
     override fun cancel() {
         TODO("Not yet implemented")
@@ -42,7 +33,7 @@ class TemporalCore(private val context: TemporalContext) : ComputationCore, Auto
         factory.start()
     }
 
-    override fun createTask(spec: Task): String {
+    override fun createTask(spec: org.jetbrains.ifed.tasker.api.proto.ComputationTask): String {
         val workflow = client.newWorkflowStub(
             Workflow::class.java,
             WorkflowOptions.newBuilder()
