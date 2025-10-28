@@ -1,11 +1,11 @@
-package org.jetbrains.ifed.objectStorage.factory
+package org.jetbrains.ifed.artifactStorage.factory
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.io.bytestring.ByteString
-import org.jetbrains.ifed.objectStorage.api.ArtifactReference
-import org.jetbrains.ifed.objectStorage.api.ArtifactStorage
-import org.jetbrains.ifed.objectStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import kotlin.io.path.div
 
 class FileStorage(private val spec: ArtifactStorageSpec.File) : ArtifactStorage {

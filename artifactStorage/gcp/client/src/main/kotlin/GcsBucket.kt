@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.objectStorage.gcp.client
+package org.jetbrains.ifed.artifactStorage.gcp.client
 
 import com.google.cloud.NoCredentials
 import com.google.cloud.storage.BlobId
@@ -6,9 +6,9 @@ import com.google.cloud.storage.BlobInfo
 import com.google.cloud.storage.Storage
 import com.google.cloud.storage.StorageOptions
 import kotlinx.io.bytestring.ByteString
-import org.jetbrains.ifed.objectStorage.api.ArtifactReference
-import org.jetbrains.ifed.objectStorage.api.ArtifactStorage
-import org.jetbrains.ifed.objectStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 
 class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
     private val storage: Storage

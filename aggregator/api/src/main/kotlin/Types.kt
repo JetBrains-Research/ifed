@@ -1,9 +1,9 @@
 package org.jetbrains.ifed.aggregator.api
 
+import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.engine.api.ComputationEngine
-import org.jetbrains.ifed.objectStorage.api.ArtifactGroupReference
-import org.jetbrains.ifed.objectStorage.api.ArtifactReference
-import org.jetbrains.ifed.objectStorage.api.ArtifactStorageSpec
 
 data class AggregationTask(
     val plan: ArtifactReference,

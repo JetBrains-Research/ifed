@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.objectStorage.gcp.init
+package org.jetbrains.ifed.artifactStorage.gcp.init
 
 import com.google.cloud.NoCredentials
 import com.google.cloud.storage.BucketInfo

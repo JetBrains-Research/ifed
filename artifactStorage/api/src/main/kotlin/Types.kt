@@ -1,11 +1,11 @@
-package org.jetbrains.ifed.objectStorage.api
+package org.jetbrains.ifed.artifactStorage.api
 
 import kotlinx.io.bytestring.ByteString
 import java.nio.file.Path
 
 enum class ArtifactContentEncoding {
     BASE64,
-    RAW,
+    UTF8,
 }
 
 sealed class ArtifactStorageSpec {
@@ -29,7 +29,9 @@ data class ArtifactReference(
     val path: String,
     val checksum: String = "",
     val inplaceContent: ByteString? = null,
-)
+) {
+    companion object
+}
 
 data class ArtifactGroupReference(
     val dir: String,

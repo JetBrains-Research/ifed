@@ -15,12 +15,9 @@ dependencies {
     implementation(project(":aggregator:api"))
     implementation(project(":aggregator:core"))
 
-    /*testImplementation(project(":pubsub:gcp:init"))
-    testImplementation(project(":pubsub:gcp:server"))
-    testImplementation(project(":objectStorage:gcp:server"))
+    /*testImplementation(project(":artifactStorage:gcp:server"))
     testImplementation(platform(libs.junitBom))
     testImplementation(platform(libs.gcloudBom))
-    testImplementation(libs.gcloudPubSub)
     testImplementation(libs.gcloudStorage)
     testImplementation(libs.junitJupiter)
     testImplementation(libs.kotlinCoroutinesTest)

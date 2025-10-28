@@ -1,6 +1,6 @@
 package org.jetbrains.ifed.assigner
 
-import org.jetbrains.ifed.objectStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import java.time.Duration
 
 data class AgentSessionContext(

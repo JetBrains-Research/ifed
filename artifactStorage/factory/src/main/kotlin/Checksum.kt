@@ -1,8 +1,8 @@
-package org.jetbrains.ifed.objectStorage.factory
+package org.jetbrains.ifed.artifactStorage.factory
 
 import kotlinx.io.bytestring.ByteString
-import org.jetbrains.ifed.objectStorage.api.ArtifactReference
-import org.jetbrains.ifed.objectStorage.api.ArtifactStorage
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import java.security.MessageDigest
 
 private fun ByteString.checksum(): String = MessageDigest.getInstance("SHA-256").let {

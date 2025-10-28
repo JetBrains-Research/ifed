@@ -5,9 +5,9 @@ import io.temporal.common.SearchAttributeUpdate
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.aggregator.api.AggregationActivity
 import org.jetbrains.ifed.aggregator.api.AggregationTask
+import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.driver.api.*
-import org.jetbrains.ifed.objectStorage.api.ArtifactGroupReference
-import org.jetbrains.ifed.objectStorage.api.ArtifactReference
 import java.time.Duration
 
 // todo: write tests...

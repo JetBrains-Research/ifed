@@ -1,8 +1,8 @@
 package org.jetbrains.ifed.driver.api
 
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.engine.api.ComputationEngine
-import org.jetbrains.ifed.objectStorage.api.ArtifactReference
-import org.jetbrains.ifed.objectStorage.api.ArtifactStorageSpec
 import java.time.Duration
 
 data class Range(

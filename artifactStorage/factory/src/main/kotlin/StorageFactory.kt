@@ -1,8 +1,8 @@
-package org.jetbrains.ifed.objectStorage.factory
+package org.jetbrains.ifed.artifactStorage.factory
 
-import org.jetbrains.ifed.objectStorage.api.ArtifactStorage
-import org.jetbrains.ifed.objectStorage.api.ArtifactStorageSpec
-import org.jetbrains.ifed.objectStorage.gcp.client.GcsBucket
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.gcp.client.GcsBucket
 
 
 fun createArtifactStorage(spec: ArtifactStorageSpec): ArtifactStorage {

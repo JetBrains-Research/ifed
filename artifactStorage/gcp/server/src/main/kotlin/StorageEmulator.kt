@@ -1,9 +1,9 @@
 package org.jetbrains.ifed.pubsub.gcp.server
 
-import org.jetbrains.ifed.objectStorage.api.ArtifactStorage
-import org.jetbrains.ifed.objectStorage.api.ArtifactStorageSpec
-import org.jetbrains.ifed.objectStorage.gcp.client.GcsBucket
-import org.jetbrains.ifed.objectStorage.gcp.init.BucketFactory
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.gcp.client.GcsBucket
+import org.jetbrains.ifed.artifactStorage.gcp.init.BucketFactory
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.testcontainers.containers.GenericContainer
