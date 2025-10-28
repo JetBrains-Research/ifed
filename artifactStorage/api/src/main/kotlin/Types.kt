@@ -1,17 +1,11 @@
 package org.jetbrains.ifed.artifactStorage.api
 
 import kotlinx.io.bytestring.ByteString
+import kotlinx.io.bytestring.encodeToByteString
 import java.nio.file.Path
 
-enum class ArtifactContentEncoding {
-    BASE64,
-    UTF8,
-}
-
 sealed class ArtifactStorageSpec {
-    data class InPlace(
-        val encoding: ArtifactContentEncoding = ArtifactContentEncoding.BASE64
-    ) : ArtifactStorageSpec()
+    data object InPlace : ArtifactStorageSpec()
 
     data class Gcs(
         val bucketName: String,
@@ -30,7 +24,12 @@ data class ArtifactReference(
     val checksum: String = "",
     val inplaceContent: ByteString? = null,
 ) {
-    companion object
+    companion object {
+        fun inplaceText(text: String, path: String = "") = ArtifactReference(
+            path = path,
+            inplaceContent = text.encodeToByteString()
+        )
+    }
 }
 
 data class ArtifactGroupReference(

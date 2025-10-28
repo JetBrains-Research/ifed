@@ -7,6 +7,6 @@ dependencies {
     implementation(libs.gcloudStorage)
     implementation(libs.bundles.testcontainers)
     implementation(project(":artifactStorage:api"))
-    implementation(project(":artifactStorage:gcp:init"))
+    api(project(":artifactStorage:gcp:init"))
     implementation(project(":artifactStorage:gcp:client"))
 }

@@ -10,10 +10,8 @@ dependencies {
     implementation(project(":artifactStorage:factory"))
     implementation(project(":common"))
 
-    testImplementation(project(":artifactStorage:gcp:server"))
     testImplementation(platform(libs.junitBom))
     testImplementation(platform(libs.gcloudBom))
-    testImplementation(libs.gcloudStorage)
     testImplementation(libs.junitJupiter)
     testImplementation(libs.kotlinCoroutinesTest)
     testRuntimeOnly(libs.junitPlatformLauncher)
