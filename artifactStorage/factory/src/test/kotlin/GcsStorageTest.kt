@@ -11,7 +11,7 @@ import org.testcontainers.junit.jupiter.Testcontainers
 import java.nio.file.Path
 
 @Testcontainers
-class TestGcsStorage {
+class GcsStorageTest {
     val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
 
     @Container

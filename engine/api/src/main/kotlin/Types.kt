@@ -8,6 +8,6 @@ enum class ComputationEngineType {
 }
 
 data class ComputationEngine(
-    val type: ComputationEngineType,
-    val version: String,
+    val type: ComputationEngineType = ComputationEngineType.JSON,
+    val version: String = "",
 )

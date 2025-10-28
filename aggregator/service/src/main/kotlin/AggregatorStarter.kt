@@ -10,7 +10,7 @@ import org.jetbrains.ifed.common.createServer
 import org.slf4j.LoggerFactory
 import java.util.concurrent.TimeUnit
 
-class AggregatorStarter(private val ctx: AggregatorContext) {
+class AggregatorStarter(private val ctx: AggregatorContext) : AutoCloseable {
     companion object {
         private val log = LoggerFactory.getLogger(AggregatorStarter::class.java)
     }
@@ -25,6 +25,8 @@ class AggregatorStarter(private val ctx: AggregatorContext) {
         factory.start().also { log.info("Temporal worker started") }
         httpServer.start(wait = false).also { log.info("Http server started") }
     }
+
+    suspend fun port(): Int = httpServer.engine.resolvedConnectors().first().port
 
     fun stop() {
         httpServer.stop().also { log.info("Http server stopped") }
@@ -43,5 +45,13 @@ class AggregatorStarter(private val ctx: AggregatorContext) {
 
         val client = WorkflowClient.newInstance(service)
         return WorkerFactory.newInstance(client)
+    }
+
+    override fun close() {
+        try {
+            stop()
+        } catch (e: Exception) {
+            log.error("Error while closing aggregator", e)
+        }
     }
 }

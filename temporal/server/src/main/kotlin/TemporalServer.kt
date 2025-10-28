@@ -1,7 +1,11 @@
-package org.jetbrains.ifed.workflow.temporal.server
+package org.jetbrains.ifed.temporal.server
 
+import io.temporal.client.WorkflowClient
+import io.temporal.client.WorkflowClientOptions
+import io.temporal.serviceclient.WorkflowServiceStubs
+import io.temporal.serviceclient.WorkflowServiceStubsOptions
 import org.jetbrains.ifed.common.readEnvFile
-import org.jetbrains.ifed.workflow.temporal.database.createWorkflowDatabase
+import org.jetbrains.ifed.temporal.database.createTemporalDatabase
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.testcontainers.containers.GenericContainer
@@ -12,19 +16,31 @@ import org.testcontainers.lifecycle.Startable
 import java.nio.file.Path
 import java.time.Duration
 
-class WorkflowServer(rootDir: Path) : Startable {
+class TemporalServer(rootDir: Path) : Startable {
     companion object {
-        val log: Logger = LoggerFactory.getLogger(WorkflowServer::class.java)
-        val network: Network = Network.newNetwork()
+        val log: Logger = LoggerFactory.getLogger(TemporalServer::class.java)
     }
 
+    val network: Network = Network.newNetwork()
     val endpoint by lazy { "${container.host}:${container.firstMappedPort}" }
-    val database = createWorkflowDatabase(rootDir, network)
+    val database = createTemporalDatabase(rootDir, network)
+
+    private val serviceStubs: WorkflowServiceStubs by lazy {
+        val options = WorkflowServiceStubsOptions.newBuilder()
+            .setTarget(endpoint)
+            .build()
+        WorkflowServiceStubs.newServiceStubs(options)
+    }
+
+    val client: WorkflowClient by lazy {
+        val options = WorkflowClientOptions.newBuilder().build()
+        WorkflowClient.newInstance(serviceStubs, options)
+    }
 
     override fun start() {
-        log.debug("Starting container for workflow server")
+        log.debug("Starting container for Temporal server")
         container.start()
-        log.debug("Container for workflow database started")
+        log.debug("Container for Temporal server started")
     }
 
     override fun stop() {
@@ -32,16 +48,15 @@ class WorkflowServer(rootDir: Path) : Startable {
         try {
             log.debug("Stopping container for {}", name)
             container.stop()
+            network.close()
             log.debug("Container stopped for {}", name)
         } catch (t: Throwable) {
             log.error("Error stopping container for $name: $t")
         }
-
-        //database.stop()
     }
 
-    private val image = ImageFromDockerfile("ifed-workflow-server:local", false)
-        .withDockerfile(rootDir.resolve("workflow/temporal/server/Dockerfile"))
+    private val image = ImageFromDockerfile("ifed-temporal-server:local", false)
+        .withDockerfile(rootDir.resolve("temporal/server/Dockerfile"))
 
     private val container = GenericContainer(image)
         .waitingFor(
@@ -51,11 +66,11 @@ class WorkflowServer(rootDir: Path) : Startable {
                 .withStartupTimeout(Duration.ofMinutes(3))
         )
         .withStartupTimeout(Duration.ofMinutes(3))
-        .withEnv(readEnvFile(rootDir.resolve("workflow/temporal/server/config.dev.env")))
+        .withEnv(readEnvFile(rootDir.resolve("temporal/server/config.dev.env")))
         .dependsOn(database)
         .withExposedPorts(8000, 8001)
         .withNetwork(network)
-        .withNetworkAliases("workflow-server")
+        .withNetworkAliases("temporal-server")
         .withLogConsumer {
             val line = it.utf8String.trimEnd()
             if (line.isNotEmpty()) {

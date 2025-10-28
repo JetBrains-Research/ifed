@@ -10,7 +10,7 @@ import org.junit.jupiter.api.assertThrows
 import java.nio.file.Files
 import kotlin.io.path.writeText
 
-class TestFileStorage {
+class FileStorageTest {
     @Test
     fun testReadWithoutChecksum() = runTest {
         val tmpDir = Files.createTempDirectory("test-storage")

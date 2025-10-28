@@ -9,4 +9,5 @@ dependencies {
     implementation(libs.bundles.testcontainers)
     implementation(project(":common"))
     implementation(project(":temporal:database"))
+    implementation(libs.temporal)
 }

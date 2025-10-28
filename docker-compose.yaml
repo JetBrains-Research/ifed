@@ -46,26 +46,26 @@ services:
     depends_on:
       testenv:
         condition: service_completed_successfully
-  workflow-database:
+  temporal-database:
     networks:
       - local
     build:
-      context: workflow/temporal/database
+      context: temporal/database
       dockerfile: Dockerfile
     healthcheck:
       test: [ "CMD-SHELL", "test -S /var/run/postgresql/.s.PGSQL.$${PGPORT} || exit 1" ]
       start_period: 5s
       start_interval: 1s
-  workflow-server: # todo: rename to workflow-server
+  temporal-server:
     networks:
       - local
     build:
-      context: workflow/temporal/server
+      context: temporal/server
       dockerfile: Dockerfile
     env_file:
-      - workflow/temporal/server/config.dev.env
+      - temporal/server/config.dev.env
     ports:
       - "60442:8001"
     depends_on:
-      workflow-database:
+      temporal-database:
         condition: service_healthy

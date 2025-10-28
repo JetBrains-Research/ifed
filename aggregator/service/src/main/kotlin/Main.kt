@@ -20,13 +20,13 @@ private fun AggregatorContext.Companion.fromEnv() = AggregatorContext(
 fun main() {
     log.info("Starting Aggregator")
     val ctx = AggregatorContext.fromEnv()
-    val starter = AggregatorStarter(ctx)
     val shutdown = CompletableDeferred<Unit>()
     Signal.handle(Signal("TERM")) {
         shutdown.complete(Unit)
     }
 
-    starter.start()
-    runBlocking { shutdown.await() }
-    starter.stop()
+    AggregatorStarter(ctx).use { starter ->
+        starter.start()
+        runBlocking { shutdown.await() }
+    }
 }
