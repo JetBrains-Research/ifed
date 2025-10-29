@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.assigner
 
+import io.temporal.failure.ApplicationFailure
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.driver.api.AgentIterationSubmission
 import org.jetbrains.ifed.driver.api.AssignedAgent
@@ -16,7 +17,7 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
     override fun execute(context: AgentSessionContext): AgentSessionResult {
         val agentId = Workflow.getInfo().workflowId
         val assignment = assignmentQueue.poll(context.evalToAssignTimeout)
-            ?: throw Workflow.wrap(
+            ?: throw nonRetryable(
                 RuntimeException("No assignment received in time from session $agentId")
             )
 
@@ -27,7 +28,7 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
         val submissions = mutableListOf<IterationSubmission>()
         while (submissions.size < effective.size) {
             val submission = submissionQueue.poll(context.assignToSubmitTimeout)
-                ?: throw Workflow.wrap(
+                ?: throw nonRetryable(
                     RuntimeException("No submission received in time from session $agentId")
                 )
 
@@ -49,6 +50,10 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
     override fun submit(submission: IterationSubmission) {
         submissionQueue.put(submission)
     }
+
+    private fun nonRetryable(e: Exception) = ApplicationFailure.newNonRetryableFailure(
+        e.message, e::class.java.name
+    )
 
     private fun broadcastAssignment(iterationIds: Set<String>, agentId: String) {
         iterationIds.forEach { iterationId ->

@@ -17,10 +17,10 @@ data class Population(
 
 data class Computation(
     val engine: ComputationEngine = ComputationEngine(),
+    val workDir: String = "",
     val plan: ArtifactReference = ArtifactReference(),
     val sourceCheckpoint: ArtifactReference = ArtifactReference(),
     val targetCheckpoint: ArtifactReference = ArtifactReference(),
-    val workDir: String = "",
     val startToAssignTimeout: Duration = Duration.ofMinutes(1),
     val assignToSubmitTimeout: Duration = Duration.ofMinutes(1),
     val aggregateTimeout: Duration = Duration.ofMinutes(1),
@@ -54,7 +54,6 @@ data class IterationAssignment(
     val plan: ArtifactReference = ArtifactReference(),
 
     val storage: ArtifactStorageSpec = ArtifactStorageSpec.InPlace,
-    val baseDir: String = "",
     val sourceCheckpoint: ArtifactReference = ArtifactReference(),
     val targetCheckpoint: ArtifactReference = ArtifactReference(),
 )

@@ -1,10 +1,10 @@
 package org.jetbrains.ifed.driver.core
 
-import io.temporal.api.enums.v1.IndexedValueType
 import io.temporal.client.WorkflowStub
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
 import io.temporal.worker.Worker
+import io.temporal.worker.WorkerOptions
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.driver.api.*
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -17,17 +17,14 @@ import org.mockito.kotlin.verify
 class FederatedTaskWorkflowTest {
     @RegisterExtension
     val testWorkflowExtension: TestWorkflowExtension = TestWorkflowExtension.newBuilder()
-        .registerSearchAttribute(
-            Constants.SA_ITERATION_ASSIGNABLE,
-            IndexedValueType.INDEXED_VALUE_TYPE_BOOL
-        )
         .registerWorkflowImplementationTypes(FederatedTaskWorkflowImpl::class.java)
+        .setWorkerOptions(WorkerOptions.newBuilder().setDefaultDeadlockDetectionTimeout(60000).build())
         .setDoNotStart(true)
         .build()
 
     @Test
     fun testExecuteSingleIteration(testEnv: TestWorkflowEnvironment, worker: Worker, workflow: FederatedTaskWorkflow) {
-        val mockIt = mockFederatedIterationWorkflow(worker).also { testEnv.start() }
+        val iterationMock = mockFederatedIterationWorkflow(worker).also { testEnv.start() }
         val task = FederatedTask(
             population = Population("population"),
             computation = Computation(
@@ -43,7 +40,7 @@ class FederatedTaskWorkflowTest {
         assertEquals("target", result.targetCheckpoint.path)
 
         val captor = argumentCaptor<FederatedIteration>()
-        verify(mockIt, times(1)).execute(captor.capture())
+        verify(iterationMock, times(1)).execute(captor.capture())
 
         val w = WorkflowStub.fromTyped(workflow).execution.workflowId
         captor.allValues[0].let {
@@ -60,7 +57,7 @@ class FederatedTaskWorkflowTest {
         worker: Worker,
         workflow: FederatedTaskWorkflow
     ) {
-        val mockIt = mockFederatedIterationWorkflow(worker).also { testEnv.start() }
+        val iterationMock = mockFederatedIterationWorkflow(worker).also { testEnv.start() }
         val task = FederatedTask(
             computation = Computation(
                 sourceCheckpoint = ArtifactReference("source"),
@@ -73,7 +70,7 @@ class FederatedTaskWorkflowTest {
         val result = workflow.execute(task)
         assertEquals("target", result.targetCheckpoint.path)
         val captor = argumentCaptor<FederatedIteration>()
-        verify(mockIt, times(2)).execute(captor.capture())
+        verify(iterationMock, times(2)).execute(captor.capture())
 
         val w = WorkflowStub.fromTyped(workflow).execution.workflowId
         captor.allValues[0].let {
