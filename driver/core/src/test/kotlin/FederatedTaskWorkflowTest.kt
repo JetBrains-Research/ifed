@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.driver.core
 
+import io.temporal.api.enums.v1.IndexedValueType
+import io.temporal.client.WorkflowStub
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
 import io.temporal.worker.Worker
@@ -7,73 +9,27 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.driver.api.*
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertNotNull
 import org.junit.jupiter.api.extension.RegisterExtension
-
-//import kotlin.test.assertEquals
-//import kotlin.test.assertNotNull
-
-// todo: move to separate file
-class MockFederatedIterationWorkflowImpl : FederatedIterationWorkflow {
-    override fun execute(iteration: FederatedIteration): FederatedIterationResult {
-        // Simulate successful iteration execution
-        return FederatedIterationResult(
-            targetCheckpoint = iteration.computation.targetCheckpoint
-        )
-    }
-
-    override fun assignAgent(agent: AssignedAgent) {
-        // No-op for testing
-    }
-
-    override fun submitAgent(submission: AgentIterationSubmission) {
-        // No-op for testing
-    }
-
-    override fun getAssignment(agent: AssignedAgent): IterationAssignment {
-        throw UnsupportedOperationException("Not used in task workflow tests")
-    }
-}
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.times
+import org.mockito.kotlin.verify
 
 class FederatedTaskWorkflowTest {
     @RegisterExtension
     val testWorkflowExtension: TestWorkflowExtension = TestWorkflowExtension.newBuilder()
-        //.setDoNotStart(true)
-        .registerWorkflowImplementationTypes(
-            FederatedTaskWorkflowImpl::class.java,
-            MockFederatedIterationWorkflowImpl::class.java
+        .registerSearchAttribute(
+            Constants.SA_ITERATION_ASSIGNABLE,
+            IndexedValueType.INDEXED_VALUE_TYPE_BOOL
         )
+        .registerWorkflowImplementationTypes(FederatedTaskWorkflowImpl::class.java)
+        .setDoNotStart(true)
         .build()
 
-    /*@BeforeEach
-    fun setUp() {
-        testEnv = testWorkflowExtension.testEnvironment
-        worker = testEnv.newWorker(Queues.DRIVER_TASKS)
-
-        // Register the workflow implementation
-        worker.registerWorkflowImplementationTypes(FederatedTaskWorkflowImpl::class.java)
-
-        // Create mock for child workflow
-        mockIterationWorkflow = mock()
-        worker.registerWorkflowImplementationTypes(
-            MockFederatedIterationWorkflowImpl::class.java
-        )
-    }
-
-    @AfterEach
-    fun tearDown() {
-        testEnv.close()
-    }*/
-
     @Test
-    fun testExecuteSingleIteration(
-        testEnv: TestWorkflowEnvironment,
-        worker: Worker,
-        workflow: FederatedTaskWorkflow
-    ) {
-        //testEnv.start()
+    fun testExecuteSingleIteration(testEnv: TestWorkflowEnvironment, worker: Worker, workflow: FederatedTaskWorkflow) {
+        val mockIt = mockFederatedIterationWorkflow(worker).also { testEnv.start() }
         val task = FederatedTask(
-            population = Population("test", Range(1, 10)),
+            population = Population("population"),
             computation = Computation(
                 plan = ArtifactReference("plan"),
                 sourceCheckpoint = ArtifactReference("source"),
@@ -84,94 +40,52 @@ class FederatedTaskWorkflowTest {
         )
 
         val result = workflow.execute(task)
+        assertEquals("target", result.targetCheckpoint.path)
 
-        assertNotNull(result)
-        assertEquals("yura", result.targetCheckpoint.path)
-    }
+        val captor = argumentCaptor<FederatedIteration>()
+        verify(mockIt, times(1)).execute(captor.capture())
 
-    /*@Test
-    fun `should execute multiple iterations with checkpoint propagation`() {
-        // Given
-        val sourceCheckpoint = createArtifactReference("initial-source")
-        val finalTargetCheckpoint = createArtifactReference("final-target")
-        val iterationCount = 3
-        val task = createFederatedTask(
-            iterationCount = iterationCount,
-            sourceCheckpoint = sourceCheckpoint,
-            targetCheckpoint = finalTargetCheckpoint
-        )
-
-        testEnv.start()
-
-        // When
-        val client = testEnv.workflowClient
-        val workflow = client.newWorkflowStub(
-            FederatedTaskWorkflow::class.java,
-            WorkflowOptions.newBuilder()
-                .setTaskQueue(Queues.DRIVER_TASKS)
-                .build()
-        )
-
-        val result = workflow.execute(task)
-
-        // Then
-        assertNotNull(result)
-        assertEquals(finalTargetCheckpoint.path, result.targetCheckpoint.path)
+        val w = WorkflowStub.fromTyped(workflow).execution.workflowId
+        captor.allValues[0].let {
+            assertEquals("population", it.population.name)
+            assertEquals("plan", it.computation.plan.path)
+            assertEquals("source", it.computation.sourceCheckpoint.path)
+            assertEquals("/tmp/federated/$w/1", it.computation.workDir)
+        }
     }
 
     @Test
-    fun `should create correct temp directories for each iteration`() {
-        // Given
-        val task = createFederatedTask(
-            iterationCount = 2,
-            tempDir = "/base/temp"
-        )
-
-        testEnv.start()
-
-        // When
-        val client = testEnv.workflowClient
-        val workflow = client.newWorkflowStub(
-            FederatedTaskWorkflow::class.java,
-            WorkflowOptions.newBuilder()
-                .setTaskQueue(Queues.DRIVER_TASKS)
-                .build()
-        )
-
-        workflow.execute(task)
-
-        // Then - verify through execution (workflow completes without errors)
-        // The temp directories follow pattern: ${task.computation.tempDir}/t/${taskId}/i/$i
-    }
-
-    @Test
-    fun `should use intermediate checkpoints for non-final iterations`() {
-        // Given
-        val sourceCheckpoint = createArtifactReference("source")
-        val targetCheckpoint = createArtifactReference("final-target")
-        val task = createFederatedTask(
-            iterationCount = 2,
-            sourceCheckpoint = sourceCheckpoint,
-            targetCheckpoint = targetCheckpoint,
-            tempDir = "/temp"
-        )
-
-        testEnv.start()
-
-        // When
-        val client = testEnv.workflowClient
-        val workflow = client.newWorkflowStub(
-            FederatedTaskWorkflow::class.java,
-            WorkflowOptions.newBuilder()
-                .setTaskQueue(Queues.DRIVER_TASKS)
-                .build()
+    fun testExecuteMultipleIterations(
+        testEnv: TestWorkflowEnvironment,
+        worker: Worker,
+        workflow: FederatedTaskWorkflow
+    ) {
+        val mockIt = mockFederatedIterationWorkflow(worker).also { testEnv.start() }
+        val task = FederatedTask(
+            computation = Computation(
+                sourceCheckpoint = ArtifactReference("source"),
+                targetCheckpoint = ArtifactReference("target"),
+                workDir = "/tmp/federated"
+            ),
+            iterationCount = 2
         )
 
         val result = workflow.execute(task)
+        assertEquals("target", result.targetCheckpoint.path)
+        val captor = argumentCaptor<FederatedIteration>()
+        verify(mockIt, times(2)).execute(captor.capture())
 
-        // Then
-        assertNotNull(result)
-        // Final iteration should use the target checkpoint path
-        assertEquals(targetCheckpoint.path, result.targetCheckpoint.path)
-    }*/
+        val w = WorkflowStub.fromTyped(workflow).execution.workflowId
+        captor.allValues[0].let {
+            assertEquals("/tmp/federated/$w/1", it.computation.workDir)
+            assertEquals("source", it.computation.sourceCheckpoint.path)
+            assertEquals("/tmp/federated/$w/1/checkpoint", it.computation.targetCheckpoint.path)
+        }
+
+        captor.allValues[1].let {
+            assertEquals("/tmp/federated/$w/2", it.computation.workDir)
+            assertEquals("/tmp/federated/$w/1/checkpoint", it.computation.sourceCheckpoint.path)
+            assertEquals("target", it.computation.targetCheckpoint.path)
+        }
+    }
 }
