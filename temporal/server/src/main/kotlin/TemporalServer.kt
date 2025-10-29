@@ -48,6 +48,7 @@ class TemporalServer(rootDir: Path) : Startable {
         try {
             log.debug("Stopping container for {}", name)
             container.stop()
+            database.close()
             network.close()
             log.debug("Container stopped for {}", name)
         } catch (t: Throwable) {
