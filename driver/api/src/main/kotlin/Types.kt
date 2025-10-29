@@ -6,76 +6,76 @@ import org.jetbrains.ifed.engine.api.ComputationEngine
 import java.time.Duration
 
 data class Range(
-    val min: Int,
-    val max: Int,
+    val min: Int = 0,
+    val max: Int = 0,
 )
 
 data class Population(
-    val name: String,
-    val cardinality: Range,
+    val name: String = "",
+    val cardinality: Range = Range(),
 )
 
 data class Computation(
-    val engine: ComputationEngine,
-    val plan: ArtifactReference,
-    val sourceCheckpoint: ArtifactReference,
-    val targetCheckpoint: ArtifactReference,
-    val tempDir: String,
-    val assignToSubmitTimeout: Duration,
-    val startToAssignTimeout: Duration,
-    val aggregateTimeout: Duration,
+    val engine: ComputationEngine = ComputationEngine(),
+    val plan: ArtifactReference = ArtifactReference(),
+    val sourceCheckpoint: ArtifactReference = ArtifactReference(),
+    val targetCheckpoint: ArtifactReference = ArtifactReference(),
+    val workDir: String = "",
+    val startToAssignTimeout: Duration = Duration.ofMinutes(1),
+    val assignToSubmitTimeout: Duration = Duration.ofMinutes(1),
+    val aggregateTimeout: Duration = Duration.ofMinutes(1),
 )
 
 data class FederatedTask(
-    val population: Population,
-    val computation: Computation,
-    val storage: ArtifactStorageSpec,
-    val iterationCount: Int,
+    val population: Population = Population(),
+    val computation: Computation = Computation(),
+    val storage: ArtifactStorageSpec = ArtifactStorageSpec.InPlace,
+    val iterationCount: Int = 0,
 )
 
 data class FederatedTaskResult(
-    val targetCheckpoint: ArtifactReference,
+    val targetCheckpoint: ArtifactReference = ArtifactReference(),
 )
 
 data class FederatedIteration(
-    val taskId: String,
-    val iterationNumber: Int,
-    val population: Population,
-    val computation: Computation,
-    val storage: ArtifactStorageSpec,
+    val taskId: String = "",
+    val iterationNumber: Int = 0,
+    val population: Population = Population(),
+    val computation: Computation = Computation(),
+    val storage: ArtifactStorageSpec = ArtifactStorageSpec.InPlace,
 )
 
 data class AssignedAgent(
-    val agentId: String
+    val agentId: String = "",
 )
 
 data class IterationAssignment(
-    val engine: ComputationEngine,
-    val plan: ArtifactReference,
+    val engine: ComputationEngine = ComputationEngine(),
+    val plan: ArtifactReference = ArtifactReference(),
 
-    val storage: ArtifactStorageSpec,
-    val baseDir: String,
-    val sourceCheckpoint: ArtifactReference,
-    val targetCheckpoint: ArtifactReference,
+    val storage: ArtifactStorageSpec = ArtifactStorageSpec.InPlace,
+    val baseDir: String = "",
+    val sourceCheckpoint: ArtifactReference = ArtifactReference(),
+    val targetCheckpoint: ArtifactReference = ArtifactReference(),
 )
 
 data class FederatedIterationResult(
-    val targetCheckpoint: ArtifactReference,
+    val targetCheckpoint: ArtifactReference = ArtifactReference(),
 )
 
 data class FederatedIterationQuery(
-    val populationName: String,
+    val populationName: String = "",
 )
 
 data class FederatedIterationQueryResult(
-    val iterationIds: List<String>,
+    val iterationIds: List<String> = emptyList(),
 )
 
 data class AgentIterationAssignment(
-    val agentId: String,
+    val agentId: String = "",
 )
 
 data class AgentIterationSubmission(
-    val agentId: String,
-    val checkpoint: ArtifactReference,
+    val agentId: String = "",
+    val checkpoint: ArtifactReference = ArtifactReference(),
 )

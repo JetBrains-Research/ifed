@@ -6,4 +6,12 @@ dependencies {
     implementation(libs.bundles.kotlinxEcosystem)
     implementation(project(":driver:api"))
     implementation(project(":aggregator:api"))
+
+    testImplementation(platform(libs.junitBom))
+    testImplementation(libs.junitJupiter)
+    testImplementation(libs.kotlinCoroutinesTest)
+    testImplementation(libs.temporalTesting)
+
+    testImplementation(libs.mockito)
+    testRuntimeOnly(libs.junitPlatformLauncher)
 }

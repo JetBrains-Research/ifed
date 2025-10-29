@@ -4,5 +4,4 @@ plugins {
 
 dependencies {
     implementation(libs.bundles.kotlinxEcosystem)
-    implementation(libs.bundles.protobuf)
 }

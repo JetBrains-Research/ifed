@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.common
+/*package org.jetbrains.ifed.common
 
 import com.google.protobuf.MessageLite
 import io.ktor.http.*
@@ -42,4 +42,4 @@ class ProtobufConverter : ContentConverter {
             ContentType.Application.ProtoBuf
         )
     }
-}
+}*/

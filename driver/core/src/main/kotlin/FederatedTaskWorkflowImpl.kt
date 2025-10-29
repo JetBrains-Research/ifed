@@ -15,7 +15,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
         var currentCheckpoint = task.computation.sourceCheckpoint
         val taskId = Workflow.getInfo().workflowId
         for (i in 1..task.iterationCount) {
-            val tempDir = "${task.computation.tempDir}/t/${taskId}/i/$i"
+            val tempDir = "${task.computation.workDir}/t/${taskId}/i/$i"
             val iterationWorkflow = createIterationWorkflow()
             val targetPath =
                 if (i == task.iterationCount) task.computation.targetCheckpoint.path
@@ -23,7 +23,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
             val iterationComputation = task.computation.copy(
                 sourceCheckpoint = currentCheckpoint,
                 targetCheckpoint = task.computation.targetCheckpoint.copy(path = targetPath),
-                tempDir = tempDir,
+                workDir = tempDir,
             )
             val iterationResult = iterationWorkflow.execute(
                 FederatedIteration(

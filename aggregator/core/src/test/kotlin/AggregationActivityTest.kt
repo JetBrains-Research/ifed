@@ -1,5 +1,4 @@
 import kotlinx.coroutines.test.runTest
-import kotlinx.io.bytestring.decodeToString
 import org.jetbrains.ifed.aggregator.api.AggregationTask
 import org.jetbrains.ifed.aggregator.core.AggregationActivityImpl
 import org.jetbrains.ifed.aggregator.core.AggregationEngineContext
@@ -13,7 +12,7 @@ import org.junit.jupiter.api.Test
 
 class AggregationActivityTest {
     @Test
-    fun testInplaceJsonMessages() = runTest {
+    fun testAggregate() = runTest {
         val ctx = AggregationEngineContext()
         val activity = AggregationActivityImpl(ctx)
         val task = AggregationTask(
@@ -37,6 +36,6 @@ class AggregationActivityTest {
         )
 
         val result = activity.aggregate(task)
-        assertEquals(result.targetCheckpoint.inplaceContent?.decodeToString(), "6")
+        assertEquals(result.targetCheckpoint.inplaceContent, "6")
     }
 }

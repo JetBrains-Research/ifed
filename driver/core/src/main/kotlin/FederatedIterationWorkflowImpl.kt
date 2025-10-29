@@ -49,7 +49,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
             AggregationTask(
                 plan = iteration.computation.plan,
                 sourceCheckpoints = ArtifactGroupReference(
-                    dir = iteration.computation.tempDir,
+                    dir = iteration.computation.workDir,
                     refs = submissions.map { it.value.checkpoint }
                 ),
                 targetCheckpoint = iteration.computation.targetCheckpoint,
@@ -74,7 +74,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     override fun getAssignment(agent: AssignedAgent) = IterationAssignment(
         // todo: generate signed url
         storage = spec.storage,
-        baseDir = spec.computation.tempDir,
+        baseDir = spec.computation.workDir,
         plan = spec.computation.plan,
         targetCheckpoint = ArtifactReference(path = "a/${agent.agentId}/checkpoint"),
         sourceCheckpoint = spec.computation.sourceCheckpoint,

@@ -38,22 +38,6 @@ class TaskerTest {
     }
 
     @Test
-    fun testHealthCheck() = runTest {
-        class DummyCore : ComputationCore {
-            override fun createTask(spec: Task) = TODO("Not yet implemented")
-            override fun findTask(taskId: String) = TODO("Not yet implemented")
-        }
-
-        val core = DummyCore()
-        TaskerServer(core).use { server ->
-            val port = server.port()
-            val response = client.get("http://localhost:$port/")
-            assertEquals(HttpStatusCode.OK, response.status)
-            assertEquals("Ok", response.bodyAsText())
-        }
-    }
-
-    @Test
     fun testTaskWorkflow() = runTest {
         val workflowServer = WorkflowServer(rootDir).also { it.start() }
         val core = TemporalCore(

@@ -5,7 +5,6 @@ plugins {
 dependencies {
     implementation(libs.bundles.kotlinxEcosystem)
     implementation(libs.bundles.ktorServer)
-    implementation(libs.bundles.protobuf)
 }
 
 tasks.test {
