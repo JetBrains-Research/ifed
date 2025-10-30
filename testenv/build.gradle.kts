@@ -8,7 +8,7 @@ dependencies {
     implementation(libs.bundles.kotlinxEcosystem)
     implementation(libs.logbackClassic)
     implementation(platform(libs.gcloudBom))
-    implementation(project(":common"))
+    implementation(project(":common:std"))
     implementation(project(":artifactStorage:gcp:init"))
 }
 

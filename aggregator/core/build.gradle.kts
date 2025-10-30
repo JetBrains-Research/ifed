@@ -8,7 +8,7 @@ dependencies {
     implementation(project(":engine:json"))
     implementation(project(":engine:tff"))
     implementation(project(":artifactStorage:factory"))
-    implementation(project(":common"))
+    implementation(project(":common:std"))
 
     testImplementation(platform(libs.junitBom))
     testImplementation(platform(libs.gcloudBom))

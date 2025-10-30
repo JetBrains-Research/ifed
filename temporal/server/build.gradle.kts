@@ -7,7 +7,7 @@ dependencies {
     implementation(libs.bundles.kotlinxEcosystem)
     implementation(libs.logbackClassic)
     implementation(libs.bundles.testcontainers)
-    implementation(project(":common"))
+    implementation(project(":common:std"))
     implementation(project(":temporal:database"))
     implementation(libs.temporal)
 }

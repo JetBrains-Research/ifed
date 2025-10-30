@@ -6,7 +6,3 @@ dependencies {
     implementation(libs.bundles.kotlinxEcosystem)
     implementation(libs.bundles.ktorServer)
 }
-
-tasks.test {
-    useJUnitPlatform()
-}

@@ -1,13 +1,9 @@
 package org.jetbrains.ifed.aggregator.service
 
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.aggregator.core.AggregationEngineContext
-import org.jetbrains.ifed.common.requireEnv
+import org.jetbrains.ifed.common.std.Term
+import org.jetbrains.ifed.common.std.requireEnv
 import org.slf4j.LoggerFactory
-import sun.misc.Signal
-
-private val log = LoggerFactory.getLogger("AggregatorMain")
 
 private fun AggregatorContext.Companion.fromEnv() = AggregatorContext(
     temporalEndpoint = requireEnv("TEMPORAL_ENDPOINT"),
@@ -18,15 +14,11 @@ private fun AggregatorContext.Companion.fromEnv() = AggregatorContext(
 )
 
 fun main() {
-    log.info("Starting Aggregator")
+    LoggerFactory.getLogger("AggregatorMain").info("Starting Aggregator")
     val ctx = AggregatorContext.fromEnv()
-    val shutdown = CompletableDeferred<Unit>()
-    Signal.handle(Signal("TERM")) {
-        shutdown.complete(Unit)
-    }
-
-    AggregatorStarter(ctx).use { starter ->
+    val term = Term()
+    AggregatorService(ctx).use { starter ->
         starter.start()
-        runBlocking { shutdown.await() }
+        term.await()
     }
 }

@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.common
+package org.jetbrains.ifed.common.std
 
 import java.nio.file.Path
 

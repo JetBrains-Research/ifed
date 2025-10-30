@@ -4,7 +4,7 @@ import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowClientOptions
 import io.temporal.serviceclient.WorkflowServiceStubs
 import io.temporal.serviceclient.WorkflowServiceStubsOptions
-import org.jetbrains.ifed.common.readEnvFile
+import org.jetbrains.ifed.common.std.readEnvFile
 import org.jetbrains.ifed.temporal.database.createTemporalDatabase
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory

@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.common
+package org.jetbrains.ifed.common.server
 
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.application.*

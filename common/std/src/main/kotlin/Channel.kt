@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.common
+package org.jetbrains.ifed.common.std
 
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.ExperimentalCoroutinesApi

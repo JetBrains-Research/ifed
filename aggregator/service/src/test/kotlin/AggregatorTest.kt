@@ -57,7 +57,7 @@ class AggregatorTest {
     @Test
     fun testHealthCheck() = runTest {
         val ctx = AggregatorContext(temporalEndpoint = temporal.endpoint)
-        AggregatorStarter(ctx).use { server ->
+        AggregatorService(ctx).use { server ->
             server.start()
             val port = server.port()
             HttpClient(CIO).use { client ->
@@ -99,7 +99,7 @@ class AggregatorTest {
         )
 
         workers.start()
-        AggregatorStarter(AggregatorContext(temporalEndpoint = temporal.endpoint)).use { server ->
+        AggregatorService(AggregatorContext(temporalEndpoint = temporal.endpoint)).use { server ->
             server.start()
             val result = workflow.run(task)
             assertEquals("6", result.targetCheckpoint.inplaceContent)

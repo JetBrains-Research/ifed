@@ -36,7 +36,6 @@ class FederatedIterationWorkflowTest {
         .registerWorkflowImplementationTypes(FederatedIterationWorkflowImpl::class.java)
         .setActivityImplementations(aggregationMock)
         .setWorkerOptions(WorkerOptions.newBuilder().setDefaultDeadlockDetectionTimeout(60000).build())
-        //.setTestTimeoutSeconds(0) // Disable test timeout
         .setUseTimeskipping(true)
         .build()
 

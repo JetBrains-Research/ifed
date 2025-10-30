@@ -6,7 +6,7 @@ import org.jetbrains.ifed.aggregator.api.AggregationActivity
 import org.jetbrains.ifed.aggregator.api.AggregationResult
 import org.jetbrains.ifed.aggregator.api.AggregationTask
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
-import org.jetbrains.ifed.common.map
+import org.jetbrains.ifed.common.std.map
 
 class AggregationActivityImpl(ctx: AggregationEngineContext) : AggregationActivity {
     private val engines = AggregationEngineFactory(ctx)

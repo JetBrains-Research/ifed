@@ -7,7 +7,7 @@ import kotlinx.io.bytestring.decodeToString
 import kotlinx.io.bytestring.encodeToByteString
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import org.jetbrains.ifed.common.map
+import org.jetbrains.ifed.common.std.map
 import org.jetbrains.ifed.engine.api.AggregationEngine
 
 

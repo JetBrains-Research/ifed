@@ -9,7 +9,8 @@ dependencies {
     implementation(libs.bundles.ktorServer)
     implementation(libs.bundles.kotlinxEcosystem)
     implementation(libs.logbackClassic)
-    implementation(project(":common"))
+    implementation(project(":common:worker"))
+    implementation(project(":common:std"))
     implementation(project(":aggregator:api"))
     implementation(project(":aggregator:core"))
 
