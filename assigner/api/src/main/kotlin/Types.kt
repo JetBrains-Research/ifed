@@ -4,7 +4,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import java.time.Duration
 
 data class AgentSessionContext(
-    val iterationIds: Set<String> = emptySet(),
+    val eligibleIterationIds: Set<String> = emptySet(),
     val startToAssignTimeout: Duration = Duration.ofMinutes(1),
     val assignToSubmitTimeout: Duration = Duration.ofMinutes(1),
 )

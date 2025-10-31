@@ -4,7 +4,6 @@ import io.temporal.client.WorkflowStub
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
 import io.temporal.worker.Worker
-import io.temporal.worker.WorkerOptions
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.driver.api.*
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -18,8 +17,10 @@ class FederatedTaskWorkflowTest {
     @RegisterExtension
     val testWorkflowExtension: TestWorkflowExtension = TestWorkflowExtension.newBuilder()
         .registerWorkflowImplementationTypes(FederatedTaskWorkflowImpl::class.java)
-        .setWorkerOptions(WorkerOptions.newBuilder().setDefaultDeadlockDetectionTimeout(60000).build())
         .setDoNotStart(true)
+        // for debug uncomment:
+        // .setWorkerOptions(WorkerOptions.newBuilder().setDefaultDeadlockDetectionTimeout(60000).build())
+        // .setUseTimeskipping(false)
         .build()
 
     @Test

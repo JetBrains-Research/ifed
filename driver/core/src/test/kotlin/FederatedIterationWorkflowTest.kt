@@ -6,7 +6,6 @@ import io.temporal.client.WorkflowFailedException
 import io.temporal.client.WorkflowStub
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
-import io.temporal.worker.WorkerOptions
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.aggregator.api.AggregationTask
@@ -35,11 +34,11 @@ class FederatedIterationWorkflowTest {
         )
         .registerWorkflowImplementationTypes(FederatedIterationWorkflowImpl::class.java)
         .setActivityImplementations(aggregationMock)
-        .setWorkerOptions(WorkerOptions.newBuilder().setDefaultDeadlockDetectionTimeout(60000).build())
-        .setUseTimeskipping(true)
+        // for debug uncomment:
+        // .setWorkerOptions(WorkerOptions.newBuilder().setDefaultDeadlockDetectionTimeout(60000).build())
+        // .setUseTimeskipping(false)
         .build()
 
-    // todo: moveout
     fun isAssignable(workflow: FederatedIterationWorkflow): Boolean =
         WorkflowStub.fromTyped(workflow).describe().typedSearchAttributes.get(
             SearchAttrs.ITERATION_ASSIGNABLE

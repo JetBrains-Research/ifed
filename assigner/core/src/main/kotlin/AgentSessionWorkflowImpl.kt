@@ -21,9 +21,15 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
                 RuntimeException("No assignment received in time from agent $agentId")
             )
 
-        val eligible = context.iterationIds
+        val eligible = context.eligibleIterationIds
         val assigned = assignment.iterationIds
         val effective = eligible intersect assigned
+        if (effective.isEmpty()) {
+            throw nonRetryable(
+                RuntimeException("No iterations assigned to agent $agentId")
+            )
+        }
+        
         broadcastAssignment(effective, agentId)
         val submissions = mutableListOf<IterationSubmission>()
         while (submissions.size < effective.size) {
