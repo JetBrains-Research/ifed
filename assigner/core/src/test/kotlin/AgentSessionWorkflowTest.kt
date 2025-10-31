@@ -1,85 +1,58 @@
 import io.temporal.client.WorkflowClient
+import io.temporal.client.WorkflowFailedException
 import io.temporal.client.WorkflowStub
+import io.temporal.failure.ApplicationFailure
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
 import io.temporal.worker.Worker
-import io.temporal.worker.WorkerOptions
-import io.temporal.workflow.DynamicSignalHandler
-import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.assigner.*
-import org.jetbrains.ifed.driver.api.*
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertTrue
+import org.jetbrains.ifed.driver.api.AgentIterationSubmission
+import org.jetbrains.ifed.driver.api.AssignedAgent
+import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.RegisterExtension
-import org.mockito.kotlin.*
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.times
+import org.mockito.kotlin.verify
+import java.util.concurrent.ExecutionException
 
 
 class AgentSessionWorkflowTest {
-    class IterationBlocker(val mock: FederatedIterationWorkflow) : FederatedIterationWorkflow {
-        var unblock = false
-
-        init {
-            Workflow.registerListener(
-                DynamicSignalHandler { signalName, _ ->
-                    unblock = signalName == "unblock"
-                }
-            )
-
-            whenever(mock.execute(any())).thenAnswer { invocation ->
-                val iteration = invocation.getArgument<FederatedIteration>(0)
-                FederatedIterationResult(targetCheckpoint = iteration.computation.targetCheckpoint)
-            }
-        }
-
-        override fun execute(iteration: FederatedIteration): FederatedIterationResult {
-            val result = mock.execute(iteration)
-            Workflow.await { unblock }
-            return result
-        }
-
-        override fun assignAgent(agent: AssignedAgent) = mock.assignAgent(agent)
-        override fun submitAgent(submission: AgentIterationSubmission) = mock.submitAgent(submission)
-        override fun getAssignment(agent: AssignedAgent): IterationAssignment = mock.getAssignment(agent)
-    }
-
     @RegisterExtension
     val testWorkflowExtension: TestWorkflowExtension = TestWorkflowExtension.newBuilder()
         .registerWorkflowImplementationTypes(AgentSessionWorkflowImpl::class.java)
-        .setWorkerOptions(WorkerOptions.newBuilder().setDefaultDeadlockDetectionTimeout(60000).build())
         .setDoNotStart(true)
+        // for debug uncomment:
+        // .setWorkerOptions(WorkerOptions.newBuilder().setDefaultDeadlockDetectionTimeout(60000).build())
+        // .setUseTimeskipping(false)
         .build()
 
     @Test
     fun testPassesParameters(workflow: AgentSessionWorkflow, worker: Worker, testEnv: TestWorkflowEnvironment) {
-        val context = AgentSessionContext(
-            populationName = "test-population",
-            iterationIds = setOf("iter1"),
-        )
-
-        val itersMock = FederatedIterationBackground(setOf("iter1"), worker, testEnv).use { iters ->
-            WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }.let {
-                workflow.assign(AgentAssignment(setOf("iter1")))
-                workflow.submit(
-                    IterationSubmission(
-                        "iter1",
-                        ArtifactReference("checkpoint")
-                    )
+        val context = AgentSessionContext(iterationIds = setOf("iter1"))
+        val bg = FederatedIterationBackground(setOf("iter1"), worker, testEnv)
+        val iters = bg.use { iters ->
+            val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
+            workflow.assign(AgentAssignment(setOf("iter1")))
+            workflow.submit(
+                IterationSubmission(
+                    "iter1",
+                    ArtifactReference("checkpoint")
                 )
+            )
 
-                val result = it.get()
-                assertEquals(1, result.submissions.size)
-                assertTrue(result.submissions.any { sub -> sub.iterationId == "iter1" })
-            }
-
+            val result = fut.get()
+            assertEquals(1, result.submissions.size)
+            assertTrue(result.submissions.any { sub -> sub.iterationId == "iter1" })
             iters.mock
         }
 
         val assignCaptor = argumentCaptor<AssignedAgent>()
         val submitCaptor = argumentCaptor<AgentIterationSubmission>()
-        verify(itersMock, times(1)).assignAgent(assignCaptor.capture())
-        verify(itersMock, times(1)).submitAgent(submitCaptor.capture())
+        verify(iters, times(1)).assignAgent(assignCaptor.capture())
+        verify(iters, times(1)).submitAgent(submitCaptor.capture())
         val agentId = WorkflowStub.fromTyped(workflow).execution.workflowId
         assertEquals(agentId, assignCaptor.allValues[0].agentId)
         submitCaptor.allValues[0].let {
@@ -88,27 +61,93 @@ class AgentSessionWorkflowTest {
         }
     }
 
-    /*@Test
-    fun `test workflow fails when no assignment received in time`() {
-        testWorkflowExtension.testEnvironment.start()
+    @Test
+    fun testMultipleIterations(workflow: AgentSessionWorkflow, worker: Worker, testEnv: TestWorkflowEnvironment) {
+        val context = AgentSessionContext(iterationIds = setOf("it1", "it2"))
+        val bg = FederatedIterationBackground(setOf("it1", "it2"), worker, testEnv)
+        val iters = bg.use { iters ->
+            val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
+            workflow.assign(AgentAssignment(setOf("it1", "it2")))
+            workflow.submit(IterationSubmission("it1"))
+            workflow.submit(IterationSubmission("it2"))
 
-        val iterationIds = setOf("iter1", "iter2")
-        val context = createContext(iterationIds, evalToAssignTimeout = Duration.ofSeconds(1))
-        val workflow = testWorkflowExtension.workflowClient.newWorkflowStub(
-            AgentSessionWorkflow::class.java,
-            "agent-test-2"
-        )
+            val result = fut.get()
+            assertEquals(2, result.submissions.size)
+            assertTrue(result.submissions.any { sub -> sub.iterationId == "it1" })
+            assertTrue(result.submissions.any { sub -> sub.iterationId == "it2" })
+            iters.mock
+        }
 
-        val exception = assertThrows<WorkflowFailedException> {
+        val assignCaptor = argumentCaptor<AssignedAgent>()
+        val submitCaptor = argumentCaptor<AgentIterationSubmission>()
+        verify(iters, times(2)).assignAgent(assignCaptor.capture())
+        verify(iters, times(2)).submitAgent(submitCaptor.capture())
+        val agentId = WorkflowStub.fromTyped(workflow).execution.workflowId
+        assertEquals(agentId, assignCaptor.allValues[0].agentId)
+        assertEquals(agentId, assignCaptor.allValues[1].agentId)
+        assertEquals(agentId, submitCaptor.allValues[0].agentId)
+        assertEquals(agentId, submitCaptor.allValues[1].agentId)
+    }
+
+    @Test
+    fun testPartialAssignment(workflow: AgentSessionWorkflow, worker: Worker, testEnv: TestWorkflowEnvironment) {
+        val context = AgentSessionContext(iterationIds = setOf("it1", "it2"))
+        val bg = FederatedIterationBackground(setOf("it1", "it2"), worker, testEnv)
+        val iters = bg.use { iters ->
+            val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
+            workflow.assign(AgentAssignment(setOf("it1")))
+            workflow.submit(IterationSubmission("it1"))
+
+            val result = fut.get()
+            assertEquals(1, result.submissions.size)
+            assertTrue(result.submissions.any { sub -> sub.iterationId == "it1" })
+            assertFalse(result.submissions.any { sub -> sub.iterationId == "it2" })
+            iters.mock
+        }
+
+        val assignCaptor = argumentCaptor<AssignedAgent>()
+        val submitCaptor = argumentCaptor<AgentIterationSubmission>()
+        verify(iters, times(1)).assignAgent(assignCaptor.capture())
+        verify(iters, times(1)).submitAgent(submitCaptor.capture())
+    }
+
+    @Test
+    fun testAssignmentTimeout(workflow: AgentSessionWorkflow, worker: Worker, testEnv: TestWorkflowEnvironment) {
+        val context = AgentSessionContext(iterationIds = setOf("it1"))
+
+        testEnv.start()
+        val exc = assertThrows<WorkflowFailedException> {
             workflow.execute(context)
         }
 
-        assertTrue(exception.cause is ApplicationFailure)
-        val appFailure = exception.cause as ApplicationFailure
+        assertTrue(exc.cause is ApplicationFailure)
+        val appFailure = exc.cause as ApplicationFailure
         assertFalse(appFailure.type.contains("Retryable"))
         assertTrue(appFailure.originalMessage.contains("No assignment received in time"))
     }
 
+    @Test
+    fun testSubmissionTimeout(workflow: AgentSessionWorkflow, worker: Worker, testEnv: TestWorkflowEnvironment) {
+        val context = AgentSessionContext(iterationIds = setOf("it1", "it2"))
+        val bg = FederatedIterationBackground(setOf("it1", "it2"), worker, testEnv)
+        bg.use {
+            val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
+            workflow.assign(AgentAssignment(setOf("it1", "it2")))
+            workflow.submit(IterationSubmission("it1"))
+            //workflow.submit(IterationSubmission("it2"))
+            // no submit for it2
+            assertThrows<ExecutionException> { fut.get() }
+            //fut.get()
+        }
+
+        /*assertTrue(exc.cause is WorkflowFailedException)
+        assertTrue(exc.cause?.cause is ApplicationFailure)
+        val appFailure = exc.cause?.cause as ApplicationFailure
+        assertFalse(appFailure.type.contains("Retryable"))
+        assertTrue(appFailure.originalMessage.contains("No submission received in time"))*/
+    }
+
+    /*
     @Test
     fun `test workflow fails when insufficient submissions received in time`() {
         testWorkflowExtension.testEnvironment.start()

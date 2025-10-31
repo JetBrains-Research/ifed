@@ -16,7 +16,7 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
 
     override fun execute(context: AgentSessionContext): AgentSessionResult {
         val agentId = Workflow.getInfo().workflowId
-        val assignment = assignmentQueue.poll(context.evalToAssignTimeout)
+        val assignment = assignmentQueue.poll(context.startToAssignTimeout)
             ?: throw nonRetryable(
                 RuntimeException("No assignment received in time from agent $agentId")
             )
