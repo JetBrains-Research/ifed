@@ -1,10 +1,12 @@
 import io.temporal.client.WorkflowClient
+import io.temporal.client.WorkflowStub
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
 import io.temporal.worker.Worker
 import io.temporal.worker.WorkerOptions
 import io.temporal.workflow.DynamicSignalHandler
 import io.temporal.workflow.Workflow
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.assigner.*
 import org.jetbrains.ifed.driver.api.*
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -50,26 +52,39 @@ class AgentSessionWorkflowTest {
         .build()
 
     @Test
-    fun testSuccessfulExecution(workflow: AgentSessionWorkflow, worker: Worker, testEnv: TestWorkflowEnvironment) {
+    fun testPassesParameters(workflow: AgentSessionWorkflow, worker: Worker, testEnv: TestWorkflowEnvironment) {
         val context = AgentSessionContext(
             populationName = "test-population",
             iterationIds = setOf("iter1"),
         )
 
-        FederatedIterationBackground(setOf("iter1"), worker, testEnv).use { iters ->
+        val itersMock = FederatedIterationBackground(setOf("iter1"), worker, testEnv).use { iters ->
             WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }.let {
                 workflow.assign(AgentAssignment(setOf("iter1")))
-                workflow.submit(IterationSubmission("iter1"))
+                workflow.submit(
+                    IterationSubmission(
+                        "iter1",
+                        ArtifactReference("checkpoint")
+                    )
+                )
 
                 val result = it.get()
                 assertEquals(1, result.submissions.size)
                 assertTrue(result.submissions.any { sub -> sub.iterationId == "iter1" })
             }
 
-            val assignCaptor = argumentCaptor<AssignedAgent>()
-            val submitCaptor = argumentCaptor<AgentIterationSubmission>()
-            verify(iters.mock, times(1)).assignAgent(assignCaptor.capture())
-            verify(iters.mock, times(1)).submitAgent(submitCaptor.capture())
+            iters.mock
+        }
+
+        val assignCaptor = argumentCaptor<AssignedAgent>()
+        val submitCaptor = argumentCaptor<AgentIterationSubmission>()
+        verify(itersMock, times(1)).assignAgent(assignCaptor.capture())
+        verify(itersMock, times(1)).submitAgent(submitCaptor.capture())
+        val agentId = WorkflowStub.fromTyped(workflow).execution.workflowId
+        assertEquals(agentId, assignCaptor.allValues[0].agentId)
+        submitCaptor.allValues[0].let {
+            assertEquals(agentId, it.agentId)
+            assertEquals("checkpoint", it.checkpoint.path)
         }
     }
 

@@ -5,8 +5,8 @@ import io.temporal.worker.Worker
 import io.temporal.workflow.DynamicSignalHandler
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.driver.api.*
-import org.mockito.Mockito.mock
 import org.mockito.kotlin.any
+import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import java.lang.AutoCloseable
 import java.util.concurrent.CompletableFuture
