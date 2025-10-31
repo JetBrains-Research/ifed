@@ -62,18 +62,6 @@ data class FederatedIterationResult(
     val targetCheckpoint: ArtifactReference = ArtifactReference(),
 )
 
-data class FederatedIterationQuery(
-    val populationName: String = "",
-)
-
-data class FederatedIterationQueryResult(
-    val iterationIds: List<String> = emptyList(),
-)
-
-data class AgentIterationAssignment(
-    val agentId: String = "",
-)
-
 data class AgentIterationSubmission(
     val agentId: String = "",
     val checkpoint: ArtifactReference = ArtifactReference(),

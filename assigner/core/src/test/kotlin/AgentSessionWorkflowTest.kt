@@ -1,0 +1,253 @@
+import io.temporal.client.WorkflowClient
+import io.temporal.testing.TestWorkflowEnvironment
+import io.temporal.testing.TestWorkflowExtension
+import io.temporal.worker.Worker
+import io.temporal.worker.WorkerOptions
+import io.temporal.workflow.DynamicSignalHandler
+import io.temporal.workflow.Workflow
+import org.jetbrains.ifed.assigner.*
+import org.jetbrains.ifed.driver.api.*
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.RegisterExtension
+import org.mockito.kotlin.*
+
+
+class AgentSessionWorkflowTest {
+    class IterationBlocker(val mock: FederatedIterationWorkflow) : FederatedIterationWorkflow {
+        var unblock = false
+
+        init {
+            Workflow.registerListener(
+                DynamicSignalHandler { signalName, _ ->
+                    unblock = signalName == "unblock"
+                }
+            )
+
+            whenever(mock.execute(any())).thenAnswer { invocation ->
+                val iteration = invocation.getArgument<FederatedIteration>(0)
+                FederatedIterationResult(targetCheckpoint = iteration.computation.targetCheckpoint)
+            }
+        }
+
+        override fun execute(iteration: FederatedIteration): FederatedIterationResult {
+            val result = mock.execute(iteration)
+            Workflow.await { unblock }
+            return result
+        }
+
+        override fun assignAgent(agent: AssignedAgent) = mock.assignAgent(agent)
+        override fun submitAgent(submission: AgentIterationSubmission) = mock.submitAgent(submission)
+        override fun getAssignment(agent: AssignedAgent): IterationAssignment = mock.getAssignment(agent)
+    }
+
+    @RegisterExtension
+    val testWorkflowExtension: TestWorkflowExtension = TestWorkflowExtension.newBuilder()
+        .registerWorkflowImplementationTypes(AgentSessionWorkflowImpl::class.java)
+        .setWorkerOptions(WorkerOptions.newBuilder().setDefaultDeadlockDetectionTimeout(60000).build())
+        .setDoNotStart(true)
+        .build()
+
+    @Test
+    fun testSuccessfulExecution(workflow: AgentSessionWorkflow, worker: Worker, testEnv: TestWorkflowEnvironment) {
+        val context = AgentSessionContext(
+            populationName = "test-population",
+            iterationIds = setOf("iter1"),
+        )
+
+        FederatedIterationBackground(setOf("iter1"), worker, testEnv).use { iters ->
+            WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }.let {
+                workflow.assign(AgentAssignment(setOf("iter1")))
+                workflow.submit(IterationSubmission("iter1"))
+
+                val result = it.get()
+                assertEquals(1, result.submissions.size)
+                assertTrue(result.submissions.any { sub -> sub.iterationId == "iter1" })
+            }
+
+            val assignCaptor = argumentCaptor<AssignedAgent>()
+            val submitCaptor = argumentCaptor<AgentIterationSubmission>()
+            verify(iters.mock, times(1)).assignAgent(assignCaptor.capture())
+            verify(iters.mock, times(1)).submitAgent(submitCaptor.capture())
+        }
+    }
+
+    /*@Test
+    fun `test workflow fails when no assignment received in time`() {
+        testWorkflowExtension.testEnvironment.start()
+
+        val iterationIds = setOf("iter1", "iter2")
+        val context = createContext(iterationIds, evalToAssignTimeout = Duration.ofSeconds(1))
+        val workflow = testWorkflowExtension.workflowClient.newWorkflowStub(
+            AgentSessionWorkflow::class.java,
+            "agent-test-2"
+        )
+
+        val exception = assertThrows<WorkflowFailedException> {
+            workflow.execute(context)
+        }
+
+        assertTrue(exception.cause is ApplicationFailure)
+        val appFailure = exception.cause as ApplicationFailure
+        assertFalse(appFailure.type.contains("Retryable"))
+        assertTrue(appFailure.originalMessage.contains("No assignment received in time"))
+    }
+
+    @Test
+    fun `test workflow fails when insufficient submissions received in time`() {
+        testWorkflowExtension.testEnvironment.start()
+
+        val iterationIds = setOf("iter1", "iter2", "iter3")
+        val context = createContext(iterationIds, assignToSubmitTimeout = Duration.ofSeconds(1))
+        val workflow = testWorkflowExtension.workflowClient.newWorkflowStub(
+            AgentSessionWorkflow::class.java,
+            "agent-test-3"
+        )
+
+        testWorkflowExtension.testEnvironment.registerDelayedCallback(Duration.ofMillis(100)) {
+            workflow.assign(AgentAssignment(iterationIds))
+        }
+
+        testWorkflowExtension.testEnvironment.registerDelayedCallback(Duration.ofMillis(200)) {
+            // Only submit 2 out of 3 required submissions
+            workflow.submit(IterationSubmission("iter1", createCheckpoint("checkpoint1")))
+            workflow.submit(IterationSubmission("iter2", createCheckpoint("checkpoint2")))
+        }
+
+        val exception = assertThrows<WorkflowFailedException> {
+            workflow.execute(context)
+        }
+
+        assertTrue(exception.cause is ApplicationFailure)
+        val appFailure = exception.cause as ApplicationFailure
+        assertFalse(appFailure.type.contains("Retryable"))
+        assertTrue(appFailure.originalMessage.contains("No submission received in time"))
+    }
+
+    @Test
+    fun `test partial assignment - only assigned iterations are expected`() {
+        testWorkflowExtension.testEnvironment.start()
+
+        val eligibleIterations = setOf("iter1", "iter2", "iter3", "iter4")
+        val assignedIterations = setOf("iter2", "iter3")
+        val context = createContext(eligibleIterations)
+        val workflow = testWorkflowExtension.workflowClient.newWorkflowStub(
+            AgentSessionWorkflow::class.java,
+            "agent-test-4"
+        )
+
+        testWorkflowExtension.testEnvironment.registerDelayedCallback(Duration.ofMillis(100)) {
+            workflow.assign(AgentAssignment(assignedIterations))
+        }
+
+        testWorkflowExtension.testEnvironment.registerDelayedCallback(Duration.ofMillis(200)) {
+            workflow.submit(IterationSubmission("iter2", createCheckpoint("checkpoint2")))
+            workflow.submit(IterationSubmission("iter3", createCheckpoint("checkpoint3")))
+        }
+
+        val result = workflow.execute(context)
+
+        // Should only expect submissions for the intersection (iter2, iter3)
+        assertEquals(2, result.submissions.size)
+        assertTrue(result.submissions.any { it.iterationId == "iter2" })
+        assertTrue(result.submissions.any { it.iterationId == "iter3" })
+    }
+
+    @Test
+    fun `test submissions for non-assigned iterations are ignored`() {
+        testWorkflowExtension.testEnvironment.start()
+
+        val eligibleIterations = setOf("iter1", "iter2")
+        val assignedIterations = setOf("iter1", "iter2")
+        val context = createContext(eligibleIterations)
+        val workflow = testWorkflowExtension.workflowClient.newWorkflowStub(
+            AgentSessionWorkflow::class.java,
+            "agent-test-5"
+        )
+
+        testWorkflowExtension.testEnvironment.registerDelayedCallback(Duration.ofMillis(100)) {
+            workflow.assign(AgentAssignment(assignedIterations))
+        }
+
+        testWorkflowExtension.testEnvironment.registerDelayedCallback(Duration.ofMillis(200)) {
+            // Submit for assigned iterations
+            workflow.submit(IterationSubmission("iter1", createCheckpoint("checkpoint1")))
+            workflow.submit(IterationSubmission("iter2", createCheckpoint("checkpoint2")))
+            // Submit for non-assigned iteration (should be ignored)
+            workflow.submit(IterationSubmission("iter999", createCheckpoint("checkpoint999")))
+        }
+
+        val result = workflow.execute(context)
+
+        // Should only have 2 submissions, iter999 should be ignored
+        assertEquals(2, result.submissions.size)
+        assertTrue(result.submissions.any { it.iterationId == "iter1" })
+        assertTrue(result.submissions.any { it.iterationId == "iter2" })
+        assertFalse(result.submissions.any { it.iterationId == "iter999" })
+    }
+
+    @Test
+    fun `test no effective assignment when no intersection between eligible and assigned`() {
+        testWorkflowExtension.testEnvironment.start()
+
+        val eligibleIterations = setOf("iter1", "iter2")
+        val assignedIterations = setOf("iter3", "iter4")
+        val context = createContext(eligibleIterations)
+        val workflow = testWorkflowExtension.workflowClient.newWorkflowStub(
+            AgentSessionWorkflow::class.java,
+            "agent-test-6"
+        )
+
+        testWorkflowExtension.testEnvironment.registerDelayedCallback(Duration.ofMillis(100)) {
+            workflow.assign(AgentAssignment(assignedIterations))
+        }
+
+        // No submissions needed as effective set is empty
+        val result = workflow.execute(context)
+
+        // Should have 0 submissions as there's no intersection
+        assertEquals(0, result.submissions.size)
+    }
+
+    @Test
+    fun `test workflow with single iteration`() {
+        testWorkflowExtension.testEnvironment.start()
+
+        val iterationIds = setOf("iter1")
+        val context = createContext(iterationIds)
+        val workflow = testWorkflowExtension.workflowClient.newWorkflowStub(
+            AgentSessionWorkflow::class.java,
+            "agent-test-7"
+        )
+
+        testWorkflowExtension.testEnvironment.registerDelayedCallback(Duration.ofMillis(100)) {
+            workflow.assign(AgentAssignment(iterationIds))
+        }
+
+        testWorkflowExtension.testEnvironment.registerDelayedCallback(Duration.ofMillis(200)) {
+            workflow.submit(IterationSubmission("iter1", createCheckpoint("checkpoint1")))
+        }
+
+        val result = workflow.execute(context)
+
+        assertEquals(1, result.submissions.size)
+        assertEquals("iter1", result.submissions[0].iterationId)
+    }
+
+    private fun createContext(
+        iterationIds: Set<String>,
+        evalToAssignTimeout: Duration = Duration.ofSeconds(10),
+        assignToSubmitTimeout: Duration = Duration.ofSeconds(10)
+    ) = AgentSessionContext(
+        populationName = "test-population",
+        iterationIds = iterationIds,
+        evalToAssignTimeout = evalToAssignTimeout,
+        assignToSubmitTimeout = assignToSubmitTimeout
+    )
+
+    private fun createCheckpoint(value: String) = ArtifactReference(
+        storageId = "test-storage",
+        key = value
+    )*/
+}

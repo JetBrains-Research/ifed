@@ -18,7 +18,7 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
         val agentId = Workflow.getInfo().workflowId
         val assignment = assignmentQueue.poll(context.evalToAssignTimeout)
             ?: throw nonRetryable(
-                RuntimeException("No assignment received in time from session $agentId")
+                RuntimeException("No assignment received in time from agent $agentId")
             )
 
         val eligible = context.iterationIds
@@ -29,14 +29,17 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
         while (submissions.size < effective.size) {
             val submission = submissionQueue.poll(context.assignToSubmitTimeout)
                 ?: throw nonRetryable(
-                    RuntimeException("No submission received in time from session $agentId")
+                    RuntimeException("No submission received in time from agent $agentId")
                 )
 
             if (submission.iterationId in effective) {
                 sendSubmission(submission, agentId)
                 submissions.add(submission)
             } else {
-                log.debug("Ignoring submission for iteration ${submission.iterationId} because it's not assigned to $agentId")
+                log.debug(
+                    "Ignoring submission for iteration ${submission.iterationId} because " +
+                            "it's not assigned to agent $agentId"
+                )
             }
         }
 
