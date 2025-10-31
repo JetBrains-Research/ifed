@@ -16,6 +16,7 @@ import org.junit.jupiter.api.extension.RegisterExtension
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
+import java.time.Duration
 import java.util.concurrent.ExecutionException
 
 
@@ -128,23 +129,23 @@ class AgentSessionWorkflowTest {
 
     @Test
     fun testSubmissionTimeout(workflow: AgentSessionWorkflow, worker: Worker, testEnv: TestWorkflowEnvironment) {
-        val context = AgentSessionContext(iterationIds = setOf("it1", "it2"))
+        val context = AgentSessionContext(
+            iterationIds = setOf("it1", "it2"),
+            assignToSubmitTimeout = Duration.ofSeconds(0)
+        )
         val bg = FederatedIterationBackground(setOf("it1", "it2"), worker, testEnv)
         bg.use {
             val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
             workflow.assign(AgentAssignment(setOf("it1", "it2")))
             workflow.submit(IterationSubmission("it1"))
-            //workflow.submit(IterationSubmission("it2"))
             // no submit for it2
-            assertThrows<ExecutionException> { fut.get() }
-            //fut.get()
+            val exc = assertThrows<ExecutionException> { fut.get() }
+            assertTrue(exc.cause is WorkflowFailedException)
+            assertTrue(exc.cause?.cause is ApplicationFailure)
+            val appFailure = exc.cause?.cause as ApplicationFailure
+            assertFalse(appFailure.type.contains("Retryable"))
+            assertTrue(appFailure.originalMessage.contains("No submission received in time"))
         }
-
-        /*assertTrue(exc.cause is WorkflowFailedException)
-        assertTrue(exc.cause?.cause is ApplicationFailure)
-        val appFailure = exc.cause?.cause as ApplicationFailure
-        assertFalse(appFailure.type.contains("Retryable"))
-        assertTrue(appFailure.originalMessage.contains("No submission received in time"))*/
     }
 
     /*
