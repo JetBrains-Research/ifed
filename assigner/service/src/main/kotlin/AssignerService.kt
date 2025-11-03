@@ -2,6 +2,7 @@ package org.jetbrains.ifed.assigner.service
 
 import com.google.longrunning.Operation
 import com.google.protobuf.Any
+import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
@@ -25,25 +26,77 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
     override fun Application.httpRoutes() {
         routing {
             post("/v1/eligibilityevaltasks/{population_name}:request") {
+                val populationName = call.parameters["population_name"]!!
                 val request = call.receive<EligibilityEvalTaskRequest>()
-                request.populationName
-                val response = eligibilityEvalTaskResponse {
-                    sessionId = "test-task-id"
-
-                    //taskId = core.createTask(request.task)
-                }
-
+                validateEq(populationName, request.populationName) ?: return@post
+                val response = requestEligibleTasks(request)
                 call.respond(response)
+            }
+            post("/v1/populations/{population_name}/eligibilityevaltasks/{session_id}:reportresult") {
+                call.respond(reportEligibilityEvalTaskResultResponse { })
             }
             post("/v1/populations/{population_name}/taskassignments/{session_id}:start") {
                 val response = Operation.newBuilder().apply {
                     name = "operations/${UUID.randomUUID()}"
                     done = true
                     metadata = Any.pack(startTaskAssignmentMetadata {})
-                    response = Any.pack(startTaskAssignmentResponse {
-                        rejectionInfo = rejectionInfo { }
-                    })
+                    response = Any.pack(startTaskAssignmentResponse { rejectionInfo = rejectionInfo { } })
                 }.build()
+                call.respond(response)
+            }
+            post("/v1/populations/{population_name}/taskassignments/{session_id}:performmultiple") {
+                val sessionId = call.parameters["session_id"]!!
+                val request = call.receive<PerformMultipleTaskAssignmentsRequest>()
+                validateEq(request.sessionId, sessionId) ?: return@post
+                val response = performMultipleTaskAssignmentsResponse {
+                    taskAssignments.add(
+                        taskAssignment {
+                            this.sessionId = sessionId
+                        }
+                    )
+                }
+
+                // todo: implement
+                call.respond(response)
+            }
+            post("/v1/populations/{population_name}/taskassignments/{session_id}:reportresult") {
+                val populationName = call.parameters["population_name"]!!
+                val sessionId = call.parameters["session_id"]!!
+                val request = call.receive<ReportTaskResultRequest>()
+                validateEq(populationName, request.populationName) ?: return@post
+                validateEq(sessionId, request.sessionId) ?: return@post
+
+                // todo: implement
+                call.respond(reportTaskResultResponse { })
+            }
+            post("/v1/aggregations/{aggregation_id}/clients/{authorization_token}:startdataupload") {
+                val aggregationId = call.parameters["aggregation_id"]!!
+                val authorizationToken = call.parameters["authorization_token"]!!
+                val request = call.receive<StartAggregationDataUploadRequest>()
+                validateEq(aggregationId, request.aggregationId) ?: return@post
+                validateEq(authorizationToken, request.authorizationToken) ?: return@post
+                // todo
+                val response = startAggregationDataUploadResponse {}
+                call.respond(response)
+            }
+            post("/v1/aggregations/{aggregation_id}/clients/{client_token}:submit") {
+                val aggregationId = call.parameters["aggregation_id"]!!
+                val clientToken = call.parameters["client_token"]!!
+                val request = call.receive<SubmitAggregationResultRequest>()
+                validateEq(aggregationId, request.aggregationId) ?: return@post
+                validateEq(clientToken, request.clientToken) ?: return@post
+                // todo
+                val response = submitAggregationResultResponse {}
+                call.respond(response)
+            }
+            post("/v1/aggregations/{aggregation_id}/clients/{client_token}:abort") {
+                val aggregationId = call.parameters["aggregation_id"]!!
+                val clientToken = call.parameters["client_token"]!!
+                val request = call.receive<AbortAggregationRequest>()
+                validateEq(aggregationId, request.aggregationId) ?: return@post
+                validateEq(clientToken, request.clientToken) ?: return@post
+                // todo
+                val response = abortAggregationResponse {}
                 call.respond(response)
             }
         }
@@ -52,4 +105,30 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
     override fun temporalJobs(worker: Worker) {
         worker.registerWorkflowImplementationTypes(AgentSessionWorkflowImpl::class.java)
     }
+
+    private suspend fun <T> RoutingContext.validateEq(lhs: T, rhs: T): Unit? {
+        if (lhs != rhs) {
+            call.respond(HttpStatusCode.BadRequest)
+            call.respondText("Request validation failed: $lhs != $rhs")
+            return null
+        }
+
+        return Unit
+    }
+
+    private fun requestEligibleTasks(req: EligibilityEvalTaskRequest) = eligibilityEvalTaskResponse {
+        /*
+        - [find] all running ComputationIterationWorkflow by population & assignable status
+        - [query] policies
+        - wf = start AgentAssignmentWorkflow([iterations], timers)
+        - return wf.workflowId as sessionId
+         */
+        sessionId = "test-task-id"
+        //taskId = core.createTask(request.task)
+    }
+
+    private fun performMultipleTaskAssignments(req: PerformMultipleTaskAssignmentsRequest) =
+        performMultipleTaskAssignmentsResponse {
+    
+        }
 }

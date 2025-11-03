@@ -9,10 +9,7 @@ import io.ktor.client.statement.*
 import io.ktor.http.*
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
-import org.jetbrains.ifed.assigner.api.proto.EligibilityEvalTaskResponse
-import org.jetbrains.ifed.assigner.api.proto.StartTaskAssignmentResponse
-import org.jetbrains.ifed.assigner.api.proto.eligibilityEvalTaskRequest
-import org.jetbrains.ifed.assigner.api.proto.startTaskAssignmentRequest
+import org.jetbrains.ifed.assigner.api.proto.*
 import org.jetbrains.ifed.assigner.service.AssignerContext
 import org.jetbrains.ifed.assigner.service.AssignerService
 import org.jetbrains.ifed.common.server.ProtobufConverter
@@ -57,6 +54,15 @@ class AssignerTest {
         server.close()
     }
 
+    suspend fun post(endpoint: String, body: () -> Any): HttpResponse {
+        val url = "http://localhost:${server.port()}$endpoint"
+        return client.post(url) {
+            contentType(ContentType.Application.ProtoBuf)
+            header(HttpHeaders.Accept, ContentType.Application.ProtoBuf.toString())
+            setBody(body())
+        }
+    }
+
     @Test
     fun testHealthCheck() = runTest {
         val port = server.port()
@@ -67,13 +73,10 @@ class AssignerTest {
 
     @Test
     fun testCreateTask() = runTest {
-        val port = server.port()
-        val response = client.post("http://localhost:$port/v1/eligibilityevaltasks/hello:request") {
-            contentType(ContentType.Application.ProtoBuf)
-            header(HttpHeaders.Accept, ContentType.Application.ProtoBuf.toString())
-            setBody(eligibilityEvalTaskRequest {
+        val response = post("/v1/eligibilityevaltasks/hello:request") {
+            eligibilityEvalTaskRequest {
                 populationName = "hello"
-            })
+            }
         }
 
         assertEquals(HttpStatusCode.OK, response.status)
@@ -83,11 +86,8 @@ class AssignerTest {
 
     @Test
     fun testStartAssignmentIsNotSupported() = runTest {
-        val port = server.port()
-        val response = client.post("http://localhost:$port/v1/populations/my-pop/taskassignments/ses-id:start") {
-            contentType(ContentType.Application.ProtoBuf)
-            header(HttpHeaders.Accept, ContentType.Application.ProtoBuf.toString())
-            setBody(startTaskAssignmentRequest {})
+        val response = post("/v1/populations/my-pop/taskassignments/ses-id:start") {
+            startTaskAssignmentRequest {}
         }
 
         assertEquals(HttpStatusCode.OK, response.status)
@@ -98,5 +98,41 @@ class AssignerTest {
         }
 
         assertTrue(staResp.rejectionInfo != null)
+    }
+
+    @Test
+    fun testPerformMultipleTaskAssignments() = runTest {
+        val response = post("/v1/populations/my-pop/taskassignments/123:performmultiple") {
+            performMultipleTaskAssignmentsRequest {
+                sessionId = "123"
+            }
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val body = response.body<PerformMultipleTaskAssignmentsResponse>()
+        assertTrue(body.taskAssignmentsList.isNotEmpty())
+        assertTrue(body.taskAssignmentsList.all { it.sessionId == "123" })
+    }
+
+    @Test
+    fun testReportEligibilityResultsStubbed() = runTest {
+        val response = post("/v1/populations/pop/eligibilityevaltasks/123:reportresult") {
+            reportEligibilityEvalTaskResultRequest {}
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun testReportTaskResults() = runTest {
+        val response = post("/v1/populations/pop/taskassignments/123:reportresult") {
+            reportTaskResultRequest {
+                populationName = "pop"
+                sessionId = "123"
+            }
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertDoesNotThrow { response.body<ReportTaskResultResponse>() }
     }
 }
