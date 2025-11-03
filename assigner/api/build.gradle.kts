@@ -3,6 +3,8 @@ import com.google.protobuf.gradle.id
 plugins {
     id("buildsrc.convention.kotlin-jvm")
     alias(libs.plugins.protobuf)
+    // Needed for the 'idea { }' DSL below to configure IntelliJ IDEA module settings
+    id("idea")
 }
 
 dependencies {
@@ -10,6 +12,8 @@ dependencies {
     implementation(libs.bundles.kotlinxEcosystem)
     api(libs.temporal)
     api(project(":artifactStorage:api"))
+
+    api(libs.commonProtos)
 }
 
 protobuf {
@@ -30,5 +34,12 @@ protobuf {
                 id("kotlin")
             }
         }
+    }
+}
+
+idea {
+    module {
+        sourceDirs.addAll(files("${layout.buildDirectory}/extracted-include-protos/main"))
+        generatedSourceDirs.addAll(files("${layout.buildDirectory}/generated/source/proto/main"))
     }
 }

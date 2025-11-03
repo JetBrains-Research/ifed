@@ -12,6 +12,7 @@ ktor = "3.0.1"
 logback = "1.5.19"
 protobuf = "4.32.1"
 protobufPlugin = "0.9.5"
+protoLib = "2.62.0"
 gcloudBom = "26.69.0"
 grpcBom = "1.65.1"
 grpcKotlin = "1.5.0"
@@ -58,6 +59,7 @@ temporalTesting = { module = "io.temporal:temporal-testing", version.ref = "temp
 mockito = { module = "org.mockito.kotlin:mockito-kotlin", version.ref = "mockito-kotlin" }
 jacksonBom = { module = "com.fasterxml.jackson:jackson-bom", version.ref = "jackson" }
 jacksonAnnotations = { module = "com.fasterxml.jackson.core:jackson-annotations", version.ref = "jacksonShort" }
+commonProtos = { module = "com.google.api.grpc:proto-google-common-protos", version.ref = "protoLib" }
 
 [bundles]
 kotlinxEcosystem = ["kotlinxDatetime", "kotlinxSerialization", "kotlinxCoroutines", "kotlinxIoCore"]
