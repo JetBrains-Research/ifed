@@ -6,7 +6,8 @@ import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
 import io.temporal.worker.Worker
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.assigner.*
+import org.jetbrains.ifed.assigner.api.*
+import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
 import org.jetbrains.ifed.driver.api.AgentIterationSubmission
 import org.jetbrains.ifed.driver.api.AssignedAgent
 import org.junit.jupiter.api.Assertions.*

@@ -21,14 +21,14 @@ abstract class WorkerService(
     abstract fun Application.httpRoutes()
     abstract fun temporalJobs(worker: Worker)
 
-    private val factory = createWorkerFactory(temporalEndpoint).also {
-        val worker = it.newWorker(taskQueue)
-        temporalJobs(worker)
-    }
+    private val factory = createWorkerFactory(temporalEndpoint)
 
     private val httpServer = createServer(port) { httpRoutes() }
 
     fun start() {
+        val worker = factory.newWorker(taskQueue)
+        temporalJobs(worker)
+
         log.info("Starting $serviceName")
         log.info("Starting Temporal worker")
         factory.start()

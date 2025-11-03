@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.assigner
+package org.jetbrains.ifed.assigner.api
 
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import java.time.Duration

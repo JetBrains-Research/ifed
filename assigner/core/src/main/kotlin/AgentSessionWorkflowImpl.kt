@@ -1,7 +1,8 @@
-package org.jetbrains.ifed.assigner
+package org.jetbrains.ifed.assigner.core
 
 import io.temporal.failure.ApplicationFailure
 import io.temporal.workflow.Workflow
+import org.jetbrains.ifed.assigner.api.*
 import org.jetbrains.ifed.driver.api.AgentIterationSubmission
 import org.jetbrains.ifed.driver.api.AssignedAgent
 import org.jetbrains.ifed.driver.api.FederatedIterationWorkflow
@@ -29,7 +30,7 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
                 RuntimeException("No iterations assigned to agent $agentId")
             )
         }
-        
+
         broadcastAssignment(effective, agentId)
         val submissions = mutableListOf<IterationSubmission>()
         while (submissions.size < effective.size) {

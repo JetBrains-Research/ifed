@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.assigner
+package org.jetbrains.ifed.assigner.api
 
 import io.temporal.workflow.SignalMethod
 import io.temporal.workflow.WorkflowInterface
