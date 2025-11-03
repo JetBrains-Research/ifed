@@ -5,4 +5,5 @@ plugins {
 dependencies {
     implementation(libs.bundles.kotlinxEcosystem)
     implementation(libs.bundles.ktorServer)
+    api(libs.bundles.protobuf)
 }
