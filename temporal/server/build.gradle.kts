@@ -4,6 +4,7 @@ plugins {
 
 // todo: move to ifed/temporal
 dependencies {
+    implementation(platform(libs.grpcBom))
     implementation(libs.bundles.kotlinxEcosystem)
     implementation(libs.logbackClassic)
     implementation(libs.bundles.testcontainers)

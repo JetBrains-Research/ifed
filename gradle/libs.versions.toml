@@ -13,6 +13,7 @@ logback = "1.5.19"
 protobuf = "4.32.1"
 protobufPlugin = "0.9.5"
 gcloudBom = "26.69.0"
+grpcBom = "1.65.1"
 grpcKotlin = "1.5.0"
 shadowJar = "9.2.2"
 testcontainers = "1.21.3"
@@ -42,6 +43,7 @@ protobuf = { module = "com.google.protobuf:protobuf-kotlin", version.ref = "prot
 gcloudBom = { module = "com.google.cloud:libraries-bom", version.ref = "gcloudBom" }
 gcloudStorage = { module = "com.google.cloud:google-cloud-storage" }
 grpcKotlinStub = { module = "io.grpc:grpc-kotlin-stub", version.ref = "grpcKotlin" }
+grpcBom = { module = "io.grpc:grpc-bom", version.ref = "grpcBom" }
 tffEngineOsx = { module = "org.jetbrains:tff-engine-osx", version.ref = "tffEngine" }
 tffEngineLinux = { module = "org.jetbrains:tff-engine-linux", version.ref = "tffEngine" }
 kotlinCoroutinesTest = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }

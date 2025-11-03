@@ -6,6 +6,7 @@ plugins {
 }
 
 dependencies {
+    api(platform(libs.grpcBom))
     api(libs.bundles.protobuf)
     implementation(libs.bundles.kotlinxEcosystem)
     api(libs.temporal)
