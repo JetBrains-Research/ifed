@@ -145,7 +145,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     }
 
     private fun setAssignable(value: Boolean) {
-        val update = SearchAttributeUpdate.valueSet(SearchAttrs.ITERATION_ASSIGNABLE, value)
+        val update = SearchAttributeUpdate.valueSet(SearchAttrs.ASSIGNABLE, value)
         Workflow.upsertTypedSearchAttributes(update)
         log.debug("Set assignable to $value")
     }

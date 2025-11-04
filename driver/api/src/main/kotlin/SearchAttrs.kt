@@ -4,8 +4,7 @@ import io.temporal.common.SearchAttributeKey
 
 class SearchAttrs {
     companion object {
-        val ITERATION_ASSIGNABLE: SearchAttributeKey<Boolean> = SearchAttributeKey.forBoolean(
-            Constants.SA_ITERATION_ASSIGNABLE
-        )
+        val POPULATION: SearchAttributeKey<String> = SearchAttributeKey.forText(Constants.SA_POPULATION)
+        val ASSIGNABLE: SearchAttributeKey<Boolean> = SearchAttributeKey.forBoolean(Constants.SA_ASSIGNABLE)
     }
 }

@@ -28,10 +28,7 @@ class FederatedIterationWorkflowTest {
 
     @RegisterExtension
     val testWorkflowExtension: TestWorkflowExtension = TestWorkflowExtension.newBuilder()
-        .registerSearchAttribute(
-            Constants.SA_ITERATION_ASSIGNABLE,
-            IndexedValueType.INDEXED_VALUE_TYPE_BOOL
-        )
+        .registerSearchAttribute(Constants.SA_ASSIGNABLE, IndexedValueType.INDEXED_VALUE_TYPE_BOOL)
         .registerWorkflowImplementationTypes(FederatedIterationWorkflowImpl::class.java)
         .setActivityImplementations(aggregationMock)
         // for debug uncomment:
@@ -40,9 +37,7 @@ class FederatedIterationWorkflowTest {
         .build()
 
     fun isAssignable(workflow: FederatedIterationWorkflow): Boolean =
-        WorkflowStub.fromTyped(workflow).describe().typedSearchAttributes.get(
-            SearchAttrs.ITERATION_ASSIGNABLE
-        ) == true
+        WorkflowStub.fromTyped(workflow).describe().typedSearchAttributes.get(SearchAttrs.ASSIGNABLE) == true
 
     suspend fun waitUntilAssignable(workflow: FederatedIterationWorkflow) {
         while (!isAssignable(workflow)) {

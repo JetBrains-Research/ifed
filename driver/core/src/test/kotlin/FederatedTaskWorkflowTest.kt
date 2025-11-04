@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.driver.core
 
+import io.temporal.api.enums.v1.IndexedValueType
 import io.temporal.client.WorkflowStub
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
@@ -18,6 +19,7 @@ class FederatedTaskWorkflowTest {
     val testWorkflowExtension: TestWorkflowExtension = TestWorkflowExtension.newBuilder()
         .registerWorkflowImplementationTypes(FederatedTaskWorkflowImpl::class.java)
         .setDoNotStart(true)
+        .registerSearchAttribute(Constants.SA_POPULATION, IndexedValueType.INDEXED_VALUE_TYPE_TEXT)
         // for debug uncomment:
         // .setWorkerOptions(WorkerOptions.newBuilder().setDefaultDeadlockDetectionTimeout(60000).build())
         // .setUseTimeskipping(false)
@@ -51,6 +53,8 @@ class FederatedTaskWorkflowTest {
             assertEquals("/tmp/federated/$w/1", it.computation.workDir)
         }
     }
+
+    // todo: test search by search attr
 
     @Test
     fun testExecuteMultipleIterations(

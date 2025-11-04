@@ -29,45 +29,27 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
                 val populationName = call.parameters["population_name"]!!
                 val request = call.receive<EligibilityEvalTaskRequest>()
                 validateEq(populationName, request.populationName) ?: return@post
-                val response = requestEligibleTasks(request)
-                call.respond(response)
+                call.respond(requestEligibleTasks(request))
             }
             post("/v1/populations/{population_name}/eligibilityevaltasks/{session_id}:reportresult") {
                 call.respond(reportEligibilityEvalTaskResultResponse { })
             }
             post("/v1/populations/{population_name}/taskassignments/{session_id}:start") {
-                val response = Operation.newBuilder().apply {
+                call.respond(Operation.newBuilder().apply {
                     name = "operations/${UUID.randomUUID()}"
                     done = true
                     metadata = Any.pack(startTaskAssignmentMetadata {})
                     response = Any.pack(startTaskAssignmentResponse { rejectionInfo = rejectionInfo { } })
-                }.build()
-                call.respond(response)
+                }.build())
             }
             post("/v1/populations/{population_name}/taskassignments/{session_id}:performmultiple") {
                 val sessionId = call.parameters["session_id"]!!
                 val request = call.receive<PerformMultipleTaskAssignmentsRequest>()
                 validateEq(request.sessionId, sessionId) ?: return@post
-                val response = performMultipleTaskAssignmentsResponse {
-                    taskAssignments.add(
-                        taskAssignment {
-                            this.sessionId = sessionId
-                        }
-                    )
-                }
-
-                // todo: implement
-                call.respond(response)
+                call.respond(assignTasks(request))
             }
             post("/v1/populations/{population_name}/taskassignments/{session_id}:reportresult") {
-                val populationName = call.parameters["population_name"]!!
-                val sessionId = call.parameters["session_id"]!!
-                val request = call.receive<ReportTaskResultRequest>()
-                validateEq(populationName, request.populationName) ?: return@post
-                validateEq(sessionId, request.sessionId) ?: return@post
-
-                // todo: implement
-                call.respond(reportTaskResultResponse { })
+                call.respond(reportTaskResultResponse {})
             }
             post("/v1/aggregations/{aggregation_id}/clients/{authorization_token}:startdataupload") {
                 val aggregationId = call.parameters["aggregation_id"]!!
@@ -75,9 +57,7 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
                 val request = call.receive<StartAggregationDataUploadRequest>()
                 validateEq(aggregationId, request.aggregationId) ?: return@post
                 validateEq(authorizationToken, request.authorizationToken) ?: return@post
-                // todo
-                val response = startAggregationDataUploadResponse {}
-                call.respond(response)
+                call.respond(startDataUpload(request))
             }
             post("/v1/aggregations/{aggregation_id}/clients/{client_token}:submit") {
                 val aggregationId = call.parameters["aggregation_id"]!!
@@ -85,9 +65,7 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
                 val request = call.receive<SubmitAggregationResultRequest>()
                 validateEq(aggregationId, request.aggregationId) ?: return@post
                 validateEq(clientToken, request.clientToken) ?: return@post
-                // todo
-                val response = submitAggregationResultResponse {}
-                call.respond(response)
+                call.respond(submitTaskResult(request))
             }
             post("/v1/aggregations/{aggregation_id}/clients/{client_token}:abort") {
                 val aggregationId = call.parameters["aggregation_id"]!!
@@ -95,9 +73,7 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
                 val request = call.receive<AbortAggregationRequest>()
                 validateEq(aggregationId, request.aggregationId) ?: return@post
                 validateEq(clientToken, request.clientToken) ?: return@post
-                // todo
-                val response = abortAggregationResponse {}
-                call.respond(response)
+                call.respond(abortTask(request))
             }
         }
     }
@@ -117,6 +93,9 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
     }
 
     private fun requestEligibleTasks(req: EligibilityEvalTaskRequest) = eligibilityEvalTaskResponse {
+        val searchQuery = "PopulationName='${req.populationName}' AND ExecutionStatus='Running'"
+
+        //
         /*
         - [find] all running ComputationIterationWorkflow by population & assignable status
         - [query] policies
@@ -127,8 +106,33 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
         //taskId = core.createTask(request.task)
     }
 
-    private fun performMultipleTaskAssignments(req: PerformMultipleTaskAssignmentsRequest) =
-        performMultipleTaskAssignmentsResponse {
-    
-        }
+    private fun assignTasks(req: PerformMultipleTaskAssignmentsRequest) = performMultipleTaskAssignmentsResponse {
+        // todo: implement
+        taskAssignments.add(
+            taskAssignment {
+                this.sessionId = req.sessionId
+            }
+        )
+    }
+
+    private fun startDataUpload(req: StartAggregationDataUploadRequest) = startAggregationDataUploadResponse {
+        // todo get url to upload
+        /*
+        response = aggregations_pb2.StartAggregationDataUploadResponse(
+            aggregation_protocol_forwarding_info=self._forwarding_info,
+            resource=common_pb2.ByteStreamResource(
+                data_upload_forwarding_info=self._forwarding_info, resource_name=upload_name
+            ),
+            client_token=client_token,
+        )
+         */
+    }
+
+    private fun submitTaskResult(req: SubmitAggregationResultRequest) = submitAggregationResultResponse {
+        // todo: implement
+    }
+
+    private fun abortTask(req: AbortAggregationRequest) = abortAggregationResponse {
+        // todo: implement
+    }
 }

@@ -21,8 +21,8 @@ abstract class WorkerService(
     abstract fun Application.httpRoutes()
     abstract fun temporalJobs(worker: Worker)
 
-    private val factory = createWorkerFactory(temporalEndpoint)
-
+    protected val client = createWorkflowClient(temporalEndpoint)
+    private val factory = WorkerFactory.newInstance(client)
     private val httpServer = createServer(port) { httpRoutes() }
 
     fun start() {
@@ -47,7 +47,7 @@ abstract class WorkerService(
         log.info("$serviceName is stopped gracefully")
     }
 
-    private fun createWorkerFactory(serverEndpoint: String): WorkerFactory {
+    private fun createWorkflowClient(serverEndpoint: String): WorkflowClient {
         val service = WorkflowServiceStubs.newServiceStubs(
             WorkflowServiceStubsOptions.newBuilder()
                 .setTarget(serverEndpoint)
@@ -55,8 +55,7 @@ abstract class WorkerService(
                 .build()
         )
 
-        val client = WorkflowClient.newInstance(service)
-        return WorkerFactory.newInstance(client)
+        return WorkflowClient.newInstance(service)
     }
 
     override fun close() {
