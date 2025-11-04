@@ -11,7 +11,6 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.driver.api.*
 import java.time.Duration
 
-// todo: write tests...
 class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     companion object {
         private val log = Workflow.getLogger(FederatedIterationWorkflowImpl::class.java)
@@ -23,6 +22,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
 
     override fun execute(iteration: FederatedIteration): FederatedIterationResult {
         this.iteration = validate(iteration)
+        setupSearchAttributes(iteration)
         val submissions = mutableMapOf<String, AgentIterationSubmission>()
         while (submissions.size < iteration.population.cardinality.min) {
             val assignmentLimit = iteration.population.cardinality.max - submissions.size
@@ -145,8 +145,14 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     }
 
     private fun setAssignable(value: Boolean) {
-        val update = SearchAttributeUpdate.valueSet(SearchAttrs.ASSIGNABLE, value)
-        Workflow.upsertTypedSearchAttributes(update)
-        log.debug("Set assignable to $value")
+        val assignable = SearchAttributeUpdate.valueSet(SearchAttrs.ASSIGNABLE, value)
+        Workflow.upsertTypedSearchAttributes(assignable)
+        log.debug("Set ${SearchAttrs.ASSIGNABLE.name} to '$value'")
+    }
+
+    private fun setupSearchAttributes(iteration: FederatedIteration) {
+        val population = SearchAttributeUpdate.valueSet(SearchAttrs.POPULATION, iteration.population.name)
+        Workflow.upsertTypedSearchAttributes(population)
+        log.debug("Search attributes has set up")
     }
 }

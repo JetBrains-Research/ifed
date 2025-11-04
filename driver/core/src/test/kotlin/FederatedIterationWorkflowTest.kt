@@ -29,6 +29,7 @@ class FederatedIterationWorkflowTest {
     @RegisterExtension
     val testWorkflowExtension: TestWorkflowExtension = TestWorkflowExtension.newBuilder()
         .registerSearchAttribute(Constants.SA_ASSIGNABLE, IndexedValueType.INDEXED_VALUE_TYPE_BOOL)
+        .registerSearchAttribute(Constants.SA_POPULATION, IndexedValueType.INDEXED_VALUE_TYPE_TEXT)
         .registerWorkflowImplementationTypes(FederatedIterationWorkflowImpl::class.java)
         .setActivityImplementations(aggregationMock)
         // for debug uncomment:
@@ -38,6 +39,7 @@ class FederatedIterationWorkflowTest {
 
     fun isAssignable(workflow: FederatedIterationWorkflow): Boolean =
         WorkflowStub.fromTyped(workflow).describe().typedSearchAttributes.get(SearchAttrs.ASSIGNABLE) == true
+
 
     suspend fun waitUntilAssignable(workflow: FederatedIterationWorkflow) {
         while (!isAssignable(workflow)) {
@@ -56,7 +58,7 @@ class FederatedIterationWorkflowTest {
         val iteration = FederatedIteration(
             taskId = "test-task",
             iterationNumber = 4,
-            population = Population(cardinality = Range(min = 1, max = 1)),
+            population = Population(name = "pop", cardinality = Range(min = 1, max = 1)),
             computation = Computation(
                 plan = ArtifactReference("plan.pb"),
                 engine = ComputationEngine(type = ComputationEngineType.TFF),
@@ -86,6 +88,9 @@ class FederatedIterationWorkflowTest {
             assertEquals("plan.pb", it.plan.path)
             assertEquals(ComputationEngineType.TFF, it.engine.type)
         }
+
+        val populationSA = WorkflowStub.fromTyped(workflow).describe().typedSearchAttributes.get(SearchAttrs.POPULATION)
+        assertEquals("pop", populationSA)
     }
 
     @Test
