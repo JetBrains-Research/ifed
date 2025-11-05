@@ -18,4 +18,7 @@ interface FederatedIterationWorkflow {
 
     @QueryMethod
     fun getAssignment(agent: AssignedAgent): IterationAssignment
+
+    @QueryMethod
+    fun describe(): FederatedIteration
 }

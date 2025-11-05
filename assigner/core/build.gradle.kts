@@ -11,6 +11,7 @@ dependencies {
     testImplementation(libs.junitJupiter)
     testImplementation(libs.kotlinCoroutinesTest)
     testImplementation(libs.temporalTesting)
-    testImplementation(libs.mockito)
+    testImplementation(libs.mockito)    // todo: replace with mockk
+    testImplementation(libs.mockk)
     testRuntimeOnly(libs.junitPlatformLauncher)
 }

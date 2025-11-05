@@ -11,7 +11,7 @@ import org.mockito.kotlin.whenever
 import java.lang.AutoCloseable
 import java.util.concurrent.CompletableFuture
 
-private class Blocker(val mock: FederatedIterationWorkflow) : FederatedIterationWorkflow {
+private class FederatedIterationWorkflowMockThunk(val mock: FederatedIterationWorkflow) : FederatedIterationWorkflow {
     var unblock = false
 
     init {
@@ -31,6 +31,7 @@ private class Blocker(val mock: FederatedIterationWorkflow) : FederatedIteration
     override fun assignAgent(agent: AssignedAgent) = mock.assignAgent(agent)
     override fun submitAgent(submission: AgentIterationSubmission) = mock.submitAgent(submission)
     override fun getAssignment(agent: AssignedAgent): IterationAssignment = mock.getAssignment(agent)
+    override fun describe(): FederatedIteration = mock.describe()
 }
 
 class FederatedIterationBackground(
@@ -43,7 +44,7 @@ class FederatedIterationBackground(
 
     init {
         worker.registerWorkflowImplementationFactory(FederatedIterationWorkflow::class.java) {
-            Blocker(mock)
+            FederatedIterationWorkflowMockThunk(mock)
         }
 
         testEnv.start()

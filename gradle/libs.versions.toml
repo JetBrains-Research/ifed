@@ -22,6 +22,7 @@ junitBom = "6.0.0"
 tffEngine = "1.0.0"
 temporal = "1.31.0"
 mockito-kotlin = "6.1.0"
+mockk = "1.14.6"
 jackson = "2.20.0"
 jacksonShort = "2.20"
 
@@ -36,6 +37,8 @@ ktorServerCio = { module = "io.ktor:ktor-server-cio", version.ref = "ktor" }
 ktorClientCore = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
 ktorClientCio = { module = "io.ktor:ktor-client-cio", version.ref = "ktor" }
 ktorServerContentNegotiation = { module = "io.ktor:ktor-server-content-negotiation-jvm", version.ref = "ktor" }
+ktorServerCallLogging = { module = "io.ktor:ktor-server-call-logging-jvm", version.ref = "ktor" }
+ktorServerCallId = { module = "io.ktor:ktor-server-call-id-jvm", version.ref = "ktor" }
 ktorClientContentNegotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
 ktorSerializationKotlinxJson = { module = "io.ktor:ktor-serialization-kotlinx-json-jvm", version.ref = "ktor" }
 ktorSerializationKotlinxProtobuf = { module = "io.ktor:ktor-serialization-kotlinx-protobuf", version.ref = "ktor" }
@@ -57,13 +60,15 @@ junitPlatformLauncher = { module = "org.junit.platform:junit-platform-launcher" 
 temporal = { module = "io.temporal:temporal-sdk", version.ref = "temporal" }
 temporalTesting = { module = "io.temporal:temporal-testing", version.ref = "temporal" }
 mockito = { module = "org.mockito.kotlin:mockito-kotlin", version.ref = "mockito-kotlin" }
+mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
 jacksonBom = { module = "com.fasterxml.jackson:jackson-bom", version.ref = "jackson" }
 jacksonAnnotations = { module = "com.fasterxml.jackson.core:jackson-annotations", version.ref = "jacksonShort" }
 commonProtos = { module = "com.google.api.grpc:proto-google-common-protos", version.ref = "protoLib" }
 
 [bundles]
 kotlinxEcosystem = ["kotlinxDatetime", "kotlinxSerialization", "kotlinxCoroutines", "kotlinxIoCore"]
-ktorServer = ["ktorServerCore", "ktorServerCio", "ktorServerContentNegotiation", "ktorSerializationKotlinxJson"]
+ktorServer = ["ktorServerCore", "ktorServerCio", "ktorServerContentNegotiation", "ktorSerializationKotlinxJson",
+    "ktorServerCallLogging", "ktorServerCallId"]
 ktorClient = ["ktorClientCore", "ktorClientCio", "ktorClientContentNegotiation", "ktorSerializationKotlinxProtobuf"]
 protobuf = ["protobuf", "grpcKotlinStub"]
 testcontainers = ["testcontainers", "testcontainersJunit", "testcontainersGCloud"]

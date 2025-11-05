@@ -5,14 +5,55 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import java.time.Duration
 
-data class Range(
+data class VersionRange(
+    val min: Version = Version(),
+    val max: Version = Version(),
+)
+
+data class IntRange(
     val min: Int = 0,
     val max: Int = 0,
 )
 
+data class Version(
+    val major: Int = 0,
+    val minor: Int = 0,
+    val patch: Int = 0,
+) : Comparable<Version> {
+    override fun compareTo(other: Version): Int = compareValuesBy(
+        this, other, { it.major }, { it.minor }, { it.patch }
+    )
+
+    companion object {
+        fun parse(version: String): Version {
+            val parts = version.split(".").map { it.toInt() }
+            return Version(
+                major = parts.getOrElse(0) { 0 },
+                minor = parts.getOrElse(1) { 0 },
+                patch = parts.getOrElse(2) { 0 }
+            )
+        }
+    }
+}
+
 data class Population(
     val name: String = "",
-    val cardinality: Range = Range(),
+    val cardinality: IntRange = IntRange(),
+    val version: VersionRange = VersionRange(),
+)
+
+class DataAvailability(
+    val datasetUri: String = "",
+    val minCount: Int = 0,
+)
+
+class AgentSeparation(
+    val iterationDelta: Long = 0,
+)
+
+data class ComputationPolicy(
+    val dataAvailability: DataAvailability? = null,
+    val agentSeparation: AgentSeparation? = null,
 )
 
 data class Computation(
@@ -24,6 +65,7 @@ data class Computation(
     val startToAssignTimeout: Duration = Duration.ofMinutes(1),
     val assignToSubmitTimeout: Duration = Duration.ofMinutes(1),
     val aggregateTimeout: Duration = Duration.ofMinutes(1),
+    val policy: ComputationPolicy = ComputationPolicy(),
 )
 
 data class FederatedTask(
@@ -39,7 +81,7 @@ data class FederatedTaskResult(
 
 data class FederatedIteration(
     val taskId: String = "",
-    val iterationNumber: Int = 0,
+    val iterationNumber: Long = 0,
     val population: Population = Population(),
     val computation: Computation = Computation(),
     val storage: ArtifactStorageSpec = ArtifactStorageSpec.InPlace,

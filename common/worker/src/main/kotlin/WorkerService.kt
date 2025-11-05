@@ -16,7 +16,7 @@ abstract class WorkerService(
     private val port: Int,
     private val temporalEndpoint: String,
     private val taskQueue: String,
-    private val log: Logger,
+    protected val log: Logger,
 ) : AutoCloseable {
     abstract fun Application.httpRoutes()
     abstract fun temporalJobs(worker: Worker)

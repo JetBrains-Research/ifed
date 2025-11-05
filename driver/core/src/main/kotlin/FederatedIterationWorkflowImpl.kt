@@ -77,6 +77,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     }
 
     override fun getAssignment(agent: AssignedAgent) = IterationAssignment(
+        // todo: maybe replace with describe? and move logic to agent session side?
         // todo: generate signed url
         storage = iteration.storage,
         plan = iteration.computation.plan,
@@ -86,6 +87,8 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         sourceCheckpoint = iteration.computation.sourceCheckpoint,
         engine = iteration.computation.engine,
     )
+
+    override fun describe() = iteration
 
     private fun validate(iteration: FederatedIteration) = iteration.population.cardinality.let {
         try {
