@@ -35,7 +35,7 @@ class FederatedProtocolTest {
         assertEquals("", response.sessionId)
     }
 
-    fun mockEnv(sessionId: String, iterationId: String, iteration: FederatedIteration) {
+    fun mockEnv(iteration: FederatedIteration, sessionId: String = "s", iterationId: String = "i") {
         WorkflowClient::class.apply {
             mockkStatic(this)
             every { WorkflowClient.start(any()) } returns WorkflowExecution.newBuilder()
@@ -70,7 +70,7 @@ class FederatedProtocolTest {
     @Test
     fun testEligibilityRequestPassesParametersCorrectly() {
         mockEnv(
-            "session-id-123", "test-iteration-id", FederatedIteration(
+            FederatedIteration(
                 taskId = "task-1",
                 iterationNumber = 3,
                 population = Population(
@@ -88,7 +88,9 @@ class FederatedProtocolTest {
                         )
                     )
                 )
-            )
+            ),
+            "session-id-123",
+            "test-iteration-id",
         )
 
         val context = FederatedProtocolContext(
@@ -143,62 +145,57 @@ class FederatedProtocolTest {
 
         }
 
-        verify(exactly = 1) { workflowClient.listExecutions(any()) }
+        val query = """
+            WorkflowType = 'FederatedIterationWorkflow' AND
+            Population IN ('/test', '/test/population') AND 
+            Assignable = true AND 
+            ExecutionStatus = 'Running'
+        """.trimIndent()
+        verify(exactly = 1) { workflowClient.listExecutions(query) }
     }
 
-    /*
     @Test
-    fun `requestEligibleTasks filters out iterations with version mismatch`() {
-        // Given
-        val request = eligibilityEvalTaskRequest {
-            populationName = "/test/population"
-            clientVersion = clientVersion {
-                versionCode = "3.0.0"
-            }
-        }
-
-        val iterationId = "test-iteration-id"
-        val FederatedIteration = FederatedIteration(
-            taskId = "task-1",
-            iterationNumber = 1,
-            population = FederatedIteration.PopulationSpec(
-                name = "/test/population",
-                version = VersionRange(Version.parse("1.0.0"), Version.parse("2.0.0"))
-            ),
-            computation = FederatedIteration.ComputationSpec(
-                policy = FederatedIteration.ComputationSpec.PolicySpec(
-                    agentSeparation = null,
-                    dataAvailability = null
+    fun testRequestEligibleTasksFiltersOutIterationsWithVersionMismatch() {
+        mockEnv(
+            FederatedIteration(
+                population = Population(
+                    version = VersionRange.of("3.0.0", "3.5.0")
                 )
             )
         )
 
-        val workflowExecutionInfo = mockk<WorkflowExecutionInfo>()
-        val workflowExecution = WorkflowExecution.newBuilder()
-            .setWorkflowId(iterationId)
-            .build()
+        val protocol = FederatedProtocol(FederatedProtocolContext(), workflowClient)
+        val response = protocol.requestEligibleTasks(eligibilityEvalTaskRequest {
+            populationName = "/test/population"
+            clientVersion = clientVersion {
+                versionCode = "3.5.1"
+            }
+        })
 
-        every { workflowExecutionInfo.execution } returns workflowExecution
-        every { workflowClient.listExecutions(any()) } returns listOf(workflowExecutionInfo)
-
-        val iterationWorkflow = mockk<FederatedIterationWorkflow>()
-        every {
-            workflowClient.newWorkflowStub(
-                FederatedIterationWorkflow::class.java,
-                iterationId
-            )
-        } returns iterationWorkflow
-        every { iterationWorkflow.describe() } returns FederatedIteration
-
-        // When
-        val response = protocol.requestEligibleTasks(request)
-
-        // Then
-        assertNotNull(response)
         assertFalse(response.hasEligibilityEvalTask())
-        assertEquals("", response.sessionId)
     }
 
+    @Test
+    fun testRequestEligibleTasksFiltersInIterationsWithVersionMatch() {
+        mockEnv(
+            FederatedIteration(
+                population = Population(
+                    version = VersionRange.of("3.0.0", "3.5.0")
+                )
+            )
+        )
+
+        val protocol = FederatedProtocol(FederatedProtocolContext(), workflowClient)
+        val response = protocol.requestEligibleTasks(eligibilityEvalTaskRequest {
+            populationName = "/test/population"
+            clientVersion = clientVersion {
+                versionCode = "3.4.2"
+            }
+        })
+
+        assertTrue(response.hasEligibilityEvalTask())
+    }
+    /*
     @Test
     fun `assignTasks returns response with session id`() {
         // Given

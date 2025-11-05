@@ -16,7 +16,7 @@ import org.slf4j.LoggerFactory.getLogger
 import java.time.Duration
 
 data class FederatedProtocolContext(
-    val gatewayEndpoint: String,
+    val gatewayEndpoint: String = "",
     val startToAssignTimeout: Duration = Duration.ofMinutes(1),
     val assignToSubmitTimeout: Duration = Duration.ofMinutes(10), // todo: make better, it depends of the task size
 
@@ -36,13 +36,20 @@ class FederatedProtocol(
 
     fun requestEligibleTasks(request: EligibilityEvalTaskRequest): EligibilityEvalTaskResponse {
         val populations = request.populationName.split("/")
+            .asSequence()
             .filter { it.isNotEmpty() }
             .runningFold("") { acc, part -> "$acc/$part" }
             .drop(1)
+            .joinToString(", ") { "'$it'" }
+
+        if (populations.isEmpty()) {
+            log.debug("No population set")
+            return eligibilityEvalTaskResponse { }
+        }
 
         val query = """
             WorkflowType = 'FederatedIterationWorkflow' AND
-            Population IN '($populations)' AND 
+            Population IN ($populations) AND 
             Assignable = true AND 
             ExecutionStatus = 'Running'
         """.trimIndent()

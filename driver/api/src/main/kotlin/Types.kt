@@ -8,7 +8,14 @@ import java.time.Duration
 data class VersionRange(
     val min: Version = Version(),
     val max: Version = Version(),
-)
+) {
+    companion object {
+        fun of(min: String, max: String) = VersionRange(
+            min = Version.parse(min),
+            max = Version.parse(max)
+        )
+    }
+}
 
 data class IntRange(
     val min: Int = 0,
