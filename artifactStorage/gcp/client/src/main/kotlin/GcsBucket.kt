@@ -8,9 +8,9 @@ import com.google.cloud.storage.StorageOptions
 import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageRoot
 
-class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
+class GcsBucket(private val spec: ArtifactStorageRoot.Gcs) : ArtifactStorage {
     private val storage: Storage
 
     init {

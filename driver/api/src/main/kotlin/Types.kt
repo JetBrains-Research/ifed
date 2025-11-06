@@ -1,7 +1,7 @@
 package org.jetbrains.ifed.driver.api
 
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageRoot
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import java.time.Duration
 
@@ -78,8 +78,8 @@ data class Computation(
 data class FederatedTask(
     val population: Population = Population(),
     val computation: Computation = Computation(),
-    val storage: ArtifactStorageSpec = ArtifactStorageSpec.InPlace,
-    val iterationCount: Int = 0,
+    val storage: ArtifactStorageRoot = ArtifactStorageRoot.InPlace,
+    val iterationCount: Long = 0,
 )
 
 data class FederatedTaskResult(
@@ -91,7 +91,7 @@ data class FederatedIteration(
     val iterationNumber: Long = 0,
     val population: Population = Population(),
     val computation: Computation = Computation(),
-    val storage: ArtifactStorageSpec = ArtifactStorageSpec.InPlace,
+    val storage: ArtifactStorageRoot = ArtifactStorageRoot.InPlace,
 )
 
 data class AssignedAgent(
@@ -102,7 +102,7 @@ data class IterationAssignment(
     val engine: ComputationEngine = ComputationEngine(),
     val plan: ArtifactReference = ArtifactReference(),
 
-    val storage: ArtifactStorageSpec = ArtifactStorageSpec.InPlace,
+    val storage: ArtifactStorageRoot = ArtifactStorageRoot.InPlace,
     val sourceCheckpoint: ArtifactReference = ArtifactReference(),
     val targetCheckpoint: ArtifactReference = ArtifactReference(),
 )

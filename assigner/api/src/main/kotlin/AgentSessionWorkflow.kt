@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.assigner.api
 
+import io.temporal.workflow.QueryMethod
 import io.temporal.workflow.SignalMethod
 import io.temporal.workflow.WorkflowInterface
 import io.temporal.workflow.WorkflowMethod
@@ -15,4 +16,7 @@ interface AgentSessionWorkflow {
 
     @SignalMethod
     fun submit(submission: IterationSubmission)
+
+    @QueryMethod
+    fun getTasks(context: AgentSessionTaskContext): AgentTasks
 }

@@ -8,4 +8,8 @@ dependencies {
     implementation(libs.logbackClassic)
     api(libs.jacksonBom)
     api(libs.jacksonAnnotations)
+
+    testImplementation(platform(libs.junitBom))
+    testImplementation(libs.junitJupiter)
+    testRuntimeOnly(libs.junitPlatformLauncher)
 }

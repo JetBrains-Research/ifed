@@ -1,15 +1,17 @@
 package org.jetbrains.ifed.assigner.core
 
 import com.google.protobuf.duration
+import com.google.protobuf.kotlin.toByteString
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowOptions
-import org.jetbrains.ifed.assigner.api.AgentSessionContext
-import org.jetbrains.ifed.assigner.api.AgentSessionWorkflow
-import org.jetbrains.ifed.assigner.api.Constants
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageRoot
+import org.jetbrains.ifed.assigner.api.*
 import org.jetbrains.ifed.assigner.api.proto.*
 import org.jetbrains.ifed.assigner.api.proto.PopulationEligibilitySpec.TaskInfo.TaskAssignmentMode
 import org.jetbrains.ifed.assigner.api.proto.PopulationEligibilitySpecKt.taskInfo
 import org.jetbrains.ifed.assigner.api.proto.ResourceKt.inlineResource
+import org.jetbrains.ifed.assigner.api.proto.TaskAssignmentKt.aggregationInfo
 import org.jetbrains.ifed.driver.api.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.Version
 import org.slf4j.LoggerFactory.getLogger
@@ -86,7 +88,14 @@ class FederatedProtocol(
 
         log.debug("Found {} iterations for {}", iterations.size, request.populationName)
         val context = AgentSessionContext(
-            eligibleIterationIds = iterations.map { it.first }.toSet(),
+            eligibleTasks = iterations.map { (iterId, iter) ->
+                AgentTask(
+                    taskId = iter.taskId,
+                    iterationId = iterId,
+                    computation = iter.computation,
+                    storage = iter.storage
+                )
+            },
             startToAssignTimeout = ctx.startToAssignTimeout,
             assignToSubmitTimeout = ctx.assignToSubmitTimeout,
         )
@@ -153,13 +162,26 @@ class FederatedProtocol(
         }
     }
 
-    fun assignTasks(request: PerformMultipleTaskAssignmentsRequest) = performMultipleTaskAssignmentsResponse {
-        // todo: implement
-        taskAssignments.add(
-            taskAssignment {
-                this.sessionId = request.sessionId
+    fun assignTasks(request: PerformMultipleTaskAssignmentsRequest): PerformMultipleTaskAssignmentsResponse {
+        val sessionTasks = assignTasksToSession(request)
+        return performMultipleTaskAssignmentsResponse {
+            sessionTasks.tasks.forEach { task ->
+                taskAssignments.add(
+                    taskAssignment {
+                        aggregationDataForwardingInfo = forwardingInfo { targetUriPrefix = ctx.gatewayEndpoint }
+                        // @note: for client diffP use another one, get from task
+                        aggregationInfo = aggregationInfo {}
+                        sessionId = request.sessionId
+                        aggregationId = request.sessionId
+                        // todo: generate short-lived JWT token for current session + task + iteration
+                        authorizationToken = ""
+                        taskName = task.taskId
+                        plan = toResource(task.computation.plan, task.storage)
+                        initCheckpoint = toResource(task.computation.sourceCheckpoint, task.storage)
+                    }
+                )
             }
-        )
+        }
     }
 
     fun startDataUpload(request: StartAggregationDataUploadRequest) = startAggregationDataUploadResponse {
@@ -181,5 +203,38 @@ class FederatedProtocol(
 
     fun abortTask(request: AbortAggregationRequest) = abortAggregationResponse {
         // todo: implement
+    }
+
+    private fun toResource(ref: ArtifactReference, root: ArtifactStorageRoot) = resource {
+        when (root) {
+            is ArtifactStorageRoot.InPlace -> inlineResource = inlineResource {
+                data = ref.inplaceContent!!.toByteArray().toByteString()
+            }
+
+            is ArtifactStorageRoot.Gcs -> uri = root.uri(ref)
+            //is ArtifactStorageRoot.File -> uri = root.absPath(ref).toUri().toString()
+            else -> throw IllegalArgumentException("Unsupported storage type: ${root::class.simpleName}")
+        }
+    }
+
+    private fun assignTasksToSession(request: PerformMultipleTaskAssignmentsRequest): AgentTasks {
+        val session = client.newWorkflowStub(
+            AgentSessionWorkflow::class.java,
+            request.sessionId
+        )
+
+        try {
+            session.assign(AgentAssignment(request.taskNamesList))
+            return session.getTasks(AgentSessionTaskContext(request.taskNamesList))
+        } catch (e: Exception) {
+            cancelWorkflow(request.sessionId)
+            throw e
+        }
+    }
+
+    private fun cancelWorkflow(workflowId: String) = try {
+        client.newUntypedWorkflowStub(workflowId).cancel()
+    } catch (e: Exception) {
+        log.warn("Failed to cancel workflow $workflowId", e)
     }
 }

@@ -5,10 +5,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageRoot
 import kotlin.io.path.div
 
-class FileStorage(private val spec: ArtifactStorageSpec.File) : ArtifactStorage {
+class FileStorage(private val spec: ArtifactStorageRoot.File) : ArtifactStorage {
     override suspend fun read(ref: ArtifactReference): ByteString = withContext(Dispatchers.IO) {
         val targetFile = (spec.rootDir / ref.path).toFile()
         ByteString(targetFile.readBytes())

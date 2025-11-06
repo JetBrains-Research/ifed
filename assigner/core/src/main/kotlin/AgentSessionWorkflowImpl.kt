@@ -14,16 +14,19 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
 
     private val assignmentQueue = Workflow.newWorkflowQueue<AgentAssignment>(1)
     private val submissionQueue = Workflow.newWorkflowQueue<IterationSubmission>(Int.MAX_VALUE)
+    private val taskIndex: MutableMap<String, AgentTask> = mutableMapOf()
 
     override fun execute(context: AgentSessionContext): AgentSessionResult {
         val agentId = Workflow.getInfo().workflowId
+        context.eligibleTasks.forEach { task -> taskIndex[task.taskId] = task }
+
         val assignment = assignmentQueue.poll(context.startToAssignTimeout)
             ?: throw nonRetryable(
                 RuntimeException("No assignment received in time from agent $agentId")
             )
 
-        val eligible = context.eligibleIterationIds
-        val assigned = assignment.iterationIds
+        val eligible = context.eligibleTasks.map { it.iterationId }.toSet()
+        val assigned = assignment.taskIds.toSet().mapNotNull { taskIndex[it]?.iterationId }.toSet()
         val effective = eligible intersect assigned
         if (effective.isEmpty()) {
             throw nonRetryable(
@@ -33,15 +36,22 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
 
         broadcastAssignment(effective, agentId)
         val submissions = mutableListOf<IterationSubmission>()
+        val submitted = mutableSetOf<String>()
         while (submissions.size < effective.size) {
             val submission = submissionQueue.poll(context.assignToSubmitTimeout)
                 ?: throw nonRetryable(
                     RuntimeException("No submission received in time from agent $agentId")
                 )
 
+            if (submission.iterationId in submitted) {
+                log.debug("Ignoring duplicate submission for iteration ${submission.iterationId}")
+                continue
+            }
+
             if (submission.iterationId in effective) {
                 sendSubmission(submission, agentId)
                 submissions.add(submission)
+                submitted.add(submission.iterationId)
             } else {
                 log.debug(
                     "Ignoring submission for iteration ${submission.iterationId} because " +
@@ -59,6 +69,10 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
 
     override fun submit(submission: IterationSubmission) {
         submissionQueue.put(submission)
+    }
+
+    override fun getTasks(context: AgentSessionTaskContext): AgentTasks {
+        return AgentTasks(tasks = context.taskIds.toSet().mapNotNull { taskIndex[it] })
     }
 
     private fun nonRetryable(e: Exception) = ApplicationFailure.newNonRetryableFailure(

@@ -6,12 +6,14 @@ import io.temporal.api.common.v1.WorkflowExecution
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowExecutionMetadata
 import io.temporal.client.WorkflowOptions
-import org.jetbrains.ifed.assigner.api.AgentSessionResult
-import org.jetbrains.ifed.assigner.api.AgentSessionWorkflow
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageRoot
+import org.jetbrains.ifed.assigner.api.*
 import org.jetbrains.ifed.assigner.api.proto.PopulationEligibilitySpec
 import org.jetbrains.ifed.assigner.api.proto.PopulationEligibilitySpec.TaskInfo.TaskAssignmentMode.TASK_ASSIGNMENT_MODE_MULTIPLE
 import org.jetbrains.ifed.assigner.api.proto.clientVersion
 import org.jetbrains.ifed.assigner.api.proto.eligibilityEvalTaskRequest
+import org.jetbrains.ifed.assigner.api.proto.performMultipleTaskAssignmentsRequest
 import org.jetbrains.ifed.assigner.core.FederatedProtocol
 import org.jetbrains.ifed.assigner.core.FederatedProtocolContext
 import org.jetbrains.ifed.driver.api.*
@@ -195,62 +197,92 @@ class FederatedProtocolTest {
 
         assertTrue(response.hasEligibilityEvalTask())
     }
-    /*
+
     @Test
-    fun `assignTasks returns response with session id`() {
-        // Given
-        val request = performMultipleTaskAssignmentsRequest {
+    fun testAssignTasksPassesParametersCorrectly() {
+        val sessionWorkflow = mockk<AgentSessionWorkflow>().apply {
+            every { assign(any()) } returns Unit
+            every { getTasks(any()) } returns AgentTasks(
+                tasks = listOf(
+                    AgentTask(
+                        taskId = "t1",
+                        iterationId = "it1",
+                        computation = Computation(
+                            plan = ArtifactReference(inplaceContent = "plan"),
+                            sourceCheckpoint = ArtifactReference(inplaceContent = "cp1"),
+                        ),
+                        storage = ArtifactStorageRoot.InPlace,
+                    ),
+                    AgentTask(
+                        taskId = "t2",
+                        iterationId = "it2",
+                        computation = Computation(
+                            plan = ArtifactReference(path = "plan"),
+                            sourceCheckpoint = ArtifactReference(path = "cp2"),
+                        ),
+                        storage = ArtifactStorageRoot.Gcs("test-bucket"),
+                    )
+                )
+            )
+        }
+        workflowClient.apply {
+            every {
+                workflowClient.newWorkflowStub(
+                    AgentSessionWorkflow::class.java,
+                    "test-session-id"
+                )
+            } returns sessionWorkflow
+        }
+
+        val ctx = FederatedProtocolContext(gatewayEndpoint = "http://test-gateway:8080")
+        val protocol = FederatedProtocol(ctx, workflowClient)
+        val response = protocol.assignTasks(performMultipleTaskAssignmentsRequest {
+            taskNames.addAll(listOf("t1", "t2"))
             sessionId = "test-session-id"
+        })
+
+        verify { sessionWorkflow.assign(AgentAssignment(taskIds = listOf("t1", "t2"))) }
+        assertEquals(2, response.taskAssignmentsCount)
+        response.taskAssignmentsList[0].apply {
+            assertEquals("test-session-id", sessionId)
+            assertEquals("test-session-id", aggregationId)
+            assertEquals("t1", taskName)
+            assertEquals("http://test-gateway:8080", aggregationDataForwardingInfo.targetUriPrefix)
+            assertEquals("cp1", initCheckpoint.inlineResource.data.toStringUtf8())
+            assertEquals("plan", plan.inlineResource.data.toStringUtf8())
         }
 
-        // When
-        val response = protocol.assignTasks(request)
-
-        // Then
-        assertNotNull(response)
-        assertEquals(1, response.taskAssignmentsCount)
-        assertEquals("test-session-id", response.taskAssignmentsList[0].sessionId)
+        response.taskAssignmentsList[1].apply {
+            assertEquals("test-session-id", sessionId)
+            assertEquals("test-session-id", aggregationId)
+            assertEquals("t2", taskName)
+            assertEquals("http://test-gateway:8080", aggregationDataForwardingInfo.targetUriPrefix)
+            assertEquals("https://storage.googleapis.com/test-bucket/cp2", initCheckpoint.uri)
+            assertEquals("https://storage.googleapis.com/test-bucket/plan", plan.uri)
+        }
     }
 
     @Test
-    fun `startDataUpload returns response`() {
-        // Given
-        val request = startAggregationDataUploadRequest {
-            aggregationId = "test-aggregation-id"
+    fun testAssignTasksCancelsWorkflowWhenGetTasksThrows() {
+        val untypedWorkflowStub = mockk<io.temporal.client.WorkflowStub>().apply {
+            every { cancel() } returns Unit
         }
 
-        // When
-        val response = protocol.startDataUpload(request)
+        workflowClient.apply {
+            every { newUntypedWorkflowStub(any()) } returns untypedWorkflowStub
+            every {
+                newWorkflowStub(AgentSessionWorkflow::class.java, any<String>())
+            } returns mockk<AgentSessionWorkflow>().apply {
+                every { assign(any()) } throws RuntimeException("Failed to assign")
+            }
+        }
 
-        // Then
-        assertNotNull(response)
+        val protocol = FederatedProtocol(FederatedProtocolContext(), workflowClient)
+        val exception = assertThrows(RuntimeException::class.java) {
+            protocol.assignTasks(performMultipleTaskAssignmentsRequest {})
+        }
+
+        assertEquals("Failed to assign", exception.message)
+        verify { untypedWorkflowStub.cancel() }
     }
-
-    @Test
-    fun `submitTaskResult returns response`() {
-        // Given
-        val request = submitAggregationResultRequest {
-            aggregationId = "test-aggregation-id"
-        }
-
-        // When
-        val response = protocol.submitTaskResult(request)
-
-        // Then
-        assertNotNull(response)
-    }
-
-    @Test
-    fun `abortTask returns response`() {
-        // Given
-        val request = abortAggregationRequest {
-            aggregationId = "test-aggregation-id"
-        }
-
-        // When
-        val response = protocol.abortTask(request)
-
-        // Then
-        assertNotNull(response)
-    }*/
 }

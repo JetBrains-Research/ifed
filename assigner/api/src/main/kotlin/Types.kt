@@ -1,16 +1,33 @@
 package org.jetbrains.ifed.assigner.api
 
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageRoot
+import org.jetbrains.ifed.driver.api.Computation
 import java.time.Duration
 
 data class AgentSessionContext(
-    val eligibleIterationIds: Set<String> = emptySet(),
+    val eligibleTasks: List<AgentTask> = emptyList(),
     val startToAssignTimeout: Duration = Duration.ofMinutes(1),
     val assignToSubmitTimeout: Duration = Duration.ofMinutes(1),
 )
 
 data class AgentAssignment(
-    val iterationIds: Set<String> = emptySet(),
+    val taskIds: List<String> = emptyList(),
+)
+
+data class AgentSessionTaskContext(
+    val taskIds: List<String> = emptyList(),
+)
+
+data class AgentTask(
+    val taskId: String = "",
+    val iterationId: String = "",
+    val computation: Computation = Computation(),
+    val storage: ArtifactStorageRoot = ArtifactStorageRoot.InPlace,
+)
+
+data class AgentTasks(
+    val tasks: List<AgentTask> = emptyList(),
 )
 
 data class IterationSubmission(
