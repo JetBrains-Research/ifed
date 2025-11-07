@@ -61,10 +61,11 @@ class TemporalServer(rootDir: Path) : Startable {
 
     private val container = GenericContainer(image)
         .waitingFor(
-            Wait.forHttp("/api/v1/namespaces/default")
+            Wait.forLogMessage(".*Ready to serve!.*", 1)
+            /*Wait.forHttp("/api/v1/namespaces/default")
                 .forPort(8001)
                 .forStatusCode(200)
-                .withStartupTimeout(Duration.ofMinutes(3))
+                .withStartupTimeout(Duration.ofMinutes(3))*/
         )
         .withStartupTimeout(Duration.ofMinutes(3))
         .withEnv(readEnvFile(rootDir.resolve("temporal/server/config.dev.env")))

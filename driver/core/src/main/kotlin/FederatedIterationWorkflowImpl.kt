@@ -21,6 +21,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     private lateinit var iteration: FederatedIteration
 
     override fun execute(iteration: FederatedIteration): FederatedIterationResult {
+        log.debug("Executing federated iteration workflow: {}", iteration)
         this.iteration = validate(iteration)
         setupSearchAttributes(iteration)
         val submissions = mutableMapOf<String, AgentSubmission>()
@@ -156,6 +157,6 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     private fun setupSearchAttributes(iteration: FederatedIteration) {
         val population = SearchAttributeUpdate.valueSet(SearchAttrs.POPULATION, iteration.population.name)
         Workflow.upsertTypedSearchAttributes(population)
-        log.debug("Search attributes has set up")
+        log.debug("Search attributes have been set up")
     }
 }

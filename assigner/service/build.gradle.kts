@@ -24,6 +24,7 @@ dependencies {
     testImplementation(project(":temporal:server"))
     testImplementation(libs.bundles.ktorClient)
     testImplementation(project(":common:server"))
+    testImplementation(project(":driver:core"))
     testRuntimeOnly(libs.junitPlatformLauncher)
 }
 

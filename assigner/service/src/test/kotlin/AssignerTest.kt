@@ -7,6 +7,11 @@ import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import io.temporal.client.WorkflowClient
+import io.temporal.client.WorkflowOptions
+import io.temporal.client.WorkflowStub
+import io.temporal.worker.WorkerFactory
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.jetbrains.ifed.assigner.api.proto.*
@@ -14,6 +19,9 @@ import org.jetbrains.ifed.assigner.core.FederatedProtocolContext
 import org.jetbrains.ifed.assigner.service.AssignerContext
 import org.jetbrains.ifed.assigner.service.AssignerService
 import org.jetbrains.ifed.common.server.ProtobufConverter
+import org.jetbrains.ifed.driver.api.*
+import org.jetbrains.ifed.driver.api.IntRange
+import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -24,6 +32,8 @@ import org.junit.jupiter.api.assertDoesNotThrow
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import java.nio.file.Path
+import java.time.Duration
+import java.util.concurrent.TimeUnit
 
 @Testcontainers
 class AssignerTest {
@@ -34,26 +44,36 @@ class AssignerTest {
 
     lateinit var server: AssignerService
     lateinit var client: HttpClient
+    lateinit var factory: WorkerFactory
 
     @OptIn(ExperimentalSerializationApi::class)
     @BeforeEach
     fun setUp() {
         val ctx = AssignerContext(
             temporalEndpoint = temporal.endpoint,
-            protocol = FederatedProtocolContext("")
+            protocol = FederatedProtocolContext(
+                startToAssignTimeout = Duration.ofSeconds(100000), // todo revert
+                assignToSubmitTimeout = Duration.ofSeconds(10),
+            )
         )
         server = AssignerService(ctx)
         server.start()
         client = HttpClient(CIO) {
             install(ContentNegotiation) {
-                // Register server-side converter on the client to support Google Protobuf
                 register(ContentType.Application.ProtoBuf, ProtobufConverter())
             }
         }
+
+        factory = WorkerFactory.newInstance(temporal.client)
+        val worker = factory.newWorker("test")
+        worker.registerWorkflowImplementationTypes(FederatedIterationWorkflowImpl::class.java)
+        factory.start()
     }
 
     @AfterEach
     fun tearDown() {
+        factory.shutdown()
+        factory.awaitTermination(10, TimeUnit.SECONDS)
         client.close()
         server.close()
     }
@@ -75,17 +95,57 @@ class AssignerTest {
         assertEquals("Ok", response.bodyAsText())
     }
 
-    //@Test
+    suspend fun waitUntilAssignable(workflow: FederatedIterationWorkflow) {
+        val stub = WorkflowStub.fromTyped(workflow)
+        while (true) {
+            val description = stub.describe()
+            val assignable = description.typedSearchAttributes.get(SearchAttrs.ASSIGNABLE)
+            if (assignable == true) {
+                break
+            }
+            delay(100)
+        }
+    }
+
+    @Test
     fun testCreateTask() = runTest {
-        val response = post("/v1/eligibilityevaltasks/hello:request") {
+        val iterationWorkflow = temporal.client.newWorkflowStub(
+            FederatedIterationWorkflow::class.java,
+            WorkflowOptions.newBuilder().setTaskQueue("test").build()
+        )
+
+        WorkflowClient.execute {
+            iterationWorkflow.execute(
+                FederatedIteration(
+                    taskId = "parentTask1",
+                    population = Population(
+                        name = "test.pop",
+                        cardinality = IntRange(1, 1),
+                        version = VersionRange(Version.parse("1.0.0"), Version.parse("2.0.0"))
+                    ),
+                    computation = Computation(
+                        startToAssignTimeout = Duration.ofSeconds(100000), // todo: revert
+                    )
+                )
+            )
+        }
+
+        waitUntilAssignable(iterationWorkflow)
+
+        val response = post("/v1/eligibilityevaltasks/test.pop:request") {
             eligibilityEvalTaskRequest {
-                populationName = "hello"
+                populationName = "test.pop"
+                clientVersion = clientVersion {
+                    versionCode = "1.0.0"
+                }
             }
         }
 
         assertEquals(HttpStatusCode.OK, response.status)
-        val body = response.body<EligibilityEvalTaskResponse>()
-        assertEquals("test-task-id", body.sessionId)
+        response.body<EligibilityEvalTaskResponse>().apply {
+            assertTrue(hasEligibilityEvalTask())
+        }
+        //assertEquals("test-task-id", body.sessionId)
     }
 
     @Test

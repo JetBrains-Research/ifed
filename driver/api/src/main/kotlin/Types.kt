@@ -33,7 +33,12 @@ data class Version(
 
     companion object {
         fun parse(version: String): Version {
-            val parts = version.split(".").map { it.toInt() }
+            val parts = try {
+                version.split(".").map { it.toInt() }
+            } catch (e: Exception) {
+                throw IllegalArgumentException("Invalid version format '$version': $e")
+            }
+
             return Version(
                 major = parts.getOrElse(0) { 0 },
                 minor = parts.getOrElse(1) { 0 },

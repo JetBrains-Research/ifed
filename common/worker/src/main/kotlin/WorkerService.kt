@@ -32,8 +32,7 @@ abstract class WorkerService(
         log.info("Starting $serviceName")
         log.info("Starting Temporal worker")
         factory.start()
-        log.info("HTTP server started on port $port")
-        log.info("Starting HTTP server")
+        log.info("Starting Http server")
         httpServer.start(wait = false)
         log.info("Temporal worker is connected to $temporalEndpoint")
     }

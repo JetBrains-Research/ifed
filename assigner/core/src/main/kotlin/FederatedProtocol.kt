@@ -7,11 +7,14 @@ import io.temporal.client.WorkflowOptions
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
 import org.jetbrains.ifed.assigner.api.*
+import org.jetbrains.ifed.assigner.api.Constants.Companion.ASSIGNMENT_TASK_QUEUE
 import org.jetbrains.ifed.assigner.api.proto.*
 import org.jetbrains.ifed.assigner.api.proto.PopulationEligibilitySpec.TaskInfo.TaskAssignmentMode
 import org.jetbrains.ifed.assigner.api.proto.PopulationEligibilitySpecKt.taskInfo
 import org.jetbrains.ifed.assigner.api.proto.ResourceKt.inlineResource
 import org.jetbrains.ifed.assigner.api.proto.TaskAssignmentKt.aggregationInfo
+import org.jetbrains.ifed.driver.api.Constants.Companion.SA_ASSIGNABLE
+import org.jetbrains.ifed.driver.api.Constants.Companion.SA_POPULATION
 import org.jetbrains.ifed.driver.api.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.Version
 import org.slf4j.LoggerFactory.getLogger
@@ -36,11 +39,12 @@ class FederatedProtocol(
         private val log = getLogger(FederatedProtocol::class.java)
     }
 
+    // 202.idea.jetbrains
+    // idea.jetbrains
     fun requestEligibleTasks(request: EligibilityEvalTaskRequest): EligibilityEvalTaskResponse {
-        val populations = request.populationName.split("/")
-            .asSequence()
+        val populations = request.populationName.split(".")
             .filter { it.isNotEmpty() }
-            .runningFold("") { acc, part -> "$acc/$part" }
+            .scan("") { acc, part -> if (acc.isEmpty()) part else "$acc.$part" }
             .drop(1)
             .joinToString(", ") { "'$it'" }
 
@@ -51,12 +55,12 @@ class FederatedProtocol(
 
         val query = """
             WorkflowType = 'FederatedIterationWorkflow' AND
-            Population IN ($populations) AND 
-            Assignable = true AND 
+            $SA_POPULATION IN ($populations) AND 
+            $SA_ASSIGNABLE = true AND 
             ExecutionStatus = 'Running'
         """.trimIndent()
 
-        log.debug("Searching for eligible iterations: $query")
+        log.debug("Searching for eligible tasks: ${query.replace("\n", "")}")
         val iterations = client.listExecutions(query).map {
             val iteration = client.newWorkflowStub(
                 FederatedIterationWorkflow::class.java,
@@ -82,11 +86,11 @@ class FederatedProtocol(
         }.toList()
 
         if (iterations.isEmpty()) {
-            log.debug("No iterations found for {}", request.populationName)
+            log.debug("No tasks found for {}", request.populationName)
             return eligibilityEvalTaskResponse { }
         }
 
-        log.debug("Found {} iterations for {}", iterations.size, request.populationName)
+        log.debug("Found {} tasks with population '{}'", iterations.size, request.populationName)
         val context = AgentSessionContext(
             eligibleTasks = iterations.map { (iterId, iter) ->
                 AgentTask(
@@ -101,7 +105,7 @@ class FederatedProtocol(
         )
 
         val session = WorkflowClient.start {
-            val options = WorkflowOptions.newBuilder().setTaskQueue(Constants.ASSIGNMENT_TASK_QUEUE).build()
+            val options = WorkflowOptions.newBuilder().setTaskQueue(ASSIGNMENT_TASK_QUEUE).build()
             client.newWorkflowStub(AgentSessionWorkflow::class.java, options).execute(context)
         }
 
