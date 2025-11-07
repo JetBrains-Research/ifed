@@ -22,9 +22,12 @@ dependencies {
     testImplementation(libs.kotlinCoroutinesTest)
     testImplementation(libs.bundles.testcontainers)
     testImplementation(project(":temporal:server"))
+    testImplementation(project(":artifactStorage:gcp:server"))
+    testImplementation(project(":artifactStorage:factory"))
     testImplementation(libs.bundles.ktorClient)
     testImplementation(project(":common:server"))
     testImplementation(project(":driver:core"))
+    testImplementation(project(":aggregator:core"))
     testRuntimeOnly(libs.junitPlatformLauncher)
 }
 

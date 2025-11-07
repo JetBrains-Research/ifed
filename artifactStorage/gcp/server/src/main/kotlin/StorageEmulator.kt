@@ -25,7 +25,7 @@ class StorageEmulator(
         "http://$host:${getMappedPort(port)}"
     }
 
-    val buckerFactory: BucketFactory by lazy { BucketFactory(projectId, endpoint) }
+    val bucketFactory: BucketFactory by lazy { BucketFactory(projectId, endpoint) }
 
     init {
         withEnv("PORT", port.toString())

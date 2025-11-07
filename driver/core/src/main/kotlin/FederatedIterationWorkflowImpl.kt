@@ -49,6 +49,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
                 .build()
         )
 
+        log.debug("Starting aggregation")
         val aggregationResult = aggregator.aggregate(
             AggregationTask(
                 federatedTaskId = iteration.taskId,
@@ -64,6 +65,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
             )
         )
 
+        log.debug("Aggregation finished")
         return FederatedIterationResult(
             targetCheckpoint = aggregationResult.targetCheckpoint,
         )

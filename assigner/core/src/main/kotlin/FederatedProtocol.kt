@@ -39,8 +39,6 @@ class FederatedProtocol(
         private val log = getLogger(FederatedProtocol::class.java)
     }
 
-    // 202.idea.jetbrains
-    // idea.jetbrains
     fun requestEligibleTasks(request: EligibilityEvalTaskRequest): EligibilityEvalTaskResponse {
         val populations = request.populationName.split(".")
             .filter { it.isNotEmpty() }
@@ -226,7 +224,8 @@ class FederatedProtocol(
     private fun toSource(ref: ArtifactReference, storage: ArtifactStorageType) = resource {
         when (storage) {
             is ArtifactStorageType.InPlace -> inlineResource = inlineResource {
-                data = ref.inplaceContent!!.toByteArray().toByteString()
+                data = ref.inplaceContent?.toByteArray()?.toByteString()
+                    ?: throw IllegalArgumentException("No inplace content")
             }
 
             is ArtifactStorageType.Gcs -> uri = storage.uri(ref)

@@ -10,9 +10,9 @@ data class VersionRange(
     val max: Version = Version(),
 ) {
     companion object {
-        fun of(min: String, max: String) = VersionRange(
+        fun of(min: String, max: String? = null) = VersionRange(
             min = Version.parse(min),
-            max = Version.parse(max)
+            max = Version.parse(max ?: min)
         )
     }
 }

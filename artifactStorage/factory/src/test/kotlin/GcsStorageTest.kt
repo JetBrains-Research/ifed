@@ -19,7 +19,7 @@ class GcsStorageTest {
 
     @Test
     fun testReadWrite() = runTest {
-        gcs.buckerFactory.create("test-bucket")
+        gcs.bucketFactory.create("test-bucket")
         val spec = ArtifactStorageType.Gcs(
             projectId = "test-project",
             emulatorEndpoint = gcs.endpoint,
