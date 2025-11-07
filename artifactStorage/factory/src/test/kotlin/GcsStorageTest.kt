@@ -1,7 +1,7 @@
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.decodeToString
 import kotlinx.io.bytestring.encodeToByteString
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageRoot
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.pubsub.gcp.server.StorageEmulator
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -20,7 +20,7 @@ class GcsStorageTest {
     @Test
     fun testReadWrite() = runTest {
         gcs.buckerFactory.create("test-bucket")
-        val spec = ArtifactStorageRoot.Gcs(
+        val spec = ArtifactStorageType.Gcs(
             projectId = "test-project",
             emulatorEndpoint = gcs.endpoint,
             bucketName = "test-bucket",

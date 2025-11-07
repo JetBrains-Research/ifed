@@ -5,7 +5,7 @@ import com.google.protobuf.kotlin.toByteString
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowOptions
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageRoot
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
 import org.jetbrains.ifed.assigner.api.*
 import org.jetbrains.ifed.assigner.api.proto.*
 import org.jetbrains.ifed.assigner.api.proto.PopulationEligibilitySpec.TaskInfo.TaskAssignmentMode
@@ -163,7 +163,13 @@ class FederatedProtocol(
     }
 
     fun assignTasks(request: PerformMultipleTaskAssignmentsRequest): PerformMultipleTaskAssignmentsResponse {
-        val sessionTasks = assignTasksToSession(request)
+        val session = client.newWorkflowStub(
+            AgentSessionWorkflow::class.java,
+            request.sessionId
+        )
+
+        session.assign(AgentAssignment(request.taskNamesList))
+        val sessionTasks = session.getTasks(AgentSessionTaskSelector(request.taskNamesList))
         return performMultipleTaskAssignmentsResponse {
             sessionTasks.tasks.forEach { task ->
                 taskAssignments.add(
@@ -172,29 +178,32 @@ class FederatedProtocol(
                         // @note: for client diffP use another one, get from task
                         aggregationInfo = aggregationInfo {}
                         sessionId = request.sessionId
-                        aggregationId = request.sessionId
+                        aggregationId = "${request.sessionId}:${task.taskId}"
                         // todo: generate short-lived JWT token for current session + task + iteration
                         authorizationToken = ""
                         taskName = task.taskId
-                        plan = toResource(task.computation.plan, task.storage)
-                        initCheckpoint = toResource(task.computation.sourceCheckpoint, task.storage)
+                        plan = toSource(task.computation.plan, task.storage)
+                        initCheckpoint = toSource(task.computation.sourceCheckpoint, task.storage)
                     }
                 )
             }
         }
     }
 
-    fun startDataUpload(request: StartAggregationDataUploadRequest) = startAggregationDataUploadResponse {
-        // todo get url to upload
-        /*
-        response = aggregations_pb2.StartAggregationDataUploadResponse(
-            aggregation_protocol_forwarding_info=self._forwarding_info,
-            resource=common_pb2.ByteStreamResource(
-                data_upload_forwarding_info=self._forwarding_info, resource_name=upload_name
-            ),
-            client_token=client_token,
-        )
-         */
+    fun startDataUpload(request: StartAggregationDataUploadRequest): StartAggregationDataUploadResponse {
+        val (sessionId, taskId) = request.aggregationId.split(":").take(2)
+        val session = client.newWorkflowStub(AgentSessionWorkflow::class.java, sessionId)
+        val task = session.getTasks(AgentSessionTaskSelector(listOf(taskId))).tasks.let {
+            it.singleOrNull() ?: throw IllegalArgumentException("No task found for $taskId in $sessionId")
+        }
+
+        // todo: check request.authorizationToken
+        return startAggregationDataUploadResponse {
+            aggregationProtocolForwardingInfo = forwardingInfo { targetUriPrefix = ctx.gatewayEndpoint }
+            resource = toTarget(task.computation.targetCheckpoint, task.storage)
+            // todo: generate short-lived JWT token for current session + task + iteration
+            clientToken = ""
+        }
     }
 
     fun submitTaskResult(request: SubmitAggregationResultRequest) = submitAggregationResultResponse {
@@ -205,36 +214,30 @@ class FederatedProtocol(
         // todo: implement
     }
 
-    private fun toResource(ref: ArtifactReference, root: ArtifactStorageRoot) = resource {
-        when (root) {
-            is ArtifactStorageRoot.InPlace -> inlineResource = inlineResource {
+    private fun toSource(ref: ArtifactReference, storage: ArtifactStorageType) = resource {
+        when (storage) {
+            is ArtifactStorageType.InPlace -> inlineResource = inlineResource {
                 data = ref.inplaceContent!!.toByteArray().toByteString()
             }
 
-            is ArtifactStorageRoot.Gcs -> uri = root.uri(ref)
-            //is ArtifactStorageRoot.File -> uri = root.absPath(ref).toUri().toString()
-            else -> throw IllegalArgumentException("Unsupported storage type: ${root::class.simpleName}")
+            is ArtifactStorageType.Gcs -> uri = storage.uri(ref)
+            // todo: modify agent to allow file paths and inplace content
+            else -> throw IllegalArgumentException("Unsupported storage type: ${storage::class.simpleName}")
         }
     }
 
-    private fun assignTasksToSession(request: PerformMultipleTaskAssignmentsRequest): AgentTasks {
-        val session = client.newWorkflowStub(
-            AgentSessionWorkflow::class.java,
-            request.sessionId
-        )
+    private fun toTarget(ref: ArtifactReference, storage: ArtifactStorageType) = byteStreamResource {
+        // @note prefix "/upload/v1/media/" is always applied to the target result
+        // <targetUriPrefix>/upload/v1/media/<resourceName>
+        when (storage) {
+            is ArtifactStorageType.Gcs -> dataUploadForwardingInfo = forwardingInfo {
+                targetUriPrefix = storage.hostPrefix()
+            }
 
-        try {
-            session.assign(AgentAssignment(request.taskNamesList))
-            return session.getTasks(AgentSessionTaskContext(request.taskNamesList))
-        } catch (e: Exception) {
-            cancelWorkflow(request.sessionId)
-            throw e
+            // todo: modify agent to allow file paths and inplace content
+            else -> throw IllegalArgumentException("Unsupported storage type: ${storage::class.simpleName}")
         }
-    }
 
-    private fun cancelWorkflow(workflowId: String) = try {
-        client.newUntypedWorkflowStub(workflowId).cancel()
-    } catch (e: Exception) {
-        log.warn("Failed to cancel workflow $workflowId", e)
+        resourceName = ref.path
     }
 }

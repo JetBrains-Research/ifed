@@ -4,7 +4,7 @@ import org.jetbrains.ifed.aggregator.core.AggregationActivityImpl
 import org.jetbrains.ifed.aggregator.core.AggregationEngineContext
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageRoot
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ComputationEngineType
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -32,7 +32,7 @@ class AggregationActivityTest {
                 type = ComputationEngineType.JSON,
                 version = "1.0",
             ),
-            storage = ArtifactStorageRoot.InPlace
+            storage = ArtifactStorageType.InPlace
         )
 
         val result = activity.aggregate(task)

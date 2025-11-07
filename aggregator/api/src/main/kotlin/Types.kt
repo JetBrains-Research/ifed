@@ -2,7 +2,7 @@ package org.jetbrains.ifed.aggregator.api
 
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageRoot
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
 import org.jetbrains.ifed.engine.api.ComputationEngine
 
 data class AggregationTask(
@@ -12,7 +12,7 @@ data class AggregationTask(
     val sourceCheckpoints: ArtifactGroupReference = ArtifactGroupReference(""),
     val targetCheckpoint: ArtifactReference = ArtifactReference(),
     val engine: ComputationEngine = ComputationEngine(),
-    val storage: ArtifactStorageRoot = ArtifactStorageRoot.InPlace,
+    val storage: ArtifactStorageType = ArtifactStorageType.InPlace,
 )
 
 data class AggregationResult(

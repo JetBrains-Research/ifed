@@ -18,5 +18,5 @@ interface AgentSessionWorkflow {
     fun submit(submission: IterationSubmission)
 
     @QueryMethod
-    fun getTasks(context: AgentSessionTaskContext): AgentTasks
+    fun getTasks(selector: AgentSessionTaskSelector): AgentTasks
 }

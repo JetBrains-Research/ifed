@@ -71,8 +71,8 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
         submissionQueue.put(submission)
     }
 
-    override fun getTasks(context: AgentSessionTaskContext): AgentTasks {
-        return AgentTasks(tasks = context.taskIds.toSet().mapNotNull { taskIndex[it] })
+    override fun getTasks(selector: AgentSessionTaskSelector): AgentTasks {
+        return AgentTasks(tasks = selector.taskIds.toSet().mapNotNull { taskIndex[it] })
     }
 
     private fun nonRetryable(e: Exception) = ApplicationFailure.newNonRetryableFailure(

@@ -12,13 +12,13 @@ import java.nio.file.Path
     property = "type"
 )
 @JsonSubTypes(
-    JsonSubTypes.Type(value = ArtifactStorageRoot.InPlace::class, name = "InPlace"),
-    JsonSubTypes.Type(value = ArtifactStorageRoot.Gcs::class, name = "Gcs"),
-    JsonSubTypes.Type(value = ArtifactStorageRoot.File::class, name = "File")
+    JsonSubTypes.Type(value = ArtifactStorageType.InPlace::class, name = "InPlace"),
+    JsonSubTypes.Type(value = ArtifactStorageType.Gcs::class, name = "Gcs"),
+    JsonSubTypes.Type(value = ArtifactStorageType.File::class, name = "File")
 )
-sealed class ArtifactStorageRoot {
+sealed class ArtifactStorageType {
     @JsonTypeName("InPlace")
-    data object InPlace : ArtifactStorageRoot()
+    data object InPlace : ArtifactStorageType()
 
     @JsonTypeName("Gcs")
     data class Gcs(
@@ -26,18 +26,23 @@ sealed class ArtifactStorageRoot {
         val projectId: String = "",
         val prefix: String? = null,
         val emulatorEndpoint: String? = null,
-    ) : ArtifactStorageRoot() {
-        fun uri(ref: ArtifactReference): String {
+    ) : ArtifactStorageType() {
+        fun hostPrefix(): String {
             val host = emulatorEndpoint ?: "https://storage.googleapis.com"
             val prefix = prefix ?: ""
-            return URI("$host/$bucketName/$prefix/${ref.path}").normalize().toString()
+            return URI("$host/$bucketName/$prefix").normalize().toString().removeSuffix("/")
+        }
+
+        fun uri(ref: ArtifactReference): String {
+            val hostPrefix = hostPrefix()
+            return URI("$hostPrefix/${ref.path}").normalize().toString()
         }
     }
 
     @JsonTypeName("File")
     data class File(
         val rootDir: Path = Path.of("")
-    ) : ArtifactStorageRoot() {
+    ) : ArtifactStorageType() {
         fun absPath(ref: ArtifactReference): Path = rootDir.resolve(ref.path)
     }
 }

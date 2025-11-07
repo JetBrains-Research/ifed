@@ -237,12 +237,12 @@ class AgentSessionWorkflowTest {
         bg.use {
             WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
 
-            val tasks1 = workflow.getTasks(AgentSessionTaskContext(taskIds = listOf("t1")))
+            val tasks1 = workflow.getTasks(AgentSessionTaskSelector(taskIds = listOf("t1")))
             assertEquals(1, tasks1.tasks.size)
             assertEquals("t1", tasks1.tasks[0].taskId)
             assertEquals("it1", tasks1.tasks[0].iterationId)
 
-            val tasks2 = workflow.getTasks(AgentSessionTaskContext(taskIds = listOf("t1", "t2")))
+            val tasks2 = workflow.getTasks(AgentSessionTaskSelector(taskIds = listOf("t1", "t2")))
             assertEquals(2, tasks2.tasks.size)
             assertTrue(tasks2.tasks.any { "t1" == it.taskId })
             assertTrue(tasks2.tasks.any { "it1" == it.iterationId })
