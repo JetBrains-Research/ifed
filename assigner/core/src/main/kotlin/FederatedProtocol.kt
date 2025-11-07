@@ -178,9 +178,9 @@ class FederatedProtocol(
                         // @note: for client diffP use another one, get from task
                         aggregationInfo = aggregationInfo {}
                         sessionId = request.sessionId
-                        aggregationId = "${request.sessionId}:${task.taskId}"
+                        aggregationId = request.sessionId
                         // todo: generate short-lived JWT token for current session + task + iteration
-                        authorizationToken = ""
+                        authorizationToken = task.taskId
                         taskName = task.taskId
                         plan = toSource(task.computation.plan, task.storage)
                         initCheckpoint = toSource(task.computation.sourceCheckpoint, task.storage)
@@ -191,26 +191,31 @@ class FederatedProtocol(
     }
 
     fun startDataUpload(request: StartAggregationDataUploadRequest): StartAggregationDataUploadResponse {
-        val (sessionId, taskId) = request.aggregationId.split(":").take(2)
+        val sessionId = request.aggregationId
+        // todo: make authorizationToken as JWT, here: validate & extract taskId from it
+        val taskId = request.authorizationToken
         val session = client.newWorkflowStub(AgentSessionWorkflow::class.java, sessionId)
         val task = session.getTasks(AgentSessionTaskSelector(listOf(taskId))).tasks.let {
             it.singleOrNull() ?: throw IllegalArgumentException("No task found for $taskId in $sessionId")
         }
 
-        // todo: check request.authorizationToken
         return startAggregationDataUploadResponse {
             aggregationProtocolForwardingInfo = forwardingInfo { targetUriPrefix = ctx.gatewayEndpoint }
             resource = toTarget(task.computation.targetCheckpoint, task.storage)
-            // todo: generate short-lived JWT token for current session + task + iteration
-            clientToken = ""
+            // todo: generate short-lived JWT token for current taskId
+            clientToken = taskId
         }
     }
 
-    fun submitTaskResult(request: SubmitAggregationResultRequest) = submitAggregationResultResponse {
-        // todo: implement
+    fun submitTaskResult(request: SubmitAggregationResultRequest) {
+        val sessionId = request.aggregationId
+        // todo: make clientToken as JWT, here: validate & extract taskId from it
+        val taskId = request.clientToken
+        val session = client.newWorkflowStub(AgentSessionWorkflow::class.java, sessionId)
+        session.submit(AgentTaskSubmission(taskId = taskId))
     }
 
-    fun abortTask(request: AbortAggregationRequest) = abortAggregationResponse {
+    fun abortTask(request: AbortAggregationRequest) {
         // todo: implement
     }
 
@@ -240,4 +245,7 @@ class FederatedProtocol(
 
         resourceName = ref.path
     }
+
+    private fun parseAggregationId(aggregationId: String) = aggregationId.split(":").take(2)
+
 }

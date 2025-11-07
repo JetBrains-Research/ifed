@@ -88,7 +88,8 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
                 val request = call.receive<SubmitAggregationResultRequest>()
                 validateEq(aggregationId, request.aggregationId) ?: return@post
                 validateEq(clientToken, request.clientToken) ?: return@post
-                call.respond(protocol.submitTaskResult(request))
+                protocol.submitTaskResult(request)
+                call.respond(submitAggregationResultResponse {})
             }
             post("/v1/aggregations/{aggregation_id}/clients/{client_token}:abort") {
                 val aggregationId = call.parameters["aggregation_id"]!!
@@ -96,7 +97,8 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
                 val request = call.receive<AbortAggregationRequest>()
                 validateEq(aggregationId, request.aggregationId) ?: return@post
                 validateEq(clientToken, request.clientToken) ?: return@post
-                call.respond(protocol.abortTask(request))
+                protocol.abortTask(request)
+                call.respond(abortAggregationResponse {})
             }
         }
     }

@@ -38,16 +38,11 @@ class AgentSessionWorkflowTest {
         val iters = bg.use { iters ->
             val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
             workflow.assign(AgentAssignment(listOf("t1")))
-            workflow.submit(
-                IterationSubmission(
-                    "iter1",
-                    ArtifactReference("checkpoint")
-                )
-            )
+            workflow.submit(AgentTaskSubmission("t1", ArtifactReference("checkpoint")))
 
             val result = fut.get()
             assertEquals(1, result.submissions.size)
-            assertTrue(result.submissions.any { sub -> sub.iterationId == "iter1" })
+            assertTrue(result.submissions.any { sub -> sub.taskId == "t1" })
             iters.mock
         }
 
@@ -74,13 +69,13 @@ class AgentSessionWorkflowTest {
         val iters = bg.use { iters ->
             val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
             workflow.assign(AgentAssignment(listOf("t1", "t2")))
-            workflow.submit(IterationSubmission("it1"))
-            workflow.submit(IterationSubmission("it2"))
+            workflow.submit(AgentTaskSubmission("t1"))
+            workflow.submit(AgentTaskSubmission("t2"))
 
             val result = fut.get()
             assertEquals(2, result.submissions.size)
-            assertTrue(result.submissions.any { sub -> sub.iterationId == "it1" })
-            assertTrue(result.submissions.any { sub -> sub.iterationId == "it2" })
+            assertTrue(result.submissions.any { sub -> sub.taskId == "t1" })
+            assertTrue(result.submissions.any { sub -> sub.taskId == "t2" })
             iters.mock
         }
 
@@ -106,12 +101,12 @@ class AgentSessionWorkflowTest {
         val iters = bg.use { iters ->
             val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
             workflow.assign(AgentAssignment(listOf("t1")))
-            workflow.submit(IterationSubmission("it1"))
+            workflow.submit(AgentTaskSubmission("t1"))
 
             val result = fut.get()
             assertEquals(1, result.submissions.size)
-            assertTrue(result.submissions.any { sub -> sub.iterationId == "it1" })
-            assertFalse(result.submissions.any { sub -> sub.iterationId == "it2" })
+            assertTrue(result.submissions.any { sub -> sub.taskId == "t1" })
+            assertFalse(result.submissions.any { sub -> sub.taskId == "t2" })
             iters.mock
         }
 
@@ -146,14 +141,14 @@ class AgentSessionWorkflowTest {
 
         val context = AgentSessionContext(
             eligibleTasks = tasks,
-            assignToSubmitTimeout = Duration.ofSeconds(0)
+            assignToSubmitTimeout = Duration.ofSeconds(1)
         )
         val bg = FederatedIterationBackground(setOf("it1", "it2"), worker, testEnv)
         bg.use {
             val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
             workflow.assign(AgentAssignment(listOf("t1", "t2")))
-            workflow.submit(IterationSubmission("it1"))
-            // no submit for it2
+            workflow.submit(AgentTaskSubmission("t1"))
+            // no submit for t2
             val exc = assertThrows<ExecutionException> { fut.get() }
             assertTrue(exc.cause is WorkflowFailedException)
             assertTrue(exc.cause?.cause is ApplicationFailure)
@@ -174,12 +169,12 @@ class AgentSessionWorkflowTest {
         bg.use {
             val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
             workflow.assign(AgentAssignment(listOf("t1", "t9999")))
-            workflow.submit(IterationSubmission("it1"))
-            workflow.submit(IterationSubmission("it9999"))
+            workflow.submit(AgentTaskSubmission("t1"))
+            workflow.submit(AgentTaskSubmission("t9999"))
             val result = fut.get()
             assertEquals(1, result.submissions.size)
-            assertTrue(result.submissions.any { sub -> sub.iterationId == "it1" })
-            assertFalse(result.submissions.any { sub -> sub.iterationId == "it999" })
+            assertTrue(result.submissions.any { sub -> sub.taskId == "t1" })
+            assertFalse(result.submissions.any { sub -> sub.taskId == "t999" })
         }
     }
 
@@ -195,7 +190,7 @@ class AgentSessionWorkflowTest {
         assertTrue(exc.cause?.cause is ApplicationFailure)
         val appFailure = exc.cause?.cause as ApplicationFailure
         assertFalse(appFailure.type.contains("Retryable"))
-        assertTrue(appFailure.originalMessage.contains("No iterations assigned to agent"))
+        assertTrue(appFailure.originalMessage.contains("No task assigned to agent"))
     }
 
     @Test
@@ -213,12 +208,12 @@ class AgentSessionWorkflowTest {
         bg.use {
             val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
             workflow.assign(AgentAssignment(listOf("t1", "t2")))
-            workflow.submit(IterationSubmission("it1"))
-            workflow.submit(IterationSubmission("it1"))
-            workflow.submit(IterationSubmission("it2"))
+            workflow.submit(AgentTaskSubmission("t1"))
+            workflow.submit(AgentTaskSubmission("t1"))
+            workflow.submit(AgentTaskSubmission("t2"))
             val result = fut.get()
             assertEquals(2, result.submissions.size)
-            assertTrue(result.submissions.any { sub -> sub.iterationId == "it2" })
+            assertTrue(result.submissions.any { sub -> sub.taskId == "t2" })
         }
     }
 
@@ -228,15 +223,15 @@ class AgentSessionWorkflowTest {
         worker: Worker,
         testEnv: TestWorkflowEnvironment
     ) {
-        val tasks = listOf(
-            AgentTask("t1", "it1"),
-            AgentTask("t2", "it2")
+        val tasks = listOf(AgentTask("t1", "it1"), AgentTask("t2", "it2"))
+        val context = AgentSessionContext(
+            eligibleTasks = tasks,
+            startToAssignTimeout = Duration.ofSeconds(0),
+            assignToSubmitTimeout = Duration.ofSeconds(0),
         )
-        val context = AgentSessionContext(eligibleTasks = tasks)
         val bg = FederatedIterationBackground(setOf("it1", "it2"), worker, testEnv)
         bg.use {
             WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
-
             val tasks1 = workflow.getTasks(AgentSessionTaskSelector(taskIds = listOf("t1")))
             assertEquals(1, tasks1.tasks.size)
             assertEquals("t1", tasks1.tasks[0].taskId)

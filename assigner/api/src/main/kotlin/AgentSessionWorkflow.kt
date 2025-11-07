@@ -15,7 +15,7 @@ interface AgentSessionWorkflow {
     fun assign(assignment: AgentAssignment)
 
     @SignalMethod
-    fun submit(submission: IterationSubmission)
+    fun submit(submission: AgentTaskSubmission)
 
     @QueryMethod
     fun getTasks(selector: AgentSessionTaskSelector): AgentTasks

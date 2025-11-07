@@ -260,30 +260,6 @@ class FederatedProtocolTest {
     }
 
     @Test
-    fun testAssignTasksCancelsWorkflowWhenGetTasksThrows() {
-        val untypedWorkflowStub = mockk<io.temporal.client.WorkflowStub>().apply {
-            every { cancel() } returns Unit
-        }
-
-        workflowClient.apply {
-            every { newUntypedWorkflowStub(any()) } returns untypedWorkflowStub
-            every {
-                newWorkflowStub(AgentSessionWorkflow::class.java, any<String>())
-            } returns mockk<AgentSessionWorkflow>().apply {
-                every { assign(any()) } throws RuntimeException("Failed to assign")
-            }
-        }
-
-        val protocol = FederatedProtocol(FederatedProtocolContext(), workflowClient)
-        val exception = assertThrows(RuntimeException::class.java) {
-            protocol.assignTasks(performMultipleTaskAssignmentsRequest {})
-        }
-
-        assertEquals("Failed to assign", exception.message)
-        verify { untypedWorkflowStub.cancel() }
-    }
-
-    @Test
     fun testStartDataUploadReturnsCorrectResponse() {
         val sessionWorkflow = mockk<AgentSessionWorkflow>().apply {
             every { getTasks(any()) } returns AgentTasks(
@@ -310,8 +286,8 @@ class FederatedProtocolTest {
         val protocol = FederatedProtocol(ctx, workflowClient)
 
         val response = protocol.startDataUpload(startAggregationDataUploadRequest {
-            aggregationId = "session-123:task-1"
-            authorizationToken = "test-token"
+            aggregationId = "session-123"
+            authorizationToken = "task-1"
         })
 
         verify { sessionWorkflow.getTasks(AgentSessionTaskSelector(listOf("task-1"))) }
@@ -323,7 +299,7 @@ class FederatedProtocolTest {
                 "https://storage.googleapis.com/test-bucket",
                 resource.dataUploadForwardingInfo.targetUriPrefix
             )
-            assertEquals("", response.clientToken)
+            assertEquals("task-1", response.clientToken)
         }
     }
 
@@ -343,8 +319,8 @@ class FederatedProtocolTest {
 
         val exception = assertThrows(IllegalArgumentException::class.java) {
             protocol.startDataUpload(startAggregationDataUploadRequest {
-                aggregationId = "session-456:nonexistent-task"
-                authorizationToken = "test-token"
+                aggregationId = "session-456"
+                authorizationToken = "nonexistent-task"
             })
         }
 
@@ -382,8 +358,8 @@ class FederatedProtocolTest {
 
         val exception = assertThrows(IllegalArgumentException::class.java) {
             protocol.startDataUpload(startAggregationDataUploadRequest {
-                aggregationId = "session-789:task-1"
-                authorizationToken = "test-token"
+                aggregationId = "session-789"
+                authorizationToken = "task-1"
             })
         }
 

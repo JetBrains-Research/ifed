@@ -13,7 +13,7 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
     }
 
     private val assignmentQueue = Workflow.newWorkflowQueue<AgentAssignment>(1)
-    private val submissionQueue = Workflow.newWorkflowQueue<IterationSubmission>(Int.MAX_VALUE)
+    private val submissionQueue = Workflow.newWorkflowQueue<AgentTaskSubmission>(Int.MAX_VALUE)
     private val taskIndex: MutableMap<String, AgentTask> = mutableMapOf()
 
     override fun execute(context: AgentSessionContext): AgentSessionResult {
@@ -21,42 +21,38 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
         context.eligibleTasks.forEach { task -> taskIndex[task.taskId] = task }
 
         val assignment = assignmentQueue.poll(context.startToAssignTimeout)
-            ?: throw nonRetryable(
-                RuntimeException("No assignment received in time from agent $agentId")
-            )
+            ?: throw nonRetryable(RuntimeException("No assignment received in time from agent $agentId"))
 
         val eligible = context.eligibleTasks.map { it.iterationId }.toSet()
         val assigned = assignment.taskIds.toSet().mapNotNull { taskIndex[it]?.iterationId }.toSet()
         val effective = eligible intersect assigned
         if (effective.isEmpty()) {
-            throw nonRetryable(
-                RuntimeException("No iterations assigned to agent $agentId")
-            )
+            throw nonRetryable(RuntimeException("No task assigned to agent $agentId"))
         }
 
         broadcastAssignment(effective, agentId)
-        val submissions = mutableListOf<IterationSubmission>()
+        val submissions = mutableListOf<AgentTaskSubmission>()
         val submitted = mutableSetOf<String>()
         while (submissions.size < effective.size) {
             val submission = submissionQueue.poll(context.assignToSubmitTimeout)
-                ?: throw nonRetryable(
-                    RuntimeException("No submission received in time from agent $agentId")
-                )
+                ?: throw nonRetryable(RuntimeException("No submission received in time from agent $agentId"))
 
-            if (submission.iterationId in submitted) {
-                log.debug("Ignoring duplicate submission for iteration ${submission.iterationId}")
+            val iterationId = taskIndex[submission.taskId]?.iterationId
+            if (iterationId == null) {
+                log.debug("Submission for task ${submission.taskId} from agent $agentId ignored: not found")
+                continue
+            }
+            if (iterationId in submitted) {
+                log.debug("Submission for task ${submission.taskId} from agent $agentId ignored: duplicate")
                 continue
             }
 
-            if (submission.iterationId in effective) {
-                sendSubmission(submission, agentId)
+            if (iterationId in effective) {
+                sendSubmission(submission, iterationId, agentId)
                 submissions.add(submission)
-                submitted.add(submission.iterationId)
+                submitted.add(iterationId)
             } else {
-                log.debug(
-                    "Ignoring submission for iteration ${submission.iterationId} because " +
-                            "it's not assigned to agent $agentId"
-                )
+                log.debug("Submission for task ${submission.taskId} from agent $agentId ignored: not assigned")
             }
         }
 
@@ -67,7 +63,7 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
         assignmentQueue.put(assignment)
     }
 
-    override fun submit(submission: IterationSubmission) {
+    override fun submit(submission: AgentTaskSubmission) {
         submissionQueue.put(submission)
     }
 
@@ -96,23 +92,14 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
         }
     }
 
-    private fun sendSubmission(submission: IterationSubmission, agentId: String) {
-        val iterationWorkflow = Workflow.newExternalWorkflowStub(
-            FederatedIterationWorkflow::class.java,
-            submission.iterationId
-        )
+    private fun sendSubmission(submission: AgentTaskSubmission, iterationId: String, agentId: String) {
+        val iterationWorkflow = Workflow.newExternalWorkflowStub(FederatedIterationWorkflow::class.java, iterationId)
 
         try {
-            iterationWorkflow.submitAgent(
-                AgentIterationSubmission(
-                    agentId = agentId,
-                    submission.checkpoint
-                )
-            )
+            iterationWorkflow.submitAgent(AgentIterationSubmission(agentId = agentId, submission.checkpoint))
         } catch (e: Exception) {
-            /// @note it's a normal case when the iteration is already completed because
-            // we always over-assign agents
-            log.debug("Failed to submit agent $agentId results to iteration ${submission.iterationId}", e)
+            /// @note it's a normal case when the iteration is already completed because we always over-assign agents
+            log.debug("Failed to submit agent $agentId results to task ${submission.taskId} ($iterationId)", e)
         }
     }
 }

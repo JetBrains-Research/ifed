@@ -30,11 +30,11 @@ data class AgentTasks(
     val tasks: List<AgentTask> = emptyList(),
 )
 
-data class IterationSubmission(
-    val iterationId: String = "",
+data class AgentTaskSubmission(
+    val taskId: String = "",
     val checkpoint: ArtifactReference = ArtifactReference(""),
 )
 
 data class AgentSessionResult(
-    val submissions: List<IterationSubmission> = emptyList(),
+    val submissions: List<AgentTaskSubmission> = emptyList(),
 )
