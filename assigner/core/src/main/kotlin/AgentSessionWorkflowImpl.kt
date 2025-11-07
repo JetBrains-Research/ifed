@@ -1,8 +1,9 @@
 package org.jetbrains.ifed.assigner.core
 
-import io.temporal.failure.ApplicationFailure
 import io.temporal.workflow.Workflow
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.assigner.api.*
+import org.jetbrains.ifed.common.temporal.nonRetryable
 import org.jetbrains.ifed.driver.api.AgentSubmission
 import org.jetbrains.ifed.driver.api.AssignedAgent
 import org.jetbrains.ifed.driver.api.FederatedIterationWorkflow
@@ -49,7 +50,7 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
             }
 
             if (task.iterationId in effective) {
-                sendSubmission(task, agentId)
+                sendSubmission(task, agentId, submission.targetCheckpoint)
                 submissions.add(submission)
                 submitted.add(task.iterationId)
             } else {
@@ -72,10 +73,6 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
         return AgentTasks(tasks = selector.taskIds.toSet().mapNotNull { taskIndex[it] })
     }
 
-    private fun nonRetryable(e: Exception) = ApplicationFailure.newNonRetryableFailure(
-        e.message, e::class.java.name
-    )
-
     private fun broadcastAssignment(iterationIds: Set<String>, agentId: String) {
         iterationIds.forEach { iterationId ->
             val iterationWorkflow = Workflow.newExternalWorkflowStub(
@@ -93,10 +90,10 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
         }
     }
 
-    private fun sendSubmission(task: AgentTask, agentId: String) {
+    private fun sendSubmission(task: AgentTask, agentId: String, targetCheckpoint: ArtifactReference) {
         val iterWorkflow = Workflow.newExternalWorkflowStub(FederatedIterationWorkflow::class.java, task.iterationId)
         try {
-            iterWorkflow.submitAgent(AgentSubmission(agentId = agentId, task.computation.targetCheckpoint))
+            iterWorkflow.submitAgent(AgentSubmission(agentId = agentId, targetCheckpoint))
         } catch (e: Exception) {
             /// @note it's a normal case when the iteration is already completed because we always over-assign agents
             log.debug("Failed to submit agent $agentId results to task ${task.taskId} (${task.iterationId})", e)

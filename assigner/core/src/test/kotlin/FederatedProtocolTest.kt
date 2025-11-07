@@ -268,7 +268,8 @@ class FederatedProtocolTest {
                         taskId = "task-1",
                         iterationId = "iter-1",
                         computation = Computation(
-                            targetCheckpoint = ArtifactReference(path = "checkpoints/result.ckpt")
+                            targetCheckpoint = ArtifactReference(path = "checkpoints/result.ckpt"),
+                            workDir = "work"
                         ),
                         storage = ArtifactStorageType.Gcs("test-bucket"),
                     )
@@ -294,7 +295,7 @@ class FederatedProtocolTest {
 
         response.apply {
             assertEquals("http://test-gateway:8080", aggregationProtocolForwardingInfo.targetUriPrefix)
-            assertEquals("checkpoints/result.ckpt", resource.resourceName)
+            assertEquals("work/session-123/checkpoint", resource.resourceName)
             assertEquals(
                 "https://storage.googleapis.com/test-bucket",
                 resource.dataUploadForwardingInfo.targetUriPrefix

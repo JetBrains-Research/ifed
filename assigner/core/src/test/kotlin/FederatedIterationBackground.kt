@@ -30,7 +30,6 @@ private class FederatedIterationWorkflowMockThunk(val mock: FederatedIterationWo
 
     override fun assignAgent(agent: AssignedAgent) = mock.assignAgent(agent)
     override fun submitAgent(submission: AgentSubmission) = mock.submitAgent(submission)
-    override fun getAssignment(agent: AssignedAgent): IterationAssignment = mock.getAssignment(agent)
     override fun describe(): FederatedIteration = mock.describe()
 }
 
@@ -72,7 +71,7 @@ class FederatedIterationBackground(
             } catch (_: Exception) {
             }
         }
-        
+
         pending.forEach { it.get() }
     }
 }

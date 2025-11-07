@@ -2,12 +2,11 @@ package org.jetbrains.ifed.driver.core
 
 import io.temporal.activity.ActivityOptions
 import io.temporal.common.SearchAttributeUpdate
-import io.temporal.failure.ApplicationFailure
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.aggregator.api.AggregationActivity
 import org.jetbrains.ifed.aggregator.api.AggregationTask
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.common.temporal.nonRetryable
 import org.jetbrains.ifed.driver.api.*
 import java.time.Duration
 
@@ -49,7 +48,8 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
                 .build()
         )
 
-        log.debug("Starting aggregation")
+        val iterationId = Workflow.getInfo().workflowId
+        log.debug("Starting aggregation of ${submissions.size} submissions for iteration $iterationId")
         val aggregationResult = aggregator.aggregate(
             AggregationTask(
                 federatedTaskId = iteration.taskId,
@@ -65,7 +65,8 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
             )
         )
 
-        log.debug("Aggregation finished")
+        val absRef = iteration.storage.resolve(iteration.computation.targetCheckpoint)
+        log.debug("Aggregation finished, result: $absRef")
         return FederatedIterationResult(
             targetCheckpoint = aggregationResult.targetCheckpoint,
         )
@@ -79,18 +80,6 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         submissionQueue.put(submission)
     }
 
-    override fun getAssignment(agent: AssignedAgent) = IterationAssignment(
-        // todo: maybe replace with describe? and move logic to agent session side?
-        // todo: generate signed url
-        storage = iteration.storage,
-        plan = iteration.computation.plan,
-        targetCheckpoint = ArtifactReference(
-            path = "${iteration.computation.workDir}/${agent.agentId}/checkpoint"
-        ),
-        sourceCheckpoint = iteration.computation.sourceCheckpoint,
-        engine = iteration.computation.engine,
-    )
-
     override fun describe() = iteration
 
     private fun validate(iteration: FederatedIteration) = iteration.population.cardinality.let {
@@ -103,10 +92,6 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
 
         iteration
     }
-
-    private fun nonRetryable(e: Exception) = ApplicationFailure.newNonRetryableFailure(
-        e.message, e::class.java.name
-    )
 
     private fun collectAssignments(limit: Int, timeout: Duration): Set<String> {
         setAssignable(true)

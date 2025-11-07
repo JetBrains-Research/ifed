@@ -49,7 +49,7 @@ class AgentSessionWorkflowTest {
         val iters = bg.use { iters ->
             val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
             workflow.assign(AgentAssignment(listOf("t1")))
-            workflow.submit(TaskSubmission("t1"))
+            workflow.submit(TaskSubmission("t1", ArtifactReference("work/checkpoints/result.ckpt")))
 
             val result = fut.get()
             assertEquals(1, result.submissions.size)
@@ -65,7 +65,7 @@ class AgentSessionWorkflowTest {
         assertEquals(agentId, assignCaptor.allValues[0].agentId)
         submitCaptor.allValues[0].let {
             assertEquals(agentId, it.agentId)
-            assertEquals("checkpoints/result.ckpt", it.checkpoint.path)
+            assertEquals("work/checkpoints/result.ckpt", it.checkpoint.path)
         }
     }
 

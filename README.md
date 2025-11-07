@@ -87,10 +87,17 @@ Encodes/decodes TFF-formatted checkpoints to/from JSON.
 
 - Artifacts encryption
 - Artifacts compression
-- Dead-letter topic
 - Metrics
 - Traces
-- Tool for sending/receiving messages from/to Pubsub
-- Pubsub ack timeout
 - Setup [Temporal visibility](https://docs.temporal.io/self-hosted-guide/visibility)
 - Multibucket support
+- Backward-compatible population format (slash-separated)
+- Auth/client token as JWT
+- Support local file and inplace for agent
+- Workaround hardcoded infix in target checkpoint path
+- Handle cancels for tasks and assignments with proper cleanup
+- Run-as-new for Iterations to allow bigger populations
+- Replace mockito with mockk
+- Make assign-to-submit timeout smarter (OR wait for a new agent protocol)
+- Support SSL for Temporal
+- Generate signed urls for GCS target artifacts

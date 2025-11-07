@@ -9,6 +9,7 @@ dependencies {
     implementation(project(":engine:tff"))
     implementation(project(":artifactStorage:factory"))
     implementation(project(":common:std"))
+    implementation(project(":common:temporal"))
 
     testImplementation(platform(libs.junitBom))
     testImplementation(platform(libs.gcloudBom))

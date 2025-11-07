@@ -17,8 +17,12 @@ import java.nio.file.Path
     JsonSubTypes.Type(value = ArtifactStorageType.File::class, name = "File")
 )
 sealed class ArtifactStorageType {
+    abstract fun resolve(ref: ArtifactReference): String
+
     @JsonTypeName("InPlace")
-    data object InPlace : ArtifactStorageType()
+    data object InPlace : ArtifactStorageType() {
+        override fun resolve(ref: ArtifactReference): String = "[inplace]"
+    }
 
     @JsonTypeName("Gcs")
     data class Gcs(
@@ -33,7 +37,7 @@ sealed class ArtifactStorageType {
             return URI("$host/$bucketName/$prefix").normalize().toString().removeSuffix("/")
         }
 
-        fun uri(ref: ArtifactReference): String {
+        override fun resolve(ref: ArtifactReference): String {
             val hostPrefix = hostPrefix()
             return URI("$hostPrefix/${ref.path}").normalize().toString()
         }
@@ -43,7 +47,7 @@ sealed class ArtifactStorageType {
     data class File(
         val rootDir: Path = Path.of("")
     ) : ArtifactStorageType() {
-        fun absPath(ref: ArtifactReference): Path = rootDir.resolve(ref.path)
+        override fun resolve(ref: ArtifactReference): String = rootDir.resolve(ref.path).toString()
     }
 }
 

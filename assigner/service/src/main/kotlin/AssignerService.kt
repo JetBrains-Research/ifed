@@ -4,8 +4,6 @@ import com.google.longrunning.Operation
 import com.google.protobuf.Any
 import io.ktor.http.*
 import io.ktor.server.application.*
-import io.ktor.server.plugins.callid.*
-import io.ktor.server.plugins.calllogging.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
@@ -14,9 +12,8 @@ import org.jetbrains.ifed.assigner.api.Constants
 import org.jetbrains.ifed.assigner.api.proto.*
 import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
 import org.jetbrains.ifed.assigner.core.FederatedProtocol
-import org.jetbrains.ifed.common.starter.WorkerService
+import org.jetbrains.ifed.common.worker.WorkerService
 import org.slf4j.LoggerFactory
-import org.slf4j.event.Level
 import java.util.*
 
 class AssignerService(ctx: AssignerContext) : WorkerService(
@@ -29,24 +26,6 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
     private val protocol = FederatedProtocol(ctx.protocol, client)
 
     override fun Application.httpRoutes() {
-        // todo: move to common place
-        install(CallId) {
-            generate { UUID.randomUUID().toString() }
-            verify { it.isNotEmpty() }
-        }
-
-        install(CallLogging) {
-            level = Level.INFO
-            callIdMdc("request-id")
-            format { call ->
-                val status = call.response.status()
-                val httpMethod = call.request.httpMethod.value
-                val uri = call.request.uri
-                "Status: $status, HTTP method: $httpMethod, URI: $uri"
-            }
-            filter { call -> call.request.path() != "/" } // ignore readyness probes
-        }
-
         routing {
             post("/v1/eligibilityevaltasks/{population_name}:request") {
                 val populationName = call.parameters["population_name"]!!

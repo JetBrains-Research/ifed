@@ -3,7 +3,7 @@ package org.jetbrains.ifed.driver.service
 import io.ktor.server.application.*
 import io.ktor.server.routing.*
 import io.temporal.worker.Worker
-import org.jetbrains.ifed.common.starter.WorkerService
+import org.jetbrains.ifed.common.worker.WorkerService
 import org.jetbrains.ifed.driver.api.Constants
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl

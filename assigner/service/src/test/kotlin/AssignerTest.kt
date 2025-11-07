@@ -267,13 +267,14 @@ class AssignerTest {
             }
         }
 
-        storage.write("target/cp", "3".encodeToByteString())
+        storage.write("work/target/cp", "3".encodeToByteString())
 
         val sa = startAggr.body<StartAggregationDataUploadResponse>()
         val submit = post("/v1/aggregations/${ta.aggregationId}/clients/${sa.clientToken}:submit") {
             submitAggregationResultRequest {
                 aggregationId = ta.aggregationId
                 clientToken = sa.clientToken
+                resourceName = "work/target/cp"
             }
         }
 

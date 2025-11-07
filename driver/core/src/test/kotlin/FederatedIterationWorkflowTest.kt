@@ -177,7 +177,7 @@ class FederatedIterationWorkflowTest {
     }
 
     @Test
-    fun testGetAssignment(workflow: FederatedIterationWorkflow, testEnv: TestWorkflowEnvironment) {
+    fun testDescribe(workflow: FederatedIterationWorkflow, testEnv: TestWorkflowEnvironment) {
         val iteration = FederatedIteration(
             population = Population(cardinality = IntRange(min = 1, max = 1)),
             computation = Computation(
@@ -191,11 +191,11 @@ class FederatedIterationWorkflowTest {
 
         val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
         testEnv.sleep(Duration.ofMillis(200))
-        val assignment = workflow.getAssignment(AssignedAgent("a1"))
-        assertEquals("source/cp", assignment.sourceCheckpoint.path)
-        assertEquals("work/a1/checkpoint", assignment.targetCheckpoint.path)
-        assertEquals("plan.pb", assignment.plan.path)
-        assertEquals(ComputationEngineType.TFF, assignment.engine.type)
+        val description = workflow.describe()
+        assertEquals("source/cp", description.computation.sourceCheckpoint.path)
+        assertEquals("target/cp", description.computation.targetCheckpoint.path)
+        assertEquals("plan.pb", description.computation.plan.path)
+        assertEquals(ComputationEngineType.TFF, description.computation.engine.type)
         assertThrows<ExecutionException> { resultFuture.get() }
     }
 

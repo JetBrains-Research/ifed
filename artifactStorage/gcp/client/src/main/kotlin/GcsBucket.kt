@@ -28,6 +28,8 @@ class GcsBucket(private val spec: ArtifactStorageType.Gcs) : ArtifactStorage {
         val blobName = "${spec.prefix}/${ref.path}"
         val blobId = BlobId.of(spec.bucketName, blobName)
         val blob = storage.get(blobId)
+            ?: throw NoSuchElementException("Artifact '$blobName' not found in bucket '${spec.bucketName}'")
+
         return ByteString(blob.getContent())
     }
 

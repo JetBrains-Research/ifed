@@ -201,9 +201,11 @@ class FederatedProtocol(
             it.singleOrNull() ?: throw IllegalArgumentException("No task found for $taskId in $sessionId")
         }
 
+        val localCheckpointRef = ArtifactReference("${task.computation.workDir}/${sessionId}/checkpoint")
         return startAggregationDataUploadResponse {
             aggregationProtocolForwardingInfo = forwardingInfo { targetUriPrefix = ctx.gatewayEndpoint }
-            resource = toTarget(task.computation.targetCheckpoint, task.storage)
+            // todo: generate signed url
+            resource = toTarget(localCheckpointRef, task.storage)
             // todo: generate short-lived JWT token for current taskId
             clientToken = taskId
         }
@@ -214,7 +216,8 @@ class FederatedProtocol(
         // todo: make clientToken as JWT, here: validate & extract taskId from it
         val taskId = request.clientToken
         val session = client.newWorkflowStub(AgentSessionWorkflow::class.java, sessionId)
-        session.submit(TaskSubmission(taskId = taskId))
+        val checkpointRef = ArtifactReference(request.resourceName)
+        session.submit(TaskSubmission(taskId = taskId, targetCheckpoint = checkpointRef))
     }
 
     fun abortTask(request: AbortAggregationRequest) {
@@ -228,7 +231,7 @@ class FederatedProtocol(
                     ?: throw IllegalArgumentException("No inplace content")
             }
 
-            is ArtifactStorageType.Gcs -> uri = storage.uri(ref)
+            is ArtifactStorageType.Gcs -> uri = storage.resolve(ref)
             // todo: modify agent to allow file paths and inplace content
             else -> throw IllegalArgumentException("Unsupported storage type: ${storage::class.simpleName}")
         }

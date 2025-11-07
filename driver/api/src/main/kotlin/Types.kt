@@ -107,14 +107,6 @@ data class AssignedAgent(
     val agentId: String = "",
 )
 
-data class IterationAssignment(
-    val engine: ComputationEngine = ComputationEngine(),
-    val plan: ArtifactReference = ArtifactReference(),
-    val storage: ArtifactStorageType = ArtifactStorageType.InPlace,
-    val sourceCheckpoint: ArtifactReference = ArtifactReference(),
-    val targetCheckpoint: ArtifactReference = ArtifactReference(),
-)
-
 data class AgentSubmission(
     val agentId: String = "",
     val checkpoint: ArtifactReference = ArtifactReference(),
