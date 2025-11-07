@@ -73,7 +73,7 @@ class FederatedIterationWorkflowTest {
         waitUntilAssignable(workflow)
         workflow.assignAgent(AssignedAgent("a1"))
         waitWhileAssignable(workflow)
-        val submission = AgentIterationSubmission("a1", ArtifactReference("a1/cp"))
+        val submission = AgentSubmission("a1", ArtifactReference("a1/cp"))
         workflow.submitAgent(submission)
 
         val result = resultFuture.get()
@@ -105,8 +105,8 @@ class FederatedIterationWorkflowTest {
         workflow.assignAgent(AssignedAgent("a1"))
         workflow.assignAgent(AssignedAgent("a2"))
         waitWhileAssignable(workflow)
-        val sub1 = AgentIterationSubmission("a1", ArtifactReference("a1/cp"))
-        val sub2 = AgentIterationSubmission("a2", ArtifactReference("a2/cp"))
+        val sub1 = AgentSubmission("a1", ArtifactReference("a1/cp"))
+        val sub2 = AgentSubmission("a2", ArtifactReference("a2/cp"))
         workflow.submitAgent(sub1)
         workflow.submitAgent(sub2)
 
@@ -162,10 +162,10 @@ class FederatedIterationWorkflowTest {
         workflow.assignAgent(AssignedAgent("a1"))
         workflow.assignAgent(AssignedAgent("a2"))
         workflow.submitAgent(
-            AgentIterationSubmission("a1", ArtifactReference("a1/cp"))
+            AgentSubmission("a1", ArtifactReference("a1/cp"))
         )
         workflow.submitAgent(
-            AgentIterationSubmission("a2", ArtifactReference("a2/cp"))
+            AgentSubmission("a2", ArtifactReference("a2/cp"))
         )
         resultFuture.get()
         val captor = argumentCaptor<AggregationTask>()
@@ -208,8 +208,8 @@ class FederatedIterationWorkflowTest {
                 assignToSubmitTimeout = Duration.ofMillis(100)
             )
         )
-        val submission1 = AgentIterationSubmission("a1", ArtifactReference("a1/cp"))
-        val submission4 = AgentIterationSubmission("a4", ArtifactReference("a4/cp"))
+        val submission1 = AgentSubmission("a1", ArtifactReference("a1/cp"))
+        val submission4 = AgentSubmission("a4", ArtifactReference("a4/cp"))
 
         val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
         waitUntilAssignable(workflow)

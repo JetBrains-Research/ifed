@@ -8,8 +8,9 @@ import io.temporal.worker.Worker
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.assigner.api.*
 import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
-import org.jetbrains.ifed.driver.api.AgentIterationSubmission
+import org.jetbrains.ifed.driver.api.AgentSubmission
 import org.jetbrains.ifed.driver.api.AssignedAgent
+import org.jetbrains.ifed.driver.api.Computation
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -33,12 +34,22 @@ class AgentSessionWorkflowTest {
 
     @Test
     fun testPassesParameters(workflow: AgentSessionWorkflow, worker: Worker, testEnv: TestWorkflowEnvironment) {
-        val context = AgentSessionContext(eligibleTasks = listOf(AgentTask(taskId = "t1", iterationId = "iter1")))
+        val context = AgentSessionContext(
+            eligibleTasks = listOf(
+                AgentTask(
+                    taskId = "t1",
+                    iterationId = "iter1",
+                    computation = Computation(
+                        targetCheckpoint = ArtifactReference(path = "checkpoints/result.ckpt")
+                    )
+                )
+            )
+        )
         val bg = FederatedIterationBackground(setOf("iter1"), worker, testEnv)
         val iters = bg.use { iters ->
             val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
             workflow.assign(AgentAssignment(listOf("t1")))
-            workflow.submit(AgentTaskSubmission("t1", ArtifactReference("checkpoint")))
+            workflow.submit(TaskSubmission("t1"))
 
             val result = fut.get()
             assertEquals(1, result.submissions.size)
@@ -47,14 +58,14 @@ class AgentSessionWorkflowTest {
         }
 
         val assignCaptor = argumentCaptor<AssignedAgent>()
-        val submitCaptor = argumentCaptor<AgentIterationSubmission>()
+        val submitCaptor = argumentCaptor<AgentSubmission>()
         verify(iters, times(1)).assignAgent(assignCaptor.capture())
         verify(iters, times(1)).submitAgent(submitCaptor.capture())
         val agentId = WorkflowStub.fromTyped(workflow).execution.workflowId
         assertEquals(agentId, assignCaptor.allValues[0].agentId)
         submitCaptor.allValues[0].let {
             assertEquals(agentId, it.agentId)
-            assertEquals("checkpoint", it.checkpoint.path)
+            assertEquals("checkpoints/result.ckpt", it.checkpoint.path)
         }
     }
 
@@ -69,8 +80,8 @@ class AgentSessionWorkflowTest {
         val iters = bg.use { iters ->
             val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
             workflow.assign(AgentAssignment(listOf("t1", "t2")))
-            workflow.submit(AgentTaskSubmission("t1"))
-            workflow.submit(AgentTaskSubmission("t2"))
+            workflow.submit(TaskSubmission("t1"))
+            workflow.submit(TaskSubmission("t2"))
 
             val result = fut.get()
             assertEquals(2, result.submissions.size)
@@ -80,7 +91,7 @@ class AgentSessionWorkflowTest {
         }
 
         val assignCaptor = argumentCaptor<AssignedAgent>()
-        val submitCaptor = argumentCaptor<AgentIterationSubmission>()
+        val submitCaptor = argumentCaptor<AgentSubmission>()
         verify(iters, times(2)).assignAgent(assignCaptor.capture())
         verify(iters, times(2)).submitAgent(submitCaptor.capture())
         val agentId = WorkflowStub.fromTyped(workflow).execution.workflowId
@@ -101,7 +112,7 @@ class AgentSessionWorkflowTest {
         val iters = bg.use { iters ->
             val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
             workflow.assign(AgentAssignment(listOf("t1")))
-            workflow.submit(AgentTaskSubmission("t1"))
+            workflow.submit(TaskSubmission("t1"))
 
             val result = fut.get()
             assertEquals(1, result.submissions.size)
@@ -111,7 +122,7 @@ class AgentSessionWorkflowTest {
         }
 
         val assignCaptor = argumentCaptor<AssignedAgent>()
-        val submitCaptor = argumentCaptor<AgentIterationSubmission>()
+        val submitCaptor = argumentCaptor<AgentSubmission>()
         verify(iters, times(1)).assignAgent(assignCaptor.capture())
         verify(iters, times(1)).submitAgent(submitCaptor.capture())
     }
@@ -147,7 +158,7 @@ class AgentSessionWorkflowTest {
         bg.use {
             val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
             workflow.assign(AgentAssignment(listOf("t1", "t2")))
-            workflow.submit(AgentTaskSubmission("t1"))
+            workflow.submit(TaskSubmission("t1"))
             // no submit for t2
             val exc = assertThrows<ExecutionException> { fut.get() }
             assertTrue(exc.cause is WorkflowFailedException)
@@ -168,9 +179,10 @@ class AgentSessionWorkflowTest {
         val bg = FederatedIterationBackground(setOf("it1"), worker, testEnv)
         bg.use {
             val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
+            testEnv.sleep(Duration.ofSeconds(1))
             workflow.assign(AgentAssignment(listOf("t1", "t9999")))
-            workflow.submit(AgentTaskSubmission("t1"))
-            workflow.submit(AgentTaskSubmission("t9999"))
+            workflow.submit(TaskSubmission("t1"))
+            workflow.submit(TaskSubmission("t9999"))
             val result = fut.get()
             assertEquals(1, result.submissions.size)
             assertTrue(result.submissions.any { sub -> sub.taskId == "t1" })
@@ -208,9 +220,9 @@ class AgentSessionWorkflowTest {
         bg.use {
             val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
             workflow.assign(AgentAssignment(listOf("t1", "t2")))
-            workflow.submit(AgentTaskSubmission("t1"))
-            workflow.submit(AgentTaskSubmission("t1"))
-            workflow.submit(AgentTaskSubmission("t2"))
+            workflow.submit(TaskSubmission("t1"))
+            workflow.submit(TaskSubmission("t1"))
+            workflow.submit(TaskSubmission("t2"))
             val result = fut.get()
             assertEquals(2, result.submissions.size)
             assertTrue(result.submissions.any { sub -> sub.taskId == "t2" })

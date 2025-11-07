@@ -14,7 +14,7 @@ interface FederatedIterationWorkflow {
     fun assignAgent(agent: AssignedAgent)
 
     @SignalMethod
-    fun submitAgent(submission: AgentIterationSubmission)
+    fun submitAgent(submission: AgentSubmission)
 
     @QueryMethod
     fun getAssignment(agent: AssignedAgent): IterationAssignment

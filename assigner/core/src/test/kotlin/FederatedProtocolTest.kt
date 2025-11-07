@@ -355,7 +355,6 @@ class FederatedProtocolTest {
         }
 
         val protocol = FederatedProtocol(FederatedProtocolContext(), workflowClient)
-
         val exception = assertThrows(IllegalArgumentException::class.java) {
             protocol.startDataUpload(startAggregationDataUploadRequest {
                 aggregationId = "session-789"
@@ -364,5 +363,29 @@ class FederatedProtocolTest {
         }
 
         assertEquals("No task found for task-1 in session-789", exception.message)
+    }
+
+    @Test
+    fun testSubmitTaskResult() {
+        val sessionWorkflow = mockk<AgentSessionWorkflow>().apply {
+            every { submit(any()) } returns Unit
+        }
+
+        every {
+            workflowClient.newWorkflowStub(
+                AgentSessionWorkflow::class.java,
+                "session-123"
+            )
+        } returns sessionWorkflow
+
+        val protocol = FederatedProtocol(FederatedProtocolContext(), workflowClient)
+        protocol.submitTaskResult(submitAggregationResultRequest {
+            aggregationId = "session-123"
+            clientToken = "task-1"
+        })
+
+        verify(exactly = 1) {
+            sessionWorkflow.submit(TaskSubmission(taskId = "task-1"))
+        }
     }
 }

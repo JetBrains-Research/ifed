@@ -94,6 +94,10 @@ data class FederatedIteration(
     val storage: ArtifactStorageType = ArtifactStorageType.InPlace,
 )
 
+data class FederatedIterationResult(
+    val targetCheckpoint: ArtifactReference = ArtifactReference(),
+)
+
 data class AssignedAgent(
     val agentId: String = "",
 )
@@ -101,17 +105,12 @@ data class AssignedAgent(
 data class IterationAssignment(
     val engine: ComputationEngine = ComputationEngine(),
     val plan: ArtifactReference = ArtifactReference(),
-
     val storage: ArtifactStorageType = ArtifactStorageType.InPlace,
     val sourceCheckpoint: ArtifactReference = ArtifactReference(),
     val targetCheckpoint: ArtifactReference = ArtifactReference(),
 )
 
-data class FederatedIterationResult(
-    val targetCheckpoint: ArtifactReference = ArtifactReference(),
-)
-
-data class AgentIterationSubmission(
+data class AgentSubmission(
     val agentId: String = "",
     val checkpoint: ArtifactReference = ArtifactReference(),
 )

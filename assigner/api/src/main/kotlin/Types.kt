@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.assigner.api
 
-import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
 import org.jetbrains.ifed.driver.api.Computation
 import java.time.Duration
@@ -30,11 +29,10 @@ data class AgentTasks(
     val tasks: List<AgentTask> = emptyList(),
 )
 
-data class AgentTaskSubmission(
+data class TaskSubmission(
     val taskId: String = "",
-    val checkpoint: ArtifactReference = ArtifactReference(""),
 )
 
 data class AgentSessionResult(
-    val submissions: List<AgentTaskSubmission> = emptyList(),
+    val submissions: List<TaskSubmission> = emptyList(),
 )

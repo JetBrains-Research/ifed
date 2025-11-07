@@ -17,13 +17,13 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     }
 
     private val assignmentQueue = Workflow.newWorkflowQueue<AssignedAgent>(Int.MAX_VALUE)
-    private val submissionQueue = Workflow.newWorkflowQueue<AgentIterationSubmission>(Int.MAX_VALUE)
+    private val submissionQueue = Workflow.newWorkflowQueue<AgentSubmission>(Int.MAX_VALUE)
     private lateinit var iteration: FederatedIteration
 
     override fun execute(iteration: FederatedIteration): FederatedIterationResult {
         this.iteration = validate(iteration)
         setupSearchAttributes(iteration)
-        val submissions = mutableMapOf<String, AgentIterationSubmission>()
+        val submissions = mutableMapOf<String, AgentSubmission>()
         while (submissions.size < iteration.population.cardinality.min) {
             val assignmentLimit = iteration.population.cardinality.max - submissions.size
             val assignments = collectAssignments(assignmentLimit, iteration.computation.startToAssignTimeout)
@@ -72,7 +72,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         assignmentQueue.put(agent)
     }
 
-    override fun submitAgent(submission: AgentIterationSubmission) {
+    override fun submitAgent(submission: AgentSubmission) {
         submissionQueue.put(submission)
     }
 
@@ -127,8 +127,8 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         assignments: Set<String>,
         limit: Int,
         timeout: Duration
-    ): Map<String, AgentIterationSubmission> {
-        val submissions = mutableMapOf<String, AgentIterationSubmission>()
+    ): Map<String, AgentSubmission> {
+        val submissions = mutableMapOf<String, AgentSubmission>()
         while (submissions.size < limit) {
             val submission = submissionQueue.poll(timeout)
             if (submission == null) {

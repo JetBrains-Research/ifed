@@ -3,7 +3,7 @@ package org.jetbrains.ifed.assigner.core
 import io.temporal.failure.ApplicationFailure
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.assigner.api.*
-import org.jetbrains.ifed.driver.api.AgentIterationSubmission
+import org.jetbrains.ifed.driver.api.AgentSubmission
 import org.jetbrains.ifed.driver.api.AssignedAgent
 import org.jetbrains.ifed.driver.api.FederatedIterationWorkflow
 
@@ -13,7 +13,7 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
     }
 
     private val assignmentQueue = Workflow.newWorkflowQueue<AgentAssignment>(1)
-    private val submissionQueue = Workflow.newWorkflowQueue<AgentTaskSubmission>(Int.MAX_VALUE)
+    private val submissionQueue = Workflow.newWorkflowQueue<TaskSubmission>(Int.MAX_VALUE)
     private val taskIndex: MutableMap<String, AgentTask> = mutableMapOf()
 
     override fun execute(context: AgentSessionContext): AgentSessionResult {
@@ -31,26 +31,27 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
         }
 
         broadcastAssignment(effective, agentId)
-        val submissions = mutableListOf<AgentTaskSubmission>()
+        val submissions = mutableListOf<TaskSubmission>()
         val submitted = mutableSetOf<String>()
         while (submissions.size < effective.size) {
             val submission = submissionQueue.poll(context.assignToSubmitTimeout)
                 ?: throw nonRetryable(RuntimeException("No submission received in time from agent $agentId"))
 
-            val iterationId = taskIndex[submission.taskId]?.iterationId
-            if (iterationId == null) {
+            val task = taskIndex[submission.taskId]
+            if (task == null) {
                 log.debug("Submission for task ${submission.taskId} from agent $agentId ignored: not found")
                 continue
             }
-            if (iterationId in submitted) {
+
+            if (task.iterationId in submitted) {
                 log.debug("Submission for task ${submission.taskId} from agent $agentId ignored: duplicate")
                 continue
             }
 
-            if (iterationId in effective) {
-                sendSubmission(submission, iterationId, agentId)
+            if (task.iterationId in effective) {
+                sendSubmission(task, agentId)
                 submissions.add(submission)
-                submitted.add(iterationId)
+                submitted.add(task.iterationId)
             } else {
                 log.debug("Submission for task ${submission.taskId} from agent $agentId ignored: not assigned")
             }
@@ -63,7 +64,7 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
         assignmentQueue.put(assignment)
     }
 
-    override fun submit(submission: AgentTaskSubmission) {
+    override fun submit(submission: TaskSubmission) {
         submissionQueue.put(submission)
     }
 
@@ -92,14 +93,13 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
         }
     }
 
-    private fun sendSubmission(submission: AgentTaskSubmission, iterationId: String, agentId: String) {
-        val iterationWorkflow = Workflow.newExternalWorkflowStub(FederatedIterationWorkflow::class.java, iterationId)
-
+    private fun sendSubmission(task: AgentTask, agentId: String) {
+        val iterWorkflow = Workflow.newExternalWorkflowStub(FederatedIterationWorkflow::class.java, task.iterationId)
         try {
-            iterationWorkflow.submitAgent(AgentIterationSubmission(agentId = agentId, submission.checkpoint))
+            iterWorkflow.submitAgent(AgentSubmission(agentId = agentId, task.computation.targetCheckpoint))
         } catch (e: Exception) {
             /// @note it's a normal case when the iteration is already completed because we always over-assign agents
-            log.debug("Failed to submit agent $agentId results to task ${submission.taskId} ($iterationId)", e)
+            log.debug("Failed to submit agent $agentId results to task ${task.taskId} (${task.iterationId})", e)
         }
     }
 }

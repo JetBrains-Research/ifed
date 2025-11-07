@@ -212,7 +212,7 @@ class FederatedProtocol(
         // todo: make clientToken as JWT, here: validate & extract taskId from it
         val taskId = request.clientToken
         val session = client.newWorkflowStub(AgentSessionWorkflow::class.java, sessionId)
-        session.submit(AgentTaskSubmission(taskId = taskId))
+        session.submit(TaskSubmission(taskId = taskId))
     }
 
     fun abortTask(request: AbortAggregationRequest) {
