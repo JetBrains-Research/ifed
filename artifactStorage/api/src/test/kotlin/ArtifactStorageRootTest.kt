@@ -56,6 +56,6 @@ class ArtifactStorageRootTest {
     fun testAbsPath() {
         val root = ArtifactStorageType.File(rootDir = Path.of("/tmp/storage"))
         val ref = ArtifactReference("test/path")
-        assertEquals(Path.of("/tmp/storage/test/path"), root.resolve(ref))
+        assertEquals("/tmp/storage/test/path", root.resolve(ref))
     }
 }

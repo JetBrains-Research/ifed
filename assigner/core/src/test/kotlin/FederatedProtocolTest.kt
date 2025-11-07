@@ -104,7 +104,7 @@ class FederatedProtocolTest {
 
         val protocol = FederatedProtocol(context, workflowClient)
         val response = protocol.requestEligibleTasks(eligibilityEvalTaskRequest {
-            populationName = "test.population"
+            populationName = "/test/population"
             clientVersion = clientVersion {
                 versionCode = "1.5.0"
             }
@@ -146,7 +146,7 @@ class FederatedProtocolTest {
 
         val query = """
             WorkflowType = 'FederatedIterationWorkflow' AND
-            Population IN ('test', 'test.population') AND 
+            Population IN ('/test', '/test/population') AND 
             Assignable = true AND 
             ExecutionStatus = 'Running'
         """.trimIndent()

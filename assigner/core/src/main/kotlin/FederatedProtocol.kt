@@ -40,9 +40,9 @@ class FederatedProtocol(
     }
 
     fun requestEligibleTasks(request: EligibilityEvalTaskRequest): EligibilityEvalTaskResponse {
-        val populations = request.populationName.split(".")
+        val populations = request.populationName.split("/")
             .filter { it.isNotEmpty() }
-            .scan("") { acc, part -> if (acc.isEmpty()) part else "$acc.$part" }
+            .scan("") { acc, part -> "$acc/$part" }
             .drop(1)
             .joinToString(", ") { "'$it'" }
 
@@ -58,7 +58,7 @@ class FederatedProtocol(
             ExecutionStatus = 'Running'
         """.trimIndent()
 
-        log.debug("Searching for eligible tasks: ${query.replace("\n", "")}")
+        log.debug("Searching for eligible tasks: ${query.replace("\n", " ")}")
         val iterations = client.listExecutions(query).map {
             val iteration = client.newWorkflowStub(
                 FederatedIterationWorkflow::class.java,

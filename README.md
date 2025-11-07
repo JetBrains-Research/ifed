@@ -90,8 +90,6 @@ Encodes/decodes TFF-formatted checkpoints to/from JSON.
 - Metrics
 - Traces
 - Setup [Temporal visibility](https://docs.temporal.io/self-hosted-guide/visibility)
-- Multibucket support
-- Backward-compatible population format (slash-separated)
 - Auth/client token as JWT
 - Support local file and inplace for agent
 - Workaround hardcoded infix in target checkpoint path

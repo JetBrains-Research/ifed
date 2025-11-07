@@ -120,10 +120,10 @@ class AssignerTest {
 
     @Test
     fun testCreateTask() = runTest {
-        launchIterationWorkflow("test-task", "test.pop", "1.0.0")
-        val response = post("/v1/eligibilityevaltasks/test.pop:request") {
+        launchIterationWorkflow("test-task", "/test/prefix", "1.0.0")
+        val response = post("/v1/eligibilityevaltasks/%2Ftest%2Fprefix:request") {
             eligibilityEvalTaskRequest {
-                populationName = "test.pop"
+                populationName = "/test/prefix"
                 clientVersion = clientVersion {
                     versionCode = "1.0.0"
                 }
@@ -162,16 +162,16 @@ class AssignerTest {
 
     @Test
     fun testPerformMultipleTaskAssignments() = runTest {
-        launchIterationWorkflow("test-task", "test.pop", "1.0.0")
-        val eligibility = post("/v1/eligibilityevaltasks/test.pop:request") {
+        launchIterationWorkflow("test-task", "/test/pop", "1.0.0")
+        val eligibility = post("/v1/eligibilityevaltasks/%2Ftest%2Fpop:request") {
             eligibilityEvalTaskRequest {
-                populationName = "test.pop"
+                populationName = "/test/pop"
                 clientVersion = clientVersion { versionCode = "1.0.0" }
             }
         }
 
         val session = eligibility.body<EligibilityEvalTaskResponse>().sessionId
-        val response = post("/v1/populations/test.pop/taskassignments/$session:performmultiple") {
+        val response = post("/v1/populations/%2Ftest%2Fpop/taskassignments/$session:performmultiple") {
             performMultipleTaskAssignmentsRequest {
                 sessionId = session
                 taskNames.addAll(listOf("test-task"))
@@ -209,16 +209,16 @@ class AssignerTest {
 
     @Test
     fun testStartDataUpload() = runTest {
-        launchIterationWorkflow("test-task", "test.pop", "1.0.0")
-        val eligibility = post("/v1/eligibilityevaltasks/test.pop:request") {
+        launchIterationWorkflow("test-task", "/test/pop", "1.0.0")
+        val eligibility = post("/v1/eligibilityevaltasks/%2Ftest%2Fpop:request") {
             eligibilityEvalTaskRequest {
-                populationName = "test.pop"
+                populationName = "/test/pop"
                 clientVersion = clientVersion { versionCode = "1.0.0" }
             }
         }
 
         val session = eligibility.body<EligibilityEvalTaskResponse>().sessionId
-        val assignment = post("/v1/populations/test.pop/taskassignments/$session:performmultiple") {
+        val assignment = post("/v1/populations/%2Ftest%2Fpop/taskassignments/$session:performmultiple") {
             performMultipleTaskAssignmentsRequest {
                 sessionId = session
                 taskNames.addAll(listOf("test-task"))
@@ -242,16 +242,16 @@ class AssignerTest {
 
     @Test
     fun testSubmit() = runTest {
-        val iterFut = launchIterationWorkflow("test-task", "test.pop", "1.0.0")
-        val eligibility = post("/v1/eligibilityevaltasks/test.pop:request") {
+        val iterFut = launchIterationWorkflow("test-task", "/test/pop", "1.0.0")
+        val eligibility = post("/v1/eligibilityevaltasks/%2Ftest%2Fpop:request") {
             eligibilityEvalTaskRequest {
-                populationName = "test.pop"
+                populationName = "/test/pop"
                 clientVersion = clientVersion { versionCode = "1.0.0" }
             }
         }
 
         val session = eligibility.body<EligibilityEvalTaskResponse>().sessionId
-        val assignment = post("/v1/populations/test.pop/taskassignments/$session:performmultiple") {
+        val assignment = post("/v1/populations/%2Ftest%2Fpop/taskassignments/$session:performmultiple") {
             performMultipleTaskAssignmentsRequest {
                 sessionId = session
                 taskNames.addAll(listOf("test-task"))
