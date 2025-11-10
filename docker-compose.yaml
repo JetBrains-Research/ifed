@@ -29,7 +29,7 @@ services:
       context: .
       dockerfile: testenv/Dockerfile
     env_file:
-      - aggregator/service/config.dev.env
+      - aggregator/server/config.dev.env
     depends_on:
       pubsub:
         condition: service_healthy
@@ -40,9 +40,9 @@ services:
       - local
     build:
       context: .
-      dockerfile: aggregator/service/Dockerfile
+      dockerfile: aggregator/server/Dockerfile
     env_file:
-      - aggregator/service/config.dev.env
+      - aggregator/server/config.dev.env
     depends_on:
       testenv:
         condition: service_completed_successfully
