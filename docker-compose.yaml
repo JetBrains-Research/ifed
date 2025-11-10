@@ -51,3 +51,11 @@ services:
     depends_on:
       temporal-database:
         condition: service_healthy
+  agent-hive:
+    networks:
+      - local
+    build:
+      context: .
+      dockerfile: agent/hive/Dockerfile
+    env_file:
+      - agent/hive/config.dev.env
