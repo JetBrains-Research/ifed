@@ -15,11 +15,10 @@ class GcsStorageTest {
     val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
 
     @Container
-    val gcs = StorageEmulator("test-project", rootDir)
+    val gcs = StorageEmulator("test-project", "test-bucket", rootDir)
 
     @Test
     fun testReadWrite() = runTest {
-        gcs.bucketFactory.create("test-bucket")
         val spec = ArtifactStorageType.Gcs(
             projectId = "test-project",
             emulatorEndpoint = gcs.endpoint,

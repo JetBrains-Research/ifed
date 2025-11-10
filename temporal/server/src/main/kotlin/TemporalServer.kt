@@ -60,13 +60,7 @@ class TemporalServer(rootDir: Path) : Startable {
         .withDockerfile(rootDir.resolve("temporal/server/Dockerfile"))
 
     private val container = GenericContainer(image)
-        .waitingFor(
-            Wait.forLogMessage(".*Ready to serve!.*", 1)
-            /*Wait.forHttp("/api/v1/namespaces/default")
-                .forPort(8001)
-                .forStatusCode(200)
-                .withStartupTimeout(Duration.ofMinutes(3))*/
-        )
+        .waitingFor(Wait.forLogMessage(".*Ready to serve!.*", 1))
         .withStartupTimeout(Duration.ofMinutes(3))
         .withEnv(readEnvFile(rootDir.resolve("temporal/server/config.dev.env")))
         .dependsOn(database)

@@ -2,27 +2,18 @@ networks:
   local:
     driver: bridge
 services:
-  object-storage:
+  artifact-storage:
     networks:
       - local
     build:
       context: artifactStorage/gcp/server
       dockerfile: Dockerfile
+    env_file:
+      - artifactStorage/gcp/server/config.dev.env
     healthcheck:
       test: [ "CMD-SHELL", "nc -z localhost $$PORT" ]
       start_period: 5s
       start_interval: 1s
-  testenv:
-    networks:
-      - local
-    build:
-      context: .
-      dockerfile: testenv/Dockerfile
-    env_file:
-      - testenv/config.dev.env
-    depends_on:
-      object-storage:
-        condition: service_healthy
   aggregator:
     networks:
       - local
