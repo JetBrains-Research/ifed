@@ -87,6 +87,12 @@ data class FederatedTask(
     val iterationCount: Long = 0,
 )
 
+data class FederatedTaskStatus(
+    val taskId: String = "",
+    val result: FederatedTaskResult? = null,
+    val error: String? = null,
+)
+
 data class FederatedTaskResult(
     val targetCheckpoint: ArtifactReference = ArtifactReference(),
 )

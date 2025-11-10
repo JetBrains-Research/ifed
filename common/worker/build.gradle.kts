@@ -3,9 +3,10 @@ plugins {
 }
 
 dependencies {
+    implementation(libs.jacksonBom)
     implementation(libs.bundles.ktorServer)
     implementation(libs.bundles.kotlinxEcosystem)
     implementation(libs.logbackClassic)
     implementation(libs.temporal)
-    implementation(project(":common:server"))
+    api(project(":common:server"))
 }

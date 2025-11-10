@@ -2,7 +2,6 @@ package org.jetbrains.ifed.assigner.service
 
 import com.google.longrunning.Operation
 import com.google.protobuf.Any
-import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
@@ -12,6 +11,7 @@ import org.jetbrains.ifed.assigner.api.Constants
 import org.jetbrains.ifed.assigner.api.proto.*
 import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
 import org.jetbrains.ifed.assigner.core.FederatedProtocol
+import org.jetbrains.ifed.common.server.validateEq
 import org.jetbrains.ifed.common.worker.WorkerService
 import org.slf4j.LoggerFactory
 import java.util.*
@@ -30,7 +30,7 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
             post("/v1/eligibilityevaltasks/{population_name}:request") {
                 val populationName = call.parameters["population_name"]!!
                 val request = call.receive<EligibilityEvalTaskRequest>()
-                validateEq(populationName, request.populationName) ?: return@post
+                validateEq("populationName", populationName, request.populationName) ?: return@post
                 call.respond(protocol.requestEligibleTasks(request))
             }
             post("/v1/populations/{population_name}/eligibilityevaltasks/{session_id}:reportresult") {
@@ -47,7 +47,7 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
             post("/v1/populations/{population_name}/taskassignments/{session_id}:performmultiple") {
                 val sessionId = call.parameters["session_id"]!!
                 val request = call.receive<PerformMultipleTaskAssignmentsRequest>()
-                validateEq(request.sessionId, sessionId) ?: return@post
+                validateEq("sessionId", request.sessionId, sessionId) ?: return@post
                 call.respond(protocol.assignTasks(request))
             }
             post("/v1/populations/{population_name}/taskassignments/{session_id}:reportresult") {
@@ -57,16 +57,16 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
                 val aggregationId = call.parameters["aggregation_id"]!!
                 val authorizationToken = call.parameters["authorization_token"]!!
                 val request = call.receive<StartAggregationDataUploadRequest>()
-                validateEq(aggregationId, request.aggregationId) ?: return@post
-                validateEq(authorizationToken, request.authorizationToken) ?: return@post
+                validateEq("aggregationId", aggregationId, request.aggregationId) ?: return@post
+                validateEq("authorizationToken", authorizationToken, request.authorizationToken) ?: return@post
                 call.respond(protocol.startDataUpload(request))
             }
             post("/v1/aggregations/{aggregation_id}/clients/{client_token}:submit") {
                 val aggregationId = call.parameters["aggregation_id"]!!
                 val clientToken = call.parameters["client_token"]!!
                 val request = call.receive<SubmitAggregationResultRequest>()
-                validateEq(aggregationId, request.aggregationId) ?: return@post
-                validateEq(clientToken, request.clientToken) ?: return@post
+                validateEq("aggregationId", aggregationId, request.aggregationId) ?: return@post
+                validateEq("clientToken", clientToken, request.clientToken) ?: return@post
                 protocol.submitTaskResult(request)
                 call.respond(submitAggregationResultResponse {})
             }
@@ -74,8 +74,8 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
                 val aggregationId = call.parameters["aggregation_id"]!!
                 val clientToken = call.parameters["client_token"]!!
                 val request = call.receive<AbortAggregationRequest>()
-                validateEq(aggregationId, request.aggregationId) ?: return@post
-                validateEq(clientToken, request.clientToken) ?: return@post
+                validateEq("aggregationId", aggregationId, request.aggregationId) ?: return@post
+                validateEq("clientToken", clientToken, request.clientToken) ?: return@post
                 protocol.abortTask(request)
                 call.respond(abortAggregationResponse {})
             }
@@ -84,15 +84,5 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
 
     override fun temporalJobs(worker: Worker) {
         worker.registerWorkflowImplementationTypes(AgentSessionWorkflowImpl::class.java)
-    }
-
-    private suspend fun <T> RoutingContext.validateEq(lhs: T, rhs: T): Unit? {
-        if (lhs != rhs) {
-            call.respond(HttpStatusCode.BadRequest)
-            call.respondText("Request validation failed: $lhs != $rhs")
-            return null
-        }
-
-        return Unit
     }
 }

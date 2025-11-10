@@ -1,10 +1,26 @@
 package org.jetbrains.ifed.driver.service
 
 import io.ktor.server.application.*
+import io.ktor.server.request.*
+import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import io.temporal.api.common.v1.WorkflowExecution
+import io.temporal.api.enums.v1.WorkflowExecutionStatus
+import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest
+import io.temporal.client.WorkflowClient
+import io.temporal.client.WorkflowFailedException
+import io.temporal.client.WorkflowNotFoundException
+import io.temporal.client.WorkflowOptions
+import io.temporal.failure.ApplicationFailure
+import io.temporal.failure.ChildWorkflowFailure
 import io.temporal.worker.Worker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.jetbrains.ifed.common.server.notFound
+import org.jetbrains.ifed.common.server.validateGt
+import org.jetbrains.ifed.common.server.validateNe
 import org.jetbrains.ifed.common.worker.WorkerService
-import org.jetbrains.ifed.driver.api.Constants
+import org.jetbrains.ifed.driver.api.*
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl
 import org.slf4j.LoggerFactory
@@ -18,36 +34,68 @@ class DriverService(ctx: DriverContext) : WorkerService(
 ) {
     override fun Application.httpRoutes() {
         routing {
-            route("/api/v1/tasks") {
+            route("/driver/v1/tasks") {
                 post {
-                    /*val request = call.receive<CreateTaskRequest>()
-                    val response = createTaskResponse {
-                        taskId = "test-task-id"
-                        //taskId = core.createTask(request.task)
+                    val spec = call.receive<FederatedTask>()
+                    validateTask(spec) ?: return@post
+                    val task = WorkflowClient.start {
+                        val options = WorkflowOptions.newBuilder().setTaskQueue(Constants.DRIVER_TASK_QUEUE).build()
+                        client.newWorkflowStub(FederatedTaskWorkflow::class.java, options).execute(spec)
                     }
 
-                    call.respond(response)*/
+                    call.respond(FederatedTaskStatus(taskId = task.workflowId))
                 }
-                /*get("/{task-id}") {
+                get("/{task-id}") {
                     val taskId = call.parameters["task-id"]
-                    if (taskId == null) {
-                        call.respondText("Task ID is required")
+                    validateNe("task-id", taskId, null) ?: return@get
+                    val task = WorkflowExecution.newBuilder().setWorkflowId(taskId).build()
+                    val request = DescribeWorkflowExecutionRequest.newBuilder()
+                        .setNamespace(client.options.namespace)
+                        .setExecution(task)
+                        .build()
+
+                    val service = client.workflowServiceStubs.blockingStub()
+                    val description = try {
+                        withContext(Dispatchers.IO) { service.describeWorkflowExecution(request) }
+                    } catch (e: WorkflowNotFoundException) {
+                        notFound("Federated task with id $taskId not found: $e")
                         return@get
                     }
 
-                    val task = core.findTask(taskId)
-                    if (task == null) {
-                        call.respondText("Task $taskId not found")
-                        call.respond(404)
-                        return@get
+                    val status = description.workflowExecutionInfo.status
+                    val draft = FederatedTaskStatus(taskId = taskId!!)
+                    val response = when (status) {
+                        WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CONTINUED_AS_NEW,
+                        WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING -> draft
+
+                        WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_FAILED,
+                        WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CANCELED,
+                        WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TERMINATED,
+                        WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TIMED_OUT,
+                        WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED -> {
+                            val stub = client.newUntypedWorkflowStub(taskId)
+                            try {
+                                draft.copy(result = stub.getResult(FederatedTaskResult::class.java))
+                            } catch (e: WorkflowFailedException) {
+                                val failureMessage = when (val cause = e.cause) {
+                                    is ApplicationFailure -> cause.originalMessage
+                                    is ChildWorkflowFailure -> cause.cause?.message ?: cause.message
+                                    else -> cause?.message ?: e.message
+                                }
+                                log.error("Workflow failed: $failureMessage", e)
+                                draft.copy(error = failureMessage)
+                            }
+                        }
+
+                        WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_UNSPECIFIED,
+                        WorkflowExecutionStatus.UNRECOGNIZED -> {
+                            log.error("Unknown workflow status: $status")
+                            draft.copy(error = "Unknown workflow status: $status")
+                        }
                     }
 
-                    val response = taskStatusResponse {
-                        //status = task.status()
-                    }
-
-                    call.respond(response.toByteArray())
-                }*/
+                    call.respond(response)
+                }
             }
         }
     }
@@ -57,5 +105,16 @@ class DriverService(ctx: DriverContext) : WorkerService(
             FederatedTaskWorkflowImpl::class.java,
             FederatedIterationWorkflowImpl::class.java,
         )
+    }
+
+    private suspend fun RoutingContext.validateTask(task: FederatedTask): Unit? {
+        validateGt("iterationCount", task.iterationCount, 0) ?: return null
+        task.population.apply {
+            validateNe("population.name", name, "") ?: return null
+            validateGt("population.cardinality.min", cardinality.min, 0) ?: return null
+            validateGt("population.cardinality.max", cardinality.max, cardinality.min) ?: return null
+        }
+        
+        return Unit
     }
 }

@@ -1,19 +1,46 @@
 package org.jetbrains.ifed.common.server
 
-import io.ktor.http.ContentType
-import io.ktor.serialization.kotlinx.json.*
+import com.fasterxml.jackson.annotation.JsonInclude
+import com.fasterxml.jackson.databind.SerializationFeature
+import io.ktor.http.*
+import io.ktor.serialization.jackson.*
 import io.ktor.server.application.*
 import io.ktor.server.cio.*
 import io.ktor.server.engine.*
+import io.ktor.server.plugins.callid.*
+import io.ktor.server.plugins.calllogging.*
 import io.ktor.server.plugins.contentnegotiation.*
+import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import org.slf4j.event.Level
+import java.util.*
 
 fun createServer(port: Int, routes: Application.() -> Unit = {}) =
     embeddedServer(CIO, port = port) {
         install(ContentNegotiation) {
-            json()
+            jackson {
+                enable(SerializationFeature.INDENT_OUTPUT)
+                setSerializationInclusion(JsonInclude.Include.NON_EMPTY)
+            }
             register(ContentType.Application.ProtoBuf, ProtobufConverter())
+        }
+
+        install(CallId) {
+            generate { UUID.randomUUID().toString() }
+            verify { it.isNotEmpty() }
+        }
+
+        install(CallLogging) {
+            level = Level.INFO
+            callIdMdc("request-id")
+            format { call ->
+                val status = call.response.status()
+                val httpMethod = call.request.httpMethod.value
+                val uri = call.request.uri
+                "Status: $status, HTTP method: $httpMethod, URI: $uri"
+            }
+            filter { call -> call.request.path() != "/" }
         }
         routing {
             get("/") {
