@@ -4,6 +4,8 @@ import com.google.protobuf.duration
 import com.google.protobuf.kotlin.toByteString
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowOptions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
 import org.jetbrains.ifed.assigner.api.*
@@ -39,7 +41,7 @@ class FederatedProtocol(
         private val log = getLogger(FederatedProtocol::class.java)
     }
 
-    fun requestEligibleTasks(request: EligibilityEvalTaskRequest): EligibilityEvalTaskResponse {
+    suspend fun requestEligibleTasks(request: EligibilityEvalTaskRequest): EligibilityEvalTaskResponse {
         val populations = request.populationName.split("/")
             .filter { it.isNotEmpty() }
             .scan("") { acc, part -> "$acc/$part" }
@@ -59,29 +61,31 @@ class FederatedProtocol(
         """.trimIndent()
 
         log.debug("Searching for eligible tasks: ${query.replace("\n", " ")}")
-        val iterations = client.listExecutions(query).map {
-            val iteration = client.newWorkflowStub(
-                FederatedIterationWorkflow::class.java,
-                it.execution.workflowId
-            )
-            Pair(it.execution.workflowId, iteration.describe())
-        }.filter { (iterationId, spec) ->
-            val agentVersion = Version.parse(request.clientVersion.versionCode)
-            val populationVersion = spec.population.version
-            val matched = agentVersion in populationVersion.min..populationVersion.max
-            log.debug(
-                "Iteration {} (task {}/[{}]) matched ({}) to agent from '{}' by version: {} <=> {}",
-                iterationId,
-                spec.taskId,
-                spec.iterationNumber,
-                matched,
-                request.populationName,
-                agentVersion,
-                populationVersion
-            )
+        val iterations = withContext(Dispatchers.IO) {
+            client.listExecutions(query).map {
+                val iteration = client.newWorkflowStub(
+                    FederatedIterationWorkflow::class.java,
+                    it.execution.workflowId
+                )
+                Pair(it.execution.workflowId, iteration.describe())
+            }.filter { (iterationId, spec) ->
+                val agentVersion = Version.parse(request.clientVersion.versionCode)
+                val populationVersion = spec.population.version
+                val matched = agentVersion in populationVersion.min..populationVersion.max
+                log.debug(
+                    "Iteration {} (task {}/[{}]) matched ({}) to agent from '{}' by version: {} <=> {}",
+                    iterationId,
+                    spec.taskId,
+                    spec.iterationNumber,
+                    matched,
+                    request.populationName,
+                    agentVersion,
+                    populationVersion
+                )
 
-            matched
-        }.toList()
+                matched
+            }.toList()
+        }
 
         if (iterations.isEmpty()) {
             log.debug("No tasks found for {}", request.populationName)
@@ -164,20 +168,23 @@ class FederatedProtocol(
         }
     }
 
-    fun assignTasks(request: PerformMultipleTaskAssignmentsRequest): PerformMultipleTaskAssignmentsResponse {
+    suspend fun assignTasks(request: PerformMultipleTaskAssignmentsRequest): PerformMultipleTaskAssignmentsResponse {
         val session = client.newWorkflowStub(
             AgentSessionWorkflow::class.java,
             request.sessionId
         )
 
         session.assign(AgentAssignment(request.taskNamesList))
-        val sessionTasks = session.getTasks(AgentSessionTaskSelector(request.taskNamesList))
+        val sessionTasks = withContext(Dispatchers.IO) {
+            session.getTasks(AgentSessionTaskSelector(request.taskNamesList))
+        }
+
         return performMultipleTaskAssignmentsResponse {
             sessionTasks.tasks.forEach { task ->
                 taskAssignments.add(
                     taskAssignment {
                         aggregationDataForwardingInfo = forwardingInfo { targetUriPrefix = ctx.gatewayEndpoint }
-                        // @note: for client diffP use another one, get from task
+                        // @note: for client diffP use another one, get from a task
                         aggregationInfo = aggregationInfo {}
                         sessionId = request.sessionId
                         aggregationId = request.sessionId
@@ -192,13 +199,15 @@ class FederatedProtocol(
         }
     }
 
-    fun startDataUpload(request: StartAggregationDataUploadRequest): StartAggregationDataUploadResponse {
+    suspend fun startDataUpload(request: StartAggregationDataUploadRequest): StartAggregationDataUploadResponse {
         val sessionId = request.aggregationId
         // todo: make authorizationToken as JWT, here: validate & extract taskId from it
         val taskId = request.authorizationToken
         val session = client.newWorkflowStub(AgentSessionWorkflow::class.java, sessionId)
-        val task = session.getTasks(AgentSessionTaskSelector(listOf(taskId))).tasks.let {
-            it.singleOrNull() ?: throw IllegalArgumentException("No task found for $taskId in $sessionId")
+        val task = withContext(Dispatchers.IO) {
+            session.getTasks(AgentSessionTaskSelector(listOf(taskId))).tasks.let {
+                it.singleOrNull() ?: throw IllegalArgumentException("No task found for $taskId in $sessionId")
+            }
         }
 
         val localCheckpointRef = ArtifactReference("${task.computation.workDir}/${sessionId}/checkpoint")
@@ -222,6 +231,7 @@ class FederatedProtocol(
 
     fun abortTask(request: AbortAggregationRequest) {
         // todo: implement
+        log.debug("Aborting agent session: ${request.aggregationId}: not implemented yet")
     }
 
     private fun toSource(ref: ArtifactReference, storage: ArtifactStorageType) = resource {
@@ -251,7 +261,4 @@ class FederatedProtocol(
 
         resourceName = ref.path
     }
-
-    private fun parseAggregationId(aggregationId: String) = aggregationId.split(":").take(2)
-
 }

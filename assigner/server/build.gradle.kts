@@ -10,7 +10,7 @@ dependencies {
     implementation(libs.bundles.kotlinxEcosystem)
     implementation(libs.logbackClassic)
     implementation(libs.temporal)
-    implementation(project(":common:worker"))
+    api(project(":common:worker"))
     implementation(project(":common:std"))
     api(project(":driver:api"))
     api(project(":assigner:api"))
