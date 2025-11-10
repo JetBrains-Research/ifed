@@ -54,7 +54,7 @@ class AssignerTest {
     val temporal: TemporalServer = TemporalServer(rootDir)
 
     @Container
-    val gcs = StorageEmulator("test-project", rootDir)
+    val gcs = StorageEmulator("test-project", "test-bucket", rootDir)
 
     lateinit var server: AssignerService
     lateinit var client: HttpClient
@@ -65,7 +65,6 @@ class AssignerTest {
     @OptIn(ExperimentalSerializationApi::class)
     @BeforeEach
     fun setUp() {
-        gcs.bucketFactory.create("test-bucket")
         storageSpec = ArtifactStorageType.Gcs(
             projectId = "test-project",
             emulatorEndpoint = gcs.endpoint,

@@ -6,6 +6,7 @@ import io.temporal.api.common.v1.WorkflowExecution
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowExecutionMetadata
 import io.temporal.client.WorkflowOptions
+import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
 import org.jetbrains.ifed.assigner.api.*
@@ -18,13 +19,14 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import java.time.Duration
 import java.util.stream.Stream
+import kotlin.test.assertFailsWith
 
 class FederatedProtocolTest {
 
     private val workflowClient: WorkflowClient = mockk()
 
     @Test
-    fun testRequestEligibleTasksReturnsEmptyResponseWhenNoIterationsFound() {
+    fun testRequestEligibleTasksReturnsEmptyResponseWhenNoIterationsFound() = runTest {
         every { workflowClient.listExecutions(any()) } returns Stream.empty()
         val protocol = FederatedProtocol(FederatedProtocolContext(""), workflowClient)
         val response = protocol.requestEligibleTasks(eligibilityEvalTaskRequest {})
@@ -67,7 +69,7 @@ class FederatedProtocolTest {
     }
 
     @Test
-    fun testEligibilityRequestPassesParametersCorrectly() {
+    fun testEligibilityRequestPassesParametersCorrectly() = runTest {
         mockEnv(
             FederatedIteration(
                 taskId = "task-1",
@@ -154,7 +156,7 @@ class FederatedProtocolTest {
     }
 
     @Test
-    fun testRequestEligibleTasksFiltersOutIterationsWithVersionMismatch() {
+    fun testRequestEligibleTasksFiltersOutIterationsWithVersionMismatch() = runTest {
         mockEnv(
             FederatedIteration(
                 population = Population(
@@ -175,7 +177,7 @@ class FederatedProtocolTest {
     }
 
     @Test
-    fun testRequestEligibleTasksFiltersInIterationsWithVersionMatch() {
+    fun testRequestEligibleTasksFiltersInIterationsWithVersionMatch() = runTest {
         mockEnv(
             FederatedIteration(
                 population = Population(
@@ -196,7 +198,7 @@ class FederatedProtocolTest {
     }
 
     @Test
-    fun testAssignTasksPassesParametersCorrectly() {
+    fun testAssignTasksPassesParametersCorrectly() = runTest {
         val sessionWorkflow = mockk<AgentSessionWorkflow>().apply {
             every { assign(any()) } returns Unit
             every { getTasks(any()) } returns AgentTasks(
@@ -260,7 +262,7 @@ class FederatedProtocolTest {
     }
 
     @Test
-    fun testStartDataUploadReturnsCorrectResponse() {
+    fun testStartDataUploadReturnsCorrectResponse() = runTest {
         val sessionWorkflow = mockk<AgentSessionWorkflow>().apply {
             every { getTasks(any()) } returns AgentTasks(
                 tasks = listOf(
@@ -305,7 +307,7 @@ class FederatedProtocolTest {
     }
 
     @Test
-    fun testStartDataUploadThrowsWhenTaskNotFound() {
+    fun testStartDataUploadThrowsWhenTaskNotFound() = runTest {
         val sessionWorkflow = mockk<AgentSessionWorkflow>().apply {
             every { getTasks(any()) } returns AgentTasks(tasks = emptyList())
         }
@@ -318,7 +320,7 @@ class FederatedProtocolTest {
 
         val protocol = FederatedProtocol(FederatedProtocolContext(), workflowClient)
 
-        val exception = assertThrows(IllegalArgumentException::class.java) {
+        val exception = assertFailsWith<IllegalArgumentException> {
             protocol.startDataUpload(startAggregationDataUploadRequest {
                 aggregationId = "session-456"
                 authorizationToken = "nonexistent-task"
@@ -329,7 +331,7 @@ class FederatedProtocolTest {
     }
 
     @Test
-    fun testStartDataUploadThrowsWhenMultipleTasksFound() {
+    fun testStartDataUploadThrowsWhenMultipleTasksFound() = runTest {
         val sessionWorkflow = mockk<AgentSessionWorkflow>().apply {
             every { getTasks(any()) } returns AgentTasks(
                 tasks = listOf(
@@ -356,7 +358,7 @@ class FederatedProtocolTest {
         }
 
         val protocol = FederatedProtocol(FederatedProtocolContext(), workflowClient)
-        val exception = assertThrows(IllegalArgumentException::class.java) {
+        val exception = assertFailsWith<IllegalArgumentException> {
             protocol.startDataUpload(startAggregationDataUploadRequest {
                 aggregationId = "session-789"
                 authorizationToken = "task-1"

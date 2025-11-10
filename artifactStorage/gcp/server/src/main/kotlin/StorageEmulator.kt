@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.pubsub.gcp.server
 
-import org.jetbrains.ifed.artifactStorage.gcp.init.BucketFactory
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.testcontainers.containers.GenericContainer
@@ -11,6 +10,7 @@ import java.time.Duration
 
 class StorageEmulator(
     private val projectId: String,
+    private val bucketName: String,
     rootDir: Path,
 ) : GenericContainer<StorageEmulator>(
     ImageFromDockerfile("ifed-storage-server:local", false)
@@ -25,12 +25,12 @@ class StorageEmulator(
         "http://$host:${getMappedPort(port)}"
     }
 
-    val bucketFactory: BucketFactory by lazy { BucketFactory(projectId, endpoint) }
-
     init {
         withEnv("PORT", port.toString())
+        withEnv("PROJECT_ID", projectId)
+        withEnv("BUCKET_NAME", bucketName)
         withExposedPorts(port)
-        waitingFor(Wait.forListeningPort())
+        waitingFor(Wait.forLogMessage(".*Ready to serve!.*", 1))
         withStartupTimeout(Duration.ofMinutes(3))
         withLogConsumer {
             val line = it.utf8String.trimEnd()

@@ -15,4 +15,5 @@ dependencies {
     testImplementation(libs.mockito)    // todo: replace with mockk
     testImplementation(libs.mockk)
     testRuntimeOnly(libs.junitPlatformLauncher)
+    testImplementation(kotlin("test"))
 }
