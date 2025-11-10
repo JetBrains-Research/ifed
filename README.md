@@ -61,8 +61,7 @@ This is a platform for federated computations.
 #### Docker
 
 1. Dockerfiles are placed inside the project folder of the corresponding service.
-2. Always expose a range of ports in docker compose for each service. Every service has its own port range. For details
-   see `docker-compose.yml`.
+2. The main port for every service is `8000` and described by PORT environment variable, if there is no special var for it.
 
 ### Testing
 
@@ -88,8 +87,15 @@ Encodes/decodes TFF-formatted checkpoints to/from JSON.
 
 - Artifacts encryption
 - Artifacts compression
-- Dead-letter topic
 - Metrics
 - Traces
-- Tool for sending/receiving messages from/to Pubsub
-- Pubsub ack timeout
+- Setup [Temporal visibility](https://docs.temporal.io/self-hosted-guide/visibility)
+- Auth/client token as JWT
+- Support local file and inplace for agent
+- Workaround hardcoded infix in target checkpoint path
+- Handle cancels for tasks and assignments with proper cleanup
+- Run-as-new for Iterations to allow bigger populations
+- Replace mockito with mockk
+- Make assign-to-submit timeout smarter (OR wait for a new agent protocol)
+- Support SSL for Temporal
+- Generate signed urls for GCS target artifacts

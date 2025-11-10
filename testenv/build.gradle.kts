@@ -8,11 +8,8 @@ dependencies {
     implementation(libs.bundles.kotlinxEcosystem)
     implementation(libs.logbackClassic)
     implementation(platform(libs.gcloudBom))
-    implementation(libs.gcloudPubSub)
-    implementation(project(":common"))
-    implementation(project(":pubsub:gcp:client"))
-    implementation(project(":pubsub:gcp:init"))
-    implementation(project(":objectStorage:gcp:init"))
+    implementation(project(":common:std"))
+    implementation(project(":artifactStorage:gcp:init"))
 }
 
 val main = "org.jetbrains.ifed.testenv.MainKt"
