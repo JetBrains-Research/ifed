@@ -83,6 +83,21 @@ Encodes/decodes TFF-formatted checkpoints to/from JSON.
 
 **[Aggregation Tool](https://github.com/JetBrains-Research/tensorflow-federated/blob/main/engine/java/src/tool/org/jetbrains/tff/engine/AggregationTool.java)** – Performs aggregation of TFF checkpoints by TFF plan.
 
+### Agent Tools
+**Agent Hive**
+Provides an ability to run many local agents from many populations with many datasets
+1. Build: ```./gradlew :agent:hive:shadowJar```
+2. Prepare: 
+    ```
+    java -jar ./agent/hive/build/libs/agent-hive-shadowJar-1.0.0-all.jar prepare 0.0.14 agent-bin
+    ```
+3. Start:
+    ```
+    export POPULATION_BASE_DIR="/Users/yuraaka/work/ifed/pop1" 
+    export SERVER_ENDPOINT="http://localhost:1234" 
+    java -jar ./agent/hive/build/libs/agent-hive-shadowJar-1.0.0-all.jar start agent-bin
+    ```
+
 ## Tech Debt
 
 - Artifacts encryption
