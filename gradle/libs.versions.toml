@@ -8,6 +8,7 @@ kotlinxDatetime = "0.6.2"
 kotlinxSerializationJSON = "1.8.1"
 kotlinxCoroutines = "1.10.2"
 kotlinxIoCore = "0.8.0"
+kotlinxCli = "0.3.6"
 ktor = "3.0.1"
 logback = "1.5.19"
 protobuf = "4.32.1"
@@ -25,6 +26,7 @@ mockito-kotlin = "6.1.0"
 mockk = "1.14.6"
 jackson = "2.20.0"
 jacksonShort = "2.20"
+apacheCompress = "1.28.0"
 
 [libraries]
 kotlinGradlePlugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
@@ -32,6 +34,7 @@ kotlinxDatetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.r
 kotlinxSerialization = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerializationJSON" }
 kotlinxCoroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
 kotlinxIoCore = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref = "kotlinxIoCore" }
+kotlinxCli = { module = "org.jetbrains.kotlinx:kotlinx-cli", version.ref = "kotlinxCli" }
 ktorServerCore = { module = "io.ktor:ktor-server-core-jvm", version.ref = "ktor" }
 ktorServerCio = { module = "io.ktor:ktor-server-cio", version.ref = "ktor" }
 ktorClientCore = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
@@ -64,6 +67,7 @@ mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
 jacksonBom = { module = "com.fasterxml.jackson:jackson-bom", version.ref = "jackson" }
 jacksonAnnotations = { module = "com.fasterxml.jackson.core:jackson-annotations", version.ref = "jacksonShort" }
 commonProtos = { module = "com.google.api.grpc:proto-google-common-protos", version.ref = "protoLib" }
+apacheCompress = { module = "org.apache.commons:commons-compress", version.ref = "apacheCompress" }
 
 [bundles]
 kotlinxEcosystem = ["kotlinxDatetime", "kotlinxSerialization", "kotlinxCoroutines", "kotlinxIoCore"]

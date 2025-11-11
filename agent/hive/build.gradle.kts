@@ -5,7 +5,10 @@ plugins {
 }
 
 dependencies {
-
+    implementation(project(":agent:core"))
+    implementation(libs.kotlinxCli)
+    implementation(libs.kotlinxCoroutines)
+    implementation(libs.logbackClassic)
 }
 
 val main = "org.jetbrains.ifed.agent.hive.MainKt"
