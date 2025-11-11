@@ -105,7 +105,8 @@ Provides an ability to run many local agents from many populations with many dat
 - Metrics
 - Traces
 - Setup [Temporal visibility](https://docs.temporal.io/self-hosted-guide/visibility)
-- Auth/client token as JWT
+- In Assigner API: auth/client token as JWT
+- Agent auth with JWT + JB tokens (see legacy impl)
 - Support local file and inplace for agent
 - Workaround hardcoded infix in target checkpoint path
 - Handle cancels for tasks and assignments with proper cleanup
