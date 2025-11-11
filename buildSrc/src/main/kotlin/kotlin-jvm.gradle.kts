@@ -1,6 +1,7 @@
 package buildsrc.convention
 
 import org.gradle.api.tasks.testing.logging.TestLogEvent
+import org.gradle.jvm.tasks.Jar
 
 plugins {
     kotlin("jvm")
@@ -33,6 +34,15 @@ dependencies {
 val subGroup = path.substring(1).replace(":", ".")
 if (subGroup.isNotEmpty()) {
     group = "${rootProject.group}.${subGroup}"
+}
+
+// Ensure unique artifact (JAR) names across all subprojects to avoid collisions in distributions
+// like Application's lib/ where all runtime JARs are flattened. We derive the archive base name
+// from the Gradle path (":" -> "-") so that, e.g., ":driver:server" becomes "driver-server".
+// This resolves duplicate filenames such as "server-1.0.0.jar" that previously collided.
+tasks.withType<Jar>().configureEach {
+    val subPath = path.substring(1).replace(":", "-")
+    archiveBaseName.set(subPath.ifEmpty { rootProject.name })
 }
 
 tasks.withType<Test>().configureEach {
