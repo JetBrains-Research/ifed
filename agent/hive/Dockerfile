@@ -7,9 +7,10 @@ RUN --mount=type=cache,target=/root/.gradle/caches,id=gradle-caches-testenv \
     gradle :agent:hive:shadowJar --no-daemon
 
 FROM eclipse-temurin:17-jre-jammy AS runtime
-ARG AGENT_ARCH=darwin-arm64
 WORKDIR /app
 COPY --from=build /workspace/agent/hive/build/libs/*-all.jar /app/app.jar
-RUN java -jar /app/app.jar prepare --target=./agent
+ARG AGENT_PATH="./agent"
+ARG AGENT_VERSION="0.0.14"
+RUN java -jar /app/app.jar prepare ${AGENT_VERSION} ${AGENT_PATH}
 
-ENTRYPOINT ["java", "-jar", "/app/app.jar", "start"]
+ENTRYPOINT ["java", "-jar", "/app/app.jar", "start", "${AGENT_PATH}"]

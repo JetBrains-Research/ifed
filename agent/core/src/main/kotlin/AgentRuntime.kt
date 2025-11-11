@@ -18,7 +18,14 @@ data class AgentStatus(
     val output: String,
     val exitCode: Int?,
     val alive: Boolean = exitCode == null
-)
+) {
+    fun withOutput(log: Logger): AgentStatus {
+        output.split("\n")
+            .filter { it.isNotBlank() }
+            .forEach { log.debug("[Agent $pid]: {}", it) }
+        return this
+    }
+}
 
 data class AppDatasetDir(
     val appName: String,
@@ -29,7 +36,7 @@ data class AgentRuntimeContext(
     val agentExe: Path,
     val appDatasetDirs: List<AppDatasetDir>,
     val serverEndpoint: String,
-    val sslCertificate: String,
+    val serverSslCertificate: String,
     val population: String,
     val buildNumber: String,
     val checksum: String,
@@ -41,7 +48,7 @@ data class AgentRuntimeContext(
     val resolveHost: String? = null,
     val forceTimeout: Boolean = false,
     val logLevel: Int = 0,
-    val agentChecksumValidation: Boolean = true,
+    val checksumValidation: Boolean = true,
 )
 
 fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
@@ -82,6 +89,7 @@ class AgentRuntime(private val ctx: AgentRuntimeContext) : AutoCloseable {
          * In either case, we cannot automatically kill the
          * process with an infinite loop inside.
          */
+        val rounds: Int = if (ctx.rounds != null) ctx.rounds.toInt() else -1
         val args = mutableListOf<String>(
             ctx.agentExe.toFile().canonicalPath,
             "--population=${ctx.population}",
@@ -89,8 +97,8 @@ class AgentRuntime(private val ctx: AgentRuntimeContext) : AutoCloseable {
             "--sleep_after_round_secs=${ctx.roundSleep.inWholeSeconds}",
             "--app_dataset_dirs=$appDirs",
             "--client_version=${ctx.buildNumber}",
-            "--num_rounds=${ctx.rounds}",
-            "--test_cert=${ctx.sslCertificate}",
+            "--num_rounds=$rounds",
+            "--test_cert=${ctx.serverSslCertificate}",
             "--session=$session",
             "--force_default_timeout=${ctx.forceTimeout}",
             "--cache_dir=${ctx.cacheDir}",
@@ -110,11 +118,10 @@ class AgentRuntime(private val ctx: AgentRuntimeContext) : AutoCloseable {
          * As far as the parent has only one stream to read, there cannot be a "not-right" stream, because it's only one
          **/
         process = ProcessBuilder(args)
+            .also { it.environment()["FED_AGENT_API_KEY"] = ctx.serverApiKey }
             .redirectOutput(ProcessBuilder.Redirect.PIPE)
-            .redirectErrorStream(true).let {
-                it.environment()["FED_AGENT_API_KEY"] = ctx.serverApiKey
-                it.start()
-            }
+            .redirectErrorStream(true)
+            .start()
 
         log.debug("Agent process started with pid ${process.pid()}")
     }
@@ -133,15 +140,11 @@ class AgentRuntime(private val ctx: AgentRuntimeContext) : AutoCloseable {
         val output = process.inputReader().readAvailable()
         val exited = process.waitFor(1, TimeUnit.SECONDS)
         val exitCode = if (exited) process.waitFor() else null
-        return@withContext AgentStatus(process.pid(), output, exitCode).also {
-            if (!it.output.isEmpty() || it.exitCode != null) {
-                log.debug("Agent process status: {}", it)
-            }
-        }
+        return@withContext AgentStatus(process.pid(), output, exitCode)
     }
 
     suspend fun validateAgentChecksum(): Boolean = withContext(Dispatchers.IO) {
-        if (!ctx.agentChecksumValidation) {
+        if (!ctx.checksumValidation) {
             log.warn("Agent checksum validation skipped due to the given option")
             return@withContext true
         }
@@ -165,11 +168,11 @@ class AgentRuntime(private val ctx: AgentRuntimeContext) : AutoCloseable {
      * and the exit code of the process.
      */
     suspend fun stop(): AgentStatus = withContext(Dispatchers.IO) {
-        log.debug("Stopping agent process")
         val pid = process.pid()
+        log.debug("Stopping agent process with pid $pid")
         if (!process.isAlive) {
-            log.debug("Agent process is already stopped")
-            return@withContext AgentStatus(pid, "", process.exitValue())
+            val output = process.inputReader().readAvailable()
+            return@withContext AgentStatus(pid, output, process.exitValue())
         }
 
         process.destroy()

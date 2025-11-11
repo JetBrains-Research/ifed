@@ -74,19 +74,18 @@ class AgentFetcher(private val ctx: AgentFetchContext) {
         val log: Logger = LoggerFactory.getLogger(AgentFetcher::class.java)
     }
 
-    suspend fun fetch(): File { // todo: return checksum also
+    suspend fun fetch(): File {
         log.debug("Fetching Federated Compute Agent with config: {}", ctx)
         val platform = getPlatform()
-        val checksum = ctx.checksum[platform] ?: throw Exception("No checksum found for $platform")
         val agentPath = ctx.target
-        if (agentPath.exists() && validateChecksum(checksum, agentPath.toFile())) {
+        if (agentPath.exists() && validateChecksum(platform, agentPath.toFile())) {
             log.debug("Agent is already existed in {} and will be reused", agentPath)
             return agentPath.toFile()
         }
 
         val agentUrl = "${ctx.repoUrl}/${ctx.version}/agent-$platform.tar.gz"
         val agentFile = downloadAgent(agentUrl, agentPath)
-        if (!validateChecksum(checksum, agentFile)) {
+        if (!validateChecksum(platform, agentFile)) {
             agentFile.delete()
             throw Exception("Failed to validate checksum for Federated Compute Agent")
         }
@@ -94,12 +93,13 @@ class AgentFetcher(private val ctx: AgentFetchContext) {
         return agentFile
     }
 
-    private suspend fun validateChecksum(expected: String, binary: File): Boolean = withContext(Dispatchers.IO) {
+    private suspend fun validateChecksum(platform: String, binary: File): Boolean = withContext(Dispatchers.IO) {
         if (!ctx.validateChecksum) {
             log.warn("Agent checksum validation skipped due to the given option")
             return@withContext true
         }
-
+        
+        val expected = ctx.checksum[platform] ?: throw Exception("No checksum found for $platform")
         val bytes = MessageDigest.getInstance("SHA-512").digest(binary.readBytes())
         val actual = bytes.toHex()
         return@withContext (actual == expected).also {
@@ -134,13 +134,11 @@ class AgentFetcher(private val ctx: AgentFetchContext) {
         }
 
         val targetDir = target.parent
-        val targetCanonPath = target.toFile().canonicalPath
         GZIPInputStream(stream).use { gzip ->
             TarArchiveInputStream(gzip).use { tar ->
                 var entry = tar.nextEntry
                 while (entry != null) {
-                    val tarPath = targetDir.resolve(entry.name).toFile().canonicalPath
-                    if (tarPath == targetCanonPath && entry.isFile) {
+                    if (entry.name.startsWith("agent-") && entry.isFile) {
                         Files.createDirectories(targetDir)
                         Files.copy(tar, target, StandardCopyOption.REPLACE_EXISTING)
                         log.debug("Federated Compute Agent unpacked successfully")
@@ -152,7 +150,7 @@ class AgentFetcher(private val ctx: AgentFetchContext) {
             }
         }
 
-        throw Exception("Failed to unpack Federated Compute Agent: ${target.fileName} not found in archive")
+        throw Exception("Failed to unpack Federated Compute Agent: agent not found in archive")
     }
 
     private fun makeHttpClient(): HttpClient = HttpClient(CIO) {
