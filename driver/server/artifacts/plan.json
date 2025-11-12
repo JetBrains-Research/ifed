@@ -1,0 +1,1907 @@
+{
+  "phase": [
+    {
+      "clientPhase": {
+        "tensorflowSpec": {
+          "datasetTokenTensorName": "data_token:0",
+          "inputTensorSpecs": [
+            {
+              "name": "output_filepath:0",
+              "shape": {},
+              "dtype": "DT_STRING"
+            }
+          ],
+          "targetNodeNames": [
+            "save_client_update_tensors"
+          ]
+        },
+        "federatedCompute": {
+          "outputFilepathTensorName": "output_filepath:0"
+        }
+      },
+      "serverPhaseV2": {
+        "aggregations": [
+          {
+            "intrinsicUri": "federated_sum",
+            "intrinsicArgs": [
+              {
+                "inputTensor": {
+                  "name": "update/0",
+                  "shape": {},
+                  "dtype": "DT_INT32"
+                }
+              }
+            ],
+            "outputTensors": [
+              {
+                "name": "intermediate_update/0/0",
+                "shape": {},
+                "dtype": "DT_INT32"
+              }
+            ]
+          },
+          {
+            "intrinsicUri": "federated_sum",
+            "intrinsicArgs": [
+              {
+                "inputTensor": {
+                  "name": "update/1",
+                  "shape": {},
+                  "dtype": "DT_INT32"
+                }
+              }
+            ],
+            "outputTensors": [
+              {
+                "name": "intermediate_update/0/1",
+                "shape": {},
+                "dtype": "DT_INT32"
+              }
+            ]
+          }
+        ],
+        "tensorflowSpecPrepare": {
+          "inputTensorSpecs": [
+            {
+              "name": "server_state_input_filepath:0",
+              "shape": {},
+              "dtype": "DT_STRING"
+            },
+            {
+              "name": "server_prepare_output_filepath:0",
+              "shape": {},
+              "dtype": "DT_STRING"
+            },
+            {
+              "name": "server_intermediate_state_output_filepath:0",
+              "shape": {},
+              "dtype": "DT_STRING"
+            }
+          ],
+          "targetNodeNames": [
+            "save_intermediate_state_values_tensors"
+          ]
+        },
+        "prepareRouter": {
+          "prepareServerStateInputFilepathTensorName": "server_state_input_filepath:0",
+          "prepareOutputFilepathTensorName": "server_prepare_output_filepath:0",
+          "prepareIntermediateStateOutputFilepathTensorName": "server_intermediate_state_output_filepath:0"
+        },
+        "tensorflowSpecResult": {
+          "inputTensorSpecs": [
+            {
+              "name": "server_intermediate_state_input_filepath:0",
+              "shape": {},
+              "dtype": "DT_STRING"
+            },
+            {
+              "name": "aggregate_result_input_filepath:0",
+              "shape": {},
+              "dtype": "DT_STRING"
+            },
+            {
+              "name": "server_state_output_filepath:0",
+              "shape": {},
+              "dtype": "DT_STRING"
+            }
+          ],
+          "outputTensorSpecs": [
+            {
+              "name": "server/0:0",
+              "shape": {
+                "unknownRank": true
+              },
+              "dtype": "DT_INT32"
+            }
+          ],
+          "targetNodeNames": [
+            "save_server_state_tensors"
+          ]
+        },
+        "resultRouter": {
+          "resultIntermediateStateInputFilepathTensorName": "server_intermediate_state_input_filepath:0",
+          "resultAggregateResultInputFilepathTensorName": "aggregate_result_input_filepath:0",
+          "resultServerStateOutputFilepathTensorName": "server_state_output_filepath:0"
+        }
+      }
+    }
+  ],
+  "clientGraphBytes": {
+    "@type": "type.googleapis.com/tensorflow.GraphDef",
+    "node": [
+      {
+        "name": "data_token",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "data_0/_inputs/Const",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {},
+              "stringVal": [
+                "XmRhdGFfdG9rZW4="
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "data_0/session_token_tensor",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "data_0/arg",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "data_0/selector",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {},
+              "stringVal": [
+                // app://federatedCompute/selfTest
+                "Eh9hcHA6Ly9mZWRlcmF0ZWRDb21wdXRlL3NlbGZUZXN0"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "data_0/ExternalDataset",
+        "op": "ExternalDataset",
+        "input": [
+          "data_token",
+          "data_0/selector"
+        ]
+      },
+      {
+        "name": "data_0/Identity",
+        "op": "Identity",
+        "input": [
+          "data_0/ExternalDataset"
+        ],
+        "device": "/device:CPU:0",
+        "attr": {
+          "T": {
+            "type": "DT_VARIANT"
+          }
+        }
+      },
+      {
+        "name": "work/_inputs/Const",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {},
+              "stringVal": [
+                "XmRhdGFfMC9JZGVudGl0eQ=="
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "work/subcomputation/initial_state/normalize_element/component_0",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_INT32",
+              "tensorShape": {}
+            }
+          }
+        }
+      },
+      {
+        "name": "work/Identity_2",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_INT32",
+              "tensorShape": {},
+              "intVal": [
+                1
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "work/Placeholder",
+        "op": "Placeholder",
+        "device": "/device:CPU:0",
+        "attr": {
+          "dtype": {
+            "type": "DT_VARIANT"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "work/session_token_tensor",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "work/subcomputation/Placeholder",
+        "op": "Placeholder",
+        "device": "/device:CPU:0",
+        "attr": {
+          "dtype": {
+            "type": "DT_VARIANT"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "work/subcomputation/session_token_tensor",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "work/subcomputation/ReduceDataset",
+        "op": "ReduceDataset",
+        "input": [
+          "data_0/Identity",
+          "work/subcomputation/initial_state/normalize_element/component_0"
+        ],
+        "attr": {
+          "output_shapes": {
+            "list": {
+              "shape": [
+                {}
+              ]
+            }
+          },
+          "f": {
+            "func": {
+              "name": "__inference_reduce_reduce_counts_32",
+              "attr": {
+                "_tf_data_function": {
+                  "b": true
+                }
+              }
+            }
+          },
+          "Tstate": {
+            "list": {
+              "type": [
+                "DT_INT32"
+              ]
+            }
+          },
+          "Targuments": {
+            "list": {}
+          },
+          "use_inter_op_parallelism": {
+            "b": true
+          },
+          "output_types": {
+            "list": {
+              "type": [
+                "DT_INT32"
+              ]
+            }
+          },
+          "metadata": {
+            "s": ""
+          }
+        }
+      },
+      {
+        "name": "work/Identity_1",
+        "op": "Identity",
+        "input": [
+          "work/subcomputation/ReduceDataset"
+        ],
+        "attr": {
+          "T": {
+            "type": "DT_INT32"
+          }
+        }
+      },
+      {
+        "name": "output_filepath",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "save_client_update_tensors/tensor_names",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {
+                "dim": [
+                  {
+                    "size": "2"
+                  }
+                ]
+              },
+              "stringVal": [
+                "dXBkYXRlLzA=",
+                "dXBkYXRlLzE="
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "save_client_update_tensors/shapes_and_slices",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {
+                "dim": [
+                  {
+                    "size": "2"
+                  }
+                ]
+              },
+              "stringVal": [
+                "",
+                ""
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "save_client_update_tensors",
+        "op": "SaveSlices",
+        "input": [
+          "output_filepath",
+          "save_client_update_tensors/tensor_names",
+          "save_client_update_tensors/shapes_and_slices",
+          "work/Identity_1",
+          "work/Identity_2"
+        ],
+        "attr": {
+          "T": {
+            "list": {
+              "type": [
+                "DT_INT32",
+                "DT_INT32"
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "library": {
+      "function": [
+        {
+          "signature": {
+            "name": "__inference_reduce_counts_29",
+            "inputArg": [
+              {
+                "name": "s",
+                "type": "DT_INT32"
+              },
+              {
+                "name": "example",
+                "type": "DT_STRING"
+              }
+            ],
+            "outputArg": [
+              {
+                "name": "identity",
+                "type": "DT_INT32"
+              }
+            ]
+          },
+          "nodeDef": [
+            {
+              "name": "ParseExample/Const",
+              "op": "Const",
+              "attr": {
+                "dtype": {
+                  "type": "DT_INT64"
+                },
+                "value": {
+                  "tensor": {
+                    "dtype": "DT_INT64",
+                    "tensorShape": {
+                      "dim": [
+                        {}
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "ParseExample/ParseExampleV2/names",
+              "op": "Const",
+              "attr": {
+                "dtype": {
+                  "type": "DT_STRING"
+                },
+                "value": {
+                  "tensor": {
+                    "dtype": "DT_STRING",
+                    "tensorShape": {
+                      "dim": [
+                        {}
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "ParseExample/ParseExampleV2/sparse_keys",
+              "op": "Const",
+              "attr": {
+                "dtype": {
+                  "type": "DT_STRING"
+                },
+                "value": {
+                  "tensor": {
+                    "dtype": "DT_STRING",
+                    "tensorShape": {
+                      "dim": [
+                        {}
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "ParseExample/ParseExampleV2/dense_keys",
+              "op": "Const",
+              "attr": {
+                "dtype": {
+                  "type": "DT_STRING"
+                },
+                "value": {
+                  "tensor": {
+                    "dtype": "DT_STRING",
+                    "tensorShape": {
+                      "dim": [
+                        {
+                          "size": "1"
+                        }
+                      ]
+                    },
+                    "stringVal": [
+                      // features.count
+                      "ZmVhdHVyZXMuY291bnQ="
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "name": "ParseExample/ParseExampleV2/ragged_keys",
+              "op": "Const",
+              "attr": {
+                "dtype": {
+                  "type": "DT_STRING"
+                },
+                "value": {
+                  "tensor": {
+                    "dtype": "DT_STRING",
+                    "tensorShape": {
+                      "dim": [
+                        {}
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "ParseExample/ParseExampleV2",
+              "op": "ParseExampleV2",
+              "input": [
+                "example",
+                "ParseExample/ParseExampleV2/names:output:0",
+                "ParseExample/ParseExampleV2/sparse_keys:output:0",
+                "ParseExample/ParseExampleV2/dense_keys:output:0",
+                "ParseExample/ParseExampleV2/ragged_keys:output:0",
+                "ParseExample/Const:output:0"
+              ],
+              "attr": {
+                "ragged_value_types": {
+                  "list": {}
+                },
+                "dense_shapes": {
+                  "list": {
+                    "shape": [
+                      {}
+                    ]
+                  }
+                },
+                "sparse_types": {
+                  "list": {}
+                },
+                "num_sparse": {
+                  "i": "0"
+                },
+                "ragged_split_types": {
+                  "list": {}
+                },
+                "Tdense": {
+                  "list": {
+                    "type": [
+                      "DT_INT64"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "name": "Cast",
+              "op": "Cast",
+              "input": [
+                "ParseExample/ParseExampleV2:dense_values:0"
+              ],
+              "attr": {
+                "Truncate": {
+                  "b": false
+                },
+                "DstT": {
+                  "type": "DT_INT32"
+                },
+                "SrcT": {
+                  "type": "DT_INT64"
+                }
+              }
+            },
+            {
+              "name": "add",
+              "op": "AddV2",
+              "input": [
+                "s",
+                "Cast:y:0"
+              ],
+              "attr": {
+                "T": {
+                  "type": "DT_INT32"
+                }
+              }
+            },
+            {
+              "name": "Identity",
+              "op": "Identity",
+              "input": [
+                "add:z:0"
+              ],
+              "attr": {
+                "T": {
+                  "type": "DT_INT32"
+                }
+              }
+            }
+          ],
+          "ret": {
+            "identity": "Identity:output:0"
+          },
+          "attr": {
+            "_construction_context": {
+              "s": "a0VhZ2VyUnVudGltZQ=="
+            },
+            "_tf_data_function": {
+              "b": true
+            }
+          },
+          "argAttr": {
+            "1": {
+              "attr": {
+                "_user_specified_name": {
+                  "s": "ZXhhbXBsZQ=="
+                },
+                "_output_shapes": {
+                  "list": {
+                    "shape": [
+                      {}
+                    ]
+                  }
+                }
+              }
+            },
+            "0": {
+              "attr": {
+                "_user_specified_name": {
+                  "s": "cw=="
+                },
+                "_output_shapes": {
+                  "list": {
+                    "shape": [
+                      {}
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "signature": {
+            "name": "__inference_reduce_reduce_counts_32",
+            "inputArg": [
+              {
+                "name": "args_0",
+                "type": "DT_INT32"
+              },
+              {
+                "name": "args_1",
+                "type": "DT_STRING"
+              }
+            ],
+            "outputArg": [
+              {
+                "name": "identity",
+                "type": "DT_INT32"
+              }
+            ]
+          },
+          "nodeDef": [
+            {
+              "name": "PartitionedCall",
+              "op": "PartitionedCall",
+              "input": [
+                "args_0",
+                "args_1"
+              ],
+              "attr": {
+                "_read_only_resource_inputs": {
+                  "list": {}
+                },
+                "config": {
+                  "s": ""
+                },
+                "executor_type": {
+                  "s": ""
+                },
+                "_collective_manager_ids": {
+                  "list": {}
+                },
+                "f": {
+                  "func": {
+                    "name": "__inference_reduce_counts_29"
+                  }
+                },
+                "config_proto": {
+                  "s": "CgcKA0NQVRABCgcKA0dQVRAAMgJKADgBggEA"
+                },
+                "Tout": {
+                  "list": {
+                    "type": [
+                      "DT_INT32"
+                    ]
+                  }
+                },
+                "Tin": {
+                  "list": {
+                    "type": [
+                      "DT_INT32",
+                      "DT_STRING"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "name": "Identity",
+              "op": "Identity",
+              "input": [
+                "PartitionedCall:output:0"
+              ],
+              "attr": {
+                "T": {
+                  "type": "DT_INT32"
+                }
+              }
+            }
+          ],
+          "ret": {
+            "identity": "Identity:output:0"
+          },
+          "attr": {
+            "_construction_context": {
+              "s": "a0VhZ2VyUnVudGltZQ=="
+            },
+            "_tf_data_function": {
+              "b": true
+            }
+          },
+          "argAttr": {
+            "1": {
+              "attr": {
+                "_user_specified_name": {
+                  "s": "YXJnc18x"
+                },
+                "_output_shapes": {
+                  "list": {
+                    "shape": [
+                      {}
+                    ]
+                  }
+                }
+              }
+            },
+            "0": {
+              "attr": {
+                "_user_specified_name": {
+                  "s": "YXJnc18w"
+                },
+                "_output_shapes": {
+                  "list": {
+                    "shape": [
+                      {}
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "versions": {
+      "producer": 1575,
+      "minConsumer": 12
+    }
+  },
+  "version": 1,
+  "serverGraphPrepareBytes": {
+    "@type": "type.googleapis.com/tensorflow.GraphDef",
+    "node": [
+      {
+        "name": "server_state_input_filepath",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "server_prepare_output_filepath",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "server_intermediate_state_output_filepath",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "zeros",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_INT32",
+              "tensorShape": {},
+              "intVal": [
+                0
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "server",
+        "op": "VarHandleOp",
+        "attr": {
+          "_class": {
+            "list": {
+              "s": [
+                "bG9jOkBzZXJ2ZXI="
+              ]
+            }
+          },
+          "container": {
+            "s": ""
+          },
+          "shape": {
+            "shape": {}
+          },
+          "shared_name": {
+            "s": "c2VydmVy"
+          },
+          "allowed_devices": {
+            "list": {}
+          },
+          "dtype": {
+            "type": "DT_INT32"
+          }
+        }
+      },
+      {
+        "name": "server/IsInitialized/VarIsInitializedOp",
+        "op": "VarIsInitializedOp",
+        "input": [
+          "server"
+        ]
+      },
+      {
+        "name": "server/Assign",
+        "op": "AssignVariableOp",
+        "input": [
+          "server",
+          "zeros"
+        ],
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          },
+          "validate_shape": {
+            "b": false
+          }
+        }
+      },
+      {
+        "name": "server/Read/ReadVariableOp",
+        "op": "ReadVariableOp",
+        "input": [
+          "server"
+        ],
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          }
+        }
+      },
+      {
+        "name": "restore/tensor_names",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {
+                "dim": [
+                  {
+                    "size": "1"
+                  }
+                ]
+              },
+              "stringVal": [
+                "c2VydmVy"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "restore/shape_and_slices",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {
+                "dim": [
+                  {
+                    "size": "1"
+                  }
+                ]
+              },
+              "stringVal": [
+                ""
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "restore",
+        "op": "RestoreV2",
+        "input": [
+          "server_state_input_filepath",
+          "restore/tensor_names",
+          "restore/shape_and_slices"
+        ],
+        "attr": {
+          "dtypes": {
+            "list": {
+              "type": [
+                "DT_INT32"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "server_prepare/_inputs/Const",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {},
+              "stringVal": [
+                "XnJlc3RvcmU="
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "server_prepare/session_token_tensor",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "server_prepare/arg",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "server_prepare/Identity",
+        "op": "Identity",
+        "input": [
+          "restore"
+        ],
+        "attr": {
+          "T": {
+            "type": "DT_INT32"
+          }
+        }
+      },
+      {
+        "name": "save_intermediate_state_values_tensors/tensor_names",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {
+                "dim": [
+                  {
+                    "size": "1"
+                  }
+                ]
+              },
+              "stringVal": [
+                "aW50ZXJtZWRpYXRlX3N0YXRlLzA="
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "save_intermediate_state_values_tensors/shapes_and_slices",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {
+                "dim": [
+                  {
+                    "size": "1"
+                  }
+                ]
+              },
+              "stringVal": [
+                ""
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "save_intermediate_state_values_tensors",
+        "op": "SaveSlices",
+        "input": [
+          "server_intermediate_state_output_filepath",
+          "save_intermediate_state_values_tensors/tensor_names",
+          "save_intermediate_state_values_tensors/shapes_and_slices",
+          "server_prepare/Identity"
+        ],
+        "attr": {
+          "T": {
+            "list": {
+              "type": [
+                "DT_INT32"
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "versions": {
+      "producer": 1575
+    }
+  },
+  "serverGraphResultBytes": {
+    "@type": "type.googleapis.com/tensorflow.GraphDef",
+    "node": [
+      {
+        "name": "server_intermediate_state_input_filepath",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "aggregate_result_input_filepath",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "server_state_output_filepath",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "intermediate_state/zeros",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_INT32",
+              "tensorShape": {},
+              "intVal": [
+                0
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "intermediate_state/0",
+        "op": "VarHandleOp",
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          },
+          "container": {
+            "s": ""
+          },
+          "shape": {
+            "shape": {}
+          },
+          "shared_name": {
+            "s": "aW50ZXJtZWRpYXRlX3N0YXRlLzA="
+          },
+          "allowed_devices": {
+            "list": {}
+          },
+          "_class": {
+            "list": {
+              "s": [
+                "bG9jOkBpbnRlcm1lZGlhdGVfc3RhdGUvMA=="
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "intermediate_state/0/IsInitialized/VarIsInitializedOp",
+        "op": "VarIsInitializedOp",
+        "input": [
+          "intermediate_state/0"
+        ]
+      },
+      {
+        "name": "intermediate_state/0/Assign",
+        "op": "AssignVariableOp",
+        "input": [
+          "intermediate_state/0",
+          "intermediate_state/zeros"
+        ],
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          },
+          "validate_shape": {
+            "b": false
+          }
+        }
+      },
+      {
+        "name": "intermediate_state/0/Read/ReadVariableOp",
+        "op": "ReadVariableOp",
+        "input": [
+          "intermediate_state/0"
+        ],
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          }
+        }
+      },
+      {
+        "name": "restore/tensor_names",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {
+                "dim": [
+                  {
+                    "size": "1"
+                  }
+                ]
+              },
+              "stringVal": [
+                "aW50ZXJtZWRpYXRlX3N0YXRlLzA="
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "restore/shape_and_slices",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {
+                "dim": [
+                  {
+                    "size": "1"
+                  }
+                ]
+              },
+              "stringVal": [
+                ""
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "restore",
+        "op": "RestoreV2",
+        "input": [
+          "server_intermediate_state_input_filepath",
+          "restore/tensor_names",
+          "restore/shape_and_slices"
+        ],
+        "attr": {
+          "dtypes": {
+            "list": {
+              "type": [
+                "DT_INT32"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "intermediate_update/0/zeros",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_INT32",
+              "tensorShape": {},
+              "intVal": [
+                0
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "intermediate_update/0/0",
+        "op": "VarHandleOp",
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          },
+          "container": {
+            "s": ""
+          },
+          "shape": {
+            "shape": {}
+          },
+          "shared_name": {
+            "s": "aW50ZXJtZWRpYXRlX3VwZGF0ZS8wLzA="
+          },
+          "allowed_devices": {
+            "list": {}
+          },
+          "_class": {
+            "list": {
+              "s": [
+                "bG9jOkBpbnRlcm1lZGlhdGVfdXBkYXRlLzAvMA=="
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "intermediate_update/0/0/IsInitialized/VarIsInitializedOp",
+        "op": "VarIsInitializedOp",
+        "input": [
+          "intermediate_update/0/0"
+        ]
+      },
+      {
+        "name": "intermediate_update/0/0/Assign",
+        "op": "AssignVariableOp",
+        "input": [
+          "intermediate_update/0/0",
+          "intermediate_update/0/zeros"
+        ],
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          },
+          "validate_shape": {
+            "b": false
+          }
+        }
+      },
+      {
+        "name": "intermediate_update/0/0/Read/ReadVariableOp",
+        "op": "ReadVariableOp",
+        "input": [
+          "intermediate_update/0/0"
+        ],
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          }
+        }
+      },
+      {
+        "name": "intermediate_update/0/zeros_1",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_INT32",
+              "tensorShape": {},
+              "intVal": [
+                0
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "intermediate_update/0/1",
+        "op": "VarHandleOp",
+        "attr": {
+          "_class": {
+            "list": {
+              "s": [
+                "bG9jOkBpbnRlcm1lZGlhdGVfdXBkYXRlLzAvMQ=="
+              ]
+            }
+          },
+          "container": {
+            "s": ""
+          },
+          "shape": {
+            "shape": {}
+          },
+          "shared_name": {
+            "s": "aW50ZXJtZWRpYXRlX3VwZGF0ZS8wLzE="
+          },
+          "allowed_devices": {
+            "list": {}
+          },
+          "dtype": {
+            "type": "DT_INT32"
+          }
+        }
+      },
+      {
+        "name": "intermediate_update/0/1/IsInitialized/VarIsInitializedOp",
+        "op": "VarIsInitializedOp",
+        "input": [
+          "intermediate_update/0/1"
+        ]
+      },
+      {
+        "name": "intermediate_update/0/1/Assign",
+        "op": "AssignVariableOp",
+        "input": [
+          "intermediate_update/0/1",
+          "intermediate_update/0/zeros_1"
+        ],
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          },
+          "validate_shape": {
+            "b": false
+          }
+        }
+      },
+      {
+        "name": "intermediate_update/0/1/Read/ReadVariableOp",
+        "op": "ReadVariableOp",
+        "input": [
+          "intermediate_update/0/1"
+        ],
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          }
+        }
+      },
+      {
+        "name": "restore_1/tensor_names",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {
+                "dim": [
+                  {
+                    "size": "1"
+                  }
+                ]
+              },
+              "stringVal": [
+                "aW50ZXJtZWRpYXRlX3VwZGF0ZS8wLzA="
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "restore_1/shape_and_slices",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {
+                "dim": [
+                  {
+                    "size": "1"
+                  }
+                ]
+              },
+              "stringVal": [
+                ""
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "restore_1",
+        "op": "RestoreV2",
+        "input": [
+          "aggregate_result_input_filepath",
+          "restore_1/tensor_names",
+          "restore_1/shape_and_slices"
+        ],
+        "attr": {
+          "dtypes": {
+            "list": {
+              "type": [
+                "DT_INT32"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "restore_2/tensor_names",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {
+                "dim": [
+                  {
+                    "size": "1"
+                  }
+                ]
+              },
+              "stringVal": [
+                "aW50ZXJtZWRpYXRlX3VwZGF0ZS8wLzE="
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "restore_2/shape_and_slices",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {
+                "dim": [
+                  {
+                    "size": "1"
+                  }
+                ]
+              },
+              "stringVal": [
+                ""
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "restore_2",
+        "op": "RestoreV2",
+        "input": [
+          "aggregate_result_input_filepath",
+          "restore_2/tensor_names",
+          "restore_2/shape_and_slices"
+        ],
+        "attr": {
+          "dtypes": {
+            "list": {
+              "type": [
+                "DT_INT32"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "server_result/_inputs/Const",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {},
+              "stringVal": [
+                "XnJlc3RvcmU="
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "server_result/_inputs/Const_1",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {},
+              "stringVal": [
+                "XnJlc3RvcmVfMQ=="
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "server_result/_inputs/Const_2",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {},
+              "stringVal": [
+                "XnJlc3RvcmVfMg=="
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "server_result/arg_None_None",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "server_result/arg_None_None_1",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "server_result/arg_None_None_2",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "server_result/session_token_tensor",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "server_result/subcomputation/arg_x",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "server_result/subcomputation/arg_y",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_INT32"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "server_result/subcomputation/session_token_tensor",
+        "op": "Placeholder",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "shape": {
+            "shape": {}
+          }
+        }
+      },
+      {
+        "name": "server_result/subcomputation/add",
+        "op": "AddV2",
+        "input": [
+          "restore",
+          "restore_1"
+        ],
+        "attr": {
+          "T": {
+            "type": "DT_INT32"
+          }
+        }
+      },
+      {
+        "name": "server_result/Identity_3",
+        "op": "Identity",
+        "input": [
+          "restore_2"
+        ],
+        "attr": {
+          "T": {
+            "type": "DT_INT32"
+          }
+        }
+      },
+      {
+        "name": "server_result/Identity_2",
+        "op": "Identity",
+        "input": [
+          "server_result/subcomputation/add"
+        ],
+        "attr": {
+          "T": {
+            "type": "DT_INT32"
+          }
+        }
+      },
+      {
+        "name": "server/0",
+        "op": "Identity",
+        "input": [
+          "server_result/Identity_3"
+        ],
+        "attr": {
+          "T": {
+            "type": "DT_INT32"
+          }
+        }
+      },
+      {
+        "name": "save_server_state_tensors/tensor_names",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {
+                "dim": [
+                  {
+                    "size": "2"
+                  }
+                ]
+              },
+              "stringVal": [
+                "c2VydmVy",
+                "bWV0cmljcy8w"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "save_server_state_tensors/shapes_and_slices",
+        "op": "Const",
+        "attr": {
+          "dtype": {
+            "type": "DT_STRING"
+          },
+          "value": {
+            "tensor": {
+              "dtype": "DT_STRING",
+              "tensorShape": {
+                "dim": [
+                  {
+                    "size": "2"
+                  }
+                ]
+              },
+              "stringVal": [
+                "",
+                ""
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "save_server_state_tensors",
+        "op": "SaveSlices",
+        "input": [
+          "server_state_output_filepath",
+          "save_server_state_tensors/tensor_names",
+          "save_server_state_tensors/shapes_and_slices",
+          "server_result/Identity_2",
+          "server/0"
+        ],
+        "attr": {
+          "T": {
+            "list": {
+              "type": [
+                "DT_INT32",
+                "DT_INT32"
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "versions": {
+      "producer": 1575
+    }
+  }
+}
