@@ -11,31 +11,31 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 class AggregationActivityTest {
-    @Test
-    fun testAggregate() = runTest {
-        val ctx = AggregationEngineContext()
-        val activity = AggregationActivityImpl(ctx)
-        val task = AggregationTask(
-            plan = ArtifactReference.inplaceText("""{"agg": "sum"}"""),
-            sourceCheckpoints = ArtifactGroupReference(
-                dir = "/sources",
-                refs = listOf(
-                    ArtifactReference.inplaceText("1"),
-                    ArtifactReference.inplaceText("2"),
-                    ArtifactReference.inplaceText("3"),
-                )
-            ),
-            targetCheckpoint = ArtifactReference(
-                "/target",
-            ),
-            engine = ComputationEngine(
-                type = ComputationEngineType.JSON,
-                version = "1.0",
-            ),
-            storage = ArtifactStorageType.InPlace
+  @Test
+  fun testAggregate() = runTest {
+    val ctx = AggregationEngineContext()
+    val activity = AggregationActivityImpl(ctx)
+    val task = AggregationTask(
+      plan = ArtifactReference.inplaceText("""{"agg": "sum"}"""),
+      sourceCheckpoints = ArtifactGroupReference(
+        dir = "/sources",
+        refs = listOf(
+          ArtifactReference.inplaceText("1"),
+          ArtifactReference.inplaceText("2"),
+          ArtifactReference.inplaceText("3"),
         )
+      ),
+      targetCheckpoint = ArtifactReference(
+        "/target",
+      ),
+      engine = ComputationEngine(
+        type = ComputationEngineType.JSON,
+        version = "1.0",
+      ),
+      storage = ArtifactStorageType.InPlace
+    )
 
-        val result = activity.aggregate(task)
-        assertEquals(result.targetCheckpoint.inplaceContent, "6")
-    }
+    val result = activity.aggregate(task)
+    assertEquals(result.targetCheckpoint.inplaceContent, "6")
+  }
 }

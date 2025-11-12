@@ -11,139 +11,139 @@ import org.jetbrains.ifed.driver.api.*
 import java.time.Duration
 
 class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
-    companion object {
-        private val log = Workflow.getLogger(FederatedIterationWorkflowImpl::class.java)
+  companion object {
+    private val log = Workflow.getLogger(FederatedIterationWorkflowImpl::class.java)
+  }
+
+  private val assignmentQueue = Workflow.newWorkflowQueue<AssignedAgent>(Int.MAX_VALUE)
+  private val submissionQueue = Workflow.newWorkflowQueue<AgentSubmission>(Int.MAX_VALUE)
+  private lateinit var iteration: FederatedIteration
+
+  override fun execute(iteration: FederatedIteration): FederatedIterationResult {
+    log.debug("Executing federated iteration workflow: {}", iteration)
+    this.iteration = validate(iteration)
+    setupSearchAttributes(iteration)
+    val submissions = mutableMapOf<String, AgentSubmission>()
+    while (submissions.size < iteration.population.cardinality.min) {
+      val assignmentLimit = iteration.population.cardinality.max - submissions.size
+      val assignments = collectAssignments(assignmentLimit, iteration.computation.startToAssignTimeout)
+      val submissionLimit = iteration.population.cardinality.min - submissions.size
+      if (assignments.size < submissionLimit) {
+        val actual = submissions.size + assignments.size
+        val expected = iteration.population.cardinality.min
+        val msg = "Not enough agents available for assignment. Expected: $expected, actual: $actual"
+        throw nonRetryable(RuntimeException(msg))
+      }
+
+      submissions += collectSubmissions(assignments, submissionLimit, iteration.computation.assignToSubmitTimeout)
+      log.debug("Submissions collected in total: ${submissions.size}")
+      // todo: impl continue-as-new in order to support big populations
+      // todo: make a state with signal queues, save/restore state
     }
 
-    private val assignmentQueue = Workflow.newWorkflowQueue<AssignedAgent>(Int.MAX_VALUE)
-    private val submissionQueue = Workflow.newWorkflowQueue<AgentSubmission>(Int.MAX_VALUE)
-    private lateinit var iteration: FederatedIteration
+    val aggregator = Workflow.newActivityStub(
+      AggregationActivity::class.java,
+      ActivityOptions.newBuilder()
+        .setStartToCloseTimeout(iteration.computation.aggregateTimeout)
+        .build()
+    )
 
-    override fun execute(iteration: FederatedIteration): FederatedIterationResult {
-        log.debug("Executing federated iteration workflow: {}", iteration)
-        this.iteration = validate(iteration)
-        setupSearchAttributes(iteration)
-        val submissions = mutableMapOf<String, AgentSubmission>()
-        while (submissions.size < iteration.population.cardinality.min) {
-            val assignmentLimit = iteration.population.cardinality.max - submissions.size
-            val assignments = collectAssignments(assignmentLimit, iteration.computation.startToAssignTimeout)
-            val submissionLimit = iteration.population.cardinality.min - submissions.size
-            if (assignments.size < submissionLimit) {
-                val actual = submissions.size + assignments.size
-                val expected = iteration.population.cardinality.min
-                val msg = "Not enough agents available for assignment. Expected: $expected, actual: $actual"
-                throw nonRetryable(RuntimeException(msg))
-            }
+    val iterationId = Workflow.getInfo().workflowId
+    log.debug("Starting aggregation of ${submissions.size} submissions for iteration $iterationId")
+    val aggregationResult = aggregator.aggregate(
+      AggregationTask(
+        federatedTaskId = iteration.taskId,
+        federatedIterationNumber = iteration.iterationNumber,
+        plan = iteration.computation.plan,
+        sourceCheckpoints = ArtifactGroupReference(
+          dir = iteration.computation.workDir,
+          refs = submissions.map { it.value.checkpoint }
+        ),
+        targetCheckpoint = iteration.computation.targetCheckpoint,
+        engine = iteration.computation.engine,
+        storage = iteration.storage,
+      )
+    )
 
-            submissions += collectSubmissions(assignments, submissionLimit, iteration.computation.assignToSubmitTimeout)
-            log.debug("Submissions collected in total: ${submissions.size}")
-            // todo: impl continue-as-new in order to support big populations
-            // todo: make a state with signal queues, save/restore state
-        }
+    val absRef = iteration.storage.resolve(iteration.computation.targetCheckpoint)
+    log.debug("Aggregation finished, result: $absRef")
+    return FederatedIterationResult(
+      targetCheckpoint = aggregationResult.targetCheckpoint,
+    )
+  }
 
-        val aggregator = Workflow.newActivityStub(
-            AggregationActivity::class.java,
-            ActivityOptions.newBuilder()
-                .setStartToCloseTimeout(iteration.computation.aggregateTimeout)
-                .build()
-        )
+  override fun assignAgent(agent: AssignedAgent) {
+    assignmentQueue.put(agent)
+  }
 
-        val iterationId = Workflow.getInfo().workflowId
-        log.debug("Starting aggregation of ${submissions.size} submissions for iteration $iterationId")
-        val aggregationResult = aggregator.aggregate(
-            AggregationTask(
-                federatedTaskId = iteration.taskId,
-                federatedIterationNumber = iteration.iterationNumber,
-                plan = iteration.computation.plan,
-                sourceCheckpoints = ArtifactGroupReference(
-                    dir = iteration.computation.workDir,
-                    refs = submissions.map { it.value.checkpoint }
-                ),
-                targetCheckpoint = iteration.computation.targetCheckpoint,
-                engine = iteration.computation.engine,
-                storage = iteration.storage,
-            )
-        )
+  override fun submitAgent(submission: AgentSubmission) {
+    submissionQueue.put(submission)
+  }
 
-        val absRef = iteration.storage.resolve(iteration.computation.targetCheckpoint)
-        log.debug("Aggregation finished, result: $absRef")
-        return FederatedIterationResult(
-            targetCheckpoint = aggregationResult.targetCheckpoint,
-        )
+  override fun describe() = iteration
+
+  private fun validate(iteration: FederatedIteration) = iteration.population.cardinality.let {
+    try {
+      require(it.min > 0) { "Population cardinality must be greater than 0" }
+      require(it.max >= it.min) { "Population cardinality range must be valid" }
+    } catch (e: Exception) {
+      throw nonRetryable(e)
     }
 
-    override fun assignAgent(agent: AssignedAgent) {
-        assignmentQueue.put(agent)
+    iteration
+  }
+
+  private fun collectAssignments(limit: Int, timeout: Duration): Set<String> {
+    setAssignable(true)
+    val assignments = mutableSetOf<String>()
+    while (assignments.size < limit) {
+      val assignment = assignmentQueue.poll(timeout)
+      if (assignment == null) {
+        log.warn("Not all assignments received in time: $timeout. Expected: $limit, actual: ${assignments.size}")
+        break
+      }
+
+      assignments.add(assignment.agentId)
     }
 
-    override fun submitAgent(submission: AgentSubmission) {
-        submissionQueue.put(submission)
+    log.debug("Assignments collected on step: ${assignments.size}")
+    setAssignable(false)
+    return assignments
+  }
+
+  private fun collectSubmissions(
+    assignments: Set<String>,
+    limit: Int,
+    timeout: Duration
+  ): Map<String, AgentSubmission> {
+    val submissions = mutableMapOf<String, AgentSubmission>()
+    while (submissions.size < limit) {
+      val submission = submissionQueue.poll(timeout)
+      if (submission == null) {
+        log.warn("Not all submissions received in time: $timeout. Expected: $limit, actual: ${submissions.size}")
+        break
+      }
+
+      if (submission.agentId !in assignments) {
+        log.debug("Unexpected or expired agent tried to submit")
+        continue
+      }
+
+      submissions[submission.agentId] = submission
     }
 
-    override fun describe() = iteration
+    return submissions
+  }
 
-    private fun validate(iteration: FederatedIteration) = iteration.population.cardinality.let {
-        try {
-            require(it.min > 0) { "Population cardinality must be greater than 0" }
-            require(it.max >= it.min) { "Population cardinality range must be valid" }
-        } catch (e: Exception) {
-            throw nonRetryable(e)
-        }
+  private fun setAssignable(value: Boolean) {
+    val assignable = SearchAttributeUpdate.valueSet(SearchAttrs.ASSIGNABLE, value)
+    Workflow.upsertTypedSearchAttributes(assignable)
+    log.debug("Set ${SearchAttrs.ASSIGNABLE.name} to '$value'")
+  }
 
-        iteration
-    }
-
-    private fun collectAssignments(limit: Int, timeout: Duration): Set<String> {
-        setAssignable(true)
-        val assignments = mutableSetOf<String>()
-        while (assignments.size < limit) {
-            val assignment = assignmentQueue.poll(timeout)
-            if (assignment == null) {
-                log.warn("Not all assignments received in time: $timeout. Expected: $limit, actual: ${assignments.size}")
-                break
-            }
-
-            assignments.add(assignment.agentId)
-        }
-
-        log.debug("Assignments collected on step: ${assignments.size}")
-        setAssignable(false)
-        return assignments
-    }
-
-    private fun collectSubmissions(
-        assignments: Set<String>,
-        limit: Int,
-        timeout: Duration
-    ): Map<String, AgentSubmission> {
-        val submissions = mutableMapOf<String, AgentSubmission>()
-        while (submissions.size < limit) {
-            val submission = submissionQueue.poll(timeout)
-            if (submission == null) {
-                log.warn("Not all submissions received in time: $timeout. Expected: $limit, actual: ${submissions.size}")
-                break
-            }
-
-            if (submission.agentId !in assignments) {
-                log.debug("Unexpected or expired agent tried to submit")
-                continue
-            }
-
-            submissions[submission.agentId] = submission
-        }
-
-        return submissions
-    }
-
-    private fun setAssignable(value: Boolean) {
-        val assignable = SearchAttributeUpdate.valueSet(SearchAttrs.ASSIGNABLE, value)
-        Workflow.upsertTypedSearchAttributes(assignable)
-        log.debug("Set ${SearchAttrs.ASSIGNABLE.name} to '$value'")
-    }
-
-    private fun setupSearchAttributes(iteration: FederatedIteration) {
-        val population = SearchAttributeUpdate.valueSet(SearchAttrs.POPULATION, iteration.population.name)
-        Workflow.upsertTypedSearchAttributes(population)
-        log.debug("Search attributes have been set up")
-    }
+  private fun setupSearchAttributes(iteration: FederatedIteration) {
+    val population = SearchAttributeUpdate.valueSet(SearchAttrs.POPULATION, iteration.population.name)
+    Workflow.upsertTypedSearchAttributes(population)
+    log.debug("Search attributes have been set up")
+  }
 }

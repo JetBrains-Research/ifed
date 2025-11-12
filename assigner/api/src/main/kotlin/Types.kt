@@ -6,35 +6,35 @@ import org.jetbrains.ifed.driver.api.Computation
 import java.time.Duration
 
 data class AgentSessionContext(
-    val eligibleTasks: List<AgentTask> = emptyList(),
-    val startToAssignTimeout: Duration = Duration.ofMinutes(1),
-    val assignToSubmitTimeout: Duration = Duration.ofMinutes(1),
+  val eligibleTasks: List<AgentTask> = emptyList(),
+  val startToAssignTimeout: Duration = Duration.ofMinutes(1),
+  val assignToSubmitTimeout: Duration = Duration.ofMinutes(1),
 )
 
 data class AgentAssignment(
-    val taskIds: List<String> = emptyList(),
+  val taskIds: List<String> = emptyList(),
 )
 
 data class AgentSessionTaskSelector(
-    val taskIds: List<String> = emptyList(),
+  val taskIds: List<String> = emptyList(),
 )
 
 data class AgentTask(
-    val taskId: String = "",
-    val iterationId: String = "",
-    val computation: Computation = Computation(),
-    val storage: ArtifactStorageType = ArtifactStorageType.InPlace,
+  val taskId: String = "",
+  val iterationId: String = "",
+  val computation: Computation = Computation(),
+  val storage: ArtifactStorageType = ArtifactStorageType.InPlace,
 )
 
 data class AgentTasks(
-    val tasks: List<AgentTask> = emptyList(),
+  val tasks: List<AgentTask> = emptyList(),
 )
 
 data class TaskSubmission(
-    val taskId: String = "",
-    val targetCheckpoint: ArtifactReference = ArtifactReference(),
+  val taskId: String = "",
+  val targetCheckpoint: ArtifactReference = ArtifactReference(),
 )
 
 data class AgentSessionResult(
-    val submissions: List<TaskSubmission> = emptyList(),
+  val submissions: List<TaskSubmission> = emptyList(),
 )

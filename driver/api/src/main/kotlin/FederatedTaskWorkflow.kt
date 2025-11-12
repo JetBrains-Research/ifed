@@ -5,6 +5,6 @@ import io.temporal.workflow.WorkflowMethod
 
 @WorkflowInterface
 interface FederatedTaskWorkflow {
-    @WorkflowMethod
-    fun execute(task: FederatedTask): FederatedTaskResult
+  @WorkflowMethod
+  fun execute(task: FederatedTask): FederatedTaskResult
 }

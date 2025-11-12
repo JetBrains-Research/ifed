@@ -8,8 +8,8 @@ import kotlinx.coroutines.channels.produce
 
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
 fun <A, B> ReceiveChannel<A>.map(transform: suspend (A) -> B): ReceiveChannel<B> =
-    GlobalScope.produce {
-        for (msg in this@map) {
-            send(transform(msg))
-        }
+  GlobalScope.produce {
+    for (msg in this@map) {
+      send(transform(msg))
     }
+  }

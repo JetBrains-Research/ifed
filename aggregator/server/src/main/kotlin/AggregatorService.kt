@@ -8,17 +8,17 @@ import org.jetbrains.ifed.common.worker.WorkerService
 import org.slf4j.LoggerFactory
 
 class AggregatorService(private val ctx: AggregatorContext) : WorkerService(
-    serviceName = "Aggregator",
-    port = ctx.port,
-    temporalEndpoint = ctx.temporalEndpoint,
-    taskQueue = Constants.AGGREGATION_TASK_QUEUE,
-    log = LoggerFactory.getLogger(AggregatorService::class.java)
+  serviceName = "Aggregator",
+  port = ctx.port,
+  temporalEndpoint = ctx.temporalEndpoint,
+  taskQueue = Constants.AGGREGATION_TASK_QUEUE,
+  log = LoggerFactory.getLogger(AggregatorService::class.java)
 ) {
-    override fun Application.httpRoutes() {}
+  override fun Application.httpRoutes() {}
 
-    override fun temporalJobs(worker: Worker) {
-        worker.registerActivitiesImplementations(
-            AggregationActivityImpl(ctx.engine)
-        )
-    }
+  override fun temporalJobs(worker: Worker) {
+    worker.registerActivitiesImplementations(
+      AggregationActivityImpl(ctx.engine)
+    )
+  }
 }

@@ -13,6 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     socat && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /workspace/agent/hive/build/libs/*-all.jar /app/app.jar
+COPY agent/hive/populations /populations
 ENV AGENT_PATH="./agent"
 ENV AGENT_VERSION="0.0.14"
 ENV SERVER_ENDPOINT=http://localhost:9000

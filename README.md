@@ -70,11 +70,12 @@ This is a platform for federated computations.
 
 ### Testing
 
-Run docker compose:
-
-   ```bash
-   docker-compose up
-   ```
+1. Run `Infrastructure` for external infrastructure services setup
+2. Run `AgentHive` – it will spawn 2 agents with [local configuration](agent/hive/populations)
+   and will constantly try to connect to Assigner
+3. Run `Assigner` if you want to test task assigning logic (requires: p. 1)
+4. Run `Aggregator` if you want to test aggregation logic (requires: p. 1)
+5. Run `Driver` if you want to test driver logic (requires: p. 1)
 
 ## Tools
 
@@ -91,15 +92,16 @@ Encodes/decodes TFF-formatted checkpoints to/from JSON.
 ### Agent Tools
 **Agent Hive**
 Provides an ability to run many local agents from many populations with many datasets
+For command-line:
 1. Build: ```./gradlew :agent:hive:shadowJar```
-2. Prepare: 
+2. Prepare:
     ```
     java -jar ./agent/hive/build/libs/agent-hive-shadowJar-1.0.0-all.jar prepare 0.0.14 agent-bin
     ```
 3. Start:
     ```
-    export POPULATION_BASE_DIR="/Users/yuraaka/work/ifed/pop1" 
-    export SERVER_ENDPOINT="http://localhost:1234" 
+    export POPULATION_BASE_DIR="/Users/yuraaka/work/ifed/pop1"
+    export SERVER_ENDPOINT="http://localhost:1234"
     java -jar ./agent/hive/build/libs/agent-hive-shadowJar-1.0.0-all.jar start agent-bin
     ```
 

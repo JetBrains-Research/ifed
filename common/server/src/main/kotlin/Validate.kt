@@ -6,29 +6,29 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 
 private suspend fun RoutingContext.validate(field: String, message: String, validator: () -> Boolean): Unit? {
-    if (!validator()) {
-        val text = "Request field '$field', validation failed: $message"
-        call.application.log.warn(text)
-        call.respondText(
-            text = text,
-            status = HttpStatusCode.BadRequest
-        )
-        return null
-    }
+  if (!validator()) {
+    val text = "Request field '$field', validation failed: $message"
+    call.application.log.warn(text)
+    call.respondText(
+      text = text,
+      status = HttpStatusCode.BadRequest
+    )
+    return null
+  }
 
-    return Unit
+  return Unit
 }
 
 suspend fun <T> RoutingContext.validateEq(field: String, lhs: T, rhs: T) =
-    validate(field, "'$lhs' == '$rhs'") { lhs == rhs }
+  validate(field, "'$lhs' == '$rhs'") { lhs == rhs }
 
 suspend fun <T : Comparable<T>> RoutingContext.validateGt(field: String, lhs: T, rhs: T) =
-    validate(field, "$lhs > $rhs") { lhs > rhs }
+  validate(field, "$lhs > $rhs") { lhs > rhs }
 
 suspend fun <T> RoutingContext.validateNe(field: String, lhs: T, rhs: T) =
-    validate(field, "'$lhs' != '$rhs'") { lhs != rhs }
+  validate(field, "'$lhs' != '$rhs'") { lhs != rhs }
 
 suspend fun RoutingContext.notFound(message: String) {
-    call.respond(HttpStatusCode.NotFound)
-    call.respondText(message)
+  call.respond(HttpStatusCode.NotFound)
+  call.respondText(message)
 }

@@ -8,8 +8,8 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 
 fun mockAggregationActivity() = mock<AggregationActivity>().also { mock ->
-    whenever(mock.aggregate(any())).thenAnswer { invocation ->
-        val task = invocation.getArgument<AggregationTask>(0)
-        AggregationResult(targetCheckpoint = task.targetCheckpoint)
-    }
+  whenever(mock.aggregate(any())).thenAnswer { invocation ->
+    val task = invocation.getArgument<AggregationTask>(0)
+    AggregationResult(targetCheckpoint = task.targetCheckpoint)
+  }
 }

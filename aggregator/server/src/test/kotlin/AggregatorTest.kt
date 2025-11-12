@@ -31,81 +31,81 @@ import java.time.Duration
 
 @WorkflowInterface
 interface RunActivity {
-    @WorkflowMethod
-    fun run(task: AggregationTask): AggregationResult
+  @WorkflowMethod
+  fun run(task: AggregationTask): AggregationResult
 }
 
 class RunActivityImpl : RunActivity {
-    private val activity = Workflow.newActivityStub(
-        AggregationActivity::class.java,
-        ActivityOptions.newBuilder()
-            .setTaskQueue(Constants.AGGREGATION_TASK_QUEUE)
-            .setStartToCloseTimeout(Duration.ofMinutes(1))
-            .build()
-    )
+  private val activity = Workflow.newActivityStub(
+    AggregationActivity::class.java,
+    ActivityOptions.newBuilder()
+      .setTaskQueue(Constants.AGGREGATION_TASK_QUEUE)
+      .setStartToCloseTimeout(Duration.ofMinutes(1))
+      .build()
+  )
 
-    override fun run(task: AggregationTask) = activity.aggregate(task)
+  override fun run(task: AggregationTask) = activity.aggregate(task)
 }
 
 @Testcontainers
 class AggregatorTest {
-    val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
+  val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
 
-    @Container
-    val temporal: TemporalServer = TemporalServer(rootDir)
+  @Container
+  val temporal: TemporalServer = TemporalServer(rootDir)
 
-    @Test
-    fun testHealthCheck() = runTest {
-        val ctx = AggregatorContext(temporalEndpoint = temporal.endpoint)
-        AggregatorService(ctx).use { server ->
-            server.start()
-            val port = server.port()
-            HttpClient(CIO).use { client ->
-                val response = client.get("http://localhost:$port/")
-                assertEquals(HttpStatusCode.OK, response.status)
-                assertEquals("Ok", response.bodyAsText())
-            }
-        }
+  @Test
+  fun testHealthCheck() = runTest {
+    val ctx = AggregatorContext(temporalEndpoint = temporal.endpoint)
+    AggregatorService(ctx).use { server ->
+      server.start()
+      val port = server.port()
+      HttpClient(CIO).use { client ->
+        val response = client.get("http://localhost:$port/")
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals("Ok", response.bodyAsText())
+      }
+    }
+  }
+
+  @Test
+  fun testAggregation() {
+    val workers = WorkerFactory.newInstance(temporal.client)
+    val worker = workers.newWorker("workflow-queue")
+    worker.registerWorkflowImplementationTypes(RunActivityImpl::class.java)
+    val workflow = temporal.client.newWorkflowStub(
+      RunActivity::class.java,
+      WorkflowOptions.newBuilder().setTaskQueue("workflow-queue").build()
+    )
+
+    val task = AggregationTask(
+      plan = ArtifactReference.inplaceText("""{"agg": "sum"}"""),
+      sourceCheckpoints = ArtifactGroupReference(
+        dir = "/sources",
+        refs = listOf(
+          ArtifactReference.inplaceText("1"),
+          ArtifactReference.inplaceText("2"),
+          ArtifactReference.inplaceText("3"),
+        )
+      ),
+      targetCheckpoint = ArtifactReference(
+        "/target",
+      ),
+      engine = ComputationEngine(
+        type = ComputationEngineType.JSON,
+        version = "1.0",
+      ),
+      storage = ArtifactStorageType.InPlace
+    )
+
+    workers.start()
+    AggregatorService(AggregatorContext(temporalEndpoint = temporal.endpoint)).use { server ->
+      server.start()
+      val result = workflow.run(task)
+      assertEquals("6", result.targetCheckpoint.inplaceContent)
     }
 
-    @Test
-    fun testAggregation() {
-        val workers = WorkerFactory.newInstance(temporal.client)
-        val worker = workers.newWorker("workflow-queue")
-        worker.registerWorkflowImplementationTypes(RunActivityImpl::class.java)
-        val workflow = temporal.client.newWorkflowStub(
-            RunActivity::class.java,
-            WorkflowOptions.newBuilder().setTaskQueue("workflow-queue").build()
-        )
-
-        val task = AggregationTask(
-            plan = ArtifactReference.inplaceText("""{"agg": "sum"}"""),
-            sourceCheckpoints = ArtifactGroupReference(
-                dir = "/sources",
-                refs = listOf(
-                    ArtifactReference.inplaceText("1"),
-                    ArtifactReference.inplaceText("2"),
-                    ArtifactReference.inplaceText("3"),
-                )
-            ),
-            targetCheckpoint = ArtifactReference(
-                "/target",
-            ),
-            engine = ComputationEngine(
-                type = ComputationEngineType.JSON,
-                version = "1.0",
-            ),
-            storage = ArtifactStorageType.InPlace
-        )
-
-        workers.start()
-        AggregatorService(AggregatorContext(temporalEndpoint = temporal.endpoint)).use { server ->
-            server.start()
-            val result = workflow.run(task)
-            assertEquals("6", result.targetCheckpoint.inplaceContent)
-        }
-
-        workers.shutdownNow()
-        workers.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)
-    }
+    workers.shutdownNow()
+    workers.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)
+  }
 }

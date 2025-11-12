@@ -8,18 +8,18 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 class InplaceStorageTest {
-    @Test
-    fun testRead() = runTest {
-        val store = createArtifactStorage(ArtifactStorageType.InPlace)
-        val content = store.read(ArtifactReference.inplaceText("hello"))
-        assertEquals("hello", content.decodeToString())
-    }
+  @Test
+  fun testRead() = runTest {
+    val store = createArtifactStorage(ArtifactStorageType.InPlace)
+    val content = store.read(ArtifactReference.inplaceText("hello"))
+    assertEquals("hello", content.decodeToString())
+  }
 
-    @Test
-    fun testWrite() = runTest {
-        val store = createArtifactStorage(ArtifactStorageType.InPlace)
-        val ref = store.write(path = "/usr/bin/", "bye".encodeToByteString())
-        assert(ref.inplaceContent != null)
-        assertEquals("bye", ref.inplaceContent!!)
-    }
+  @Test
+  fun testWrite() = runTest {
+    val store = createArtifactStorage(ArtifactStorageType.InPlace)
+    val ref = store.write(path = "/usr/bin/", "bye".encodeToByteString())
+    assert(ref.inplaceContent != null)
+    assertEquals("bye", ref.inplaceContent!!)
+  }
 }

@@ -11,33 +11,33 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
 
 class GcsBucket(private val spec: ArtifactStorageType.Gcs) : ArtifactStorage {
-    private val storage: Storage
+  private val storage: Storage
 
-    init {
-        val options = StorageOptions.newBuilder().setProjectId(spec.projectId)
-        if (spec.emulatorEndpoint != null) {
-            options
-                .setHost(spec.emulatorEndpoint)
-                .setCredentials(NoCredentials.getInstance())
-        }
-
-        storage = options.build().service
+  init {
+    val options = StorageOptions.newBuilder().setProjectId(spec.projectId)
+    if (spec.emulatorEndpoint != null) {
+      options
+        .setHost(spec.emulatorEndpoint)
+        .setCredentials(NoCredentials.getInstance())
     }
 
-    override suspend fun read(ref: ArtifactReference): ByteString {
-        val blobName = "${spec.prefix}/${ref.path}"
-        val blobId = BlobId.of(spec.bucketName, blobName)
-        val blob = storage.get(blobId)
-            ?: throw NoSuchElementException("Artifact '$blobName' not found in bucket '${spec.bucketName}'")
+    storage = options.build().service
+  }
 
-        return ByteString(blob.getContent())
-    }
+  override suspend fun read(ref: ArtifactReference): ByteString {
+    val blobName = "${spec.prefix}/${ref.path}"
+    val blobId = BlobId.of(spec.bucketName, blobName)
+    val blob = storage.get(blobId)
+      ?: throw NoSuchElementException("Artifact '$blobName' not found in bucket '${spec.bucketName}'")
 
-    override suspend fun write(path: String, content: ByteString): ArtifactReference {
-        val blobName = "${spec.prefix}/${path}"
-        val blobId = BlobId.of(spec.bucketName, blobName)
-        val blobInfo = BlobInfo.newBuilder(blobId).build()
-        storage.create(blobInfo, content.toByteArray())
-        return ArtifactReference(path = path)
-    }
+    return ByteString(blob.getContent())
+  }
+
+  override suspend fun write(path: String, content: ByteString): ArtifactReference {
+    val blobName = "${spec.prefix}/${path}"
+    val blobId = BlobId.of(spec.bucketName, blobName)
+    val blobInfo = BlobInfo.newBuilder(blobId).build()
+    storage.create(blobInfo, content.toByteArray())
+    return ArtifactReference(path = path)
+  }
 }

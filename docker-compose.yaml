@@ -59,13 +59,21 @@ services:
     build:
       context: .
       dockerfile: agent/hive/Dockerfile
-    volumes:
-      - ./agent/hive/populations:/populations
     env_file:
       - agent/hive/config.docker.env
     depends_on:
       assigner:
         condition: service_healthy
+  agent-hive-dev:
+    networks:
+      - local
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    build:
+      context: .
+      dockerfile: agent/hive/Dockerfile
+    env_file:
+      - agent/hive/config.dev.env
   artifact-storage:
     networks:
       - local

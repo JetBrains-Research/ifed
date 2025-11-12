@@ -1,11 +1,11 @@
 plugins {
-    kotlin("jvm")
-    alias(libs.plugins.kotlinPluginSerialization)
+  kotlin("jvm")
+  alias(libs.plugins.kotlinPluginSerialization)
 }
 
 dependencies {
-    implementation(libs.bundles.kotlinxEcosystem)
-    implementation(libs.logbackClassic)
-    api(project(":engine:api"))
-    implementation(project(":common:std"))
+  implementation(libs.bundles.kotlinxEcosystem)
+  implementation(libs.logbackClassic)
+  api(project(":engine:api"))
+  implementation(project(":common:std"))
 }

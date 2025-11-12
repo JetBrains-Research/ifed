@@ -4,5 +4,5 @@ import io.temporal.activity.ActivityInterface
 
 @ActivityInterface
 interface AggregationActivity {
-    fun aggregate(task: AggregationTask): AggregationResult
+  fun aggregate(task: AggregationTask): AggregationResult
 }

@@ -18,56 +18,56 @@ import org.slf4j.event.Level
 import java.util.*
 
 private val XProtoBuf: ContentType
-    get() = ContentType("application", "x-protobuf")
+  get() = ContentType("application", "x-protobuf")
 
 fun createServer(port: Int, routes: Application.() -> Unit = {}) =
-    embeddedServer(CIO, port = port) {
-        install(ContentNegotiation) {
-            register(ContentType.Application.ProtoBuf, ProtobufConverter())
-            register(XProtoBuf, ProtobufConverter())
-            jackson {
-                enable(SerializationFeature.INDENT_OUTPUT)
-                setSerializationInclusion(JsonInclude.Include.NON_EMPTY)
-            }
-        }
-
-        install(Compression) {
-            gzip {
-                priority = 1.0
-            }
-            deflate {
-                priority = 10.0
-            }
-        }
-
-        /*install(StatusPages) {
-            exception<Throwable> { call, cause ->
-                call.application.log.error("Request failed: ${call.request.uri}", cause)
-                call.respond(HttpStatusCode.InternalServerError, "Internal server error")
-            }
-        }*/
-
-        install(CallId) {
-            generate { UUID.randomUUID().toString() }
-            verify { it.isNotEmpty() }
-        }
-
-        install(CallLogging) {
-            level = Level.INFO
-            callIdMdc("request-id")
-            format { call ->
-                val status = call.response.status()
-                val httpMethod = call.request.httpMethod.value
-                val uri = call.request.uri
-                "Status: $status, HTTP method: $httpMethod, URI: $uri"
-            }
-            filter { call -> call.request.path() != "/" }
-        }
-        routing {
-            get("/") {
-                call.respondText("Ok")
-            }
-        }
-
-        routes()
+  embeddedServer(CIO, port = port) {
+    install(ContentNegotiation) {
+      register(ContentType.Application.ProtoBuf, ProtobufConverter())
+      register(XProtoBuf, ProtobufConverter())
+      jackson {
+        enable(SerializationFeature.INDENT_OUTPUT)
+        setSerializationInclusion(JsonInclude.Include.NON_EMPTY)
+      }
     }
+
+    install(Compression) {
+      gzip {
+        priority = 1.0
+      }
+      deflate {
+        priority = 10.0
+      }
+    }
+
+    /*install(StatusPages) {
+        exception<Throwable> { call, cause ->
+            call.application.log.error("Request failed: ${call.request.uri}", cause)
+            call.respond(HttpStatusCode.InternalServerError, "Internal server error")
+        }
+    }*/
+
+    install(CallId) {
+      generate { UUID.randomUUID().toString() }
+      verify { it.isNotEmpty() }
+    }
+
+    install(CallLogging) {
+      level = Level.INFO
+      callIdMdc("request-id")
+      format { call ->
+        val status = call.response.status()
+        val httpMethod = call.request.httpMethod.value
+        val uri = call.request.uri
+        "Status: $status, HTTP method: $httpMethod, URI: $uri"
+      }
+      filter { call -> call.request.path() != "/" }
+    }
+    routing {
+      get("/") {
+        call.respondText("Ok")
+      }
+    }
+
+    routes()
+  }

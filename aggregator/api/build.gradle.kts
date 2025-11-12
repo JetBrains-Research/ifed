@@ -1,9 +1,9 @@
 plugins {
-    id("buildsrc.convention.kotlin-jvm")
+  id("buildsrc.convention.kotlin-jvm")
 }
 
 dependencies {
-    api(project(":artifactStorage:api"))
-    api(libs.temporal)
-    api(project(":engine:api"))
+  api(project(":artifactStorage:api"))
+  api(libs.temporal)
+  api(project(":engine:api"))
 }

@@ -5,11 +5,11 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
 import org.jetbrains.ifed.artifactStorage.gcp.client.GcsBucket
 
 fun createArtifactStorage(spec: ArtifactStorageType): ArtifactStorage {
-    val storage = when (spec) {
-        is ArtifactStorageType.InPlace -> InplaceStorge()
-        is ArtifactStorageType.Gcs -> GcsBucket(spec)
-        is ArtifactStorageType.File -> FileStorage(spec)
-    }
+  val storage = when (spec) {
+    is ArtifactStorageType.InPlace -> InplaceStorge()
+    is ArtifactStorageType.Gcs -> GcsBucket(spec)
+    is ArtifactStorageType.File -> FileStorage(spec)
+  }
 
-    return ChecksumAwareStorage(storage)
+  return ChecksumAwareStorage(storage)
 }

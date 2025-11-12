@@ -17,73 +17,73 @@ import org.slf4j.LoggerFactory
 import java.util.*
 
 class AssignerService(ctx: AssignerContext) : WorkerService(
-    serviceName = "Assigner",
-    port = ctx.port,
-    temporalEndpoint = ctx.temporalEndpoint,
-    taskQueue = Constants.ASSIGNMENT_TASK_QUEUE,
-    log = LoggerFactory.getLogger(AssignerService::class.java)
+  serviceName = "Assigner",
+  port = ctx.port,
+  temporalEndpoint = ctx.temporalEndpoint,
+  taskQueue = Constants.ASSIGNMENT_TASK_QUEUE,
+  log = LoggerFactory.getLogger(AssignerService::class.java)
 ) {
-    private val protocol = FederatedProtocol(ctx.protocol, client)
+  private val protocol = FederatedProtocol(ctx.protocol, client)
 
-    override fun Application.httpRoutes() {
-        routing {
-            post("/v1/eligibilityevaltasks/{population_name}:request") {
-                val request = call.receive<EligibilityEvalTaskRequest>().copy {
-                    populationName = call.parameters["population_name"]!!
-                }
-
-                call.respond(protocol.requestEligibleTasks(request))
-            }
-            post("/v1/populations/{population_name}/eligibilityevaltasks/{session_id}:reportresult") {
-                call.respond(reportEligibilityEvalTaskResultResponse { })
-            }
-            post("/v1/populations/{population_name}/taskassignments/{session_id}:start") {
-                call.respond(Operation.newBuilder().apply {
-                    name = "operations/${UUID.randomUUID()}"
-                    done = true
-                    metadata = Any.pack(startTaskAssignmentMetadata {})
-                    response = Any.pack(startTaskAssignmentResponse { rejectionInfo = rejectionInfo { } })
-                }.build())
-            }
-            post("/v1/populations/{population_name}/taskassignments/{session_id}:performmultiple") {
-                val sessionId = call.parameters["session_id"]!!
-                val request = call.receive<PerformMultipleTaskAssignmentsRequest>()
-                validateEq("sessionId", request.sessionId, sessionId) ?: return@post
-                call.respond(protocol.assignTasks(request))
-            }
-            post("/v1/populations/{population_name}/taskassignments/{session_id}:reportresult") {
-                call.respond(reportTaskResultResponse {})
-            }
-            post("/v1/aggregations/{aggregation_id}/clients/{authorization_token}:startdataupload") {
-                val aggregationId = call.parameters["aggregation_id"]!!
-                val authorizationToken = call.parameters["authorization_token"]!!
-                val request = call.receive<StartAggregationDataUploadRequest>()
-                validateEq("aggregationId", aggregationId, request.aggregationId) ?: return@post
-                validateEq("authorizationToken", authorizationToken, request.authorizationToken) ?: return@post
-                call.respond(protocol.startDataUpload(request))
-            }
-            post("/v1/aggregations/{aggregation_id}/clients/{client_token}:submit") {
-                val aggregationId = call.parameters["aggregation_id"]!!
-                val clientToken = call.parameters["client_token"]!!
-                val request = call.receive<SubmitAggregationResultRequest>()
-                validateEq("aggregationId", aggregationId, request.aggregationId) ?: return@post
-                validateEq("clientToken", clientToken, request.clientToken) ?: return@post
-                protocol.submitTaskResult(request)
-                call.respond(submitAggregationResultResponse {})
-            }
-            post("/v1/aggregations/{aggregation_id}/clients/{client_token}:abort") {
-                val aggregationId = call.parameters["aggregation_id"]!!
-                val clientToken = call.parameters["client_token"]!!
-                val request = call.receive<AbortAggregationRequest>()
-                validateEq("aggregationId", aggregationId, request.aggregationId) ?: return@post
-                validateEq("clientToken", clientToken, request.clientToken) ?: return@post
-                protocol.abortTask(request)
-                call.respond(abortAggregationResponse {})
-            }
+  override fun Application.httpRoutes() {
+    routing {
+      post("/v1/eligibilityevaltasks/{population_name}:request") {
+        val request = call.receive<EligibilityEvalTaskRequest>().copy {
+          populationName = call.parameters["population_name"]!!
         }
-    }
 
-    override fun temporalJobs(worker: Worker) {
-        worker.registerWorkflowImplementationTypes(AgentSessionWorkflowImpl::class.java)
+        call.respond(protocol.requestEligibleTasks(request))
+      }
+      post("/v1/populations/{population_name}/eligibilityevaltasks/{session_id}:reportresult") {
+        call.respond(reportEligibilityEvalTaskResultResponse { })
+      }
+      post("/v1/populations/{population_name}/taskassignments/{session_id}:start") {
+        call.respond(Operation.newBuilder().apply {
+          name = "operations/${UUID.randomUUID()}"
+          done = true
+          metadata = Any.pack(startTaskAssignmentMetadata {})
+          response = Any.pack(startTaskAssignmentResponse { rejectionInfo = rejectionInfo { } })
+        }.build())
+      }
+      post("/v1/populations/{population_name}/taskassignments/{session_id}:performmultiple") {
+        val sessionId = call.parameters["session_id"]!!
+        val request = call.receive<PerformMultipleTaskAssignmentsRequest>()
+        validateEq("sessionId", request.sessionId, sessionId) ?: return@post
+        call.respond(protocol.assignTasks(request))
+      }
+      post("/v1/populations/{population_name}/taskassignments/{session_id}:reportresult") {
+        call.respond(reportTaskResultResponse {})
+      }
+      post("/v1/aggregations/{aggregation_id}/clients/{authorization_token}:startdataupload") {
+        val aggregationId = call.parameters["aggregation_id"]!!
+        val authorizationToken = call.parameters["authorization_token"]!!
+        val request = call.receive<StartAggregationDataUploadRequest>()
+        validateEq("aggregationId", aggregationId, request.aggregationId) ?: return@post
+        validateEq("authorizationToken", authorizationToken, request.authorizationToken) ?: return@post
+        call.respond(protocol.startDataUpload(request))
+      }
+      post("/v1/aggregations/{aggregation_id}/clients/{client_token}:submit") {
+        val aggregationId = call.parameters["aggregation_id"]!!
+        val clientToken = call.parameters["client_token"]!!
+        val request = call.receive<SubmitAggregationResultRequest>()
+        validateEq("aggregationId", aggregationId, request.aggregationId) ?: return@post
+        validateEq("clientToken", clientToken, request.clientToken) ?: return@post
+        protocol.submitTaskResult(request)
+        call.respond(submitAggregationResultResponse {})
+      }
+      post("/v1/aggregations/{aggregation_id}/clients/{client_token}:abort") {
+        val aggregationId = call.parameters["aggregation_id"]!!
+        val clientToken = call.parameters["client_token"]!!
+        val request = call.receive<AbortAggregationRequest>()
+        validateEq("aggregationId", aggregationId, request.aggregationId) ?: return@post
+        validateEq("clientToken", clientToken, request.clientToken) ?: return@post
+        protocol.abortTask(request)
+        call.respond(abortAggregationResponse {})
+      }
     }
+  }
+
+  override fun temporalJobs(worker: Worker) {
+    worker.registerWorkflowImplementationTypes(AgentSessionWorkflowImpl::class.java)
+  }
 }

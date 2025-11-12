@@ -1,15 +1,15 @@
 dependencyResolutionManagement {
-    @Suppress("UnstableApiUsage")
-    repositories {
-        mavenCentral()
-        maven {
-            url = uri("https://packages.jetbrains.team/maven/p/fed/maven")
-        }
+  @Suppress("UnstableApiUsage")
+  repositories {
+    mavenCentral()
+    maven {
+      url = uri("https://packages.jetbrains.team/maven/p/fed/maven")
     }
+  }
 }
 
 plugins {
-    id("org.gradle.toolchains.foojay-resolver-convention") version "0.8.0"
+  id("org.gradle.toolchains.foojay-resolver-convention") version "0.8.0"
 }
 
 rootProject.name = "ifed"

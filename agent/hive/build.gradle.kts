@@ -1,25 +1,25 @@
 plugins {
-    id("buildsrc.convention.kotlin-jvm")
-    application
-    alias(libs.plugins.shadowJar)
+  id("buildsrc.convention.kotlin-jvm")
+  application
+  alias(libs.plugins.shadowJar)
 }
 
 dependencies {
-    implementation(project(":agent:core"))
-    implementation(project(":common:std"))
-    implementation(libs.kotlinxCli)
-    implementation(libs.kotlinxCoroutines)
-    implementation(libs.logbackClassic)
+  implementation(project(":agent:core"))
+  implementation(project(":common:std"))
+  implementation(libs.kotlinxCli)
+  implementation(libs.kotlinxCoroutines)
+  implementation(libs.logbackClassic)
 }
 
 val main = "org.jetbrains.ifed.agent.hive.MainKt"
 application {
-    mainClass.set(main)
+  mainClass.set(main)
 }
 
 tasks.shadowJar {
-    archiveClassifier.set("all")
-    manifest {
-        attributes(mapOf("Main-Class" to main))
-    }
+  archiveClassifier.set("all")
+  manifest {
+    attributes(mapOf("Main-Class" to main))
+  }
 }

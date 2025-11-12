@@ -74,8 +74,8 @@ apacheCompress = { module = "org.apache.commons:commons-compress", version.ref =
 [bundles]
 kotlinxEcosystem = ["kotlinxDatetime", "kotlinxSerialization", "kotlinxCoroutines", "kotlinxIoCore"]
 ktorServer = ["ktorServerCore", "ktorServerCio", "ktorServerContentNegotiation",
-    "ktorServerCallLogging", "ktorServerCallId", "ktorSerializationJackson", "ktorServerCompression",
-    "ktorServerStatusPages"]
+  "ktorServerCallLogging", "ktorServerCallId", "ktorSerializationJackson", "ktorServerCompression",
+  "ktorServerStatusPages"]
 
 ktorClient = ["ktorClientCore", "ktorClientCio", "ktorClientContentNegotiation", "ktorSerializationKotlinxProtobuf"]
 protobuf = ["protobuf", "grpcKotlinStub"]

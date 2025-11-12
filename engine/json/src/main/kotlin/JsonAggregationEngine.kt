@@ -13,21 +13,21 @@ import org.jetbrains.ifed.engine.api.AggregationEngine
 
 @Serializable
 private data class Plan(
-    val agg: String
+  val agg: String
 )
 
 class JsonAggregationEngine : AggregationEngine {
-    override suspend fun aggregate(plan: ByteString, checkpoints: ReceiveChannel<ByteString>): ByteString {
-        val agg = Json.decodeFromString<Plan>(plan.decodeToString()).agg
-        return if (agg == "sum") {
-            checkpoints
-                .map { it.decodeToString().toInt() }
-                .toList()
-                .sum()
-                .toString()
-                .encodeToByteString()
-        } else {
-            throw IllegalArgumentException("Only sum aggregation is supported, but got '$agg'")
-        }
+  override suspend fun aggregate(plan: ByteString, checkpoints: ReceiveChannel<ByteString>): ByteString {
+    val agg = Json.decodeFromString<Plan>(plan.decodeToString()).agg
+    return if (agg == "sum") {
+      checkpoints
+        .map { it.decodeToString().toInt() }
+        .toList()
+        .sum()
+        .toString()
+        .encodeToByteString()
+    } else {
+      throw IllegalArgumentException("Only sum aggregation is supported, but got '$agg'")
     }
+  }
 }
