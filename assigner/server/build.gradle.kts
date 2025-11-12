@@ -31,13 +31,15 @@ dependencies {
     testRuntimeOnly(libs.junitPlatformLauncher)
 }
 
-val main = "org.jetbrains.ifed.driver.service.MainKt"
+val main = "org.jetbrains.ifed.assigner.service.MainKt"
 application {
     mainClass.set(main)
 }
 
 tasks.shadowJar {
     archiveClassifier.set("all")
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    mergeServiceFiles()
     manifest {
         attributes(mapOf("Main-Class" to main))
     }

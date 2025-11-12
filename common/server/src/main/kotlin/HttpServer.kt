@@ -16,6 +16,9 @@ import io.ktor.server.routing.*
 import org.slf4j.event.Level
 import java.util.*
 
+private val XProtoBuf: ContentType
+    get() = ContentType("application", "x-protobuf")
+
 fun createServer(port: Int, routes: Application.() -> Unit = {}) =
     embeddedServer(CIO, port = port) {
         install(ContentNegotiation) {
@@ -24,6 +27,7 @@ fun createServer(port: Int, routes: Application.() -> Unit = {}) =
                 setSerializationInclusion(JsonInclude.Include.NON_EMPTY)
             }
             register(ContentType.Application.ProtoBuf, ProtobufConverter())
+            register(XProtoBuf, ProtobufConverter())
         }
 
         install(CallId) {

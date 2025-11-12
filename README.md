@@ -63,6 +63,11 @@ This is a platform for federated computations.
 1. Dockerfiles are placed inside the project folder of the corresponding service.
 2. The main port for every service is `8000` and described by PORT environment variable, if there is no special var for it.
 
+#### Ports
+1. Every service in docker container MUST expose port `8000` (and if needed others sequentially)
+2. Every service in docker container MUST expose its ports to the host by number `5000X`
+3. Every service running locally MUST listen on port `5500X` (`X` the same as in previous point)
+
 ### Testing
 
 Run docker compose:

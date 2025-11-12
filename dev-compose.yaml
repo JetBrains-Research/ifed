@@ -1,0 +1,16 @@
+networks:
+  local:
+    driver: bridge
+services:
+  agent-hive:
+    networks:
+      - local
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    build:
+      context: .
+      dockerfile: agent/hive/Dockerfile
+    volumes:
+      - ./agent/hive/populations:/populations
+    env_file:
+      - agent/hive/config.dev.env

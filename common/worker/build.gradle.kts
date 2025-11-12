@@ -7,6 +7,7 @@ dependencies {
     implementation(libs.bundles.ktorServer)
     implementation(libs.bundles.kotlinxEcosystem)
     implementation(libs.logbackClassic)
+    implementation(libs.grpcBom)
     implementation(libs.temporal)
     api(project(":common:server"))
 }

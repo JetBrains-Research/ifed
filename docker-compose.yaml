@@ -2,9 +2,83 @@ networks:
   local:
     driver: bridge
 services:
+  aggregator:
+    networks:
+      - local
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    build:
+      context: .
+      dockerfile: aggregator/server/Dockerfile
+    env_file:
+      - aggregator/server/config.dev.env
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -f http://localhost:$$PORT/ || exit 1" ]
+      start_period: 5s
+      start_interval: 1s
+    depends_on:
+      temporal-server:
+        condition: service_healthy
+    ports:
+      - "50006:8000"
+  assigner:
+    networks:
+      - local
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    build:
+      context: .
+      dockerfile: assigner/server/Dockerfile
+    env_file:
+      - assigner/server/config.dev.env
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -f http://localhost:$$PORT/ || exit 1" ]
+      start_period: 5s
+      start_interval: 1s
+    depends_on:
+      temporal-server:
+        condition: service_healthy
+    ports:
+      - "50005:8000"
+  driver:
+    networks:
+      - local
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    build:
+      context: .
+      dockerfile: driver/server/Dockerfile
+    env_file:
+      - driver/server/config.dev.env
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -f http://localhost:$$PORT/ || exit 1" ]
+      start_period: 5s
+      start_interval: 1s
+    depends_on:
+      temporal-server:
+        condition: service_healthy
+    ports:
+      - "50004:8000"
+  agent-hive:
+    networks:
+      - local
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    build:
+      context: .
+      dockerfile: agent/hive/Dockerfile
+    volumes:
+      - ./agent/hive/populations:/populations
+    env_file:
+      - agent/hive/config.dev.env
+    depends_on:
+      assigner:
+        condition: service_healthy
   artifact-storage:
     networks:
       - local
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     build:
       context: artifactStorage/gcp/server
       dockerfile: Dockerfile
@@ -14,22 +88,13 @@ services:
       test: [ "CMD-SHELL", "nc -z localhost $$PORT" ]
       start_period: 5s
       start_interval: 1s
-  aggregator:
-    networks:
-      - local
-    build:
-      context: .
-      dockerfile: aggregator/server/Dockerfile
-    env_file:
-      - aggregator/server/config.dev.env
     ports:
-      - "60440:8000"
-    depends_on:
-      temporal-server:
-        condition: service_healthy
+      - "50003:8000"
   temporal-database:
     networks:
       - local
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     build:
       context: temporal/database
       dockerfile: Dockerfile
@@ -37,25 +102,25 @@ services:
       test: [ "CMD-SHELL", "test -S /var/run/postgresql/.s.PGSQL.$${PGPORT} || exit 1" ]
       start_period: 5s
       start_interval: 1s
+    ports:
+      - "50002:8000"
   temporal-server:
     networks:
       - local
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     build:
       context: temporal/server
       dockerfile: Dockerfile
     env_file:
       - temporal/server/config.dev.env
+    healthcheck:
+      test: [ "CMD-SHELL", "nc -z localhost 8000" ]
+      start_period: 5s
+      start_interval: 1s
     ports:
-      - "60441:8000"
-      - "60442:8001"
+      - "50000:8000"
+      - "50001:8001"
     depends_on:
       temporal-database:
         condition: service_healthy
-  agent-hive:
-    networks:
-      - local
-    build:
-      context: .
-      dockerfile: agent/hive/Dockerfile
-    env_file:
-      - agent/hive/config.dev.env

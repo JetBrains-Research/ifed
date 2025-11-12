@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.common.worker
 
+import io.grpc.ManagedChannel
+import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder
 import io.ktor.server.application.*
 import io.temporal.client.WorkflowClient
 import io.temporal.serviceclient.WorkflowServiceStubs
@@ -48,9 +50,16 @@ abstract class WorkerService(
     }
 
     private fun createWorkflowClient(serverEndpoint: String): WorkflowClient {
+        log.info("Creating Workflow client for Temporal server at $serverEndpoint")
+        val (host, port) = serverEndpoint.split(":")
+        val channel: ManagedChannel = NettyChannelBuilder
+            .forAddress(host, port.toInt())
+            .usePlaintext()
+            .build()
+
         val service = WorkflowServiceStubs.newServiceStubs(
             WorkflowServiceStubsOptions.newBuilder()
-                .setTarget(serverEndpoint)
+                .setChannel(channel)
                 // todo: set ssl
                 .build()
         )
