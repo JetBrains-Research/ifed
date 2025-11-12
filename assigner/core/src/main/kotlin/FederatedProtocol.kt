@@ -2,6 +2,7 @@ package org.jetbrains.ifed.assigner.core
 
 import com.google.protobuf.duration
 import com.google.protobuf.kotlin.toByteString
+import io.temporal.api.common.v1.WorkflowExecution
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowOptions
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +18,7 @@ import org.jetbrains.ifed.assigner.api.proto.ResourceKt.inlineResource
 import org.jetbrains.ifed.assigner.api.proto.TaskAssignmentKt.aggregationInfo
 import org.jetbrains.ifed.driver.api.Constants.Companion.SA_ASSIGNABLE
 import org.jetbrains.ifed.driver.api.Constants.Companion.SA_POPULATION
+import org.jetbrains.ifed.driver.api.FederatedIteration
 import org.jetbrains.ifed.driver.api.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.Version
 import org.slf4j.LoggerFactory.getLogger
@@ -42,118 +44,27 @@ class FederatedProtocol(
     }
 
     suspend fun requestEligibleTasks(request: EligibilityEvalTaskRequest): EligibilityEvalTaskResponse {
-        val populations = request.populationName.split("/")
-            .filter { it.isNotEmpty() }
-            .scan("") { acc, part -> "$acc/$part" }
-            .drop(1)
-            .joinToString(", ") { "'$it'" }
-
+        val populations = expandPopulation(request.populationName)
         if (populations.isEmpty()) {
             log.debug("No population set")
-            return eligibilityEvalTaskResponse { }
+            return reject(RejectionReason.Enum.UNRECOGNIZED)
         }
 
-        val query = """
-            WorkflowType = 'FederatedIterationWorkflow' AND
-            $SA_POPULATION IN ($populations) AND 
-            $SA_ASSIGNABLE = true AND 
-            ExecutionStatus = 'Running'
-        """.trimIndent()
-
-        log.debug("Searching for eligible tasks: ${query.replace("\n", " ")}")
-        val iterations = withContext(Dispatchers.IO) {
-            client.listExecutions(query).map {
-                val iteration = client.newWorkflowStub(
-                    FederatedIterationWorkflow::class.java,
-                    it.execution.workflowId
-                )
-                Pair(it.execution.workflowId, iteration.describe())
-            }.filter { (iterationId, spec) ->
-                val agentVersion = Version.parse(request.clientVersion.versionCode)
-                val populationVersion = spec.population.version
-                val matched = agentVersion in populationVersion.min..populationVersion.max
-                log.debug(
-                    "Iteration {} (task {}/[{}]) matched ({}) to agent from '{}' by version: {} <=> {}",
-                    iterationId,
-                    spec.taskId,
-                    spec.iterationNumber,
-                    matched,
-                    request.populationName,
-                    agentVersion,
-                    populationVersion
-                )
-
-                matched
-            }.toList()
-        }
-
+        val query = makeQuery(populations)
+        val agentVersion = Version.parse(request.clientVersion.versionCode)
+        val iterations = searchActiveIterations(query, agentVersion, request.populationName)
         if (iterations.isEmpty()) {
             log.debug("No tasks found for {}", request.populationName)
-            return eligibilityEvalTaskResponse { }
+            return reject(RejectionReason.Enum.NO_TASK_AVAILABLE)
         }
 
-        log.debug("Found {} tasks with population '{}'", iterations.size, request.populationName)
-        val context = AgentSessionContext(
-            eligibleTasks = iterations.map { (iterId, iter) ->
-                AgentTask(
-                    taskId = iter.taskId,
-                    iterationId = iterId,
-                    computation = iter.computation,
-                    storage = iter.storage
-                )
-            },
-            startToAssignTimeout = ctx.startToAssignTimeout,
-            assignToSubmitTimeout = ctx.assignToSubmitTimeout,
-        )
-
-        val session = WorkflowClient.start {
-            val options = WorkflowOptions.newBuilder().setTaskQueue(ASSIGNMENT_TASK_QUEUE).build()
-            client.newWorkflowStub(AgentSessionWorkflow::class.java, options).execute(context)
-        }
-
-        val eligibilitySpec = populationEligibilitySpec {
-            iterations.forEachIndexed { index, (_, iteration) ->
-                val policyStartIndex = eligibilityPolicies.size
-                iteration.computation.policy.agentSeparation?.let { policy ->
-                    eligibilityPolicies.add(eligibilityPolicyEvalSpec {
-                        name = "MinimumSeparationPolicy-${index}"
-                        minSepPolicy = minimumSeparationPolicy {
-                            currentIndex = iteration.iterationNumber
-                            minimumSeparation = policy.iterationDelta
-                        }
-                    })
-                }
-
-                iteration.computation.policy.dataAvailability?.let { policy ->
-                    eligibilityPolicies.add(eligibilityPolicyEvalSpec {
-                        name = "DataAvailabilityPolicy-${index}"
-                        dataAvailabilityPolicy = dataAvailabilityPolicy {
-                            minExampleCount = policy.minCount
-                            selector = exampleSelector {
-                                collectionUri = policy.datasetUri
-                            }
-                        }
-                    })
-                }
-
-                val policyEndIndex = eligibilityPolicies.size
-                taskInfo.add(taskInfo {
-                    taskName = iteration.taskId
-                    taskAssignmentMode = TaskAssignmentMode.TASK_ASSIGNMENT_MODE_MULTIPLE
-                    eligibilityPolicyIndices.addAll(policyStartIndex until policyEndIndex)
-                })
-            }
-        }
-
+        // todo: protect from DDoS
+        val session = startAgentSessionWorkflow(iterations)
         return eligibilityEvalTaskResponse {
             sessionId = session.workflowId
             retryWindowIfAccepted = retryWindow {
                 delayMin = duration { seconds = ctx.eligibilityAcceptDelayMin.seconds }
                 delayMax = duration { seconds = ctx.eligibilityAcceptDelayMax.seconds }
-            }
-            retryWindowIfRejected = retryWindow {
-                delayMin = duration { seconds = ctx.eligibilityRejectDelayMin.seconds }
-                delayMax = duration { seconds = ctx.eligibilityRejectDelayMax.seconds }
             }
             taskAssignmentForwardingInfo = forwardingInfo {
                 targetUriPrefix = ctx.gatewayEndpoint
@@ -161,7 +72,7 @@ class FederatedProtocol(
             eligibilityEvalTask = eligibilityEvalTask {
                 populationEligibilitySpec = resource {
                     inlineResource = inlineResource {
-                        data = eligibilitySpec.toByteString()
+                        data = makeEligibilitySpec(iterations).toByteString()
                     }
                 }
             }
@@ -232,6 +143,118 @@ class FederatedProtocol(
     fun abortTask(request: AbortAggregationRequest) {
         // todo: implement
         log.debug("Aborting agent session: ${request.aggregationId}: not implemented yet")
+    }
+
+    private fun reject(r: RejectionReason.Enum) = eligibilityEvalTaskResponse {
+        retryWindowIfRejected = makeRejectionRetry()
+        rejectionInfo = rejectionInfo {
+            reason = r
+        }
+    }
+
+    private fun makeRejectionRetry() = retryWindow {
+        delayMin = duration { seconds = ctx.eligibilityRejectDelayMin.seconds }
+        delayMax = duration { seconds = ctx.eligibilityRejectDelayMax.seconds }
+    }
+
+    private fun startAgentSessionWorkflow(iterations: List<Pair<String, FederatedIteration>>): WorkflowExecution {
+        val context = AgentSessionContext(
+            eligibleTasks = iterations.map { (iterId, iter) ->
+                AgentTask(
+                    taskId = iter.taskId,
+                    iterationId = iterId,
+                    computation = iter.computation,
+                    storage = iter.storage
+                )
+            },
+            startToAssignTimeout = ctx.startToAssignTimeout,
+            assignToSubmitTimeout = ctx.assignToSubmitTimeout,
+        )
+
+        return WorkflowClient.start {
+            val options = WorkflowOptions.newBuilder().setTaskQueue(ASSIGNMENT_TASK_QUEUE).build()
+            client.newWorkflowStub(AgentSessionWorkflow::class.java, options).execute(context)
+        }
+    }
+
+    private fun expandPopulation(population: String) = population.split("/")
+        .filter { it.isNotEmpty() }
+        .scan("") { acc, part -> "$acc/$part" }
+        .drop(1)
+
+    private fun makeQuery(populations: List<String>): String {
+        val populationExpr = populations.joinToString(", ") { "'$it'" }
+        return """
+            WorkflowType = 'FederatedIterationWorkflow' AND
+            $SA_POPULATION IN ($populationExpr) AND 
+            $SA_ASSIGNABLE = true AND 
+            ExecutionStatus = 'Running'
+        """.trimIndent()
+    }
+
+    private suspend fun searchActiveIterations(
+        query: String, version: Version, population: String
+    ) = withContext(Dispatchers.IO) {
+        log.debug("Searching for eligible tasks: ${query.replace("\n", " ")}")
+        val iterations = client.listExecutions(query).map {
+            val iteration = client.newWorkflowStub(
+                FederatedIterationWorkflow::class.java,
+                it.execution.workflowId
+            )
+            Pair(it.execution.workflowId, iteration.describe())
+        }.filter { (iterationId, task) ->
+            val taskVersion = task.population.version
+            val matched = version in taskVersion.min..taskVersion.max
+            log.debug(
+                "Iteration {} (task {}/[{}])matched ({}) to agent from '{}' by version: {} <=> {}",
+                iterationId,
+                task.taskId,
+                task.iterationNumber,
+                matched,
+                population,
+                version,
+                taskVersion
+            )
+
+            matched
+        }.toList()
+
+        log.debug("Found {} tasks with population '{}'", iterations.size, population)
+        return@withContext iterations
+    }
+
+    private fun makeEligibilitySpec(iterations: List<Pair<String, FederatedIteration>>) = populationEligibilitySpec {
+        iterations.forEachIndexed { index, (_, iteration) ->
+            val policyStartIndex = eligibilityPolicies.size
+            iteration.computation.policy.agentSeparation?.let { policy ->
+                eligibilityPolicies.add(eligibilityPolicyEvalSpec {
+                    name = "MinimumSeparationPolicy-${index}"
+                    minSepPolicy = minimumSeparationPolicy {
+                        currentIndex = iteration.iterationNumber
+                        minimumSeparation = policy.iterationDelta
+                    }
+                })
+            }
+
+            iteration.computation.policy.dataAvailability?.let { policy ->
+                eligibilityPolicies.add(eligibilityPolicyEvalSpec {
+                    name = "DataAvailabilityPolicy-${index}"
+                    dataAvailabilityPolicy = dataAvailabilityPolicy {
+                        minExampleCount = policy.minCount
+                        selector = exampleSelector {
+                            collectionUri = policy.datasetUri
+                        }
+                    }
+                })
+            }
+
+            val policyEndIndex = eligibilityPolicies.size
+            taskInfo.add(taskInfo {
+                taskName = iteration.taskId
+                taskAssignmentMode = TaskAssignmentMode.TASK_ASSIGNMENT_MODE_MULTIPLE
+                eligibilityPolicyIndices.addAll(policyStartIndex until policyEndIndex)
+            })
+        }
     }
 
     private fun toSource(ref: ArtifactReference, storage: ArtifactStorageType) = resource {

@@ -120,3 +120,4 @@ Provides an ability to run many local agents from many populations with many dat
 - Make assign-to-submit timeout smarter (OR wait for a new agent protocol)
 - Support SSL for Temporal
 - Generate signed urls for GCS target artifacts
+- Make DDoS protection: malicious agent starts AgentSessionWorkflow infinite times

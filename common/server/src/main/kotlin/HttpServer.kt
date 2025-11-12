@@ -9,6 +9,7 @@ import io.ktor.server.cio.*
 import io.ktor.server.engine.*
 import io.ktor.server.plugins.callid.*
 import io.ktor.server.plugins.calllogging.*
+import io.ktor.server.plugins.compression.*
 import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
@@ -22,13 +23,29 @@ private val XProtoBuf: ContentType
 fun createServer(port: Int, routes: Application.() -> Unit = {}) =
     embeddedServer(CIO, port = port) {
         install(ContentNegotiation) {
+            register(ContentType.Application.ProtoBuf, ProtobufConverter())
+            register(XProtoBuf, ProtobufConverter())
             jackson {
                 enable(SerializationFeature.INDENT_OUTPUT)
                 setSerializationInclusion(JsonInclude.Include.NON_EMPTY)
             }
-            register(ContentType.Application.ProtoBuf, ProtobufConverter())
-            register(XProtoBuf, ProtobufConverter())
         }
+
+        install(Compression) {
+            gzip {
+                priority = 1.0
+            }
+            deflate {
+                priority = 10.0
+            }
+        }
+
+        /*install(StatusPages) {
+            exception<Throwable> { call, cause ->
+                call.application.log.error("Request failed: ${call.request.uri}", cause)
+                call.respond(HttpStatusCode.InternalServerError, "Internal server error")
+            }
+        }*/
 
         install(CallId) {
             generate { UUID.randomUUID().toString() }

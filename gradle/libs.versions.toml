@@ -37,6 +37,8 @@ kotlinxIoCore = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref 
 kotlinxCli = { module = "org.jetbrains.kotlinx:kotlinx-cli", version.ref = "kotlinxCli" }
 ktorServerCore = { module = "io.ktor:ktor-server-core-jvm", version.ref = "ktor" }
 ktorServerCio = { module = "io.ktor:ktor-server-cio", version.ref = "ktor" }
+ktorServerCompression = { module = "io.ktor:ktor-server-compression-jvm", version.ref = "ktor" }
+ktorServerStatusPages = { module = "io.ktor:ktor-server-status-pages-jvm", version.ref = "ktor" }
 ktorClientCore = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
 ktorClientCio = { module = "io.ktor:ktor-client-cio", version.ref = "ktor" }
 ktorServerContentNegotiation = { module = "io.ktor:ktor-server-content-negotiation-jvm", version.ref = "ktor" }
@@ -72,7 +74,8 @@ apacheCompress = { module = "org.apache.commons:commons-compress", version.ref =
 [bundles]
 kotlinxEcosystem = ["kotlinxDatetime", "kotlinxSerialization", "kotlinxCoroutines", "kotlinxIoCore"]
 ktorServer = ["ktorServerCore", "ktorServerCio", "ktorServerContentNegotiation",
-    "ktorServerCallLogging", "ktorServerCallId", "ktorSerializationJackson"]
+    "ktorServerCallLogging", "ktorServerCallId", "ktorSerializationJackson", "ktorServerCompression",
+    "ktorServerStatusPages"]
 
 ktorClient = ["ktorClientCore", "ktorClientCio", "ktorClientContentNegotiation", "ktorSerializationKotlinxProtobuf"]
 protobuf = ["protobuf", "grpcKotlinStub"]

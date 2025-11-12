@@ -5,13 +5,11 @@ services:
   aggregator:
     networks:
       - local
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     build:
       context: .
       dockerfile: aggregator/server/Dockerfile
     env_file:
-      - aggregator/server/config.dev.env
+      - aggregator/server/config.docker.env
     healthcheck:
       test: [ "CMD-SHELL", "curl -f http://localhost:$$PORT/ || exit 1" ]
       start_period: 5s
@@ -24,13 +22,11 @@ services:
   assigner:
     networks:
       - local
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     build:
       context: .
       dockerfile: assigner/server/Dockerfile
     env_file:
-      - assigner/server/config.dev.env
+      - assigner/server/config.docker.env
     healthcheck:
       test: [ "CMD-SHELL", "curl -f http://localhost:$$PORT/ || exit 1" ]
       start_period: 5s
@@ -43,13 +39,11 @@ services:
   driver:
     networks:
       - local
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     build:
       context: .
       dockerfile: driver/server/Dockerfile
     env_file:
-      - driver/server/config.dev.env
+      - driver/server/config.docker.env
     healthcheck:
       test: [ "CMD-SHELL", "curl -f http://localhost:$$PORT/ || exit 1" ]
       start_period: 5s
@@ -62,28 +56,24 @@ services:
   agent-hive:
     networks:
       - local
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     build:
       context: .
       dockerfile: agent/hive/Dockerfile
     volumes:
       - ./agent/hive/populations:/populations
     env_file:
-      - agent/hive/config.dev.env
+      - agent/hive/config.docker.env
     depends_on:
       assigner:
         condition: service_healthy
   artifact-storage:
     networks:
       - local
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     build:
       context: artifactStorage/gcp/server
       dockerfile: Dockerfile
     env_file:
-      - artifactStorage/gcp/server/config.dev.env
+      - artifactStorage/gcp/server/config.docker.env
     healthcheck:
       test: [ "CMD-SHELL", "nc -z localhost $$PORT" ]
       start_period: 5s
@@ -93,8 +83,6 @@ services:
   temporal-database:
     networks:
       - local
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     build:
       context: temporal/database
       dockerfile: Dockerfile
@@ -107,13 +95,11 @@ services:
   temporal-server:
     networks:
       - local
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     build:
       context: temporal/server
       dockerfile: Dockerfile
     env_file:
-      - temporal/server/config.dev.env
+      - temporal/server/config.docker.env
     healthcheck:
       test: [ "CMD-SHELL", "nc -z localhost 8000" ]
       start_period: 5s

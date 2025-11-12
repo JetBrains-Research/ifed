@@ -1,13 +1,18 @@
 package org.jetbrains.ifed.common.server
 
 import io.ktor.http.*
+import io.ktor.server.application.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 
 private suspend fun RoutingContext.validate(field: String, message: String, validator: () -> Boolean): Unit? {
     if (!validator()) {
-        call.respond(HttpStatusCode.BadRequest)
-        call.respondText("Request field '$field', validation failed: $message")
+        val text = "Request field '$field', validation failed: $message"
+        call.application.log.warn(text)
+        call.respondText(
+            text = text,
+            status = HttpStatusCode.BadRequest
+        )
         return null
     }
 
@@ -15,13 +20,13 @@ private suspend fun RoutingContext.validate(field: String, message: String, vali
 }
 
 suspend fun <T> RoutingContext.validateEq(field: String, lhs: T, rhs: T) =
-    validate(field, "$lhs != $rhs") { lhs == rhs }
+    validate(field, "'$lhs' == '$rhs'") { lhs == rhs }
 
 suspend fun <T : Comparable<T>> RoutingContext.validateGt(field: String, lhs: T, rhs: T) =
     validate(field, "$lhs > $rhs") { lhs > rhs }
 
 suspend fun <T> RoutingContext.validateNe(field: String, lhs: T, rhs: T) =
-    validate(field, "$lhs != $rhs") { lhs != rhs }
+    validate(field, "'$lhs' != '$rhs'") { lhs != rhs }
 
 suspend fun RoutingContext.notFound(message: String) {
     call.respond(HttpStatusCode.NotFound)

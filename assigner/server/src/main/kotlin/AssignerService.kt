@@ -28,9 +28,10 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
     override fun Application.httpRoutes() {
         routing {
             post("/v1/eligibilityevaltasks/{population_name}:request") {
-                val populationName = call.parameters["population_name"]!!
-                val request = call.receive<EligibilityEvalTaskRequest>()
-                validateEq("populationName", populationName, request.populationName) ?: return@post
+                val request = call.receive<EligibilityEvalTaskRequest>().copy {
+                    populationName = call.parameters["population_name"]!!
+                }
+
                 call.respond(protocol.requestEligibleTasks(request))
             }
             post("/v1/populations/{population_name}/eligibilityevaltasks/{session_id}:reportresult") {
