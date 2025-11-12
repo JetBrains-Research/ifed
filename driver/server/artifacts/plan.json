@@ -153,7 +153,7 @@
               "dtype": "DT_STRING",
               "tensorShape": {},
               "stringVal": [
-                "XmRhdGFfdG9rZW4="
+                "XmRhdGFfdG9rZW4= (decoded: ^data_token)"
               ]
             }
           }
@@ -195,8 +195,7 @@
               "dtype": "DT_STRING",
               "tensorShape": {},
               "stringVal": [
-                // app://federatedCompute/selfTest
-                "Eh9hcHA6Ly9mZWRlcmF0ZWRDb21wdXRlL3NlbGZUZXN0"
+                "Eh9hcHA6Ly9mZWRlcmF0ZWRDb21wdXRlL3NlbGZUZXN0 (decoded: app://federatedCompute/selfTest)"
               ]
             }
           }
@@ -235,7 +234,7 @@
               "dtype": "DT_STRING",
               "tensorShape": {},
               "stringVal": [
-                "XmRhdGFfMC9JZGVudGl0eQ=="
+                "XmRhdGFfMC9JZGVudGl0eQ== (decoded: ^data_0/Identity)"
               ]
             }
           }
@@ -416,8 +415,8 @@
                 ]
               },
               "stringVal": [
-                "dXBkYXRlLzA=",
-                "dXBkYXRlLzE="
+                "dXBkYXRlLzA= (decoded: update/0)",
+                "dXBkYXRlLzE= (decoded: update/1)"
               ]
             }
           }
@@ -568,8 +567,7 @@
                       ]
                     },
                     "stringVal": [
-                      // features.count
-                      "ZmVhdHVyZXMuY291bnQ="
+                      "ZmVhdHVyZXMuY291bnQ= (decoded: features.count)"
                     ]
                   }
                 }
@@ -683,7 +681,7 @@
           },
           "attr": {
             "_construction_context": {
-              "s": "a0VhZ2VyUnVudGltZQ=="
+              "s": "a0VhZ2VyUnVudGltZQ== (decoded: kEagerRuntime)"
             },
             "_tf_data_function": {
               "b": true
@@ -693,7 +691,7 @@
             "1": {
               "attr": {
                 "_user_specified_name": {
-                  "s": "ZXhhbXBsZQ=="
+                  "s": "ZXhhbXBsZQ== (decoded: example)"
                 },
                 "_output_shapes": {
                   "list": {
@@ -707,7 +705,7 @@
             "0": {
               "attr": {
                 "_user_specified_name": {
-                  "s": "cw=="
+                  "s": "cw== (decoded: s)"
                 },
                 "_output_shapes": {
                   "list": {
@@ -804,7 +802,7 @@
           },
           "attr": {
             "_construction_context": {
-              "s": "a0VhZ2VyUnVudGltZQ=="
+              "s": "a0VhZ2VyUnVudGltZQ== (decoded: kEagerRuntime)"
             },
             "_tf_data_function": {
               "b": true
@@ -814,7 +812,7 @@
             "1": {
               "attr": {
                 "_user_specified_name": {
-                  "s": "YXJnc18x"
+                  "s": "YXJnc18x (decoded: args_1)"
                 },
                 "_output_shapes": {
                   "list": {
@@ -828,7 +826,7 @@
             "0": {
               "attr": {
                 "_user_specified_name": {
-                  "s": "YXJnc18w"
+                  "s": "YXJnc18w (decoded: args_0)"
                 },
                 "_output_shapes": {
                   "list": {
@@ -913,7 +911,7 @@
           "_class": {
             "list": {
               "s": [
-                "bG9jOkBzZXJ2ZXI="
+                "bG9jOkBzZXJ2ZXI= (decoded: loc:@server)"
               ]
             }
           },
@@ -924,7 +922,7 @@
             "shape": {}
           },
           "shared_name": {
-            "s": "c2VydmVy"
+            "s": "c2VydmVy (decoded: server)"
           },
           "allowed_devices": {
             "list": {}
@@ -987,7 +985,7 @@
                 ]
               },
               "stringVal": [
-                "c2VydmVy"
+                "c2VydmVy (decoded: server)"
               ]
             }
           }
@@ -1047,7 +1045,7 @@
               "dtype": "DT_STRING",
               "tensorShape": {},
               "stringVal": [
-                "XnJlc3RvcmU="
+                "XnJlc3RvcmU= (decoded: ^restore)"
               ]
             }
           }
@@ -1107,7 +1105,7 @@
                 ]
               },
               "stringVal": [
-                "aW50ZXJtZWRpYXRlX3N0YXRlLzA="
+                "aW50ZXJtZWRpYXRlX3N0YXRlLzA= (decoded: intermediate_state/0)"
               ]
             }
           }
@@ -1232,7 +1230,7 @@
             "shape": {}
           },
           "shared_name": {
-            "s": "aW50ZXJtZWRpYXRlX3N0YXRlLzA="
+            "s": "aW50ZXJtZWRpYXRlX3N0YXRlLzA= (decoded: intermediate_state/0)"
           },
           "allowed_devices": {
             "list": {}
@@ -1240,7 +1238,7 @@
           "_class": {
             "list": {
               "s": [
-                "bG9jOkBpbnRlcm1lZGlhdGVfc3RhdGUvMA=="
+                "bG9jOkBpbnRlcm1lZGlhdGVfc3RhdGUvMA== (decoded: loc:@intermediate_state/0)"
               ]
             }
           }
@@ -1299,7 +1297,7 @@
                 ]
               },
               "stringVal": [
-                "aW50ZXJtZWRpYXRlX3N0YXRlLzA="
+                "aW50ZXJtZWRpYXRlX3N0YXRlLzA= (decoded: intermediate_state/0)"
               ]
             }
           }
@@ -1379,7 +1377,7 @@
             "shape": {}
           },
           "shared_name": {
-            "s": "aW50ZXJtZWRpYXRlX3VwZGF0ZS8wLzA="
+            "s": "aW50ZXJtZWRpYXRlX3VwZGF0ZS8wLzA= (decoded: intermediate_update/0/0)"
           },
           "allowed_devices": {
             "list": {}
@@ -1387,7 +1385,7 @@
           "_class": {
             "list": {
               "s": [
-                "bG9jOkBpbnRlcm1lZGlhdGVfdXBkYXRlLzAvMA=="
+                "bG9jOkBpbnRlcm1lZGlhdGVfdXBkYXRlLzAvMA== (decoded: loc:@intermediate_update/0/0)"
               ]
             }
           }
@@ -1453,7 +1451,7 @@
           "_class": {
             "list": {
               "s": [
-                "bG9jOkBpbnRlcm1lZGlhdGVfdXBkYXRlLzAvMQ=="
+                "bG9jOkBpbnRlcm1lZGlhdGVfdXBkYXRlLzAvMQ== (decoded: loc:@intermediate_update/0/1)"
               ]
             }
           },
@@ -1464,7 +1462,7 @@
             "shape": {}
           },
           "shared_name": {
-            "s": "aW50ZXJtZWRpYXRlX3VwZGF0ZS8wLzE="
+            "s": "aW50ZXJtZWRpYXRlX3VwZGF0ZS8wLzE= (decoded: intermediate_update/0/1)"
           },
           "allowed_devices": {
             "list": {}
@@ -1527,7 +1525,7 @@
                 ]
               },
               "stringVal": [
-                "aW50ZXJtZWRpYXRlX3VwZGF0ZS8wLzA="
+                "aW50ZXJtZWRpYXRlX3VwZGF0ZS8wLzA= (decoded: intermediate_update/0/0)"
               ]
             }
           }
@@ -1593,7 +1591,7 @@
                 ]
               },
               "stringVal": [
-                "aW50ZXJtZWRpYXRlX3VwZGF0ZS8wLzE="
+                "aW50ZXJtZWRpYXRlX3VwZGF0ZS8wLzE= (decoded: intermediate_update/0/1)"
               ]
             }
           }
@@ -1653,7 +1651,7 @@
               "dtype": "DT_STRING",
               "tensorShape": {},
               "stringVal": [
-                "XnJlc3RvcmU="
+                "XnJlc3RvcmU= (decoded: ^restore)"
               ]
             }
           }
@@ -1671,7 +1669,7 @@
               "dtype": "DT_STRING",
               "tensorShape": {},
               "stringVal": [
-                "XnJlc3RvcmVfMQ=="
+                "XnJlc3RvcmVfMQ== (decoded: ^restore_1)"
               ]
             }
           }
@@ -1689,7 +1687,7 @@
               "dtype": "DT_STRING",
               "tensorShape": {},
               "stringVal": [
-                "XnJlc3RvcmVfMg=="
+                "XnJlc3RvcmVfMg== (decoded: ^restore_2)"
               ]
             }
           }
@@ -1846,8 +1844,8 @@
                 ]
               },
               "stringVal": [
-                "c2VydmVy",
-                "bWV0cmljcy8w"
+                "c2VydmVy (decoded: server)",
+                "bWV0cmljcy8w (decoded: metrics/0)"
               ]
             }
           }
