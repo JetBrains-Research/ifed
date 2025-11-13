@@ -5,7 +5,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import java.security.MessageDigest
 
-private fun ByteString.checksum(): String = MessageDigest.getInstance("SHA-256").let {
+fun ByteString.checksum(): String = MessageDigest.getInstance("SHA-256").let {
   it.update(this.toByteArray())
   it.digest().toHexString()
 }

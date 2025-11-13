@@ -10,7 +10,7 @@ data class AggregationTask(
   val federatedIterationNumber: Long = 0,
   val plan: ArtifactReference = ArtifactReference(),
   val sourceCheckpoints: ArtifactGroupReference = ArtifactGroupReference(""),
-  val targetCheckpoint: ArtifactReference = ArtifactReference(),
+  val targetCheckpoint: String = "",
   val engine: ComputationEngine = ComputationEngine(),
   val storage: ArtifactStorageType = ArtifactStorageType.InPlace,
 )

@@ -3,7 +3,8 @@ package org.jetbrains.ifed.driver.api
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
 import org.jetbrains.ifed.engine.api.ComputationEngine
-import java.time.Duration
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 
 data class VersionRange(
   val min: Version = Version(),
@@ -54,18 +55,18 @@ data class Population(
   val version: VersionRange = VersionRange(),
 )
 
-class DataAvailability(
+data class DataAvailabilityPolicy(
   val datasetUri: String = "",
   val minCount: Int = 0,
 )
 
-class AgentSeparation(
+data class AssignSeparationPolicy(
   val iterationDelta: Long = 0,
 )
 
 data class ComputationPolicy(
-  val dataAvailability: DataAvailability? = null,
-  val agentSeparation: AgentSeparation? = null,
+  val dataAvailability: DataAvailabilityPolicy? = null,
+  val assignSeparation: AssignSeparationPolicy? = null,
 )
 
 data class Computation(
@@ -73,10 +74,10 @@ data class Computation(
   val workDir: String = "",
   val plan: ArtifactReference = ArtifactReference(),
   val sourceCheckpoint: ArtifactReference = ArtifactReference(),
-  val targetCheckpoint: ArtifactReference = ArtifactReference(),
-  val startToAssignTimeout: Duration = Duration.ofMinutes(1),
-  val assignToSubmitTimeout: Duration = Duration.ofMinutes(1),
-  val aggregateTimeout: Duration = Duration.ofMinutes(1),
+  val targetCheckpoint: String = "",
+  val startToAssignTimeout: Duration = 1.minutes,
+  val assignToSubmitTimeout: Duration = 1.minutes,
+  val aggregateTimeout: Duration = 1.minutes,
   val policy: ComputationPolicy = ComputationPolicy(),
 )
 

@@ -25,9 +25,7 @@ class AggregationActivityTest {
           ArtifactReference.inplaceText("3"),
         )
       ),
-      targetCheckpoint = ArtifactReference(
-        "/target",
-      ),
+      targetCheckpoint = "/target",
       engine = ComputationEngine(
         type = ComputationEngineType.JSON,
         version = "1.0",

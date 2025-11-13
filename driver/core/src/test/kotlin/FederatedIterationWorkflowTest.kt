@@ -21,8 +21,10 @@ import org.junit.jupiter.api.extension.RegisterExtension
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
-import java.time.Duration
 import java.util.concurrent.ExecutionException
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.toJavaDuration
 
 class FederatedIterationWorkflowTest {
   private val aggregationMock = mockAggregationActivity()
@@ -64,7 +66,7 @@ class FederatedIterationWorkflowTest {
         plan = ArtifactReference("plan.pb"),
         engine = ComputationEngine(type = ComputationEngineType.TFF),
         sourceCheckpoint = ArtifactReference("source/cp"),
-        targetCheckpoint = ArtifactReference("target/cp"),
+        targetCheckpoint = "target/cp",
         workDir = "work",
       ),
     )
@@ -85,7 +87,7 @@ class FederatedIterationWorkflowTest {
       assertEquals(4, it.federatedIterationNumber)
       assertEquals(1, it.sourceCheckpoints.refs.size)
       assertEquals("a1/cp", it.sourceCheckpoints.refs[0].path)
-      assertEquals("target/cp", it.targetCheckpoint.path)
+      assertEquals("target/cp", it.targetCheckpoint)
       assertEquals("plan.pb", it.plan.path)
       assertEquals(ComputationEngineType.TFF, it.engine.type)
     }
@@ -135,7 +137,7 @@ class FederatedIterationWorkflowTest {
   fun testLackOfAgentsToAssign(workflow: FederatedIterationWorkflow) = runTest {
     val iteration = FederatedIteration(
       population = Population(cardinality = IntRange(min = 1, max = 1)),
-      computation = Computation(startToAssignTimeout = Duration.ofMillis(0))
+      computation = Computation(startToAssignTimeout = 0.seconds)
     )
 
     assertThrows<WorkflowFailedException> { workflow.execute(iteration) }
@@ -145,7 +147,7 @@ class FederatedIterationWorkflowTest {
   fun testLackOfAgentsToSubmit(workflow: FederatedIterationWorkflow) = runTest {
     val iteration = FederatedIteration(
       population = Population(cardinality = IntRange(min = 1, max = 1)),
-      computation = Computation(assignToSubmitTimeout = Duration.ofMillis(0))
+      computation = Computation(assignToSubmitTimeout = 0.seconds)
     )
 
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
@@ -184,16 +186,16 @@ class FederatedIterationWorkflowTest {
         plan = ArtifactReference("plan.pb"),
         engine = ComputationEngine(type = ComputationEngineType.TFF),
         sourceCheckpoint = ArtifactReference("source/cp"),
-        targetCheckpoint = ArtifactReference("target/cp"),
+        targetCheckpoint = "target/cp",
         workDir = "work",
       ),
     )
 
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
-    testEnv.sleep(Duration.ofMillis(200))
+    testEnv.sleep(0.seconds.toJavaDuration())
     val description = workflow.describe()
     assertEquals("source/cp", description.computation.sourceCheckpoint.path)
-    assertEquals("target/cp", description.computation.targetCheckpoint.path)
+    assertEquals("target/cp", description.computation.targetCheckpoint)
     assertEquals("plan.pb", description.computation.plan.path)
     assertEquals(ComputationEngineType.TFF, description.computation.engine.type)
     assertThrows<ExecutionException> { resultFuture.get() }
@@ -204,8 +206,8 @@ class FederatedIterationWorkflowTest {
     val iteration = FederatedIteration(
       population = Population(cardinality = IntRange(min = 2, max = 3)),
       computation = Computation(
-        startToAssignTimeout = Duration.ofMillis(100),
-        assignToSubmitTimeout = Duration.ofMillis(100)
+        startToAssignTimeout = 100.milliseconds,
+        assignToSubmitTimeout = 100.milliseconds
       )
     )
     val submission1 = AgentSubmission("a1", ArtifactReference("a1/cp"))

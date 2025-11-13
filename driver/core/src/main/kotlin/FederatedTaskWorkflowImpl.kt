@@ -16,11 +16,11 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       val iterationWorkDir = "${task.computation.workDir}/${taskId}/$i"
       val iterationWorkflow = Workflow.newChildWorkflowStub(FederatedIterationWorkflow::class.java)
       val targetPath =
-        if (i == task.iterationCount) task.computation.targetCheckpoint.path
+        if (i == task.iterationCount) task.computation.targetCheckpoint
         else "$iterationWorkDir/checkpoint"
       val iterationComputation = task.computation.copy(
         sourceCheckpoint = currentCheckpoint,
-        targetCheckpoint = task.computation.targetCheckpoint.copy(path = targetPath),
+        targetCheckpoint = targetPath,
         workDir = iterationWorkDir,
       )
 

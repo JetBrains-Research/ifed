@@ -1,4 +1,3 @@
-import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -14,7 +13,7 @@ class ArtifactStorageRootTest {
       prefix = "my/prefix",
     )
 
-    val ref = ArtifactReference("test/path")
+    val ref = "test/path"
     assertEquals("http://localhost:9090/test-bucket/my/prefix/test/path", root.resolve(ref))
   }
 
@@ -54,8 +53,8 @@ class ArtifactStorageRootTest {
 
   @Test
   fun testAbsPath() {
-    val root = ArtifactStorageType.File(rootDir = Path.of("/tmp/storage"))
-    val ref = ArtifactReference("test/path")
+    val root = ArtifactStorageType.Fs(rootDir = Path.of("/tmp/storage"))
+    val ref = "test/path"
     assertEquals("/tmp/storage/test/path", root.resolve(ref))
   }
 }

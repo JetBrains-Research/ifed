@@ -39,9 +39,7 @@ class AgentSessionWorkflowTest {
         AgentTask(
           taskId = "t1",
           iterationId = "iter1",
-          computation = Computation(
-            targetCheckpoint = ArtifactReference(path = "checkpoints/result.ckpt")
-          )
+          computation = Computation(targetCheckpoint = "checkpoints/result.ckpt")
         )
       )
     )

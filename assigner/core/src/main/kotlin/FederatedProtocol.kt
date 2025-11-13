@@ -179,7 +179,7 @@ class FederatedProtocol(
 
   private fun expandPopulation(population: String) = population.split("/")
     .filter { it.isNotEmpty() }
-    .scan("") { acc, part -> "$acc/$part" }
+    .scan("") { acc, part -> if (acc.isEmpty()) part else "$acc/$part" }
     .drop(1)
 
   private fun makeQuery(populations: List<String>): String {
@@ -226,7 +226,7 @@ class FederatedProtocol(
   private fun makeEligibilitySpec(iterations: List<Pair<String, FederatedIteration>>) = populationEligibilitySpec {
     iterations.forEachIndexed { index, (_, iteration) ->
       val policyStartIndex = eligibilityPolicies.size
-      iteration.computation.policy.agentSeparation?.let { policy ->
+      iteration.computation.policy.assignSeparation?.let { policy ->
         eligibilityPolicies.add(eligibilityPolicyEvalSpec {
           name = "MinimumSeparationPolicy-${index}"
           minSepPolicy = minimumSeparationPolicy {
@@ -264,7 +264,7 @@ class FederatedProtocol(
           ?: throw IllegalArgumentException("No inplace content")
       }
 
-      is ArtifactStorageType.Gcs -> uri = storage.resolve(ref)
+      is ArtifactStorageType.Gcs -> uri = storage.resolve(ref.path)
       // todo: modify agent to allow file paths and inplace content
       else -> throw IllegalArgumentException("Unsupported storage type: ${storage::class.simpleName}")
     }

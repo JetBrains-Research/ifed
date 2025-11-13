@@ -31,7 +31,7 @@ class FederatedTaskWorkflowTest {
       computation = Computation(
         plan = ArtifactReference("plan"),
         sourceCheckpoint = ArtifactReference("source"),
-        targetCheckpoint = ArtifactReference("target"),
+        targetCheckpoint = "target",
         workDir = "/tmp/federated"
       ),
       iterationCount = 1
@@ -62,7 +62,7 @@ class FederatedTaskWorkflowTest {
     val task = FederatedTask(
       computation = Computation(
         sourceCheckpoint = ArtifactReference("source"),
-        targetCheckpoint = ArtifactReference("target"),
+        targetCheckpoint = "target",
         workDir = "/tmp/federated"
       ),
       iterationCount = 2
@@ -77,13 +77,13 @@ class FederatedTaskWorkflowTest {
     captor.allValues[0].let {
       assertEquals("/tmp/federated/$w/1", it.computation.workDir)
       assertEquals("source", it.computation.sourceCheckpoint.path)
-      assertEquals("/tmp/federated/$w/1/checkpoint", it.computation.targetCheckpoint.path)
+      assertEquals("/tmp/federated/$w/1/checkpoint", it.computation.targetCheckpoint)
     }
 
     captor.allValues[1].let {
       assertEquals("/tmp/federated/$w/2", it.computation.workDir)
       assertEquals("/tmp/federated/$w/1/checkpoint", it.computation.sourceCheckpoint.path)
-      assertEquals("target", it.computation.targetCheckpoint.path)
+      assertEquals("target", it.computation.targetCheckpoint)
     }
   }
 }

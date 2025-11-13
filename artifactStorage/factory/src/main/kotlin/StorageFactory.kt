@@ -8,7 +8,7 @@ fun createArtifactStorage(spec: ArtifactStorageType): ArtifactStorage {
   val storage = when (spec) {
     is ArtifactStorageType.InPlace -> InplaceStorge()
     is ArtifactStorageType.Gcs -> GcsBucket(spec)
-    is ArtifactStorageType.File -> FileStorage(spec)
+    is ArtifactStorageType.Fs -> FileStorage(spec)
   }
 
   return ChecksumAwareStorage(storage)

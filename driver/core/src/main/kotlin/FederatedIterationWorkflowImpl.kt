@@ -8,7 +8,8 @@ import org.jetbrains.ifed.aggregator.api.AggregationTask
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.common.temporal.nonRetryable
 import org.jetbrains.ifed.driver.api.*
-import java.time.Duration
+import kotlin.time.Duration
+import kotlin.time.toJavaDuration
 
 class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   companion object {
@@ -44,7 +45,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     val aggregator = Workflow.newActivityStub(
       AggregationActivity::class.java,
       ActivityOptions.newBuilder()
-        .setStartToCloseTimeout(iteration.computation.aggregateTimeout)
+        .setStartToCloseTimeout(iteration.computation.aggregateTimeout.toJavaDuration())
         .build()
     )
 
@@ -97,7 +98,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     setAssignable(true)
     val assignments = mutableSetOf<String>()
     while (assignments.size < limit) {
-      val assignment = assignmentQueue.poll(timeout)
+      val assignment = assignmentQueue.poll(timeout.toJavaDuration())
       if (assignment == null) {
         log.warn("Not all assignments received in time: $timeout. Expected: $limit, actual: ${assignments.size}")
         break
@@ -118,7 +119,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   ): Map<String, AgentSubmission> {
     val submissions = mutableMapOf<String, AgentSubmission>()
     while (submissions.size < limit) {
-      val submission = submissionQueue.poll(timeout)
+      val submission = submissionQueue.poll(timeout.toJavaDuration())
       if (submission == null) {
         log.warn("Not all submissions received in time: $timeout. Expected: $limit, actual: ${submissions.size}")
         break

@@ -18,7 +18,6 @@ import kotlinx.io.bytestring.encodeToByteString
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.jetbrains.ifed.aggregator.core.AggregationActivityImpl
 import org.jetbrains.ifed.aggregator.core.AggregationEngineContext
-import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
@@ -319,7 +318,7 @@ class AssignerTest {
           computation = Computation(
             plan = planRef,
             sourceCheckpoint = sourceCp,
-            targetCheckpoint = ArtifactReference("target/cp"),
+            targetCheckpoint = "target/cp",
             workDir = "work",
             engine = ComputationEngine(
               type = ComputationEngineType.JSON,

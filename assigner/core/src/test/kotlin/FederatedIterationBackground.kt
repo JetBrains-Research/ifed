@@ -4,6 +4,7 @@ import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.worker.Worker
 import io.temporal.workflow.DynamicSignalHandler
 import io.temporal.workflow.Workflow
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.driver.api.*
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
@@ -18,7 +19,7 @@ private class FederatedIterationWorkflowMockThunk(val mock: FederatedIterationWo
     Workflow.registerListener(DynamicSignalHandler { signalName, _ -> unblock = signalName == "unblock" })
     whenever(mock.execute(any())).thenAnswer { invocation ->
       val iteration = invocation.getArgument<FederatedIteration>(0)
-      FederatedIterationResult(targetCheckpoint = iteration.computation.targetCheckpoint)
+      FederatedIterationResult(targetCheckpoint = ArtifactReference(path = iteration.computation.targetCheckpoint))
     }
   }
 

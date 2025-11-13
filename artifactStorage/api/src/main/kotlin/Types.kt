@@ -14,14 +14,14 @@ import java.nio.file.Path
 @JsonSubTypes(
   JsonSubTypes.Type(value = ArtifactStorageType.InPlace::class, name = "InPlace"),
   JsonSubTypes.Type(value = ArtifactStorageType.Gcs::class, name = "Gcs"),
-  JsonSubTypes.Type(value = ArtifactStorageType.File::class, name = "File")
+  JsonSubTypes.Type(value = ArtifactStorageType.Fs::class, name = "File")
 )
 sealed class ArtifactStorageType {
-  abstract fun resolve(ref: ArtifactReference): String
+  abstract fun resolve(refPath: String): String
 
   @JsonTypeName("InPlace")
   data object InPlace : ArtifactStorageType() {
-    override fun resolve(ref: ArtifactReference): String = "[inplace]"
+    override fun resolve(refPath: String): String = "[inplace]"
   }
 
   @JsonTypeName("Gcs")
@@ -37,17 +37,17 @@ sealed class ArtifactStorageType {
       return URI("$host/$bucketName/$prefix").normalize().toString().removeSuffix("/")
     }
 
-    override fun resolve(ref: ArtifactReference): String {
+    override fun resolve(refPath: String): String {
       val hostPrefix = hostPrefix()
-      return URI("$hostPrefix/${ref.path}").normalize().toString()
+      return URI("$hostPrefix/${refPath}").normalize().toString()
     }
   }
 
-  @JsonTypeName("File")
-  data class File(
+  @JsonTypeName("Fs")
+  data class Fs(
     val rootDir: Path = Path.of("")
   ) : ArtifactStorageType() {
-    override fun resolve(ref: ArtifactReference): String = rootDir.resolve(ref.path).toString()
+    override fun resolve(refPath: String): String = rootDir.resolve(refPath).toString()
   }
 }
 

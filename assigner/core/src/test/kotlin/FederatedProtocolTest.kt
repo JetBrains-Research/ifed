@@ -15,6 +15,7 @@ import org.jetbrains.ifed.assigner.api.proto.PopulationEligibilitySpec.TaskInfo.
 import org.jetbrains.ifed.assigner.core.FederatedProtocol
 import org.jetbrains.ifed.assigner.core.FederatedProtocolContext
 import org.jetbrains.ifed.driver.api.*
+import org.jetbrains.ifed.driver.api.DataAvailabilityPolicy
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import java.time.Duration
@@ -80,11 +81,11 @@ class FederatedProtocolTest {
         ),
         computation = Computation(
           policy = ComputationPolicy(
-            dataAvailability = DataAvailability(
+            dataAvailability = DataAvailabilityPolicy(
               datasetUri = "/some/dataset",
               minCount = 100
             ),
-            agentSeparation = AgentSeparation(
+            assignSeparation = AssignSeparationPolicy(
               iterationDelta = 1000
             )
           )
@@ -270,7 +271,7 @@ class FederatedProtocolTest {
             taskId = "task-1",
             iterationId = "iter-1",
             computation = Computation(
-              targetCheckpoint = ArtifactReference(path = "checkpoints/result.ckpt"),
+              targetCheckpoint = "checkpoints/result.ckpt",
               workDir = "work"
             ),
             storage = ArtifactStorageType.Gcs("test-bucket"),
@@ -338,13 +339,13 @@ class FederatedProtocolTest {
           AgentTask(
             taskId = "task-1",
             iterationId = "iter-1",
-            computation = Computation(targetCheckpoint = ArtifactReference(path = "cp1")),
+            computation = Computation(targetCheckpoint = "cp1"),
             storage = ArtifactStorageType.Gcs("bucket1"),
           ),
           AgentTask(
             taskId = "task-1",
             iterationId = "iter-2",
-            computation = Computation(targetCheckpoint = ArtifactReference(path = "cp2")),
+            computation = Computation(targetCheckpoint = "cp2"),
             storage = ArtifactStorageType.Gcs("bucket2"),
           )
         )

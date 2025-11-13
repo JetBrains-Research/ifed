@@ -20,7 +20,7 @@ class AggregationActivityImpl(ctx: AggregationEngineContext) : AggregationActivi
       val checkpoints = storage.read(task.sourceCheckpoints).map { it.content }
       val aggregatedBytes = engine.aggregate(plan, checkpoints)
       AggregationResult(
-        targetCheckpoint = storage.write(task.targetCheckpoint.path, aggregatedBytes)
+        targetCheckpoint = storage.write(task.targetCheckpoint, aggregatedBytes)
       )
     } catch (e: Exception) {
       throw nonRetryable(e)
