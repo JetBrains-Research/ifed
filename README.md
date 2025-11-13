@@ -71,10 +71,12 @@ This is a platform for federated computations.
 ### Testing
 
 1. Run `Infrastructure` for external infrastructure services setup
-2. Run `AgentHive` – for spawning 2 agents with [local configuration](agent/hive/populations) that will try to connect to Assigner
-3. Run `Assigner` if you want to test task assigning logic (requires: p. 1)
+2. Run `AgentHive` – for spawning two agents with [local configuration](agent/hive/populations) that will try to connect to Assigner
+3. Run `Assigner` if you want to test a task assigning logic (requires: p. 1)
 4. Run `Aggregator` if you want to test aggregation logic (requires: p. 1)
 5. Run `Driver` if you want to test driver logic (requires: p. 1)
+
+- [Temporal UI](http://localhost:50007)
 
 ## Tools
 

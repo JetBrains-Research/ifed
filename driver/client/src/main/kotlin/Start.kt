@@ -1,13 +1,16 @@
 package org.jetbrains.ifed.driver.client
 
-import com.fasterxml.jackson.core.JsonParser
-import com.fasterxml.jackson.databind.DeserializationContext
 import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.JsonDeserializer
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.module.SimpleModule
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import io.ktor.client.*
+import io.ktor.client.call.*
+import io.ktor.client.engine.cio.*
+import io.ktor.client.plugins.contentnegotiation.*
+import io.ktor.client.request.*
+import io.ktor.http.*
+import io.ktor.serialization.jackson.*
 import kotlinx.cli.*
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.bytestring.ByteString
@@ -15,15 +18,15 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
 import org.jetbrains.ifed.artifactStorage.factory.checksum
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
+import org.jetbrains.ifed.common.server.durationModule
 import org.jetbrains.ifed.driver.api.FederatedTask
+import org.jetbrains.ifed.driver.api.FederatedTaskStatus
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.io.File
 import java.util.*
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.time.Duration
 
-// task start /path/to/task.json --plan /path/to/plan.json --checkpoint /path/to/checkpoint.json --gcs localhost:8080
 @OptIn(ExperimentalCli::class)
 class Start : Subcommand("start", "Start federated compute task") {
   val taskPath by argument(ArgType.String, fullName = "task-path")
@@ -35,17 +38,29 @@ class Start : Subcommand("start", "Start federated compute task") {
     description = "Path to the checkpoint file"
   ).required()
 
-  val gcs by option(ArgType.String, fullName = "gcs", description = "Google Cloud Storage URI").required()
+  val gcsEndpoint by option(
+    ArgType.String,
+    fullName = "gcs",
+    description = "Google Cloud Storage endpoint"
+  ).default("http://localhost:50003")
   val bucket by option(ArgType.String, fullName = "bucket", description = "GCS bucket name").default("test-bucket")
   val project by option(ArgType.String, fullName = "project", description = "GCP project ID").default("test-project")
+  val driverEndpoint by option(
+    ArgType.String,
+    fullName = "driver",
+    description = "Driver service endpoint"
+  ).default("http://localhost:55004")
 
   val log: Logger = LoggerFactory.getLogger(Start::class.java)
-  val durationModule = SimpleModule().apply {
-    addDeserializer(Duration::class.java, object : JsonDeserializer<Duration>() {
-      override fun deserialize(p: JsonParser, ctxt: DeserializationContext): Duration {
-        return Duration.parse(p.text)
+
+  val client = HttpClient(CIO) {
+    install(ContentNegotiation) {
+      jackson {
+        registerKotlinModule()
+        registerModule(durationModule)
+        configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
       }
-    })
+    }
   }
 
   val parser: ObjectMapper = ObjectMapper()
@@ -65,6 +80,8 @@ class Start : Subcommand("start", "Start federated compute task") {
       log.info("Plan written to $planPath")
       val checkpointPath = storage.write(task.computation.sourceCheckpoint.path, checkpoint).path
       (log.info("Checkpoint written to $checkpointPath"))
+      val status = postTask(task)
+      log.info("Task status: {}", status)
     }
   }
 
@@ -74,7 +91,7 @@ class Start : Subcommand("start", "Start federated compute task") {
     return template.copy(
       storage = ArtifactStorageType.Gcs(
         projectId = project,
-        emulatorEndpoint = gcs,
+        emulatorEndpoint = gcsEndpoint,
         bucketName = bucket,
         prefix = prefix,
       ),
@@ -89,5 +106,14 @@ class Start : Subcommand("start", "Start federated compute task") {
         )
       )
     )
+  }
+
+  private suspend fun postTask(task: FederatedTask): FederatedTaskStatus {
+    val response = client.post("$driverEndpoint/driver/v1/tasks") {
+      contentType(ContentType.Application.Json)
+      setBody(task)
+    }
+
+    return response.body<FederatedTaskStatus>()
   }
 }

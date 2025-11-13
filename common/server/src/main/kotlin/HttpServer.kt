@@ -2,6 +2,7 @@ package org.jetbrains.ifed.common.server
 
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.databind.SerializationFeature
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import io.ktor.http.*
 import io.ktor.serialization.jackson.*
 import io.ktor.server.application.*
@@ -26,6 +27,8 @@ fun createServer(port: Int, routes: Application.() -> Unit = {}) =
       register(ContentType.Application.ProtoBuf, ProtobufConverter())
       register(XProtoBuf, ProtobufConverter())
       jackson {
+        registerKotlinModule()
+        registerModule(durationModule)
         enable(SerializationFeature.INDENT_OUTPUT)
         setSerializationInclusion(JsonInclude.Include.NON_EMPTY)
       }

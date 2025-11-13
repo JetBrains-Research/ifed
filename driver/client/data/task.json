@@ -25,9 +25,9 @@
     },
     "workDir": "tmp",
     "targetCheckpoint": "result.ckpt",
-    "startToAssignTimeout": "10s",
-    "assignToSubmitTimeout": "30s",
-    "aggregateTimeout": "10s",
+    "startToAssignTimeout": "60m",
+    "assignToSubmitTimeout": "60m",
+    "aggregateTimeout": "60m",
     "policy": {
       "dataAvailability": {
         "datasetUri": "app://federatedCompute/selfTest",

@@ -25,6 +25,9 @@ suspend fun <T> RoutingContext.validateEq(field: String, lhs: T, rhs: T) =
 suspend fun <T : Comparable<T>> RoutingContext.validateGt(field: String, lhs: T, rhs: T) =
   validate(field, "$lhs > $rhs") { lhs > rhs }
 
+suspend fun <T : Comparable<T>> RoutingContext.validateGe(field: String, lhs: T, rhs: T) =
+  validate(field, "$lhs >= $rhs") { lhs >= rhs }
+
 suspend fun <T> RoutingContext.validateNe(field: String, lhs: T, rhs: T) =
   validate(field, "'$lhs' != '$rhs'") { lhs != rhs }
 

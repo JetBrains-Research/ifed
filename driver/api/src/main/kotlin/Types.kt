@@ -3,8 +3,7 @@ package org.jetbrains.ifed.driver.api
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
 import org.jetbrains.ifed.engine.api.ComputationEngine
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.minutes
+import java.time.Duration
 
 data class VersionRange(
   val min: Version = Version(),
@@ -75,9 +74,9 @@ data class Computation(
   val plan: ArtifactReference = ArtifactReference(),
   val sourceCheckpoint: ArtifactReference = ArtifactReference(),
   val targetCheckpoint: String = "",
-  val startToAssignTimeout: Duration = 1.minutes,
-  val assignToSubmitTimeout: Duration = 1.minutes,
-  val aggregateTimeout: Duration = 1.minutes,
+  val startToAssignTimeout: Duration = Duration.ofMinutes(1),
+  val assignToSubmitTimeout: Duration = Duration.ofMinutes(1),
+  val aggregateTimeout: Duration = Duration.ofMinutes(1),
   val policy: ComputationPolicy = ComputationPolicy(),
 )
 

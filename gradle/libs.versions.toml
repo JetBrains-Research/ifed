@@ -77,7 +77,8 @@ ktorServer = ["ktorServerCore", "ktorServerCio", "ktorServerContentNegotiation",
   "ktorServerCallLogging", "ktorServerCallId", "ktorSerializationJackson", "ktorServerCompression",
   "ktorServerStatusPages"]
 
-ktorClient = ["ktorClientCore", "ktorClientCio", "ktorClientContentNegotiation", "ktorSerializationKotlinxProtobuf"]
+ktorClient = ["ktorClientCore", "ktorClientCio", "ktorClientContentNegotiation", "ktorSerializationKotlinxProtobuf",
+  "ktorSerializationJackson"]
 protobuf = ["protobuf", "grpcKotlinStub"]
 testcontainers = ["testcontainers", "testcontainersJunit", "testcontainersGCloud"]
 tffEngine = ["tffEngineOsx", "tffEngineLinux"]

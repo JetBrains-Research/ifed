@@ -118,3 +118,15 @@ services:
     depends_on:
       temporal-database:
         condition: service_healthy
+  temporal-ui:
+    networks:
+      - local
+    image: temporalio/ui:2.43.2
+    container_name: temporal-ui
+    depends_on:
+      temporal-server:
+        condition: service_healthy
+    environment:
+      - TEMPORAL_ADDRESS=temporal-server:8000
+    ports:
+      - "50007:8080"
