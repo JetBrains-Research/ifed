@@ -45,3 +45,5 @@ include("temporal:server")
 include("agent")
 include("agent:hive")
 include("agent:core")
+
+include("driver:client")
