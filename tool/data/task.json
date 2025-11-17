@@ -24,7 +24,6 @@
       "version": "1"
     },
     "workDir": "tmp",
-    "targetCheckpoint": "result.ckpt",
     "clientPlan": {
       "path": "source/client_plan.pb"
     },

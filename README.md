@@ -13,11 +13,11 @@ This is a platform for federated computations.
 2. Run all services in docker: run `AllServices` configuration
 3. Submit a task and wait:
    ```bash
-    java -jar driver/client/build/libs/driver-client-shadowJar-1.0.0-all.jar \
-      start driver/client/data/task.json \
-      --plan driver/client/data/plan.pb \
-      --init driver/client/data/init.ckpt \
-      --result /tmp/ifed-res.pb \
+    java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar \
+      start tool/data/task.json \
+      --plan tool/data/plan.pb \
+      --init tool/data/init.ckpt \
+      --dump /tmp/ifed-res.pb \
       --docker \
       --wait
    ```

@@ -6,7 +6,8 @@
     </encoder>
   </appender>
 
-  <root level="DEBUG">
+  <logger name="org.jetbrains.ifed.tool" level="DEBUG"/>
+  <root level="WARN">
     <appender-ref ref="STDOUT"/>
   </root>
 </configuration>

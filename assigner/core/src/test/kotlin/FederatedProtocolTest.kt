@@ -100,9 +100,7 @@ class FederatedProtocolTest {
       startToAssignTimeout = Duration.ofMinutes(1),
       assignToSubmitTimeout = Duration.ofMinutes(10),
       acceptTimeout = Duration.ofSeconds(5),
-      eligibilityAcceptDelayMax = Duration.ofSeconds(15),
       rejectTimeout = Duration.ofSeconds(30),
-      eligibilityRejectDelayMax = Duration.ofSeconds(60)
     )
 
     val protocol = FederatedProtocol(context, workflowClient)

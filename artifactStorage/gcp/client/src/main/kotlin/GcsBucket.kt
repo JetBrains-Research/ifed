@@ -52,9 +52,10 @@ class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : Artifac
 
   override fun readAccess(ref: ArtifactReference): ArtifactReadAccess {
     // todo: support signed URLs
-    val host = this@GcsBucket.storageSpec.endpoint ?: "https://storage.googleapis.com"
-    val prefix = this@GcsBucket.storageSpec.prefix ?: ""
-    val objectPath = URLEncoder.encode("$prefix/${ref.path}", StandardCharsets.UTF_8)
+    val host = this@GcsBucket.storageSpec.endpoint
+    val prefix = this@GcsBucket.storageSpec.prefix
+    val path = if (prefix.isEmpty()) ref.path else "$prefix/${ref.path}"
+    val objectPath = URLEncoder.encode(path, StandardCharsets.UTF_8)
     return ArtifactReadAccess(
       type = ArtifactReadAccessType.URL,
       target = URI("$host/download/storage/v1/b/${this@GcsBucket.storageSpec.bucketName}/o/$objectPath").toString()
@@ -62,7 +63,7 @@ class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : Artifac
   }
 
   override fun writeAccess(ref: ArtifactReference): ArtifactWriteAccess {
-    val host = this@GcsBucket.storageSpec.endpoint ?: "https://storage.googleapis.com"
+    val host = this@GcsBucket.storageSpec.endpoint
     return ArtifactWriteAccess(
       prefix = URI("$host/upload/storage/v1/b/${this@GcsBucket.storageSpec.bucketName}/o").toString(),
       resource = "${this@GcsBucket.storageSpec.prefix}/${ref.path}"

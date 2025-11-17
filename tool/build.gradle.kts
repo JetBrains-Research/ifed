@@ -6,7 +6,7 @@ plugins {
 
 dependencies {
   implementation(project(":driver:api"))
-  implementation(project(":common:server"))
+  implementation(project(":common:server")) // todo: make lighter
   implementation(project(":artifactStorage:factory"))
   implementation(libs.kotlinxCli)
   implementation(libs.kotlinxCoroutines)
@@ -16,7 +16,7 @@ dependencies {
   implementation(libs.logbackClassic)
 }
 
-val main = "org.jetbrains.ifed.driver.client.MainKt"
+val main = "org.jetbrains.ifed.tool.MainKt"
 application {
   mainClass.set(main)
 }

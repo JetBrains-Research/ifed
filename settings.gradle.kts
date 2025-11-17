@@ -13,6 +13,9 @@ plugins {
 }
 
 rootProject.name = "ifed"
+include("agent")
+include("agent:core")
+include("agent:hive")
 include("aggregator")
 include("aggregator:api")
 include("aggregator:core")
@@ -42,8 +45,4 @@ include("engine:tff")
 include("temporal")
 include("temporal:database")
 include("temporal:server")
-include("agent")
-include("agent:hive")
-include("agent:core")
-
-include("driver:client")
+include("tool")
