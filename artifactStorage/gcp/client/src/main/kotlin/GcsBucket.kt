@@ -7,19 +7,26 @@ import com.google.cloud.storage.Storage
 import com.google.cloud.storage.StorageOptions
 import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.api.*
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
 class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : ArtifactStorage {
+  companion object {
+    val log: Logger = LoggerFactory.getLogger(GcsBucket::class.java)
+  }
+
   private val storage: Storage
-  private val spec = spec.copy(endpoint = mirror ?: spec.endpoint)
+  private val storageSpec = spec.copy(endpoint = mirror ?: spec.endpoint)
 
   init {
-    val options = StorageOptions.newBuilder().setProjectId(spec.projectId)
-    if (spec.endpoint != GOOGLE_CLOUD_STORAGE_URL) {
+    log.debug("Initializing GCS bucket with spec: {}", storageSpec)
+    val options = StorageOptions.newBuilder().setProjectId(storageSpec.projectId)
+    if (storageSpec.endpoint != GOOGLE_CLOUD_STORAGE_URL) {
       options
-        .setHost(spec.endpoint)
+        .setHost(storageSpec.endpoint)
         .setCredentials(NoCredentials.getInstance())
     }
 
@@ -27,17 +34,17 @@ class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : Artifac
   }
 
   override suspend fun read(ref: ArtifactReference): ByteString {
-    val blobName = "${spec.prefix}/${ref.path}"
-    val blobId = BlobId.of(spec.bucketName, blobName)
+    val blobName = "${this@GcsBucket.storageSpec.prefix}/${ref.path}"
+    val blobId = BlobId.of(this@GcsBucket.storageSpec.bucketName, blobName)
     val blob = storage.get(blobId)
-      ?: throw NoSuchElementException("Artifact '$blobName' not found in bucket '${spec.bucketName}'")
+      ?: throw NoSuchElementException("Artifact '$blobName' not found in bucket '${this@GcsBucket.storageSpec.bucketName}'")
 
     return ByteString(blob.getContent())
   }
 
   override suspend fun write(path: String, content: ByteString): ArtifactReference {
-    val blobName = "${spec.prefix}/${path}"
-    val blobId = BlobId.of(spec.bucketName, blobName)
+    val blobName = "${this@GcsBucket.storageSpec.prefix}/${path}"
+    val blobId = BlobId.of(this@GcsBucket.storageSpec.bucketName, blobName)
     val blobInfo = BlobInfo.newBuilder(blobId).build()
     storage.create(blobInfo, content.toByteArray())
     return ArtifactReference(path = path)
@@ -45,20 +52,20 @@ class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : Artifac
 
   override fun readAccess(ref: ArtifactReference): ArtifactReadAccess {
     // todo: support signed URLs
-    val host = spec.endpoint ?: "https://storage.googleapis.com"
-    val prefix = spec.prefix ?: ""
+    val host = this@GcsBucket.storageSpec.endpoint ?: "https://storage.googleapis.com"
+    val prefix = this@GcsBucket.storageSpec.prefix ?: ""
     val objectPath = URLEncoder.encode("$prefix/${ref.path}", StandardCharsets.UTF_8)
     return ArtifactReadAccess(
       type = ArtifactReadAccessType.URL,
-      target = URI("$host/download/storage/v1/b/${spec.bucketName}/o/$objectPath").toString()
+      target = URI("$host/download/storage/v1/b/${this@GcsBucket.storageSpec.bucketName}/o/$objectPath").toString()
     )
   }
 
   override fun writeAccess(ref: ArtifactReference): ArtifactWriteAccess {
-    val host = spec.endpoint ?: "https://storage.googleapis.com"
+    val host = this@GcsBucket.storageSpec.endpoint ?: "https://storage.googleapis.com"
     return ArtifactWriteAccess(
-      prefix = URI("$host/upload/storage/v1/b/${spec.bucketName}/o").toString(),
-      resource = "${spec.prefix}/${ref.path}"
+      prefix = URI("$host/upload/storage/v1/b/${this@GcsBucket.storageSpec.bucketName}/o").toString(),
+      resource = "${this@GcsBucket.storageSpec.prefix}/${ref.path}"
     )
   }
 }

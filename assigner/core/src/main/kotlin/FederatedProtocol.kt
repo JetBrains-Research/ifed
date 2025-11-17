@@ -29,7 +29,8 @@ import kotlin.io.encoding.Base64
 
 data class FederatedProtocolContext(
   val gatewayEndpoint: String = "",
-  val artifactStorageMirror: String? = null,
+  val storageMirror: String? = null,
+  val storageMirrorAgent: String? = null,
   val startToAssignTimeout: Duration = Duration.ofMinutes(1),
   val assignToSubmitTimeout: Duration = Duration.ofMinutes(10), // todo: make better, it depends of the task size
 
@@ -98,7 +99,7 @@ class FederatedProtocol(
 
     return performMultipleTaskAssignmentsResponse {
       sessionTasks.tasks.forEach { task ->
-        val storage = createArtifactStorage(task.storage, ctx.artifactStorageMirror)
+        val storage = createArtifactStorage(task.storage, ctx.storageMirrorAgent)
         taskAssignments.add(
           taskAssignment {
             aggregationDataForwardingInfo = forwardingInfo { targetUriPrefix = ctx.gatewayEndpoint }
@@ -155,7 +156,7 @@ class FederatedProtocol(
   fun upload(path: String, data: ByteString, storageSpecBytes: ByteArray) {
     val spec = ArtifactStorageSpec.decode(Base64.decode(storageSpecBytes))
     log.debug("Uploading artifact {} to {}", path, spec)
-    val storage = createArtifactStorage(spec, ctx.artifactStorageMirror)
+    val storage = createArtifactStorage(spec, ctx.storageMirror)
     runBlocking {
       val result = storage.write(path, data)
       log.debug("upload result: {}", result)
@@ -288,7 +289,7 @@ class FederatedProtocol(
   private fun toTarget(ref: ArtifactReference, storageSpec: ArtifactStorageSpec) = byteStreamResource {
     // @note prefix "/upload/v1/media/" is always applied to the target result by the client
     // <targetUriPrefix>/upload/v1/media/<resourceName>
-    val storage = createArtifactStorage(storageSpec, ctx.artifactStorageMirror)
+    val storage = createArtifactStorage(storageSpec, ctx.storageMirror)
     val access = storage.writeAccess(ref)
     dataUploadForwardingInfo = forwardingInfo {
       // todo: support gcs direct access

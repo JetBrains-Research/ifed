@@ -56,7 +56,7 @@ fun createServer(port: Int, routes: Application.() -> Unit = {}) =
     }
 
     install(CallLogging) {
-      level = Level.INFO
+      level = Level.DEBUG
       callIdMdc("request-id")
       format { call ->
         val status = call.response.status()

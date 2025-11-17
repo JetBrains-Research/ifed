@@ -11,7 +11,8 @@ fun main() {
     port = requireEnv("PORT").toInt(),
     protocol = FederatedProtocolContext(
       gatewayEndpoint = requireEnv("GATEWAY_ENDPOINT"),
-      artifactStorageMirror = System.getenv("ARTIFACT_STORAGE_MIRROR"),
+      storageMirror = System.getenv("ARTIFACT_STORAGE_MIRROR"),
+      storageMirrorAgent = System.getenv("ARTIFACT_STORAGE_MIRROR_AGENT"),
       startToAssignTimeout = durationEnv("START_TO_ASSIGN_TIMEOUT_SEC", 60),
       assignToSubmitTimeout = durationEnv("ASSIGN_TO_SUBMIT_TIMEOUT_SEC", 600),
       eligibilityAcceptDelayMin = durationEnv("ELIGIBILITY_ACCEPT_DELAY_MIN_SEC", 0),
