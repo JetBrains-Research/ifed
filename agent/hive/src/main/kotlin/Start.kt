@@ -51,11 +51,11 @@ class Start : Subcommand("start", "Start agents") {
         buildNumber = version,
         checksum = "",
         rounds = null,
-        roundSleep = Duration.ofSeconds(30),
+        roundSleep = Duration.ofSeconds(10),
         checksumValidation = false,
         baseDir = baseDir,
         cacheDir = cacheDir,
-        forceTimeout = false,
+        forceTimeout = true,
         logLevel = 0,
       )
 

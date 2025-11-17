@@ -58,7 +58,7 @@ class Start : Subcommand("start", "Start federated compute task") {
     ArgType.String,
     fullName = "result",
     description = "Path to the result file"
-  ).required()
+  )
 
   val log: Logger = LoggerFactory.getLogger(Start::class.java)
   val client = HttpClient(CIO) {
@@ -122,12 +122,14 @@ class Start : Subcommand("start", "Start federated compute task") {
       if (status.error != null) {
         log.error("Task failed: {}", status.error)
       } else {
-        log.info("Task completed successfully")
+        log.info("Task completed successfully: {}", status.result)
       }
 
-      val content = storage.read(status.result!!.targetCheckpoint)
-      File(result).writeBytes(content.toByteArray())
-      log.info("Result written to {}", result)
+      if (result != null) {
+        val content = storage.read(status.result!!.targetCheckpoint)
+        File(result!!).writeBytes(content.toByteArray())
+        log.info("Result written to {}", result)
+      }
     }
   }
 

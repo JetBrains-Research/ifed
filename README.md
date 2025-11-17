@@ -8,6 +8,24 @@ This is a platform for federated computations.
 
 ## Development
 
+### Fast start with IntelliJ IDEA
+1. Build project: `./gradlew build -x test`
+2. Run all services in docker: run `AllServices` configuration
+3. Submit a task and wait:
+   ```bash
+    java -jar driver/client/build/libs/driver-client-shadowJar-1.0.0-all.jar \
+      start driver/client/data/task.json \
+      --plan driver/client/data/plan.pb \
+      --init driver/client/data/init.ckpt \
+      --result /tmp/ifed-res.pb \
+      --docker \
+      --wait
+   ```
+4. Check results (see Checkpoint tool):
+   ```bash
+   checkpoint_tool parse /tmp/ifed-res.pb
+   ```
+
 ### Build
 
 - **Build all services (without running tests):**
