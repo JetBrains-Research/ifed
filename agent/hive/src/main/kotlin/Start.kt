@@ -15,7 +15,6 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
-import java.time.Duration
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 @OptIn(ExperimentalCli::class)
@@ -51,11 +50,11 @@ class Start : Subcommand("start", "Start agents") {
         buildNumber = version,
         checksum = "",
         rounds = null,
-        roundSleep = Duration.ofSeconds(10),
+        //roundSleep = Duration.ofSeconds(10),
         checksumValidation = false,
         baseDir = baseDir,
         cacheDir = cacheDir,
-        forceTimeout = true,
+        //forceTimeout = true,
         logLevel = 0,
       )
 

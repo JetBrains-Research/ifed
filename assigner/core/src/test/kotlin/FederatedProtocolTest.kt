@@ -99,9 +99,9 @@ class FederatedProtocolTest {
       gatewayEndpoint = "http://test-gateway:8080",
       startToAssignTimeout = Duration.ofMinutes(1),
       assignToSubmitTimeout = Duration.ofMinutes(10),
-      eligibilityAcceptDelayMin = Duration.ofSeconds(5),
+      acceptTimeout = Duration.ofSeconds(5),
       eligibilityAcceptDelayMax = Duration.ofSeconds(15),
-      eligibilityRejectDelayMin = Duration.ofSeconds(30),
+      rejectTimeout = Duration.ofSeconds(30),
       eligibilityRejectDelayMax = Duration.ofSeconds(60)
     )
 

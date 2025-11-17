@@ -15,10 +15,8 @@ fun main() {
       storageMirrorAgent = System.getenv("ARTIFACT_STORAGE_MIRROR_AGENT"),
       startToAssignTimeout = durationEnv("START_TO_ASSIGN_TIMEOUT_SEC", 60),
       assignToSubmitTimeout = durationEnv("ASSIGN_TO_SUBMIT_TIMEOUT_SEC", 600),
-      eligibilityAcceptDelayMin = durationEnv("ELIGIBILITY_ACCEPT_DELAY_MIN_SEC", 0),
-      eligibilityAcceptDelayMax = durationEnv("ELIGIBILITY_ACCEPT_DELAY_MAX_SEC", 0),
-      eligibilityRejectDelayMin = durationEnv("ELIGIBILITY_REJECT_DELAY_MIN_SEC", 60),
-      eligibilityRejectDelayMax = durationEnv("ELIGIBILITY_REJECT_DELAY_MAX_SEC", 60),
+      acceptTimeout = durationEnv("ACCEPT_TIMEOUT_SEC", 0),
+      rejectTimeout = durationEnv("REJECT_TIMEOUT_SEC", 60),
     )
   )
 

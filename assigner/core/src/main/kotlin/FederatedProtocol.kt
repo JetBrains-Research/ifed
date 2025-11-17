@@ -34,13 +34,12 @@ data class FederatedProtocolContext(
   val startToAssignTimeout: Duration = Duration.ofMinutes(1),
   val assignToSubmitTimeout: Duration = Duration.ofMinutes(10), // todo: make better, it depends of the task size
 
-  val eligibilityAcceptDelayMin: Duration = Duration.ofSeconds(0),
-  val eligibilityAcceptDelayMax: Duration = Duration.ofSeconds(0),
-  val eligibilityRejectDelayMin: Duration = Duration.ofSeconds(0),
-  val eligibilityRejectDelayMax: Duration = Duration.ofSeconds(0),
+  val acceptTimeout: Duration = Duration.ofSeconds(0),
+  val rejectTimeout: Duration = Duration.ofSeconds(0),
 )
 
 const val STORAGE_SPEC_HEADER = "StorageSpec"
+const val TIMEOUT_JITTER = 0.2
 
 class FederatedProtocol(
   private val ctx: FederatedProtocolContext,
@@ -70,8 +69,8 @@ class FederatedProtocol(
     return eligibilityEvalTaskResponse {
       sessionId = session.workflowId
       retryWindowIfAccepted = retryWindow {
-        delayMin = duration { seconds = ctx.eligibilityAcceptDelayMin.seconds }
-        delayMax = duration { seconds = ctx.eligibilityAcceptDelayMax.seconds }
+        delayMin = duration { seconds = ctx.acceptTimeout.seconds }
+        delayMax = duration { seconds = ctx.acceptTimeout.withJitter().seconds }
       }
       taskAssignmentForwardingInfo = forwardingInfo {
         targetUriPrefix = ctx.gatewayEndpoint
@@ -164,16 +163,16 @@ class FederatedProtocol(
   }
 
   private fun reject(r: RejectionReason.Enum) = eligibilityEvalTaskResponse {
-    retryWindowIfRejected = makeRejectionRetry()
+    retryWindowIfRejected = retryWindow {
+      delayMin = duration { seconds = ctx.rejectTimeout.seconds }
+      delayMax = duration { seconds = ctx.rejectTimeout.withJitter().seconds }
+    }
     rejectionInfo = rejectionInfo {
       reason = r
     }
   }
 
-  private fun makeRejectionRetry() = retryWindow {
-    delayMin = duration { seconds = ctx.eligibilityRejectDelayMin.seconds }
-    delayMax = duration { seconds = ctx.eligibilityRejectDelayMax.seconds }
-  }
+  private fun Duration.withJitter() = Duration.ofSeconds((seconds * (1 + TIMEOUT_JITTER)).toLong())
 
   private fun startAgentSessionWorkflow(iterations: List<Pair<String, FederatedIteration>>): WorkflowExecution {
     val context = AgentSessionContext(
