@@ -10,5 +10,5 @@
   <logger name="io.grpc" level="WARN"/>
   <logger name="io.grpc.netty" level="WARN"/>
   <logger name="io.grpc.netty.shaded" level="WARN"/>
-  <logger name="org.jetbrains.ifed" level="DEBUG"/>
+  <logger name="org.jetbrains.ifed" level="INFO"/>
 </configuration>

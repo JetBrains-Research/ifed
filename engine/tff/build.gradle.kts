@@ -1,10 +1,12 @@
+import buildsrc.convention.PlatformDependencies.tffEngine
+
 plugins {
   id("buildsrc.convention.kotlin-jvm")
   alias(libs.plugins.kotlinPluginSerialization)
 }
 
 dependencies {
-  implementation(libs.bundles.tffEngine)
+  implementation(tffEngine())
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(libs.logbackClassic)
   api(project(":engine:api"))

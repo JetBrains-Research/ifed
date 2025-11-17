@@ -17,19 +17,21 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       val iterationWorkflow = Workflow.newChildWorkflowStub(FederatedIterationWorkflow::class.java)
       val targetPath =
         if (i == task.iterationCount) task.computation.targetCheckpoint
-        else "$iterationWorkDir/checkpoint"
+        else "$iterationWorkDir/result.ckpt"
       val iterationComputation = task.computation.copy(
         sourceCheckpoint = currentCheckpoint,
         targetCheckpoint = targetPath,
         workDir = iterationWorkDir,
       )
 
+      log.info("Executing iteration $i of task $taskId")
       val iterationResult = iterationWorkflow.execute(
         FederatedIteration(
           taskId = taskId,
           iterationNumber = i,
           population = task.population,
           computation = iterationComputation,
+          storage = task.storage,
         )
       )
 

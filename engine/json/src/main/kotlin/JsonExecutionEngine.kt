@@ -8,15 +8,16 @@ import kotlinx.io.bytestring.encodeToByteString
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.jetbrains.ifed.common.std.map
-import org.jetbrains.ifed.engine.api.AggregationEngine
+import org.jetbrains.ifed.engine.api.ExecutionEngine
 
 
 @Serializable
 private data class Plan(
-  val agg: String
+  val agg: String,
+  val client: String
 )
 
-class JsonAggregationEngine : AggregationEngine {
+class JsonExecutionEngine : ExecutionEngine {
   override suspend fun aggregate(plan: ByteString, checkpoints: ReceiveChannel<ByteString>): ByteString {
     val agg = Json.decodeFromString<Plan>(plan.decodeToString()).agg
     return if (agg == "sum") {
@@ -29,5 +30,9 @@ class JsonAggregationEngine : AggregationEngine {
     } else {
       throw IllegalArgumentException("Only sum aggregation is supported, but got '$agg'")
     }
+  }
+
+  override suspend fun createClientPlan(plan: ByteString, iterationNumber: Long?): ByteString {
+    return Json.decodeFromString<Plan>(plan.decodeToString()).client.encodeToByteString()
   }
 }

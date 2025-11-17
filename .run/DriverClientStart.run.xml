@@ -1,0 +1,11 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="DriverClientStart" type="JetRunConfigurationType">
+    <option name="MAIN_CLASS_NAME" value="org.jetbrains.ifed.driver.client.MainKt" />
+    <module name="ifed.driver.client.main" />
+    <option name="PROGRAM_PARAMETERS" value="start driver/client/data/task.json --plan driver/client/data/plan.pb --checkpoint driver/client/data/init.ckpt" />
+    <shortenClasspath name="NONE" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

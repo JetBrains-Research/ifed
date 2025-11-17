@@ -5,7 +5,6 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.assigner.api.*
 import org.jetbrains.ifed.common.temporal.nonRetryable
 import org.jetbrains.ifed.driver.api.AgentSubmission
-import org.jetbrains.ifed.driver.api.AssignedAgent
 import org.jetbrains.ifed.driver.api.FederatedIterationWorkflow
 
 class AgentSessionWorkflowImpl : AgentSessionWorkflow {
@@ -31,7 +30,6 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
       throw nonRetryable(RuntimeException("No task assigned to agent $agentId"))
     }
 
-    broadcastAssignment(effective, agentId)
     val submissions = mutableListOf<TaskSubmission>()
     val submitted = mutableSetOf<String>()
     while (submissions.size < effective.size) {
@@ -71,23 +69,6 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
 
   override fun getTasks(selector: AgentSessionTaskSelector): AgentTasks {
     return AgentTasks(tasks = selector.taskIds.toSet().mapNotNull { taskIndex[it] })
-  }
-
-  private fun broadcastAssignment(iterationIds: Set<String>, agentId: String) {
-    iterationIds.forEach { iterationId ->
-      val iterationWorkflow = Workflow.newExternalWorkflowStub(
-        FederatedIterationWorkflow::class.java,
-        iterationId
-      )
-
-      try {
-        iterationWorkflow.assignAgent(AssignedAgent(agentId))
-      } catch (e: Exception) {
-        /// @note it's a normal case when the iteration is already completed because
-        // we always over-assign agents
-        log.debug("Failed to assign agent $agentId to iteration $iterationId", e)
-      }
-    }
   }
 
   private fun sendSubmission(task: AgentTask, agentId: String, targetCheckpoint: ArtifactReference) {

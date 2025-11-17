@@ -6,6 +6,7 @@ plugins {
 dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(libs.logbackClassic)
+  implementation(libs.bundles.jackson)
   api(libs.jacksonBom)
   api(libs.jacksonAnnotations)
 

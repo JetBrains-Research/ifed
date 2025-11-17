@@ -6,9 +6,11 @@ import io.temporal.api.common.v1.WorkflowExecution
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowOptions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
+import kotlinx.io.bytestring.ByteString
+import org.jetbrains.ifed.artifactStorage.api.*
+import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.*
 import org.jetbrains.ifed.assigner.api.Constants.Companion.ASSIGNMENT_TASK_QUEUE
 import org.jetbrains.ifed.assigner.api.proto.*
@@ -23,9 +25,11 @@ import org.jetbrains.ifed.driver.api.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.Version
 import org.slf4j.LoggerFactory.getLogger
 import java.time.Duration
+import kotlin.io.encoding.Base64
 
 data class FederatedProtocolContext(
   val gatewayEndpoint: String = "",
+  val artifactStorageMirror: String? = null,
   val startToAssignTimeout: Duration = Duration.ofMinutes(1),
   val assignToSubmitTimeout: Duration = Duration.ofMinutes(10), // todo: make better, it depends of the task size
 
@@ -34,6 +38,8 @@ data class FederatedProtocolContext(
   val eligibilityRejectDelayMin: Duration = Duration.ofSeconds(0),
   val eligibilityRejectDelayMax: Duration = Duration.ofSeconds(0),
 )
+
+const val STORAGE_SPEC_HEADER = "StorageSpec"
 
 class FederatedProtocol(
   private val ctx: FederatedProtocolContext,
@@ -92,6 +98,7 @@ class FederatedProtocol(
 
     return performMultipleTaskAssignmentsResponse {
       sessionTasks.tasks.forEach { task ->
+        val storage = createArtifactStorage(task.storage, ctx.artifactStorageMirror)
         taskAssignments.add(
           taskAssignment {
             aggregationDataForwardingInfo = forwardingInfo { targetUriPrefix = ctx.gatewayEndpoint }
@@ -102,8 +109,8 @@ class FederatedProtocol(
             // todo: generate short-lived JWT token for current session + task + iteration
             authorizationToken = task.taskId
             taskName = task.taskId
-            plan = toSource(task.computation.plan, task.storage)
-            initCheckpoint = toSource(task.computation.sourceCheckpoint, task.storage)
+            plan = toSource(task.computation.clientPlan, storage)
+            initCheckpoint = toSource(task.computation.sourceCheckpoint, storage)
           }
         )
       }
@@ -143,6 +150,16 @@ class FederatedProtocol(
   fun abortTask(request: AbortAggregationRequest) {
     // todo: implement
     log.debug("Aborting agent session: ${request.aggregationId}: not implemented yet")
+  }
+
+  fun upload(path: String, data: ByteString, storageSpecBytes: ByteArray) {
+    val spec = ArtifactStorageSpec.decode(Base64.decode(storageSpecBytes))
+    log.debug("Uploading artifact {} to {}", path, spec)
+    val storage = createArtifactStorage(spec, ctx.artifactStorageMirror)
+    runBlocking {
+      val result = storage.write(path, data)
+      log.debug("upload result: {}", result)
+    }
   }
 
   private fun reject(r: RejectionReason.Enum) = eligibilityEvalTaskResponse {
@@ -257,31 +274,32 @@ class FederatedProtocol(
     }
   }
 
-  private fun toSource(ref: ArtifactReference, storage: ArtifactStorageType) = resource {
-    when (storage) {
-      is ArtifactStorageType.InPlace -> inlineResource = inlineResource {
-        data = ref.inplaceContent?.toByteArray()?.toByteString()
-          ?: throw IllegalArgumentException("No inplace content")
+  private fun toSource(ref: ArtifactReference, storage: ArtifactStorage) = resource {
+    val access = storage.readAccess(ref)
+    when (access.type) {
+      ArtifactReadAccessType.CONTENT -> inlineResource = inlineResource {
+        data = access.target.toByteArray().toByteString()
       }
 
-      is ArtifactStorageType.Gcs -> uri = storage.resolve(ref.path)
-      // todo: modify agent to allow file paths and inplace content
-      else -> throw IllegalArgumentException("Unsupported storage type: ${storage::class.simpleName}")
+      ArtifactReadAccessType.URL -> uri = access.target
     }
   }
 
-  private fun toTarget(ref: ArtifactReference, storage: ArtifactStorageType) = byteStreamResource {
-    // @note prefix "/upload/v1/media/" is always applied to the target result
+  private fun toTarget(ref: ArtifactReference, storageSpec: ArtifactStorageSpec) = byteStreamResource {
+    // @note prefix "/upload/v1/media/" is always applied to the target result by the client
     // <targetUriPrefix>/upload/v1/media/<resourceName>
-    when (storage) {
-      is ArtifactStorageType.Gcs -> dataUploadForwardingInfo = forwardingInfo {
-        targetUriPrefix = storage.hostPrefix()
-      }
-
-      // todo: modify agent to allow file paths and inplace content
-      else -> throw IllegalArgumentException("Unsupported storage type: ${storage::class.simpleName}")
+    val storage = createArtifactStorage(storageSpec, ctx.artifactStorageMirror)
+    val access = storage.writeAccess(ref)
+    dataUploadForwardingInfo = forwardingInfo {
+      // todo: support gcs direct access
+      targetUriPrefix = ctx.gatewayEndpoint
+      extraRequestHeaders.putAll(
+        mapOf(
+          STORAGE_SPEC_HEADER to Base64.encode(storageSpec.encode())
+        )
+      )
     }
 
-    resourceName = ref.path
+    resourceName = access.resource
   }
 }

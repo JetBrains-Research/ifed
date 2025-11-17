@@ -1,21 +1,21 @@
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.ifed.aggregator.api.AggregationTask
-import org.jetbrains.ifed.aggregator.core.AggregationActivityImpl
-import org.jetbrains.ifed.aggregator.core.AggregationEngineContext
+import org.jetbrains.ifed.aggregator.api.AggregationArgs
+import org.jetbrains.ifed.aggregator.core.ExecutionActivityImpl
+import org.jetbrains.ifed.aggregator.core.ExecutionEngineContext
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.engine.api.ComputationEngine
-import org.jetbrains.ifed.engine.api.ComputationEngineType
+import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 class AggregationActivityTest {
   @Test
   fun testAggregate() = runTest {
-    val ctx = AggregationEngineContext()
-    val activity = AggregationActivityImpl(ctx)
-    val task = AggregationTask(
+    val ctx = ExecutionEngineContext()
+    val activity = ExecutionActivityImpl(ctx)
+    val task = AggregationArgs(
       plan = ArtifactReference.inplaceText("""{"agg": "sum"}"""),
       sourceCheckpoints = ArtifactGroupReference(
         dir = "/sources",
@@ -27,10 +27,10 @@ class AggregationActivityTest {
       ),
       targetCheckpoint = "/target",
       engine = ComputationEngine(
-        type = ComputationEngineType.JSON,
+        type = ExecutionEngineType.JSON,
         version = "1.0",
       ),
-      storage = ArtifactStorageType.InPlace
+      storage = ArtifactStorageSpec.InPlace
     )
 
     val result = activity.aggregate(task)

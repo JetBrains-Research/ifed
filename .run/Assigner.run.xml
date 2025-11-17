@@ -3,7 +3,8 @@
     <envs>
       <env name="PORT" value="55005"/>
       <env name="TEMPORAL_ENDPOINT" value="127.0.0.1:50000"/>
-      <env name="GATEWAY_ENDPOINT" value="host.docker.internal:55005"/>
+      <env name="GATEWAY_ENDPOINT" value="http://localhost:9000"/>
+      <env name="ARTIFACT_STORAGE_MIRROR" value="http://localhost:9001"/>
     </envs>
     <option name="MAIN_CLASS_NAME" value="org.jetbrains.ifed.assigner.service.MainKt"/>
     <module name="ifed.assigner.server.main"/>

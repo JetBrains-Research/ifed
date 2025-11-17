@@ -5,20 +5,21 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.chunked
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.io.bytestring.ByteString
-import org.jetbrains.ifed.engine.api.AggregationEngine
-import org.jetbrains.tff.engine.AggregationSession
+import org.jetbrains.ifed.engine.api.ExecutionEngine
+import org.jetbrains.tff.engine.PlanParser
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
-class TffAggregationEngine(private val batchSize: Int) : AggregationEngine {
+class TffExecutionEngine(private val batchSize: Int) : ExecutionEngine {
   companion object {
-    val log: Logger = LoggerFactory.getLogger(TffAggregationEngine::class.java)
+    val log: Logger = LoggerFactory.getLogger(TffExecutionEngine::class.java)
   }
 
   @OptIn(ExperimentalCoroutinesApi::class)
   override suspend fun aggregate(plan: ByteString, checkpoints: ReceiveChannel<ByteString>): ByteString {
     log.info("Starting TFF aggregation with batch size: $batchSize")
-    val session = AggregationSession.createFromByteArray(plan.toByteArray())
+    val parser = PlanParser(plan.toByteArray())
+    val session = parser.createAggregationSession()
     var counter = 0
     checkpoints.consumeAsFlow().chunked(batchSize).collect { batch ->
       val checkpointBatch = batch.map { it.toByteArray() }.toTypedArray()
@@ -28,5 +29,11 @@ class TffAggregationEngine(private val batchSize: Int) : AggregationEngine {
 
     log.info("TFF aggregation completed with $counter checkpoints")
     return ByteString(session.report())
+  }
+
+  override suspend fun createClientPlan(plan: ByteString, iterationNumber: Long?): ByteString {
+    log.info("Extracting client phase from plan")
+    val parser = PlanParser(plan.toByteArray())
+    return ByteString(parser.createClientPhase(iterationNumber ?: -1))
   }
 }

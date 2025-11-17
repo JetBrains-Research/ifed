@@ -124,3 +124,4 @@ For command-line:
 - Support SSL for Temporal
 - Generate signed urls for GCS target artifacts
 - Make DDoS protection: malicious agent starts AgentSessionWorkflow infinite times
+- Encrypted encode for ArtifactStorageSpec while giving it to the client

@@ -3,58 +3,83 @@ package org.jetbrains.ifed.driver.core
 import io.temporal.activity.ActivityOptions
 import io.temporal.common.SearchAttributeUpdate
 import io.temporal.workflow.Workflow
-import org.jetbrains.ifed.aggregator.api.AggregationActivity
-import org.jetbrains.ifed.aggregator.api.AggregationTask
+import org.jetbrains.ifed.aggregator.api.AggregationArgs
+import org.jetbrains.ifed.aggregator.api.AggregationResult
+import org.jetbrains.ifed.aggregator.api.ClientPlanArgs
+import org.jetbrains.ifed.aggregator.api.Constants.Companion.EXECUTION_TASK_QUEUE
+import org.jetbrains.ifed.aggregator.api.ExecutionActivity
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.common.temporal.nonRetryable
 import org.jetbrains.ifed.driver.api.*
-import kotlin.time.Duration
-import kotlin.time.toJavaDuration
+import java.time.Duration
 
 class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   companion object {
     private val log = Workflow.getLogger(FederatedIterationWorkflowImpl::class.java)
   }
 
-  private val assignmentQueue = Workflow.newWorkflowQueue<AssignedAgent>(Int.MAX_VALUE)
   private val submissionQueue = Workflow.newWorkflowQueue<AgentSubmission>(Int.MAX_VALUE)
   private lateinit var iteration: FederatedIteration
 
-  override fun execute(iteration: FederatedIteration): FederatedIterationResult {
-    log.debug("Executing federated iteration workflow: {}", iteration)
-    this.iteration = validate(iteration)
-    setupSearchAttributes(iteration)
-    val submissions = mutableMapOf<String, AgentSubmission>()
-    while (submissions.size < iteration.population.cardinality.min) {
-      val assignmentLimit = iteration.population.cardinality.max - submissions.size
-      val assignments = collectAssignments(assignmentLimit, iteration.computation.startToAssignTimeout)
-      val submissionLimit = iteration.population.cardinality.min - submissions.size
-      if (assignments.size < submissionLimit) {
-        val actual = submissions.size + assignments.size
-        val expected = iteration.population.cardinality.min
-        val msg = "Not enough agents available for assignment. Expected: $expected, actual: $actual"
-        throw nonRetryable(RuntimeException(msg))
-      }
+  override fun execute(spec: FederatedIteration): FederatedIterationResult {
+    log.debug("Executing federated iteration workflow: {}", spec)
+    this.iteration = validate(spec).copy(
+      // @note: patch clientPlan because google made it dependent on iterationNumber
+      computation = spec.computation.copy(
+        clientPlan = getClientPhase(spec) // todo: remake: set the target destination for client phase
+      )
+    )
 
-      submissions += collectSubmissions(assignments, submissionLimit, iteration.computation.assignToSubmitTimeout)
+    setupSearchAttributes(spec)
+    val submissions = mutableMapOf<String, AgentSubmission>()
+    while (submissions.size < spec.population.cardinality.min) {
+      val submissionLimit = spec.population.cardinality.min - submissions.size
+      submissions += collectSubmissions(submissionLimit)
       log.debug("Submissions collected in total: ${submissions.size}")
       // todo: impl continue-as-new in order to support big populations
       // todo: make a state with signal queues, save/restore state
     }
 
-    val aggregator = Workflow.newActivityStub(
-      AggregationActivity::class.java,
-      ActivityOptions.newBuilder()
-        .setStartToCloseTimeout(iteration.computation.aggregateTimeout.toJavaDuration())
-        .build()
+    log.debug("All submissions collected, starting aggregation")
+    setAssignable(false)
+    val aggregationResult = aggregate(submissions)
+    log.debug("Aggregation finished, result: ${spec.computation.targetCheckpoint}")
+    return FederatedIterationResult(
+      targetCheckpoint = aggregationResult.targetCheckpoint,
     )
+  }
 
+  override fun submitAgent(submission: AgentSubmission) {
+    submissionQueue.put(submission)
+  }
+
+  override fun describe() = iteration
+
+  private fun getClientPhase(iteration: FederatedIteration): ArtifactReference {
+    val executor = getExecutor(iteration.computation.clientPhaseBuildingTimeout)
+    val result = executor.createClientPlan(
+      ClientPlanArgs(
+        taskId = iteration.taskId,
+        iterationNumber = iteration.iterationNumber,
+        plan = iteration.computation.plan,
+        storage = iteration.storage,
+        engine = iteration.computation.engine,
+        clientPlan = iteration.computation.clientPlan.path,
+      )
+    )
+    log.debug("Client phase completed: {}", result)
+    return result.clientPlan
+  }
+
+  private fun aggregate(submissions: Map<String, AgentSubmission>): AggregationResult {
+    val executor = getExecutor(iteration.computation.aggregateTimeout)
     val iterationId = Workflow.getInfo().workflowId
     log.debug("Starting aggregation of ${submissions.size} submissions for iteration $iterationId")
-    val aggregationResult = aggregator.aggregate(
-      AggregationTask(
-        federatedTaskId = iteration.taskId,
-        federatedIterationNumber = iteration.iterationNumber,
+    return executor.aggregate(
+      AggregationArgs(
+        taskId = iteration.taskId,
+        iterationNumber = iteration.iterationNumber,
         plan = iteration.computation.plan,
         sourceCheckpoints = ArtifactGroupReference(
           dir = iteration.computation.workDir,
@@ -65,23 +90,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         storage = iteration.storage,
       )
     )
-
-    val absRef = iteration.storage.resolve(iteration.computation.targetCheckpoint)
-    log.debug("Aggregation finished, result: $absRef")
-    return FederatedIterationResult(
-      targetCheckpoint = aggregationResult.targetCheckpoint,
-    )
   }
-
-  override fun assignAgent(agent: AssignedAgent) {
-    assignmentQueue.put(agent)
-  }
-
-  override fun submitAgent(submission: AgentSubmission) {
-    submissionQueue.put(submission)
-  }
-
-  override fun describe() = iteration
 
   private fun validate(iteration: FederatedIteration) = iteration.population.cardinality.let {
     try {
@@ -94,42 +103,10 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     iteration
   }
 
-  private fun collectAssignments(limit: Int, timeout: Duration): Set<String> {
-    setAssignable(true)
-    val assignments = mutableSetOf<String>()
-    while (assignments.size < limit) {
-      val assignment = assignmentQueue.poll(timeout.toJavaDuration())
-      if (assignment == null) {
-        log.warn("Not all assignments received in time: $timeout. Expected: $limit, actual: ${assignments.size}")
-        break
-      }
-
-      assignments.add(assignment.agentId)
-    }
-
-    log.debug("Assignments collected on step: ${assignments.size}")
-    setAssignable(false)
-    return assignments
-  }
-
-  private fun collectSubmissions(
-    assignments: Set<String>,
-    limit: Int,
-    timeout: Duration
-  ): Map<String, AgentSubmission> {
+  private fun collectSubmissions(limit: Int): Map<String, AgentSubmission> {
     val submissions = mutableMapOf<String, AgentSubmission>()
     while (submissions.size < limit) {
-      val submission = submissionQueue.poll(timeout.toJavaDuration())
-      if (submission == null) {
-        log.warn("Not all submissions received in time: $timeout. Expected: $limit, actual: ${submissions.size}")
-        break
-      }
-
-      if (submission.agentId !in assignments) {
-        log.debug("Unexpected or expired agent tried to submit")
-        continue
-      }
-
+      val submission = submissionQueue.take()
       submissions[submission.agentId] = submission
     }
 
@@ -145,6 +122,15 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   private fun setupSearchAttributes(iteration: FederatedIteration) {
     val population = SearchAttributeUpdate.valueSet(SearchAttrs.POPULATION, iteration.population.name)
     Workflow.upsertTypedSearchAttributes(population)
+    setAssignable(true)
     log.debug("Search attributes have been set up")
   }
+
+  private fun getExecutor(timeout: Duration) = Workflow.newActivityStub(
+    ExecutionActivity::class.java,
+    ActivityOptions.newBuilder()
+      .setStartToCloseTimeout(timeout)
+      .setTaskQueue(EXECUTION_TASK_QUEUE)
+      .build()
+  )
 }

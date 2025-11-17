@@ -2,7 +2,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.decodeToString
 import kotlinx.io.bytestring.encodeToByteString
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -16,7 +16,7 @@ class FileStorageTest {
     val tmpDir = Files.createTempDirectory("test-storage")
     try {
       val rootDir = tmpDir.toFile().toPath()
-      val spec = ArtifactStorageType.Fs(rootDir = rootDir)
+      val spec = ArtifactStorageSpec.Fs(rootDir = rootDir)
       val store = createArtifactStorage(spec)
       Files.createDirectories(rootDir.resolve("some-path"))
       val tmpFile = tmpDir.resolve("some-path/test.txt")
@@ -33,7 +33,7 @@ class FileStorageTest {
     val tmpDir = Files.createTempDirectory("test-storage")
     try {
       val rootDir = tmpDir.toFile().toPath()
-      val spec = ArtifactStorageType.Fs(rootDir = rootDir)
+      val spec = ArtifactStorageSpec.Fs(rootDir = rootDir)
       val store = createArtifactStorage(spec)
       Files.createDirectories(rootDir.resolve("some-path"))
       val tmpFile = tmpDir.resolve("some-path/test.txt")
@@ -55,7 +55,7 @@ class FileStorageTest {
     val tmpDir = Files.createTempDirectory("test-storage")
     try {
       val rootDir = tmpDir.toFile().toPath()
-      val spec = ArtifactStorageType.Fs(rootDir = rootDir)
+      val spec = ArtifactStorageSpec.Fs(rootDir = rootDir)
       val store = createArtifactStorage(spec)
       Files.createDirectories(rootDir.resolve("some-path"))
       val tmpFile = tmpDir.resolve("some-path/test.txt")
@@ -77,7 +77,7 @@ class FileStorageTest {
   fun testWrite() = runTest {
     val tmpDir = Files.createTempDirectory("test-storage")
     val rootDir = tmpDir.toFile().toPath()
-    val spec = ArtifactStorageType.Fs(rootDir = rootDir)
+    val spec = ArtifactStorageSpec.Fs(rootDir = rootDir)
     val store = createArtifactStorage(spec)
     Files.createDirectories(rootDir.resolve("some-path"))
     val ref = store.write("some-path/test.txt", "file content".encodeToByteString())

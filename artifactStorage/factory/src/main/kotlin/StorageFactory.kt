@@ -1,14 +1,14 @@
 package org.jetbrains.ifed.artifactStorage.factory
 
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.gcp.client.GcsBucket
 
-fun createArtifactStorage(spec: ArtifactStorageType): ArtifactStorage {
+fun createArtifactStorage(spec: ArtifactStorageSpec, mirror: String? = null): ArtifactStorage {
   val storage = when (spec) {
-    is ArtifactStorageType.InPlace -> InplaceStorge()
-    is ArtifactStorageType.Gcs -> GcsBucket(spec)
-    is ArtifactStorageType.Fs -> FileStorage(spec)
+    is ArtifactStorageSpec.InPlace -> InplaceStorge()
+    is ArtifactStorageSpec.Gcs -> GcsBucket(spec, mirror)
+    is ArtifactStorageSpec.Fs -> FileStorage(spec)
   }
 
   return ChecksumAwareStorage(storage)

@@ -1,7 +1,7 @@
 package org.jetbrains.ifed.driver.api
 
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import java.time.Duration
 
@@ -50,7 +50,7 @@ data class Version(
 
 data class Population(
   val name: String = "",
-  val cardinality: IntRange = IntRange(),
+  val cardinality: IntRange = IntRange(), // todo: make only one number
   val version: VersionRange = VersionRange(),
 )
 
@@ -72,18 +72,18 @@ data class Computation(
   val engine: ComputationEngine = ComputationEngine(),
   val workDir: String = "",
   val plan: ArtifactReference = ArtifactReference(),
+  val clientPlan: ArtifactReference = ArtifactReference(),
   val sourceCheckpoint: ArtifactReference = ArtifactReference(),
   val targetCheckpoint: String = "",
-  val startToAssignTimeout: Duration = Duration.ofMinutes(1),
-  val assignToSubmitTimeout: Duration = Duration.ofMinutes(1),
   val aggregateTimeout: Duration = Duration.ofMinutes(1),
+  val clientPhaseBuildingTimeout: Duration = Duration.ofMinutes(1),
   val policy: ComputationPolicy = ComputationPolicy(),
 )
 
 data class FederatedTask(
   val population: Population = Population(),
   val computation: Computation = Computation(),
-  val storage: ArtifactStorageType = ArtifactStorageType.InPlace,
+  val storage: ArtifactStorageSpec = ArtifactStorageSpec.InPlace,
   val iterationCount: Long = 0,
 )
 
@@ -102,15 +102,11 @@ data class FederatedIteration(
   val iterationNumber: Long = 0,
   val population: Population = Population(),
   val computation: Computation = Computation(),
-  val storage: ArtifactStorageType = ArtifactStorageType.InPlace,
+  val storage: ArtifactStorageSpec = ArtifactStorageSpec.InPlace,
 )
 
 data class FederatedIterationResult(
   val targetCheckpoint: ArtifactReference = ArtifactReference(),
-)
-
-data class AssignedAgent(
-  val agentId: String = "",
 )
 
 data class AgentSubmission(

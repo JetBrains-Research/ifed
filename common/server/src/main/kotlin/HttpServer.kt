@@ -12,6 +12,7 @@ import io.ktor.server.plugins.callid.*
 import io.ktor.server.plugins.calllogging.*
 import io.ktor.server.plugins.compression.*
 import io.ktor.server.plugins.contentnegotiation.*
+import io.ktor.server.plugins.statuspages.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
@@ -43,12 +44,11 @@ fun createServer(port: Int, routes: Application.() -> Unit = {}) =
       }
     }
 
-    /*install(StatusPages) {
-        exception<Throwable> { call, cause ->
-            call.application.log.error("Request failed: ${call.request.uri}", cause)
-            call.respond(HttpStatusCode.InternalServerError, "Internal server error")
-        }
-    }*/
+    install(StatusPages) {
+      exception<Throwable> { call, cause ->
+        call.application.log.error("Request failed: ${call.request.uri}", cause)
+      }
+    }
 
     install(CallId) {
       generate { UUID.randomUUID().toString() }
@@ -62,7 +62,9 @@ fun createServer(port: Int, routes: Application.() -> Unit = {}) =
         val status = call.response.status()
         val httpMethod = call.request.httpMethod.value
         val uri = call.request.uri
-        "Status: $status, HTTP method: $httpMethod, URI: $uri"
+        //val headers = call.request.headers.entries().joinToString("; ") { (name, values) -> "$name: $values" }
+        val headers = "not-allowed"
+        "Status:  $status, HTTP method: $httpMethod, URI: $uri, Headers: $headers"
       }
       filter { call -> call.request.path() != "/" }
     }

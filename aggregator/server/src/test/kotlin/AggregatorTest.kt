@@ -12,15 +12,15 @@ import io.temporal.workflow.Workflow
 import io.temporal.workflow.WorkflowInterface
 import io.temporal.workflow.WorkflowMethod
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.ifed.aggregator.api.AggregationActivity
+import org.jetbrains.ifed.aggregator.api.AggregationArgs
 import org.jetbrains.ifed.aggregator.api.AggregationResult
-import org.jetbrains.ifed.aggregator.api.AggregationTask
 import org.jetbrains.ifed.aggregator.api.Constants
+import org.jetbrains.ifed.aggregator.api.ExecutionActivity
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.engine.api.ComputationEngine
-import org.jetbrains.ifed.engine.api.ComputationEngineType
+import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -32,19 +32,19 @@ import java.time.Duration
 @WorkflowInterface
 interface RunActivity {
   @WorkflowMethod
-  fun run(task: AggregationTask): AggregationResult
+  fun run(task: AggregationArgs): AggregationResult
 }
 
 class RunActivityImpl : RunActivity {
   private val activity = Workflow.newActivityStub(
-    AggregationActivity::class.java,
+    ExecutionActivity::class.java,
     ActivityOptions.newBuilder()
-      .setTaskQueue(Constants.AGGREGATION_TASK_QUEUE)
+      .setTaskQueue(Constants.EXECUTION_TASK_QUEUE)
       .setStartToCloseTimeout(Duration.ofMinutes(1))
       .build()
   )
 
-  override fun run(task: AggregationTask) = activity.aggregate(task)
+  override fun run(task: AggregationArgs) = activity.aggregate(task)
 }
 
 @Testcontainers
@@ -56,8 +56,8 @@ class AggregatorTest {
 
   @Test
   fun testHealthCheck() = runTest {
-    val ctx = AggregatorContext(temporalEndpoint = temporal.endpoint)
-    AggregatorService(ctx).use { server ->
+    val ctx = ExecutionContext(temporalEndpoint = temporal.endpoint)
+    ExecutorService(ctx).use { server ->
       server.start()
       val port = server.port()
       HttpClient(CIO).use { client ->
@@ -78,7 +78,7 @@ class AggregatorTest {
       WorkflowOptions.newBuilder().setTaskQueue("workflow-queue").build()
     )
 
-    val task = AggregationTask(
+    val task = AggregationArgs(
       plan = ArtifactReference.inplaceText("""{"agg": "sum"}"""),
       sourceCheckpoints = ArtifactGroupReference(
         dir = "/sources",
@@ -90,14 +90,14 @@ class AggregatorTest {
       ),
       targetCheckpoint = "/target",
       engine = ComputationEngine(
-        type = ComputationEngineType.JSON,
+        type = ExecutionEngineType.JSON,
         version = "1.0",
       ),
-      storage = ArtifactStorageType.InPlace
+      storage = ArtifactStorageSpec.InPlace
     )
 
     workers.start()
-    AggregatorService(AggregatorContext(temporalEndpoint = temporal.endpoint)).use { server ->
+    ExecutorService(ExecutionContext(temporalEndpoint = temporal.endpoint)).use { server ->
       server.start()
       val result = workflow.run(task)
       assertEquals("6", result.targetCheckpoint.inplaceContent)

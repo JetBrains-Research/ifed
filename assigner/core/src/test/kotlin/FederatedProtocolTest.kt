@@ -8,7 +8,7 @@ import io.temporal.client.WorkflowExecutionMetadata
 import io.temporal.client.WorkflowOptions
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.*
 import org.jetbrains.ifed.assigner.api.proto.*
 import org.jetbrains.ifed.assigner.api.proto.PopulationEligibilitySpec.TaskInfo.TaskAssignmentMode.TASK_ASSIGNMENT_MODE_MULTIPLE
@@ -211,7 +211,7 @@ class FederatedProtocolTest {
               plan = ArtifactReference(inplaceContent = "plan"),
               sourceCheckpoint = ArtifactReference(inplaceContent = "cp1"),
             ),
-            storage = ArtifactStorageType.InPlace,
+            storage = ArtifactStorageSpec.InPlace,
           ),
           AgentTask(
             taskId = "t2",
@@ -220,7 +220,7 @@ class FederatedProtocolTest {
               plan = ArtifactReference(path = "plan"),
               sourceCheckpoint = ArtifactReference(path = "cp2"),
             ),
-            storage = ArtifactStorageType.Gcs("test-bucket"),
+            storage = ArtifactStorageSpec.Gcs("test-bucket"),
           )
         )
       )
@@ -274,7 +274,7 @@ class FederatedProtocolTest {
               targetCheckpoint = "checkpoints/result.ckpt",
               workDir = "work"
             ),
-            storage = ArtifactStorageType.Gcs("test-bucket"),
+            storage = ArtifactStorageSpec.Gcs("test-bucket"),
           )
         )
       )
@@ -340,13 +340,13 @@ class FederatedProtocolTest {
             taskId = "task-1",
             iterationId = "iter-1",
             computation = Computation(targetCheckpoint = "cp1"),
-            storage = ArtifactStorageType.Gcs("bucket1"),
+            storage = ArtifactStorageSpec.Gcs("bucket1"),
           ),
           AgentTask(
             taskId = "task-1",
             iterationId = "iter-2",
             computation = Computation(targetCheckpoint = "cp2"),
-            storage = ArtifactStorageType.Gcs("bucket2"),
+            storage = ArtifactStorageSpec.Gcs("bucket2"),
           )
         )
       )

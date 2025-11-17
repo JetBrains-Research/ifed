@@ -1,7 +1,7 @@
 package org.jetbrains.ifed.assigner.api
 
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.driver.api.Computation
 import java.time.Duration
 
@@ -23,7 +23,7 @@ data class AgentTask(
   val taskId: String = "",
   val iterationId: String = "",
   val computation: Computation = Computation(),
-  val storage: ArtifactStorageType = ArtifactStorageType.InPlace,
+  val storage: ArtifactStorageSpec = ArtifactStorageSpec.InPlace,
 )
 
 data class AgentTasks(

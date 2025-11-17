@@ -16,10 +16,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.decodeToString
 import kotlinx.io.bytestring.encodeToByteString
 import kotlinx.serialization.ExperimentalSerializationApi
-import org.jetbrains.ifed.aggregator.core.AggregationActivityImpl
-import org.jetbrains.ifed.aggregator.core.AggregationEngineContext
+import org.jetbrains.ifed.aggregator.core.ExecutionActivityImpl
+import org.jetbrains.ifed.aggregator.core.ExecutionEngineContext
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.proto.*
 import org.jetbrains.ifed.assigner.core.FederatedProtocolContext
@@ -30,7 +30,7 @@ import org.jetbrains.ifed.driver.api.*
 import org.jetbrains.ifed.driver.api.IntRange
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.engine.api.ComputationEngine
-import org.jetbrains.ifed.engine.api.ComputationEngineType
+import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.pubsub.gcp.server.StorageEmulator
 import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.junit.jupiter.api.AfterEach
@@ -59,14 +59,14 @@ class AssignerTest {
   lateinit var client: HttpClient
   lateinit var factory: WorkerFactory
   lateinit var storage: ArtifactStorage
-  lateinit var storageSpec: ArtifactStorageType
+  lateinit var storageSpec: ArtifactStorageSpec
 
   @OptIn(ExperimentalSerializationApi::class)
   @BeforeEach
   fun setUp() {
-    storageSpec = ArtifactStorageType.Gcs(
+    storageSpec = ArtifactStorageSpec.Gcs(
       projectId = "test-project",
-      emulatorEndpoint = gcs.endpoint,
+      endpoint = gcs.endpoint,
       bucketName = "test-bucket",
       prefix = "test/prefix",
     )
@@ -87,7 +87,7 @@ class AssignerTest {
     factory = WorkerFactory.newInstance(temporal.client)
     val worker = factory.newWorker("test")
     worker.registerWorkflowImplementationTypes(FederatedIterationWorkflowImpl::class.java)
-    worker.registerActivitiesImplementations(AggregationActivityImpl(AggregationEngineContext()))
+    worker.registerActivitiesImplementations(ExecutionActivityImpl(ExecutionEngineContext()))
     factory.start()
   }
 
@@ -321,7 +321,7 @@ class AssignerTest {
             targetCheckpoint = "target/cp",
             workDir = "work",
             engine = ComputationEngine(
-              type = ComputationEngineType.JSON,
+              type = ExecutionEngineType.JSON,
             )
           ),
           storage = storageSpec,

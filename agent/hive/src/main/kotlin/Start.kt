@@ -16,26 +16,6 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.time.Duration.Companion.seconds
-
-/**
- * Expected population directory structure:
- * POPULATION_BASE_DIR/
- * ├── root-population-1/
- * │   └── sub-population-1/
- * │       └── .../
- * │           └── [agents]/
- * │               ├── agent-1/
- * │               │   ├── [version]
- * │               │   └── [apps]/
- * │               │       ├── app-1/
- * │               │       │   ├── dataset-1/
- * │               │       │   └── dataset-2/
- * │               │       └── app-2/
- * │               ├── agent-2/
- * │               └── agent-3/
- * └── root-population-2/
- */
 
 @OptIn(ExperimentalCli::class)
 class Start : Subcommand("start", "Start agents") {
@@ -45,6 +25,7 @@ class Start : Subcommand("start", "Start agents") {
   @OptIn(ExperimentalAtomicApi::class)
   override fun execute() {
     val populationBaseDir: Path = Path.of(requireEnv("POPULATION_BASE_DIR"))
+    val agentLimit = System.getenv("AGENT_LIMIT")?.toInt() ?: Int.MAX_VALUE
     val agents = populationsFrom(populationBaseDir).map {
       val populationName = "/" + populationBaseDir.relativize(it).parent.toString()
       Pair(populationName, it)
@@ -69,17 +50,17 @@ class Start : Subcommand("start", "Start agents") {
         buildNumber = version,
         checksum = "",
         rounds = null,
-        roundSleep = 5.seconds,
+        //roundSleep = Duration.ofSeconds(30),
         checksumValidation = false,
         baseDir = baseDir,
         cacheDir = cacheDir,
-        forceTimeout = true,
+        forceTimeout = false,
         logLevel = 0,
       )
 
       log.debug("Agent context: {}", ctx)
       AgentRuntime(ctx)
-    }
+    }.take(agentLimit)
 
     Runtime.getRuntime().addShutdownHook(Thread {
       log.info("Shutting down agent hive")
@@ -97,7 +78,7 @@ class Start : Subcommand("start", "Start agents") {
           agent.start()
           var status = agent.status().withOutput(log)
           while (status.alive) {
-            delay(1.seconds)
+            delay(1000)
             status = agent.status().withOutput(log)
           }
         }

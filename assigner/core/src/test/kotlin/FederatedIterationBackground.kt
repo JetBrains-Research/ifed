@@ -5,7 +5,10 @@ import io.temporal.worker.Worker
 import io.temporal.workflow.DynamicSignalHandler
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.driver.api.*
+import org.jetbrains.ifed.driver.api.AgentSubmission
+import org.jetbrains.ifed.driver.api.FederatedIteration
+import org.jetbrains.ifed.driver.api.FederatedIterationResult
+import org.jetbrains.ifed.driver.api.FederatedIterationWorkflow
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
@@ -23,13 +26,12 @@ private class FederatedIterationWorkflowMockThunk(val mock: FederatedIterationWo
     }
   }
 
-  override fun execute(iteration: FederatedIteration): FederatedIterationResult {
-    val result = mock.execute(iteration)
+  override fun execute(spec: FederatedIteration): FederatedIterationResult {
+    val result = mock.execute(spec)
     Workflow.await { unblock }
     return result
   }
 
-  override fun assignAgent(agent: AssignedAgent) = mock.assignAgent(agent)
   override fun submitAgent(submission: AgentSubmission) = mock.submitAgent(submission)
   override fun describe(): FederatedIteration = mock.describe()
 }

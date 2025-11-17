@@ -9,7 +9,6 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.assigner.api.*
 import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
 import org.jetbrains.ifed.driver.api.AgentSubmission
-import org.jetbrains.ifed.driver.api.AssignedAgent
 import org.jetbrains.ifed.driver.api.Computation
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
@@ -55,12 +54,9 @@ class AgentSessionWorkflowTest {
       iters.mock
     }
 
-    val assignCaptor = argumentCaptor<AssignedAgent>()
     val submitCaptor = argumentCaptor<AgentSubmission>()
-    verify(iters, times(1)).assignAgent(assignCaptor.capture())
     verify(iters, times(1)).submitAgent(submitCaptor.capture())
     val agentId = WorkflowStub.fromTyped(workflow).execution.workflowId
-    assertEquals(agentId, assignCaptor.allValues[0].agentId)
     submitCaptor.allValues[0].let {
       assertEquals(agentId, it.agentId)
       assertEquals("work/checkpoints/result.ckpt", it.checkpoint.path)
@@ -88,13 +84,9 @@ class AgentSessionWorkflowTest {
       iters.mock
     }
 
-    val assignCaptor = argumentCaptor<AssignedAgent>()
     val submitCaptor = argumentCaptor<AgentSubmission>()
-    verify(iters, times(2)).assignAgent(assignCaptor.capture())
     verify(iters, times(2)).submitAgent(submitCaptor.capture())
     val agentId = WorkflowStub.fromTyped(workflow).execution.workflowId
-    assertEquals(agentId, assignCaptor.allValues[0].agentId)
-    assertEquals(agentId, assignCaptor.allValues[1].agentId)
     assertEquals(agentId, submitCaptor.allValues[0].agentId)
     assertEquals(agentId, submitCaptor.allValues[1].agentId)
   }
@@ -119,9 +111,7 @@ class AgentSessionWorkflowTest {
       iters.mock
     }
 
-    val assignCaptor = argumentCaptor<AssignedAgent>()
     val submitCaptor = argumentCaptor<AgentSubmission>()
-    verify(iters, times(1)).assignAgent(assignCaptor.capture())
     verify(iters, times(1)).submitAgent(submitCaptor.capture())
   }
 

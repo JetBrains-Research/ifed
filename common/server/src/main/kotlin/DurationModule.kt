@@ -7,7 +7,7 @@ import com.fasterxml.jackson.databind.JsonDeserializer
 import com.fasterxml.jackson.databind.JsonSerializer
 import com.fasterxml.jackson.databind.SerializerProvider
 import com.fasterxml.jackson.databind.module.SimpleModule
-import kotlin.time.Duration
+import java.time.Duration
 
 val durationModule = SimpleModule().apply {
   addDeserializer(Duration::class.java, object : JsonDeserializer<Duration>() {

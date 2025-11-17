@@ -15,8 +15,7 @@ import kotlinx.cli.*
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
-import org.jetbrains.ifed.artifactStorage.factory.checksum
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.common.server.durationModule
 import org.jetbrains.ifed.driver.api.FederatedTask
@@ -72,38 +71,41 @@ class Start : Subcommand("start", "Start federated compute task") {
   override fun execute() {
     val plan = ByteString(File(planPath).readBytes())
     val checkpoint = ByteString(File(checkpointPath).readBytes())
-    val task = parseTask(plan, checkpoint)
-    log.info("Starting federated compute task: {}", task)
-    val storage = createArtifactStorage(task.storage)
+    // @note we cannot use task.storage because it addresses artifact storage by internal docker endpoint,
+    // that is not accessible from outside the docker network, on the other hand, we cannot use external address
+    // because agent hive cannot connect to it
+    val gcsSpec = ArtifactStorageSpec.Gcs(
+      projectId = project,
+      endpoint = gcsEndpoint,
+      bucketName = bucket,
+      prefix = UUID.randomUUID().toString(),
+    )
+
+    val storage = createArtifactStorage(gcsSpec)
     runBlocking {
-      val planPath = storage.write(task.computation.plan.path, plan).path
-      log.info("Plan written to $planPath")
-      val checkpointPath = storage.write(task.computation.sourceCheckpoint.path, checkpoint).path
-      (log.info("Checkpoint written to $checkpointPath"))
+      val planPath = storage.write("source/plan.pb", plan)
+      log.info("Plan written to ${storage.readAccess(planPath).target}")
+      val checkpointPath = storage.write("source/init.ckpt", checkpoint)
+      (log.info("Checkpoint written to ${storage.readAccess(checkpointPath).target}"))
+
+      val task = parseTask(planPath, checkpointPath, gcsSpec)
+      log.info("Starting federated compute task: {}", task)
       val status = postTask(task)
       log.info("Task status: {}", status)
     }
   }
 
-  private fun parseTask(plan: ByteString, checkpoint: ByteString): FederatedTask {
+  private fun parseTask(
+    plan: ArtifactReference,
+    checkpoint: ArtifactReference,
+    storage: ArtifactStorageSpec.Gcs
+  ): FederatedTask {
     val template = parser.readValue<FederatedTask>(File(taskPath))
-    val prefix = UUID.randomUUID().toString()
     return template.copy(
-      storage = ArtifactStorageType.Gcs(
-        projectId = project,
-        emulatorEndpoint = gcsEndpoint,
-        bucketName = bucket,
-        prefix = prefix,
-      ),
+      storage = storage,
       computation = template.computation.copy(
-        plan = ArtifactReference(
-          path = planPath,
-          checksum = plan.checksum()
-        ),
-        sourceCheckpoint = ArtifactReference(
-          path = checkpointPath,
-          checksum = checkpoint.checksum()
-        )
+        plan = plan,
+        sourceCheckpoint = checkpoint
       )
     )
   }

@@ -6,18 +6,20 @@ import com.google.cloud.storage.BlobInfo
 import com.google.cloud.storage.Storage
 import com.google.cloud.storage.StorageOptions
 import kotlinx.io.bytestring.ByteString
-import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
+import org.jetbrains.ifed.artifactStorage.api.*
+import java.net.URI
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 
-class GcsBucket(private val spec: ArtifactStorageType.Gcs) : ArtifactStorage {
+class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : ArtifactStorage {
   private val storage: Storage
+  private val spec = spec.copy(endpoint = mirror ?: spec.endpoint)
 
   init {
     val options = StorageOptions.newBuilder().setProjectId(spec.projectId)
-    if (spec.emulatorEndpoint != null) {
+    if (spec.endpoint != GOOGLE_CLOUD_STORAGE_URL) {
       options
-        .setHost(spec.emulatorEndpoint)
+        .setHost(spec.endpoint)
         .setCredentials(NoCredentials.getInstance())
     }
 
@@ -39,5 +41,24 @@ class GcsBucket(private val spec: ArtifactStorageType.Gcs) : ArtifactStorage {
     val blobInfo = BlobInfo.newBuilder(blobId).build()
     storage.create(blobInfo, content.toByteArray())
     return ArtifactReference(path = path)
+  }
+
+  override fun readAccess(ref: ArtifactReference): ArtifactReadAccess {
+    // todo: support signed URLs
+    val host = spec.endpoint ?: "https://storage.googleapis.com"
+    val prefix = spec.prefix ?: ""
+    val objectPath = URLEncoder.encode("$prefix/${ref.path}", StandardCharsets.UTF_8)
+    return ArtifactReadAccess(
+      type = ArtifactReadAccessType.URL,
+      target = URI("$host/download/storage/v1/b/${spec.bucketName}/o/$objectPath").toString()
+    )
+  }
+
+  override fun writeAccess(ref: ArtifactReference): ArtifactWriteAccess {
+    val host = spec.endpoint ?: "https://storage.googleapis.com"
+    return ArtifactWriteAccess(
+      prefix = URI("$host/upload/storage/v1/b/${spec.bucketName}/o").toString(),
+      resource = "${spec.prefix}/${ref.path}"
+    )
   }
 }

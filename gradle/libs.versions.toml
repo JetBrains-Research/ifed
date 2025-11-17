@@ -20,7 +20,7 @@ grpcKotlin = "1.5.0"
 shadowJar = "9.2.2"
 testcontainers = "1.21.3"
 junitBom = "6.0.0"
-tffEngine = "1.0.0"
+tffEngine = "2.0.5"
 temporal = "1.31.0"
 mockito-kotlin = "6.1.0"
 mockk = "1.14.6"
@@ -53,8 +53,6 @@ gcloudBom = { module = "com.google.cloud:libraries-bom", version.ref = "gcloudBo
 gcloudStorage = { module = "com.google.cloud:google-cloud-storage" }
 grpcKotlinStub = { module = "io.grpc:grpc-kotlin-stub", version.ref = "grpcKotlin" }
 grpcBom = { module = "io.grpc:grpc-bom", version.ref = "grpcBom" }
-tffEngineOsx = { module = "org.jetbrains:tff-engine-osx", version.ref = "tffEngine" }
-tffEngineLinux = { module = "org.jetbrains:tff-engine-linux", version.ref = "tffEngine" }
 kotlinCoroutinesTest = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
 testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
 testcontainersGCloud = { module = "org.testcontainers:gcloud", version.ref = "testcontainers" }
@@ -68,8 +66,15 @@ mockito = { module = "org.mockito.kotlin:mockito-kotlin", version.ref = "mockito
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
 jacksonBom = { module = "com.fasterxml.jackson:jackson-bom", version.ref = "jackson" }
 jacksonAnnotations = { module = "com.fasterxml.jackson.core:jackson-annotations", version.ref = "jacksonShort" }
+jacksonDataType = { module = "com.fasterxml.jackson.datatype:jackson-datatype-jsr310", version.ref = "jackson" }
+jacksonModule = { module = "com.fasterxml.jackson.module:jackson-module-kotlin", version.ref = "jackson" }
 commonProtos = { module = "com.google.api.grpc:proto-google-common-protos", version.ref = "protoLib" }
 apacheCompress = { module = "org.apache.commons:commons-compress", version.ref = "apacheCompress" }
+
+# Platform-specific dependencies - selected dynamically via PlatformDependencies.kt
+tffEngine-osx-aarch64 = { module = "org.jetbrains:tff-engine-osx-aarch64", version.ref = "tffEngine" }
+tffEngine-linux-aarch64 = { module = "org.jetbrains:tff-engine-linux-aarch64", version.ref = "tffEngine" }
+tffEngine-linux-x86_64 = { module = "org.jetbrains:tff-engine-linux-x86_64", version.ref = "tffEngine" }
 
 [bundles]
 kotlinxEcosystem = ["kotlinxDatetime", "kotlinxSerialization", "kotlinxCoroutines", "kotlinxIoCore"]
@@ -81,7 +86,7 @@ ktorClient = ["ktorClientCore", "ktorClientCio", "ktorClientContentNegotiation",
   "ktorSerializationJackson"]
 protobuf = ["protobuf", "grpcKotlinStub"]
 testcontainers = ["testcontainers", "testcontainersJunit", "testcontainersGCloud"]
-tffEngine = ["tffEngineOsx", "tffEngineLinux"]
+jackson = ["jacksonBom", "jacksonAnnotations", "jacksonDataType", "jacksonModule"]
 
 [plugins]
 kotlinPluginSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

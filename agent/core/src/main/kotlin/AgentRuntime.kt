@@ -8,10 +8,10 @@ import java.io.Reader
 import java.io.StringWriter
 import java.nio.file.Path
 import java.security.MessageDigest
+import java.time.Duration
 import java.util.*
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
-import kotlin.time.Duration
 
 data class AgentStatus(
   val pid: Long,
@@ -94,7 +94,7 @@ class AgentRuntime(private val ctx: AgentRuntimeContext) : AutoCloseable {
       ctx.agentExe.toFile().canonicalPath,
       "--population=${ctx.population}",
       "--server=${ctx.serverEndpoint}",
-      "--sleep_after_round_secs=${ctx.roundSleep.inWholeSeconds}",
+      "--sleep_after_round_secs=${ctx.roundSleep.toSeconds()}",
       "--app_dataset_dirs=$appDirs",
       "--client_version=${ctx.buildNumber}",
       "--num_rounds=$rounds",
