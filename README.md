@@ -10,7 +10,7 @@ This is a platform for federated computations.
 
 ### Fast start with IntelliJ IDEA
 1. Build project: `./gradlew build -x test`
-2. Run all services in docker: run `AllServices` configuration
+2. Run all services in docker: run `AllServices [Docker]` configuration
 3. Submit a task and wait:
    ```bash
     java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar \
@@ -96,11 +96,11 @@ This is a platform for federated computations.
 
 ### Testing
 
-1. Run `Infrastructure` for external infrastructure services setup
-2. Run `AgentHive` – for spawning two agents with [local configuration](agent/hive/populations) that will try to connect to Assigner
-3. Run `Assigner` if you want to test a task assigning logic (requires: p. 1)
-4. Run `Aggregator` if you want to test aggregation logic (requires: p. 1)
-5. Run `Driver` if you want to test driver logic (requires: p. 1)
+1. Run `Infrastructure [Docker]` for external infrastructure services setup
+2. Run `AgentHive [Dev]` – for spawning two agents with [local configuration](agent/hive/populations) that will try to connect to Assigner
+3. Run `Assigner [Dev]` if you want to test a task assigning logic (requires: p. 1)
+4. Run `Executor [Dev]` if you want to test aggregation logic (requires: p. 1)
+5. Run `Driver [Dev]` if you want to test driver logic (requires: p. 1)
 
 - [Temporal UI](http://localhost:50007)
 
