@@ -77,12 +77,12 @@ class FederatedTaskWorkflowTest {
     captor.allValues[0].let {
       assertEquals("/tmp/federated/$w/1", it.computation.workDir)
       assertEquals("source", it.computation.sourceCheckpoint.path)
-      assertEquals("/tmp/federated/$w/1/checkpoint", it.computation.targetCheckpoint)
+      assertEquals("/tmp/federated/$w/1/result.ckpt", it.computation.targetCheckpoint)
     }
 
     captor.allValues[1].let {
       assertEquals("/tmp/federated/$w/2", it.computation.workDir)
-      assertEquals("/tmp/federated/$w/1/checkpoint", it.computation.sourceCheckpoint.path)
+      assertEquals("/tmp/federated/$w/1/result.ckpt", it.computation.sourceCheckpoint.path)
       assertEquals("target", it.computation.targetCheckpoint)
     }
   }
