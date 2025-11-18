@@ -5,7 +5,6 @@ import org.jetbrains.ifed.driver.api.*
 
 class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
   companion object {
-    // todo: use logging
     private val log = Workflow.getLogger(FederatedTaskWorkflowImpl::class.java)
   }
 

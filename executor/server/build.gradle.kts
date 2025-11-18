@@ -12,7 +12,7 @@ dependencies {
   implementation(project(":common:worker"))
   implementation(project(":common:std"))
   implementation(project(":executor:api"))
-  implementation(project(":executor:core"))
+  api(project(":executor:core"))
 
   testImplementation(platform(libs.junitBom))
   testImplementation(platform(libs.gcloudBom))

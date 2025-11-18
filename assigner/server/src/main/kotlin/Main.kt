@@ -10,7 +10,7 @@ fun main() {
     temporalEndpoint = requireEnv("TEMPORAL_ENDPOINT"),
     port = requireEnv("PORT").toInt(),
     protocol = FederatedProtocolContext(
-      gatewayEndpoint = requireEnv("GATEWAY_ENDPOINT"),
+      agentCallbackEndpoint = requireEnv("AGENT_CALLBACK_ENDPOINT"),
       storageMirror = System.getenv("ARTIFACT_STORAGE_MIRROR"),
       storageMirrorAgent = System.getenv("ARTIFACT_STORAGE_MIRROR_AGENT"),
       startToAssignTimeout = durationEnv("START_TO_ASSIGN_TIMEOUT_SEC", 60),

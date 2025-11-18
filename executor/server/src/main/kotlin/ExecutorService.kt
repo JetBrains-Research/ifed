@@ -7,11 +7,11 @@ import org.jetbrains.ifed.executor.api.Constants
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
 import org.slf4j.LoggerFactory
 
-class ExecutorService(private val ctx: ExecutionContext) : WorkerService(
+class ExecutorService(private val ctx: ExecutorContext) : WorkerService(
   serviceName = "Executor",
   port = ctx.port,
   temporalEndpoint = ctx.temporalEndpoint,
-  taskQueue = Constants.EXECUTION_TASK_QUEUE, // todo: rename Aggregator to Executor
+  taskQueue = Constants.EXECUTION_TASK_QUEUE,
   log = LoggerFactory.getLogger(ExecutorService::class.java)
 ) {
   override fun Application.httpRoutes() {}

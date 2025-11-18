@@ -96,7 +96,7 @@ class FederatedProtocolTest {
     )
 
     val context = FederatedProtocolContext(
-      gatewayEndpoint = "http://test-gateway:8080",
+      agentCallbackEndpoint = "http://test-gateway:8080",
       startToAssignTimeout = Duration.ofMinutes(1),
       assignToSubmitTimeout = Duration.ofMinutes(10),
       acceptTimeout = Duration.ofSeconds(5),
@@ -229,7 +229,7 @@ class FederatedProtocolTest {
       } returns sessionWorkflow
     }
 
-    val ctx = FederatedProtocolContext(gatewayEndpoint = "http://test-gateway:8080")
+    val ctx = FederatedProtocolContext(agentCallbackEndpoint = "http://test-gateway:8080")
     val protocol = FederatedProtocol(ctx, workflowClient)
     val response = protocol.assignTasks(performMultipleTaskAssignmentsRequest {
       taskNames.addAll(listOf("t1", "t2"))
@@ -281,7 +281,7 @@ class FederatedProtocolTest {
       } returns sessionWorkflow
     }
 
-    val ctx = FederatedProtocolContext(gatewayEndpoint = "http://test-gateway:8080")
+    val ctx = FederatedProtocolContext(agentCallbackEndpoint = "http://test-gateway:8080")
     val protocol = FederatedProtocol(ctx, workflowClient)
 
     val response = protocol.startDataUpload(startAggregationDataUploadRequest {

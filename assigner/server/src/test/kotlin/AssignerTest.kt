@@ -18,7 +18,6 @@ import kotlinx.io.bytestring.encodeToByteString
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
-import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.proto.*
 import org.jetbrains.ifed.assigner.core.FederatedProtocolContext
 import org.jetbrains.ifed.assigner.service.AssignerContext
@@ -57,21 +56,13 @@ class AssignerTest {
 
   lateinit var server: AssignerService
   lateinit var client: HttpClient
-  lateinit var factory: WorkerFactory
+  lateinit var workers: WorkerFactory
   lateinit var storage: ArtifactStorage
-  lateinit var storageSpec: ArtifactStorageSpec
 
   @OptIn(ExperimentalSerializationApi::class)
   @BeforeEach
   fun setUp() {
-    storageSpec = ArtifactStorageSpec.Gcs(
-      projectId = gcs.projectId,
-      endpoint = gcs.endpoint,
-      bucketName = gcs.bucketName,
-      prefix = "test/prefix",
-    )
-
-    storage = createArtifactStorage(storageSpec)
+    storage = gcs.storage()
     val ctx = AssignerContext(
       temporalEndpoint = temporal.endpoint,
       protocol = FederatedProtocolContext()
@@ -84,17 +75,17 @@ class AssignerTest {
       }
     }
 
-    factory = WorkerFactory.newInstance(temporal.client)
-    val worker = factory.newWorker(EXECUTION_TASK_QUEUE)
+    workers = WorkerFactory.newInstance(temporal.client)
+    val worker = workers.newWorker(EXECUTION_TASK_QUEUE)
     worker.registerWorkflowImplementationTypes(FederatedIterationWorkflowImpl::class.java)
     worker.registerActivitiesImplementations(ExecutionActivityImpl(ExecutionEngineContext()))
-    factory.start()
+    workers.start()
   }
 
   @AfterEach
   fun tearDown() {
-    factory.shutdown()
-    factory.awaitTermination(10, TimeUnit.SECONDS)
+    workers.shutdown()
+    workers.awaitTermination(10, TimeUnit.SECONDS)
     client.close()
     server.close()
   }
@@ -320,7 +311,11 @@ class AssignerTest {
               type = ExecutionEngineType.JSON,
             )
           ),
-          storage = storageSpec,
+          storage = ArtifactStorageSpec.Gcs(
+            projectId = gcs.projectId,
+            endpoint = gcs.endpoint,
+            bucketName = gcs.bucketName,
+          ),
         )
       )
     }

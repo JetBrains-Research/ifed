@@ -28,7 +28,7 @@ import java.time.Duration
 import kotlin.io.encoding.Base64
 
 data class FederatedProtocolContext(
-  val gatewayEndpoint: String = "",
+  val agentCallbackEndpoint: String = "",
   val storageMirror: String? = null,
   val storageMirrorAgent: String? = null,
   val startToAssignTimeout: Duration = Duration.ofMinutes(1),
@@ -73,7 +73,7 @@ class FederatedProtocol(
         delayMax = duration { seconds = ctx.acceptTimeout.withJitter().seconds }
       }
       taskAssignmentForwardingInfo = forwardingInfo {
-        targetUriPrefix = ctx.gatewayEndpoint
+        targetUriPrefix = ctx.agentCallbackEndpoint
       }
       eligibilityEvalTask = eligibilityEvalTask {
         populationEligibilitySpec = resource {
@@ -101,7 +101,7 @@ class FederatedProtocol(
         val storage = createArtifactStorage(task.storage, ctx.storageMirrorAgent)
         taskAssignments.add(
           taskAssignment {
-            aggregationDataForwardingInfo = forwardingInfo { targetUriPrefix = ctx.gatewayEndpoint }
+            aggregationDataForwardingInfo = forwardingInfo { targetUriPrefix = ctx.agentCallbackEndpoint }
             // @note: for client diffP use another one, get from a task
             aggregationInfo = aggregationInfo {}
             sessionId = request.sessionId
@@ -130,7 +130,7 @@ class FederatedProtocol(
 
     val localCheckpointRef = ArtifactReference("${task.computation.workDir}/${sessionId}/checkpoint")
     return startAggregationDataUploadResponse {
-      aggregationProtocolForwardingInfo = forwardingInfo { targetUriPrefix = ctx.gatewayEndpoint }
+      aggregationProtocolForwardingInfo = forwardingInfo { targetUriPrefix = ctx.agentCallbackEndpoint }
       // todo: generate signed url
       resource = toTarget(localCheckpointRef, task.storage)
       // todo: generate short-lived JWT token for current taskId
@@ -292,7 +292,7 @@ class FederatedProtocol(
     val access = storage.writeAccess(ref)
     dataUploadForwardingInfo = forwardingInfo {
       // todo: support gcs direct access
-      targetUriPrefix = ctx.gatewayEndpoint
+      targetUriPrefix = ctx.agentCallbackEndpoint
       extraRequestHeaders.putAll(
         mapOf(
           STORAGE_SPEC_HEADER to Base64.encode(storageSpec.encode())

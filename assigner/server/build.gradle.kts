@@ -14,7 +14,7 @@ dependencies {
   implementation(project(":common:std"))
   api(project(":driver:api"))
   api(project(":assigner:api"))
-  implementation(project(":assigner:core"))
+  api(project(":assigner:core"))
 
   testImplementation(platform(libs.junitBom))
   testImplementation(platform(libs.gcloudBom))

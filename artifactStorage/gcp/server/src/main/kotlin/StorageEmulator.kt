@@ -1,5 +1,7 @@
-package org.jetbrains.ifed.pubsub.gcp.server
+package org.jetbrains.ifed.artifactStorage.gcp.server
 
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.testcontainers.containers.GenericContainer
@@ -33,4 +35,13 @@ class StorageEmulator(val projectId: String, val bucketName: String, rootDir: Pa
       log.info("[DOCKER] $line")
     }
   }
+
+  fun storage(prefix: String = "") = createArtifactStorage(
+    ArtifactStorageSpec.Gcs(
+      projectId = projectId,
+      endpoint = endpoint,
+      bucketName = bucketName,
+      prefix = prefix,
+    )
+  )
 }

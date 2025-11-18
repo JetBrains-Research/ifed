@@ -1,9 +1,9 @@
 FROM gradle:jdk17 AS build
 WORKDIR /workspace
 COPY . .
-RUN --mount=type=cache,target=/root/.gradle/caches,id=gradle-caches-ifed \
-    --mount=type=cache,target=/root/.gradle/wrapper,id=gradle-caches-ifed \
-    --mount=type=cache,target=/workspace/.gradle,id=gradle-caches-ifed \
+RUN --mount=type=cache,target=/root/.gradle/caches,id=gradle-caches-assigner \
+    --mount=type=cache,target=/root/.gradle/wrapper,id=gradle-caches-assigner \
+    --mount=type=cache,target=/workspace/.gradle,id=gradle-caches-assigner \
     gradle :assigner:server:shadowJar --no-daemon
 
 FROM eclipse-temurin:17-jre-noble AS runtime
