@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.aggregator.engine.tff
+package org.jetbrains.ifed.executor.engine.tff
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.ReceiveChannel

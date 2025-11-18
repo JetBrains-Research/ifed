@@ -1,8 +1,8 @@
-package org.jetbrains.ifed.aggregator.service
+package org.jetbrains.ifed.executor.service
 
-import org.jetbrains.ifed.aggregator.core.ExecutionEngineContext
 import org.jetbrains.ifed.common.std.awaitTermSignal
 import org.jetbrains.ifed.common.std.requireEnv
+import org.jetbrains.ifed.executor.core.ExecutionEngineContext
 
 fun main() {
   val ctx = ExecutionContext(

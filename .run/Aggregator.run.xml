@@ -4,7 +4,7 @@
       <env name="PORT" value="55006"/>
       <env name="TEMPORAL_ENDPOINT" value="127.0.0.1:50000"/>
     </envs>
-    <option name="MAIN_CLASS_NAME" value="org.jetbrains.ifed.aggregator.service.MainKt"/>
+    <option name="MAIN_CLASS_NAME" value="org.jetbrains.ifed.executor.service.MainKt"/>
     <module name="ifed.aggregator.server.main"/>
     <shortenClasspath name="NONE"/>
     <method v="2">

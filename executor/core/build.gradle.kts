@@ -4,7 +4,7 @@ plugins {
 
 dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
-  api(project(":aggregator:api"))
+  api(project(":executor:api"))
   implementation(project(":engine:json"))
   implementation(project(":engine:tff"))
   implementation(project(":artifactStorage:factory"))

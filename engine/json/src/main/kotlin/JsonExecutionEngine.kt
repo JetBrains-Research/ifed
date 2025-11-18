@@ -10,7 +10,6 @@ import kotlinx.serialization.json.Json
 import org.jetbrains.ifed.common.std.map
 import org.jetbrains.ifed.engine.api.ExecutionEngine
 
-
 @Serializable
 private data class Plan(
   val agg: String,

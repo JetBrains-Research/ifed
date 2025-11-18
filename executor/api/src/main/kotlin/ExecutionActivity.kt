@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.aggregator.api
+package org.jetbrains.ifed.executor.api
 
 import io.temporal.activity.ActivityInterface
 

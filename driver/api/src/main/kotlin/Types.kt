@@ -17,11 +17,6 @@ data class VersionRange(
   }
 }
 
-data class IntRange(
-  val min: Int = 0,
-  val max: Int = 0,
-)
-
 data class Version(
   val major: Int = 0,
   val minor: Int = 0,
@@ -50,7 +45,7 @@ data class Version(
 
 data class Population(
   val name: String = "",
-  val cardinality: IntRange = IntRange(), // todo: make only one number
+  val cardinality: Int = 0, // todo: make only one number
   val version: VersionRange = VersionRange(),
 )
 

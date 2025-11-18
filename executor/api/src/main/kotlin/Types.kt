@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.aggregator.api
+package org.jetbrains.ifed.executor.api
 
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference

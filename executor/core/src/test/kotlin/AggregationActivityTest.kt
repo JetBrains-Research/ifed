@@ -1,12 +1,12 @@
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.ifed.aggregator.api.AggregationArgs
-import org.jetbrains.ifed.aggregator.core.ExecutionActivityImpl
-import org.jetbrains.ifed.aggregator.core.ExecutionEngineContext
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.executor.api.AggregationArgs
+import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
+import org.jetbrains.ifed.executor.core.ExecutionEngineContext
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 

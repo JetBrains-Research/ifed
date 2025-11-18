@@ -40,6 +40,10 @@ This is a platform for federated computations.
 
 ### Conventions
 
+#### Environment types
+1. All the services that run in docker AND communicate inside the docker local network belong to the `docker` environment.
+2. All the services that are built and run locally OR run from docker but communicate with external services belong to the `dev` environment.
+
 #### Environment Variables
 
 1. All topics **MUST** start with `TOPIC_<service_name>` prefix. This allows creating them uniformly in docker compose.
@@ -54,20 +58,22 @@ This is a platform for federated computations.
    Example:
    ```
    ifed
-   ├─ aggregator
+   ├─ executor
    │  ├─ api
    │  │  └─ src
-   │  └─ service
+   │  ├─ core
+   │  │  │  └─ src
+   │  └─ server
    │     └─ src
    ```
 
-2. **Package names are the same as path to folder from the root, prefixed by project package prefix.**
+2. **Package names are the same as the path to the folder from the root, prefixed by the project package prefix.**
 
-   Example: `aggregator/service/api` classes have package `jetbrains.org.ifed.aggregator.service.api`
+   Example: `executor/service/api` classes have package `jetbrains.org.ifed.executor.service.api`
 
 3. **Proto-messages always have package suffix `proto`.**
 
-   Example: `jetbrains.org.ifed.aggregator.service.api.proto.AggregateRequest`
+   Example: `jetbrains.org.ifed.executor.service.api.proto.AggregateRequest`
 
 4. **Do not use packages in filesystem; use them only in file declarations.**
 

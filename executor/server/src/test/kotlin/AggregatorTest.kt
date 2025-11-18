@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.aggregator.service
+package org.jetbrains.ifed.executor.service
 
 import io.ktor.client.*
 import io.ktor.client.engine.cio.*
@@ -12,15 +12,15 @@ import io.temporal.workflow.Workflow
 import io.temporal.workflow.WorkflowInterface
 import io.temporal.workflow.WorkflowMethod
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.ifed.aggregator.api.AggregationArgs
-import org.jetbrains.ifed.aggregator.api.AggregationResult
-import org.jetbrains.ifed.aggregator.api.Constants
-import org.jetbrains.ifed.aggregator.api.ExecutionActivity
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.executor.api.AggregationArgs
+import org.jetbrains.ifed.executor.api.AggregationResult
+import org.jetbrains.ifed.executor.api.Constants
+import org.jetbrains.ifed.executor.api.ExecutionActivity
 import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test

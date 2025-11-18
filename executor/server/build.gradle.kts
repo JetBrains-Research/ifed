@@ -11,8 +11,8 @@ dependencies {
   implementation(libs.logbackClassic)
   implementation(project(":common:worker"))
   implementation(project(":common:std"))
-  implementation(project(":aggregator:api"))
-  implementation(project(":aggregator:core"))
+  implementation(project(":executor:api"))
+  implementation(project(":executor:core"))
 
   testImplementation(platform(libs.junitBom))
   testImplementation(platform(libs.gcloudBom))
@@ -24,7 +24,7 @@ dependencies {
   testRuntimeOnly(libs.junitPlatformLauncher)
 }
 
-val main = "org.jetbrains.ifed.aggregator.service.MainKt"
+val main = "org.jetbrains.ifed.executor.service.MainKt"
 application {
   mainClass.set(main)
 }

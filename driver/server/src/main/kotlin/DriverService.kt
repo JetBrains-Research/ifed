@@ -17,7 +17,6 @@ import io.temporal.worker.Worker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.common.server.notFound
-import org.jetbrains.ifed.common.server.validateGe
 import org.jetbrains.ifed.common.server.validateGt
 import org.jetbrains.ifed.common.server.validateNe
 import org.jetbrains.ifed.common.worker.WorkerService
@@ -112,8 +111,7 @@ class DriverService(ctx: DriverContext) : WorkerService(
     validateGt("iterationCount", task.iterationCount, 0) ?: return null
     task.population.apply {
       validateNe("population.name", name, "") ?: return null
-      validateGt("population.cardinality.min", cardinality.min, 0) ?: return null
-      validateGe("population.cardinality.max", cardinality.max, cardinality.min) ?: return null
+      validateGt("population.cardinality.min", cardinality, 0) ?: return null
     }
 
     return Unit

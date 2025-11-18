@@ -8,12 +8,11 @@ import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.ifed.aggregator.api.AggregationArgs
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.driver.api.*
-import org.jetbrains.ifed.driver.api.IntRange
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.executor.api.AggregationArgs
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -59,7 +58,7 @@ class FederatedIterationWorkflowTest {
     val iteration = FederatedIteration(
       taskId = "test-task",
       iterationNumber = 4,
-      population = Population(name = "pop", cardinality = IntRange(min = 1, max = 1)),
+      population = Population(name = "pop", cardinality = 1),
       computation = Computation(
         plan = ArtifactReference("plan.pb"),
         engine = ComputationEngine(type = ExecutionEngineType.TFF),
@@ -96,7 +95,7 @@ class FederatedIterationWorkflowTest {
   @Test
   fun testMultipleAgents(workflow: FederatedIterationWorkflow) = runTest {
     val iteration = FederatedIteration(
-      population = Population(cardinality = IntRange(min = 2, max = 2)),
+      population = Population(cardinality = 2),
     )
 
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
@@ -119,11 +118,7 @@ class FederatedIterationWorkflowTest {
 
   @Test
   fun testInvalidPopulationCardinality(workflow: FederatedIterationWorkflow) = runTest {
-    FederatedIteration(population = Population(cardinality = IntRange(min = 3, max = 2))).also {
-      assertThrows<WorkflowFailedException> { workflow.execute(it) }
-    }
-
-    FederatedIteration(population = Population(cardinality = IntRange(min = 0, max = 0))).also {
+    FederatedIteration(population = Population(cardinality = 0)).also {
       assertThrows<WorkflowFailedException> { workflow.execute(it) }
     }
   }
@@ -131,7 +126,7 @@ class FederatedIterationWorkflowTest {
   @Test
   fun testLackOfAgentsToAssign(workflow: FederatedIterationWorkflow) = runTest {
     val iteration = FederatedIteration(
-      population = Population(cardinality = IntRange(min = 1, max = 1))
+      population = Population(cardinality = 1)
     )
 
     assertThrows<WorkflowFailedException> { workflow.execute(iteration) }
@@ -140,7 +135,7 @@ class FederatedIterationWorkflowTest {
   @Test
   fun testLackOfAgentsToSubmit(workflow: FederatedIterationWorkflow) = runTest {
     val iteration = FederatedIteration(
-      population = Population(cardinality = IntRange(min = 1, max = 1)),
+      population = Population(cardinality = 1),
     )
 
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
@@ -150,7 +145,7 @@ class FederatedIterationWorkflowTest {
 
   @Test
   fun testFirstWinner(workflow: FederatedIterationWorkflow) = runTest {
-    val iteration = FederatedIteration(population = Population(cardinality = IntRange(min = 1, max = 1)))
+    val iteration = FederatedIteration(population = Population(cardinality = 1))
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
     workflow.submitAgent(
@@ -171,7 +166,7 @@ class FederatedIterationWorkflowTest {
   @Test
   fun testDescribe(workflow: FederatedIterationWorkflow, testEnv: TestWorkflowEnvironment) {
     val iteration = FederatedIteration(
-      population = Population(cardinality = IntRange(min = 1, max = 1)),
+      population = Population(cardinality = 1),
       computation = Computation(
         plan = ArtifactReference("plan.pb"),
         engine = ComputationEngine(type = ExecutionEngineType.TFF),
@@ -194,7 +189,7 @@ class FederatedIterationWorkflowTest {
   @Test
   fun testMultipleRounds(workflow: FederatedIterationWorkflow) = runTest {
     val iteration = FederatedIteration(
-      population = Population(cardinality = IntRange(min = 2, max = 3))
+      population = Population(cardinality = 2)
     )
     val submission1 = AgentSubmission("a1", ArtifactReference("a1/cp"))
     val submission4 = AgentSubmission("a4", ArtifactReference("a4/cp"))

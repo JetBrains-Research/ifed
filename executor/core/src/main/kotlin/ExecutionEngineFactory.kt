@@ -1,8 +1,8 @@
-package org.jetbrains.ifed.aggregator.core
+package org.jetbrains.ifed.executor.core
 
-import org.jetbrains.ifed.aggregator.engine.tff.TffExecutionEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.engine.json.JsonExecutionEngine
+import org.jetbrains.ifed.executor.engine.tff.TffExecutionEngine
 
 data class ExecutionEngineContext(
   val artifactStorageMirror: String? = null,

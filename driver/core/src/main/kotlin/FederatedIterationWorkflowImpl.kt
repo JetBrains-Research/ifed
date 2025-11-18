@@ -3,15 +3,15 @@ package org.jetbrains.ifed.driver.core
 import io.temporal.activity.ActivityOptions
 import io.temporal.common.SearchAttributeUpdate
 import io.temporal.workflow.Workflow
-import org.jetbrains.ifed.aggregator.api.AggregationArgs
-import org.jetbrains.ifed.aggregator.api.AggregationResult
-import org.jetbrains.ifed.aggregator.api.ClientPlanArgs
-import org.jetbrains.ifed.aggregator.api.Constants.Companion.EXECUTION_TASK_QUEUE
-import org.jetbrains.ifed.aggregator.api.ExecutionActivity
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.common.temporal.nonRetryable
 import org.jetbrains.ifed.driver.api.*
+import org.jetbrains.ifed.executor.api.AggregationArgs
+import org.jetbrains.ifed.executor.api.AggregationResult
+import org.jetbrains.ifed.executor.api.ClientPlanArgs
+import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
+import org.jetbrains.ifed.executor.api.ExecutionActivity
 import java.time.Duration
 
 class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
@@ -33,8 +33,8 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
 
     setupSearchAttributes(spec)
     val submissions = mutableMapOf<String, AgentSubmission>()
-    while (submissions.size < spec.population.cardinality.min) {
-      val submissionLimit = spec.population.cardinality.min - submissions.size
+    while (submissions.size < spec.population.cardinality) {
+      val submissionLimit = spec.population.cardinality - submissions.size
       submissions += collectSubmissions(submissionLimit)
       log.debug("Submissions collected in total: ${submissions.size}")
       // todo: impl continue-as-new in order to support big populations
@@ -94,8 +94,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
 
   private fun validate(iteration: FederatedIteration) = iteration.population.cardinality.let {
     try {
-      require(it.min > 0) { "Population cardinality must be greater than 0" }
-      require(it.max >= it.min) { "Population cardinality range must be valid" }
+      require(it > 0) { "Population cardinality must be greater than 0" }
     } catch (e: Exception) {
       throw nonRetryable(e)
     }

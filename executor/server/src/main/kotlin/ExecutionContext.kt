@@ -1,6 +1,6 @@
-package org.jetbrains.ifed.aggregator.service
+package org.jetbrains.ifed.executor.service
 
-import org.jetbrains.ifed.aggregator.core.ExecutionEngineContext
+import org.jetbrains.ifed.executor.core.ExecutionEngineContext
 import org.slf4j.LoggerFactory
 
 data class ExecutionContext(

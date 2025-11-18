@@ -1,10 +1,7 @@
 {
   "population": {
     "name": "jetbrains/nightly/intellij_idea",
-    "cardinality": {
-      "min": 2,
-      "max": 2
-    },
+    "cardinality": 2,
     "version": {
       "min": {
         "major": 251,

@@ -1,11 +1,11 @@
-package org.jetbrains.ifed.aggregator.core
+package org.jetbrains.ifed.executor.core
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.ifed.aggregator.api.*
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.common.std.map
 import org.jetbrains.ifed.common.temporal.nonRetryable
+import org.jetbrains.ifed.executor.api.*
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 

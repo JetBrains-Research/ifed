@@ -16,8 +16,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.decodeToString
 import kotlinx.io.bytestring.encodeToByteString
 import kotlinx.serialization.ExperimentalSerializationApi
-import org.jetbrains.ifed.aggregator.core.ExecutionActivityImpl
-import org.jetbrains.ifed.aggregator.core.ExecutionEngineContext
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
@@ -27,10 +25,11 @@ import org.jetbrains.ifed.assigner.service.AssignerContext
 import org.jetbrains.ifed.assigner.service.AssignerService
 import org.jetbrains.ifed.common.server.ProtobufConverter
 import org.jetbrains.ifed.driver.api.*
-import org.jetbrains.ifed.driver.api.IntRange
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
+import org.jetbrains.ifed.executor.core.ExecutionEngineContext
 import org.jetbrains.ifed.pubsub.gcp.server.StorageEmulator
 import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.junit.jupiter.api.AfterEach
@@ -312,7 +311,7 @@ class AssignerTest {
           taskId = task,
           population = Population(
             name = popName,
-            cardinality = IntRange(1, 1),
+            cardinality = 1,
             version = VersionRange.of(version)
           ),
           computation = Computation(

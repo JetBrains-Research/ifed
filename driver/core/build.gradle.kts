@@ -5,7 +5,7 @@ plugins {
 dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(project(":driver:api"))
-  implementation(project(":aggregator:api"))
+  implementation(project(":executor:api"))
   implementation(project(":common:temporal"))
 
   testImplementation(platform(libs.junitBom))
