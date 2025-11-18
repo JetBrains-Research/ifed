@@ -53,7 +53,7 @@ class FederatedProtocol(
     val populations = expandPopulation(request.populationName)
     if (populations.isEmpty()) {
       log.debug("No population set")
-      return reject(RejectionReason.Enum.UNRECOGNIZED)
+      return reject(RejectionReason.Enum.UNKNOWN)
     }
 
     val query = makeQuery(populations)

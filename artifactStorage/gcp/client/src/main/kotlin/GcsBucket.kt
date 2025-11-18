@@ -34,17 +34,17 @@ class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : Artifac
   }
 
   override suspend fun read(ref: ArtifactReference): ByteString {
-    val blobName = "${this@GcsBucket.storageSpec.prefix}/${ref.path}"
-    val blobId = BlobId.of(this@GcsBucket.storageSpec.bucketName, blobName)
+    val blobName = "${storageSpec.prefix}/${ref.path}"
+    val blobId = BlobId.of(storageSpec.bucketName, blobName)
     val blob = storage.get(blobId)
-      ?: throw NoSuchElementException("Artifact '$blobName' not found in bucket '${this@GcsBucket.storageSpec.bucketName}'")
+      ?: throw NoSuchElementException("Artifact '$blobName' not found in bucket '${storageSpec.bucketName}'")
 
     return ByteString(blob.getContent())
   }
 
   override suspend fun write(path: String, content: ByteString): ArtifactReference {
-    val blobName = "${this@GcsBucket.storageSpec.prefix}/${path}"
-    val blobId = BlobId.of(this@GcsBucket.storageSpec.bucketName, blobName)
+    val blobName = "${storageSpec.prefix}/${path}"
+    val blobId = BlobId.of(storageSpec.bucketName, blobName)
     val blobInfo = BlobInfo.newBuilder(blobId).build()
     storage.create(blobInfo, content.toByteArray())
     return ArtifactReference(path = path)
@@ -52,21 +52,25 @@ class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : Artifac
 
   override fun readAccess(ref: ArtifactReference): ArtifactReadAccess {
     // todo: support signed URLs
-    val host = this@GcsBucket.storageSpec.endpoint
-    val prefix = this@GcsBucket.storageSpec.prefix
-    val path = if (prefix.isEmpty()) ref.path else "$prefix/${ref.path}"
+    val host = storageSpec.endpoint
+    val path = getPath(ref)
     val objectPath = URLEncoder.encode(path, StandardCharsets.UTF_8)
     return ArtifactReadAccess(
       type = ArtifactReadAccessType.URL,
-      target = URI("$host/download/storage/v1/b/${this@GcsBucket.storageSpec.bucketName}/o/$objectPath").toString()
+      target = URI("$host/download/storage/v1/b/${storageSpec.bucketName}/o/$objectPath").toString()
     )
   }
 
   override fun writeAccess(ref: ArtifactReference): ArtifactWriteAccess {
-    val host = this@GcsBucket.storageSpec.endpoint
+    val host = storageSpec.endpoint
     return ArtifactWriteAccess(
-      prefix = URI("$host/upload/storage/v1/b/${this@GcsBucket.storageSpec.bucketName}/o").toString(),
-      resource = "${this@GcsBucket.storageSpec.prefix}/${ref.path}"
+      prefix = URI("$host/upload/storage/v1/b/${storageSpec.bucketName}/o").toString(),
+      resource = getPath(ref)
     )
+  }
+
+  private fun getPath(ref: ArtifactReference): String {
+    val prefix = storageSpec.prefix
+    return if (prefix.isEmpty()) ref.path else "$prefix/${ref.path}"
   }
 }

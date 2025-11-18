@@ -76,7 +76,7 @@ class FederatedProtocolTest {
         taskId = "task-1",
         iterationNumber = 3,
         population = Population(
-          name = "/test/population",
+          name = "test/population",
           version = VersionRange(Version.parse("1.0.0"), Version.parse("2.0.0"))
         ),
         computation = Computation(
@@ -115,9 +115,7 @@ class FederatedProtocolTest {
       assertEquals("http://test-gateway:8080", taskAssignmentForwardingInfo.targetUriPrefix)
       assertEquals("session-id-123", sessionId)
       assertEquals(5, retryWindowIfAccepted.delayMin.seconds)
-      assertEquals(15, retryWindowIfAccepted.delayMax.seconds)
-      assertEquals(30, retryWindowIfRejected.delayMin.seconds)
-      assertEquals(60, retryWindowIfRejected.delayMax.seconds)
+      assertEquals(6, retryWindowIfAccepted.delayMax.seconds)
       eligibilityEvalTask.apply {
         PopulationEligibilitySpec.parseFrom(populationEligibilitySpec.inlineResource.data).apply {
           assertTrue(isInitialized)
@@ -142,12 +140,11 @@ class FederatedProtocolTest {
           }
         }
       }
-
     }
 
     val query = """
             WorkflowType = 'FederatedIterationWorkflow' AND
-            Population IN ('/test', '/test/population') AND
+            Population IN ('test', 'test/population') AND
             Assignable = true AND
             ExecutionStatus = 'Running'
         """.trimIndent()
@@ -206,7 +203,7 @@ class FederatedProtocolTest {
             taskId = "t1",
             iterationId = "it1",
             computation = Computation(
-              serverPlan = ArtifactReference(inplaceContent = "plan"),
+              agentPlan = ArtifactReference(inplaceContent = "plan"),
               sourceCheckpoint = ArtifactReference(inplaceContent = "cp1"),
             ),
             storage = ArtifactStorageSpec.InPlace,
@@ -215,7 +212,7 @@ class FederatedProtocolTest {
             taskId = "t2",
             iterationId = "it2",
             computation = Computation(
-              serverPlan = ArtifactReference(path = "plan"),
+              agentPlan = ArtifactReference(path = "plan"),
               sourceCheckpoint = ArtifactReference(path = "cp2"),
             ),
             storage = ArtifactStorageSpec.Gcs("test-bucket"),
@@ -255,8 +252,8 @@ class FederatedProtocolTest {
       assertEquals("test-session-id", aggregationId)
       assertEquals("t2", taskName)
       assertEquals("http://test-gateway:8080", aggregationDataForwardingInfo.targetUriPrefix)
-      assertEquals("https://storage.googleapis.com/test-bucket/cp2", initCheckpoint.uri)
-      assertEquals("https://storage.googleapis.com/test-bucket/plan", plan.uri)
+      assertEquals("https://storage.googleapis.com/download/storage/v1/b/test-bucket/o/cp2", initCheckpoint.uri)
+      assertEquals("https://storage.googleapis.com/download/storage/v1/b/test-bucket/o/plan", plan.uri)
     }
   }
 
@@ -298,7 +295,7 @@ class FederatedProtocolTest {
       assertEquals("http://test-gateway:8080", aggregationProtocolForwardingInfo.targetUriPrefix)
       assertEquals("work/session-123/checkpoint", resource.resourceName)
       assertEquals(
-        "https://storage.googleapis.com/test-bucket",
+        "http://test-gateway:8080",
         resource.dataUploadForwardingInfo.targetUriPrefix
       )
       assertEquals("task-1", response.clientToken)

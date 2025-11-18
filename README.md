@@ -44,6 +44,8 @@ This is a platform for federated computations.
 1. All the services that run in docker AND communicate inside the docker local network belong to the `docker` environment.
 2. All the services that are built and run locally OR run from docker but communicate with external services belong to the `dev` environment.
 
+![Dev/Docker topology scheme](docs/images/topology.jpg)
+
 #### Environment Variables
 
 1. All topics **MUST** start with `TOPIC_<service_name>` prefix. This allows creating them uniformly in docker compose.
