@@ -29,7 +29,7 @@ class FederatedTaskWorkflowTest {
     val task = FederatedTask(
       population = Population("population"),
       computation = Computation(
-        plan = ArtifactReference("plan"),
+        serverPlan = ArtifactReference("plan"),
         sourceCheckpoint = ArtifactReference("source"),
         targetCheckpoint = "target",
         workDir = "/tmp/federated"
@@ -46,7 +46,7 @@ class FederatedTaskWorkflowTest {
     val w = WorkflowStub.fromTyped(workflow).execution.workflowId
     captor.allValues[0].let {
       assertEquals("population", it.population.name)
-      assertEquals("plan", it.computation.plan.path)
+      assertEquals("plan", it.computation.serverPlan.path)
       assertEquals("source", it.computation.sourceCheckpoint.path)
       assertEquals("/tmp/federated/$w/1", it.computation.workDir)
     }

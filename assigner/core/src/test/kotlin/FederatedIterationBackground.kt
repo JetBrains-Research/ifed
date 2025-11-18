@@ -26,8 +26,8 @@ private class FederatedIterationWorkflowMockThunk(val mock: FederatedIterationWo
     }
   }
 
-  override fun execute(spec: FederatedIteration): FederatedIterationResult {
-    val result = mock.execute(spec)
+  override fun execute(ctx: FederatedIteration): FederatedIterationResult {
+    val result = mock.execute(ctx)
     Workflow.await { unblock }
     return result
   }

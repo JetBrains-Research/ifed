@@ -8,7 +8,7 @@ import io.temporal.workflow.WorkflowMethod
 @WorkflowInterface
 interface FederatedIterationWorkflow {
   @WorkflowMethod
-  fun execute(spec: FederatedIteration): FederatedIterationResult
+  fun execute(ctx: FederatedIteration): FederatedIterationResult
 
   @SignalMethod
   fun submitAgent(submission: AgentSubmission)

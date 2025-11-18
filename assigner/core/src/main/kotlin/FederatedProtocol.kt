@@ -109,7 +109,7 @@ class FederatedProtocol(
             // todo: generate short-lived JWT token for current session + task + iteration
             authorizationToken = task.taskId
             taskName = task.taskId
-            plan = toSource(task.computation.clientPlan, storage)
+            plan = toSource(task.computation.agentPlan, storage)
             initCheckpoint = toSource(task.computation.sourceCheckpoint, storage)
           }
         )

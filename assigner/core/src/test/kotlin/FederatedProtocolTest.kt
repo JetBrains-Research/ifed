@@ -206,7 +206,7 @@ class FederatedProtocolTest {
             taskId = "t1",
             iterationId = "it1",
             computation = Computation(
-              plan = ArtifactReference(inplaceContent = "plan"),
+              serverPlan = ArtifactReference(inplaceContent = "plan"),
               sourceCheckpoint = ArtifactReference(inplaceContent = "cp1"),
             ),
             storage = ArtifactStorageSpec.InPlace,
@@ -215,7 +215,7 @@ class FederatedProtocolTest {
             taskId = "t2",
             iterationId = "it2",
             computation = Computation(
-              plan = ArtifactReference(path = "plan"),
+              serverPlan = ArtifactReference(path = "plan"),
               sourceCheckpoint = ArtifactReference(path = "cp2"),
             ),
             storage = ArtifactStorageSpec.Gcs("test-bucket"),

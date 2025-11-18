@@ -21,7 +21,7 @@
       "version": "1"
     },
     "workDir": "tmp",
-    "clientPlan": {
+    "agentPlan": {
       "path": "source/client_plan.pb"
     },
     "aggregateTimeout": "PT60M",

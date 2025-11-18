@@ -149,3 +149,4 @@ For command-line:
 - Generate signed urls for GCS target artifacts
 - Make DDoS protection: malicious agent starts AgentSessionWorkflow infinite times
 - Encrypted encode for ArtifactStorageSpec while giving it to the client
+- Create heartbeat callback for execution engine aggregate fun

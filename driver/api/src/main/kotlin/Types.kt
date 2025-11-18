@@ -66,12 +66,11 @@ data class ComputationPolicy(
 data class Computation(
   val engine: ComputationEngine = ComputationEngine(),
   val workDir: String = "",
-  val plan: ArtifactReference = ArtifactReference(),
-  val clientPlan: ArtifactReference = ArtifactReference(),
+  val serverPlan: ArtifactReference = ArtifactReference(),
+  val agentPlan: ArtifactReference = ArtifactReference(),
   val sourceCheckpoint: ArtifactReference = ArtifactReference(),
   val targetCheckpoint: String = "",
-  val aggregateTimeout: Duration = Duration.ofMinutes(1),
-  val clientPhaseBuildingTimeout: Duration = Duration.ofMinutes(1),
+  val heartbeatTimeout: Duration = Duration.ofMinutes(1),
   val policy: ComputationPolicy = ComputationPolicy(),
 )
 

@@ -12,8 +12,8 @@ import org.jetbrains.ifed.engine.api.ExecutionEngine
 
 @Serializable
 private data class Plan(
-  val agg: String,
-  val client: String
+  val agg: String = "",
+  val client: String = "",
 )
 
 class JsonExecutionEngine : ExecutionEngine {

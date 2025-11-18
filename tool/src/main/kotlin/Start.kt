@@ -52,13 +52,14 @@ class Start : BaseCommand("start", "Start federated compute task") {
     val checkpoint = ByteString(File(initPath).readBytes())
     runBlocking {
       val prefix = UUID.randomUUID().toString()
-      val planPath = storage.write("$prefix/source/plan.pb", plan)
-      log.info("Plan written to ${storage.readAccess(planPath).target}")
+      val serverPlanPath = storage.write("$prefix/source/plan.pb", plan)
+      log.info("Plan written to ${storage.readAccess(serverPlanPath).target}")
       val initPath = storage.write("$prefix/source/init.ckpt", checkpoint)
       (log.info("Checkpoint written to ${storage.readAccess(initPath).target}"))
-
+      // todo: support plan upload after extracting iteration number from it
+      val agentPlanPath = ArtifactReference("$prefix/source/client_plan.pb")
       val targetPath = "$prefix/result.ckpt"
-      val task = parseTask(planPath, initPath, targetPath, storageSpec)
+      val task = parseTask(serverPlanPath, agentPlanPath, initPath, targetPath, storageSpec)
       log.info("Starting federated compute task: {}", task)
       val status = driver.postTask(task)
       log.info("Task created: {}", status.taskId)
@@ -69,7 +70,8 @@ class Start : BaseCommand("start", "Start federated compute task") {
   }
 
   private fun parseTask(
-    plan: ArtifactReference,
+    serverPlan: ArtifactReference,
+    agentPlan: ArtifactReference,
     checkpoint: ArtifactReference,
     target: String,
     storage: ArtifactStorageSpec.Gcs
@@ -78,7 +80,8 @@ class Start : BaseCommand("start", "Start federated compute task") {
     return template.copy(
       storage = storage,
       computation = template.computation.copy(
-        plan = plan,
+        serverPlan = serverPlan,
+        agentPlan = agentPlan,
         sourceCheckpoint = checkpoint,
         targetCheckpoint = target,
       )

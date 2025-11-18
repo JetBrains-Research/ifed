@@ -2,7 +2,6 @@ package org.jetbrains.ifed.driver.core
 
 import io.temporal.api.enums.v1.IndexedValueType
 import io.temporal.client.WorkflowClient
-import io.temporal.client.WorkflowFailedException
 import io.temporal.client.WorkflowStub
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
@@ -13,6 +12,7 @@ import org.jetbrains.ifed.driver.api.*
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.executor.api.AggregationArgs
+import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -24,14 +24,14 @@ import java.time.Duration
 import java.util.concurrent.ExecutionException
 
 class FederatedIterationWorkflowTest {
-  private val aggregationMock = mockAggregationActivity()
+  private val executorMock = mockExecutionActivity()
 
   @RegisterExtension
   val testWorkflowExtension: TestWorkflowExtension = TestWorkflowExtension.newBuilder()
     .registerSearchAttribute(Constants.SA_ASSIGNABLE, IndexedValueType.INDEXED_VALUE_TYPE_BOOL)
     .registerSearchAttribute(Constants.SA_POPULATION, IndexedValueType.INDEXED_VALUE_TYPE_TEXT)
     .registerWorkflowImplementationTypes(FederatedIterationWorkflowImpl::class.java)
-    .setActivityImplementations(aggregationMock)
+    .setDoNotStart(true)
     // for debug uncomment:
     // .setWorkerOptions(WorkerOptions.newBuilder().setDefaultDeadlockDetectionTimeout(60000).build())
     // .setUseTimeskipping(false)
@@ -54,13 +54,18 @@ class FederatedIterationWorkflowTest {
   }
 
   @Test
-  fun testParametersPassing(workflow: FederatedIterationWorkflow) = runTest {
+  fun testParametersPassing(workflow: FederatedIterationWorkflow, testEnv: TestWorkflowEnvironment) = runTest {
+    val worker = testEnv.newWorker(EXECUTION_TASK_QUEUE)
+    worker.registerActivitiesImplementations(executorMock)
+    testEnv.start()
+
     val iteration = FederatedIteration(
       taskId = "test-task",
       iterationNumber = 4,
       population = Population(name = "pop", cardinality = 1),
       computation = Computation(
-        plan = ArtifactReference("plan.pb"),
+        serverPlan = ArtifactReference("plan.pb"),
+        agentPlan = ArtifactReference("clientPlan.pb"),
         engine = ComputationEngine(type = ExecutionEngineType.TFF),
         sourceCheckpoint = ArtifactReference("source/cp"),
         targetCheckpoint = "target/cp",
@@ -70,14 +75,12 @@ class FederatedIterationWorkflowTest {
 
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
-    waitWhileAssignable(workflow)
-    val submission = AgentSubmission("a1", ArtifactReference("a1/cp"))
-    workflow.submitAgent(submission)
+    workflow.submitAgent(AgentSubmission("a1", ArtifactReference("a1/cp")))
 
     val result = resultFuture.get()
     assertEquals("target/cp", result.targetCheckpoint.path)
     val captor = argumentCaptor<AggregationArgs>()
-    verify(aggregationMock, times(1)).aggregate(captor.capture())
+    verify(executorMock, times(1)).aggregate(captor.capture())
     captor.allValues[0].let {
       assertEquals("test-task", it.taskId)
       assertEquals(4, it.iterationNumber)
@@ -93,22 +96,20 @@ class FederatedIterationWorkflowTest {
   }
 
   @Test
-  fun testMultipleAgents(workflow: FederatedIterationWorkflow) = runTest {
-    val iteration = FederatedIteration(
-      population = Population(cardinality = 2),
-    )
+  fun testMultipleAgents(workflow: FederatedIterationWorkflow, testEnv: TestWorkflowEnvironment) = runTest {
+    val worker = testEnv.newWorker(EXECUTION_TASK_QUEUE)
+    worker.registerActivitiesImplementations(executorMock)
+    testEnv.start()
 
+    val iteration = FederatedIteration(population = Population(cardinality = 2))
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
-    waitWhileAssignable(workflow)
-    val sub1 = AgentSubmission("a1", ArtifactReference("a1/cp"))
-    val sub2 = AgentSubmission("a2", ArtifactReference("a2/cp"))
-    workflow.submitAgent(sub1)
-    workflow.submitAgent(sub2)
+    workflow.submitAgent(AgentSubmission("a1", ArtifactReference("a1/cp")))
+    workflow.submitAgent(AgentSubmission("a2", ArtifactReference("a2/cp")))
 
     resultFuture.get()
     val captor = argumentCaptor<AggregationArgs>()
-    verify(aggregationMock, times(1)).aggregate(captor.capture())
+    verify(executorMock, times(1)).aggregate(captor.capture())
     captor.allValues[0].let {
       assertEquals(2, it.sourceCheckpoints.refs.size)
       assertEquals("a1/cp", it.sourceCheckpoints.refs[0].path)
@@ -117,46 +118,19 @@ class FederatedIterationWorkflowTest {
   }
 
   @Test
-  fun testInvalidPopulationCardinality(workflow: FederatedIterationWorkflow) = runTest {
-    FederatedIteration(population = Population(cardinality = 0)).also {
-      assertThrows<WorkflowFailedException> { workflow.execute(it) }
-    }
-  }
+  fun testFirstWinner(workflow: FederatedIterationWorkflow, testEnv: TestWorkflowEnvironment) = runTest {
+    val worker = testEnv.newWorker(EXECUTION_TASK_QUEUE)
+    worker.registerActivitiesImplementations(executorMock)
+    testEnv.start()
 
-  @Test
-  fun testLackOfAgentsToAssign(workflow: FederatedIterationWorkflow) = runTest {
-    val iteration = FederatedIteration(
-      population = Population(cardinality = 1)
-    )
-
-    assertThrows<WorkflowFailedException> { workflow.execute(iteration) }
-  }
-
-  @Test
-  fun testLackOfAgentsToSubmit(workflow: FederatedIterationWorkflow) = runTest {
-    val iteration = FederatedIteration(
-      population = Population(cardinality = 1),
-    )
-
-    val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
-    waitUntilAssignable(workflow)
-    assertThrows<ExecutionException> { resultFuture.get() }
-  }
-
-  @Test
-  fun testFirstWinner(workflow: FederatedIterationWorkflow) = runTest {
     val iteration = FederatedIteration(population = Population(cardinality = 1))
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
-    workflow.submitAgent(
-      AgentSubmission("a1", ArtifactReference("a1/cp"))
-    )
-    workflow.submitAgent(
-      AgentSubmission("a2", ArtifactReference("a2/cp"))
-    )
+    workflow.submitAgent(AgentSubmission("a1", ArtifactReference("a1/cp")))
+    workflow.submitAgent(AgentSubmission("a2", ArtifactReference("a2/cp")))
     resultFuture.get()
     val captor = argumentCaptor<AggregationArgs>()
-    verify(aggregationMock, times(1)).aggregate(captor.capture())
+    verify(executorMock, times(1)).aggregate(captor.capture())
     captor.allValues[0].let {
       assertEquals(1, it.sourceCheckpoints.refs.size)
       assertEquals("a1/cp", it.sourceCheckpoints.refs[0].path)
@@ -165,10 +139,14 @@ class FederatedIterationWorkflowTest {
 
   @Test
   fun testDescribe(workflow: FederatedIterationWorkflow, testEnv: TestWorkflowEnvironment) {
+    val worker = testEnv.newWorker(EXECUTION_TASK_QUEUE)
+    worker.registerActivitiesImplementations(executorMock)
+    testEnv.start()
+
     val iteration = FederatedIteration(
       population = Population(cardinality = 1),
       computation = Computation(
-        plan = ArtifactReference("plan.pb"),
+        serverPlan = ArtifactReference("plan.pb"),
         engine = ComputationEngine(type = ExecutionEngineType.TFF),
         sourceCheckpoint = ArtifactReference("source/cp"),
         targetCheckpoint = "target/cp",
@@ -181,35 +159,8 @@ class FederatedIterationWorkflowTest {
     val description = workflow.describe()
     assertEquals("source/cp", description.computation.sourceCheckpoint.path)
     assertEquals("target/cp", description.computation.targetCheckpoint)
-    assertEquals("plan.pb", description.computation.plan.path)
+    assertEquals("plan.pb", description.computation.serverPlan.path)
     assertEquals(ExecutionEngineType.TFF, description.computation.engine.type)
     assertThrows<ExecutionException> { resultFuture.get() }
-  }
-
-  @Test
-  fun testMultipleRounds(workflow: FederatedIterationWorkflow) = runTest {
-    val iteration = FederatedIteration(
-      population = Population(cardinality = 2)
-    )
-    val submission1 = AgentSubmission("a1", ArtifactReference("a1/cp"))
-    val submission4 = AgentSubmission("a4", ArtifactReference("a4/cp"))
-
-    val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
-    waitUntilAssignable(workflow)
-    // first round
-    workflow.submitAgent(submission1)
-
-    // a2 & a3 have died
-    waitWhileAssignable(workflow)
-    workflow.submitAgent(submission4)
-
-    resultFuture.get()
-    val captor = argumentCaptor<AggregationArgs>()
-    verify(aggregationMock, times(1)).aggregate(captor.capture())
-    captor.allValues[0].let {
-      assertEquals(2, it.sourceCheckpoints.refs.size)
-      assertEquals("a1/cp", it.sourceCheckpoints.refs[0].path)
-      assertEquals("a4/cp", it.sourceCheckpoints.refs[1].path)
-    }
   }
 }

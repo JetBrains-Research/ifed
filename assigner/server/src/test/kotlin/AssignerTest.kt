@@ -315,7 +315,7 @@ class AssignerTest {
             version = VersionRange.of(version)
           ),
           computation = Computation(
-            plan = planRef,
+            serverPlan = planRef,
             sourceCheckpoint = sourceCp,
             targetCheckpoint = "target/cp",
             workDir = "work",
