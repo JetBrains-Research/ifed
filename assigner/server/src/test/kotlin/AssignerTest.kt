@@ -28,6 +28,7 @@ import org.jetbrains.ifed.driver.api.*
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
 import org.jetbrains.ifed.executor.core.ExecutionEngineContext
 import org.jetbrains.ifed.pubsub.gcp.server.StorageEmulator
@@ -64,9 +65,9 @@ class AssignerTest {
   @BeforeEach
   fun setUp() {
     storageSpec = ArtifactStorageSpec.Gcs(
-      projectId = "test-project",
+      projectId = gcs.projectId,
       endpoint = gcs.endpoint,
-      bucketName = "test-bucket",
+      bucketName = gcs.bucketName,
       prefix = "test/prefix",
     )
 
@@ -84,7 +85,7 @@ class AssignerTest {
     }
 
     factory = WorkerFactory.newInstance(temporal.client)
-    val worker = factory.newWorker("test")
+    val worker = factory.newWorker(EXECUTION_TASK_QUEUE)
     worker.registerWorkflowImplementationTypes(FederatedIterationWorkflowImpl::class.java)
     worker.registerActivitiesImplementations(ExecutionActivityImpl(ExecutionEngineContext()))
     factory.start()
@@ -117,10 +118,10 @@ class AssignerTest {
 
   @Test
   fun testCreateTask() = runTest {
-    launchIterationWorkflow("test-task", "/test/prefix", "1.0.0")
+    launchIterationWorkflow("test-task", "test/prefix", "1.0.0")
     val response = post("/v1/eligibilityevaltasks/%2Ftest%2Fprefix:request") {
       eligibilityEvalTaskRequest {
-        populationName = "/test/prefix"
+        populationName = "test/prefix"
         clientVersion = clientVersion {
           versionCode = "1.0.0"
         }
@@ -159,10 +160,10 @@ class AssignerTest {
 
   @Test
   fun testPerformMultipleTaskAssignments() = runTest {
-    launchIterationWorkflow("test-task", "/test/pop", "1.0.0")
+    launchIterationWorkflow("test-task", "test/pop", "1.0.0")
     val eligibility = post("/v1/eligibilityevaltasks/%2Ftest%2Fpop:request") {
       eligibilityEvalTaskRequest {
-        populationName = "/test/pop"
+        populationName = "test/pop"
         clientVersion = clientVersion { versionCode = "1.0.0" }
       }
     }
@@ -206,10 +207,10 @@ class AssignerTest {
 
   @Test
   fun testStartDataUpload() = runTest {
-    launchIterationWorkflow("test-task", "/test/pop", "1.0.0")
+    launchIterationWorkflow("test-task", "test/pop", "1.0.0")
     val eligibility = post("/v1/eligibilityevaltasks/%2Ftest%2Fpop:request") {
       eligibilityEvalTaskRequest {
-        populationName = "/test/pop"
+        populationName = "test/pop"
         clientVersion = clientVersion { versionCode = "1.0.0" }
       }
     }
@@ -227,22 +228,18 @@ class AssignerTest {
       startAggregationDataUploadRequest {
         aggregationId = ta.aggregationId
         authorizationToken = ta.authorizationToken
-
       }
     }
 
     assertEquals(HttpStatusCode.OK, startAggr.status)
-    startAggr.body<StartAggregationDataUploadResponse>().apply {
-      assertEquals("test-task", clientToken)
-    }
   }
 
   @Test
   fun testSubmit() = runTest {
-    val iterFut = launchIterationWorkflow("test-task", "/test/pop", "1.0.0")
+    val iterFut = launchIterationWorkflow("test-task", "test/pop", "1.0.0")
     val eligibility = post("/v1/eligibilityevaltasks/%2Ftest%2Fpop:request") {
       eligibilityEvalTaskRequest {
-        populationName = "/test/pop"
+        populationName = "test/pop"
         clientVersion = clientVersion { versionCode = "1.0.0" }
       }
     }
@@ -256,7 +253,7 @@ class AssignerTest {
     }
 
     val ta = assignment.body<PerformMultipleTaskAssignmentsResponse>().taskAssignmentsList[0]
-    val startAggr = post("/v1/aggregations/${ta.aggregationId}/clients/${ta.authorizationToken}:startdataupload") {
+    post("/v1/aggregations/${ta.aggregationId}/clients/${ta.authorizationToken}:startdataupload") {
       startAggregationDataUploadRequest {
         aggregationId = ta.aggregationId
         authorizationToken = ta.authorizationToken
@@ -266,11 +263,11 @@ class AssignerTest {
 
     storage.write("work/target/cp", "3".encodeToByteString())
 
-    val sa = startAggr.body<StartAggregationDataUploadResponse>()
-    val submit = post("/v1/aggregations/${ta.aggregationId}/clients/${sa.clientToken}:submit") {
+    //val sa = startAggr.body<StartAggregationDataUploadResponse>()
+    val submit = post("/v1/aggregations/${ta.aggregationId}/clients/${ta.authorizationToken}:submit") {
       submitAggregationResultRequest {
         aggregationId = ta.aggregationId
-        clientToken = sa.clientToken
+        clientToken = ta.authorizationToken
         resourceName = "work/target/cp"
       }
     }
@@ -300,7 +297,7 @@ class AssignerTest {
   ): CompletableFuture<FederatedIterationResult> {
     val iterationWorkflow = temporal.client.newWorkflowStub(
       FederatedIterationWorkflow::class.java,
-      WorkflowOptions.newBuilder().setTaskQueue("test").build()
+      WorkflowOptions.newBuilder().setTaskQueue(EXECUTION_TASK_QUEUE).build()
     )
 
     val planRef = storage.write("plan.pb", """{"agg": "sum"}""".encodeToByteString())

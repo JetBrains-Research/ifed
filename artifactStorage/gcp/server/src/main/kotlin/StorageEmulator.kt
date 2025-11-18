@@ -8,7 +8,7 @@ import org.testcontainers.images.builder.ImageFromDockerfile
 import java.nio.file.Path
 import java.time.Duration
 
-class StorageEmulator(projectId: String, bucketName: String, rootDir: Path) : GenericContainer<StorageEmulator>(
+class StorageEmulator(val projectId: String, val bucketName: String, rootDir: Path) : GenericContainer<StorageEmulator>(
   ImageFromDockerfile("ifed-storage-server:local", false)
     .withDockerfile(rootDir.resolve("artifactStorage/gcp/server/Dockerfile"))
 ) {
