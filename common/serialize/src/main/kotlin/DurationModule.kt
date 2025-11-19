@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.common.server
+package org.jetbrains.ifed.common.serialize
 
 import com.fasterxml.jackson.core.JsonGenerator
 import com.fasterxml.jackson.core.JsonParser

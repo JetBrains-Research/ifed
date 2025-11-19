@@ -27,7 +27,7 @@ class TffExecutionEngine(private val batchSize: Int) : ExecutionEngine {
       counter += batch.size
     }
 
-    log.info("TFF aggregation completed with $counter checkpoints")
+    log.info("TFF checkpoint aggregation of $counter checkpoints completed")
     return ByteString(session.report())
   }
 

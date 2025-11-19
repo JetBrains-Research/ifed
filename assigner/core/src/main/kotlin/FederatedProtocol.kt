@@ -52,7 +52,7 @@ class FederatedProtocol(
   suspend fun requestEligibleTasks(request: EligibilityEvalTaskRequest): EligibilityEvalTaskResponse {
     val populations = expandPopulation(request.populationName)
     if (populations.isEmpty()) {
-      log.debug("No population set")
+      log.debug("Rejection: no population set")
       return reject(RejectionReason.Enum.UNKNOWN)
     }
 
@@ -60,7 +60,7 @@ class FederatedProtocol(
     val agentVersion = Version.parse(request.clientVersion.versionCode)
     val iterations = searchActiveIterations(query, agentVersion, request.populationName)
     if (iterations.isEmpty()) {
-      log.debug("No tasks found for {}", request.populationName)
+      log.debug("Rejection: no tasks found for {}", request.populationName)
       return reject(RejectionReason.Enum.NO_TASK_AVAILABLE)
     }
 

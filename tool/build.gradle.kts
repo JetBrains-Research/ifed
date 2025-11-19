@@ -5,15 +5,15 @@ plugins {
 }
 
 dependencies {
-  implementation(project(":driver:api"))
-  implementation(project(":common:server")) // todo: make lighter
-  implementation(project(":artifactStorage:factory"))
   implementation(libs.kotlinxCli)
   implementation(libs.kotlinxCoroutines)
   implementation(libs.bundles.jackson)
   implementation(libs.bundles.ktorClient)
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(libs.logbackClassic)
+  implementation(project(":driver:client"))
+  implementation(project(":common:serialize"))
+  implementation(project(":artifactStorage:factory"))
 }
 
 val main = "org.jetbrains.ifed.tool.MainKt"

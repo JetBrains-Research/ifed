@@ -16,6 +16,8 @@ import io.ktor.server.plugins.statuspages.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import org.jetbrains.ifed.common.serialize.ProtobufConverter
+import org.jetbrains.ifed.common.serialize.durationModule
 import org.slf4j.event.Level
 import java.util.*
 
@@ -62,8 +64,13 @@ fun createServer(port: Int, routes: Application.() -> Unit = {}) =
         val status = call.response.status()
         val httpMethod = call.request.httpMethod.value
         val uri = call.request.uri
-        //val headers = call.request.headers.entries().joinToString("; ") { (name, values) -> "$name: $values" }
-        val headers = "not-allowed"
+        val allowHeadersInLog = System.getenv("ALLOW_HEADERS_IN_LOG")?.toBoolean() ?: false
+        val headers = if (allowHeadersInLog) {
+          call.request.headers.entries().joinToString("; ") { (name, values) -> "$name: $values" }
+        } else {
+          "not-allowed"
+        }
+        
         "Status:  $status, HTTP method: $httpMethod, URI: $uri, Headers: $headers"
       }
       filter { call -> call.request.path() != "/" }

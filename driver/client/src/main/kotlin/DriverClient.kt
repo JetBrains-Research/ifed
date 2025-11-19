@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.tool
+package org.jetbrains.ifed.driver.client
 
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
@@ -9,7 +9,7 @@ import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.http.*
 import io.ktor.serialization.jackson.*
-import org.jetbrains.ifed.common.server.durationModule
+import org.jetbrains.ifed.common.serialize.durationModule
 import org.jetbrains.ifed.driver.api.FederatedTask
 import org.jetbrains.ifed.driver.api.FederatedTaskStatus
 
@@ -24,7 +24,7 @@ class DriverClient(private val endpoint: String) {
     }
   }
 
-  suspend fun postTask(task: FederatedTask): FederatedTaskStatus {
+  suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
     val response = client.post("$endpoint/driver/v1/tasks") {
       contentType(ContentType.Application.Json)
       setBody(task)

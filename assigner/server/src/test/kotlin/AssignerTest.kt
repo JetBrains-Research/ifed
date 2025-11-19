@@ -18,6 +18,7 @@ import kotlinx.io.bytestring.encodeToByteString
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.gcp.server.StorageEmulator
 import org.jetbrains.ifed.assigner.api.proto.*
 import org.jetbrains.ifed.assigner.core.FederatedProtocolContext
 import org.jetbrains.ifed.assigner.service.AssignerContext
@@ -30,7 +31,6 @@ import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
 import org.jetbrains.ifed.executor.core.ExecutionEngineContext
-import org.jetbrains.ifed.pubsub.gcp.server.StorageEmulator
 import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals

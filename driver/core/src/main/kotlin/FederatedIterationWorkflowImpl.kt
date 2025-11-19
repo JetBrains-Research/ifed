@@ -101,6 +101,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     while (submissions.size < limit) {
       val submission = submissionQueue.take()
       submissions[submission.agentId] = submission
+      log.info("Agent submission collected: {}", submission)
     }
 
     return submissions
@@ -115,7 +116,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   private fun setPopulationIndex(value: String) {
     val population = SearchAttributeUpdate.valueSet(SearchAttrs.POPULATION, value)
     Workflow.upsertTypedSearchAttributes(population)
-    log.debug("Index by ${SearchAttrs.POPULATION.name} == {}", population)
+    log.debug("Index by ${SearchAttrs.POPULATION.name} == '$value' ")
   }
 
   private fun getExecutor(timeout: Duration) = Workflow.newActivityStub(

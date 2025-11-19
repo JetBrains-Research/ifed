@@ -109,7 +109,7 @@ services:
     env_file:
       - temporal/server/config.docker.env
     healthcheck:
-      test: [ "CMD-SHELL", "nc -z localhost 8000" ]
+      test: [ "CMD-SHELL", "test -f /tmp/temporal-ready || exit 1" ]
       start_period: 5s
       start_interval: 1s
     ports:

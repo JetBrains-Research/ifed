@@ -1,7 +1,7 @@
 FROM gradle:jdk17 AS build
 WORKDIR /workspace
 COPY . .
-RUN ./gradlew :agent:hive:shadowJar --no-daemon
+RUN gradle :agent:hive:shadowJar --no-daemon
 
 FROM eclipse-temurin:17-jre-noble AS runtime
 WORKDIR /app

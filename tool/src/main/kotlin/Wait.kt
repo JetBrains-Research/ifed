@@ -7,13 +7,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
-import org.jetbrains.ifed.driver.api.FederatedTaskStatus
+import org.jetbrains.ifed.driver.api.isFinished
+import org.jetbrains.ifed.driver.client.DriverClient
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.io.File
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-
-fun FederatedTaskStatus.isFinished() = this.result != null || this.error != null
 
 @OptIn(ExperimentalCli::class)
 class Wait : BaseCommand("wait", "Wait for federated compute task result") {

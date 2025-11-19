@@ -6,6 +6,7 @@ import kotlinx.cli.Subcommand
 import kotlinx.cli.default
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
+import org.jetbrains.ifed.driver.client.DriverClient
 
 @OptIn(ExperimentalCli::class)
 abstract class BaseCommand(name: String, description: String) : Subcommand(name, description) {

@@ -4,11 +4,12 @@
       <pattern>%d{HH:mm:ss.SSS} %-5level %logger{36} - %msg%n</pattern>
     </encoder>
   </appender>
-  <logger name="org.jetbrains.ifed" level="DEBUG"/>
+  <logger name="org.jetbrains.ifed" level="INFO"/>
   <logger name="org.jetbrains.ifed.temporal.server" level="WARN"/>
   <logger name="org.jetbrains.ifed.artifactStorage.gcp.server" level="WARN"/>
-  <logger name="org.testcontainers" level="INFO"/>
-  <root level="INFO">
+  <logger name="org.jetbrains.ifed.agent.hive" level="INFO"/>
+  <logger name="org.testcontainers" level="WARN"/>
+  <root level="WARN">
     <appender-ref ref="STDOUT"/>
   </root>
 </configuration>

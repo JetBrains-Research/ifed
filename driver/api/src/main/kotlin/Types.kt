@@ -87,6 +87,8 @@ data class FederatedTaskStatus(
   val error: String? = null,
 )
 
+fun FederatedTaskStatus.isFinished() = this.result != null || this.error != null
+
 data class FederatedTaskResult(
   val targetCheckpoint: ArtifactReference = ArtifactReference(),
 )

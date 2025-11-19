@@ -12,7 +12,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
-import org.jetbrains.ifed.common.server.durationModule
+import org.jetbrains.ifed.common.serialize.durationModule
 import org.jetbrains.ifed.driver.api.FederatedTask
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -60,8 +60,10 @@ class Start : BaseCommand("start", "Start federated compute task") {
       val agentPlanPath = ArtifactReference("$prefix/source/client_plan.pb")
       val targetPath = "$prefix/result.ckpt"
       val task = parseTask(serverPlanPath, agentPlanPath, initPath, targetPath, storageSpec)
+
+      log.info("json: {}", parser.writeValueAsString(task))
       log.info("Starting federated compute task: {}", task)
-      val status = driver.postTask(task)
+      val status = driver.createTask(task)
       log.info("Task created: {}", status.taskId)
       if (wait) {
         Wait.waitForTask(status.taskId, driver, storage, dumpPath)

@@ -3,8 +3,9 @@ plugins {
 }
 
 dependencies {
-  api(platform(libs.grpcBom)) // fixing temporal and proto parser grpc version mismatch
+  api(platform(libs.grpcBom))
+  api(libs.bundles.protobuf)
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(libs.bundles.ktorServer)
-  api(libs.bundles.protobuf)
+  implementation(project(":common:serialize"))
 }

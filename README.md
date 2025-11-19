@@ -25,6 +25,7 @@ This is a platform for federated computations.
    ```bash
    checkpoint_tool parse /tmp/ifed-res.pb
    ```
+OR simply run `DriverTest`
 
 ### Build
 

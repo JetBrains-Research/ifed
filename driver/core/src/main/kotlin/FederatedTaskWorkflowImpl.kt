@@ -11,7 +11,9 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
   override fun execute(task: FederatedTask): FederatedTaskResult {
     var currentCheckpoint = task.computation.sourceCheckpoint
     val taskId = Workflow.getInfo().workflowId
+    log.info("Executing task $taskId")
     for (i in 1..task.iterationCount) {
+      log.info("Executing iteration $i of task $taskId")
       val iterationWorkDir = "${task.computation.workDir}/${taskId}/$i"
       val iterationWorkflow = Workflow.newChildWorkflowStub(FederatedIterationWorkflow::class.java)
       val targetPath =
@@ -23,7 +25,6 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
         workDir = iterationWorkDir,
       )
 
-      log.info("Executing iteration $i of task $taskId")
       val iterationResult = iterationWorkflow.execute(
         FederatedIteration(
           taskId = taskId,
@@ -35,8 +36,10 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       )
 
       currentCheckpoint = iterationResult.targetCheckpoint
+      log.info("Iteration $i of task $taskId completed")
     }
 
+    log.info("Task $taskId completed")
     return FederatedTaskResult(targetCheckpoint = currentCheckpoint)
   }
 }

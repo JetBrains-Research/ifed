@@ -1,0 +1,10 @@
+[
+  {
+    "dtype": "DT_INT32",
+    "int_val": [
+      0
+    ],
+    "name": "server",
+    "shape": []
+  }
+]
