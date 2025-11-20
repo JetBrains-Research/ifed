@@ -175,17 +175,15 @@ class AgentRuntime(private val ctx: AgentRuntimeContext) : AutoCloseable {
       return@withContext AgentStatus(pid, output, process.exitValue())
     }
 
-    process.destroy()
     val output = process.inputReader().readAvailable()
+    process.destroy()
     if (!process.waitFor(5, TimeUnit.SECONDS)) {
       log.debug("Agent process did not stop within 5 seconds, terminating forcibly")
       process.destroyForcibly()
     }
 
     val exitCode = process.waitFor()
-    return@withContext AgentStatus(pid, output, exitCode).also {
-      log.debug("Agent process is stopped: {}", it)
-    }
+    return@withContext AgentStatus(pid, output, exitCode)
   }
 
   override fun close() {

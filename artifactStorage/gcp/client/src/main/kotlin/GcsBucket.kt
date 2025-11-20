@@ -22,7 +22,6 @@ class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : Artifac
   private val storageSpec = spec.copy(endpoint = mirror ?: spec.endpoint)
 
   init {
-    log.debug("Initializing GCS bucket with spec: {}", storageSpec)
     val options = StorageOptions.newBuilder().setProjectId(storageSpec.projectId)
     if (storageSpec.endpoint != GOOGLE_CLOUD_STORAGE_URL) {
       options

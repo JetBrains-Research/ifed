@@ -22,6 +22,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       val iterationComputation = task.computation.copy(
         sourceCheckpoint = currentCheckpoint,
         targetCheckpoint = targetPath,
+        agentPlan = task.computation.agentPlan,
         workDir = iterationWorkDir,
       )
 

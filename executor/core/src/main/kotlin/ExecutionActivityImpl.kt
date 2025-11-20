@@ -16,6 +16,8 @@ class ExecutionActivityImpl(private val ctx: ExecutionEngineContext) : Execution
 
   private val engines = ExecutionEngineFactory(ctx)
 
+  // todo: create prepare & result activities
+
   override fun aggregate(args: AggregationArgs): AggregationResult = runBlocking(Dispatchers.IO) {
     log.debug("Executing aggregation with args: {}", args)
     val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)

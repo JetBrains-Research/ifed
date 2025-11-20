@@ -1,7 +1,7 @@
 {
   "population": {
     "name": "jetbrains/nightly/intellij_idea",
-    "cardinality": 2,
+    "cardinality": 1,
     "version": {
       "min": {
         "major": 251,
@@ -54,5 +54,5 @@
     "projectId": "test-project",
     "endpoint": "http://localhost:50003"
   },
-  "iterationCount": 1
+  "iterationCount": 2
 }

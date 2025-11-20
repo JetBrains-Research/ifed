@@ -24,6 +24,7 @@ class TffExecutionEngine(private val batchSize: Int) : ExecutionEngine {
     checkpoints.consumeAsFlow().chunked(batchSize).collect { batch ->
       val checkpointBatch = batch.map { it.toByteArray() }.toTypedArray()
       session.accumulate(checkpointBatch)
+      //session.mergeWith(checkpointBatch)
       counter += batch.size
     }
 

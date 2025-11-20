@@ -26,8 +26,15 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     context = ctx.let {
       // @note: patch clientPlan because Google made it dependent on iterationNumber
       // todo: remake: set the target destination for client phase
-      if (!it.computation.agentPlan.checksum.isEmpty()) it
-      else it.copy(computation = it.computation.copy(agentPlan = getClientPhase(it)))
+      if (it.computation.agentPlan.checksum.isEmpty()) {
+        val itDraft = it.copy(
+          computation = it.computation.copy(
+            agentPlan = ArtifactReference("${it.computation.workDir}/agentPlan.pb")
+          )
+        )
+
+        it.copy(computation = it.computation.copy(agentPlan = getClientPhase(itDraft)))
+      } else it
     }
 
     return executeImpl()

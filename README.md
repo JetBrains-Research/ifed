@@ -3,8 +3,11 @@
 This is a platform for federated computations.
 
 ## Architecture
-
+### Bird's eye view
 ![Architecture Diagram](docs/images/arch.jpg)
+
+### Iteration dataflow
+![Iteration Dataflow](docs/images/dataflow.jpg)
 
 ## Development
 
@@ -153,3 +156,4 @@ For command-line:
 - Make DDoS protection: malicious agent starts AgentSessionWorkflow infinite times
 - Encrypted encode for ArtifactStorageSpec while giving it to the client
 - Create heartbeat callback for execution engine aggregate fun
+- Test the case, when client receives non-zero checkpoint (current tests don't do it)

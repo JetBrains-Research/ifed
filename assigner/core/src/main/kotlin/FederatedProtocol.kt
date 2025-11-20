@@ -99,6 +99,10 @@ class FederatedProtocol(
     return performMultipleTaskAssignmentsResponse {
       sessionTasks.tasks.forEach { task ->
         val storage = createArtifactStorage(task.storage, ctx.storageMirrorAgent)
+        log.debug(
+          "Providing to agent plan: '${task.computation.agentPlan.path}' and checkpoint: " +
+            "'${task.computation.sourceCheckpoint.path}'"
+        )
         taskAssignments.add(
           taskAssignment {
             aggregationDataForwardingInfo = forwardingInfo { targetUriPrefix = ctx.agentCallbackEndpoint }
