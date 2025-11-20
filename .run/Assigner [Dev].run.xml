@@ -1,0 +1,16 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Assigner [Dev]" type="JetRunConfigurationType">
+    <envs>
+      <env name="PORT" value="55005"/>
+      <env name="TEMPORAL_ENDPOINT" value="127.0.0.1:50000"/>
+      <env name="AGENT_CALLBACK_ENDPOINT" value="http://localhost:9000"/>
+      <env name="ARTIFACT_STORAGE_MIRROR_AGENT" value="http://localhost:9001"/>
+    </envs>
+    <option name="MAIN_CLASS_NAME" value="org.jetbrains.ifed.assigner.service.MainKt"/>
+    <module name="ifed.assigner.server.main"/>
+    <shortenClasspath name="NONE"/>
+    <method v="2">
+      <option name="Make" enabled="true"/>
+    </method>
+  </configuration>
+</component>

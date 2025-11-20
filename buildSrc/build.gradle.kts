@@ -1,11 +1,11 @@
 plugins {
-    `kotlin-dsl`
+  `kotlin-dsl`
 }
 
 kotlin {
-    jvmToolchain(17)
+  jvmToolchain(17)
 }
 
 dependencies {
-    implementation(libs.kotlinGradlePlugin)
+  implementation(libs.kotlinGradlePlugin)
 }

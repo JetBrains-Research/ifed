@@ -1,0 +1,12 @@
+plugins {
+  id("buildsrc.convention.kotlin-jvm")
+}
+
+dependencies {
+  api(platform(libs.grpcBom))
+  api(libs.bundles.protobuf)
+  implementation(libs.bundles.kotlinxEcosystem)
+  implementation(libs.kotlinxSerialization)
+  implementation(libs.ktorSerializationJackson)
+  implementation(libs.ktorSerializationKotlinxProtobuf)
+}

@@ -17,7 +17,7 @@ retry() {
     if "${command[@]}"; then
       return 0
     else
-      if [ $i -lt $max_retries ]; then
+      if [ "$i" -lt $max_retries ]; then
         echo "Command failed (attempt $i/$max_retries), retrying in ${retry_delay}s..."
         sleep $retry_delay
       else
@@ -33,4 +33,5 @@ retry temporal operator search-attribute create --namespace default --name Assig
 
 echo "Search attributes are registered"
 echo "Ready to serve!"
+touch /tmp/temporal-ready
 wait

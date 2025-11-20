@@ -17,60 +17,60 @@ import java.nio.file.Path
 import java.time.Duration
 
 class TemporalServer(rootDir: Path) : Startable {
-    companion object {
-        val log: Logger = LoggerFactory.getLogger(TemporalServer::class.java)
+  companion object {
+    val log: Logger = LoggerFactory.getLogger(TemporalServer::class.java)
+  }
+
+  val network: Network = Network.newNetwork()
+  val endpoint by lazy { "${container.host}:${container.firstMappedPort}" }
+  val database = createTemporalDatabase(rootDir, network)
+
+  private val serviceStubs: WorkflowServiceStubs by lazy {
+    val options = WorkflowServiceStubsOptions.newBuilder()
+      .setTarget(endpoint)
+      .build()
+    WorkflowServiceStubs.newServiceStubs(options)
+  }
+
+  val client: WorkflowClient by lazy {
+    val options = WorkflowClientOptions.newBuilder().build()
+    WorkflowClient.newInstance(serviceStubs, options)
+  }
+
+  override fun start() {
+    log.debug("Starting container for Temporal server")
+    container.start()
+    log.debug("Container for Temporal server started")
+  }
+
+  override fun stop() {
+    val name = container.containerName
+    try {
+      log.debug("Stopping container for {}", name)
+      container.stop()
+      database.close()
+      network.close()
+      log.debug("Container stopped for {}", name)
+    } catch (t: Throwable) {
+      log.error("Error stopping container for $name: $t")
     }
+  }
 
-    val network: Network = Network.newNetwork()
-    val endpoint by lazy { "${container.host}:${container.firstMappedPort}" }
-    val database = createTemporalDatabase(rootDir, network)
+  private val image = ImageFromDockerfile("ifed-temporal-server:local", false)
+    .withDockerfile(rootDir.resolve("temporal/server/Dockerfile"))
 
-    private val serviceStubs: WorkflowServiceStubs by lazy {
-        val options = WorkflowServiceStubsOptions.newBuilder()
-            .setTarget(endpoint)
-            .build()
-        WorkflowServiceStubs.newServiceStubs(options)
+  private val container = GenericContainer(image)
+    .waitingFor(Wait.forLogMessage(".*Ready to serve!.*", 1))
+    .withStartupTimeout(Duration.ofMinutes(3))
+    .withEnv(readEnvFile(rootDir.resolve("temporal/server/config.docker.env")))
+    .dependsOn(database)
+    .withExposedPorts(8000, 8001)
+    .withNetwork(network)
+    .withNetworkAliases("temporal-server")
+    .withLogConsumer {
+      val line = it.utf8String.trimEnd()
+      if (line.isNotEmpty()) {
+        log.info("[DOCKER] $line")
+      }
     }
-
-    val client: WorkflowClient by lazy {
-        val options = WorkflowClientOptions.newBuilder().build()
-        WorkflowClient.newInstance(serviceStubs, options)
-    }
-
-    override fun start() {
-        log.debug("Starting container for Temporal server")
-        container.start()
-        log.debug("Container for Temporal server started")
-    }
-
-    override fun stop() {
-        val name = container.containerName
-        try {
-            log.debug("Stopping container for {}", name)
-            container.stop()
-            database.close()
-            network.close()
-            log.debug("Container stopped for {}", name)
-        } catch (t: Throwable) {
-            log.error("Error stopping container for $name: $t")
-        }
-    }
-
-    private val image = ImageFromDockerfile("ifed-temporal-server:local", false)
-        .withDockerfile(rootDir.resolve("temporal/server/Dockerfile"))
-
-    private val container = GenericContainer(image)
-        .waitingFor(Wait.forLogMessage(".*Ready to serve!.*", 1))
-        .withStartupTimeout(Duration.ofMinutes(3))
-        .withEnv(readEnvFile(rootDir.resolve("temporal/server/config.dev.env")))
-        .dependsOn(database)
-        .withExposedPorts(8000, 8001)
-        .withNetwork(network)
-        .withNetworkAliases("temporal-server")
-        .withLogConsumer {
-            val line = it.utf8String.trimEnd()
-            if (line.isNotEmpty()) {
-                log.info("[DOCKER] $line")
-            }
-        }
 }

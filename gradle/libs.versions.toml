@@ -8,6 +8,7 @@ kotlinxDatetime = "0.6.2"
 kotlinxSerializationJSON = "1.8.1"
 kotlinxCoroutines = "1.10.2"
 kotlinxIoCore = "0.8.0"
+kotlinxCli = "0.3.6"
 ktor = "3.0.1"
 logback = "1.5.19"
 protobuf = "4.32.1"
@@ -19,12 +20,13 @@ grpcKotlin = "1.5.0"
 shadowJar = "9.2.2"
 testcontainers = "1.21.3"
 junitBom = "6.0.0"
-tffEngine = "1.0.0"
+tffEngine = "2.0.5"
 temporal = "1.31.0"
 mockito-kotlin = "6.1.0"
 mockk = "1.14.6"
 jackson = "2.20.0"
 jacksonShort = "2.20"
+apacheCompress = "1.28.0"
 
 [libraries]
 kotlinGradlePlugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
@@ -32,8 +34,11 @@ kotlinxDatetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.r
 kotlinxSerialization = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerializationJSON" }
 kotlinxCoroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
 kotlinxIoCore = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref = "kotlinxIoCore" }
+kotlinxCli = { module = "org.jetbrains.kotlinx:kotlinx-cli", version.ref = "kotlinxCli" }
 ktorServerCore = { module = "io.ktor:ktor-server-core-jvm", version.ref = "ktor" }
 ktorServerCio = { module = "io.ktor:ktor-server-cio", version.ref = "ktor" }
+ktorServerCompression = { module = "io.ktor:ktor-server-compression-jvm", version.ref = "ktor" }
+ktorServerStatusPages = { module = "io.ktor:ktor-server-status-pages-jvm", version.ref = "ktor" }
 ktorClientCore = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
 ktorClientCio = { module = "io.ktor:ktor-client-cio", version.ref = "ktor" }
 ktorServerContentNegotiation = { module = "io.ktor:ktor-server-content-negotiation-jvm", version.ref = "ktor" }
@@ -48,8 +53,6 @@ gcloudBom = { module = "com.google.cloud:libraries-bom", version.ref = "gcloudBo
 gcloudStorage = { module = "com.google.cloud:google-cloud-storage" }
 grpcKotlinStub = { module = "io.grpc:grpc-kotlin-stub", version.ref = "grpcKotlin" }
 grpcBom = { module = "io.grpc:grpc-bom", version.ref = "grpcBom" }
-tffEngineOsx = { module = "org.jetbrains:tff-engine-osx", version.ref = "tffEngine" }
-tffEngineLinux = { module = "org.jetbrains:tff-engine-linux", version.ref = "tffEngine" }
 kotlinCoroutinesTest = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
 testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
 testcontainersGCloud = { module = "org.testcontainers:gcloud", version.ref = "testcontainers" }
@@ -63,17 +66,27 @@ mockito = { module = "org.mockito.kotlin:mockito-kotlin", version.ref = "mockito
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
 jacksonBom = { module = "com.fasterxml.jackson:jackson-bom", version.ref = "jackson" }
 jacksonAnnotations = { module = "com.fasterxml.jackson.core:jackson-annotations", version.ref = "jacksonShort" }
+jacksonDataType = { module = "com.fasterxml.jackson.datatype:jackson-datatype-jsr310", version.ref = "jackson" }
+jacksonModule = { module = "com.fasterxml.jackson.module:jackson-module-kotlin", version.ref = "jackson" }
 commonProtos = { module = "com.google.api.grpc:proto-google-common-protos", version.ref = "protoLib" }
+apacheCompress = { module = "org.apache.commons:commons-compress", version.ref = "apacheCompress" }
+
+# Platform-specific dependencies - selected dynamically via PlatformDependencies.kt
+tffEngine-osx-aarch64 = { module = "org.jetbrains:tff-engine-osx-aarch64", version.ref = "tffEngine" }
+tffEngine-linux-aarch64 = { module = "org.jetbrains:tff-engine-linux-aarch64", version.ref = "tffEngine" }
+tffEngine-linux-x86_64 = { module = "org.jetbrains:tff-engine-linux-x86_64", version.ref = "tffEngine" }
 
 [bundles]
 kotlinxEcosystem = ["kotlinxDatetime", "kotlinxSerialization", "kotlinxCoroutines", "kotlinxIoCore"]
 ktorServer = ["ktorServerCore", "ktorServerCio", "ktorServerContentNegotiation",
-    "ktorServerCallLogging", "ktorServerCallId", "ktorSerializationJackson"]
+  "ktorServerCallLogging", "ktorServerCallId", "ktorSerializationJackson", "ktorServerCompression",
+  "ktorServerStatusPages"]
 
-ktorClient = ["ktorClientCore", "ktorClientCio", "ktorClientContentNegotiation", "ktorSerializationKotlinxProtobuf"]
+ktorClient = ["ktorClientCore", "ktorClientCio", "ktorClientContentNegotiation", "ktorSerializationKotlinxProtobuf",
+  "ktorSerializationJackson"]
 protobuf = ["protobuf", "grpcKotlinStub"]
 testcontainers = ["testcontainers", "testcontainersJunit", "testcontainersGCloud"]
-tffEngine = ["tffEngineOsx", "tffEngineLinux"]
+jackson = ["jacksonBom", "jacksonAnnotations", "jacksonDataType", "jacksonModule"]
 
 [plugins]
 kotlinPluginSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

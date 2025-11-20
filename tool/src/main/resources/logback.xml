@@ -1,0 +1,13 @@
+<configuration>
+  <!-- Simple pattern without timestamp, thread, level, and logger name -->
+  <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%msg%n</pattern>
+    </encoder>
+  </appender>
+
+  <logger name="org.jetbrains.ifed.tool" level="DEBUG"/>
+  <root level="WARN">
+    <appender-ref ref="STDOUT"/>
+  </root>
+</configuration>

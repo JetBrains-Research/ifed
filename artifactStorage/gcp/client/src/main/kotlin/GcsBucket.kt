@@ -6,38 +6,70 @@ import com.google.cloud.storage.BlobInfo
 import com.google.cloud.storage.Storage
 import com.google.cloud.storage.StorageOptions
 import kotlinx.io.bytestring.ByteString
-import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
+import org.jetbrains.ifed.artifactStorage.api.*
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
+import java.net.URI
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 
-class GcsBucket(private val spec: ArtifactStorageType.Gcs) : ArtifactStorage {
-    private val storage: Storage
+class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : ArtifactStorage {
+  companion object {
+    val log: Logger = LoggerFactory.getLogger(GcsBucket::class.java)
+  }
 
-    init {
-        val options = StorageOptions.newBuilder().setProjectId(spec.projectId)
-        if (spec.emulatorEndpoint != null) {
-            options
-                .setHost(spec.emulatorEndpoint)
-                .setCredentials(NoCredentials.getInstance())
-        }
+  private val storage: Storage
+  private val storageSpec = spec.copy(endpoint = mirror ?: spec.endpoint)
 
-        storage = options.build().service
+  init {
+    val options = StorageOptions.newBuilder().setProjectId(storageSpec.projectId)
+    if (storageSpec.endpoint != GOOGLE_CLOUD_STORAGE_URL) {
+      options
+        .setHost(storageSpec.endpoint)
+        .setCredentials(NoCredentials.getInstance())
     }
 
-    override suspend fun read(ref: ArtifactReference): ByteString {
-        val blobName = "${spec.prefix}/${ref.path}"
-        val blobId = BlobId.of(spec.bucketName, blobName)
-        val blob = storage.get(blobId)
-            ?: throw NoSuchElementException("Artifact '$blobName' not found in bucket '${spec.bucketName}'")
+    storage = options.build().service
+  }
 
-        return ByteString(blob.getContent())
-    }
+  override suspend fun read(ref: ArtifactReference): ByteString {
+    val blobName = "${storageSpec.prefix}/${ref.path}"
+    val blobId = BlobId.of(storageSpec.bucketName, blobName)
+    val blob = storage.get(blobId)
+      ?: throw NoSuchElementException("Artifact '$blobName' not found in bucket '${storageSpec.bucketName}'")
 
-    override suspend fun write(path: String, content: ByteString): ArtifactReference {
-        val blobName = "${spec.prefix}/${path}"
-        val blobId = BlobId.of(spec.bucketName, blobName)
-        val blobInfo = BlobInfo.newBuilder(blobId).build()
-        storage.create(blobInfo, content.toByteArray())
-        return ArtifactReference(path = path)
-    }
+    return ByteString(blob.getContent())
+  }
+
+  override suspend fun write(path: String, content: ByteString): ArtifactReference {
+    val blobName = "${storageSpec.prefix}/${path}"
+    val blobId = BlobId.of(storageSpec.bucketName, blobName)
+    val blobInfo = BlobInfo.newBuilder(blobId).build()
+    storage.create(blobInfo, content.toByteArray())
+    return ArtifactReference(path = path)
+  }
+
+  override fun readAccess(ref: ArtifactReference): ArtifactReadAccess {
+    // todo: support signed URLs
+    val host = storageSpec.endpoint
+    val path = getPath(ref)
+    val objectPath = URLEncoder.encode(path, StandardCharsets.UTF_8)
+    return ArtifactReadAccess(
+      type = ArtifactReadAccessType.URL,
+      target = URI("$host/download/storage/v1/b/${storageSpec.bucketName}/o/$objectPath").toString()
+    )
+  }
+
+  override fun writeAccess(ref: ArtifactReference): ArtifactWriteAccess {
+    val host = storageSpec.endpoint
+    return ArtifactWriteAccess(
+      prefix = URI("$host/upload/storage/v1/b/${storageSpec.bucketName}/o").toString(),
+      resource = getPath(ref)
+    )
+  }
+
+  private fun getPath(ref: ArtifactReference): String {
+    val prefix = storageSpec.prefix
+    return if (prefix.isEmpty()) ref.path else "$prefix/${ref.path}"
+  }
 }

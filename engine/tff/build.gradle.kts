@@ -1,20 +1,22 @@
+import buildsrc.convention.PlatformDependencies.tffEngine
+
 plugins {
-    id("buildsrc.convention.kotlin-jvm")
-    alias(libs.plugins.kotlinPluginSerialization)
+  id("buildsrc.convention.kotlin-jvm")
+  alias(libs.plugins.kotlinPluginSerialization)
 }
 
 dependencies {
-    implementation(libs.bundles.tffEngine)
-    implementation(libs.bundles.kotlinxEcosystem)
-    implementation(libs.logbackClassic)
-    api(project(":engine:api"))
+  implementation(tffEngine())
+  implementation(libs.bundles.kotlinxEcosystem)
+  implementation(libs.logbackClassic)
+  api(project(":engine:api"))
 
-    testImplementation(platform(libs.junitBom))
-    testImplementation(libs.junitJupiter)
-    testImplementation(libs.kotlinCoroutinesTest)
-    testRuntimeOnly(libs.junitPlatformLauncher)
+  testImplementation(platform(libs.junitBom))
+  testImplementation(libs.junitJupiter)
+  testImplementation(libs.kotlinCoroutinesTest)
+  testRuntimeOnly(libs.junitPlatformLauncher)
 }
 
 tasks.test {
-    useJUnitPlatform()
+  useJUnitPlatform()
 }

@@ -1,0 +1,21 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="AllServices [Docker]" type="docker-deploy" factoryName="docker-compose.yml" server-name="Docker">
+    <deployment type="docker-compose.yml">
+      <settings>
+        <option name="services">
+          <list>
+            <option value="assigner" />
+            <option value="executor" />
+            <option value="driver" />
+            <option value="agent-hive" />
+            <option value="temporal-server" />
+            <option value="artifact-storage" />
+            <option value="temporal-ui" />
+          </list>
+        </option>
+        <option name="sourceFilePath" value="docker-compose.yaml" />
+      </settings>
+    </deployment>
+    <method v="2" />
+  </configuration>
+</component>

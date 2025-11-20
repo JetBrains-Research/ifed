@@ -1,7 +1,7 @@
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.decodeToString
 import kotlinx.io.bytestring.encodeToByteString
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageType
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.pubsub.gcp.server.StorageEmulator
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -12,26 +12,26 @@ import java.nio.file.Path
 
 @Testcontainers
 class GcsStorageTest {
-    val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
+  val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
 
-    @Container
-    val gcs = StorageEmulator("test-project", "test-bucket", rootDir)
+  @Container
+  val gcs = StorageEmulator("test-project", "test-bucket", rootDir)
 
-    @Test
-    fun testReadWrite() = runTest {
-        val spec = ArtifactStorageType.Gcs(
-            projectId = "test-project",
-            emulatorEndpoint = gcs.endpoint,
-            bucketName = "test-bucket",
-            prefix = "test/prefix",
-        )
+  @Test
+  fun testReadWrite() = runTest {
+    val spec = ArtifactStorageSpec.Gcs(
+      projectId = "test-project",
+      endpoint = gcs.endpoint,
+      bucketName = "test-bucket",
+      prefix = "test/prefix",
+    )
 
-        val store = createArtifactStorage(spec)
-        val ref = store.write("some-path/test.txt", "file content".encodeToByteString())
-        assertEquals(ref.path, "some-path/test.txt")
-        assertEquals(ref.checksum, "e0ac3601005dfa1864f5392aabaf7d898b1b5bab854f1acb4491bcd806b76b0c")
+    val store = createArtifactStorage(spec)
+    val ref = store.write("some-path/test.txt", "file content".encodeToByteString())
+    assertEquals(ref.path, "some-path/test.txt")
+    assertEquals(ref.checksum, "e0ac3601005dfa1864f5392aabaf7d898b1b5bab854f1acb4491bcd806b76b0c")
 
-        val content = store.read(ref)
-        assertEquals("file content", content.decodeToString())
-    }
+    val content = store.read(ref)
+    assertEquals("file content", content.decodeToString())
+  }
 }

@@ -8,15 +8,15 @@ import io.temporal.workflow.WorkflowMethod
 // Agent <-> Assigner interface
 @WorkflowInterface
 interface AgentSessionWorkflow {
-    @WorkflowMethod
-    fun execute(context: AgentSessionContext): AgentSessionResult
+  @WorkflowMethod
+  fun execute(context: AgentSessionContext): AgentSessionResult
 
-    @SignalMethod
-    fun assign(assignment: AgentAssignment)
+  @SignalMethod
+  fun assign(assignment: AgentAssignment)
 
-    @SignalMethod
-    fun submit(submission: TaskSubmission)
+  @SignalMethod
+  fun submit(submission: TaskSubmission)
 
-    @QueryMethod
-    fun getTasks(selector: AgentSessionTaskSelector): AgentTasks
+  @QueryMethod
+  fun getTasks(selector: AgentSessionTaskSelector): AgentTasks
 }

@@ -1,22 +1,25 @@
 dependencyResolutionManagement {
-    @Suppress("UnstableApiUsage")
-    repositories {
-        mavenCentral()
-        maven {
-            url = uri("https://packages.jetbrains.team/maven/p/fed/maven")
-        }
+  @Suppress("UnstableApiUsage")
+  repositories {
+    mavenCentral()
+    maven {
+      url = uri("https://packages.jetbrains.team/maven/p/fed/maven")
     }
+  }
 }
 
 plugins {
-    id("org.gradle.toolchains.foojay-resolver-convention") version "0.8.0"
+  id("org.gradle.toolchains.foojay-resolver-convention") version "0.8.0"
 }
 
 rootProject.name = "ifed"
-include("aggregator")
-include("aggregator:api")
-include("aggregator:core")
-include("aggregator:server")
+include("agent")
+include("agent:core")
+include("agent:hive")
+include("executor")
+include("executor:api")
+include("executor:core")
+include("executor:server")
 include("artifactStorage")
 include("artifactStorage:api")
 include("artifactStorage:factory")
@@ -42,4 +45,7 @@ include("engine:tff")
 include("temporal")
 include("temporal:database")
 include("temporal:server")
-include("agent")
+include("tool")
+
+include("driver:client")
+include("common:serialize")
