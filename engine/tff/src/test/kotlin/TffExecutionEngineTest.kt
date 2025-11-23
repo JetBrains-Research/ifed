@@ -50,7 +50,7 @@ class TffExecutionEngineTest {
   fun testClientPhase() = runTest {
     val engine = TffExecutionEngine(1)
     val plan = resource("input/plan.bin")
-    val actual = engine.createClientPlan(plan, 4)
+    val actual = engine.createAgentPlan(plan, 4)
     val expected = resource("expected/clientPhase.bin")
     assert(actual.contentEquals(expected.toByteArray()))
   }

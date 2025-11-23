@@ -23,7 +23,7 @@ import org.jetbrains.ifed.assigner.api.proto.*
 import org.jetbrains.ifed.assigner.core.FederatedProtocolContext
 import org.jetbrains.ifed.assigner.service.AssignerContext
 import org.jetbrains.ifed.assigner.service.AssignerService
-import org.jetbrains.ifed.common.server.ProtobufConverter
+import org.jetbrains.ifed.common.serialize.ProtobufConverter
 import org.jetbrains.ifed.driver.api.*
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.engine.api.ComputationEngine

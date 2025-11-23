@@ -12,7 +12,7 @@ interface ArtifactStorage {
   suspend fun write(path: String, content: ByteString): ArtifactReference
 
   fun readAccess(ref: ArtifactReference): ArtifactReadAccess
-  fun writeAccess(ref: ArtifactReference): ArtifactWriteAccess
+  fun writeAccess(path: String): ArtifactWriteAccess
 
   suspend fun read(groupRef: ArtifactGroupReference): ReceiveChannel<ArtifactItem> {
     val ch = Channel<ArtifactItem>(Channel.BUFFERED)

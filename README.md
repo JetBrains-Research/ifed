@@ -146,7 +146,7 @@ For command-line:
 - In Assigner API: auth/client token as JWT
 - Agent auth with JWT + JB tokens (see legacy impl)
 - Support local file and inplace for agent
-- Workaround hardcoded infix in target checkpoint path
+- Workaround hardcoded infix in the target checkpoint path
 - Handle cancels for tasks and assignments with proper cleanup
 - Run-as-new for Iterations to allow bigger populations
 - Replace mockito with mockk
@@ -156,4 +156,6 @@ For command-line:
 - Make DDoS protection: malicious agent starts AgentSessionWorkflow infinite times
 - Encrypted encode for ArtifactStorageSpec while giving it to the client
 - Create heartbeat callback for execution engine aggregate fun
-- Test the case, when client receives non-zero checkpoint (current tests don't do it)
+- Test the case, when a client receives a non-zero checkpoint (current tests don't do it)
+- Use GraalVM for all the service images
+- [Replace JNI with WASM](https://jetbrains.team/blog/Using_Native_Libraries%2A_in_Java_Without_JNI%3A_The_GraalWasm_Approach)

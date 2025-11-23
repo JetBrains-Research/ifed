@@ -23,7 +23,7 @@ class FileStorage(val spec: ArtifactStorageSpec.Fs) : ArtifactStorage {
     throw UnsupportedOperationException("File storage does not support access tokens")
   }
 
-  override fun writeAccess(ref: ArtifactReference): ArtifactWriteAccess {
+  override fun writeAccess(path: String): ArtifactWriteAccess {
     throw UnsupportedOperationException("File storage does not support access tokens")
   }
 }

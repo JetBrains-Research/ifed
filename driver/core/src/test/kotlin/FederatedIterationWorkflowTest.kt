@@ -47,12 +47,6 @@ class FederatedIterationWorkflowTest {
     }
   }
 
-  suspend fun waitWhileAssignable(workflow: FederatedIterationWorkflow) {
-    while (isAssignable(workflow)) {
-      delay(100)
-    }
-  }
-
   @Test
   fun testParametersPassing(workflow: FederatedIterationWorkflow, testEnv: TestWorkflowEnvironment) = runTest {
     val worker = testEnv.newWorker(EXECUTION_TASK_QUEUE)
@@ -156,11 +150,11 @@ class FederatedIterationWorkflowTest {
 
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     testEnv.sleep(Duration.ZERO)
-    val description = workflow.describe()
-    assertEquals("source/cp", description.computation.sourceCheckpoint.path)
-    assertEquals("target/cp", description.computation.targetCheckpoint)
-    assertEquals("plan.pb", description.computation.serverPlan.path)
-    assertEquals(ExecutionEngineType.TFF, description.computation.engine.type)
+    val agentTask = workflow.agentTask("agent-1")
+    assertEquals("source/cp", agentTask.sourceCheckpoint.path)
+    assertEquals("target/cp", agentTask.targetCheckpoint)
+    assertEquals("plan.pb", agentTask.plan.path)
+    assertEquals(ExecutionEngineType.TFF, agentTask.engine.type)
     assertThrows<ExecutionException> { resultFuture.get() }
   }
 }

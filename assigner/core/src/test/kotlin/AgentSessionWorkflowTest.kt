@@ -9,7 +9,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.assigner.api.*
 import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
 import org.jetbrains.ifed.driver.api.AgentSubmission
-import org.jetbrains.ifed.driver.api.Computation
+import org.jetbrains.ifed.driver.api.AgentTask
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -33,15 +33,16 @@ class AgentSessionWorkflowTest {
 
   @Test
   fun testPassesParameters(workflow: AgentSessionWorkflow, worker: Worker, testEnv: TestWorkflowEnvironment) {
-    val context = AgentSessionContext(
+    val context = AgentSessionContext().copy(
       eligibleTasks = listOf(
         AgentTask(
           taskId = "t1",
           iterationId = "iter1",
-          computation = Computation(targetCheckpoint = "checkpoints/result.ckpt")
+          targetCheckpoint = "checkpoints/result.ckpt",
         )
       )
     )
+
     val bg = FederatedIterationBackground(setOf("iter1"), worker, testEnv)
     val iters = bg.use { iters ->
       val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
@@ -69,7 +70,7 @@ class AgentSessionWorkflowTest {
       AgentTask(taskId = "t1", iterationId = "it1"),
       AgentTask(taskId = "t2", iterationId = "it2")
     )
-    val context = AgentSessionContext(tasks)
+    val context = AgentSessionContext().copy(eligibleTasks = tasks)
     val bg = FederatedIterationBackground(setOf("it1", "it2"), worker, testEnv)
     val iters = bg.use { iters ->
       val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
@@ -97,7 +98,7 @@ class AgentSessionWorkflowTest {
       AgentTask(taskId = "t1", iterationId = "it1"),
       AgentTask(taskId = "t2", iterationId = "it2")
     )
-    val context = AgentSessionContext(tasks)
+    val context = AgentSessionContext().copy(eligibleTasks = tasks)
     val bg = FederatedIterationBackground(setOf("it1", "it2"), worker, testEnv)
     val iters = bg.use { iters ->
       val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
@@ -118,7 +119,7 @@ class AgentSessionWorkflowTest {
   @Test
   fun testAssignmentTimeout(workflow: AgentSessionWorkflow, testEnv: TestWorkflowEnvironment) {
     val tasks = listOf(AgentTask(taskId = "t1", iterationId = "it1"))
-    val context = AgentSessionContext(tasks)
+    val context = AgentSessionContext().copy(eligibleTasks = tasks)
 
     testEnv.start()
     val exc = assertThrows<WorkflowFailedException> {
@@ -138,7 +139,7 @@ class AgentSessionWorkflowTest {
       AgentTask(taskId = "t2", iterationId = "it2")
     )
 
-    val context = AgentSessionContext(
+    val context = AgentSessionContext().copy(
       eligibleTasks = tasks,
       assignToSubmitTimeout = Duration.ofSeconds(1)
     )
@@ -163,7 +164,7 @@ class AgentSessionWorkflowTest {
       AgentTask(taskId = "t1", iterationId = "it1"),
       AgentTask(taskId = "t2", iterationId = "it2")
     )
-    val context = AgentSessionContext(eligibleTasks = tasks)
+    val context = AgentSessionContext().copy(eligibleTasks = tasks)
     val bg = FederatedIterationBackground(setOf("it1"), worker, testEnv)
     bg.use {
       val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
@@ -181,7 +182,7 @@ class AgentSessionWorkflowTest {
   @Test
   fun testNoEffectiveAssignment(workflow: AgentSessionWorkflow, testEnv: TestWorkflowEnvironment) {
     val tasks = listOf(AgentTask(taskId = "t1", iterationId = "it1"))
-    val context = AgentSessionContext(tasks)
+    val context = AgentSessionContext().copy(eligibleTasks = tasks)
     testEnv.start()
     val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
     workflow.assign(AgentAssignment(listOf("t9999")))
@@ -203,7 +204,7 @@ class AgentSessionWorkflowTest {
       AgentTask("t1", "it1"),
       AgentTask("t2", "it2")
     )
-    val context = AgentSessionContext(eligibleTasks = tasks)
+    val context = AgentSessionContext().copy(eligibleTasks = tasks)
     val bg = FederatedIterationBackground(setOf("it1", "it2"), worker, testEnv)
     bg.use {
       val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }

@@ -3,7 +3,7 @@ WORKDIR /workspace
 COPY . .
 RUN gradle :agent:hive:shadowJar --no-daemon
 
-FROM eclipse-temurin:17-jre-noble AS runtime
+FROM eclipse-temurin:21-jre-noble AS runtime
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \

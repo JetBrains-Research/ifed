@@ -10,5 +10,4 @@ enum class ExecutionEngineType {
 
 data class ComputationEngine(
   val type: ExecutionEngineType = ExecutionEngineType.UNKNOWN,
-  val version: String = "",
 )

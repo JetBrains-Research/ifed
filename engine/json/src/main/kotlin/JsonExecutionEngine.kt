@@ -9,6 +9,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.jetbrains.ifed.common.std.map
 import org.jetbrains.ifed.engine.api.ExecutionEngine
+import org.jetbrains.ifed.engine.api.FinalizeEngineContext
+import org.jetbrains.ifed.engine.api.PrepareEngineContext
 
 @Serializable
 private data class Plan(
@@ -17,6 +19,10 @@ private data class Plan(
 )
 
 class JsonExecutionEngine : ExecutionEngine {
+  override suspend fun prepare(ctx: PrepareEngineContext) {
+    TODO("Not yet implemented")
+  }
+
   override suspend fun aggregate(plan: ByteString, checkpoints: ReceiveChannel<ByteString>): ByteString {
     val agg = Json.decodeFromString<Plan>(plan.decodeToString()).agg
     return if (agg == "sum") {
@@ -31,7 +37,11 @@ class JsonExecutionEngine : ExecutionEngine {
     }
   }
 
-  override suspend fun createClientPlan(plan: ByteString, iterationNumber: Long?): ByteString {
+  override suspend fun finalize(ctx: FinalizeEngineContext) {
+    TODO("Not yet implemented")
+  }
+
+  override suspend fun createAgentPlan(plan: ByteString, iterationNumber: Long?): ByteString {
     return Json.decodeFromString<Plan>(plan.decodeToString()).client.encodeToByteString()
   }
 }

@@ -89,10 +89,7 @@ class AggregatorTest {
         )
       ),
       targetCheckpoint = "/target",
-      engine = ComputationEngine(
-        type = ExecutionEngineType.JSON,
-        version = "1.0",
-      ),
+      engine = ComputationEngine(type = ExecutionEngineType.JSON),
       storage = ArtifactStorageSpec.InPlace
     )
 
@@ -100,7 +97,7 @@ class AggregatorTest {
     ExecutorService(ExecutorContext(temporalEndpoint = temporal.endpoint)).use { server ->
       server.start()
       val result = workflow.run(task)
-      assertEquals("6", result.targetCheckpoint.inplaceContent)
+      assertEquals("6", result.checkpoint.inplaceContent)
     }
 
     workers.shutdownNow()

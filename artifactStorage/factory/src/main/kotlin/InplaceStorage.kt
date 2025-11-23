@@ -17,7 +17,7 @@ internal class InplaceStorge : ArtifactStorage {
     target = ref.inplaceContent!!
   )
 
-  override fun writeAccess(ref: ArtifactReference): ArtifactWriteAccess {
+  override fun writeAccess(path: String): ArtifactWriteAccess {
     throw UnsupportedOperationException("Inplace storage does not support access tokens")
   }
 }

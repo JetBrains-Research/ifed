@@ -37,7 +37,7 @@ class FederatedProtocolTest {
     assertEquals("", response.sessionId)
   }
 
-  fun mockEnv(iteration: FederatedIteration, sessionId: String = "s", iterationId: String = "i") {
+  fun mockEnv(task: AgentTask, sessionId: String = "s", iterationId: String = "i") {
     WorkflowClient::class.apply {
       mockkStatic(this)
       every { WorkflowClient.start(any()) } returns WorkflowExecution.newBuilder()
@@ -59,7 +59,7 @@ class FederatedProtocolTest {
           iterationId
         )
       } returns mockk<FederatedIterationWorkflow>().apply {
-        every { describe() } returns iteration
+        every { agentTask(any()) } returns task
       }
       every {
         newWorkflowStub(AgentSessionWorkflow::class.java, any<WorkflowOptions>())
@@ -72,22 +72,20 @@ class FederatedProtocolTest {
   @Test
   fun testEligibilityRequestPassesParametersCorrectly() = runTest {
     mockEnv(
-      FederatedIteration(
+      AgentTask(
         taskId = "task-1",
         iterationNumber = 3,
         population = Population(
           name = "test/population",
           version = VersionRange(Version.parse("1.0.0"), Version.parse("2.0.0"))
         ),
-        computation = Computation(
-          policy = ComputationPolicy(
-            dataAvailability = DataAvailabilityPolicy(
-              datasetUri = "/some/dataset",
-              minCount = 100
-            ),
-            assignSeparation = AssignSeparationPolicy(
-              iterationDelta = 1000
-            )
+        policy = ComputationPolicy(
+          dataAvailability = DataAvailabilityPolicy(
+            datasetUri = "/some/dataset",
+            minCount = 100
+          ),
+          assignSeparation = AssignSeparationPolicy(
+            iterationDelta = 1000
           )
         )
       ),
@@ -154,11 +152,7 @@ class FederatedProtocolTest {
   @Test
   fun testRequestEligibleTasksFiltersOutIterationsWithVersionMismatch() = runTest {
     mockEnv(
-      FederatedIteration(
-        population = Population(
-          version = VersionRange.of("3.0.0", "3.5.0")
-        )
-      )
+      AgentTask(population = Population(version = VersionRange.of("3.0.0", "3.5.0")))
     )
 
     val protocol = FederatedProtocol(FederatedProtocolContext(), workflowClient)
@@ -175,11 +169,7 @@ class FederatedProtocolTest {
   @Test
   fun testRequestEligibleTasksFiltersInIterationsWithVersionMatch() = runTest {
     mockEnv(
-      FederatedIteration(
-        population = Population(
-          version = VersionRange.of("3.0.0", "3.5.0")
-        )
-      )
+      AgentTask(population = Population(version = VersionRange.of("3.0.0", "3.5.0")))
     )
 
     val protocol = FederatedProtocol(FederatedProtocolContext(), workflowClient)
@@ -202,19 +192,15 @@ class FederatedProtocolTest {
           AgentTask(
             taskId = "t1",
             iterationId = "it1",
-            computation = Computation(
-              agentPlan = ArtifactReference(inplaceContent = "plan"),
-              sourceCheckpoint = ArtifactReference(inplaceContent = "cp1"),
-            ),
+            plan = ArtifactReference(inplaceContent = "plan"),
+            sourceCheckpoint = ArtifactReference(inplaceContent = "cp1"),
             storage = ArtifactStorageSpec.InPlace,
           ),
           AgentTask(
             taskId = "t2",
             iterationId = "it2",
-            computation = Computation(
-              agentPlan = ArtifactReference(path = "plan"),
-              sourceCheckpoint = ArtifactReference(path = "cp2"),
-            ),
+            plan = ArtifactReference(path = "plan"),
+            sourceCheckpoint = ArtifactReference(path = "cp2"),
             storage = ArtifactStorageSpec.Gcs("test-bucket"),
           )
         )
@@ -265,10 +251,7 @@ class FederatedProtocolTest {
           AgentTask(
             taskId = "task-1",
             iterationId = "iter-1",
-            computation = Computation(
-              targetCheckpoint = "checkpoints/result.ckpt",
-              workDir = "work"
-            ),
+            targetCheckpoint = "checkpoints/result.ckpt",
             storage = ArtifactStorageSpec.Gcs("test-bucket"),
           )
         )
@@ -334,13 +317,13 @@ class FederatedProtocolTest {
           AgentTask(
             taskId = "task-1",
             iterationId = "iter-1",
-            computation = Computation(targetCheckpoint = "cp1"),
+            targetCheckpoint = "cp1",
             storage = ArtifactStorageSpec.Gcs("bucket1"),
           ),
           AgentTask(
             taskId = "task-1",
             iterationId = "iter-2",
-            computation = Computation(targetCheckpoint = "cp2"),
+            targetCheckpoint = "cp2",
             storage = ArtifactStorageSpec.Gcs("bucket2"),
           )
         )

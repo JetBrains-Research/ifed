@@ -101,6 +101,21 @@ data class FederatedIteration(
   val storage: ArtifactStorageSpec = ArtifactStorageSpec.InPlace,
 )
 
+// todo: how to force init all the fields? !!!
+data class AgentTask(
+  val agentId: String = "",
+  val taskId: String = "",
+  val iterationId: String = "",
+  val iterationNumber: Long = 0,
+  val population: Population = Population(),
+  val engine: ComputationEngine = ComputationEngine(),
+  val policy: ComputationPolicy = ComputationPolicy(),
+  val plan: ArtifactReference = ArtifactReference(),
+  val sourceCheckpoint: ArtifactReference = ArtifactReference(),
+  val targetCheckpoint: String = "",
+  val storage: ArtifactStorageSpec = ArtifactStorageSpec.InPlace,
+)
+
 data class FederatedIterationResult(
   val targetCheckpoint: ArtifactReference = ArtifactReference(),
 )

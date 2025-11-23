@@ -26,14 +26,11 @@ class AggregationActivityTest {
         )
       ),
       targetCheckpoint = "/target",
-      engine = ComputationEngine(
-        type = ExecutionEngineType.JSON,
-        version = "1.0",
-      ),
+      engine = ComputationEngine(type = ExecutionEngineType.JSON),
       storage = ArtifactStorageSpec.InPlace
     )
 
     val result = activity.aggregate(task)
-    assertEquals(result.targetCheckpoint.inplaceContent, "6")
+    assertEquals(result.checkpoint.inplaceContent, "6")
   }
 }
