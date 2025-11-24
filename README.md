@@ -6,6 +6,20 @@ This is a platform for federated computations.
 ### Bird's eye view
 ![Architecture Diagram](docs/images/arch.jpg)
 
+**Driver** – a service that starts tasks and iterations, drives the task lifecycle and reports the results to the data scientists host.
+
+**Assigner** – a service that assigns tasks to agents and maintains the agent session during its interactions
+
+**Executor** – a service that executes operations on the various engines (ex. TFF): aggregates, prepares, finalizes
+
+**Engine** – an abstraction over the underlying computation engine (TFF, JSON, etc.)
+
+**Temporal** – a distributed coordination service for workflow orchestration. Dispatches workflows and activities.
+
+**Artifact storage** – a service that stores artifacts (plans, checkpoints) produced by the executor and agents.
+
+**Tool** – a tool for working with tasks from the command-line: creating, waiting, monitoring, etc.
+
 ### Iteration dataflow
 ![Iteration Dataflow](docs/images/dataflow.jpg)
 
