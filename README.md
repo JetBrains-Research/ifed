@@ -121,7 +121,7 @@ Encodes/decodes TFF-formatted plans to/from JSON.
 **[Checkpoint Tool](https://github.com/JetBrains-Research/tensorflow-federated/blob/main/engine/cc/tools/checkpoint_tool.cc)** –
 Encodes/decodes TFF-formatted checkpoints to/from JSON.
 
-**[Aggregation Tool](https://github.com/JetBrains-Research/tensorflow-federated/blob/main/engine/java/src/tool/org/jetbrains/tff/engine/AggregationTool.java)** – Performs aggregation of TFF checkpoints by TFF plan.
+**[JNI Tool](https://github.com/JetBrains-Research/tensorflow-federated/blob/main/engine/java/src/tool/org/jetbrains/tff/engine/JniTool.java)** – Performs prepare/aggregation/finalize of TFF checkpoints by TFF plan.
 
 ### Agent Tools
 **Agent Hive**
@@ -163,3 +163,4 @@ For command-line:
 - Use GraalVM for all the service images
 - [Replace JNI with WASM](https://jetbrains.team/blog/Using_Native_Libraries%2A_in_Java_Without_JNI%3A_The_GraalWasm_Approach)
 - Calculate checksum of uploaded artifacts on the agent side and pass via a message
+- Pass checkpoints to aggregate function as file paths, not as bytes

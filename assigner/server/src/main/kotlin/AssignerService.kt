@@ -45,7 +45,7 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
           done = true
           metadata = Any.pack(startTaskAssignmentMetadata {})
           response = Any.pack(startTaskAssignmentResponse { rejectionInfo = rejectionInfo { } })
-        }.build()) // todo: fix package
+        }.build())
       }
       post("/v1/populations/{population_name}/taskassignments/{session_id}:performmultiple") {
         val request = call.receive<PerformMultipleTaskAssignmentsRequest>().copy {

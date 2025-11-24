@@ -60,7 +60,6 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     if (!iteration.computation.agentPlan.checksum.isEmpty()) return iteration.computation.agentPlan
 
     // @note: need to patch clientPlan because Google made it dependent on iterationNumber
-    // todo: remake: set the target destination for client phase
     val executor = getExecutor(iteration.computation.heartbeatTimeout)
     val result = executor.extractAgentPlan(
       AgentPlanArgs(

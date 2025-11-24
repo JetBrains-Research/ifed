@@ -11,7 +11,6 @@ data class ExecutionEngineContext(
   val batchSize: Int = 1,
 )
 
-// todo: fix mess with namings: ComputationEngine vs ExecutionEngine
 class ExecutionEngineFactory(ctx: ExecutionEngineContext) {
   private val jsonEngine = JsonExecutionEngine()
   private val tffEngine = TffExecutionEngine(ctx.batchSize)

@@ -5,7 +5,7 @@ import kotlinx.io.bytestring.ByteString
 import java.nio.file.Path
 
 data class PrepareEngineContext(
-  val plan: ByteString, // todo: remake for path
+  val plan: ByteString,
   val serverCheckpointPath: Path,
   val outputAgentCheckpointPath: Path,
   val outputIntermediateCheckpointPath: Path,
@@ -18,9 +18,10 @@ data class FinalizeEngineContext(
   val outputServerCheckpointPath: Path,
 )
 
-// todo: remake api to always using file paths instead of ByteStrings
 interface ExecutionEngine {
   suspend fun prepare(ctx: PrepareEngineContext)
+
+  // todo: pass checkpoints as a file paths, not memory
   suspend fun aggregate(plan: ByteString, checkpoints: ReceiveChannel<ByteString>): ByteString
   suspend fun finalize(ctx: FinalizeEngineContext)
 
