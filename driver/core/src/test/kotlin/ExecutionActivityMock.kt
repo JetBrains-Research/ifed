@@ -15,4 +15,15 @@ fun mockExecutionActivity() = mock<ExecutionActivity>().also { mock ->
     val path = invocation.getArgument<AgentPlanArgs>(0).clientPlan
     AgentPlanResult(ArtifactReference(path, "some"))
   }
+
+  whenever(mock.prepare(any())).thenAnswer { invocation ->
+    PreparationResult(
+      ArtifactReference(invocation.getArgument<PreparationArgs>(0).agentCheckpoint, ""),
+      ArtifactReference(invocation.getArgument<PreparationArgs>(0).interCheckpoint, "")
+    )
+  }
+
+  whenever(mock.finalize(any())).thenAnswer { invocation ->
+    FinalizationResult(ArtifactReference(invocation.getArgument<FinalizationArgs>(0).serverCheckpoint, ""))
+  }
 }

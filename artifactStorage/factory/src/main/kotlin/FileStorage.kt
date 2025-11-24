@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.api.*
+import java.nio.file.Path
 import kotlin.io.path.div
 
 class FileStorage(val spec: ArtifactStorageSpec.Fs) : ArtifactStorage {
@@ -26,4 +27,11 @@ class FileStorage(val spec: ArtifactStorageSpec.Fs) : ArtifactStorage {
   override fun writeAccess(path: String): ArtifactWriteAccess {
     throw UnsupportedOperationException("File storage does not support access tokens")
   }
+
+  override fun absolute(base: String, relative: ArtifactReference) = relative.copy(
+    path = (Path.of(base) / relative.path).toString()
+  )
+
+  override fun relative(base: String, ref: ArtifactReference) =
+    ref.copy(path = ref.path.removePrefix(base).removePrefix("/"))
 }

@@ -2,6 +2,7 @@ package org.jetbrains.ifed.executor.core
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
@@ -95,19 +96,16 @@ class ExecutionActivityImpl(private val ctx: ExecutionEngineContext) : Execution
     val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
     val engine = engines.create(args.engine.type)
     try {
-      log.debug("Reading checkpoints and plan from storage")
+      log.debug("Reading plan from storage: {}", args.plan)
       val plan = storage.read(args.plan)
-      log.debug("Reading checkpoints from storage")
+      log.debug("Reading checkpoints from storage: {}", args.sourceCheckpoints)
       val checkpoints = storage.read(args.sourceCheckpoints).map { it.content }
       log.debug("Executing aggregation")
       val aggregatedBytes = engine.aggregate(plan, checkpoints)
       log.debug("Writing aggregation result to storage")
-      val result = AggregationResult(
-        checkpoint = storage.write(args.targetCheckpoint, aggregatedBytes)
-      )
-
-      log.debug("Aggregation completed successfully: {}", result)
-      result
+      AggregationResult(checkpoint = storage.write(args.targetCheckpoint, aggregatedBytes)).also {
+        log.debug("Aggregation completed successfully: {}", it)
+      }
     } catch (e: Exception) {
       log.error("Aggregation failed", e)
       throw nonRetryable(e)
@@ -119,7 +117,7 @@ class ExecutionActivityImpl(private val ctx: ExecutionEngineContext) : Execution
     val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
     val engine = engines.create(args.engine.type)
     try {
-      log.debug("Reading plan and client plan from storage")
+      log.debug("Reading plan from storage : {}", args.plan)
       val plan = storage.read(args.plan)
       log.debug("Building client plan")
       val clientPlan = engine.createAgentPlan(plan, args.iterationNumber)
@@ -146,6 +144,15 @@ class ExecutionActivityImpl(private val ctx: ExecutionEngineContext) : Execution
   private suspend fun copyToFile(storage: ArtifactStorage, source: ArtifactReference, target: File): Path {
     val content = storage.read(source)
     log.debug("Writing {} to local file {}", source, target.path)
+    if (target.exists()) {
+      target.delete()
+    }
+
+    withContext(Dispatchers.IO) {
+      target.parentFile.mkdirs()
+      target.createNewFile()
+    }
+
     target.writeBytes(content.toByteArray())
     return target.toPath()
   }

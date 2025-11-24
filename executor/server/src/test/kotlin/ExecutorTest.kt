@@ -17,25 +17,36 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
-import org.jetbrains.ifed.executor.api.AggregationArgs
-import org.jetbrains.ifed.executor.api.AggregationResult
-import org.jetbrains.ifed.executor.api.Constants
-import org.jetbrains.ifed.executor.api.ExecutionActivity
+import org.jetbrains.ifed.executor.api.*
+import org.jetbrains.ifed.executor.core.ExecutionEngineContext
 import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import java.nio.file.Path
 import java.time.Duration
 
 @WorkflowInterface
-interface RunActivity {
+interface AggregationWorkflowThunk {
   @WorkflowMethod
-  fun run(task: AggregationArgs): AggregationResult
+  fun aggregate(args: AggregationArgs): AggregationResult
 }
 
-class RunActivityImpl : RunActivity {
+@WorkflowInterface
+interface PreparationWorkflowThunk {
+  @WorkflowMethod
+  fun prepare(args: PreparationArgs): PreparationResult
+}
+
+@WorkflowInterface
+interface FinalizationWorkflowThunk {
+  @WorkflowMethod
+  fun finalize(args: FinalizationArgs): FinalizationResult
+}
+
+class ExecutionWorkflowThunkImpl : AggregationWorkflowThunk, PreparationWorkflowThunk, FinalizationWorkflowThunk {
   private val activity = Workflow.newActivityStub(
     ExecutionActivity::class.java,
     ActivityOptions.newBuilder()
@@ -44,11 +55,16 @@ class RunActivityImpl : RunActivity {
       .build()
   )
 
-  override fun run(task: AggregationArgs) = activity.aggregate(task)
+  override fun aggregate(args: AggregationArgs) = activity.aggregate(args)
+  override fun prepare(args: PreparationArgs) = activity.prepare(args)
+  override fun finalize(args: FinalizationArgs) = activity.finalize(args)
 }
 
 @Testcontainers
 class ExecutorTest {
+  @TempDir
+  lateinit var tmpDir: Path
+
   val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
 
   @Container
@@ -56,7 +72,7 @@ class ExecutorTest {
 
   @Test
   fun testHealthCheck() = runTest {
-    val ctx = ExecutorContext(temporalEndpoint = temporal.endpoint)
+    val ctx = ExecutorContext(temporal.endpoint, ExecutionEngineContext(tmpDir))
     ExecutorService(ctx).use { server ->
       server.start()
       val port = server.port()
@@ -72,13 +88,13 @@ class ExecutorTest {
   fun testAggregation() {
     val workers = WorkerFactory.newInstance(temporal.client)
     val worker = workers.newWorker("workflow-queue")
-    worker.registerWorkflowImplementationTypes(RunActivityImpl::class.java)
+    worker.registerWorkflowImplementationTypes(ExecutionWorkflowThunkImpl::class.java)
     val workflow = temporal.client.newWorkflowStub(
-      RunActivity::class.java,
+      AggregationWorkflowThunk::class.java,
       WorkflowOptions.newBuilder().setTaskQueue("workflow-queue").build()
     )
 
-    val task = AggregationArgs().copy(
+    val args = AggregationArgs().copy(
       plan = ArtifactReference.inplaceText("""{"agg": "sum"}"""),
       sourceCheckpoints = ArtifactGroupReference(
         dir = "/sources",
@@ -94,10 +110,73 @@ class ExecutorTest {
     )
 
     workers.start()
-    ExecutorService(ExecutorContext(temporalEndpoint = temporal.endpoint)).use { server ->
+    ExecutorService(ExecutorContext(temporal.endpoint, ExecutionEngineContext(tmpDir))).use { server ->
       server.start()
-      val result = workflow.run(task)
+      val result = workflow.aggregate(args)
       assertEquals("6", result.checkpoint.path)
+    }
+
+    workers.shutdownNow()
+    workers.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)
+  }
+
+  @Test
+  fun testPrepare() {
+    val workers = WorkerFactory.newInstance(temporal.client)
+    val worker = workers.newWorker("workflow-queue")
+    worker.registerWorkflowImplementationTypes(ExecutionWorkflowThunkImpl::class.java)
+    val workflow = temporal.client.newWorkflowStub(
+      PreparationWorkflowThunk::class.java,
+      WorkflowOptions.newBuilder().setTaskQueue("workflow-queue").build()
+    )
+
+    val args = PreparationArgs(
+      taskId = "1",
+      storage = ArtifactStorageSpec.InPath,
+      engine = ComputationEngine(type = ExecutionEngineType.JSON),
+      plan = ArtifactReference.inplaceText("""{"prepare": "square"}"""),
+      serverCheckpoint = ArtifactReference.inplaceText("3"),
+      interCheckpoint = "",
+      agentCheckpoint = "",
+    )
+
+    workers.start()
+    ExecutorService(ExecutorContext(temporal.endpoint, ExecutionEngineContext(tmpDir))).use { server ->
+      server.start()
+      val result = workflow.prepare(args)
+      assertEquals(result.agentCheckpoint.path, "9")
+      assertEquals(result.interCheckpoint.path, "9")
+    }
+
+    workers.shutdownNow()
+    workers.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)
+  }
+
+  @Test
+  fun testFinalize() {
+    val workers = WorkerFactory.newInstance(temporal.client)
+    val worker = workers.newWorker("workflow-queue")
+    worker.registerWorkflowImplementationTypes(ExecutionWorkflowThunkImpl::class.java)
+    val workflow = temporal.client.newWorkflowStub(
+      FinalizationWorkflowThunk::class.java,
+      WorkflowOptions.newBuilder().setTaskQueue("workflow-queue").build()
+    )
+
+    val args = FinalizationArgs(
+      taskId = "1",
+      storage = ArtifactStorageSpec.InPath,
+      engine = ComputationEngine(type = ExecutionEngineType.JSON),
+      plan = ArtifactReference.inplaceText("""{"finalize": "sum"}"""),
+      interCheckpoint = ArtifactReference.inplaceText("9"),
+      aggregatedCheckpoint = ArtifactReference.inplaceText("7"),
+      serverCheckpoint = "",
+    )
+
+    workers.start()
+    ExecutorService(ExecutorContext(temporal.endpoint, ExecutionEngineContext(tmpDir))).use { server ->
+      server.start()
+      val result = workflow.finalize(args)
+      assertEquals(result.checkpoint.path, "16")
     }
 
     workers.shutdownNow()

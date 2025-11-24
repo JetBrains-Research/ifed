@@ -5,6 +5,7 @@ import io.temporal.common.SearchAttributeUpdate
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.driver.api.*
 import org.jetbrains.ifed.executor.api.*
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
@@ -56,7 +57,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   }
 
   private fun getAgentPlan(): ArtifactReference {
-    if (!iteration.computation.agentPlan.path.isEmpty()) return iteration.computation.agentPlan
+    if (!iteration.computation.agentPlan.checksum.isEmpty()) return iteration.computation.agentPlan
 
     // @note: need to patch clientPlan because Google made it dependent on iterationNumber
     // todo: remake: set the target destination for client phase
@@ -68,7 +69,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         plan = iteration.computation.serverPlan,
         storage = iteration.storage,
         engine = iteration.computation.engine,
-        clientPlan = "${iteration.computation.workDir}/agentPlan.pb",
+        clientPlan = "${iteration.computation.workDir}/agent_plan.pb",
       )
     )
 
@@ -132,6 +133,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   private fun aggregate(submissions: Map<String, AgentSubmission>): AggregationResult {
     val executor = getExecutor(iteration.computation.heartbeatTimeout)
     log.debug("Starting aggregation of ${submissions.size} submissions for iteration $iterationId")
+    val storage = createArtifactStorage(iteration.storage)
     return executor.aggregate(
       AggregationArgs(
         taskId = iteration.taskId,
@@ -139,7 +141,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         plan = iteration.computation.serverPlan,
         sourceCheckpoints = ArtifactGroupReference(
           dir = iteration.computation.workDir,
-          refs = submissions.map { it.value.checkpoint }
+          refs = submissions.map { storage.relative(iteration.computation.workDir, it.value.checkpoint) }
         ),
         targetCheckpoint = iteration.computation.targetCheckpoint,
         engine = iteration.computation.engine,

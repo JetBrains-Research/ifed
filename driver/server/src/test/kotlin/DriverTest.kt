@@ -20,6 +20,7 @@ import org.jetbrains.ifed.driver.api.isFinished
 import org.jetbrains.ifed.driver.client.DriverClient
 import org.jetbrains.ifed.driver.service.DriverContext
 import org.jetbrains.ifed.driver.service.DriverService
+import org.jetbrains.ifed.executor.core.ExecutionEngineContext
 import org.jetbrains.ifed.executor.service.ExecutorContext
 import org.jetbrains.ifed.executor.service.ExecutorService
 import org.jetbrains.ifed.temporal.server.TemporalServer
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.assertNotNull
 import org.junit.jupiter.api.io.TempDir
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
+import java.io.File
 import java.nio.file.Path
 import java.nio.file.Paths
 
@@ -64,7 +66,7 @@ class DriverTest {
   fun setUp() {
     storage = gcs.storage()
     driver = DriverService(DriverContext(temporalEndpoint = temporal.endpoint)).also { it.start() }
-    executor = ExecutorService(ExecutorContext(temporalEndpoint = temporal.endpoint)).also { it.start() }
+    executor = ExecutorService(ExecutorContext(temporal.endpoint, ExecutionEngineContext(tempDir))).also { it.start() }
     assigner = AssignerService(
       AssignerContext(
         port = 55505, // @note we have to set an explicit port here to resolve a hen-egg problem with agent callbacks
@@ -118,6 +120,7 @@ class DriverTest {
 
     val actual = storage.read(status.result!!.targetCheckpoint)
     val expected = resourceBytes("output/result.ckpt")
+    File("/tmp/ifed-expected").writeBytes(actual.toByteArray())
     assertEquals(actual.decodeToString(), expected.decodeToString())
   }
 
@@ -130,12 +133,12 @@ class DriverTest {
       downloadBinary("0.0.14", cacheDir.resolve("agent"))
       val agents = prepareRuntimes(
         serverEndpoint = assignerEndpoint,
-        populationDir = populationDir, // todo: figure out with populations -- start or not with slash...
+        populationDir = populationDir,
         agentPath = agentPath,
         tmpDir = tempDir
       )
 
-      runAll(agents.take(1)) // todo: revert
+      runAll(agents)
     }
   }
 }

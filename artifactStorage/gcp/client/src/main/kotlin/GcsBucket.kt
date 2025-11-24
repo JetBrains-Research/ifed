@@ -12,6 +12,8 @@ import org.slf4j.LoggerFactory
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.nio.file.Path
+import kotlin.io.path.div
 
 class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : ArtifactStorage {
   companion object {
@@ -67,6 +69,13 @@ class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : Artifac
       resource = resolveAbsolute(path)
     )
   }
+
+  override fun absolute(base: String, relative: ArtifactReference) = relative.copy(
+    path = (Path.of(base) / relative.path).toString()
+  )
+
+  override fun relative(base: String, ref: ArtifactReference) =
+    ref.copy(path = ref.path.removePrefix(base).removePrefix("/"))
 
   private fun resolveAbsolute(path: String): String {
     val prefix = storageSpec.prefix

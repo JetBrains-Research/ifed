@@ -5,6 +5,7 @@ import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
 import io.temporal.worker.Worker
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.driver.api.*
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -27,14 +28,15 @@ class FederatedTaskWorkflowTest {
   fun testExecuteSingleIteration(testEnv: TestWorkflowEnvironment, worker: Worker, workflow: FederatedTaskWorkflow) {
     val iterationMock = mockFederatedIterationWorkflow(worker).also { testEnv.start() }
     val task = FederatedTask().copy(
-      population = Population().copy("population"),
+      population = Population().copy(name = "population"),
       computation = Computation().copy(
         serverPlan = ArtifactReference("plan", ""),
         sourceCheckpoint = ArtifactReference("source", ""),
         targetCheckpoint = "target",
         workDir = "/tmp/federated"
       ),
-      iterationCount = 1
+      iterationCount = 1,
+      storage = ArtifactStorageSpec.InPath
     )
 
     val result = workflow.execute(task)
@@ -65,7 +67,8 @@ class FederatedTaskWorkflowTest {
         targetCheckpoint = "target",
         workDir = "/tmp/federated"
       ),
-      iterationCount = 2
+      iterationCount = 2,
+      storage = ArtifactStorageSpec.InPath
     )
 
     val result = workflow.execute(task)

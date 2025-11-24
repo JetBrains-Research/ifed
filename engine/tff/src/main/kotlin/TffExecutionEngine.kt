@@ -18,7 +18,10 @@ class TffExecutionEngine(private val batchSize: Int) : ExecutionEngine {
   }
 
   override suspend fun prepare(ctx: PrepareEngineContext) {
-    log.info("Starting prepare phase for TFF execution engine: {}", ctx)
+    log.info(
+      "Starting prepare phase for TFF execution engine: {}",
+      ctx.copy(plan = ByteString("<folder>".toByteArray()))
+    )
     val parser = PlanParser(ctx.plan.toByteArray())
     val session = parser.createPrepareSession()
     session.run(
@@ -29,7 +32,10 @@ class TffExecutionEngine(private val batchSize: Int) : ExecutionEngine {
   }
 
   override suspend fun finalize(ctx: FinalizeEngineContext) {
-    log.info("Starting finalize phase for TFF execution engine: {}", ctx)
+    log.info(
+      "Starting finalize phase for TFF execution engine: {}",
+      ctx.copy(plan = ByteString("<folder>".toByteArray()))
+    )
     val parser = PlanParser(ctx.plan.toByteArray())
     val session = parser.createResultSession()
     session.run(

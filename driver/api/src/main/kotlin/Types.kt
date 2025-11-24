@@ -16,10 +16,7 @@ data class VersionRange(
     )
   }
 
-  constructor() : this(
-    min = Version(),
-    max = Version()
-  )
+  constructor() : this(Version(), Version())
 }
 
 data class Version(
@@ -27,11 +24,7 @@ data class Version(
   val minor: Int,
   val patch: Int,
 ) : Comparable<Version> {
-  constructor() : this(
-    major = 0,
-    minor = 0,
-    patch = 0
-  )
+  constructor() : this(0, 0, 0)
 
   override fun compareTo(other: Version): Int = compareValuesBy(
     this, other, { it.major }, { it.minor }, { it.patch }
@@ -59,40 +52,28 @@ data class Population(
   val cardinality: Int,
   val version: VersionRange,
 ) {
-  constructor() : this(
-    name = "",
-    cardinality = 0,
-    version = VersionRange()
-  )
+  constructor() : this("", 0, VersionRange())
 }
 
 data class DataAvailabilityPolicy(
   val datasetUri: String,
   val minCount: Int,
 ) {
-  constructor() : this(
-    datasetUri = "",
-    minCount = 0
-  )
+  constructor() : this("", 0)
 }
 
 data class AssignSeparationPolicy(
   val iterationDelta: Long,
 ) {
   @Suppress("UNUSED_PARAMETER") // for Temporal serialization
-  constructor() : this(
-    iterationDelta = 0
-  )
+  constructor() : this(0)
 }
 
 data class ComputationPolicy(
   val dataAvailability: DataAvailabilityPolicy?,
   val assignSeparation: AssignSeparationPolicy?,
 ) {
-  constructor() : this(
-    dataAvailability = null,
-    assignSeparation = null
-  )
+  constructor() : this(null, null)
 }
 
 data class Computation(
@@ -106,14 +87,8 @@ data class Computation(
   val policy: ComputationPolicy,
 ) {
   constructor() : this(
-    engine = ComputationEngine(),
-    workDir = "",
-    serverPlan = ArtifactReference(),
-    agentPlan = ArtifactReference(),
-    sourceCheckpoint = ArtifactReference(),
-    targetCheckpoint = "",
-    heartbeatTimeout = Duration.ZERO,
-    policy = ComputationPolicy(),
+    ComputationEngine(), "", ArtifactReference(), ArtifactReference(), ArtifactReference(),
+    "", Duration.ZERO, ComputationPolicy()
   )
 }
 
@@ -123,12 +98,7 @@ data class FederatedTask(
   val storage: ArtifactStorageSpec,
   val iterationCount: Long,
 ) {
-  constructor() : this(
-    population = Population(),
-    computation = Computation(),
-    storage = ArtifactStorageSpec.Unknown,
-    iterationCount = 0,
-  )
+  constructor() : this(Population(), Computation(), ArtifactStorageSpec.Unknown, 0)
 }
 
 data class FederatedTaskStatus(
@@ -136,11 +106,8 @@ data class FederatedTaskStatus(
   val result: FederatedTaskResult?,
   val error: String?,
 ) {
-  constructor() : this(
-    taskId = "",
-    result = null,
-    error = null,
-  )
+  @Suppress("UNUSED_PARAMETER") // for Temporal serialization
+  constructor() : this("", null, null)
 }
 
 fun FederatedTaskStatus.isFinished() = this.result != null || this.error != null
@@ -149,9 +116,7 @@ data class FederatedTaskResult(
   val targetCheckpoint: ArtifactReference,
 ) {
   @Suppress("UNUSED_PARAMETER") // for Temporal serialization
-  constructor() : this(
-    targetCheckpoint = ArtifactReference(),
-  )
+  constructor() : this(ArtifactReference())
 }
 
 data class FederatedIteration(
@@ -161,13 +126,7 @@ data class FederatedIteration(
   val computation: Computation,
   val storage: ArtifactStorageSpec,
 ) {
-  constructor() : this(
-    taskId = "",
-    iterationNumber = 0,
-    population = Population(),
-    computation = Computation(),
-    storage = ArtifactStorageSpec.Unknown,
-  )
+  constructor() : this("", 0, Population(), Computation(), ArtifactStorageSpec.Unknown)
 }
 
 data class AgentTask(
@@ -184,17 +143,8 @@ data class AgentTask(
   val storage: ArtifactStorageSpec,
 ) {
   constructor() : this(
-    agentId = "",
-    taskId = "",
-    iterationId = "",
-    iterationNumber = 0,
-    population = Population(),
-    engine = ComputationEngine(),
-    policy = ComputationPolicy(),
-    plan = ArtifactReference(),
-    sourceCheckpoint = ArtifactReference(),
-    targetCheckpoint = "",
-    storage = ArtifactStorageSpec.Unknown,
+    "", "", "", 0, Population(), ComputationEngine(), ComputationPolicy(),
+    ArtifactReference(), ArtifactReference(), "", ArtifactStorageSpec.Unknown
   )
 }
 
@@ -202,9 +152,7 @@ data class FederatedIterationResult(
   val targetCheckpoint: ArtifactReference,
 ) {
   @Suppress("UNUSED_PARAMETER") // for Temporal serialization
-  constructor() : this(
-    targetCheckpoint = ArtifactReference(),
-  )
+  constructor() : this(ArtifactReference())
 }
 
 data class AgentSubmission(
@@ -212,8 +160,5 @@ data class AgentSubmission(
   val checkpoint: ArtifactReference,
 ) {
   @Suppress("UNUSED_PARAMETER") // for Temporal serialization
-  constructor() : this(
-    agentId = "",
-    checkpoint = ArtifactReference(),
-  )
+  constructor() : this("", ArtifactReference())
 }

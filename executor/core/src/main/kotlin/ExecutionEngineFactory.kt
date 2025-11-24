@@ -6,9 +6,9 @@ import org.jetbrains.ifed.executor.engine.tff.TffExecutionEngine
 import java.nio.file.Path
 
 data class ExecutionEngineContext(
+  val tmpDir: Path,
   val artifactStorageMirror: String? = null,
   val batchSize: Int = 1,
-  val tmpDir: Path = Path.of(System.getProperty("java.io.tmpdir")),
 )
 
 // todo: fix mess with namings: ComputationEngine vs ExecutionEngine

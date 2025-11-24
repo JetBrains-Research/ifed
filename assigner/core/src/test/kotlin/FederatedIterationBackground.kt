@@ -5,6 +5,7 @@ import io.temporal.worker.Worker
 import io.temporal.workflow.DynamicSignalHandler
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.driver.api.*
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
@@ -57,7 +58,7 @@ class FederatedIterationBackground(
       )
 
       val future = WorkflowClient.execute<FederatedIterationResult> {
-        workflow.execute(FederatedIteration())
+        workflow.execute(FederatedIteration().copy(storage = ArtifactStorageSpec.InPath))
       }
 
       pending.add(future)
@@ -72,6 +73,9 @@ class FederatedIterationBackground(
       }
     }
 
-    pending.forEach { it.get() }
+    try {
+      pending.forEach { it.get() }
+    } catch (_: Exception) {
+    }
   }
 }

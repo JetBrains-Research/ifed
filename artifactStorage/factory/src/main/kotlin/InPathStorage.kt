@@ -20,4 +20,8 @@ internal class InPathStorge : ArtifactStorage {
   override fun writeAccess(path: String): ArtifactWriteAccess {
     throw UnsupportedOperationException("Inplace storage does not support access tokens")
   }
+
+  override fun absolute(base: String, relative: ArtifactReference) = relative
+
+  override fun relative(base: String, ref: ArtifactReference) = ref
 }

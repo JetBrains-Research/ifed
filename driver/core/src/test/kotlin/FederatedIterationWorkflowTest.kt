@@ -66,6 +66,7 @@ class FederatedIterationWorkflowTest {
         sourceCheckpoint = ArtifactReference("source/cp", ""),
         targetCheckpoint = "target/cp",
         workDir = "work",
+        heartbeatTimeout = Duration.ofSeconds(10),
       ),
     )
 
@@ -97,7 +98,13 @@ class FederatedIterationWorkflowTest {
     worker.registerActivitiesImplementations(executorMock)
     testEnv.start()
 
-    val iteration = FederatedIteration().copy(population = Population().copy(cardinality = 2))
+    val iteration = FederatedIteration().copy(
+      population = Population().copy(cardinality = 2),
+      storage = ArtifactStorageSpec.InPath,
+      computation = Computation().copy(
+        heartbeatTimeout = Duration.ofSeconds(10),
+      )
+    )
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
     workflow.submitAgent(AgentSubmission("a1", ArtifactReference("a1/cp", "")))
@@ -119,7 +126,14 @@ class FederatedIterationWorkflowTest {
     worker.registerActivitiesImplementations(executorMock)
     testEnv.start()
 
-    val iteration = FederatedIteration().copy(population = Population().copy(cardinality = 1))
+    val iteration = FederatedIteration().copy(
+      population = Population().copy(cardinality = 1),
+      storage = ArtifactStorageSpec.InPath,
+      computation = Computation().copy(
+        heartbeatTimeout = Duration.ofSeconds(10),
+      )
+    )
+
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
     workflow.submitAgent(AgentSubmission("a1", ArtifactReference("a1/cp", "")))
@@ -134,7 +148,7 @@ class FederatedIterationWorkflowTest {
   }
 
   @Test
-  fun testDescribe(workflow: FederatedIterationWorkflow, testEnv: TestWorkflowEnvironment) {
+  fun testAgentTask(workflow: FederatedIterationWorkflow, testEnv: TestWorkflowEnvironment) {
     val worker = testEnv.newWorker(EXECUTION_TASK_QUEUE)
     worker.registerActivitiesImplementations(executorMock)
     testEnv.start()
@@ -142,20 +156,20 @@ class FederatedIterationWorkflowTest {
     val iteration = FederatedIteration().copy(
       population = Population().copy(cardinality = 1),
       computation = Computation().copy(
-        serverPlan = ArtifactReference("plan.pb", ""),
+        agentPlan = ArtifactReference("clientPlan.pb", ""),
         engine = ComputationEngine(type = ExecutionEngineType.TFF),
-        sourceCheckpoint = ArtifactReference("source/cp", ""),
-        targetCheckpoint = "target/cp",
         workDir = "work",
+        heartbeatTimeout = Duration.ofSeconds(10),
       ),
+      storage = ArtifactStorageSpec.InPath,
     )
 
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
-    testEnv.sleep(Duration.ZERO)
+    testEnv.sleep(Duration.ofSeconds(1))
     val agentTask = workflow.agentTask("agent-1")
-    assertEquals("source/cp", agentTask.sourceCheckpoint.path)
-    assertEquals("target/cp", agentTask.targetCheckpoint)
-    assertEquals("plan.pb", agentTask.plan.path)
+    assertEquals("work/agent.ckpt", agentTask.sourceCheckpoint.path)
+    assertEquals("work/agent-1/checkpoint", agentTask.targetCheckpoint)
+    assertEquals("work/agent_plan.pb", agentTask.plan.path)
     assertEquals(ExecutionEngineType.TFF, agentTask.engine.type)
     assertThrows<ExecutionException> { resultFuture.get() }
   }

@@ -6,6 +6,7 @@ import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
 import io.temporal.worker.Worker
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.*
 import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
 import org.jetbrains.ifed.driver.api.AgentSubmission
@@ -39,6 +40,7 @@ class AgentSessionWorkflowTest {
           taskId = "t1",
           iterationId = "iter1",
           targetCheckpoint = "checkpoints/result.ckpt",
+          storage = ArtifactStorageSpec.InPath
         )
       )
     )
@@ -67,8 +69,8 @@ class AgentSessionWorkflowTest {
   @Test
   fun testMultipleIterations(workflow: AgentSessionWorkflow, worker: Worker, testEnv: TestWorkflowEnvironment) {
     val tasks = listOf(
-      AgentTask().copy(taskId = "t1", iterationId = "it1"),
-      AgentTask().copy(taskId = "t2", iterationId = "it2")
+      AgentTask().copy(taskId = "t1", iterationId = "it1", storage = ArtifactStorageSpec.InPath),
+      AgentTask().copy(taskId = "t2", iterationId = "it2", storage = ArtifactStorageSpec.InPath)
     )
     val context = AgentSessionContext().copy(eligibleTasks = tasks)
     val bg = FederatedIterationBackground(setOf("it1", "it2"), worker, testEnv)
@@ -95,8 +97,8 @@ class AgentSessionWorkflowTest {
   @Test
   fun testPartialAssignment(workflow: AgentSessionWorkflow, worker: Worker, testEnv: TestWorkflowEnvironment) {
     val tasks = listOf(
-      AgentTask().copy(taskId = "t1", iterationId = "it1"),
-      AgentTask().copy(taskId = "t2", iterationId = "it2")
+      AgentTask().copy(taskId = "t1", iterationId = "it1", storage = ArtifactStorageSpec.InPath),
+      AgentTask().copy(taskId = "t2", iterationId = "it2", storage = ArtifactStorageSpec.InPath)
     )
     val context = AgentSessionContext().copy(eligibleTasks = tasks)
     val bg = FederatedIterationBackground(setOf("it1", "it2"), worker, testEnv)
@@ -118,7 +120,7 @@ class AgentSessionWorkflowTest {
 
   @Test
   fun testAssignmentTimeout(workflow: AgentSessionWorkflow, testEnv: TestWorkflowEnvironment) {
-    val tasks = listOf(AgentTask().copy(taskId = "t1", iterationId = "it1"))
+    val tasks = listOf(AgentTask().copy(taskId = "t1", iterationId = "it1", storage = ArtifactStorageSpec.InPath))
     val context = AgentSessionContext().copy(eligibleTasks = tasks)
 
     testEnv.start()
@@ -135,8 +137,8 @@ class AgentSessionWorkflowTest {
   @Test
   fun testSubmissionTimeout(workflow: AgentSessionWorkflow, worker: Worker, testEnv: TestWorkflowEnvironment) {
     val tasks = listOf(
-      AgentTask().copy(taskId = "t1", iterationId = "it1"),
-      AgentTask().copy(taskId = "t2", iterationId = "it2")
+      AgentTask().copy(taskId = "t1", iterationId = "it1", storage = ArtifactStorageSpec.InPath),
+      AgentTask().copy(taskId = "t2", iterationId = "it2", storage = ArtifactStorageSpec.InPath)
     )
 
     val context = AgentSessionContext().copy(
@@ -161,8 +163,8 @@ class AgentSessionWorkflowTest {
   @Test
   fun testIgnoreUnknownSubmissions(workflow: AgentSessionWorkflow, worker: Worker, testEnv: TestWorkflowEnvironment) {
     val tasks = listOf(
-      AgentTask().copy(taskId = "t1", iterationId = "it1"),
-      AgentTask().copy(taskId = "t2", iterationId = "it2")
+      AgentTask().copy(taskId = "t1", iterationId = "it1", storage = ArtifactStorageSpec.InPath),
+      AgentTask().copy(taskId = "t2", iterationId = "it2", storage = ArtifactStorageSpec.InPath)
     )
     val context = AgentSessionContext().copy(eligibleTasks = tasks)
     val bg = FederatedIterationBackground(setOf("it1"), worker, testEnv)
@@ -181,7 +183,7 @@ class AgentSessionWorkflowTest {
 
   @Test
   fun testNoEffectiveAssignment(workflow: AgentSessionWorkflow, testEnv: TestWorkflowEnvironment) {
-    val tasks = listOf(AgentTask().copy(taskId = "t1", iterationId = "it1"))
+    val tasks = listOf(AgentTask().copy(taskId = "t1", iterationId = "it1", storage = ArtifactStorageSpec.InPath))
     val context = AgentSessionContext().copy(eligibleTasks = tasks)
     testEnv.start()
     val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
@@ -201,8 +203,8 @@ class AgentSessionWorkflowTest {
     testEnv: TestWorkflowEnvironment
   ) {
     val tasks = listOf(
-      AgentTask().copy(taskId = "t1", iterationId = "it1"),
-      AgentTask().copy(taskId = "t2", iterationId = "it2")
+      AgentTask().copy(taskId = "t1", iterationId = "it1", storage = ArtifactStorageSpec.InPath),
+      AgentTask().copy(taskId = "t2", iterationId = "it2", storage = ArtifactStorageSpec.InPath)
     )
     val context = AgentSessionContext().copy(eligibleTasks = tasks)
     val bg = FederatedIterationBackground(setOf("it1", "it2"), worker, testEnv)
@@ -225,8 +227,8 @@ class AgentSessionWorkflowTest {
     testEnv: TestWorkflowEnvironment
   ) {
     val tasks = listOf(
-      AgentTask().copy(taskId = "t1", iterationId = "it1"),
-      AgentTask().copy(taskId = "t2", iterationId = "it2")
+      AgentTask().copy(taskId = "t1", iterationId = "it1", storage = ArtifactStorageSpec.InPath),
+      AgentTask().copy(taskId = "t2", iterationId = "it2", storage = ArtifactStorageSpec.InPath)
     )
     val context = AgentSessionContext(
       eligibleTasks = tasks,

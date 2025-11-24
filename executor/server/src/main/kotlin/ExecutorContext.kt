@@ -5,8 +5,8 @@ import org.slf4j.LoggerFactory
 
 data class ExecutorContext(
   val temporalEndpoint: String,
+  val engine: ExecutionEngineContext,
   val port: Int = 0,
-  val engine: ExecutionEngineContext = ExecutionEngineContext()
 ) {
   init {
     LoggerFactory.getLogger(ExecutorContext::class.java).info("Initializing...")

@@ -2,7 +2,6 @@ package org.jetbrains.ifed.assigner.core
 
 import com.google.protobuf.duration
 import com.google.protobuf.kotlin.toByteString
-import io.temporal.api.common.v1.WorkflowExecution
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowOptions
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +24,7 @@ import org.jetbrains.ifed.driver.api.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.Version
 import org.slf4j.LoggerFactory.getLogger
 import java.time.Duration
+import java.util.*
 import kotlin.io.encoding.Base64
 
 data class FederatedProtocolContext(
@@ -58,16 +58,17 @@ class FederatedProtocol(
 
     val query = makeQuery(populations)
     val agentVersion = Version.parse(request.clientVersion.versionCode)
-    val agentTasks = searchActiveIterations(query, agentVersion, request.populationName)
+    val agentId = UUID.randomUUID().toString()
+    val agentTasks = searchActiveIterations(query, agentVersion, request.populationName, agentId)
     if (agentTasks.isEmpty()) {
       log.debug("Rejection: no tasks found for {}", request.populationName)
       return reject(RejectionReason.Enum.NO_TASK_AVAILABLE)
     }
 
     // todo: protect from DDoS
-    val session = startAgentSessionWorkflow(agentTasks)
+    startAgentSessionWorkflow(agentId, agentTasks)
     return eligibilityEvalTaskResponse {
-      sessionId = session.workflowId
+      sessionId = agentId
       retryWindowIfAccepted = retryWindow {
         delayMin = duration { seconds = ctx.acceptTimeout.seconds }
         delayMax = duration { seconds = ctx.acceptTimeout.withJitter().seconds }
@@ -178,15 +179,18 @@ class FederatedProtocol(
 
   private fun Duration.withJitter() = Duration.ofSeconds((seconds * (1 + TIMEOUT_JITTER)).toLong())
 
-  private fun startAgentSessionWorkflow(tasks: List<AgentTask>): WorkflowExecution {
+  private fun startAgentSessionWorkflow(agentId: String, tasks: List<AgentTask>) {
     val context = AgentSessionContext(
       eligibleTasks = tasks,
       startToAssignTimeout = ctx.startToAssignTimeout,
       assignToSubmitTimeout = ctx.assignToSubmitTimeout,
     )
 
-    return WorkflowClient.start {
-      val options = WorkflowOptions.newBuilder().setTaskQueue(ASSIGNMENT_TASK_QUEUE).build()
+    WorkflowClient.start {
+      val options = WorkflowOptions.newBuilder()
+        .setTaskQueue(ASSIGNMENT_TASK_QUEUE)
+        .setWorkflowId(agentId)
+        .build()
       client.newWorkflowStub(AgentSessionWorkflow::class.java, options).execute(context)
     }
   }
@@ -207,7 +211,10 @@ class FederatedProtocol(
   }
 
   private suspend fun searchActiveIterations(
-    query: String, version: Version, population: String
+    query: String,
+    version: Version,
+    population: String,
+    agentId: String
   ) = withContext(Dispatchers.IO) {
     log.debug("Searching for eligible tasks: ${query.replace("\n", " ")}")
     val iterations = client.listExecutions(query).map {
@@ -215,12 +222,13 @@ class FederatedProtocol(
         FederatedIterationWorkflow::class.java,
         it.execution.workflowId
       )
-      iteration.agentTask(it.execution.workflowId)
+
+      iteration.agentTask(agentId)
     }.filter { agentTask ->
       val taskVersion = agentTask.population.version
       val matched = version in taskVersion.min..taskVersion.max
       log.debug(
-        "Iteration {} (task {}/[{}])matched ({}) to agent from '{}' by version: {} <=> {}",
+        "Iteration {} (task {}/[{}]) matched ({}) to agent from '{}' by version: {} <=> {}",
         agentTask.iterationId,
         agentTask.taskId,
         agentTask.iterationNumber,

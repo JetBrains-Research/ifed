@@ -37,11 +37,10 @@ class FederatedProtocolTest {
     assertEquals("", response.sessionId)
   }
 
-  fun mockEnv(task: AgentTask, sessionId: String = "s", iterationId: String = "i") {
+  fun mockEnv(task: AgentTask, iterationId: String = "i") {
     WorkflowClient::class.apply {
       mockkStatic(this)
       every { WorkflowClient.start(any()) } returns WorkflowExecution.newBuilder()
-        .setWorkflowId(sessionId)
         .build()
     }
 
@@ -89,7 +88,6 @@ class FederatedProtocolTest {
           )
         )
       ),
-      "session-id-123",
       "test-iteration-id",
     )
 
@@ -111,7 +109,6 @@ class FederatedProtocolTest {
 
     response.apply {
       assertEquals("http://test-gateway:8080", taskAssignmentForwardingInfo.targetUriPrefix)
-      assertEquals("session-id-123", sessionId)
       assertEquals(5, retryWindowIfAccepted.delayMin.seconds)
       assertEquals(6, retryWindowIfAccepted.delayMax.seconds)
       eligibilityEvalTask.apply {
@@ -251,7 +248,7 @@ class FederatedProtocolTest {
           AgentTask().copy(
             taskId = "task-1",
             iterationId = "iter-1",
-            targetCheckpoint = "checkpoints/result.ckpt",
+            targetCheckpoint = "iter-1/task-1.ckpt",
             storage = ArtifactStorageSpec.Gcs().copy(bucketName = "test-bucket"),
           )
         )
@@ -276,7 +273,7 @@ class FederatedProtocolTest {
 
     response.apply {
       assertEquals("http://test-gateway:8080", aggregationProtocolForwardingInfo.targetUriPrefix)
-      assertEquals("work/session-123/checkpoint", resource.resourceName)
+      assertEquals("iter-1/task-1.ckpt", resource.resourceName)
       assertEquals(
         "http://test-gateway:8080",
         resource.dataUploadForwardingInfo.targetUriPrefix
