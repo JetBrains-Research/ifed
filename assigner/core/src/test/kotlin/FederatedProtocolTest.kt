@@ -72,10 +72,10 @@ class FederatedProtocolTest {
   @Test
   fun testEligibilityRequestPassesParametersCorrectly() = runTest {
     mockEnv(
-      AgentTask(
+      AgentTask().copy(
         taskId = "task-1",
         iterationNumber = 3,
-        population = Population(
+        population = Population().copy(
           name = "test/population",
           version = VersionRange(Version.parse("1.0.0"), Version.parse("2.0.0"))
         ),
@@ -152,7 +152,7 @@ class FederatedProtocolTest {
   @Test
   fun testRequestEligibleTasksFiltersOutIterationsWithVersionMismatch() = runTest {
     mockEnv(
-      AgentTask(population = Population(version = VersionRange.of("3.0.0", "3.5.0")))
+      AgentTask().copy(population = Population().copy(version = VersionRange.of("3.0.0", "3.5.0")))
     )
 
     val protocol = FederatedProtocol(FederatedProtocolContext(), workflowClient)
@@ -169,7 +169,7 @@ class FederatedProtocolTest {
   @Test
   fun testRequestEligibleTasksFiltersInIterationsWithVersionMatch() = runTest {
     mockEnv(
-      AgentTask(population = Population(version = VersionRange.of("3.0.0", "3.5.0")))
+      AgentTask().copy(population = Population().copy(version = VersionRange.of("3.0.0", "3.5.0")))
     )
 
     val protocol = FederatedProtocol(FederatedProtocolContext(), workflowClient)
@@ -189,19 +189,19 @@ class FederatedProtocolTest {
       every { assign(any()) } returns Unit
       every { getTasks(any()) } returns AgentTasks(
         tasks = listOf(
-          AgentTask(
+          AgentTask().copy(
             taskId = "t1",
             iterationId = "it1",
-            plan = ArtifactReference(inplaceContent = "plan"),
-            sourceCheckpoint = ArtifactReference(inplaceContent = "cp1"),
-            storage = ArtifactStorageSpec.InPlace,
+            plan = ArtifactReference.inplaceText("plan"),
+            sourceCheckpoint = ArtifactReference.inplaceText("cp1"),
+            storage = ArtifactStorageSpec.InPath,
           ),
-          AgentTask(
+          AgentTask().copy(
             taskId = "t2",
             iterationId = "it2",
-            plan = ArtifactReference(path = "plan"),
-            sourceCheckpoint = ArtifactReference(path = "cp2"),
-            storage = ArtifactStorageSpec.Gcs("test-bucket"),
+            plan = ArtifactReference.inplaceText("plan"),
+            sourceCheckpoint = ArtifactReference.inplaceText("cp2"),
+            storage = ArtifactStorageSpec.Gcs().copy(bucketName = "test-bucket"),
           )
         )
       )
@@ -248,11 +248,11 @@ class FederatedProtocolTest {
     val sessionWorkflow = mockk<AgentSessionWorkflow>().apply {
       every { getTasks(any()) } returns AgentTasks(
         tasks = listOf(
-          AgentTask(
+          AgentTask().copy(
             taskId = "task-1",
             iterationId = "iter-1",
             targetCheckpoint = "checkpoints/result.ckpt",
-            storage = ArtifactStorageSpec.Gcs("test-bucket"),
+            storage = ArtifactStorageSpec.Gcs().copy(bucketName = "test-bucket"),
           )
         )
       )
@@ -314,17 +314,17 @@ class FederatedProtocolTest {
     val sessionWorkflow = mockk<AgentSessionWorkflow>().apply {
       every { getTasks(any()) } returns AgentTasks(
         tasks = listOf(
-          AgentTask(
+          AgentTask().copy(
             taskId = "task-1",
             iterationId = "iter-1",
             targetCheckpoint = "cp1",
-            storage = ArtifactStorageSpec.Gcs("bucket1"),
+            storage = ArtifactStorageSpec.Gcs().copy(bucketName = "bucket1"),
           ),
-          AgentTask(
+          AgentTask().copy(
             taskId = "task-1",
             iterationId = "iter-2",
             targetCheckpoint = "cp2",
-            storage = ArtifactStorageSpec.Gcs("bucket2"),
+            storage = ArtifactStorageSpec.Gcs().copy(bucketName = "bucket2"),
           )
         )
       )
@@ -367,7 +367,7 @@ class FederatedProtocolTest {
     })
 
     verify(exactly = 1) {
-      sessionWorkflow.submit(TaskSubmission(taskId = "task-1"))
+      sessionWorkflow.submit(TaskSubmission().copy(taskId = "task-1"))
     }
   }
 }

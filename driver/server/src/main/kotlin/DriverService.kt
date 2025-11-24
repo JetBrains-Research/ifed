@@ -43,7 +43,7 @@ class DriverService(ctx: DriverContext) : WorkerService(
             client.newWorkflowStub(FederatedTaskWorkflow::class.java, options).execute(spec)
           }
 
-          call.respond(FederatedTaskStatus(taskId = task.workflowId))
+          call.respond(FederatedTaskStatus(taskId = task.workflowId, result = null, error = null))
         }
         get("/{task-id}") {
           val taskId = call.parameters["task-id"]
@@ -63,7 +63,7 @@ class DriverService(ctx: DriverContext) : WorkerService(
           }
 
           val status = description.workflowExecutionInfo.status
-          val draft = FederatedTaskStatus(taskId = taskId!!)
+          val draft = FederatedTaskStatus(taskId = taskId!!, result = null, error = null)
           val response = when (status) {
             WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CONTINUED_AS_NEW,
             WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING -> draft

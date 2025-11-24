@@ -88,6 +88,9 @@ OR simply run `DriverTest`
    id("buildsrc.convention.kotlin-jvm")
    ```
 
+#### Temporal API
+1. Data classes for Temporal API MUST have a default constructor that fills all the fields with default values, but the fields themselves aren't allowed to have default values.
+
 #### Docker
 
 1. Dockerfiles are placed inside the project folder of the corresponding service.
@@ -159,3 +162,4 @@ For command-line:
 - Test the case, when a client receives a non-zero checkpoint (current tests don't do it)
 - Use GraalVM for all the service images
 - [Replace JNI with WASM](https://jetbrains.team/blog/Using_Native_Libraries%2A_in_Java_Without_JNI%3A_The_GraalWasm_Approach)
+- Calculate checksum of uploaded artifacts on the agent side and pass via a message

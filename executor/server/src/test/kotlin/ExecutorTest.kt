@@ -48,7 +48,7 @@ class RunActivityImpl : RunActivity {
 }
 
 @Testcontainers
-class AggregatorTest {
+class ExecutorTest {
   val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
 
   @Container
@@ -78,7 +78,7 @@ class AggregatorTest {
       WorkflowOptions.newBuilder().setTaskQueue("workflow-queue").build()
     )
 
-    val task = AggregationArgs(
+    val task = AggregationArgs().copy(
       plan = ArtifactReference.inplaceText("""{"agg": "sum"}"""),
       sourceCheckpoints = ArtifactGroupReference(
         dir = "/sources",
@@ -90,14 +90,14 @@ class AggregatorTest {
       ),
       targetCheckpoint = "/target",
       engine = ComputationEngine(type = ExecutionEngineType.JSON),
-      storage = ArtifactStorageSpec.InPlace
+      storage = ArtifactStorageSpec.InPath
     )
 
     workers.start()
     ExecutorService(ExecutorContext(temporalEndpoint = temporal.endpoint)).use { server ->
       server.start()
       val result = workflow.run(task)
-      assertEquals("6", result.checkpoint.inplaceContent)
+      assertEquals("6", result.checkpoint.path)
     }
 
     workers.shutdownNow()

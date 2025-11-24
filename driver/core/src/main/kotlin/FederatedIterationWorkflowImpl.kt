@@ -91,6 +91,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     sourceCheckpoint = prepared.agentCheckpoint,
     targetCheckpoint = "${iteration.computation.workDir}/$agentId/checkpoint",
     storage = iteration.storage,
+    policy = iteration.computation.policy,
   )
 
   private fun prepare(): PreparationResult {
@@ -102,6 +103,8 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         engine = iteration.computation.engine,
         plan = iteration.computation.serverPlan,
         serverCheckpoint = iteration.computation.sourceCheckpoint,
+        interCheckpoint = "${iteration.computation.workDir}/inter.ckpt",
+        agentCheckpoint = "${iteration.computation.workDir}/agent.ckpt",
       )
     )
   }
@@ -113,6 +116,10 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     val executor = getExecutor(iteration.computation.heartbeatTimeout)
     val result = executor.finalize(
       FinalizationArgs(
+        taskId = iteration.taskId,
+        storage = iteration.storage,
+        engine = iteration.computation.engine,
+        plan = iteration.computation.serverPlan,
         aggregatedCheckpoint = aggregatedCheckpoint,
         interCheckpoint = interCheckpoint,
         serverCheckpoint = iteration.computation.targetCheckpoint,

@@ -26,11 +26,11 @@ class FederatedTaskWorkflowTest {
   @Test
   fun testExecuteSingleIteration(testEnv: TestWorkflowEnvironment, worker: Worker, workflow: FederatedTaskWorkflow) {
     val iterationMock = mockFederatedIterationWorkflow(worker).also { testEnv.start() }
-    val task = FederatedTask(
-      population = Population("population"),
-      computation = Computation(
-        serverPlan = ArtifactReference("plan"),
-        sourceCheckpoint = ArtifactReference("source"),
+    val task = FederatedTask().copy(
+      population = Population().copy("population"),
+      computation = Computation().copy(
+        serverPlan = ArtifactReference("plan", ""),
+        sourceCheckpoint = ArtifactReference("source", ""),
         targetCheckpoint = "target",
         workDir = "/tmp/federated"
       ),
@@ -59,9 +59,9 @@ class FederatedTaskWorkflowTest {
     workflow: FederatedTaskWorkflow
   ) {
     val iterationMock = mockFederatedIterationWorkflow(worker).also { testEnv.start() }
-    val task = FederatedTask(
-      computation = Computation(
-        sourceCheckpoint = ArtifactReference("source"),
+    val task = FederatedTask().copy(
+      computation = Computation().copy(
+        sourceCheckpoint = ArtifactReference("source", ""),
         targetCheckpoint = "target",
         workDir = "/tmp/federated"
       ),

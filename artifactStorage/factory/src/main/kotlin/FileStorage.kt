@@ -16,7 +16,7 @@ class FileStorage(val spec: ArtifactStorageSpec.Fs) : ArtifactStorage {
     val targetFile = (spec.rootDir / path).toFile()
     targetFile.parentFile.mkdirs()
     targetFile.writeBytes(content.toByteArray())
-    ArtifactReference(path = path)
+    ArtifactReference(path = path, checksum = "")
   }
 
   override fun readAccess(ref: ArtifactReference): ArtifactReadAccess {

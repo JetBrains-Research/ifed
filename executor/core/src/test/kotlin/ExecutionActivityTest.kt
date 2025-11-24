@@ -10,12 +10,12 @@ import org.jetbrains.ifed.executor.core.ExecutionEngineContext
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
-class AggregationActivityTest {
+class ExecutionActivityTest {
   @Test
   fun testAggregate() = runTest {
     val ctx = ExecutionEngineContext()
     val activity = ExecutionActivityImpl(ctx)
-    val task = AggregationArgs(
+    val task = AggregationArgs().copy(
       plan = ArtifactReference.inplaceText("""{"agg": "sum"}"""),
       sourceCheckpoints = ArtifactGroupReference(
         dir = "/sources",
@@ -27,10 +27,10 @@ class AggregationActivityTest {
       ),
       targetCheckpoint = "/target",
       engine = ComputationEngine(type = ExecutionEngineType.JSON),
-      storage = ArtifactStorageSpec.InPlace
+      storage = ArtifactStorageSpec.InPath
     )
 
     val result = activity.aggregate(task)
-    assertEquals(result.checkpoint.inplaceContent, "6")
+    assertEquals(result.checkpoint.path, "6")
   }
 }

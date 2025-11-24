@@ -44,6 +44,7 @@ abstract class BaseCommand(name: String, description: String) : Subcommand(name,
       projectId = project,
       endpoint = gcs,
       bucketName = bucket,
+      prefix = "",
     )
   }
 

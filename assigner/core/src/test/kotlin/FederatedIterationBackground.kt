@@ -19,7 +19,7 @@ private class FederatedIterationWorkflowMockThunk(val mock: FederatedIterationWo
     Workflow.registerListener(DynamicSignalHandler { signalName, _ -> unblock = signalName == "unblock" })
     whenever(mock.execute(any())).thenAnswer { invocation ->
       val iteration = invocation.getArgument<FederatedIteration>(0)
-      FederatedIterationResult(targetCheckpoint = ArtifactReference(path = iteration.computation.targetCheckpoint))
+      FederatedIterationResult(targetCheckpoint = ArtifactReference(path = iteration.computation.targetCheckpoint, ""))
     }
   }
 

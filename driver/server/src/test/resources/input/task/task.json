@@ -23,18 +23,15 @@
     "workDir": "tmp",
     "serverPlan": {
       "path": "source/plan.pb",
-      "checksum": "a81e698af887dd14a3eb8dd60c5dfd85c0a789c56acc3c661cce5442321b2b95",
-      "inplaceContent": null
+      "checksum": "a81e698af887dd14a3eb8dd60c5dfd85c0a789c56acc3c661cce5442321b2b95"
     },
     "agentPlan": {
       "path": "source/client_plan.pb",
-      "checksum": "",
-      "inplaceContent": null
+      "checksum": ""
     },
     "sourceCheckpoint": {
       "path": "source/init.ckpt",
-      "checksum": "75293ac320236cebd4f085ac73088054684850a7b43ac06fd6fc3017abb066ae",
-      "inplaceContent": null
+      "checksum": "75293ac320236cebd4f085ac73088054684850a7b43ac06fd6fc3017abb066ae"
     },
     "targetCheckpoint": "result.ckpt",
     "heartbeatTimeout": "PT1M",

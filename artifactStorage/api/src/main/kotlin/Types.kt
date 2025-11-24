@@ -13,48 +13,70 @@ const val GOOGLE_CLOUD_STORAGE_URL = "https://storage.googleapis.com"
   property = "type"
 )
 @JsonSubTypes(
-  JsonSubTypes.Type(value = ArtifactStorageSpec.InPlace::class, name = "InPlace"),
+  JsonSubTypes.Type(value = ArtifactStorageSpec.InPath::class, name = "InPath"),
   JsonSubTypes.Type(value = ArtifactStorageSpec.Gcs::class, name = "Gcs"),
   JsonSubTypes.Type(value = ArtifactStorageSpec.Fs::class, name = "File")
 )
 sealed class ArtifactStorageSpec {
   companion object
 
-  @JsonTypeName("InPlace")
-  data object InPlace : ArtifactStorageSpec()
+  @JsonTypeName("Unknown")
+  data object Unknown : ArtifactStorageSpec()
+
+  @JsonTypeName("InPath")
+  data object InPath : ArtifactStorageSpec()
 
   @JsonTypeName("Gcs")
   data class Gcs(
-    val bucketName: String = "",
-    val projectId: String = "",
-    val prefix: String = "",
-    val endpoint: String = GOOGLE_CLOUD_STORAGE_URL,
-  ) : ArtifactStorageSpec()
+    val bucketName: String,
+    val projectId: String,
+    val prefix: String,
+    val endpoint: String,
+  ) : ArtifactStorageSpec() {
+    constructor() : this(
+      bucketName = "",
+      projectId = "",
+      prefix = "",
+      endpoint = GOOGLE_CLOUD_STORAGE_URL,
+    )
+  }
 
   @JsonTypeName("Fs")
   data class Fs(
-    val rootDir: Path = Path.of("")
-  ) : ArtifactStorageSpec()
-}
-
-data class ArtifactReference(
-  val path: String = "",
-  val checksum: String = "",
-  val inplaceContent: String? = null, // todo: remove, store data in path
-) {
-  companion object {
-    fun inplaceText(text: String) = ArtifactReference(
-      inplaceContent = text
-    )
+    val rootDir: Path
+  ) : ArtifactStorageSpec() {
+    @Suppress("UNUSED_PARAMETER") // for Temporal serialization
+    constructor() : this(rootDir = Path.of(""))
   }
 }
 
-data class ArtifactGroupReference(
-  val dir: String = "",
-  val refs: List<ArtifactReference> = emptyList(),
-)
+data class ArtifactReference(
+  val path: String,
+  val checksum: String,
+) {
+  companion object {
+    fun inplaceText(text: String) = ArtifactReference(
+      path = text,
+      checksum = "",
+    )
+  }
 
-// todo: after migrating to self-made client, drop it in favor of ArtifactStorageSpec
+  constructor() : this(
+    path = "",
+    checksum = "",
+  )
+}
+
+data class ArtifactGroupReference(
+  val dir: String,
+  val refs: List<ArtifactReference>,
+) {
+  constructor() : this(
+    dir = "",
+    refs = emptyList(),
+  )
+}
+
 enum class ArtifactReadAccessType {
   URL,
   CONTENT,
@@ -62,11 +84,23 @@ enum class ArtifactReadAccessType {
 
 // note: it's necessary for external interactions for systems, that does not use our Storage
 data class ArtifactReadAccess(
-  val target: String = "",
-  val type: ArtifactReadAccessType = ArtifactReadAccessType.URL
-)
+  val target: String,
+  val type: ArtifactReadAccessType
+) {
+  @Suppress("UNUSED_PARAMETER") // for Temporal serialization
+  constructor() : this(
+    target = "",
+    type = ArtifactReadAccessType.URL
+  )
+}
 
 data class ArtifactWriteAccess(
-  val prefix: String = "",
-  val resource: String = "",
-)
+  val prefix: String,
+  val resource: String,
+) {
+  @Suppress("UNUSED_PARAMETER") // for Temporal serialization
+  constructor() : this(
+    prefix = "",
+    resource = "",
+  )
+}

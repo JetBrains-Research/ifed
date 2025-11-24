@@ -50,7 +50,7 @@ class ExecutionActivityImpl(private val ctx: ExecutionEngineContext) : Execution
 
       return@runBlocking PreparationResult(
         interCheckpoint = copyToStorage(storage, interCkpt, args.interCheckpoint),
-        agentCheckpoint = copyToStorage(storage, agentCkpt, args.clientCheckpoint)
+        agentCheckpoint = copyToStorage(storage, agentCkpt, args.agentCheckpoint)
       )
     } catch (e: Exception) {
       log.error("Prepare failed", e)

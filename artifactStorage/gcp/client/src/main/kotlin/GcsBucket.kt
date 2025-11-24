@@ -46,7 +46,7 @@ class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : Artifac
     val blobId = BlobId.of(storageSpec.bucketName, blobName)
     val blobInfo = BlobInfo.newBuilder(blobId).build()
     storage.create(blobInfo, content.toByteArray())
-    return ArtifactReference(path = path)
+    return ArtifactReference(path = path, checksum = "")
   }
 
   override fun readAccess(ref: ArtifactReference): ArtifactReadAccess {

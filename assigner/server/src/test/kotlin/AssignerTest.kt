@@ -295,14 +295,14 @@ class AssignerTest {
     val sourceCp = storage.write("source/cp", "37".encodeToByteString())
     val fut = WorkflowClient.execute<FederatedIterationResult> {
       iterationWorkflow.execute(
-        FederatedIteration(
+        FederatedIteration().copy(
           taskId = task,
           population = Population(
             name = popName,
             cardinality = 1,
             version = VersionRange.of(version)
           ),
-          computation = Computation(
+          computation = Computation().copy(
             serverPlan = planRef,
             sourceCheckpoint = sourceCp,
             targetCheckpoint = "target/cp",
@@ -311,7 +311,7 @@ class AssignerTest {
               type = ExecutionEngineType.JSON,
             )
           ),
-          storage = ArtifactStorageSpec.Gcs(
+          storage = ArtifactStorageSpec.Gcs().copy(
             projectId = gcs.projectId,
             endpoint = gcs.endpoint,
             bucketName = gcs.bucketName,

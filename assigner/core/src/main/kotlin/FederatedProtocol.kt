@@ -146,7 +146,8 @@ class FederatedProtocol(
     // todo: make clientToken as JWT, here: validate & extract taskId from it
     val taskId = request.clientToken
     val session = client.newWorkflowStub(AgentSessionWorkflow::class.java, sessionId)
-    val checkpointRef = ArtifactReference(request.resourceName)
+    // todo: support checksum calculation on agent side
+    val checkpointRef = ArtifactReference(request.resourceName, "")
     session.submit(TaskSubmission(taskId = taskId, targetCheckpoint = checkpointRef))
   }
 
