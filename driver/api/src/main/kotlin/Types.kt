@@ -114,9 +114,10 @@ fun FederatedTaskStatus.isFinished() = this.result != null || this.error != null
 
 data class FederatedTaskResult(
   val targetCheckpoint: ArtifactReference,
+  val storage: ArtifactStorageSpec,
 ) {
   @Suppress("UNUSED_PARAMETER") // for Temporal serialization
-  constructor() : this(ArtifactReference())
+  constructor() : this(ArtifactReference(), ArtifactStorageSpec.Unknown)
 }
 
 data class FederatedIteration(

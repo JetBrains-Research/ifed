@@ -17,13 +17,22 @@
   },
   "computation": {
     "engine": {
-      "type": "TFF",
-      "version": "1"
+      "type": "TFF"
     },
     "workDir": "tmp",
-    "agentPlan": {
-      "path": "source/client_plan.pb"
+    "serverPlan": {
+      "path": "source/plan.pb",
+      "checksum": ""
     },
+    "agentPlan": {
+      "path": "source/client_plan.pb",
+      "checksum": ""
+    },
+    "sourceCheckpoint": {
+      "path": "source/init.ckpt",
+      "checksum": ""
+    },
+    "targetCheckpoint": "result.ckpt",
     "heartbeatTimeout": "PT1M",
     "policy": {
       "dataAvailability": {
@@ -34,6 +43,13 @@
         "iterationDelta": 0
       }
     }
+  },
+  "storage": {
+    "type": "Gcs",
+    "bucketName": "test-bucket",
+    "projectId": "test-project",
+    "prefix": "",
+    "endpoint": "http://localhost:50003"
   },
   "iterationCount": 2
 }

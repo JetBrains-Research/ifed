@@ -33,7 +33,7 @@ fun createServer(port: Int, routes: Application.() -> Unit = {}) =
         registerKotlinModule()
         registerModule(durationModule)
         enable(SerializationFeature.INDENT_OUTPUT)
-        setSerializationInclusion(JsonInclude.Include.NON_EMPTY)
+        setSerializationInclusion(JsonInclude.Include.NON_NULL)
       }
     }
 
@@ -70,7 +70,7 @@ fun createServer(port: Int, routes: Application.() -> Unit = {}) =
         } else {
           "not-allowed"
         }
-        
+
         "Status:  $status, HTTP method: $httpMethod, URI: $uri, Headers: $headers"
       }
       filter { call -> call.request.path() != "/" }
