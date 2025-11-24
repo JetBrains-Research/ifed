@@ -28,10 +28,10 @@ sealed class ArtifactStorageSpec {
 
   @JsonTypeName("Gcs")
   data class Gcs(
-    val bucketName: String = "",
-    val projectId: String = "",
-    val prefix: String = "",
-    val endpoint: String = GOOGLE_CLOUD_STORAGE_URL,
+    val bucketName: String,
+    val projectId: String,
+    val prefix: String,
+    val endpoint: String,
   ) : ArtifactStorageSpec() {
     // For frameworks that rely on a no-arg ctor (e.g., Temporal/Jackson edge cases)
     constructor() : this(
