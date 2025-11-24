@@ -41,6 +41,6 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     }
 
     log.info("Task $taskId completed")
-    return FederatedTaskResult(targetCheckpoint = currentCheckpoint)
+    return FederatedTaskResult(targetCheckpoint = currentCheckpoint, storage = task.storage)
   }
 }

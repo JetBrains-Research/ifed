@@ -1,46 +1,66 @@
 # IFED Services
 
-This is a platform for federated computations.
+A platform for federated computations.
+
+---
 
 ## Architecture
-### Bird's eye view
+
+### Bird's Eye View
+
 ![Architecture Diagram](docs/images/arch.jpg)
 
-### Iteration dataflow
+#### Core Components
+
+- **Driver** – starts tasks and iterations, drives the task lifecycle, and reports results to the data scientists host
+- **Assigner** – assigns tasks to agents and maintains agent sessions during interactions
+- **Executor** – executes operations on various engines (e.g., TFF): aggregates, prepares, finalizes
+- **Engine** – abstraction layer over underlying computation engines (TFF, JSON, etc.)
+- **Temporal** – distributed coordination service for workflow orchestration; dispatches workflows and activities
+- **Artifact Storage** – stores artifacts (plans, checkpoints) produced by the executor and agents
+- **Tool** – command-line interface for working with tasks: creating, waiting, monitoring, etc.
+
+### Iteration Dataflow
+
 ![Iteration Dataflow](docs/images/dataflow.jpg)
+
+---
 
 ## Development
 
-### Fast start with IntelliJ IDEA
-1. Build project: `./gradlew build -x test`
-2. Run all services in docker: run `AllServices [Docker]` configuration
-3. Submit a task and wait:
+### Quick Start with IntelliJ IDEA
+
+1. **Build the Tool:**
    ```bash
-    java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar \
-      start tool/data/task.json \
-      --plan tool/data/plan.pb \
-      --init tool/data/init.ckpt \
-      --dump /tmp/ifed-res.pb \
-      --docker \
-      --wait
+   ./gradlew :tool:shadowJar
    ```
-4. Check results (see Checkpoint tool):
+
+2. **Run all services in Docker:**
+   - Execute the `AllServices [Docker]` run configuration
+
+3. **Submit a task and wait:**
+   ```bash
+   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar \
+     start tool/data/task.json \
+     --plan tool/data/plan.pb \
+     --init tool/data/init.ckpt \
+     --driver http://localhost:50004 \
+     --dump /tmp/ifed-res.pb \
+     --wait
+   ```
+
+4. **Check results:**
    ```bash
    checkpoint_tool parse /tmp/ifed-res.pb
    ```
-OR simply run `DriverTest`
+
+**Alternatively:** Simply run `DriverTest`
 
 ### Build
 
-- **Build all services (without running tests):**
-  ```bash
-  ./gradlew build -x test
-  ```
-
-- **Build and run all tests:**
-  ```bash
-  ./gradlew build
-  ```
+**Build all services (without tests):**
+```bash
+./gradlew build -x test
 
 ### Conventions
 
@@ -52,10 +72,8 @@ OR simply run `DriverTest`
 
 #### Environment Variables
 
-1. All topics **MUST** start with `TOPIC_<service_name>` prefix. This allows creating them uniformly in docker compose.
-2. All subscription names **MUST** be created with the same names as their topics.
-3. All services **MUST** have environment configuration in the form of files `config.{env-type}.env`, where `env-type`
-   is one of the following: `dev`, `test`, `prod`.
+1. All services **MUST** have environment configuration in the form of files `config.{env-type}.env`, where `env-type`
+   is one of the following: `dev`, `docker`, `prod`.
 
 #### Module Structure
 

@@ -33,6 +33,7 @@ sealed class ArtifactStorageSpec {
     val prefix: String,
     val endpoint: String,
   ) : ArtifactStorageSpec() {
+    // For frameworks that rely on a no-arg ctor (e.g., Temporal/Jackson edge cases)
     constructor() : this(
       bucketName = "",
       projectId = "",

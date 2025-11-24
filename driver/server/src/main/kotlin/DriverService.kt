@@ -43,7 +43,13 @@ class DriverService(ctx: DriverContext) : WorkerService(
             client.newWorkflowStub(FederatedTaskWorkflow::class.java, options).execute(spec)
           }
 
-          call.respond(FederatedTaskStatus(taskId = task.workflowId, result = null, error = null))
+          call.respond(
+            FederatedTaskStatus(
+              taskId = task.workflowId,
+              result = null,
+              error = null
+            )
+          )
         }
         get("/{task-id}") {
           val taskId = call.parameters["task-id"]
