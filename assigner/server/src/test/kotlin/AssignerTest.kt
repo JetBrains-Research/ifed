@@ -23,7 +23,7 @@ import org.jetbrains.ifed.assigner.api.proto.*
 import org.jetbrains.ifed.assigner.core.FederatedProtocolContext
 import org.jetbrains.ifed.assigner.service.AssignerContext
 import org.jetbrains.ifed.assigner.service.AssignerService
-import org.jetbrains.ifed.common.server.ProtobufConverter
+import org.jetbrains.ifed.common.serialize.ProtobufConverter
 import org.jetbrains.ifed.driver.api.*
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.engine.api.ComputationEngine
@@ -38,9 +38,11 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertDoesNotThrow
+import org.junit.jupiter.api.io.TempDir
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import java.nio.file.Path
+import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
@@ -53,6 +55,9 @@ class AssignerTest {
 
   @Container
   val gcs = StorageEmulator("test-project", "test-bucket", rootDir)
+
+  @TempDir
+  lateinit var tempDir: Path
 
   lateinit var server: AssignerService
   lateinit var client: HttpClient
@@ -78,7 +83,7 @@ class AssignerTest {
     workers = WorkerFactory.newInstance(temporal.client)
     val worker = workers.newWorker(EXECUTION_TASK_QUEUE)
     worker.registerWorkflowImplementationTypes(FederatedIterationWorkflowImpl::class.java)
-    worker.registerActivitiesImplementations(ExecutionActivityImpl(ExecutionEngineContext()))
+    worker.registerActivitiesImplementations(ExecutionActivityImpl(ExecutionEngineContext(tempDir)))
     workers.start()
   }
 
@@ -253,8 +258,6 @@ class AssignerTest {
     }
 
     storage.write("work/target/cp", "3".encodeToByteString())
-
-    //val sa = startAggr.body<StartAggregationDataUploadResponse>()
     val submit = post("/v1/aggregations/${ta.aggregationId}/clients/${ta.authorizationToken}:submit") {
       submitAggregationResultRequest {
         aggregationId = ta.aggregationId
@@ -265,7 +268,7 @@ class AssignerTest {
 
     assertEquals(HttpStatusCode.OK, submit.status)
     val answer = storage.read(iterFut.get().targetCheckpoint).decodeToString()
-    assertEquals("3", answer)
+    assertEquals((37 * 37 + 3).toString(), answer)
   }
 
 
@@ -291,27 +294,36 @@ class AssignerTest {
       WorkflowOptions.newBuilder().setTaskQueue(EXECUTION_TASK_QUEUE).build()
     )
 
-    val planRef = storage.write("plan.pb", """{"agg": "sum"}""".encodeToByteString())
+    val planRef = storage.write(
+      "plan.pb", """
+      {
+        "agg": "sum",
+        "prepare": "square",
+        "finalize": "sum"
+      }
+    """.trimIndent().encodeToByteString()
+    )
     val sourceCp = storage.write("source/cp", "37".encodeToByteString())
     val fut = WorkflowClient.execute<FederatedIterationResult> {
       iterationWorkflow.execute(
-        FederatedIteration(
+        FederatedIteration().copy(
           taskId = task,
           population = Population(
             name = popName,
             cardinality = 1,
             version = VersionRange.of(version)
           ),
-          computation = Computation(
+          computation = Computation().copy(
             serverPlan = planRef,
             sourceCheckpoint = sourceCp,
             targetCheckpoint = "target/cp",
             workDir = "work",
+            heartbeatTimeout = Duration.ofSeconds(10),
             engine = ComputationEngine(
               type = ExecutionEngineType.JSON,
             )
           ),
-          storage = ArtifactStorageSpec.Gcs(
+          storage = ArtifactStorageSpec.Gcs().copy(
             projectId = gcs.projectId,
             endpoint = gcs.endpoint,
             bucketName = gcs.bucketName,

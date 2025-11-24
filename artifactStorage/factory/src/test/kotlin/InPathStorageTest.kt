@@ -7,19 +7,19 @@ import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
-class InplaceStorageTest {
+class InPathStorageTest {
   @Test
   fun testRead() = runTest {
-    val store = createArtifactStorage(ArtifactStorageSpec.InPlace)
+    val store = createArtifactStorage(ArtifactStorageSpec.InPath)
     val content = store.read(ArtifactReference.inplaceText("hello"))
     assertEquals("hello", content.decodeToString())
   }
 
   @Test
   fun testWrite() = runTest {
-    val store = createArtifactStorage(ArtifactStorageSpec.InPlace)
+    val store = createArtifactStorage(ArtifactStorageSpec.InPath)
     val ref = store.write(path = "/usr/bin/", "bye".encodeToByteString())
-    assert(ref.inplaceContent != null)
-    assertEquals("bye", ref.inplaceContent!!)
+    assert(!ref.path.isEmpty())
+    assertEquals("bye", ref.path)
   }
 }

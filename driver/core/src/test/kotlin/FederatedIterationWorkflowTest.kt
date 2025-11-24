@@ -8,6 +8,7 @@ import io.temporal.testing.TestWorkflowExtension
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.driver.api.*
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
@@ -47,12 +48,6 @@ class FederatedIterationWorkflowTest {
     }
   }
 
-  suspend fun waitWhileAssignable(workflow: FederatedIterationWorkflow) {
-    while (isAssignable(workflow)) {
-      delay(100)
-    }
-  }
-
   @Test
   fun testParametersPassing(workflow: FederatedIterationWorkflow, testEnv: TestWorkflowEnvironment) = runTest {
     val worker = testEnv.newWorker(EXECUTION_TASK_QUEUE)
@@ -62,20 +57,22 @@ class FederatedIterationWorkflowTest {
     val iteration = FederatedIteration(
       taskId = "test-task",
       iterationNumber = 4,
-      population = Population(name = "pop", cardinality = 1),
-      computation = Computation(
-        serverPlan = ArtifactReference("plan.pb"),
-        agentPlan = ArtifactReference("clientPlan.pb"),
+      population = Population().copy(name = "pop", cardinality = 1),
+      storage = ArtifactStorageSpec.Gcs().copy(bucketName = "test-bucket"),
+      computation = Computation().copy(
+        serverPlan = ArtifactReference("plan.pb", ""),
+        agentPlan = ArtifactReference("clientPlan.pb", ""),
         engine = ComputationEngine(type = ExecutionEngineType.TFF),
-        sourceCheckpoint = ArtifactReference("source/cp"),
+        sourceCheckpoint = ArtifactReference("source/cp", ""),
         targetCheckpoint = "target/cp",
         workDir = "work",
+        heartbeatTimeout = Duration.ofSeconds(10),
       ),
     )
 
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
-    workflow.submitAgent(AgentSubmission("a1", ArtifactReference("a1/cp")))
+    workflow.submitAgent(AgentSubmission("a1", ArtifactReference("a1/cp", "")))
 
     val result = resultFuture.get()
     assertEquals("target/cp", result.targetCheckpoint.path)
@@ -101,11 +98,17 @@ class FederatedIterationWorkflowTest {
     worker.registerActivitiesImplementations(executorMock)
     testEnv.start()
 
-    val iteration = FederatedIteration(population = Population(cardinality = 2))
+    val iteration = FederatedIteration().copy(
+      population = Population().copy(cardinality = 2),
+      storage = ArtifactStorageSpec.InPath,
+      computation = Computation().copy(
+        heartbeatTimeout = Duration.ofSeconds(10),
+      )
+    )
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
-    workflow.submitAgent(AgentSubmission("a1", ArtifactReference("a1/cp")))
-    workflow.submitAgent(AgentSubmission("a2", ArtifactReference("a2/cp")))
+    workflow.submitAgent(AgentSubmission("a1", ArtifactReference("a1/cp", "")))
+    workflow.submitAgent(AgentSubmission("a2", ArtifactReference("a2/cp", "")))
 
     resultFuture.get()
     val captor = argumentCaptor<AggregationArgs>()
@@ -123,11 +126,18 @@ class FederatedIterationWorkflowTest {
     worker.registerActivitiesImplementations(executorMock)
     testEnv.start()
 
-    val iteration = FederatedIteration(population = Population(cardinality = 1))
+    val iteration = FederatedIteration().copy(
+      population = Population().copy(cardinality = 1),
+      storage = ArtifactStorageSpec.InPath,
+      computation = Computation().copy(
+        heartbeatTimeout = Duration.ofSeconds(10),
+      )
+    )
+
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
-    workflow.submitAgent(AgentSubmission("a1", ArtifactReference("a1/cp")))
-    workflow.submitAgent(AgentSubmission("a2", ArtifactReference("a2/cp")))
+    workflow.submitAgent(AgentSubmission("a1", ArtifactReference("a1/cp", "")))
+    workflow.submitAgent(AgentSubmission("a2", ArtifactReference("a2/cp", "")))
     resultFuture.get()
     val captor = argumentCaptor<AggregationArgs>()
     verify(executorMock, times(1)).aggregate(captor.capture())
@@ -138,29 +148,29 @@ class FederatedIterationWorkflowTest {
   }
 
   @Test
-  fun testDescribe(workflow: FederatedIterationWorkflow, testEnv: TestWorkflowEnvironment) {
+  fun testAgentTask(workflow: FederatedIterationWorkflow, testEnv: TestWorkflowEnvironment) {
     val worker = testEnv.newWorker(EXECUTION_TASK_QUEUE)
     worker.registerActivitiesImplementations(executorMock)
     testEnv.start()
 
-    val iteration = FederatedIteration(
-      population = Population(cardinality = 1),
-      computation = Computation(
-        serverPlan = ArtifactReference("plan.pb"),
+    val iteration = FederatedIteration().copy(
+      population = Population().copy(cardinality = 1),
+      computation = Computation().copy(
+        agentPlan = ArtifactReference("clientPlan.pb", ""),
         engine = ComputationEngine(type = ExecutionEngineType.TFF),
-        sourceCheckpoint = ArtifactReference("source/cp"),
-        targetCheckpoint = "target/cp",
         workDir = "work",
+        heartbeatTimeout = Duration.ofSeconds(10),
       ),
+      storage = ArtifactStorageSpec.InPath,
     )
 
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
-    testEnv.sleep(Duration.ZERO)
-    val description = workflow.describe()
-    assertEquals("source/cp", description.computation.sourceCheckpoint.path)
-    assertEquals("target/cp", description.computation.targetCheckpoint)
-    assertEquals("plan.pb", description.computation.serverPlan.path)
-    assertEquals(ExecutionEngineType.TFF, description.computation.engine.type)
+    testEnv.sleep(Duration.ofSeconds(1))
+    val agentTask = workflow.agentTask("agent-1")
+    assertEquals("work/agent.ckpt", agentTask.sourceCheckpoint.path)
+    assertEquals("work/agent-1/checkpoint", agentTask.targetCheckpoint)
+    assertEquals("work/agent_plan.pb", agentTask.plan.path)
+    assertEquals(ExecutionEngineType.TFF, agentTask.engine.type)
     assertThrows<ExecutionException> { resultFuture.get() }
   }
 }

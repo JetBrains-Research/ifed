@@ -5,12 +5,10 @@ import io.temporal.common.SearchAttributeUpdate
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.driver.api.*
-import org.jetbrains.ifed.executor.api.AggregationArgs
-import org.jetbrains.ifed.executor.api.AggregationResult
-import org.jetbrains.ifed.executor.api.ClientPlanArgs
+import org.jetbrains.ifed.executor.api.*
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
-import org.jetbrains.ifed.executor.api.ExecutionActivity
 import java.time.Duration
 
 class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
@@ -19,33 +17,21 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   }
 
   private val submissionQueue = Workflow.newWorkflowQueue<AgentSubmission>(Int.MAX_VALUE)
-  private lateinit var context: FederatedIteration
+  private lateinit var iteration: FederatedIteration
+  private lateinit var agentPlan: ArtifactReference
+  private lateinit var prepared: PreparationResult
+  private lateinit var iterationId: String
 
-  override fun execute(ctx: FederatedIteration): FederatedIterationResult {
-    log.debug("Executing federated iteration workflow: {}", ctx)
-    context = ctx.let {
-      // @note: patch clientPlan because Google made it dependent on iterationNumber
-      // todo: remake: set the target destination for client phase
-      if (it.computation.agentPlan.checksum.isEmpty()) {
-        val itDraft = it.copy(
-          computation = it.computation.copy(
-            agentPlan = ArtifactReference("${it.computation.workDir}/agentPlan.pb")
-          )
-        )
-
-        it.copy(computation = it.computation.copy(agentPlan = getClientPhase(itDraft)))
-      } else it
-    }
-
-    return executeImpl()
-  }
-
-  private fun executeImpl(): FederatedIterationResult {
-    setPopulationIndex(context.population.name)
-    setAssignableIndex(true)
+  override fun execute(iteration: FederatedIteration): FederatedIterationResult {
+    log.debug("Executing federated iteration workflow: {}", iteration)
+    this.iteration = iteration
+    iterationId = Workflow.getInfo().workflowId
+    agentPlan = getAgentPlan()
+    prepared = prepare()
+    setReadyForAgentSubmissions(true)
     val submissions = mutableMapOf<String, AgentSubmission>()
-    while (submissions.size < context.population.cardinality) {
-      val submissionLimit = context.population.cardinality - submissions.size
+    while (submissions.size < iteration.population.cardinality) {
+      val submissionLimit = iteration.population.cardinality - submissions.size
       submissions += collectSubmissions(submissionLimit)
       log.debug("Submissions collected in total: ${submissions.size}")
       // todo: impl continue-as-new in order to support big populations
@@ -53,52 +39,112 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     }
 
     log.debug("All submissions collected, starting aggregation")
-    setAssignableIndex(false)
-    val aggregationResult = aggregate(submissions)
-    log.debug("Aggregation finished, result: ${context.computation.targetCheckpoint}")
+    setReadyForAgentSubmissions(false)
+    val aggregated = aggregate(submissions)
+    log.debug("Aggregation finished, result: ${iteration.computation.targetCheckpoint}")
     return FederatedIterationResult(
-      targetCheckpoint = aggregationResult.targetCheckpoint,
+      targetCheckpoint = finalize(aggregated.checkpoint, prepared.interCheckpoint)
     )
+  }
+
+  private fun setReadyForAgentSubmissions(allow: Boolean) {
+    if (allow) {
+      setPopulationIndex(iteration.population.name)
+      setAssignableIndex(true)
+    } else {
+      setAssignableIndex(false)
+    }
+  }
+
+  private fun getAgentPlan(): ArtifactReference {
+    if (!iteration.computation.agentPlan.checksum.isEmpty()) return iteration.computation.agentPlan
+
+    // @note: need to patch clientPlan because Google made it dependent on iterationNumber
+    val executor = getExecutor(iteration.computation.heartbeatTimeout)
+    val result = executor.extractAgentPlan(
+      AgentPlanArgs(
+        taskId = iteration.taskId,
+        iterationNumber = iteration.iterationNumber,
+        plan = iteration.computation.serverPlan,
+        storage = iteration.storage,
+        engine = iteration.computation.engine,
+        clientPlan = "${iteration.computation.workDir}/agent_plan.pb",
+      )
+    )
+
+    log.debug("Agent plan extraction phase completed: {}", result)
+    return result.plan
   }
 
   override fun submitAgent(submission: AgentSubmission) {
     submissionQueue.put(submission)
   }
 
-  override fun describe() = context
+  override fun agentTask(agentId: String) = AgentTask(
+    agentId = agentId,
+    taskId = iteration.taskId,
+    population = iteration.population,
+    iterationId = iterationId,
+    iterationNumber = iteration.iterationNumber,
+    engine = iteration.computation.engine,
+    plan = agentPlan,
+    sourceCheckpoint = prepared.agentCheckpoint,
+    targetCheckpoint = "${iteration.computation.workDir}/$agentId/checkpoint",
+    storage = iteration.storage,
+    policy = iteration.computation.policy,
+  )
 
-  private fun getClientPhase(iteration: FederatedIteration): ArtifactReference {
+  private fun prepare(): PreparationResult {
     val executor = getExecutor(iteration.computation.heartbeatTimeout)
-    val result = executor.createClientPlan(
-      ClientPlanArgs(
+    return executor.prepare(
+      PreparationArgs(
         taskId = iteration.taskId,
-        iterationNumber = iteration.iterationNumber,
-        plan = iteration.computation.serverPlan,
         storage = iteration.storage,
         engine = iteration.computation.engine,
-        clientPlan = iteration.computation.agentPlan.path,
+        plan = iteration.computation.serverPlan,
+        serverCheckpoint = iteration.computation.sourceCheckpoint,
+        interCheckpoint = "${iteration.computation.workDir}/inter.ckpt",
+        agentCheckpoint = "${iteration.computation.workDir}/agent.ckpt",
       )
     )
-    log.debug("Client phase completed: {}", result)
-    return result.clientPlan
+  }
+
+  private fun finalize(
+    aggregatedCheckpoint: ArtifactReference,
+    interCheckpoint: ArtifactReference
+  ): ArtifactReference {
+    val executor = getExecutor(iteration.computation.heartbeatTimeout)
+    val result = executor.finalize(
+      FinalizationArgs(
+        taskId = iteration.taskId,
+        storage = iteration.storage,
+        engine = iteration.computation.engine,
+        plan = iteration.computation.serverPlan,
+        aggregatedCheckpoint = aggregatedCheckpoint,
+        interCheckpoint = interCheckpoint,
+        serverCheckpoint = iteration.computation.targetCheckpoint,
+      )
+    )
+
+    return result.checkpoint
   }
 
   private fun aggregate(submissions: Map<String, AgentSubmission>): AggregationResult {
-    val executor = getExecutor(context.computation.heartbeatTimeout)
-    val iterationId = Workflow.getInfo().workflowId
+    val executor = getExecutor(iteration.computation.heartbeatTimeout)
     log.debug("Starting aggregation of ${submissions.size} submissions for iteration $iterationId")
+    val storage = createArtifactStorage(iteration.storage)
     return executor.aggregate(
       AggregationArgs(
-        taskId = context.taskId,
-        iterationNumber = context.iterationNumber,
-        plan = context.computation.serverPlan,
+        taskId = iteration.taskId,
+        iterationNumber = iteration.iterationNumber,
+        plan = iteration.computation.serverPlan,
         sourceCheckpoints = ArtifactGroupReference(
-          dir = context.computation.workDir,
-          refs = submissions.map { it.value.checkpoint }
+          dir = iteration.computation.workDir,
+          refs = submissions.map { storage.relative(iteration.computation.workDir, it.value.checkpoint) }
         ),
-        targetCheckpoint = context.computation.targetCheckpoint,
-        engine = context.computation.engine,
-        storage = context.storage,
+        targetCheckpoint = iteration.computation.targetCheckpoint,
+        engine = iteration.computation.engine,
+        storage = iteration.storage,
       )
     )
   }

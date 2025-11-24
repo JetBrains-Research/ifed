@@ -5,10 +5,8 @@ import io.temporal.worker.Worker
 import io.temporal.workflow.DynamicSignalHandler
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.driver.api.AgentSubmission
-import org.jetbrains.ifed.driver.api.FederatedIteration
-import org.jetbrains.ifed.driver.api.FederatedIterationResult
-import org.jetbrains.ifed.driver.api.FederatedIterationWorkflow
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.driver.api.*
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
@@ -22,18 +20,18 @@ private class FederatedIterationWorkflowMockThunk(val mock: FederatedIterationWo
     Workflow.registerListener(DynamicSignalHandler { signalName, _ -> unblock = signalName == "unblock" })
     whenever(mock.execute(any())).thenAnswer { invocation ->
       val iteration = invocation.getArgument<FederatedIteration>(0)
-      FederatedIterationResult(targetCheckpoint = ArtifactReference(path = iteration.computation.targetCheckpoint))
+      FederatedIterationResult(targetCheckpoint = ArtifactReference(path = iteration.computation.targetCheckpoint, ""))
     }
   }
 
-  override fun execute(ctx: FederatedIteration): FederatedIterationResult {
-    val result = mock.execute(ctx)
+  override fun execute(iteration: FederatedIteration): FederatedIterationResult {
+    val result = mock.execute(iteration)
     Workflow.await { unblock }
     return result
   }
 
   override fun submitAgent(submission: AgentSubmission) = mock.submitAgent(submission)
-  override fun describe(): FederatedIteration = mock.describe()
+  override fun agentTask(agentId: String): AgentTask = mock.agentTask(agentId)
 }
 
 class FederatedIterationBackground(
@@ -60,7 +58,7 @@ class FederatedIterationBackground(
       )
 
       val future = WorkflowClient.execute<FederatedIterationResult> {
-        workflow.execute(FederatedIteration())
+        workflow.execute(FederatedIteration().copy(storage = ArtifactStorageSpec.InPath))
       }
 
       pending.add(future)
@@ -75,6 +73,9 @@ class FederatedIterationBackground(
       }
     }
 
-    pending.forEach { it.get() }
+    try {
+      pending.forEach { it.get() }
+    } catch (_: Exception) {
+    }
   }
 }

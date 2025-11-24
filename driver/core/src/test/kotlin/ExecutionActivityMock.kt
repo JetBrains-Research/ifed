@@ -9,12 +9,21 @@ import org.mockito.kotlin.whenever
 fun mockExecutionActivity() = mock<ExecutionActivity>().also { mock ->
   whenever(mock.aggregate(any())).thenAnswer { invocation ->
     val task = invocation.getArgument<AggregationArgs>(0)
-    AggregationResult(targetCheckpoint = ArtifactReference(path = task.targetCheckpoint))
+    AggregationResult(ArtifactReference(task.targetCheckpoint, "some"))
   }
-  whenever(mock.createClientPlan(any())).thenAnswer { invocation ->
-    val path = invocation.getArgument<ClientPlanArgs>(0).clientPlan
-    ClientPlanResult(
-      clientPlan = ArtifactReference(path = path, checksum = "some")
+  whenever(mock.extractAgentPlan(any())).thenAnswer { invocation ->
+    val path = invocation.getArgument<AgentPlanArgs>(0).clientPlan
+    AgentPlanResult(ArtifactReference(path, "some"))
+  }
+
+  whenever(mock.prepare(any())).thenAnswer { invocation ->
+    PreparationResult(
+      ArtifactReference(invocation.getArgument<PreparationArgs>(0).agentCheckpoint, ""),
+      ArtifactReference(invocation.getArgument<PreparationArgs>(0).interCheckpoint, "")
     )
+  }
+
+  whenever(mock.finalize(any())).thenAnswer { invocation ->
+    FinalizationResult(ArtifactReference(invocation.getArgument<FinalizationArgs>(0).serverCheckpoint, ""))
   }
 }

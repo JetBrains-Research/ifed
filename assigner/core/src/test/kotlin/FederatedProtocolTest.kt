@@ -37,11 +37,10 @@ class FederatedProtocolTest {
     assertEquals("", response.sessionId)
   }
 
-  fun mockEnv(iteration: FederatedIteration, sessionId: String = "s", iterationId: String = "i") {
+  fun mockEnv(task: AgentTask, iterationId: String = "i") {
     WorkflowClient::class.apply {
       mockkStatic(this)
       every { WorkflowClient.start(any()) } returns WorkflowExecution.newBuilder()
-        .setWorkflowId(sessionId)
         .build()
     }
 
@@ -59,7 +58,7 @@ class FederatedProtocolTest {
           iterationId
         )
       } returns mockk<FederatedIterationWorkflow>().apply {
-        every { describe() } returns iteration
+        every { agentTask(any()) } returns task
       }
       every {
         newWorkflowStub(AgentSessionWorkflow::class.java, any<WorkflowOptions>())
@@ -72,26 +71,23 @@ class FederatedProtocolTest {
   @Test
   fun testEligibilityRequestPassesParametersCorrectly() = runTest {
     mockEnv(
-      FederatedIteration(
+      AgentTask().copy(
         taskId = "task-1",
         iterationNumber = 3,
-        population = Population(
+        population = Population().copy(
           name = "test/population",
           version = VersionRange(Version.parse("1.0.0"), Version.parse("2.0.0"))
         ),
-        computation = Computation(
-          policy = ComputationPolicy(
-            dataAvailability = DataAvailabilityPolicy(
-              datasetUri = "/some/dataset",
-              minCount = 100
-            ),
-            assignSeparation = AssignSeparationPolicy(
-              iterationDelta = 1000
-            )
+        policy = ComputationPolicy(
+          dataAvailability = DataAvailabilityPolicy(
+            datasetUri = "/some/dataset",
+            minCount = 100
+          ),
+          assignSeparation = AssignSeparationPolicy(
+            iterationDelta = 1000
           )
         )
       ),
-      "session-id-123",
       "test-iteration-id",
     )
 
@@ -113,7 +109,6 @@ class FederatedProtocolTest {
 
     response.apply {
       assertEquals("http://test-gateway:8080", taskAssignmentForwardingInfo.targetUriPrefix)
-      assertEquals("session-id-123", sessionId)
       assertEquals(5, retryWindowIfAccepted.delayMin.seconds)
       assertEquals(6, retryWindowIfAccepted.delayMax.seconds)
       eligibilityEvalTask.apply {
@@ -154,11 +149,7 @@ class FederatedProtocolTest {
   @Test
   fun testRequestEligibleTasksFiltersOutIterationsWithVersionMismatch() = runTest {
     mockEnv(
-      FederatedIteration(
-        population = Population(
-          version = VersionRange.of("3.0.0", "3.5.0")
-        )
-      )
+      AgentTask().copy(population = Population().copy(version = VersionRange.of("3.0.0", "3.5.0")))
     )
 
     val protocol = FederatedProtocol(FederatedProtocolContext(), workflowClient)
@@ -175,11 +166,7 @@ class FederatedProtocolTest {
   @Test
   fun testRequestEligibleTasksFiltersInIterationsWithVersionMatch() = runTest {
     mockEnv(
-      FederatedIteration(
-        population = Population(
-          version = VersionRange.of("3.0.0", "3.5.0")
-        )
-      )
+      AgentTask().copy(population = Population().copy(version = VersionRange.of("3.0.0", "3.5.0")))
     )
 
     val protocol = FederatedProtocol(FederatedProtocolContext(), workflowClient)
@@ -199,23 +186,19 @@ class FederatedProtocolTest {
       every { assign(any()) } returns Unit
       every { getTasks(any()) } returns AgentTasks(
         tasks = listOf(
-          AgentTask(
+          AgentTask().copy(
             taskId = "t1",
             iterationId = "it1",
-            computation = Computation(
-              agentPlan = ArtifactReference(inplaceContent = "plan"),
-              sourceCheckpoint = ArtifactReference(inplaceContent = "cp1"),
-            ),
-            storage = ArtifactStorageSpec.InPlace,
+            plan = ArtifactReference.inplaceText("plan"),
+            sourceCheckpoint = ArtifactReference.inplaceText("cp1"),
+            storage = ArtifactStorageSpec.InPath,
           ),
-          AgentTask(
+          AgentTask().copy(
             taskId = "t2",
             iterationId = "it2",
-            computation = Computation(
-              agentPlan = ArtifactReference(path = "plan"),
-              sourceCheckpoint = ArtifactReference(path = "cp2"),
-            ),
-            storage = ArtifactStorageSpec.Gcs("test-bucket"),
+            plan = ArtifactReference.inplaceText("plan"),
+            sourceCheckpoint = ArtifactReference.inplaceText("cp2"),
+            storage = ArtifactStorageSpec.Gcs().copy(bucketName = "test-bucket"),
           )
         )
       )
@@ -262,14 +245,11 @@ class FederatedProtocolTest {
     val sessionWorkflow = mockk<AgentSessionWorkflow>().apply {
       every { getTasks(any()) } returns AgentTasks(
         tasks = listOf(
-          AgentTask(
+          AgentTask().copy(
             taskId = "task-1",
             iterationId = "iter-1",
-            computation = Computation(
-              targetCheckpoint = "checkpoints/result.ckpt",
-              workDir = "work"
-            ),
-            storage = ArtifactStorageSpec.Gcs("test-bucket"),
+            targetCheckpoint = "iter-1/task-1.ckpt",
+            storage = ArtifactStorageSpec.Gcs().copy(bucketName = "test-bucket"),
           )
         )
       )
@@ -293,7 +273,7 @@ class FederatedProtocolTest {
 
     response.apply {
       assertEquals("http://test-gateway:8080", aggregationProtocolForwardingInfo.targetUriPrefix)
-      assertEquals("work/session-123/checkpoint", resource.resourceName)
+      assertEquals("iter-1/task-1.ckpt", resource.resourceName)
       assertEquals(
         "http://test-gateway:8080",
         resource.dataUploadForwardingInfo.targetUriPrefix
@@ -331,17 +311,17 @@ class FederatedProtocolTest {
     val sessionWorkflow = mockk<AgentSessionWorkflow>().apply {
       every { getTasks(any()) } returns AgentTasks(
         tasks = listOf(
-          AgentTask(
+          AgentTask().copy(
             taskId = "task-1",
             iterationId = "iter-1",
-            computation = Computation(targetCheckpoint = "cp1"),
-            storage = ArtifactStorageSpec.Gcs("bucket1"),
+            targetCheckpoint = "cp1",
+            storage = ArtifactStorageSpec.Gcs().copy(bucketName = "bucket1"),
           ),
-          AgentTask(
+          AgentTask().copy(
             taskId = "task-1",
             iterationId = "iter-2",
-            computation = Computation(targetCheckpoint = "cp2"),
-            storage = ArtifactStorageSpec.Gcs("bucket2"),
+            targetCheckpoint = "cp2",
+            storage = ArtifactStorageSpec.Gcs().copy(bucketName = "bucket2"),
           )
         )
       )
@@ -384,7 +364,7 @@ class FederatedProtocolTest {
     })
 
     verify(exactly = 1) {
-      sessionWorkflow.submit(TaskSubmission(taskId = "task-1"))
+      sessionWorkflow.submit(TaskSubmission().copy(taskId = "task-1"))
     }
   }
 }

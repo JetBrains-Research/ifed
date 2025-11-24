@@ -88,6 +88,9 @@ OR simply run `DriverTest`
    id("buildsrc.convention.kotlin-jvm")
    ```
 
+#### Temporal API
+1. Data classes for Temporal API MUST have a default constructor that fills all the fields with default values, but the fields themselves aren't allowed to have default values.
+
 #### Docker
 
 1. Dockerfiles are placed inside the project folder of the corresponding service.
@@ -118,7 +121,7 @@ Encodes/decodes TFF-formatted plans to/from JSON.
 **[Checkpoint Tool](https://github.com/JetBrains-Research/tensorflow-federated/blob/main/engine/cc/tools/checkpoint_tool.cc)** –
 Encodes/decodes TFF-formatted checkpoints to/from JSON.
 
-**[Aggregation Tool](https://github.com/JetBrains-Research/tensorflow-federated/blob/main/engine/java/src/tool/org/jetbrains/tff/engine/AggregationTool.java)** – Performs aggregation of TFF checkpoints by TFF plan.
+**[JNI Tool](https://github.com/JetBrains-Research/tensorflow-federated/blob/main/engine/java/src/tool/org/jetbrains/tff/engine/JniTool.java)** – Performs prepare/aggregation/finalize of TFF checkpoints by TFF plan.
 
 ### Agent Tools
 **Agent Hive**
@@ -146,7 +149,7 @@ For command-line:
 - In Assigner API: auth/client token as JWT
 - Agent auth with JWT + JB tokens (see legacy impl)
 - Support local file and inplace for agent
-- Workaround hardcoded infix in target checkpoint path
+- Workaround hardcoded infix in the target checkpoint path
 - Handle cancels for tasks and assignments with proper cleanup
 - Run-as-new for Iterations to allow bigger populations
 - Replace mockito with mockk
@@ -156,4 +159,8 @@ For command-line:
 - Make DDoS protection: malicious agent starts AgentSessionWorkflow infinite times
 - Encrypted encode for ArtifactStorageSpec while giving it to the client
 - Create heartbeat callback for execution engine aggregate fun
-- Test the case, when client receives non-zero checkpoint (current tests don't do it)
+- Test the case, when a client receives a non-zero checkpoint (current tests don't do it)
+- Use GraalVM for all the service images
+- [Replace JNI with WASM](https://jetbrains.team/blog/Using_Native_Libraries%2A_in_Java_Without_JNI%3A_The_GraalWasm_Approach)
+- Calculate checksum of uploaded artifacts on the agent side and pass via a message
+- Pass checkpoints to aggregate function as file paths, not as bytes

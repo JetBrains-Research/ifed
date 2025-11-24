@@ -12,13 +12,17 @@ interface ArtifactStorage {
   suspend fun write(path: String, content: ByteString): ArtifactReference
 
   fun readAccess(ref: ArtifactReference): ArtifactReadAccess
-  fun writeAccess(ref: ArtifactReference): ArtifactWriteAccess
+  fun writeAccess(path: String): ArtifactWriteAccess
+
+  fun absolute(base: String, relative: ArtifactReference): ArtifactReference
+  fun relative(base: String, ref: ArtifactReference): ArtifactReference
 
   suspend fun read(groupRef: ArtifactGroupReference): ReceiveChannel<ArtifactItem> {
     val ch = Channel<ArtifactItem>(Channel.BUFFERED)
     groupRef.refs.forEach { ref ->
-      val content = read(ref)
-      ch.send(ArtifactItem(ref, content))
+      val absRef = absolute(groupRef.dir, ref)
+      val content = read(absRef)
+      ch.send(ArtifactItem(absRef, content))
     }
 
     ch.close()
@@ -29,7 +33,8 @@ interface ArtifactStorage {
     dir = groupRef.dir,
     refs = buildList {
       items.consumeEach { item ->
-        add(write(item.ref.path, item.content))
+        val absRef = absolute(groupRef.dir, item.ref)
+        add(relative(groupRef.dir, write(absRef.path, item.content)))
       }
     }
   )

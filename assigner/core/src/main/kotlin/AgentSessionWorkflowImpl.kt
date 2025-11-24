@@ -5,6 +5,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.assigner.api.*
 import org.jetbrains.ifed.common.temporal.nonRetryable
 import org.jetbrains.ifed.driver.api.AgentSubmission
+import org.jetbrains.ifed.driver.api.AgentTask
 import org.jetbrains.ifed.driver.api.FederatedIterationWorkflow
 
 class AgentSessionWorkflowImpl : AgentSessionWorkflow {

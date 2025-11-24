@@ -2,7 +2,6 @@ package org.jetbrains.ifed.assigner.core
 
 import com.google.protobuf.duration
 import com.google.protobuf.kotlin.toByteString
-import io.temporal.api.common.v1.WorkflowExecution
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowOptions
 import kotlinx.coroutines.Dispatchers
@@ -18,13 +17,14 @@ import org.jetbrains.ifed.assigner.api.proto.PopulationEligibilitySpec.TaskInfo.
 import org.jetbrains.ifed.assigner.api.proto.PopulationEligibilitySpecKt.taskInfo
 import org.jetbrains.ifed.assigner.api.proto.ResourceKt.inlineResource
 import org.jetbrains.ifed.assigner.api.proto.TaskAssignmentKt.aggregationInfo
+import org.jetbrains.ifed.driver.api.AgentTask
 import org.jetbrains.ifed.driver.api.Constants.Companion.SA_ASSIGNABLE
 import org.jetbrains.ifed.driver.api.Constants.Companion.SA_POPULATION
-import org.jetbrains.ifed.driver.api.FederatedIteration
 import org.jetbrains.ifed.driver.api.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.Version
 import org.slf4j.LoggerFactory.getLogger
 import java.time.Duration
+import java.util.*
 import kotlin.io.encoding.Base64
 
 data class FederatedProtocolContext(
@@ -58,16 +58,17 @@ class FederatedProtocol(
 
     val query = makeQuery(populations)
     val agentVersion = Version.parse(request.clientVersion.versionCode)
-    val iterations = searchActiveIterations(query, agentVersion, request.populationName)
-    if (iterations.isEmpty()) {
+    val agentId = UUID.randomUUID().toString()
+    val agentTasks = searchActiveIterations(query, agentVersion, request.populationName, agentId)
+    if (agentTasks.isEmpty()) {
       log.debug("Rejection: no tasks found for {}", request.populationName)
       return reject(RejectionReason.Enum.NO_TASK_AVAILABLE)
     }
 
     // todo: protect from DDoS
-    val session = startAgentSessionWorkflow(iterations)
+    startAgentSessionWorkflow(agentId, agentTasks)
     return eligibilityEvalTaskResponse {
-      sessionId = session.workflowId
+      sessionId = agentId
       retryWindowIfAccepted = retryWindow {
         delayMin = duration { seconds = ctx.acceptTimeout.seconds }
         delayMax = duration { seconds = ctx.acceptTimeout.withJitter().seconds }
@@ -78,7 +79,7 @@ class FederatedProtocol(
       eligibilityEvalTask = eligibilityEvalTask {
         populationEligibilitySpec = resource {
           inlineResource = inlineResource {
-            data = makeEligibilitySpec(iterations).toByteString()
+            data = makeEligibilitySpec(agentTasks).toByteString()
           }
         }
       }
@@ -100,8 +101,8 @@ class FederatedProtocol(
       sessionTasks.tasks.forEach { task ->
         val storage = createArtifactStorage(task.storage, ctx.storageMirrorAgent)
         log.debug(
-          "Providing to agent plan: '${task.computation.agentPlan.path}' and checkpoint: " +
-            "'${task.computation.sourceCheckpoint.path}'"
+          "Providing to agent plan: '${task.plan.path}' and checkpoint: " +
+            "'${task.sourceCheckpoint.path}'"
         )
         taskAssignments.add(
           taskAssignment {
@@ -113,8 +114,8 @@ class FederatedProtocol(
             // todo: generate short-lived JWT token for current session + task + iteration
             authorizationToken = task.taskId
             taskName = task.taskId
-            plan = toSource(task.computation.agentPlan, storage)
-            initCheckpoint = toSource(task.computation.sourceCheckpoint, storage)
+            plan = toSource(task.plan, storage)
+            initCheckpoint = toSource(task.sourceCheckpoint, storage)
           }
         )
       }
@@ -132,11 +133,10 @@ class FederatedProtocol(
       }
     }
 
-    val localCheckpointRef = ArtifactReference("${task.computation.workDir}/${sessionId}/checkpoint")
     return startAggregationDataUploadResponse {
       aggregationProtocolForwardingInfo = forwardingInfo { targetUriPrefix = ctx.agentCallbackEndpoint }
       // todo: generate signed url
-      resource = toTarget(localCheckpointRef, task.storage)
+      resource = toTarget(task.targetCheckpoint, task.storage)
       // todo: generate short-lived JWT token for current taskId
       clientToken = taskId
     }
@@ -147,7 +147,8 @@ class FederatedProtocol(
     // todo: make clientToken as JWT, here: validate & extract taskId from it
     val taskId = request.clientToken
     val session = client.newWorkflowStub(AgentSessionWorkflow::class.java, sessionId)
-    val checkpointRef = ArtifactReference(request.resourceName)
+    // todo: support checksum calculation on agent side
+    val checkpointRef = ArtifactReference(request.resourceName, "")
     session.submit(TaskSubmission(taskId = taskId, targetCheckpoint = checkpointRef))
   }
 
@@ -178,22 +179,18 @@ class FederatedProtocol(
 
   private fun Duration.withJitter() = Duration.ofSeconds((seconds * (1 + TIMEOUT_JITTER)).toLong())
 
-  private fun startAgentSessionWorkflow(iterations: List<Pair<String, FederatedIteration>>): WorkflowExecution {
+  private fun startAgentSessionWorkflow(agentId: String, tasks: List<AgentTask>) {
     val context = AgentSessionContext(
-      eligibleTasks = iterations.map { (iterId, iter) ->
-        AgentTask(
-          taskId = iter.taskId,
-          iterationId = iterId,
-          computation = iter.computation,
-          storage = iter.storage
-        )
-      },
+      eligibleTasks = tasks,
       startToAssignTimeout = ctx.startToAssignTimeout,
       assignToSubmitTimeout = ctx.assignToSubmitTimeout,
     )
 
-    return WorkflowClient.start {
-      val options = WorkflowOptions.newBuilder().setTaskQueue(ASSIGNMENT_TASK_QUEUE).build()
+    WorkflowClient.start {
+      val options = WorkflowOptions.newBuilder()
+        .setTaskQueue(ASSIGNMENT_TASK_QUEUE)
+        .setWorkflowId(agentId)
+        .build()
       client.newWorkflowStub(AgentSessionWorkflow::class.java, options).execute(context)
     }
   }
@@ -214,7 +211,10 @@ class FederatedProtocol(
   }
 
   private suspend fun searchActiveIterations(
-    query: String, version: Version, population: String
+    query: String,
+    version: Version,
+    population: String,
+    agentId: String
   ) = withContext(Dispatchers.IO) {
     log.debug("Searching for eligible tasks: ${query.replace("\n", " ")}")
     val iterations = client.listExecutions(query).map {
@@ -222,15 +222,16 @@ class FederatedProtocol(
         FederatedIterationWorkflow::class.java,
         it.execution.workflowId
       )
-      Pair(it.execution.workflowId, iteration.describe())
-    }.filter { (iterationId, task) ->
-      val taskVersion = task.population.version
+
+      iteration.agentTask(agentId)
+    }.filter { agentTask ->
+      val taskVersion = agentTask.population.version
       val matched = version in taskVersion.min..taskVersion.max
       log.debug(
-        "Iteration {} (task {}/[{}])matched ({}) to agent from '{}' by version: {} <=> {}",
-        iterationId,
-        task.taskId,
-        task.iterationNumber,
+        "Iteration {} (task {}/[{}]) matched ({}) to agent from '{}' by version: {} <=> {}",
+        agentTask.iterationId,
+        agentTask.taskId,
+        agentTask.iterationNumber,
         matched,
         population,
         version,
@@ -244,20 +245,20 @@ class FederatedProtocol(
     return@withContext iterations
   }
 
-  private fun makeEligibilitySpec(iterations: List<Pair<String, FederatedIteration>>) = populationEligibilitySpec {
-    iterations.forEachIndexed { index, (_, iteration) ->
+  private fun makeEligibilitySpec(agentTasks: List<AgentTask>) = populationEligibilitySpec {
+    agentTasks.forEachIndexed { index, task ->
       val policyStartIndex = eligibilityPolicies.size
-      iteration.computation.policy.assignSeparation?.let { policy ->
+      task.policy.assignSeparation?.let { policy ->
         eligibilityPolicies.add(eligibilityPolicyEvalSpec {
           name = "MinimumSeparationPolicy-${index}"
           minSepPolicy = minimumSeparationPolicy {
-            currentIndex = iteration.iterationNumber
+            currentIndex = task.iterationNumber
             minimumSeparation = policy.iterationDelta
           }
         })
       }
 
-      iteration.computation.policy.dataAvailability?.let { policy ->
+      task.policy.dataAvailability?.let { policy ->
         eligibilityPolicies.add(eligibilityPolicyEvalSpec {
           name = "DataAvailabilityPolicy-${index}"
           dataAvailabilityPolicy = dataAvailabilityPolicy {
@@ -271,7 +272,7 @@ class FederatedProtocol(
 
       val policyEndIndex = eligibilityPolicies.size
       taskInfo.add(taskInfo {
-        taskName = iteration.taskId
+        taskName = task.taskId
         taskAssignmentMode = TaskAssignmentMode.TASK_ASSIGNMENT_MODE_MULTIPLE
         eligibilityPolicyIndices.addAll(policyStartIndex until policyEndIndex)
       })
@@ -289,11 +290,11 @@ class FederatedProtocol(
     }
   }
 
-  private fun toTarget(ref: ArtifactReference, storageSpec: ArtifactStorageSpec) = byteStreamResource {
+  private fun toTarget(path: String, storageSpec: ArtifactStorageSpec) = byteStreamResource {
     // @note prefix "/upload/v1/media/" is always applied to the target result by the client
     // <targetUriPrefix>/upload/v1/media/<resourceName>
     val storage = createArtifactStorage(storageSpec, ctx.storageMirror)
-    val access = storage.writeAccess(ref)
+    val access = storage.writeAccess(path)
     dataUploadForwardingInfo = forwardingInfo {
       // todo: support gcs direct access
       targetUriPrefix = ctx.agentCallbackEndpoint

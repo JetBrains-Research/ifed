@@ -6,7 +6,7 @@ RUN --mount=type=cache,target=/root/.gradle/caches,id=gradle-caches-executor \
     --mount=type=cache,target=/workspace/.gradle,id=gradle-caches-executor \
     gradle :executor:server:shadowJar --no-daemon
 
-FROM eclipse-temurin:17-jre-noble AS runtime
+FROM eclipse-temurin:21-jre-noble AS runtime
 ENV PORT=8000
 EXPOSE 8000
 RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/*

@@ -2,10 +2,29 @@ package org.jetbrains.ifed.engine.api
 
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.io.bytestring.ByteString
+import java.nio.file.Path
+
+data class PrepareEngineContext(
+  val plan: ByteString,
+  val serverCheckpointPath: Path,
+  val outputAgentCheckpointPath: Path,
+  val outputIntermediateCheckpointPath: Path,
+)
+
+data class FinalizeEngineContext(
+  val plan: ByteString,
+  val aggregatedCheckpointPath: Path,
+  val intermediateCheckpointPath: Path,
+  val outputServerCheckpointPath: Path,
+)
 
 interface ExecutionEngine {
+  suspend fun prepare(ctx: PrepareEngineContext)
+
+  // todo: pass checkpoints as a file paths, not memory
   suspend fun aggregate(plan: ByteString, checkpoints: ReceiveChannel<ByteString>): ByteString
+  suspend fun finalize(ctx: FinalizeEngineContext)
 
   // todo: remove this method, get client phase on sdk side, do not depend on iterationNumber
-  suspend fun createClientPlan(plan: ByteString, iterationNumber: Long?): ByteString
+  suspend fun createAgentPlan(plan: ByteString, iterationNumber: Long?): ByteString
 }

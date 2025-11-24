@@ -21,7 +21,7 @@ class FileStorageTest {
       Files.createDirectories(rootDir.resolve("some-path"))
       val tmpFile = tmpDir.resolve("some-path/test.txt")
       tmpFile.writeText("file content")
-      val content = store.read(ArtifactReference("some-path/test.txt"))
+      val content = store.read(ArtifactReference("some-path/test.txt", ""))
       assertEquals("file content", content.decodeToString())
     } finally {
       tmpDir.toFile().deleteRecursively()

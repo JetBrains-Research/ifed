@@ -57,7 +57,7 @@ class Start : BaseCommand("start", "Start federated compute task") {
       val initPath = storage.write("$prefix/source/init.ckpt", checkpoint)
       (log.info("Checkpoint written to ${storage.readAccess(initPath).target}"))
       // todo: support plan upload after extracting iteration number from it
-      val agentPlanPath = ArtifactReference("$prefix/source/client_plan.pb")
+      val agentPlanPath = ArtifactReference("$prefix/source/client_plan.pb", "")
       val targetPath = "$prefix/result.ckpt"
       val task = parseTask(serverPlanPath, agentPlanPath, initPath, targetPath, storageSpec)
 

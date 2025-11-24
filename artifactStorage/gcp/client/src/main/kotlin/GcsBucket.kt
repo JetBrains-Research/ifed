@@ -12,6 +12,8 @@ import org.slf4j.LoggerFactory
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.nio.file.Path
+import kotlin.io.path.div
 
 class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : ArtifactStorage {
   companion object {
@@ -46,13 +48,13 @@ class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : Artifac
     val blobId = BlobId.of(storageSpec.bucketName, blobName)
     val blobInfo = BlobInfo.newBuilder(blobId).build()
     storage.create(blobInfo, content.toByteArray())
-    return ArtifactReference(path = path)
+    return ArtifactReference(path = path, checksum = "")
   }
 
   override fun readAccess(ref: ArtifactReference): ArtifactReadAccess {
     // todo: support signed URLs
     val host = storageSpec.endpoint
-    val path = getPath(ref)
+    val path = resolveAbsolute(ref.path)
     val objectPath = URLEncoder.encode(path, StandardCharsets.UTF_8)
     return ArtifactReadAccess(
       type = ArtifactReadAccessType.URL,
@@ -60,16 +62,23 @@ class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : Artifac
     )
   }
 
-  override fun writeAccess(ref: ArtifactReference): ArtifactWriteAccess {
+  override fun writeAccess(path: String): ArtifactWriteAccess {
     val host = storageSpec.endpoint
     return ArtifactWriteAccess(
       prefix = URI("$host/upload/storage/v1/b/${storageSpec.bucketName}/o").toString(),
-      resource = getPath(ref)
+      resource = resolveAbsolute(path)
     )
   }
 
-  private fun getPath(ref: ArtifactReference): String {
+  override fun absolute(base: String, relative: ArtifactReference) = relative.copy(
+    path = (Path.of(base) / relative.path).toString()
+  )
+
+  override fun relative(base: String, ref: ArtifactReference) =
+    ref.copy(path = ref.path.removePrefix(base).removePrefix("/"))
+
+  private fun resolveAbsolute(path: String): String {
     val prefix = storageSpec.prefix
-    return if (prefix.isEmpty()) ref.path else "$prefix/${ref.path}"
+    return if (prefix.isEmpty()) path else "$prefix/$path"
   }
 }
