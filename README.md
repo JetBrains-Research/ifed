@@ -183,3 +183,4 @@ For command-line:
 - [Replace JNI with WASM](https://jetbrains.team/blog/Using_Native_Libraries%2A_in_Java_Without_JNI%3A_The_GraalWasm_Approach)
 - Calculate checksum of uploaded artifacts on the agent side and pass via a message
 - Pass checkpoints to aggregate function as file paths, not as bytes
+- Implement abort handling for agent session: clean the agent state on it, send explicit unsubscribe signal to iteration workflow.
