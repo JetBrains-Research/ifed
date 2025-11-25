@@ -61,6 +61,7 @@ A platform for federated computations.
 **Build all services (without tests):**
 ```bash
 ./gradlew build -x test
+```
 
 ### Conventions
 
