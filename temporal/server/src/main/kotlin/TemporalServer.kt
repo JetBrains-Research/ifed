@@ -19,11 +19,16 @@ import java.time.Duration
 class TemporalServer(rootDir: Path) : Startable {
   companion object {
     val log: Logger = LoggerFactory.getLogger(TemporalServer::class.java)
+    private val imageLock = Any()
   }
 
   val network: Network = Network.newNetwork()
   val endpoint by lazy { "${container.host}:${container.firstMappedPort}" }
-  val database = createTemporalDatabase(rootDir, network)
+  val database by lazy {
+    synchronized(imageLock) {
+      createTemporalDatabase(rootDir, network)
+    }
+  }
 
   private val serviceStubs: WorkflowServiceStubs by lazy {
     val options = WorkflowServiceStubsOptions.newBuilder()
@@ -59,18 +64,22 @@ class TemporalServer(rootDir: Path) : Startable {
   private val image = ImageFromDockerfile("ifed-temporal-server:local", false)
     .withDockerfile(rootDir.resolve("temporal/server/Dockerfile"))
 
-  private val container = GenericContainer(image)
-    .waitingFor(Wait.forLogMessage(".*Ready to serve!.*", 1))
-    .withStartupTimeout(Duration.ofMinutes(3))
-    .withEnv(readEnvFile(rootDir.resolve("temporal/server/config.docker.env")))
-    .dependsOn(database)
-    .withExposedPorts(8000, 8001)
-    .withNetwork(network)
-    .withNetworkAliases("temporal-server")
-    .withLogConsumer {
-      val line = it.utf8String.trimEnd()
-      if (line.isNotEmpty()) {
-        log.info("[DOCKER] $line")
-      }
+  private val container by lazy {
+    synchronized(imageLock) {
+      GenericContainer(image)
+        .waitingFor(Wait.forLogMessage(".*Ready to serve!.*", 1))
+        .withStartupTimeout(Duration.ofMinutes(3))
+        .withEnv(readEnvFile(rootDir.resolve("temporal/server/config.docker.env")))
+        .dependsOn(database)
+        .withExposedPorts(8000, 8001)
+        .withNetwork(network)
+        .withNetworkAliases("temporal-server")
+        .withLogConsumer {
+          val line = it.utf8String.trimEnd()
+          if (line.isNotEmpty()) {
+            log.info("[DOCKER] $line")
+          }
+        }
     }
+  }
 }

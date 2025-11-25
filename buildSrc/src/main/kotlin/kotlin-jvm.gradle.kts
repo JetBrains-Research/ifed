@@ -46,6 +46,7 @@ tasks.withType<Jar>().configureEach {
 }
 
 tasks.withType<Test>().configureEach {
+  systemProperty("testcontainers.reuse.enable", "true")
   useJUnitPlatform()
   testLogging {
     events(
