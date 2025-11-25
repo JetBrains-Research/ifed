@@ -3,7 +3,6 @@ package org.jetbrains.ifed.driver.core
 import io.temporal.activity.ActivityOptions
 import io.temporal.common.SearchAttributeUpdate
 import io.temporal.workflow.Workflow
-import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.driver.api.*
@@ -138,9 +137,9 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         taskId = iteration.taskId,
         iterationNumber = iteration.iterationNumber,
         plan = iteration.computation.serverPlan,
-        sourceCheckpoints = ArtifactGroupReference(
-          dir = iteration.computation.workDir,
-          refs = submissions.map { storage.relative(iteration.computation.workDir, it.value.checkpoint) }
+        sourceCheckpoints = storage.group(
+          prefix = iteration.computation.workDir,
+          refs = submissions.map { it.value.checkpoint }
         ),
         targetCheckpoint = iteration.computation.targetCheckpoint,
         engine = iteration.computation.engine,

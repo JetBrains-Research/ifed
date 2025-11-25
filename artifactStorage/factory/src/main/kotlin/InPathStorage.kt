@@ -20,8 +20,8 @@ internal class InPathStorge : ArtifactStorage {
   override fun writeAccess(path: String): ArtifactWriteAccess {
     throw UnsupportedOperationException("Inplace storage does not support access tokens")
   }
+  
+  override fun ungroup(groupRef: ArtifactGroupReference) = groupRef.refs.map { it.copy(path = it.path) }.toList()
 
-  override fun absolute(base: String, relative: ArtifactReference) = relative
-
-  override fun relative(base: String, ref: ArtifactReference) = ref
+  override fun group(prefix: String, refs: List<ArtifactReference>) = ArtifactGroupReference(dir = "", refs = refs)
 }
