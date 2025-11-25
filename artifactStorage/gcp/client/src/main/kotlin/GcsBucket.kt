@@ -70,12 +70,14 @@ class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : Artifac
     )
   }
 
-  override fun absolute(base: String, relative: ArtifactReference) = relative.copy(
-    path = (Path.of(base) / relative.path).toString()
+  override fun group(prefix: String, refs: List<ArtifactReference>) = ArtifactGroupReference(
+    dir = prefix,
+    refs = refs.map { it.copy(path = it.path.removePrefix(prefix).removePrefix("/")) }
   )
 
-  override fun relative(base: String, ref: ArtifactReference) =
-    ref.copy(path = ref.path.removePrefix(base).removePrefix("/"))
+  override fun ungroup(groupRef: ArtifactGroupReference) = groupRef.refs.map {
+    it.copy(path = (Path.of(groupRef.dir) / it.path).toString())
+  }.toList()
 
   private fun resolveAbsolute(path: String): String {
     val prefix = storageSpec.prefix
