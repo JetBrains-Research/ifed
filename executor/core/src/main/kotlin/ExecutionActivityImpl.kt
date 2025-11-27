@@ -17,12 +17,12 @@ import org.slf4j.LoggerFactory
 import java.io.File
 import java.nio.file.Path
 
-class ExecutionActivityImpl(private val ctx: ExecutionEngineContext) : ExecutionActivity {
+class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionActivity {
   companion object {
     val log: Logger = LoggerFactory.getLogger(ExecutionActivityImpl::class.java)
   }
 
-  private val engines = ExecutionEngineFactory(ctx)
+  private val engines = ServerEngineFactory(ctx)
 
   override fun prepare(args: PreparationArgs): PreparationResult = runBlocking(Dispatchers.IO) {
     log.debug("Executing prepare phase with args: {}", args)

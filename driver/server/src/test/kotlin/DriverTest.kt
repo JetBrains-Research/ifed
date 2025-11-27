@@ -20,7 +20,7 @@ import org.jetbrains.ifed.driver.api.isFinished
 import org.jetbrains.ifed.driver.client.DriverClient
 import org.jetbrains.ifed.driver.service.DriverContext
 import org.jetbrains.ifed.driver.service.DriverService
-import org.jetbrains.ifed.executor.core.ExecutionEngineContext
+import org.jetbrains.ifed.executor.core.ServerEngineContext
 import org.jetbrains.ifed.executor.service.ExecutorContext
 import org.jetbrains.ifed.executor.service.ExecutorService
 import org.jetbrains.ifed.temporal.server.TemporalServer
@@ -66,7 +66,7 @@ class DriverTest {
   fun setUp() {
     storage = gcs.storage()
     driver = DriverService(DriverContext(temporalEndpoint = temporal.endpoint)).also { it.start() }
-    executor = ExecutorService(ExecutorContext(temporal.endpoint, ExecutionEngineContext(tempDir))).also { it.start() }
+    executor = ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tempDir))).also { it.start() }
     assigner = AssignerService(
       AssignerContext(
         port = 55505, // @note we have to set an explicit port here to resolve a hen-egg problem with agent callbacks

@@ -8,7 +8,7 @@ import org.jetbrains.ifed.executor.api.AggregationArgs
 import org.jetbrains.ifed.executor.api.FinalizationArgs
 import org.jetbrains.ifed.executor.api.PreparationArgs
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
-import org.jetbrains.ifed.executor.core.ExecutionEngineContext
+import org.jetbrains.ifed.executor.core.ServerEngineContext
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -18,7 +18,7 @@ class ExecutionActivityTest {
   @TempDir
   lateinit var tmpDir: Path
 
-  fun context() = ExecutionEngineContext(tmpDir)
+  fun context() = ServerEngineContext(tmpDir)
 
   @Test
   fun testAggregate() = runTest {

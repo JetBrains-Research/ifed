@@ -8,9 +8,9 @@ import kotlinx.io.bytestring.encodeToByteString
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.jetbrains.ifed.common.std.map
-import org.jetbrains.ifed.engine.api.ExecutionEngine
 import org.jetbrains.ifed.engine.api.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
+import org.jetbrains.ifed.engine.api.ServerEngine
 
 @Serializable
 private data class Plan(
@@ -20,7 +20,7 @@ private data class Plan(
   val finalize: String = "",
 )
 
-class JsonExecutionEngine : ExecutionEngine {
+class JsonServerEngine : ServerEngine {
   override suspend fun prepare(ctx: PrepareEngineContext) {
     val op = Json.decodeFromString<Plan>(ctx.plan.decodeToString()).prepare
     val num = ctx.serverCheckpointPath.toFile().readText().toInt()

@@ -5,16 +5,16 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.chunked
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.io.bytestring.ByteString
-import org.jetbrains.ifed.engine.api.ExecutionEngine
 import org.jetbrains.ifed.engine.api.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
+import org.jetbrains.ifed.engine.api.ServerEngine
 import org.jetbrains.tff.engine.PlanParser
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
-class TffExecutionEngine(private val batchSize: Int) : ExecutionEngine {
+class TffServerEngine(private val batchSize: Int) : ServerEngine {
   companion object {
-    val log: Logger = LoggerFactory.getLogger(TffExecutionEngine::class.java)
+    val log: Logger = LoggerFactory.getLogger(TffServerEngine::class.java)
   }
 
   override suspend fun prepare(ctx: PrepareEngineContext) {
@@ -22,6 +22,13 @@ class TffExecutionEngine(private val batchSize: Int) : ExecutionEngine {
       "Starting prepare phase for TFF execution engine: {}",
       ctx.copy(plan = ByteString("<folder>".toByteArray()))
     )
+
+    /*
+    withContext (Dispatcher.Isolator) {
+
+    }
+     */
+
     val parser = PlanParser(ctx.plan.toByteArray())
     val session = parser.createPrepareSession()
     session.run(

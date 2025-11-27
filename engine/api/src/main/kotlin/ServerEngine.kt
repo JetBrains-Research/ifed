@@ -18,7 +18,7 @@ data class FinalizeEngineContext(
   val outputServerCheckpointPath: Path,
 )
 
-interface ExecutionEngine {
+interface ServerEngine {
   suspend fun prepare(ctx: PrepareEngineContext)
 
   // todo: pass checkpoints as a file paths, not memory

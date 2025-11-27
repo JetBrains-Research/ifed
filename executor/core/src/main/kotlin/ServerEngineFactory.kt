@@ -1,19 +1,19 @@
 package org.jetbrains.ifed.executor.core
 
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
-import org.jetbrains.ifed.engine.json.JsonExecutionEngine
-import org.jetbrains.ifed.executor.engine.tff.TffExecutionEngine
+import org.jetbrains.ifed.engine.json.JsonServerEngine
+import org.jetbrains.ifed.executor.engine.tff.TffServerEngine
 import java.nio.file.Path
 
-data class ExecutionEngineContext(
+data class ServerEngineContext(
   val tmpDir: Path,
   val artifactStorageMirror: String? = null,
   val batchSize: Int = 1,
 )
 
-class ExecutionEngineFactory(ctx: ExecutionEngineContext) {
-  private val jsonEngine = JsonExecutionEngine()
-  private val tffEngine = TffExecutionEngine(ctx.batchSize)
+class ServerEngineFactory(ctx: ServerEngineContext) {
+  private val jsonEngine = JsonServerEngine()
+  private val tffEngine = TffServerEngine(ctx.batchSize)
 
   fun create(type: ExecutionEngineType) = when (type) {
     ExecutionEngineType.JSON -> jsonEngine

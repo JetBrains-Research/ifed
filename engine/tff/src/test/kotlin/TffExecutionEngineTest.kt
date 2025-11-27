@@ -16,7 +16,7 @@ class TffExecutionEngineTest {
 
   @Test
   fun testBatch1() = runTest {
-    val engine = TffExecutionEngine(1)
+    val engine = TffServerEngine(1)
     val plan = resource("input/plan.bin")
     val checkpoints = Channel<ByteString>(3)
     for (i in 1..3) {
@@ -32,7 +32,7 @@ class TffExecutionEngineTest {
 
   @Test
   fun testBatch2() = runTest {
-    val engine = TffExecutionEngine(2)
+    val engine = TffServerEngine(2)
     val plan = resource("input/plan.bin")
     val checkpoints = Channel<ByteString>(3)
     for (i in 1..3) {
@@ -48,7 +48,7 @@ class TffExecutionEngineTest {
 
   @Test
   fun testClientPhase() = runTest {
-    val engine = TffExecutionEngine(1)
+    val engine = TffServerEngine(1)
     val plan = resource("input/plan.bin")
     val actual = engine.createAgentPlan(plan, 4)
     val expected = resource("expected/clientPhase.bin")

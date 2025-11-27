@@ -30,7 +30,7 @@ import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
-import org.jetbrains.ifed.executor.core.ExecutionEngineContext
+import org.jetbrains.ifed.executor.core.ServerEngineContext
 import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -83,7 +83,7 @@ class AssignerTest {
     workers = WorkerFactory.newInstance(temporal.client)
     val worker = workers.newWorker(EXECUTION_TASK_QUEUE)
     worker.registerWorkflowImplementationTypes(FederatedIterationWorkflowImpl::class.java)
-    worker.registerActivitiesImplementations(ExecutionActivityImpl(ExecutionEngineContext(tempDir)))
+    worker.registerActivitiesImplementations(ExecutionActivityImpl(ServerEngineContext(tempDir)))
     workers.start()
   }
 

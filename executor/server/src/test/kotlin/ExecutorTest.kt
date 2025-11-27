@@ -18,7 +18,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.executor.api.*
-import org.jetbrains.ifed.executor.core.ExecutionEngineContext
+import org.jetbrains.ifed.executor.core.ServerEngineContext
 import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -72,7 +72,7 @@ class ExecutorTest {
 
   @Test
   fun testHealthCheck() = runTest {
-    val ctx = ExecutorContext(temporal.endpoint, ExecutionEngineContext(tmpDir))
+    val ctx = ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir))
     ExecutorService(ctx).use { server ->
       server.start()
       val port = server.port()
@@ -110,7 +110,7 @@ class ExecutorTest {
     )
 
     workers.start()
-    ExecutorService(ExecutorContext(temporal.endpoint, ExecutionEngineContext(tmpDir))).use { server ->
+    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir))).use { server ->
       server.start()
       val result = workflow.aggregate(args)
       assertEquals("6", result.checkpoint.path)
@@ -141,7 +141,7 @@ class ExecutorTest {
     )
 
     workers.start()
-    ExecutorService(ExecutorContext(temporal.endpoint, ExecutionEngineContext(tmpDir))).use { server ->
+    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir))).use { server ->
       server.start()
       val result = workflow.prepare(args)
       assertEquals(result.agentCheckpoint.path, "9")
@@ -173,7 +173,7 @@ class ExecutorTest {
     )
 
     workers.start()
-    ExecutorService(ExecutorContext(temporal.endpoint, ExecutionEngineContext(tmpDir))).use { server ->
+    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir))).use { server ->
       server.start()
       val result = workflow.finalize(args)
       assertEquals(result.checkpoint.path, "16")
