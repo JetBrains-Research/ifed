@@ -29,16 +29,20 @@ A platform for federated computations.
 ## Development
 
 ### Quick Start with IntelliJ IDEA
-
-1. **Build the Tool:**
+0. Install gradle, then run at the repo root:
+   ```bash
+   gradle wrapper
+   ```
+   
+1. Build the Tool:
    ```bash
    ./gradlew :tool:shadowJar
    ```
 
-2. **Run all services in Docker:**
+2. Run all services in Docker:
    - Execute the `AllServices [Docker]` run configuration
 
-3. **Submit a task and wait:**
+3. Submit a task and wait:
    ```bash
    java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar \
      start tool/data/task.json \
@@ -49,10 +53,11 @@ A platform for federated computations.
      --wait
    ```
 
-4. **Check results:**
+4. Check results:
    ```bash
    checkpoint_tool parse /tmp/ifed-res.pb
    ```
+5. See the workflows in UI: open [Temporal UI](http://localhost:50007)
 
 **Alternatively:** Simply run `DriverTest`
 
