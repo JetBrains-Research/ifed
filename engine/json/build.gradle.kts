@@ -1,5 +1,5 @@
 plugins {
-  kotlin("jvm")
+  id("buildsrc.convention.kotlin-jvm")
   alias(libs.plugins.kotlinPluginSerialization)
 }
 

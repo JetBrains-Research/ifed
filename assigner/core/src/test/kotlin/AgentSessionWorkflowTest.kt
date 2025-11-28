@@ -15,9 +15,8 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.RegisterExtension
-import org.mockito.kotlin.argumentCaptor
-import org.mockito.kotlin.times
-import org.mockito.kotlin.verify
+import io.mockk.slot
+import io.mockk.verify
 import java.time.Duration
 import java.util.concurrent.ExecutionException
 
@@ -57,10 +56,10 @@ class AgentSessionWorkflowTest {
       iters.mock
     }
 
-    val submitCaptor = argumentCaptor<AgentSubmission>()
-    verify(iters, times(1)).submitAgent(submitCaptor.capture())
+    val submitCaptor = slot<AgentSubmission>()
+    verify(exactly = 1) { iters.submitAgent(capture(submitCaptor)) }
     val agentId = WorkflowStub.fromTyped(workflow).execution.workflowId
-    submitCaptor.allValues[0].let {
+    submitCaptor.captured.let {
       assertEquals(agentId, it.agentId)
       assertEquals("work/checkpoints/result.ckpt", it.checkpoint.path)
     }
@@ -87,11 +86,11 @@ class AgentSessionWorkflowTest {
       iters.mock
     }
 
-    val submitCaptor = argumentCaptor<AgentSubmission>()
-    verify(iters, times(2)).submitAgent(submitCaptor.capture())
+    val capturedSubmissions = mutableListOf<AgentSubmission>()
+    verify(exactly = 2) { iters.submitAgent(capture(capturedSubmissions)) }
     val agentId = WorkflowStub.fromTyped(workflow).execution.workflowId
-    assertEquals(agentId, submitCaptor.allValues[0].agentId)
-    assertEquals(agentId, submitCaptor.allValues[1].agentId)
+    assertEquals(agentId, capturedSubmissions[0].agentId)
+    assertEquals(agentId, capturedSubmissions[1].agentId)
   }
 
   @Test
@@ -114,8 +113,8 @@ class AgentSessionWorkflowTest {
       iters.mock
     }
 
-    val submitCaptor = argumentCaptor<AgentSubmission>()
-    verify(iters, times(1)).submitAgent(submitCaptor.capture())
+    val submitCaptor = slot<AgentSubmission>()
+    verify(exactly = 1) { iters.submitAgent(capture(submitCaptor)) }
   }
 
   @Test

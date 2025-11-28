@@ -171,7 +171,6 @@ For command-line:
 - Workaround hardcoded infix in the target checkpoint path
 - Handle cancels for tasks and assignments with proper cleanup
 - Run-as-new for Iterations to allow bigger populations
-- Replace mockito with mockk
 - Make assign-to-submit timeout smarter (OR wait for a new agent protocol)
 - Support SSL for Temporal
 - Generate signed urls for GCS target artifacts
