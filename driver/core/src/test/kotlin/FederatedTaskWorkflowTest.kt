@@ -10,9 +10,8 @@ import org.jetbrains.ifed.driver.api.*
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
-import org.mockito.kotlin.argumentCaptor
-import org.mockito.kotlin.times
-import org.mockito.kotlin.verify
+import io.mockk.slot
+import io.mockk.verify
 
 class FederatedTaskWorkflowTest {
   @RegisterExtension
@@ -42,11 +41,11 @@ class FederatedTaskWorkflowTest {
     val result = workflow.execute(task)
     assertEquals("target", result.targetCheckpoint.path)
 
-    val captor = argumentCaptor<FederatedIteration>()
-    verify(iterationMock, times(1)).execute(captor.capture())
+    val captor = slot<FederatedIteration>()
+    verify(exactly = 1) { iterationMock.execute(capture(captor)) }
 
     val w = WorkflowStub.fromTyped(workflow).execution.workflowId
-    captor.allValues[0].let {
+    captor.captured.let {
       assertEquals("population", it.population.name)
       assertEquals("plan", it.computation.serverPlan.path)
       assertEquals("source", it.computation.sourceCheckpoint.path)
@@ -73,17 +72,17 @@ class FederatedTaskWorkflowTest {
 
     val result = workflow.execute(task)
     assertEquals("target", result.targetCheckpoint.path)
-    val captor = argumentCaptor<FederatedIteration>()
-    verify(iterationMock, times(2)).execute(captor.capture())
+    val capturedIterations = mutableListOf<FederatedIteration>()
+    verify(exactly = 2) { iterationMock.execute(capture(capturedIterations)) }
 
     val w = WorkflowStub.fromTyped(workflow).execution.workflowId
-    captor.allValues[0].let {
+    capturedIterations[0].let {
       assertEquals("/tmp/federated/$w/1", it.computation.workDir)
       assertEquals("source", it.computation.sourceCheckpoint.path)
       assertEquals("/tmp/federated/$w/1/result.ckpt", it.computation.targetCheckpoint)
     }
 
-    captor.allValues[1].let {
+    capturedIterations[1].let {
       assertEquals("/tmp/federated/$w/2", it.computation.workDir)
       assertEquals("/tmp/federated/$w/1/result.ckpt", it.computation.sourceCheckpoint.path)
       assertEquals("target", it.computation.targetCheckpoint)

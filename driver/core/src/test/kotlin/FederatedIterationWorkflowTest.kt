@@ -18,9 +18,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.RegisterExtension
-import org.mockito.kotlin.argumentCaptor
-import org.mockito.kotlin.times
-import org.mockito.kotlin.verify
+import io.mockk.slot
+import io.mockk.verify
 import java.time.Duration
 import java.util.concurrent.ExecutionException
 
@@ -76,9 +75,9 @@ class FederatedIterationWorkflowTest {
 
     val result = resultFuture.get()
     assertEquals("target/cp", result.targetCheckpoint.path)
-    val captor = argumentCaptor<AggregationArgs>()
-    verify(executorMock, times(1)).aggregate(captor.capture())
-    captor.allValues[0].let {
+    val captor = slot<AggregationArgs>()
+    verify(exactly = 1) { executorMock.aggregate(capture(captor)) }
+    captor.captured.let {
       assertEquals("test-task", it.taskId)
       assertEquals(4, it.iterationNumber)
       assertEquals(1, it.sourceCheckpoints.refs.size)
@@ -111,9 +110,9 @@ class FederatedIterationWorkflowTest {
     workflow.submitAgent(AgentSubmission("a2", ArtifactReference("a2/cp", "")))
 
     resultFuture.get()
-    val captor = argumentCaptor<AggregationArgs>()
-    verify(executorMock, times(1)).aggregate(captor.capture())
-    captor.allValues[0].let {
+    val captor = slot<AggregationArgs>()
+    verify(exactly = 1) { executorMock.aggregate(capture(captor)) }
+    captor.captured.let {
       assertEquals(2, it.sourceCheckpoints.refs.size)
       assertEquals("a1/cp", it.sourceCheckpoints.refs[0].path)
       assertEquals("a2/cp", it.sourceCheckpoints.refs[1].path)
@@ -139,9 +138,9 @@ class FederatedIterationWorkflowTest {
     workflow.submitAgent(AgentSubmission("a1", ArtifactReference("a1/cp", "")))
     workflow.submitAgent(AgentSubmission("a2", ArtifactReference("a2/cp", "")))
     resultFuture.get()
-    val captor = argumentCaptor<AggregationArgs>()
-    verify(executorMock, times(1)).aggregate(captor.capture())
-    captor.allValues[0].let {
+    val captor = slot<AggregationArgs>()
+    verify(exactly = 1) { executorMock.aggregate(capture(captor)) }
+    captor.captured.let {
       assertEquals(1, it.sourceCheckpoints.refs.size)
       assertEquals("a1/cp", it.sourceCheckpoints.refs[0].path)
     }

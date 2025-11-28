@@ -175,7 +175,6 @@ For command-line:
 - Support local file and inplace for agent
 - Handle cancels for tasks and assignments with proper cleanup
 - Run-as-new for Iterations to allow bigger populations
-- Replace mockito with mockk
 - Make assign-to-submit timeout smarter (OR wait for a new agent protocol)
 - Support SSL for Temporal
 - Generate signed urls for GCS target artifacts

@@ -7,9 +7,8 @@ import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.driver.api.*
-import org.mockito.kotlin.any
-import org.mockito.kotlin.mock
-import org.mockito.kotlin.whenever
+import io.mockk.every
+import io.mockk.mockk
 import java.lang.AutoCloseable
 import java.util.concurrent.CompletableFuture
 
@@ -18,8 +17,8 @@ private class FederatedIterationWorkflowMockThunk(val mock: FederatedIterationWo
 
   init {
     Workflow.registerListener(DynamicSignalHandler { signalName, _ -> unblock = signalName == "unblock" })
-    whenever(mock.execute(any())).thenAnswer { invocation ->
-      val iteration = invocation.getArgument<FederatedIteration>(0)
+    every { mock.execute(any()) } answers {
+      val iteration = firstArg<FederatedIteration>()
       FederatedIterationResult(targetCheckpoint = ArtifactReference(path = iteration.computation.targetCheckpoint, ""))
     }
   }
@@ -39,7 +38,7 @@ class FederatedIterationBackground(
   worker: Worker,
   val testEnv: TestWorkflowEnvironment,
 ) : AutoCloseable {
-  val mock: FederatedIterationWorkflow = mock()
+  val mock: FederatedIterationWorkflow = mockk(relaxed = true)
   val pending = mutableSetOf<CompletableFuture<FederatedIterationResult>>()
 
   init {
