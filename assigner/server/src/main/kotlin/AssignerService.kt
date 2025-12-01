@@ -9,11 +9,11 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.temporal.worker.Worker
 import kotlinx.io.bytestring.ByteString
+import org.jetbrains.ifed.assigner.api.http.JobRequest
+import org.jetbrains.ifed.assigner.api.http.JobResult
 import org.jetbrains.ifed.assigner.api.proto.*
 import org.jetbrains.ifed.assigner.api.temporal.Constants
-import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
-import org.jetbrains.ifed.assigner.core.FederatedProtocol
-import org.jetbrains.ifed.assigner.core.STORAGE_SPEC_HEADER
+import org.jetbrains.ifed.assigner.core.*
 import org.jetbrains.ifed.common.worker.WorkerService
 import org.slf4j.LoggerFactory
 import java.util.*
@@ -25,7 +25,14 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
   taskQueue = Constants.ASSIGNMENT_TASK_QUEUE,
   log = LoggerFactory.getLogger(AssignerService::class.java)
 ) {
-  private val protocol = FederatedProtocol(ctx.protocol, client)
+  private val protocolV1 = FederatedProtocol(ctx.protocol, client)
+  private val protocolV2 = ProtocolV2Stub(
+    ProtocolV2Context(
+      storageMirrorAgent = ctx.protocol.storageMirrorAgent,
+      storageMirror = ctx.protocol.storageMirror,
+      jobDelay = ctx.protocol.rejectTimeout,
+    ), client
+  )
 
   override fun Application.httpRoutes() {
     routing {
@@ -35,7 +42,7 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
             populationName = call.parameters["population_name"]!!
           }
 
-          call.respond(protocol.requestEligibleTasks(request))
+          call.respond(protocolV1.requestEligibleTasks(request))
         }
         post("/populations/{population_name}/eligibilityevaltasks/{session_id}:reportresult") {
           call.respond(reportEligibilityEvalTaskResultResponse { })
@@ -53,7 +60,7 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
             sessionId = call.parameters["session_id"]!!
           }
 
-          call.respond(protocol.assignTasks(request))
+          call.respond(protocolV1.assignTasks(request))
         }
         post("/populations/{population_name}/taskassignments/{session_id}:reportresult") {
           call.respond(reportTaskResultResponse {})
@@ -73,7 +80,7 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
               .build()
             response = Any.newBuilder()
               .setTypeUrl("type.googleapis.com/google.internal.federatedcompute.v1.StartAggregationDataUploadResponse")
-              .setValue(protocol.startDataUpload(request).toByteString())
+              .setValue(protocolV1.startDataUpload(request).toByteString())
               .build()
           }.build())
         }
@@ -83,7 +90,7 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
             clientToken = call.parameters["client_token"]!!
           }
 
-          protocol.submitTaskResult(request)
+          protocolV1.submitTaskResult(request)
           call.respond(submitAggregationResultResponse {})
         }
         post("/aggregations/{aggregation_id}/clients/{client_token}:abort") {
@@ -92,7 +99,7 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
             clientToken = call.parameters["client_token"]!!
           }
 
-          protocol.abortTask(request)
+          protocolV1.abortTask(request)
           call.respond(abortAggregationResponse {})
         }
       }
@@ -101,11 +108,27 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
           ?: throw IllegalArgumentException("No path")
         val storageSpec = call.request.headers[STORAGE_SPEC_HEADER]!!.toByteArray()
         val bytes = ByteString(call.receive<ByteArray>())
-        protocol.upload(artifactPath, bytes, storageSpec)
+        protocolV1.upload(artifactPath, bytes, storageSpec)
         call.respond(HttpStatusCode.OK)
       }
       route("/v2") {
-        //
+        post("/job:request") {
+          val request = call.receive<JobRequest>()
+          val response = protocolV2.assign(request)
+          call.respond(response)
+        }
+
+        post("/job:ready") {
+          // get target urls
+          // limit submissions
+        }
+
+        post("/job:result") {
+          val result = call.receive<JobResult>()
+          val submitted = protocolV2.submit(result)
+          val code = if (submitted) HttpStatusCode.OK else HttpStatusCode.Gone
+          call.respond(code)
+        }
       }
     }
   }

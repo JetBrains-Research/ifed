@@ -10,6 +10,8 @@ import org.jetbrains.ifed.driver.api.*
 import io.mockk.every
 import io.mockk.mockk
 import org.jetbrains.ifed.assigner.api.http.AgentTask
+import org.jetbrains.ifed.assigner.api.http.JobResultProposal
+import org.jetbrains.ifed.assigner.api.http.JobResultUpload
 import org.jetbrains.ifed.driver.api.http.FederatedIteration
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.temporal.AgentSubmission
@@ -35,7 +37,14 @@ private class FederatedIterationWorkflowMockThunk(val mock: FederatedIterationWo
   }
 
   override fun submitAgent(submission: AgentSubmission) = mock.submitAgent(submission)
+  override fun proposeAgent(proposal: JobResultProposal) {
+    TODO("Not yet implemented")
+  }
+
   override fun agentTask(agentId: String): AgentTask = mock.agentTask(agentId)
+  override fun agentJobUpload(jobId: String): JobResultUpload {
+    TODO("Not yet implemented")
+  }
 }
 
 class FederatedIterationBackground(

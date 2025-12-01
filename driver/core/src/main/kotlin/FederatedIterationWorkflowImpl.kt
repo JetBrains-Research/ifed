@@ -6,6 +6,8 @@ import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.AgentTask
+import org.jetbrains.ifed.assigner.api.http.JobResultProposal
+import org.jetbrains.ifed.assigner.api.http.JobResultUpload
 import org.jetbrains.ifed.driver.api.http.FederatedIteration
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.temporal.AgentSubmission
@@ -18,9 +20,12 @@ import java.time.Duration
 class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   companion object {
     private val log = Workflow.getLogger(FederatedIterationWorkflowImpl::class.java)
+    const val AVG_UPLOAD_SPEED_MPS = 3
   }
 
+  private val proposalQueue = Workflow.newWorkflowQueue<JobResultProposal>(Int.MAX_VALUE)
   private val submissionQueue = Workflow.newWorkflowQueue<AgentSubmission>(Int.MAX_VALUE)
+
   private lateinit var iteration: FederatedIteration
   private lateinit var agentPlan: ArtifactReference
   private lateinit var prepared: PreparationResult
@@ -32,18 +37,14 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     iterationId = Workflow.getInfo().workflowId
     agentPlan = getAgentPlan()
     prepared = prepare()
-    setReadyForAgentSubmissions(true)
     val submissions = mutableMapOf<String, AgentSubmission>()
     while (submissions.size < iteration.population.cardinality) {
-      val submissionLimit = iteration.population.cardinality - submissions.size
-      submissions += collectSubmissions(submissionLimit)
-      log.debug("Submissions collected in total: ${submissions.size}")
-      // todo: impl continue-as-new in order to support big populations
-      // todo: make a state with signal queues, save/restore state
+      val proposalLimit = iteration.population.cardinality - submissions.size
+      val proposals = collectProposals(proposalLimit)
+      submissions += collectSubmissions(proposals)
+      log.info("Collected submissions: ${submissions.size} / ${iteration.population.cardinality}")
     }
 
-    log.debug("All submissions collected, starting aggregation")
-    setReadyForAgentSubmissions(false)
     val aggregated = aggregate(submissions)
     log.debug("Aggregation finished, result: ${iteration.computation.targetCheckpoint}")
     return FederatedIterationResult(
@@ -51,7 +52,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     )
   }
 
-  private fun setReadyForAgentSubmissions(allow: Boolean) {
+  private fun setReadyForProposals(allow: Boolean) {
     if (allow) {
       setPopulationIndex(iteration.population.name)
       setAssignableIndex(true)
@@ -80,6 +81,10 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     return result.plan
   }
 
+  override fun proposeAgent(proposal: JobResultProposal) {
+    proposalQueue.put(proposal)
+  }
+
   override fun submitAgent(submission: AgentSubmission) {
     submissionQueue.put(submission)
   }
@@ -96,6 +101,11 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     targetCheckpoint = makeTargetPath(agentId),
     storage = iteration.storage,
     policy = iteration.computation.policy,
+  )
+
+  override fun agentJobUpload(jobId: String) = JobResultUpload(
+    checkpoint = makeTargetPath(jobId),
+    storage = iteration.storage
   )
 
   private fun makeTargetPath(agentId: String) = "${iteration.computation.workDir}/$agentId/checkpoint".removePrefix("/")
@@ -160,12 +170,34 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     )
   }
 
-  private fun collectSubmissions(limit: Int): Map<String, AgentSubmission> {
+  private fun collectProposals(limit: Int): Map<String, JobResultProposal> {
+    val proposals = mutableMapOf<String, JobResultProposal>()
+    setReadyForProposals(true)
+    log.info("Collecting proposals for $limit agents for iteration $iterationId")
+    while (proposals.size < limit) {
+      val proposal = proposalQueue.cancellableTake()
+      proposals[proposal.jobId] = proposal
+    }
+
+    log.info("Proposals collected for iteration $iterationId")
+    setReadyForProposals(false)
+    return proposals
+  }
+
+  private fun collectSubmissions(proposals: Map<String, JobResultProposal>): Map<String, AgentSubmission> {
+    val maxSizeMb = proposals.map { it.value.sizeMb }.maxOrNull() ?: 0
+    val proposeToSubmitTimeout = Duration.ofSeconds(3 * maxSizeMb / AVG_UPLOAD_SPEED_MPS)
+    log.debug("Collecting submissions for {} agents with timeout {}", proposals.size, proposeToSubmitTimeout)
     val submissions = mutableMapOf<String, AgentSubmission>()
-    while (submissions.size < limit) {
-      val submission = submissionQueue.take()
+    while (submissions.size < proposals.size) {
+      val submission = submissionQueue.cancellablePoll(proposeToSubmitTimeout) ?: break
+      if (submission.agentId !in proposals) {
+        log.debug("Submission for agent ${submission.agentId} ignored: not found")
+        continue
+      }
+
       submissions[submission.agentId] = submission
-      log.info("Agent submission collected: {}", submission)
+      log.debug("Agent submission collected: {}", submission)
     }
 
     return submissions

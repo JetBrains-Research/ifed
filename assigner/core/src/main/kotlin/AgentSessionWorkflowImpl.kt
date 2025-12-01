@@ -20,7 +20,7 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
     val agentId = Workflow.getInfo().workflowId
     context.eligibleTasks.forEach { task -> taskIndex[task.taskId] = task }
 
-    val assignment = assignmentQueue.poll(context.startToAssignTimeout)
+    val assignment = assignmentQueue.cancellablePoll(context.startToAssignTimeout)
       ?: throw nonRetryable(RuntimeException("No assignment received in time from agent $agentId"))
 
     val eligible = context.eligibleTasks.map { it.iterationId }.toSet()
@@ -33,7 +33,7 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
     val submissions = mutableListOf<TaskSubmission>()
     val submitted = mutableSetOf<String>()
     while (submissions.size < effective.size) {
-      val submission = submissionQueue.poll(context.assignToSubmitTimeout)
+      val submission = submissionQueue.cancellablePoll(context.assignToSubmitTimeout)
         ?: throw nonRetryable(RuntimeException("No submission received in time from agent $agentId"))
 
       val task = taskIndex[submission.taskId]
