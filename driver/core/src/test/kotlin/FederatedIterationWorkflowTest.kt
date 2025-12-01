@@ -9,7 +9,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
-import org.jetbrains.ifed.driver.api.*
+import org.jetbrains.ifed.driver.api.http.Computation
+import org.jetbrains.ifed.driver.api.http.FederatedIteration
+import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
+import org.jetbrains.ifed.driver.api.http.Population
+import org.jetbrains.ifed.driver.api.temporal.AgentSubmission
+import org.jetbrains.ifed.driver.api.temporal.Constants
+import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
+import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.executor.api.AggregationArgs
@@ -71,7 +78,7 @@ class FederatedIterationWorkflowTest {
 
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
-    workflow.submitAgent(AgentSubmission("a1", ArtifactReference("a1/cp", "")))
+    workflow.submitAgent(AgentSubmission("a1", ""))
 
     val result = resultFuture.get()
     assertEquals("target/cp", result.targetCheckpoint.path)
@@ -81,7 +88,7 @@ class FederatedIterationWorkflowTest {
       assertEquals("test-task", it.taskId)
       assertEquals(4, it.iterationNumber)
       assertEquals(1, it.sourceCheckpoints.refs.size)
-      assertEquals("a1/cp", it.sourceCheckpoints.refs[0].path)
+      assertEquals("a1/checkpoint", it.sourceCheckpoints.refs[0].path)
       assertEquals("target/cp", it.targetCheckpoint)
       assertEquals("plan.pb", it.plan.path)
       assertEquals(ExecutionEngineType.TFF, it.engine.type)
@@ -106,16 +113,16 @@ class FederatedIterationWorkflowTest {
     )
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
-    workflow.submitAgent(AgentSubmission("a1", ArtifactReference("a1/cp", "")))
-    workflow.submitAgent(AgentSubmission("a2", ArtifactReference("a2/cp", "")))
+    workflow.submitAgent(AgentSubmission("a1", ""))
+    workflow.submitAgent(AgentSubmission("a2", ""))
 
     resultFuture.get()
     val captor = slot<AggregationArgs>()
     verify(exactly = 1) { executorMock.aggregate(capture(captor)) }
     captor.captured.let {
       assertEquals(2, it.sourceCheckpoints.refs.size)
-      assertEquals("a1/cp", it.sourceCheckpoints.refs[0].path)
-      assertEquals("a2/cp", it.sourceCheckpoints.refs[1].path)
+      assertEquals("a1/checkpoint", it.sourceCheckpoints.refs[0].path)
+      assertEquals("a2/checkpoint", it.sourceCheckpoints.refs[1].path)
     }
   }
 
@@ -135,14 +142,14 @@ class FederatedIterationWorkflowTest {
 
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
-    workflow.submitAgent(AgentSubmission("a1", ArtifactReference("a1/cp", "")))
-    workflow.submitAgent(AgentSubmission("a2", ArtifactReference("a2/cp", "")))
+    workflow.submitAgent(AgentSubmission("a1", ""))
+    workflow.submitAgent(AgentSubmission("a2", ""))
     resultFuture.get()
     val captor = slot<AggregationArgs>()
     verify(exactly = 1) { executorMock.aggregate(capture(captor)) }
     captor.captured.let {
       assertEquals(1, it.sourceCheckpoints.refs.size)
-      assertEquals("a1/cp", it.sourceCheckpoints.refs[0].path)
+      assertEquals("a1/checkpoint", it.sourceCheckpoints.refs[0].path)
     }
   }
 

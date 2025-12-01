@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.driver.api
+package org.jetbrains.ifed.driver.api.temporal
 
 import io.temporal.common.SearchAttributeKey
 

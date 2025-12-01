@@ -4,8 +4,8 @@ plugins {
 
 dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
-  implementation(project(":driver:api"))
-  implementation(project(":assigner:api"))
+  implementation(project(":driver:api:temporal"))
+  implementation(project(":assigner:api:temporal"))
   implementation(project(":artifactStorage:factory"))
   implementation(project(":common:temporal"))
 

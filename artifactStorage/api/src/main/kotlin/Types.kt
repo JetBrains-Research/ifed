@@ -24,7 +24,7 @@ sealed class ArtifactStorageSpec {
   data object Unknown : ArtifactStorageSpec()
 
   @JsonTypeName("InPath")
-  data object InPath : ArtifactStorageSpec()
+  data object InPath : ArtifactStorageSpec() // todo: remove?
 
   @JsonTypeName("Gcs")
   data class Gcs(
@@ -33,7 +33,6 @@ sealed class ArtifactStorageSpec {
     val prefix: String,
     val endpoint: String,
   ) : ArtifactStorageSpec() {
-    // For frameworks that rely on a no-arg ctor (e.g., Temporal/Jackson edge cases)
     constructor() : this(
       bucketName = "",
       projectId = "",
@@ -49,6 +48,8 @@ sealed class ArtifactStorageSpec {
     @Suppress("UNUSED_PARAMETER") // for Temporal serialization
     constructor() : this(rootDir = Path.of(""))
   }
+
+  // todo data class Http -- for signed urls
 }
 
 data class ArtifactReference(
@@ -83,6 +84,7 @@ enum class ArtifactReadAccessType {
   CONTENT,
 }
 
+// todo: remove it when we'll have migrated to a new protocol
 // note: it's necessary for external interactions for systems, that does not use our Storage
 data class ArtifactReadAccess(
   val target: String,

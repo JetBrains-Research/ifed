@@ -1,8 +1,30 @@
-package org.jetbrains.ifed.assigner.api
+package org.jetbrains.ifed.assigner.api.http
 
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.driver.api.AgentTask
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.driver.api.http.ComputationPolicy
+import org.jetbrains.ifed.driver.api.http.Population
+import org.jetbrains.ifed.engine.api.ComputationEngine
 import java.time.Duration
+
+data class AgentTask(
+  val agentId: String,          // note: deprecated in ProtocolV2
+  val taskId: String,
+  val iterationId: String,
+  val iterationNumber: Long,
+  val population: Population,
+  val engine: ComputationEngine,
+  val policy: ComputationPolicy,
+  val plan: ArtifactReference,
+  val sourceCheckpoint: ArtifactReference,
+  val targetCheckpoint: String, // note: deprecated in ProtocolV2
+  val storage: ArtifactStorageSpec,
+) {
+  constructor() : this(
+    "", "", "", 0, Population(), ComputationEngine(), ComputationPolicy(),
+    ArtifactReference(), ArtifactReference(), "", ArtifactStorageSpec.Unknown
+  )
+}
 
 data class AgentSessionContext(
   val eligibleTasks: List<AgentTask>,
@@ -39,9 +61,8 @@ data class AgentTasks(
 
 data class TaskSubmission(
   val taskId: String,
-  val targetCheckpoint: ArtifactReference,
 ) {
-  constructor() : this(taskId = "", targetCheckpoint = ArtifactReference())
+  constructor() : this(taskId = "")
 }
 
 data class AgentSessionResult(

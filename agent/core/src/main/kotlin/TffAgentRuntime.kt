@@ -53,9 +53,9 @@ data class AgentRuntimeContext(
 
 fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
-class AgentRuntime(private val ctx: AgentRuntimeContext) : AutoCloseable {
+class TffAgentRuntime(private val ctx: AgentRuntimeContext) : AutoCloseable {
   companion object {
-    val log: Logger = LoggerFactory.getLogger(AgentRuntime::class.java)
+    val log: Logger = LoggerFactory.getLogger(TffAgentRuntime::class.java)
   }
 
   private lateinit var process: Process

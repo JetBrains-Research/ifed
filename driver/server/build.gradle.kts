@@ -12,7 +12,7 @@ dependencies {
   implementation(libs.temporal)
   implementation(project(":common:worker"))
   implementation(project(":common:std"))
-  implementation(project(":driver:api"))
+  implementation(project(":driver:api:temporal"))
   implementation(project(":driver:core"))
 
   testImplementation(platform(libs.junitBom))

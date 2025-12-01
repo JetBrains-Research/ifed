@@ -6,7 +6,11 @@ import io.temporal.testing.TestWorkflowExtension
 import io.temporal.worker.Worker
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
-import org.jetbrains.ifed.driver.api.*
+import org.jetbrains.ifed.driver.api.http.Computation
+import org.jetbrains.ifed.driver.api.http.FederatedIteration
+import org.jetbrains.ifed.driver.api.http.FederatedTask
+import org.jetbrains.ifed.driver.api.http.Population
+import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension

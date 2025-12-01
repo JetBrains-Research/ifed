@@ -5,12 +5,11 @@ import io.temporal.failure.ApplicationFailure
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
 import io.temporal.worker.Worker
-import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
-import org.jetbrains.ifed.assigner.api.*
+import org.jetbrains.ifed.assigner.api.http.*
+import org.jetbrains.ifed.assigner.api.temporal.AgentSessionWorkflow
 import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
-import org.jetbrains.ifed.driver.api.AgentSubmission
-import org.jetbrains.ifed.driver.api.AgentTask
+import org.jetbrains.ifed.driver.api.temporal.AgentSubmission
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -48,7 +47,7 @@ class AgentSessionWorkflowTest {
     val iters = bg.use { iters ->
       val fut = WorkflowClient.execute<AgentSessionResult> { workflow.execute(context) }
       workflow.assign(AgentAssignment(listOf("t1")))
-      workflow.submit(TaskSubmission("t1", ArtifactReference("work/checkpoints/result.ckpt", "")))
+      workflow.submit(TaskSubmission("t1"))
 
       val result = fut.get()
       assertEquals(1, result.submissions.size)
@@ -61,7 +60,7 @@ class AgentSessionWorkflowTest {
     val agentId = WorkflowStub.fromTyped(workflow).execution.workflowId
     submitCaptor.captured.let {
       assertEquals(agentId, it.agentId)
-      assertEquals("work/checkpoints/result.ckpt", it.checkpoint.path)
+      assertTrue(it.agentId.isNotBlank())
     }
   }
 

@@ -5,7 +5,12 @@ import io.temporal.common.SearchAttributeUpdate
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
-import org.jetbrains.ifed.driver.api.*
+import org.jetbrains.ifed.assigner.api.http.AgentTask
+import org.jetbrains.ifed.driver.api.http.FederatedIteration
+import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
+import org.jetbrains.ifed.driver.api.temporal.AgentSubmission
+import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
+import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
 import org.jetbrains.ifed.executor.api.*
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import java.time.Duration
@@ -88,10 +93,12 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     engine = iteration.computation.engine,
     plan = agentPlan,
     sourceCheckpoint = prepared.agentCheckpoint,
-    targetCheckpoint = "${iteration.computation.workDir}/$agentId/checkpoint",
+    targetCheckpoint = makeTargetPath(agentId),
     storage = iteration.storage,
     policy = iteration.computation.policy,
   )
+
+  private fun makeTargetPath(agentId: String) = "${iteration.computation.workDir}/$agentId/checkpoint".removePrefix("/")
 
   private fun prepare(): PreparationResult {
     val executor = getExecutor(iteration.computation.heartbeatTimeout)
@@ -139,7 +146,12 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         plan = iteration.computation.serverPlan,
         sourceCheckpoints = storage.group(
           prefix = iteration.computation.workDir,
-          refs = submissions.map { it.value.checkpoint }
+          refs = submissions.map {
+            ArtifactReference(
+              path = makeTargetPath(it.value.agentId),
+              checksum = it.value.checksum
+            )
+          }
         ),
         targetCheckpoint = iteration.computation.targetCheckpoint,
         engine = iteration.computation.engine,

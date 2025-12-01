@@ -1,0 +1,9 @@
+plugins {
+  id("buildsrc.convention.kotlin-jvm")
+}
+
+dependencies {
+  implementation(libs.bundles.kotlinxEcosystem)
+  api(project(":engine:api"))
+  api(project(":artifactStorage:api"))
+}

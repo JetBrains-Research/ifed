@@ -9,6 +9,11 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.driver.api.*
 import io.mockk.every
 import io.mockk.mockk
+import org.jetbrains.ifed.assigner.api.http.AgentTask
+import org.jetbrains.ifed.driver.api.http.FederatedIteration
+import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
+import org.jetbrains.ifed.driver.api.temporal.AgentSubmission
+import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import java.lang.AutoCloseable
 import java.util.concurrent.CompletableFuture
 

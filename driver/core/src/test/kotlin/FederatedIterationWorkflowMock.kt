@@ -4,9 +4,9 @@ import io.mockk.every
 import io.mockk.mockk
 import io.temporal.worker.Worker
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.driver.api.FederatedIteration
-import org.jetbrains.ifed.driver.api.FederatedIterationResult
-import org.jetbrains.ifed.driver.api.FederatedIterationWorkflow
+import org.jetbrains.ifed.driver.api.http.FederatedIteration
+import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
+import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 
 fun mockFederatedIterationWorkflow(worker: Worker): FederatedIterationWorkflow {
   val mock = mockk<FederatedIterationWorkflow>()

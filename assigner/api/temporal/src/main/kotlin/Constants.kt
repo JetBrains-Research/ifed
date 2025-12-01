@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.assigner.api
+package org.jetbrains.ifed.assigner.api.temporal
 
 class Constants {
   companion object {

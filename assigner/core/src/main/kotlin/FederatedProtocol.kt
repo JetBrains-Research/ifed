@@ -10,18 +10,15 @@ import kotlinx.coroutines.withContext
 import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.api.*
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
-import org.jetbrains.ifed.assigner.api.*
-import org.jetbrains.ifed.assigner.api.Constants.Companion.ASSIGNMENT_TASK_QUEUE
+import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.assigner.api.proto.*
 import org.jetbrains.ifed.assigner.api.proto.PopulationEligibilitySpec.TaskInfo.TaskAssignmentMode
 import org.jetbrains.ifed.assigner.api.proto.PopulationEligibilitySpecKt.taskInfo
 import org.jetbrains.ifed.assigner.api.proto.ResourceKt.inlineResource
 import org.jetbrains.ifed.assigner.api.proto.TaskAssignmentKt.aggregationInfo
-import org.jetbrains.ifed.driver.api.AgentTask
-import org.jetbrains.ifed.driver.api.Constants.Companion.SA_ASSIGNABLE
-import org.jetbrains.ifed.driver.api.Constants.Companion.SA_POPULATION
-import org.jetbrains.ifed.driver.api.FederatedIterationWorkflow
-import org.jetbrains.ifed.driver.api.Version
+import org.jetbrains.ifed.assigner.api.temporal.AgentSessionWorkflow
+import org.jetbrains.ifed.assigner.api.temporal.Constants.Companion.ASSIGNMENT_TASK_QUEUE
+import org.jetbrains.ifed.driver.api.http.Version
 import org.slf4j.LoggerFactory.getLogger
 import java.time.Duration
 import java.util.*
@@ -41,6 +38,7 @@ data class FederatedProtocolContext(
 const val STORAGE_SPEC_HEADER = "StorageSpec"
 const val TIMEOUT_JITTER = 0.2
 
+// todo: move interface to api
 class FederatedProtocol(
   private val ctx: FederatedProtocolContext,
   private val client: WorkflowClient
@@ -49,17 +47,19 @@ class FederatedProtocol(
     private val log = getLogger(FederatedProtocol::class.java)
   }
 
+  private val search = Search(client)
+
   suspend fun requestEligibleTasks(request: EligibilityEvalTaskRequest): EligibilityEvalTaskResponse {
-    val populations = expandPopulation(request.populationName)
+    val populations = Search.expandPopulation(request.populationName)
     if (populations.isEmpty()) {
       log.debug("Rejection: no population set")
       return reject(RejectionReason.Enum.UNKNOWN)
     }
 
-    val query = makeQuery(populations)
+    val query = Search.makeQuery(populations)
     val agentVersion = Version.parse(request.clientVersion.versionCode)
     val agentId = UUID.randomUUID().toString()
-    val agentTasks = searchActiveIterations(query, agentVersion, request.populationName, agentId)
+    val agentTasks = search.searchActiveIterations(query, agentVersion, request.populationName, agentId)
     if (agentTasks.isEmpty()) {
       log.debug("Rejection: no tasks found for {}", request.populationName)
       return reject(RejectionReason.Enum.NO_TASK_AVAILABLE)
@@ -135,9 +135,7 @@ class FederatedProtocol(
 
     return startAggregationDataUploadResponse {
       aggregationProtocolForwardingInfo = forwardingInfo { targetUriPrefix = ctx.agentCallbackEndpoint }
-      // todo: generate signed url
       resource = toTarget(task.targetCheckpoint, task.storage)
-      // todo: generate short-lived JWT token for current taskId
       clientToken = taskId
     }
   }
@@ -147,9 +145,7 @@ class FederatedProtocol(
     // todo: make clientToken as JWT, here: validate & extract taskId from it
     val taskId = request.clientToken
     val session = client.newWorkflowStub(AgentSessionWorkflow::class.java, sessionId)
-    // todo: support checksum calculation on agent side
-    val checkpointRef = ArtifactReference(request.resourceName, "")
-    session.submit(TaskSubmission(taskId = taskId, targetCheckpoint = checkpointRef))
+    session.submit(TaskSubmission(taskId = taskId))
   }
 
   fun abortTask(request: AbortAggregationRequest) {
@@ -193,56 +189,6 @@ class FederatedProtocol(
         .build()
       client.newWorkflowStub(AgentSessionWorkflow::class.java, options).execute(context)
     }
-  }
-
-  private fun expandPopulation(population: String) = population.split("/")
-    .filter { it.isNotEmpty() }
-    .scan("") { acc, part -> if (acc.isEmpty()) part else "$acc/$part" }
-    .drop(1)
-
-  private fun makeQuery(populations: List<String>): String {
-    val populationExpr = populations.joinToString(", ") { "'$it'" }
-    return """
-            WorkflowType = 'FederatedIterationWorkflow' AND
-            $SA_POPULATION IN ($populationExpr) AND
-            $SA_ASSIGNABLE = true AND
-            ExecutionStatus = 'Running'
-        """.trimIndent()
-  }
-
-  private suspend fun searchActiveIterations(
-    query: String,
-    version: Version,
-    population: String,
-    agentId: String
-  ) = withContext(Dispatchers.IO) {
-    log.debug("Searching for eligible tasks: ${query.replace("\n", " ")}")
-    val iterations = client.listExecutions(query).map {
-      val iteration = client.newWorkflowStub(
-        FederatedIterationWorkflow::class.java,
-        it.execution.workflowId
-      )
-
-      iteration.agentTask(agentId)
-    }.filter { agentTask ->
-      val taskVersion = agentTask.population.version
-      val matched = version in taskVersion.min..taskVersion.max
-      log.debug(
-        "Iteration {} (task {}/[{}]) matched ({}) to agent from '{}' by version: {} <=> {}",
-        agentTask.iterationId,
-        agentTask.taskId,
-        agentTask.iterationNumber,
-        matched,
-        population,
-        version,
-        taskVersion
-      )
-
-      matched
-    }.toList()
-
-    log.debug("Found {} tasks with population '{}'", iterations.size, population)
-    return@withContext iterations
   }
 
   private fun makeEligibilitySpec(agentTasks: List<AgentTask>) = populationEligibilitySpec {

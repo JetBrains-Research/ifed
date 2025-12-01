@@ -1,10 +1,11 @@
-package org.jetbrains.ifed.driver.api
+package org.jetbrains.ifed.driver.api.http
 
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import java.time.Duration
 
+// todo: split on temporal / http for every api
 data class VersionRange(
   val min: Version,
   val max: Version,
@@ -130,36 +131,9 @@ data class FederatedIteration(
   constructor() : this("", 0, Population(), Computation(), ArtifactStorageSpec.Unknown)
 }
 
-data class AgentTask(
-  val agentId: String,
-  val taskId: String,
-  val iterationId: String,
-  val iterationNumber: Long,
-  val population: Population,
-  val engine: ComputationEngine,
-  val policy: ComputationPolicy,
-  val plan: ArtifactReference,
-  val sourceCheckpoint: ArtifactReference,
-  val targetCheckpoint: String,
-  val storage: ArtifactStorageSpec,
-) {
-  constructor() : this(
-    "", "", "", 0, Population(), ComputationEngine(), ComputationPolicy(),
-    ArtifactReference(), ArtifactReference(), "", ArtifactStorageSpec.Unknown
-  )
-}
-
 data class FederatedIterationResult(
   val targetCheckpoint: ArtifactReference,
 ) {
   @Suppress("UNUSED_PARAMETER") // for Temporal serialization
   constructor() : this(ArtifactReference())
-}
-
-data class AgentSubmission(
-  val agentId: String,
-  val checkpoint: ArtifactReference,
-) {
-  @Suppress("UNUSED_PARAMETER") // for Temporal serialization
-  constructor() : this("", ArtifactReference())
 }

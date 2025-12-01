@@ -24,7 +24,9 @@ import org.jetbrains.ifed.assigner.core.FederatedProtocolContext
 import org.jetbrains.ifed.assigner.service.AssignerContext
 import org.jetbrains.ifed.assigner.service.AssignerService
 import org.jetbrains.ifed.common.serialize.ProtobufConverter
-import org.jetbrains.ifed.driver.api.*
+import org.jetbrains.ifed.driver.api.http.*
+import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
+import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
@@ -249,20 +251,20 @@ class AssignerTest {
     }
 
     val ta = assignment.body<PerformMultipleTaskAssignmentsResponse>().taskAssignmentsList[0]
-    post("/v1/aggregations/${ta.aggregationId}/clients/${ta.authorizationToken}:startdataupload") {
+    val sdu = post("/v1/aggregations/${ta.aggregationId}/clients/${ta.authorizationToken}:startdataupload") {
       startAggregationDataUploadRequest {
         aggregationId = ta.aggregationId
         authorizationToken = ta.authorizationToken
-
       }
     }
 
-    storage.write("work/target/cp", "3".encodeToByteString())
+    val sadur = StartAggregationDataUploadResponse.parseFrom(sdu.body<Operation>().response.value)
+    storage.write(sadur.resource.resourceName, "3".encodeToByteString())
     val submit = post("/v1/aggregations/${ta.aggregationId}/clients/${ta.authorizationToken}:submit") {
       submitAggregationResultRequest {
         aggregationId = ta.aggregationId
         clientToken = ta.authorizationToken
-        resourceName = "work/target/cp"
+        resourceName = ""
       }
     }
 

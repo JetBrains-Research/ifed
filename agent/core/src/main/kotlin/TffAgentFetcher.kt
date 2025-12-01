@@ -69,9 +69,9 @@ private suspend fun cmd(vararg args: Any): String = withContext(Dispatchers.IO) 
 }
 
 
-class AgentFetcher(private val ctx: AgentFetchContext) {
+class TffAgentFetcher(private val ctx: AgentFetchContext) {
   companion object {
-    val log: Logger = LoggerFactory.getLogger(AgentFetcher::class.java)
+    val log: Logger = LoggerFactory.getLogger(TffAgentFetcher::class.java)
   }
 
   suspend fun fetch(): File {

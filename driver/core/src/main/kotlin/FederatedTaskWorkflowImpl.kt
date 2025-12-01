@@ -1,7 +1,11 @@
 package org.jetbrains.ifed.driver.core
 
 import io.temporal.workflow.Workflow
-import org.jetbrains.ifed.driver.api.*
+import org.jetbrains.ifed.driver.api.http.FederatedIteration
+import org.jetbrains.ifed.driver.api.http.FederatedTask
+import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
+import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
+import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
 
 class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
   companion object {

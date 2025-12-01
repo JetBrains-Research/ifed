@@ -12,7 +12,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.common.serialize.durationModule
-import org.jetbrains.ifed.driver.api.FederatedTask
+import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.io.File

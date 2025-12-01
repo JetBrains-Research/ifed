@@ -25,7 +25,7 @@ class AgentHiveControl {
       target = target.toAbsolutePath(),
     )
 
-    val agentFile = AgentFetcher(fetchCtx).fetch()
+    val agentFile = TffAgentFetcher(fetchCtx).fetch()
     log.info("Agent binary fetched: $agentFile")
   }
 
@@ -36,7 +36,7 @@ class AgentHiveControl {
     sslCertificate: String? = null,
     apiKey: String? = null,
     tmpDir: Path? = null,
-  ): List<AgentRuntime> {
+  ): List<TffAgentRuntime> {
     return populationsFrom(populationDir).map {
       val populationName = populationDir.relativize(it).parent.toString()
       Pair(populationName, it)
@@ -71,11 +71,11 @@ class AgentHiveControl {
       )
 
       log.debug("Agent context: {}", ctx)
-      AgentRuntime(ctx)
+      TffAgentRuntime(ctx)
     }
   }
 
-  fun runAll(agents: List<AgentRuntime>) {
+  fun runAll(agents: List<TffAgentRuntime>) {
     log.info("Agent hive contains ${agents.size} agents")
     agents.forEach { agent ->
       runningJobs.add(scope.launch {
