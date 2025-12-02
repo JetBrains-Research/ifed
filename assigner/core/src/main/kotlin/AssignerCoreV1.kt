@@ -24,7 +24,7 @@ import java.time.Duration
 import java.util.*
 import kotlin.io.encoding.Base64
 
-data class FederatedProtocolV1Context(
+data class AssignerCoreV1Context(
   val agentCallbackEndpoint: String = "",
   val storageMirror: String? = null,
   val storageMirrorAgent: String? = null,
@@ -39,12 +39,12 @@ const val STORAGE_SPEC_HEADER = "StorageSpec"
 const val TIMEOUT_JITTER = 0.2
 
 // todo: move interface to api
-class FederatedProtocolV1Stub(
-  private val ctx: FederatedProtocolV1Context,
+class AssignerCoreV1(
+  private val ctx: AssignerCoreV1Context,
   private val client: WorkflowClient
 ) {
   companion object {
-    private val log = getLogger(FederatedProtocolV1Stub::class.java)
+    private val log = getLogger(AssignerCoreV1::class.java)
   }
 
   private val search = IterationSearch(client)

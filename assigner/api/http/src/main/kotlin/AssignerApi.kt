@@ -61,7 +61,7 @@ data class AgentSubmission(
   val checksum: String,
 )
 
-interface FederatedProtocolV2 {
+interface AssignerApi {
   suspend fun assign(request: AgentRequest): AgentSession
   suspend fun propose(proposal: AgentProposal): AgentProposalDecision
   suspend fun submit(result: AgentSubmission): Boolean

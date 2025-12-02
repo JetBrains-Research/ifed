@@ -15,8 +15,8 @@ import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.assigner.api.proto.*
 import org.jetbrains.ifed.assigner.api.temporal.Constants
 import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
-import org.jetbrains.ifed.assigner.core.FederatedProtocolV1Stub
-import org.jetbrains.ifed.assigner.core.FederatedProtocolV2Stub
+import org.jetbrains.ifed.assigner.core.AssignerCoreV1
+import org.jetbrains.ifed.assigner.core.AssignerCoreV2
 import org.jetbrains.ifed.assigner.core.STORAGE_SPEC_HEADER
 import org.jetbrains.ifed.common.worker.WorkerService
 import org.slf4j.LoggerFactory
@@ -29,8 +29,8 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
   taskQueue = Constants.ASSIGNMENT_TASK_QUEUE,
   log = LoggerFactory.getLogger(AssignerService::class.java)
 ) {
-  private val protocolV1 = FederatedProtocolV1Stub(ctx.protocolV1, client)
-  private val protocolV2 = FederatedProtocolV2Stub(ctx.protocolV2, client)
+  private val protocolV1 = AssignerCoreV1(ctx.protocolV1, client)
+  private val protocolV2 = AssignerCoreV2(ctx.protocolV2, client)
 
   override fun Application.httpRoutes() {
     routing {

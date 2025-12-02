@@ -19,7 +19,7 @@ class DriverClient(private val endpoint: String) {
       jackson {
         registerKotlinModule()
         registerModule(durationModule)
-        configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
+        configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
       }
     }
   }

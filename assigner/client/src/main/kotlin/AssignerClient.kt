@@ -1,4 +1,4 @@
-package org.jetbrains
+package org.jetbrains.ifed.assigner.client
 
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
@@ -12,13 +12,13 @@ import io.ktor.serialization.jackson.*
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.common.serialize.durationModule
 
-class FederatedProtocolV2Proxy(private val endpoint: String) : FederatedProtocolV2 {
+class AssignerClient(private val endpoint: String) : AssignerApi {
   private val client = HttpClient(CIO) {
     install(ContentNegotiation) {
       jackson {
         registerKotlinModule()
         registerModule(durationModule)
-        configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
+        configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
       }
     }
   }

@@ -10,17 +10,17 @@ import org.slf4j.LoggerFactory.getLogger
 import java.time.Duration
 import java.util.*
 
-data class FederatedProtocolV2Context(
+data class AssignerCoreV2Context(
   val agentPollInterval: Duration,
   val contributionSizeLimitMb: Long,
 )
 
-class FederatedProtocolV2Stub(
-  private val ctx: FederatedProtocolV2Context,
+class AssignerCoreV2(
+  private val ctx: AssignerCoreV2Context,
   private val client: WorkflowClient
-) : FederatedProtocolV2 {
+) : AssignerApi {
   companion object {
-    val log: Logger = getLogger(FederatedProtocolV2Stub::class.java)
+    val log: Logger = getLogger(AssignerCoreV2::class.java)
   }
 
   private val search = IterationSearch(client)
