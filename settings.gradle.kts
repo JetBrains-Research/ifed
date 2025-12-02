@@ -48,3 +48,5 @@ include("temporal:server")
 include("tool")
 include("driver:client")
 include("common:serialize")
+
+include("assigner:client")
