@@ -4,8 +4,8 @@ import io.temporal.client.WorkflowClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.assigner.api.http.AgentTask
-import org.jetbrains.ifed.driver.api.http.Version
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.SA_ASSIGNABLE
+import org.jetbrains.ifed.population.Version
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.SA_POPULATION
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.slf4j.LoggerFactory.getLogger

@@ -15,6 +15,9 @@ import org.jetbrains.ifed.assigner.api.http.AgentProposal
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.driver.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.Constants
+import org.jetbrains.ifed.population.Population
+import org.jetbrains.ifed.population.Version
+import org.jetbrains.ifed.population.VersionRange
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
 import org.jetbrains.ifed.engine.api.ComputationEngine

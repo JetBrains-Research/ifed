@@ -18,7 +18,7 @@ import org.jetbrains.ifed.assigner.api.proto.ResourceKt.inlineResource
 import org.jetbrains.ifed.assigner.api.proto.TaskAssignmentKt.aggregationInfo
 import org.jetbrains.ifed.assigner.api.temporal.AgentSessionWorkflow
 import org.jetbrains.ifed.assigner.api.temporal.Constants.Companion.ASSIGNMENT_TASK_QUEUE
-import org.jetbrains.ifed.driver.api.http.Version
+import org.jetbrains.ifed.population.Version
 import org.slf4j.LoggerFactory.getLogger
 import java.time.Duration
 import java.util.*

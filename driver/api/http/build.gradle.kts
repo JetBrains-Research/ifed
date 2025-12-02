@@ -7,4 +7,5 @@ dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
   api(project(":engine:api"))
   api(project(":artifactStorage:api"))
+  api(project(":population"))
 }
