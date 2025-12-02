@@ -6,7 +6,6 @@ import org.jetbrains.ifed.common.std.NoArg
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import java.time.Duration
 
-// todo: split on temporal / http for every api
 @NoArg
 data class VersionRange(
   val min: Version,

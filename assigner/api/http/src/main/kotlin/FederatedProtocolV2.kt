@@ -29,8 +29,8 @@ data class AgentTask(
   val storage: ArtifactStorageSpec,
 )
 
-data class Job(
-  val jobId: String,
+data class AgentSession(
+  val agentId: String,
   val tasks: List<AgentTask>,
   val delay: Duration,
 )
@@ -44,14 +44,14 @@ data class AgentProposal(
 )
 
 @NoArg
-data class AgentProposalApprove(
+data class AgentProposalApproval(
   val checkpoint: String,
   val storage: ArtifactStorageSpec,
 )
 
 data class AgentProposalDecision(
   val agentId: String,
-  val approve: AgentProposalApprove?,
+  val approval: AgentProposalApproval?,
 )
 
 @NoArg
@@ -61,8 +61,8 @@ data class AgentSubmission(
   val checksum: String,
 )
 
-interface ProtocolV2 {
-  suspend fun assign(request: AgentRequest): Job
+interface FederatedProtocolV2 {
+  suspend fun assign(request: AgentRequest): AgentSession
   suspend fun propose(proposal: AgentProposal): AgentProposalDecision
   suspend fun submit(result: AgentSubmission): Boolean
 }

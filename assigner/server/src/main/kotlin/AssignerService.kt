@@ -14,7 +14,7 @@ import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.assigner.api.proto.*
 import org.jetbrains.ifed.assigner.api.temporal.Constants
 import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
-import org.jetbrains.ifed.assigner.core.FederatedProtocol
+import org.jetbrains.ifed.assigner.core.FederatedProtocolV1Stub
 import org.jetbrains.ifed.assigner.core.FederatedProtocolV2Stub
 import org.jetbrains.ifed.assigner.core.STORAGE_SPEC_HEADER
 import org.jetbrains.ifed.common.worker.WorkerService
@@ -28,7 +28,7 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
   taskQueue = Constants.ASSIGNMENT_TASK_QUEUE,
   log = LoggerFactory.getLogger(AssignerService::class.java)
 ) {
-  private val protocolV1 = FederatedProtocol(ctx.protocolV1, client)
+  private val protocolV1 = FederatedProtocolV1Stub(ctx.protocolV1, client)
   private val protocolV2 = FederatedProtocolV2Stub(ctx.protocolV2, client)
 
   override fun Application.httpRoutes() {
@@ -108,19 +108,19 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
         protocolV1.upload(artifactPath, bytes, storageSpec)
         call.respond(HttpStatusCode.OK)
       }
-      route("/v2") {
-        post("/job:request") {
+      route("/v2/assigner") {
+        post("/task:request") {
           val request = call.receive<AgentRequest>()
           val response = protocolV2.assign(request)
           call.respond(response)
         }
 
-        post("/job:ready") {
+        post("/task:ready") {
           // get target urls
           // limit submissions
         }
 
-        post("/job:result") {
+        post("/task:result") {
           val result = call.receive<AgentSubmission>()
           val submitted = protocolV2.submit(result)
           val code = if (submitted) HttpStatusCode.OK else HttpStatusCode.Gone

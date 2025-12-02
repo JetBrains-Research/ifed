@@ -39,12 +39,12 @@ const val STORAGE_SPEC_HEADER = "StorageSpec"
 const val TIMEOUT_JITTER = 0.2
 
 // todo: move interface to api
-class FederatedProtocol(
+class FederatedProtocolV1Stub(
   private val ctx: FederatedProtocolV1Context,
   private val client: WorkflowClient
 ) {
   companion object {
-    private val log = getLogger(FederatedProtocol::class.java)
+    private val log = getLogger(FederatedProtocolV1Stub::class.java)
   }
 
   private val search = IterationSearch(client)
@@ -59,7 +59,7 @@ class FederatedProtocol(
     val query = IterationSearch.makeQuery(populations)
     val agentVersion = Version.parse(request.clientVersion.versionCode)
     val agentId = UUID.randomUUID().toString()
-    val agentTasks = search.searchActiveIterations(query, agentVersion, request.populationName, agentId)
+    val agentTasks = search.searchAgentTasks(query, agentVersion, request.populationName, agentId)
     if (agentTasks.isEmpty()) {
       log.debug("Rejection: no tasks found for {}", request.populationName)
       return reject(RejectionReason.Enum.NO_TASK_AVAILABLE)

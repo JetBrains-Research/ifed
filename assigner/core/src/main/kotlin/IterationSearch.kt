@@ -30,7 +30,7 @@ class IterationSearch(private val client: WorkflowClient) {
     }
   }
 
-  suspend fun searchActiveIterations(
+  suspend fun searchAgentTasks(
     query: String,
     version: Version,
     population: String,

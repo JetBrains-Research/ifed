@@ -5,7 +5,7 @@ import io.temporal.workflow.SignalMethod
 import io.temporal.workflow.WorkflowInterface
 import io.temporal.workflow.WorkflowMethod
 import org.jetbrains.ifed.assigner.api.http.AgentProposal
-import org.jetbrains.ifed.assigner.api.http.AgentProposalApprove
+import org.jetbrains.ifed.assigner.api.http.AgentProposalApproval
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.assigner.api.http.AgentTask
 import org.jetbrains.ifed.driver.api.http.FederatedIteration
@@ -26,5 +26,5 @@ interface FederatedIterationWorkflow {
   fun agentTask(agentId: String): AgentTask
 
   @QueryMethod
-  fun makeUploadSpec(jobId: String): AgentProposalApprove
+  fun getApproval(agentId: String): AgentProposalApproval
 }

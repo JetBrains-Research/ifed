@@ -20,6 +20,8 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.gcp.server.StorageEmulator
+import org.jetbrains.ifed.assigner.api.http.AgentRequest
+import org.jetbrains.ifed.assigner.api.http.AgentSession
 import org.jetbrains.ifed.assigner.api.proto.*
 import org.jetbrains.ifed.assigner.core.FederatedProtocolV1Context
 import org.jetbrains.ifed.assigner.core.FederatedProtocolV2Context
@@ -109,6 +111,11 @@ class AssignerTest {
     }
   }
 
+  suspend inline fun <reified T> postBody(endpoint: String, noinline body: () -> Any): T {
+    val response = post(endpoint, body)
+    return response.body()
+  }
+
   @Test
   fun testHealthCheck() = runTest {
     val port = server.port()
@@ -119,7 +126,7 @@ class AssignerTest {
 
   @Test
   fun testCreateTask() = runTest {
-    launchIterationWorkflow("test-task", "test/prefix", "1.0.0")
+    runIteration("test-task", "test/prefix", "1.0.0")
     val response = post("/v1/eligibilityevaltasks/%2Ftest%2Fprefix:request") {
       eligibilityEvalTaskRequest {
         populationName = "test/prefix"
@@ -161,7 +168,7 @@ class AssignerTest {
 
   @Test
   fun testPerformMultipleTaskAssignments() = runTest {
-    launchIterationWorkflow("test-task", "test/pop", "1.0.0")
+    runIteration("test-task", "test/pop", "1.0.0")
     val eligibility = post("/v1/eligibilityevaltasks/%2Ftest%2Fpop:request") {
       eligibilityEvalTaskRequest {
         populationName = "test/pop"
@@ -208,7 +215,7 @@ class AssignerTest {
 
   @Test
   fun testStartDataUpload() = runTest {
-    launchIterationWorkflow("test-task", "test/pop", "1.0.0")
+    runIteration("test-task", "test/pop", "1.0.0")
     val eligibility = post("/v1/eligibilityevaltasks/%2Ftest%2Fpop:request") {
       eligibilityEvalTaskRequest {
         populationName = "test/pop"
@@ -237,7 +244,7 @@ class AssignerTest {
 
   @Test
   fun testSubmit() = runTest {
-    val iterFut = launchIterationWorkflow("test-task", "test/pop", "1.0.0")
+    val iterFut = runIteration("test-task", "test/pop", "1.0.0")
     val eligibility = post("/v1/eligibilityevaltasks/%2Ftest%2Fpop:request") {
       eligibilityEvalTaskRequest {
         populationName = "test/pop"
@@ -276,6 +283,46 @@ class AssignerTest {
     assertEquals((37 * 37 + 3).toString(), answer)
   }
 
+  @Test
+  fun testProtocolV2() = runTest {
+    val iteration = runIteration("test-task", "test/pop", "1.0.0")
+    val session = postBody<AgentSession>("/v2/assigner/task:request") {
+      AgentRequest(
+        population = "test/pop",
+        version = Version(1, 0, 0),
+      )
+    }
+
+    assertEquals(session.tasks.size, 1)
+    /*val assignment = post("/v1/populations/%2Ftest%2Fpop/taskassignments/$session:performmultiple") {
+      performMultipleTaskAssignmentsRequest {
+        sessionId = session
+        taskNames.addAll(listOf("test-task"))
+      }
+    }
+
+    val ta = assignment.body<PerformMultipleTaskAssignmentsResponse>().taskAssignmentsList[0]
+    val sdu = post("/v1/aggregations/${ta.aggregationId}/clients/${ta.authorizationToken}:startdataupload") {
+      startAggregationDataUploadRequest {
+        aggregationId = ta.aggregationId
+        authorizationToken = ta.authorizationToken
+      }
+    }
+
+    val sadur = StartAggregationDataUploadResponse.parseFrom(sdu.body<Operation>().response.value)
+    storage.write(sadur.resource.resourceName, "3".encodeToByteString())
+    val submit = post("/v1/aggregations/${ta.aggregationId}/clients/${ta.authorizationToken}:submit") {
+      submitAggregationResultRequest {
+        aggregationId = ta.aggregationId
+        clientToken = ta.authorizationToken
+        resourceName = ""
+      }
+    }
+
+    assertEquals(HttpStatusCode.OK, submit.status)
+    val answer = storage.read(iteration.get().targetCheckpoint).decodeToString()
+    assertEquals((37 * 37 + 3).toString(), answer)*/
+  }
 
   private suspend fun waitUntilAssignable(workflow: FederatedIterationWorkflow) {
     val stub = WorkflowStub.fromTyped(workflow)
@@ -289,7 +336,7 @@ class AssignerTest {
     }
   }
 
-  private suspend fun launchIterationWorkflow(
+  private suspend fun runIteration(
     task: String,
     popName: String,
     version: String
