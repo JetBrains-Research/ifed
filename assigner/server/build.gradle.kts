@@ -17,6 +17,7 @@ dependencies {
   api(project(":assigner:core"))
 
   testImplementation(libs.bundles.ktorClient)
+  testImplementation(libs.bundles.jackson)
   testImplementation(libs.bundles.testcontainers)
   testImplementation(libs.junitJupiter)
   testImplementation(libs.kotlinCoroutinesTest)

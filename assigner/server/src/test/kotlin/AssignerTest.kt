@@ -1,4 +1,6 @@
 // Use our custom Google Protobuf converter instead of kotlinx protobuf
+import com.fasterxml.jackson.databind.DeserializationFeature
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.google.longrunning.Operation
 import io.ktor.client.*
 import io.ktor.client.call.*
@@ -7,6 +9,7 @@ import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import io.ktor.serialization.jackson.*
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowOptions
 import io.temporal.client.WorkflowStub
@@ -28,6 +31,7 @@ import org.jetbrains.ifed.assigner.core.FederatedProtocolV2Context
 import org.jetbrains.ifed.assigner.service.AssignerContext
 import org.jetbrains.ifed.assigner.service.AssignerService
 import org.jetbrains.ifed.common.serialize.ProtobufConverter
+import org.jetbrains.ifed.common.serialize.durationModule
 import org.jetbrains.ifed.driver.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
@@ -84,6 +88,11 @@ class AssignerTest {
     client = HttpClient(CIO) {
       install(ContentNegotiation) {
         register(ContentType.Application.ProtoBuf, ProtobufConverter())
+        jackson {
+          registerKotlinModule()
+          registerModule(durationModule)
+          configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
+        }
       }
     }
 
@@ -102,7 +111,7 @@ class AssignerTest {
     server.close()
   }
 
-  suspend fun post(endpoint: String, body: () -> Any): HttpResponse {
+  suspend fun postProto(endpoint: String, body: () -> Any): HttpResponse {
     val url = "http://localhost:${server.port()}$endpoint"
     return client.post(url) {
       contentType(ContentType.Application.ProtoBuf)
@@ -111,8 +120,14 @@ class AssignerTest {
     }
   }
 
-  suspend inline fun <reified T> postBody(endpoint: String, noinline body: () -> Any): T {
-    val response = post(endpoint, body)
+  suspend inline fun <reified T> postHttp(endpoint: String, noinline body: () -> Any): T {
+    val url = "http://localhost:${server.port()}$endpoint"
+    val response = client.post(url) {
+      contentType(ContentType.Application.Json)
+      header(HttpHeaders.Accept, ContentType.Application.Json.toString())
+      setBody(body())
+    }
+
     return response.body()
   }
 
@@ -127,7 +142,7 @@ class AssignerTest {
   @Test
   fun testCreateTask() = runTest {
     runIteration("test-task", "test/prefix", "1.0.0")
-    val response = post("/v1/eligibilityevaltasks/%2Ftest%2Fprefix:request") {
+    val response = postProto("/v1/eligibilityevaltasks/%2Ftest%2Fprefix:request") {
       eligibilityEvalTaskRequest {
         populationName = "test/prefix"
         clientVersion = clientVersion {
@@ -152,7 +167,7 @@ class AssignerTest {
 
   @Test
   fun testStartAssignmentIsNotSupported() = runTest {
-    val response = post("/v1/populations/my-pop/taskassignments/ses-id:start") {
+    val response = postProto("/v1/populations/my-pop/taskassignments/ses-id:start") {
       startTaskAssignmentRequest {}
     }
 
@@ -169,7 +184,7 @@ class AssignerTest {
   @Test
   fun testPerformMultipleTaskAssignments() = runTest {
     runIteration("test-task", "test/pop", "1.0.0")
-    val eligibility = post("/v1/eligibilityevaltasks/%2Ftest%2Fpop:request") {
+    val eligibility = postProto("/v1/eligibilityevaltasks/%2Ftest%2Fpop:request") {
       eligibilityEvalTaskRequest {
         populationName = "test/pop"
         clientVersion = clientVersion { versionCode = "1.0.0" }
@@ -177,7 +192,7 @@ class AssignerTest {
     }
 
     val session = eligibility.body<EligibilityEvalTaskResponse>().sessionId
-    val response = post("/v1/populations/%2Ftest%2Fpop/taskassignments/$session:performmultiple") {
+    val response = postProto("/v1/populations/%2Ftest%2Fpop/taskassignments/$session:performmultiple") {
       performMultipleTaskAssignmentsRequest {
         sessionId = session
         taskNames.addAll(listOf("test-task"))
@@ -193,7 +208,7 @@ class AssignerTest {
 
   @Test
   fun testReportEligibilityResultsStubbed() = runTest {
-    val response = post("/v1/populations/pop/eligibilityevaltasks/123:reportresult") {
+    val response = postProto("/v1/populations/pop/eligibilityevaltasks/123:reportresult") {
       reportEligibilityEvalTaskResultRequest {}
     }
 
@@ -202,7 +217,7 @@ class AssignerTest {
 
   @Test
   fun testReportTaskResults() = runTest {
-    val response = post("/v1/populations/pop/taskassignments/123:reportresult") {
+    val response = postProto("/v1/populations/pop/taskassignments/123:reportresult") {
       reportTaskResultRequest {
         populationName = "pop"
         sessionId = "123"
@@ -216,7 +231,7 @@ class AssignerTest {
   @Test
   fun testStartDataUpload() = runTest {
     runIteration("test-task", "test/pop", "1.0.0")
-    val eligibility = post("/v1/eligibilityevaltasks/%2Ftest%2Fpop:request") {
+    val eligibility = postProto("/v1/eligibilityevaltasks/%2Ftest%2Fpop:request") {
       eligibilityEvalTaskRequest {
         populationName = "test/pop"
         clientVersion = clientVersion { versionCode = "1.0.0" }
@@ -224,7 +239,7 @@ class AssignerTest {
     }
 
     val session = eligibility.body<EligibilityEvalTaskResponse>().sessionId
-    val assignment = post("/v1/populations/%2Ftest%2Fpop/taskassignments/$session:performmultiple") {
+    val assignment = postProto("/v1/populations/%2Ftest%2Fpop/taskassignments/$session:performmultiple") {
       performMultipleTaskAssignmentsRequest {
         sessionId = session
         taskNames.addAll(listOf("test-task"))
@@ -232,7 +247,7 @@ class AssignerTest {
     }
 
     val ta = assignment.body<PerformMultipleTaskAssignmentsResponse>().taskAssignmentsList[0]
-    val startAggr = post("/v1/aggregations/${ta.aggregationId}/clients/${ta.authorizationToken}:startdataupload") {
+    val startAggr = postProto("/v1/aggregations/${ta.aggregationId}/clients/${ta.authorizationToken}:startdataupload") {
       startAggregationDataUploadRequest {
         aggregationId = ta.aggregationId
         authorizationToken = ta.authorizationToken
@@ -245,7 +260,7 @@ class AssignerTest {
   @Test
   fun testSubmit() = runTest {
     val iterFut = runIteration("test-task", "test/pop", "1.0.0")
-    val eligibility = post("/v1/eligibilityevaltasks/%2Ftest%2Fpop:request") {
+    val eligibility = postProto("/v1/eligibilityevaltasks/%2Ftest%2Fpop:request") {
       eligibilityEvalTaskRequest {
         populationName = "test/pop"
         clientVersion = clientVersion { versionCode = "1.0.0" }
@@ -253,7 +268,7 @@ class AssignerTest {
     }
 
     val session = eligibility.body<EligibilityEvalTaskResponse>().sessionId
-    val assignment = post("/v1/populations/%2Ftest%2Fpop/taskassignments/$session:performmultiple") {
+    val assignment = postProto("/v1/populations/%2Ftest%2Fpop/taskassignments/$session:performmultiple") {
       performMultipleTaskAssignmentsRequest {
         sessionId = session
         taskNames.addAll(listOf("test-task"))
@@ -261,7 +276,7 @@ class AssignerTest {
     }
 
     val ta = assignment.body<PerformMultipleTaskAssignmentsResponse>().taskAssignmentsList[0]
-    val sdu = post("/v1/aggregations/${ta.aggregationId}/clients/${ta.authorizationToken}:startdataupload") {
+    val sdu = postProto("/v1/aggregations/${ta.aggregationId}/clients/${ta.authorizationToken}:startdataupload") {
       startAggregationDataUploadRequest {
         aggregationId = ta.aggregationId
         authorizationToken = ta.authorizationToken
@@ -270,7 +285,7 @@ class AssignerTest {
 
     val sadur = StartAggregationDataUploadResponse.parseFrom(sdu.body<Operation>().response.value)
     storage.write(sadur.resource.resourceName, "3".encodeToByteString())
-    val submit = post("/v1/aggregations/${ta.aggregationId}/clients/${ta.authorizationToken}:submit") {
+    val submit = postProto("/v1/aggregations/${ta.aggregationId}/clients/${ta.authorizationToken}:submit") {
       submitAggregationResultRequest {
         aggregationId = ta.aggregationId
         clientToken = ta.authorizationToken
@@ -286,7 +301,8 @@ class AssignerTest {
   @Test
   fun testProtocolV2() = runTest {
     val iteration = runIteration("test-task", "test/pop", "1.0.0")
-    val session = postBody<AgentSession>("/v2/assigner/task:request") {
+
+    val session = postHttp<AgentSession>("/v2/assigner/task:request") {
       AgentRequest(
         population = "test/pop",
         version = Version(1, 0, 0),
