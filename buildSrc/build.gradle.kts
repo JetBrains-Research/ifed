@@ -3,7 +3,7 @@ plugins {
 }
 
 kotlin {
-  jvmToolchain(17)
+  jvmToolchain(providers.gradleProperty("jvmVersion").get().toInt())
 }
 
 dependencies {
