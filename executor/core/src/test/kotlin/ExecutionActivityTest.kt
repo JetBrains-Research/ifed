@@ -23,7 +23,9 @@ class ExecutionActivityTest {
   @Test
   fun testAggregate() = runTest {
     val activity = ExecutionActivityImpl(context())
-    val args = AggregationArgs().copy(
+    val args = AggregationArgs(
+      taskId = "",
+      iterationNumber = 0,
       plan = ArtifactReference.inplaceText("""{"agg": "sum"}"""),
       sourceCheckpoints = ArtifactGroupReference(
         dir = "/sources",

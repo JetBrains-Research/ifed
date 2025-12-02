@@ -3,6 +3,7 @@ package org.jetbrains.ifed.artifactStorage.api
 import com.fasterxml.jackson.annotation.JsonSubTypes
 import com.fasterxml.jackson.annotation.JsonTypeInfo
 import com.fasterxml.jackson.annotation.JsonTypeName
+import org.jetbrains.ifed.common.std.NoArg
 import java.nio.file.Path
 
 const val GOOGLE_CLOUD_STORAGE_URL = "https://storage.googleapis.com"
@@ -27,31 +28,24 @@ sealed class ArtifactStorageSpec {
   data object InPath : ArtifactStorageSpec() // todo: remove?
 
   @JsonTypeName("Gcs")
+  @NoArg
   data class Gcs(
     val bucketName: String,
     val projectId: String,
     val prefix: String,
     val endpoint: String,
-  ) : ArtifactStorageSpec() {
-    constructor() : this(
-      bucketName = "",
-      projectId = "",
-      prefix = "",
-      endpoint = GOOGLE_CLOUD_STORAGE_URL,
-    )
-  }
+  ) : ArtifactStorageSpec()
 
   @JsonTypeName("Fs")
+  @NoArg
   data class Fs(
     val rootDir: Path
-  ) : ArtifactStorageSpec() {
-    @Suppress("UNUSED_PARAMETER") // for Temporal serialization
-    constructor() : this(rootDir = Path.of(""))
-  }
+  ) : ArtifactStorageSpec()
 
   // todo data class Http -- for signed urls
 }
 
+@NoArg
 data class ArtifactReference(
   val path: String,
   val checksum: String,
@@ -62,22 +56,13 @@ data class ArtifactReference(
       checksum = "",
     )
   }
-
-  constructor() : this(
-    path = "",
-    checksum = "",
-  )
 }
 
+@NoArg
 data class ArtifactGroupReference(
   val dir: String,
   val refs: List<ArtifactReference>,
-) {
-  constructor() : this(
-    dir = "",
-    refs = emptyList(),
-  )
-}
+)
 
 enum class ArtifactReadAccessType {
   URL,
@@ -86,24 +71,14 @@ enum class ArtifactReadAccessType {
 
 // todo: remove it when we'll have migrated to a new protocol
 // note: it's necessary for external interactions for systems, that does not use our Storage
+@NoArg
 data class ArtifactReadAccess(
   val target: String,
   val type: ArtifactReadAccessType
-) {
-  @Suppress("UNUSED_PARAMETER") // for Temporal serialization
-  constructor() : this(
-    target = "",
-    type = ArtifactReadAccessType.URL
-  )
-}
+)
 
+@NoArg
 data class ArtifactWriteAccess(
   val prefix: String,
   val resource: String,
-) {
-  @Suppress("UNUSED_PARAMETER") // for Temporal serialization
-  constructor() : this(
-    prefix = "",
-    resource = "",
-  )
-}
+)

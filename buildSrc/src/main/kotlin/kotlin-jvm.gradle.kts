@@ -12,7 +12,7 @@ group = "org.jetbrains.ifed"
 version = "1.0.0"
 
 kotlin {
-  jvmToolchain(providers.gradleProperty("jvmVersion").get().toInt())
+  jvmToolchain(17)
 }
 
 repositories {

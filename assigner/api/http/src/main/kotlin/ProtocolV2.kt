@@ -14,6 +14,7 @@ data class AgentRequest(
   val version: Version,
 )
 
+@NoArg
 data class AgentTask(
   val agentId: String,          // todo: remove after migration to ProtocolV2
   val taskId: String,
@@ -26,13 +27,7 @@ data class AgentTask(
   val sourceCheckpoint: ArtifactReference,
   val targetCheckpoint: String, // todo: remove after migration to ProtocolV2
   val storage: ArtifactStorageSpec,
-) {
-  @Suppress("UNUSED_PARAMETER") // for Temporal serialization
-  constructor() : this(
-    "", "", "", 0, Population(), ComputationEngine(), ComputationPolicy(),
-    ArtifactReference(), ArtifactReference(), "", ArtifactStorageSpec.Unknown
-  )
-}
+)
 
 data class Job(
   val jobId: String,
@@ -48,27 +43,23 @@ data class AgentProposal(
   val sizeMb: Long,
 )
 
+@NoArg
 data class AgentProposalApprove(
   val checkpoint: String,
   val storage: ArtifactStorageSpec,
-) {
-  @Suppress("UNUSED_PARAMETER") // for Temporal serialization
-  constructor() : this("", ArtifactStorageSpec.Unknown)
-}
+)
 
 data class AgentProposalDecision(
   val agentId: String,
   val approve: AgentProposalApprove?,
 )
 
+@NoArg
 data class AgentSubmission(
   val agentId: String,
   val iterationId: String,
   val checksum: String,
-) {
-  @Suppress("UNUSED_PARAMETER") // for Temporal serialization
-  constructor() : this("", "", "")
-}
+)
 
 interface ProtocolV2 {
   suspend fun assign(request: AgentRequest): Job

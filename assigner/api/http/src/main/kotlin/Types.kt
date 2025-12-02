@@ -1,48 +1,36 @@
 package org.jetbrains.ifed.assigner.api.http
 
+import org.jetbrains.ifed.common.std.NoArg
 import java.time.Duration
 
+@NoArg
 data class AgentSessionContext(
   val eligibleTasks: List<AgentTask>,
   val startToAssignTimeout: Duration,
   val assignToSubmitTimeout: Duration,
-) {
-  constructor() : this(
-    eligibleTasks = emptyList(),
-    startToAssignTimeout = Duration.ofMinutes(1),
-    assignToSubmitTimeout = Duration.ofMinutes(1),
-  )
-}
+)
 
+@NoArg
 data class AgentAssignment(
   val taskIds: List<String>,
-) {
-  @Suppress("UNUSED_PARAMETER") // for Temporal serialization
-  constructor() : this(taskIds = emptyList())
-}
+)
 
+@NoArg
 data class AgentSessionTaskSelector(
   val taskIds: List<String>,
-) {
-  @Suppress("UNUSED_PARAMETER") // for Temporal serialization
-  constructor() : this(taskIds = emptyList())
-}
+)
 
+@NoArg
 data class AgentTasks(
   val tasks: List<AgentTask>,
-) {
-  @Suppress("UNUSED_PARAMETER") // for Temporal serialization
-  constructor() : this(tasks = emptyList())
-}
+)
 
+@NoArg
 data class TaskSubmission(
   val taskId: String,
-) {
-  constructor() : this(taskId = "")
-}
+)
 
+@NoArg
 data class AgentSessionResult(
   val submissions: List<TaskSubmission>,
-) {
-  constructor() : this(submissions = emptyList())
-}
+)

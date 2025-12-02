@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.decodeToString
 import kotlinx.io.bytestring.encodeToByteString
 import kotlinx.serialization.ExperimentalSerializationApi
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.gcp.server.StorageEmulator
@@ -310,27 +311,29 @@ class AssignerTest {
     val sourceCp = storage.write("source/cp", "37".encodeToByteString())
     val fut = WorkflowClient.execute<FederatedIterationResult> {
       iterationWorkflow.execute(
-        FederatedIteration().copy(
+        FederatedIteration(
           taskId = task,
+          iterationNumber = 0,
           population = Population(
             name = popName,
             cardinality = 1,
             version = VersionRange.of(version)
           ),
-          computation = Computation().copy(
+          computation = Computation(
+            engine = ComputationEngine(type = ExecutionEngineType.JSON),
+            workDir = "work",
             serverPlan = planRef,
+            agentPlan = ArtifactReference("", ""),
             sourceCheckpoint = sourceCp,
             targetCheckpoint = "target/cp",
-            workDir = "work",
             heartbeatTimeout = Duration.ofSeconds(10),
-            engine = ComputationEngine(
-              type = ExecutionEngineType.JSON,
-            )
+            policy = ComputationPolicy(null, null),
           ),
-          storage = ArtifactStorageSpec.Gcs().copy(
+          storage = ArtifactStorageSpec.Gcs(
             projectId = gcs.projectId,
             endpoint = gcs.endpoint,
             bucketName = gcs.bucketName,
+            prefix = "",
           ),
         )
       )

@@ -3,6 +3,7 @@ plugins {
 }
 
 dependencies {
+  implementation(project(":common:std"))
   implementation(libs.bundles.kotlinxEcosystem)
   api(project(":engine:api"))
   api(project(":artifactStorage:api"))

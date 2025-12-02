@@ -2,10 +2,12 @@ package org.jetbrains.ifed.driver.api.http
 
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.common.std.NoArg
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import java.time.Duration
 
 // todo: split on temporal / http for every api
+@NoArg
 data class VersionRange(
   val min: Version,
   val max: Version,
@@ -16,17 +18,14 @@ data class VersionRange(
       max = Version.parse(max ?: min)
     )
   }
-
-  constructor() : this(Version(), Version())
 }
 
+@NoArg
 data class Version(
   val major: Int,
   val minor: Int,
   val patch: Int,
 ) : Comparable<Version> {
-  constructor() : this(0, 0, 0)
-
   override fun compareTo(other: Version): Int = compareValuesBy(
     this, other, { it.major }, { it.minor }, { it.patch }
   )
@@ -48,35 +47,31 @@ data class Version(
   }
 }
 
+@NoArg
 data class Population(
   val name: String,
   val cardinality: Int,
   val version: VersionRange,
-) {
-  constructor() : this("", 0, VersionRange())
-}
+)
 
+@NoArg
 data class DataAvailabilityPolicy(
   val datasetUri: String,
   val minCount: Int,
-) {
-  constructor() : this("", 0)
-}
+)
 
+@NoArg
 data class AssignSeparationPolicy(
   val iterationDelta: Long,
-) {
-  @Suppress("UNUSED_PARAMETER") // for Temporal serialization
-  constructor() : this(0)
-}
+)
 
+@NoArg
 data class ComputationPolicy(
   val dataAvailability: DataAvailabilityPolicy?,
   val assignSeparation: AssignSeparationPolicy?,
-) {
-  constructor() : this(null, null)
-}
+)
 
+@NoArg
 data class Computation(
   val engine: ComputationEngine,
   val workDir: String,
@@ -86,54 +81,41 @@ data class Computation(
   val targetCheckpoint: String,
   val heartbeatTimeout: Duration,
   val policy: ComputationPolicy,
-) {
-  constructor() : this(
-    ComputationEngine(), "", ArtifactReference(), ArtifactReference(), ArtifactReference(),
-    "", Duration.ZERO, ComputationPolicy()
-  )
-}
+)
 
+@NoArg
 data class FederatedTask(
   val population: Population,
   val computation: Computation,
   val storage: ArtifactStorageSpec,
   val iterationCount: Long,
-) {
-  constructor() : this(Population(), Computation(), ArtifactStorageSpec.Unknown, 0)
-}
+)
 
+@NoArg
 data class FederatedTaskStatus(
   val taskId: String,
   val result: FederatedTaskResult?,
   val error: String?,
-) {
-  @Suppress("UNUSED_PARAMETER") // for Temporal serialization
-  constructor() : this("", null, null)
-}
+)
 
 fun FederatedTaskStatus.isFinished() = this.result != null || this.error != null
 
+@NoArg
 data class FederatedTaskResult(
   val targetCheckpoint: ArtifactReference,
   val storage: ArtifactStorageSpec,
-) {
-  @Suppress("UNUSED_PARAMETER") // for Temporal serialization
-  constructor() : this(ArtifactReference(), ArtifactStorageSpec.Unknown)
-}
+)
 
+@NoArg
 data class FederatedIteration(
   val taskId: String,
   val iterationNumber: Long,
   val population: Population,
   val computation: Computation,
   val storage: ArtifactStorageSpec,
-) {
-  constructor() : this("", 0, Population(), Computation(), ArtifactStorageSpec.Unknown)
-}
+)
 
+@NoArg
 data class FederatedIterationResult(
   val targetCheckpoint: ArtifactReference,
-) {
-  @Suppress("UNUSED_PARAMETER") // for Temporal serialization
-  constructor() : this(ArtifactReference())
-}
+)
