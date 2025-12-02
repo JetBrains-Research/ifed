@@ -78,7 +78,7 @@ class DriverTest {
           storageMirrorAgent = gcs.endpoint,
         ),
         protocolV2 = FederatedProtocolV2Context(
-          assignRequestTimeout = Duration.ofSeconds(1),
+          agentPollInterval = Duration.ofSeconds(1),
           contributionSizeLimitMb = 1
         )
       )

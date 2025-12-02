@@ -8,6 +8,7 @@ import io.temporal.serviceclient.WorkflowServiceStubs
 import io.temporal.serviceclient.WorkflowServiceStubsOptions
 import io.temporal.worker.Worker
 import io.temporal.worker.WorkerFactory
+import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.common.server.createServer
 import org.slf4j.Logger
 import java.util.concurrent.TimeUnit
@@ -23,6 +24,7 @@ abstract class WorkerService(
   abstract fun temporalJobs(worker: Worker)
 
   protected val client = createWorkflowClient(temporalEndpoint)
+  private lateinit var channel: ManagedChannel
   private val factory = WorkerFactory.newInstance(client)
   private val httpServer = createServer(port) {
     httpRoutes()
@@ -32,27 +34,27 @@ abstract class WorkerService(
     val worker = factory.newWorker(taskQueue)
     temporalJobs(worker)
 
-    log.info("Starting $serviceName")
-    log.info("Starting Temporal worker")
     factory.start()
-    log.info("Starting Http server")
     httpServer.start(wait = false)
-    log.info("Temporal worker is connected to $temporalEndpoint")
+    runBlocking { log.info("Http server started: port=${port()}") }
+    log.info("Temporal worker connected: endpoint=$temporalEndpoint")
   }
 
   suspend fun port(): Int = httpServer.engine.resolvedConnectors().first().port
 
   fun stop() {
+    channel.shutdown()
+    channel.awaitTermination(10, TimeUnit.SECONDS)
     httpServer.stop().also { log.info("Http server stopped") }
     factory.shutdown()
     factory.awaitTermination(10, TimeUnit.SECONDS).also { log.info("Temporal worker stopped") }
-    log.info("$serviceName is stopped gracefully")
+    log.info("$serviceName service is stopped gracefully")
   }
 
   private fun createWorkflowClient(serverEndpoint: String): WorkflowClient {
-    log.info("Creating Workflow client for Temporal server at $serverEndpoint")
+    log.debug("Creating Workflow client for Temporal server at $serverEndpoint")
     val (host, port) = serverEndpoint.split(":")
-    val channel: ManagedChannel = NettyChannelBuilder
+    channel = NettyChannelBuilder
       .forAddress(host, port.toInt())
       .usePlaintext()
       .build()

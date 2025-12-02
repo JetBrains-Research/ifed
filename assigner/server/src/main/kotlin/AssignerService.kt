@@ -9,6 +9,7 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.temporal.worker.Worker
 import kotlinx.io.bytestring.ByteString
+import org.jetbrains.ifed.assigner.api.http.AgentProposal
 import org.jetbrains.ifed.assigner.api.http.AgentRequest
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.assigner.api.proto.*
@@ -115,14 +116,15 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
           call.respond(response)
         }
 
-        post("/task:ready") {
-          // get target urls
-          // limit submissions
+        post("/task:propose") {
+          val proposal = call.receive<AgentProposal>()
+          val decision = protocolV2.propose(proposal)
+          call.respond(decision)
         }
 
-        post("/task:result") {
-          val result = call.receive<AgentSubmission>()
-          val submitted = protocolV2.submit(result)
+        post("/task:submit") {
+          val submission = call.receive<AgentSubmission>()
+          val submitted = protocolV2.submit(submission)
           val code = if (submitted) HttpStatusCode.OK else HttpStatusCode.Gone
           call.respond(code)
         }

@@ -44,14 +44,14 @@ data class AgentProposal(
 )
 
 @NoArg
-data class AgentProposalApproval(
+data class AgentProposalUpload(
   val checkpoint: String,
   val storage: ArtifactStorageSpec,
 )
 
 data class AgentProposalDecision(
   val agentId: String,
-  val approval: AgentProposalApproval?,
+  val upload: AgentProposalUpload?,
 )
 
 @NoArg

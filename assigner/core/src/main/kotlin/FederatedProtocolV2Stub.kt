@@ -11,7 +11,7 @@ import java.time.Duration
 import java.util.*
 
 data class FederatedProtocolV2Context(
-  val assignRequestTimeout: Duration,
+  val agentPollInterval: Duration,
   val contributionSizeLimitMb: Long,
 )
 
@@ -29,7 +29,7 @@ class FederatedProtocolV2Stub(
     if (populations.isEmpty()) {
       log.debug("Rejection: no population set")
       return AgentSession(
-        tasks = emptyList(), delay = ctx.assignRequestTimeout,
+        tasks = emptyList(), delay = ctx.agentPollInterval,
         agentId = ""
       )
     }
@@ -39,7 +39,7 @@ class FederatedProtocolV2Stub(
     val tasks = search.searchAgentTasks(query, request.version, request.population, jobId)
     if (tasks.isEmpty()) {
       log.debug("Rejection: no tasks found for {}", request.population)
-      return AgentSession(agentId = "", tasks = emptyList(), delay = ctx.assignRequestTimeout)
+      return AgentSession(agentId = "", tasks = emptyList(), delay = ctx.agentPollInterval)
     }
 
     log.debug("Give ${tasks.size} tasks for agent $jobId in population ${request.population}")
@@ -50,8 +50,8 @@ class FederatedProtocolV2Stub(
     // todo: DDoS protection: make rate limiter on http level (<100 rps)
     // todo: make size filter in task
     if (proposal.sizeMb !in 0..ctx.contributionSizeLimitMb) {
-      log.debug("Rejection: invalid size ${proposal.sizeMb}")
-      return AgentProposalDecision(agentId = proposal.agentId, approval = null)
+      log.debug("Rejection: proposal size exceeds the limit (${ctx.contributionSizeLimitMb} MB): ${proposal.sizeMb} MB")
+      return AgentProposalDecision(agentId = proposal.agentId, upload = null)
     }
 
     val iteration = client.newWorkflowStub(FederatedIterationWorkflow::class.java, proposal.iterationId)
@@ -59,7 +59,7 @@ class FederatedProtocolV2Stub(
     val assignable = description.typedSearchAttributes.get(SearchAttrs.ASSIGNABLE)
     if (assignable == false) {
       log.debug("Rejection: iteration ${proposal.iterationId} is not assignable anymore")
-      return AgentProposalDecision(agentId = proposal.agentId, approval = null)
+      return AgentProposalDecision(agentId = proposal.agentId, upload = null)
     }
 
     iteration.propose(proposal)

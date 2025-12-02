@@ -20,7 +20,7 @@ fun main() {
       rejectTimeout = durationEnv("REJECT_TIMEOUT_SEC", 60),
     ),
     protocolV2 = FederatedProtocolV2Context(
-      assignRequestTimeout = durationEnv("ASSIGN_REQUEST_TIMEOUT_SEC", 30),
+      agentPollInterval = durationEnv("AGENT_POLL_INTERVAL_SEC", 30),
       contributionSizeLimitMb = System.getenv("CONTRIBUTION_SIZE_LIMIT_MB")?.toLong() ?: 100L
     ),
   )

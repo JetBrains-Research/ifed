@@ -11,6 +11,6 @@ data class AssignerContext(
   val protocolV2: FederatedProtocolV2Context,
 ) {
   init {
-    LoggerFactory.getLogger(AssignerContext::class.java).info("Initializing...")
+    LoggerFactory.getLogger(AssignerContext::class.java).info("Assigner service initialization")
   }
 }
