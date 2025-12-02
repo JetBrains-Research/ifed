@@ -8,4 +8,5 @@ kotlin {
 
 dependencies {
   implementation(libs.kotlinGradlePlugin)
+  implementation("org.jetbrains.kotlin:kotlin-noarg:2.2.20")
 }

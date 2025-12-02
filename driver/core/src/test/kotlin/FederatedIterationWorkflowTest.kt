@@ -79,6 +79,7 @@ class FederatedIterationWorkflowTest {
 
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
+    workflow.propose(AgentProposal("a1", "", "", 100))
     workflow.submit(AgentSubmission("a1", "", ""))
 
     val result = resultFuture.get()
@@ -114,6 +115,8 @@ class FederatedIterationWorkflowTest {
     )
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
+    workflow.propose(AgentProposal("a1", "", "", 100))
+    workflow.propose(AgentProposal("a2", "", "", 100))
     workflow.submit(AgentSubmission("a1", "", ""))
     workflow.submit(AgentSubmission("a2", "", ""))
 
