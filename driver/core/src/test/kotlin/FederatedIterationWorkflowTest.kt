@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.driver.core
 
+import io.mockk.slot
+import io.mockk.verify
 import io.temporal.api.enums.v1.IndexedValueType
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowStub
@@ -9,11 +11,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.assigner.api.http.AgentProposal
+import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.driver.api.http.Computation
 import org.jetbrains.ifed.driver.api.http.FederatedIteration
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.http.Population
-import org.jetbrains.ifed.driver.api.temporal.AgentSubmission
 import org.jetbrains.ifed.driver.api.temporal.Constants
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
@@ -25,8 +28,6 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.RegisterExtension
-import io.mockk.slot
-import io.mockk.verify
 import java.time.Duration
 import java.util.concurrent.ExecutionException
 
@@ -78,7 +79,7 @@ class FederatedIterationWorkflowTest {
 
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
-    workflow.submitAgent(AgentSubmission("a1", ""))
+    workflow.submit(AgentSubmission("a1", "", ""))
 
     val result = resultFuture.get()
     assertEquals("target/cp", result.targetCheckpoint.path)
@@ -113,8 +114,8 @@ class FederatedIterationWorkflowTest {
     )
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
-    workflow.submitAgent(AgentSubmission("a1", ""))
-    workflow.submitAgent(AgentSubmission("a2", ""))
+    workflow.submit(AgentSubmission("a1", "", ""))
+    workflow.submit(AgentSubmission("a2", "", ""))
 
     resultFuture.get()
     val captor = slot<AggregationArgs>()
@@ -142,8 +143,10 @@ class FederatedIterationWorkflowTest {
 
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
-    workflow.submitAgent(AgentSubmission("a1", ""))
-    workflow.submitAgent(AgentSubmission("a2", ""))
+    workflow.propose(AgentProposal("a1", "", "", 100))
+    workflow.propose(AgentProposal("a2", "", "", 100))
+    workflow.submit(AgentSubmission("a1", "", ""))
+    workflow.submit(AgentSubmission("a2", "", ""))
     resultFuture.get()
     val captor = slot<AggregationArgs>()
     verify(exactly = 1) { executorMock.aggregate(capture(captor)) }

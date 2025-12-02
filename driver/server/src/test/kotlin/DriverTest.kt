@@ -11,7 +11,8 @@ import org.jetbrains.ifed.agent.hive.AgentHiveControl
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.gcp.server.StorageEmulator
-import org.jetbrains.ifed.assigner.core.FederatedProtocolContext
+import org.jetbrains.ifed.assigner.core.FederatedProtocolV1Context
+import org.jetbrains.ifed.assigner.core.FederatedProtocolV2Context
 import org.jetbrains.ifed.assigner.service.AssignerContext
 import org.jetbrains.ifed.assigner.service.AssignerService
 import org.jetbrains.ifed.common.serialize.durationModule
@@ -35,6 +36,7 @@ import org.testcontainers.junit.jupiter.Testcontainers
 import java.io.File
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.time.Duration
 
 @Testcontainers
 class DriverTest {
@@ -71,9 +73,13 @@ class DriverTest {
       AssignerContext(
         port = 55505, // @note we have to set an explicit port here to resolve a hen-egg problem with agent callbacks
         temporalEndpoint = temporal.endpoint,
-        protocol = FederatedProtocolContext(
+        protocolV1 = FederatedProtocolV1Context(
           agentCallbackEndpoint = "http://localhost:55505",
           storageMirrorAgent = gcs.endpoint,
+        ),
+        protocolV2 = FederatedProtocolV2Context(
+          assignRequestTimeout = Duration.ofSeconds(1),
+          contributionSizeLimitMb = 1
         )
       )
     ).also { it.start() }

@@ -4,9 +4,10 @@ import io.temporal.workflow.QueryMethod
 import io.temporal.workflow.SignalMethod
 import io.temporal.workflow.WorkflowInterface
 import io.temporal.workflow.WorkflowMethod
+import org.jetbrains.ifed.assigner.api.http.AgentProposal
+import org.jetbrains.ifed.assigner.api.http.AgentProposalApprove
+import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.assigner.api.http.AgentTask
-import org.jetbrains.ifed.assigner.api.http.JobResultProposal
-import org.jetbrains.ifed.assigner.api.http.JobResultUpload
 import org.jetbrains.ifed.driver.api.http.FederatedIteration
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 
@@ -16,14 +17,14 @@ interface FederatedIterationWorkflow {
   fun execute(iteration: FederatedIteration): FederatedIterationResult
 
   @SignalMethod
-  fun submitAgent(submission: AgentSubmission)
+  fun submit(submission: AgentSubmission)
 
   @SignalMethod
-  fun proposeAgent(proposal: JobResultProposal)
+  fun propose(proposal: AgentProposal)
 
   @QueryMethod
   fun agentTask(agentId: String): AgentTask
 
   @QueryMethod
-  fun agentJobUpload(jobId: String): JobResultUpload
+  fun makeUploadSpec(jobId: String): AgentProposalApprove
 }

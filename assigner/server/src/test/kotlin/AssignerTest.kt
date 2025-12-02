@@ -20,7 +20,8 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.gcp.server.StorageEmulator
 import org.jetbrains.ifed.assigner.api.proto.*
-import org.jetbrains.ifed.assigner.core.FederatedProtocolContext
+import org.jetbrains.ifed.assigner.core.FederatedProtocolV1Context
+import org.jetbrains.ifed.assigner.core.FederatedProtocolV2Context
 import org.jetbrains.ifed.assigner.service.AssignerContext
 import org.jetbrains.ifed.assigner.service.AssignerService
 import org.jetbrains.ifed.common.serialize.ProtobufConverter
@@ -72,7 +73,8 @@ class AssignerTest {
     storage = gcs.storage()
     val ctx = AssignerContext(
       temporalEndpoint = temporal.endpoint,
-      protocol = FederatedProtocolContext()
+      protocolV1 = FederatedProtocolV1Context(),
+      protocolV2 = FederatedProtocolV2Context(Duration.ofSeconds(1), 1),
     )
     server = AssignerService(ctx)
     server.start()

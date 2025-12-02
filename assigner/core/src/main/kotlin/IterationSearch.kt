@@ -10,9 +10,9 @@ import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.SA_POPULATION
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.slf4j.LoggerFactory.getLogger
 
-class Search(private val client: WorkflowClient) {
+class IterationSearch(private val client: WorkflowClient) {
   companion object {
-    private val log = getLogger(Search::class.java)
+    private val log = getLogger(IterationSearch::class.java)
 
     fun expandPopulation(population: String) = population.split("/")
       .filter { it.isNotEmpty() }

@@ -4,7 +4,6 @@ import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.assigner.api.temporal.AgentSessionWorkflow
 import org.jetbrains.ifed.common.temporal.nonRetryable
-import org.jetbrains.ifed.driver.api.temporal.AgentSubmission
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 
 class AgentSessionWorkflowImpl : AgentSessionWorkflow {
@@ -74,7 +73,16 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
   private fun submitToIteration(task: AgentTask, agentId: String) {
     val iterWorkflow = Workflow.newExternalWorkflowStub(FederatedIterationWorkflow::class.java, task.iterationId)
     try {
-      iterWorkflow.submitAgent(AgentSubmission(agentId = agentId, checksum = ""))
+      // @note: for conformance with the new protocol
+      iterWorkflow.propose(
+        AgentProposal(
+          agentId = agentId,
+          sizeMb = 100,
+          iterationId = task.iterationId,
+          checksum = ""
+        )
+      )
+      iterWorkflow.submit(AgentSubmission(agentId = agentId, iterationId = task.iterationId, checksum = ""))
     } catch (e: Exception) {
       /// @note it's a normal case when the iteration is already completed because we always over-assign agents
       log.debug("Failed to submit agent $agentId results to task ${task.taskId} (${task.iterationId})", e)

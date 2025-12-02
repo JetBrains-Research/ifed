@@ -9,11 +9,14 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.temporal.worker.Worker
 import kotlinx.io.bytestring.ByteString
-import org.jetbrains.ifed.assigner.api.http.JobRequest
-import org.jetbrains.ifed.assigner.api.http.JobResult
+import org.jetbrains.ifed.assigner.api.http.AgentRequest
+import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.assigner.api.proto.*
 import org.jetbrains.ifed.assigner.api.temporal.Constants
-import org.jetbrains.ifed.assigner.core.*
+import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
+import org.jetbrains.ifed.assigner.core.FederatedProtocol
+import org.jetbrains.ifed.assigner.core.FederatedProtocolV2Stub
+import org.jetbrains.ifed.assigner.core.STORAGE_SPEC_HEADER
 import org.jetbrains.ifed.common.worker.WorkerService
 import org.slf4j.LoggerFactory
 import java.util.*
@@ -25,14 +28,8 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
   taskQueue = Constants.ASSIGNMENT_TASK_QUEUE,
   log = LoggerFactory.getLogger(AssignerService::class.java)
 ) {
-  private val protocolV1 = FederatedProtocol(ctx.protocol, client)
-  private val protocolV2 = ProtocolV2Stub(
-    ProtocolV2Context(
-      storageMirrorAgent = ctx.protocol.storageMirrorAgent,
-      storageMirror = ctx.protocol.storageMirror,
-      jobDelay = ctx.protocol.rejectTimeout,
-    ), client
-  )
+  private val protocolV1 = FederatedProtocol(ctx.protocolV1, client)
+  private val protocolV2 = FederatedProtocolV2Stub(ctx.protocolV2, client)
 
   override fun Application.httpRoutes() {
     routing {
@@ -113,7 +110,7 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
       }
       route("/v2") {
         post("/job:request") {
-          val request = call.receive<JobRequest>()
+          val request = call.receive<AgentRequest>()
           val response = protocolV2.assign(request)
           call.respond(response)
         }
@@ -124,7 +121,7 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
         }
 
         post("/job:result") {
-          val result = call.receive<JobResult>()
+          val result = call.receive<AgentSubmission>()
           val submitted = protocolV2.submit(result)
           val code = if (submitted) HttpStatusCode.OK else HttpStatusCode.Gone
           call.respond(code)

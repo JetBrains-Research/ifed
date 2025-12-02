@@ -24,7 +24,7 @@ import java.time.Duration
 import java.util.*
 import kotlin.io.encoding.Base64
 
-data class FederatedProtocolContext(
+data class FederatedProtocolV1Context(
   val agentCallbackEndpoint: String = "",
   val storageMirror: String? = null,
   val storageMirrorAgent: String? = null,
@@ -40,23 +40,23 @@ const val TIMEOUT_JITTER = 0.2
 
 // todo: move interface to api
 class FederatedProtocol(
-  private val ctx: FederatedProtocolContext,
+  private val ctx: FederatedProtocolV1Context,
   private val client: WorkflowClient
 ) {
   companion object {
     private val log = getLogger(FederatedProtocol::class.java)
   }
 
-  private val search = Search(client)
+  private val search = IterationSearch(client)
 
   suspend fun requestEligibleTasks(request: EligibilityEvalTaskRequest): EligibilityEvalTaskResponse {
-    val populations = Search.expandPopulation(request.populationName)
+    val populations = IterationSearch.expandPopulation(request.populationName)
     if (populations.isEmpty()) {
       log.debug("Rejection: no population set")
       return reject(RejectionReason.Enum.UNKNOWN)
     }
 
-    val query = Search.makeQuery(populations)
+    val query = IterationSearch.makeQuery(populations)
     val agentVersion = Version.parse(request.clientVersion.versionCode)
     val agentId = UUID.randomUUID().toString()
     val agentTasks = search.searchActiveIterations(query, agentVersion, request.populationName, agentId)

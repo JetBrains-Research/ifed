@@ -90,3 +90,4 @@ jackson = ["jacksonBom", "jacksonAnnotations", "jacksonDataType", "jacksonModule
 kotlinPluginSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 protobuf = { id = "com.google.protobuf", version.ref = "protobufPlugin" }
 shadowJar = { id = "com.gradleup.shadow", version.ref = "shadowJar" }
+kotlinPluginNoArg = { id = "org.jetbrains.kotlin.plugin.noarg", version.ref = "kotlin" }

@@ -5,12 +5,12 @@ import io.temporal.common.SearchAttributeUpdate
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
+import org.jetbrains.ifed.assigner.api.http.AgentProposal
+import org.jetbrains.ifed.assigner.api.http.AgentProposalApprove
+import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.assigner.api.http.AgentTask
-import org.jetbrains.ifed.assigner.api.http.JobResultProposal
-import org.jetbrains.ifed.assigner.api.http.JobResultUpload
 import org.jetbrains.ifed.driver.api.http.FederatedIteration
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
-import org.jetbrains.ifed.driver.api.temporal.AgentSubmission
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
 import org.jetbrains.ifed.executor.api.*
@@ -23,7 +23,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     const val AVG_UPLOAD_SPEED_MPS = 3
   }
 
-  private val proposalQueue = Workflow.newWorkflowQueue<JobResultProposal>(Int.MAX_VALUE)
+  private val proposalQueue = Workflow.newWorkflowQueue<AgentProposal>(Int.MAX_VALUE)
   private val submissionQueue = Workflow.newWorkflowQueue<AgentSubmission>(Int.MAX_VALUE)
 
   private lateinit var iteration: FederatedIteration
@@ -81,11 +81,11 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     return result.plan
   }
 
-  override fun proposeAgent(proposal: JobResultProposal) {
+  override fun propose(proposal: AgentProposal) {
     proposalQueue.put(proposal)
   }
 
-  override fun submitAgent(submission: AgentSubmission) {
+  override fun submit(submission: AgentSubmission) {
     submissionQueue.put(submission)
   }
 
@@ -103,7 +103,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     policy = iteration.computation.policy,
   )
 
-  override fun agentJobUpload(jobId: String) = JobResultUpload(
+  override fun makeUploadSpec(jobId: String) = AgentProposalApprove(
     checkpoint = makeTargetPath(jobId),
     storage = iteration.storage
   )
@@ -170,13 +170,13 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     )
   }
 
-  private fun collectProposals(limit: Int): Map<String, JobResultProposal> {
-    val proposals = mutableMapOf<String, JobResultProposal>()
+  private fun collectProposals(limit: Int): Map<String, AgentProposal> {
+    val proposals = mutableMapOf<String, AgentProposal>()
     setReadyForProposals(true)
     log.info("Collecting proposals for $limit agents for iteration $iterationId")
     while (proposals.size < limit) {
       val proposal = proposalQueue.cancellableTake()
-      proposals[proposal.jobId] = proposal
+      proposals[proposal.agentId] = proposal
     }
 
     log.info("Proposals collected for iteration $iterationId")
@@ -184,7 +184,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     return proposals
   }
 
-  private fun collectSubmissions(proposals: Map<String, JobResultProposal>): Map<String, AgentSubmission> {
+  private fun collectSubmissions(proposals: Map<String, AgentProposal>): Map<String, AgentSubmission> {
     val maxSizeMb = proposals.map { it.value.sizeMb }.maxOrNull() ?: 0
     val proposeToSubmitTimeout = Duration.ofSeconds(3 * maxSizeMb / AVG_UPLOAD_SPEED_MPS)
     log.debug("Collecting submissions for {} agents with timeout {}", proposals.size, proposeToSubmitTimeout)

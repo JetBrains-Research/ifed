@@ -9,6 +9,7 @@ plugins {
 dependencies {
   api(libs.bundles.protobuf)
   implementation(libs.bundles.kotlinxEcosystem)
+  implementation(project(":common:std"))
   api(project(":artifactStorage:api"))
   api(project(":driver:api:http"))
   api(libs.commonProtos)
