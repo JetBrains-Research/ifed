@@ -1,0 +1,18 @@
+plugins {
+  id("buildsrc.convention.kotlin-jvm")
+  alias(libs.plugins.kotlinPluginSerialization)
+  application
+}
+
+application {
+  mainClass.set("org.jetbrains.ifed.engine.kotlin.MainKt")
+}
+
+dependencies {
+  implementation(libs.bundles.kotlinxEcosystem)
+  implementation(libs.logbackClassic)
+  api(project(":engine:api"))
+  implementation(project(":common:std"))
+  implementation("org.jetbrains.kotlin:kotlin-scripting-jsr223")
+  implementation("org.jetbrains.kotlin:kotlin-reflect")
+}

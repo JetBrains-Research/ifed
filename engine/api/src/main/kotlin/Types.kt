@@ -4,7 +4,7 @@ enum class ExecutionEngineType {
   UNKNOWN,
   JSON,
   TFF,
-  JVM,
+  KOTLIN,
 }
 
 data class ComputationEngine(
