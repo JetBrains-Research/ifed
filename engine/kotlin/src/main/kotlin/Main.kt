@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.engine.kotlin
 
-import java.io.File
 import javax.script.ScriptEngineManager
 import kotlin.reflect.full.declaredMemberFunctions
 import kotlin.reflect.full.valueParameters
@@ -19,20 +18,13 @@ fun main() {
   val engine = ScriptEngineManager().getEngineByExtension("kts")
     ?: throw IllegalStateException("Kotlin script engine not found")
 
-  // Compile the script and get the Task class
+  // Compile and evaluate the script in current context
   println("Compiling script...\n")
-  val wrappedScript = """
-$scriptContent
-
-// Return the Task class so we can use reflection on it
-Task::class
-"""
-
-  val result = engine.eval(wrappedScript)
+  engine.eval(scriptContent)
 
   try {
-    // Cast the result to KClass
-    val taskClass = result as kotlin.reflect.KClass<*>
+    // Get the Task class from the engine context using reflection
+    val taskClass = engine.eval("Task::class") as kotlin.reflect.KClass<*>
 
     println("Found Task class using reflection")
 
@@ -49,26 +41,20 @@ Task::class
 
       println("\n--- Executing collect function via reflection ---")
 
-      // Execute the function by running a script that creates instances and calls the function
-      val execScript = """
-$scriptContent
+      // Create instances in the same context and retrieve them
+      val task = engine.eval("Task()")
+      val state = engine.eval("AgentState(10)")
+      val data1 = sequenceOf(1, 2, 3)
+      val data2 = sequenceOf(4, 5, 6)
 
-val task = Task()
-val state = AgentState(10)
-val data1 = sequenceOf(1, 2, 3)
-val data2 = sequenceOf(4, 5, 6)
+      println("Input state: $state")
+      println("Input data1: ${(data1 as Sequence<*>).toList()}")
+      println("Input data2: ${(data2 as Sequence<*>).toList()}")
 
-println("Input state: " + state)
-println("Input data1: " + data1.toList())
-println("Input data2: " + data2.toList())
+      // Invoke the function using reflection
+      val result = collectFunction.call(task, state, data1, data2)
 
-val result = task.collect(state, data1, data2)
-println("Result: " + result)
-
-result
-"""
-
-      val execResult = engine.eval(execScript)
+      println("Result: $result")
       println("\nExecution completed successfully via reflection")
     } else {
       println("collect function not found")
