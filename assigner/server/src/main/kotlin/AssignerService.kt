@@ -10,8 +10,8 @@ import io.ktor.server.routing.*
 import io.temporal.worker.Worker
 import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.assigner.api.http.AgentProposal
-import org.jetbrains.ifed.assigner.api.http.AgentRequest
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
+import org.jetbrains.ifed.assigner.api.http.AgentTaskRequest
 import org.jetbrains.ifed.assigner.api.proto.*
 import org.jetbrains.ifed.assigner.api.temporal.Constants
 import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
@@ -111,7 +111,7 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
       }
       route("/v2/assigner") {
         post("/task:request") {
-          val request = call.receive<AgentRequest>()
+          val request = call.receive<AgentTaskRequest>()
           val response = protocolV2.assign(request)
           call.respond(response)
         }

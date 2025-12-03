@@ -11,7 +11,7 @@ data class AgentSessionContext(
 )
 
 @NoArg
-data class AgentAssignment(
+data class AgentAssignmentFcp(
   val taskIds: List<String>,
 )
 

@@ -23,12 +23,12 @@ class AssignerClient(private val endpoint: String) : AssignerApi {
     }
   }
 
-  override suspend fun assign(request: AgentRequest): AgentSession {
+  override suspend fun assign(request: AgentTaskRequest): AgentAssignment {
     val response = client.post("$endpoint/v2/assigner/task:request") {
       contentType(ContentType.Application.Json)
       setBody(request)
     }
-    return response.body<AgentSession>()
+    return response.body<AgentAssignment>()
   }
 
   override suspend fun propose(proposal: AgentProposal): AgentProposalDecision {

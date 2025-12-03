@@ -191,3 +191,4 @@ For command-line:
 - Cache plans locally in executor
 - Multi-level aggregation as in ODP
 - Read checkpoint size filter from a task (not globally)
+- In the artifact storage interface replace ByteString with InputStream/OutputStream

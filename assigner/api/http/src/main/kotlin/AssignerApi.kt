@@ -9,7 +9,7 @@ import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.Version
 import java.time.Duration
 
-data class AgentRequest(
+data class AgentTaskRequest(
   val population: String,
   val version: Version,
 )
@@ -29,7 +29,7 @@ data class AgentTask(
   val storage: ArtifactStorageSpec,
 )
 
-data class AgentSession(
+data class AgentAssignment(
   val agentId: String,
   val tasks: List<AgentTask>,
   val delay: Duration,
@@ -39,7 +39,6 @@ data class AgentSession(
 data class AgentProposal(
   val agentId: String,
   val iterationId: String,
-  val checksum: String,
   val sizeMb: Long,
 )
 
@@ -51,8 +50,15 @@ data class AgentProposalUpload(
 
 data class AgentProposalDecision(
   val agentId: String,
+  val iterationId: String,
   val upload: AgentProposalUpload?,
-)
+) {
+  constructor(proposal: AgentProposal, upload: AgentProposalUpload?) : this(
+    agentId = proposal.agentId,
+    iterationId = proposal.iterationId,
+    upload = upload
+  )
+}
 
 @NoArg
 data class AgentSubmission(
@@ -62,7 +68,7 @@ data class AgentSubmission(
 )
 
 interface AssignerApi {
-  suspend fun assign(request: AgentRequest): AgentSession
+  suspend fun assign(request: AgentTaskRequest): AgentAssignment
   suspend fun propose(proposal: AgentProposal): AgentProposalDecision
   suspend fun submit(result: AgentSubmission): Boolean
 }

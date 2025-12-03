@@ -7,6 +7,7 @@ import kotlinx.io.bytestring.ByteString
 data class ArtifactItem(val ref: ArtifactReference, val content: ByteString)
 
 interface ArtifactStorage {
+  // todo: replace ByteString with InputStream/OutputStream
   suspend fun read(ref: ArtifactReference): ByteString
   suspend fun write(path: String, content: ByteString): ArtifactReference
 

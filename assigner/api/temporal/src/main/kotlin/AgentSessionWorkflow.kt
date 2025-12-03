@@ -13,7 +13,7 @@ interface AgentSessionWorkflow {
   fun execute(context: AgentSessionContext): AgentSessionResult
 
   @SignalMethod
-  fun assign(assignment: AgentAssignment)
+  fun assign(assignment: AgentAssignmentFcp)
 
   @SignalMethod
   fun submit(submission: TaskSubmission)

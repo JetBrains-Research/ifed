@@ -92,7 +92,7 @@ class AssignerCoreV1(
       request.sessionId
     )
 
-    session.assign(AgentAssignment(request.taskNamesList))
+    session.assign(AgentAssignmentFcp(request.taskNamesList))
     val sessionTasks = withContext(Dispatchers.IO) {
       session.getTasks(AgentSessionTaskSelector(request.taskNamesList))
     }

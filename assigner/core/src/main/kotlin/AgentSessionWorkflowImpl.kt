@@ -11,7 +11,7 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
     private val log = Workflow.getLogger(AgentSessionWorkflowImpl::class.java)
   }
 
-  private val assignmentQueue = Workflow.newWorkflowQueue<AgentAssignment>(1)
+  private val assignmentQueue = Workflow.newWorkflowQueue<AgentAssignmentFcp>(1)
   private val submissionQueue = Workflow.newWorkflowQueue<TaskSubmission>(Int.MAX_VALUE)
   private val taskIndex: MutableMap<String, AgentTask> = mutableMapOf()
 
@@ -58,7 +58,7 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
     return AgentSessionResult(submissions = submissions)
   }
 
-  override fun assign(assignment: AgentAssignment) {
+  override fun assign(assignment: AgentAssignmentFcp) {
     assignmentQueue.put(assignment)
   }
 
@@ -79,7 +79,6 @@ class AgentSessionWorkflowImpl : AgentSessionWorkflow {
           agentId = agentId,
           sizeMb = 100,
           iterationId = task.iterationId,
-          checksum = ""
         )
       )
       iterWorkflow.submit(AgentSubmission(agentId = agentId, iterationId = task.iterationId, checksum = ""))

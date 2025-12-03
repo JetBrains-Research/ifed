@@ -24,11 +24,11 @@ class AssignerCoreV2(
   }
 
   private val search = IterationSearch(client)
-  override suspend fun assign(request: AgentRequest): AgentSession {
+  override suspend fun assign(request: AgentTaskRequest): AgentAssignment {
     val populations = IterationSearch.expandPopulation(request.population)
     if (populations.isEmpty()) {
       log.debug("Rejection: no population set")
-      return AgentSession(
+      return AgentAssignment(
         tasks = emptyList(), delay = ctx.agentPollInterval,
         agentId = ""
       )
@@ -39,11 +39,11 @@ class AssignerCoreV2(
     val tasks = search.searchAgentTasks(query, request.version, request.population, jobId)
     if (tasks.isEmpty()) {
       log.debug("Rejection: no tasks found for {}", request.population)
-      return AgentSession(agentId = "", tasks = emptyList(), delay = ctx.agentPollInterval)
+      return AgentAssignment(agentId = "", tasks = emptyList(), delay = ctx.agentPollInterval)
     }
 
     log.debug("Give ${tasks.size} tasks for agent $jobId in population ${request.population}")
-    return AgentSession(agentId = jobId, tasks = tasks, delay = Duration.ZERO)
+    return AgentAssignment(agentId = jobId, tasks = tasks, delay = Duration.ZERO)
   }
 
   override suspend fun propose(proposal: AgentProposal): AgentProposalDecision {
@@ -51,7 +51,7 @@ class AssignerCoreV2(
     // todo: make size filter in task
     if (proposal.sizeMb !in 0..ctx.contributionSizeLimitMb) {
       log.debug("Rejection: proposal size exceeds the limit (${ctx.contributionSizeLimitMb} MB): ${proposal.sizeMb} MB")
-      return AgentProposalDecision(agentId = proposal.agentId, upload = null)
+      return AgentProposalDecision(proposal, null)
     }
 
     val iteration = client.newWorkflowStub(FederatedIterationWorkflow::class.java, proposal.iterationId)
@@ -59,25 +59,19 @@ class AssignerCoreV2(
     val assignable = description.typedSearchAttributes.get(SearchAttrs.ASSIGNABLE)
     if (assignable == false) {
       log.debug("Rejection: iteration ${proposal.iterationId} is not assignable anymore")
-      return AgentProposalDecision(agentId = proposal.agentId, upload = null)
+      return AgentProposalDecision(proposal, null)
     }
 
     iteration.propose(proposal)
     val approval = iteration.getApproval(proposal.agentId)
-    return AgentProposalDecision(proposal.agentId, approval)
+    return AgentProposalDecision(proposal, approval)
   }
 
   override suspend fun submit(result: AgentSubmission): Boolean {
     log.debug("Submit result for iteration ${result.iterationId} by agent ${result.agentId}")
     val iteration = client.newWorkflowStub(FederatedIterationWorkflow::class.java, result.iterationId)
     try {
-      iteration.submit(
-        AgentSubmission(
-          agentId = result.agentId,
-          iterationId = result.iterationId,
-          checksum = result.checksum
-        )
-      )
+      iteration.submit(result)
       return true
     } catch (e: Exception) {
       log.debug("Failed to submit results for iteration ${result.iterationId} by agent ${result.agentId}", e)
