@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.agent.core
 
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
+import kotlinx.coroutines.selects.select
 import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.*
@@ -9,77 +10,87 @@ import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
 import java.nio.file.Path
+import java.time.Duration
+import kotlin.coroutines.cancellation.CancellationException
 
-data class AgentContext(
+data class RunLoopContext(
   val population: String,
   val version: Version,
+  val workDir: Path,
+  val retryDelay: Duration,
 )
 
-interface TaskExecutor {
-  suspend fun execute(task: AgentTask): Path
-}
-
-data class TaskEvent(
-  val taskId: String,
-  val iterationNumber: Long,
-)
-
-interface TaskHistory {
-  suspend fun append(event: TaskEvent)
-  suspend fun getIterationNumber(taskId: String): Long
-}
-
-interface DatasetReader {
-  suspend fun count(): Long
-}
-
-interface DatasetReaderFactory {
-  fun open(dataset: String): DatasetReader
-}
-
-data class TaskExecutionResult(
+private data class TaskExecutionResult(
   val task: AgentTask,
   val path: Path,
   val content: ByteString,
 )
 
-data class TaskReviewedResult(
+private data class TaskReviewedResult(
   val task: AgentTask,
   val upload: AgentProposalUpload?,
   val path: Path,
   val content: ByteString,
 )
 
-data class TaskSubmittedResult(
+private data class TaskSubmittedResult(
   val task: AgentTask,
 )
 
-class WorkLoop(
-  private val ctx: AgentContext,
+class RoundLoop(
+  private val ctx: RunLoopContext,
   private val assigner: AssignerClient,
   private val executor: TaskExecutor,
   private val history: TaskHistory,
   private val datasets: DatasetReaderFactory,
+  private val supervisor: SystemSupervisor,
 ) {
   companion object {
-    val log: Logger = getLogger(WorkLoop::class.java)
+    val log: Logger = getLogger(RoundLoop::class.java)
   }
 
   suspend fun run() {
-    while (true) {
-      val assignment = assigner.assign(AgentTaskRequest(ctx.population, ctx.version))
-      if (assignment.tasks.isEmpty()) {
-        delay(assignment.delay.seconds * 1000)
-        continue
+    log.info("Starting agent round loop with context: {}", ctx)
+    while (currentCoroutineContext().isActive) {
+      try {
+        ctx.workDir.toFile().mkdirs()
+        val roundJob = coroutineScope { launch { round() } }
+        val busyJob = coroutineScope { launch { supervisor.waitForHighLoad() } }
+        select {
+          roundJob.onJoin { busyJob.cancel() }
+          busyJob.onJoin {
+            roundJob.cancel()
+            supervisor.waitForLowLoad()
+          }
+        }
+      } catch (e: CancellationException) {
+        log.info("Agent round loop is terminated")
+        throw e
+      } catch (e: Exception) {
+        log.warn("Round failed: ", e)
+        delay(ctx.retryDelay.toMillis())
+      } finally {
+        ctx.workDir.toFile().deleteRecursively()
       }
-
-      assignment.tasks
-        .filter { filterByPolicy(it) }
-        .map { executeTask(it) } // todo: in parallel
-        .map { proposeResult(it) }
-        .mapNotNull { uploadResult(it) }
-        .forEach { updateHistory(it) }
     }
+  }
+
+  private suspend fun round() {
+    val assignment = assigner.assign(AgentTaskRequest(ctx.population, ctx.version))
+    assignment.tasks
+      .filter { filterByPolicy(it) }
+      .map { task ->
+        coroutineScope {
+          launch {
+            val executed = executeTask(task)
+            val reviewed = proposeResult(executed)
+            val submitted = uploadResult(reviewed)
+            submitted?.let { updateHistory(submitted) }
+          }
+        }
+      }.joinAll()
+
+    delay(assignment.delay.toMillis())
   }
 
   private suspend fun filterByPolicy(task: AgentTask): Boolean {
