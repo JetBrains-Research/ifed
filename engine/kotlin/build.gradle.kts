@@ -15,4 +15,5 @@ dependencies {
   implementation(project(":common:std"))
   implementation("org.jetbrains.kotlin:kotlin-scripting-jsr223")
   implementation("org.jetbrains.kotlin:kotlin-reflect")
+  implementation("org.jetbrains.kotlinx:kotlinx-serialization-protobuf:1.6.0")
 }
