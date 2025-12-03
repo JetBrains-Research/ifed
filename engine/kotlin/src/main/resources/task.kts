@@ -1,5 +1,3 @@
-#!/usr/bin/env kotlin
-
 data class ServerState(
   val value: Int
 )
@@ -8,17 +6,15 @@ data class AgentState(
   val value: Int
 )
 
-class Task {
-  fun prepare(state: ServerState) = Pair(state, AgentState(0))
-  fun collect(state: AgentState, data1: Sequence<Int>, data2: Sequence<Int>) = AgentState(
-    value = state.value + data1.sum() + data2.sum()
-  )
+fun prepare(state: ServerState) = Pair(state, AgentState(0))
+fun federate(state: AgentState, data1: Sequence<Int>, data2: Sequence<Int>) = AgentState(
+  value = state.value + data1.sum() + data2.sum()
+)
 
-  fun aggregate(states: Sequence<AgentState>): AgentState = AgentState(
-    value = states.sumOf { it.value }
-  )
+fun aggregate(states: Sequence<AgentState>): AgentState = AgentState(
+  value = states.sumOf { it.value }
+)
 
-  fun finalize(server: ServerState, aggregated: AgentState) = ServerState(
-    value = server.value + aggregated.value
-  )
-}
+fun finalize(server: ServerState, aggregated: AgentState) = ServerState(
+  value = server.value + aggregated.value
+)
