@@ -34,6 +34,7 @@ data class Computation(
   val targetCheckpoint: String,
   val heartbeatTimeout: Duration,
   val policy: ComputationPolicy,
+  val datasets: Map<String, String> // name -> uri
 )
 
 @NoArg

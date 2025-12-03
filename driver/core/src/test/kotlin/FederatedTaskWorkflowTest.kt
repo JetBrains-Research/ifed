@@ -8,7 +8,10 @@ import io.temporal.testing.TestWorkflowExtension
 import io.temporal.worker.Worker
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
-import org.jetbrains.ifed.driver.api.http.*
+import org.jetbrains.ifed.driver.api.http.Computation
+import org.jetbrains.ifed.driver.api.http.ComputationPolicy
+import org.jetbrains.ifed.driver.api.http.FederatedIteration
+import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.Version
@@ -30,22 +33,10 @@ class FederatedTaskWorkflowTest {
   @Test
   fun testExecuteSingleIteration(testEnv: TestWorkflowEnvironment, worker: Worker, workflow: FederatedTaskWorkflow) {
     val iterationMock = mockFederatedIterationWorkflow(worker).also { testEnv.start() }
-    val task = FederatedTask(
-      population = Population(
-        name = "population", cardinality = 0, version = VersionRange(Version(0, 0, 0), Version(0, 0, 0))
-      ),
-      computation = Computation(
-        engine = org.jetbrains.ifed.engine.api.ComputationEngine(),
-        workDir = "/tmp/federated",
-        serverPlan = ArtifactReference("plan", ""),
-        agentPlan = ArtifactReference("", ""),
-        sourceCheckpoint = ArtifactReference("source", ""),
-        targetCheckpoint = "target",
-        heartbeatTimeout = java.time.Duration.ZERO,
-        policy = ComputationPolicy(null, null),
-      ),
+    val task = makeTask(
+      sourceCheckpoint = "source",
+      targetCheckpoint = "target",
       iterationCount = 1,
-      storage = ArtifactStorageSpec.InPath
     )
 
     val result = workflow.execute(task)
@@ -70,22 +61,10 @@ class FederatedTaskWorkflowTest {
     workflow: FederatedTaskWorkflow
   ) {
     val iterationMock = mockFederatedIterationWorkflow(worker).also { testEnv.start() }
-    val task = FederatedTask(
-      population = Population(
-        name = "", cardinality = 0, version = VersionRange(Version(0, 0, 0), Version(0, 0, 0))
-      ),
-      computation = Computation(
-        engine = org.jetbrains.ifed.engine.api.ComputationEngine(),
-        workDir = "/tmp/federated",
-        serverPlan = ArtifactReference("", ""),
-        agentPlan = ArtifactReference("", ""),
-        sourceCheckpoint = ArtifactReference("source", ""),
-        targetCheckpoint = "target",
-        heartbeatTimeout = java.time.Duration.ZERO,
-        policy = ComputationPolicy(null, null),
-      ),
+    val task = makeTask(
+      sourceCheckpoint = "source",
+      targetCheckpoint = "target",
       iterationCount = 2,
-      storage = ArtifactStorageSpec.InPath
     )
 
     val result = workflow.execute(task)
@@ -106,4 +85,27 @@ class FederatedTaskWorkflowTest {
       assertEquals("target", it.computation.targetCheckpoint)
     }
   }
+
+  fun makeTask(
+    sourceCheckpoint: String = "",
+    targetCheckpoint: String = "",
+    iterationCount: Long = 1
+  ) = FederatedTask(
+    population = Population(
+      name = "", cardinality = 0, version = VersionRange(Version(0, 0, 0), Version(0, 0, 0))
+    ),
+    computation = Computation(
+      engine = org.jetbrains.ifed.engine.api.ComputationEngine(),
+      workDir = "/tmp/federated",
+      serverPlan = ArtifactReference("", ""),
+      agentPlan = ArtifactReference("", ""),
+      sourceCheckpoint = ArtifactReference(sourceCheckpoint, ""),
+      targetCheckpoint = targetCheckpoint,
+      heartbeatTimeout = java.time.Duration.ZERO,
+      policy = ComputationPolicy(null, null),
+      datasets = emptyMap()
+    ),
+    iterationCount = iterationCount,
+    storage = ArtifactStorageSpec.InPath
+  )
 }

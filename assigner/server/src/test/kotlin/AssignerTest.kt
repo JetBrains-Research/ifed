@@ -297,6 +297,7 @@ class AssignerTest {
             targetCheckpoint = "target/cp",
             heartbeatTimeout = Duration.ofSeconds(10),
             policy = ComputationPolicy(null, null),
+            datasets = emptyMap()
           ),
           storage = ArtifactStorageSpec.Gcs(
             projectId = gcs.projectId,

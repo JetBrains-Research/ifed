@@ -64,31 +64,10 @@ class FederatedIterationWorkflowTest {
     worker.registerActivitiesImplementations(executorMock)
     testEnv.start()
 
-    val iteration = FederatedIteration(
-      taskId = "test-task",
+    val iteration = makeIteration(
       iterationNumber = 4,
-      population = Population(
-        name = "pop", cardinality = 1, version = VersionRange(
-          Version(0, 0, 0),
-          Version(0, 0, 0)
-        )
-      ),
-      storage = ArtifactStorageSpec.Gcs(
-        bucketName = "test-bucket",
-        projectId = "",
-        prefix = "",
-        endpoint = "https://storage.googleapis.com"
-      ),
-      computation = Computation(
-        engine = ComputationEngine(type = ExecutionEngineType.TFF),
-        workDir = "work",
-        serverPlan = ArtifactReference("plan.pb", ""),
-        agentPlan = ArtifactReference("clientPlan.pb", ""),
-        sourceCheckpoint = ArtifactReference("source/cp", ""),
-        targetCheckpoint = "target/cp",
-        heartbeatTimeout = Duration.ofSeconds(10),
-        policy = ComputationPolicy(null, null),
-      ),
+      serverPlan = "plan.pb",
+      targetCheckpoint = "target/cp"
     )
 
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
@@ -120,24 +99,7 @@ class FederatedIterationWorkflowTest {
     worker.registerActivitiesImplementations(executorMock)
     testEnv.start()
 
-    val iteration = FederatedIteration(
-      taskId = "",
-      iterationNumber = 0,
-      population = Population(
-        name = "", cardinality = 2, version = VersionRange(Version(0, 0, 0), Version(0, 0, 0))
-      ),
-      storage = ArtifactStorageSpec.InPath,
-      computation = Computation(
-        engine = ComputationEngine(),
-        workDir = "",
-        serverPlan = ArtifactReference("", ""),
-        agentPlan = ArtifactReference("", ""),
-        sourceCheckpoint = ArtifactReference("", ""),
-        targetCheckpoint = "",
-        heartbeatTimeout = Duration.ofSeconds(10),
-        policy = ComputationPolicy(null, null),
-      )
-    )
+    val iteration = makeIteration(cardinality = 2)
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
     workflow.propose(AgentProposal("a1", "", 100))
@@ -161,25 +123,7 @@ class FederatedIterationWorkflowTest {
     worker.registerActivitiesImplementations(executorMock)
     testEnv.start()
 
-    val iteration = FederatedIteration(
-      taskId = "",
-      iterationNumber = 0,
-      population = Population(
-        name = "", cardinality = 1, version = VersionRange(Version(0, 0, 0), Version(0, 0, 0))
-      ),
-      storage = ArtifactStorageSpec.InPath,
-      computation = Computation(
-        engine = ComputationEngine(),
-        workDir = "",
-        serverPlan = ArtifactReference("", ""),
-        agentPlan = ArtifactReference("", ""),
-        sourceCheckpoint = ArtifactReference("", ""),
-        targetCheckpoint = "",
-        heartbeatTimeout = Duration.ofSeconds(10),
-        policy = ComputationPolicy(null, null),
-      )
-    )
-
+    val iteration = makeIteration(cardinality = 1)
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
     workflow.propose(AgentProposal("a1", "", 100))
@@ -201,25 +145,7 @@ class FederatedIterationWorkflowTest {
     worker.registerActivitiesImplementations(executorMock)
     testEnv.start()
 
-    val iteration = FederatedIteration(
-      taskId = "",
-      iterationNumber = 0,
-      population = Population(
-        name = "", cardinality = 1, version = VersionRange(Version(0, 0, 0), Version(0, 0, 0))
-      ),
-      storage = ArtifactStorageSpec.InPath,
-      computation = Computation(
-        engine = ComputationEngine(type = ExecutionEngineType.TFF),
-        workDir = "work",
-        serverPlan = ArtifactReference("", ""),
-        agentPlan = ArtifactReference("clientPlan.pb", ""),
-        sourceCheckpoint = ArtifactReference("", ""),
-        targetCheckpoint = "",
-        heartbeatTimeout = Duration.ofSeconds(10),
-        policy = ComputationPolicy(null, null),
-      )
-    )
-
+    val iteration = makeIteration(cardinality = 1)
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     testEnv.sleep(Duration.ofSeconds(1))
     val agentTask = workflow.agentTask("agent-1")
@@ -229,4 +155,29 @@ class FederatedIterationWorkflowTest {
     assertEquals(ExecutionEngineType.TFF, agentTask.engine.type)
     assertThrows<ExecutionException> { resultFuture.get() }
   }
+
+  fun makeIteration(
+    cardinality: Int = 1,
+    iterationNumber: Long = 0,
+    serverPlan: String = "",
+    targetCheckpoint: String = ""
+  ) = FederatedIteration(
+    taskId = "",
+    iterationNumber = iterationNumber,
+    population = Population(
+      name = "", cardinality = cardinality, version = VersionRange(Version(0, 0, 0), Version(0, 0, 0))
+    ),
+    storage = ArtifactStorageSpec.InPath,
+    computation = Computation(
+      engine = ComputationEngine(type = ExecutionEngineType.TFF),
+      workDir = "work",
+      serverPlan = ArtifactReference(serverPlan, ""),
+      agentPlan = ArtifactReference("", ""),
+      sourceCheckpoint = ArtifactReference("", ""),
+      targetCheckpoint = targetCheckpoint,
+      heartbeatTimeout = Duration.ofSeconds(10),
+      policy = ComputationPolicy(null, null),
+      datasets = emptyMap(),
+    )
+  )
 }

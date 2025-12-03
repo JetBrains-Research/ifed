@@ -1,20 +1,35 @@
 package org.jetbrains.ifed.engine.kotlin
 
-import javax.script.ScriptEngineManager
-import kotlin.reflect.full.valueParameters
+import kotlinx.io.bytestring.ByteString
+import org.jetbrains.ifed.engine.api.FederateContext
+import java.nio.file.Path
 
-fun main() {
-  // Read from resources using classloader
-  val scriptContent = object {}.javaClass.getResourceAsStream("/task.kts")
-    ?.bufferedReader()
-    ?.readText()
-    ?.lines()
-    ?.filterNot { it.startsWith("#!") }
-    ?.joinToString("\n")
-    ?: throw IllegalStateException("Could not find task.kts in resources")
+fun bs(s: String) = ByteString(s.toByteArray())
+
+suspend fun main() {
+  val task = ByteString(
+    object {}.javaClass.getResourceAsStream("/task.kts")
+      ?.bufferedReader()
+      ?.readText()
+      ?.toByteArray()
+      ?: throw IllegalStateException("Could not find task.kts in resources")
+  )
+
+  val engine = KotlinAgentEngine()
+  engine.federate(
+    FederateContext(
+      plan = task,
+      input = Path.of("/tmp/kotlin.in"),
+      output = Path.of("/tmp/kotlin.out"),
+      datasets = mapOf(
+        "data1" to sequenceOf(bs("1"), bs("2"), bs("3")),
+        "data2" to sequenceOf(bs("4"), bs("5"), bs("6"))
+      )
+    )
+  )
 
   // Use JSR223 Kotlin script engine
-  val engine = ScriptEngineManager().getEngineByExtension("kts")
+  /*val engine = ScriptEngineManager().getEngineByExtension("kts")
     ?: throw IllegalStateException("Kotlin script engine not found")
 
   // Compile and evaluate the script in current context
@@ -53,5 +68,5 @@ fun main() {
   } catch (e: Exception) {
     println("Error using reflection: ${e.message}")
     e.printStackTrace()
-  }
+  }*/
 }
