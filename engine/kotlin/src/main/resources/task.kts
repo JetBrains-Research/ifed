@@ -1,11 +1,7 @@
-import kotlinx.serialization.Serializable
-
-@Serializable
 data class ServerState(
   val value: Int
 )
 
-@Serializable
 data class AgentState(
   val value: Int
 )

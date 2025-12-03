@@ -23,13 +23,22 @@ class KotlinAgentEngine : AgentEngine {
     engine.eval(code)
     val federateFn = engine.eval("::federate") as kotlin.reflect.KFunction<*>
     val stateArg = federateFn.parameters.first()
-    val stateType = stateArg.type.classifier as kotlin.reflect.KClass<*>
-    val serializer = createSerializer(stateType)
-    val state = ProtoBuf.decodeFromByteArray(serializer, ctx.input.toFile().readBytes())
-    val data1 = sequenceOf(1, 2, 3)
-    val data2 = sequenceOf(4, 5, 6)
-    val result = federateFn.call(state, data1, data2)
+    val stateSerializer = createSerializer<Any>(stateArg.type)
+    val state = ProtoBuf.decodeFromByteArray(stateSerializer, ctx.input.toFile().readBytes())
+    val datasetArgs = federateFn.parameters.drop(1).map { param ->
+      val argName = param.name ?: throw IllegalArgumentException("Data parameter must have a name")
+      val dataset = ctx.datasets[argName] ?: throw IllegalArgumentException("Dataset '$argName' not found")
+      val recordType = param.type.arguments.first().type
+        ?: throw IllegalArgumentException("Cannot determine element type for parameter ${param.name}")
+
+      val recordSerializer = createSerializer<Any>(recordType)
+      dataset.map { record ->
+        ProtoBuf.decodeFromByteArray(recordSerializer, record.toByteArray())
+      }
+    }
+
+    val result = federateFn.call(state, *datasetArgs.toTypedArray())
     @Suppress("UNCHECKED_CAST")
-    ctx.output.toFile().writeBytes(ProtoBuf.encodeToByteArray(serializer as KSerializer<Any?>, result))
+    ctx.output.toFile().writeBytes(ProtoBuf.encodeToByteArray(stateSerializer as KSerializer<Any?>, result))
   }
 }
