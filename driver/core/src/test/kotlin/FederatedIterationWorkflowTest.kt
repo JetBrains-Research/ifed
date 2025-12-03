@@ -13,17 +13,20 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AgentProposal
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
-import org.jetbrains.ifed.driver.api.http.*
+import org.jetbrains.ifed.driver.api.http.Computation
+import org.jetbrains.ifed.driver.api.http.ComputationPolicy
+import org.jetbrains.ifed.driver.api.http.FederatedIteration
+import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.temporal.Constants
-import org.jetbrains.ifed.population.Population
-import org.jetbrains.ifed.population.Version
-import org.jetbrains.ifed.population.VersionRange
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.executor.api.AggregationArgs
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
+import org.jetbrains.ifed.population.Population
+import org.jetbrains.ifed.population.Version
+import org.jetbrains.ifed.population.VersionRange
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -90,7 +93,7 @@ class FederatedIterationWorkflowTest {
 
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
-    workflow.propose(AgentProposal("a1", "", "", 100))
+    workflow.propose(AgentProposal("a1", "", 100))
     workflow.submit(AgentSubmission("a1", "", ""))
 
     val result = resultFuture.get()
@@ -137,8 +140,8 @@ class FederatedIterationWorkflowTest {
     )
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
-    workflow.propose(AgentProposal("a1", "", "", 100))
-    workflow.propose(AgentProposal("a2", "", "", 100))
+    workflow.propose(AgentProposal("a1", "", 100))
+    workflow.propose(AgentProposal("a2", "", 100))
     workflow.submit(AgentSubmission("a1", "", ""))
     workflow.submit(AgentSubmission("a2", "", ""))
 
@@ -179,8 +182,8 @@ class FederatedIterationWorkflowTest {
 
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     waitUntilAssignable(workflow)
-    workflow.propose(AgentProposal("a1", "", "", 100))
-    workflow.propose(AgentProposal("a2", "", "", 100))
+    workflow.propose(AgentProposal("a1", "", 100))
+    workflow.propose(AgentProposal("a2", "", 100))
     workflow.submit(AgentSubmission("a1", "", ""))
     workflow.submit(AgentSubmission("a2", "", ""))
     resultFuture.get()

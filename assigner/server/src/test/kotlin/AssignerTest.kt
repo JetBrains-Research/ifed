@@ -221,7 +221,6 @@ class AssignerTest {
       AgentProposal(
         agentId = session.agentId,
         iterationId = task.iterationId,
-        checksum = "",
         sizeMb = 100
       )
     }

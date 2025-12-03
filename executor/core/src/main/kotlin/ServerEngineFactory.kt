@@ -2,7 +2,7 @@ package org.jetbrains.ifed.executor.core
 
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.engine.json.JsonServerEngine
-import org.jetbrains.ifed.executor.engine.tff.TffServerEngine
+import org.jetbrains.ifed.engine.tff.server.TffServerEngine
 import java.nio.file.Path
 
 data class ServerEngineContext(

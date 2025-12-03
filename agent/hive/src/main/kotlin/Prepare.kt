@@ -10,7 +10,7 @@ import java.nio.file.Paths
 class Prepare(val v2Support: Boolean) : Subcommand("prepare", "Fetch agent") {
   val version by argument(ArgType.String, fullName = "version")
   val target by argument(ArgType.String, fullName = "target")
-  val manager = AgentHiveControl()
+  val manager = AgentHiveControl(v2Support)
 
   override fun execute() {
     if (!v2Support) {
