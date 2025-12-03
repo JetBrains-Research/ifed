@@ -1,10 +1,18 @@
 package org.jetbrains.ifed.agent.core
 
-class DatasetReader {
-  suspend fun count(): Long = 0L
+interface DatasetReader {
+  suspend fun count(): Long
 }
 
-class DatasetReaderFactory {
-  fun open(datasetUri: String) = DatasetReader()
+interface DatasetStorage {
+  fun openRead(datasetUri: String): DatasetReader
+}
+
+class DatasetReaderNoOp : DatasetReader {
+  override suspend fun count(): Long = 0L
+}
+
+class DatasetStorageNoOp : DatasetStorage {
+  override fun openRead(datasetUri: String) = DatasetReaderNoOp()
 }
 

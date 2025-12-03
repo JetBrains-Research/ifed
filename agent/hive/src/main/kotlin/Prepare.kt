@@ -7,14 +7,16 @@ import kotlinx.coroutines.runBlocking
 import java.nio.file.Paths
 
 @OptIn(ExperimentalCli::class)
-class Prepare : Subcommand("prepare", "Fetch agent") {
+class Prepare(val v2Support: Boolean) : Subcommand("prepare", "Fetch agent") {
   val version by argument(ArgType.String, fullName = "version")
   val target by argument(ArgType.String, fullName = "target")
   val manager = AgentHiveControl()
 
   override fun execute() {
-    runBlocking {
-      manager.downloadBinary(version, Paths.get(target))
+    if (!v2Support) {
+      runBlocking {
+        manager.downloadBinary(version, Paths.get(target))
+      }
     }
   }
 }

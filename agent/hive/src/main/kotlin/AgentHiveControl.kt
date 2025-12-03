@@ -2,12 +2,15 @@ package org.jetbrains.ifed.agent.hive
 
 import kotlinx.coroutines.*
 import org.jetbrains.ifed.agent.core.*
+import org.jetbrains.ifed.assigner.client.AssignerClient
+import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
 
-class AgentHiveControl {
+class AgentHiveControl(val v2Support: Boolean) {
   companion object {
     val log: Logger = LoggerFactory.getLogger(AgentHiveControl::class.java)
   }
@@ -25,7 +28,7 @@ class AgentHiveControl {
       target = target.toAbsolutePath(),
     )
 
-    val agentFile = FcpAgentFetcher(fetchCtx).fetch()
+    val agentFile = AgentFetcherV1(fetchCtx).fetch()
     log.info("Agent binary fetched: $agentFile")
   }
 
@@ -36,7 +39,7 @@ class AgentHiveControl {
     sslCertificate: String? = null,
     apiKey: String? = null,
     tmpDir: Path? = null,
-  ): List<FcpAgentRuntime> {
+  ): List<AgentRuntime> {
     return populationsFrom(populationDir).map {
       val populationName = populationDir.relativize(it).parent.toString()
       Pair(populationName, it)
@@ -54,28 +57,18 @@ class AgentHiveControl {
       val cacheDir = writeDir.resolve("cache").also { Files.createDirectories(it) }
       val appDir = agentDir.resolve("apps").also { require(Files.exists(it) && Files.isDirectory(it)) }
       val version = agentDir.resolve("version").toFile().readText().trim().also { require(it.isNotEmpty()) }
-      val ctx = AgentRuntimeContext(
-        agentExe = agentPath,
-        appDatasetDirs = createAppDatasets(appDir),
-        serverEndpoint = serverEndpoint,
-        serverSslCertificate = sslCertificate ?: "",
-        serverApiKey = apiKey ?: "",
-        population = populationName,
-        buildNumber = version,
-        checksum = "",
-        rounds = null,
-        checksumValidation = false,
-        baseDir = baseDir,
-        cacheDir = cacheDir,
-        logLevel = 0,
-      )
-
-      log.debug("Agent context: {}", ctx)
-      FcpAgentRuntime(ctx)
+      if (v2Support) {
+        createAgentRuntimeV2(populationName, version, appDir, serverEndpoint, cacheDir)
+      } else {
+        createAgentRuntimeV1(
+          agentPath, populationName, version, appDir, serverEndpoint, sslCertificate,
+          apiKey, baseDir, cacheDir
+        )
+      }
     }
   }
 
-  fun runAll(agents: List<FcpAgentRuntime>) {
+  fun runAll(agents: List<AgentRuntime>) {
     log.info("Agent hive contains ${agents.size} agents")
     agents.forEach { agent ->
       runningJobs.add(scope.launch {
@@ -123,5 +116,58 @@ class AgentHiveControl {
     }
 
     return appDatasets
+  }
+
+  private fun createAgentRuntimeV1(
+    agentPath: Path,
+    populationName: String,
+    version: String,
+    appDir: Path,
+    serverEndpoint: String,
+    sslCertificate: String?,
+    apiKey: String?,
+    baseDir: Path,
+    cacheDir: Path
+  ): AgentRuntime {
+    val ctx = AgentRuntimeContext(
+      agentExe = agentPath,
+      appDatasetDirs = createAppDatasets(appDir),
+      serverEndpoint = serverEndpoint,
+      serverSslCertificate = sslCertificate ?: "",
+      serverApiKey = apiKey ?: "",
+      population = populationName,
+      buildNumber = version,
+      checksum = "",
+      rounds = null,
+      checksumValidation = false,
+      baseDir = baseDir,
+      cacheDir = cacheDir,
+      logLevel = 0,
+    )
+
+    log.debug("Agent context: {}", ctx)
+    return AgentRuntimeV1(ctx)
+  }
+
+  private fun createAgentRuntimeV2(
+    populationName: String,
+    version: String,
+    appDir: Path,
+    serverEndpoint: String,
+    cacheDir: Path
+  ): AgentRuntime {
+    val assigner = AssignerClient(serverEndpoint)
+    val executor = TaskExecutor()
+    val history = TaskHistory()
+    val datasets = DatasetStorageNoOp()
+    val supervisor = SystemSupervisorNoOp()
+    val ctx = AgentRuntimeV2Context(
+      population = populationName,
+      version = Version.parse(version),
+      workDir = cacheDir,
+      retryDelay = Duration.ofSeconds(10)
+    )
+
+    return AgentRuntimeV2(ctx, assigner, executor, history, datasets, supervisor)
   }
 }

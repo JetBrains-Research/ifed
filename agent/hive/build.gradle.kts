@@ -7,6 +7,7 @@ plugins {
 dependencies {
   api(project(":agent:core"))
   implementation(project(":common:std"))
+  implementation(project(":assigner:client"))
   implementation(libs.kotlinxCli)
   implementation(libs.kotlinxCoroutines)
   implementation(libs.logbackClassic)

@@ -1,9 +1,8 @@
-package org.jetbrains.ifed.executor.engine.tff
-
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.ByteString
 import kotlinx.io.bytestring.contentEquals
+import org.jetbrains.ifed.engine.tff.server.TffServerEngine
 import org.junit.jupiter.api.Test
 import java.nio.file.Paths
 

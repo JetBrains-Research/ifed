@@ -11,10 +11,10 @@ import java.nio.file.Path
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 @OptIn(ExperimentalCli::class)
-class Start : Subcommand("start", "Start agents") {
+class Start(v2Support: Boolean) : Subcommand("start", "Start agents") {
   val log: Logger = LoggerFactory.getLogger(Start::class.java)
   val agentPath by argument(ArgType.String, fullName = "agent-path")
-  val manager = AgentHiveControl()
+  val manager = AgentHiveControl(v2Support)
 
   @OptIn(ExperimentalAtomicApi::class)
   override fun execute() {

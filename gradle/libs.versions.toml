@@ -71,9 +71,12 @@ commonProtos = { module = "com.google.api.grpc:proto-google-common-protos", vers
 apacheCompress = { module = "org.apache.commons:commons-compress", version.ref = "apacheCompress" }
 
 # Platform-specific dependencies - selected dynamically via PlatformDependencies.kt
-tffEngine-osx-aarch64 = { module = "org.jetbrains:tff-engine-osx-aarch64", version.ref = "tffEngine" }
-tffEngine-linux-aarch64 = { module = "org.jetbrains:tff-engine-linux-aarch64", version.ref = "tffEngine" }
-tffEngine-linux-x86_64 = { module = "org.jetbrains:tff-engine-linux-x86_64", version.ref = "tffEngine" }
+#noinspection UnusedVersionCatalogEntry
+tffServerEngine-osx-aarch64 = { module = "org.jetbrains:tff-engine-osx-aarch64", version.ref = "tffEngine" }
+#noinspection UnusedVersionCatalogEntry
+tffServerEngine-linux-aarch64 = { module = "org.jetbrains:tff-engine-linux-aarch64", version.ref = "tffEngine" }
+#noinspection UnusedVersionCatalogEntry
+tffServerEngine-linux-x86_64 = { module = "org.jetbrains:tff-engine-linux-x86_64", version.ref = "tffEngine" }
 
 [bundles]
 kotlinxEcosystem = ["kotlinxDatetime", "kotlinxSerialization", "kotlinxCoroutines", "kotlinxIoCore"]
@@ -91,4 +94,3 @@ jackson = ["jacksonBom", "jacksonAnnotations", "jacksonDataType", "jacksonModule
 kotlinPluginSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 protobuf = { id = "com.google.protobuf", version.ref = "protobufPlugin" }
 shadowJar = { id = "com.gradleup.shadow", version.ref = "shadowJar" }
-kotlinPluginNoArg = { id = "org.jetbrains.kotlin.plugin.noarg", version.ref = "kotlin" }

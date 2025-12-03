@@ -6,7 +6,7 @@ dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
   api(project(":executor:api"))
   implementation(project(":engine:json"))
-  implementation(project(":engine:tff"))
+  implementation(project(":engine:tff:server"))
   implementation(project(":artifactStorage:factory"))
   implementation(project(":common:std"))
   implementation(project(":common:temporal"))

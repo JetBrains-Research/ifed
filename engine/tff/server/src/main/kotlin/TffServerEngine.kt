@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.executor.engine.tff
+package org.jetbrains.ifed.engine.tff.server
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.ReceiveChannel
@@ -22,12 +22,6 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
       "Starting prepare phase for TFF execution engine: {}",
       ctx.copy(plan = ByteString("<folder>".toByteArray()))
     )
-
-    /*
-    withContext (Dispatcher.Isolator) {
-
-    }
-     */
 
     val parser = PlanParser(ctx.plan.toByteArray())
     val session = parser.createPrepareSession()

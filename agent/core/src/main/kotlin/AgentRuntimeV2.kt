@@ -13,7 +13,7 @@ import java.nio.file.Path
 import java.time.Duration
 import kotlin.coroutines.cancellation.CancellationException
 
-data class RunLoopContext(
+data class AgentRuntimeV2Context(
   val population: String,
   val version: Version,
   val workDir: Path,
@@ -37,42 +37,59 @@ private data class TaskSubmittedResult(
   val task: AgentTask,
 )
 
-class RoundLoop(
-  private val ctx: RunLoopContext,
+class AgentRuntimeV2(
+  private val ctx: AgentRuntimeV2Context,
   private val assigner: AssignerClient,
   private val executor: TaskExecutor,
   private val history: TaskHistory,
-  private val datasets: DatasetReaderFactory,
+  private val datasets: DatasetStorage,
   private val supervisor: SystemSupervisor,
-) {
+) : AgentRuntime {
   companion object {
-    val log: Logger = getLogger(RoundLoop::class.java)
+    val log: Logger = getLogger(AgentRuntimeV2::class.java)
   }
 
-  suspend fun run() {
+  private lateinit var job: Job
+
+  override suspend fun start() {
     log.info("Starting agent round loop with context: {}", ctx)
-    while (currentCoroutineContext().isActive) {
-      try {
-        ctx.workDir.toFile().mkdirs()
-        val roundJob = coroutineScope { launch { round() } }
-        val busyJob = coroutineScope { launch { supervisor.waitForHighLoad() } }
-        select {
-          roundJob.onJoin { busyJob.cancel() }
-          busyJob.onJoin {
-            roundJob.cancel()
-            supervisor.waitForLowLoad()
+    job = coroutineScope {
+      launch {
+        while (currentCoroutineContext().isActive) {
+          try {
+            ctx.workDir.toFile().mkdirs()
+            val roundJob = coroutineScope { launch { round() } }
+            val busyJob = coroutineScope { launch { supervisor.waitForHighLoad() } }
+            select {
+              roundJob.onJoin { busyJob.cancel() }
+              busyJob.onJoin {
+                roundJob.cancel()
+                supervisor.waitForLowLoad()
+              }
+            }
+          } catch (e: CancellationException) {
+            log.info("Agent round loop is terminated")
+            throw e
+          } catch (e: Exception) {
+            log.warn("Round failed: ", e)
+            delay(ctx.retryDelay.toMillis())
+          } finally {
+            ctx.workDir.toFile().deleteRecursively()
           }
         }
-      } catch (e: CancellationException) {
-        log.info("Agent round loop is terminated")
-        throw e
-      } catch (e: Exception) {
-        log.warn("Round failed: ", e)
-        delay(ctx.retryDelay.toMillis())
-      } finally {
-        ctx.workDir.toFile().deleteRecursively()
       }
     }
+  }
+
+  override suspend fun status() = AgentStatus(pid = 1, output = "", exitCode = null, alive = true)
+
+  override suspend fun stop(): AgentStatus {
+    job.cancelAndJoin()
+    return AgentStatus(pid = 1, output = "", exitCode = 0, alive = false)
+  }
+
+  override fun close() {
+    runBlocking { stop() }
   }
 
   private suspend fun round() {
@@ -96,7 +113,7 @@ class RoundLoop(
   private suspend fun filterByPolicy(task: AgentTask): Boolean {
     if (task.policy.dataAvailability != null) {
       val policy = task.policy.dataAvailability!!
-      val actualCount = datasets.open(policy.datasetUri).count()
+      val actualCount = datasets.openRead(policy.datasetUri).count()
       if (actualCount < policy.minCount) {
         log.debug(
           "Skipping task ${task.taskId} due to dataAvailability policy: " +
