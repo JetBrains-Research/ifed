@@ -33,6 +33,7 @@
       "checksum": ""
     },
     "targetCheckpoint": "result.ckpt",
+    "datasets": {},
     "heartbeatTimeout": "PT1M",
     "policy": {
       "dataAvailability": {
