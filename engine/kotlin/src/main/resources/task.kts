@@ -6,9 +6,15 @@ data class AgentState(
   val value: Int
 )
 
+data class Features(
+  val num: Int,
+  val str: String,
+  val bool2: Boolean
+)
+
 fun prepare(state: ServerState) = Pair(state, AgentState(0))
-fun federate(state: AgentState, data1: Sequence<Int>, data2: Sequence<Int>) = AgentState(
-  value = state.value + data1.sum() + data2.sum()
+fun federate(state: AgentState, data: Sequence<Features>) = AgentState(
+  value = state.value + data.sumOf { it.num }
 )
 
 fun aggregate(states: Sequence<AgentState>): AgentState = AgentState(

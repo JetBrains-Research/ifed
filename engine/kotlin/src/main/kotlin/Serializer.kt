@@ -32,6 +32,7 @@ fun validateSchema(serialized: SchemaMetadata, expected: SchemaMetadata) {
   serialized.fieldNames.forEachIndexed { index, serializedName ->
     val expectedName = expected.fieldNames[index]
     if (serializedName != expectedName) {
+      // todo: better error messages for script runners
       throw IllegalArgumentException(
         "Schema field name mismatch at position $index: " +
           "serialized has '$serializedName' but expected '$expectedName'"

@@ -35,10 +35,14 @@ class KotlinAgentEngine : AgentEngine {
       val expectedSchema = recordSerializer.descriptor.toSchemaMetadata()
 
       dataset.map { record ->
-        val bytes = record.toByteArray()
+        // Dataset records are ByteString (cast from Any)
+        val byteString = record as? kotlinx.io.bytestring.ByteString
+          ?: throw IllegalArgumentException(
+            "Dataset records must be ByteString, got ${record::class.simpleName}"
+          )
 
         // Deserialize schema wrapper to validate field names match
-        val wrapped = ProtoBuf.decodeFromByteArray(SchemaWrappedData.serializer(), bytes)
+        val wrapped = ProtoBuf.decodeFromByteArray(SchemaWrappedData.serializer(), byteString.toByteArray())
         validateSchema(wrapped.schema, expectedSchema)
 
         // Now deserialize the actual data

@@ -7,7 +7,7 @@ data class FederateContext(
   val plan: ByteString,
   val input: Path,
   val output: Path,
-  val datasets: Map<String, Sequence<ByteString>>
+  val datasets: Map<String, Sequence<Any>>
 )
 
 interface AgentEngine {

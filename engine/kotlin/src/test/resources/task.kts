@@ -2,7 +2,6 @@ data class ModelState(val weights: List<Double>, val bias: Double)
 data class TrainingData(
   val features: List<Double>,
   val label: Double,
-  val id: Short
 )
 
 fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {

@@ -1,10 +1,9 @@
 package org.jetbrains.ifed.dataset.api
 
-import kotlinx.io.bytestring.ByteString
 
 interface DatasetReader {
   suspend fun count(): Long
-  suspend fun iterate(): Sequence<ByteString>
+  suspend fun iterate(): Sequence<Any>
 }
 
 interface DatasetStorage {
@@ -13,7 +12,7 @@ interface DatasetStorage {
 
 class DatasetReaderNoOp : DatasetReader {
   override suspend fun count(): Long = 0L
-  override suspend fun iterate() = emptySequence<ByteString>()
+  override suspend fun iterate() = emptySequence<Any>()
 }
 
 class DatasetStorageNoOp : DatasetStorage {
