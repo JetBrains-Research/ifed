@@ -19,7 +19,7 @@ class TaskExecutor(private val workDir: Path, private val datasets: DatasetStora
         input = storage.download(task.sourceCheckpoint, workDir.resolve("input.ckpt")),
         output = outputPath,
         datasets = task.datasets.mapValues { (_, uri) ->
-          datasets.openToRead(uri).iterate().map { it as Any }
+          datasets.openToRead(uri).iterate()
         }
       )
     )

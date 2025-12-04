@@ -2,7 +2,6 @@ package org.jetbrains.ifed.engine.kotlin
 
 import kotlinx.io.bytestring.decodeToString
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.KSerializer
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.engine.api.AgentEngine
 import org.jetbrains.ifed.engine.api.FederateContext
@@ -33,25 +32,15 @@ class KotlinAgentEngine : AgentEngine {
 
       val recordSerializer = createSerializer<Any>(recordType)
       val expectedSchema = recordSerializer.descriptor.toSchemaMetadata()
-
       dataset.map { record ->
-        // Dataset records are ByteString (cast from Any)
-        val byteString = record as? kotlinx.io.bytestring.ByteString
-          ?: throw IllegalArgumentException(
-            "Dataset records must be ByteString, got ${record::class.simpleName}"
-          )
-
-        // Deserialize schema wrapper to validate field names match
-        val wrapped = ProtoBuf.decodeFromByteArray(SchemaWrappedData.serializer(), byteString.toByteArray())
+        val wrapped = ProtoBuf.decodeFromByteArray(SchemaWrappedData.serializer(), record.toByteArray())
         validateSchema(wrapped.schema, expectedSchema)
-
-        // Now deserialize the actual data
         ProtoBuf.decodeFromByteArray(recordSerializer, wrapped.data)
       }
     }
 
     val result = federateFn.call(state, *datasetArgs.toTypedArray())
-    @Suppress("UNCHECKED_CAST")
-    ctx.output.toFile().writeBytes(ProtoBuf.encodeToByteArray(stateSerializer as KSerializer<Any?>, result))
+      ?: throw IllegalStateException("federate() returned null")
+    ctx.output.toFile().writeBytes(ProtoBuf.encodeToByteArray(stateSerializer, result))
   }
 }

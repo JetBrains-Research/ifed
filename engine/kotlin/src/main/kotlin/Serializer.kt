@@ -13,7 +13,20 @@ import kotlin.reflect.full.primaryConstructor
 data class SchemaMetadata(val fieldNames: List<String>)
 
 @Serializable
-data class SchemaWrappedData(val schema: SchemaMetadata, val data: ByteArray)
+data class SchemaWrappedData(val schema: SchemaMetadata, val data: ByteArray) {
+  override fun equals(other: Any?): Boolean {
+    if (this === other) return true
+    if (other !is SchemaWrappedData) return false
+    if (schema != other.schema) return false
+    return data.contentEquals(other.data)
+  }
+
+  override fun hashCode(): Int {
+    var result = schema.hashCode()
+    result = 31 * result + data.contentHashCode()
+    return result
+  }
+}
 
 fun SerialDescriptor.toSchemaMetadata(): SchemaMetadata {
   return SchemaMetadata(

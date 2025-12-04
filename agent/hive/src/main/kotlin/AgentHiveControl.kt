@@ -158,9 +158,9 @@ class AgentHiveControl(val v2Support: Boolean) {
     cacheDir: Path
   ): AgentRuntime {
     val assigner = AssignerClient(serverEndpoint)
-    val executor = TaskExecutor(cacheDir.resolve("executor"))
+    val datasets = DatasetStorageNoOp() // todo: appDir
+    val executor = TaskExecutor(cacheDir.resolve("executor"), datasets)
     val history = TaskHistory()
-    val datasets = DatasetStorageNoOp()
     val supervisor = SystemSupervisorNoOp()
     val ctx = AgentRuntimeV2Context(
       population = populationName,
