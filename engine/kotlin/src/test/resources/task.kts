@@ -1,7 +1,9 @@
-#!/usr/bin/env kotlin
-
 data class ModelState(val weights: List<Double>, val bias: Double)
-data class TrainingData(val features: List<Double>, val label: Double)
+data class TrainingData(
+  val features: List<Double>,
+  val label: Double,
+  val id: Short
+)
 
 fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
   val dataList = data.toList()
@@ -21,7 +23,7 @@ fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
     val prediction = state.weights.zip(sample.features).sumOf { it.first * it.second } + state.bias
     prediction - sample.label
   } / dataList.size
-  
+
   val newBias = state.bias - learningRate * biasGradient
   return ModelState(newWeights, newBias)
 }

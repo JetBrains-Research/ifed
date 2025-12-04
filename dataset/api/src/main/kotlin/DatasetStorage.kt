@@ -13,7 +13,7 @@ interface DatasetStorage {
 
 class DatasetReaderNoOp : DatasetReader {
   override suspend fun count(): Long = 0L
-  override suspend fun iterate() = emptySequence<ByteString>() // todo: to dataset, use typed message in iface
+  override suspend fun iterate() = emptySequence<ByteString>()
 }
 
 class DatasetStorageNoOp : DatasetStorage {

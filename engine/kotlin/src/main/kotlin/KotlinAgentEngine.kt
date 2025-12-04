@@ -32,8 +32,17 @@ class KotlinAgentEngine : AgentEngine {
         ?: throw IllegalArgumentException("Cannot determine element type for parameter ${param.name}")
 
       val recordSerializer = createSerializer<Any>(recordType)
+      val expectedSchema = recordSerializer.descriptor.toSchemaMetadata()
+
       dataset.map { record ->
-        ProtoBuf.decodeFromByteArray(recordSerializer, record.toByteArray())
+        val bytes = record.toByteArray()
+
+        // Deserialize schema wrapper to validate field names match
+        val wrapped = ProtoBuf.decodeFromByteArray(SchemaWrappedData.serializer(), bytes)
+        validateSchema(wrapped.schema, expectedSchema)
+
+        // Now deserialize the actual data
+        ProtoBuf.decodeFromByteArray(recordSerializer, wrapped.data)
       }
     }
 
