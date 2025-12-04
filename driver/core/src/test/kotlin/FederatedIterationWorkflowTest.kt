@@ -67,7 +67,9 @@ class FederatedIterationWorkflowTest {
     val iteration = makeIteration(
       iterationNumber = 4,
       serverPlan = "plan.pb",
-      targetCheckpoint = "target/cp"
+      targetCheckpoint = "target/cp",
+      taskId = "test-task",
+      population = "pop",
     )
 
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
@@ -145,7 +147,7 @@ class FederatedIterationWorkflowTest {
     worker.registerActivitiesImplementations(executorMock)
     testEnv.start()
 
-    val iteration = makeIteration(cardinality = 1)
+    val iteration = makeIteration(cardinality = 1, workDir = "work")
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     testEnv.sleep(Duration.ofSeconds(1))
     val agentTask = workflow.agentTask("agent-1")
@@ -160,17 +162,20 @@ class FederatedIterationWorkflowTest {
     cardinality: Int = 1,
     iterationNumber: Long = 0,
     serverPlan: String = "",
-    targetCheckpoint: String = ""
+    targetCheckpoint: String = "",
+    taskId: String = "",
+    workDir: String = "",
+    population: String = ""
   ) = FederatedIteration(
-    taskId = "",
+    taskId = taskId,
     iterationNumber = iterationNumber,
     population = Population(
-      name = "", cardinality = cardinality, version = VersionRange(Version(0, 0, 0), Version(0, 0, 0))
+      name = population, cardinality = cardinality, version = VersionRange(Version(0, 0, 0), Version(0, 0, 0))
     ),
     storage = ArtifactStorageSpec.InPath,
     computation = Computation(
       engine = ComputationEngine(type = ExecutionEngineType.TFF),
-      workDir = "work",
+      workDir = workDir,
       serverPlan = ArtifactReference(serverPlan, ""),
       agentPlan = ArtifactReference("", ""),
       sourceCheckpoint = ArtifactReference("", ""),

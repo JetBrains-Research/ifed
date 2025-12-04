@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.agent.core
+package org.jetbrains.ifed.dataset.api
 
 import kotlinx.io.bytestring.ByteString
 
@@ -13,10 +13,9 @@ interface DatasetStorage {
 
 class DatasetReaderNoOp : DatasetReader {
   override suspend fun count(): Long = 0L
-  override suspend fun iterate() = emptySequence<ByteString>()
+  override suspend fun iterate() = emptySequence<ByteString>() // todo: to dataset, use typed message in iface
 }
 
 class DatasetStorageNoOp : DatasetStorage {
   override fun openRead(datasetUri: String) = DatasetReaderNoOp()
 }
-

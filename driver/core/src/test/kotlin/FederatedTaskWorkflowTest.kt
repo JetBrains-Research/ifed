@@ -37,6 +37,8 @@ class FederatedTaskWorkflowTest {
       sourceCheckpoint = "source",
       targetCheckpoint = "target",
       iterationCount = 1,
+      population = "population",
+      serverPlan = "plan"
     )
 
     val result = workflow.execute(task)
@@ -89,15 +91,17 @@ class FederatedTaskWorkflowTest {
   fun makeTask(
     sourceCheckpoint: String = "",
     targetCheckpoint: String = "",
-    iterationCount: Long = 1
+    iterationCount: Long = 1,
+    population: String = "",
+    serverPlan: String = "",
   ) = FederatedTask(
     population = Population(
-      name = "", cardinality = 0, version = VersionRange(Version(0, 0, 0), Version(0, 0, 0))
+      name = population, cardinality = 0, version = VersionRange(Version(0, 0, 0), Version(0, 0, 0))
     ),
     computation = Computation(
       engine = org.jetbrains.ifed.engine.api.ComputationEngine(),
       workDir = "/tmp/federated",
-      serverPlan = ArtifactReference("", ""),
+      serverPlan = ArtifactReference(serverPlan, ""),
       agentPlan = ArtifactReference("", ""),
       sourceCheckpoint = ArtifactReference(sourceCheckpoint, ""),
       targetCheckpoint = targetCheckpoint,

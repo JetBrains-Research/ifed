@@ -52,3 +52,6 @@ include("temporal:server")
 include("tool")
 
 include("engine:kotlin")
+include("dataset")
+include("dataset:api")
+include("dataset:rocksdb")

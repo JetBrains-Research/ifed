@@ -10,5 +10,6 @@ dependencies {
   implementation(project(":assigner:client"))
   implementation(project(":engine:api"))
   implementation(project(":artifactStorage:factory")) // todo: make lighter, agent doesn't need of gcs
+  api(project(":dataset:api"))
   api(project(":population"))
 }
