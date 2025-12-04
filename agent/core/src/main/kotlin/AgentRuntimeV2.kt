@@ -2,7 +2,6 @@ package org.jetbrains.ifed.agent.core
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
-import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.assigner.client.AssignerClient
@@ -10,28 +9,27 @@ import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
+import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.io.path.deleteIfExists
 
 data class AgentRuntimeV2Context(
   val population: String,
   val version: Version,
-  val workDir: Path,
   val retryDelay: Duration,
 )
 
 private data class TaskExecutionResult(
   val task: AgentTask,
   val path: Path,
-  val content: ByteString,
 )
 
 private data class TaskReviewedResult(
   val task: AgentTask,
   val upload: AgentProposalUpload?,
   val path: Path,
-  val content: ByteString,
 )
 
 private data class TaskSubmittedResult(
@@ -58,7 +56,6 @@ class AgentRuntimeV2(
       launch {
         while (currentCoroutineContext().isActive) {
           try {
-            ctx.workDir.toFile().mkdirs()
             val roundJob = coroutineScope { launch { round() } }
             val busyJob = coroutineScope { launch { supervisor.waitForHighLoad() } }
             select {
@@ -74,8 +71,6 @@ class AgentRuntimeV2(
           } catch (e: Exception) {
             log.warn("Round failed: ", e)
             delay(ctx.retryDelay.toMillis())
-          } finally {
-            ctx.workDir.toFile().deleteRecursively()
           }
         }
       }
@@ -101,9 +96,13 @@ class AgentRuntimeV2(
         coroutineScope {
           launch {
             val executed = executeTask(task)
-            val reviewed = proposeResult(executed)
-            val submitted = uploadResult(reviewed)
-            submitted?.let { updateHistory(submitted) }
+            try {
+              val reviewed = proposeResult(executed)
+              val submitted = uploadResult(reviewed)
+              submitted?.let { updateHistory(submitted) }
+            } finally {
+              executed.path.deleteIfExists()
+            }
           }
         }
       }.joinAll()
@@ -114,7 +113,7 @@ class AgentRuntimeV2(
   private suspend fun filterByPolicy(task: AgentTask): Boolean {
     if (task.policy.dataAvailability != null) {
       val policy = task.policy.dataAvailability!!
-      val actualCount = datasets.openRead(policy.datasetUri).count()
+      val actualCount = datasets.openToRead(policy.datasetUri).count()
       if (actualCount < policy.minCount) {
         log.debug(
           "Skipping task ${task.taskId} due to dataAvailability policy: " +
@@ -145,39 +144,35 @@ class AgentRuntimeV2(
 
   private suspend fun executeTask(task: AgentTask): TaskExecutionResult {
     val resultPath = executor.execute(task)
-    val content = ByteString(resultPath.toFile().readBytes())
-    return TaskExecutionResult(task, resultPath, content)
+    return TaskExecutionResult(task, resultPath)
   }
 
   private suspend fun proposeResult(proposedResult: TaskExecutionResult): TaskReviewedResult {
+    val resultSize = withContext(Dispatchers.IO) { Files.size(proposedResult.path) }
     val decision = assigner.propose(
       AgentProposal(
-        agentId = proposedResult.task.agentId,
+        agentId = proposedResult.task.agentIdDeprecated,
         iterationId = proposedResult.task.iterationId,
-        sizeMb = proposedResult.content.size.toLong() / 1024 / 1024
+        sizeMb = resultSize / 1024 / 1024
       )
     )
 
-    return TaskReviewedResult(proposedResult.task, decision.upload, proposedResult.path, proposedResult.content)
+    return TaskReviewedResult(proposedResult.task, decision.upload, proposedResult.path)
   }
 
   private suspend fun uploadResult(reviewedResult: TaskReviewedResult): TaskSubmittedResult? {
-    try {
-      reviewedResult.upload ?: return null
-      val storage = createArtifactStorage(reviewedResult.upload.storage)
-      val uploaded = storage.write(reviewedResult.upload.checkpoint, reviewedResult.content)
-      val submissionOk = assigner.submit(
-        AgentSubmission(
-          agentId = reviewedResult.task.agentId,
-          iterationId = reviewedResult.task.iterationId,
-          checksum = uploaded.checksum,
-        )
+    reviewedResult.upload ?: return null
+    val storage = createArtifactStorage(reviewedResult.upload.storage)
+    val uploaded = storage.upload(reviewedResult.path, reviewedResult.upload.checkpoint)
+    val submissionOk = assigner.submit(
+      AgentSubmission(
+        agentId = reviewedResult.task.agentIdDeprecated,
+        iterationId = reviewedResult.task.iterationId,
+        checksum = uploaded.checksum,
       )
+    )
 
-      return if (submissionOk) TaskSubmittedResult(reviewedResult.task) else null
-    } finally {
-      reviewedResult.path.toFile().delete()
-    }
+    return if (submissionOk) TaskSubmittedResult(reviewedResult.task) else null
   }
 
   private suspend fun updateHistory(result: TaskSubmittedResult) {

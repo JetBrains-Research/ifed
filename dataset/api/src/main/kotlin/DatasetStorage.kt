@@ -8,7 +8,7 @@ interface DatasetReader {
 }
 
 interface DatasetStorage {
-  fun openRead(datasetUri: String): DatasetReader
+  fun openToRead(datasetUri: String): DatasetReader
 }
 
 class DatasetReaderNoOp : DatasetReader {
@@ -17,5 +17,5 @@ class DatasetReaderNoOp : DatasetReader {
 }
 
 class DatasetStorageNoOp : DatasetStorage {
-  override fun openRead(datasetUri: String) = DatasetReaderNoOp()
+  override fun openToRead(datasetUri: String) = DatasetReaderNoOp()
 }

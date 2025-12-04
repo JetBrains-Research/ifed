@@ -152,7 +152,7 @@ class FederatedIterationWorkflowTest {
     testEnv.sleep(Duration.ofSeconds(1))
     val agentTask = workflow.agentTask("agent-1")
     assertEquals("work/agent.ckpt", agentTask.sourceCheckpoint.path)
-    assertEquals("work/agent-1/checkpoint", agentTask.targetCheckpoint)
+    assertEquals("work/agent-1/checkpoint", agentTask.targetCheckpointDeprecated)
     assertEquals("work/agent_plan.pb", agentTask.plan.path)
     assertEquals(ExecutionEngineType.TFF, agentTask.engine.type)
     assertThrows<ExecutionException> { resultFuture.get() }

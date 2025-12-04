@@ -92,7 +92,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   }
 
   override fun agentTask(agentId: String) = AgentTask(
-    agentId = agentId,
+    agentIdDeprecated = agentId,
     taskId = iteration.taskId,
     population = iteration.population,
     iterationId = iterationId,
@@ -100,9 +100,10 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     engine = iteration.computation.engine,
     plan = agentPlan,
     sourceCheckpoint = prepared.agentCheckpoint,
-    targetCheckpoint = makeTargetPath(agentId),
+    targetCheckpointDeprecated = makeTargetPath(agentId),
     storage = iteration.storage,
     policy = iteration.computation.policy,
+    datasets = iteration.computation.datasets,
   )
 
   override fun getApproval(agentId: String) = AgentProposalUpload(

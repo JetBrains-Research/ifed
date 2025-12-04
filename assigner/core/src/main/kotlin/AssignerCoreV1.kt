@@ -135,7 +135,7 @@ class AssignerCoreV1(
 
     return startAggregationDataUploadResponse {
       aggregationProtocolForwardingInfo = forwardingInfo { targetUriPrefix = ctx.agentCallbackEndpoint }
-      resource = toTarget(task.targetCheckpoint, task.storage)
+      resource = toTarget(task.targetCheckpointDeprecated, task.storage)
       clientToken = taskId
     }
   }

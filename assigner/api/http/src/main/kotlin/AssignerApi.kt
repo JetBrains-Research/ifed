@@ -16,7 +16,7 @@ data class AgentTaskRequest(
 
 @NoArg
 data class AgentTask(
-  val agentId: String,          // todo: remove after migration to ProtocolV2
+  val agentIdDeprecated: String,          // todo: remove after migration to ProtocolV2
   val taskId: String,
   val iterationId: String,
   val iterationNumber: Long,
@@ -25,8 +25,9 @@ data class AgentTask(
   val policy: ComputationPolicy,
   val plan: ArtifactReference,
   val sourceCheckpoint: ArtifactReference,
-  val targetCheckpoint: String, // todo: remove after migration to ProtocolV2
+  val targetCheckpointDeprecated: String, // todo: remove after migration to ProtocolV2
   val storage: ArtifactStorageSpec,
+  val datasets: Map<String, String>
 )
 
 data class AgentAssignment(

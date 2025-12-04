@@ -2,10 +2,6 @@ package org.jetbrains.ifed.executor.core
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
-import kotlinx.io.bytestring.ByteString
-import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.common.std.map
 import org.jetbrains.ifed.common.temporal.nonRetryable
@@ -14,8 +10,6 @@ import org.jetbrains.ifed.engine.api.PrepareEngineContext
 import org.jetbrains.ifed.executor.api.*
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
-import java.io.File
-import java.nio.file.Path
 
 class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionActivity {
   companion object {
@@ -28,18 +22,12 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
     log.debug("Executing prepare phase with args: {}", args)
     val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
     val engine = engines.create(args.engine.type)
-    val tmpDir = ctx.tmpDir.resolve("${args.taskId}/prepare").toFile().apply {
-      if (exists()) {
-        deleteRecursively()
-        mkdirs()
-      }
-    }
-
+    val tmpDir = createTmpDir("${args.taskId}/prepared").toPath()
     try {
       val plan = storage.read(args.plan)
-      val serverCkpt = copyToFile(storage, args.serverCheckpoint, tmpDir.resolve("server.ckpt"))
-      val agentCkpt = tmpDir.resolve("agent.ckpt").toPath()
-      val interCkpt = tmpDir.resolve("inter.ckpt").toPath()
+      val serverCkpt = storage.download(args.serverCheckpoint, tmpDir.resolve("server.ckpt"))
+      val agentCkpt = tmpDir.resolve("agent.ckpt")
+      val interCkpt = tmpDir.resolve("inter.ckpt")
       engine.prepare(
         PrepareEngineContext(
           plan = plan,
@@ -50,14 +38,14 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
       )
 
       return@runBlocking PreparationResult(
-        interCheckpoint = copyToStorage(storage, interCkpt, args.interCheckpoint),
-        agentCheckpoint = copyToStorage(storage, agentCkpt, args.agentCheckpoint)
+        interCheckpoint = storage.upload(interCkpt, args.interCheckpoint),
+        agentCheckpoint = storage.upload(agentCkpt, args.agentCheckpoint)
       )
     } catch (e: Exception) {
       log.error("Prepare failed", e)
       throw nonRetryable(e)
     } finally {
-      tmpDir.deleteRecursively()
+      tmpDir.toFile().deleteRecursively()
     }
   }
 
@@ -65,29 +53,28 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
     log.debug("Executing finalize phase with args: {}", args)
     val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
     val engine = engines.create(args.engine.type)
-    val tmpDir = createTmpDir("${args.taskId}/finalize")
-
+    val tmpDir = createTmpDir("${args.taskId}/finalize").toPath()
     try {
       // todo: make local caching
       val plan = storage.read(args.plan)
-      val serverCkpt = tmpDir.resolve("server.ckpt").toPath()
+      val serverCkpt = tmpDir.resolve("server.ckpt")
       engine.finalize(
         FinalizeEngineContext(
           plan = plan,
-          aggregatedCheckpointPath = copyToFile(storage, args.aggregatedCheckpoint, tmpDir.resolve("aggr.ckpt")),
-          intermediateCheckpointPath = copyToFile(storage, args.interCheckpoint, tmpDir.resolve("inter.ckpt")),
+          aggregatedCheckpointPath = storage.download(args.aggregatedCheckpoint, tmpDir.resolve("aggr.ckpt")),
+          intermediateCheckpointPath = storage.download(args.interCheckpoint, tmpDir.resolve("inter.ckpt")),
           outputServerCheckpointPath = serverCkpt,
         )
       )
 
       return@runBlocking FinalizationResult(
-        checkpoint = copyToStorage(storage, serverCkpt, args.serverCheckpoint),
+        checkpoint = storage.upload(serverCkpt, args.serverCheckpoint),
       )
     } catch (e: Exception) {
       log.error("Prepare failed", e)
       throw nonRetryable(e)
     } finally {
-      tmpDir.deleteRecursively()
+      tmpDir.toFile().deleteRecursively()
     }
   }
 
@@ -139,27 +126,5 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
       deleteRecursively()
       mkdirs()
     }
-  }
-
-  private suspend fun copyToFile(storage: ArtifactStorage, source: ArtifactReference, target: File): Path {
-    val content = storage.read(source)
-    log.debug("Writing {} to local file {}", source, target.path)
-    if (target.exists()) {
-      target.delete()
-    }
-
-    withContext(Dispatchers.IO) {
-      target.parentFile.mkdirs()
-      target.createNewFile()
-    }
-
-    target.writeBytes(content.toByteArray())
-    return target.toPath()
-  }
-
-  private suspend fun copyToStorage(storage: ArtifactStorage, source: Path, target: String): ArtifactReference {
-    val srcFile = source.toFile()
-    val content = if (srcFile.exists()) srcFile.readBytes() else ByteArray(0)
-    return storage.write(target, ByteString(content))
   }
 }

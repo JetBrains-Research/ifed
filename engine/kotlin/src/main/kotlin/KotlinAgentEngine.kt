@@ -10,7 +10,7 @@ import javax.script.ScriptEngineManager
 
 
 class KotlinAgentEngine : AgentEngine {
-  val engine = ScriptEngineManager().getEngineByExtension("kts")
+  private val engine = ScriptEngineManager().getEngineByExtension("kts")
     ?: throw IllegalStateException("Kotlin script engine not found")
 
   @OptIn(ExperimentalSerializationApi::class)
