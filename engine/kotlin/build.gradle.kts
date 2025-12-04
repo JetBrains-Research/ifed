@@ -16,4 +16,6 @@ dependencies {
   implementation("org.jetbrains.kotlin:kotlin-scripting-jsr223")
   implementation("org.jetbrains.kotlin:kotlin-reflect")
   implementation("org.jetbrains.kotlinx:kotlinx-serialization-protobuf:1.6.0")
+  testImplementation(kotlin("test"))
+  testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
 }
