@@ -33,8 +33,13 @@ class ServerEngineTest {
   @Test
   fun `prepare creates agent and intermediate state from server state`() = runBlocking {
     val script = """
+      import kotlinx.serialization.Serializable
+
+      @Serializable
       data class ServerState(val globalWeights: List<Double>, val round: Int)
+      @Serializable
       data class AgentState(val weights: List<Double>)
+      @Serializable
       data class IntermediateState(val momentum: List<Double>)
 
       fun prepare(serverState: ServerState): Pair<AgentState, IntermediateState> {
@@ -53,7 +58,7 @@ class ServerEngineTest {
     serverCheckpointPath.writeBytes(ProtoBuf.encodeToByteArray(ServerState.serializer(), initialServerState))
 
     val context = PrepareEngineContext(
-      plan = ByteString(script.toByteArray()),
+      plan = compile(script, tempDir),
       serverCheckpointPath = serverCheckpointPath.toPath(),
       outputAgentCheckpointPath = agentCheckpointPath.toPath(),
       outputIntermediateCheckpointPath = intermediateCheckpointPath.toPath()
@@ -63,7 +68,8 @@ class ServerEngineTest {
     engine.prepare(context)
 
     val agentState = ProtoBuf.decodeFromByteArray(AgentState.serializer(), agentCheckpointPath.readBytes())
-    val intermediateState = ProtoBuf.decodeFromByteArray(IntermediateState.serializer(), intermediateCheckpointPath.readBytes())
+    val intermediateState =
+      ProtoBuf.decodeFromByteArray(IntermediateState.serializer(), intermediateCheckpointPath.readBytes())
 
     assertEquals(listOf(1.0, 2.0, 3.0), agentState.weights)
     assertEquals(0.1, intermediateState.momentum[0], 0.0001)
@@ -75,7 +81,11 @@ class ServerEngineTest {
   @Test
   fun `aggregate combines multiple agent checkpoints`() = runBlocking {
     val script = """
+      import kotlinx.serialization.Serializable
+
+      @Serializable
       data class AgentState(val weights: List<Double>)
+      @Serializable
       data class AggregatedState(val sumWeights: List<Double>, val count: Int)
 
       fun aggregate(checkpoints: Sequence<AgentState>): AggregatedState {
@@ -105,7 +115,7 @@ class ServerEngineTest {
     channel.close()
 
     val engine = KotlinServerEngine()
-    val resultBytes = engine.aggregate(ByteString(script.toByteArray()), channel)
+    val resultBytes = engine.aggregate(compile(script, tempDir), channel)
 
     val aggregatedState = ProtoBuf.decodeFromByteArray(AggregatedState.serializer(), resultBytes.toByteArray())
 
@@ -117,7 +127,11 @@ class ServerEngineTest {
   @Test
   fun `aggregate handles empty checkpoints`() = runBlocking {
     val script = """
+      import kotlinx.serialization.Serializable
+
+      @Serializable
       data class AgentState(val weights: List<Double>)
+      @Serializable
       data class AggregatedState(val sumWeights: List<Double>, val count: Int)
 
       fun aggregate(checkpoints: Sequence<AgentState>): AggregatedState {
@@ -138,7 +152,7 @@ class ServerEngineTest {
     channel.close()
 
     val engine = KotlinServerEngine()
-    val resultBytes = engine.aggregate(ByteString(script.toByteArray()), channel)
+    val resultBytes = engine.aggregate(compile(script, tempDir), channel)
 
     val aggregatedState = ProtoBuf.decodeFromByteArray(AggregatedState.serializer(), resultBytes.toByteArray())
 
@@ -150,8 +164,13 @@ class ServerEngineTest {
   @Test
   fun `finalize combines aggregated and intermediate states`() = runBlocking {
     val script = """
+      import kotlinx.serialization.Serializable
+
+      @Serializable
       data class ServerState(val globalWeights: List<Double>, val round: Int)
+      @Serializable
       data class AggregatedState(val sumWeights: List<Double>, val count: Int)
+      @Serializable
       data class IntermediateState(val momentum: List<Double>)
 
       fun finalize(aggregatedState: AggregatedState, intermediateState: IntermediateState): ServerState {
@@ -179,7 +198,7 @@ class ServerEngineTest {
     intermediateCheckpointPath.writeBytes(ProtoBuf.encodeToByteArray(IntermediateState.serializer(), intermediateState))
 
     val context = FinalizeEngineContext(
-      plan = ByteString(script.toByteArray()),
+      plan = compile(script, tempDir),
       aggregatedCheckpointPath = aggregatedCheckpointPath.toPath(),
       intermediateCheckpointPath = intermediateCheckpointPath.toPath(),
       outputServerCheckpointPath = serverCheckpointPath.toPath()
@@ -198,9 +217,15 @@ class ServerEngineTest {
   @Test
   fun `full server workflow - prepare, aggregate, finalize`() = runBlocking {
     val script = """
+      import kotlinx.serialization.Serializable
+
+      @Serializable
       data class ServerState(val globalWeights: List<Double>, val round: Int)
+      @Serializable
       data class AgentState(val weights: List<Double>)
+      @Serializable
       data class IntermediateState(val momentum: List<Double>)
+      @Serializable
       data class AggregatedState(val sumWeights: List<Double>, val count: Int)
 
       fun prepare(serverState: ServerState): Pair<AgentState, IntermediateState> {
@@ -233,6 +258,7 @@ class ServerEngineTest {
       }
     """.trimIndent()
 
+    val compiledPlan = compile(script, tempDir)
     val engine = KotlinServerEngine()
 
     // Step 1: Prepare
@@ -245,7 +271,7 @@ class ServerEngineTest {
     serverCheckpoint1.writeBytes(ProtoBuf.encodeToByteArray(ServerState.serializer(), initialServerState))
 
     val prepareContext = PrepareEngineContext(
-      plan = ByteString(script.toByteArray()),
+      plan = compiledPlan,
       serverCheckpointPath = serverCheckpoint1.toPath(),
       outputAgentCheckpointPath = agentCheckpointOutput.toPath(),
       outputIntermediateCheckpointPath = intermediateCheckpointOutput.toPath()
@@ -268,7 +294,7 @@ class ServerEngineTest {
     channel.send(ByteString(ProtoBuf.encodeToByteArray(AgentState.serializer(), modifiedAgent3)))
     channel.close()
 
-    val aggregatedBytes = engine.aggregate(ByteString(script.toByteArray()), channel)
+    val aggregatedBytes = engine.aggregate(compiledPlan, channel)
 
     // Step 4: Finalize
     val aggregatedCheckpoint = tempDir.resolve("aggregated-${System.nanoTime()}.bin")
@@ -277,7 +303,7 @@ class ServerEngineTest {
     val serverCheckpoint2 = tempDir.resolve("server2-${System.nanoTime()}.bin")
 
     val finalizeContext = FinalizeEngineContext(
-      plan = ByteString(script.toByteArray()),
+      plan = compiledPlan,
       aggregatedCheckpointPath = aggregatedCheckpoint.toPath(),
       intermediateCheckpointPath = intermediateCheckpointOutput.toPath(),
       outputServerCheckpointPath = serverCheckpoint2.toPath()

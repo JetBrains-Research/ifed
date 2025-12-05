@@ -1,7 +1,6 @@
 package org.jetbrains.ifed.engine.kotlin
 
 import kotlinx.coroutines.runBlocking
-import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -34,7 +33,7 @@ class AgentEngineTest {
     inputFile.writeBytes(ProtoBuf.encodeToByteArray(ModelState.serializer(), initialState))
 
     return FederateContext(
-      plan = ByteString(script.toByteArray()),
+      plan = compile(script, tempDir),
       input = inputFile.toPath(),
       output = outputFile.toPath(),
       datasets = datasets
@@ -45,7 +44,11 @@ class AgentEngineTest {
   @Test
   fun `basic federate with all fields present`() = runBlocking {
     val script = """
+      import kotlinx.serialization.Serializable
+
+      @Serializable
       data class ModelState(val weights: List<Double>, val bias: Double)
+      @Serializable
       data class TrainingData(val x: Double, val y: Double)
 
       fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
@@ -73,7 +76,11 @@ class AgentEngineTest {
   @Test
   fun `optional field with default value - field missing`() = runBlocking {
     val script = """
+      import kotlinx.serialization.Serializable
+
+      @Serializable
       data class ModelState(val weights: List<Double>, val bias: Double)
+      @Serializable
       data class TrainingData(val x: Double, val weight: Double = 1.0)
 
       fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
@@ -101,7 +108,11 @@ class AgentEngineTest {
   @Test
   fun `optional field with default value - field present`() = runBlocking {
     val script = """
+      import kotlinx.serialization.Serializable
+
+      @Serializable
       data class ModelState(val weights: List<Double>, val bias: Double)
+      @Serializable
       data class TrainingData(val x: Double, val weight: Double = 1.0)
 
       fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
@@ -129,7 +140,11 @@ class AgentEngineTest {
   @Test
   fun `required field missing throws error with suggestions`() = runBlocking {
     val script = """
+      import kotlinx.serialization.Serializable
+
+      @Serializable
       data class ModelState(val weights: List<Double>, val bias: Double)
+      @Serializable
       data class TrainingData(val features: List<Double>, val label: Double)
 
       fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
@@ -168,7 +183,11 @@ class AgentEngineTest {
   @Test
   fun `type mismatch throws detailed error`() = runBlocking {
     val script = """
+      import kotlinx.serialization.Serializable
+
+      @Serializable
       data class ModelState(val weights: List<Double>, val bias: Double)
+      @Serializable
       data class TrainingData(val x: Double, val label: String)
 
       fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
@@ -210,7 +229,11 @@ class AgentEngineTest {
   @Test
   fun `collection type compatibility - ArrayList as List`() = runBlocking {
     val script = """
+      import kotlinx.serialization.Serializable
+
+      @Serializable
       data class ModelState(val weights: List<Double>, val bias: Double)
+      @Serializable
       data class TrainingData(val features: List<Double>)
 
       fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
@@ -237,7 +260,11 @@ class AgentEngineTest {
   @Test
   fun `extra fields in dataset are ignored`() = runBlocking {
     val script = """
+      import kotlinx.serialization.Serializable
+
+      @Serializable
       data class ModelState(val weights: List<Double>, val bias: Double)
+      @Serializable
       data class TrainingData(val x: Double)
 
       fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
@@ -265,7 +292,11 @@ class AgentEngineTest {
   @Test
   fun `multiple optional fields with mixed presence`() = runBlocking {
     val script = """
+      import kotlinx.serialization.Serializable
+
+      @Serializable
       data class ModelState(val weights: List<Double>, val bias: Double)
+      @Serializable
       data class TrainingData(
         val x: Double,
         val w1: Double = 1.0,
@@ -302,7 +333,11 @@ class AgentEngineTest {
   @Test
   fun `empty dataset`() = runBlocking {
     val script = """
+      import kotlinx.serialization.Serializable
+
+      @Serializable
       data class ModelState(val weights: List<Double>, val bias: Double)
+      @Serializable
       data class TrainingData(val x: Double)
 
       fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
@@ -326,7 +361,11 @@ class AgentEngineTest {
   @Test
   fun `primitive type compatibility`() = runBlocking {
     val script = """
+      import kotlinx.serialization.Serializable
+
+      @Serializable
       data class ModelState(val weights: List<Double>, val bias: Double)
+      @Serializable
       data class TrainingData(
         val intVal: Int,
         val longVal: Long,
@@ -365,8 +404,13 @@ class AgentEngineTest {
   @Test
   fun `multiple datasets with different schemas`() = runBlocking {
     val script = """
+      import kotlinx.serialization.Serializable
+
+      @Serializable
       data class ModelState(val weights: List<Double>, val bias: Double)
+      @Serializable
       data class TrainingData(val x: Double, val y: Double)
+      @Serializable
       data class ValidationData(val feature: Double, val label: Double)
 
       fun federate(
