@@ -35,21 +35,17 @@ fun SerialDescriptor.toSchemaMetadata(): SchemaMetadata {
 }
 
 fun validateSchema(serialized: SchemaMetadata, expected: SchemaMetadata) {
-  if (serialized.fieldNames.size != expected.fieldNames.size) {
+  if (serialized.fieldNames.size < expected.fieldNames.size) {
     throw IllegalArgumentException(
-      "Schema field count mismatch: serialized has ${serialized.fieldNames.size} fields " +
-        "but expected ${expected.fieldNames.size} fields"
+      "Schema field count mismatch: serialized less fields (${serialized.fieldNames.size}) than " +
+        "expected (${expected.fieldNames.size})"
     )
   }
 
-  serialized.fieldNames.forEachIndexed { index, serializedName ->
-    val expectedName = expected.fieldNames[index]
-    if (serializedName != expectedName) {
-      // todo: better error messages for script runners
-      throw IllegalArgumentException(
-        "Schema field name mismatch at position $index: " +
-          "serialized has '$serializedName' but expected '$expectedName'"
-      )
+  expected.fieldNames.forEach {
+    if (!serialized.fieldNames.contains(it)) {
+      // todo: show similar names
+      throw IllegalArgumentException("Schema field '$it' is missing from serialized data")
     }
   }
 }
