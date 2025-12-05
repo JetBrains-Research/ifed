@@ -1,11 +1,20 @@
 package org.jetbrains.ifed.dataset.api
 
-import kotlinx.io.bytestring.ByteString
+import kotlinx.serialization.Serializable
 
+// DatasetRecord should be transformed into kotlin reflection and for tf.example
+@Serializable
+data class DatasetRecord(
+  val fields: Map<String, Any>
+)
 
 interface DatasetReader {
   suspend fun count(): Long
-  suspend fun iterate(): Sequence<ByteString>
+  suspend fun iterate(): Sequence<DatasetRecord>
+}
+
+interface DatasetWriter {
+  suspend fun write(record: DatasetRecord)
 }
 
 interface DatasetStorage {
@@ -14,7 +23,7 @@ interface DatasetStorage {
 
 class DatasetReaderNoOp : DatasetReader {
   override suspend fun count(): Long = 0L
-  override suspend fun iterate() = emptySequence<ByteString>()
+  override suspend fun iterate() = emptySequence<DatasetRecord>()
 }
 
 class DatasetStorageNoOp : DatasetStorage {

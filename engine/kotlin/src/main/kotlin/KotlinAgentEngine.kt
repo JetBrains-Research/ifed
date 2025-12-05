@@ -33,9 +33,7 @@ class KotlinAgentEngine : AgentEngine {
       val recordSerializer = createSerializer<Any>(recordType)
       val expectedSchema = recordSerializer.descriptor.toSchemaMetadata()
       dataset.map { record ->
-        val wrapped = ProtoBuf.decodeFromByteArray(SchemaWrappedData.serializer(), record.toByteArray())
-        validateSchema(wrapped.schema, expectedSchema)
-        ProtoBuf.decodeFromByteArray(recordSerializer, wrapped.data)
+        // todo: transform record to script type
       }
     }
 

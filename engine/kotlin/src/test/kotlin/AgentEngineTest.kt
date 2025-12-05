@@ -5,6 +5,7 @@ import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
+import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.engine.api.FederateContext
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -33,16 +34,10 @@ class AgentEngineTest {
 
     val outputFile = tempDir.resolve("output.bin")
     val trainingData = listOf(
-      TrainingData(features = listOf(1.0, 2.0), label = 3.0, 1),
-      TrainingData(features = listOf(2.0, 3.0), label = 5.0, 2),
-      TrainingData(features = listOf(3.0, 4.0), label = 7.0, 3)
-    ).asSequence().map { record ->
-      // Wrap data with schema metadata for validation
-      val schema = TrainingData.serializer().descriptor.toSchemaMetadata()
-      val data = ProtoBuf.encodeToByteArray(TrainingData.serializer(), record)
-      val wrapped = SchemaWrappedData(schema, data)
-      ByteString(ProtoBuf.encodeToByteArray(SchemaWrappedData.serializer(), wrapped))
-    }
+      DatasetRecord(mapOf("features" to listOf(1.0, 2.0), "label" to 3.0, "extra" to 1)),
+      DatasetRecord(mapOf("features" to listOf(2.0, 3.0), "label" to 5.0, "extra" to 2)),
+      DatasetRecord(mapOf("features" to listOf(3.0, 4.0), "label" to 7.0, "extra" to 3))
+    ).asSequence()
 
     val datasets = mapOf("data" to trainingData)
     val task = this::class.java.classLoader.getResource("task.kts")!!.readText()
