@@ -7,13 +7,13 @@ data class AgentState(
 )
 
 data class Features(
-  val num: Int,
+  val num: Int? = null,
 )
 
 fun prepare(state: ServerState) = Pair(state, AgentState(0))
 fun federate(state: AgentState, data: Sequence<Features>): AgentState {
   val res = AgentState(
-    value = state.value + data.sumOf { it.num }
+    value = state.value + data.sumOf { it.num ?: 1 }
   )
 
   println("STATE: $state")
