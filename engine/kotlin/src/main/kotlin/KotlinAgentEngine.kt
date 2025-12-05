@@ -1,23 +1,18 @@
 package org.jetbrains.ifed.engine.kotlin
 
-import kotlinx.io.bytestring.decodeToString
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.engine.api.AgentEngine
 import org.jetbrains.ifed.engine.api.FederateContext
-import javax.script.ScriptEngineManager
 import kotlin.reflect.KClass
 import kotlin.reflect.KParameter
 import kotlin.reflect.full.primaryConstructor
 
 class KotlinAgentEngine : AgentEngine {
-  private val engine = ScriptEngineManager().getEngineByExtension("kts")
-    ?: throw IllegalStateException("Kotlin script engine not found")
-
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun federate(ctx: FederateContext) {
-    val planLoader = createPlanLoader(ctx.plan)
+    val planLoader = PlanLoader(ctx.plan)
     val federateFn = planLoader.getFunction("federate")
     val stateArg = federateFn.parameters.first()
     val stateSerializer = createSerializer<Any>(stateArg.type)

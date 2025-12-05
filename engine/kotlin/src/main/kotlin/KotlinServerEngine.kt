@@ -2,22 +2,17 @@ package org.jetbrains.ifed.engine.kotlin
 
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.io.bytestring.ByteString
-import kotlinx.io.bytestring.decodeToString
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.engine.api.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
 import org.jetbrains.ifed.engine.api.ServerEngine
-import javax.script.ScriptEngineManager
 import kotlin.reflect.full.callSuspend
 
 class KotlinServerEngine : ServerEngine {
-  private val engine = ScriptEngineManager().getEngineByExtension("kts")
-    ?: throw IllegalStateException("Kotlin script engine not found")
-
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun prepare(ctx: PrepareEngineContext) {
-    val planLoader = createPlanLoader(ctx.plan)
+    val planLoader = PlanLoader(ctx.plan)
     val prepareFn = planLoader.getFunction("prepare")
     val stateArg = prepareFn.parameters.first()
     val stateSerializer = createSerializer<Any>(stateArg.type)
@@ -51,7 +46,7 @@ class KotlinServerEngine : ServerEngine {
 
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun aggregate(plan: ByteString, checkpoints: ReceiveChannel<ByteString>): ByteString {
-    val planLoader = createPlanLoader(plan)
+    val planLoader = PlanLoader(plan)
     val aggregateFn = planLoader.getFunction("aggregate")
 
     // Get the checkpoint type from the function parameter
@@ -81,7 +76,7 @@ class KotlinServerEngine : ServerEngine {
 
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun finalize(ctx: FinalizeEngineContext) {
-    val planLoader = createPlanLoader(ctx.plan)
+    val planLoader = PlanLoader(ctx.plan)
     val finalizeFn = planLoader.getFunction("finalize")
 
     // finalize(aggregatedState, intermediateState) -> serverState
