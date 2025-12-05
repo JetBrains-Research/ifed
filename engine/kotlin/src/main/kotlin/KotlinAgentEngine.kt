@@ -52,7 +52,14 @@ class KotlinAgentEngine : AgentEngine {
         recordClass.primaryConstructor ?: throw IllegalArgumentException("$recordTypeName has no constructor")
 
       dataset.map { record ->
-        val args = recordCtor.parameters.associateWith { makeStructField(recordClass, it, record) }
+        val args = recordCtor.parameters.mapNotNull { param ->
+          val fieldValue = makeStructField(recordClass, param, record)
+          if (fieldValue != null) {
+            param to fieldValue
+          } else {
+            null
+          }
+        }.toMap()
         recordCtor.callBy(args)
       }
     }
@@ -62,14 +69,25 @@ class KotlinAgentEngine : AgentEngine {
     ctx.output.toFile().writeBytes(ProtoBuf.encodeToByteArray(stateSerializer, result))
   }
 
-  private fun makeStructField(targetStruct: KClass<*>, targetField: KParameter, source: DatasetRecord): Any {
+  private fun makeStructField(targetStruct: KClass<*>, targetField: KParameter, source: DatasetRecord): Any? {
     val structName = targetStruct.simpleName
     val targetName = targetField.name ?: throw IllegalArgumentException("Cannot get a name for some $structName field")
-    val targetType = getTypeName(targetField.type.classifier as KClass<*>)
-    val sourceValue = source.fields[targetName] ?: throw IllegalArgumentException(
-      "$structName.$targetName is not in dataset. Maybe: ${fieldSuggestions(targetName, source)}?"
-    )
 
+    val sourceValue = source.fields[targetName]
+
+    // If field is missing
+    if (sourceValue == null) {
+      // Allow missing field if parameter has a default value
+      if (targetField.isOptional) {
+        return null
+      }
+      // Otherwise throw error with suggestions
+      throw IllegalArgumentException(
+        "$structName.$targetName is not in dataset. Maybe: ${fieldSuggestions(targetName, source)}?"
+      )
+    }
+
+    val targetType = getTypeName(targetField.type.classifier as KClass<*>)
     val sourceType = sourceValue::class
     if (!isTypeCompatible(sourceValue, targetField.type)) {
       val sourceTypeName = getTypeName(sourceType)
