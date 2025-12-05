@@ -17,9 +17,8 @@ class KotlinServerEngine : ServerEngine {
 
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun prepare(ctx: PrepareEngineContext) {
-    val code = ctx.plan.decodeToString().lines().filterNot { it.startsWith("#!") }.joinToString("\n")
-    engine.eval(code)
-    val prepareFn = engine.eval("::prepare") as kotlin.reflect.KFunction<*>
+    val planLoader = createPlanLoader(ctx.plan)
+    val prepareFn = planLoader.getFunction("prepare")
     val stateArg = prepareFn.parameters.first()
     val stateSerializer = createSerializer<Any>(stateArg.type)
     val serverState = ProtoBuf.decodeFromByteArray(stateSerializer, ctx.serverCheckpointPath.toFile().readBytes())
@@ -31,27 +30,29 @@ class KotlinServerEngine : ServerEngine {
     }
 
     // Result should be a Pair: agentState to intermediateState
-    val resultPair = result as? Pair<*, *> ?: throw IllegalArgumentException("prepare() must return Pair<AgentState, IntermediateState>")
+    val resultPair = result as? Pair<*, *>
+      ?: throw IllegalArgumentException("prepare() must return Pair<AgentState, IntermediateState>")
     val agentState = resultPair.first ?: throw IllegalStateException("Agent state is null")
     val intermediateState = resultPair.second ?: throw IllegalStateException("Intermediate state is null")
 
     // Determine serializers for return types
     val returnType = prepareFn.returnType
     val agentType = returnType.arguments[0].type ?: throw IllegalArgumentException("Cannot determine agent state type")
-    val intermediateType = returnType.arguments[1].type ?: throw IllegalArgumentException("Cannot determine intermediate state type")
+    val intermediateType =
+      returnType.arguments[1].type ?: throw IllegalArgumentException("Cannot determine intermediate state type")
 
     val agentSerializer = createSerializer<Any>(agentType)
     val intermediateSerializer = createSerializer<Any>(intermediateType)
 
     ctx.outputAgentCheckpointPath.toFile().writeBytes(ProtoBuf.encodeToByteArray(agentSerializer, agentState))
-    ctx.outputIntermediateCheckpointPath.toFile().writeBytes(ProtoBuf.encodeToByteArray(intermediateSerializer, intermediateState))
+    ctx.outputIntermediateCheckpointPath.toFile()
+      .writeBytes(ProtoBuf.encodeToByteArray(intermediateSerializer, intermediateState))
   }
 
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun aggregate(plan: ByteString, checkpoints: ReceiveChannel<ByteString>): ByteString {
-    val code = plan.decodeToString().lines().filterNot { it.startsWith("#!") }.joinToString("\n")
-    engine.eval(code)
-    val aggregateFn = engine.eval("::aggregate") as kotlin.reflect.KFunction<*>
+    val planLoader = createPlanLoader(plan)
+    val aggregateFn = planLoader.getFunction("aggregate")
 
     // Get the checkpoint type from the function parameter
     val checkpointArg = aggregateFn.parameters.first()
@@ -80,9 +81,8 @@ class KotlinServerEngine : ServerEngine {
 
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun finalize(ctx: FinalizeEngineContext) {
-    val code = ctx.plan.decodeToString().lines().filterNot { it.startsWith("#!") }.joinToString("\n")
-    engine.eval(code)
-    val finalizeFn = engine.eval("::finalize") as kotlin.reflect.KFunction<*>
+    val planLoader = createPlanLoader(ctx.plan)
+    val finalizeFn = planLoader.getFunction("finalize")
 
     // finalize(aggregatedState, intermediateState) -> serverState
     val aggregatedArg = finalizeFn.parameters[0]
@@ -91,11 +91,14 @@ class KotlinServerEngine : ServerEngine {
     val aggregatedSerializer = createSerializer<Any>(aggregatedArg.type)
     val intermediateSerializer = createSerializer<Any>(intermediateArg.type)
 
-    val aggregatedState = ProtoBuf.decodeFromByteArray(aggregatedSerializer, ctx.aggregatedCheckpointPath.toFile().readBytes())
-    val intermediateState = ProtoBuf.decodeFromByteArray(intermediateSerializer, ctx.intermediateCheckpointPath.toFile().readBytes())
+    val aggregatedState =
+      ProtoBuf.decodeFromByteArray(aggregatedSerializer, ctx.aggregatedCheckpointPath.toFile().readBytes())
+    val intermediateState =
+      ProtoBuf.decodeFromByteArray(intermediateSerializer, ctx.intermediateCheckpointPath.toFile().readBytes())
 
     val result = if (finalizeFn.isSuspend) {
-      finalizeFn.callSuspend(aggregatedState, intermediateState) ?: throw IllegalStateException("finalize() returned null")
+      finalizeFn.callSuspend(aggregatedState, intermediateState)
+        ?: throw IllegalStateException("finalize() returned null")
     } else {
       finalizeFn.call(aggregatedState, intermediateState) ?: throw IllegalStateException("finalize() returned null")
     }
@@ -106,7 +109,6 @@ class KotlinServerEngine : ServerEngine {
 
   override suspend fun createAgentPlan(plan: ByteString, iterationNumber: Long?): ByteString {
     // For now, just return the plan as-is
-    // This method seems to be a placeholder based on the todo comment in the interface
     return plan
   }
 }

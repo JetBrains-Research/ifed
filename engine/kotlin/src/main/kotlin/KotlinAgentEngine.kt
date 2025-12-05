@@ -17,9 +17,8 @@ class KotlinAgentEngine : AgentEngine {
 
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun federate(ctx: FederateContext) {
-    val code = ctx.plan.decodeToString().lines().filterNot { it.startsWith("#!") }.joinToString("\n")
-    engine.eval(code)
-    val federateFn = engine.eval("::federate") as kotlin.reflect.KFunction<*>
+    val planLoader = createPlanLoader(ctx.plan)
+    val federateFn = planLoader.getFunction("federate")
     val stateArg = federateFn.parameters.first()
     val stateSerializer = createSerializer<Any>(stateArg.type)
     val state = ProtoBuf.decodeFromByteArray(stateSerializer, ctx.input.toFile().readBytes())
