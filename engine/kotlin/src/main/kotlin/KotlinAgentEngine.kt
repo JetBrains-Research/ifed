@@ -3,47 +3,13 @@ package org.jetbrains.ifed.engine.kotlin
 import kotlinx.io.bytestring.decodeToString
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
-import org.apache.commons.text.similarity.LevenshteinDistance
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.engine.api.AgentEngine
 import org.jetbrains.ifed.engine.api.FederateContext
 import javax.script.ScriptEngineManager
 import kotlin.reflect.KClass
 import kotlin.reflect.KParameter
-import kotlin.reflect.KType
 import kotlin.reflect.full.primaryConstructor
-
-private fun isTypeCompatible(value: Any?, type: KType): Boolean {
-  if (value == null) {
-    return type.isMarkedNullable
-  }
-
-  val cls = type.classifier as? KClass<*> ?: return false
-  return cls.isInstance(value)
-}
-
-private fun findSimilar(
-  targetName: String,
-  availableNames: Collection<String>,
-  maxSuggestions: Int = 3
-): List<String> {
-  if (availableNames.isEmpty()) return emptyList()
-
-  val levenshtein = LevenshteinDistance()
-  return availableNames
-    .asSequence()
-    .map { name ->
-      val distance = levenshtein.apply(targetName.lowercase(), name.lowercase())
-      val maxLen = maxOf(targetName.length, name.length)
-      val similarity = 1.0 - (distance.toDouble() / maxLen)
-      name to similarity
-    }
-    .filter { it.second > 0.3 } // Only suggest names with >30% similarity
-    .sortedByDescending { it.second }
-    .take(maxSuggestions)
-    .map { it.first }
-    .toList()
-}
 
 class KotlinAgentEngine : AgentEngine {
   private val engine = ScriptEngineManager().getEngineByExtension("kts")
@@ -109,5 +75,4 @@ class KotlinAgentEngine : AgentEngine {
     return sourceValue
   }
 
-  private fun getTypeName(type: KClass<*>) = type.simpleName ?: type.qualifiedName ?: type.toString()
 }
