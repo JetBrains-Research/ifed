@@ -13,19 +13,36 @@ import kotlin.reflect.KParameter
 import kotlin.reflect.KType
 import kotlin.reflect.full.primaryConstructor
 
-private fun isTypeCompatible(value: Any?, expectedType: KType): Boolean {
+private fun isTypeCompatible(value: Any?, type: KType): Boolean {
   if (value == null) {
-    return expectedType.isMarkedNullable
+    return type.isMarkedNullable
   }
 
-  val expectedClassifier = expectedType.classifier as? KClass<*> ?: return false
+  val cls = type.classifier as? KClass<*> ?: return false
+  return cls.isInstance(value)
+}
 
-  // todo: do it without throwing
-  return try {
-    expectedClassifier.isInstance(value)
-  } catch (_: Exception) {
-    false
-  }
+private fun findSimilar(
+  targetName: String,
+  availableNames: Collection<String>,
+  maxSuggestions: Int = 3
+): List<String> {
+  if (availableNames.isEmpty()) return emptyList()
+
+  val levenshtein = LevenshteinDistance()
+  return availableNames
+    .asSequence()
+    .map { name ->
+      val distance = levenshtein.apply(targetName.lowercase(), name.lowercase())
+      val maxLen = maxOf(targetName.length, name.length)
+      val similarity = 1.0 - (distance.toDouble() / maxLen)
+      name to similarity
+    }
+    .filter { it.second > 0.3 } // Only suggest names with >30% similarity
+    .sortedByDescending { it.second }
+    .take(maxSuggestions)
+    .map { it.first }
+    .toList()
 }
 
 class KotlinAgentEngine : AgentEngine {
@@ -72,19 +89,14 @@ class KotlinAgentEngine : AgentEngine {
   private fun makeStructField(targetStruct: KClass<*>, targetField: KParameter, source: DatasetRecord): Any? {
     val structName = targetStruct.simpleName
     val targetName = targetField.name ?: throw IllegalArgumentException("Cannot get a name for some $structName field")
-
     val sourceValue = source.fields[targetName]
-
-    // If field is missing
     if (sourceValue == null) {
-      // Allow missing field if parameter has a default value
       if (targetField.isOptional) {
         return null
       }
-      // Otherwise throw error with suggestions
-      throw IllegalArgumentException(
-        "$structName.$targetName is not in dataset. Maybe: ${fieldSuggestions(targetName, source)}?"
-      )
+
+      val suggested = findSimilar(targetName, source.fields.keys).joinToString(", ") { "'$it'" }
+      throw IllegalArgumentException("$structName.$targetName is not in dataset. Maybe: $suggested?")
     }
 
     val targetType = getTypeName(targetField.type.classifier as KClass<*>)
@@ -98,34 +110,4 @@ class KotlinAgentEngine : AgentEngine {
   }
 
   private fun getTypeName(type: KClass<*>) = type.simpleName ?: type.qualifiedName ?: type.toString()
-
-  private fun fieldSuggestions(targetName: String, source: DatasetRecord): String {
-    val availableFields = source.fields.keys
-    val suggestions = findSimilarNames(targetName, availableFields)
-    return suggestions.joinToString(", ") { "'$it'" }
-  }
-
-  private fun findSimilarNames(
-    targetName: String,
-    availableNames: Collection<String>,
-    maxSuggestions: Int = 3
-  ): List<String> {
-    if (availableNames.isEmpty()) return emptyList()
-
-    val levenshtein = LevenshteinDistance()
-
-    return availableNames
-      .asSequence()
-      .map { name ->
-        val distance = levenshtein.apply(targetName.lowercase(), name.lowercase())
-        val maxLen = maxOf(targetName.length, name.length)
-        val similarity = 1.0 - (distance.toDouble() / maxLen)
-        name to similarity
-      }
-      .filter { it.second > 0.3 } // Only suggest names with >30% similarity
-      .sortedByDescending { it.second }
-      .take(maxSuggestions)
-      .map { it.first }
-      .toList()
-  }
 }

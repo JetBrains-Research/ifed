@@ -7,7 +7,7 @@ data class AgentState(
 )
 
 data class Features(
-  val num: Int? = null,
+  val num: Int,
 )
 
 fun prepare(state: ServerState) = Pair(state, AgentState(0))
