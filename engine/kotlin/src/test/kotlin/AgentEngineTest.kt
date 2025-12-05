@@ -360,4 +360,47 @@ class AgentEngineTest {
     val result = ProtoBuf.decodeFromByteArray(ModelState.serializer(), context.output.toFile().readBytes())
     assertEquals(60.5, result.bias)
   }
+
+  @OptIn(ExperimentalSerializationApi::class)
+  @Test
+  fun `multiple datasets with different schemas`() = runBlocking {
+    val script = """
+      data class ModelState(val weights: List<Double>, val bias: Double)
+      data class TrainingData(val x: Double, val y: Double)
+      data class ValidationData(val feature: Double, val label: Double)
+
+      fun federate(
+        state: ModelState,
+        training: Sequence<TrainingData>,
+        validation: Sequence<ValidationData>
+      ): ModelState {
+        val trainingCount = training.count()
+        val validationCount = validation.count()
+        val totalCount = trainingCount + validationCount
+        return ModelState(state.weights, totalCount.toDouble())
+      }
+    """.trimIndent()
+
+    val initialState = ModelState(weights = listOf(1.0, 2.0), bias = 0.0)
+    val trainingData = sequenceOf(
+      DatasetRecord(mapOf("x" to 1.0, "y" to 2.0)),
+      DatasetRecord(mapOf("x" to 3.0, "y" to 4.0)),
+      DatasetRecord(mapOf("x" to 5.0, "y" to 6.0))
+    )
+    val validationData = sequenceOf(
+      DatasetRecord(mapOf("feature" to 10.0, "label" to 20.0)),
+      DatasetRecord(mapOf("feature" to 30.0, "label" to 40.0))
+    )
+
+    val context = createContext(
+      initialState,
+      script,
+      mapOf("training" to trainingData, "validation" to validationData)
+    )
+    val engine = KotlinAgentEngine()
+    engine.federate(context)
+
+    val result = ProtoBuf.decodeFromByteArray(ModelState.serializer(), context.output.toFile().readBytes())
+    assertEquals(5.0, result.bias) // 3 trainings + 2 validation
+  }
 }
