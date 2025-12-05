@@ -23,8 +23,7 @@ class BytecodePlanTest {
   @OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `compiled JAR plan executes federate function`() = runBlocking {
-    // Kotlin source code to compile
-    val kotlinSource = """
+    val code = """
       data class TestModelState(val weights: List<Double>, val bias: Double)
       data class TrainingData(val x: Double, val y: Double)
 
@@ -32,38 +31,9 @@ class BytecodePlanTest {
         val sum = data.sumOf { it.x + it.y }
         return TestModelState(state.weights, state.bias + sum)
       }
-    """
+    """.trimIndent()
 
-    // Write source to temporary file
-    val sourceFile = tempDir.resolve("Plan.kt")
-    sourceFile.writeText(kotlinSource)
-
-    // Compile to JAR using kotlinc
-    val outputJar = tempDir.resolve("plan.jar")
-    val compileProcess = ProcessBuilder(
-      "kotlinc",
-      sourceFile.absolutePath,
-      "-d", outputJar.absolutePath,
-      "-cp", System.getProperty("java.class.path")
-    )
-      .directory(tempDir)
-      .redirectErrorStream(true)
-      .start()
-
-    val compileOutput = compileProcess.inputStream.bufferedReader().readText()
-    val exitCode = compileProcess.waitFor()
-
-    if (exitCode != 0) {
-      throw IllegalStateException("Compilation failed with exit code $exitCode:\n$compileOutput")
-    }
-
-    // Verify JAR was created
-    if (!outputJar.exists()) {
-      throw IllegalStateException("JAR file was not created")
-    }
-
-    // Read compiled JAR as plan
-    val compiledPlan = ByteString(outputJar.readBytes())
+    val compiledPlan = compile(code, tempDir)
 
     // Prepare test data
     val initialState = TestModelState(weights = listOf(1.0, 2.0), bias = 0.0)
@@ -99,10 +69,10 @@ class BytecodePlanTest {
   @Test
   fun `rejects non-JAR format`() {
     // Test with script-like content
-    val scriptBytes = ByteString("fun test() {}".toByteArray())
+    val codeBytes = ByteString("fun test() {}".toByteArray())
 
     assertFailsWith<IllegalArgumentException> {
-      PlanLoader(scriptBytes)
+      PlanLoader(codeBytes)
     }
 
     // Test with class file

@@ -1,26 +1,31 @@
 package org.jetbrains.ifed.engine.kotlin
 
 import kotlinx.io.bytestring.ByteString
+import org.jetbrains.kotlin.cli.common.ExitCode
+import org.jetbrains.kotlin.cli.common.arguments.K2JVMCompilerArguments
+import org.jetbrains.kotlin.cli.common.messages.MessageRenderer
+import org.jetbrains.kotlin.cli.common.messages.PrintingMessageCollector
+import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler
+import org.jetbrains.kotlin.config.Services
 import java.io.File
 
 fun compile(source: String, tempDir: File): ByteString {
   val sourceFile = tempDir.resolve("Plan-${System.nanoTime()}.kt")
   sourceFile.writeText(source)
   val outputJar = tempDir.resolve("plan-${System.nanoTime()}.jar")
-  val compileProcess = ProcessBuilder(
-    "kotlinc",
-    sourceFile.absolutePath,
-    "-d", outputJar.absolutePath,
-    "-cp", System.getProperty("java.class.path")
-  )
-    .directory(tempDir)
-    .redirectErrorStream(true)
-    .start()
+  val args = K2JVMCompilerArguments().apply {
+    freeArgs = listOf(sourceFile.absolutePath)
+    destination = outputJar.absolutePath
+    classpath = System.getProperty("java.class.path")
+    noReflect = true
+    noStdlib = true  // Don't look for stdlib in kotlin-home, it's already in the classpath
+  }
 
-  val compileOutput = compileProcess.inputStream.bufferedReader().readText()
-  val exitCode = compileProcess.waitFor()
-  if (exitCode != 0) {
-    throw IllegalStateException("Kotlin compilation failed with exit code $exitCode:\n$compileOutput")
+  val messageCollector = PrintingMessageCollector(System.err, MessageRenderer.PLAIN_FULL_PATHS, false)
+  val compiler = K2JVMCompiler()
+  val exitCode = compiler.exec(messageCollector, Services.EMPTY, args)
+  if (exitCode != ExitCode.OK) {
+    throw IllegalStateException("Kotlin compilation failed with exit code $exitCode")
   }
 
   if (!outputJar.exists()) {

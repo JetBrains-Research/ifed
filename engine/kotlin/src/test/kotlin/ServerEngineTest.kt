@@ -32,14 +32,9 @@ class ServerEngineTest {
   @OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `prepare creates agent and intermediate state from server state`() = runBlocking {
-    val script = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
+    val code = """
       data class ServerState(val globalWeights: List<Double>, val round: Int)
-      @Serializable
       data class AgentState(val weights: List<Double>)
-      @Serializable
       data class IntermediateState(val momentum: List<Double>)
 
       fun prepare(serverState: ServerState): Pair<AgentState, IntermediateState> {
@@ -58,7 +53,7 @@ class ServerEngineTest {
     serverCheckpointPath.writeBytes(ProtoBuf.encodeToByteArray(ServerState.serializer(), initialServerState))
 
     val context = PrepareEngineContext(
-      plan = compile(script, tempDir),
+      plan = compile(code, tempDir),
       serverCheckpointPath = serverCheckpointPath.toPath(),
       outputAgentCheckpointPath = agentCheckpointPath.toPath(),
       outputIntermediateCheckpointPath = intermediateCheckpointPath.toPath()
@@ -80,12 +75,8 @@ class ServerEngineTest {
   @OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `aggregate combines multiple agent checkpoints`() = runBlocking {
-    val script = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
+    val code = """
       data class AgentState(val weights: List<Double>)
-      @Serializable
       data class AggregatedState(val sumWeights: List<Double>, val count: Int)
 
       fun aggregate(checkpoints: Sequence<AgentState>): AggregatedState {
@@ -115,7 +106,7 @@ class ServerEngineTest {
     channel.close()
 
     val engine = KotlinServerEngine()
-    val resultBytes = engine.aggregate(compile(script, tempDir), channel)
+    val resultBytes = engine.aggregate(compile(code, tempDir), channel)
 
     val aggregatedState = ProtoBuf.decodeFromByteArray(AggregatedState.serializer(), resultBytes.toByteArray())
 
@@ -126,12 +117,8 @@ class ServerEngineTest {
   @OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `aggregate handles empty checkpoints`() = runBlocking {
-    val script = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
+    val code = """
       data class AgentState(val weights: List<Double>)
-      @Serializable
       data class AggregatedState(val sumWeights: List<Double>, val count: Int)
 
       fun aggregate(checkpoints: Sequence<AgentState>): AggregatedState {
@@ -152,7 +139,7 @@ class ServerEngineTest {
     channel.close()
 
     val engine = KotlinServerEngine()
-    val resultBytes = engine.aggregate(compile(script, tempDir), channel)
+    val resultBytes = engine.aggregate(compile(code, tempDir), channel)
 
     val aggregatedState = ProtoBuf.decodeFromByteArray(AggregatedState.serializer(), resultBytes.toByteArray())
 
@@ -163,14 +150,9 @@ class ServerEngineTest {
   @OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `finalize combines aggregated and intermediate states`() = runBlocking {
-    val script = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
+    val code = """
       data class ServerState(val globalWeights: List<Double>, val round: Int)
-      @Serializable
       data class AggregatedState(val sumWeights: List<Double>, val count: Int)
-      @Serializable
       data class IntermediateState(val momentum: List<Double>)
 
       fun finalize(aggregatedState: AggregatedState, intermediateState: IntermediateState): ServerState {
@@ -198,7 +180,7 @@ class ServerEngineTest {
     intermediateCheckpointPath.writeBytes(ProtoBuf.encodeToByteArray(IntermediateState.serializer(), intermediateState))
 
     val context = FinalizeEngineContext(
-      plan = compile(script, tempDir),
+      plan = compile(code, tempDir),
       aggregatedCheckpointPath = aggregatedCheckpointPath.toPath(),
       intermediateCheckpointPath = intermediateCheckpointPath.toPath(),
       outputServerCheckpointPath = serverCheckpointPath.toPath()
@@ -216,16 +198,10 @@ class ServerEngineTest {
   @OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `full server workflow - prepare, aggregate, finalize`() = runBlocking {
-    val script = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
+    val code = """
       data class ServerState(val globalWeights: List<Double>, val round: Int)
-      @Serializable
       data class AgentState(val weights: List<Double>)
-      @Serializable
       data class IntermediateState(val momentum: List<Double>)
-      @Serializable
       data class AggregatedState(val sumWeights: List<Double>, val count: Int)
 
       fun prepare(serverState: ServerState): Pair<AgentState, IntermediateState> {
@@ -258,7 +234,7 @@ class ServerEngineTest {
       }
     """.trimIndent()
 
-    val compiledPlan = compile(script, tempDir)
+    val compiledPlan = compile(code, tempDir)
     val engine = KotlinServerEngine()
 
     // Step 1: Prepare

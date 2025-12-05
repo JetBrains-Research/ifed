@@ -23,7 +23,7 @@ class AgentEngineTest {
   @OptIn(ExperimentalSerializationApi::class)
   private fun createContext(
     initialState: ModelState,
-    script: String,
+    code: String,
     datasets: Map<String, Sequence<DatasetRecord>>
   ): FederateContext {
     val inputFile = tempDir.resolve("input-${System.nanoTime()}.bin")
@@ -33,7 +33,7 @@ class AgentEngineTest {
     inputFile.writeBytes(ProtoBuf.encodeToByteArray(ModelState.serializer(), initialState))
 
     return FederateContext(
-      plan = compile(script, tempDir),
+      plan = compile(code, tempDir),
       input = inputFile.toPath(),
       output = outputFile.toPath(),
       datasets = datasets
@@ -43,12 +43,8 @@ class AgentEngineTest {
   @OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `basic federate with all fields present`() = runBlocking {
-    val script = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
+    val code = """
       data class ModelState(val weights: List<Double>, val bias: Double)
-      @Serializable
       data class TrainingData(val x: Double, val y: Double)
 
       fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
@@ -63,7 +59,7 @@ class AgentEngineTest {
       DatasetRecord(mapOf("x" to 3.0, "y" to 4.0))
     )
 
-    val context = createContext(initialState, script, mapOf("data" to trainingData))
+    val context = createContext(initialState, code, mapOf("data" to trainingData))
     val engine = KotlinAgentEngine()
     engine.federate(context)
 
@@ -75,12 +71,8 @@ class AgentEngineTest {
   @OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `optional field with default value - field missing`() = runBlocking {
-    val script = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
+    val code = """
       data class ModelState(val weights: List<Double>, val bias: Double)
-      @Serializable
       data class TrainingData(val x: Double, val weight: Double = 1.0)
 
       fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
@@ -96,7 +88,7 @@ class AgentEngineTest {
       DatasetRecord(mapOf("x" to 2.0))
     )
 
-    val context = createContext(initialState, script, mapOf("data" to trainingData))
+    val context = createContext(initialState, code,mapOf("data" to trainingData))
     val engine = KotlinAgentEngine()
     engine.federate(context)
 
@@ -107,12 +99,8 @@ class AgentEngineTest {
   @OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `optional field with default value - field present`() = runBlocking {
-    val script = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
+    val code = """
       data class ModelState(val weights: List<Double>, val bias: Double)
-      @Serializable
       data class TrainingData(val x: Double, val weight: Double = 1.0)
 
       fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
@@ -128,7 +116,7 @@ class AgentEngineTest {
       DatasetRecord(mapOf("x" to 2.0, "weight" to 3.0))
     )
 
-    val context = createContext(initialState, script, mapOf("data" to trainingData))
+    val context = createContext(initialState, code,mapOf("data" to trainingData))
     val engine = KotlinAgentEngine()
     engine.federate(context)
 
@@ -139,12 +127,8 @@ class AgentEngineTest {
   @OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `required field missing throws error with suggestions`() = runBlocking {
-    val script = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
+    val code = """
       data class ModelState(val weights: List<Double>, val bias: Double)
-      @Serializable
       data class TrainingData(val features: List<Double>, val label: Double)
 
       fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
@@ -160,7 +144,7 @@ class AgentEngineTest {
       DatasetRecord(mapOf("features" to listOf(1.0), "lable" to 1.0))
     )
 
-    val context = createContext(initialState, script, mapOf("data" to trainingData))
+    val context = createContext(initialState, code,mapOf("data" to trainingData))
     val engine = KotlinAgentEngine()
 
     val exception = assertFailsWith<Exception> {
@@ -182,12 +166,8 @@ class AgentEngineTest {
   @OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `type mismatch throws detailed error`() = runBlocking {
-    val script = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
+    val code = """
       data class ModelState(val weights: List<Double>, val bias: Double)
-      @Serializable
       data class TrainingData(val x: Double, val label: String)
 
       fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
@@ -203,7 +183,7 @@ class AgentEngineTest {
       DatasetRecord(mapOf("x" to 1.0, "label" to 123.0))
     )
 
-    val context = createContext(initialState, script, mapOf("data" to trainingData))
+    val context = createContext(initialState, code,mapOf("data" to trainingData))
     val engine = KotlinAgentEngine()
 
     val exception = assertFailsWith<Exception> {
@@ -228,12 +208,8 @@ class AgentEngineTest {
   @OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `collection type compatibility - ArrayList as List`() = runBlocking {
-    val script = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
+    val code = """
       data class ModelState(val weights: List<Double>, val bias: Double)
-      @Serializable
       data class TrainingData(val features: List<Double>)
 
       fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
@@ -248,7 +224,7 @@ class AgentEngineTest {
       DatasetRecord(mapOf("features" to arrayListOf(2.0, 3.0)))
     )
 
-    val context = createContext(initialState, script, mapOf("data" to trainingData))
+    val context = createContext(initialState, code,mapOf("data" to trainingData))
     val engine = KotlinAgentEngine()
     engine.federate(context)
 
@@ -259,12 +235,8 @@ class AgentEngineTest {
   @OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `extra fields in dataset are ignored`() = runBlocking {
-    val script = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
+    val code = """
       data class ModelState(val weights: List<Double>, val bias: Double)
-      @Serializable
       data class TrainingData(val x: Double)
 
       fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
@@ -280,7 +252,7 @@ class AgentEngineTest {
       DatasetRecord(mapOf("x" to 2.0, "y" to 888.0, "z" to "also ignored"))
     )
 
-    val context = createContext(initialState, script, mapOf("data" to trainingData))
+    val context = createContext(initialState, code,mapOf("data" to trainingData))
     val engine = KotlinAgentEngine()
     engine.federate(context)
 
@@ -291,12 +263,8 @@ class AgentEngineTest {
   @OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `multiple optional fields with mixed presence`() = runBlocking {
-    val script = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
+    val code = """
       data class ModelState(val weights: List<Double>, val bias: Double)
-      @Serializable
       data class TrainingData(
         val x: Double,
         val w1: Double = 1.0,
@@ -320,7 +288,7 @@ class AgentEngineTest {
       DatasetRecord(mapOf("x" to 3.0))
     )
 
-    val context = createContext(initialState, script, mapOf("data" to trainingData))
+    val context = createContext(initialState, code,mapOf("data" to trainingData))
     val engine = KotlinAgentEngine()
     engine.federate(context)
 
@@ -332,12 +300,8 @@ class AgentEngineTest {
   @OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `empty dataset`() = runBlocking {
-    val script = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
+    val code = """
       data class ModelState(val weights: List<Double>, val bias: Double)
-      @Serializable
       data class TrainingData(val x: Double)
 
       fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
@@ -349,7 +313,7 @@ class AgentEngineTest {
     val initialState = ModelState(weights = listOf(1.0, 2.0), bias = 5.0)
     val trainingData = emptySequence<DatasetRecord>()
 
-    val context = createContext(initialState, script, mapOf("data" to trainingData))
+    val context = createContext(initialState, code,mapOf("data" to trainingData))
     val engine = KotlinAgentEngine()
     engine.federate(context)
 
@@ -360,12 +324,8 @@ class AgentEngineTest {
   @OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `primitive type compatibility`() = runBlocking {
-    val script = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
+    val code = """
       data class ModelState(val weights: List<Double>, val bias: Double)
-      @Serializable
       data class TrainingData(
         val intVal: Int,
         val longVal: Long,
@@ -392,7 +352,7 @@ class AgentEngineTest {
       )
     )
 
-    val context = createContext(initialState, script, mapOf("data" to trainingData))
+    val context = createContext(initialState, code,mapOf("data" to trainingData))
     val engine = KotlinAgentEngine()
     engine.federate(context)
 
@@ -403,14 +363,9 @@ class AgentEngineTest {
   @OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `multiple datasets with different schemas`() = runBlocking {
-    val script = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
+    val code = """
       data class ModelState(val weights: List<Double>, val bias: Double)
-      @Serializable
       data class TrainingData(val x: Double, val y: Double)
-      @Serializable
       data class ValidationData(val feature: Double, val label: Double)
 
       fun federate(
@@ -438,7 +393,7 @@ class AgentEngineTest {
 
     val context = createContext(
       initialState,
-      script,
+      code,
       mapOf("training" to trainingData, "validation" to validationData)
     )
     val engine = KotlinAgentEngine()
