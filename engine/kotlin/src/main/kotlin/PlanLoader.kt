@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.engine.kotlin
 
 import kotlinx.io.bytestring.ByteString
+import java.lang.reflect.Modifier
 import kotlin.reflect.KFunction
 import kotlin.reflect.jvm.kotlinFunction
 
@@ -20,9 +21,7 @@ class PlanLoader(plan: ByteString) {
   fun getFunction(name: String): KFunction<*> {
     for ((_, clazz) in classes) {
       val javaMethod = try {
-        clazz.declaredMethods.find { method ->
-          method.name == name && java.lang.reflect.Modifier.isStatic(method.modifiers)
-        }
+        clazz.declaredMethods.find { method -> method.name == name && Modifier.isStatic(method.modifiers) }
       } catch (_: SecurityException) {
         null
       }
