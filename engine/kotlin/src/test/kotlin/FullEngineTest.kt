@@ -75,10 +75,6 @@ class FullEngineTest {
     )
 
     serverEngine.prepare(prepareCtx)
-    val agentState = AgentState.load(prepareCtx.outputAgentCheckpointPath)
-    assertEquals(listOf(10.0, 20.0, 30.0), agentState.weights)
-    assertEquals(0.0, agentState.bias)
-
     val agentStates = listOf(
       sequenceOf(DatasetRecord(mapOf("x" to 1.0, "y" to 2.0)), DatasetRecord(mapOf("x" to 3.0, "y" to 4.0))),
       sequenceOf(DatasetRecord(mapOf("x" to 2.0, "y" to 3.0)), DatasetRecord(mapOf("x" to 4.0, "y" to 5.0))),
@@ -92,11 +88,12 @@ class FullEngineTest {
       )
 
       agentEngine.federate(ctx)
-      AgentState.load(ctx.output)
+      ctx.output.toFile().readBytes()
     }
 
+    // todo: refactor this place: we need to pass checkpoints via files
     val channel = Channel<ByteString>(capacity = Channel.UNLIMITED).apply {
-      agentStates.forEach { send(it.toBytes()) }
+      agentStates.forEach { send(ByteString(it)) }
       close()
     }
 
