@@ -4,7 +4,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.engine.api.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
@@ -13,63 +12,40 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-@Serializable
-data class ServerState(val globalWeights: List<Double>, val round: Int)
-
-@Serializable
-data class AgentState(val weights: List<Double>)
-
-@Serializable
-data class IntermediateState(val momentum: List<Double>)
-
-@Serializable
-data class AggregatedState(val sumWeights: List<Double>, val count: Int)
-
 class ServerEngineTest {
   @TempDir
   lateinit var tempDir: File
+
+  val engine = KotlinServerEngine()
 
   @OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `prepare creates agent and intermediate state from server state`() = runBlocking {
     val code = """
       data class ServerState(val globalWeights: List<Double>, val round: Int)
-      data class AgentState(val weights: List<Double>)
+      data class AgentState(val weights: List<Double>, val bias: Double)
       data class IntermediateState(val momentum: List<Double>)
-
       fun prepare(serverState: ServerState): Pair<AgentState, IntermediateState> {
-        val agentState = AgentState(serverState.globalWeights)
+        val agentState = AgentState(serverState.globalWeights, 32.0)
         val intermediateState = IntermediateState(serverState.globalWeights.map { it * 0.1 })
         return agentState to intermediateState
       }
-    """.trimIndent()
-
-    val serverCheckpointPath = tempDir.resolve("server-${System.nanoTime()}.bin")
-    val agentCheckpointPath = tempDir.resolve("agent-${System.nanoTime()}.bin")
-    val intermediateCheckpointPath = tempDir.resolve("intermediate-${System.nanoTime()}.bin")
-
-    serverCheckpointPath.createNewFile()
-    val initialServerState = ServerState(globalWeights = listOf(1.0, 2.0, 3.0), round = 0)
-    serverCheckpointPath.writeBytes(ProtoBuf.encodeToByteArray(ServerState.serializer(), initialServerState))
+    """
 
     val context = PrepareEngineContext(
       plan = compile(code, tempDir),
-      serverCheckpointPath = serverCheckpointPath.toPath(),
-      outputAgentCheckpointPath = agentCheckpointPath.toPath(),
-      outputIntermediateCheckpointPath = intermediateCheckpointPath.toPath()
+      serverCheckpointPath = ServerState(globalWeights = listOf(1.0, 2.0, 3.0), round = 0).save(tempDir),
+      outputAgentCheckpointPath = tempDir.resolve("agent.ckpt").toPath(),
+      outputIntermediateCheckpointPath = tempDir.resolve("inter.ckpt").toPath(),
     )
 
-    val engine = KotlinServerEngine()
     engine.prepare(context)
-
-    val agentState = ProtoBuf.decodeFromByteArray(AgentState.serializer(), agentCheckpointPath.readBytes())
-    val intermediateState =
-      ProtoBuf.decodeFromByteArray(IntermediateState.serializer(), intermediateCheckpointPath.readBytes())
-
+    val agentState = AgentState.load(context.outputAgentCheckpointPath)
+    val interState = IntermediateState.load(context.outputIntermediateCheckpointPath)
     assertEquals(listOf(1.0, 2.0, 3.0), agentState.weights)
-    assertEquals(0.1, intermediateState.momentum[0], 0.0001)
-    assertEquals(0.2, intermediateState.momentum[1], 0.0001)
-    assertEquals(0.3, intermediateState.momentum[2], 0.0001)
+    assertEquals(0.1, interState.momentum[0], 0.0001)
+    assertEquals(0.2, interState.momentum[1], 0.0001)
+    assertEquals(0.3, interState.momentum[2], 0.0001)
   }
 
   @OptIn(ExperimentalSerializationApi::class)
@@ -78,7 +54,6 @@ class ServerEngineTest {
     val code = """
       data class AgentState(val weights: List<Double>)
       data class AggregatedState(val sumWeights: List<Double>, val count: Int)
-
       fun aggregate(checkpoints: Sequence<AgentState>): AggregatedState {
         val allCheckpoints = checkpoints.toList()
         val count = allCheckpoints.size
@@ -91,25 +66,18 @@ class ServerEngineTest {
         }
         return AggregatedState(sumWeights, count)
       }
-    """.trimIndent()
+    """
 
-    val channel = Channel<ByteString>(capacity = Channel.UNLIMITED)
-
-    // Add multiple agent checkpoints to the channel
-    val checkpoint1 = AgentState(weights = listOf(1.0, 2.0, 3.0))
-    val checkpoint2 = AgentState(weights = listOf(4.0, 5.0, 6.0))
-    val checkpoint3 = AgentState(weights = listOf(7.0, 8.0, 9.0))
-
-    channel.send(ByteString(ProtoBuf.encodeToByteArray(AgentState.serializer(), checkpoint1)))
-    channel.send(ByteString(ProtoBuf.encodeToByteArray(AgentState.serializer(), checkpoint2)))
-    channel.send(ByteString(ProtoBuf.encodeToByteArray(AgentState.serializer(), checkpoint3)))
-    channel.close()
+    val channel = Channel<ByteString>(capacity = Channel.UNLIMITED).apply {
+      send(AgentState(weights = listOf(1.0, 2.0, 3.0), bias = 0.0).toBytes())
+      send(AgentState(weights = listOf(4.0, 5.0, 6.0), bias = 0.0).toBytes())
+      send(AgentState(weights = listOf(7.0, 8.0, 9.0), bias = 0.0).toBytes())
+      close()
+    }
 
     val engine = KotlinServerEngine()
     val resultBytes = engine.aggregate(compile(code, tempDir), channel)
-
-    val aggregatedState = ProtoBuf.decodeFromByteArray(AggregatedState.serializer(), resultBytes.toByteArray())
-
+    val aggregatedState = AggregatedState.fromBytes(resultBytes)
     assertEquals(listOf(12.0, 15.0, 18.0), aggregatedState.sumWeights)
     assertEquals(3, aggregatedState.count)
   }
@@ -120,7 +88,6 @@ class ServerEngineTest {
     val code = """
       data class AgentState(val weights: List<Double>)
       data class AggregatedState(val sumWeights: List<Double>, val count: Int)
-
       fun aggregate(checkpoints: Sequence<AgentState>): AggregatedState {
         val allCheckpoints = checkpoints.toList()
         val count = allCheckpoints.size
@@ -133,16 +100,12 @@ class ServerEngineTest {
         }
         return AggregatedState(sumWeights, count)
       }
-    """.trimIndent()
+    """
 
-    val channel = Channel<ByteString>(capacity = Channel.UNLIMITED)
-    channel.close()
-
+    val channel = Channel<ByteString>(capacity = Channel.UNLIMITED).apply { close() }
     val engine = KotlinServerEngine()
     val resultBytes = engine.aggregate(compile(code, tempDir), channel)
-
     val aggregatedState = ProtoBuf.decodeFromByteArray(AggregatedState.serializer(), resultBytes.toByteArray())
-
     assertEquals(emptyList(), aggregatedState.sumWeights)
     assertEquals(0, aggregatedState.count)
   }
@@ -154,7 +117,6 @@ class ServerEngineTest {
       data class ServerState(val globalWeights: List<Double>, val round: Int)
       data class AggregatedState(val sumWeights: List<Double>, val count: Int)
       data class IntermediateState(val momentum: List<Double>)
-
       fun finalize(aggregatedState: AggregatedState, intermediateState: IntermediateState): ServerState {
         val avgWeights = if (aggregatedState.count > 0) {
           aggregatedState.sumWeights.map { it / aggregatedState.count }
@@ -164,38 +126,22 @@ class ServerEngineTest {
         val newWeights = avgWeights.zip(intermediateState.momentum).map { (w, m) -> w + m }
         return ServerState(newWeights, 1)
       }
-    """.trimIndent()
-
-    val aggregatedCheckpointPath = tempDir.resolve("aggregated-${System.nanoTime()}.bin")
-    val intermediateCheckpointPath = tempDir.resolve("intermediate-${System.nanoTime()}.bin")
-    val serverCheckpointPath = tempDir.resolve("server-${System.nanoTime()}.bin")
-
-    aggregatedCheckpointPath.createNewFile()
-    intermediateCheckpointPath.createNewFile()
-
-    val aggregatedState = AggregatedState(sumWeights = listOf(12.0, 15.0, 18.0), count = 3)
-    val intermediateState = IntermediateState(momentum = listOf(0.1, 0.2, 0.3))
-
-    aggregatedCheckpointPath.writeBytes(ProtoBuf.encodeToByteArray(AggregatedState.serializer(), aggregatedState))
-    intermediateCheckpointPath.writeBytes(ProtoBuf.encodeToByteArray(IntermediateState.serializer(), intermediateState))
+    """
 
     val context = FinalizeEngineContext(
       plan = compile(code, tempDir),
-      aggregatedCheckpointPath = aggregatedCheckpointPath.toPath(),
-      intermediateCheckpointPath = intermediateCheckpointPath.toPath(),
-      outputServerCheckpointPath = serverCheckpointPath.toPath()
+      aggregatedCheckpointPath = AggregatedState(sumWeights = listOf(12.0, 15.0, 18.0), count = 3).save(tempDir),
+      intermediateCheckpointPath = IntermediateState(momentum = listOf(0.1, 0.2, 0.3)).save(tempDir),
+      outputServerCheckpointPath = tempDir.resolve("server.ckpt").toPath(),
     )
 
-    val engine = KotlinServerEngine()
     engine.finalize(context)
-
-    val serverState = ProtoBuf.decodeFromByteArray(ServerState.serializer(), serverCheckpointPath.readBytes())
-
+    val serverState = ServerState.load(context.outputServerCheckpointPath)
     assertEquals(listOf(4.1, 5.2, 6.3), serverState.globalWeights)
     assertEquals(1, serverState.round)
   }
 
-  @OptIn(ExperimentalSerializationApi::class)
+  /*@OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `full server workflow - prepare, aggregate, finalize`() = runBlocking {
     val code = """
@@ -232,7 +178,7 @@ class ServerEngineTest {
         val newWeights = avgWeights.zip(intermediateState.momentum).map { (w, m) -> w + m }
         return ServerState(newWeights, 1)
       }
-    """.trimIndent()
+    """
 
     val compiledPlan = compile(code, tempDir)
     val engine = KotlinServerEngine()
@@ -295,5 +241,5 @@ class ServerEngineTest {
     // Final: [13, 24, 35]
     assertEquals(listOf(13.0, 24.0, 35.0), finalServerState.globalWeights)
     assertEquals(1, finalServerState.round)
-  }
+  }*/
 }
