@@ -6,6 +6,7 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.engine.api.AgentEngine
 import org.jetbrains.ifed.engine.api.FederateContext
 import javax.script.ScriptEngineManager
+import kotlin.reflect.full.primaryConstructor
 
 
 class KotlinAgentEngine : AgentEngine {
@@ -30,10 +31,22 @@ class KotlinAgentEngine : AgentEngine {
       val recordType = param.type.arguments.first().type
         ?: throw IllegalArgumentException("Cannot determine element type for parameter ${param.name}")
 
-      val recordSerializer = createSerializer<Any>(recordType)
-      val expectedSchema = recordSerializer.descriptor.toSchemaMetadata()
+      val recordClass = recordType.classifier as kotlin.reflect.KClass<*>
+      val constructor = recordClass.primaryConstructor
+        ?: throw IllegalArgumentException("Record type must have a primary constructor")
+
       dataset.map { record ->
-        // todo: transform record to script type
+        val args = constructor.parameters.associate { param ->
+          val fieldName = param.name ?: throw IllegalArgumentException("Parameter must have a name")
+          if (record.fields.containsKey(fieldName)) {
+            param to record.fields[fieldName]
+          } else {
+            // todo: better error message: offer similar alternatives
+            throw IllegalArgumentException("Dataset record does not contain field '$fieldName'")
+          }
+        }
+
+        constructor.callBy(args)
       }
     }
 
