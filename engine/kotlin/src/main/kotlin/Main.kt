@@ -16,7 +16,7 @@ suspend fun main() {
       ?: throw IllegalStateException("Could not find task.kts in resources")
   )
 
-  val dataset = sequenceOf(DatasetRecord(mapOf("num1" to 1, "num" to "str")))
+  val dataset = sequenceOf(DatasetRecord(mapOf("num1" to 1, "num" to 22)))
   val engine = KotlinAgentEngine()
   engine.federate(
     FederateContext(

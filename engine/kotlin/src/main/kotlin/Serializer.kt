@@ -1,54 +1,12 @@
 package org.jetbrains.ifed.engine.kotlin
 
 import kotlinx.serialization.KSerializer
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.encoding.*
 import kotlinx.serialization.serializer
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.full.primaryConstructor
-
-@Serializable
-data class SchemaMetadata(val fieldNames: List<String>)
-
-@Serializable
-data class SchemaWrappedData(val schema: SchemaMetadata, val data: ByteArray) {
-  override fun equals(other: Any?): Boolean {
-    if (this === other) return true
-    if (other !is SchemaWrappedData) return false
-    if (schema != other.schema) return false
-    return data.contentEquals(other.data)
-  }
-
-  override fun hashCode(): Int {
-    var result = schema.hashCode()
-    result = 31 * result + data.contentHashCode()
-    return result
-  }
-}
-
-fun SerialDescriptor.toSchemaMetadata(): SchemaMetadata {
-  return SchemaMetadata(
-    fieldNames = (0 until elementsCount).map { getElementName(it) }
-  )
-}
-
-fun validateSchema(serialized: SchemaMetadata, expected: SchemaMetadata) {
-  if (serialized.fieldNames.size < expected.fieldNames.size) {
-    throw IllegalArgumentException(
-      "Schema field count mismatch: serialized less fields (${serialized.fieldNames.size}) than " +
-        "expected (${expected.fieldNames.size})"
-    )
-  }
-
-  expected.fieldNames.forEach {
-    if (!serialized.fieldNames.contains(it)) {
-      // todo: show similar names
-      throw IllegalArgumentException("Schema field '$it' is missing from serialized data")
-    }
-  }
-}
 
 private fun isPrimitive(kClass: kotlin.reflect.KClass<*>) =
   kClass.javaPrimitiveType != null || kClass.java.isPrimitive ||

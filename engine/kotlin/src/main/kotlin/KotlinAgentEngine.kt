@@ -33,44 +33,26 @@ class KotlinAgentEngine : AgentEngine {
 
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun federate(ctx: FederateContext) {
-    val code = ctx.plan.decodeToString()
-      .lines()
-      .filterNot { it.startsWith("#!") }
-      .joinToString("\n")
-
+    val code = ctx.plan.decodeToString().lines().filterNot { it.startsWith("#!") }.joinToString("\n")
     engine.eval(code)
     val federateFn = engine.eval("::federate") as kotlin.reflect.KFunction<*>
     val stateArg = federateFn.parameters.first()
     val stateSerializer = createSerializer<Any>(stateArg.type)
     val state = ProtoBuf.decodeFromByteArray(stateSerializer, ctx.input.toFile().readBytes())
     val datasetArgs = federateFn.parameters.drop(1).map { datasetArg ->
-      val argName = datasetArg.name ?: throw IllegalArgumentException("Data parameter must have a name")
-      val dataset = ctx.datasets[argName] ?: throw IllegalArgumentException("Dataset '$argName' not found")
+      val datasetName = datasetArg.name ?: throw IllegalArgumentException("Dataset arg has no name")
+      val dataset = ctx.datasets[datasetName] ?: throw IllegalArgumentException("Dataset '$datasetName' is not mapped")
       val recordType = datasetArg.type.arguments.first().type
         ?: throw IllegalArgumentException("Cannot determine element type for parameter ${datasetArg.name}")
 
       val recordClass = recordType.classifier as KClass<*>
-      val constructor = recordClass.primaryConstructor
-        ?: throw IllegalArgumentException("Record type must have a primary constructor")
+      val recordTypeName = getTypeName(recordClass)
+      val recordCtor =
+        recordClass.primaryConstructor ?: throw IllegalArgumentException("$recordTypeName has no constructor")
 
       dataset.map { record ->
-        val args = constructor.parameters.associateWith { makeStructField(recordClass, it, record) }
-        try {
-          constructor.callBy(args)
-        } catch (e: IllegalArgumentException) {
-          if (e.message?.contains("argument type mismatch") == true) {
-            val paramInfo = constructor.parameters.joinToString(", ") { p ->
-              "${p.name}: ${p.type}"
-            }
-            throw IllegalArgumentException(
-              "Type mismatch when creating ${recordClass.simpleName}. " +
-                "Expected parameters: ($paramInfo). " +
-                "Provided values: ${args.map { "${it.key.name}=${it.value}::${it.value?.javaClass?.simpleName}" }}",
-              e
-            )
-          }
-          throw e
-        }
+        val args = recordCtor.parameters.associateWith { makeStructField(recordClass, it, record) }
+        recordCtor.callBy(args)
       }
     }
 
