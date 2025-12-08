@@ -120,4 +120,84 @@ class ChronicleQueueDatasetStorageTest {
     assertEquals("value", records[0].fields["simple"])
     assertEquals(123, records[0].fields["number"])
   }
+
+  @Test
+  fun `should handle null values in fields`() = runTest {
+    val storage = ChronicleQueueDatasetStorage()
+    val queuePath = tempDir.resolve("test-queue-null").toString()
+
+    val writer = storage.openToWrite(queuePath)
+    val record = DatasetRecord(
+      mapOf(
+        "name" to "Alice",
+        "age" to 30,
+        "address" to null
+      )
+    )
+    writer.write(record)
+
+    val reader = storage.openToRead(queuePath)
+    val records = reader.iterate().toList()
+
+    assertEquals(1, records.size)
+    assertEquals("Alice", records[0].fields["name"])
+    assertEquals(30, records[0].fields["age"])
+    assertEquals(null, records[0].fields["address"])
+  }
+
+  @Test
+  fun `should handle null values in nested structures`() = runTest {
+    val storage = ChronicleQueueDatasetStorage()
+    val queuePath = tempDir.resolve("test-queue-null-nested").toString()
+
+    val writer = storage.openToWrite(queuePath)
+    val record = DatasetRecord(
+      mapOf(
+        "user" to mapOf("name" to "Bob", "email" to null),
+        "tags" to listOf("kotlin", null, "testing"),
+        "metadata" to null
+      )
+    )
+    writer.write(record)
+
+    val reader = storage.openToRead(queuePath)
+    val records = reader.iterate().toList()
+
+    assertEquals(1, records.size)
+    val userMap = records[0].fields["user"] as Map<*, *>
+    assertEquals("Bob", userMap["name"])
+    assertEquals(null, userMap["email"])
+
+    val tagsList = records[0].fields["tags"] as List<*>
+    assertEquals(3, tagsList.size)
+    assertEquals("kotlin", tagsList[0])
+    assertEquals(null, tagsList[1])
+    assertEquals("testing", tagsList[2])
+
+    assertEquals(null, records[0].fields["metadata"])
+  }
+
+  @Test
+  fun `should handle all null fields`() = runTest {
+    val storage = ChronicleQueueDatasetStorage()
+    val queuePath = tempDir.resolve("test-queue-all-null").toString()
+
+    val writer = storage.openToWrite(queuePath)
+    val record = DatasetRecord(
+      mapOf(
+        "field1" to null,
+        "field2" to null,
+        "field3" to null
+      )
+    )
+    writer.write(record)
+
+    val reader = storage.openToRead(queuePath)
+    val records = reader.iterate().toList()
+
+    assertEquals(1, records.size)
+    assertEquals(null, records[0].fields["field1"])
+    assertEquals(null, records[0].fields["field2"])
+    assertEquals(null, records[0].fields["field3"])
+  }
 }
