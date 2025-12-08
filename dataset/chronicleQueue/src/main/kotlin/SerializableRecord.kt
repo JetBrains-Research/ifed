@@ -70,18 +70,3 @@ data class SerializableDatasetRecord(
   fun toDatasetRecord(): DatasetRecord =
     DatasetRecord(fields.mapValues { it.value.toAny() })
 }
-
-interface DatasetReader {
-  suspend fun count(): Long
-  suspend fun iterate(): Sequence<DatasetRecord>
-}
-
-interface DatasetWriter {
-  suspend fun write(record: DatasetRecord)
-}
-
-interface DatasetStorage {
-  fun openToRead(datasetUri: String): DatasetReader
-  fun openToWrite(datasetUri: String): DatasetWriter
-}
-

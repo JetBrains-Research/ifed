@@ -8,6 +8,7 @@ dependencies {
   api(project(":agent:core"))
   implementation(project(":common:std"))
   implementation(project(":assigner:client"))
+  implementation(project(":dataset:chronicleQueue"))
   implementation(libs.kotlinxCli)
   implementation(libs.kotlinxCoroutines)
   implementation(libs.logbackClassic)

@@ -13,8 +13,8 @@ class ChronicleQueueDatasetStorageTest {
 
   @Test
   fun `should write and read single record`() = runTest {
-    val storage = ChronicleQueueDatasetStorage()
-    val queuePath = tempDir.resolve("test-queue").toString()
+    val storage = ChronicleQueueDatasetStorage(tempDir)
+    val queuePath = "test-queue"
 
     val writer = storage.openToWrite(queuePath)
     val record = DatasetRecord(mapOf("key1" to "value1", "key2" to 42))
@@ -29,8 +29,8 @@ class ChronicleQueueDatasetStorageTest {
 
   @Test
   fun `should write and read multiple records`() = runTest {
-    val storage = ChronicleQueueDatasetStorage()
-    val queuePath = tempDir.resolve("test-queue-multiple").toString()
+    val storage = ChronicleQueueDatasetStorage(tempDir)
+    val queuePath = "test-queue-multiple"
 
     val writer = storage.openToWrite(queuePath)
     val records = listOf(
@@ -51,8 +51,8 @@ class ChronicleQueueDatasetStorageTest {
 
   @Test
   fun `should count records correctly`() = runTest {
-    val storage = ChronicleQueueDatasetStorage()
-    val queuePath = tempDir.resolve("test-queue-count").toString()
+    val storage = ChronicleQueueDatasetStorage(tempDir)
+    val queuePath = "test-queue-count"
 
     val writer = storage.openToWrite(queuePath)
     repeat(5) { i ->
@@ -67,8 +67,8 @@ class ChronicleQueueDatasetStorageTest {
 
   @Test
   fun `should handle empty queue`() = runTest {
-    val storage = ChronicleQueueDatasetStorage()
-    val queuePath = tempDir.resolve("test-queue-empty").toString()
+    val storage = ChronicleQueueDatasetStorage(tempDir)
+    val queuePath = "test-queue-empty"
 
     storage.openToWrite(queuePath)
     val reader = storage.openToRead(queuePath)
@@ -81,8 +81,8 @@ class ChronicleQueueDatasetStorageTest {
 
   @Test
   fun `should persist data across reader instances`() = runTest {
-    val storage = ChronicleQueueDatasetStorage()
-    val queuePath = tempDir.resolve("test-queue-persist").toString()
+    val storage = ChronicleQueueDatasetStorage(tempDir)
+    val queuePath = "test-queue-persist"
 
     val writer = storage.openToWrite(queuePath)
     writer.write(DatasetRecord(mapOf("test" to "persistence")))
@@ -99,8 +99,8 @@ class ChronicleQueueDatasetStorageTest {
 
   @Test
   fun `should handle complex nested data structures`() = runTest {
-    val storage = ChronicleQueueDatasetStorage()
-    val queuePath = tempDir.resolve("test-queue-nested").toString()
+    val storage = ChronicleQueueDatasetStorage(tempDir)
+    val queuePath = "test-queue-nested"
 
     val writer = storage.openToWrite(queuePath)
     val complexRecord = DatasetRecord(
@@ -123,8 +123,8 @@ class ChronicleQueueDatasetStorageTest {
 
   @Test
   fun `should handle null values in fields`() = runTest {
-    val storage = ChronicleQueueDatasetStorage()
-    val queuePath = tempDir.resolve("test-queue-null").toString()
+    val storage = ChronicleQueueDatasetStorage(tempDir)
+    val queuePath = "test-queue-null"
 
     val writer = storage.openToWrite(queuePath)
     val record = DatasetRecord(
@@ -147,8 +147,8 @@ class ChronicleQueueDatasetStorageTest {
 
   @Test
   fun `should handle null values in nested structures`() = runTest {
-    val storage = ChronicleQueueDatasetStorage()
-    val queuePath = tempDir.resolve("test-queue-null-nested").toString()
+    val storage = ChronicleQueueDatasetStorage(tempDir)
+    val queuePath = "test-queue-null-nested"
 
     val writer = storage.openToWrite(queuePath)
     val record = DatasetRecord(
@@ -179,8 +179,8 @@ class ChronicleQueueDatasetStorageTest {
 
   @Test
   fun `should handle all null fields`() = runTest {
-    val storage = ChronicleQueueDatasetStorage()
-    val queuePath = tempDir.resolve("test-queue-all-null").toString()
+    val storage = ChronicleQueueDatasetStorage(tempDir)
+    val queuePath = "test-queue-all-null"
 
     val writer = storage.openToWrite(queuePath)
     val record = DatasetRecord(

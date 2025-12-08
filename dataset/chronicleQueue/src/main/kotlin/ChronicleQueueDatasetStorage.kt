@@ -4,18 +4,21 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import net.openhft.chronicle.queue.ChronicleQueue
 import net.openhft.chronicle.queue.impl.single.SingleChronicleQueueBuilder
-import org.jetbrains.ifed.dataset.api.*
-import kotlin.io.path.Path
+import org.jetbrains.ifed.dataset.api.DatasetReader
+import org.jetbrains.ifed.dataset.api.DatasetRecord
+import org.jetbrains.ifed.dataset.api.DatasetStorage
+import org.jetbrains.ifed.dataset.api.DatasetWriter
+import java.nio.file.Path
 
-class ChronicleQueueDatasetStorage : DatasetStorage {
+class ChronicleQueueDatasetStorage(private val appDir: Path) : DatasetStorage {
   override fun openToRead(datasetUri: String): DatasetReader {
-    val path = Path(datasetUri)
+    val path = appDir.resolve(datasetUri)
     val queue = SingleChronicleQueueBuilder.binary(path).build()
     return ChronicleQueueDatasetReader(queue)
   }
 
   override fun openToWrite(datasetUri: String): DatasetWriter {
-    val path = Path(datasetUri)
+    val path = appDir.resolve(datasetUri)
     val queue = SingleChronicleQueueBuilder.binary(path).build()
     return ChronicleQueueDatasetWriter(queue)
   }

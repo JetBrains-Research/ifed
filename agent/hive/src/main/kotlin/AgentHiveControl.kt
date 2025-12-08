@@ -3,7 +3,7 @@ package org.jetbrains.ifed.agent.hive
 import kotlinx.coroutines.*
 import org.jetbrains.ifed.agent.core.*
 import org.jetbrains.ifed.assigner.client.AssignerClient
-import org.jetbrains.ifed.dataset.api.DatasetStorageNoOp
+import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -158,7 +158,7 @@ class AgentHiveControl(val v2Support: Boolean) {
     cacheDir: Path
   ): AgentRuntime {
     val assigner = AssignerClient(serverEndpoint)
-    val datasets = DatasetStorageNoOp() // todo: appDir
+    val datasets = ChronicleQueueDatasetStorage(appDir)
     val executor = TaskExecutor(cacheDir.resolve("executor"), datasets)
     val history = TaskHistory()
     val supervisor = SystemSupervisorNoOp()
