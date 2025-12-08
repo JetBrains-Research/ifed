@@ -1,7 +1,14 @@
 package org.jetbrains.ifed.dataset.api
 
+import kotlin.time.Duration
+
 data class DatasetRecord(
   val fields: Map<String, Any?>
+)
+
+data class RetentionPolicy(
+  val maxSize: Long? = null, // Maximum size in bytes
+  val maxAge: Duration? = null // Maximum age of records
 )
 
 interface DatasetReader {
@@ -15,5 +22,5 @@ interface DatasetWriter {
 
 interface DatasetStorage {
   fun openToRead(datasetUri: String): DatasetReader
-  fun openToWrite(datasetUri: String): DatasetWriter
+  fun openToWrite(datasetUri: String, retentionPolicy: RetentionPolicy = RetentionPolicy()): DatasetWriter
 }

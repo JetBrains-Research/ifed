@@ -4,11 +4,9 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import net.openhft.chronicle.queue.ChronicleQueue
 import net.openhft.chronicle.queue.impl.single.SingleChronicleQueueBuilder
-import org.jetbrains.ifed.dataset.api.DatasetReader
-import org.jetbrains.ifed.dataset.api.DatasetRecord
-import org.jetbrains.ifed.dataset.api.DatasetStorage
-import org.jetbrains.ifed.dataset.api.DatasetWriter
+import org.jetbrains.ifed.dataset.api.*
 import java.nio.file.Path
+import kotlin.io.path.*
 
 class ChronicleQueueDatasetStorage(private val appDir: Path) : DatasetStorage {
   override fun openToRead(datasetUri: String): DatasetReader {
@@ -17,10 +15,10 @@ class ChronicleQueueDatasetStorage(private val appDir: Path) : DatasetStorage {
     return ChronicleQueueDatasetReader(queue)
   }
 
-  override fun openToWrite(datasetUri: String): DatasetWriter {
+  override fun openToWrite(datasetUri: String, retentionPolicy: RetentionPolicy): DatasetWriter {
     val path = appDir.resolve(datasetUri)
     val queue = SingleChronicleQueueBuilder.binary(path).build()
-    return ChronicleQueueDatasetWriter(queue)
+    return ChronicleQueueDatasetWriter(queue, path, retentionPolicy)
   }
 }
 
@@ -46,7 +44,11 @@ class ChronicleQueueDatasetReader(private val queue: ChronicleQueue) : DatasetRe
   }
 }
 
-class ChronicleQueueDatasetWriter(queue: ChronicleQueue) : DatasetWriter {
+class ChronicleQueueDatasetWriter(
+  private val queue: ChronicleQueue,
+  private val queuePath: Path,
+  private val retentionPolicy: RetentionPolicy
+) : DatasetWriter {
   private val appender = ThreadLocal.withInitial { queue.createAppender() }
 
   @OptIn(ExperimentalSerializationApi::class)
@@ -54,7 +56,60 @@ class ChronicleQueueDatasetWriter(queue: ChronicleQueue) : DatasetWriter {
     val serializable = record.toSerializable()
     val proto = ProtoBuf.encodeToByteArray(SerializableDatasetRecord.serializer(), serializable)
     appender.get().writeBytes { bytes -> bytes.write(proto) }
+
+    applyRetention()
+  }
+
+  private fun applyRetention() {
+    val maxSize = retentionPolicy.maxSize
+    val maxAge = retentionPolicy.maxAge
+
+    if (maxSize == null && maxAge == null) return
+
+    if (!queuePath.exists()) return
+
+    val queueFiles = queuePath.listDirectoryEntries("*.cq4")
+      .sortedBy { it.fileName.toString() }
+
+    if (queueFiles.isEmpty()) return
+
+    val filesToDelete = mutableSetOf<Path>()
+
+    // Apply size-based retention
+    if (maxSize != null) {
+      var totalSize = queueFiles.sumOf { it.fileSize() }
+      var deleteIndex = 0
+
+      while (totalSize > maxSize && deleteIndex < queueFiles.size - 1) {
+        val fileToDelete = queueFiles[deleteIndex]
+        totalSize -= fileToDelete.fileSize()
+        filesToDelete.add(fileToDelete)
+        deleteIndex++
+      }
+    }
+
+    // Apply time-based retention
+    if (maxAge != null) {
+      val now = System.currentTimeMillis()
+      val cutoffTime = now - maxAge.inWholeMilliseconds
+
+      for (file in queueFiles) {
+        val fileModifiedTime = file.getLastModifiedTime().toMillis()
+        // Don't delete the most recent file
+        if (fileModifiedTime < cutoffTime && file != queueFiles.last()) {
+          filesToDelete.add(file)
+        }
+      }
+    }
+
+    // Delete the files
+    filesToDelete.forEach { file ->
+      try {
+        file.deleteIfExists()
+      } catch (e: Exception) {
+        // Log but don't fail on deletion errors
+        System.err.println("Failed to delete queue file $file: ${e.message}")
+      }
+    }
   }
 }
-
-// todo: add cleanup by size / time
