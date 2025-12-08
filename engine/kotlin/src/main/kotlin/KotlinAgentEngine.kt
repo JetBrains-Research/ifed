@@ -2,10 +2,10 @@ package org.jetbrains.ifed.engine.kotlin
 
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
-import org.jetbrains.ifed.common.reflect.createSerializer
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.engine.api.AgentEngine
 import org.jetbrains.ifed.engine.api.FederateContext
+import org.jetbrains.ifed.engine.kotlin.reflect.createSerializer
 import kotlin.reflect.KClass
 import kotlin.reflect.KParameter
 import kotlin.reflect.full.primaryConstructor

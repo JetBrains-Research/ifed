@@ -1,7 +1,8 @@
+package org.jetbrains.ifed.engine.kotlin
+
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
-import org.jetbrains.ifed.common.reflect.createSerializer
-import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
 import kotlin.reflect.typeOf
 
@@ -23,7 +24,7 @@ class SerializerTest {
     val bytes = ProtoBuf.encodeToByteArray(serializer, original)
     val decoded = ProtoBuf.decodeFromByteArray(serializer, bytes)
 
-    assertEquals(original, decoded)
+    Assertions.assertEquals(original, decoded)
   }
 
   @OptIn(ExperimentalSerializationApi::class)
@@ -37,7 +38,7 @@ class SerializerTest {
     val bytes = ProtoBuf.encodeToByteArray(serializer, original)
     val decoded = ProtoBuf.decodeFromByteArray(serializer, bytes)
 
-    assertEquals(original, decoded)
+    Assertions.assertEquals(original, decoded)
   }
 
   @OptIn(ExperimentalSerializationApi::class)
@@ -50,7 +51,7 @@ class SerializerTest {
     val bytes = ProtoBuf.encodeToByteArray(serializer, original)
     val decoded = ProtoBuf.decodeFromByteArray(serializer, bytes)
 
-    assertEquals(original, decoded)
+    Assertions.assertEquals(original, decoded)
   }
 
   @OptIn(ExperimentalSerializationApi::class)
@@ -63,7 +64,7 @@ class SerializerTest {
     val bytes = ProtoBuf.encodeToByteArray(serializer, original)
     val decoded = ProtoBuf.decodeFromByteArray(serializer, bytes)
 
-    assertEquals(original, decoded)
+    Assertions.assertEquals(original, decoded)
   }
 
   @OptIn(ExperimentalSerializationApi::class)
@@ -76,7 +77,7 @@ class SerializerTest {
     val bytes = ProtoBuf.encodeToByteArray(serializer, original)
     val decoded = ProtoBuf.decodeFromByteArray(serializer, bytes)
 
-    assertEquals(original, decoded)
+    Assertions.assertEquals(original, decoded)
   }
 
   @OptIn(ExperimentalSerializationApi::class)
@@ -89,7 +90,7 @@ class SerializerTest {
     val bytes = ProtoBuf.encodeToByteArray(serializer, original)
     val decoded = ProtoBuf.decodeFromByteArray(serializer, bytes)
 
-    assertEquals(original, decoded)
+    Assertions.assertEquals(original, decoded)
   }
 
   @OptIn(ExperimentalSerializationApi::class)
@@ -102,7 +103,7 @@ class SerializerTest {
     val bytes = ProtoBuf.encodeToByteArray(serializer, original)
     val decoded = ProtoBuf.decodeFromByteArray(serializer, bytes)
 
-    assertEquals(original, decoded)
+    Assertions.assertEquals(original, decoded)
   }
 
   @OptIn(ExperimentalSerializationApi::class)
@@ -118,7 +119,7 @@ class SerializerTest {
     val bytes = ProtoBuf.encodeToByteArray(serializer, original)
     val decoded = ProtoBuf.decodeFromByteArray(serializer, bytes)
 
-    assertEquals(original, decoded)
+    Assertions.assertEquals(original, decoded)
   }
 
   @OptIn(ExperimentalSerializationApi::class)
@@ -133,7 +134,7 @@ class SerializerTest {
     val bytes = ProtoBuf.encodeToByteArray(serializer, original)
     val decoded = ProtoBuf.decodeFromByteArray(serializer, bytes)
 
-    assertEquals(original, decoded)
+    Assertions.assertEquals(original, decoded)
   }
 
   @OptIn(ExperimentalSerializationApi::class)
@@ -151,6 +152,6 @@ class SerializerTest {
     val bytes = ProtoBuf.encodeToByteArray(serializer, original)
     val decoded = ProtoBuf.decodeFromByteArray(serializer, bytes)
 
-    assertEquals(original, decoded)
+    Assertions.assertEquals(original, decoded)
   }
 }

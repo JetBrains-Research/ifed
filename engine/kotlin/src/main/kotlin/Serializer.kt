@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.common.reflect
+package org.jetbrains.ifed.engine.kotlin
 
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
@@ -24,8 +24,9 @@ fun <T : Any> createSerializer(kType: kotlin.reflect.KType): KSerializer<T> {
 
   // Use built-in serializers for primitives, collections, and maps
   if (isPrimitive(kClass) ||
-      kClass == List::class || kClass == Set::class || kClass == Map::class ||
-      kClass == ArrayList::class || kClass == HashSet::class || kClass == HashMap::class) {
+    kClass == List::class || kClass == Set::class || kClass == Map::class ||
+    kClass == ArrayList::class || kClass == HashSet::class || kClass == HashMap::class
+  ) {
     return serializer(kType) as KSerializer<T>
   }
 

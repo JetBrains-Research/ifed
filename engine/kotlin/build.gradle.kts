@@ -13,7 +13,6 @@ dependencies {
   implementation(libs.logbackClassic)
   implementation(libs.kotlinReflect)
   api(project(":engine:api"))
-  implementation(project(":common:reflect"))
   implementation(project(":common:std"))
   implementation(project(":dataset:api"))
   implementation("org.jetbrains.kotlin:kotlin-scripting-jsr223") // todo: replace with buildSrc

@@ -6,7 +6,6 @@ plugins {
 dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(project(":dataset:api"))
-  implementation(project(":common:reflect"))
   implementation("net.openhft:chronicle-queue:5.27ea11") // todo: move to buildSrc
 
   testImplementation(kotlin("test"))
