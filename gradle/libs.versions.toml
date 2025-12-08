@@ -5,7 +5,7 @@
 [versions]
 kotlin = "2.2.20"
 kotlinxDatetime = "0.6.2"
-kotlinxSerializationJSON = "1.8.1"
+kotlinxSerialization = "1.9.0"
 kotlinxCoroutines = "1.10.2"
 kotlinxIoCore = "0.8.0"
 kotlinxCli = "0.3.6"
@@ -31,7 +31,8 @@ apacheCompress = "1.28.0"
 kotlinGradlePlugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 kotlinNoArg = { module = "org.jetbrains.kotlin:kotlin-noarg", version.ref = "kotlin" }
 kotlinxDatetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinxDatetime" }
-kotlinxSerialization = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerializationJSON" }
+kotlinxSerializationJson = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
+kotlinxSerializationProto = { module = "org.jetbrains.kotlinx:kotlinx-serialization-protobuf", version = "kotlinxSerialization" }
 kotlinxCoroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
 kotlinxIoCore = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref = "kotlinxIoCore" }
 kotlinxCli = { module = "org.jetbrains.kotlinx:kotlinx-cli", version.ref = "kotlinxCli" }
@@ -54,6 +55,7 @@ gcloudStorage = { module = "com.google.cloud:google-cloud-storage" }
 grpcKotlinStub = { module = "io.grpc:grpc-kotlin-stub", version.ref = "grpcKotlin" }
 grpcBom = { module = "io.grpc:grpc-bom", version.ref = "grpcBom" }
 kotlinCoroutinesTest = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
+kotlinReflect = { module = "org.jetbrains.kotlin:kotlin-reflect" }
 testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
 testcontainersGCloud = { module = "org.testcontainers:gcloud", version.ref = "testcontainers" }
 testcontainersJunit = { module = "org.testcontainers:junit-jupiter", version.ref = "testcontainers" }
@@ -79,7 +81,7 @@ tffServerEngine-linux-aarch64 = { module = "org.jetbrains:tff-engine-linux-aarch
 tffServerEngine-linux-x86_64 = { module = "org.jetbrains:tff-engine-linux-x86_64", version.ref = "tffEngine" }
 
 [bundles]
-kotlinxEcosystem = ["kotlinxDatetime", "kotlinxSerialization", "kotlinxCoroutines", "kotlinxIoCore"]
+kotlinxEcosystem = ["kotlinxDatetime", "kotlinxSerializationJson", "kotlinxSerializationProto", "kotlinxCoroutines", "kotlinxIoCore"]
 ktorServer = ["ktorServerCore", "ktorServerCio", "ktorServerContentNegotiation",
   "ktorServerCallLogging", "ktorServerCallId", "ktorSerializationJackson", "ktorServerCompression",
   "ktorServerStatusPages"]

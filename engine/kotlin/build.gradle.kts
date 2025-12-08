@@ -11,15 +11,17 @@ application {
 dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(libs.logbackClassic)
+  implementation(libs.kotlinReflect)
   api(project(":engine:api"))
+  implementation(project(":common:reflect"))
   implementation(project(":common:std"))
   implementation(project(":dataset:api"))
-  implementation("org.jetbrains.kotlin:kotlin-scripting-jsr223")
-  implementation("org.jetbrains.kotlin:kotlin-reflect")
-  implementation("org.jetbrains.kotlinx:kotlinx-serialization-protobuf:1.6.0")
+  implementation("org.jetbrains.kotlin:kotlin-scripting-jsr223") // todo: replace with buildSrc
   implementation("org.apache.commons:commons-text:1.12.0")
 
   testImplementation(kotlin("test"))
-  testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
+  testImplementation(platform(libs.junitBom))
+  testImplementation(libs.junitJupiter)
+  testImplementation(libs.kotlinCoroutinesTest)
   testImplementation("org.jetbrains.kotlin:kotlin-compiler-embeddable")
 }

@@ -69,3 +69,5 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
     return ByteString(parser.createClientPhase(iterationNumber ?: -1))
   }
 }
+
+// todo: in agent impl: DatasetRecord should be transformed into kotlin reflection and for tf.example

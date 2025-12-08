@@ -1,5 +1,6 @@
-package org.jetbrains.ifed.engine.kotlin
+package org.jetbrains.ifed.common.reflect
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
@@ -15,12 +16,16 @@ private fun isPrimitive(kClass: kotlin.reflect.KClass<*>) =
     Int::class, Long::class, Float::class, Double::class, Char::class
   )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Suppress("UNCHECKED_CAST")
 fun <T : Any> createSerializer(kType: kotlin.reflect.KType): KSerializer<T> {
   val kClass = kType.classifier as? kotlin.reflect.KClass<*>
     ?: throw IllegalArgumentException("Cannot get KClass for type $kType")
 
-  if (isPrimitive(kClass)) {
+  // Use built-in serializers for primitives, collections, and maps
+  if (isPrimitive(kClass) ||
+      kClass == List::class || kClass == Set::class || kClass == Map::class ||
+      kClass == ArrayList::class || kClass == HashSet::class || kClass == HashMap::class) {
     return serializer(kType) as KSerializer<T>
   }
 
@@ -28,7 +33,7 @@ fun <T : Any> createSerializer(kType: kotlin.reflect.KType): KSerializer<T> {
     override val descriptor: SerialDescriptor =
       buildClassSerialDescriptor(kClass.qualifiedName ?: kClass.simpleName!!) {
         kClass.primaryConstructor?.parameters?.forEach { param ->
-          element(param.name!!, serializer(param.type).descriptor)
+          element(param.name!!, createSerializer<Any>(param.type).descriptor)
         }
       }
 
@@ -37,8 +42,14 @@ fun <T : Any> createSerializer(kType: kotlin.reflect.KType): KSerializer<T> {
         kClass.primaryConstructor?.parameters?.forEachIndexed { index, param ->
           val prop = kClass.memberProperties.find { it.name == param.name } as? kotlin.reflect.KProperty1<T, Any?>
           val fieldValue = prop?.get(value)
-          val fieldSerializer = serializer(param.type)
-          encodeSerializableElement(descriptor, index, fieldSerializer, fieldValue)
+          val fieldSerializer = createSerializer<Any>(param.type)
+          if (fieldValue != null) {
+            encodeSerializableElement(descriptor, index, fieldSerializer, fieldValue)
+          } else if (param.type.isMarkedNullable) {
+            encodeNullableSerializableElement(descriptor, index, fieldSerializer, null)
+          } else {
+            throw IllegalArgumentException("Required field '${param.name}' is missing from $value")
+          }
         }
       }
     }
@@ -58,13 +69,13 @@ fun <T : Any> createSerializer(kType: kotlin.reflect.KType): KSerializer<T> {
               "Data contains extra field at index $index not present in ${kClass.qualifiedName}"
             )
 
-          val fieldSerializer = serializer(param.type)
+          val fieldSerializer = createSerializer<Any>(param.type)
           values[param.name!!] = decodeSerializableElement(descriptor, index, fieldSerializer)
         }
       }
 
       kClass.primaryConstructor!!.parameters.forEachIndexed { index, param ->
-        if (!param.isOptional && index !in decodedIndices) {
+        if (!param.isOptional && !param.type.isMarkedNullable && index !in decodedIndices) {
           throw IllegalArgumentException(
             "Required field '${param.name}' at index $index is missing from serialized data for ${kClass.qualifiedName}"
           )

@@ -3,17 +3,9 @@ package org.jetbrains.ifed.engine.kotlin
 import java.io.ByteArrayInputStream
 import java.util.jar.JarInputStream
 
-/**
- * Custom ClassLoader that loads classes from JAR archives.
- */
 class BytecodeClassLoader(parent: ClassLoader? = null) : ClassLoader(parent) {
   private val loadedClasses = mutableMapOf<String, Class<*>>()
 
-  /**
-   * Load multiple classes from a JAR file.
-   * @param jarBytes The JAR file bytes
-   * @return Map of class names to loaded classes
-   */
   fun loadClassesFromJar(jarBytes: ByteArray): Map<String, Class<*>> {
     val classes = mutableMapOf<String, Class<*>>()
 
