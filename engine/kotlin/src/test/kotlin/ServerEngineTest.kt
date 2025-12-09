@@ -6,6 +6,7 @@ import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.engine.api.FinalizeEngineContext
+import org.jetbrains.ifed.engine.api.InitEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.io.TempDir
@@ -18,6 +19,25 @@ class ServerEngineTest {
   lateinit var tempDir: File
 
   val engine = KotlinServerEngine()
+
+  @OptIn(ExperimentalSerializationApi::class)
+  @Test
+  fun `init creates initial server state`() = runBlocking {
+    val code = """
+      data class ServerState(val globalWeights: List<Double>, val round: Int)
+      fun init(): ServerState = ServerState(listOf(0.0, 0.0, 0.0), 0)
+    """
+
+    val context = InitEngineContext(
+      plan = compile(code, tempDir),
+      serverStatePath = tempDir.resolve("server.ckpt").toPath(),
+    )
+
+    engine.init(context)
+    val serverState = ServerState.load(context.serverStatePath)
+    assertEquals(listOf(0.0, 0.0, 0.0), serverState.globalWeights)
+    assertEquals(0, serverState.round)
+  }
 
   @OptIn(ExperimentalSerializationApi::class)
   @Test

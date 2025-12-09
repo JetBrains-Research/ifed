@@ -9,7 +9,6 @@ import org.jetbrains.ifed.engine.api.InitEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
 import org.jetbrains.ifed.engine.api.ServerEngine
 import kotlin.reflect.KFunction
-import kotlin.reflect.KParameter
 import kotlin.reflect.KType
 import kotlin.reflect.full.callSuspend
 
@@ -28,7 +27,8 @@ class KotlinServerEngine : ServerEngine {
   override suspend fun prepare(ctx: PrepareEngineContext) {
     val plan = ParsedPlan(ctx.plan)
     val prepareFn = plan.getFunction("prepare")
-    val serverState = decode(ctx.serverStatePath.toFile().readBytes(), prepareFn.parameters.first())
+    val serverStateType = prepareFn.parameters[0].type
+    val serverState = decode(ctx.serverStatePath.toFile().readBytes(), serverStateType)
     val (agentState, interState) = call<Pair<Any, Any>>(prepareFn, serverState)
     val agentStateBytes = encode(agentState, prepareFn.returnType.arguments[0].type!!)
     val interStateBytes = encode(interState, prepareFn.returnType.arguments[1].type!!)
@@ -40,10 +40,11 @@ class KotlinServerEngine : ServerEngine {
   override suspend fun aggregate(planBytes: ByteString, agentStates: ReceiveChannel<ByteString>): ByteString {
     val plan = ParsedPlan(planBytes)
     val aggregateFn = plan.getFunction("aggregate")
+    val agentStateType = aggregateFn.parameters[0].type.arguments[0].type!!
     val agentStateSeq = sequence {
       while (true) {
         val bytes = agentStates.tryReceive().getOrNull() ?: break
-        val state = decode(bytes.toByteArray(), aggregateFn.parameters[0])
+        val state = decode(bytes.toByteArray(), agentStateType)
         yield(state)
       }
     }
@@ -56,8 +57,8 @@ class KotlinServerEngine : ServerEngine {
   override suspend fun finalize(ctx: FinalizeEngineContext) {
     val plan = ParsedPlan(ctx.plan)
     val finalizeFn = plan.getFunction("finalize")
-    val aggrState = decode(ctx.aggrStatePath.toFile().readBytes(), finalizeFn.parameters[0])
-    val interState = decode(ctx.interStatePath.toFile().readBytes(), finalizeFn.parameters[0])
+    val aggrState = decode(ctx.aggrStatePath.toFile().readBytes(), finalizeFn.parameters[0].type)
+    val interState = decode(ctx.interStatePath.toFile().readBytes(), finalizeFn.parameters[1].type)
     val serverState = call<Any>(finalizeFn, aggrState, interState)
     val serverStateBytes = encode(serverState, finalizeFn.returnType)
     ctx.serverStatePath.toFile().writeBytes(serverStateBytes)
@@ -82,8 +83,8 @@ class KotlinServerEngine : ServerEngine {
   }
 
   @OptIn(ExperimentalSerializationApi::class)
-  private fun decode(bytes: ByteArray, arg: KParameter): Any {
-    val serializer = createSerializer<Any>(arg.type)
+  private fun decode(bytes: ByteArray, arg: KType): Any {
+    val serializer = createSerializer<Any>(arg)
     return ProtoBuf.decodeFromByteArray(serializer, bytes)
   }
 }
