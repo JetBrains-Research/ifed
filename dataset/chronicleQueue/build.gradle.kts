@@ -7,6 +7,7 @@ dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(project(":dataset:api"))
   implementation("net.openhft:chronicle-queue:5.27ea11") // todo: move to buildSrc
+  implementation(libs.logbackClassic)
 
   testImplementation(kotlin("test"))
   testImplementation(platform(libs.junitBom))

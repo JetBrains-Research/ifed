@@ -1,13 +1,14 @@
 package org.jetbrains.ifed.dataset.api
 
-import kotlin.time.Duration
+import java.time.Duration
+
 
 data class DatasetRecord(
   val fields: Map<String, Any?>
 )
 
 data class RetentionPolicy(
-  val maxSize: Long? = null, // Maximum size in bytes
+  val maxSizeBytes: Long? = null, // Maximum size in bytes
   val maxAge: Duration? = null // Maximum age of records
 )
 
