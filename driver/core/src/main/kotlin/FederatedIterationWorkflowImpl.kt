@@ -103,7 +103,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     targetCheckpointDeprecated = makeTargetPath(agentId),
     storage = iteration.storage,
     policy = iteration.computation.policy,
-    datasets = iteration.computation.datasets,
+    datasets = iteration.computation.argDatasets,
   )
 
   override fun getApproval(agentId: String) = AgentProposalUpload(

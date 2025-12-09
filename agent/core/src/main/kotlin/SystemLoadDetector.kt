@@ -1,11 +1,11 @@
 package org.jetbrains.ifed.agent.core
 
-interface SystemSupervisor {
+interface SystemLoadDetector {
   suspend fun waitForLowLoad()
   suspend fun waitForHighLoad()
 }
 
-class SystemSupervisorNoOp : SystemSupervisor {
+class SystemLoadDetectorNoOp : SystemLoadDetector {
   override suspend fun waitForLowLoad() {}
   override suspend fun waitForHighLoad() {}
 }

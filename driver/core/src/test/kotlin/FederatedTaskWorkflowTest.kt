@@ -107,7 +107,7 @@ class FederatedTaskWorkflowTest {
       targetCheckpoint = targetCheckpoint,
       heartbeatTimeout = java.time.Duration.ZERO,
       policy = ComputationPolicy(null, null),
-      datasets = emptyMap()
+      argDatasets = emptyMap()
     ),
     iterationCount = iterationCount,
     storage = ArtifactStorageSpec.InPath

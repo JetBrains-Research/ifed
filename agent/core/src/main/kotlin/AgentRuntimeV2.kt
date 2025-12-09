@@ -42,7 +42,7 @@ class AgentRuntimeV2(
   private val executor: TaskExecutor,
   private val history: TaskHistory,
   private val datasets: DatasetStorage,
-  private val supervisor: SystemSupervisor,
+  private val supervisor: SystemLoadDetector,
 ) : AgentRuntime {
   companion object {
     val log: Logger = getLogger(AgentRuntimeV2::class.java)
@@ -113,7 +113,7 @@ class AgentRuntimeV2(
   private suspend fun filterByPolicy(task: AgentTask): Boolean {
     if (task.policy.dataAvailability != null) {
       val policy = task.policy.dataAvailability!!
-      val actualCount = datasets.openToRead(policy.datasetUri).count()
+      val actualCount = datasets.openToRead(policy.dataset).count()
       if (actualCount < policy.minCount) {
         log.debug(
           "Skipping task ${task.taskId} due to dataAvailability policy: " +

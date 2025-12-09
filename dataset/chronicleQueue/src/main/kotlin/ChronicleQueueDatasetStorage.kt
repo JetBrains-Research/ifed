@@ -27,22 +27,26 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
     private val log: Logger = LoggerFactory.getLogger(ChronicleQueueDatasetStorage::class.java)
   }
 
-  override fun openToRead(datasetUri: String): DatasetReader {
-    val path = ctx.appDir.resolve(datasetUri)
+  init {
+    ctx.appDir.createDirectories()
+  }
+
+  override fun openToRead(dataset: DatasetReference): DatasetReader {
+    val path = ctx.appDir.resolve(dataset.appName).resolve(dataset.datasetName)
     val queue = SingleChronicleQueueBuilder.binary(path).build()
     return ChronicleQueueDatasetReader(queue)
   }
 
-  override fun openToWrite(datasetUri: String, retentionPolicy: RetentionPolicy): DatasetWriter {
-    val path = ctx.appDir.resolve(datasetUri)
-    val blockSize = calculateBlockSize(retentionPolicy)
-    val rollCycle = selectRollCycle(retentionPolicy, blockSize)
+  override fun openToWrite(dataset: DatasetReference, retention: RetentionPolicy): DatasetWriter {
+    val path = ctx.appDir.resolve(dataset.appName).resolve(dataset.datasetName)
+    val blockSize = calculateBlockSize(retention)
+    val rollCycle = selectRollCycle(retention, blockSize)
     log.debug("Creating queue '{}' with roll cycle '{}', block size '{}'", path, rollCycle, blockSize)
     val queue = SingleChronicleQueueBuilder.binary(path)
       .rollCycle(rollCycle)
       .blockSize(blockSize.toInt())
       .build()
-    return ChronicleQueueDatasetWriter(queue, path, retentionPolicy, ctx.retentionFrequency)
+    return ChronicleQueueDatasetWriter(queue, path, retention, ctx.retentionFrequency)
   }
 
   private fun calculateBlockSize(policy: RetentionPolicy): Long {

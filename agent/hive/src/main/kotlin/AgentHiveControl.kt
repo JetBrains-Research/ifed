@@ -1,8 +1,13 @@
 package org.jetbrains.ifed.agent.hive
 
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.coroutines.*
 import org.jetbrains.ifed.agent.core.*
 import org.jetbrains.ifed.assigner.client.AssignerClient
+import org.jetbrains.ifed.dataset.api.DatasetRecord
+import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
 import org.jetbrains.ifed.population.Version
@@ -11,8 +16,25 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
+import kotlin.io.path.extension
+import kotlin.io.path.isRegularFile
 
-class AgentHiveControl(val v2Support: Boolean) {
+data class AgentConfig(
+  val version: String,
+  val apps: List<AgentAppConfig>
+)
+
+data class AgentAppConfig(
+  val name: String,
+  val datasets: List<AgentDatasetConfig>
+)
+
+data class AgentDatasetConfig(
+  val name: String,
+  val data: List<Map<String, Any?>>
+)
+
+class AgentHiveControl {
   companion object {
     val log: Logger = LoggerFactory.getLogger(AgentHiveControl::class.java)
   }
@@ -34,15 +56,15 @@ class AgentHiveControl(val v2Support: Boolean) {
     log.info("Agent binary fetched: $agentFile")
   }
 
-  fun prepareRuntimes(
+  fun prepareRuntimesV1(
     serverEndpoint: String,
     populationDir: Path,
     agentPath: Path,
     sslCertificate: String? = null,
     apiKey: String? = null,
-    tmpDir: Path? = null,
+    tmpDir: Path,
   ): List<AgentRuntime> {
-    return populationsFrom(populationDir).map {
+    return agentsFrom(populationDir).map {
       val populationName = populationDir.relativize(it).parent.toString()
       Pair(populationName, it)
     }.flatMap { (populationName, populationDir) ->
@@ -52,21 +74,35 @@ class AgentHiveControl(val v2Support: Boolean) {
           .map { Pair(populationName, it) }
       }
     }.map { (populationName, agentDir) ->
-      val writeDir =
-        if (tmpDir != null) tmpDir.resolve(populationName).resolve(agentDir.fileName)
-        else agentDir
+      val writeDir = tmpDir.resolve(populationName).resolve(agentDir.fileName)
       val baseDir = writeDir.resolve("base").also { Files.createDirectories(it) }
       val cacheDir = writeDir.resolve("cache").also { Files.createDirectories(it) }
       val appDir = agentDir.resolve("apps").also { require(Files.exists(it) && Files.isDirectory(it)) }
       val version = agentDir.resolve("version").toFile().readText().trim().also { require(it.isNotEmpty()) }
-      if (v2Support) {
-        createAgentRuntimeV2(populationName, version, appDir, serverEndpoint, cacheDir)
-      } else {
-        createAgentRuntimeV1(
-          agentPath, populationName, version, appDir, serverEndpoint, sslCertificate,
-          apiKey, baseDir, cacheDir
-        )
-      }
+      createAgentRuntimeV1(
+        agentPath, populationName, version, appDir, serverEndpoint, sslCertificate,
+        apiKey, baseDir, cacheDir
+      )
+    }
+  }
+
+  suspend fun prepareRuntimesV2(
+    serverEndpoint: String,
+    populationDir: Path,
+    agentPath: Path,
+    sslCertificate: String? = null,
+    apiKey: String? = null,
+    tmpDir: Path,
+  ): List<AgentRuntime> {
+    return agentsFrom(populationDir, true).map {
+      val populationName = populationDir.relativize(it).parent.toString()
+      Pair(populationName, it)
+    }.map { (populationName, configPath) ->
+      val writeDir = tmpDir.resolve(populationName).resolve(configPath.fileName)
+      val cacheDir = writeDir.resolve("cache").also { Files.createDirectories(it) }
+      val mapper = ObjectMapper(YAMLFactory()).registerKotlinModule()
+      val config = mapper.readValue(configPath.toFile(), AgentConfig::class.java)
+      createAgentRuntimeV2(populationName, config, serverEndpoint, cacheDir)
     }
   }
 
@@ -94,21 +130,27 @@ class AgentHiveControl(val v2Support: Boolean) {
     runningJobs.joinAll()
   }
 
-  private fun populationsFrom(baseDir: Path): List<Path> {
+  private fun agentsFrom(baseDir: Path, v2Support: Boolean = false): List<Path> {
     if (!Files.exists(baseDir) || !Files.isDirectory(baseDir)) {
       return emptyList()
     }
 
-    if (baseDir.fileName.toString() == "agents") {
-      return listOf(baseDir)
+    val agents = if (v2Support) {
+      Files.walk(baseDir).filter { it.isRegularFile() && it.extension == "yaml" }.toList()
+    } else if (baseDir.fileName.toString() == "agents") {
+      listOf(baseDir)
+    } else {
+      emptyList()
     }
 
-    return Files.newDirectoryStream(baseDir).use { children ->
+    val rest = Files.newDirectoryStream(baseDir).use { children ->
       children.asSequence()
         .filter { Files.isDirectory(it) }
-        .flatMap { populationsFrom(it) }
+        .flatMap { agentsFrom(it, v2Support) }
         .toList()
     }
+
+    return agents + rest
   }
 
   private fun createAppDatasets(appDir: Path): List<AppDatasetDir> {
@@ -151,21 +193,29 @@ class AgentHiveControl(val v2Support: Boolean) {
     return AgentRuntimeV1(ctx)
   }
 
-  private fun createAgentRuntimeV2(
+  private suspend fun createAgentRuntimeV2(
     populationName: String,
-    version: String,
-    appDir: Path,
+    config: AgentConfig,
     serverEndpoint: String,
     cacheDir: Path
   ): AgentRuntime {
-    val assigner = AssignerClient(serverEndpoint)
+    val appDir = cacheDir.resolve("apps")
     val datasets = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(appDir, 100))
+
+    config.apps.forEach { app ->
+      app.datasets.forEach { dataset ->
+        val writer = datasets.openToWrite(app.name, dataset.name, RetentionPolicy())
+        dataset.data.forEach { writer.write(DatasetRecord(it)) }
+      }
+    }
+
+    val assigner = AssignerClient(serverEndpoint)
     val executor = TaskExecutor(cacheDir.resolve("executor"), datasets)
-    val history = TaskHistory()
-    val supervisor = SystemSupervisorNoOp()
+    val history = TaskHistory() // todo: implement
+    val supervisor = SystemLoadDetectorNoOp() // todo: implement
     val ctx = AgentRuntimeV2Context(
       population = populationName,
-      version = Version.parse(version),
+      version = Version.parse(config.version),
       retryDelay = Duration.ofSeconds(10)
     )
 

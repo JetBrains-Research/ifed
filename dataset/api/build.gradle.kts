@@ -4,5 +4,5 @@ plugins {
 }
 
 dependencies {
-  implementation(libs.bundles.kotlinxEcosystem)
+  implementation(project(":common:std"))
 }

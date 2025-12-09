@@ -11,20 +11,21 @@ import java.nio.file.Path
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 @OptIn(ExperimentalCli::class)
-class Start(v2Support: Boolean) : Subcommand("start", "Start agents") {
+class Start : Subcommand("start", "Start agents") {
   val log: Logger = LoggerFactory.getLogger(Start::class.java)
   val agentPath by argument(ArgType.String, fullName = "agent-path")
-  val manager = AgentHiveControl(v2Support)
+  val manager = AgentHiveControl()
 
   @OptIn(ExperimentalAtomicApi::class)
   override fun execute() {
     val agentLimit = System.getenv("AGENT_LIMIT")?.toInt() ?: Int.MAX_VALUE
-    val agents = manager.prepareRuntimes(
+    val agents = manager.prepareRuntimesV1(
       serverEndpoint = requireEnv("SERVER_ENDPOINT"),
       populationDir = Path.of(requireEnv("POPULATION_BASE_DIR")),
       agentPath = Path.of(agentPath),
       sslCertificate = System.getenv("SERVER_SSL_CERT"),
       apiKey = System.getenv("SERVER_API_KEY"),
+      tmpDir = Path.of(System.getProperty("java.io.tmpdir")),
     ).take(agentLimit)
 
     Runtime.getRuntime().addShutdownHook(Thread {

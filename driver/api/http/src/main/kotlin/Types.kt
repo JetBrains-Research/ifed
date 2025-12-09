@@ -3,13 +3,14 @@ package org.jetbrains.ifed.driver.api.http
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.common.std.NoArg
+import org.jetbrains.ifed.dataset.api.DatasetReference
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.population.Population
 import java.time.Duration
 
 @NoArg
 data class DataAvailabilityPolicy(
-  val datasetUri: String,
+  val dataset: DatasetReference,
   val minCount: Int,
 )
 
@@ -34,7 +35,7 @@ data class Computation(
   val targetCheckpoint: String,
   val heartbeatTimeout: Duration,
   val policy: ComputationPolicy,
-  val datasets: Map<String, String> // argName -> uri
+  val argDatasets: Map<String, DatasetReference> // argName
 )
 
 @NoArg
