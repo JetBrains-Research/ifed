@@ -35,7 +35,7 @@ data class Computation(
   val targetCheckpoint: String,
   val heartbeatTimeout: Duration,
   val policy: ComputationPolicy,
-  val argDatasets: Map<String, DatasetReference> // argName
+  val datasetMap: Map<String, DatasetReference> // argName -> datasetRef
 )
 
 @NoArg

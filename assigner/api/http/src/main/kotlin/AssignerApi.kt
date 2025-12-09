@@ -3,6 +3,7 @@ package org.jetbrains.ifed.assigner.api.http
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.common.std.NoArg
+import org.jetbrains.ifed.dataset.api.DatasetReference
 import org.jetbrains.ifed.driver.api.http.ComputationPolicy
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.population.Population
@@ -27,7 +28,7 @@ data class AgentTask(
   val sourceCheckpoint: ArtifactReference,
   val targetCheckpointDeprecated: String, // todo: remove after migration to ProtocolV2
   val storage: ArtifactStorageSpec,
-  val datasets: Map<String, String>
+  val datasets: Map<String, DatasetReference>
 )
 
 data class AgentAssignment(

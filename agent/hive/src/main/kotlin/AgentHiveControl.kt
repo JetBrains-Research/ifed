@@ -1,12 +1,14 @@
 package org.jetbrains.ifed.agent.hive
 
+import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
+import com.fasterxml.jackson.module.kotlin.readValue
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.coroutines.*
 import org.jetbrains.ifed.agent.core.*
 import org.jetbrains.ifed.assigner.client.AssignerClient
 import org.jetbrains.ifed.dataset.api.DatasetRecord
+import org.jetbrains.ifed.dataset.api.DatasetReference
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
@@ -42,6 +44,10 @@ class AgentHiveControl {
   val cancelWait = CompletableDeferred<Unit>()
   val runningJobs = mutableListOf<Job>()
   val scope = CoroutineScope(Dispatchers.Default)
+
+  val parser: ObjectMapper = ObjectMapper()
+    .registerKotlinModule()
+    .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
 
   suspend fun downloadBinary(version: String, target: Path) {
     val fetchCtx = AgentFetchContext(
@@ -86,22 +92,14 @@ class AgentHiveControl {
     }
   }
 
-  suspend fun prepareRuntimesV2(
-    serverEndpoint: String,
-    populationDir: Path,
-    agentPath: Path,
-    sslCertificate: String? = null,
-    apiKey: String? = null,
-    tmpDir: Path,
-  ): List<AgentRuntime> {
+  suspend fun prepareRuntimesV2(serverEndpoint: String, populationDir: Path, tmpDir: Path): List<AgentRuntime> {
     return agentsFrom(populationDir, true).map {
       val populationName = populationDir.relativize(it).parent.toString()
       Pair(populationName, it)
     }.map { (populationName, configPath) ->
       val writeDir = tmpDir.resolve(populationName).resolve(configPath.fileName)
       val cacheDir = writeDir.resolve("cache").also { Files.createDirectories(it) }
-      val mapper = ObjectMapper(YAMLFactory()).registerKotlinModule()
-      val config = mapper.readValue(configPath.toFile(), AgentConfig::class.java)
+      val config = parser.readValue<AgentConfig>(configPath.toFile())
       createAgentRuntimeV2(populationName, config, serverEndpoint, cacheDir)
     }
   }
@@ -204,7 +202,7 @@ class AgentHiveControl {
 
     config.apps.forEach { app ->
       app.datasets.forEach { dataset ->
-        val writer = datasets.openToWrite(app.name, dataset.name, RetentionPolicy())
+        val writer = datasets.openToWrite(DatasetReference(app.name, dataset.name), RetentionPolicy())
         dataset.data.forEach { writer.write(DatasetRecord(it)) }
       }
     }

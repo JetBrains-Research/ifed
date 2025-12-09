@@ -135,7 +135,7 @@ class DriverTest {
     val populationDir = resource("input/agent-hive")
     val assignerPort = assigner.port()
     val assignerEndpoint = "http://localhost:$assignerPort"
-    return AgentHiveControl(false).apply {
+    return AgentHiveControl().apply {
       downloadBinary("0.0.14", cacheDir.resolve("agent"))
       val agents = prepareRuntimesV1(
         serverEndpoint = assignerEndpoint,
@@ -148,10 +148,3 @@ class DriverTest {
     }
   }
 }
-
-/*
-contributed_task_names: "67ef5740-b025-4755-b8d5-ebfb9b1554cc"
-contributed_task_names: "67ef5740-b025-4755-b8d5-ebfb9b1554cc"
-contributed_task_names: "67ef5740-b025-4755-b8d5-ebfb9b1554cc"
-
- */

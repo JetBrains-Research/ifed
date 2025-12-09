@@ -33,11 +33,14 @@
       "checksum": ""
     },
     "targetCheckpoint": "result.ckpt",
-    "datasets": {},
+    "datasetMap": {},
     "heartbeatTimeout": "PT1M",
     "policy": {
       "dataAvailability": {
-        "datasetUri": "app://federatedCompute/selfTest",
+        "dataset": {
+          "name": "selfTest",
+          "app": "federatedCompute"
+        },
         "minCount": 1
       },
       "assignSeparation": {

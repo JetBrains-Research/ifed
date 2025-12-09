@@ -182,7 +182,7 @@ class FederatedIterationWorkflowTest {
       targetCheckpoint = targetCheckpoint,
       heartbeatTimeout = Duration.ofSeconds(10),
       policy = ComputationPolicy(null, null),
-      argDatasets = emptyMap(),
+      datasetMap = emptyMap(),
     )
   )
 }

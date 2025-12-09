@@ -210,7 +210,7 @@ class AssignerCoreV1(
           dataAvailabilityPolicy = dataAvailabilityPolicy {
             minExampleCount = policy.minCount
             selector = exampleSelector {
-              collectionUri = policy.datasetUri
+              collectionUri = "app://${policy.dataset.app}/${policy.dataset.name}"
             }
           }
         })

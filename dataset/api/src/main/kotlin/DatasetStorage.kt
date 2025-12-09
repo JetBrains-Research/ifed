@@ -5,8 +5,8 @@ import java.time.Duration
 
 @NoArg
 data class DatasetReference(
-  val appName: String,
-  val datasetName: String,
+  val app: String,
+  val name: String,
 )
 
 data class DatasetRecord(
@@ -14,8 +14,8 @@ data class DatasetRecord(
 )
 
 data class RetentionPolicy(
-  val maxSizeBytes: Long? = null, // Maximum size in bytes
-  val maxAge: Duration? = null // Maximum age of records
+  val maxSizeBytes: Long? = null,
+  val maxAge: Duration? = null
 )
 
 interface DatasetReader {

@@ -8,6 +8,6 @@ fun main(args: Array<String>) {
   val parser = ArgParser("hive")
   val v2Support = System.getenv("V2_SUPPORT")?.toBoolean() ?: false
 
-  parser.subcommands(Prepare(v2Support), Start(v2Support))
+  parser.subcommands(Prepare(), Start())
   parser.parse(args)
 }
