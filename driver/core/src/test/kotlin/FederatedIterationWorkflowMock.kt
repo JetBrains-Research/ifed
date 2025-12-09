@@ -12,7 +12,7 @@ fun mockFederatedIterationWorkflow(worker: Worker): FederatedIterationWorkflow {
   val mock = mockk<FederatedIterationWorkflow>()
   every { mock.execute(any()) } answers {
     val iteration = firstArg<FederatedIteration>()
-    FederatedIterationResult(ArtifactReference(iteration.computation.targetCheckpoint, "some"))
+    FederatedIterationResult(ArtifactReference(iteration.computation.targetState, "some"))
   }
 
   worker.registerWorkflowImplementationFactory(FederatedIterationWorkflow::class.java) { mock }

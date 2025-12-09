@@ -31,8 +31,8 @@ data class Computation(
   val workDir: String,
   val serverPlan: ArtifactReference,
   val agentPlan: ArtifactReference,
-  val sourceCheckpoint: ArtifactReference,
-  val targetCheckpoint: String,
+  val sourceState: ArtifactReference,
+  val targetState: String,
   val heartbeatTimeout: Duration,
   val policy: ComputationPolicy,
   val datasetMap: Map<String, DatasetReference> // argName -> datasetRef
@@ -57,7 +57,7 @@ fun FederatedTaskStatus.isFinished() = this.result != null || this.error != null
 
 @NoArg
 data class FederatedTaskResult(
-  val targetCheckpoint: ArtifactReference,
+  val targetState: ArtifactReference,
   val storage: ArtifactStorageSpec,
 )
 
@@ -72,5 +72,5 @@ data class FederatedIteration(
 
 @NoArg
 data class FederatedIterationResult(
-  val targetCheckpoint: ArtifactReference,
+  val targetState: ArtifactReference,
 )

@@ -78,7 +78,7 @@ class FederatedIterationWorkflowTest {
     workflow.submit(AgentSubmission("a1", "", ""))
 
     val result = resultFuture.get()
-    assertEquals("target/cp", result.targetCheckpoint.path)
+    assertEquals("target/cp", result.targetState.path)
     val captor = slot<AggregationArgs>()
     verify(exactly = 1) { executorMock.aggregate(capture(captor)) }
     captor.captured.let {
@@ -178,8 +178,8 @@ class FederatedIterationWorkflowTest {
       workDir = workDir,
       serverPlan = ArtifactReference(serverPlan, ""),
       agentPlan = ArtifactReference("", ""),
-      sourceCheckpoint = ArtifactReference("", ""),
-      targetCheckpoint = targetCheckpoint,
+      sourceState = ArtifactReference("", ""),
+      targetState = targetCheckpoint,
       heartbeatTimeout = Duration.ofSeconds(10),
       policy = ComputationPolicy(null, null),
       datasetMap = emptyMap(),

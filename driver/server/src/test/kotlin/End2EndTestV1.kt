@@ -106,7 +106,7 @@ class End2EndTestV1 {
     val init = resourceBytes("input/task/init.ckpt").let { storage.write("source/init.ckpt", it) }
     val task = readTaskSpec("input/task/task.json").let {
       it.copy(
-        computation = it.computation.copy(serverPlan = plan, sourceCheckpoint = init),
+        computation = it.computation.copy(serverPlan = plan, sourceState = init),
         storage = (it.storage as ArtifactStorageSpec.Gcs).copy(endpoint = gcs.endpoint)
       )
     }
@@ -124,7 +124,7 @@ class End2EndTestV1 {
     assertEquals(status.error, null)
     assertNotNull(status.result)
 
-    val actual = storage.read(status.result!!.targetCheckpoint)
+    val actual = storage.read(status.result!!.targetState)
     val expected = resourceBytes("output/result.ckpt")
     File("/tmp/ifed-expected").writeBytes(actual.toByteArray())
     assertEquals(actual.decodeToString(), expected.decodeToString())

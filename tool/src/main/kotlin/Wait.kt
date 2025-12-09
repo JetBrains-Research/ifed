@@ -72,11 +72,11 @@ class Wait : BaseCommand("wait", "Wait for federated compute task result") {
 
       log.info("TASK: {}", status)
       val storage = createArtifactStorage(status.result!!.storage)
-      val resultUri = storage.readAccess(status.result!!.targetCheckpoint)
+      val resultUri = storage.readAccess(status.result!!.targetState)
       log.info("Task completed successfully: {}", resultUri.target)
       val statusResult = status.result
       if (resultPath != null && statusResult != null) {
-        val content = storage.read(statusResult.targetCheckpoint)
+        val content = storage.read(statusResult.targetState)
         withContext(Dispatchers.IO) {
           File(resultPath).writeBytes(content.toByteArray())
         }

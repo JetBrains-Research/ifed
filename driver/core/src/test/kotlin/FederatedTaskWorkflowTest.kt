@@ -42,7 +42,7 @@ class FederatedTaskWorkflowTest {
     )
 
     val result = workflow.execute(task)
-    assertEquals("target", result.targetCheckpoint.path)
+    assertEquals("target", result.targetState.path)
 
     val captor = slot<FederatedIteration>()
     verify(exactly = 1) { iterationMock.execute(capture(captor)) }
@@ -51,7 +51,7 @@ class FederatedTaskWorkflowTest {
     captor.captured.let {
       assertEquals("population", it.population.name)
       assertEquals("plan", it.computation.serverPlan.path)
-      assertEquals("source", it.computation.sourceCheckpoint.path)
+      assertEquals("source", it.computation.sourceState.path)
       assertEquals("/tmp/federated/$w/1", it.computation.workDir)
     }
   }
@@ -70,21 +70,21 @@ class FederatedTaskWorkflowTest {
     )
 
     val result = workflow.execute(task)
-    assertEquals("target", result.targetCheckpoint.path)
+    assertEquals("target", result.targetState.path)
     val capturedIterations = mutableListOf<FederatedIteration>()
     verify(exactly = 2) { iterationMock.execute(capture(capturedIterations)) }
 
     val w = WorkflowStub.fromTyped(workflow).execution.workflowId
     capturedIterations[0].let {
       assertEquals("/tmp/federated/$w/1", it.computation.workDir)
-      assertEquals("source", it.computation.sourceCheckpoint.path)
-      assertEquals("/tmp/federated/$w/1/result.ckpt", it.computation.targetCheckpoint)
+      assertEquals("source", it.computation.sourceState.path)
+      assertEquals("/tmp/federated/$w/1/result.ckpt", it.computation.targetState)
     }
 
     capturedIterations[1].let {
       assertEquals("/tmp/federated/$w/2", it.computation.workDir)
-      assertEquals("/tmp/federated/$w/1/result.ckpt", it.computation.sourceCheckpoint.path)
-      assertEquals("target", it.computation.targetCheckpoint)
+      assertEquals("/tmp/federated/$w/1/result.ckpt", it.computation.sourceState.path)
+      assertEquals("target", it.computation.targetState)
     }
   }
 
@@ -103,8 +103,8 @@ class FederatedTaskWorkflowTest {
       workDir = "/tmp/federated",
       serverPlan = ArtifactReference(serverPlan, ""),
       agentPlan = ArtifactReference("", ""),
-      sourceCheckpoint = ArtifactReference(sourceCheckpoint, ""),
-      targetCheckpoint = targetCheckpoint,
+      sourceState = ArtifactReference(sourceCheckpoint, ""),
+      targetState = targetCheckpoint,
       heartbeatTimeout = java.time.Duration.ZERO,
       policy = ComputationPolicy(null, null),
       datasetMap = emptyMap()

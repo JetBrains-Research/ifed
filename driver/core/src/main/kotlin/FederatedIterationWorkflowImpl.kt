@@ -47,9 +47,9 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     }
 
     val aggregated = aggregate(submissions)
-    log.debug("Aggregation finished, result: ${iteration.computation.targetCheckpoint}")
+    log.debug("Aggregation finished, result: ${iteration.computation.targetState}")
     return FederatedIterationResult(
-      targetCheckpoint = finalize(aggregated.checkpoint, prepared.interCheckpoint)
+      targetState = finalize(aggregated.checkpoint, prepared.interCheckpoint)
     )
   }
 
@@ -122,7 +122,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         storage = iteration.storage,
         engine = iteration.computation.engine,
         plan = iteration.computation.serverPlan,
-        serverCheckpoint = iteration.computation.sourceCheckpoint,
+        serverCheckpoint = iteration.computation.sourceState,
         interCheckpoint = "${iteration.computation.workDir}/inter.ckpt",
         agentCheckpoint = "${iteration.computation.workDir}/agent.ckpt",
       )
@@ -143,7 +143,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         plan = iteration.computation.serverPlan,
         aggregatedCheckpoint = aggregatedCheckpoint,
         interCheckpoint = interCheckpoint,
-        serverCheckpoint = iteration.computation.targetCheckpoint,
+        serverCheckpoint = iteration.computation.targetState,
       )
     )
 
@@ -168,7 +168,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
             )
           }
         ),
-        targetCheckpoint = iteration.computation.targetCheckpoint,
+        targetCheckpoint = iteration.computation.targetState,
         engine = iteration.computation.engine,
         storage = iteration.storage,
       )

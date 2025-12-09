@@ -192,7 +192,7 @@ class AssignerTest {
     }
 
     assertEquals(HttpStatusCode.OK, submit.status)
-    val answer = storage.read(iteration.get().targetCheckpoint).decodeToString()
+    val answer = storage.read(iteration.get().targetState).decodeToString()
     assertEquals((37 * 37 + 3).toString(), answer)
   }
 
@@ -238,7 +238,7 @@ class AssignerTest {
     }
 
     assertEquals(HttpStatusCode.OK, response.status)
-    val answer = storage.read(iteration.get().targetCheckpoint).decodeToString()
+    val answer = storage.read(iteration.get().targetState).decodeToString()
     assertEquals((37 * 37 + 3).toString(), answer)
   }
 
@@ -293,8 +293,8 @@ class AssignerTest {
             workDir = "work",
             serverPlan = planRef,
             agentPlan = ArtifactReference("", ""),
-            sourceCheckpoint = sourceCp,
-            targetCheckpoint = "target/cp",
+            sourceState = sourceCp,
+            targetState = "target/cp",
             heartbeatTimeout = Duration.ofSeconds(10),
             policy = ComputationPolicy(null, null),
             datasetMap = emptyMap()
