@@ -8,6 +8,7 @@ import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.engine.api.FederateContext
 import org.jetbrains.ifed.engine.api.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
+import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import kotlin.test.Test
@@ -69,9 +70,9 @@ class FullEngineTest {
     val agentEngine = KotlinAgentEngine()
     val prepareCtx = PrepareEngineContext(
       plan = plan,
-      serverCheckpointPath = ServerState(globalWeights = listOf(10.0, 20.0, 30.0), round = 0).save(tempDir),
-      outputAgentCheckpointPath = tempDir.resolve("agent.ckpt").toPath(),
-      outputIntermediateCheckpointPath = tempDir.resolve("intermediate.ckpt").toPath()
+      serverStatePath = ServerState(globalWeights = listOf(10.0, 20.0, 30.0), round = 0).save(tempDir),
+      agentStatePath = tempDir.resolve("agent.ckpt").toPath(),
+      interStatePath = tempDir.resolve("intermediate.ckpt").toPath()
     )
 
     serverEngine.prepare(prepareCtx)
@@ -82,7 +83,7 @@ class FullEngineTest {
     ).mapIndexed { i, dataset ->
       val ctx = FederateContext(
         plan = plan,
-        input = prepareCtx.outputAgentCheckpointPath,
+        input = prepareCtx.agentStatePath,
         output = tempDir.resolve("agent-trained-$i.ckpt").toPath(),
         datasets = mapOf("data" to dataset)
       )
@@ -103,13 +104,13 @@ class FullEngineTest {
 
     val finalizeCtx = FinalizeEngineContext(
       plan = plan,
-      aggregatedCheckpointPath = aggregatedCheckpointPath.toPath(),
-      intermediateCheckpointPath = prepareCtx.outputIntermediateCheckpointPath,
-      outputServerCheckpointPath = tempDir.resolve("server-final.ckpt").toPath()
+      aggrStatePath = aggregatedCheckpointPath.toPath(),
+      interStatePath = prepareCtx.interStatePath,
+      serverStatePath = tempDir.resolve("server-final.ckpt").toPath()
     )
 
     serverEngine.finalize(finalizeCtx)
-    val finalServerState = ServerState.load(finalizeCtx.outputServerCheckpointPath)
+    val finalServerState = ServerState.load(finalizeCtx.serverStatePath)
     assertEquals(1, finalServerState.round)
     assertEquals(3, finalServerState.globalWeights.size)
   }

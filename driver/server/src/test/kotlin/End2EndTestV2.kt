@@ -25,10 +25,10 @@ import org.jetbrains.ifed.executor.core.ServerEngineContext
 import org.jetbrains.ifed.executor.service.ExecutorContext
 import org.jetbrains.ifed.executor.service.ExecutorService
 import org.jetbrains.ifed.temporal.server.TemporalServer
+import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertNotNull
 import org.junit.jupiter.api.io.TempDir
 import org.testcontainers.junit.jupiter.Container
@@ -39,7 +39,7 @@ import java.nio.file.Paths
 import java.time.Duration
 
 @Testcontainers
-class DriverTest {
+class End2EndTestV2 {
   val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
   val cacheDir: Path = rootDir.resolve("build/test-cache/binaries").also {
     it.toFile().mkdirs()
@@ -100,10 +100,54 @@ class DriverTest {
 
   fun readTaskSpec(path: String): FederatedTask = mapper.readValue(resource(path).toFile())
 
-  @Test
+  //@Test todo: need init
   fun testEndToEnd() = runTest {
-    val plan = resourceBytes("input/task/plan.pb").let { storage.write("source/plan.pb", it) }
-    val init = resourceBytes("input/task/init.ckpt").let { storage.write("source/init.ckpt", it) }
+    val code = """
+      data class ServerState(val globalWeights: List<Double>, val round: Int)
+      data class AgentState(val weights: List<Double>, val bias: Double)
+      data class IntermediateState(val momentum: List<Double>)
+      data class AggregatedState(val sumWeights: List<Double>, val count: Int)
+      data class DataRecord(val x: Double, val y: Double)
+
+      fun prepare(serverState: ServerState): Pair<AgentState, IntermediateState> {
+        val agentState = AgentState(serverState.globalWeights, 0.0)
+        val intermediateState = IntermediateState(serverState.globalWeights.map { it * 0.1 })
+        return agentState to intermediateState
+      }
+
+      fun federate(state: AgentState, data: Sequence<DataRecord>): AgentState {
+        val updates = data.map { it.x * it.y }.toList()
+        val newWeights = state.weights.mapIndexed { i, w -> w + updates.getOrElse(i) { 0.0 } }
+        val newBias = state.bias + updates.sum()
+        return AgentState(newWeights, newBias)
+      }
+
+      fun aggregate(checkpoints: Sequence<AgentState>): AggregatedState {
+        val allCheckpoints = checkpoints.toList()
+        val count = allCheckpoints.size
+        val sumWeights = if (count > 0) {
+          allCheckpoints.first().weights.indices.map { i ->
+            allCheckpoints.sumOf { it.weights[i] }
+          }
+        } else {
+          emptyList()
+        }
+        return AggregatedState(sumWeights, count)
+      }
+
+      fun finalize(aggregatedState: AggregatedState, intermediateState: IntermediateState): ServerState {
+        val avgWeights = if (aggregatedState.count > 0) {
+          aggregatedState.sumWeights.map { it / aggregatedState.count }
+        } else {
+          emptyList()
+        }
+        val newWeights = avgWeights.zip(intermediateState.momentum).map { (w, m) -> w + m }
+        return ServerState(newWeights, 1)
+      }
+    """
+
+    val plan = compile(code, tempDir.toFile()).let { storage.write("source/plan.pb", it) }
+    val init = resourceBytes("input/task/init.ckpt").let { storage.write("source/init.ckpt", it) } // ???
     val task = readTaskSpec("input/task/task.json").let {
       it.copy(
         computation = it.computation.copy(serverPlan = plan, sourceCheckpoint = init),

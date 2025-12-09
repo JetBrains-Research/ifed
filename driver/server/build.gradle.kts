@@ -22,6 +22,7 @@ dependencies {
   testImplementation(libs.bundles.testcontainers)
   testImplementation(libs.bundles.ktorClient)
   testImplementation(project(":temporal:server"))
+  testImplementation(project(":tool"))
   testImplementation(project(":assigner:server"))
   testImplementation(project(":driver:server"))
   testImplementation(project(":driver:client"))

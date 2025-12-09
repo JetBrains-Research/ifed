@@ -7,6 +7,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.engine.api.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
+import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import kotlin.test.Test
@@ -34,14 +35,14 @@ class ServerEngineTest {
 
     val context = PrepareEngineContext(
       plan = compile(code, tempDir),
-      serverCheckpointPath = ServerState(globalWeights = listOf(1.0, 2.0, 3.0), round = 0).save(tempDir),
-      outputAgentCheckpointPath = tempDir.resolve("agent.ckpt").toPath(),
-      outputIntermediateCheckpointPath = tempDir.resolve("inter.ckpt").toPath(),
+      serverStatePath = ServerState(globalWeights = listOf(1.0, 2.0, 3.0), round = 0).save(tempDir),
+      agentStatePath = tempDir.resolve("agent.ckpt").toPath(),
+      interStatePath = tempDir.resolve("inter.ckpt").toPath(),
     )
 
     engine.prepare(context)
-    val agentState = AgentState.load(context.outputAgentCheckpointPath)
-    val interState = IntermediateState.load(context.outputIntermediateCheckpointPath)
+    val agentState = AgentState.load(context.agentStatePath)
+    val interState = IntermediateState.load(context.interStatePath)
     assertEquals(listOf(1.0, 2.0, 3.0), agentState.weights)
     assertEquals(0.1, interState.momentum[0], 0.0001)
     assertEquals(0.2, interState.momentum[1], 0.0001)
@@ -130,13 +131,13 @@ class ServerEngineTest {
 
     val context = FinalizeEngineContext(
       plan = compile(code, tempDir),
-      aggregatedCheckpointPath = AggregatedState(sumWeights = listOf(12.0, 15.0, 18.0), count = 3).save(tempDir),
-      intermediateCheckpointPath = IntermediateState(momentum = listOf(0.1, 0.2, 0.3)).save(tempDir),
-      outputServerCheckpointPath = tempDir.resolve("server.ckpt").toPath(),
+      aggrStatePath = AggregatedState(sumWeights = listOf(12.0, 15.0, 18.0), count = 3).save(tempDir),
+      interStatePath = IntermediateState(momentum = listOf(0.1, 0.2, 0.3)).save(tempDir),
+      serverStatePath = tempDir.resolve("server.ckpt").toPath(),
     )
 
     engine.finalize(context)
-    val serverState = ServerState.load(context.outputServerCheckpointPath)
+    val serverState = ServerState.load(context.serverStatePath)
     assertEquals(listOf(4.1, 5.2, 6.3), serverState.globalWeights)
     assertEquals(1, serverState.round)
   }

@@ -6,6 +6,7 @@ import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.common.std.map
 import org.jetbrains.ifed.common.temporal.nonRetryable
 import org.jetbrains.ifed.engine.api.FinalizeEngineContext
+import org.jetbrains.ifed.engine.api.InitEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
 import org.jetbrains.ifed.executor.api.*
 import org.slf4j.Logger
@@ -17,6 +18,29 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
   }
 
   private val engines = ServerEngineFactory(ctx)
+
+  override fun init(args: InitArgs) = runBlocking(Dispatchers.IO) {
+    log.debug("Executing init phase with args: {}", args)
+    val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
+    val engine = engines.create(args.engine.type)
+    val tmpDir = createTmpDir("${args.taskId}/init").toPath()
+    try {
+      val initState = tmpDir.resolve("init.ckpt")
+      engine.init(
+        InitEngineContext(
+          plan = storage.read(args.plan),
+          serverStatePath = initState,
+        )
+      )
+
+      return@runBlocking InitResult(serverState = storage.upload(initState, args.serverState))
+    } catch (e: Exception) {
+      log.error("Prepare failed", e)
+      throw nonRetryable(e)
+    } finally {
+      tmpDir.toFile().deleteRecursively()
+    }
+  }
 
   override fun prepare(args: PreparationArgs): PreparationResult = runBlocking(Dispatchers.IO) {
     log.debug("Executing prepare phase with args: {}", args)
@@ -31,9 +55,9 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
       engine.prepare(
         PrepareEngineContext(
           plan = plan,
-          serverCheckpointPath = serverCkpt,
-          outputAgentCheckpointPath = agentCkpt,
-          outputIntermediateCheckpointPath = interCkpt,
+          serverStatePath = serverCkpt,
+          agentStatePath = agentCkpt,
+          interStatePath = interCkpt,
         )
       )
 
@@ -61,9 +85,9 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
       engine.finalize(
         FinalizeEngineContext(
           plan = plan,
-          aggregatedCheckpointPath = storage.download(args.aggregatedCheckpoint, tmpDir.resolve("aggr.ckpt")),
-          intermediateCheckpointPath = storage.download(args.interCheckpoint, tmpDir.resolve("inter.ckpt")),
-          outputServerCheckpointPath = serverCkpt,
+          aggrStatePath = storage.download(args.aggregatedCheckpoint, tmpDir.resolve("aggr.ckpt")),
+          interStatePath = storage.download(args.interCheckpoint, tmpDir.resolve("inter.ckpt")),
+          serverStatePath = serverCkpt,
         )
       )
 

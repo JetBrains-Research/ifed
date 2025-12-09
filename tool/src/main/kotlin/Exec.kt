@@ -1,8 +1,6 @@
 package org.jetbrains.ifed.tool
 
-import java.io.File
-import javax.script.ScriptEngineManager
-
+/*
 class Exec : BaseCommand("exec", "Execute Kotlin script federatively") {
   //val script by argument(ArgType.String, fullName = "script")
   //val context by option(ArgType.String, fullName = "context", shortName = "c")
@@ -45,3 +43,4 @@ class MyJni {
     execyura()
   }
 }
+*/

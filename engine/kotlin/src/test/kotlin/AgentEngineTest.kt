@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.engine.api.FederateContext
+import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File

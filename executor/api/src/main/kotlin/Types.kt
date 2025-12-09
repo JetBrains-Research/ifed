@@ -7,6 +7,20 @@ import org.jetbrains.ifed.common.std.NoArg
 import org.jetbrains.ifed.engine.api.ComputationEngine
 
 @NoArg
+data class InitArgs(
+  val taskId: String,
+  val plan: ArtifactReference,
+  val serverState: String,
+  val engine: ComputationEngine,
+  val storage: ArtifactStorageSpec,
+)
+
+@NoArg
+data class InitResult(
+  val serverState: ArtifactReference,
+)
+
+@NoArg
 data class AggregationArgs(
   val taskId: String,
   val iterationNumber: Long,

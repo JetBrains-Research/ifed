@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.jetbrains.ifed.common.std.map
 import org.jetbrains.ifed.engine.api.FinalizeEngineContext
+import org.jetbrains.ifed.engine.api.InitEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
 import org.jetbrains.ifed.engine.api.ServerEngine
 
@@ -21,21 +22,25 @@ private data class Plan(
 )
 
 class JsonServerEngine : ServerEngine {
+  override suspend fun init(ctx: InitEngineContext) {
+    ctx.serverStatePath.toFile().writeText("0")
+  }
+
   override suspend fun prepare(ctx: PrepareEngineContext) {
     val op = Json.decodeFromString<Plan>(ctx.plan.decodeToString()).prepare
-    val num = ctx.serverCheckpointPath.toFile().readText().toInt()
+    val num = ctx.serverStatePath.toFile().readText().toInt()
     return if (op == "square") {
-      ctx.outputAgentCheckpointPath.toFile().writeText((num * num).toString())
-      ctx.outputIntermediateCheckpointPath.toFile().writeText((num * num).toString())
+      ctx.agentStatePath.toFile().writeText((num * num).toString())
+      ctx.interStatePath.toFile().writeText((num * num).toString())
     } else {
       throw IllegalArgumentException("Only sum operation is supported, but got '$op'")
     }
   }
 
-  override suspend fun aggregate(plan: ByteString, checkpoints: ReceiveChannel<ByteString>): ByteString {
-    val op = Json.decodeFromString<Plan>(plan.decodeToString()).agg
+  override suspend fun aggregate(planBytes: ByteString, agentStates: ReceiveChannel<ByteString>): ByteString {
+    val op = Json.decodeFromString<Plan>(planBytes.decodeToString()).agg
     return if (op == "sum") {
-      checkpoints
+      agentStates
         .map { it.decodeToString().toInt() }
         .toList()
         .sum()
@@ -48,16 +53,16 @@ class JsonServerEngine : ServerEngine {
 
   override suspend fun finalize(ctx: FinalizeEngineContext) {
     val op = Json.decodeFromString<Plan>(ctx.plan.decodeToString()).finalize
-    val aggNum = ctx.aggregatedCheckpointPath.toFile().readText().toInt()
-    val intNum = ctx.intermediateCheckpointPath.toFile().readText().toInt()
+    val aggNum = ctx.aggrStatePath.toFile().readText().toInt()
+    val intNum = ctx.interStatePath.toFile().readText().toInt()
     return if (op == "sum") {
-      ctx.outputServerCheckpointPath.toFile().writeText((aggNum + intNum).toString())
+      ctx.serverStatePath.toFile().writeText((aggNum + intNum).toString())
     } else {
       throw IllegalArgumentException("Only sum operation is supported, but got '$op'")
     }
   }
 
-  override suspend fun createAgentPlan(plan: ByteString, iterationNumber: Long?): ByteString {
-    return Json.decodeFromString<Plan>(plan.decodeToString()).client.encodeToByteString()
+  override suspend fun createAgentPlan(planBytes: ByteString, iterationNumber: Long?): ByteString {
+    return Json.decodeFromString<Plan>(planBytes.decodeToString()).client.encodeToByteString()
   }
 }

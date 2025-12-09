@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.chunked
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.engine.api.FinalizeEngineContext
+import org.jetbrains.ifed.engine.api.InitEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
 import org.jetbrains.ifed.engine.api.ServerEngine
 import org.jetbrains.tff.engine.PlanParser
@@ -17,6 +18,11 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
     val log: Logger = LoggerFactory.getLogger(TffServerEngine::class.java)
   }
 
+  override suspend fun init(ctx: InitEngineContext) {
+    // @note: to support it, we need to pass init_fn code as well as a next_fn now
+    throw UnsupportedOperationException("TFF engine does not support initialization from code")
+  }
+
   override suspend fun prepare(ctx: PrepareEngineContext) {
     log.info(
       "Starting prepare phase for TFF execution engine: {}",
@@ -26,9 +32,9 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
     val parser = PlanParser(ctx.plan.toByteArray())
     val session = parser.createPrepareSession()
     session.run(
-      ctx.serverCheckpointPath.toString(),
-      ctx.outputAgentCheckpointPath.toString(),
-      ctx.outputIntermediateCheckpointPath.toString()
+      ctx.serverStatePath.toString(),
+      ctx.agentStatePath.toString(),
+      ctx.interStatePath.toString()
     )
   }
 
@@ -40,20 +46,20 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
     val parser = PlanParser(ctx.plan.toByteArray())
     val session = parser.createResultSession()
     session.run(
-      ctx.intermediateCheckpointPath.toString(),
-      ctx.aggregatedCheckpointPath.toString(),
-      ctx.outputServerCheckpointPath.toString()
+      ctx.interStatePath.toString(),
+      ctx.aggrStatePath.toString(),
+      ctx.serverStatePath.toString()
     )
   }
 
   @OptIn(ExperimentalCoroutinesApi::class)
-  override suspend fun aggregate(plan: ByteString, checkpoints: ReceiveChannel<ByteString>): ByteString {
+  override suspend fun aggregate(planBytes: ByteString, agentStates: ReceiveChannel<ByteString>): ByteString {
     // todo: make multi-level aggregation like in ODP, if there will be a need
     log.info("Starting TFF aggregation with batch size: $batchSize")
-    val parser = PlanParser(plan.toByteArray())
+    val parser = PlanParser(planBytes.toByteArray())
     val session = parser.createAggregationSession()
     var counter = 0
-    checkpoints.consumeAsFlow().chunked(batchSize).collect { batch ->
+    agentStates.consumeAsFlow().chunked(batchSize).collect { batch ->
       val checkpointBatch = batch.map { it.toByteArray() }.toTypedArray()
       session.accumulate(checkpointBatch)
       counter += batch.size
@@ -63,9 +69,9 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
     return ByteString(session.report())
   }
 
-  override suspend fun createAgentPlan(plan: ByteString, iterationNumber: Long?): ByteString {
+  override suspend fun createAgentPlan(planBytes: ByteString, iterationNumber: Long?): ByteString {
     log.info("Extracting client phase from plan")
-    val parser = PlanParser(plan.toByteArray())
+    val parser = PlanParser(planBytes.toByteArray())
     return ByteString(parser.createClientPhase(iterationNumber ?: -1))
   }
 }

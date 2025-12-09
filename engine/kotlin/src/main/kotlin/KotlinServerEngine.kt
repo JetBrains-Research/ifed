@@ -5,105 +5,85 @@ import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.engine.api.FinalizeEngineContext
+import org.jetbrains.ifed.engine.api.InitEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
 import org.jetbrains.ifed.engine.api.ServerEngine
+import kotlin.reflect.KFunction
+import kotlin.reflect.KParameter
+import kotlin.reflect.KType
 import kotlin.reflect.full.callSuspend
 
 class KotlinServerEngine : ServerEngine {
+  // todo... test it and use in client
   @OptIn(ExperimentalSerializationApi::class)
-  override suspend fun prepare(ctx: PrepareEngineContext) {
-    val planLoader = PlanLoader(ctx.plan)
-    val prepareFn = planLoader.getFunction("prepare")
-    val stateArg = prepareFn.parameters.first()
-    val stateSerializer = createSerializer<Any>(stateArg.type)
-    val serverState = ProtoBuf.decodeFromByteArray(stateSerializer, ctx.serverCheckpointPath.toFile().readBytes())
-
-    val result = if (prepareFn.isSuspend) {
-      prepareFn.callSuspend(serverState) ?: throw IllegalStateException("prepare() returned null")
-    } else {
-      prepareFn.call(serverState) ?: throw IllegalStateException("prepare() returned null")
-    }
-
-    // Result should be a Pair: agentState to intermediateState
-    val resultPair = result as? Pair<*, *>
-      ?: throw IllegalArgumentException("prepare() must return Pair<AgentState, IntermediateState>")
-    val agentState = resultPair.first ?: throw IllegalStateException("Agent state is null")
-    val intermediateState = resultPair.second ?: throw IllegalStateException("Intermediate state is null")
-
-    // Determine serializers for return types
-    val returnType = prepareFn.returnType
-    val agentType = returnType.arguments[0].type ?: throw IllegalArgumentException("Cannot determine agent state type")
-    val intermediateType =
-      returnType.arguments[1].type ?: throw IllegalArgumentException("Cannot determine intermediate state type")
-
-    val agentSerializer = createSerializer<Any>(agentType)
-    val intermediateSerializer = createSerializer<Any>(intermediateType)
-
-    ctx.outputAgentCheckpointPath.toFile().writeBytes(ProtoBuf.encodeToByteArray(agentSerializer, agentState))
-    ctx.outputIntermediateCheckpointPath.toFile()
-      .writeBytes(ProtoBuf.encodeToByteArray(intermediateSerializer, intermediateState))
+  override suspend fun init(ctx: InitEngineContext) {
+    val plan = ParsedPlan(ctx.plan)
+    val initFn = plan.getFunction("init")
+    val serverState = call<Any>(initFn)
+    val serverStateBytes = encode(serverState, initFn.returnType)
+    ctx.serverStatePath.toFile().writeBytes(serverStateBytes)
   }
 
   @OptIn(ExperimentalSerializationApi::class)
-  override suspend fun aggregate(plan: ByteString, checkpoints: ReceiveChannel<ByteString>): ByteString {
-    val planLoader = PlanLoader(plan)
-    val aggregateFn = planLoader.getFunction("aggregate")
+  override suspend fun prepare(ctx: PrepareEngineContext) {
+    val plan = ParsedPlan(ctx.plan)
+    val prepareFn = plan.getFunction("prepare")
+    val serverState = decode(ctx.serverStatePath.toFile().readBytes(), prepareFn.parameters.first())
+    val (agentState, interState) = call<Pair<Any, Any>>(prepareFn, serverState)
+    val agentStateBytes = encode(agentState, prepareFn.returnType.arguments[0].type!!)
+    val interStateBytes = encode(interState, prepareFn.returnType.arguments[1].type!!)
+    ctx.agentStatePath.toFile().writeBytes(agentStateBytes)
+    ctx.interStatePath.toFile().writeBytes(interStateBytes)
+  }
 
-    // Get the checkpoint type from the function parameter
-    val checkpointArg = aggregateFn.parameters.first()
-    val checkpointType = checkpointArg.type.arguments.first().type
-      ?: throw IllegalArgumentException("Cannot determine checkpoint element type")
-    val checkpointSerializer = createSerializer<Any>(checkpointType)
-
-    // Convert channel of ByteStrings to sequence of deserialized objects
-    val checkpointSequence = sequence {
+  @OptIn(ExperimentalSerializationApi::class)
+  override suspend fun aggregate(planBytes: ByteString, agentStates: ReceiveChannel<ByteString>): ByteString {
+    val plan = ParsedPlan(planBytes)
+    val aggregateFn = plan.getFunction("aggregate")
+    val agentStateSeq = sequence {
       while (true) {
-        val byteString = checkpoints.tryReceive().getOrNull() ?: break
-        val checkpoint = ProtoBuf.decodeFromByteArray(checkpointSerializer, byteString.toByteArray())
-        yield(checkpoint)
+        val bytes = agentStates.tryReceive().getOrNull() ?: break
+        val state = decode(bytes.toByteArray(), aggregateFn.parameters[0])
+        yield(state)
       }
     }
 
-    val result = if (aggregateFn.isSuspend) {
-      aggregateFn.callSuspend(checkpointSequence) ?: throw IllegalStateException("aggregate() returned null")
-    } else {
-      aggregateFn.call(checkpointSequence) ?: throw IllegalStateException("aggregate() returned null")
-    }
-
-    val resultSerializer = createSerializer<Any>(aggregateFn.returnType)
-    return ByteString(ProtoBuf.encodeToByteArray(resultSerializer, result))
+    val aggregatedState = call<Any>(aggregateFn, agentStateSeq)
+    return ByteString(encode(aggregatedState, aggregateFn.returnType))
   }
 
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun finalize(ctx: FinalizeEngineContext) {
-    val planLoader = PlanLoader(ctx.plan)
-    val finalizeFn = planLoader.getFunction("finalize")
-
-    // finalize(aggregatedState, intermediateState) -> serverState
-    val aggregatedArg = finalizeFn.parameters[0]
-    val intermediateArg = finalizeFn.parameters[1]
-
-    val aggregatedSerializer = createSerializer<Any>(aggregatedArg.type)
-    val intermediateSerializer = createSerializer<Any>(intermediateArg.type)
-
-    val aggregatedState =
-      ProtoBuf.decodeFromByteArray(aggregatedSerializer, ctx.aggregatedCheckpointPath.toFile().readBytes())
-    val intermediateState =
-      ProtoBuf.decodeFromByteArray(intermediateSerializer, ctx.intermediateCheckpointPath.toFile().readBytes())
-
-    val result = if (finalizeFn.isSuspend) {
-      finalizeFn.callSuspend(aggregatedState, intermediateState)
-        ?: throw IllegalStateException("finalize() returned null")
-    } else {
-      finalizeFn.call(aggregatedState, intermediateState) ?: throw IllegalStateException("finalize() returned null")
-    }
-
-    val resultSerializer = createSerializer<Any>(finalizeFn.returnType)
-    ctx.outputServerCheckpointPath.toFile().writeBytes(ProtoBuf.encodeToByteArray(resultSerializer, result))
+    val plan = ParsedPlan(ctx.plan)
+    val finalizeFn = plan.getFunction("finalize")
+    val aggrState = decode(ctx.aggrStatePath.toFile().readBytes(), finalizeFn.parameters[0])
+    val interState = decode(ctx.interStatePath.toFile().readBytes(), finalizeFn.parameters[0])
+    val serverState = call<Any>(finalizeFn, aggrState, interState)
+    val serverStateBytes = encode(serverState, finalizeFn.returnType)
+    ctx.serverStatePath.toFile().writeBytes(serverStateBytes)
   }
 
-  override suspend fun createAgentPlan(plan: ByteString, iterationNumber: Long?): ByteString {
+  override suspend fun createAgentPlan(planBytes: ByteString, iterationNumber: Long?): ByteString {
     // For now, just return the plan as-is
-    return plan
+    return planBytes
+  }
+
+  private suspend inline fun <reified T> call(fn: KFunction<*>, vararg args: Any?): T {
+    @Suppress("UNCHECKED_CAST")
+    val result = if (fn.isSuspend) fn.callSuspend(*args) else fn.call(*args)
+      ?: throw IllegalStateException("${fn.name}() must return non-null")
+    return result as? T ?: throw IllegalStateException("${fn.name}() must return ${T::class}")
+  }
+
+  @OptIn(ExperimentalSerializationApi::class)
+  private fun encode(field: Any, type: KType): ByteArray {
+    val serializer = createSerializer<Any>(type)
+    return ProtoBuf.encodeToByteArray(serializer, field)
+  }
+
+  @OptIn(ExperimentalSerializationApi::class)
+  private fun decode(bytes: ByteArray, arg: KParameter): Any {
+    val serializer = createSerializer<Any>(arg.type)
+    return ProtoBuf.decodeFromByteArray(serializer, bytes)
   }
 }

@@ -19,8 +19,8 @@ dependencies {
   implementation("org.apache.commons:commons-text:1.12.0")
 
   testImplementation(kotlin("test"))
+  testImplementation(project(":tool"))
   testImplementation(platform(libs.junitBom))
   testImplementation(libs.junitJupiter)
   testImplementation(libs.kotlinCoroutinesTest)
-  testImplementation("org.jetbrains.kotlin:kotlin-compiler-embeddable")
 }

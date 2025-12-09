@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.engine.kotlin
+package org.jetbrains.ifed.tool
 
 import kotlinx.io.bytestring.ByteString
 import org.jetbrains.kotlin.cli.common.ExitCode

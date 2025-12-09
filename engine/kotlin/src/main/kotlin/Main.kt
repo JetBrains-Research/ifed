@@ -6,6 +6,7 @@ import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.engine.api.FederateContext
 import java.nio.file.Path
 
+// todo: remove
 @OptIn(ExperimentalSerializationApi::class)
 suspend fun main() {
   val task = ByteString(

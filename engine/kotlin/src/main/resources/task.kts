@@ -10,6 +10,7 @@ data class Features(
   val num: Int,
 )
 
+fun init(): ServerState = ServerState(0)
 fun prepare(state: ServerState) = Pair(state, AgentState(0))
 fun federate(state: AgentState, data: Sequence<Features>): AgentState {
   val res = AgentState(

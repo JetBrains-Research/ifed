@@ -5,7 +5,7 @@ import java.lang.reflect.Modifier
 import kotlin.reflect.KFunction
 import kotlin.reflect.jvm.kotlinFunction
 
-class PlanLoader(plan: ByteString) {
+class ParsedPlan(plan: ByteString) {
   private val classLoader = BytecodeClassLoader(this::class.java.classLoader)
   private val classes: Map<String, Class<*>>
 

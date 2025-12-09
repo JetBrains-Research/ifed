@@ -12,7 +12,7 @@ import kotlin.reflect.full.primaryConstructor
 class KotlinAgentEngine : AgentEngine {
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun federate(ctx: FederateContext) {
-    val planLoader = PlanLoader(ctx.plan)
+    val planLoader = ParsedPlan(ctx.plan)
     val federateFn = planLoader.getFunction("federate")
     val stateArg = federateFn.parameters.first()
     val stateSerializer = createSerializer<Any>(stateArg.type)
