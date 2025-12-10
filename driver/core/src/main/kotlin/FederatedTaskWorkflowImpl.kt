@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.driver.core
 
-import io.temporal.activity.ActivityOptions
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.driver.api.http.FederatedIteration
@@ -8,8 +7,6 @@ import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
-import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
-import org.jetbrains.ifed.executor.api.ExecutionActivity
 import org.jetbrains.ifed.executor.api.InitArgs
 
 class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
@@ -57,16 +54,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     if (task.computation.sourceState.path.isNotEmpty()) return task.computation.sourceState
 
     log.info("Calculating init state for task $taskId")
-    val executor = Workflow.newActivityStub(
-      ExecutionActivity::class.java,
-      ActivityOptions.newBuilder()
-        .setHeartbeatTimeout(task.computation.heartbeatTimeout)
-        .setStartToCloseTimeout(task.computation.heartbeatTimeout.multipliedBy(100))
-        .setTaskQueue(EXECUTION_TASK_QUEUE)
-        .build()
-    )
-
-    val result = executor.init(
+    val result = executor().init(
       InitArgs(
         taskId = taskId,
         storage = task.storage,

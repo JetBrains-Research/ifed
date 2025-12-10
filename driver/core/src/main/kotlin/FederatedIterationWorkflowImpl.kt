@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.driver.core
 
-import io.temporal.activity.ActivityOptions
 import io.temporal.common.SearchAttributeUpdate
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
@@ -14,7 +13,6 @@ import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
 import org.jetbrains.ifed.executor.api.*
-import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import java.time.Duration
 
 class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
@@ -49,7 +47,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     val aggregated = aggregate(submissions)
     log.debug("Aggregation finished, result: ${iteration.computation.targetState}")
     return FederatedIterationResult(
-      targetState = finalize(aggregated.checkpoint, prepared.interCheckpoint)
+      targetState = finalize(aggregated.aggrState, prepared.interState)
     )
   }
 
@@ -67,8 +65,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
 
     // @note: need to patch clientPlan because Google made it dependent on iterationNumber
     log.info("Iteration agent plan extraction: iteration=$iterationId")
-    val executor = getExecutor(iteration.computation.heartbeatTimeout)
-    val result = executor.extractAgentPlan(
+    val result = executor().extractAgentPlan(
       AgentPlanArgs(
         taskId = iteration.taskId,
         iterationNumber = iteration.iterationNumber,
@@ -99,7 +96,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     iterationNumber = iteration.iterationNumber,
     engine = iteration.computation.engine,
     plan = agentPlan,
-    sourceCheckpoint = prepared.agentCheckpoint,
+    sourceCheckpoint = prepared.agentState,
     targetCheckpointDeprecated = makeTargetPath(agentId),
     storage = iteration.storage,
     policy = iteration.computation.policy,
@@ -115,16 +112,15 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
 
   private fun prepare(): PreparationResult {
     log.info("Iteration prepare phase: iteration=$iterationId")
-    val executor = getExecutor(iteration.computation.heartbeatTimeout)
-    return executor.prepare(
+    return executor().prepare(
       PreparationArgs(
         taskId = iteration.taskId,
         storage = iteration.storage,
         engine = iteration.computation.engine,
         plan = iteration.computation.serverPlan,
-        serverCheckpoint = iteration.computation.sourceState,
-        interCheckpoint = "${iteration.computation.workDir}/inter.ckpt",
-        agentCheckpoint = "${iteration.computation.workDir}/agent.ckpt",
+        serverState = iteration.computation.sourceState,
+        interState = "${iteration.computation.workDir}/inter.ckpt",
+        agentState = "${iteration.computation.workDir}/agent.ckpt",
       )
     )
   }
@@ -134,32 +130,30 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     interCheckpoint: ArtifactReference
   ): ArtifactReference {
     log.info("Iteration finalize phase: iteration=$iterationId")
-    val executor = getExecutor(iteration.computation.heartbeatTimeout)
-    val result = executor.finalize(
+    val result = executor().finalize(
       FinalizationArgs(
         taskId = iteration.taskId,
         storage = iteration.storage,
         engine = iteration.computation.engine,
         plan = iteration.computation.serverPlan,
-        aggregatedCheckpoint = aggregatedCheckpoint,
-        interCheckpoint = interCheckpoint,
-        serverCheckpoint = iteration.computation.targetState,
+        aggrState = aggregatedCheckpoint,
+        interState = interCheckpoint,
+        serverState = iteration.computation.targetState,
       )
     )
 
-    return result.checkpoint
+    return result.serverState
   }
 
   private fun aggregate(submissions: Map<String, AgentSubmission>): AggregationResult {
-    val executor = getExecutor(iteration.computation.heartbeatTimeout)
     log.info("Iteration aggregation phase: submissions=${submissions.size}, iteration=$iterationId")
     val storage = createArtifactStorage(iteration.storage)
-    return executor.aggregate(
+    return executor().aggregate(
       AggregationArgs(
         taskId = iteration.taskId,
         iterationNumber = iteration.iterationNumber,
         plan = iteration.computation.serverPlan,
-        sourceCheckpoints = storage.group(
+        agentStates = storage.group(
           prefix = iteration.computation.workDir,
           refs = submissions.map {
             ArtifactReference(
@@ -168,7 +162,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
             )
           }
         ),
-        targetCheckpoint = iteration.computation.targetState,
+        aggrState = iteration.computation.targetState,
         engine = iteration.computation.engine,
         storage = iteration.storage,
       )
@@ -219,13 +213,4 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     Workflow.upsertTypedSearchAttributes(population)
     log.debug("Index by ${SearchAttrs.POPULATION.name} == '$value' ")
   }
-
-  private fun getExecutor(timeout: Duration) = Workflow.newActivityStub(
-    ExecutionActivity::class.java,
-    ActivityOptions.newBuilder()
-      .setHeartbeatTimeout(timeout)
-      .setStartToCloseTimeout(timeout.multipliedBy(100))
-      .setTaskQueue(EXECUTION_TASK_QUEUE)
-      .build()
-  )
 }

@@ -28,13 +28,12 @@
       "path": "source/agent_plan.pb",
       "checksum": ""
     },
-    "sourceCheckpoint": {
+    "sourceState": {
       "path": "source/init.ckpt",
       "checksum": "75293ac320236cebd4f085ac73088054684850a7b43ac06fd6fc3017abb066ae"
     },
-    "targetCheckpoint": "result.ckpt",
+    "targetState": "result.ckpt",
     "datasetMap": {},
-    "heartbeatTimeout": "PT1M",
     "policy": {
       "dataAvailability": {
         "dataset": {

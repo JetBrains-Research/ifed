@@ -6,7 +6,6 @@ import org.jetbrains.ifed.common.std.NoArg
 import org.jetbrains.ifed.dataset.api.DatasetReference
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.population.Population
-import java.time.Duration
 
 @NoArg
 data class DataAvailabilityPolicy(
@@ -33,7 +32,6 @@ data class Computation(
   val agentPlan: ArtifactReference,
   val sourceState: ArtifactReference,
   val targetState: String,
-  val heartbeatTimeout: Duration,
   val policy: ComputationPolicy,
   val datasetMap: Map<String, DatasetReference> // argName -> datasetRef
 )

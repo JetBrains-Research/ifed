@@ -27,7 +27,7 @@ class ExecutionActivityTest {
       taskId = "",
       iterationNumber = 0,
       plan = ArtifactReference.inplaceText("""{"agg": "sum"}"""),
-      sourceCheckpoints = ArtifactGroupReference(
+      agentStates = ArtifactGroupReference(
         dir = "/sources",
         refs = listOf(
           ArtifactReference.inplaceText("1"),
@@ -35,13 +35,13 @@ class ExecutionActivityTest {
           ArtifactReference.inplaceText("3"),
         )
       ),
-      targetCheckpoint = "/target",
+      aggrState = "/target",
       engine = ComputationEngine(type = ExecutionEngineType.JSON),
       storage = ArtifactStorageSpec.InPath
     )
 
     val result = activity.aggregate(args)
-    assertEquals(result.checkpoint.path, "6")
+    assertEquals(result.aggrState.path, "6")
   }
 
   @Test
@@ -52,14 +52,14 @@ class ExecutionActivityTest {
       storage = ArtifactStorageSpec.InPath,
       engine = ComputationEngine(type = ExecutionEngineType.JSON),
       plan = ArtifactReference.inplaceText("""{"prepare": "square"}"""),
-      serverCheckpoint = ArtifactReference.inplaceText("3"),
-      interCheckpoint = "",
-      agentCheckpoint = "",
+      serverState = ArtifactReference.inplaceText("3"),
+      interState = "",
+      agentState = "",
     )
 
     val result = activity.prepare(args)
-    assertEquals(result.agentCheckpoint.path, "9")
-    assertEquals(result.interCheckpoint.path, "9")
+    assertEquals(result.agentState.path, "9")
+    assertEquals(result.interState.path, "9")
   }
 
   @Test
@@ -70,12 +70,12 @@ class ExecutionActivityTest {
       storage = ArtifactStorageSpec.InPath,
       engine = ComputationEngine(type = ExecutionEngineType.JSON),
       plan = ArtifactReference.inplaceText("""{"finalize": "sum"}"""),
-      interCheckpoint = ArtifactReference.inplaceText("9"),
-      aggregatedCheckpoint = ArtifactReference.inplaceText("7"),
-      serverCheckpoint = "",
+      interState = ArtifactReference.inplaceText("9"),
+      aggrState = ArtifactReference.inplaceText("7"),
+      serverState = "",
     )
 
     val result = activity.finalize(args)
-    assertEquals(result.checkpoint.path, "16")
+    assertEquals(result.serverState.path, "16")
   }
 }

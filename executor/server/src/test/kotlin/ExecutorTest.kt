@@ -98,7 +98,7 @@ class ExecutorTest {
       taskId = "",
       iterationNumber = 0,
       plan = ArtifactReference.inplaceText("""{"agg": "sum"}"""),
-      sourceCheckpoints = ArtifactGroupReference(
+      agentStates = ArtifactGroupReference(
         dir = "/sources",
         refs = listOf(
           ArtifactReference.inplaceText("1"),
@@ -106,7 +106,7 @@ class ExecutorTest {
           ArtifactReference.inplaceText("3"),
         )
       ),
-      targetCheckpoint = "/target",
+      aggrState = "/target",
       engine = ComputationEngine(type = ExecutionEngineType.JSON),
       storage = ArtifactStorageSpec.InPath
     )
@@ -115,7 +115,7 @@ class ExecutorTest {
     ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir))).use { server ->
       server.start()
       val result = workflow.aggregate(args)
-      assertEquals("6", result.checkpoint.path)
+      assertEquals("6", result.aggrState.path)
     }
 
     workers.shutdownNow()
@@ -137,17 +137,17 @@ class ExecutorTest {
       storage = ArtifactStorageSpec.InPath,
       engine = ComputationEngine(type = ExecutionEngineType.JSON),
       plan = ArtifactReference.inplaceText("""{"prepare": "square"}"""),
-      serverCheckpoint = ArtifactReference.inplaceText("3"),
-      interCheckpoint = "",
-      agentCheckpoint = "",
+      serverState = ArtifactReference.inplaceText("3"),
+      interState = "",
+      agentState = "",
     )
 
     workers.start()
     ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir))).use { server ->
       server.start()
       val result = workflow.prepare(args)
-      assertEquals(result.agentCheckpoint.path, "9")
-      assertEquals(result.interCheckpoint.path, "9")
+      assertEquals(result.agentState.path, "9")
+      assertEquals(result.interState.path, "9")
     }
 
     workers.shutdownNow()
@@ -169,16 +169,16 @@ class ExecutorTest {
       storage = ArtifactStorageSpec.InPath,
       engine = ComputationEngine(type = ExecutionEngineType.JSON),
       plan = ArtifactReference.inplaceText("""{"finalize": "sum"}"""),
-      interCheckpoint = ArtifactReference.inplaceText("9"),
-      aggregatedCheckpoint = ArtifactReference.inplaceText("7"),
-      serverCheckpoint = "",
+      interState = ArtifactReference.inplaceText("9"),
+      aggrState = ArtifactReference.inplaceText("7"),
+      serverState = "",
     )
 
     workers.start()
     ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir))).use { server ->
       server.start()
       val result = workflow.finalize(args)
-      assertEquals(result.checkpoint.path, "16")
+      assertEquals(result.serverState.path, "16")
     }
 
     workers.shutdownNow()

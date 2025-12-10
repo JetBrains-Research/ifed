@@ -21,10 +21,10 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
 
   override fun init(args: InitArgs) = runBlocking(Dispatchers.IO) {
     log.debug("Executing init phase with args: {}", args)
-    val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
-    val engine = engines.create(args.engine.type)
     val tmpDir = createTmpDir("${args.taskId}/init").toPath()
     try {
+      val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
+      val engine = engines.create(args.engine.type)
       val initState = tmpDir.resolve("init.ckpt")
       engine.init(
         InitEngineContext(
@@ -35,7 +35,7 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
 
       return@runBlocking InitResult(serverState = storage.upload(initState, args.serverState))
     } catch (e: Exception) {
-      log.error("Prepare failed", e)
+      log.error("Init failed", e)
       throw nonRetryable(e)
     } finally {
       tmpDir.toFile().deleteRecursively()
@@ -44,12 +44,12 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
 
   override fun prepare(args: PreparationArgs): PreparationResult = runBlocking(Dispatchers.IO) {
     log.debug("Executing prepare phase with args: {}", args)
-    val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
-    val engine = engines.create(args.engine.type)
     val tmpDir = createTmpDir("${args.taskId}/prepared").toPath()
     try {
+      val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
+      val engine = engines.create(args.engine.type)
       val plan = storage.read(args.plan)
-      val serverCkpt = storage.download(args.serverCheckpoint, tmpDir.resolve("server.ckpt"))
+      val serverCkpt = storage.download(args.serverState, tmpDir.resolve("server.ckpt"))
       val agentCkpt = tmpDir.resolve("agent.ckpt")
       val interCkpt = tmpDir.resolve("inter.ckpt")
       engine.prepare(
@@ -62,8 +62,8 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
       )
 
       return@runBlocking PreparationResult(
-        interCheckpoint = storage.upload(interCkpt, args.interCheckpoint),
-        agentCheckpoint = storage.upload(agentCkpt, args.agentCheckpoint)
+        interState = storage.upload(interCkpt, args.interState),
+        agentState = storage.upload(agentCkpt, args.agentState)
       )
     } catch (e: Exception) {
       log.error("Prepare failed", e)
@@ -75,24 +75,24 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
 
   override fun finalize(args: FinalizationArgs): FinalizationResult = runBlocking(Dispatchers.IO) {
     log.debug("Executing finalize phase with args: {}", args)
-    val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
-    val engine = engines.create(args.engine.type)
     val tmpDir = createTmpDir("${args.taskId}/finalize").toPath()
     try {
+      val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
+      val engine = engines.create(args.engine.type)
       // todo: make local caching
       val plan = storage.read(args.plan)
       val serverCkpt = tmpDir.resolve("server.ckpt")
       engine.finalize(
         FinalizeEngineContext(
           plan = plan,
-          aggrStatePath = storage.download(args.aggregatedCheckpoint, tmpDir.resolve("aggr.ckpt")),
-          interStatePath = storage.download(args.interCheckpoint, tmpDir.resolve("inter.ckpt")),
+          aggrStatePath = storage.download(args.aggrState, tmpDir.resolve("aggr.ckpt")),
+          interStatePath = storage.download(args.interState, tmpDir.resolve("inter.ckpt")),
           serverStatePath = serverCkpt,
         )
       )
 
       return@runBlocking FinalizationResult(
-        checkpoint = storage.upload(serverCkpt, args.serverCheckpoint),
+        serverState = storage.upload(serverCkpt, args.serverState),
       )
     } catch (e: Exception) {
       log.error("Prepare failed", e)
@@ -104,17 +104,17 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
 
   override fun aggregate(args: AggregationArgs): AggregationResult = runBlocking(Dispatchers.IO) {
     log.debug("Executing aggregation with args: {}", args)
-    val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
-    val engine = engines.create(args.engine.type)
     try {
+      val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
+      val engine = engines.create(args.engine.type)
       log.debug("Reading plan from storage: {}", args.plan)
       val plan = storage.read(args.plan)
-      log.debug("Reading checkpoints from storage: {}", args.sourceCheckpoints)
-      val checkpoints = storage.read(args.sourceCheckpoints).map { it.content }
+      log.debug("Reading checkpoints from storage: {}", args.agentStates)
+      val checkpoints = storage.read(args.agentStates).map { it.content }
       log.debug("Executing aggregation")
       val aggregatedBytes = engine.aggregate(plan, checkpoints)
       log.debug("Writing aggregation result to storage")
-      AggregationResult(checkpoint = storage.write(args.targetCheckpoint, aggregatedBytes)).also {
+      AggregationResult(aggrState = storage.write(args.aggrState, aggregatedBytes)).also {
         log.debug("Aggregation completed successfully: {}", it)
       }
     } catch (e: Exception) {
@@ -125,9 +125,9 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
 
   override fun extractAgentPlan(args: AgentPlanArgs): AgentPlanResult = runBlocking(Dispatchers.IO) {
     log.debug("Executing client plan with args: {}", args)
-    val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
-    val engine = engines.create(args.engine.type)
     try {
+      val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
+      val engine = engines.create(args.engine.type)
       log.debug("Reading plan from storage : {}", args.plan)
       val plan = storage.read(args.plan)
       log.debug("Building client plan")

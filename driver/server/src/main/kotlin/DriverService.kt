@@ -87,11 +87,7 @@ class DriverService(ctx: DriverContext) : WorkerService(
               try {
                 draft.copy(result = stub.getResult(FederatedTaskResult::class.java))
               } catch (e: WorkflowFailedException) {
-                val failureMessage = when (val cause = e.cause) {
-                  is ApplicationFailure -> cause.originalMessage
-                  is ChildWorkflowFailure -> cause.cause?.message ?: cause.message
-                  else -> cause?.message ?: e.message
-                }
+                val failureMessage = extractDetailedErrorMessage(e)
                 log.error("Workflow failed: $failureMessage", e)
                 draft.copy(error = failureMessage)
               }
@@ -125,5 +121,33 @@ class DriverService(ctx: DriverContext) : WorkerService(
     }
 
     return Unit
+  }
+
+  private fun extractDetailedErrorMessage(e: WorkflowFailedException): String {
+    // Traverse the cause chain to find the most detailed error message
+    var current: Throwable? = e
+    var detailedMessage: String? = null
+
+    while (current != null) {
+      when (current) {
+        is ApplicationFailure -> {
+          // ApplicationFailure.originalMessage contains the detailed message we set in nonRetryable()
+          detailedMessage = current.originalMessage
+          if (!detailedMessage.isNullOrEmpty() && detailedMessage != "Activity task failed") {
+            return detailedMessage
+          }
+        }
+        is ChildWorkflowFailure -> {
+          val msg = current.cause?.message ?: current.message
+          if (!msg.isNullOrEmpty() && !msg.contains("Activity task failed")) {
+            detailedMessage = msg
+          }
+        }
+      }
+      current = current.cause
+    }
+
+    // Fallback to the original message if no detailed message found
+    return detailedMessage ?: e.cause?.message ?: e.message ?: "Unknown error"
   }
 }

@@ -28,13 +28,12 @@
       "path": "source/agent_plan.jar",
       "checksum": ""
     },
-    "sourceCheckpoint": {
-      "path": "source/init.ckpt",
+    "sourceState": {
+      "path": "",
       "checksum": ""
     },
-    "targetCheckpoint": "result.ckpt",
+    "targetState": "result.ckpt",
     "datasetMap": {},
-    "heartbeatTimeout": "PT1M",
     "policy": {
       "dataAvailability": {
         "dataset": {

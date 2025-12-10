@@ -18,6 +18,7 @@ class ServerEngineFactory(ctx: ServerEngineContext) {
   fun create(type: ExecutionEngineType) = when (type) {
     ExecutionEngineType.JSON -> jsonEngine
     ExecutionEngineType.TFF -> tffEngine
+    //ExecutionEngineType.KOTLIN -> kotlinEngine
     else -> throw IllegalArgumentException("Unknown execution engine type: $type")
   }
 }

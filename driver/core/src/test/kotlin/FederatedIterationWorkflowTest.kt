@@ -84,9 +84,9 @@ class FederatedIterationWorkflowTest {
     captor.captured.let {
       assertEquals("test-task", it.taskId)
       assertEquals(4, it.iterationNumber)
-      assertEquals(1, it.sourceCheckpoints.refs.size)
-      assertEquals("a1/checkpoint", it.sourceCheckpoints.refs[0].path)
-      assertEquals("target/cp", it.targetCheckpoint)
+      assertEquals(1, it.agentStates.refs.size)
+      assertEquals("a1/checkpoint", it.agentStates.refs[0].path)
+      assertEquals("target/cp", it.aggrState)
       assertEquals("plan.pb", it.plan.path)
       assertEquals(ExecutionEngineType.TFF, it.engine.type)
     }
@@ -113,9 +113,9 @@ class FederatedIterationWorkflowTest {
     val captor = slot<AggregationArgs>()
     verify(exactly = 1) { executorMock.aggregate(capture(captor)) }
     captor.captured.let {
-      assertEquals(2, it.sourceCheckpoints.refs.size)
-      assertEquals("a1/checkpoint", it.sourceCheckpoints.refs[0].path)
-      assertEquals("a2/checkpoint", it.sourceCheckpoints.refs[1].path)
+      assertEquals(2, it.agentStates.refs.size)
+      assertEquals("a1/checkpoint", it.agentStates.refs[0].path)
+      assertEquals("a2/checkpoint", it.agentStates.refs[1].path)
     }
   }
 
@@ -136,8 +136,8 @@ class FederatedIterationWorkflowTest {
     val captor = slot<AggregationArgs>()
     verify(exactly = 1) { executorMock.aggregate(capture(captor)) }
     captor.captured.let {
-      assertEquals(1, it.sourceCheckpoints.refs.size)
-      assertEquals("a1/checkpoint", it.sourceCheckpoints.refs[0].path)
+      assertEquals(1, it.agentStates.refs.size)
+      assertEquals("a1/checkpoint", it.agentStates.refs[0].path)
     }
   }
 
@@ -180,7 +180,6 @@ class FederatedIterationWorkflowTest {
       agentPlan = ArtifactReference("", ""),
       sourceState = ArtifactReference("", ""),
       targetState = targetCheckpoint,
-      heartbeatTimeout = Duration.ofSeconds(10),
       policy = ComputationPolicy(null, null),
       datasetMap = emptyMap(),
     )

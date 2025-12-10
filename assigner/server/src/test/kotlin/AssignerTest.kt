@@ -295,7 +295,6 @@ class AssignerTest {
             agentPlan = ArtifactReference("", ""),
             sourceState = sourceCp,
             targetState = "target/cp",
-            heartbeatTimeout = Duration.ofSeconds(10),
             policy = ComputationPolicy(null, null),
             datasetMap = emptyMap()
           ),

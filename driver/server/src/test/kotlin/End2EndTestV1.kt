@@ -33,7 +33,6 @@ import org.junit.jupiter.api.assertNotNull
 import org.junit.jupiter.api.io.TempDir
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
-import java.io.File
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.time.Duration
@@ -121,13 +120,12 @@ class End2EndTestV1 {
 
     agents.stop()
     agents.wait()
-    assertEquals(status.error, null)
+    assertEquals(null, status.error)
     assertNotNull(status.result)
 
     val actual = storage.read(status.result!!.targetState)
     val expected = resourceBytes("output/result.ckpt")
-    File("/tmp/ifed-expected").writeBytes(actual.toByteArray())
-    assertEquals(actual.decodeToString(), expected.decodeToString())
+    assertEquals(expected.decodeToString(), actual.decodeToString())
   }
 
   suspend fun runAgents(): AgentHiveControl {

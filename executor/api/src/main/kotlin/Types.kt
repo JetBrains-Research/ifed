@@ -25,21 +25,21 @@ data class AggregationArgs(
   val taskId: String,
   val iterationNumber: Long,
   val plan: ArtifactReference,
-  val sourceCheckpoints: ArtifactGroupReference,
-  val targetCheckpoint: String,
+  val agentStates: ArtifactGroupReference,
+  val aggrState: String,
   val engine: ComputationEngine,
   val storage: ArtifactStorageSpec,
 )
 
 @NoArg
 data class AggregationResult(
-  val checkpoint: ArtifactReference,
+  val aggrState: ArtifactReference,
 )
 
 @NoArg
 data class PreparationResult(
-  val agentCheckpoint: ArtifactReference,
-  val interCheckpoint: ArtifactReference
+  val agentState: ArtifactReference,
+  val interState: ArtifactReference
 )
 
 @NoArg
@@ -48,14 +48,14 @@ data class FinalizationArgs(
   val storage: ArtifactStorageSpec,
   val engine: ComputationEngine,
   val plan: ArtifactReference,
-  val aggregatedCheckpoint: ArtifactReference,
-  val interCheckpoint: ArtifactReference,
-  val serverCheckpoint: String,
+  val aggrState: ArtifactReference,
+  val interState: ArtifactReference,
+  val serverState: String,
 )
 
 @NoArg
 data class FinalizationResult(
-  val checkpoint: ArtifactReference,
+  val serverState: ArtifactReference,
 )
 
 @NoArg
@@ -79,7 +79,7 @@ data class PreparationArgs(
   val storage: ArtifactStorageSpec,
   val engine: ComputationEngine,
   val plan: ArtifactReference,
-  val serverCheckpoint: ArtifactReference,
-  val interCheckpoint: String,
-  val agentCheckpoint: String,
+  val serverState: ArtifactReference,
+  val interState: String,
+  val agentState: String,
 )

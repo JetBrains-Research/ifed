@@ -29,11 +29,11 @@ import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertNotNull
 import org.junit.jupiter.api.io.TempDir
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
-import java.io.File
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.time.Duration
@@ -100,57 +100,26 @@ class End2EndTestV2 {
 
   fun readTaskSpec(path: String): FederatedTask = mapper.readValue(resource(path).toFile())
 
-  //@Test todo: need init
+  @Test
   fun testEndToEnd() = runTest {
     val code = """
-      data class ServerState(val globalWeights: List<Double>, val round: Int)
-      data class AgentState(val weights: List<Double>, val bias: Double)
-      data class IntermediateState(val momentum: List<Double>)
-      data class AggregatedState(val sumWeights: List<Double>, val count: Int)
-      data class DataRecord(val x: Double, val y: Double)
+      data class ServerState(val totalCount: Int)
+      data class AgentState(val count: Int)
+      data class InterState(val interCount: Int)
+      data class AggrState(val aggCount: Int)
+      data class DataRecord(val num: Int)
 
-      fun prepare(serverState: ServerState): Pair<AgentState, IntermediateState> {
-        val agentState = AgentState(serverState.globalWeights, 0.0)
-        val intermediateState = IntermediateState(serverState.globalWeights.map { it * 0.1 })
-        return agentState to intermediateState
-      }
-
-      fun federate(state: AgentState, data: Sequence<DataRecord>): AgentState {
-        val updates = data.map { it.x * it.y }.toList()
-        val newWeights = state.weights.mapIndexed { i, w -> w + updates.getOrElse(i) { 0.0 } }
-        val newBias = state.bias + updates.sum()
-        return AgentState(newWeights, newBias)
-      }
-
-      fun aggregate(checkpoints: Sequence<AgentState>): AggregatedState {
-        val allCheckpoints = checkpoints.toList()
-        val count = allCheckpoints.size
-        val sumWeights = if (count > 0) {
-          allCheckpoints.first().weights.indices.map { i ->
-            allCheckpoints.sumOf { it.weights[i] }
-          }
-        } else {
-          emptyList()
-        }
-        return AggregatedState(sumWeights, count)
-      }
-
-      fun finalize(aggregatedState: AggregatedState, intermediateState: IntermediateState): ServerState {
-        val avgWeights = if (aggregatedState.count > 0) {
-          aggregatedState.sumWeights.map { it / aggregatedState.count }
-        } else {
-          emptyList()
-        }
-        val newWeights = avgWeights.zip(intermediateState.momentum).map { (w, m) -> w + m }
-        return ServerState(newWeights, 1)
-      }
+      fun init(): ServerState = ServerState(0)
+      fun prepare(serverState: ServerState) = (AgentState(0) to InterState(interCount = serverState.totalCount))
+      fun federate(state: AgentState, data: Sequence<DataRecord>) = AgentState(state.count + data.sumOf { it.num })
+      fun aggregate(agentStates: Sequence<AgentState>) = AggrState(agentStates.map { it.count }.sum())
+      fun finalize(aggrState: AggrState, interState: InterState) = ServerState(aggrState.aggCount + interState.interCount)
     """
 
     val plan = compile(code, tempDir.toFile()).let { storage.write("source/plan.pb", it) }
-    val init = resourceBytes("input/task/init.ckpt").let { storage.write("source/init.ckpt", it) } // ???
-    val task = readTaskSpec("input/task/task.json").let {
+    val task = readTaskSpec("input/task-kotlin.json").let {
       it.copy(
-        computation = it.computation.copy(serverPlan = plan, sourceState = init),
+        computation = it.computation.copy(serverPlan = plan),
         storage = (it.storage as ArtifactStorageSpec.Gcs).copy(endpoint = gcs.endpoint)
       )
     }
@@ -165,13 +134,13 @@ class End2EndTestV2 {
 
     agents.stop()
     agents.wait()
-    assertEquals(status.error, null)
+    assertEquals(null, status.error)
     assertNotNull(status.result)
 
     val actual = storage.read(status.result!!.targetState)
     val expected = resourceBytes("output/result.ckpt")
-    File("/tmp/ifed-expected").writeBytes(actual.toByteArray())
-    assertEquals(actual.decodeToString(), expected.decodeToString())
+    //File("/tmp/ifed-expected-kotlin").writeBytes(actual.toByteArray())
+    assertEquals(expected.decodeToString(), actual.decodeToString())
   }
 
   suspend fun runAgents(): AgentHiveControl {
