@@ -1,4 +1,4 @@
-version: 252.23892.409
+version: "252.23892.409"
 apps:
   - name: federatedCompute
     datasets:

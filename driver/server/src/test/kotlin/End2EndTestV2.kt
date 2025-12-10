@@ -3,6 +3,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.ByteString
 import kotlinx.io.bytestring.decodeToString
@@ -41,9 +42,6 @@ import java.time.Duration
 @Testcontainers
 class End2EndTestV2 {
   val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
-  val cacheDir: Path = rootDir.resolve("build/test-cache/binaries").also {
-    it.toFile().mkdirs()
-  }
 
   @Container
   val temporal: TemporalServer = TemporalServer(rootDir)
@@ -57,6 +55,7 @@ class End2EndTestV2 {
   lateinit var assigner: AssignerService
   lateinit var executor: ExecutorService
   lateinit var storage: ArtifactStorage
+  lateinit var agents: AgentHiveControl
 
   val mapper: ObjectMapper = ObjectMapper()
     .registerKotlinModule()
@@ -65,7 +64,7 @@ class End2EndTestV2 {
 
   @OptIn(ExperimentalSerializationApi::class)
   @BeforeEach
-  fun setUp() {
+  fun setUp() = runBlocking {
     storage = gcs.storage()
     driver = DriverService(DriverContext(temporalEndpoint = temporal.endpoint)).also { it.start() }
     executor = ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tempDir))).also { it.start() }
@@ -83,10 +82,14 @@ class End2EndTestV2 {
         )
       )
     ).also { it.start() }
+
+    agents = runAgents()
   }
 
   @AfterEach
-  fun tearDown() {
+  fun tearDown() = runBlocking {
+    agents.stop()
+    agents.wait()
     assigner.close()
     executor.close()
     driver.close()
@@ -126,34 +129,27 @@ class End2EndTestV2 {
 
     val client = DriverClient("http://localhost:${driver.port()}")
     var status = client.createTask(task)
-    val agents = runAgents()
     while (!status.isFinished()) {
       delay(1000)
       status = client.getTaskStatus(status.taskId)
     }
 
-    agents.stop()
-    agents.wait()
     assertEquals(null, status.error)
     assertNotNull(status.result)
 
     val actual = storage.read(status.result!!.targetState)
     val expected = resourceBytes("output/result.ckpt")
-    //File("/tmp/ifed-expected-kotlin").writeBytes(actual.toByteArray())
     assertEquals(expected.decodeToString(), actual.decodeToString())
   }
 
   suspend fun runAgents(): AgentHiveControl {
-    val agentPath = cacheDir.resolve("agent")
     val populationDir = resource("input/agent-hive")
     val assignerPort = assigner.port()
     val assignerEndpoint = "http://localhost:$assignerPort"
     return AgentHiveControl().apply {
-      downloadBinary("0.0.14", cacheDir.resolve("agent"))
-      val agents = prepareRuntimesV1(
+      val agents = prepareRuntimesV2(
         serverEndpoint = assignerEndpoint,
         populationDir = populationDir,
-        agentPath = agentPath,
         tmpDir = tempDir
       )
 
