@@ -13,7 +13,6 @@ import kotlin.reflect.KType
 import kotlin.reflect.full.callSuspend
 
 class KotlinServerEngine : ServerEngine {
-  // todo... test it and use in client
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun init(ctx: InitEngineContext) {
     val plan = ParsedPlan(ctx.plan)

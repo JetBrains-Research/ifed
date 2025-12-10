@@ -28,6 +28,8 @@ import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl
 import org.slf4j.LoggerFactory
+import java.io.PrintWriter
+import java.io.StringWriter
 
 class DriverService(ctx: DriverContext) : WorkerService(
   serviceName = "Driver",
@@ -124,30 +126,38 @@ class DriverService(ctx: DriverContext) : WorkerService(
   }
 
   private fun extractDetailedErrorMessage(e: WorkflowFailedException): String {
-    // Traverse the cause chain to find the most detailed error message
     var current: Throwable? = e
-    var detailedMessage: String? = null
+    var originalException: Throwable? = null
 
     while (current != null) {
       when (current) {
         is ApplicationFailure -> {
-          // ApplicationFailure.originalMessage contains the detailed message we set in nonRetryable()
-          detailedMessage = current.originalMessage
-          if (!detailedMessage.isNullOrEmpty() && detailedMessage != "Activity task failed") {
-            return detailedMessage
+          // The original exception is stored as the cause of ApplicationFailure
+          val innerCause = current.cause
+          if (innerCause != null && innerCause !is ApplicationFailure) {
+            originalException = innerCause
+            break
+          }
+          val msg = current.originalMessage
+          if (!msg.isNullOrEmpty() && msg != "Activity task failed") {
+            originalException = current
+            break
           }
         }
+
         is ChildWorkflowFailure -> {
           val msg = current.cause?.message ?: current.message
           if (!msg.isNullOrEmpty() && !msg.contains("Activity task failed")) {
-            detailedMessage = msg
+            originalException = current.cause ?: current
           }
         }
       }
+
       current = current.cause
     }
 
-    // Fallback to the original message if no detailed message found
-    return detailedMessage ?: e.cause?.message ?: e.message ?: "Unknown error"
+    val error = originalException ?: e.cause ?: e
+    val stackTrace = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString()
+    return stackTrace
   }
 }

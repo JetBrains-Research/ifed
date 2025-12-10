@@ -7,6 +7,7 @@ dependencies {
   api(project(":executor:api"))
   implementation(project(":engine:json"))
   implementation(project(":engine:tff:server"))
+  implementation(project(":engine:kotlin"))
   implementation(project(":artifactStorage:factory"))
   implementation(project(":common:std"))
   implementation(project(":common:temporal"))

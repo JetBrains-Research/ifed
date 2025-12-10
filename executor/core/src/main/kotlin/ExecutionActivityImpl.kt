@@ -148,7 +148,8 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
   private fun createTmpDir(prefix: String) = ctx.tmpDir.resolve(prefix).toFile().apply {
     if (exists()) {
       deleteRecursively()
-      mkdirs()
     }
+
+    require(mkdirs())
   }
 }

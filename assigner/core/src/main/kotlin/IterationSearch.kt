@@ -5,9 +5,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.assigner.api.http.AgentTask
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.SA_ASSIGNABLE
-import org.jetbrains.ifed.population.Version
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.SA_POPULATION
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
+import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.population.Version
 import org.slf4j.LoggerFactory.getLogger
 
 class IterationSearch(private val client: WorkflowClient) {
@@ -34,7 +35,8 @@ class IterationSearch(private val client: WorkflowClient) {
     query: String,
     version: Version,
     population: String,
-    agentId: String
+    agentId: String,
+    engines: Set<ExecutionEngineType>,
   ): List<AgentTask> = withContext(Dispatchers.IO) {
     log.debug("Searching for eligible tasks: ${query.replace("\n", " ")}")
     val agentTasks = client.listExecutions(query).map {
@@ -59,8 +61,11 @@ class IterationSearch(private val client: WorkflowClient) {
       )
 
       matched
+    }.filter { agentTask ->
+      val matched = agentTask.engine.type in engines
+      log.debug("Iteration {} matched ({}) to engines: {}", agentTask.iterationId, matched, engines)
+      matched
     }.toList()
-
     log.debug("Found {} tasks with population '{}'", agentTasks.size, population)
     return@withContext agentTasks
   }

@@ -18,6 +18,7 @@ import org.jetbrains.ifed.assigner.api.proto.ResourceKt.inlineResource
 import org.jetbrains.ifed.assigner.api.proto.TaskAssignmentKt.aggregationInfo
 import org.jetbrains.ifed.assigner.api.temporal.AgentSessionWorkflow
 import org.jetbrains.ifed.assigner.api.temporal.Constants.Companion.ASSIGNMENT_TASK_QUEUE
+import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.population.Version
 import org.slf4j.LoggerFactory.getLogger
 import java.time.Duration
@@ -59,7 +60,8 @@ class AssignerCoreV1(
     val query = IterationSearch.makeQuery(populations)
     val agentVersion = Version.parse(request.clientVersion.versionCode)
     val agentId = UUID.randomUUID().toString()
-    val agentTasks = search.searchAgentTasks(query, agentVersion, request.populationName, agentId)
+    val engines = setOf(ExecutionEngineType.TFF)
+    val agentTasks = search.searchAgentTasks(query, agentVersion, request.populationName, agentId, engines)
     if (agentTasks.isEmpty()) {
       log.debug("Rejection: no tasks found for {}", request.populationName)
       return reject(RejectionReason.Enum.NO_TASK_AVAILABLE)

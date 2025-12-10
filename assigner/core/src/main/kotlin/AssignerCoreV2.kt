@@ -5,6 +5,7 @@ import io.temporal.client.WorkflowStub
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
+import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
 import java.time.Duration
@@ -36,7 +37,8 @@ class AssignerCoreV2(
 
     val query = IterationSearch.makeQuery(populations)
     val jobId = UUID.randomUUID().toString()
-    val tasks = search.searchAgentTasks(query, request.version, request.population, jobId)
+    val engines = setOf(ExecutionEngineType.KOTLIN)
+    val tasks = search.searchAgentTasks(query, request.version, request.population, jobId, engines)
     if (tasks.isEmpty()) {
       log.debug("Rejection: no tasks found for {}", request.population)
       return AgentAssignment(agentId = "", tasks = emptyList(), delay = ctx.agentPollInterval)
