@@ -1,4 +1,5 @@
 version: "252.23892.409"
+population: jetbrains/nightly/intellij_idea
 apps:
   - name: federatedCompute
     datasets:

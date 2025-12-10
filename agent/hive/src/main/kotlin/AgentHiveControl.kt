@@ -2,6 +2,7 @@ package org.jetbrains.ifed.agent.hive
 
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.coroutines.*
@@ -20,9 +21,11 @@ import java.nio.file.Path
 import java.time.Duration
 import kotlin.io.path.extension
 import kotlin.io.path.isRegularFile
+import kotlin.io.path.nameWithoutExtension
 
 data class AgentConfig(
   val version: String,
+  val population: String,
   val apps: List<AgentAppConfig>
 )
 
@@ -45,7 +48,7 @@ class AgentHiveControl {
   val runningJobs = mutableListOf<Job>()
   val scope = CoroutineScope(Dispatchers.Default)
 
-  val parser: ObjectMapper = ObjectMapper()
+  val parser: ObjectMapper = ObjectMapper(YAMLFactory())
     .registerKotlinModule()
     .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
 
@@ -92,17 +95,19 @@ class AgentHiveControl {
     }
   }
 
-  suspend fun prepareRuntimesV2(serverEndpoint: String, populationDir: Path, tmpDir: Path): List<AgentRuntime> {
-    return agentsFrom(populationDir, true).map {
-      val populationName = populationDir.relativize(it).parent.toString()
-      Pair(populationName, it)
-    }.map { (populationName, configPath) ->
-      val writeDir = tmpDir.resolve(populationName).resolve(configPath.fileName)
-      val cacheDir = writeDir.resolve("cache").also { Files.createDirectories(it) }
-      val config = parser.readValue<AgentConfig>(configPath.toFile())
-      createAgentRuntimeV2(populationName, config, serverEndpoint, cacheDir)
-    }
-  }
+  suspend fun prepareRuntimesV2(serverEndpoint: String, agentsDir: Path, tmpDir: Path) = withContext(Dispatchers.IO) {
+    Files.walk(agentsDir).filter {
+      it.isRegularFile() && it.extension == "yaml"
+    }.toList()
+  }.map { configPath ->
+    val config = parser.readValue<AgentConfig>(configPath.toFile())
+    val cacheDir = tmpDir
+      .resolve(config.population)
+      .resolve(configPath.fileName.nameWithoutExtension)
+      .resolve("cache")
+    // todo: errors: file not found, task doesn't crash immediately, mapping
+    createAgentRuntimeV2(config, serverEndpoint, cacheDir)
+  }.toList()
 
   fun runAll(agents: List<AgentRuntime>) {
     log.info("Agent hive contains ${agents.size} agents")
@@ -192,7 +197,6 @@ class AgentHiveControl {
   }
 
   private suspend fun createAgentRuntimeV2(
-    populationName: String,
     config: AgentConfig,
     serverEndpoint: String,
     cacheDir: Path
@@ -212,7 +216,7 @@ class AgentHiveControl {
     val history = TaskHistory() // todo: implement
     val supervisor = SystemLoadDetectorNoOp() // todo: implement
     val ctx = AgentRuntimeV2Context(
-      population = populationName,
+      population = config.population,
       version = Version.parse(config.version),
       retryDelay = Duration.ofSeconds(10)
     )

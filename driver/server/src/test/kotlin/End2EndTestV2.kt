@@ -143,13 +143,13 @@ class End2EndTestV2 {
   }
 
   suspend fun runAgents(): AgentHiveControl {
-    val populationDir = resource("input/agent-hive")
+    val populationDir = resource("input") // ...
     val assignerPort = assigner.port()
     val assignerEndpoint = "http://localhost:$assignerPort"
     return AgentHiveControl().apply {
       val agents = prepareRuntimesV2(
         serverEndpoint = assignerEndpoint,
-        populationDir = populationDir,
+        agentsDir = populationDir,
         tmpDir = tempDir
       )
 

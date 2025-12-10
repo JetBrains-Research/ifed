@@ -30,6 +30,7 @@ apacheCompress = "1.28.0"
 [libraries]
 kotlinGradlePlugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 kotlinNoArg = { module = "org.jetbrains.kotlin:kotlin-noarg", version.ref = "kotlin" }
+kotlinReflect = { module = "org.jetbrains.kotlin:kotlin-reflect", version.ref = "kotlin" }
 kotlinxDatetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinxDatetime" }
 kotlinxSerializationJson = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 kotlinxSerializationProto = { module = "org.jetbrains.kotlinx:kotlinx-serialization-protobuf", version = "kotlinxSerialization" }
@@ -55,7 +56,6 @@ gcloudStorage = { module = "com.google.cloud:google-cloud-storage" }
 grpcKotlinStub = { module = "io.grpc:grpc-kotlin-stub", version.ref = "grpcKotlin" }
 grpcBom = { module = "io.grpc:grpc-bom", version.ref = "grpcBom" }
 kotlinCoroutinesTest = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
-kotlinReflect = { module = "org.jetbrains.kotlin:kotlin-reflect" }
 testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
 testcontainersGCloud = { module = "org.testcontainers:gcloud", version.ref = "testcontainers" }
 testcontainersJunit = { module = "org.testcontainers:junit-jupiter", version.ref = "testcontainers" }
@@ -69,6 +69,7 @@ jacksonBom = { module = "com.fasterxml.jackson:jackson-bom", version.ref = "jack
 jacksonAnnotations = { module = "com.fasterxml.jackson.core:jackson-annotations", version.ref = "jacksonShort" }
 jacksonDataType = { module = "com.fasterxml.jackson.datatype:jackson-datatype-jsr310", version.ref = "jackson" }
 jacksonModule = { module = "com.fasterxml.jackson.module:jackson-module-kotlin", version.ref = "jackson" }
+jacksonYaml = { module = "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml", version.ref = "jackson" }
 commonProtos = { module = "com.google.api.grpc:proto-google-common-protos", version.ref = "protoLib" }
 apacheCompress = { module = "org.apache.commons:commons-compress", version.ref = "apacheCompress" }
 
@@ -90,7 +91,7 @@ ktorClient = ["ktorClientCore", "ktorClientCio", "ktorClientContentNegotiation",
   "ktorSerializationJackson"]
 protobuf = ["protobuf", "grpcKotlinStub"]
 testcontainers = ["testcontainers", "testcontainersJunit", "testcontainersGCloud"]
-jackson = ["jacksonBom", "jacksonAnnotations", "jacksonDataType", "jacksonModule"]
+jackson = ["jacksonBom", "jacksonAnnotations", "jacksonDataType", "jacksonModule", "jacksonYaml"]
 
 [plugins]
 kotlinPluginSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

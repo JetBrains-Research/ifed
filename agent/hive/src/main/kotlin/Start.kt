@@ -24,7 +24,7 @@ class Start : Subcommand("start", "Start agents") {
       runBlocking {
         manager.prepareRuntimesV2(
           serverEndpoint = requireEnv("SERVER_ENDPOINT"),
-          populationDir = Path.of(requireEnv("POPULATION_BASE_DIR")),
+          agentsDir = Path.of(requireEnv("POPULATION_BASE_DIR")),
           tmpDir = Path.of(System.getProperty("java.io.tmpdir")),
         )
       }

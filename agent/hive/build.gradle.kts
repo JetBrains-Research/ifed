@@ -11,6 +11,7 @@ dependencies {
   implementation(project(":assigner:client"))
   implementation(project(":dataset:chronicleQueue"))
   implementation(libs.bundles.jackson)
+  implementation(libs.jacksonYaml)
   implementation(libs.kotlinxCli)
   implementation(libs.kotlinxCoroutines)
   implementation(libs.logbackClassic)
