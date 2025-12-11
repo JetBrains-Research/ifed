@@ -17,9 +17,9 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
   override fun execute(task: FederatedTask): FederatedTaskResult {
     val taskId = Workflow.getInfo().workflowId
     var currentState = getInitState(task, taskId)
-    log.info("Executing task $taskId")
+    log.info("Task execution: task=$taskId")
     for (i in 1..task.iterationCount) {
-      log.info("Executing iteration $i of task $taskId")
+      log.info("Iteration execution: index=$i, task=$taskId")
       val iterationWorkDir = "${task.computation.workDir}/${taskId}/$i"
       val iterationWorkflow = Workflow.newChildWorkflowStub(FederatedIterationWorkflow::class.java)
       val targetPath =
@@ -43,17 +43,20 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       )
 
       currentState = iterationResult.targetState
-      log.info("Iteration $i of task $taskId completed")
+      log.info("Iteration completed: index=$i, task=$taskId")
     }
 
-    log.info("Task $taskId completed")
+    log.info("Task completed: task=$taskId")
     return FederatedTaskResult(targetState = currentState, storage = task.storage)
   }
 
   private fun getInitState(task: FederatedTask, taskId: String): ArtifactReference {
-    if (task.computation.sourceState.path.isNotEmpty()) return task.computation.sourceState
+    if (task.computation.sourceState.path.isNotEmpty()) {
+      log.info("Init state will be used from task spec: task=$taskId, path=${task.computation.sourceState.path}")
+      return task.computation.sourceState
+    }
 
-    log.info("Calculating init state for task $taskId")
+    log.info("Init state will be computed from plan: task=$taskId")
     val result = executor().init(
       InitArgs(
         taskId = taskId,

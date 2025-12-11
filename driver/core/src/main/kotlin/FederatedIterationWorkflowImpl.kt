@@ -41,7 +41,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
       val proposalLimit = iteration.population.cardinality - submissions.size
       val proposals = collectProposals(proposalLimit)
       submissions += collectSubmissions(proposals)
-      log.info("Iteration submissions collected: current=${submissions.size}, target=${iteration.population.cardinality}, iteration=$iterationId")
+      log.info("Submissions collected: current=${submissions.size}, target=${iteration.population.cardinality}, iteration=$iterationId")
     }
 
     val aggregated = aggregate(submissions)
@@ -64,7 +64,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     if (!iteration.computation.agentPlan.checksum.isEmpty()) return iteration.computation.agentPlan
 
     // @note: need to patch clientPlan because Google made it dependent on iterationNumber
-    log.info("Iteration agent plan extraction: iteration=$iterationId")
+    log.info("Agent plan extraction: iteration=$iterationId")
     val result = executor().extractAgentPlan(
       AgentPlanArgs(
         taskId = iteration.taskId,
@@ -172,7 +172,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   private fun collectProposals(limit: Int): Map<String, AgentProposal> {
     val proposals = mutableMapOf<String, AgentProposal>()
     setReadyForProposals(true)
-    log.info("Proposal collection start: limit=$limit, task=${iteration.taskId}, iteration=$iterationId")
+    log.info("Proposal collection start: target=$limit, task=${iteration.taskId}, iteration=$iterationId")
     while (proposals.size < limit) {
       val proposal = proposalQueue.cancellableTake()
       proposals[proposal.agentId] = proposal

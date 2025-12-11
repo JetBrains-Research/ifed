@@ -52,7 +52,7 @@ class AgentRuntimeV2(
   private lateinit var job: Job
 
   override suspend fun start() {
-    log.info("Starting agent round loop with context: {}", ctx)
+    log.info("Agent starting: {}", ctx)
     job = background.launch {
       while (currentCoroutineContext().isActive) {
         try {
@@ -95,10 +95,10 @@ class AgentRuntimeV2(
       .map { task ->
         coroutineScope {
           launch {
-            val executed = executeTask(task)
+            val executed = executeTask(task, assignment.agentId)
             try {
-              val reviewed = proposeResult(executed)
-              val submitted = uploadResult(reviewed)
+              val reviewed = proposeResult(executed, assignment.agentId)
+              val submitted = submitResult(reviewed, assignment.agentId)
               submitted?.let { updateHistory(submitted) }
             } catch (e: Exception) {
               // todo: collect and report exceptions to the server, on server-side decide: ignore or fail the whole task
@@ -145,12 +145,14 @@ class AgentRuntimeV2(
     return true
   }
 
-  private suspend fun executeTask(task: AgentTask): TaskExecutionResult {
+  private suspend fun executeTask(task: AgentTask, agentId: String): TaskExecutionResult {
+    log.info("Executing task: task=${task.taskId}, agent=$agentId")
     val resultPath = executor.execute(task)
     return TaskExecutionResult(task, resultPath)
   }
 
-  private suspend fun proposeResult(proposedResult: TaskExecutionResult): TaskReviewedResult {
+  private suspend fun proposeResult(proposedResult: TaskExecutionResult, agentId: String): TaskReviewedResult {
+    log.info("Proposing result: task=${proposedResult.task.taskId}, agent=$agentId")
     val resultSize = withContext(Dispatchers.IO) { Files.size(proposedResult.path) }
     val decision = assigner.propose(
       AgentProposal(
@@ -163,10 +165,16 @@ class AgentRuntimeV2(
     return TaskReviewedResult(proposedResult.task, decision.upload, proposedResult.path)
   }
 
-  private suspend fun uploadResult(reviewedResult: TaskReviewedResult): TaskSubmittedResult? {
-    reviewedResult.upload ?: return null
+  private suspend fun submitResult(reviewedResult: TaskReviewedResult, agentId: String): TaskSubmittedResult? {
+    if (reviewedResult.upload == null) {
+      log.info("Result was declined: task=${reviewedResult.task.taskId}, agent=$agentId")
+      return null
+    }
+
+    log.info("Result was accepted: task=${reviewedResult.task.taskId}, agent=$agentId")
     val storage = createArtifactStorage(reviewedResult.upload.storage)
     val uploaded = storage.upload(reviewedResult.path, reviewedResult.upload.checkpoint)
+    log.info("Result uploaded: task=${reviewedResult.task.taskId}, agent=$agentId")
     val submissionOk = assigner.submit(
       AgentSubmission(
         agentId = reviewedResult.task.agentIdDeprecated,
@@ -175,6 +183,7 @@ class AgentRuntimeV2(
       )
     )
 
+    log.info("Result was submitted: task=${reviewedResult.task.taskId}, agent=$agentId, ok=$submissionOk")
     return if (submissionOk) TaskSubmittedResult(reviewedResult.task) else null
   }
 

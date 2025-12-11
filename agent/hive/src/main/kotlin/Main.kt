@@ -6,8 +6,6 @@ import kotlinx.cli.ExperimentalCli
 @OptIn(ExperimentalCli::class)
 fun main(args: Array<String>) {
   val parser = ArgParser("hive")
-  val v2Support = System.getenv("V2_SUPPORT")?.toBoolean() ?: false
-
   parser.subcommands(Prepare(), Start())
   parser.parse(args)
 }
