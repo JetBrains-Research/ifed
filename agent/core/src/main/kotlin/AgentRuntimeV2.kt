@@ -48,30 +48,29 @@ class AgentRuntimeV2(
     val log: Logger = getLogger(AgentRuntimeV2::class.java)
   }
 
+  private val background = CoroutineScope(Dispatchers.Default + SupervisorJob())
   private lateinit var job: Job
 
   override suspend fun start() {
     log.info("Starting agent round loop with context: {}", ctx)
-    job = coroutineScope {
-      launch {
-        while (currentCoroutineContext().isActive) {
-          try {
-            val roundJob = coroutineScope { launch { round() } }
-            val busyJob = coroutineScope { launch { supervisor.waitForHighLoad() } }
-            select {
-              roundJob.onJoin { busyJob.cancel() }
-              busyJob.onJoin {
-                roundJob.cancel()
-                supervisor.waitForLowLoad()
-              }
+    job = background.launch {
+      while (currentCoroutineContext().isActive) {
+        try {
+          val roundJob = background.launch { round() }
+          val busyJob = background.launch { supervisor.waitForHighLoad() }
+          select {
+            roundJob.onJoin { busyJob.cancel() }
+            busyJob.onJoin {
+              roundJob.cancel()
+              supervisor.waitForLowLoad()
             }
-          } catch (e: CancellationException) {
-            log.info("Agent round loop is terminated")
-            throw e
-          } catch (e: Exception) {
-            log.warn("Round failed: ", e)
-            delay(ctx.retryDelay.toMillis())
           }
+        } catch (e: CancellationException) {
+          log.info("Agent round loop is terminated")
+          throw e
+        } catch (e: Exception) {
+          log.warn("Round failed: ", e)
+          delay(ctx.retryDelay.toMillis())
         }
       }
     }
@@ -100,6 +99,9 @@ class AgentRuntimeV2(
               val reviewed = proposeResult(executed)
               val submitted = uploadResult(reviewed)
               submitted?.let { updateHistory(submitted) }
+            } catch (e: Exception) {
+              // todo: collect and report exceptions to the server, on server-side decide: ignore or fail the whole task
+              log.warn("Failed to upload result for task ${executed.task.taskId}: ", e)
             } finally {
               executed.path.deleteIfExists()
             }
@@ -113,7 +115,7 @@ class AgentRuntimeV2(
   private suspend fun filterByPolicy(task: AgentTask): Boolean {
     if (task.policy.dataAvailability != null) {
       val policy = task.policy.dataAvailability!!
-      val actualCount = datasets.openToRead(policy.dataset).count()
+      val actualCount = datasets.openToRead(policy.dataset).use { it.count() }
       if (actualCount < policy.minCount) {
         log.debug(
           "Skipping task ${task.taskId} due to dataAvailability policy: " +

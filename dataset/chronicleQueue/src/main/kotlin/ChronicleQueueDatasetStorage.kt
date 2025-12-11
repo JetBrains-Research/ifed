@@ -104,6 +104,10 @@ class ChronicleQueueDatasetReader(private val queue: ChronicleQueue) : DatasetRe
       yield(serializable.toDatasetRecord())
     }
   }
+
+  override fun close() {
+    queue.close()
+  }
 }
 
 class ChronicleQueueDatasetWriter(
@@ -169,5 +173,9 @@ class ChronicleQueueDatasetWriter(
         log.warn("Failed to delete queue file $file", e)
       }
     }
+  }
+
+  override fun close() {
+    queue.close()
   }
 }

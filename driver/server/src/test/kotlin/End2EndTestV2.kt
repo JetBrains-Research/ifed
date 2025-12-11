@@ -107,15 +107,15 @@ class End2EndTestV2 {
   fun testEndToEnd() = runTest {
     val code = """
       data class ServerState(val totalCount: Int)
-      data class AgentState(val count: Int)
+      data class AgentState(val localCount: Int)
       data class InterState(val interCount: Int)
       data class AggrState(val aggCount: Int)
-      data class DataRecord(val num: Int)
+      data class DataRecord(val count: Int)
 
       fun init(): ServerState = ServerState(0)
       fun prepare(serverState: ServerState) = (AgentState(0) to InterState(interCount = serverState.totalCount))
-      fun federate(state: AgentState, data: Sequence<DataRecord>) = AgentState(state.count + data.sumOf { it.num })
-      fun aggregate(agentStates: Sequence<AgentState>) = AggrState(agentStates.map { it.count }.sum())
+      fun federate(state: AgentState, data: Sequence<DataRecord>) = AgentState(state.localCount + data.sumOf { it.count })
+      fun aggregate(agentStates: Sequence<AgentState>) = AggrState(agentStates.map { it.localCount }.sum())
       fun finalize(aggrState: AggrState, interState: InterState) = ServerState(aggrState.aggCount + interState.interCount)
     """
 

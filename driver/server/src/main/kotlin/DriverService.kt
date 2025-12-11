@@ -58,6 +58,7 @@ class DriverService(ctx: DriverContext) : WorkerService(
           )
         }
         get("/{task-id}") {
+          log.info("Handling GET /driver/v1/tasks/{task-id} request")
           val taskId = call.parameters["task-id"]
           validateNe("task-id", taskId, null) ?: return@get
           val task = WorkflowExecution.newBuilder().setWorkflowId(taskId).build()
@@ -70,11 +71,13 @@ class DriverService(ctx: DriverContext) : WorkerService(
           val description = try {
             withContext(Dispatchers.IO) { service.describeWorkflowExecution(request) }
           } catch (e: WorkflowNotFoundException) {
+            log.warn("Federated task with id $taskId not found: $e")
             notFound("Federated task with id $taskId not found: $e")
             return@get
           }
 
           val status = description.workflowExecutionInfo.status
+          log.info("Workflow status for task $taskId: $status")
           val draft = FederatedTaskStatus(taskId = taskId!!, result = null, error = null)
           val response = when (status) {
             WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CONTINUED_AS_NEW,
@@ -92,6 +95,9 @@ class DriverService(ctx: DriverContext) : WorkerService(
                 val failureMessage = extractDetailedErrorMessage(e)
                 log.error("Workflow failed: $failureMessage", e)
                 draft.copy(error = failureMessage)
+              } catch (e: Exception) {
+                log.error("Failed to get result for task $taskId: ${e.message}", e)
+                draft.copy(error = "Failed to get result for task $taskId: ${e.message}")
               }
             }
 
@@ -132,7 +138,6 @@ class DriverService(ctx: DriverContext) : WorkerService(
     while (current != null) {
       when (current) {
         is ApplicationFailure -> {
-          // The original exception is stored as the cause of ApplicationFailure
           val innerCause = current.cause
           if (innerCause != null && innerCause !is ApplicationFailure) {
             originalException = innerCause

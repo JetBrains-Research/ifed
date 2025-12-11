@@ -33,7 +33,8 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
         )
       )
 
-      return@runBlocking InitResult(serverState = storage.upload(initState, args.serverState))
+      val serverState = storage.upload(initState, args.serverState)
+      InitResult(serverState)
     } catch (e: Exception) {
       log.error("Init failed", e)
       throw nonRetryable(e)
@@ -124,11 +125,11 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
   }
 
   override fun extractAgentPlan(args: AgentPlanArgs): AgentPlanResult = runBlocking(Dispatchers.IO) {
-    log.debug("Executing client plan with args: {}", args)
+    log.debug("Executing client plan extraction with args: {}", args)
     try {
       val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
       val engine = engines.create(args.engine.type)
-      log.debug("Reading plan from storage : {}", args.plan)
+      log.debug("Reading server plan from storage : {}", args.plan)
       val plan = storage.read(args.plan)
       log.debug("Building client plan")
       val clientPlan = engine.createAgentPlan(plan, args.iterationNumber)
@@ -137,10 +138,10 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
         plan = storage.write(args.clientPlan, clientPlan)
       )
 
-      log.debug("Client plan completed successfully: {}", result)
+      log.debug("Client plan extraction completed successfully: {}", result)
       result
     } catch (e: Exception) {
-      log.error("Client plan failed", e)
+      log.error("Client plan extraction failed", e)
       throw nonRetryable(e)
     }
   }

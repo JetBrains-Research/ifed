@@ -18,12 +18,12 @@ data class RetentionPolicy(
   val maxAge: Duration? = null
 )
 
-interface DatasetReader {
+interface DatasetReader : AutoCloseable {
   suspend fun count(): Long
   suspend fun iterate(): Sequence<DatasetRecord>
 }
 
-interface DatasetWriter {
+interface DatasetWriter : AutoCloseable {
   suspend fun write(record: DatasetRecord)
 }
 

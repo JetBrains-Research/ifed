@@ -33,7 +33,12 @@
       "checksum": ""
     },
     "targetState": "result.ckpt",
-    "datasetMap": {},
+    "datasetMap": {
+      "data": {
+        "app": "federatedCompute",
+        "name": "selfTest"
+      }
+    },
     "policy": {
       "dataAvailability": {
         "dataset": {

@@ -105,7 +105,6 @@ class AgentHiveControl {
       .resolve(config.population)
       .resolve(configPath.fileName.nameWithoutExtension)
       .resolve("cache")
-    // todo: errors: file not found, task doesn't crash immediately, mapping
     createAgentRuntimeV2(config, serverEndpoint, cacheDir)
   }.toList()
 
@@ -203,11 +202,12 @@ class AgentHiveControl {
   ): AgentRuntime {
     val appDir = cacheDir.resolve("apps")
     val datasets = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(appDir, 100))
-
     config.apps.forEach { app ->
       app.datasets.forEach { dataset ->
-        val writer = datasets.openToWrite(DatasetReference(app.name, dataset.name), RetentionPolicy())
-        dataset.data.forEach { writer.write(DatasetRecord(it)) }
+        val datasetRef = DatasetReference(app.name, dataset.name)
+        datasets.openToWrite(datasetRef, RetentionPolicy()).use { writer ->
+          dataset.data.forEach { writer.write(DatasetRecord(it)) }
+        }
       }
     }
 

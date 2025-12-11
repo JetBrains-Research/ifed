@@ -192,3 +192,4 @@ For command-line:
 - Multi-level aggregation as in ODP
 - Read checkpoint size filter from a task (not globally)
 - In the artifact storage interface replace ByteString with InputStream/OutputStream
+- Collect errors of execution from the agents and if they are the same from all (or majority) of agents -- fail the task

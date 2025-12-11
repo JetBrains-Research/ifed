@@ -111,7 +111,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   private fun makeTargetPath(agentId: String) = "${iteration.computation.workDir}/$agentId/checkpoint".removePrefix("/")
 
   private fun prepare(): PreparationResult {
-    log.info("Iteration prepare phase: iteration=$iterationId")
+    log.info("Prepare phase: task=${iteration.taskId}, iteration=$iterationId")
     return executor().prepare(
       PreparationArgs(
         taskId = iteration.taskId,
@@ -129,7 +129,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     aggregatedCheckpoint: ArtifactReference,
     interCheckpoint: ArtifactReference
   ): ArtifactReference {
-    log.info("Iteration finalize phase: iteration=$iterationId")
+    log.info("Finalize phase: task=${iteration.taskId}, iteration=$iterationId")
     val result = executor().finalize(
       FinalizationArgs(
         taskId = iteration.taskId,
@@ -146,7 +146,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   }
 
   private fun aggregate(submissions: Map<String, AgentSubmission>): AggregationResult {
-    log.info("Iteration aggregation phase: submissions=${submissions.size}, iteration=$iterationId")
+    log.info("Aggregation phase: submissions=${submissions.size}, task=${iteration.taskId}, iteration=$iterationId")
     val storage = createArtifactStorage(iteration.storage)
     return executor().aggregate(
       AggregationArgs(
@@ -172,13 +172,13 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   private fun collectProposals(limit: Int): Map<String, AgentProposal> {
     val proposals = mutableMapOf<String, AgentProposal>()
     setReadyForProposals(true)
-    log.info("Iteration proposal collection start: limit=$limit, iteration=$iterationId")
+    log.info("Proposal collection start: limit=$limit, task=${iteration.taskId}, iteration=$iterationId")
     while (proposals.size < limit) {
       val proposal = proposalQueue.cancellableTake()
       proposals[proposal.agentId] = proposal
     }
 
-    log.info("Iteration proposal collection finish: iteration=$iterationId")
+    log.info("Proposal collection finish: task=${iteration.taskId}, iteration=$iterationId")
     setReadyForProposals(false)
     return proposals
   }
