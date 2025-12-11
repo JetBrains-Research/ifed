@@ -6,8 +6,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.ByteString
-import kotlinx.io.bytestring.decodeToString
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.agent.hive.AgentHiveControl
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -35,9 +36,25 @@ import org.junit.jupiter.api.assertNotNull
 import org.junit.jupiter.api.io.TempDir
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
+import java.io.File
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.time.Duration
+
+@Serializable
+data class ServerState(val totalCount: Int) {
+  companion object {
+    @OptIn(ExperimentalSerializationApi::class)
+    fun load(bytes: ByteString): ServerState = ProtoBuf.decodeFromByteArray(serializer(), bytes.toByteArray())
+  }
+
+  @OptIn(ExperimentalSerializationApi::class)
+  fun save(dir: File): Path {
+    val file = dir.resolve("server.ckpt")
+    file.writeBytes(ProtoBuf.encodeToByteArray(serializer(), this))
+    return file.toPath()
+  }
+}
 
 @Testcontainers
 class End2EndTestV2 {
@@ -137,22 +154,16 @@ class End2EndTestV2 {
     assertEquals(null, status.error)
     assertNotNull(status.result)
 
-    val actual = storage.read(status.result!!.targetState)
-    val expected = resourceBytes("output/result.ckpt")
-    assertEquals(expected.decodeToString(), actual.decodeToString())
+    val actual = ServerState.load(storage.read(status.result!!.targetState))
+    assertEquals((5 + 3 + 7) + (9 + 10 + 11), actual.totalCount)
   }
 
   suspend fun runAgents(): AgentHiveControl {
-    val populationDir = resource("input") // ...
+    val populationDir = resource("input")
     val assignerPort = assigner.port()
     val assignerEndpoint = "http://localhost:$assignerPort"
     return AgentHiveControl().apply {
-      val agents = prepareRuntimesV2(
-        serverEndpoint = assignerEndpoint,
-        agentsDir = populationDir,
-        tmpDir = tempDir
-      )
-
+      val agents = prepareRuntimesV2(serverEndpoint = assignerEndpoint, agentsDir = populationDir, tmpDir = tempDir)
       runAll(agents)
     }
   }

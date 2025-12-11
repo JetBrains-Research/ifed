@@ -61,6 +61,7 @@ class AgentRuntimeV2(
           select {
             roundJob.onJoin { busyJob.cancel() }
             busyJob.onJoin {
+              log.info("System load is high, cancelling the current round")
               roundJob.cancel()
               supervisor.waitForLowLoad()
             }

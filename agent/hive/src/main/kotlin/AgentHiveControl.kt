@@ -113,13 +113,13 @@ class AgentHiveControl {
     agents.forEach { agent ->
       runningJobs.add(scope.launch {
         agent.start()
-        var status = agent.status().withOutput(log)
+        var status = agent.status()
         while (status.alive && cancelWait.isActive) {
           delay(1000)
-          status = agent.status().withOutput(log)
+          status = agent.status()
         }
 
-        agent.stop().withOutput(log)
+        agent.stop()
       })
     }
   }
@@ -132,23 +132,16 @@ class AgentHiveControl {
     runningJobs.joinAll()
   }
 
-  private fun agentsFrom(baseDir: Path, v2Support: Boolean = false): List<Path> {
+  private fun agentsFrom(baseDir: Path): List<Path> {
     if (!Files.exists(baseDir) || !Files.isDirectory(baseDir)) {
       return emptyList()
     }
 
-    val agents = if (v2Support) {
-      Files.walk(baseDir).filter { it.isRegularFile() && it.extension == "yaml" }.toList()
-    } else if (baseDir.fileName.toString() == "agents") {
-      listOf(baseDir)
-    } else {
-      emptyList()
-    }
-
+    val agents = if (baseDir.fileName.toString() == "agents") listOf(baseDir) else emptyList()
     val rest = Files.newDirectoryStream(baseDir).use { children ->
       children.asSequence()
         .filter { Files.isDirectory(it) }
-        .flatMap { agentsFrom(it, v2Support) }
+        .flatMap { agentsFrom(it) }
         .toList()
     }
 

@@ -44,7 +44,6 @@ abstract class WorkerService(
 
   fun stop() {
     channel.shutdown()
-    channel.awaitTermination(10, TimeUnit.SECONDS)
     httpServer.stop().also { log.info("Http server stopped") }
     factory.shutdown()
     factory.awaitTermination(10, TimeUnit.SECONDS).also { log.info("Temporal worker stopped") }
