@@ -13,7 +13,6 @@ import org.jetbrains.ifed.agent.hive.AgentHiveControl
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.gcp.server.StorageEmulator
-import org.jetbrains.ifed.assigner.core.AssignerCoreV1Context
 import org.jetbrains.ifed.assigner.core.AssignerCoreV2Context
 import org.jetbrains.ifed.assigner.service.AssignerContext
 import org.jetbrains.ifed.assigner.service.AssignerService
@@ -36,7 +35,6 @@ import org.junit.jupiter.api.assertNotNull
 import org.junit.jupiter.api.io.TempDir
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
-import java.io.File
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.time.Duration
@@ -46,13 +44,6 @@ data class ServerState(val totalCount: Int) {
   companion object {
     @OptIn(ExperimentalSerializationApi::class)
     fun load(bytes: ByteString): ServerState = ProtoBuf.decodeFromByteArray(serializer(), bytes.toByteArray())
-  }
-
-  @OptIn(ExperimentalSerializationApi::class)
-  fun save(dir: File): Path {
-    val file = dir.resolve("server.ckpt")
-    file.writeBytes(ProtoBuf.encodeToByteArray(serializer(), this))
-    return file.toPath()
   }
 }
 
@@ -87,12 +78,7 @@ class End2EndTestV2 {
     executor = ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tempDir))).also { it.start() }
     assigner = AssignerService(
       AssignerContext(
-        port = 55505, // @note we have to set an explicit port here to resolve a hen-egg problem with agent callbacks
         temporalEndpoint = temporal.endpoint,
-        protocolV1 = AssignerCoreV1Context(
-          agentCallbackEndpoint = "http://localhost:55505",
-          storageMirrorAgent = gcs.endpoint,
-        ),
         protocolV2 = AssignerCoreV2Context(
           agentPollInterval = Duration.ofSeconds(1),
           contributionSizeLimitMb = 1
@@ -115,8 +101,6 @@ class End2EndTestV2 {
   fun resource(path: String): Path = Paths.get(requireNotNull(javaClass.classLoader.getResource(path)) {
     "Resource not found: $path"
   }.toURI())
-
-  fun resourceBytes(path: String): ByteString = ByteString(resource(path).toFile().readBytes())
 
   fun readTaskSpec(path: String): FederatedTask = mapper.readValue(resource(path).toFile())
 

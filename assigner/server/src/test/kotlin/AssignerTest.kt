@@ -215,7 +215,7 @@ class AssignerTest {
       )
     }
 
-    assertEquals(session.tasks.size, 1)
+    assertEquals(1, session.tasks.size)
     val task = session.tasks.first()
     val decision = postHttpBody<AgentProposalDecision>("/v2/assigner/task:propose") {
       AgentProposal(
