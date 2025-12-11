@@ -20,7 +20,7 @@ class Status : BaseCommand("status", "Get federated compute task status") {
       log.error("Task failed: {}", status.error)
     } else if (status.result != null) {
       val storage = createArtifactStorage(status.result!!.storage)
-      val resultUri = storage.readAccess(status.result!!.targetCheckpoint)
+      val resultUri = storage.readAccess(status.result!!.targetState)
       log.info("Task completed successfully: {}", resultUri.target)
     } else {
       log.info("Task is running")

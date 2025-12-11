@@ -5,6 +5,7 @@ import org.gradle.jvm.tasks.Jar
 
 plugins {
   kotlin("jvm")
+  id("org.jetbrains.kotlin.plugin.noarg")
 }
 
 group = "org.jetbrains.ifed"
@@ -43,6 +44,10 @@ if (subGroup.isNotEmpty()) {
 tasks.withType<Jar>().configureEach {
   val subPath = path.substring(1).replace(":", "-")
   archiveBaseName.set(subPath.ifEmpty { rootProject.name })
+}
+
+noArg {
+  annotation("org.jetbrains.ifed.common.std.NoArg")
 }
 
 tasks.withType<Test>().configureEach {

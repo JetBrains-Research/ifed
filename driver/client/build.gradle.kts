@@ -3,7 +3,7 @@ plugins {
 }
 
 dependencies {
-  api(project(":driver:api"))
+  api(project(":driver:api:http"))
   implementation(libs.kotlinxCoroutines)
   implementation(libs.bundles.jackson)
   implementation(libs.bundles.ktorClient)

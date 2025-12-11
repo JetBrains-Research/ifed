@@ -13,8 +13,11 @@ class Prepare : Subcommand("prepare", "Fetch agent") {
   val manager = AgentHiveControl()
 
   override fun execute() {
-    runBlocking {
-      manager.downloadBinary(version, Paths.get(target))
+    val v2Support = System.getenv("V2_SUPPORT")?.toBoolean() ?: false
+    if (!v2Support) {
+      runBlocking {
+        manager.downloadBinary(version, Paths.get(target))
+      }
     }
   }
 }

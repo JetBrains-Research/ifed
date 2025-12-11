@@ -1,14 +1,14 @@
 package org.jetbrains.ifed.tool
 
+import io.ktor.client.plugins.*
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import io.ktor.client.plugins.*
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
-import org.jetbrains.ifed.driver.api.isFinished
+import org.jetbrains.ifed.driver.api.http.isFinished
 import org.jetbrains.ifed.driver.client.DriverClient
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -72,11 +72,11 @@ class Wait : BaseCommand("wait", "Wait for federated compute task result") {
 
       log.info("TASK: {}", status)
       val storage = createArtifactStorage(status.result!!.storage)
-      val resultUri = storage.readAccess(status.result!!.targetCheckpoint)
+      val resultUri = storage.readAccess(status.result!!.targetState)
       log.info("Task completed successfully: {}", resultUri.target)
       val statusResult = status.result
       if (resultPath != null && statusResult != null) {
-        val content = storage.read(statusResult.targetCheckpoint)
+        val content = storage.read(statusResult.targetState)
         withContext(Dispatchers.IO) {
           File(resultPath).writeBytes(content.toByteArray())
         }

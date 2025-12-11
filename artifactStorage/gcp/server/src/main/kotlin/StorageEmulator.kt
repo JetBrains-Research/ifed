@@ -32,7 +32,7 @@ class StorageEmulator(val projectId: String, val bucketName: String, rootDir: Pa
     withStartupTimeout(Duration.ofMinutes(3))
     withLogConsumer {
       val line = it.utf8String.trimEnd()
-      log.info("[DOCKER] $line")
+      log.debug("[DOCKER] $line")
     }
   }
 

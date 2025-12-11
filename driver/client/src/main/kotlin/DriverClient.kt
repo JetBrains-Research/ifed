@@ -10,8 +10,8 @@ import io.ktor.client.request.*
 import io.ktor.http.*
 import io.ktor.serialization.jackson.*
 import org.jetbrains.ifed.common.serialize.durationModule
-import org.jetbrains.ifed.driver.api.FederatedTask
-import org.jetbrains.ifed.driver.api.FederatedTaskStatus
+import org.jetbrains.ifed.driver.api.http.FederatedTask
+import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
 
 class DriverClient(private val endpoint: String) {
   private val client = HttpClient(CIO) {
@@ -19,7 +19,7 @@ class DriverClient(private val endpoint: String) {
       jackson {
         registerKotlinModule()
         registerModule(durationModule)
-        configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
+        configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
       }
     }
   }

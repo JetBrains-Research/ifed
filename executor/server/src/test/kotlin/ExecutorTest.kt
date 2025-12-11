@@ -18,7 +18,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.executor.api.*
-import org.jetbrains.ifed.executor.core.ExecutionEngineContext
+import org.jetbrains.ifed.executor.core.ServerEngineContext
 import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -72,7 +72,7 @@ class ExecutorTest {
 
   @Test
   fun testHealthCheck() = runTest {
-    val ctx = ExecutorContext(temporal.endpoint, ExecutionEngineContext(tmpDir))
+    val ctx = ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir))
     ExecutorService(ctx).use { server ->
       server.start()
       val port = server.port()
@@ -94,9 +94,11 @@ class ExecutorTest {
       WorkflowOptions.newBuilder().setTaskQueue("workflow-queue").build()
     )
 
-    val args = AggregationArgs().copy(
+    val args = AggregationArgs(
+      taskId = "",
+      iterationNumber = 0,
       plan = ArtifactReference.inplaceText("""{"agg": "sum"}"""),
-      sourceCheckpoints = ArtifactGroupReference(
+      agentStates = ArtifactGroupReference(
         dir = "/sources",
         refs = listOf(
           ArtifactReference.inplaceText("1"),
@@ -104,16 +106,16 @@ class ExecutorTest {
           ArtifactReference.inplaceText("3"),
         )
       ),
-      targetCheckpoint = "/target",
+      aggrState = "/target",
       engine = ComputationEngine(type = ExecutionEngineType.JSON),
       storage = ArtifactStorageSpec.InPath
     )
 
     workers.start()
-    ExecutorService(ExecutorContext(temporal.endpoint, ExecutionEngineContext(tmpDir))).use { server ->
+    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir))).use { server ->
       server.start()
       val result = workflow.aggregate(args)
-      assertEquals("6", result.checkpoint.path)
+      assertEquals("6", result.aggrState.path)
     }
 
     workers.shutdownNow()
@@ -135,17 +137,17 @@ class ExecutorTest {
       storage = ArtifactStorageSpec.InPath,
       engine = ComputationEngine(type = ExecutionEngineType.JSON),
       plan = ArtifactReference.inplaceText("""{"prepare": "square"}"""),
-      serverCheckpoint = ArtifactReference.inplaceText("3"),
-      interCheckpoint = "",
-      agentCheckpoint = "",
+      serverState = ArtifactReference.inplaceText("3"),
+      interState = "",
+      agentState = "",
     )
 
     workers.start()
-    ExecutorService(ExecutorContext(temporal.endpoint, ExecutionEngineContext(tmpDir))).use { server ->
+    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir))).use { server ->
       server.start()
       val result = workflow.prepare(args)
-      assertEquals(result.agentCheckpoint.path, "9")
-      assertEquals(result.interCheckpoint.path, "9")
+      assertEquals(result.agentState.path, "9")
+      assertEquals(result.interState.path, "9")
     }
 
     workers.shutdownNow()
@@ -167,16 +169,16 @@ class ExecutorTest {
       storage = ArtifactStorageSpec.InPath,
       engine = ComputationEngine(type = ExecutionEngineType.JSON),
       plan = ArtifactReference.inplaceText("""{"finalize": "sum"}"""),
-      interCheckpoint = ArtifactReference.inplaceText("9"),
-      aggregatedCheckpoint = ArtifactReference.inplaceText("7"),
-      serverCheckpoint = "",
+      interState = ArtifactReference.inplaceText("9"),
+      aggrState = ArtifactReference.inplaceText("7"),
+      serverState = "",
     )
 
     workers.start()
-    ExecutorService(ExecutorContext(temporal.endpoint, ExecutionEngineContext(tmpDir))).use { server ->
+    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir))).use { server ->
       server.start()
       val result = workflow.finalize(args)
-      assertEquals(result.checkpoint.path, "16")
+      assertEquals(result.serverState.path, "16")
     }
 
     workers.shutdownNow()

@@ -1,5 +1,8 @@
-// Use our custom Google Protobuf converter instead of kotlinx protobuf
+import com.fasterxml.jackson.databind.DeserializationFeature
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.google.longrunning.Operation
+import io.grpc.netty.shaded.io.netty.handler.codec.compression.StandardCompressionOptions.deflate
+import io.grpc.netty.shaded.io.netty.handler.codec.compression.StandardCompressionOptions.gzip
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.engine.cio.*
@@ -7,6 +10,8 @@ import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import io.ktor.http.HttpHeaders.ContentEncoding
+import io.ktor.serialization.jackson.*
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowOptions
 import io.temporal.client.WorkflowStub
@@ -16,28 +21,41 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.decodeToString
 import kotlinx.io.bytestring.encodeToByteString
 import kotlinx.serialization.ExperimentalSerializationApi
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.gcp.server.StorageEmulator
+import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.assigner.api.proto.*
-import org.jetbrains.ifed.assigner.core.FederatedProtocolContext
+import org.jetbrains.ifed.assigner.core.AssignerCoreV1Context
+import org.jetbrains.ifed.assigner.core.AssignerCoreV2Context
 import org.jetbrains.ifed.assigner.service.AssignerContext
 import org.jetbrains.ifed.assigner.service.AssignerService
 import org.jetbrains.ifed.common.serialize.ProtobufConverter
-import org.jetbrains.ifed.driver.api.*
+import org.jetbrains.ifed.common.serialize.durationModule
+import org.jetbrains.ifed.driver.api.http.Computation
+import org.jetbrains.ifed.driver.api.http.ComputationPolicy
+import org.jetbrains.ifed.driver.api.http.FederatedIteration
+import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
+import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
+import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
-import org.jetbrains.ifed.executor.core.ExecutionEngineContext
+import org.jetbrains.ifed.executor.core.ServerEngineContext
+import org.jetbrains.ifed.population.Population
+import org.jetbrains.ifed.population.Version
+import org.jetbrains.ifed.population.VersionRange
 import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertDoesNotThrow
+import org.junit.jupiter.api.assertNotNull
 import org.junit.jupiter.api.io.TempDir
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -70,20 +88,30 @@ class AssignerTest {
     storage = gcs.storage()
     val ctx = AssignerContext(
       temporalEndpoint = temporal.endpoint,
-      protocol = FederatedProtocolContext()
+      protocolV1 = AssignerCoreV1Context(),
+      protocolV2 = AssignerCoreV2Context(Duration.ofSeconds(1), 100),
     )
     server = AssignerService(ctx)
     server.start()
     client = HttpClient(CIO) {
       install(ContentNegotiation) {
         register(ContentType.Application.ProtoBuf, ProtobufConverter())
+        jackson {
+          registerKotlinModule()
+          registerModule(durationModule)
+          configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
+        }
+      }
+      install(ContentEncoding) {
+        gzip()
+        deflate()
       }
     }
 
     workers = WorkerFactory.newInstance(temporal.client)
     val worker = workers.newWorker(EXECUTION_TASK_QUEUE)
     worker.registerWorkflowImplementationTypes(FederatedIterationWorkflowImpl::class.java)
-    worker.registerActivitiesImplementations(ExecutionActivityImpl(ExecutionEngineContext(tempDir)))
+    worker.registerActivitiesImplementations(ExecutionActivityImpl(ServerEngineContext(tempDir)))
     workers.start()
   }
 
@@ -95,15 +123,6 @@ class AssignerTest {
     server.close()
   }
 
-  suspend fun post(endpoint: String, body: () -> Any): HttpResponse {
-    val url = "http://localhost:${server.port()}$endpoint"
-    return client.post(url) {
-      contentType(ContentType.Application.ProtoBuf)
-      header(HttpHeaders.Accept, ContentType.Application.ProtoBuf.toString())
-      setBody(body())
-    }
-  }
-
   @Test
   fun testHealthCheck() = runTest {
     val port = server.port()
@@ -113,19 +132,23 @@ class AssignerTest {
   }
 
   @Test
-  fun testCreateTask() = runTest {
-    launchIterationWorkflow("test-task", "test/prefix", "1.0.0")
-    val response = post("/v1/eligibilityevaltasks/%2Ftest%2Fprefix:request") {
-      eligibilityEvalTaskRequest {
-        populationName = "test/prefix"
-        clientVersion = clientVersion {
-          versionCode = "1.0.0"
-        }
-      }
-    }
+  fun testProtocolV1() = runTest {
+    val iteration = runIteration(
+      task = "test-task",
+      population = "test/pop",
+      version = "1.0.0",
+      init = "37",
+      agg = "sum",
+      prepare = "square",
+      finalize = "sum"
+    )
 
-    assertEquals(HttpStatusCode.OK, response.status)
-    response.body<EligibilityEvalTaskResponse>().apply {
+    val eligibility = postProtoBody<EligibilityEvalTaskResponse>("/v1/eligibilityevaltasks/%2Ftest%2Fpop:request") {
+      eligibilityEvalTaskRequest {
+        populationName = "test/pop"
+        clientVersion = clientVersion { versionCode = "1.0.0" }
+      }
+    }.apply {
       assertTrue(hasEligibilityEvalTask())
 
       val spec = PopulationEligibilitySpec.parseFrom(
@@ -136,143 +159,90 @@ class AssignerTest {
       assertEquals(1, spec.taskInfoCount)
       assertEquals("test-task", spec.getTaskInfo(0).taskName)
     }
-  }
 
-  @Test
-  fun testStartAssignmentIsNotSupported() = runTest {
-    val response = post("/v1/populations/my-pop/taskassignments/ses-id:start") {
-      startTaskAssignmentRequest {}
-    }
-
-    assertEquals(HttpStatusCode.OK, response.status)
-    val operation = response.body<Operation>()
-    assertTrue(operation.name.startsWith("operations/"))
-    val staResp = assertDoesNotThrow {
-      operation.response.unpack(StartTaskAssignmentResponse::class.java)
-    }
-
-    assertTrue(staResp.rejectionInfo != null)
-  }
-
-  @Test
-  fun testPerformMultipleTaskAssignments() = runTest {
-    launchIterationWorkflow("test-task", "test/pop", "1.0.0")
-    val eligibility = post("/v1/eligibilityevaltasks/%2Ftest%2Fpop:request") {
-      eligibilityEvalTaskRequest {
-        populationName = "test/pop"
-        clientVersion = clientVersion { versionCode = "1.0.0" }
-      }
-    }
-
-    val session = eligibility.body<EligibilityEvalTaskResponse>().sessionId
-    val response = post("/v1/populations/%2Ftest%2Fpop/taskassignments/$session:performmultiple") {
+    val session = eligibility.sessionId
+    val performMultipleEndpoint = "/v1/populations/%2Ftest%2Fpop/taskassignments/$session:performmultiple"
+    val assignment = postProtoBody<PerformMultipleTaskAssignmentsResponse>(performMultipleEndpoint) {
       performMultipleTaskAssignmentsRequest {
         sessionId = session
         taskNames.addAll(listOf("test-task"))
       }
-    }
-
-    assertEquals(HttpStatusCode.OK, response.status)
-    response.body<PerformMultipleTaskAssignmentsResponse>().apply {
+    }.apply {
       assertEquals(1, taskAssignmentsList.size)
       assertEquals("test-task", taskAssignmentsList[0].taskName)
     }
-  }
 
-  @Test
-  fun testReportEligibilityResultsStubbed() = runTest {
-    val response = post("/v1/populations/pop/eligibilityevaltasks/123:reportresult") {
-      reportEligibilityEvalTaskResultRequest {}
-    }
-
-    assertEquals(HttpStatusCode.OK, response.status)
-  }
-
-  @Test
-  fun testReportTaskResults() = runTest {
-    val response = post("/v1/populations/pop/taskassignments/123:reportresult") {
-      reportTaskResultRequest {
-        populationName = "pop"
-        sessionId = "123"
+    val task = assignment.taskAssignmentsList[0]
+    val operation =
+      postProtoBody<Operation>("/v1/aggregations/${task.aggregationId}/clients/${task.authorizationToken}:startdataupload") {
+        startAggregationDataUploadRequest {
+          aggregationId = task.aggregationId
+          authorizationToken = task.authorizationToken
+        }
       }
-    }
 
-    assertEquals(HttpStatusCode.OK, response.status)
-    assertDoesNotThrow { response.body<ReportTaskResultResponse>() }
-  }
-
-  @Test
-  fun testStartDataUpload() = runTest {
-    launchIterationWorkflow("test-task", "test/pop", "1.0.0")
-    val eligibility = post("/v1/eligibilityevaltasks/%2Ftest%2Fpop:request") {
-      eligibilityEvalTaskRequest {
-        populationName = "test/pop"
-        clientVersion = clientVersion { versionCode = "1.0.0" }
-      }
-    }
-
-    val session = eligibility.body<EligibilityEvalTaskResponse>().sessionId
-    val assignment = post("/v1/populations/%2Ftest%2Fpop/taskassignments/$session:performmultiple") {
-      performMultipleTaskAssignmentsRequest {
-        sessionId = session
-        taskNames.addAll(listOf("test-task"))
-      }
-    }
-
-    val ta = assignment.body<PerformMultipleTaskAssignmentsResponse>().taskAssignmentsList[0]
-    val startAggr = post("/v1/aggregations/${ta.aggregationId}/clients/${ta.authorizationToken}:startdataupload") {
-      startAggregationDataUploadRequest {
-        aggregationId = ta.aggregationId
-        authorizationToken = ta.authorizationToken
-      }
-    }
-
-    assertEquals(HttpStatusCode.OK, startAggr.status)
-  }
-
-  @Test
-  fun testSubmit() = runTest {
-    val iterFut = launchIterationWorkflow("test-task", "test/pop", "1.0.0")
-    val eligibility = post("/v1/eligibilityevaltasks/%2Ftest%2Fpop:request") {
-      eligibilityEvalTaskRequest {
-        populationName = "test/pop"
-        clientVersion = clientVersion { versionCode = "1.0.0" }
-      }
-    }
-
-    val session = eligibility.body<EligibilityEvalTaskResponse>().sessionId
-    val assignment = post("/v1/populations/%2Ftest%2Fpop/taskassignments/$session:performmultiple") {
-      performMultipleTaskAssignmentsRequest {
-        sessionId = session
-        taskNames.addAll(listOf("test-task"))
-      }
-    }
-
-    val ta = assignment.body<PerformMultipleTaskAssignmentsResponse>().taskAssignmentsList[0]
-    post("/v1/aggregations/${ta.aggregationId}/clients/${ta.authorizationToken}:startdataupload") {
-      startAggregationDataUploadRequest {
-        aggregationId = ta.aggregationId
-        authorizationToken = ta.authorizationToken
-
-      }
-    }
-
-    storage.write("work/target/cp", "3".encodeToByteString())
-    val submit = post("/v1/aggregations/${ta.aggregationId}/clients/${ta.authorizationToken}:submit") {
+    val upload = StartAggregationDataUploadResponse.parseFrom(operation.response.value)
+    storage.write(upload.resource.resourceName, "3".encodeToByteString())
+    val submit = postProto("/v1/aggregations/${task.aggregationId}/clients/${task.authorizationToken}:submit") {
       submitAggregationResultRequest {
-        aggregationId = ta.aggregationId
-        clientToken = ta.authorizationToken
-        resourceName = "work/target/cp"
+        aggregationId = task.aggregationId
+        clientToken = task.authorizationToken
+        resourceName = ""
       }
     }
 
     assertEquals(HttpStatusCode.OK, submit.status)
-    val answer = storage.read(iterFut.get().targetCheckpoint).decodeToString()
+    val answer = storage.read(iteration.get().targetState).decodeToString()
     assertEquals((37 * 37 + 3).toString(), answer)
   }
 
+  @Test
+  fun testProtocolV2() = runTest {
+    val iteration = runIteration(
+      task = "test-task",
+      population = "test/pop",
+      version = "1.0.0",
+      init = "37",
+      agg = "sum",
+      prepare = "square",
+      finalize = "sum"
+    )
 
-  private suspend fun waitUntilAssignable(workflow: FederatedIterationWorkflow) {
+    val session = postHttpBody<AgentAssignment>("/v2/assigner/task:request") {
+      AgentTaskRequest(
+        population = "test/pop",
+        version = Version(1, 0, 0),
+      )
+    }
+
+    assertEquals(1, session.tasks.size)
+    val task = session.tasks.first()
+    val decision = postHttpBody<AgentProposalDecision>("/v2/assigner/task:propose") {
+      AgentProposal(
+        agentId = session.agentId,
+        iterationId = task.iterationId,
+        sizeMb = 100
+      )
+    }
+
+    assertNotNull(decision.upload)
+    val upload = decision.upload!!
+    val agentStorage = createArtifactStorage(upload.storage)
+    val ref = agentStorage.write(upload.checkpoint, "3".encodeToByteString())
+    val response = postHttp("/v2/assigner/task:submit") {
+      AgentSubmission(
+        agentId = session.agentId,
+        iterationId = task.iterationId,
+        checksum = ref.checksum
+      )
+    }
+
+    assertEquals(HttpStatusCode.OK, response.status)
+    val answer = storage.read(iteration.get().targetState).decodeToString()
+    assertEquals((37 * 37 + 3).toString(), answer)
+  }
+
+  suspend fun waitUntilAssignable(workflow: FederatedIterationWorkflow) {
     val stub = WorkflowStub.fromTyped(workflow)
     while (true) {
       val description = stub.describe()
@@ -284,10 +254,14 @@ class AssignerTest {
     }
   }
 
-  private suspend fun launchIterationWorkflow(
+  suspend fun runIteration(
     task: String,
-    popName: String,
-    version: String
+    population: String,
+    version: String,
+    init: String,
+    agg: String,
+    prepare: String,
+    finalize: String,
   ): CompletableFuture<FederatedIterationResult> {
     val iterationWorkflow = temporal.client.newWorkflowStub(
       FederatedIterationWorkflow::class.java,
@@ -297,36 +271,38 @@ class AssignerTest {
     val planRef = storage.write(
       "plan.pb", """
       {
-        "agg": "sum",
-        "prepare": "square",
-        "finalize": "sum"
+        "agg": "$agg",
+        "prepare": "$prepare",
+        "finalize": "$finalize"
       }
     """.trimIndent().encodeToByteString()
     )
-    val sourceCp = storage.write("source/cp", "37".encodeToByteString())
+    val sourceCp = storage.write("source/cp", init.encodeToByteString())
     val fut = WorkflowClient.execute<FederatedIterationResult> {
       iterationWorkflow.execute(
-        FederatedIteration().copy(
+        FederatedIteration(
           taskId = task,
+          iterationNumber = 0,
           population = Population(
-            name = popName,
+            name = population,
             cardinality = 1,
             version = VersionRange.of(version)
           ),
-          computation = Computation().copy(
-            serverPlan = planRef,
-            sourceCheckpoint = sourceCp,
-            targetCheckpoint = "target/cp",
+          computation = Computation(
+            engine = ComputationEngine(type = ExecutionEngineType.JSON),
             workDir = "work",
-            heartbeatTimeout = Duration.ofSeconds(10),
-            engine = ComputationEngine(
-              type = ExecutionEngineType.JSON,
-            )
+            serverPlan = planRef,
+            agentPlan = ArtifactReference("", ""),
+            sourceState = sourceCp,
+            targetState = "target/cp",
+            policy = ComputationPolicy(null, null),
+            datasetMap = emptyMap()
           ),
-          storage = ArtifactStorageSpec.Gcs().copy(
+          storage = ArtifactStorageSpec.Gcs(
             projectId = gcs.projectId,
             endpoint = gcs.endpoint,
             bucketName = gcs.bucketName,
+            prefix = "",
           ),
         )
       )
@@ -334,5 +310,33 @@ class AssignerTest {
 
     waitUntilAssignable(iterationWorkflow)
     return fut
+  }
+
+  suspend fun postProto(endpoint: String, body: () -> Any): HttpResponse {
+    val url = "http://localhost:${server.port()}$endpoint"
+    return client.post(url) {
+      contentType(ContentType.Application.ProtoBuf)
+      header(HttpHeaders.Accept, ContentType.Application.ProtoBuf.toString())
+      setBody(body())
+    }
+  }
+
+  suspend inline fun <reified T> postProtoBody(endpoint: String, noinline body: () -> Any): T {
+    val response = postProto(endpoint, body)
+    return response.body()
+  }
+
+  suspend fun postHttp(endpoint: String, body: () -> Any): HttpResponse {
+    val url = "http://localhost:${server.port()}$endpoint"
+    return client.post(url) {
+      contentType(ContentType.Application.Json)
+      header(HttpHeaders.Accept, ContentType.Application.Json.toString())
+      setBody(body())
+    }
+  }
+
+  suspend inline fun <reified T> postHttpBody(endpoint: String, noinline body: () -> Any): T {
+    val response = postHttp(endpoint, body)
+    return response.body()
   }
 }

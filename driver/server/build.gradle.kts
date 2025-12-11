@@ -12,7 +12,7 @@ dependencies {
   implementation(libs.temporal)
   implementation(project(":common:worker"))
   implementation(project(":common:std"))
-  implementation(project(":driver:api"))
+  implementation(project(":driver:api:temporal"))
   implementation(project(":driver:core"))
 
   testImplementation(platform(libs.junitBom))
@@ -22,6 +22,7 @@ dependencies {
   testImplementation(libs.bundles.testcontainers)
   testImplementation(libs.bundles.ktorClient)
   testImplementation(project(":temporal:server"))
+  testImplementation(project(":tool"))
   testImplementation(project(":assigner:server"))
   testImplementation(project(":driver:server"))
   testImplementation(project(":driver:client"))
@@ -49,5 +50,15 @@ tasks.shadowJar {
 
 tasks.test {
   systemProperty("projectDir", rootProject.projectDir.absolutePath)
+  systemProperty("java.util.logging.config.file", "${projectDir}/src/test/resources/logging.properties")
   useJUnitPlatform()
+  jvmArgs(
+    "--add-opens", "java.base/java.lang=ALL-UNNAMED",
+    "--add-opens", "java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens", "java.base/java.io=ALL-UNNAMED",
+    "--add-opens", "java.base/java.nio=ALL-UNNAMED",
+    "--add-opens", "java.base/sun.nio.ch=ALL-UNNAMED",
+    "--add-opens", "java.base/java.util=ALL-UNNAMED",
+    "--add-exports", "java.base/jdk.internal.ref=ALL-UNNAMED"
+  )
 }

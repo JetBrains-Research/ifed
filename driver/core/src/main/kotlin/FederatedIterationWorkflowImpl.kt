@@ -1,21 +1,30 @@
 package org.jetbrains.ifed.driver.core
 
-import io.temporal.activity.ActivityOptions
 import io.temporal.common.SearchAttributeUpdate
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
-import org.jetbrains.ifed.driver.api.*
+import org.jetbrains.ifed.assigner.api.http.AgentProposal
+import org.jetbrains.ifed.assigner.api.http.AgentProposalUpload
+import org.jetbrains.ifed.assigner.api.http.AgentSubmission
+import org.jetbrains.ifed.assigner.api.http.AgentTask
+import org.jetbrains.ifed.driver.api.http.FederatedIteration
+import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
+import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
+import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
 import org.jetbrains.ifed.executor.api.*
-import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import java.time.Duration
 
 class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   companion object {
     private val log = Workflow.getLogger(FederatedIterationWorkflowImpl::class.java)
+    const val AVG_UPLOAD_SPEED_MPS = 3
+    const val BASE_TIMEOUT_SECS: Long = 10
   }
 
+  private val proposalQueue = Workflow.newWorkflowQueue<AgentProposal>(Int.MAX_VALUE)
   private val submissionQueue = Workflow.newWorkflowQueue<AgentSubmission>(Int.MAX_VALUE)
+
   private lateinit var iteration: FederatedIteration
   private lateinit var agentPlan: ArtifactReference
   private lateinit var prepared: PreparationResult
@@ -25,28 +34,24 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     log.debug("Executing federated iteration workflow: {}", iteration)
     this.iteration = iteration
     iterationId = Workflow.getInfo().workflowId
-    agentPlan = getAgentPlan()
+    agentPlan = extractAgentPlan()
     prepared = prepare()
-    setReadyForAgentSubmissions(true)
     val submissions = mutableMapOf<String, AgentSubmission>()
     while (submissions.size < iteration.population.cardinality) {
-      val submissionLimit = iteration.population.cardinality - submissions.size
-      submissions += collectSubmissions(submissionLimit)
-      log.debug("Submissions collected in total: ${submissions.size}")
-      // todo: impl continue-as-new in order to support big populations
-      // todo: make a state with signal queues, save/restore state
+      val proposalLimit = iteration.population.cardinality - submissions.size
+      val proposals = collectProposals(proposalLimit)
+      submissions += collectSubmissions(proposals)
+      log.info("Submissions collected: current=${submissions.size}, target=${iteration.population.cardinality}, iteration=$iterationId")
     }
 
-    log.debug("All submissions collected, starting aggregation")
-    setReadyForAgentSubmissions(false)
     val aggregated = aggregate(submissions)
-    log.debug("Aggregation finished, result: ${iteration.computation.targetCheckpoint}")
+    log.debug("Aggregation finished, result: ${iteration.computation.targetState}")
     return FederatedIterationResult(
-      targetCheckpoint = finalize(aggregated.checkpoint, prepared.interCheckpoint)
+      targetState = finalize(aggregated.aggrState, prepared.interState)
     )
   }
 
-  private fun setReadyForAgentSubmissions(allow: Boolean) {
+  private fun setReadyForProposals(allow: Boolean) {
     if (allow) {
       setPopulationIndex(iteration.population.name)
       setAssignableIndex(true)
@@ -55,12 +60,12 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     }
   }
 
-  private fun getAgentPlan(): ArtifactReference {
+  private fun extractAgentPlan(): ArtifactReference {
     if (!iteration.computation.agentPlan.checksum.isEmpty()) return iteration.computation.agentPlan
 
     // @note: need to patch clientPlan because Google made it dependent on iterationNumber
-    val executor = getExecutor(iteration.computation.heartbeatTimeout)
-    val result = executor.extractAgentPlan(
+    log.info("Agent plan extraction: iteration=$iterationId")
+    val result = executor().extractAgentPlan(
       AgentPlanArgs(
         taskId = iteration.taskId,
         iterationNumber = iteration.iterationNumber,
@@ -75,35 +80,47 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     return result.plan
   }
 
-  override fun submitAgent(submission: AgentSubmission) {
+  override fun propose(proposal: AgentProposal) {
+    proposalQueue.put(proposal)
+  }
+
+  override fun submit(submission: AgentSubmission) {
     submissionQueue.put(submission)
   }
 
   override fun agentTask(agentId: String) = AgentTask(
-    agentId = agentId,
+    agentIdDeprecated = agentId,
     taskId = iteration.taskId,
     population = iteration.population,
     iterationId = iterationId,
     iterationNumber = iteration.iterationNumber,
     engine = iteration.computation.engine,
     plan = agentPlan,
-    sourceCheckpoint = prepared.agentCheckpoint,
-    targetCheckpoint = "${iteration.computation.workDir}/$agentId/checkpoint",
+    sourceCheckpoint = prepared.agentState,
+    targetCheckpointDeprecated = makeTargetPath(agentId),
     storage = iteration.storage,
     policy = iteration.computation.policy,
+    datasets = iteration.computation.datasetMap,
   )
 
+  override fun getApproval(agentId: String) = AgentProposalUpload(
+    checkpoint = makeTargetPath(agentId),
+    storage = iteration.storage
+  )
+
+  private fun makeTargetPath(agentId: String) = "${iteration.computation.workDir}/$agentId/checkpoint".removePrefix("/")
+
   private fun prepare(): PreparationResult {
-    val executor = getExecutor(iteration.computation.heartbeatTimeout)
-    return executor.prepare(
+    log.info("Prepare phase: task=${iteration.taskId}, iteration=$iterationId")
+    return executor().prepare(
       PreparationArgs(
         taskId = iteration.taskId,
         storage = iteration.storage,
         engine = iteration.computation.engine,
         plan = iteration.computation.serverPlan,
-        serverCheckpoint = iteration.computation.sourceCheckpoint,
-        interCheckpoint = "${iteration.computation.workDir}/inter.ckpt",
-        agentCheckpoint = "${iteration.computation.workDir}/agent.ckpt",
+        serverState = iteration.computation.sourceState,
+        interState = "${iteration.computation.workDir}/inter.ckpt",
+        agentState = "${iteration.computation.workDir}/agent.ckpt",
       )
     )
   }
@@ -112,48 +129,74 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     aggregatedCheckpoint: ArtifactReference,
     interCheckpoint: ArtifactReference
   ): ArtifactReference {
-    val executor = getExecutor(iteration.computation.heartbeatTimeout)
-    val result = executor.finalize(
+    log.info("Finalize phase: task=${iteration.taskId}, iteration=$iterationId")
+    val result = executor().finalize(
       FinalizationArgs(
         taskId = iteration.taskId,
         storage = iteration.storage,
         engine = iteration.computation.engine,
         plan = iteration.computation.serverPlan,
-        aggregatedCheckpoint = aggregatedCheckpoint,
-        interCheckpoint = interCheckpoint,
-        serverCheckpoint = iteration.computation.targetCheckpoint,
+        aggrState = aggregatedCheckpoint,
+        interState = interCheckpoint,
+        serverState = iteration.computation.targetState,
       )
     )
 
-    return result.checkpoint
+    return result.serverState
   }
 
   private fun aggregate(submissions: Map<String, AgentSubmission>): AggregationResult {
-    val executor = getExecutor(iteration.computation.heartbeatTimeout)
-    log.debug("Starting aggregation of ${submissions.size} submissions for iteration $iterationId")
+    log.info("Aggregation phase: submissions=${submissions.size}, task=${iteration.taskId}, iteration=$iterationId")
     val storage = createArtifactStorage(iteration.storage)
-    return executor.aggregate(
+    return executor().aggregate(
       AggregationArgs(
         taskId = iteration.taskId,
         iterationNumber = iteration.iterationNumber,
         plan = iteration.computation.serverPlan,
-        sourceCheckpoints = storage.group(
+        agentStates = storage.group(
           prefix = iteration.computation.workDir,
-          refs = submissions.map { it.value.checkpoint }
+          refs = submissions.map {
+            ArtifactReference(
+              path = makeTargetPath(it.value.agentId),
+              checksum = it.value.checksum
+            )
+          }
         ),
-        targetCheckpoint = iteration.computation.targetCheckpoint,
+        aggrState = iteration.computation.targetState,
         engine = iteration.computation.engine,
         storage = iteration.storage,
       )
     )
   }
 
-  private fun collectSubmissions(limit: Int): Map<String, AgentSubmission> {
+  private fun collectProposals(limit: Int): Map<String, AgentProposal> {
+    val proposals = mutableMapOf<String, AgentProposal>()
+    setReadyForProposals(true)
+    log.info("Proposal collection start: target=$limit, task=${iteration.taskId}, iteration=$iterationId")
+    while (proposals.size < limit) {
+      val proposal = proposalQueue.cancellableTake()
+      proposals[proposal.agentId] = proposal
+    }
+
+    log.info("Proposal collection finish: task=${iteration.taskId}, iteration=$iterationId")
+    setReadyForProposals(false)
+    return proposals
+  }
+
+  private fun collectSubmissions(proposals: Map<String, AgentProposal>): Map<String, AgentSubmission> {
+    val maxSizeMb = proposals.map { it.value.sizeMb }.maxOrNull() ?: 0
+    val proposeToSubmitTimeout = Duration.ofSeconds(BASE_TIMEOUT_SECS + 3 * maxSizeMb / AVG_UPLOAD_SPEED_MPS)
+    log.debug("Collecting submissions for {} agents with timeout {}", proposals.size, proposeToSubmitTimeout)
     val submissions = mutableMapOf<String, AgentSubmission>()
-    while (submissions.size < limit) {
-      val submission = submissionQueue.take()
+    while (submissions.size < proposals.size) {
+      val submission = submissionQueue.cancellablePoll(proposeToSubmitTimeout) ?: break
+      if (submission.agentId !in proposals) {
+        log.debug("Submission for agent ${submission.agentId} ignored: not found")
+        continue
+      }
+
       submissions[submission.agentId] = submission
-      log.info("Agent submission collected: {}", submission)
+      log.debug("Agent submission collected: {}", submission)
     }
 
     return submissions
@@ -170,13 +213,4 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     Workflow.upsertTypedSearchAttributes(population)
     log.debug("Index by ${SearchAttrs.POPULATION.name} == '$value' ")
   }
-
-  private fun getExecutor(timeout: Duration) = Workflow.newActivityStub(
-    ExecutionActivity::class.java,
-    ActivityOptions.newBuilder()
-      .setHeartbeatTimeout(timeout)
-      .setStartToCloseTimeout(timeout.multipliedBy(100))
-      .setTaskQueue(EXECUTION_TASK_QUEUE)
-      .build()
-  )
 }

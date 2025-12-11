@@ -13,14 +13,14 @@ object PlatformDependencies {
     val os = OperatingSystem.current()
     val arch = System.getProperty("os.arch")
 
-    val libraryAlias = when {
-      os.isMacOsX && arch == "aarch64" -> "tffEngine-osx-aarch64"
-      os.isLinux && arch == "aarch64" -> "tffEngine-linux-aarch64"
-      os.isLinux && arch == "amd64" -> "tffEngine-linux-x86_64"
+    val libraryAliasSuffix = when {
+      os.isMacOsX && arch == "aarch64" -> "osx-aarch64"
+      os.isLinux && arch == "aarch64" -> "linux-aarch64"
+      os.isLinux && arch == "amd64" -> "linux-x86_64"
       else -> error("Unsupported platform: ${os.name}-$arch")
     }
-    
-    return libs.findLibrary(libraryAlias).get()
+
+    return libs.findLibrary("tffServerEngine-$libraryAliasSuffix").get()
   }
 
   private val Project.libs: VersionCatalog

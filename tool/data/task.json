@@ -28,15 +28,18 @@
       "path": "source/client_plan.pb",
       "checksum": ""
     },
-    "sourceCheckpoint": {
+    "sourceState": {
       "path": "source/init.ckpt",
       "checksum": ""
     },
-    "targetCheckpoint": "result.ckpt",
-    "heartbeatTimeout": "PT1M",
+    "targetState": "result.ckpt",
+    "datasetMap": {},
     "policy": {
       "dataAvailability": {
-        "datasetUri": "app://federatedCompute/selfTest",
+        "dataset": {
+          "name": "selfTest",
+          "app": "federatedCompute"
+        },
         "minCount": 1
       },
       "assignSeparation": {

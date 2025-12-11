@@ -1,0 +1,10 @@
+version: "251.23774.207"
+population: jetbrains/nightly/intellij_idea
+apps:
+  - name: federatedCompute
+    datasets:
+      - name: selfTest
+        data:
+          - count: 9
+          - count: 10
+          - count: 11
