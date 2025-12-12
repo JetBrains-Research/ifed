@@ -32,11 +32,15 @@ class New : Subcommand("new", "Create new federated task directory with template
     println("Created: ${taskKt.path}")
 
     // Create Task.main.kts (executable script for local testing)
-    val taskMainKts = File(taskDir, "Task.main.kts")
-    val taskMainKtsTemplate = loadTemplate("templates/Task.main.kts")
-    taskMainKts.writeText(taskMainKtsTemplate)
-    taskMainKts.setExecutable(true)
-    println("Created: ${taskMainKts.path}")
+    try {
+      val taskMainKts = File(taskDir, "Task.main.kts")
+      val taskMainKtsTemplate = loadTemplate("templates/Task.main.kts")
+      taskMainKts.writeText(taskMainKtsTemplate)
+      taskMainKts.setExecutable(true)
+      println("Created: ${taskMainKts.path}")
+    } catch (e: Exception) {
+      // Task.main.kts is optional
+    }
   }
 
   private fun loadTemplate(path: String): String {

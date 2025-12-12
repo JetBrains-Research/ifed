@@ -14,11 +14,6 @@ dependencies {
   implementation(project(":driver:client"))
   implementation(project(":common:serialize"))
   implementation(project(":artifactStorage:factory"))
-
-  //implementation(kotlin("scripting-jsr223"))
-  //implementation(kotlin("scripting-common"))
-  //implementation(kotlin("scripting-jvm"))
-  //implementation(kotlin("scripting-jvm-host"))
   implementation(kotlin("compiler-embeddable"))
 }
 
