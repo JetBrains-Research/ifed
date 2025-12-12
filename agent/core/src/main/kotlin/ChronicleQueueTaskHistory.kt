@@ -25,7 +25,9 @@ class ChronicleQueueTaskHistory(queuePath: Path) : TaskHistory {
 
   override suspend fun findIteration(taskId: String): Long? = withContext(Dispatchers.IO) {
     var lastIteration: Long? = null
-    tailer.get().toString()
+    val currentTailer = tailer.get()
+    currentTailer.toStart()
+
     fun update(wire: WireIn) {
       val eventTaskId = wire.read("taskId").text()
       val iterationNumber = wire.read("iterationNumber").int64()
@@ -34,7 +36,8 @@ class ChronicleQueueTaskHistory(queuePath: Path) : TaskHistory {
       }
     }
 
-    while (tailer.get().readDocument { update(it) }) { //
+    while (currentTailer.readDocument { update(it) }) {
+      // Continue reading
     }
 
     lastIteration
