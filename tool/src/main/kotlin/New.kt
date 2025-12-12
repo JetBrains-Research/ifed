@@ -19,19 +19,16 @@ class New : Subcommand("new", "Create new federated task directory with template
     taskDir.mkdirs()
     println("Created directory: $taskName")
 
-    // Create task.yaml
     val taskYaml = File(taskDir, "task.yaml")
     val taskYamlTemplate = loadTemplate("templates/task.yaml")
     taskYaml.writeText(taskYamlTemplate)
     println("Created: ${taskYaml.path}")
 
-    // Create Task.kt
     val taskKt = File(taskDir, "Task.kt")
     val taskKtTemplate = loadTemplate("templates/Task.kt")
     taskKt.writeText(taskKtTemplate)
     println("Created: ${taskKt.path}")
 
-    // Create Task.main.kts (executable script for local testing)
     try {
       val taskMainKts = File(taskDir, "Task.main.kts")
       val taskMainKtsTemplate = loadTemplate("templates/Task.main.kts")
@@ -39,7 +36,7 @@ class New : Subcommand("new", "Create new federated task directory with template
       taskMainKts.setExecutable(true)
       println("Created: ${taskMainKts.path}")
     } catch (e: Exception) {
-      // Task.main.kts is optional
+      println("Failed to create executable script: ${e.message}")
     }
   }
 

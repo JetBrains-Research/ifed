@@ -115,7 +115,6 @@ fun finalize(aggrState: AggrState, interState: InterState): ServerState {
 }
 
 fun test() {
-  println("Testing federated task locally...")
   val serverState = init().also { println("Init: $it") }
   val (agentState, interState) = prepare(serverState).also { println("Prepare: $it") }
   val agentState1 = federate(agentState, sequenceOf(DataRecord(5), DataRecord(3))).also { println("Federate 1: $it") }
