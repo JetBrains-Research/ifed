@@ -3,10 +3,17 @@ package org.jetbrains.ifed.agent.core
 import io.mockk.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.ifed.assigner.api.http.AgentAssignment
+import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.assigner.client.AssignerClient
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.dataset.api.DatasetReference
 import org.jetbrains.ifed.dataset.api.DatasetStorage
+import org.jetbrains.ifed.driver.api.http.*
+import org.jetbrains.ifed.engine.api.ComputationEngine
+import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.Version
+import org.jetbrains.ifed.population.VersionRange
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.time.Duration
@@ -33,21 +40,23 @@ class AgentRuntimeV2Test {
   }
 
   @Test
-  fun `start launches background job`() = runTest(timeout = 2000.milliseconds) {
+  fun `start launches background job`() = runTest(timeout = 5000.milliseconds) {
     val assigner = mockk<AssignerClient>()
-    var assignCallCount = 0
+    val assignCalled = kotlinx.coroutines.CompletableDeferred<Unit>()
+
     coEvery { assigner.assign(any()) } coAnswers {
-      assignCallCount++
+      assignCalled.complete(Unit)
+      kotlinx.coroutines.delay(1000)
       AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
     }
 
     val (runtime, _) = createRuntime(assigner = assigner)
     runtime.start()
-    delay(100)
 
+    assignCalled.await()
     runtime.stop()
 
-    assertTrue(assignCallCount >= 1, "Expected at least 1 assign call, got $assignCallCount")
+    coVerify(atLeast = 1) { assigner.assign(any()) }
   }
 
   @Test
@@ -134,6 +143,292 @@ class AgentRuntimeV2Test {
     coVerify(atLeast = 1) { supervisor.waitForHighLoad() }
   }
 
+  @Test
+  fun `full task execution pipeline with successful submission`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val history = mockk<TaskHistory>(relaxed = true)
+    val taskCompleted = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    val task = createTestTask(taskId = "task-1", iterationNumber = 1)
+    val resultPath = java.nio.file.Files.createTempFile("test-result", ".zip")
+    resultPath.toFile().writeText("test result")
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment(agentId = "agent-1", tasks = listOf(task), delay = Duration.ofMillis(10))
+      } else {
+        // After first task completes, return empty assignment to keep runtime alive until we stop it
+        kotlinx.coroutines.delay(1000)
+        AgentAssignment(agentId = "agent-1", tasks = emptyList(), delay = Duration.ofMillis(10))
+      }
+    }
+
+    coEvery { executor.execute(task) } returns resultPath
+
+    coEvery { assigner.propose(any()) } returns AgentProposalDecision(
+      agentId = "agent-1",
+      iterationId = task.iterationId,
+      upload = AgentProposalUpload(
+        checkpoint = "checkpoint-1",
+        storage = task.storage
+      )
+    )
+
+    coEvery { assigner.submit(any()) } coAnswers {
+      taskCompleted.complete(Unit)
+      true
+    }
+
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, history = history)
+    runtime.start()
+
+    taskCompleted.await()
+    runtime.stop()
+
+    coVerify { executor.execute(task) }
+    coVerify { assigner.propose(match { it.iterationId == task.iterationId }) }
+    coVerify { assigner.submit(match { it.iterationId == task.iterationId }) }
+    coVerify { history.append(match { it.taskId == "task-1" && it.iterationNumber == 1L }) }
+  }
+
+  @Test
+  fun `task execution with declined proposal does not submit`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val history = mockk<TaskHistory>(relaxed = true)
+    val proposalDeclined = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    val task = createTestTask(taskId = "task-2", iterationNumber = 2)
+    val resultPath = java.nio.file.Files.createTempFile("test-result", ".zip")
+    resultPath.toFile().writeText("test result")
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment(agentId = "agent-1", tasks = listOf(task), delay = Duration.ofMillis(10))
+      } else {
+        kotlinx.coroutines.delay(1000)
+        AgentAssignment(agentId = "agent-1", tasks = emptyList(), delay = Duration.ofMillis(10))
+      }
+    }
+
+    coEvery { executor.execute(task) } returns resultPath
+
+    coEvery { assigner.propose(any()) } coAnswers {
+      proposalDeclined.complete(Unit)
+      AgentProposalDecision(
+        agentId = "agent-1",
+        iterationId = task.iterationId,
+        upload = null
+      )
+    }
+
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, history = history)
+    runtime.start()
+
+    proposalDeclined.await()
+    runtime.stop()
+
+    coVerify { executor.execute(task) }
+    coVerify { assigner.propose(match { it.iterationId == task.iterationId }) }
+    coVerify(exactly = 0) { assigner.submit(any()) }
+    coVerify(exactly = 0) { history.append(any()) }
+  }
+
+  @Test
+  fun `dataAvailability policy filters tasks with insufficient data`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val datasets = mockk<DatasetStorage>()
+    val datasetReader = mockk<org.jetbrains.ifed.dataset.api.DatasetReader>(relaxed = true)
+    val assignCalled = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    val datasetRef = DatasetReference(app = "test-app", name = "dataset-1")
+    val task = createTestTask(
+      taskId = "task-3",
+      policy = ComputationPolicy(
+        dataAvailability = DataAvailabilityPolicy(
+          dataset = datasetRef,
+          minCount = 10
+        ),
+        assignSeparation = null
+      )
+    )
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        assignCalled.complete(Unit)
+        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+      } else {
+        kotlinx.coroutines.delay(1000)
+        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+      }
+    }
+
+    coEvery { datasetReader.count() } returns 5
+    every { datasets.openToRead(datasetRef) } returns datasetReader
+
+    val executor = mockk<TaskExecutor>()
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, datasets = datasets)
+    runtime.start()
+
+    assignCalled.await()
+    runtime.stop()
+
+    coVerify(exactly = 0) { executor.execute(any()) }
+  }
+
+  @Test
+  fun `dataAvailability policy allows tasks with sufficient data`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val datasets = mockk<DatasetStorage>()
+    val datasetReader = mockk<org.jetbrains.ifed.dataset.api.DatasetReader>(relaxed = true)
+    val executeCalled = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    val datasetRef = DatasetReference(app = "test-app", name = "dataset-1")
+    val task = createTestTask(
+      taskId = "task-4",
+      policy = ComputationPolicy(
+        dataAvailability = DataAvailabilityPolicy(
+          dataset = datasetRef,
+          minCount = 10
+        ),
+        assignSeparation = null
+      )
+    )
+
+    val resultPath = java.nio.file.Files.createTempFile("test-result", ".zip")
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+      } else {
+        kotlinx.coroutines.delay(1000)
+        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+      }
+    }
+
+    coEvery { datasetReader.count() } returns 15
+    every { datasets.openToRead(datasetRef) } returns datasetReader
+
+    coEvery { executor.execute(task) } coAnswers {
+      executeCalled.complete(Unit)
+      resultPath
+    }
+
+    coEvery { assigner.propose(any()) } returns AgentProposalDecision("agent-1", task.iterationId, null)
+
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, datasets = datasets)
+    runtime.start()
+
+    executeCalled.await()
+    runtime.stop()
+
+    coVerify { executor.execute(task) }
+  }
+
+  @Test
+  fun `assignSeparation policy filters tasks too close to previous iteration`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val history = mockk<TaskHistory>()
+    val assignCalled = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    val task = createTestTask(
+      taskId = "task-5",
+      iterationNumber = 10,
+      policy = ComputationPolicy(
+        dataAvailability = null,
+        assignSeparation = AssignSeparationPolicy(
+          iterationDelta = 5
+        )
+      )
+    )
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        assignCalled.complete(Unit)
+        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+      } else {
+        kotlinx.coroutines.delay(1000)
+        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+      }
+    }
+
+    coEvery { history.findIteration("task-5") } returns 8L
+    coEvery { history.append(any()) } returns Unit
+    every { history.close() } returns Unit
+
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, history = history)
+    runtime.start()
+
+    assignCalled.await()
+    runtime.stop()
+
+    coVerify(exactly = 0) { executor.execute(any()) }
+  }
+
+  @Test
+  fun `assignSeparation policy allows tasks far enough from previous iteration`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val history = mockk<TaskHistory>()
+    val executeCalled = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    val task = createTestTask(
+      taskId = "task-6",
+      iterationNumber = 20,
+      policy = ComputationPolicy(
+        dataAvailability = null,
+        assignSeparation = AssignSeparationPolicy(
+          iterationDelta = 5
+        )
+      )
+    )
+
+    val resultPath = java.nio.file.Files.createTempFile("test-result", ".zip")
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+      } else {
+        kotlinx.coroutines.delay(1000)
+        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+      }
+    }
+
+    coEvery { history.findIteration("task-6") } returns 10L
+    coEvery { history.append(any()) } returns Unit
+    every { history.close() } returns Unit
+
+    coEvery { executor.execute(task) } coAnswers {
+      executeCalled.complete(Unit)
+      resultPath
+    }
+
+    coEvery { assigner.propose(any()) } returns AgentProposalDecision("agent-1", task.iterationId, null)
+
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, history = history)
+    runtime.start()
+
+    executeCalled.await()
+    runtime.stop()
+
+    coVerify { executor.execute(task) }
+  }
+
   private fun createRuntime(
     assigner: AssignerClient = mockk(relaxed = true),
     executor: TaskExecutor = mockk(relaxed = true),
@@ -149,5 +444,33 @@ class AgentRuntimeV2Test {
     )
     val runtime = AgentRuntimeV2(ctx, assigner, executor, history, datasets, supervisor)
     return runtime to ctx
+  }
+
+  private fun createTestTask(
+    taskId: String,
+    iterationNumber: Long = 1L,
+    policy: ComputationPolicy = ComputationPolicy(
+      dataAvailability = null,
+      assignSeparation = null
+    )
+  ): AgentTask {
+    return AgentTask(
+      agentIdDeprecated = "agent-1",
+      taskId = taskId,
+      iterationId = "iteration-$taskId-$iterationNumber",
+      iterationNumber = iterationNumber,
+      population = Population(
+        name = "test-pop",
+        cardinality = 10,
+        version = VersionRange.of("1.0.0")
+      ),
+      engine = ComputationEngine(type = org.jetbrains.ifed.engine.api.ExecutionEngineType.KOTLIN),
+      policy = policy,
+      plan = ArtifactReference(path = "plan-ref", checksum = "checksum-plan"),
+      sourceCheckpoint = ArtifactReference(path = "source-ref", checksum = "checksum-source"),
+      targetCheckpointDeprecated = "target-checkpoint",
+      storage = ArtifactStorageSpec.InPath,
+      datasets = emptyMap()
+    )
   }
 }
