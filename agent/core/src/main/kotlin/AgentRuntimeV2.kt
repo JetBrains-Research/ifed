@@ -86,6 +86,7 @@ class AgentRuntimeV2(
 
   override fun close() {
     runBlocking { stop() }
+    history.close()
   }
 
   private suspend fun round() {

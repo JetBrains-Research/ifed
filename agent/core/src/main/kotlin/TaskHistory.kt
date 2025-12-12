@@ -5,7 +5,7 @@ data class TaskEvent(
   val iterationNumber: Long,
 )
 
-class TaskHistory {
-  suspend fun append(event: TaskEvent) {}
-  suspend fun findIteration(taskId: String): Long? = null
+interface TaskHistory : AutoCloseable {
+  suspend fun append(event: TaskEvent)
+  suspend fun findIteration(taskId: String): Long?
 }

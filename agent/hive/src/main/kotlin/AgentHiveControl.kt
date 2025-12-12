@@ -206,7 +206,7 @@ class AgentHiveControl {
 
     val assigner = AssignerClient(serverEndpoint)
     val executor = TaskExecutor(cacheDir.resolve("executor"), datasets)
-    val history = TaskHistory() // todo: implement
+    val history = ChronicleQueueTaskHistory(cacheDir.resolve("history"))
     val supervisor = SystemLoadDetectorNoOp() // todo: implement
     val ctx = AgentRuntimeV2Context(
       population = config.population,
