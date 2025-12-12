@@ -8,7 +8,7 @@ set -e
 # ============================================================================
 # CONFIGURATION - Update this URL to where you host ifed.tar.gz
 # ============================================================================
-DEFAULT_DOWNLOAD_URL="https://packages.jetbrains.team/files/p/fed/fedor/ifed/0.0.1/ifed.tar.gz"
+DEFAULT_DOWNLOAD_URL="https://jetbrains.team/p/fed/repositories/ifed/files/yuraaka/agent-rest/tool/install.sh"
 # Or use a direct URL like:
 # DEFAULT_DOWNLOAD_URL="http://192.168.1.100:8080/ifed.tar.gz"
 # DEFAULT_DOWNLOAD_URL="https://artifacts.company.com/ifed/ifed.tar.gz"
