@@ -1,0 +1,17 @@
+population: jetbrains/nightly/intellij_idea
+cardinality: 2
+version: "251.0.0..252.99999.0" # optional
+iterations: 2
+engine: TFF
+plan: /tmp/source/plan.pb # or dir, default -- current dir
+init: /tmp/source/init.ckpt # optional
+dataset:
+  - data1: federatedCompute/selfTest  # default by datasetName
+  - data2: federatedCompute/selfTest2
+  # ...
+dataAvailability:
+  dataset: federatedCompute/selfTest
+  minCount: 1
+assignSeparation:
+  iterationDelta: 0
+

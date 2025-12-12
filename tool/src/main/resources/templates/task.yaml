@@ -1,0 +1,15 @@
+population:           # required, population uri, example: jetbrains/nightly/intellij_idea
+dataset:              # required, agent dataset reference, mapped to 'data' arg, format: <app-name>/<dataset-name>
+# datasets:           # optional, custom dataset mapping, format: - <arg-name>: <app1-name>/<dataset1-name>, etc
+# engine: KOTLIN      # default: KOTLIN
+# plan:               # default: ./Task.kt, path to source/source directory/jar-file,
+# init:               # default: from plan
+# cardinality:        # default: 2
+# version:            # default: *, format: range: "251.0.0..252.99999.0", exact: "251.0.0"
+# iterations:         # default: 2
+# dataAvailability:   # default: none, how many data should be in agent
+#   dataset:          # required, dataset uri, format: <app-name>/<dataset-name>
+#   minCount:         # default: 1, min count of samples
+# assignSeparation:   # default: none, how frequent a single agent can participate in the task iterations
+#   iterationDelta:   # default: 0, minimum delta between iterations for single task
+

@@ -3,13 +3,18 @@ package org.jetbrains.ifed.agent.core
 import io.mockk.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.ifed.assigner.api.http.*
-import org.jetbrains.ifed.assigner.client.AssignerClient
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.assigner.api.http.AgentAssignment
+import org.jetbrains.ifed.assigner.api.http.AgentProposalDecision
+import org.jetbrains.ifed.assigner.api.http.AgentProposalUpload
+import org.jetbrains.ifed.assigner.api.http.AgentTask
+import org.jetbrains.ifed.assigner.client.AssignerClient
 import org.jetbrains.ifed.dataset.api.DatasetReference
 import org.jetbrains.ifed.dataset.api.DatasetStorage
-import org.jetbrains.ifed.driver.api.http.*
+import org.jetbrains.ifed.driver.api.http.AssignSeparationPolicy
+import org.jetbrains.ifed.driver.api.http.ComputationPolicy
+import org.jetbrains.ifed.driver.api.http.DataAvailabilityPolicy
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.Version
@@ -46,7 +51,7 @@ class AgentRuntimeV2Test {
 
     coEvery { assigner.assign(any()) } coAnswers {
       assignCalled.complete(Unit)
-      kotlinx.coroutines.delay(1000)
+      delay(1000)
       AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
     }
 
@@ -122,12 +127,12 @@ class AgentRuntimeV2Test {
 
     coEvery { assigner.assign(any()) } coAnswers {
       roundStarted = true
-      delay(500) // Long running round
+      delay(500) // Long-running round
       AgentAssignment("agent-1", emptyList(), Duration.ofMillis(100))
     }
 
     coEvery { supervisor.waitForHighLoad() } coAnswers {
-      delay(100) // Simulate high load after 100ms
+      delay(100) // Simulate a high load after 100ms
     }
     coEvery { supervisor.waitForLowLoad() } coAnswers {
       delay(50)
@@ -135,7 +140,7 @@ class AgentRuntimeV2Test {
 
     val (runtime, _) = createRuntime(assigner = assigner, supervisor = supervisor)
     runtime.start()
-    delay(200) // Give time for high load to trigger
+    delay(200) // Give time for a high load to trigger
 
     runtime.stop()
 
@@ -160,8 +165,8 @@ class AgentRuntimeV2Test {
       if (assignCallCount == 1) {
         AgentAssignment(agentId = "agent-1", tasks = listOf(task), delay = Duration.ofMillis(10))
       } else {
-        // After first task completes, return empty assignment to keep runtime alive until we stop it
-        kotlinx.coroutines.delay(1000)
+        // After the first task completes, return empty assignment to keep runtime alive until we stop it
+        delay(1000)
         AgentAssignment(agentId = "agent-1", tasks = emptyList(), delay = Duration.ofMillis(10))
       }
     }
@@ -211,7 +216,7 @@ class AgentRuntimeV2Test {
       if (assignCallCount == 1) {
         AgentAssignment(agentId = "agent-1", tasks = listOf(task), delay = Duration.ofMillis(10))
       } else {
-        kotlinx.coroutines.delay(1000)
+        delay(1000)
         AgentAssignment(agentId = "agent-1", tasks = emptyList(), delay = Duration.ofMillis(10))
       }
     }
@@ -265,7 +270,7 @@ class AgentRuntimeV2Test {
         assignCalled.complete(Unit)
         AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
       } else {
-        kotlinx.coroutines.delay(1000)
+        delay(1000)
         AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
       }
     }
@@ -311,7 +316,7 @@ class AgentRuntimeV2Test {
       if (assignCallCount == 1) {
         AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
       } else {
-        kotlinx.coroutines.delay(1000)
+        delay(1000)
         AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
       }
     }
@@ -360,7 +365,7 @@ class AgentRuntimeV2Test {
         assignCalled.complete(Unit)
         AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
       } else {
-        kotlinx.coroutines.delay(1000)
+        delay(1000)
         AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
       }
     }
@@ -379,55 +384,56 @@ class AgentRuntimeV2Test {
   }
 
   @Test
-  fun `assignSeparation policy allows tasks far enough from previous iteration`() = runTest(timeout = 5000.milliseconds) {
-    val assigner = mockk<AssignerClient>()
-    val executor = mockk<TaskExecutor>()
-    val history = mockk<TaskHistory>()
-    val executeCalled = kotlinx.coroutines.CompletableDeferred<Unit>()
+  fun `assignSeparation policy allows tasks far enough from previous iteration`() =
+    runTest(timeout = 5000.milliseconds) {
+      val assigner = mockk<AssignerClient>()
+      val executor = mockk<TaskExecutor>()
+      val history = mockk<TaskHistory>()
+      val executeCalled = kotlinx.coroutines.CompletableDeferred<Unit>()
 
-    val task = createTestTask(
-      taskId = "task-6",
-      iterationNumber = 20,
-      policy = ComputationPolicy(
-        dataAvailability = null,
-        assignSeparation = AssignSeparationPolicy(
-          iterationDelta = 5
+      val task = createTestTask(
+        taskId = "task-6",
+        iterationNumber = 20,
+        policy = ComputationPolicy(
+          dataAvailability = null,
+          assignSeparation = AssignSeparationPolicy(
+            iterationDelta = 5
+          )
         )
       )
-    )
 
-    val resultPath = java.nio.file.Files.createTempFile("test-result", ".zip")
+      val resultPath = java.nio.file.Files.createTempFile("test-result", ".zip")
 
-    var assignCallCount = 0
-    coEvery { assigner.assign(any()) } coAnswers {
-      assignCallCount++
-      if (assignCallCount == 1) {
-        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
-      } else {
-        kotlinx.coroutines.delay(1000)
-        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+      var assignCallCount = 0
+      coEvery { assigner.assign(any()) } coAnswers {
+        assignCallCount++
+        if (assignCallCount == 1) {
+          AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+        } else {
+          delay(1000)
+          AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+        }
       }
+
+      coEvery { history.findIteration("task-6") } returns 10L
+      coEvery { history.append(any()) } returns Unit
+      every { history.close() } returns Unit
+
+      coEvery { executor.execute(task) } coAnswers {
+        executeCalled.complete(Unit)
+        resultPath
+      }
+
+      coEvery { assigner.propose(any()) } returns AgentProposalDecision("agent-1", task.iterationId, null)
+
+      val (runtime, _) = createRuntime(assigner = assigner, executor = executor, history = history)
+      runtime.start()
+
+      executeCalled.await()
+      runtime.stop()
+
+      coVerify { executor.execute(task) }
     }
-
-    coEvery { history.findIteration("task-6") } returns 10L
-    coEvery { history.append(any()) } returns Unit
-    every { history.close() } returns Unit
-
-    coEvery { executor.execute(task) } coAnswers {
-      executeCalled.complete(Unit)
-      resultPath
-    }
-
-    coEvery { assigner.propose(any()) } returns AgentProposalDecision("agent-1", task.iterationId, null)
-
-    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, history = history)
-    runtime.start()
-
-    executeCalled.await()
-    runtime.stop()
-
-    coVerify { executor.execute(task) }
-  }
 
   private fun createRuntime(
     assigner: AssignerClient = mockk(relaxed = true),

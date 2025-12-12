@@ -193,3 +193,5 @@ For command-line:
 - Read checkpoint size filter from a task (not globally)
 - In the artifact storage interface replace ByteString with InputStream/OutputStream
 - Collect errors of execution from the agents and if they are the same from all (or majority) of agents -- fail the task
+- Implement Http storage and use it in agents: server generates signed urls and passes to agents Http storage with these urls (Gcs should be removed from agents)
+- Make population uris like file paths starting with /, allow every population by setting / in task
