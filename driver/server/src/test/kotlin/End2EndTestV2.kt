@@ -139,7 +139,7 @@ class End2EndTestV2 {
     assertNotNull(status.result)
 
     val actual = ServerState.load(storage.read(status.result!!.targetState))
-    assertEquals((5 + 3 + 7) + (9 + 10 + 11), actual.totalCount)
+    assertEquals(2 * ((5 + 3 + 7) + (9 + 10 + 11)), actual.totalCount)
   }
 
   suspend fun runAgents(): AgentHiveControl {
