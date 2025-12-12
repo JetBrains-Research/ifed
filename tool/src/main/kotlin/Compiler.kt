@@ -9,10 +9,10 @@ import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler
 import org.jetbrains.kotlin.config.Services
 import java.io.File
 
-fun compile(source: String, tempDir: File): ByteString {
-  val sourceFile = tempDir.resolve("Plan-${System.nanoTime()}.kt")
+fun compile(source: String, tempDir: File, sourceFileName: String = "Plan-${System.nanoTime()}.kt"): ByteString {
+  val sourceFile = tempDir.resolve(sourceFileName)
   sourceFile.writeText(source)
-  val outputJar = tempDir.resolve("plan-${System.nanoTime()}.jar")
+  val outputJar = tempDir.resolve("${sourceFileName.removeSuffix(".kt")}-${System.nanoTime()}.jar")
   val args = K2JVMCompilerArguments().apply {
     freeArgs = listOf(sourceFile.absolutePath)
     destination = outputJar.absolutePath

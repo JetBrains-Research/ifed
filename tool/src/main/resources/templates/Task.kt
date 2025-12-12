@@ -115,10 +115,14 @@ fun finalize(aggrState: AggrState, interState: InterState): ServerState {
 }
 
 fun test() {
-  val serverState = init().also { println("Init: $it") }
-  val (agentState, interState) = prepare(serverState).also { println("Prepare: $it") }
-  val agentState1 = federate(agentState, sequenceOf(DataRecord(5), DataRecord(3))).also { println("Federate 1: $it") }
-  val agentState2 = federate(agentState, sequenceOf(DataRecord(7), DataRecord(2))).also { println("Federate 2: $it") }
-  val aggrState = aggregate(sequenceOf(agentState1, agentState2)).also { println("Aggregate: $it") }
-  val finalState = finalize(aggrState, interState).also { println("Finalize: $it") }
+  val serverState = init().also { println("init() => $it") }
+  val (agentState, interState) = prepare(serverState).also { println("prepare() => $it") }
+  println("agent 1:")
+  val dataset1 = sequenceOf(DataRecord(5), DataRecord(3)).also { println("- dataset = ${it.toList()}") }
+  val agentState1 = federate(agentState, dataset1).also { println("- federate() => $it") }
+  println("agent 2:")
+  val dataset2 = sequenceOf(DataRecord(7), DataRecord(2)).also { println("- dataset = ${it.toList()}") }
+  val agentState2 = federate(agentState, dataset2).also { println("- federate() => $it") }
+  val aggrState = aggregate(sequenceOf(agentState1, agentState2)).also { println("aggregate() => $it") }
+  val finalState = finalize(aggrState, interState).also { println("finalize() => $it") }
 }
