@@ -11,7 +11,7 @@ die() { cry "$*"; exit 24; }
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(realpath "$SCRIPT_DIR/..")
-DIST_DIR="tool/build/dist/ifed"
+DIST_DIR="tool/build/dist"
 
 parse_version() {
   local version_file="$REPO_ROOT/VERSION"
@@ -40,17 +40,24 @@ publish_artifact() {
 publish_package() {
   echo "Uploading..."
   local remote_url=$1
-  publish_artifact "$remote_url/" "$DIST_DIR/ifed.jar"
-  publish_artifact "$remote_url/" "$REPO_ROOT/tool/install.sh"
+  local version=$2
+
+  # Generate install.sh with the correct version
+  local install_script="$DIST_DIR/install.sh"
+  sed "s|DEFAULT_DOWNLOAD_URL=\".*\"|DEFAULT_DOWNLOAD_URL=\"$remote_url/ifed.tar.gz\"|" \
+    "$REPO_ROOT/tool/install.sh" > "$install_script"
+
+  publish_artifact "$remote_url/" "$DIST_DIR/ifed.tar.gz"
+  publish_artifact "$remote_url/" "$install_script"
 }
 
 build_package() {
   echo "Building..."
   cd "$REPO_ROOT"; ./gradlew :tool:shadowJar --no-configuration-cache > /dev/null; cd - > /dev/null
-  rm -rf tool/build/dist
-  mkdir -p "$DIST_DIR"
-  cp tool/build/libs/tool-shadowJar-1.0.0-all.jar "$DIST_DIR/ifed.jar"
-  cat > "$DIST_DIR/ifed" << 'EOF'
+  rm -rf "$DIST_DIR"
+  mkdir -p "$DIST_DIR/ifed"
+  cp tool/build/libs/tool-shadowJar-1.0.0-all.jar "$DIST_DIR/ifed/ifed.jar"
+  cat > "$DIST_DIR/ifed/ifed" << 'EOF'
 #!/bin/bash
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 JAR="$SCRIPT_DIR/ifed.jar"
@@ -62,7 +69,7 @@ fi
 exec java -jar "$JAR" "$@"
 EOF
 
-  chmod +x "$DIST_DIR/ifed"
+  chmod +x "$DIST_DIR/ifed/ifed"
   echo "Packing..."
   cd "$DIST_DIR"; tar -czf ifed.tar.gz ifed/; cd - > /dev/null
 }
@@ -70,7 +77,7 @@ EOF
 version=$(parse_version)
 remote_url="https://packages.jetbrains.team/files/p/fed/fedor/ifed/$version"
 build_package
-publish_package "$remote_url"
+publish_package "$remote_url" "$version"
 
 echo ""
 echo "Installation:"
