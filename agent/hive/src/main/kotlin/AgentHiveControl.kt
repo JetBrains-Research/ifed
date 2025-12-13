@@ -7,6 +7,7 @@ import com.fasterxml.jackson.module.kotlin.readValue
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.coroutines.*
 import org.jetbrains.ifed.agent.core.*
+import org.jetbrains.ifed.assigner.api.http.AssignerApi
 import org.jetbrains.ifed.assigner.client.AssignerClient
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetReference
@@ -22,22 +23,6 @@ import java.time.Duration
 import kotlin.io.path.extension
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.nameWithoutExtension
-
-data class AgentConfig(
-  val version: String,
-  val population: String,
-  val apps: List<AgentAppConfig>
-)
-
-data class AgentAppConfig(
-  val name: String,
-  val datasets: List<AgentDatasetConfig>
-)
-
-data class AgentDatasetConfig(
-  val name: String,
-  val data: List<Map<String, Any?>>
-)
 
 class AgentHiveControl {
   companion object {
@@ -204,13 +189,13 @@ class AgentHiveControl {
       }
     }
 
-    val assigner = AssignerClient(serverEndpoint)
+    val assigner: AssignerApi = AssignerClient(serverEndpoint)
     val executor = TaskExecutor(cacheDir.resolve("executor"), datasets)
     val history = ChronicleQueueTaskHistory(cacheDir.resolve("history"))
-    val supervisor = SystemLoadDetectorNoOp() // todo: implement
+    val supervisor = SystemLoadDetectorNoOp()
     val ctx = AgentRuntimeV2Context(
       population = config.population,
-      version = Version.parse(config.version),
+      version = config.version,
       retryDelay = Duration.ofSeconds(10)
     )
 

@@ -10,10 +10,11 @@ import io.ktor.client.request.*
 import io.ktor.http.*
 import io.ktor.serialization.jackson.*
 import org.jetbrains.ifed.common.serialize.durationModule
+import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
 
-class DriverClient(private val endpoint: String) {
+class DriverClient(private val endpoint: String) : DriverApi {
   private val client = HttpClient(CIO) {
     install(ContentNegotiation) {
       jackson {
@@ -24,16 +25,15 @@ class DriverClient(private val endpoint: String) {
     }
   }
 
-  suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
+  override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
     val response = client.post("$endpoint/driver/v1/tasks") {
       contentType(ContentType.Application.Json)
       setBody(task)
     }
-
     return response.body<FederatedTaskStatus>()
   }
 
-  suspend fun getTaskStatus(taskId: String): FederatedTaskStatus {
+  override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus {
     val response = client.get("$endpoint/driver/v1/tasks/$taskId")
     return response.body<FederatedTaskStatus>()
   }

@@ -4,7 +4,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.*
-import org.jetbrains.ifed.assigner.client.AssignerClient
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
@@ -38,7 +37,7 @@ private data class TaskSubmittedResult(
 
 class AgentRuntimeV2(
   private val ctx: AgentRuntimeV2Context,
-  private val assigner: AssignerClient,
+  private val assigner: AssignerApi,
   private val executor: TaskExecutor,
   private val history: TaskHistory,
   private val datasets: DatasetStorage,

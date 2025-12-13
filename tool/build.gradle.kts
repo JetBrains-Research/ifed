@@ -12,9 +12,25 @@ dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(libs.logbackClassic)
   implementation(project(":driver:client"))
+  implementation(project(":driver:server"))
+  implementation(project(":driver:core"))
+  implementation(project(":driver:api:temporal"))
+  implementation(project(":driver:api:http"))
+  implementation(project(":assigner:server"))
+  implementation(project(":assigner:core"))
+  implementation(project(":assigner:client"))
+  implementation(project(":assigner:api:http"))
+  implementation(project(":executor:server"))
+  implementation(project(":executor:core"))
+  implementation(project(":executor:api"))
+  implementation(project(":agent:core"))
+  implementation(project(":agent:hive"))
+  implementation(project(":dataset:chronicleQueue"))
   implementation(project(":common:serialize"))
   implementation(project(":artifactStorage:factory"))
   implementation(kotlin("compiler-embeddable"))
+  implementation(libs.temporal)
+  implementation(libs.temporalTesting)
 }
 
 val main = "org.jetbrains.ifed.tool.MainKt"
@@ -44,6 +60,7 @@ tasks.processResources {
 
 tasks.shadowJar {
   archiveClassifier.set("all")
+  isZip64 = true
   mergeServiceFiles()
   manifest {
     attributes(mapOf("Main-Class" to main))
