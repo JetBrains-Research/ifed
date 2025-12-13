@@ -24,20 +24,10 @@ class New : Subcommand("new", "Create new federated task directory with template
     taskYaml.writeText(taskYamlTemplate)
     println("Created: ${taskYaml.path}")
 
-    val taskKt = File(taskDir, "Task.kt")
-    val taskKtTemplate = loadTemplate("templates/Task.kt")
-    taskKt.writeText(taskKtTemplate)
-    println("Created: ${taskKt.path}")
-
-    try {
-      val taskMainKts = File(taskDir, "Task.main.kts")
-      val taskMainKtsTemplate = loadTemplate("templates/Task.main.kts")
-      taskMainKts.writeText(taskMainKtsTemplate)
-      taskMainKts.setExecutable(true)
-      println("Created: ${taskMainKts.path}")
-    } catch (e: Exception) {
-      println("Failed to create executable script: ${e.message}")
-    }
+    val planKt = File(taskDir, "Plan.kt")
+    val planKtTemplate = loadTemplate("templates/Plan.kt")
+    planKt.writeText(planKtTemplate)
+    println("Created: ${planKt.path}")
   }
 
   private fun loadTemplate(path: String): String {

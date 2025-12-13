@@ -22,6 +22,26 @@ application {
   mainClass.set(main)
 }
 
+// Generate build info
+val generateBuildInfo by tasks.registering {
+  val outputDir = layout.buildDirectory.dir("generated/buildInfo")
+  val buildTimeFile = outputDir.map { it.file("buildTime.txt") }
+
+  outputs.file(buildTimeFile)
+
+  doLast {
+    buildTimeFile.get().asFile.apply {
+      parentFile.mkdirs()
+      writeText(System.currentTimeMillis().toString())
+    }
+  }
+}
+
+tasks.processResources {
+  dependsOn(generateBuildInfo)
+  from(generateBuildInfo)
+}
+
 tasks.shadowJar {
   archiveClassifier.set("all")
   mergeServiceFiles()

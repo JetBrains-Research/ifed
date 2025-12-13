@@ -36,12 +36,12 @@ class Test : Subcommand("test", "Compile and run test() function from Kotlin fil
     }
 
     try {
-      val jarBytes = compile(sourceCode, tempDir, "Task.kt")
-      val jarFile = tempDir.resolve("task.jar")
+      val jarBytes = compile(sourceCode, tempDir, "Plan.kt")
+      val jarFile = tempDir.resolve("plan.jar")
       jarFile.writeBytes(jarBytes.toByteArray())
       val classLoader = URLClassLoader(arrayOf(jarFile.toURI().toURL()), this::class.java.classLoader)
-      val taskKt = classLoader.loadClass("TaskKt")
-      val testMethod = taskKt.getDeclaredMethod("test")
+      val planKt = classLoader.loadClass("PlanKt")
+      val testMethod = planKt.getDeclaredMethod("test")
       testMethod.invoke(null)
 
     } catch (e: Exception) {
