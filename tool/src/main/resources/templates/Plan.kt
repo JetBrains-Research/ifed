@@ -1,3 +1,5 @@
+import DataRecord
+
 /*
  * ═══════════════════════════════════════════════════════════════
  *                  Federated Task Dataflow
@@ -114,6 +116,8 @@ fun finalize(aggrState: AggrState, interState: InterState): ServerState {
   return ServerState(aggrState.aggCount + interState.interCount)
 }
 
+// Optional functionality
+// test() will be executed on run: ifed test
 fun test() {
   val serverState = init().also { println("init() => $it") }
   val (agentState, interState) = prepare(serverState).also { println("prepare() => $it") }
@@ -126,3 +130,23 @@ fun test() {
   val aggrState = aggregate(sequenceOf(agentState1, agentState2)).also { println("aggregate() => $it") }
   val finalState = finalize(aggrState, interState).also { println("finalize() => $it") }
 }
+
+// simulate() will provide agent configuration on run: ifed run <task> --simulate
+data class Agent(
+  val population = "jetbrains"
+  val apps = mapOf(
+    "federatedCompute": mapOf(
+      "selfTest": sequenceOf<DataRecord>(DataRecord(5), DataRecord(3))
+    )
+  )
+)
+fun simulate() = sequence(
+  Agent(
+    population = "jetbrains",
+    apps = mapOf(
+      "federatedCompute": mapOf(
+        "selfTest": sequenceOf<DataRecord>(DataRecord(5), DataRecord(3))
+      )
+    )
+  )
+)

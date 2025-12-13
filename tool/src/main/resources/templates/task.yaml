@@ -12,4 +12,3 @@ dataset:              # required, agent dataset reference, mapped to 'data' arg,
 #   minCount:         # default: 1, min count of samples
 # assignSeparation:   # default: none, how frequent a single agent can participate in the task iterations
 #   iterationDelta:   # default: 0, minimum delta between iterations for single task
-
