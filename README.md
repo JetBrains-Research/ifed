@@ -3,6 +3,31 @@
 A platform for federated computations.
 
 ---
+## Installation
+
+### Getting the IFED Tool
+
+```bash
+curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/0.0.1/install.sh | sh
+```
+
+### Using the IFED Tool
+
+After installation, the `ifed` command will be available. The tool allows you to create and execute federated computation tasks.
+
+#### Basic Usage
+
+**Create a new task:**
+```bash
+ifed new
+```
+
+**Execute a task:**
+```bash
+ifed exec
+```
+
+---
 
 ## Architecture
 

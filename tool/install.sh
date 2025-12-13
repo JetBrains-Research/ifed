@@ -176,9 +176,10 @@ if ! echo "$PATH" | grep -q "$INSTALL_DIR"; then
             esac
 
             echo "${GREEN}✓ Added to $SHELL_RC${NC}"
+            echo ""
+            echo "To activate ifed immediately, run:"
+            echo "  source $SHELL_RC"
         fi
-        echo "To activate open a new terminal or run:"
-        echo "  source $SHELL_RC"
     else
         echo "${YELLOW}⚠ Could not detect shell RC file${NC}"
         echo "Add to your shell config manually:"
@@ -188,5 +189,6 @@ if ! echo "$PATH" | grep -q "$INSTALL_DIR"; then
     fi
 fi
 
-echo "Quick test:"
+echo ""
+echo "More information:"
 echo "  ifed --help"
