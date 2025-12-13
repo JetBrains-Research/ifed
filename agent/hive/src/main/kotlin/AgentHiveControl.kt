@@ -14,7 +14,6 @@ import org.jetbrains.ifed.dataset.api.DatasetReference
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
-import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
@@ -173,9 +172,9 @@ class AgentHiveControl {
     return AgentRuntimeV1(ctx)
   }
 
-  private suspend fun createAgentRuntimeV2(
+  suspend fun createAgentRuntimeV2(
     config: AgentConfig,
-    serverEndpoint: String,
+    assigner: AssignerApi,
     cacheDir: Path
   ): AgentRuntime {
     val appDir = cacheDir.resolve("apps")
@@ -188,8 +187,6 @@ class AgentHiveControl {
         }
       }
     }
-
-    val assigner: AssignerApi = AssignerClient(serverEndpoint)
     val executor = TaskExecutor(cacheDir.resolve("executor"), datasets)
     val history = ChronicleQueueTaskHistory(cacheDir.resolve("history"))
     val supervisor = SystemLoadDetectorNoOp()
@@ -198,7 +195,15 @@ class AgentHiveControl {
       version = config.version,
       retryDelay = Duration.ofSeconds(10)
     )
-
     return AgentRuntimeV2(ctx, assigner, executor, history, datasets, supervisor)
+  }
+
+  private suspend fun createAgentRuntimeV2(
+    config: AgentConfig,
+    serverEndpoint: String,
+    cacheDir: Path
+  ): AgentRuntime {
+    val assigner = AssignerClient(serverEndpoint)
+    return createAgentRuntimeV2(config, assigner, cacheDir)
   }
 }
