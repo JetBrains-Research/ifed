@@ -10,7 +10,6 @@ import org.jetbrains.ifed.assigner.api.http.AgentProposalDecision
 import org.jetbrains.ifed.assigner.api.http.AgentProposalUpload
 import org.jetbrains.ifed.assigner.api.http.AgentTask
 import org.jetbrains.ifed.assigner.client.AssignerClient
-import org.jetbrains.ifed.dataset.api.DatasetReference
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.driver.api.http.AssignSeparationPolicy
 import org.jetbrains.ifed.driver.api.http.ComputationPolicy
@@ -251,7 +250,7 @@ class AgentRuntimeV2Test {
     val datasetReader = mockk<org.jetbrains.ifed.dataset.api.DatasetReader>(relaxed = true)
     val assignCalled = kotlinx.coroutines.CompletableDeferred<Unit>()
 
-    val datasetRef = DatasetReference(app = "test-app", name = "dataset-1")
+    val datasetRef = "dataset-1"
     val task = createTestTask(
       taskId = "task-3",
       policy = ComputationPolicy(
@@ -296,7 +295,7 @@ class AgentRuntimeV2Test {
     val datasetReader = mockk<org.jetbrains.ifed.dataset.api.DatasetReader>(relaxed = true)
     val executeCalled = kotlinx.coroutines.CompletableDeferred<Unit>()
 
-    val datasetRef = DatasetReference(app = "test-app", name = "dataset-1")
+    val datasetRef = "dataset-1"
     val task = createTestTask(
       taskId = "task-4",
       policy = ComputationPolicy(

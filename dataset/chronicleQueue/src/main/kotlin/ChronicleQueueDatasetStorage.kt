@@ -31,14 +31,14 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
     ctx.appDir.createDirectories()
   }
 
-  override fun openToRead(dataset: DatasetReference): DatasetReader {
-    val path = ctx.appDir.resolve(dataset.app).resolve(dataset.name)
+  override fun openToRead(dataset: String): DatasetReader {
+    val path = ctx.appDir.resolve(dataset)
     val queue = SingleChronicleQueueBuilder.binary(path).build()
     return ChronicleQueueDatasetReader(queue)
   }
 
-  override fun openToWrite(dataset: DatasetReference, retention: RetentionPolicy): DatasetWriter {
-    val path = ctx.appDir.resolve(dataset.app).resolve(dataset.name)
+  override fun openToWrite(dataset: String, retention: RetentionPolicy): DatasetWriter {
+    val path = ctx.appDir.resolve(dataset)
     val blockSize = calculateBlockSize(retention)
     val rollCycle = selectRollCycle(retention, blockSize)
     log.debug("Creating queue '{}' with roll cycle '{}', block size '{}'", path, rollCycle, blockSize)

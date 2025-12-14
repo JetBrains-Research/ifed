@@ -10,7 +10,6 @@ import org.jetbrains.ifed.agent.core.*
 import org.jetbrains.ifed.assigner.api.http.AssignerApi
 import org.jetbrains.ifed.assigner.client.AssignerClient
 import org.jetbrains.ifed.dataset.api.DatasetRecord
-import org.jetbrains.ifed.dataset.api.DatasetReference
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
@@ -182,8 +181,7 @@ class AgentHiveControl {
     val datasets = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(appDir, 100))
     config.apps.forEach { app ->
       app.datasets.forEach { dataset ->
-        val datasetRef = DatasetReference(app.name, dataset.name)
-        datasets.openToWrite(datasetRef, RetentionPolicy()).use { writer ->
+        datasets.openToWrite(dataset.name, RetentionPolicy()).use { writer ->
           dataset.data.forEach { writer.write(DatasetRecord(it)) }
         }
       }

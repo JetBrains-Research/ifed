@@ -36,10 +36,7 @@
     "datasetMap": {},
     "policy": {
       "dataAvailability": {
-        "dataset": {
-          "app": "federatedCompute",
-          "name": "selfTest"
-        },
+        "dataset": "selfTest",
         "minCount": 1
       },
       "assignSeparation": {
