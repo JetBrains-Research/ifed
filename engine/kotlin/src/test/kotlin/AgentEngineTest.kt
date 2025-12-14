@@ -16,6 +16,19 @@ class AgentEngineTest {
   lateinit var tempDir: File
   val engine = KotlinAgentEngine()
 
+  private fun createFederateContext(
+    code: String,
+    init: AgentState,
+    datasets: Map<String, Sequence<DatasetRecord>>
+  ): FederateContext {
+    return FederateContext(
+      plan = compile(code, tempDir),
+      input = init.save(tempDir),
+      output = tempDir.resolve("out.ckpt").toPath(),
+      getDataset = { name -> datasets[name] ?: throw IllegalArgumentException("Dataset '$name' not found") }
+    )
+  }
+
   @OptIn(ExperimentalSerializationApi::class)
   @Test
   fun `basic federate with all fields present`() = runBlocking {
@@ -34,12 +47,7 @@ class AgentEngineTest {
       DatasetRecord(mapOf("x" to 3.0, "y" to 4.0))
     )
 
-    val context = FederateContext(
-      plan = compile(code, tempDir),
-      input = init.save(tempDir),
-      output = tempDir.resolve("out.ckpt").toPath(),
-      datasets = mapOf("data" to dataset)
-    )
+    val context = createFederateContext(code, init, mapOf("data" to dataset))
 
     engine.federate(context)
     val result = AgentState.load(context.output)
@@ -65,12 +73,7 @@ class AgentEngineTest {
       DatasetRecord(mapOf("x" to 2.0))
     )
 
-    val context = FederateContext(
-      plan = compile(code, tempDir),
-      input = init.save(tempDir),
-      output = tempDir.resolve("out.ckpt").toPath(),
-      datasets = mapOf("data" to dataset)
-    )
+    val context = createFederateContext(code, init, mapOf("data" to dataset))
 
     engine.federate(context)
     val result = AgentState.load(context.output)
@@ -96,12 +99,7 @@ class AgentEngineTest {
       DatasetRecord(mapOf("x" to 2.0, "weight" to 3.0))
     )
 
-    val context = FederateContext(
-      plan = compile(code, tempDir),
-      input = init.save(tempDir),
-      output = tempDir.resolve("out.ckpt").toPath(),
-      datasets = mapOf("data" to dataset)
-    )
+    val context = createFederateContext(code, init, mapOf("data" to dataset))
 
     engine.federate(context)
     val result = AgentState.load(context.output)
@@ -124,12 +122,7 @@ class AgentEngineTest {
     val init = AgentState(weights = listOf(1.0), bias = 0.0)
     // Missing required 'label' field, but have 'label1' (typo)
     val dataset = sequenceOf(DatasetRecord(mapOf("features" to listOf(1.0), "label" to 1.0)))
-    val context = FederateContext(
-      plan = compile(code, tempDir),
-      input = init.save(tempDir),
-      output = tempDir.resolve("out.ckpt").toPath(),
-      datasets = mapOf("data" to dataset)
-    )
+    val context = createFederateContext(code, init, mapOf("data" to dataset))
 
     val exception = assertFailsWith<Exception> { engine.federate(context) }
     assertEquals("TrainingData.label1 is not in dataset. Maybe: 'label'?", exception.cause!!.message)
@@ -153,12 +146,7 @@ class AgentEngineTest {
       DatasetRecord(mapOf("x" to 1.0, "label" to 123.0))
     )
 
-    val context = FederateContext(
-      plan = compile(code, tempDir),
-      input = init.save(tempDir),
-      output = tempDir.resolve("out.ckpt").toPath(),
-      datasets = mapOf("data" to dataset)
-    )
+    val context = createFederateContext(code, init, mapOf("data" to dataset))
 
     val exception = assertFailsWith<Exception> { engine.federate(context) }
     assertEquals("TrainingData.label is Double, not String!", exception.cause!!.message)
@@ -179,12 +167,7 @@ class AgentEngineTest {
     val init = AgentState(weights = listOf(1.0), bias = 0.0)
     // Using ArrayList, which should be compatible with List<Double>
     val dataset = sequenceOf(DatasetRecord(mapOf("features" to arrayListOf(2.0, 3.0))))
-    val context = FederateContext(
-      plan = compile(code, tempDir),
-      input = init.save(tempDir),
-      output = tempDir.resolve("out.ckpt").toPath(),
-      datasets = mapOf("data" to dataset)
-    )
+    val context = createFederateContext(code, init, mapOf("data" to dataset))
 
     engine.federate(context)
     val result = AgentState.load(context.output)
@@ -210,12 +193,7 @@ class AgentEngineTest {
       DatasetRecord(mapOf("x" to 2.0, "y" to 888.0, "z" to "also ignored"))
     )
 
-    val context = FederateContext(
-      plan = compile(code, tempDir),
-      input = init.save(tempDir),
-      output = tempDir.resolve("out.ckpt").toPath(),
-      datasets = mapOf("data" to dataset)
-    )
+    val context = createFederateContext(code, init, mapOf("data" to dataset))
 
     engine.federate(context)
     val result = AgentState.load(context.output)
@@ -246,12 +224,7 @@ class AgentEngineTest {
       DatasetRecord(mapOf("x" to 3.0)) // all optional fields missing
     )
 
-    val context = FederateContext(
-      plan = compile(code, tempDir),
-      input = init.save(tempDir),
-      output = tempDir.resolve("out.ckpt").toPath(),
-      datasets = mapOf("data" to dataset)
-    )
+    val context = createFederateContext(code, init, mapOf("data" to dataset))
 
     engine.federate(context)
     val result = AgentState.load(context.output)
@@ -273,12 +246,7 @@ class AgentEngineTest {
 
     val init = AgentState(weights = listOf(1.0, 2.0), bias = 5.0)
     val dataset = emptySequence<DatasetRecord>()
-    val context = FederateContext(
-      plan = compile(code, tempDir),
-      input = init.save(tempDir),
-      output = tempDir.resolve("out.ckpt").toPath(),
-      datasets = mapOf("data" to dataset)
-    )
+    val context = createFederateContext(code, init, mapOf("data" to dataset))
 
     engine.federate(context)
     val result = AgentState.load(context.output)
@@ -303,12 +271,7 @@ class AgentEngineTest {
       DatasetRecord(mapOf("intVal" to 10, "longVal" to 20L, "floatVal" to 30.5f, "boolVal" to true))
     )
 
-    val context = FederateContext(
-      plan = compile(code, tempDir),
-      input = init.save(tempDir),
-      output = tempDir.resolve("out.ckpt").toPath(),
-      datasets = mapOf("data" to dataset)
-    )
+    val context = createFederateContext(code, init, mapOf("data" to dataset))
 
     engine.federate(context)
     val result = AgentState.load(context.output)
@@ -346,12 +309,7 @@ class AgentEngineTest {
       DatasetRecord(mapOf("feature" to 30.0, "label" to 40.0))
     )
 
-    val context = FederateContext(
-      plan = compile(code, tempDir),
-      input = init.save(tempDir),
-      output = tempDir.resolve("out.ckpt").toPath(),
-      datasets = mapOf("training" to training, "validation" to validation)
-    )
+    val context = createFederateContext(code, init, mapOf("training" to training, "validation" to validation))
 
     engine.federate(context)
     val result = AgentState.load(context.output)

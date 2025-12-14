@@ -5,7 +5,7 @@ import java.time.Duration
 
 @NoArg
 data class DatasetReference(
-  val app: String,
+  val app: String, // todo: remove
   val name: String,
 )
 

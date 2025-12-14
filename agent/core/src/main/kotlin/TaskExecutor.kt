@@ -20,7 +20,9 @@ class TaskExecutor(private val workDir: Path, private val datasets: DatasetStora
           plan = storage.read(task.plan),
           input = storage.download(task.sourceCheckpoint, inputStatePath),
           output = outputPath,
-          datasets = datasetMap.mapValues { (_, ds) -> ds.iterate() }
+          getDataset = { name ->
+            datasetMap[name]?.iterate() ?: throw IllegalArgumentException("Dataset '$name' not found")
+          }
         )
       )
     } finally {

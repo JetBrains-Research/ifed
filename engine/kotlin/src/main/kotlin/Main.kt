@@ -24,7 +24,7 @@ suspend fun main() {
       plan = task,
       input = Path.of("/tmp/kotlin.in"),
       output = Path.of("/tmp/kotlin.out"),
-      datasets = mapOf("data" to dataset)
+      getDataset = { name -> if (name == "data") dataset else throw IllegalArgumentException("Dataset '$name' not found") }
     )
   )
 }

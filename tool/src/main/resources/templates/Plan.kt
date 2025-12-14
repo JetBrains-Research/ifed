@@ -104,8 +104,8 @@ fun prepare(serverState: ServerState): Pair<AgentState, InterState> {
   return AgentState(0) to InterState(interCount = serverState.totalCount)
 }
 
-fun federate(state: AgentState, data: Sequence<DataRecord>): AgentState {
-  return AgentState(state.localCount + data.sumOf { it.count })
+fun federate(state: AgentState, selfTest: Sequence<DataRecord>): AgentState {
+  return AgentState(state.localCount + selfTest.sumOf { it.count })
 }
 
 fun aggregate(agentStates: Sequence<AgentState>): AggrState {
@@ -132,21 +132,9 @@ fun test() {
 }
 
 // simulate() will provide agent configuration on run: ifed run <task> --simulate
-data class Agent(
-  val population = "jetbrains"
-  val apps = mapOf(
-    "federatedCompute": mapOf(
-      "selfTest": sequenceOf<DataRecord>(DataRecord(5), DataRecord(3))
-    )
-  )
-)
+data class Agent(val population, val datasets)
+
 fun simulate() = sequence(
-  Agent(
-    population = "jetbrains",
-    apps = mapOf(
-      "federatedCompute": mapOf(
-        "selfTest": sequenceOf<DataRecord>(DataRecord(5), DataRecord(3))
-      )
-    )
-  )
+  Agent("jetbrains", mapOf("selfTest":sequenceOf<DataRecord>(DataRecord(5), DataRecord(3)))),
+  Agent("jetbrains", mapOf("selfTest":sequenceOf<DataRecord>(DataRecord(7), DataRecord(2))))
 )

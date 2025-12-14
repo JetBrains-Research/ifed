@@ -85,7 +85,7 @@ class FullEngineTest {
         plan = plan,
         input = prepareCtx.agentStatePath,
         output = tempDir.resolve("agent-trained-$i.ckpt").toPath(),
-        datasets = mapOf("data" to dataset)
+        getDataset = { name -> if (name == "data") dataset else throw IllegalArgumentException("Dataset '$name' not found") }
       )
 
       agentEngine.federate(ctx)
