@@ -92,7 +92,7 @@ class FederatedIterationWorkflowTest {
     }
 
     val populationSA = WorkflowStub.fromTyped(workflow).describe().typedSearchAttributes.get(SearchAttrs.POPULATION)
-    assertEquals("pop", populationSA)
+    assertEquals("/pop", populationSA)
   }
 
   @Test

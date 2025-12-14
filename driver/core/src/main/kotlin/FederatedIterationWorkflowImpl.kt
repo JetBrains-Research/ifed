@@ -209,8 +209,9 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   }
 
   private fun setPopulationIndex(value: String) {
-    val population = SearchAttributeUpdate.valueSet(SearchAttrs.POPULATION, value)
+    val normalized = if (value.startsWith("/")) value else "/$value"
+    val population = SearchAttributeUpdate.valueSet(SearchAttrs.POPULATION, normalized)
     Workflow.upsertTypedSearchAttributes(population)
-    log.debug("Index by ${SearchAttrs.POPULATION.name} == '$value' ")
+    log.debug("Index by ${SearchAttrs.POPULATION.name} == '$normalized' ")
   }
 }
