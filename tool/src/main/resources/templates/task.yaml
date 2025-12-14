@@ -1,4 +1,4 @@
-population:           # required, population uri, example: jetbrains/nightly/intellij_idea
+# population:         # default: /, population uri, example: /jetbrains/nightly/intellij_idea
 # engine: KOTLIN      # default: KOTLIN
 # plan:               # default: ./Task.kt, path to source/source directory/jar-file,
 # init:               # default: from plan

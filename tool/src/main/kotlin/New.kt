@@ -3,35 +3,42 @@ package org.jetbrains.ifed.tool
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
+import org.jetbrains.ifed.common.std.resource
+import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import java.io.File
 
 @OptIn(ExperimentalCli::class)
 class New : Subcommand("new", "Create new federated task directory with templates") {
+  private val taskType by argument(
+    ArgType.Choice(
+      listOf(ExecutionEngineType.KOTLIN),
+      { ExecutionEngineType.valueOf(it.uppercase()) },
+      { it.name.lowercase() }
+    ),
+    fullName = "task-type",
+    description = "Task type"
+  )
+
   private val taskName by argument(ArgType.String, fullName = "task-name", description = "Name of the task directory")
 
   override fun execute() {
     val taskDir = File(taskName)
-
-    if (taskDir.exists()) {
-      error("Directory '$taskName' already exists")
-    }
-
+    if (taskDir.exists()) error("Directory '$taskName' already exists")
     taskDir.mkdirs()
-    println("Created directory: $taskName")
 
+    // todo: make better console graphics
+    println("Created directory: $taskName")
     val taskYaml = File(taskDir, "task.yaml")
-    val taskYamlTemplate = loadTemplate("templates/task.yaml")
+    val taskYamlTemplate = resource(this, "templates/task.yaml")
     taskYaml.writeText(taskYamlTemplate)
     println("Created: ${taskYaml.path}")
 
-    val planKt = File(taskDir, "Plan.kt")
-    val planKtTemplate = loadTemplate("templates/Plan.kt")
-    planKt.writeText(planKtTemplate)
-    println("Created: ${planKt.path}")
-  }
+    val factory = TaskFactory.create(taskType)
+    val plan = factory.createPlanTemplate(taskDir)
+    println("Created: $plan")
 
-  private fun loadTemplate(path: String): String {
-    return javaClass.classLoader.getResourceAsStream(path)?.bufferedReader()?.readText()
-      ?: error("Template not found: $path")
+    val typeFile = File(taskDir, "type")
+    typeFile.writeText(taskType.name)
+    println("Created: ${typeFile.path}")
   }
 }

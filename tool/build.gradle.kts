@@ -27,6 +27,7 @@ dependencies {
   implementation(project(":agent:hive"))
   implementation(project(":dataset:chronicleQueue"))
   implementation(project(":common:serialize"))
+  implementation(project(":common:std"))
   implementation(project(":artifactStorage:factory"))
   implementation(kotlin("compiler-embeddable"))
   implementation(libs.temporal)

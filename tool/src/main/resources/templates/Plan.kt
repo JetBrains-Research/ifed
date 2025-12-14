@@ -132,9 +132,13 @@ fun test() {
 }
 
 // simulate() will provide agent configuration on run: ifed run <task> --simulate
-data class Agent(val population, val datasets)
+data class Agent(
+  val version: String,
+  val population: String,
+  val datasets: Map<String, Sequence<DataRecord>>
+)
 
 fun simulate() = sequence(
-  Agent("jetbrains", mapOf("selfTest":sequenceOf<DataRecord>(DataRecord(5), DataRecord(3)))),
-  Agent("jetbrains", mapOf("selfTest":sequenceOf<DataRecord>(DataRecord(7), DataRecord(2))))
+  Agent("1.0.0", "/gryffindor", mapOf("selfTest": sequenceOf(DataRecord(5), DataRecord(3)))),
+  Agent("2.0.0", "/slytherin", mapOf("selfTest": sequenceOf(DataRecord(7), DataRecord(2))))
 )
