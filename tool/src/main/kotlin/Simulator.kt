@@ -3,7 +3,7 @@ package org.jetbrains.ifed.tool
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.worker.Worker
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.ifed.agent.core.*
+import org.jetbrains.ifed.agent.core.AgentRuntime
 import org.jetbrains.ifed.agent.hive.AgentConfig
 import org.jetbrains.ifed.agent.hive.AgentHiveControl
 import org.jetbrains.ifed.assigner.api.temporal.Constants.Companion.ASSIGNMENT_TASK_QUEUE
@@ -23,7 +23,7 @@ import org.jetbrains.ifed.executor.core.ServerEngineContext
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import java.time.Duration
-import java.util.UUID
+import java.util.*
 import kotlin.io.path.createDirectories
 
 class Simulator(
@@ -81,7 +81,7 @@ class Simulator(
     val cacheDir = tmpDir
       .resolve("agents")
       .resolve(config.population)
-      .resolve(config.version.toString())
+      .resolve(config.version)
       .resolve(UUID.randomUUID().toString())
       .createDirectories()
     return runBlocking {

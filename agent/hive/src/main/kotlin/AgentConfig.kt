@@ -1,9 +1,7 @@
 package org.jetbrains.ifed.agent.hive
 
-import org.jetbrains.ifed.population.Version
-
 data class AgentConfig(
-  val version: Version,
+  val version: String,
   val population: String,
   val apps: List<AgentAppConfig>
 )

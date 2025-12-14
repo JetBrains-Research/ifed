@@ -14,6 +14,7 @@ import org.jetbrains.ifed.dataset.api.DatasetReference
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
+import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
@@ -192,7 +193,7 @@ class AgentHiveControl {
     val supervisor = SystemLoadDetectorNoOp()
     val ctx = AgentRuntimeV2Context(
       population = config.population,
-      version = config.version,
+      version = Version.parse(config.version),
       retryDelay = Duration.ofSeconds(10)
     )
     return AgentRuntimeV2(ctx, assigner, executor, history, datasets, supervisor)
