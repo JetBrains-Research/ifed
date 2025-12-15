@@ -29,10 +29,9 @@ data class Computation(
   val workDir: String,
   val serverPlan: ArtifactReference,
   val agentPlan: ArtifactReference,
-  val sourceState: ArtifactReference,
+  val sourceState: ArtifactReference, // todo: make it nullable
   val targetState: String,
   val policy: ComputationPolicy,
-  val datasetMap: Map<String, String> // argName -> dataset name
 )
 
 @NoArg

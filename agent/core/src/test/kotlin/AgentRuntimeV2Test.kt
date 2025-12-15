@@ -475,7 +475,6 @@ class AgentRuntimeV2Test {
       sourceCheckpoint = ArtifactReference(path = "source-ref", checksum = "checksum-source"),
       targetCheckpointDeprecated = "target-checkpoint",
       storage = ArtifactStorageSpec.InPath,
-      datasets = emptyMap()
     )
   }
 }

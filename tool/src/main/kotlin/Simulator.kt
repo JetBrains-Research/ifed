@@ -28,7 +28,7 @@ import kotlin.io.path.createDirectories
 
 class Simulator(
   private val tmpDir: Path,
-  private val agentConfigs: List<AgentConfig> = emptyList()
+  agentConfigs: List<AgentConfig> = emptyList()
 ) : DriverApi, AutoCloseable {
   companion object {
     private val log = LoggerFactory.getLogger(Simulator::class.java)
@@ -96,5 +96,6 @@ class Simulator(
     }
     temporal.close()
     log.info("Simulator stopped")
+    tmpDir.toFile().deleteRecursively()
   }
 }

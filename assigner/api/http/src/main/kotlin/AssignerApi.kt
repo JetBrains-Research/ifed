@@ -27,7 +27,6 @@ data class AgentTask(
   val sourceCheckpoint: ArtifactReference,
   val targetCheckpointDeprecated: String, // todo: remove after migration to ProtocolV2
   val storage: ArtifactStorageSpec,
-  val datasets: Map<String, String>
 )
 
 data class AgentAssignment(

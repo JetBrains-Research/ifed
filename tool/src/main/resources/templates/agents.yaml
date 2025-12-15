@@ -1,0 +1,15 @@
+- datasets:
+    - selfTest
+        - count: 5
+        - count: 3
+        - count: 7
+  version: "252.892.409"
+  population: jetbrains/nightly/intellij_idea
+- datasets:
+    - selfTest
+        - count: 5
+        - count: 3
+        - count: 7
+#  version:         # optional, default: 1.0.0
+#  population:      # optional, default: /
+

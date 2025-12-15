@@ -10,7 +10,6 @@ class TaskExecutor(private val workDir: Path, private val datasets: DatasetStora
   private val engines = AgentEngineFactory()
   suspend fun execute(task: AgentTask): Path {
     val outputPath = workDir.resolve("output.ckpt")
-    val datasetMap = task.datasets.mapValues { (_, ref) -> datasets.openToRead(ref) }
     val inputStatePath = workDir.resolve("input.ckpt")
     try {
       val engine = engines.create(task.engine.type)
@@ -20,13 +19,10 @@ class TaskExecutor(private val workDir: Path, private val datasets: DatasetStora
           plan = storage.read(task.plan),
           input = storage.download(task.sourceCheckpoint, inputStatePath),
           output = outputPath,
-          getDataset = { name ->
-            datasetMap[name]?.iterate() ?: throw IllegalArgumentException("Dataset '$name' not found")
-          }
+          getDataset = { datasets.openToRead(it).iterate() }
         )
       )
     } finally {
-      datasetMap.values.forEach { it.close() }
       inputStatePath.toFile().delete()
     }
 

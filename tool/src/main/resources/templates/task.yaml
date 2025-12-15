@@ -1,6 +1,5 @@
 # population:         # default: /, population uri, example: /jetbrains/nightly/intellij_idea
 # engine: KOTLIN      # default: KOTLIN
-# plan:               # default: ./Task.kt, path to source/source directory/jar-file,
 # init:               # default: from plan
 # cardinality:        # default: 2
 # version:            # default: *, format: range: "251.0.0..252.99999.0", exact: "251.0.0"
@@ -10,3 +9,5 @@
 #   minCount:         # default: 1, min count of samples
 # assignSeparation:   # default: none, how frequent a single agent can participate in the task iterations
 #   iterationDelta:   # default: 0, minimum delta between iterations for single task
+# bucket:             # default: none, GCS bucket name
+# bucketPrefix:        # default: none, GCS bucket prefix

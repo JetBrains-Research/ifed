@@ -181,7 +181,6 @@ class FederatedIterationWorkflowTest {
       sourceState = ArtifactReference("", ""),
       targetState = targetCheckpoint,
       policy = ComputationPolicy(null, null),
-      datasetMap = emptyMap(),
     )
   )
 }

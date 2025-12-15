@@ -179,13 +179,12 @@ class AgentHiveControl {
   ): AgentRuntime {
     val appDir = cacheDir.resolve("apps")
     val datasets = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(appDir, 100))
-    config.apps.forEach { app ->
-      app.datasets.forEach { dataset ->
-        datasets.openToWrite(dataset.name, RetentionPolicy()).use { writer ->
-          dataset.data.forEach { writer.write(DatasetRecord(it)) }
-        }
+    config.datasets.forEach { (name, value) ->
+      datasets.openToWrite(name, RetentionPolicy()).use { writer ->
+        value.forEach { writer.write(DatasetRecord(it)) }
       }
     }
+
     val executor = TaskExecutor(cacheDir.resolve("executor"), datasets)
     val history = ChronicleQueueTaskHistory(cacheDir.resolve("history"))
     val supervisor = SystemLoadDetectorNoOp()

@@ -33,7 +33,7 @@ class New : Subcommand("new", "Create new federated task directory with template
     taskYaml.writeText(taskYamlTemplate)
     println("Created: ${taskYaml.path}")
 
-    val factory = TaskFactory.create(taskType)
+    val factory = PlanTraitsFactory.create(taskType)
     val plan = factory.createPlanTemplate(taskDir)
     println("Created: $plan")
 

@@ -296,7 +296,6 @@ class AssignerTest {
             sourceState = sourceCp,
             targetState = "target/cp",
             policy = ComputationPolicy(null, null),
-            datasetMap = emptyMap()
           ),
           storage = ArtifactStorageSpec.Gcs(
             projectId = gcs.projectId,

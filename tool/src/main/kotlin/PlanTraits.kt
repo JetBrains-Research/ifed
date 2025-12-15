@@ -1,19 +1,22 @@
 package org.jetbrains.ifed.tool
 
 import kotlinx.io.bytestring.ByteString
-import kotlinx.io.files.Path
 import org.jetbrains.ifed.agent.hive.AgentConfig
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import java.io.File
+import java.nio.file.Path
 
-interface Task { // todo: bad name, rename
-  fun serializePlan(): ByteString
-  fun simulateAgents(): List<AgentConfig>
+interface PlanTraits {
+  fun serialize(): ByteString
+  fun makeAgentSimulationConfig(): List<AgentConfig> // todo: remove from here
+
+  val engineType: ExecutionEngineType
 }
 
-interface TaskFactory {
+// todo: make better, with one iface
+interface PlanTraitsFactory {
   companion object {
-    fun create(engineType: ExecutionEngineType): TaskFactory {
+    fun create(engineType: ExecutionEngineType): PlanTraitsFactory {
       return when (engineType) {
         ExecutionEngineType.KOTLIN -> KotlinTaskFactory()
         else -> error("Unsupported task type: $engineType")
@@ -21,6 +24,6 @@ interface TaskFactory {
     }
   }
 
-  fun createTask(taskDir: File): Task
+  fun createTraits(taskDir: File): PlanTraits
   fun createPlanTemplate(taskDir: File): Path
 }
