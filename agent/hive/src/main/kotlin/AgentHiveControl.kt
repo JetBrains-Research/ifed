@@ -15,6 +15,7 @@ import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageCon
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -34,7 +35,7 @@ data class AgentYamlSpec(
   val population: String?
 )
 
-fun parseAgents(yamlFile: java.io.File): List<AgentConfig> {
+fun parseAgents(yamlFile: File): List<AgentConfig> {
   val parser = ObjectMapper(YAMLFactory())
     .registerKotlinModule()
     .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
@@ -128,10 +129,10 @@ class AgentHiveControl {
   }.flatMap { configPath ->
     val agentConfigs = parseAgents(configPath.toFile())
 
-    agentConfigs.map { config ->
+    agentConfigs.mapIndexed { index, config ->
       val cacheDir = tmpDir
         .resolve(config.population)
-        .resolve(configPath.fileName.nameWithoutExtension)
+        .resolve("${configPath.fileName.nameWithoutExtension}-$index")
         .resolve("cache")
       createAgentRuntimeV2(config, serverEndpoint, cacheDir)
     }

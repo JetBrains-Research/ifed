@@ -1,7 +1,0 @@
-version: 251.23774.207
-datasets:
-  federatedCompute:
-    selfTest:
-      - count: 9
-      - count: 10
-      - count: 11

@@ -1,8 +1,0 @@
-- version: "252.23892.409"
-  population: jetbrains/nightly/intellij_idea
-  datasets:
-    - name: data
-      data:
-        - count: 5
-        - count: 3
-        - count: 7

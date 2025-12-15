@@ -1,3 +1,12 @@
+- version: "252.23892.409"
+  population: jetbrains/nightly/intellij_idea
+  datasets:
+    - name: data
+      data:
+        - count: 5
+        - count: 3
+        - count: 7
+
 - version: "251.23774.207"
   population: jetbrains/nightly/intellij_idea
   datasets:
