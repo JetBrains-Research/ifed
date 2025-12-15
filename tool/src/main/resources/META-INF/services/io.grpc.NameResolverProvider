@@ -1,0 +1,6 @@
+io.grpc.internal.DnsNameResolverProvider
+io.grpc.netty.shaded.io.grpc.netty.UdsNameResolverProvider
+io.grpc.grpclb.SecretGrpclbNameResolverProvider$Provider
+io.grpc.googleapis.GoogleCloudToProdNameResolverProvider
+io.grpc.googleapis.GoogleCloudToProdExperimentalNameResolverProvider
+io.grpc.xds.XdsNameResolverProvider

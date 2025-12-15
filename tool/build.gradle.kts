@@ -63,7 +63,19 @@ tasks.processResources {
 tasks.shadowJar {
   archiveClassifier.set("all")
   isZip64 = true
+
+  // Exclude signature files that cause security issues
+  exclude("META-INF/*.SF")
+  exclude("META-INF/*.DSA")
+  exclude("META-INF/*.RSA")
+
+  // Exclude logback configs from dependencies
+  exclude("logback.xml")
+  exclude("logback-test.xml")
+
+  // Use ServiceFileTransformer properly - it handles merging automatically
   mergeServiceFiles()
+
   manifest {
     attributes(
       mapOf(
@@ -73,4 +85,17 @@ tasks.shadowJar {
       )
     )
   }
+}
+
+// Task to add logback.xml after shadowJar is built
+val addLogbackToShadowJar by tasks.registering(Exec::class) {
+  dependsOn(tasks.shadowJar)
+  val jarFile = tasks.shadowJar.get().archiveFile.get().asFile
+  val logbackDir = file("src/main/resources")
+  workingDir = logbackDir
+  commandLine("jar", "uf", jarFile.absolutePath, "logback.xml")
+}
+
+tasks.shadowJar {
+  finalizedBy(addLogbackToShadowJar)
 }

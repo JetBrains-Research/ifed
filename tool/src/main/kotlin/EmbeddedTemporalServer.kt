@@ -1,10 +1,16 @@
 package org.jetbrains.ifed.tool
 
+import com.google.protobuf.ByteString
 import io.grpc.*
+import io.grpc.Status
+import io.temporal.api.enums.v1.IndexedValueType
 import io.temporal.api.enums.v1.WorkflowExecutionStatus
+import io.temporal.api.operatorservice.v1.AddSearchAttributesRequest
+import io.temporal.api.operatorservice.v1.OperatorServiceGrpc
 import io.temporal.api.workflow.v1.WorkflowExecutionInfo
 import io.temporal.api.workflowservice.v1.ListWorkflowExecutionsRequest
 import io.temporal.api.workflowservice.v1.ListWorkflowExecutionsResponse
+import io.temporal.api.workflowservice.v1.PollWorkflowTaskQueueResponse
 import io.temporal.api.workflowservice.v1.RespondWorkflowTaskCompletedRequest
 import io.temporal.api.workflowservice.v1.StartWorkflowExecutionRequest
 import io.temporal.api.workflowservice.v1.StartWorkflowExecutionResponse
@@ -25,12 +31,33 @@ class EmbeddedTemporalServer : AutoCloseable {
     private val log = LoggerFactory.getLogger(EmbeddedTemporalServer::class.java)
   }
 
-  // Disable time-skipping (false) to allow real-time workflow execution
-  // Second parameter is initial time in milliseconds (0L for current time)
-  private val testServer: TestServer.InProcessTestServer = TestServer.createServer(false, System.currentTimeMillis())
+  // Enable time-skipping (true) for faster test execution
+  // The TestServer will automatically advance time when workflows are waiting
+  private val testServer: TestServer.InProcessTestServer = TestServer.createServer(true, System.currentTimeMillis())
   private val tracker = WorkflowExecutionTracker()
 
   private val managedChannel: ManagedChannel = testServer.channel
+
+  init {
+    // Register custom search attributes
+    registerSearchAttributes()
+  }
+
+  private fun registerSearchAttributes() {
+    log.info("Registering custom search attributes...")
+    try {
+      val operatorStub = OperatorServiceGrpc.newBlockingStub(managedChannel)
+      val request = AddSearchAttributesRequest.newBuilder()
+        .setNamespace("default")
+        .putSearchAttributes("Population", IndexedValueType.INDEXED_VALUE_TYPE_KEYWORD)
+        .putSearchAttributes("Assignable", IndexedValueType.INDEXED_VALUE_TYPE_BOOL)
+        .build()
+      operatorStub.addSearchAttributes(request)
+      log.info("Custom search attributes registered successfully")
+    } catch (e: Exception) {
+      log.warn("Failed to register search attributes (may already exist): {}", e.message)
+    }
+  }
 
   private val serviceStubs: WorkflowServiceStubs by lazy {
     WorkflowServiceStubs.newServiceStubs(
@@ -63,6 +90,9 @@ class WorkflowExecutionTracker {
 
   val executions = ConcurrentHashMap<String, TrackedExecution>()
 
+  // Maps task tokens to workflow IDs for tracking which workflow is executing commands
+  private val taskTokenToWorkflowId = ConcurrentHashMap<ByteString, String>()
+
   data class TrackedExecution(
     val workflowId: String,
     val runId: String,
@@ -70,12 +100,22 @@ class WorkflowExecutionTracker {
     val searchAttributes: Map<String, String>
   )
 
+  fun registerTaskToken(taskToken: ByteString, workflowId: String) {
+    taskTokenToWorkflowId[taskToken] = workflowId
+    log.debug("Registered task token for workflow: {}", workflowId)
+  }
+
+  fun getWorkflowIdForTaskToken(taskToken: ByteString): String? {
+    return taskTokenToWorkflowId[taskToken]
+  }
+
   fun track(
     workflowId: String,
     runId: String,
     workflowType: String,
     searchAttributes: Map<String, String> = emptyMap()
   ) {
+    log.info("Tracking workflow: id={}, type={}, attrs={}", workflowId, workflowType, searchAttributes)
     executions[workflowId] = TrackedExecution(workflowId, runId, workflowType, searchAttributes)
   }
 
@@ -86,18 +126,9 @@ class WorkflowExecutionTracker {
       updatedAttrs.putAll(searchAttributes)
       executions[workflowId] = existing.copy(searchAttributes = updatedAttrs)
       log.debug("Updated search attributes for workflow {}: {}", workflowId, updatedAttrs)
+    } else {
+      log.warn("Cannot update search attributes: workflow {} not found", workflowId)
     }
-  }
-
-  fun updateAllIterationWorkflows(searchAttributes: Map<String, String>) {
-    executions.values
-      .filter { it.workflowType == "FederatedIterationWorkflow" }
-      .forEach { exec ->
-        val updatedAttrs = exec.searchAttributes.toMutableMap()
-        updatedAttrs.putAll(searchAttributes)
-        executions[exec.workflowId] = exec.copy(searchAttributes = updatedAttrs)
-        log.debug("Updated search attributes for iteration workflow {}: {}", exec.workflowId, updatedAttrs)
-      }
   }
 
   fun list(query: String): List<TrackedExecution> {
@@ -184,7 +215,32 @@ class WorkflowTrackingClientInterceptor(
     callOptions: CallOptions,
     next: Channel
   ): ClientCall<ReqT, RespT> {
-    log.info(">>> Intercepting gRPC call: {}", method.fullMethodName)
+    // Only log non-polling calls to reduce noise
+    if (!method.fullMethodName.contains("Poll")) {
+      log.debug(">>> Intercepting gRPC call: {}", method.fullMethodName)
+    }
+
+    // Intercept PollWorkflowTaskQueue to register task tokens with workflow IDs
+    if (method.fullMethodName == "temporal.api.workflowservice.v1.WorkflowService/PollWorkflowTaskQueue") {
+      return object : ForwardingClientCall.SimpleForwardingClientCall<ReqT, RespT>(next.newCall(method, callOptions)) {
+        override fun start(responseListener: Listener<RespT>, headers: Metadata) {
+          val trackingListener =
+            object : ForwardingClientCallListener.SimpleForwardingClientCallListener<RespT>(responseListener) {
+              override fun onMessage(message: RespT) {
+                if (message is PollWorkflowTaskQueueResponse && message.hasWorkflowExecution()) {
+                  val workflowId = message.workflowExecution.workflowId
+                  val taskToken = message.taskToken
+                  if (!taskToken.isEmpty) {
+                    tracker.registerTaskToken(taskToken, workflowId)
+                  }
+                }
+                super.onMessage(message)
+              }
+            }
+          super.start(trackingListener, headers)
+        }
+      } as ClientCall<ReqT, RespT>
+    }
 
     // Intercept StartWorkflowExecution to track workflows
     if (method.fullMethodName == "temporal.api.workflowservice.v1.WorkflowService/StartWorkflowExecution") {
@@ -235,30 +291,55 @@ class WorkflowTrackingClientInterceptor(
       return object : ForwardingClientCall.SimpleForwardingClientCall<ReqT, RespT>(next.newCall(method, callOptions)) {
         override fun sendMessage(message: ReqT) {
           if (message is RespondWorkflowTaskCompletedRequest && message.commandsCount > 0) {
+            // Get the workflow ID from the task token
+            val workflowId = tracker.getWorkflowIdForTaskToken(message.taskToken)
+
             message.commandsList.forEach { command ->
-              // Track search attribute updates (for ALL workflows, including child workflows)
+              // Track child workflow starts
+              if (command.hasStartChildWorkflowExecutionCommandAttributes()) {
+                val attrs = command.startChildWorkflowExecutionCommandAttributes
+                val childWorkflowId = attrs.workflowId
+                val childWorkflowType = attrs.workflowType.name
+                val childSearchAttrs = mutableMapOf<String, String>()
+
+                try {
+                  if (attrs.hasSearchAttributes()) {
+                    attrs.searchAttributes.indexedFieldsMap.forEach { (key, payload) ->
+                      childSearchAttrs[key] = parseSearchAttributeValue(payload.data.toStringUtf8())
+                    }
+                  }
+                } catch (e: Exception) {
+                  log.debug("Failed to extract child workflow search attributes", e)
+                }
+
+                log.info("Tracking child workflow: id={}, type={}", childWorkflowId, childWorkflowType)
+                // Note: runId will be filled in later when we see the actual start
+                tracker.track(
+                  workflowId = childWorkflowId,
+                  runId = "", // Will be available from DescribeWorkflowExecution if needed
+                  workflowType = childWorkflowType,
+                  searchAttributes = childSearchAttrs
+                )
+              }
+
+              // Track search attribute updates for the specific workflow
               if (command.hasUpsertWorkflowSearchAttributesCommandAttributes()) {
                 val attrs = command.upsertWorkflowSearchAttributesCommandAttributes
                 val searchAttrs = mutableMapOf<String, String>()
                 attrs.searchAttributes.indexedFieldsMap.forEach { (key, payload) ->
                   try {
-                    // Parse the payload to extract the actual value
-                    val data = payload.data.toStringUtf8()
-                    // Search attributes are JSON-encoded, extract the actual value
-                    searchAttrs[key] = when {
-                      data.contains("\"true\"") || data.contains("true") -> "true"
-                      data.contains("\"false\"") || data.contains("false") -> "false"
-                      data.startsWith("\"") && data.endsWith("\"") -> data.substring(1, data.length - 1)
-                      else -> data.trim('"').trim()
-                    }
-                    log.debug("Search attribute upsert command: $key = ${searchAttrs[key]}")
+                    searchAttrs[key] = parseSearchAttributeValue(payload.data.toStringUtf8())
+                    log.debug("Search attribute upsert for workflow {}: {} = {}", workflowId, key, searchAttrs[key])
                   } catch (e: Exception) {
                     log.debug("Failed to parse search attribute $key", e)
                   }
                 }
-                // Update all tracked workflows of type FederatedIterationWorkflow
-                // since we don't have direct access to workflow ID in the request
-                tracker.updateAllIterationWorkflows(searchAttrs)
+
+                if (workflowId != null) {
+                  tracker.updateSearchAttributes(workflowId, searchAttrs)
+                } else {
+                  log.warn("Cannot update search attributes: no workflow ID for task token")
+                }
               }
             }
           }
@@ -267,58 +348,85 @@ class WorkflowTrackingClientInterceptor(
       } as ClientCall<ReqT, RespT>
     }
 
-    // Intercept ListWorkflowExecutions to filter by search attributes
+    // Intercept ListWorkflowExecutions - implement it ourselves since TestServer doesn't support it
     if (method.fullMethodName.contains("ListWorkflowExecutions")) {
-      log.info("!!! MATCHED ListWorkflowExecutions, creating filtering interceptor")
-      return object : ForwardingClientCall.SimpleForwardingClientCall<ReqT, RespT>(next.newCall(method, callOptions)) {
+      log.info("!!! MATCHED ListWorkflowExecutions, implementing custom handler")
+      return object : ClientCall<ReqT, RespT>() {
+        private var listener: Listener<RespT>? = null
         private var listRequest: ListWorkflowExecutionsRequest? = null
+
+        override fun start(responseListener: Listener<RespT>, headers: Metadata) {
+          this.listener = responseListener
+        }
+
+        override fun request(numMessages: Int) {
+          // No-op for unary call
+        }
+
+        override fun cancel(message: String?, cause: Throwable?) {
+          listener?.onClose(Status.CANCELLED.withDescription(message).withCause(cause), Metadata())
+        }
+
+        override fun halfClose() {
+          try {
+            if (listRequest == null) {
+              listener?.onClose(Status.INTERNAL.withDescription("No request captured"), Metadata())
+              return
+            }
+
+            log.info(">>> Processing query: {}", listRequest!!.query)
+
+            // Get matching executions from our tracker
+            val matchedExecutions = tracker.list(listRequest!!.query)
+            log.info(">>> Found {} matching executions in tracker", matchedExecutions.size)
+
+            // Build WorkflowExecutionInfo for each matched execution
+            val executionInfos = matchedExecutions.map { tracked ->
+              WorkflowExecutionInfo.newBuilder()
+                .setExecution(
+                  ProtoWorkflowExecution.newBuilder()
+                    .setWorkflowId(tracked.workflowId)
+                    .setRunId(tracked.runId)
+                    .build()
+                )
+                .setType(io.temporal.api.common.v1.WorkflowType.newBuilder().setName(tracked.workflowType).build())
+                .setStatus(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING)
+                .build()
+            }
+
+            val response = ListWorkflowExecutionsResponse.newBuilder()
+              .addAllExecutions(executionInfos)
+              .build()
+
+            log.info(">>> Delivering response with {} executions", response.executionsCount)
+
+            @Suppress("UNCHECKED_CAST")
+            listener?.onMessage(response as RespT)
+            listener?.onClose(Status.OK, Metadata())
+          } catch (e: Exception) {
+            log.error("Error processing ListWorkflowExecutions", e)
+            listener?.onClose(Status.INTERNAL.withDescription("Error: ${e.message}").withCause(e), Metadata())
+          }
+        }
 
         override fun sendMessage(message: ReqT) {
           if (message is ListWorkflowExecutionsRequest) {
             listRequest = message
             log.info(">>> Captured query: {}", message.query)
           }
-          super.sendMessage(message)
-        }
-
-        override fun start(responseListener: Listener<RespT>, headers: Metadata) {
-          val filteringListener = object : ForwardingClientCallListener.SimpleForwardingClientCallListener<RespT>(responseListener) {
-            override fun onMessage(message: RespT) {
-              if (message is ListWorkflowExecutionsResponse && listRequest != null) {
-                log.info(">>> TestServer returned {} executions", message.executionsCount)
-                // Filter executions based on our tracked search attributes
-                val filtered = message.executionsList.filter { exec ->
-                  val tracked = tracker.executions[exec.execution.workflowId]
-                  if (tracked != null) {
-                    // We have search attributes for this workflow, check if it matches
-                    val matches = tracker.matchesQuery(tracked, listRequest!!.query)
-                    log.info(">>> Workflow {} matches query: {}", exec.execution.workflowId, matches)
-                    matches
-                  } else {
-                    // No tracking info, include it (parent workflows)
-                    log.info(">>> Workflow {} not tracked, including", exec.execution.workflowId)
-                    true
-                  }
-                }
-
-                val filteredResponse = ListWorkflowExecutionsResponse.newBuilder()
-                  .addAllExecutions(filtered)
-                  .build()
-
-                log.info(">>> Delivering filtered response with {} executions (filtered from {})",
-                  filteredResponse.executionsCount, message.executionsCount)
-                @Suppress("UNCHECKED_CAST")
-                super.onMessage(filteredResponse as RespT)
-              } else {
-                super.onMessage(message)
-              }
-            }
-          }
-          super.start(filteringListener, headers)
         }
       } as ClientCall<ReqT, RespT>
     }
 
     return next.newCall(method, callOptions)
+  }
+
+  private fun parseSearchAttributeValue(data: String): String {
+    return when {
+      data.contains("\"true\"") || data == "true" -> "true"
+      data.contains("\"false\"") || data == "false" -> "false"
+      data.startsWith("\"") && data.endsWith("\"") -> data.substring(1, data.length - 1)
+      else -> data.trim('"').trim()
+    }
   }
 }

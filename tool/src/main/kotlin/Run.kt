@@ -22,6 +22,7 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.absolute
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 
@@ -131,8 +132,10 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     log.info("Task completed successfully")
     if (output != null) {
       val storage = createArtifactStorage(status.result!!.storage)
-      storage.download(status.result!!.targetState, Path.of(output))
+      storage.download(status.result!!.targetState, Path.of(output).absolute())
       log.info("Result written to $output")
+    } else {
+      log.info("No output path specified, result not downloaded")
     }
   }
 
