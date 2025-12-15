@@ -19,12 +19,12 @@ After installation, the `ifed` command will be available. The tool allows you to
 
 **Create a new task:**
 ```bash
-ifed new
+ifed new kotlin <task-name>
 ```
 
 **Execute a task:**
 ```bash
-ifed exec
+ifed run <task-name>
 ```
 
 ---
