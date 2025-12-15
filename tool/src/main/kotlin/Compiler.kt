@@ -13,10 +13,17 @@ fun compile(source: String, tempDir: File, sourceFileName: String = "Plan-${Syst
   val sourceFile = tempDir.resolve(sourceFileName)
   sourceFile.writeText(source)
   val outputJar = tempDir.resolve("${sourceFileName.removeSuffix(".kt")}-${System.nanoTime()}.jar")
+
+  // Filter classpath to only include existing entries to avoid compiler warnings
+  val filteredClasspath = System.getProperty("java.class.path")
+    .split(File.pathSeparator)
+    .filter { File(it).exists() }
+    .joinToString(File.pathSeparator)
+
   val args = K2JVMCompilerArguments().apply {
     freeArgs = listOf(sourceFile.absolutePath)
     destination = outputJar.absolutePath
-    classpath = System.getProperty("java.class.path")
+    classpath = filteredClasspath
     noReflect = true
     noStdlib = true  // Don't look for stdlib in kotlin-home, it's already in the classpath
   }

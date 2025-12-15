@@ -16,7 +16,7 @@ class IterationSearch(private val client: WorkflowClient) {
     private val log = getLogger(IterationSearch::class.java)
 
     fun expandPopulation(population: String): List<String> {
-      if (population == "/") return emptyList() // "/" means all populations
+      if (population == "/") return listOf("/") // "/" means root population
 
       val normalized = if (population.startsWith("/")) population else "/$population"
       return normalized.split("/")
@@ -51,12 +51,16 @@ class IterationSearch(private val client: WorkflowClient) {
   ): List<AgentTask> = withContext(Dispatchers.IO) {
     log.debug("Searching for eligible tasks: ${query.replace("\n", " ")}")
     val agentTasks = client.listExecutions(query).map {
+      log.debug("Found workflow: workflowId={}, runId={}", it.execution.workflowId, it.execution.runId)
       val iteration = client.newWorkflowStub(
         FederatedIterationWorkflow::class.java,
         it.execution.workflowId
       )
 
-      iteration.agentTask(agentId)
+      log.debug("Querying workflow {} for agentTask", it.execution.workflowId)
+      val task = iteration.agentTask(agentId)
+      log.debug("Query succeeded for workflow {}", it.execution.workflowId)
+      task
     }.filter { agentTask ->
       val taskVersion = agentTask.population.version
       val matched = version in taskVersion.min..taskVersion.max

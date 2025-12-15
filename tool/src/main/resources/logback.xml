@@ -1,4 +1,6 @@
 <configuration>
+  <statusListener class="ch.qos.logback.core.status.NopStatusListener" />
+
   <!-- Simple pattern without timestamp, thread, level, and logger name -->
   <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
     <encoder>
@@ -6,8 +8,11 @@
     </encoder>
   </appender>
 
-  <logger name="org.jetbrains.ifed.tool" level="DEBUG"/>
-  <root level="WARN">
+  <logger name="org.jetbrains.ifed" level="INFO"/>
+  <logger name="org.jetbrains.ifed.tool.EmbeddedTemporalServer" level="INFO"/>
+  <logger name="org.jetbrains.ifed.assigner.core" level="DEBUG"/>
+  <logger name="org.jetbrains.ifed.driver.core" level="DEBUG"/>
+  <root level="ERROR">
     <appender-ref ref="STDOUT"/>
   </root>
 </configuration>

@@ -29,7 +29,10 @@ class DriverCore(private val client: WorkflowClient) : DriverApi {
 
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
     val execution = WorkflowClient.start {
-      val options = WorkflowOptions.newBuilder().setTaskQueue(DRIVER_TASK_QUEUE).build()
+      val options = WorkflowOptions.newBuilder()
+        .setTaskQueue(DRIVER_TASK_QUEUE)
+        .setWorkflowExecutionTimeout(java.time.Duration.ofHours(24))
+        .build()
       client.newWorkflowStub(FederatedTaskWorkflow::class.java, options).execute(task)
     }
     return FederatedTaskStatus(
@@ -58,6 +61,7 @@ class DriverCore(private val client: WorkflowClient) : DriverApi {
     return when (status) {
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CONTINUED_AS_NEW,
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING -> draft
+
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_FAILED,
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CANCELED,
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TERMINATED,
@@ -75,6 +79,7 @@ class DriverCore(private val client: WorkflowClient) : DriverApi {
           draft.copy(error = "Failed to get result for task $taskId: ${e.message}")
         }
       }
+
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_UNSPECIFIED,
       WorkflowExecutionStatus.UNRECOGNIZED -> {
         log.error("Unknown workflow status: $status")
@@ -100,6 +105,7 @@ class DriverCore(private val client: WorkflowClient) : DriverApi {
             break
           }
         }
+
         is ChildWorkflowFailure -> {
           val msg = current.cause?.message ?: current.message
           if (!msg.isNullOrEmpty() && !msg.contains("Activity task failed")) {

@@ -32,6 +32,7 @@ dependencies {
   implementation(kotlin("compiler-embeddable"))
   implementation(libs.temporal)
   implementation(libs.temporalTesting)
+  implementation(libs.temporalTestServer)
 }
 
 val main = "org.jetbrains.ifed.tool.MainKt"

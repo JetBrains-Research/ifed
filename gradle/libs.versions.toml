@@ -65,6 +65,7 @@ junitJupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junitPlatformLauncher = { module = "org.junit.platform:junit-platform-launcher" }
 temporal = { module = "io.temporal:temporal-sdk", version.ref = "temporal" }
 temporalTesting = { module = "io.temporal:temporal-testing", version.ref = "temporal" }
+temporalTestServer = { module = "io.temporal:temporal-test-server", version.ref = "temporal" }
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
 jacksonBom = { module = "com.fasterxml.jackson:jackson-bom", version.ref = "jackson" }
 jacksonAnnotations = { module = "com.fasterxml.jackson.core:jackson-annotations", version.ref = "jacksonShort" }

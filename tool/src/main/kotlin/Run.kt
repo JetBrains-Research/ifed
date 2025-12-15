@@ -34,12 +34,17 @@ interface RunEnvironment : AutoCloseable {
 }
 
 class SimulationEnvironment(private val agentsConfig: Path) : RunEnvironment {
+  companion object {
+    private val log = LoggerFactory.getLogger(Simulator::class.java)
+  }
+
   private val workDir = Files.createTempDirectory("ifed-simulator-")
   override val driver = Simulator(workDir, parseAgents(agentsConfig.toFile()))
   override val storage: ArtifactStorageSpec = ArtifactStorageSpec.Fs(workDir)
   override val wait: Boolean = true
 
   override fun start() {
+    log.info("Simulation environment start")
     driver.start()
   }
 

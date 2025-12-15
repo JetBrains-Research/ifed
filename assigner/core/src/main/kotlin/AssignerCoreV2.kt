@@ -27,14 +27,6 @@ class AssignerCoreV2(
   private val search = IterationSearch(client)
   override suspend fun assign(request: AgentTaskRequest): AgentAssignment {
     val populations = IterationSearch.expandPopulation(request.population)
-    if (populations.isEmpty()) {
-      log.debug("Rejection: no population set")
-      return AgentAssignment(
-        tasks = emptyList(), delay = ctx.agentPollInterval,
-        agentId = ""
-      )
-    }
-
     val query = IterationSearch.makeQuery(populations)
     val jobId = UUID.randomUUID().toString()
     val engines = setOf(ExecutionEngineType.KOTLIN, ExecutionEngineType.JSON)

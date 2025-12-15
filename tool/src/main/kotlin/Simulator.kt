@@ -1,7 +1,8 @@
 package org.jetbrains.ifed.tool
 
-import io.temporal.testing.TestWorkflowEnvironment
+import io.temporal.client.WorkflowClient
 import io.temporal.worker.Worker
+import io.temporal.worker.WorkerFactory
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.agent.core.AgentRuntime
 import org.jetbrains.ifed.agent.hive.AgentConfig
@@ -33,11 +34,12 @@ class Simulator(
     private val log = LoggerFactory.getLogger(Simulator::class.java)
   }
 
-  private val temporal: TestWorkflowEnvironment = TestWorkflowEnvironment.newInstance()
-  private val workflowClient = temporal.workflowClient
-  private val driverWorker: Worker = temporal.newWorker(DRIVER_TASK_QUEUE)
-  private val assignerWorker: Worker = temporal.newWorker(ASSIGNMENT_TASK_QUEUE)
-  private val executorWorker: Worker = temporal.newWorker(EXECUTION_TASK_QUEUE)
+  private val embeddedServer: EmbeddedTemporalServer = EmbeddedTemporalServer()
+  private val workflowClient: WorkflowClient = embeddedServer.workflowClient
+  private val workerFactory: WorkerFactory = WorkerFactory.newInstance(workflowClient)
+  private val driverWorker: Worker = workerFactory.newWorker(DRIVER_TASK_QUEUE)
+  private val assignerWorker: Worker = workerFactory.newWorker(ASSIGNMENT_TASK_QUEUE)
+  private val executorWorker: Worker = workerFactory.newWorker(EXECUTION_TASK_QUEUE)
 
   private val agents: MutableList<AgentRuntime> = mutableListOf()
   private val driver = DriverCore(workflowClient)
@@ -50,7 +52,6 @@ class Simulator(
   private val hive = AgentHiveControl()
 
   fun start() = runBlocking {
-    log.info("Initializing worker...")
     driverWorker.registerWorkflowImplementationTypes(
       FederatedTaskWorkflowImpl::class.java,
       FederatedIterationWorkflowImpl::class.java
@@ -58,13 +59,10 @@ class Simulator(
 
     assignerWorker.registerWorkflowImplementationTypes(AgentSessionWorkflowImpl::class.java)
     executorWorker.registerActivitiesImplementations(ExecutionActivityImpl(ServerEngineContext(workDir.resolve("exec"))))
-    log.info("Simulator initialized with ${agents.size} agents")
-    log.info("Starting temporal environment...")
-    temporal.start()
-    log.info("Starting agents...")
+    workerFactory.start()
+    log.info("Starting agents (${agentConfigs.size})...")
     agentConfigs.forEachIndexed { index, config -> agents.add(createAgent(config, index)) }
     agents.forEach { it.start() }
-    log.info("Simulator started")
   }
 
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus = driver.createTask(task)
@@ -75,13 +73,18 @@ class Simulator(
     return hive.createAgentRuntimeV2(config, assigner, cacheDir)
   }
 
-  override fun close() {
+  override fun close() = runBlocking {
     log.info("Stopping simulator...")
-    runBlocking {
+    try {
       agents.forEach { it.stop() }
+      workerFactory.shutdownNow()
+      workerFactory.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)
+      embeddedServer.close()
+      log.info("Simulator stopped")
+    } catch (e: Exception) {
+      log.warn("Error during shutdown: ${e.message}")
+    } finally {
+      workDir.toFile().deleteRecursively()
     }
-    temporal.close()
-    log.info("Simulator stopped")
-    workDir.toFile().deleteRecursively()
   }
 }
