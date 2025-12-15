@@ -130,15 +130,3 @@ fun test() {
   val aggrState = aggregate(sequenceOf(agentState1, agentState2)).also { println("aggregate() => $it") }
   val finalState = finalize(aggrState, interState).also { println("finalize() => $it") }
 }
-
-// simulate() will provide agent configuration on run: ifed run <task> --simulate
-data class Agent(
-  val version: String,
-  val population: String,
-  val datasets: Map<String, Sequence<DataRecord>>
-)
-
-fun simulate() = sequence(
-  Agent("1.0.0", "/gryffindor", mapOf("selfTest": sequenceOf(DataRecord(5), DataRecord(3)))),
-  Agent("2.0.0", "/slytherin", mapOf("selfTest": sequenceOf(DataRecord(7), DataRecord(2))))
-)

@@ -8,6 +8,7 @@ import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import org.jetbrains.ifed.agent.hive.AgentConfig
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
@@ -20,9 +21,16 @@ import org.jetbrains.ifed.population.VersionRange
 import org.jetbrains.ifed.tool.Run.Companion.log
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
-import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.exists
+import kotlin.io.path.isDirectory
+
+data class AgentYamlSpec(
+  val datasets: Map<String, List<Map<String, Any>>>,
+  val version: String?,
+  val population: String?
+)
 
 interface RunEnvironment : AutoCloseable {
   val driver: DriverApi
@@ -31,9 +39,9 @@ interface RunEnvironment : AutoCloseable {
 }
 
 // todo: remove plan, parse yaml
-class SimulationEnvironment(plan: PlanTraits) : RunEnvironment {
+class SimulationEnvironment : RunEnvironment {
   private val workDir = Files.createTempDirectory("ifed-simulator-")
-  private val yamlMapper: ObjectMapper = ObjectMapper(YAMLFactory())
+  private val yaml: ObjectMapper = ObjectMapper(YAMLFactory())
     .registerKotlinModule()
 
   override val driver: Simulator
@@ -42,15 +50,8 @@ class SimulationEnvironment(plan: PlanTraits) : RunEnvironment {
 
   init {
     try {
-      val agentConfigs = plan.makeAgentSimulationConfig()
-      val agentConfigDir = workDir.resolve("agents").also { it.toFile().mkdirs() }
-      // todo: make a single config and general, not in traits
-      agentConfigs.forEachIndexed { index, agentConfig ->
-        val agentSpec = agentConfigDir.resolve("agent-${index + 1}.yaml")
-        yamlMapper.writeValue(agentSpec.toFile(), agentConfig)
-      }
-
-      driver = Simulator(workDir, agentConfigs)
+      val agents = parseAgents()
+      driver = Simulator(workDir, agents)
     } catch (e: Exception) {
       log.error("Error during simulation:", e)
       throw e
@@ -59,6 +60,20 @@ class SimulationEnvironment(plan: PlanTraits) : RunEnvironment {
 
   override fun close() {
     driver.close()
+  }
+
+  private fun parseAgents(): List<AgentConfig> {
+    val agentSpecs = yaml.readValue<List<AgentYamlSpec>>(
+      workDir.resolve("agents.yaml").toFile(),
+      yaml.typeFactory.constructCollectionType(List::class.java, AgentYamlSpec::class.java)
+    )
+
+    return agentSpecs.map { spec ->
+      val version = spec.version ?: "1.0.0"
+      val population = spec.population ?: "/"
+      val datasets = spec.datasets.mapValues { it.value.asSequence() }
+      AgentConfig(version, population, datasets)
+    }
   }
 }
 
@@ -91,9 +106,9 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
 
   override fun execute() = runBlocking {
     val taskDir = Path.of(taskDirPath)
-    val planTraits = makePlanTraits(taskDir)
+    val planTraits = makePlan(taskDir)
     val taskSpec = parseTaskSpec(taskDir)
-    makeEnv(planTraits).use {
+    makeEnv().use {
       val task = makeTask(taskSpec, planTraits, it.storage)
       runTask(it.driver, task, wait = it.wait)
     }
@@ -102,29 +117,27 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
   private fun parseTaskSpec(taskDir: Path) =
     yamlMapper.readValue(taskDir.resolve("task.yaml").toFile(), TaskSpec::class.java)
 
-  private fun makeEnv(plan: PlanTraits): RunEnvironment {
+  private fun makeEnv(): RunEnvironment {
     // todo: support gcs
     if (simulate != true) {
       error("Non-simulation mode is not yet implemented. Please use --simulate flag.")
     }
 
-    return SimulationEnvironment(plan)
+    return SimulationEnvironment()
   }
 
-  private fun makePlanTraits(dirPath: Path): PlanTraits {
-    val dir = dirPath.toFile()
-    if (!dir.exists() || !dir.isDirectory) {
+  private fun makePlan(taskDir: Path): TaskPlan {
+    if (!taskDir.exists() || !taskDir.isDirectory()) {
       error("Directory '$taskDirPath' does not exist or is not a directory")
     }
 
-    val typeFile = File(dir, "type")
+    val typeFile = taskDir.resolve("type")
     if (!typeFile.exists()) {
       error("File 'type' not found in directory '$taskDirPath'")
     }
 
-    val taskType = ExecutionEngineType.valueOf(typeFile.readText().trim())
-    val factory = PlanTraitsFactory.create(taskType)
-    return factory.createTraits(dir)
+    val engineType = ExecutionEngineType.valueOf(typeFile.toFile().readText().trim())
+    return TaskPlan.create(taskDir, engineType)
   }
 
   private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean) {
@@ -153,7 +166,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
 
   private suspend fun makeTask(
     taskSpec: TaskSpec,
-    plan: PlanTraits,
+    plan: TaskPlan,
     storageSpec: ArtifactStorageSpec
   ): FederatedTask {
     val storage = createArtifactStorage(storageSpec)
@@ -165,7 +178,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
         version = parseVersionRange(taskSpec)
       ),
       computation = Computation(
-        engine = ComputationEngine(type = plan.engineType),
+        engine = ComputationEngine(type = plan.engine),
         workDir = "tmp",
         serverPlan = planRef,
         agentPlan = planRef,
