@@ -8,7 +8,7 @@ import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.ifed.agent.hive.AgentConfig
+import org.jetbrains.ifed.agent.hive.parseAgents
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
@@ -26,29 +26,14 @@ import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 
-data class DatasetYamlSpec(
-  val name: String,
-  val data: List<Map<String, Any>>?,
-  val dataRef: String?
-)
-
-data class AgentYamlSpec(
-  val datasets: List<DatasetYamlSpec>?,
-  val version: String?,
-  val population: String?
-)
-
 interface RunEnvironment : AutoCloseable {
   val driver: DriverApi
   val storage: ArtifactStorageSpec
   val wait: Boolean
 }
 
-// todo: remove plan, parse yaml
 class SimulationEnvironment : RunEnvironment {
   private val workDir = Files.createTempDirectory("ifed-simulator-")
-  private val yaml: ObjectMapper = ObjectMapper(YAMLFactory())
-    .registerKotlinModule()
 
   override val driver: Simulator
   override val storage: ArtifactStorageSpec = ArtifactStorageSpec.Fs(workDir)
@@ -56,7 +41,7 @@ class SimulationEnvironment : RunEnvironment {
 
   init {
     try {
-      val agents = parseAgents()
+      val agents = parseAgents(workDir.resolve("agents.yaml").toFile())
       driver = Simulator(workDir, agents)
     } catch (e: Exception) {
       log.error("Error during simulation:", e)
@@ -66,32 +51,6 @@ class SimulationEnvironment : RunEnvironment {
 
   override fun close() {
     driver.close()
-  }
-
-  private fun parseAgents(): List<AgentConfig> {
-    val agentSpecs = yaml.readValue<List<AgentYamlSpec>>(
-      workDir.resolve("agents.yaml").toFile(),
-      yaml.typeFactory.constructCollectionType(List::class.java, AgentYamlSpec::class.java)
-    )
-
-    return agentSpecs.map { spec ->
-      val version = spec.version ?: "1.0.0"
-      val population = spec.population ?: "/"
-      val datasets = spec.datasets?.associate { dataset ->
-        val hasData = dataset.data != null
-        val hasDataRef = dataset.dataRef != null
-
-        if (hasData && hasDataRef) {
-          error("Dataset '${dataset.name}': both 'data' and 'dataRef' are specified, only one is allowed")
-        }
-        if (!hasData && !hasDataRef) {
-          error("Dataset '${dataset.name}': either 'data' or 'dataRef' must be specified")
-        }
-
-        dataset.name to (dataset.data?.asSequence() ?: emptySequence())
-      } ?: emptyMap()
-      AgentConfig(version, population, datasets)
-    }
   }
 }
 
@@ -119,7 +78,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     description = "Run in simulation mode"
   )
 
-  private val yamlMapper: ObjectMapper = ObjectMapper(YAMLFactory())
+  private val yaml: ObjectMapper = ObjectMapper(YAMLFactory())
     .registerKotlinModule()
 
   override fun execute() = runBlocking {
@@ -133,7 +92,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
   }
 
   private fun parseTaskSpec(taskDir: Path) =
-    yamlMapper.readValue(taskDir.resolve("task.yaml").toFile(), TaskSpec::class.java)
+    yaml.readValue(taskDir.resolve("task.yaml").toFile(), TaskSpec::class.java)
 
   private fun makeEnv(): RunEnvironment {
     // todo: support gcs

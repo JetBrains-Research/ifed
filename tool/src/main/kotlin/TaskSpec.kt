@@ -10,8 +10,7 @@ data class TaskSpec(
   val init: Path? = null,
   val dataAvailability: DataAvailability? = null,
   val assignSeparation: AssignSeparation? = null,
-  val bucket: String? = null,
-  val bucketPrefix: String? = null
+  val gcs: String? = null,
 ) {
   data class DataAvailability(
     val dataset: String,

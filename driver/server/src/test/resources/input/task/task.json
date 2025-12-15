@@ -33,7 +33,6 @@
       "checksum": "75293ac320236cebd4f085ac73088054684850a7b43ac06fd6fc3017abb066ae"
     },
     "targetState": "result.ckpt",
-    "datasetMap": {},
     "policy": {
       "dataAvailability": {
         "dataset": "selfTest",

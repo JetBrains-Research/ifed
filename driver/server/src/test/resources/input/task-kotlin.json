@@ -33,12 +33,9 @@
       "checksum": ""
     },
     "targetState": "result.ckpt",
-    "datasetMap": {
-      "data": "selfTest"
-    },
     "policy": {
       "dataAvailability": {
-        "dataset": "selfTest",
+        "dataset": "data",
         "minCount": 1
       },
       "assignSeparation": {

@@ -1,5 +1,3 @@
-import DataRecord
-
 /*
  * ═══════════════════════════════════════════════════════════════
  *                  Federated Task Dataflow
@@ -117,7 +115,7 @@ fun finalize(aggrState: AggrState, interState: InterState): ServerState {
 }
 
 // Optional functionality
-// test() will be executed on run: ifed test
+// test() will be executed on run: ifed test <task-dir>
 fun test() {
   val serverState = init().also { println("init() => $it") }
   val (agentState, interState) = prepare(serverState).also { println("prepare() => $it") }

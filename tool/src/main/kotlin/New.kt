@@ -33,9 +33,9 @@ class New : Subcommand("new", "Create new federated task directory with template
     taskYaml.writeText(taskYamlTemplate)
     println("Created: ${taskYaml.path}")
 
-    val factory = PlanTraitsFactory.create(taskType)
-    val plan = factory.createPlanTemplate(taskDir)
-    println("Created: $plan")
+    val plan = TaskPlan.create(taskDir.toPath(), taskType)
+    val planPath = plan.template()
+    println("Created: $planPath")
 
     val typeFile = File(taskDir, "type")
     typeFile.writeText(taskType.name)

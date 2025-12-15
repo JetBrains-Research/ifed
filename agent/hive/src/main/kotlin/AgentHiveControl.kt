@@ -3,7 +3,6 @@ package org.jetbrains.ifed.agent.hive
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.coroutines.*
 import org.jetbrains.ifed.agent.core.*
@@ -22,6 +21,49 @@ import java.time.Duration
 import kotlin.io.path.extension
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.nameWithoutExtension
+
+data class DatasetYamlSpec(
+  val name: String,
+  val data: List<Map<String, Any>>?,
+  val dataRef: String?
+)
+
+data class AgentYamlSpec(
+  val datasets: List<DatasetYamlSpec>?,
+  val version: String?,
+  val population: String?
+)
+
+fun parseAgents(yamlFile: java.io.File): List<AgentConfig> {
+  val parser = ObjectMapper(YAMLFactory())
+    .registerKotlinModule()
+    .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
+
+  val spec = parser.readValue(
+    yamlFile,
+    parser.typeFactory.constructCollectionType(List::class.java, AgentYamlSpec::class.java)
+  ) as List<AgentYamlSpec>
+
+  return spec.map { spec ->
+    val version = spec.version ?: "1.0.0"
+    val population = spec.population ?: "/"
+    val datasets = spec.datasets?.associate { dataset ->
+      val hasData = dataset.data != null
+      val hasDataRef = dataset.dataRef != null
+
+      if (hasData && hasDataRef) {
+        error("Dataset '${dataset.name}' in ${yamlFile.path}: both 'data' and 'dataRef' are specified, only one is allowed")
+      }
+      if (!hasData && !hasDataRef) {
+        error("Dataset '${dataset.name}' in ${yamlFile.path}: either 'data' or 'dataRef' must be specified")
+      }
+
+      dataset.name to (dataset.data?.asSequence() ?: emptySequence())
+    } ?: emptyMap()
+
+    AgentConfig(version, population, datasets)
+  }
+}
 
 class AgentHiveControl {
   companion object {
@@ -83,13 +125,16 @@ class AgentHiveControl {
     Files.walk(agentsDir).filter {
       it.isRegularFile() && it.extension == "yaml"
     }.toList()
-  }.map { configPath ->
-    val config = parser.readValue<AgentConfig>(configPath.toFile())
-    val cacheDir = tmpDir
-      .resolve(config.population)
-      .resolve(configPath.fileName.nameWithoutExtension)
-      .resolve("cache")
-    createAgentRuntimeV2(config, serverEndpoint, cacheDir)
+  }.flatMap { configPath ->
+    val agentConfigs = parseAgents(configPath.toFile())
+
+    agentConfigs.map { config ->
+      val cacheDir = tmpDir
+        .resolve(config.population)
+        .resolve(configPath.fileName.nameWithoutExtension)
+        .resolve("cache")
+      createAgentRuntimeV2(config, serverEndpoint, cacheDir)
+    }
   }.toList()
 
   fun runAll(agents: List<AgentRuntime>) {
