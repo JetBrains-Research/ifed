@@ -26,8 +26,14 @@ import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 
+data class DatasetYamlSpec(
+  val name: String,
+  val data: List<Map<String, Any>>?,
+  val dataRef: String?
+)
+
 data class AgentYamlSpec(
-  val datasets: Map<String, List<Map<String, Any>>>,
+  val datasets: List<DatasetYamlSpec>?,
   val version: String?,
   val population: String?
 )
@@ -71,7 +77,19 @@ class SimulationEnvironment : RunEnvironment {
     return agentSpecs.map { spec ->
       val version = spec.version ?: "1.0.0"
       val population = spec.population ?: "/"
-      val datasets = spec.datasets.mapValues { it.value.asSequence() }
+      val datasets = spec.datasets?.associate { dataset ->
+        val hasData = dataset.data != null
+        val hasDataRef = dataset.dataRef != null
+
+        if (hasData && hasDataRef) {
+          error("Dataset '${dataset.name}': both 'data' and 'dataRef' are specified, only one is allowed")
+        }
+        if (!hasData && !hasDataRef) {
+          error("Dataset '${dataset.name}': either 'data' or 'dataRef' must be specified")
+        }
+
+        dataset.name to (dataset.data?.asSequence() ?: emptySequence())
+      } ?: emptyMap()
       AgentConfig(version, population, datasets)
     }
   }
