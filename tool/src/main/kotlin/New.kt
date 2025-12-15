@@ -28,10 +28,12 @@ class New : Subcommand("new", "Create new federated task directory with template
 
     // todo: make better console graphics
     println("Created directory: $taskName")
-    val taskYaml = File(taskDir, "task.yaml")
-    val taskYamlTemplate = resource(this, "templates/task.yaml")
-    taskYaml.writeText(taskYamlTemplate)
-    println("Created: ${taskYaml.path}")
+    for (filename in listOf("task.yaml", "agents.yaml")) {
+      val file = File(taskDir, filename)
+      val template = resource(this, "templates/$filename")
+      file.writeText(template)
+      println("Created: ${file.path}")
+    }
 
     val plan = TaskPlan.create(taskDir.toPath(), taskType)
     val planPath = plan.template()

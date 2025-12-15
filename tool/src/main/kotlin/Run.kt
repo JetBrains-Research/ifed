@@ -18,7 +18,6 @@ import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.Version
 import org.jetbrains.ifed.population.VersionRange
-import org.jetbrains.ifed.tool.Run.Companion.log
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
@@ -30,27 +29,23 @@ interface RunEnvironment : AutoCloseable {
   val driver: DriverApi
   val storage: ArtifactStorageSpec
   val wait: Boolean
+
+  fun start()
 }
 
-class SimulationEnvironment : RunEnvironment {
+class SimulationEnvironment(private val agentsConfig: Path) : RunEnvironment {
   private val workDir = Files.createTempDirectory("ifed-simulator-")
-
-  override val driver: Simulator
+  override val driver = Simulator(workDir, parseAgents(agentsConfig.toFile()))
   override val storage: ArtifactStorageSpec = ArtifactStorageSpec.Fs(workDir)
   override val wait: Boolean = true
 
-  init {
-    try {
-      val agents = parseAgents(workDir.resolve("agents.yaml").toFile())
-      driver = Simulator(workDir, agents)
-    } catch (e: Exception) {
-      log.error("Error during simulation:", e)
-      throw e
-    }
+  override fun start() {
+    driver.start()
   }
 
   override fun close() {
     driver.close()
+    workDir.toFile().deleteRecursively()
   }
 }
 
@@ -72,12 +67,6 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     description = "path to result file"
   )
 
-  private val simulate by option(
-    ArgType.Boolean,
-    fullName = "simulate",
-    description = "Run in simulation mode"
-  )
-
   private val yaml: ObjectMapper = ObjectMapper(YAMLFactory())
     .registerKotlinModule()
 
@@ -85,22 +74,23 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     val taskDir = Path.of(taskDirPath)
     val planTraits = makePlan(taskDir)
     val taskSpec = parseTaskSpec(taskDir)
-    makeEnv().use {
-      val task = makeTask(taskSpec, planTraits, it.storage)
-      runTask(it.driver, task, wait = it.wait)
+    try {
+      makeEnv(taskDir).use {
+        it.start()
+        val task = makeTask(taskSpec, planTraits, it.storage)
+        runTask(it.driver, task, wait = it.wait)
+      }
+    } catch (e: Exception) {
+      log.error("Task execution failed", e)
+      throw e
     }
   }
 
   private fun parseTaskSpec(taskDir: Path) =
     yaml.readValue(taskDir.resolve("task.yaml").toFile(), TaskSpec::class.java)
 
-  private fun makeEnv(): RunEnvironment {
-    // todo: support gcs
-    if (simulate != true) {
-      error("Non-simulation mode is not yet implemented. Please use --simulate flag.")
-    }
-
-    return SimulationEnvironment()
+  private fun makeEnv(taskDir: Path): RunEnvironment {
+    return SimulationEnvironment(taskDir.resolve("agents.yaml"))
   }
 
   private fun makePlan(taskDir: Path): TaskPlan {

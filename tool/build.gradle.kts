@@ -64,6 +64,12 @@ tasks.shadowJar {
   isZip64 = true
   mergeServiceFiles()
   manifest {
-    attributes(mapOf("Main-Class" to main))
+    attributes(
+      mapOf(
+        "Main-Class" to main,
+        "Add-Opens" to "java.base/java.lang java.base/java.lang.reflect java.base/java.io java.base/java.util java.base/java.nio java.base/sun.nio.ch java.base/java.nio.channels.spi",
+        "Add-Exports" to "java.base/jdk.internal.ref java.base/sun.nio.ch jdk.unsupported/sun.misc"
+      )
+    )
   }
 }

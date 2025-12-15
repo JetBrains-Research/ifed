@@ -48,7 +48,7 @@ class AgentRuntimeV2(
   }
 
   private val background = CoroutineScope(Dispatchers.Default + SupervisorJob())
-  private lateinit var job: Job
+  private var job: Job? = null
 
   override suspend fun start() {
     log.info("Agent starting: {}", ctx)
@@ -79,7 +79,7 @@ class AgentRuntimeV2(
   override suspend fun status() = AgentStatus(pid = 1, output = "", exitCode = null, alive = true)
 
   override suspend fun stop(): AgentStatus {
-    job.cancelAndJoin()
+    job?.cancelAndJoin()
     return AgentStatus(pid = 1, output = "", exitCode = 0, alive = false)
   }
 

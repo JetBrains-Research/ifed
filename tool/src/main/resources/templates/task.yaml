@@ -10,3 +10,4 @@
 # assignSeparation:   # default: none, how frequent a single agent can participate in the task iterations
 #   iterationDelta:   # default: 0, minimum delta between iterations for single task
 # gcs:                # default: none, GCS bucket name and prefix, format: bucket[/prefix]
+{ }

@@ -23,12 +23,11 @@ import org.jetbrains.ifed.executor.core.ServerEngineContext
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import java.time.Duration
-import java.util.*
 import kotlin.io.path.createDirectories
 
 class Simulator(
-  private val tmpDir: Path,
-  agentConfigs: List<AgentConfig> = emptyList()
+  private val workDir: Path,
+  private val agentConfigs: List<AgentConfig> = emptyList()
 ) : DriverApi, AutoCloseable {
   companion object {
     private val log = LoggerFactory.getLogger(Simulator::class.java)
@@ -50,43 +49,30 @@ class Simulator(
   )
   private val hive = AgentHiveControl()
 
-  init {
+  fun start() = runBlocking {
+    log.info("Initializing worker...")
     driverWorker.registerWorkflowImplementationTypes(
       FederatedTaskWorkflowImpl::class.java,
       FederatedIterationWorkflowImpl::class.java
     )
 
     assignerWorker.registerWorkflowImplementationTypes(AgentSessionWorkflowImpl::class.java)
-    executorWorker.registerActivitiesImplementations(ExecutionActivityImpl(ServerEngineContext(tmpDir = tmpDir)))
-    agentConfigs.forEach { config ->
-      val agentRuntime = createAgent(config)
-      agents.add(agentRuntime)
-    }
+    executorWorker.registerActivitiesImplementations(ExecutionActivityImpl(ServerEngineContext(workDir.resolve("exec"))))
     log.info("Simulator initialized with ${agents.size} agents")
-  }
-
-  fun start() {
-    log.info("Starting simulator...")
+    log.info("Starting temporal environment...")
     temporal.start()
-    runBlocking {
-      agents.forEach { it.start() }
-    }
+    log.info("Starting agents...")
+    agentConfigs.forEachIndexed { index, config -> agents.add(createAgent(config, index)) }
+    agents.forEach { it.start() }
     log.info("Simulator started")
   }
 
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus = driver.createTask(task)
   override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus = driver.getTaskStatus(taskId)
 
-  private fun createAgent(config: AgentConfig): AgentRuntime {
-    val cacheDir = tmpDir
-      .resolve("agents")
-      .resolve(config.population)
-      .resolve(config.version)
-      .resolve(UUID.randomUUID().toString())
-      .createDirectories()
-    return runBlocking {
-      hive.createAgentRuntimeV2(config, assigner, cacheDir)
-    }
+  private suspend fun createAgent(config: AgentConfig, index: Int): AgentRuntime {
+    val cacheDir = workDir.resolve("agents-$index").createDirectories()
+    return hive.createAgentRuntimeV2(config, assigner, cacheDir)
   }
 
   override fun close() {
@@ -96,6 +82,6 @@ class Simulator(
     }
     temporal.close()
     log.info("Simulator stopped")
-    tmpDir.toFile().deleteRecursively()
+    workDir.toFile().deleteRecursively()
   }
 }
