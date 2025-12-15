@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.driver.core
 
+import io.temporal.workflow.ChildWorkflowOptions
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.driver.api.http.FederatedIteration
@@ -8,6 +9,7 @@ import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
 import org.jetbrains.ifed.executor.api.InitArgs
+import java.time.Duration
 
 class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
   companion object {
@@ -19,9 +21,14 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     var currentState = getInitState(task, taskId)
     log.info("Task execution: task=$taskId")
     for (i in 1..task.iterationCount) {
-      log.info("Iteration execution: index=$i, task=$taskId")
+      log.info("Iteration start: index=$i, task=$taskId")
       val iterationWorkDir = "${task.computation.workDir}/${taskId}/$i"
-      val iterationWorkflow = Workflow.newChildWorkflowStub(FederatedIterationWorkflow::class.java)
+      val iterationWorkflow = Workflow.newChildWorkflowStub(
+        FederatedIterationWorkflow::class.java,
+        ChildWorkflowOptions.newBuilder()
+          .setWorkflowExecutionTimeout(Duration.ofHours(24))
+          .build()
+      )
       val targetPath =
         if (i == task.iterationCount) task.computation.targetState
         else "$iterationWorkDir/result.ckpt"

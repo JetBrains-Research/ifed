@@ -3,13 +3,12 @@ package org.jetbrains.ifed.driver.api.http
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.common.std.NoArg
-import org.jetbrains.ifed.dataset.api.DatasetReference
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.population.Population
 
 @NoArg
 data class DataAvailabilityPolicy(
-  val dataset: DatasetReference,
+  val dataset: String,
   val minCount: Int,
 )
 
@@ -30,10 +29,9 @@ data class Computation(
   val workDir: String,
   val serverPlan: ArtifactReference,
   val agentPlan: ArtifactReference,
-  val sourceState: ArtifactReference,
+  val sourceState: ArtifactReference, // todo: make it nullable
   val targetState: String,
   val policy: ComputationPolicy,
-  val datasetMap: Map<String, DatasetReference> // argName -> datasetRef
 )
 
 @NoArg

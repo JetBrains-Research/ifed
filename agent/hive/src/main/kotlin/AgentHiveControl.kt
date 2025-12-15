@@ -3,19 +3,19 @@ package org.jetbrains.ifed.agent.hive
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.coroutines.*
 import org.jetbrains.ifed.agent.core.*
+import org.jetbrains.ifed.assigner.api.http.AssignerApi
 import org.jetbrains.ifed.assigner.client.AssignerClient
 import org.jetbrains.ifed.dataset.api.DatasetRecord
-import org.jetbrains.ifed.dataset.api.DatasetReference
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -23,21 +23,48 @@ import kotlin.io.path.extension
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.nameWithoutExtension
 
-data class AgentConfig(
-  val version: String,
-  val population: String,
-  val apps: List<AgentAppConfig>
+data class DatasetYamlSpec(
+  val name: String,
+  val data: List<Map<String, Any>>?,
+  val dataRef: String?
 )
 
-data class AgentAppConfig(
-  val name: String,
-  val datasets: List<AgentDatasetConfig>
+data class AgentYamlSpec(
+  val datasets: List<DatasetYamlSpec>?,
+  val version: String?,
+  val population: String?
 )
 
-data class AgentDatasetConfig(
-  val name: String,
-  val data: List<Map<String, Any?>>
-)
+fun parseAgents(yamlFile: File): List<AgentConfig> {
+  val parser = ObjectMapper(YAMLFactory())
+    .registerKotlinModule()
+    .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
+
+  val spec = parser.readValue(
+    yamlFile,
+    parser.typeFactory.constructCollectionType(List::class.java, AgentYamlSpec::class.java)
+  ) as List<AgentYamlSpec>
+
+  return spec.map { spec ->
+    val version = spec.version ?: "1.0.0"
+    val population = spec.population ?: "/"
+    val datasets = spec.datasets?.associate { dataset ->
+      val hasData = dataset.data != null
+      val hasDataRef = dataset.dataRef != null
+
+      if (hasData && hasDataRef) {
+        error("Dataset '${dataset.name}' in ${yamlFile.path}: both 'data' and 'dataRef' are specified, only one is allowed")
+      }
+      if (!hasData && !hasDataRef) {
+        error("Dataset '${dataset.name}' in ${yamlFile.path}: either 'data' or 'dataRef' must be specified")
+      }
+
+      dataset.name to (dataset.data?.asSequence() ?: emptySequence())
+    } ?: emptyMap()
+
+    AgentConfig(version, population, datasets)
+  }
+}
 
 class AgentHiveControl {
   companion object {
@@ -99,13 +126,16 @@ class AgentHiveControl {
     Files.walk(agentsDir).filter {
       it.isRegularFile() && it.extension == "yaml"
     }.toList()
-  }.map { configPath ->
-    val config = parser.readValue<AgentConfig>(configPath.toFile())
-    val cacheDir = tmpDir
-      .resolve(config.population)
-      .resolve(configPath.fileName.nameWithoutExtension)
-      .resolve("cache")
-    createAgentRuntimeV2(config, serverEndpoint, cacheDir)
+  }.flatMap { configPath ->
+    val agentConfigs = parseAgents(configPath.toFile())
+
+    agentConfigs.mapIndexed { index, config ->
+      val cacheDir = tmpDir
+        .resolve(config.population)
+        .resolve("${configPath.fileName.nameWithoutExtension}-$index")
+        .resolve("cache")
+      createAgentRuntimeV2(config, serverEndpoint, cacheDir)
+    }
   }.toList()
 
   fun runAll(agents: List<AgentRuntime>) {
@@ -188,32 +218,36 @@ class AgentHiveControl {
     return AgentRuntimeV1(ctx)
   }
 
-  private suspend fun createAgentRuntimeV2(
+  suspend fun createAgentRuntimeV2(
     config: AgentConfig,
-    serverEndpoint: String,
+    assigner: AssignerApi,
     cacheDir: Path
   ): AgentRuntime {
     val appDir = cacheDir.resolve("apps")
     val datasets = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(appDir, 100))
-    config.apps.forEach { app ->
-      app.datasets.forEach { dataset ->
-        val datasetRef = DatasetReference(app.name, dataset.name)
-        datasets.openToWrite(datasetRef, RetentionPolicy()).use { writer ->
-          dataset.data.forEach { writer.write(DatasetRecord(it)) }
-        }
+    config.datasets.forEach { (name, value) ->
+      datasets.openToWrite(name, RetentionPolicy()).use { writer ->
+        value.forEach { writer.write(DatasetRecord(it)) }
       }
     }
 
-    val assigner = AssignerClient(serverEndpoint)
     val executor = TaskExecutor(cacheDir.resolve("executor"), datasets)
-    val history = TaskHistory() // todo: implement
-    val supervisor = SystemLoadDetectorNoOp() // todo: implement
+    val history = ChronicleQueueTaskHistory(cacheDir.resolve("history"))
+    val supervisor = SystemLoadDetectorNoOp()
     val ctx = AgentRuntimeV2Context(
       population = config.population,
       version = Version.parse(config.version),
       retryDelay = Duration.ofSeconds(10)
     )
-
     return AgentRuntimeV2(ctx, assigner, executor, history, datasets, supervisor)
+  }
+
+  private suspend fun createAgentRuntimeV2(
+    config: AgentConfig,
+    serverEndpoint: String,
+    cacheDir: Path
+  ): AgentRuntime {
+    val assigner = AssignerClient(serverEndpoint)
+    return createAgentRuntimeV2(config, assigner, cacheDir)
   }
 }

@@ -33,18 +33,9 @@
       "checksum": ""
     },
     "targetState": "result.ckpt",
-    "datasetMap": {
-      "data": {
-        "app": "federatedCompute",
-        "name": "selfTest"
-      }
-    },
     "policy": {
       "dataAvailability": {
-        "dataset": {
-          "app": "federatedCompute",
-          "name": "selfTest"
-        },
+        "dataset": "data",
         "minCount": 1
       },
       "assignSeparation": {
@@ -59,5 +50,5 @@
     "prefix": "",
     "endpoint": "http://localhost:50003"
   },
-  "iterationCount": 1
+  "iterationCount": 2
 }

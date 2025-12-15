@@ -3,6 +3,31 @@
 A platform for federated computations.
 
 ---
+## Installation
+
+### Getting the IFED Tool
+
+```bash
+curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/0.0.1/install.sh | sh
+```
+
+### Using the IFED Tool
+
+After installation, the `ifed` command will be available. The tool allows you to create and execute federated computation tasks.
+
+#### Basic Usage
+
+**Create a new task:**
+```bash
+ifed new
+```
+
+**Execute a task:**
+```bash
+ifed exec
+```
+
+---
 
 ## Architecture
 
@@ -29,20 +54,20 @@ A platform for federated computations.
 ## Development
 
 ### Quick Start with IntelliJ IDEA
-0. Install gradle, then run at the repo root:
+1. Install gradle, then run at the repo root:
    ```bash
    gradle wrapper
    ```
 
-1. Build the Tool:
+2. Build the Tool:
    ```bash
    ./gradlew :tool:shadowJar
    ```
 
-2. Run all services in Docker:
+3. Run all services in Docker:
    - Execute the `AllServices [Docker]` run configuration
 
-3. Submit a task and wait:
+4. Submit a task and wait:
    ```bash
    java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar \
      start tool/data/task.json \
@@ -53,11 +78,11 @@ A platform for federated computations.
      --wait
    ```
 
-4. Check results:
+5. Check results:
    ```bash
    checkpoint_tool parse /tmp/ifed-res.pb
    ```
-5. See the workflows in UI: open [Temporal UI](http://localhost:50007)
+6. See the workflows in UI: open [Temporal UI](http://localhost:50007)
 
 **Alternatively:** Simply run `DriverTest`
 
@@ -67,6 +92,11 @@ A platform for federated computations.
 ```bash
 ./gradlew build -x test
 ```
+### Deploy
+1. Build tool package: `tool/package.sh`
+2. Copy the following files to [repository](https://jetbrains.team/p/fed/packages/files/fedor/ifed):
+- `tool/build/libs/tool-shadowJar-1.0.0-all.jar`
+- `tool/install.sh`
 
 ### Conventions
 
@@ -193,3 +223,5 @@ For command-line:
 - Read checkpoint size filter from a task (not globally)
 - In the artifact storage interface replace ByteString with InputStream/OutputStream
 - Collect errors of execution from the agents and if they are the same from all (or majority) of agents -- fail the task
+- Implement Http storage and use it in agents: server generates signed urls and passes to agents Http storage with these urls (Gcs should be removed from agents)
+- Make population uris like file paths starting with /, allow every population by setting / in task

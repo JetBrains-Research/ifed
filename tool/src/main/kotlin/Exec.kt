@@ -44,3 +44,6 @@ class MyJni {
   }
 }
 */
+
+// ifed new task123 -> creates dir task123, inside task.yaml, Task.kt with template
+// ifed exec task123 --driver localhost:1234 // searches directory and spec

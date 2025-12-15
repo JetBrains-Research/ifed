@@ -4,7 +4,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.*
-import org.jetbrains.ifed.assigner.client.AssignerClient
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
@@ -38,7 +37,7 @@ private data class TaskSubmittedResult(
 
 class AgentRuntimeV2(
   private val ctx: AgentRuntimeV2Context,
-  private val assigner: AssignerClient,
+  private val assigner: AssignerApi,
   private val executor: TaskExecutor,
   private val history: TaskHistory,
   private val datasets: DatasetStorage,
@@ -49,10 +48,9 @@ class AgentRuntimeV2(
   }
 
   private val background = CoroutineScope(Dispatchers.Default + SupervisorJob())
-  private lateinit var job: Job
+  private var job: Job? = null
 
   override suspend fun start() {
-    log.info("Agent starting: {}", ctx)
     job = background.launch {
       while (currentCoroutineContext().isActive) {
         try {
@@ -80,12 +78,13 @@ class AgentRuntimeV2(
   override suspend fun status() = AgentStatus(pid = 1, output = "", exitCode = null, alive = true)
 
   override suspend fun stop(): AgentStatus {
-    job.cancelAndJoin()
+    job?.cancelAndJoin()
     return AgentStatus(pid = 1, output = "", exitCode = 0, alive = false)
   }
 
   override fun close() {
     runBlocking { stop() }
+    history.close()
   }
 
   private suspend fun round() {
@@ -146,13 +145,13 @@ class AgentRuntimeV2(
   }
 
   private suspend fun executeTask(task: AgentTask, agentId: String): TaskExecutionResult {
-    log.info("Executing task: task=${task.taskId}, agent=$agentId")
+    log.info("Agent executes task: task=${task.taskId}, agent=$agentId")
     val resultPath = executor.execute(task)
     return TaskExecutionResult(task, resultPath)
   }
 
   private suspend fun proposeResult(proposedResult: TaskExecutionResult, agentId: String): TaskReviewedResult {
-    log.info("Proposing result: task=${proposedResult.task.taskId}, agent=$agentId")
+    log.info("Agent proposes result: task=${proposedResult.task.taskId}, agent=$agentId")
     val resultSize = withContext(Dispatchers.IO) { Files.size(proposedResult.path) }
     val decision = assigner.propose(
       AgentProposal(
@@ -167,14 +166,14 @@ class AgentRuntimeV2(
 
   private suspend fun submitResult(reviewedResult: TaskReviewedResult, agentId: String): TaskSubmittedResult? {
     if (reviewedResult.upload == null) {
-      log.info("Result was declined: task=${reviewedResult.task.taskId}, agent=$agentId")
+      log.info("Agent result declined: task=${reviewedResult.task.taskId}, agent=$agentId")
       return null
     }
 
-    log.info("Result was accepted: task=${reviewedResult.task.taskId}, agent=$agentId")
+    log.info("Agent result accepted: task=${reviewedResult.task.taskId}, agent=$agentId")
     val storage = createArtifactStorage(reviewedResult.upload.storage)
     val uploaded = storage.upload(reviewedResult.path, reviewedResult.upload.checkpoint)
-    log.info("Result uploaded: task=${reviewedResult.task.taskId}, agent=$agentId")
+    log.info("Agent result uploaded: task=${reviewedResult.task.taskId}, agent=$agentId")
     val submissionOk = assigner.submit(
       AgentSubmission(
         agentId = reviewedResult.task.agentIdDeprecated,
@@ -183,7 +182,7 @@ class AgentRuntimeV2(
       )
     )
 
-    log.info("Result was submitted: task=${reviewedResult.task.taskId}, agent=$agentId, ok=$submissionOk")
+    log.info("Agent result submitted: task=${reviewedResult.task.taskId}, agent=$agentId, ok=$submissionOk")
     return if (submissionOk) TaskSubmittedResult(reviewedResult.task) else null
   }
 

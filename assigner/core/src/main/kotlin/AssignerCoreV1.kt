@@ -212,7 +212,7 @@ class AssignerCoreV1(
           dataAvailabilityPolicy = dataAvailabilityPolicy {
             minExampleCount = policy.minCount
             selector = exampleSelector {
-              collectionUri = "app://${policy.dataset.app}/${policy.dataset.name}"
+              collectionUri = "app://federatedCompute/${policy.dataset}"
             }
           }
         })

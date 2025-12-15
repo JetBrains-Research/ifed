@@ -135,7 +135,7 @@ class AssignerTest {
   fun testProtocolV1() = runTest {
     val iteration = runIteration(
       task = "test-task",
-      population = "test/pop",
+      population = "/test/pop",
       version = "1.0.0",
       init = "37",
       agg = "sum",
@@ -200,7 +200,7 @@ class AssignerTest {
   fun testProtocolV2() = runTest {
     val iteration = runIteration(
       task = "test-task",
-      population = "test/pop",
+      population = "/test/pop",
       version = "1.0.0",
       init = "37",
       agg = "sum",
@@ -296,7 +296,6 @@ class AssignerTest {
             sourceState = sourceCp,
             targetState = "target/cp",
             policy = ComputationPolicy(null, null),
-            datasetMap = emptyMap()
           ),
           storage = ArtifactStorageSpec.Gcs(
             projectId = gcs.projectId,

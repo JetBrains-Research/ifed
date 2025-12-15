@@ -1,9 +1,0 @@
-version: 252.23892.409
-apps:
-  - name: federatedCompute
-    datasets:
-      - name: selfTest
-        data:
-          - count: 5
-          - count: 3
-          - count: 7

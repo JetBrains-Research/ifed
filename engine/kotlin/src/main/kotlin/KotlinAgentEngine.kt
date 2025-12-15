@@ -19,7 +19,7 @@ class KotlinAgentEngine : AgentEngine {
     val state = ProtoBuf.decodeFromByteArray(stateSerializer, ctx.input.toFile().readBytes())
     val datasetArgs = federateFn.parameters.drop(1).map { datasetArg ->
       val datasetName = datasetArg.name ?: throw IllegalArgumentException("Dataset arg has no name")
-      val dataset = ctx.datasets[datasetName] ?: throw IllegalArgumentException("Dataset '$datasetName' is not mapped")
+      val dataset = ctx.getDataset.invoke(datasetName)
       val recordType = datasetArg.type.arguments.first().type
         ?: throw IllegalArgumentException("Cannot determine element type for parameter ${datasetArg.name}")
 

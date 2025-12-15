@@ -1,13 +1,6 @@
 package org.jetbrains.ifed.dataset.api
 
-import org.jetbrains.ifed.common.std.NoArg
 import java.time.Duration
-
-@NoArg
-data class DatasetReference(
-  val app: String,
-  val name: String,
-)
 
 data class DatasetRecord(
   val fields: Map<String, Any?>
@@ -28,6 +21,6 @@ interface DatasetWriter : AutoCloseable {
 }
 
 interface DatasetStorage {
-  fun openToRead(dataset: DatasetReference): DatasetReader
-  fun openToWrite(dataset: DatasetReference, retention: RetentionPolicy): DatasetWriter
+  fun openToRead(dataset: String): DatasetReader
+  fun openToWrite(dataset: String, retention: RetentionPolicy): DatasetWriter
 }

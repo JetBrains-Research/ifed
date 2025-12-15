@@ -153,7 +153,6 @@ class FederatedTaskWorkflowTest {
       sourceState = ArtifactReference(sourceState, ""),
       targetState = targetState,
       policy = ComputationPolicy(null, null),
-      datasetMap = emptyMap()
     ),
     iterationCount = iterationCount,
     storage = ArtifactStorageSpec.InPath

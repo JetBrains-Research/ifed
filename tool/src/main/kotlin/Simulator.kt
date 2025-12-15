@@ -1,0 +1,89 @@
+package org.jetbrains.ifed.tool
+
+import io.temporal.client.WorkflowClient
+import io.temporal.worker.Worker
+import io.temporal.worker.WorkerFactory
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.ifed.agent.core.AgentRuntime
+import org.jetbrains.ifed.agent.hive.AgentConfig
+import org.jetbrains.ifed.agent.hive.AgentHiveControl
+import org.jetbrains.ifed.assigner.api.temporal.Constants.Companion.ASSIGNMENT_TASK_QUEUE
+import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
+import org.jetbrains.ifed.assigner.core.AssignerCoreV2
+import org.jetbrains.ifed.assigner.core.AssignerCoreV2Context
+import org.jetbrains.ifed.driver.api.http.DriverApi
+import org.jetbrains.ifed.driver.api.http.FederatedTask
+import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
+import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.DRIVER_TASK_QUEUE
+import org.jetbrains.ifed.driver.core.DriverCore
+import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
+import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl
+import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
+import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
+import org.jetbrains.ifed.executor.core.ServerEngineContext
+import org.slf4j.LoggerFactory
+import java.nio.file.Path
+import java.time.Duration
+import kotlin.io.path.createDirectories
+
+class Simulator(
+  private val workDir: Path,
+  private val agentConfigs: List<AgentConfig> = emptyList()
+) : DriverApi, AutoCloseable {
+  companion object {
+    private val log = LoggerFactory.getLogger(Simulator::class.java)
+  }
+
+  private val embeddedServer: EmbeddedTemporalServer = EmbeddedTemporalServer()
+  private val workflowClient: WorkflowClient = embeddedServer.workflowClient
+  private val workerFactory: WorkerFactory = WorkerFactory.newInstance(workflowClient)
+  private val driverWorker: Worker = workerFactory.newWorker(DRIVER_TASK_QUEUE)
+  private val assignerWorker: Worker = workerFactory.newWorker(ASSIGNMENT_TASK_QUEUE)
+  private val executorWorker: Worker = workerFactory.newWorker(EXECUTION_TASK_QUEUE)
+
+  private val agents: MutableList<AgentRuntime> = mutableListOf()
+  private val driver = DriverCore(workflowClient)
+  private val assigner: AssignerCoreV2 = AssignerCoreV2(
+    AssignerCoreV2Context(
+      agentPollInterval = Duration.ofSeconds(5),
+      contributionSizeLimitMb = 100
+    ), workflowClient
+  )
+  private val hive = AgentHiveControl()
+
+  fun start() = runBlocking {
+    driverWorker.registerWorkflowImplementationTypes(
+      FederatedTaskWorkflowImpl::class.java,
+      FederatedIterationWorkflowImpl::class.java
+    )
+
+    assignerWorker.registerWorkflowImplementationTypes(AgentSessionWorkflowImpl::class.java)
+    executorWorker.registerActivitiesImplementations(ExecutionActivityImpl(ServerEngineContext(workDir.resolve("exec"))))
+    workerFactory.start()
+    log.info("Start agents: ${agentConfigs.size}")
+    agentConfigs.forEachIndexed { index, config -> agents.add(createAgent(config, index)) }
+    agents.forEach { it.start() }
+  }
+
+  override suspend fun createTask(task: FederatedTask): FederatedTaskStatus = driver.createTask(task)
+  override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus = driver.getTaskStatus(taskId)
+
+  private suspend fun createAgent(config: AgentConfig, index: Int): AgentRuntime {
+    val cacheDir = workDir.resolve("agents-$index").createDirectories()
+    return hive.createAgentRuntimeV2(config, assigner, cacheDir)
+  }
+
+  override fun close() = runBlocking {
+    log.info("Stop simulation")
+    try {
+      agents.forEach { it.stop() }
+      workerFactory.shutdownNow()
+      workerFactory.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)
+      embeddedServer.close()
+    } catch (e: Exception) {
+      log.warn("Error during shutdown: ${e.message}")
+    } finally {
+      workDir.toFile().deleteRecursively()
+    }
+  }
+}
