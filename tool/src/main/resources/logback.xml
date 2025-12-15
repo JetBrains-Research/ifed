@@ -1,10 +1,11 @@
 <configuration>
-  <statusListener class="ch.qos.logback.core.status.NopStatusListener" />
+  <statusListener class="ch.qos.logback.core.status.NopStatusListener"/>
 
   <!-- Simple pattern without timestamp, thread, level, and logger name -->
   <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
     <encoder>
       <pattern>%msg%n</pattern>
+      <!-- <pattern>%d{HH:mm:ss.SSS} %-5level %logger{36} - %msg%n</pattern> -->
     </encoder>
   </appender>
 

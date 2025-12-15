@@ -60,7 +60,7 @@ class Simulator(
     assignerWorker.registerWorkflowImplementationTypes(AgentSessionWorkflowImpl::class.java)
     executorWorker.registerActivitiesImplementations(ExecutionActivityImpl(ServerEngineContext(workDir.resolve("exec"))))
     workerFactory.start()
-    log.info("Starting agents (${agentConfigs.size})...")
+    log.info("Start agents: ${agentConfigs.size}")
     agentConfigs.forEachIndexed { index, config -> agents.add(createAgent(config, index)) }
     agents.forEach { it.start() }
   }
@@ -74,13 +74,12 @@ class Simulator(
   }
 
   override fun close() = runBlocking {
-    log.info("Stopping simulator...")
+    log.info("Stop simulation")
     try {
       agents.forEach { it.stop() }
       workerFactory.shutdownNow()
       workerFactory.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)
       embeddedServer.close()
-      log.info("Simulator stopped")
     } catch (e: Exception) {
       log.warn("Error during shutdown: ${e.message}")
     } finally {

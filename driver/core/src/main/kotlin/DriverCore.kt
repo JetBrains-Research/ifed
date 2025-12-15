@@ -56,7 +56,7 @@ class DriverCore(private val client: WorkflowClient) : DriverApi {
       throw e
     }
     val status = description.workflowExecutionInfo.status
-    log.info("Workflow status for task $taskId: $status")
+    log.debug("Workflow status for task $taskId: $status")
     val draft = FederatedTaskStatus(taskId = taskId, result = null, error = null)
     return when (status) {
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CONTINUED_AS_NEW,

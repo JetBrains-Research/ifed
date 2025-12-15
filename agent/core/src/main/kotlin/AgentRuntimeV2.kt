@@ -51,7 +51,6 @@ class AgentRuntimeV2(
   private var job: Job? = null
 
   override suspend fun start() {
-    log.info("Agent starting: {}", ctx)
     job = background.launch {
       while (currentCoroutineContext().isActive) {
         try {
@@ -146,13 +145,13 @@ class AgentRuntimeV2(
   }
 
   private suspend fun executeTask(task: AgentTask, agentId: String): TaskExecutionResult {
-    log.info("Executing task: task=${task.taskId}, agent=$agentId")
+    log.info("Agent executes task: task=${task.taskId}, agent=$agentId")
     val resultPath = executor.execute(task)
     return TaskExecutionResult(task, resultPath)
   }
 
   private suspend fun proposeResult(proposedResult: TaskExecutionResult, agentId: String): TaskReviewedResult {
-    log.info("Proposing result: task=${proposedResult.task.taskId}, agent=$agentId")
+    log.info("Agent proposes result: task=${proposedResult.task.taskId}, agent=$agentId")
     val resultSize = withContext(Dispatchers.IO) { Files.size(proposedResult.path) }
     val decision = assigner.propose(
       AgentProposal(
@@ -167,14 +166,14 @@ class AgentRuntimeV2(
 
   private suspend fun submitResult(reviewedResult: TaskReviewedResult, agentId: String): TaskSubmittedResult? {
     if (reviewedResult.upload == null) {
-      log.info("Result was declined: task=${reviewedResult.task.taskId}, agent=$agentId")
+      log.info("Agent result declined: task=${reviewedResult.task.taskId}, agent=$agentId")
       return null
     }
 
-    log.info("Result was accepted: task=${reviewedResult.task.taskId}, agent=$agentId")
+    log.info("Agent result accepted: task=${reviewedResult.task.taskId}, agent=$agentId")
     val storage = createArtifactStorage(reviewedResult.upload.storage)
     val uploaded = storage.upload(reviewedResult.path, reviewedResult.upload.checkpoint)
-    log.info("Result uploaded: task=${reviewedResult.task.taskId}, agent=$agentId")
+    log.info("Agent result uploaded: task=${reviewedResult.task.taskId}, agent=$agentId")
     val submissionOk = assigner.submit(
       AgentSubmission(
         agentId = reviewedResult.task.agentIdDeprecated,
@@ -183,7 +182,7 @@ class AgentRuntimeV2(
       )
     )
 
-    log.info("Result was submitted: task=${reviewedResult.task.taskId}, agent=$agentId, ok=$submissionOk")
+    log.info("Agent result submitted: task=${reviewedResult.task.taskId}, agent=$agentId, ok=$submissionOk")
     return if (submissionOk) TaskSubmittedResult(reviewedResult.task) else null
   }
 

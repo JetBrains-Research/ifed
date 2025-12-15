@@ -21,7 +21,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     var currentState = getInitState(task, taskId)
     log.info("Task execution: task=$taskId")
     for (i in 1..task.iterationCount) {
-      log.info("Iteration execution: index=$i, task=$taskId")
+      log.info("Iteration start: index=$i, task=$taskId")
       val iterationWorkDir = "${task.computation.workDir}/${taskId}/$i"
       val iterationWorkflow = Workflow.newChildWorkflowStub(
         FederatedIterationWorkflow::class.java,

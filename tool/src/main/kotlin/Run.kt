@@ -6,6 +6,7 @@ import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
+import kotlinx.cli.default
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.agent.hive.parseAgents
@@ -34,6 +35,7 @@ interface RunEnvironment : AutoCloseable {
   fun start()
 }
 
+// todo: move to sep file
 class SimulationEnvironment(private val agentsConfig: Path) : RunEnvironment {
   companion object {
     private val log = LoggerFactory.getLogger(Simulator::class.java)
@@ -45,7 +47,7 @@ class SimulationEnvironment(private val agentsConfig: Path) : RunEnvironment {
   override val wait: Boolean = true
 
   override fun start() {
-    log.info("Simulation environment start")
+    log.info("Start simulation")
     driver.start()
   }
 
@@ -67,11 +69,13 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     description = "Directory containing Kotlin files",
   )
 
+  // todo: add --in with init state
+
   private val output by option(
     ArgType.String,
     fullName = "out",
-    description = "path to result file"
-  )
+    description = "path to result file",
+  ).default("result.state")
 
   private val yaml: ObjectMapper = ObjectMapper(YAMLFactory())
     .registerKotlinModule()
@@ -129,13 +133,12 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       throw RuntimeException("Task failed: ${status.error}")
     }
 
-    log.info("Task completed successfully")
     if (output != null) {
       val storage = createArtifactStorage(status.result!!.storage)
       storage.download(status.result!!.targetState, Path.of(output).absolute())
       log.info("Result written to $output")
     } else {
-      log.info("No output path specified, result not downloaded")
+      log.info("No output path specified (--out), result not downloaded")
     }
   }
 
