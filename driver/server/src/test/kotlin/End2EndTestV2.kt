@@ -74,11 +74,29 @@ class End2EndTestV2 {
   @BeforeEach
   fun setUp() = runBlocking {
     storage = gcs.storage()
-    driver = DriverService(DriverContext(temporalEndpoint = temporal.endpoint)).also { it.start() }
-    executor = ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tempDir))).also { it.start() }
+    driver = DriverService(
+      DriverContext(
+        temporalEndpoint = temporal.endpoint,
+        tlsCertPath = null,
+        tlsKeyPath = null,
+        tlsCaPath = null
+      )
+    ).also { it.start() }
+    executor = ExecutorService(
+      ExecutorContext(
+        temporalEndpoint = temporal.endpoint,
+        engine = ServerEngineContext(tempDir),
+        tlsCertPath = null,
+        tlsKeyPath = null,
+        tlsCaPath = null
+      )
+    ).also { it.start() }
     assigner = AssignerService(
       AssignerContext(
         temporalEndpoint = temporal.endpoint,
+        tlsCertPath = null,
+        tlsKeyPath = null,
+        tlsCaPath = null,
         protocolV2 = AssignerCoreV2Context(
           agentPollInterval = Duration.ofSeconds(1),
           contributionSizeLimitMb = 1

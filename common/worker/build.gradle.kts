@@ -9,5 +9,6 @@ dependencies {
   implementation(libs.logbackClassic)
   implementation(libs.grpcBom)
   implementation(libs.temporal)
+  implementation(libs.nettyTcnative)
   api(project(":common:server"))
 }

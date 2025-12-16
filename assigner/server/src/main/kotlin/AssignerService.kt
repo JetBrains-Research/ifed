@@ -27,6 +27,9 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
   port = ctx.port,
   temporalEndpoint = ctx.temporalEndpoint,
   taskQueue = Constants.ASSIGNMENT_TASK_QUEUE,
+  tlsCertPath = ctx.tlsCertPath,
+  tlsKeyPath = ctx.tlsKeyPath,
+  tlsCaPath = ctx.tlsCaPath,
   log = LoggerFactory.getLogger(AssignerService::class.java)
 ) {
   private val protocolV1 = ctx.protocolV1?.let { AssignerCoreV1(ctx.protocolV1, client) }
