@@ -18,6 +18,9 @@ abstract class WorkerService(
   port: Int,
   private val temporalEndpoint: String,
   private val taskQueue: String,
+  private val tlsCertPath: String?,
+  private val tlsKeyPath: String?,
+  private val tlsCaPath: String?,
   protected val log: Logger,
 ) : AutoCloseable {
   abstract fun Application.httpRoutes()
@@ -63,11 +66,6 @@ abstract class WorkerService(
   private fun createWorkflowClient(serverEndpoint: String): WorkflowClient {
     log.debug("Creating Workflow client for Temporal server at $serverEndpoint")
     val (host, port) = serverEndpoint.split(":")
-
-    // Check if TLS certificates are provided via environment variables
-    val tlsCertPath = System.getenv("TEMPORAL_TLS_CERT")
-    val tlsKeyPath = System.getenv("TEMPORAL_TLS_KEY")
-    val tlsCaPath = System.getenv("TEMPORAL_TLS_CA")
 
     val serviceStubsBuilder = WorkflowServiceStubsOptions.newBuilder()
 

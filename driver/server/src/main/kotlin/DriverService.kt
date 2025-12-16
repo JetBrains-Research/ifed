@@ -22,6 +22,9 @@ class DriverService(ctx: DriverContext) : WorkerService(
   port = ctx.port,
   temporalEndpoint = ctx.temporalEndpoint,
   taskQueue = Constants.DRIVER_TASK_QUEUE,
+  tlsCertPath = ctx.tlsCertPath,
+  tlsKeyPath = ctx.tlsKeyPath,
+  tlsCaPath = ctx.tlsCaPath,
   log = LoggerFactory.getLogger(DriverService::class.java)
 ) {
   private val core = DriverCore(client)

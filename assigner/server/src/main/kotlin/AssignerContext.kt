@@ -7,6 +7,9 @@ import org.slf4j.LoggerFactory
 data class AssignerContext(
   val temporalEndpoint: String,
   val port: Int = 0,
+  val tlsCertPath: String? = null,
+  val tlsKeyPath: String? = null,
+  val tlsCaPath: String? = null,
   val protocolV1: AssignerCoreV1Context? = null,
   val protocolV2: AssignerCoreV2Context,
 ) {

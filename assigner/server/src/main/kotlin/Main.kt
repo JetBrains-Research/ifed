@@ -10,6 +10,9 @@ fun main() {
   val ctx = AssignerContext(
     temporalEndpoint = requireEnv("TEMPORAL_ENDPOINT"),
     port = requireEnv("PORT").toInt(),
+    tlsCertPath = System.getenv("TEMPORAL_TLS_CERT"),
+    tlsKeyPath = System.getenv("TEMPORAL_TLS_KEY"),
+    tlsCaPath = System.getenv("TEMPORAL_TLS_CA"),
     protocolV1 = AssignerCoreV1Context(
       agentCallbackEndpoint = requireEnv("AGENT_CALLBACK_ENDPOINT"),
       storageMirror = System.getenv("ARTIFACT_STORAGE_MIRROR"),
