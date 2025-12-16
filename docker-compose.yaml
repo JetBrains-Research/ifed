@@ -12,10 +12,6 @@ services:
       - executor/server/config.docker.env
     volumes:
       - ./temporal/certs:/etc/temporal/certs:ro
-    environment:
-      - TEMPORAL_TLS_CERT=/etc/temporal/certs/client.pem
-      - TEMPORAL_TLS_KEY=/etc/temporal/certs/client.key
-      - TEMPORAL_TLS_CA=/etc/temporal/certs/ca.cert
     healthcheck:
       test: [ "CMD-SHELL", "curl -f http://localhost:$$PORT/ || exit 1" ]
       start_period: 5s
@@ -35,10 +31,6 @@ services:
       - assigner/server/config.docker.env
     volumes:
       - ./temporal/certs:/etc/temporal/certs:ro
-    environment:
-      - TEMPORAL_TLS_CERT=/etc/temporal/certs/client.pem
-      - TEMPORAL_TLS_KEY=/etc/temporal/certs/client.key
-      - TEMPORAL_TLS_CA=/etc/temporal/certs/ca.cert
     healthcheck:
       test: [ "CMD-SHELL", "curl -f http://localhost:$$PORT/ || exit 1" ]
       start_period: 5s
@@ -58,10 +50,6 @@ services:
       - driver/server/config.docker.env
     volumes:
       - ./temporal/certs:/etc/temporal/certs:ro
-    environment:
-      - TEMPORAL_TLS_CERT=/etc/temporal/certs/client.pem
-      - TEMPORAL_TLS_KEY=/etc/temporal/certs/client.key
-      - TEMPORAL_TLS_CA=/etc/temporal/certs/ca.cert
     healthcheck:
       test: [ "CMD-SHELL", "curl -f http://localhost:$$PORT/ || exit 1" ]
       start_period: 5s
