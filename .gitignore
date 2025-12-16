@@ -20,3 +20,6 @@
 .kotlin/
 build
 bin/
+
+# macOS
+.DS_Store

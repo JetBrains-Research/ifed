@@ -26,6 +26,7 @@ mockk = "1.14.6"
 jackson = "2.20.0"
 jacksonShort = "2.20"
 apacheCompress = "1.28.0"
+nettyTcnative = "2.0.68.Final"
 chronicleQueue = "5.27ea11" # "5.25ea13"
 
 [libraries]
@@ -75,6 +76,7 @@ jacksonYaml = { module = "com.fasterxml.jackson.dataformat:jackson-dataformat-ya
 commonProtos = { module = "com.google.api.grpc:proto-google-common-protos", version.ref = "protoLib" }
 apacheCompress = { module = "org.apache.commons:commons-compress", version.ref = "apacheCompress" }
 chronicleQueue = { module = "net.openhft:chronicle-queue", version.ref = "chronicleQueue" }
+nettyTcnative = { module = "io.netty:netty-tcnative-boringssl-static", version.ref = "nettyTcnative" }
 
 # Platform-specific dependencies - selected dynamically via PlatformDependencies.kt
 #noinspection UnusedVersionCatalogEntry

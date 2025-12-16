@@ -59,15 +59,23 @@ ifed run <task-name>
    gradle wrapper
    ```
 
-2. Build the Tool:
+2. Generate TLS certificates for secure communication:
+   ```bash
+   cd temporal
+   ./generate_certs.sh
+   cd ..
+   ```
+   This creates self-signed certificates in `temporal/certs/` for development. For production, replace these with proper certificates from a trusted CA.
+
+3. Build the Tool:
    ```bash
    ./gradlew :tool:shadowJar
    ```
 
-3. Run all services in Docker:
+4. Run all services in Docker:
    - Execute the `AllServices [Docker]` run configuration
 
-4. Submit a task and wait:
+5. Submit a task and wait:
    ```bash
    java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar \
      start tool/data/task.json \
@@ -78,11 +86,15 @@ ifed run <task-name>
      --wait
    ```
 
-5. Check results:
+6. Check results:
    ```bash
    checkpoint_tool parse /tmp/ifed-res.pb
    ```
-6. See the workflows in UI: open [Temporal UI](http://localhost:50007)
+
+7. Access the Temporal UI:
+   - Open [Temporal UI](https://localhost:50007) (HTTPS)
+   - Your browser will show a security warning due to self-signed certificates
+   - Accept the certificate to proceed
 
 **Alternatively:** Simply run `DriverTest`
 
@@ -155,7 +167,29 @@ ifed run <task-name>
 2. Every service in docker container MUST expose its ports to the host by number `5000X`
 3. Every service running locally MUST listen on port `5500X` (`X` the same as in previous point)
 
+### TLS/SSL Configuration
+
+All services communicate with Temporal using TLS for security. The architecture uses:
+- **nginx reverse proxy** for TLS termination
+- **Self-signed certificates** for development (generated via `temporal/generate_certs.sh`)
+- **TLS for all external connections**: Workers → Temporal, UI access, API access
+
+**Certificate Locations:**
+- `temporal/certs/ca.cert` - Certificate Authority
+- `temporal/certs/cluster.pem` / `cluster.key` - Server certificate/key
+- `temporal/certs/client.pem` / `client.key` - Client certificate/key
+
+**Production Setup:**
+Replace self-signed certificates in `temporal/certs/` with certificates from a trusted CA. The nginx proxy configuration in `temporal/nginx/nginx.conf` references these certificate paths.
+
+**Ports:**
+- `50000` - Temporal gRPC (TLS)
+- `50001` - Temporal HTTP API (TLS)
+- `50007` - Temporal UI (HTTPS)
+
 ### Testing
+
+**Prerequisites:** Generate TLS certificates first (see Quick Start step 1)
 
 1. Run `Infrastructure [Docker]` for external infrastructure services setup
 2. Run `AgentHive [Dev]` – for spawning two agents with [local configuration](agent/hive/populations) that will try to connect to Assigner
@@ -163,7 +197,7 @@ ifed run <task-name>
 4. Run `Executor [Dev]` if you want to test aggregation logic (requires: p. 1)
 5. Run `Driver [Dev]` if you want to test driver logic (requires: p. 1)
 
-- [Temporal UI](http://localhost:50007)
+- [Temporal UI](https://localhost:50007) (HTTPS with self-signed certificate)
 
 ## Tools
 
@@ -206,7 +240,6 @@ For command-line:
 - Handle cancels for tasks and assignments with proper cleanup
 - Run-as-new for Iterations to allow bigger populations
 - Make assign-to-submit timeout smarter (OR wait for a new agent protocol)
-- Support SSL for Temporal
 - Generate signed urls for GCS target artifacts
 - Make DDoS protection: rate-limiting on assigner
 - Create heartbeat callback for execution engine aggregate fun

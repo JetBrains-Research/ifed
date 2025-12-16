@@ -10,12 +10,18 @@ services:
       dockerfile: executor/server/Dockerfile
     env_file:
       - executor/server/config.docker.env
+    volumes:
+      - ./temporal/certs:/etc/temporal/certs:ro
+    environment:
+      - TEMPORAL_TLS_CERT=/etc/temporal/certs/client.pem
+      - TEMPORAL_TLS_KEY=/etc/temporal/certs/client.key
+      - TEMPORAL_TLS_CA=/etc/temporal/certs/ca.cert
     healthcheck:
       test: [ "CMD-SHELL", "curl -f http://localhost:$$PORT/ || exit 1" ]
       start_period: 5s
       start_interval: 1s
     depends_on:
-      temporal-server:
+      temporal-proxy:
         condition: service_healthy
     ports:
       - "50006:8000"
@@ -27,12 +33,18 @@ services:
       dockerfile: assigner/server/Dockerfile
     env_file:
       - assigner/server/config.docker.env
+    volumes:
+      - ./temporal/certs:/etc/temporal/certs:ro
+    environment:
+      - TEMPORAL_TLS_CERT=/etc/temporal/certs/client.pem
+      - TEMPORAL_TLS_KEY=/etc/temporal/certs/client.key
+      - TEMPORAL_TLS_CA=/etc/temporal/certs/ca.cert
     healthcheck:
       test: [ "CMD-SHELL", "curl -f http://localhost:$$PORT/ || exit 1" ]
       start_period: 5s
       start_interval: 1s
     depends_on:
-      temporal-server:
+      temporal-proxy:
         condition: service_healthy
     ports:
       - "50005:8000"
@@ -44,12 +56,18 @@ services:
       dockerfile: driver/server/Dockerfile
     env_file:
       - driver/server/config.docker.env
+    volumes:
+      - ./temporal/certs:/etc/temporal/certs:ro
+    environment:
+      - TEMPORAL_TLS_CERT=/etc/temporal/certs/client.pem
+      - TEMPORAL_TLS_KEY=/etc/temporal/certs/client.key
+      - TEMPORAL_TLS_CA=/etc/temporal/certs/ca.cert
     healthcheck:
       test: [ "CMD-SHELL", "curl -f http://localhost:$$PORT/ || exit 1" ]
       start_period: 5s
       start_interval: 1s
     depends_on:
-      temporal-server:
+      temporal-proxy:
         condition: service_healthy
     ports:
       - "50004:8000"
@@ -108,25 +126,50 @@ services:
       dockerfile: Dockerfile
     env_file:
       - temporal/server/config.docker.env
+    volumes:
+      - ./temporal/certs:/etc/temporal/certs
     healthcheck:
       test: [ "CMD-SHELL", "test -f /tmp/temporal-ready || exit 1" ]
       start_period: 5s
       start_interval: 1s
-    ports:
-      - "50000:8000"
-      - "50001:8001"
+    # Internal ports only - not exposed externally, access via temporal-proxy
     depends_on:
       temporal-database:
         condition: service_healthy
+  temporal-proxy:
+    networks:
+      - local
+    build:
+      context: temporal/nginx
+      dockerfile: Dockerfile
+    volumes:
+      - ./temporal/certs:/etc/nginx/certs:ro
+    ports:
+      - "50000:8000"  # gRPC with TLS
+      - "50001:8001"  # HTTP API with TLS
+      - "50007:8080"  # Temporal UI with TLS
+    depends_on:
+      temporal-server:
+        condition: service_healthy
+      temporal-ui:
+        condition: service_started
+    healthcheck:
+      test: [ "CMD-SHELL", "ps aux | grep nginx | grep -v grep || exit 1" ]
+      start_period: 5s
+      start_interval: 1s
   temporal-ui:
     networks:
       - local
     image: temporalio/ui:2.43.2
     container_name: temporal-ui
+    volumes:
+      - ./temporal/certs:/etc/temporal/certs
     depends_on:
       temporal-server:
         condition: service_healthy
     environment:
-      - TEMPORAL_ADDRESS=temporal-server:8000
-    ports:
-      - "50007:8080"
+      - TEMPORAL_ADDRESS=temporal-proxy:8000
+      - TEMPORAL_TLS_CERT=/etc/temporal/certs/client.pem
+      - TEMPORAL_TLS_KEY=/etc/temporal/certs/client.key
+      - TEMPORAL_TLS_CA_CERT=/etc/temporal/certs/ca.cert
+    # UI now accessed through temporal-proxy on port 50007 (HTTPS)

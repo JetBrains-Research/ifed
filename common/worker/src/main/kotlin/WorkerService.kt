@@ -23,6 +23,7 @@ abstract class WorkerService(
   abstract fun Application.httpRoutes()
   abstract fun temporalJobs(worker: Worker)
 
+  private var grpcChannel: ManagedChannel? = null
   protected val client = createWorkflowClient(temporalEndpoint)
   private lateinit var channel: ManagedChannel
   private val factory = WorkerFactory.newInstance(client)
@@ -48,22 +49,61 @@ abstract class WorkerService(
     factory.shutdown()
     factory.awaitTermination(10, TimeUnit.SECONDS).also { log.info("Temporal worker stopped") }
     log.info("$serviceName service is stopped gracefully")
+
+    // Shutdown the gRPC channel if it was created
+    grpcChannel?.let {
+      it.shutdown()
+      it.awaitTermination(5, TimeUnit.SECONDS)
+      log.info("gRPC channel shut down")
+    }
+
+    log.info("$serviceName is stopped gracefully")
   }
 
   private fun createWorkflowClient(serverEndpoint: String): WorkflowClient {
     log.debug("Creating Workflow client for Temporal server at $serverEndpoint")
     val (host, port) = serverEndpoint.split(":")
-    channel = NettyChannelBuilder
-      .forAddress(host, port.toInt())
-      .usePlaintext()
-      .build()
 
-    val service = WorkflowServiceStubs.newServiceStubs(
-      WorkflowServiceStubsOptions.newBuilder()
-        .setChannel(channel)
-        // todo: set ssl
+    // Check if TLS certificates are provided via environment variables
+    val tlsCertPath = System.getenv("TEMPORAL_TLS_CERT")
+    val tlsKeyPath = System.getenv("TEMPORAL_TLS_KEY")
+    val tlsCaPath = System.getenv("TEMPORAL_TLS_CA")
+
+    val serviceStubsBuilder = WorkflowServiceStubsOptions.newBuilder()
+
+    // Configure TLS if certificates are available
+    if (tlsCertPath != null && tlsKeyPath != null && tlsCaPath != null) {
+      log.info("Configuring TLS connection to Temporal with certificates")
+
+      // Use GrpcSslContexts to properly configure SSL with ALPN support
+      val sslContext = io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts.configure(
+        io.grpc.netty.shaded.io.netty.handler.ssl.SslContextBuilder.forClient()
+      )
+        .trustManager(java.io.File(tlsCaPath))
+        .keyManager(java.io.File(tlsCertPath), java.io.File(tlsKeyPath))
         .build()
-    )
+
+      // Create a custom channel with TLS
+      // Override server name to match certificate (temporal-server) even when connecting via proxy
+      grpcChannel = NettyChannelBuilder
+        .forAddress(host, port.toInt())
+        .sslContext(sslContext)
+        .overrideAuthority("temporal-server")
+        .build()
+
+      serviceStubsBuilder.setChannel(grpcChannel)
+    } else {
+      log.warn("No TLS certificates found, using plaintext connection")
+      // For plaintext connections, we need to use a channel
+      grpcChannel = NettyChannelBuilder
+        .forAddress(host, port.toInt())
+        .usePlaintext()
+        .build()
+
+      serviceStubsBuilder.setChannel(grpcChannel)
+    }
+
+    val service = WorkflowServiceStubs.newServiceStubs(serviceStubsBuilder.build())
 
     return WorkflowClient.newInstance(service)
   }

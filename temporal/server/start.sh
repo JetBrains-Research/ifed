@@ -28,8 +28,12 @@ retry() {
   done
 }
 
-retry temporal operator search-attribute create --namespace default --name Population --type Keyword
-retry temporal operator search-attribute create --namespace default --name Assignable --type Bool
+# Register search attributes (Temporal server internally uses plaintext, TLS is handled by nginx proxy)
+echo "Registering search attributes..."
+retry temporal operator search-attribute create --namespace default --name Population --type Keyword \
+  --address localhost:8000
+retry temporal operator search-attribute create --namespace default --name Assignable --type Bool \
+  --address localhost:8000
 
 echo "Search attributes are registered"
 echo "Ready to serve!"
