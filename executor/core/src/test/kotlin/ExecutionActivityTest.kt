@@ -1,7 +1,11 @@
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.Serializable
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
+import org.jetbrains.ifed.common.serialize.fromProto
+import org.jetbrains.ifed.common.serialize.toProto
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.executor.api.AggregationArgs
@@ -9,73 +13,134 @@ import org.jetbrains.ifed.executor.api.FinalizationArgs
 import org.jetbrains.ifed.executor.api.PreparationArgs
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
 import org.jetbrains.ifed.executor.core.ServerEngineContext
+import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
+
+@Serializable
+data class TestServerState(val value: Int) {
+  companion object
+}
+
+@Serializable
+data class TestAgentState(val value: Int) {
+  companion object
+}
+
+@Serializable
+data class TestIntermediateState(val value: Int) {
+  companion object
+}
+
+@Serializable
+data class TestAggregatedState(val sum: Int) {
+  companion object
+}
 
 class ExecutionActivityTest {
   @TempDir
   lateinit var tmpDir: Path
 
+  lateinit var storageSpec: ArtifactStorageSpec.Fs
+  lateinit var storage: ArtifactStorage
   fun context() = ServerEngineContext(tmpDir)
+
+  @BeforeEach
+  fun setUp() {
+    storageSpec = ArtifactStorageSpec.Fs(rootDir = tmpDir)
+    storage = createArtifactStorage(storageSpec)
+  }
 
   @Test
   fun testAggregate() = runTest {
     val activity = ExecutionActivityImpl(context())
+    val plan = """
+      data class AgentState(val value: Int)
+      data class AggregatedState(val sum: Int)
+      fun aggregate(states: Sequence<AgentState>) = AggregatedState(states.sumOf { it.value })
+    """
+
     val args = AggregationArgs(
       taskId = "",
       iterationNumber = 0,
-      plan = ArtifactReference.inplaceText("""{"agg": "sum"}"""),
+      plan = storage.write("plan.jar", compile(plan, tmpDir.toFile())),
       agentStates = ArtifactGroupReference(
-        dir = "/sources",
+        dir = "",
         refs = listOf(
-          ArtifactReference.inplaceText("1"),
-          ArtifactReference.inplaceText("2"),
-          ArtifactReference.inplaceText("3"),
+          storage.write("agent1.bin", TestAgentState(1).toProto()),
+          storage.write("agent2.bin", TestAgentState(2).toProto()),
+          storage.write("agent3.bin", TestAgentState(3).toProto()),
         )
       ),
-      aggrState = "/target",
-      engine = ComputationEngine(type = ExecutionEngineType.JSON),
-      storage = ArtifactStorageSpec.InPath
+      aggrState = "aggr.bin",
+      engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
+      storage = storageSpec
     )
 
     val result = activity.aggregate(args)
-    assertEquals(result.aggrState.path, "6")
+    val aggregated = fromProto<TestAggregatedState>(storage.read(result.aggrState))
+    assertEquals(6, aggregated.sum)
   }
 
   @Test
   fun testPrepare() = runTest {
     val activity = ExecutionActivityImpl(context())
+    val plan = """
+      data class TestServerState(val value: Int)
+      data class TestAgentState(val value: Int)
+      data class TestIntermediateState(val value: Int)
+
+      fun prepare(serverState: TestServerState): Pair<TestAgentState, TestIntermediateState> {
+        val squared = serverState.value * serverState.value
+        return TestAgentState(squared) to TestIntermediateState(squared)
+      }
+    """
+
     val args = PreparationArgs(
       taskId = "1",
-      storage = ArtifactStorageSpec.InPath,
-      engine = ComputationEngine(type = ExecutionEngineType.JSON),
-      plan = ArtifactReference.inplaceText("""{"prepare": "square"}"""),
-      serverState = ArtifactReference.inplaceText("3"),
-      interState = "",
-      agentState = "",
+      storage = storageSpec,
+      engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
+      plan = storage.write("plan.jar", compile(plan, tmpDir.toFile())),
+      serverState = storage.write("server_state.bin", TestServerState(3).toProto()),
+      interState = "inter.bin",
+      agentState = "agent.bin",
     )
 
     val result = activity.prepare(args)
-    assertEquals(result.agentState.path, "9")
-    assertEquals(result.interState.path, "9")
+    val agentState = fromProto<TestAgentState>(storage.read(result.agentState))
+    val interState = fromProto<TestIntermediateState>(storage.read(result.interState))
+    assertEquals(9, agentState.value)
+    assertEquals(9, interState.value)
   }
 
   @Test
   fun testFinalize() = runTest {
     val activity = ExecutionActivityImpl(context())
+    val plan = """
+      data class TestServerState(val value: Int)
+      data class TestAggregatedState(val sum: Int)
+      data class TestIntermediateState(val value: Int)
+
+      fun finalize(aggregatedState: TestAggregatedState, intermediateState: TestIntermediateState): TestServerState {
+        return TestServerState(aggregatedState.sum + intermediateState.value)
+      }
+    """
+
     val args = FinalizationArgs(
       taskId = "1",
-      storage = ArtifactStorageSpec.InPath,
-      engine = ComputationEngine(type = ExecutionEngineType.JSON),
-      plan = ArtifactReference.inplaceText("""{"finalize": "sum"}"""),
-      interState = ArtifactReference.inplaceText("9"),
-      aggrState = ArtifactReference.inplaceText("7"),
-      serverState = "",
+      storage = storageSpec,
+      engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
+      plan = storage.write("plan.jar", compile(plan, tmpDir.toFile())),
+      interState = storage.write("inter_state.bin", TestIntermediateState(9).toProto()),
+      aggrState = storage.write("aggr_state.bin", TestAggregatedState(7).toProto()),
+      serverState = "server.bin",
     )
 
     val result = activity.finalize(args)
-    assertEquals(result.serverState.path, "16")
+    val serverState = fromProto<TestServerState>(storage.read(result.serverState))
+    assertEquals(16, serverState.value)
   }
 }

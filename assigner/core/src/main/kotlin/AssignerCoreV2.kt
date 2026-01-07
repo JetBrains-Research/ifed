@@ -29,7 +29,7 @@ class AssignerCoreV2(
     val populations = IterationSearch.expandPopulation(request.population)
     val query = IterationSearch.makeQuery(populations)
     val jobId = UUID.randomUUID().toString()
-    val engines = setOf(ExecutionEngineType.KOTLIN, ExecutionEngineType.JSON)
+    val engines = setOf(ExecutionEngineType.KOTLIN)
     val tasks = search.searchAgentTasks(query, request.version, request.population, jobId, engines)
     if (tasks.isEmpty()) {
       log.debug("Rejection: no tasks found for {}", request.population)
