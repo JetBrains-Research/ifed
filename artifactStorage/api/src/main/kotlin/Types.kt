@@ -20,9 +20,6 @@ const val GOOGLE_CLOUD_STORAGE_URL = "https://storage.googleapis.com"
 sealed class ArtifactStorageSpec {
   companion object
 
-  @JsonTypeName("Unknown")
-  data object Unknown : ArtifactStorageSpec()
-
   @JsonTypeName("Gcs")
   @NoArg
   data class Gcs(

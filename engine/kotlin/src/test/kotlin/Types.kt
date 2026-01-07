@@ -60,8 +60,6 @@ data class IntermediateState(val momentum: List<Double>) {
 @Serializable
 data class AggregatedState(val sumWeights: List<Double>, val count: Int) {
   companion object {
-    @OptIn(ExperimentalSerializationApi::class)
-    fun load(path: Path): AggregatedState = fromBytes(ByteString(path.toFile().readBytes()))
 
     @OptIn(ExperimentalSerializationApi::class)
     fun fromBytes(bytes: ByteString): AggregatedState = ProtoBuf.decodeFromByteArray(serializer(), bytes.toByteArray())

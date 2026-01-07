@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.agent.hive
 
-import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.coroutines.runBlocking
@@ -13,7 +12,6 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 @OptIn(ExperimentalCli::class)
 class Start : Subcommand("start", "Start agents") {
   val log: Logger = LoggerFactory.getLogger(Start::class.java)
-  val agentPath by argument(ArgType.String, fullName = "agent-path")
   val manager = AgentHiveControl()
 
   @OptIn(ExperimentalAtomicApi::class)

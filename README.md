@@ -19,12 +19,12 @@ After installation, the `ifed` command will be available. The tool allows you to
 
 **Create a new task:**
 ```bash
-ifed new kotlin <task-name>
+ifed new kotlin my_task
 ```
 
 **Execute a task:**
 ```bash
-ifed run <task-name>
+ifed run my_task
 ```
 
 ---
@@ -54,7 +54,7 @@ ifed run <task-name>
 ## Development
 
 ### Quick Start with IntelliJ IDEA
-1. Install gradle, then run at the repo root:
+1. Install Gradle, then run at the repo root:
    ```bash
    gradle wrapper
    ```

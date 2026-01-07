@@ -36,7 +36,7 @@ interface RunEnvironment : AutoCloseable {
 }
 
 // todo: move to sep file
-class SimulationEnvironment(private val agentsConfig: Path) : RunEnvironment {
+class SimulationEnvironment(agentsConfig: Path) : RunEnvironment {
   companion object {
     private val log = LoggerFactory.getLogger(Simulator::class.java)
   }

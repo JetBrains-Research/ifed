@@ -115,22 +115,6 @@ class AgentHiveControl {
     runningJobs.joinAll()
   }
 
-  private fun agentsFrom(baseDir: Path): List<Path> {
-    if (!Files.exists(baseDir) || !Files.isDirectory(baseDir)) {
-      return emptyList()
-    }
-
-    val agents = if (baseDir.fileName.toString() == "agents") listOf(baseDir) else emptyList()
-    val rest = Files.newDirectoryStream(baseDir).use { children ->
-      children.asSequence()
-        .filter { Files.isDirectory(it) }
-        .flatMap { agentsFrom(it) }
-        .toList()
-    }
-
-    return agents + rest
-  }
-
   suspend fun createAgentRuntimeV2(
     config: AgentConfig,
     assigner: AssignerApi,
@@ -152,7 +136,7 @@ class AgentHiveControl {
       version = Version.parse(config.version),
       retryDelay = Duration.ofSeconds(10)
     )
-    return AgentRuntimeV2(ctx, assigner, executor, history, datasets, supervisor)
+    return AgentRuntime(ctx, assigner, executor, history, datasets, supervisor)
   }
 
   private suspend fun createAgentRuntimeV2(
