@@ -250,4 +250,3 @@ For command-line:
 - Collect errors of execution from the agents and if they are the same from all (or majority) of agents -- fail the task
 - Implement Http storage and use it in agents: server generates signed urls and passes to agents Http storage with these urls (Gcs should be removed from agents)
 - Remove docker_tls.yaml in favor of config.docker.env
-- Remove inplace references

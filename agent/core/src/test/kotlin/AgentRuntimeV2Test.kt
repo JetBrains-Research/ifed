@@ -20,6 +20,8 @@ import org.jetbrains.ifed.population.Version
 import org.jetbrains.ifed.population.VersionRange
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
 import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -27,6 +29,9 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 
 class AgentRuntimeV2Test {
+
+  @TempDir
+  lateinit var tempDir: Path
 
   @AfterEach
   fun cleanup() {
@@ -164,7 +169,7 @@ class AgentRuntimeV2Test {
       if (assignCallCount == 1) {
         AgentAssignment(agentId = "agent-1", tasks = listOf(task), delay = Duration.ofMillis(10))
       } else {
-        // After the first task completes, return empty assignment to keep runtime alive until we stop it
+        // After the first task completes, return an empty assignment to keep runtime alive until we stop it
         delay(1000)
         AgentAssignment(agentId = "agent-1", tasks = emptyList(), delay = Duration.ofMillis(10))
       }
@@ -474,7 +479,7 @@ class AgentRuntimeV2Test {
       plan = ArtifactReference(path = "plan-ref", checksum = "checksum-plan"),
       sourceCheckpoint = ArtifactReference(path = "source-ref", checksum = "checksum-source"),
       targetCheckpointDeprecated = "target-checkpoint",
-      storage = ArtifactStorageSpec.InPath,
+      storage = ArtifactStorageSpec.Fs(rootDir = tempDir),
     )
   }
 }

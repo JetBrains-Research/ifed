@@ -155,6 +155,6 @@ class FederatedTaskWorkflowTest {
       policy = ComputationPolicy(null, null),
     ),
     iterationCount = iterationCount,
-    storage = ArtifactStorageSpec.InPath
+    storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of(""))
   )
 }

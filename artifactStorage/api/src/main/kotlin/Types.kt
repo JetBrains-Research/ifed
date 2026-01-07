@@ -14,18 +14,14 @@ const val GOOGLE_CLOUD_STORAGE_URL = "https://storage.googleapis.com"
   property = "type"
 )
 @JsonSubTypes(
-  JsonSubTypes.Type(value = ArtifactStorageSpec.InPath::class, name = "InPath"),
   JsonSubTypes.Type(value = ArtifactStorageSpec.Gcs::class, name = "Gcs"),
-  JsonSubTypes.Type(value = ArtifactStorageSpec.Fs::class, name = "File")
+  JsonSubTypes.Type(value = ArtifactStorageSpec.Fs::class, name = "Fs")
 )
 sealed class ArtifactStorageSpec {
   companion object
 
   @JsonTypeName("Unknown")
   data object Unknown : ArtifactStorageSpec()
-
-  @JsonTypeName("InPath")
-  data object InPath : ArtifactStorageSpec() // todo: remove?
 
   @JsonTypeName("Gcs")
   @NoArg
@@ -49,14 +45,7 @@ sealed class ArtifactStorageSpec {
 data class ArtifactReference(
   val path: String,
   val checksum: String,
-) {
-  companion object {
-    fun inplaceText(text: String) = ArtifactReference(
-      path = text,
-      checksum = "",
-    )
-  }
-}
+)
 
 @NoArg
 data class ArtifactGroupReference(

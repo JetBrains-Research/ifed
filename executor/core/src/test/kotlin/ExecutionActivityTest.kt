@@ -71,8 +71,8 @@ class ExecutionActivityTest {
         dir = "",
         refs = listOf(
           storage.write("agent1.bin", TestAgentState(1).toProto()),
-          storage.write("agent2.bin", TestAgentState(2).toProto()),
-          storage.write("agent3.bin", TestAgentState(3).toProto()),
+          storage.write("agent2.bin", TestAgentState(3).toProto()),
+          storage.write("agent3.bin", TestAgentState(5).toProto()),
         )
       ),
       aggrState = "aggr.bin",
@@ -82,7 +82,7 @@ class ExecutionActivityTest {
 
     val result = activity.aggregate(args)
     val aggregated = fromProto<TestAggregatedState>(storage.read(result.aggrState))
-    assertEquals(6, aggregated.sum)
+    assertEquals(9, aggregated.sum)
   }
 
   @Test
