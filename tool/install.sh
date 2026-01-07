@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 
-DEFAULT_DOWNLOAD_URL="https://packages.jetbrains.team/files/p/fed/fedor/ifed/0.0.1/ifed.tar.gz"
+DEFAULT_DOWNLOAD_URL="will be substituted on deploy"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
