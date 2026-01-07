@@ -67,20 +67,14 @@ ifed run my_task
 3. Run all services in Docker:
    - Execute the `AllServices [Docker]` run configuration
 
-4. Submit a task and wait:
+4. Create a task:
    ```bash
-   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar \
-     start tool/data/task.json \
-     --plan tool/data/plan.pb \
-     --init tool/data/init.ckpt \
-     --driver http://localhost:50004 \
-     --dump /tmp/ifed-res.pb \
-     --wait
+   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar new kotlin my_first_task
    ```
 
-5. Check results:
+5. Run the task:
    ```bash
-   checkpoint_tool parse /tmp/ifed-res.pb
+   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar run my_first_task
    ```
 
 6. Access the Temporal UI:
