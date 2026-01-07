@@ -59,23 +59,15 @@ ifed run <task-name>
    gradle wrapper
    ```
 
-2. Generate TLS certificates for secure communication:
-   ```bash
-   cd temporal
-   ./generate_certs.sh
-   cd ..
-   ```
-   This creates self-signed certificates in `temporal/certs/` for development. For production, replace these with proper certificates from a trusted CA.
-
-3. Build the Tool:
+2. Build the Tool:
    ```bash
    ./gradlew :tool:shadowJar
    ```
 
-4. Run all services in Docker:
+3. Run all services in Docker:
    - Execute the `AllServices [Docker]` run configuration
 
-5. Submit a task and wait:
+4. Submit a task and wait:
    ```bash
    java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar \
      start tool/data/task.json \
@@ -86,12 +78,12 @@ ifed run <task-name>
      --wait
    ```
 
-6. Check results:
+5. Check results:
    ```bash
    checkpoint_tool parse /tmp/ifed-res.pb
    ```
 
-7. Access the Temporal UI:
+6. Access the Temporal UI:
    - Open [Temporal UI](https://localhost:50007) (HTTPS)
    - Your browser will show a security warning due to self-signed certificates
    - Accept the certificate to proceed
@@ -258,3 +250,4 @@ For command-line:
 - Collect errors of execution from the agents and if they are the same from all (or majority) of agents -- fail the task
 - Implement Http storage and use it in agents: server generates signed urls and passes to agents Http storage with these urls (Gcs should be removed from agents)
 - Make population uris like file paths starting with /, allow every population by setting / in task
+- Remove docker_tls.yaml in favor of config.docker.env
