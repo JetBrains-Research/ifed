@@ -32,7 +32,7 @@ class Start : BaseCommand("start", "Start federated compute task") {
     description = "Path to the init checkpoint file"
   ).required()
 
-  val wait by option(ArgType.Boolean, fullName = "wait", description = "Wait for the task to finish").default(true)
+  val wait by option(ArgType.Boolean, fullName = "wait", description = "Wait for the task to finish").default(false)
   val dumpPath by option(
     ArgType.String,
     fullName = "dump",
