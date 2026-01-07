@@ -48,7 +48,7 @@ class FederatedTaskWorkflowTest {
     val captor = slot<FederatedIteration>()
     verify(exactly = 1) { iterationMock.execute(capture(captor)) }
 
-    val w = WorkflowStub.fromTyped(workflow).execution.workflowId
+    val w = WorkflowStub.fromTyped(workflow).execution!!.workflowId
     captor.captured.let {
       assertEquals("population", it.population.name)
       assertEquals("plan", it.computation.serverPlan.path)
@@ -75,7 +75,7 @@ class FederatedTaskWorkflowTest {
     val capturedIterations = mutableListOf<FederatedIteration>()
     verify(exactly = 2) { iterationMock.execute(capture(capturedIterations)) }
 
-    val w = WorkflowStub.fromTyped(workflow).execution.workflowId
+    val w = WorkflowStub.fromTyped(workflow).execution!!.workflowId
     capturedIterations[0].let {
       assertEquals("/tmp/federated/$w/1", it.computation.workDir)
       assertEquals("source", it.computation.sourceState.path)
@@ -117,7 +117,7 @@ class FederatedTaskWorkflowTest {
     val initCaptor = slot<org.jetbrains.ifed.executor.api.InitArgs>()
     verify(exactly = 1) { executionActivityMock.init(capture(initCaptor)) }
 
-    val w = WorkflowStub.fromTyped(workflow).execution.workflowId
+    val w = WorkflowStub.fromTyped(workflow).execution!!.workflowId
 
     // Verify init was called with correct args
     initCaptor.captured.let {

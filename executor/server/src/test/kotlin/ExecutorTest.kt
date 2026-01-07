@@ -12,13 +12,13 @@ import io.temporal.workflow.Workflow
 import io.temporal.workflow.WorkflowInterface
 import io.temporal.workflow.WorkflowMethod
 import kotlinx.coroutines.test.runTest
-import kotlinx.io.bytestring.decodeToString
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
+import org.jetbrains.ifed.common.serialize.fromProto
+import org.jetbrains.ifed.common.serialize.toProto
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.executor.api.*
@@ -26,25 +26,33 @@ import org.jetbrains.ifed.executor.core.ServerEngineContext
 import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
-import java.nio.charset.StandardCharsets
 import java.nio.file.Path
 import java.time.Duration
 
 @Serializable
-data class TestServerState(val value: Int)
+data class TestServerState(val value: Int) {
+  companion object
+}
 
 @Serializable
-data class TestAgentState(val value: Int)
+data class TestAgentState(val value: Int) {
+  companion object
+}
 
 @Serializable
-data class TestIntermediateState(val value: Int)
+data class TestIntermediateState(val value: Int) {
+  companion object
+}
 
 @Serializable
-data class TestAggregatedState(val sum: Int)
+data class TestAggregatedState(val sum: Int) {
+  companion object
+}
 
 @WorkflowInterface
 interface AggregationWorkflowThunk {
@@ -88,6 +96,15 @@ class ExecutorTest {
   @Container
   val temporal: TemporalServer = TemporalServer(rootDir)
 
+  lateinit var storageSpec: ArtifactStorageSpec.Fs
+  lateinit var storage: ArtifactStorage
+
+  @BeforeEach
+  fun setUp() {
+    storageSpec = ArtifactStorageSpec.Fs(rootDir = tmpDir)
+    storage = createArtifactStorage(storageSpec)
+  }
+
   @Test
   fun testHealthCheck() = runTest {
     val ctx = ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir))
@@ -102,9 +119,8 @@ class ExecutorTest {
     }
   }
 
-  @OptIn(ExperimentalSerializationApi::class)
   @Test
-  fun testAggregation() {
+  fun testAggregation() = runTest {
     val workers = WorkerFactory.newInstance(temporal.client)
     val worker = workers.newWorker("workflow-queue")
     worker.registerWorkflowImplementationTypes(ExecutionWorkflowThunkImpl::class.java)
@@ -113,13 +129,8 @@ class ExecutorTest {
       WorkflowOptions.newBuilder().setTaskQueue("workflow-queue").build()
     )
 
-    val code = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
+    val plan = """
       data class TestAgentState(val value: Int)
-
-      @Serializable
       data class TestAggregatedState(val sum: Int)
 
       fun aggregate(checkpoints: Sequence<TestAgentState>): TestAggregatedState {
@@ -127,36 +138,28 @@ class ExecutorTest {
       }
     """
 
-    // Write plan JAR file
-    tmpDir.resolve("plan.jar").toFile().writeBytes(compile(code, tmpDir.toFile()).toByteArray())
-
-    // Write agent states to files
-    tmpDir.resolve("agent1.bin").toFile().writeBytes(ProtoBuf.encodeToByteArray(TestAgentState.serializer(), TestAgentState(1)))
-    tmpDir.resolve("agent2.bin").toFile().writeBytes(ProtoBuf.encodeToByteArray(TestAgentState.serializer(), TestAgentState(2)))
-    tmpDir.resolve("agent3.bin").toFile().writeBytes(ProtoBuf.encodeToByteArray(TestAgentState.serializer(), TestAgentState(3)))
-
     val args = AggregationArgs(
       taskId = "",
       iterationNumber = 0,
-      plan = ArtifactReference("plan.jar", ""),
+      plan = storage.write("plan.jar", compile(plan, tmpDir.toFile())),
       agentStates = ArtifactGroupReference(
         dir = "",
         refs = listOf(
-          ArtifactReference("agent1.bin", ""),
-          ArtifactReference("agent2.bin", ""),
-          ArtifactReference("agent3.bin", ""),
+          storage.write("agent1.bin", TestAgentState(1).toProto()),
+          storage.write("agent2.bin", TestAgentState(2).toProto()),
+          storage.write("agent3.bin", TestAgentState(3).toProto()),
         )
       ),
       aggrState = "aggr.bin",
       engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
-      storage = ArtifactStorageSpec.Fs(rootDir = tmpDir)
+      storage = storageSpec
     )
 
     workers.start()
     ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir))).use { server ->
       server.start()
       val result = workflow.aggregate(args)
-      val aggregated = ProtoBuf.decodeFromByteArray(TestAggregatedState.serializer(), tmpDir.resolve("aggr.bin").toFile().readBytes())
+      val aggregated = fromProto<TestAggregatedState>(storage.read(result.aggrState))
       assertEquals(6, aggregated.sum)
     }
 
@@ -164,9 +167,8 @@ class ExecutorTest {
     workers.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)
   }
 
-  @OptIn(ExperimentalSerializationApi::class)
   @Test
-  fun testPrepare() {
+  fun testPrepare() = runTest {
     val workers = WorkerFactory.newInstance(temporal.client)
     val worker = workers.newWorker("workflow-queue")
     worker.registerWorkflowImplementationTypes(ExecutionWorkflowThunkImpl::class.java)
@@ -193,18 +195,12 @@ class ExecutorTest {
       }
     """
 
-    // Write plan JAR file
-    tmpDir.resolve("plan.jar").toFile().writeBytes(compile(code, tmpDir.toFile()).toByteArray())
-
-    // Write server state to file
-    tmpDir.resolve("server_state.bin").toFile().writeBytes(ProtoBuf.encodeToByteArray(TestServerState.serializer(), TestServerState(3)))
-
     val args = PreparationArgs(
       taskId = "1",
-      storage = ArtifactStorageSpec.Fs(rootDir = tmpDir),
+      storage = storageSpec,
       engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
-      plan = ArtifactReference("plan.jar", ""),
-      serverState = ArtifactReference("server_state.bin", ""),
+      plan = storage.write("plan.jar", compile(code, tmpDir.toFile())),
+      serverState = storage.write("server_state.bin", TestServerState(3).toProto()),
       interState = "inter.bin",
       agentState = "agent.bin",
     )
@@ -213,8 +209,8 @@ class ExecutorTest {
     ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir))).use { server ->
       server.start()
       val result = workflow.prepare(args)
-      val agentState = ProtoBuf.decodeFromByteArray(TestAgentState.serializer(), tmpDir.resolve("agent.bin").toFile().readBytes())
-      val interState = ProtoBuf.decodeFromByteArray(TestIntermediateState.serializer(), tmpDir.resolve("inter.bin").toFile().readBytes())
+      val agentState = fromProto<TestAgentState>(storage.read(result.agentState))
+      val interState = fromProto<TestIntermediateState>(storage.read(result.interState))
       assertEquals(9, agentState.value)
       assertEquals(9, interState.value)
     }
@@ -223,9 +219,8 @@ class ExecutorTest {
     workers.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)
   }
 
-  @OptIn(ExperimentalSerializationApi::class)
   @Test
-  fun testFinalize() {
+  fun testFinalize() = runTest {
     val workers = WorkerFactory.newInstance(temporal.client)
     val worker = workers.newWorker("workflow-queue")
     worker.registerWorkflowImplementationTypes(ExecutionWorkflowThunkImpl::class.java)
@@ -251,20 +246,13 @@ class ExecutorTest {
       }
     """
 
-    // Write plan JAR file
-    tmpDir.resolve("plan.jar").toFile().writeBytes(compile(code, tmpDir.toFile()).toByteArray())
-
-    // Write intermediate and aggregated states to files
-    tmpDir.resolve("inter_state.bin").toFile().writeBytes(ProtoBuf.encodeToByteArray(TestIntermediateState.serializer(), TestIntermediateState(9)))
-    tmpDir.resolve("aggr_state.bin").toFile().writeBytes(ProtoBuf.encodeToByteArray(TestAggregatedState.serializer(), TestAggregatedState(7)))
-
     val args = FinalizationArgs(
       taskId = "1",
-      storage = ArtifactStorageSpec.Fs(rootDir = tmpDir),
+      storage = storageSpec,
       engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
-      plan = ArtifactReference("plan.jar", ""),
-      interState = ArtifactReference("inter_state.bin", ""),
-      aggrState = ArtifactReference("aggr_state.bin", ""),
+      plan = storage.write("plan.jar", compile(code, tmpDir.toFile())),
+      interState = storage.write("inter_state.bin", TestIntermediateState(9).toProto()),
+      aggrState = storage.write("aggr_state.bin", TestAggregatedState(7).toProto()),
       serverState = "server.bin",
     )
 
@@ -272,7 +260,7 @@ class ExecutorTest {
     ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir))).use { server ->
       server.start()
       val result = workflow.finalize(args)
-      val serverState = ProtoBuf.decodeFromByteArray(TestServerState.serializer(), tmpDir.resolve("server.bin").toFile().readBytes())
+      val serverState = fromProto<TestServerState>(storage.read(result.serverState))
       assertEquals(16, serverState.value)
     }
 

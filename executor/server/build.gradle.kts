@@ -22,6 +22,8 @@ dependencies {
   testImplementation(project(":temporal:server"))
   testImplementation(libs.bundles.ktorClient)
   testImplementation(project(":tool"))
+  testImplementation(project(":artifactStorage:factory"))
+  testImplementation(project(":common:serialize"))
   testRuntimeOnly(libs.junitPlatformLauncher)
 }
 

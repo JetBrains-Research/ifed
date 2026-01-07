@@ -133,13 +133,9 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       throw RuntimeException("Task failed: ${status.error}")
     }
 
-    if (output != null) {
-      val storage = createArtifactStorage(status.result!!.storage)
-      storage.download(status.result!!.targetState, Path.of(output).absolute())
-      log.info("Result written to $output")
-    } else {
-      log.info("No output path specified (--out), result not downloaded")
-    }
+    val storage = createArtifactStorage(status.result!!.storage)
+    storage.download(status.result!!.targetState, Path.of(output).absolute())
+    log.info("Result written to $output")
   }
 
   private suspend fun makeTask(

@@ -6,6 +6,6 @@ import kotlinx.cli.ExperimentalCli
 @OptIn(ExperimentalCli::class)
 fun main(args: Array<String>) {
   val parser = ArgParser("hive")
-  parser.subcommands(Prepare(), Start())
+  parser.subcommands(Start())
   parser.parse(args)
 }
