@@ -1,7 +1,6 @@
 package org.jetbrains.ifed.assigner.service
 
-import org.jetbrains.ifed.assigner.core.AssignerCoreV1Context
-import org.jetbrains.ifed.assigner.core.AssignerCoreV2Context
+import org.jetbrains.ifed.assigner.core.AssignerCoreContext
 import org.slf4j.LoggerFactory
 
 data class AssignerContext(
@@ -10,8 +9,7 @@ data class AssignerContext(
   val tlsCertPath: String? = null,
   val tlsKeyPath: String? = null,
   val tlsCaPath: String? = null,
-  val protocolV1: AssignerCoreV1Context? = null,
-  val protocolV2: AssignerCoreV2Context,
+  val coreContext: AssignerCoreContext,
 ) {
   init {
     LoggerFactory.getLogger(AssignerContext::class.java).info("Initializing...")

@@ -21,14 +21,10 @@ import org.jetbrains.ifed.common.serialize.durationModule
 import org.slf4j.event.Level
 import java.util.*
 
-private val XProtoBuf: ContentType
-  get() = ContentType("application", "x-protobuf")
-
 fun createServer(port: Int, routes: Application.() -> Unit = {}) =
   embeddedServer(CIO, port = port) {
     install(ContentNegotiation) {
       register(ContentType.Application.ProtoBuf, ProtobufConverter())
-      register(XProtoBuf, ProtobufConverter())
       jackson {
         registerKotlinModule()
         registerModule(durationModule)

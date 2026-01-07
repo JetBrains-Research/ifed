@@ -20,7 +20,7 @@ internal fun findSimilar(
 ): List<String> {
   if (availableNames.isEmpty()) return emptyList()
 
-  val levenshtein = LevenshteinDistance()
+  val levenshtein = LevenshteinDistance.getDefaultInstance()
   return availableNames
     .asSequence()
     .map { name ->

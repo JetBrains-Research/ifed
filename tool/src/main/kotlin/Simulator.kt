@@ -9,8 +9,8 @@ import org.jetbrains.ifed.agent.hive.AgentConfig
 import org.jetbrains.ifed.agent.hive.AgentHiveControl
 import org.jetbrains.ifed.assigner.api.temporal.Constants.Companion.ASSIGNMENT_TASK_QUEUE
 import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
-import org.jetbrains.ifed.assigner.core.AssignerCoreV2
-import org.jetbrains.ifed.assigner.core.AssignerCoreV2Context
+import org.jetbrains.ifed.assigner.core.AssignerCore
+import org.jetbrains.ifed.assigner.core.AssignerCoreContext
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
@@ -43,8 +43,8 @@ class Simulator(
 
   private val agents: MutableList<AgentRuntime> = mutableListOf()
   private val driver = DriverCore(workflowClient)
-  private val assigner: AssignerCoreV2 = AssignerCoreV2(
-    AssignerCoreV2Context(
+  private val assigner: AssignerCore = AssignerCore(
+    AssignerCoreContext(
       agentPollInterval = Duration.ofSeconds(5),
       contributionSizeLimitMb = 100
     ), workflowClient

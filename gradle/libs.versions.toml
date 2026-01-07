@@ -18,18 +18,20 @@ gcloudBom = "26.69.0"
 grpcBom = "1.65.1"
 grpcKotlin = "1.5.0"
 shadowJar = "9.2.2"
-testcontainers = "1.21.3"
+testcontainers = "2.0.3"
 junitBom = "6.0.0"
 tffEngine = "3.0.0"
-temporal = "1.31.0"
+temporal = "1.32.1"
 mockk = "1.14.6"
 jackson = "2.20.0"
 jacksonShort = "2.20"
 apacheCompress = "1.28.0"
 nettyTcnative = "2.0.68.Final"
 chronicleQueue = "5.27ea11" # "5.25ea13"
+apacheCommons = "1.15.0"
 
 [libraries]
+apacheCommonsText = { module = "org.apache.commons:commons-text", version.ref = "apacheCommons" }
 kotlinGradlePlugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 kotlinNoArg = { module = "org.jetbrains.kotlin:kotlin-noarg", version.ref = "kotlin" }
 kotlinReflect = { module = "org.jetbrains.kotlin:kotlin-reflect", version.ref = "kotlin" }
@@ -59,8 +61,8 @@ grpcKotlinStub = { module = "io.grpc:grpc-kotlin-stub", version.ref = "grpcKotli
 grpcBom = { module = "io.grpc:grpc-bom", version.ref = "grpcBom" }
 kotlinCoroutinesTest = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
 testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
-testcontainersGCloud = { module = "org.testcontainers:gcloud", version.ref = "testcontainers" }
-testcontainersJunit = { module = "org.testcontainers:junit-jupiter", version.ref = "testcontainers" }
+testcontainersGCloud = { module = "org.testcontainers:testcontainers-gcloud", version.ref = "testcontainers" }
+testcontainersJunit = { module = "org.testcontainers:testcontainers-junit-jupiter", version.ref = "testcontainers" }
 junitBom = { module = "org.junit:junit-bom", version.ref = "junitBom" }
 junitJupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junitPlatformLauncher = { module = "org.junit.platform:junit-platform-launcher" }

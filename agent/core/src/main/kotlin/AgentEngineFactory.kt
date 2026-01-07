@@ -3,7 +3,7 @@ package org.jetbrains.ifed.agent.core
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.engine.kotlin.KotlinAgentEngine
 
-class AgentEngineFactory() {
+class AgentEngineFactory {
   private val kotlinEngine = KotlinAgentEngine()
 
   fun create(type: ExecutionEngineType) = when (type) {

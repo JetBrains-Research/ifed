@@ -20,13 +20,18 @@ import org.jetbrains.ifed.population.Version
 import org.jetbrains.ifed.population.VersionRange
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
 import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 
-class AgentRuntimeV2Test {
+class AgentRuntimeTest {
+
+  @TempDir
+  lateinit var tempDir: Path
 
   @AfterEach
   fun cleanup() {
@@ -122,16 +127,18 @@ class AgentRuntimeV2Test {
   fun `runtime respects system load detector`() = runTest(timeout = 3000.milliseconds) {
     val assigner = mockk<AssignerClient>()
     val supervisor = mockk<SystemLoadDetector>()
-    var roundStarted = false
+    val roundStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val highLoadDetected = kotlinx.coroutines.CompletableDeferred<Unit>()
 
     coEvery { assigner.assign(any()) } coAnswers {
-      roundStarted = true
+      roundStarted.complete(Unit)
       delay(500) // Long-running round
       AgentAssignment("agent-1", emptyList(), Duration.ofMillis(100))
     }
 
     coEvery { supervisor.waitForHighLoad() } coAnswers {
       delay(100) // Simulate a high load after 100ms
+      highLoadDetected.complete(Unit)
     }
     coEvery { supervisor.waitForLowLoad() } coAnswers {
       delay(50)
@@ -139,11 +146,12 @@ class AgentRuntimeV2Test {
 
     val (runtime, _) = createRuntime(assigner = assigner, supervisor = supervisor)
     runtime.start()
-    delay(200) // Give time for a high load to trigger
+
+    roundStarted.await()
+    highLoadDetected.await()
 
     runtime.stop()
 
-    assertTrue(roundStarted)
     coVerify(atLeast = 1) { supervisor.waitForHighLoad() }
   }
 
@@ -164,7 +172,7 @@ class AgentRuntimeV2Test {
       if (assignCallCount == 1) {
         AgentAssignment(agentId = "agent-1", tasks = listOf(task), delay = Duration.ofMillis(10))
       } else {
-        // After the first task completes, return empty assignment to keep runtime alive until we stop it
+        // After the first task completes, return an empty assignment to keep runtime alive until we stop it
         delay(1000)
         AgentAssignment(agentId = "agent-1", tasks = emptyList(), delay = Duration.ofMillis(10))
       }
@@ -248,7 +256,7 @@ class AgentRuntimeV2Test {
     val assigner = mockk<AssignerClient>()
     val datasets = mockk<DatasetStorage>()
     val datasetReader = mockk<org.jetbrains.ifed.dataset.api.DatasetReader>(relaxed = true)
-    val assignCalled = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val filteringCompleted = kotlinx.coroutines.CompletableDeferred<Unit>()
 
     val datasetRef = "dataset-1"
     val task = createTestTask(
@@ -266,7 +274,6 @@ class AgentRuntimeV2Test {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCallCount++
       if (assignCallCount == 1) {
-        assignCalled.complete(Unit)
         AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
       } else {
         delay(1000)
@@ -274,14 +281,18 @@ class AgentRuntimeV2Test {
       }
     }
 
-    coEvery { datasetReader.count() } returns 5
+    coEvery { datasetReader.count() } coAnswers {
+      filteringCompleted.complete(Unit)
+      5
+    }
     every { datasets.openToRead(datasetRef) } returns datasetReader
 
     val executor = mockk<TaskExecutor>()
     val (runtime, _) = createRuntime(assigner = assigner, executor = executor, datasets = datasets)
     runtime.start()
 
-    assignCalled.await()
+    filteringCompleted.await()
+    delay(50) // Give time for filtering to complete
     runtime.stop()
 
     coVerify(exactly = 0) { executor.execute(any()) }
@@ -344,7 +355,7 @@ class AgentRuntimeV2Test {
     val assigner = mockk<AssignerClient>()
     val executor = mockk<TaskExecutor>()
     val history = mockk<TaskHistory>()
-    val assignCalled = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val historyChecked = kotlinx.coroutines.CompletableDeferred<Unit>()
 
     val task = createTestTask(
       taskId = "task-5",
@@ -361,7 +372,6 @@ class AgentRuntimeV2Test {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCallCount++
       if (assignCallCount == 1) {
-        assignCalled.complete(Unit)
         AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
       } else {
         delay(1000)
@@ -369,14 +379,18 @@ class AgentRuntimeV2Test {
       }
     }
 
-    coEvery { history.findIteration("task-5") } returns 8L
+    coEvery { history.findIteration("task-5") } coAnswers {
+      historyChecked.complete(Unit)
+      8L
+    }
     coEvery { history.append(any()) } returns Unit
     every { history.close() } returns Unit
 
     val (runtime, _) = createRuntime(assigner = assigner, executor = executor, history = history)
     runtime.start()
 
-    assignCalled.await()
+    historyChecked.await()
+    delay(50) // Give time for filtering to complete
     runtime.stop()
 
     coVerify(exactly = 0) { executor.execute(any()) }
@@ -441,13 +455,13 @@ class AgentRuntimeV2Test {
     datasets: DatasetStorage = mockk(relaxed = true),
     supervisor: SystemLoadDetector = SystemLoadDetectorNoOp(),
     retryDelay: Duration = Duration.ofMillis(100)
-  ): Pair<AgentRuntimeV2, AgentRuntimeV2Context> {
+  ): Pair<AgentRuntime, AgentRuntimeV2Context> {
     val ctx = AgentRuntimeV2Context(
       population = "test-pop",
       version = Version(major = 1, minor = 0, patch = 0),
       retryDelay = retryDelay
     )
-    val runtime = AgentRuntimeV2(ctx, assigner, executor, history, datasets, supervisor)
+    val runtime = AgentRuntime(ctx, assigner, executor, history, datasets, supervisor)
     return runtime to ctx
   }
 
@@ -474,7 +488,7 @@ class AgentRuntimeV2Test {
       plan = ArtifactReference(path = "plan-ref", checksum = "checksum-plan"),
       sourceCheckpoint = ArtifactReference(path = "source-ref", checksum = "checksum-source"),
       targetCheckpointDeprecated = "target-checkpoint",
-      storage = ArtifactStorageSpec.InPath,
+      storage = ArtifactStorageSpec.Fs(rootDir = tempDir),
     )
   }
 }

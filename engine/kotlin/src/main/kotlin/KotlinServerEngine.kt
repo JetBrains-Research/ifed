@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.engine.kotlin
 
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.channels.toList
 import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -40,12 +41,10 @@ class KotlinServerEngine : ServerEngine {
     val plan = ParsedPlan(planBytes)
     val aggregateFn = plan.getFunction("aggregate")
     val agentStateType = aggregateFn.parameters[0].type.arguments[0].type!!
-    val agentStateSeq = sequence {
-      while (true) {
-        val bytes = agentStates.tryReceive().getOrNull() ?: break
-        val state = decode(bytes.toByteArray(), agentStateType)
-        yield(state)
-      }
+    // todo: use Flow instead of sequence
+    val bytesList = agentStates.toList()
+    val agentStateSeq = bytesList.asSequence().map { bytes ->
+      decode(bytes.toByteArray(), agentStateType)
     }
 
     val aggregatedState = call<Any>(aggregateFn, agentStateSeq)

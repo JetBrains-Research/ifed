@@ -11,17 +11,17 @@ import org.slf4j.LoggerFactory.getLogger
 import java.time.Duration
 import java.util.*
 
-data class AssignerCoreV2Context(
+data class AssignerCoreContext(
   val agentPollInterval: Duration,
   val contributionSizeLimitMb: Long,
 )
 
-class AssignerCoreV2(
-  private val ctx: AssignerCoreV2Context,
+class AssignerCore(
+  private val ctx: AssignerCoreContext,
   private val client: WorkflowClient
 ) : AssignerApi {
   companion object {
-    val log: Logger = getLogger(AssignerCoreV2::class.java)
+    val log: Logger = getLogger(AssignerCore::class.java)
   }
 
   private val search = IterationSearch(client)
@@ -29,7 +29,7 @@ class AssignerCoreV2(
     val populations = IterationSearch.expandPopulation(request.population)
     val query = IterationSearch.makeQuery(populations)
     val jobId = UUID.randomUUID().toString()
-    val engines = setOf(ExecutionEngineType.KOTLIN, ExecutionEngineType.JSON)
+    val engines = setOf(ExecutionEngineType.KOTLIN)
     val tasks = search.searchAgentTasks(query, request.version, request.population, jobId, engines)
     if (tasks.isEmpty()) {
       log.debug("Rejection: no tasks found for {}", request.population)

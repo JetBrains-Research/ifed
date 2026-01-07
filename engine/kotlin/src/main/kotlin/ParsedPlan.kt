@@ -32,7 +32,7 @@ class ParsedPlan(plan: ByteString) {
     val allFreeFunctions = classes.flatMap { (className, clazz) ->
       try {
         clazz.declaredMethods
-          .filter { java.lang.reflect.Modifier.isStatic(it.modifiers) }
+          .filter { Modifier.isStatic(it.modifiers) }
           .map { "$className.${it.name}" }
       } catch (_: SecurityException) {
         emptyList()

@@ -75,54 +75,7 @@ class AgentHiveControl {
   val runningJobs = mutableListOf<Job>()
   val scope = CoroutineScope(Dispatchers.Default)
 
-  val parser: ObjectMapper = ObjectMapper(YAMLFactory())
-    .registerKotlinModule()
-    .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
-
-  suspend fun downloadBinary(version: String, target: Path) {
-    val fetchCtx = AgentFetchContext(
-      version = version,
-      checksum = emptyMap(),
-      validateChecksum = false,
-      repoUrl = "https://packages.jetbrains.team/files/p/fed/fedor/agent",
-      target = target.toAbsolutePath(),
-    )
-
-    val agentFile = AgentFetcherV1(fetchCtx).fetch()
-    log.info("Agent binary fetched: $agentFile")
-  }
-
-  fun prepareRuntimesV1(
-    serverEndpoint: String,
-    populationDir: Path,
-    agentPath: Path,
-    sslCertificate: String? = null,
-    apiKey: String? = null,
-    tmpDir: Path,
-  ): List<AgentRuntime> {
-    return agentsFrom(populationDir).map {
-      val populationName = populationDir.relativize(it).parent.toString()
-      Pair(populationName, it)
-    }.flatMap { (populationName, populationDir) ->
-      Files.newDirectoryStream(populationDir).use { agentDirs ->
-        agentDirs
-          .filter { Files.isDirectory(it) }
-          .map { Pair(populationName, it) }
-      }
-    }.map { (populationName, agentDir) ->
-      val writeDir = tmpDir.resolve(populationName).resolve(agentDir.fileName)
-      val baseDir = writeDir.resolve("base").also { Files.createDirectories(it) }
-      val cacheDir = writeDir.resolve("cache").also { Files.createDirectories(it) }
-      val appDir = agentDir.resolve("apps").also { require(Files.exists(it) && Files.isDirectory(it)) }
-      val version = agentDir.resolve("version").toFile().readText().trim().also { require(it.isNotEmpty()) }
-      createAgentRuntimeV1(
-        agentPath, populationName, version, appDir, serverEndpoint, sslCertificate,
-        apiKey, baseDir, cacheDir
-      )
-    }
-  }
-
-  suspend fun prepareRuntimesV2(serverEndpoint: String, agentsDir: Path, tmpDir: Path) = withContext(Dispatchers.IO) {
+  suspend fun prepareRuntimes(serverEndpoint: String, agentsDir: Path, tmpDir: Path) = withContext(Dispatchers.IO) {
     Files.walk(agentsDir).filter {
       it.isRegularFile() && it.extension == "yaml"
     }.toList()
@@ -162,62 +115,6 @@ class AgentHiveControl {
     runningJobs.joinAll()
   }
 
-  private fun agentsFrom(baseDir: Path): List<Path> {
-    if (!Files.exists(baseDir) || !Files.isDirectory(baseDir)) {
-      return emptyList()
-    }
-
-    val agents = if (baseDir.fileName.toString() == "agents") listOf(baseDir) else emptyList()
-    val rest = Files.newDirectoryStream(baseDir).use { children ->
-      children.asSequence()
-        .filter { Files.isDirectory(it) }
-        .flatMap { agentsFrom(it) }
-        .toList()
-    }
-
-    return agents + rest
-  }
-
-  private fun createAppDatasets(appDir: Path): List<AppDatasetDir> {
-    val appDatasets = mutableListOf<AppDatasetDir>()
-    Files.newDirectoryStream(appDir).use { appDirs ->
-      appDirs.forEach { appDir -> appDatasets.add(AppDatasetDir(appDir.fileName.toString(), appDir)) }
-    }
-
-    return appDatasets
-  }
-
-  private fun createAgentRuntimeV1(
-    agentPath: Path,
-    populationName: String,
-    version: String,
-    appDir: Path,
-    serverEndpoint: String,
-    sslCertificate: String?,
-    apiKey: String?,
-    baseDir: Path,
-    cacheDir: Path
-  ): AgentRuntime {
-    val ctx = AgentRuntimeContext(
-      agentExe = agentPath,
-      appDatasetDirs = createAppDatasets(appDir),
-      serverEndpoint = serverEndpoint,
-      serverSslCertificate = sslCertificate ?: "",
-      serverApiKey = apiKey ?: "",
-      population = populationName,
-      buildNumber = version,
-      checksum = "",
-      rounds = null,
-      checksumValidation = false,
-      baseDir = baseDir,
-      cacheDir = cacheDir,
-      logLevel = 0,
-    )
-
-    log.debug("Agent context: {}", ctx)
-    return AgentRuntimeV1(ctx)
-  }
-
   suspend fun createAgentRuntimeV2(
     config: AgentConfig,
     assigner: AssignerApi,
@@ -239,7 +136,7 @@ class AgentHiveControl {
       version = Version.parse(config.version),
       retryDelay = Duration.ofSeconds(10)
     )
-    return AgentRuntimeV2(ctx, assigner, executor, history, datasets, supervisor)
+    return AgentRuntime(ctx, assigner, executor, history, datasets, supervisor)
   }
 
   private suspend fun createAgentRuntimeV2(
