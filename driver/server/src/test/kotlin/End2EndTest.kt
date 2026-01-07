@@ -13,7 +13,7 @@ import org.jetbrains.ifed.agent.hive.AgentHiveControl
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.gcp.server.StorageEmulator
-import org.jetbrains.ifed.assigner.core.AssignerCoreV2Context
+import org.jetbrains.ifed.assigner.core.AssignerCoreContext
 import org.jetbrains.ifed.assigner.service.AssignerContext
 import org.jetbrains.ifed.assigner.service.AssignerService
 import org.jetbrains.ifed.common.serialize.durationModule
@@ -97,7 +97,7 @@ class End2EndTest {
         tlsCertPath = null,
         tlsKeyPath = null,
         tlsCaPath = null,
-        protocolV2 = AssignerCoreV2Context(
+        coreContext = AssignerCoreContext(
           agentPollInterval = Duration.ofSeconds(1),
           contributionSizeLimitMb = 1
         )

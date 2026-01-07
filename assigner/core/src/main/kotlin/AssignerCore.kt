@@ -11,17 +11,17 @@ import org.slf4j.LoggerFactory.getLogger
 import java.time.Duration
 import java.util.*
 
-data class AssignerCoreV2Context(
+data class AssignerCoreContext(
   val agentPollInterval: Duration,
   val contributionSizeLimitMb: Long,
 )
 
-class AssignerCoreV2(
-  private val ctx: AssignerCoreV2Context,
+class AssignerCore(
+  private val ctx: AssignerCoreContext,
   private val client: WorkflowClient
 ) : AssignerApi {
   companion object {
-    val log: Logger = getLogger(AssignerCoreV2::class.java)
+    val log: Logger = getLogger(AssignerCore::class.java)
   }
 
   private val search = IterationSearch(client)

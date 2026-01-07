@@ -52,7 +52,6 @@ data class ArtifactGroupReference(
 
 enum class ArtifactReadAccessType {
   URL,
-  CONTENT,
 }
 
 // todo: remove it when we'll have migrated to a new protocol

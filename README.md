@@ -251,3 +251,4 @@ For command-line:
 - Implement Http storage and use it in agents: server generates signed urls and passes to agents Http storage with these urls (Gcs should be removed from agents)
 - Remove docker_tls.yaml in favor of config.docker.env
 - Change Sequence to Flow in the aggregation/federate function
+- Redesign ArtifactReadAccess/ArtifactWriteAccess: maybe through HttpStorage
