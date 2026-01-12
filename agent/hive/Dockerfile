@@ -11,14 +11,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=build /workspace/agent/hive/build/libs/*-all.jar /app/app.jar
 COPY agent/hive/populations /populations
-ENV AGENT_PATH="./agent"
-ENV AGENT_VERSION="0.0.14"
-ENV SERVER_ENDPOINT=http://localhost:9000
-RUN java -jar /app/app.jar prepare ${AGENT_VERSION} ${AGENT_PATH}
 
-# Google federated client implementation allows for http (not https) protocol using only localhost
-# So, we have to redirect the port from localhost to assigner using socat
-ENTRYPOINT exec sh -c \
-  'socat TCP-LISTEN:9000,bind=127.0.0.1,fork TCP:${ASSIGNER_ENDPOINT} & \
-  socat TCP-LISTEN:9001,bind=127.0.0.1,fork TCP:${ARTIFACT_STORAGE_ENDPOINT} & \
-  java -jar /app/app.jar start ${AGENT_PATH}'
+ENTRYPOINT exec sh -c 'java \
+    --add-exports java.base/jdk.internal.ref=ALL-UNNAMED \
+    --add-exports java.base/sun.nio.ch=ALL-UNNAMED \
+    --add-exports java.base/jdk.internal.misc=ALL-UNNAMED \
+    --add-exports jdk.unsupported/sun.misc=ALL-UNNAMED \
+    --add-exports jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED \
+    --add-opens java.base/java.lang=ALL-UNNAMED \
+    --add-opens java.base/java.lang.reflect=ALL-UNNAMED \
+    --add-opens java.base/java.io=ALL-UNNAMED \
+    --add-opens java.base/java.util=ALL-UNNAMED \
+    --add-opens java.base/java.nio=ALL-UNNAMED \
+    --add-opens java.base/sun.nio.ch=ALL-UNNAMED \
+    --add-opens java.base/jdk.internal.misc=ALL-UNNAMED \
+    --add-opens java.base/java.nio.channels.spi=ALL-UNNAMED \
+    -jar /app/app.jar start'
