@@ -12,8 +12,10 @@ import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.agent.hive.parseAgents
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.api.GOOGLE_CLOUD_STORAGE_URL
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.driver.api.http.*
+import org.jetbrains.ifed.driver.client.DriverClient
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.population.Population
@@ -33,6 +35,33 @@ interface RunEnvironment : AutoCloseable {
   val wait: Boolean
 
   fun start()
+}
+
+class ExternalEnvironment(
+  driverAddr: String,
+  storageAddr: String = GOOGLE_CLOUD_STORAGE_URL,
+  bucketName: String = "ifed-storage",
+  projectId: String = "test-project",
+  override val wait: Boolean
+) : RunEnvironment {
+  companion object {
+    private val log = LoggerFactory.getLogger(Simulator::class.java)
+  }
+
+  override val driver = DriverClient(driverAddr)
+
+  override val storage: ArtifactStorageSpec = ArtifactStorageSpec.Gcs(
+    bucketName = "ifed-storage",
+    endpoint = storageAddr,
+    prefix = "ifed",
+    projectId = TODO(),
+  )
+
+  override fun start() {
+    log.info("External environment initialized")
+  }
+
+  override fun close() {}
 }
 
 // todo: move to sep file
@@ -69,6 +98,24 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     description = "Directory containing Kotlin files",
   )
 
+  private val driver by option(
+    ArgType.String,
+    fullName = "driver",
+    description = "Driver server endpoint",
+  )
+
+  private val storage by option(
+    ArgType.String,
+    fullName = "storage",
+    description = "Artifact storage endpoint or local dir path",
+  )
+
+  private val wait by option(
+    ArgType.Boolean,
+    fullName = "wait",
+    description = "Wait for task completion",
+  ).default(true)
+
   // todo: add --in with init state
 
   private val output by option(
@@ -85,7 +132,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     val planTraits = makePlan(taskDir)
     val taskSpec = parseTaskSpec(taskDir)
     try {
-      makeEnv(taskDir).use {
+      makeEnv(taskDir, taskSpec).use {
         it.start()
         val task = makeTask(taskSpec, planTraits, it.storage)
         runTask(it.driver, task, wait = it.wait)
@@ -99,7 +146,12 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
   private fun parseTaskSpec(taskDir: Path) =
     yaml.readValue(taskDir.resolve("task.yaml").toFile(), TaskSpec::class.java)
 
-  private fun makeEnv(taskDir: Path): RunEnvironment {
+  private fun makeEnv(taskDir: Path, taskSpec: TaskSpec): RunEnvironment {
+    if (driver != null) {
+      // todo: parse task yaml and extract storage info
+      return ExternalEnvironment(driver!!, storage ?: "", bucketName = "", projectId = "", wait)
+    }
+
     return SimulationEnvironment(taskDir.resolve("agents.yaml"))
   }
 
@@ -119,11 +171,12 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
 
   private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean) {
     var status = driver.createTask(task)
+    log.info("Task created: ${status.taskId}")
     if (!wait) {
-      log.info("Task created: ${status.taskId}")
       return
     }
 
+    log.info("Waiting for task completion...")
     while (!status.isFinished()) {
       status = driver.getTaskStatus(status.taskId)
       delay(1000)
