@@ -65,6 +65,9 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
   private val yaml: ObjectMapper = ObjectMapper(YAMLFactory())
     .registerKotlinModule()
 
+  private val runId = UUID.randomUUID().toString()
+  private val runDir by lazy { Path.of(taskDirPath, "runs", runId) }
+
   override fun execute() = runBlocking {
     val taskDir = Path.of(taskDirPath)
     val planTraits = makePlan(taskDir)
@@ -113,7 +116,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       log.info("Task status: $url")
     }
     if (wait) {
-      val outPath = output ?: "${status.taskId}.state"
+      val outPath = output ?: runDir.resolve("${status.taskId}.state").toString()
       Wait.waitForTask(status.taskId, driver, storageSpec, outPath)
     }
   }
@@ -124,8 +127,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     storageConfig: StorageConfig
   ): FederatedTask {
     val externalStorage = createArtifactStorage(storageConfig.external)
-    val runId = UUID.randomUUID().toString()
-    val planRef = externalStorage.write("$runId/plan.jar", plan.serialize())
+    val planRef = externalStorage.write(runDir.resolve("plan.jar").toString(), plan.serialize())
     log.info("Plan uploaded: ${planRef.path}")
     return FederatedTask(
       population = Population(

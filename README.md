@@ -70,12 +70,12 @@ ifed run my_task
 
 4. Create a task:
    ```bash
-   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar new kotlin my_first_task
+   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar new kotlin .tmp/my_first_task
    ```
 
 5. Run the task:
    ```bash
-   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar run my_first_task --driver http://localhost:50004
+   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar run .tmp/my_first_task --driver http://localhost:50004
    ```
 
 6. Access the Temporal UI:
