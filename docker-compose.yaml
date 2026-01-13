@@ -156,8 +156,7 @@ services:
       temporal-server:
         condition: service_healthy
     environment:
-      - TEMPORAL_ADDRESS=temporal-proxy:8000
-      - TEMPORAL_TLS_CERT=/etc/temporal/certs/client.pem
-      - TEMPORAL_TLS_KEY=/etc/temporal/certs/client.key
-      - TEMPORAL_TLS_CA_CERT=/etc/temporal/certs/ca.cert
-    # UI now accessed through temporal-proxy on port 50007 (HTTPS)
+      - TEMPORAL_ADDRESS=temporal-server:8000
+      - TEMPORAL_GRPC_ENDPOINT=temporal-server:8000
+    # UI backend connects directly to temporal-server gRPC (no TLS, internal)
+    # UI frontend accessed through temporal-proxy on port 50007 (HTTPS)
