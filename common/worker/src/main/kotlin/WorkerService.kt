@@ -26,7 +26,6 @@ abstract class WorkerService(
   abstract fun Application.httpRoutes()
   abstract fun temporalJobs(worker: Worker)
 
-  private var grpcChannel: ManagedChannel? = null
   protected val client = createWorkflowClient(temporalEndpoint)
   private lateinit var channel: ManagedChannel
   private val factory = WorkerFactory.newInstance(client)
@@ -53,13 +52,6 @@ abstract class WorkerService(
     factory.awaitTermination(10, TimeUnit.SECONDS).also { log.info("Temporal worker stopped") }
     log.info("$serviceName service is stopped gracefully")
 
-    // Shutdown the gRPC channel if it was created
-    grpcChannel?.let {
-      it.shutdown()
-      it.awaitTermination(5, TimeUnit.SECONDS)
-      log.info("gRPC channel shut down")
-    }
-
     log.info("$serviceName is stopped gracefully")
   }
 
@@ -82,23 +74,23 @@ abstract class WorkerService(
         .build()
 
       // Create a custom channel with TLS
-      // Override server name to match certificate (temporal-server) even when connecting via proxy
-      grpcChannel = NettyChannelBuilder
+      // Override server name to match the certificate (temporal-server) even when connecting via proxy
+      channel = NettyChannelBuilder
         .forAddress(host, port.toInt())
         .sslContext(sslContext)
         .overrideAuthority("temporal-server")
         .build()
 
-      serviceStubsBuilder.setChannel(grpcChannel)
+      serviceStubsBuilder.setChannel(channel)
     } else {
       log.warn("No TLS certificates found, using plaintext connection")
       // For plaintext connections, we need to use a channel
-      grpcChannel = NettyChannelBuilder
+      channel = NettyChannelBuilder
         .forAddress(host, port.toInt())
         .usePlaintext()
         .build()
 
-      serviceStubsBuilder.setChannel(grpcChannel)
+      serviceStubsBuilder.setChannel(channel)
     }
 
     val service = WorkflowServiceStubs.newServiceStubs(serviceStubsBuilder.build())

@@ -16,13 +16,12 @@ class IterationSearch(private val client: WorkflowClient) {
     private val log = getLogger(IterationSearch::class.java)
 
     fun expandPopulation(population: String): List<String> {
-      if (population == "/") return listOf("/") // "/" means root population
-
       val normalized = if (population.startsWith("/")) population else "/$population"
-      return normalized.split("/")
-        .filter { it.isNotEmpty() }
-        .scan("") { acc, part -> if (acc.isEmpty()) "/$part" else "$acc/$part" }
-        .drop(1)
+      val parts = normalized.split("/").filter { it.isNotEmpty() }
+
+      return listOf("/") + parts.scan("") { acc, part ->
+        if (acc.isEmpty()) "/$part" else "$acc/$part"
+      }.drop(1)
     }
 
     fun makeQuery(populations: List<String>): String {

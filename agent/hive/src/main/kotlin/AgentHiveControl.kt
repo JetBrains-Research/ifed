@@ -131,10 +131,10 @@ class AgentHiveControl {
     val executor = TaskExecutor(cacheDir.resolve("executor"), datasets)
     val history = ChronicleQueueTaskHistory(cacheDir.resolve("history"))
     val supervisor = SystemLoadDetectorNoOp()
-    val ctx = AgentRuntimeV2Context(
+    val ctx = AgentRuntimeContext(
       population = config.population,
       version = Version.parse(config.version),
-      retryDelay = Duration.ofSeconds(10)
+      retryDelay = Duration.ofSeconds(1)
     )
     return AgentRuntime(ctx, assigner, executor, history, datasets, supervisor)
   }
