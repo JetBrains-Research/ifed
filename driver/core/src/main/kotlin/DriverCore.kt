@@ -27,7 +27,8 @@ import java.io.StringWriter
 class DriverCore(
   private val client: WorkflowClient,
   private val internalStorageSpec: ArtifactStorageSpec,
-  private val externalStorageSpec: ArtifactStorageSpec
+  private val externalStorageSpec: ArtifactStorageSpec,
+  private val temporalUiUrl: String? = null
 ) : DriverApi {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(DriverCore::class.java)
@@ -41,10 +42,12 @@ class DriverCore(
         .build()
       client.newWorkflowStub(FederatedTaskWorkflow::class.java, options).execute(task)
     }
+    val taskUrl = constructTaskUrl(execution.workflowId, execution.runId)
     return FederatedTaskStatus(
       taskId = execution.workflowId,
       result = null,
-      error = null
+      error = null,
+      taskUrl = taskUrl
     )
   }
 
@@ -63,7 +66,9 @@ class DriverCore(
     }
     val status = description.workflowExecutionInfo.status
     log.debug("Workflow status for task {}: {}", taskId, status)
-    val draft = FederatedTaskStatus(taskId = taskId, result = null, error = null)
+    val runId = description.workflowExecutionInfo.execution.runId
+    val taskUrl = constructTaskUrl(taskId, runId)
+    val draft = FederatedTaskStatus(taskId = taskId, result = null, error = null, taskUrl = taskUrl)
     return when (status) {
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CONTINUED_AS_NEW,
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING -> draft
@@ -131,5 +136,13 @@ class DriverCore(
       internal = internalStorageSpec,
       external = externalStorageSpec
     )
+  }
+
+  private fun constructTaskUrl(workflowId: String, runId: String): String? {
+    if (temporalUiUrl == null) {
+      return null
+    }
+    val namespace = client.options.namespace
+    return "$temporalUiUrl/namespaces/$namespace/workflows/$workflowId/$runId"
   }
 }

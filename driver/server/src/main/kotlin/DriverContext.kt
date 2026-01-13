@@ -9,6 +9,7 @@ data class DriverContext(
   val tlsCertPath: String? = null,
   val tlsKeyPath: String? = null,
   val tlsCaPath: String? = null,
+  val temporalUiUrl: String? = null,
   val internalStorageSpec: ArtifactStorageSpec,
   val externalStorageSpec: ArtifactStorageSpec = internalStorageSpec,
 ) {

@@ -1,0 +1,22 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Driver [dev]" type="JetRunConfigurationType">
+    <envs>
+      <env name="PORT" value="55004"/>
+      <env name="TEMPORAL_ENDPOINT" value="127.0.0.1:50000"/>
+      <env name="TEMPORAL_TLS_CERT" value="temporal/certs/client.pem"/>
+      <env name="TEMPORAL_TLS_KEY" value="temporal/certs/client.key"/>
+      <env name="TEMPORAL_TLS_CA" value="temporal/certs/ca.cert"/>
+      <env name="ARTIFACT_STORAGE_TYPE" value="gcs"/>
+      <env name="GCS_BUCKET_NAME" value="test-bucket"/>
+      <env name="GCS_PROJECT_ID" value="test-project"/>
+      <env name="GCS_PREFIX" value="ifed"/>
+      <env name="GCS_ENDPOINT" value="http://127.0.0.1:50003"/>
+    </envs>
+    <option name="MAIN_CLASS_NAME" value="org.jetbrains.ifed.driver.service.MainKt"/>
+    <module name="ifed.driver.server.main"/>
+    <shortenClasspath name="NONE"/>
+    <method v="2">
+      <option name="Make" enabled="true"/>
+    </method>
+  </configuration>
+</component>

@@ -102,6 +102,9 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
   private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean, storageSpec: ArtifactStorageSpec) {
     val status = driver.createTask(task)
     log.info("Task created: ${status.taskId}")
+    status.taskUrl?.let { url ->
+      log.info("Task status: $url")
+    }
     if (wait) {
       val outPath = output ?: "${status.taskId}.state"
       Wait.waitForTask(status.taskId, driver, storageSpec, outPath)
@@ -115,7 +118,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
   ): FederatedTask {
     val externalStorage = createArtifactStorage(storageConfig.external)
     val planRef = externalStorage.write("plan.jar", plan.serialize())
-
+    log.info("Plan uploaded: ${planRef.path}")
     return FederatedTask(
       population = Population(
         name = taskSpec.population,

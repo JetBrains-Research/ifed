@@ -1,10 +1,12 @@
 <component name="ProjectRunConfigurationManager">
-  <configuration default="false" name="Assigner [Dev]" type="JetRunConfigurationType">
+  <configuration default="false" name="Assigner [dev]" type="JetRunConfigurationType">
     <envs>
       <env name="PORT" value="55005"/>
       <env name="TEMPORAL_ENDPOINT" value="127.0.0.1:50000"/>
-      <env name="AGENT_CALLBACK_ENDPOINT" value="http://localhost:9000"/>
-      <env name="ARTIFACT_STORAGE_MIRROR_AGENT" value="http://localhost:9001"/>
+      <env name="TEMPORAL_TLS_CERT" value="temporal/certs/client.pem"/>
+      <env name="TEMPORAL_TLS_KEY" value="temporal/certs/client.key"/>
+      <env name="TEMPORAL_TLS_CA" value="temporal/certs/ca.cert"/>
+      <env name="AGENT_POLL_INTERVAL_SEC" value="1"/>
     </envs>
     <option name="MAIN_CLASS_NAME" value="org.jetbrains.ifed.assigner.service.MainKt"/>
     <module name="ifed.assigner.server.main"/>

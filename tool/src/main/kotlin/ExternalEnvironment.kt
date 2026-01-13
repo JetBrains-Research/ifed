@@ -6,7 +6,7 @@ import org.jetbrains.ifed.driver.client.DriverClient
 import org.slf4j.LoggerFactory
 
 class ExternalEnvironment(
-  driverAddr: String,
+  private val driverAddr: String,
   override val wait: Boolean
 ) : RunEnvironment {
   companion object {
@@ -20,7 +20,7 @@ class ExternalEnvironment(
   override fun start() {
     runBlocking {
       storageConfig = driver.getStorageConfig()
-      log.info("External environment initialized with storage: ${storageConfig.external}")
+      log.info("External environment connected: $driverAddr")
     }
   }
 

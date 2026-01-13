@@ -47,6 +47,7 @@ data class FederatedTaskStatus(
   val taskId: String,
   val result: FederatedTaskResult?,
   val error: String?,
+  val taskUrl: String? = null,
 )
 
 fun FederatedTaskStatus.isFinished() = this.result != null || this.error != null
@@ -54,7 +55,6 @@ fun FederatedTaskStatus.isFinished() = this.result != null || this.error != null
 @NoArg
 data class FederatedTaskResult(
   val targetState: ArtifactReference,
-  val storage: ArtifactStorageSpec,
 )
 
 @NoArg
