@@ -1,0 +1,39 @@
+package org.jetbrains.ifed.tool
+
+import kotlinx.cli.ArgType
+import kotlinx.cli.ExperimentalCli
+import kotlinx.cli.Subcommand
+import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import java.io.File
+import java.nio.file.Paths
+
+@OptIn(ExperimentalCli::class)
+class View : Subcommand("view", "View deserialized state from a binary protobuf file") {
+  private val taskDir by argument(
+    ArgType.String,
+    fullName = "task-dir",
+    description = "Directory containing Kotlin plan files"
+  )
+
+  private val stateFile by argument(
+    ArgType.String,
+    fullName = "state-file",
+    description = "Path to the binary state file to deserialize"
+  )
+
+  override fun execute() {
+    val dir = File(taskDir)
+    if (!dir.exists() || !dir.isDirectory) {
+      error("Directory '$taskDir' does not exist or is not a directory")
+    }
+
+    val state = File(stateFile)
+    if (!state.exists() || !state.isFile) {
+      error("State file '$stateFile' does not exist or is not a file")
+    }
+
+    val plan = TaskPlan.create(Paths.get(taskDir), ExecutionEngineType.KOTLIN)
+    val result = plan.view(Paths.get(stateFile))
+    println(result)
+  }
+}

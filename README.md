@@ -70,15 +70,19 @@ ifed run my_task
 
 4. Create a task:
    ```bash
-   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar new kotlin .tmp/my_first_task
+   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar new kotlin .tmp/mytask
    ```
 
 5. Run the task:
    ```bash
-   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar run .tmp/my_first_task --driver http://localhost:50004
+   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar run .tmp/mytask --driver http://localhost:50004 --out .tmp/mytask/result.state
+   ```
+6. View the task result:
+   ```bash
+   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar view .tmp/mytask .tmp/mytask/result.state
    ```
 
-6. Access the Temporal UI:
+7. Access the Temporal UI:
    - Open [Temporal UI](https://localhost:50007) (HTTPS)
    - Your browser will show a security warning due to self-signed certificates
    - Accept the certificate to proceed

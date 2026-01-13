@@ -16,6 +16,7 @@ interface TaskPlan {
 
   fun serialize(): ByteString
   fun template(): Path
+  fun view(stateFile: Path): String
 
   val engine: ExecutionEngineType
 }

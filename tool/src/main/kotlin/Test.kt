@@ -3,8 +3,10 @@ package org.jetbrains.ifed.tool
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
+import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.engine.kotlin.ParsedPlan
 import java.io.File
-import java.net.URLClassLoader
+import java.nio.file.Paths
 
 @OptIn(ExperimentalCli::class)
 class Test : Subcommand("test", "Compile and run test() function from Kotlin files in directory") {
@@ -20,36 +22,17 @@ class Test : Subcommand("test", "Compile and run test() function from Kotlin fil
       error("Directory '$taskDir' does not exist or is not a directory")
     }
 
-    val ktFiles = dir.listFiles { file -> file.extension == "kt" } ?: error("Cannot read directory '$taskDir'")
-
-    if (ktFiles.isEmpty()) {
-      error("No .kt files found in directory '$taskDir'")
-    }
-
-    val sourceCode = ktFiles.joinToString("\n\n") { file ->
-      file.readText()
-    }
-
-    val tempDir = File.createTempFile("ifed-test-", "").apply {
-      delete()
-      mkdirs()
-    }
+    val plan = TaskPlan.create(Paths.get(taskDir), ExecutionEngineType.KOTLIN)
+    val jarBytes = plan.serialize()
+    val parsedPlan = ParsedPlan(jarBytes)
 
     try {
-      val jarBytes = compile(sourceCode, tempDir, "Plan.kt")
-      val jarFile = tempDir.resolve("plan.jar")
-      jarFile.writeBytes(jarBytes.toByteArray())
-      val classLoader = URLClassLoader(arrayOf(jarFile.toURI().toURL()), this::class.java.classLoader)
-      val planKt = classLoader.loadClass("PlanKt")
-      val testMethod = planKt.getDeclaredMethod("test")
-      testMethod.invoke(null)
-
+      val testFn = parsedPlan.getFunction("test")
+      testFn.call()
     } catch (e: Exception) {
-      System.err.println("Error during compilation or execution:")
+      System.err.println("Error during execution:")
       e.printStackTrace()
       throw e
-    } finally {
-      tempDir.deleteRecursively()
     }
   }
 }

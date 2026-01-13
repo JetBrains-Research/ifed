@@ -18,7 +18,7 @@ fun main(args: Array<String>) {
   }
 
   val parser = ArgParser("ifed")
-  parser.subcommands(New(), Status(), Wait(), Test(), Run())
+  parser.subcommands(New(), Status(), Wait(), Test(), Run(), View())
   parser.parse(args.ifEmpty { arrayOf("--help") })
 }
 
