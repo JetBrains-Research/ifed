@@ -9,11 +9,20 @@ import org.jetbrains.ifed.engine.api.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.InitEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
 import org.jetbrains.ifed.engine.api.ServerEngine
+import org.slf4j.LoggerFactory
 import kotlin.reflect.KFunction
 import kotlin.reflect.KType
 import kotlin.reflect.full.callSuspend
 
 class KotlinServerEngine : ServerEngine {
+  companion object {
+    private val log = LoggerFactory.getLogger(KotlinServerEngine::class.java)
+
+    // ANSI color codes
+    private const val YELLOW = "\u001B[33m"
+    private const val RESET = "\u001B[0m"
+  }
+
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun init(ctx: InitEngineContext) {
     val plan = ParsedPlan(ctx.plan)
@@ -68,10 +77,28 @@ class KotlinServerEngine : ServerEngine {
   }
 
   private suspend inline fun <reified T> call(fn: KFunction<*>, vararg args: Any?): T {
-    @Suppress("UNCHECKED_CAST")
-    val result = if (fn.isSuspend) fn.callSuspend(*args) else fn.call(*args)
-      ?: throw IllegalStateException("${fn.name}() must return non-null")
-    return result as? T ?: throw IllegalStateException("${fn.name}() must return ${T::class}")
+    val originalOut = System.out
+    val capturedOut = java.io.ByteArrayOutputStream()
+    val printStream = java.io.PrintStream(capturedOut, true)
+    try {
+      System.setOut(printStream)
+      @Suppress("UNCHECKED_CAST")
+      val result = if (fn.isSuspend) fn.callSuspend(*args) else fn.call(*args)
+        ?: throw IllegalStateException("${fn.name}() must return non-null")
+
+      System.out.flush()
+      printStream.flush()
+      capturedOut.toString()
+        .trim()
+        .split('\n')
+        .filter { it.isNotBlank() }
+        .forEach {
+          originalOut.println("${YELLOW}PRINT [${fn.name}]: $it$RESET")
+        }
+      return result as? T ?: throw IllegalStateException("${fn.name}() must return ${T::class}")
+    } finally {
+      System.setOut(originalOut)
+    }
   }
 
   @OptIn(ExperimentalSerializationApi::class)
