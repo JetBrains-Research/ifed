@@ -3,6 +3,7 @@ package org.jetbrains.ifed.tool
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
+import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.engine.kotlin.ParsedPlan
 import java.io.File
@@ -27,8 +28,9 @@ class Test : Subcommand("test", "Compile and run test() function from Kotlin fil
     val parsedPlan = ParsedPlan(jarBytes)
 
     try {
-      val testFn = parsedPlan.getFunction("test")
-      testFn.call()
+      runBlocking {
+        parsedPlan.test()
+      }
     } catch (e: Exception) {
       System.err.println("Error during execution:")
       e.printStackTrace()

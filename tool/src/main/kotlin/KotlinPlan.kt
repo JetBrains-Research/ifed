@@ -1,12 +1,9 @@
 package org.jetbrains.ifed.tool
 
 import kotlinx.io.bytestring.ByteString
-import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.engine.kotlin.ParsedPlan
-import org.jetbrains.ifed.engine.kotlin.createSerializer
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.absolute
@@ -45,18 +42,10 @@ class KotlinPlan(private val taskDir: Path) : TaskPlan {
 
   override val engine = ExecutionEngineType.KOTLIN
 
-  @OptIn(ExperimentalSerializationApi::class)
   override fun view(stateFile: Path): String {
     val jarBytes = serialize()
     val plan = ParsedPlan(jarBytes)
-
-    val finalizeFn = plan.getFunction("finalize")
-    val serverStateType = finalizeFn.returnType
-
-    val serializer = createSerializer<Any>(serverStateType)
     val stateBytes = stateFile.toFile().readBytes()
-    val deserializedState = ProtoBuf.decodeFromByteArray(serializer, stateBytes)
-
-    return deserializedState.toString()
+    return plan.serverState(stateBytes)
   }
 }
