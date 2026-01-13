@@ -8,12 +8,17 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 // todo: move to sep file
-class SimulationEnvironment(agentsConfig: Path) : RunEnvironment {
+class SimulationEnvironment(agentsConfig: Path, private val cleanup: Boolean) : RunEnvironment {
   companion object {
     private val log = LoggerFactory.getLogger(Simulator::class.java)
   }
 
-  private val workDir = Files.createTempDirectory("ifed-simulator-")
+  private val workDir = Files.createDirectories(
+    Path.of(
+      System.getProperty("java.io.tmpdir"),
+      "ifed-simulator-${System.currentTimeMillis()}"
+    )
+  )
   override val driver = Simulator(workDir, parseAgents(agentsConfig.toFile()))
   private val storage: ArtifactStorageSpec = ArtifactStorageSpec.Fs(workDir)
   override val storageConfig: StorageConfig = StorageConfig(
@@ -29,6 +34,10 @@ class SimulationEnvironment(agentsConfig: Path) : RunEnvironment {
 
   override fun close() {
     driver.close()
-    workDir.toFile().deleteRecursively()
+    if (cleanup) {
+      workDir.toFile().deleteRecursively()
+    } else {
+      log.warn("Temporary files will not be deleted: $workDir")
+    }
   }
 }

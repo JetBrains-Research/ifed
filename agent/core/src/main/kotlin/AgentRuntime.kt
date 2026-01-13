@@ -22,11 +22,13 @@ data class AgentRuntimeContext(
 
 private data class TaskExecutionResult(
   val task: AgentTask,
+  val agentId: String,
   val path: Path,
 )
 
 private data class TaskReviewedResult(
   val task: AgentTask,
+  val agentId: String,
   val upload: AgentProposalUpload?,
   val path: Path,
 )
@@ -157,7 +159,7 @@ class AgentRuntime(
   private suspend fun executeTask(task: AgentTask, sessionId: String): TaskExecutionResult {
     log.info("Agent executes task: task=${task.taskId}, session=$sessionId")
     val resultPath = executor.execute(task)
-    return TaskExecutionResult(task, resultPath)
+    return TaskExecutionResult(task, sessionId, resultPath)
   }
 
   private suspend fun proposeResult(proposedResult: TaskExecutionResult, sessionId: String): TaskReviewedResult {
@@ -165,13 +167,13 @@ class AgentRuntime(
     val resultSize = withContext(Dispatchers.IO) { Files.size(proposedResult.path) }
     val decision = assigner.propose(
       AgentProposal(
-        agentId = proposedResult.task.agentIdDeprecated,
+        agentId = proposedResult.agentId,
         iterationId = proposedResult.task.iterationId,
         sizeMb = resultSize / 1024 / 1024
       )
     )
 
-    return TaskReviewedResult(proposedResult.task, decision.upload, proposedResult.path)
+    return TaskReviewedResult(proposedResult.task, proposedResult.agentId, decision.upload, proposedResult.path)
   }
 
   private suspend fun submitResult(reviewedResult: TaskReviewedResult, sessionId: String): TaskSubmittedResult? {
@@ -182,11 +184,11 @@ class AgentRuntime(
 
     log.info("Agent result accepted: task=${reviewedResult.task.taskId}, session=$sessionId")
     val storage = createArtifactStorage(reviewedResult.upload.storage)
-    val uploaded = storage.upload(reviewedResult.path, reviewedResult.upload.checkpoint)
+    val uploaded = storage.upload(reviewedResult.path, reviewedResult.upload.state)
     log.info("Agent result uploaded: task=${reviewedResult.task.taskId}, session=$sessionId")
     val submissionOk = assigner.submit(
       AgentSubmission(
-        agentId = reviewedResult.task.agentIdDeprecated,
+        agentId = reviewedResult.agentId,
         iterationId = reviewedResult.task.iterationId,
         checksum = uploaded.checksum,
       )

@@ -7,6 +7,7 @@ import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.agent.core.AgentRuntime
 import org.jetbrains.ifed.agent.hive.AgentConfig
 import org.jetbrains.ifed.agent.hive.AgentHiveControl
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.temporal.Constants.Companion.ASSIGNMENT_TASK_QUEUE
 import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
 import org.jetbrains.ifed.assigner.core.AssignerCore
@@ -15,7 +16,6 @@ import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
 import org.jetbrains.ifed.driver.api.http.StorageConfig
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.DRIVER_TASK_QUEUE
 import org.jetbrains.ifed.driver.core.DriverCore
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
@@ -89,8 +89,6 @@ class Simulator(
       embeddedServer.close()
     } catch (e: Exception) {
       log.warn("Error during shutdown: ${e.message}")
-    } finally {
-      workDir.toFile().deleteRecursively()
     }
   }
 }

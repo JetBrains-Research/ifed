@@ -30,7 +30,7 @@ class ServerEngineTest {
 
     val context = InitEngineContext(
       plan = compile(code, tempDir),
-      serverStatePath = tempDir.resolve("server.ckpt").toPath(),
+      serverStatePath = tempDir.resolve("server.state").toPath(),
     )
 
     engine.init(context)
@@ -56,8 +56,8 @@ class ServerEngineTest {
     val context = PrepareEngineContext(
       plan = compile(code, tempDir),
       serverStatePath = ServerState(globalWeights = listOf(1.0, 2.0, 3.0), round = 0).save(tempDir),
-      agentStatePath = tempDir.resolve("agent.ckpt").toPath(),
-      interStatePath = tempDir.resolve("inter.ckpt").toPath(),
+      agentStatePath = tempDir.resolve("agent.state").toPath(),
+      interStatePath = tempDir.resolve("inter.state").toPath(),
     )
 
     engine.prepare(context)
@@ -71,16 +71,16 @@ class ServerEngineTest {
 
   @OptIn(ExperimentalSerializationApi::class)
   @Test
-  fun `aggregate combines multiple agent checkpoints`() = runBlocking {
+  fun `aggregate combines multiple agent states`() = runBlocking {
     val code = """
       data class AgentState(val weights: List<Double>)
       data class AggregatedState(val sumWeights: List<Double>, val count: Int)
-      fun aggregate(checkpoints: Sequence<AgentState>): AggregatedState {
-        val allCheckpoints = checkpoints.toList()
-        val count = allCheckpoints.size
+      fun aggregate(states: Sequence<AgentState>): AggregatedState {
+        val allStates = states.toList()
+        val count = allStates.size
         val sumWeights = if (count > 0) {
-          allCheckpoints.first().weights.indices.map { i ->
-            allCheckpoints.sumOf { it.weights[i] }
+          allStates.first().weights.indices.map { i ->
+            allStates.sumOf { it.weights[i] }
           }
         } else {
           emptyList()
@@ -105,16 +105,16 @@ class ServerEngineTest {
 
   @OptIn(ExperimentalSerializationApi::class)
   @Test
-  fun `aggregate handles empty checkpoints`() = runBlocking {
+  fun `aggregate handles empty states`() = runBlocking {
     val code = """
       data class AgentState(val weights: List<Double>)
       data class AggregatedState(val sumWeights: List<Double>, val count: Int)
-      fun aggregate(checkpoints: Sequence<AgentState>): AggregatedState {
-        val allCheckpoints = checkpoints.toList()
-        val count = allCheckpoints.size
+      fun aggregate(states: Sequence<AgentState>): AggregatedState {
+        val allStates = states.toList()
+        val count = allStates.size
         val sumWeights = if (count > 0) {
-          allCheckpoints.first().weights.indices.map { i ->
-            allCheckpoints.sumOf { it.weights[i] }
+          allStates.first().weights.indices.map { i ->
+            allStates.sumOf { it.weights[i] }
           }
         } else {
           emptyList()
@@ -153,7 +153,7 @@ class ServerEngineTest {
       plan = compile(code, tempDir),
       aggrStatePath = AggregatedState(sumWeights = listOf(12.0, 15.0, 18.0), count = 3).save(tempDir),
       interStatePath = IntermediateState(momentum = listOf(0.1, 0.2, 0.3)).save(tempDir),
-      serverStatePath = tempDir.resolve("server.ckpt").toPath(),
+      serverStatePath = tempDir.resolve("server.state").toPath(),
     )
 
     engine.finalize(context)

@@ -25,7 +25,7 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
     try {
       val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
       val engine = engines.create(args.engine.type)
-      val initState = tmpDir.resolve("init.ckpt")
+      val initState = tmpDir.resolve("init.state")
       engine.init(
         InitEngineContext(
           plan = storage.read(args.plan),
@@ -50,21 +50,21 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
       val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
       val engine = engines.create(args.engine.type)
       val plan = storage.read(args.plan)
-      val serverCkpt = storage.download(args.serverState, tmpDir.resolve("server.ckpt"))
-      val agentCkpt = tmpDir.resolve("agent.ckpt")
-      val interCkpt = tmpDir.resolve("inter.ckpt")
+      val serverState = storage.download(args.serverState, tmpDir.resolve("server.state"))
+      val agentState = tmpDir.resolve("agent.state")
+      val interState = tmpDir.resolve("inter.state")
       engine.prepare(
         PrepareEngineContext(
           plan = plan,
-          serverStatePath = serverCkpt,
-          agentStatePath = agentCkpt,
-          interStatePath = interCkpt,
+          serverStatePath = serverState,
+          agentStatePath = agentState,
+          interStatePath = interState,
         )
       )
 
       return@runBlocking PreparationResult(
-        interState = storage.upload(interCkpt, args.interState),
-        agentState = storage.upload(agentCkpt, args.agentState)
+        interState = storage.upload(interState, args.interState),
+        agentState = storage.upload(agentState, args.agentState)
       )
     } catch (e: Exception) {
       log.error("Prepare failed", e)
@@ -82,18 +82,18 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
       val engine = engines.create(args.engine.type)
       // todo: make local caching
       val plan = storage.read(args.plan)
-      val serverCkpt = tmpDir.resolve("server.ckpt")
+      val serverState = tmpDir.resolve("server.state")
       engine.finalize(
         FinalizeEngineContext(
           plan = plan,
-          aggrStatePath = storage.download(args.aggrState, tmpDir.resolve("aggr.ckpt")),
-          interStatePath = storage.download(args.interState, tmpDir.resolve("inter.ckpt")),
-          serverStatePath = serverCkpt,
+          aggrStatePath = storage.download(args.aggrState, tmpDir.resolve("aggr.state")),
+          interStatePath = storage.download(args.interState, tmpDir.resolve("inter.state")),
+          serverStatePath = serverState,
         )
       )
 
       return@runBlocking FinalizationResult(
-        serverState = storage.upload(serverCkpt, args.serverState),
+        serverState = storage.upload(serverState, args.serverState),
       )
     } catch (e: Exception) {
       log.error("Prepare failed", e)
@@ -110,10 +110,10 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
       val engine = engines.create(args.engine.type)
       log.debug("Reading plan from storage: {}", args.plan)
       val plan = storage.read(args.plan)
-      log.debug("Reading checkpoints from storage: {}", args.agentStates)
-      val checkpoints = storage.read(args.agentStates).map { it.content }
+      log.debug("Reading states from storage: {}", args.agentStates)
+      val states = storage.read(args.agentStates).map { it.content }
       log.debug("Executing aggregation")
-      val aggregatedBytes = engine.aggregate(plan, checkpoints)
+      val aggregatedBytes = engine.aggregate(plan, states)
       log.debug("Writing aggregation result to storage")
       AggregationResult(aggrState = storage.write(args.aggrState, aggregatedBytes)).also {
         log.debug("Aggregation completed successfully: {}", it)

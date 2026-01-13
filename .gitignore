@@ -14,7 +14,8 @@
 *.rar
 
 # Tmp
-.tmp
+.tmp/*
+!.tmp/.gitkeep
 
 # IDE
 .idea/

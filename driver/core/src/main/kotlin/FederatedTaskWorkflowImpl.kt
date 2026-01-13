@@ -9,6 +9,7 @@ import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
 import org.jetbrains.ifed.executor.api.InitArgs
+import java.nio.file.Path
 import java.time.Duration
 
 class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
@@ -18,25 +19,26 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
 
   override fun execute(task: FederatedTask): FederatedTaskResult {
     val taskId = Workflow.getInfo().workflowId
-    var currentState = getInitState(task, taskId)
+    val taskDir = Path.of(task.computation.workDir, taskId)
+    val tmpDir = taskDir.resolve("tmp")
+    var currentState = getInitState(task, taskId, tmpDir)
     log.info("Task execution: task=$taskId")
     for (i in 1..task.iterationCount) {
       log.info("Iteration start: index=$i, task=$taskId")
-      val iterationWorkDir = "${task.computation.workDir}/${taskId}/$i"
+      val iterationWorkDir = tmpDir.resolve("iterations").resolve(i.toString())
       val iterationWorkflow = Workflow.newChildWorkflowStub(
         FederatedIterationWorkflow::class.java,
         ChildWorkflowOptions.newBuilder()
           .setWorkflowExecutionTimeout(Duration.ofHours(24))
           .build()
       )
-      val targetPath =
-        if (i == task.iterationCount) task.computation.targetState
-        else "$iterationWorkDir/result.ckpt"
+      val targetDir = if (i == task.iterationCount) taskDir else iterationWorkDir
+      val targetPath = targetDir.resolve("result.state")
       val iterationComputation = task.computation.copy(
         sourceState = currentState,
-        targetState = targetPath,
+        targetState = targetPath.toString(),
         agentPlan = task.computation.agentPlan,
-        workDir = iterationWorkDir,
+        workDir = iterationWorkDir.toString(),
       )
 
       val iterationResult = iterationWorkflow.execute(
@@ -53,11 +55,12 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       log.info("Iteration completed: index=$i, task=$taskId")
     }
 
+    // todo: cleanup temp after finish
     log.info("Task completed: task=$taskId")
     return FederatedTaskResult(targetState = currentState)
   }
 
-  private fun getInitState(task: FederatedTask, taskId: String): ArtifactReference {
+  private fun getInitState(task: FederatedTask, taskId: String, tmpDir: Path): ArtifactReference {
     if (task.computation.sourceState.path.isNotEmpty()) {
       log.info("Init state will be used from task spec: task=$taskId, path=${task.computation.sourceState.path}")
       return task.computation.sourceState
@@ -70,7 +73,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
         storage = task.storage,
         engine = task.computation.engine,
         plan = task.computation.serverPlan,
-        serverState = "${task.computation.workDir}/init.state",
+        serverState = tmpDir.resolve("init.state").toString(),
       )
     )
 

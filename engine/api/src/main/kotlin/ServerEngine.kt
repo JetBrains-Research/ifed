@@ -27,7 +27,7 @@ interface ServerEngine {
   suspend fun init(ctx: InitEngineContext)
   suspend fun prepare(ctx: PrepareEngineContext)
 
-  // todo: pass checkpoints as a file paths, not memory
+  // todo: pass states as a file paths, not memory
   // todo: pass a context like in others
   suspend fun aggregate(planBytes: ByteString, agentStates: ReceiveChannel<ByteString>): ByteString
   suspend fun finalize(ctx: FinalizeEngineContext)

@@ -32,7 +32,7 @@
       "path": "",
       "checksum": ""
     },
-    "targetState": "result.ckpt",
+    "targetState": "result.state",
     "policy": {
       "dataAvailability": {
         "dataset": "data",

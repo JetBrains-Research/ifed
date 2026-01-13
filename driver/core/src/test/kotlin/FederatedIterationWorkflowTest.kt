@@ -67,7 +67,7 @@ class FederatedIterationWorkflowTest {
     val iteration = makeIteration(
       iterationNumber = 4,
       serverPlan = "plan.pb",
-      targetCheckpoint = "target/cp",
+      targetState = "target/cp",
       taskId = "test-task",
       population = "pop",
     )
@@ -85,7 +85,7 @@ class FederatedIterationWorkflowTest {
       assertEquals("test-task", it.taskId)
       assertEquals(4, it.iterationNumber)
       assertEquals(1, it.agentStates.refs.size)
-      assertEquals("a1/checkpoint", it.agentStates.refs[0].path)
+      assertEquals("a1.state", it.agentStates.refs[0].path)
       assertEquals("target/cp", it.aggrState)
       assertEquals("plan.pb", it.plan.path)
       assertEquals(ExecutionEngineType.TFF, it.engine.type)
@@ -114,8 +114,8 @@ class FederatedIterationWorkflowTest {
     verify(exactly = 1) { executorMock.aggregate(capture(captor)) }
     captor.captured.let {
       assertEquals(2, it.agentStates.refs.size)
-      assertEquals("a1/checkpoint", it.agentStates.refs[0].path)
-      assertEquals("a2/checkpoint", it.agentStates.refs[1].path)
+      assertEquals("a1.state", it.agentStates.refs[0].path)
+      assertEquals("a2.state", it.agentStates.refs[1].path)
     }
   }
 
@@ -137,7 +137,7 @@ class FederatedIterationWorkflowTest {
     verify(exactly = 1) { executorMock.aggregate(capture(captor)) }
     captor.captured.let {
       assertEquals(1, it.agentStates.refs.size)
-      assertEquals("a1/checkpoint", it.agentStates.refs[0].path)
+      assertEquals("a1.state", it.agentStates.refs[0].path)
     }
   }
 
@@ -151,8 +151,7 @@ class FederatedIterationWorkflowTest {
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     testEnv.sleep(Duration.ofSeconds(1))
     val agentTask = workflow.agentTask("agent-1")
-    assertEquals("work/agent.ckpt", agentTask.sourceCheckpoint.path)
-    assertEquals("work/agent-1/checkpoint", agentTask.targetCheckpointDeprecated)
+    assertEquals("work/agent.state", agentTask.sourceState.path)
     assertEquals("work/agent_plan.pb", agentTask.plan.path)
     assertEquals(ExecutionEngineType.TFF, agentTask.engine.type)
     assertThrows<ExecutionException> { resultFuture.get() }
@@ -162,7 +161,7 @@ class FederatedIterationWorkflowTest {
     cardinality: Int = 1,
     iterationNumber: Long = 0,
     serverPlan: String = "",
-    targetCheckpoint: String = "",
+    targetState: String = "",
     taskId: String = "",
     workDir: String = "",
     population: String = ""
@@ -179,7 +178,7 @@ class FederatedIterationWorkflowTest {
       serverPlan = ArtifactReference(serverPlan, ""),
       agentPlan = ArtifactReference("", ""),
       sourceState = ArtifactReference("", ""),
-      targetState = targetCheckpoint,
+      targetState = targetState,
       policy = ComputationPolicy(null, null),
     )
   )

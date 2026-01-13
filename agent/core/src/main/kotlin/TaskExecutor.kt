@@ -9,15 +9,15 @@ import java.nio.file.Path
 class TaskExecutor(private val workDir: Path, private val datasets: DatasetStorage) {
   private val engines = AgentEngineFactory()
   suspend fun execute(task: AgentTask): Path {
-    val outputPath = workDir.resolve("output.ckpt")
-    val inputStatePath = workDir.resolve("input.ckpt")
+    val outputPath = workDir.resolve("output.state")
+    val inputStatePath = workDir.resolve("input.state")
     try {
       val engine = engines.create(task.engine.type)
       val storage = createArtifactStorage(task.storage)
       engine.federate(
         FederateContext(
           plan = storage.read(task.plan),
-          input = storage.download(task.sourceCheckpoint, inputStatePath),
+          input = storage.download(task.sourceState, inputStatePath),
           output = outputPath,
           getDataset = { datasets.openToRead(it).iterate() }
         )

@@ -30,7 +30,7 @@ data class Computation(
   val serverPlan: ArtifactReference,
   val agentPlan: ArtifactReference,
   val sourceState: ArtifactReference, // todo: make it nullable
-  val targetState: String,
+  val targetState: String,            // todo: remove from api, path defined automatically
   val policy: ComputationPolicy,
 )
 

@@ -36,24 +36,23 @@ class FederatedTaskWorkflowTest {
     val iterationMock = mockFederatedIterationWorkflow(worker).also { testEnv.start() }
     val task = makeTask(
       sourceState = "source",
-      targetState = "target",
       iterationCount = 1,
       population = "population",
       serverPlan = "plan"
     )
 
     val result = workflow.execute(task)
-    assertEquals("target", result.targetState.path)
+    val w = WorkflowStub.fromTyped(workflow).execution!!.workflowId
+    assertEquals("/tmp/federated/$w/result.state", result.targetState.path)
 
     val captor = slot<FederatedIteration>()
     verify(exactly = 1) { iterationMock.execute(capture(captor)) }
 
-    val w = WorkflowStub.fromTyped(workflow).execution!!.workflowId
     captor.captured.let {
       assertEquals("population", it.population.name)
       assertEquals("plan", it.computation.serverPlan.path)
       assertEquals("source", it.computation.sourceState.path)
-      assertEquals("/tmp/federated/$w/1", it.computation.workDir)
+      assertEquals("/tmp/federated/$w/tmp/iterations/1", it.computation.workDir)
     }
   }
 
@@ -71,21 +70,21 @@ class FederatedTaskWorkflowTest {
     )
 
     val result = workflow.execute(task)
-    assertEquals("target", result.targetState.path)
+    val w = WorkflowStub.fromTyped(workflow).execution!!.workflowId
+    assertEquals("/tmp/federated/$w/result.state", result.targetState.path)
     val capturedIterations = mutableListOf<FederatedIteration>()
     verify(exactly = 2) { iterationMock.execute(capture(capturedIterations)) }
 
-    val w = WorkflowStub.fromTyped(workflow).execution!!.workflowId
     capturedIterations[0].let {
-      assertEquals("/tmp/federated/$w/1", it.computation.workDir)
+      assertEquals("/tmp/federated/$w/tmp/iterations/1", it.computation.workDir)
       assertEquals("source", it.computation.sourceState.path)
-      assertEquals("/tmp/federated/$w/1/result.ckpt", it.computation.targetState)
+      assertEquals("/tmp/federated/$w/tmp/iterations/1/result.state", it.computation.targetState)
     }
 
     capturedIterations[1].let {
-      assertEquals("/tmp/federated/$w/2", it.computation.workDir)
-      assertEquals("/tmp/federated/$w/1/result.ckpt", it.computation.sourceState.path)
-      assertEquals("target", it.computation.targetState)
+      assertEquals("/tmp/federated/$w/tmp/iterations/2", it.computation.workDir)
+      assertEquals("/tmp/federated/$w/tmp/iterations/1/result.state", it.computation.sourceState.path)
+      assertEquals("/tmp/federated/$w/result.state", it.computation.targetState)
     }
   }
 
@@ -101,15 +100,14 @@ class FederatedTaskWorkflowTest {
     testEnv.start()
 
     val task = makeTask(
-      sourceState = "",
-      targetState = "target",
       iterationCount = 1,
       population = "population",
       serverPlan = "plan"
     )
 
     val result = workflow.execute(task)
-    assertEquals("target", result.targetState.path)
+    val w = WorkflowStub.fromTyped(workflow).execution!!.workflowId
+    assertEquals("/tmp/federated/$w/result.state", result.targetState.path)
 
     val iterationCaptor = slot<FederatedIteration>()
     verify(exactly = 1) { iterationMock.execute(capture(iterationCaptor)) }
@@ -117,21 +115,19 @@ class FederatedTaskWorkflowTest {
     val initCaptor = slot<org.jetbrains.ifed.executor.api.InitArgs>()
     verify(exactly = 1) { executionActivityMock.init(capture(initCaptor)) }
 
-    val w = WorkflowStub.fromTyped(workflow).execution!!.workflowId
-
     // Verify init was called with correct args
     initCaptor.captured.let {
       assertEquals(w, it.taskId)
       assertEquals("plan", it.plan.path)
-      assertEquals("/tmp/federated/init.state", it.serverState)
+      assertEquals("/tmp/federated/$w/tmp/init.state", it.serverState)
     }
 
     // Verify iteration used the init result as sourceState
     iterationCaptor.captured.let {
       assertEquals("population", it.population.name)
       assertEquals("plan", it.computation.serverPlan.path)
-      assertEquals("/tmp/federated/init.state", it.computation.sourceState.path)
-      assertEquals("/tmp/federated/$w/1", it.computation.workDir)
+      assertEquals("/tmp/federated/$w/tmp/init.state", it.computation.sourceState.path)
+      assertEquals("/tmp/federated/$w/tmp/iterations/1", it.computation.workDir)
     }
   }
 
