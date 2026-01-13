@@ -1,16 +1,13 @@
 <component name="ProjectRunConfigurationManager">
-  <configuration default="false" name="All [Docker]" type="docker-deploy" factoryName="docker-compose.yml" server-name="Docker">
+  <configuration default="false" name="Infra [docker]" type="docker-deploy" factoryName="docker-compose.yml" server-name="Docker">
     <deployment type="docker-compose.yml">
       <settings>
         <option name="services">
           <list>
-            <option value="assigner" />
-            <option value="executor" />
-            <option value="driver" />
-            <option value="agent-hive" />
             <option value="temporal-server" />
             <option value="artifact-storage" />
             <option value="temporal-ui" />
+            <option value="temporal-proxy" />
           </list>
         </option>
         <option name="sourceFilePath" value="docker-compose.yaml" />

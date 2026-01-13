@@ -65,7 +65,8 @@ ifed run my_task
    ```
 
 3. Run all services in Docker:
-   - Execute the `All [Docker]` run configuration
+   - Cleanup Docker containers: `Cleanup [docker]`
+   - Execute all the services in infra: `All [docker]`
 
 4. Create a task:
    ```bash
@@ -81,8 +82,6 @@ ifed run my_task
    - Open [Temporal UI](https://localhost:50007) (HTTPS)
    - Your browser will show a security warning due to self-signed certificates
    - Accept the certificate to proceed
-
-**Alternatively:** Simply run `DriverTest`
 
 ### Build
 
@@ -177,11 +176,11 @@ Replace self-signed certificates in `temporal/certs/` with certificates from a t
 
 **Prerequisites:** Generate TLS certificates first (see Quick Start step 1)
 
-1. Run `Infrastructure [Docker]` for external infrastructure services setup
-2. Run `AgentHive [Dev]` – for spawning two agents with [local configuration](agent/hive/populations) that will try to connect to Assigner
-3. Run `Assigner [Dev]` if you want to test a task assigning logic (requires: p. 1)
-4. Run `Executor [Dev]` if you want to test aggregation logic (requires: p. 1)
-5. Run `Driver [Dev]` if you want to test driver logic (requires: p. 1)
+1. Run `Infra [docker]` for external infrastructure services setup
+2. Run `Agents [dev]` – for spawning two agents with [local configuration](agent/hive/populations) that will try to connect to Assigner
+3. Run `Assigner [dev]` if you want to test a task assigning logic (requires: p. 1)
+4. Run `Executor [dev]` if you want to test aggregation logic (requires: p. 1)
+5. Run `Driver [dev]` if you want to test driver logic (requires: p. 1)
 
 - [Temporal UI](https://localhost:50007) (HTTPS with self-signed certificate)
 
