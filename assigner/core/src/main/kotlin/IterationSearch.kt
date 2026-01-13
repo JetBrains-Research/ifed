@@ -57,7 +57,7 @@ class IterationSearch(private val client: WorkflowClient) {
       )
 
       log.debug("Querying workflow {} for agentTask", it.execution.workflowId)
-      val task = iteration.agentTask(agentId)
+      val task = iteration.agentTask()
       log.debug("Query succeeded for workflow {}", it.execution.workflowId)
       task
     }.filter { agentTask ->

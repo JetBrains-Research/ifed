@@ -18,6 +18,9 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
   }
 
   override fun execute(task: FederatedTask): FederatedTaskResult {
+    // Storage should be set by the server at this point
+    requireNotNull(task.storage) { "Storage must be configured by the server" }
+
     val taskId = Workflow.getInfo().workflowId
     val taskDir = Path.of(task.computation.workDir, taskId)
     val tmpDir = taskDir.resolve("tmp")
@@ -47,7 +50,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
           iterationNumber = i,
           population = task.population,
           computation = iterationComputation,
-          storage = task.storage,
+          storage = task.storage!!,  // Already checked non-null above
         )
       )
 
@@ -70,7 +73,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     val result = executor().init(
       InitArgs(
         taskId = taskId,
-        storage = task.storage,
+        storage = task.storage!!,  // Already checked non-null in execute()
         engine = task.computation.engine,
         plan = task.computation.serverPlan,
         serverState = tmpDir.resolve("init.state").toString(),

@@ -1,7 +1,7 @@
 package org.jetbrains.ifed.tool
 
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.ifed.driver.api.http.StorageConfig
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.driver.client.DriverClient
 import org.slf4j.LoggerFactory
 
@@ -15,7 +15,7 @@ class ExternalEnvironment(
 
   override val driver = DriverClient(driverAddr)
 
-  override lateinit var storageConfig: StorageConfig
+  override lateinit var storageConfig: ArtifactStorageSpec
 
   override fun start() {
     runBlocking {

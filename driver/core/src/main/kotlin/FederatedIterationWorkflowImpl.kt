@@ -92,7 +92,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     submissionQueue.put(submission)
   }
 
-  override fun agentTask(agentId: String) = AgentTask(
+  override fun agentTask() = AgentTask(
     taskId = iteration.taskId,
     population = iteration.population,
     iterationId = iterationId,

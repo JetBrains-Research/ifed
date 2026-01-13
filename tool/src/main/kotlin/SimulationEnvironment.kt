@@ -2,7 +2,6 @@ package org.jetbrains.ifed.tool
 
 import org.jetbrains.ifed.agent.hive.parseAgents
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
-import org.jetbrains.ifed.driver.api.http.StorageConfig
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
@@ -20,11 +19,7 @@ class SimulationEnvironment(agentsConfig: Path, private val cleanup: Boolean) : 
     )
   )
   override val driver = Simulator(workDir, parseAgents(agentsConfig.toFile()))
-  private val storage: ArtifactStorageSpec = ArtifactStorageSpec.Fs(workDir)
-  override val storageConfig: StorageConfig = StorageConfig(
-    internal = storage,
-    external = storage
-  )
+  override val storageConfig: ArtifactStorageSpec = ArtifactStorageSpec.Fs(workDir)
   override val wait: Boolean = true
 
   override fun start() {

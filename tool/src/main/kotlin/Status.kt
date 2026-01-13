@@ -19,8 +19,8 @@ class Status : BaseCommand("status", "Get federated compute task status") {
     if (status.error != null) {
       log.error("Task failed: {}", status.error)
     } else if (status.result != null) {
-      val storageConfig = driver.getStorageConfig()
-      val storage = createArtifactStorage(storageConfig.external)
+      val storageSpec = driver.getStorageConfig()
+      val storage = createArtifactStorage(storageSpec)
       val resultUri = storage.readAccess(status.result!!.targetState)
       log.info("Task completed successfully: {}", resultUri.target)
     } else {

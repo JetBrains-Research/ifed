@@ -15,7 +15,6 @@ import org.jetbrains.ifed.assigner.core.AssignerCoreContext
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
-import org.jetbrains.ifed.driver.api.http.StorageConfig
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.DRIVER_TASK_QUEUE
 import org.jetbrains.ifed.driver.core.DriverCore
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
@@ -70,10 +69,7 @@ class Simulator(
 
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus = driver.createTask(task)
   override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus = driver.getTaskStatus(taskId)
-  override suspend fun getStorageConfig(): StorageConfig = StorageConfig(
-    internal = storageSpec,
-    external = storageSpec
-  )
+  override suspend fun getStorageConfig(): ArtifactStorageSpec = storageSpec
 
   private suspend fun createAgent(config: AgentConfig, index: Int): AgentRuntime {
     val cacheDir = workDir.resolve("agents-$index").createDirectories()

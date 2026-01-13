@@ -53,7 +53,7 @@ class Wait : BaseCommand("wait", "Wait for federated compute task result") {
 
   @OptIn(ExperimentalAtomicApi::class)
   override fun execute(): Unit = runBlocking {
-    val storageSpec = driver.getStorageConfig().external
+    val storageSpec = driver.getStorageConfig()
     val outPath = output ?: "${taskId}.state"
     waitForTask(taskId, driver, storageSpec, outPath)
   }

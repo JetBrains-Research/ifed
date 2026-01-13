@@ -32,12 +32,19 @@ class DriverCore(
   }
 
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
+    // Set internal storage if not provided
+    val taskWithStorage = if (task.storage == null) {
+      task.copy(storage = internalStorageSpec)
+    } else {
+      task
+    }
+
     val execution = WorkflowClient.start {
       val options = WorkflowOptions.newBuilder()
         .setTaskQueue(DRIVER_TASK_QUEUE)
         .setWorkflowExecutionTimeout(Duration.ofHours(24))
         .build()
-      client.newWorkflowStub(FederatedTaskWorkflow::class.java, options).execute(task)
+      client.newWorkflowStub(FederatedTaskWorkflow::class.java, options).execute(taskWithStorage)
     }
     val taskUrl = constructTaskUrl(execution.workflowId, execution.runId)
     return FederatedTaskStatus(
@@ -128,11 +135,8 @@ class DriverCore(
     return stackTrace
   }
 
-  override suspend fun getStorageConfig(): StorageConfig {
-    return StorageConfig(
-      internal = internalStorageSpec,
-      external = externalStorageSpec
-    )
+  override suspend fun getStorageConfig(): ArtifactStorageSpec {
+    return externalStorageSpec
   }
 
   private fun constructTaskUrl(workflowId: String, runId: String): String? {

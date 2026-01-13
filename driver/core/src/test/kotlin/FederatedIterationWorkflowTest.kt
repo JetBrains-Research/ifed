@@ -150,7 +150,7 @@ class FederatedIterationWorkflowTest {
     val iteration = makeIteration(cardinality = 1, workDir = "work")
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     testEnv.sleep(Duration.ofSeconds(1))
-    val agentTask = workflow.agentTask("agent-1")
+    val agentTask = workflow.agentTask()
     assertEquals("work/agent.state", agentTask.sourceState.path)
     assertEquals("work/agent_plan.pb", agentTask.plan.path)
     assertEquals(ExecutionEngineType.TFF, agentTask.engine.type)

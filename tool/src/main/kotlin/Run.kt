@@ -76,7 +76,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       makeEnv(taskDir).use {
         it.start()
         val task = makeTask(taskSpec, planTraits, it.storageConfig)
-        runTask(it.driver, task, wait = it.wait, it.storageConfig.external)
+        runTask(it.driver, task, wait = it.wait, it.storageConfig)
       }
     } catch (e: Exception) {
       log.error("Task execution failed", e)
@@ -124,11 +124,12 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
   private suspend fun makeTask(
     taskSpec: TaskSpec,
     plan: TaskPlan,
-    storageConfig: StorageConfig
+    externalStorageSpec: ArtifactStorageSpec,
   ): FederatedTask {
-    val externalStorage = createArtifactStorage(storageConfig.external)
+    val externalStorage = createArtifactStorage(externalStorageSpec)
     val planRef = externalStorage.write(runDir.resolve("plan.jar").toString(), plan.serialize())
     log.info("Plan uploaded: ${planRef.path}")
+
     return FederatedTask(
       population = Population(
         name = taskSpec.population,
@@ -147,8 +148,8 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
           assignSeparation = taskSpec.assignSeparation?.let { AssignSeparationPolicy(it.iterationDelta) }
         ),
       ),
-      storage = storageConfig.internal,
-      iterationCount = taskSpec.iterations.toLong()
+      iterationCount = taskSpec.iterations.toLong(),
+      storage = null  // Will be set server-side
     )
   }
 
