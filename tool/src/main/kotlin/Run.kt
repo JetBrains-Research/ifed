@@ -20,6 +20,7 @@ import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
+import java.util.*
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 
@@ -55,6 +56,12 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     description = "path to result file",
   )
 
+  private val noCleanup by option(
+    ArgType.Boolean,
+    fullName = "no-cleanup",
+    description = "Do not delete temporary files after task completion [in simulation mode only]"
+  ).default(false)
+
   private val yaml: ObjectMapper = ObjectMapper(YAMLFactory())
     .registerKotlinModule()
 
@@ -82,7 +89,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       return ExternalEnvironment(driver!!, wait)
     }
 
-    return SimulationEnvironment(taskDir.resolve("agents.yaml"))
+    return SimulationEnvironment(taskDir.resolve("agents.yaml"), !noCleanup)
   }
 
   private fun makePlan(taskDir: Path): TaskPlan {
@@ -117,7 +124,8 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     storageConfig: StorageConfig
   ): FederatedTask {
     val externalStorage = createArtifactStorage(storageConfig.external)
-    val planRef = externalStorage.write("plan.jar", plan.serialize())
+    val runId = UUID.randomUUID().toString()
+    val planRef = externalStorage.write("$runId/plan.jar", plan.serialize())
     log.info("Plan uploaded: ${planRef.path}")
     return FederatedTask(
       population = Population(
@@ -127,14 +135,11 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       ),
       computation = Computation(
         engine = ComputationEngine(type = plan.engine),
-        workDir = "tmp",
+        workDir = "",
         serverPlan = planRef,
         agentPlan = planRef,
-        sourceState = taskSpec.init?.let { externalStorage.upload(it, "init.st") } ?: ArtifactReference(
-          path = "",
-          checksum = ""
-        ),
-        targetState = "result.st",
+        sourceState = taskSpec.init?.let { externalStorage.upload(it, "$runId/init.st") } ?: ArtifactReference("", ""),
+        targetState = "",
         policy = ComputationPolicy(
           dataAvailability = taskSpec.dataAvailability?.let { DataAvailabilityPolicy(it.dataset, it.minCount) },
           assignSeparation = taskSpec.assignSeparation?.let { AssignSeparationPolicy(it.iterationDelta) }

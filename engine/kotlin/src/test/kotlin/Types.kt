@@ -16,7 +16,7 @@ data class AgentState(val weights: List<Double>, val bias: Double) {
 
   @OptIn(ExperimentalSerializationApi::class)
   fun save(dir: File): Path {
-    val file = dir.resolve("input.ckpt")
+    val file = dir.resolve("input.state")
     file.writeBytes(ProtoBuf.encodeToByteArray(serializer(), this))
     return file.toPath()
   }
@@ -35,7 +35,7 @@ data class ServerState(val globalWeights: List<Double>, val round: Int) {
 
   @OptIn(ExperimentalSerializationApi::class)
   fun save(dir: File): Path {
-    val file = dir.resolve("server.ckpt")
+    val file = dir.resolve("server.state")
     file.writeBytes(ProtoBuf.encodeToByteArray(serializer(), this))
     return file.toPath()
   }
@@ -51,7 +51,7 @@ data class IntermediateState(val momentum: List<Double>) {
 
   @OptIn(ExperimentalSerializationApi::class)
   fun save(dir: File): Path {
-    val file = dir.resolve("inter.ckpt")
+    val file = dir.resolve("inter.state")
     file.writeBytes(ProtoBuf.encodeToByteArray(serializer(), this))
     return file.toPath()
   }
@@ -67,7 +67,7 @@ data class AggregatedState(val sumWeights: List<Double>, val count: Int) {
 
   @OptIn(ExperimentalSerializationApi::class)
   fun save(dir: File): Path {
-    val file = dir.resolve("aggr.ckpt")
+    val file = dir.resolve("aggr.state")
     file.writeBytes(ProtoBuf.encodeToByteArray(serializer(), this))
     return file.toPath()
   }

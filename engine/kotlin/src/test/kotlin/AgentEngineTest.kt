@@ -24,7 +24,7 @@ class AgentEngineTest {
     return FederateContext(
       plan = compile(code, tempDir),
       input = init.save(tempDir),
-      output = tempDir.resolve("out.ckpt").toPath(),
+      output = tempDir.resolve("out.state").toPath(),
       getDataset = { name -> datasets[name] ?: throw IllegalArgumentException("Dataset '$name' not found") }
     )
   }

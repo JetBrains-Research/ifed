@@ -60,12 +60,12 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
     val session = parser.createAggregationSession()
     var counter = 0
     agentStates.consumeAsFlow().chunked(batchSize).collect { batch ->
-      val checkpointBatch = batch.map { it.toByteArray() }.toTypedArray()
-      session.accumulate(checkpointBatch)
+      val stateBatch = batch.map { it.toByteArray() }.toTypedArray()
+      session.accumulate(stateBatch)
       counter += batch.size
     }
 
-    log.info("TFF checkpoint aggregation of $counter checkpoints completed")
+    log.info("TFF state aggregation of $counter states completed")
     return ByteString(session.report())
   }
 

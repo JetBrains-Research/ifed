@@ -42,7 +42,7 @@ ifed run my_task
 - **Executor** – executes operations on various engines (e.g., TFF): aggregates, prepares, finalizes
 - **Engine** – abstraction layer over underlying computation engines (TFF, JSON, etc.)
 - **Temporal** – distributed coordination service for workflow orchestration; dispatches workflows and activities
-- **Artifact Storage** – stores artifacts (plans, checkpoints) produced by the executor and agents
+- **Artifact Storage** – stores artifacts (plans, states) produced by the executor and agents
 - **Tool** – command-line interface for working with tasks: creating, waiting, monitoring, etc.
 
 ### Iteration Dataflow
@@ -192,9 +192,9 @@ Replace self-signed certificates in `temporal/certs/` with certificates from a t
 Encodes/decodes TFF-formatted plans to/from JSON.
 
 **[Checkpoint Tool](https://github.com/JetBrains-Research/tensorflow-federated/blob/main/engine/cc/tools/checkpoint_tool.cc)** –
-Encodes/decodes TFF-formatted checkpoints to/from JSON.
+Encodes/decodes TFF-formatted states to/from JSON.
 
-**[JNI Tool](https://github.com/JetBrains-Research/tensorflow-federated/blob/main/engine/java/src/tool/org/jetbrains/tff/engine/JniTool.java)** – Performs prepare/aggregation/finalize of TFF checkpoints by TFF plan.
+**[JNI Tool](https://github.com/JetBrains-Research/tensorflow-federated/blob/main/engine/java/src/tool/org/jetbrains/tff/engine/JniTool.java)** – Performs prepare/aggregation/finalize of TFF states by TFF plan.
 
 ### Agent Tools
 **Agent Hive**
@@ -228,17 +228,17 @@ For command-line:
 - Generate signed urls for GCS target artifacts
 - Make DDoS protection: rate-limiting on assigner
 - Create heartbeat callback for execution engine aggregate fun
-- Test the case, when a client receives a non-zero checkpoint (current tests don't do it)
+- Test the case, when a client receives a non-zero state (current tests don't do it)
 - Use GraalVM for all the service images
 - [Replace JNI with WASM](https://jetbrains.team/blog/Using_Native_Libraries%2A_in_Java_Without_JNI%3A_The_GraalWasm_Approach) (currently block by TFF build fail)
 - Calculate checksum of uploaded artifacts on the agent side and pass via a message
-- Pass checkpoints to aggregate function as file paths, not as bytes
+- Pass states to aggregate function as file paths, not as bytes
 - Implement abort handling for the agent session: clean the agent state on it, send explicit unsubscribe signal to iteration workflow.
 - Implement execution isolation on the server and agent side: spawn low-privilege process Isolator, which will run JVM and JNI
 - Cleanup task work dir after completion
 - Cache plans locally in executor
 - Multi-level aggregation as in ODP
-- Read checkpoint size filter from a task (not globally)
+- Read state size filter from a task (not globally)
 - In the artifact storage interface replace ByteString with InputStream/OutputStream
 - Collect errors of execution from the agents and if they are the same from all (or majority) of agents -- fail the task
 - Implement Http storage and use it in agents: server generates signed urls and passes to agents Http storage with these urls (Gcs should be removed from agents)

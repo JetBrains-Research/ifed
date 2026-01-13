@@ -133,8 +133,8 @@ class ExecutorTest {
       data class TestAgentState(val value: Int)
       data class TestAggregatedState(val sum: Int)
 
-      fun aggregate(checkpoints: Sequence<TestAgentState>): TestAggregatedState {
-        return TestAggregatedState(checkpoints.sumOf { it.value })
+      fun aggregate(states: Sequence<TestAgentState>): TestAggregatedState {
+        return TestAggregatedState(states.sumOf { it.value })
       }
     """
 

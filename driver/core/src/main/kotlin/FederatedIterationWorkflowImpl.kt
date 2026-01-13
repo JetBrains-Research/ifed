@@ -13,6 +13,7 @@ import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
 import org.jetbrains.ifed.executor.api.*
+import java.nio.file.Path
 import java.time.Duration
 
 class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
@@ -41,7 +42,10 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
       val proposalLimit = iteration.population.cardinality - submissions.size
       val proposals = collectProposals(proposalLimit)
       submissions += collectSubmissions(proposals)
-      log.info("Submissions collected: current=${submissions.size}, target=${iteration.population.cardinality}, iteration=$iterationId")
+      log.info(
+        "Submissions collected: current=${submissions.size}, " +
+          "target=${iteration.population.cardinality}, iteration=$iterationId"
+      )
     }
 
     val aggregated = aggregate(submissions)
@@ -72,7 +76,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         plan = iteration.computation.serverPlan,
         storage = iteration.storage,
         engine = iteration.computation.engine,
-        clientPlan = "${iteration.computation.workDir}/agent_plan.pb",
+        clientPlan = Path.of(iteration.computation.workDir, "agent_plan.pb").toString(),
       )
     )
 
@@ -89,25 +93,23 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   }
 
   override fun agentTask(agentId: String) = AgentTask(
-    agentIdDeprecated = agentId,
     taskId = iteration.taskId,
     population = iteration.population,
     iterationId = iterationId,
     iterationNumber = iteration.iterationNumber,
     engine = iteration.computation.engine,
     plan = agentPlan,
-    sourceCheckpoint = prepared.agentState,
-    targetCheckpointDeprecated = makeTargetPath(agentId),
+    sourceState = prepared.agentState,
     storage = iteration.storage,
     policy = iteration.computation.policy,
   )
 
   override fun getApproval(agentId: String) = AgentProposalUpload(
-    checkpoint = makeTargetPath(agentId),
+    state = makeTargetPath(agentId),
     storage = iteration.storage
   )
 
-  private fun makeTargetPath(agentId: String) = "${iteration.computation.workDir}/$agentId/checkpoint".removePrefix("/")
+  private fun makeTargetPath(agentId: String) = Path.of(iteration.computation.workDir, "$agentId.state").toString()
 
   private fun prepare(): PreparationResult {
     log.info("Prepare phase: task=${iteration.taskId}, iteration=$iterationId")
@@ -118,15 +120,15 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         engine = iteration.computation.engine,
         plan = iteration.computation.serverPlan,
         serverState = iteration.computation.sourceState,
-        interState = "${iteration.computation.workDir}/inter.ckpt",
-        agentState = "${iteration.computation.workDir}/agent.ckpt",
+        interState = Path.of(iteration.computation.workDir, "inter.state").toString(),
+        agentState = Path.of(iteration.computation.workDir, "agent.state").toString(),
       )
     )
   }
 
   private fun finalize(
-    aggregatedCheckpoint: ArtifactReference,
-    interCheckpoint: ArtifactReference
+    aggregatedState: ArtifactReference,
+    interState: ArtifactReference
   ): ArtifactReference {
     log.info("Finalize phase: task=${iteration.taskId}, iteration=$iterationId")
     val result = executor().finalize(
@@ -135,8 +137,8 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         storage = iteration.storage,
         engine = iteration.computation.engine,
         plan = iteration.computation.serverPlan,
-        aggrState = aggregatedCheckpoint,
-        interState = interCheckpoint,
+        aggrState = aggregatedState,
+        interState = interState,
         serverState = iteration.computation.targetState,
       )
     )

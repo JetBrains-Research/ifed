@@ -17,14 +17,14 @@ class TffExecutionEngineTest {
   fun testBatch1() = runTest {
     val engine = TffServerEngine(1)
     val plan = resource("input/plan.bin")
-    val checkpoints = Channel<ByteString>(3)
+    val states = Channel<ByteString>(3)
     for (i in 1..3) {
-      val checkpoint = resource("input/checkpoint$i.bin")
-      checkpoints.send(checkpoint)
+      val state = resource("input/checkpoint$i.bin")
+      states.send(state)
     }
 
-    checkpoints.close()
-    val actual = engine.aggregate(plan, checkpoints)
+    states.close()
+    val actual = engine.aggregate(plan, states)
     val expected = resource("expected/aggregated.bin")
     assert(actual.contentEquals(expected.toByteArray()))
   }
@@ -33,14 +33,14 @@ class TffExecutionEngineTest {
   fun testBatch2() = runTest {
     val engine = TffServerEngine(2)
     val plan = resource("input/plan.bin")
-    val checkpoints = Channel<ByteString>(3)
+    val states = Channel<ByteString>(3)
     for (i in 1..3) {
-      val checkpoint = resource("input/checkpoint$i.bin")
-      checkpoints.send(checkpoint)
+      val state = resource("input/checkpoint$i.bin")
+      states.send(state)
     }
 
-    checkpoints.close()
-    val actual = engine.aggregate(plan, checkpoints)
+    states.close()
+    val actual = engine.aggregate(plan, states)
     val expected = resource("expected/aggregated.bin")
     assert(actual.contentEquals(expected.toByteArray()))
   }

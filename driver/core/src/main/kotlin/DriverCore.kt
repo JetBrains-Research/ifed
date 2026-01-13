@@ -11,18 +11,15 @@ import io.temporal.failure.ApplicationFailure
 import io.temporal.failure.ChildWorkflowFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.jetbrains.ifed.driver.api.http.DriverApi
-import org.jetbrains.ifed.driver.api.http.FederatedTask
-import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
-import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
-import org.jetbrains.ifed.driver.api.http.StorageConfig
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.driver.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.DRIVER_TASK_QUEUE
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.io.PrintWriter
 import java.io.StringWriter
+import java.time.Duration
 
 class DriverCore(
   private val client: WorkflowClient,
@@ -38,7 +35,7 @@ class DriverCore(
     val execution = WorkflowClient.start {
       val options = WorkflowOptions.newBuilder()
         .setTaskQueue(DRIVER_TASK_QUEUE)
-        .setWorkflowExecutionTimeout(java.time.Duration.ofHours(24))
+        .setWorkflowExecutionTimeout(Duration.ofHours(24))
         .build()
       client.newWorkflowStub(FederatedTaskWorkflow::class.java, options).execute(task)
     }

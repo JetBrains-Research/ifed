@@ -184,7 +184,7 @@ class AgentRuntimeTest {
       agentId = "agent-1",
       iterationId = task.iterationId,
       upload = AgentProposalUpload(
-        checkpoint = "checkpoint-1",
+        state = "state-1",
         storage = task.storage
       )
     )
@@ -474,7 +474,6 @@ class AgentRuntimeTest {
     )
   ): AgentTask {
     return AgentTask(
-      agentIdDeprecated = "agent-1",
       taskId = taskId,
       iterationId = "iteration-$taskId-$iterationNumber",
       iterationNumber = iterationNumber,
@@ -486,8 +485,7 @@ class AgentRuntimeTest {
       engine = ComputationEngine(type = org.jetbrains.ifed.engine.api.ExecutionEngineType.KOTLIN),
       policy = policy,
       plan = ArtifactReference(path = "plan-ref", checksum = "checksum-plan"),
-      sourceCheckpoint = ArtifactReference(path = "source-ref", checksum = "checksum-source"),
-      targetCheckpointDeprecated = "target-checkpoint",
+      sourceState = ArtifactReference(path = "source-ref", checksum = "checksum-source"),
       storage = ArtifactStorageSpec.Fs(rootDir = tempDir),
     )
   }

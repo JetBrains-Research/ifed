@@ -41,12 +41,12 @@ class FullEngineTest {
         return AgentState(newWeights, newBias)
       }
 
-      fun aggregate(checkpoints: Sequence<AgentState>): AggregatedState {
-        val allCheckpoints = checkpoints.toList()
-        val count = allCheckpoints.size
+      fun aggregate(states: Sequence<AgentState>): AggregatedState {
+        val allStates = states.toList()
+        val count = allStates.size
         val sumWeights = if (count > 0) {
-          allCheckpoints.first().weights.indices.map { i ->
-            allCheckpoints.sumOf { it.weights[i] }
+          allStates.first().weights.indices.map { i ->
+            allStates.sumOf { it.weights[i] }
           }
         } else {
           emptyList()
@@ -71,8 +71,8 @@ class FullEngineTest {
     val prepareCtx = PrepareEngineContext(
       plan = plan,
       serverStatePath = ServerState(globalWeights = listOf(10.0, 20.0, 30.0), round = 0).save(tempDir),
-      agentStatePath = tempDir.resolve("agent.ckpt").toPath(),
-      interStatePath = tempDir.resolve("intermediate.ckpt").toPath()
+      agentStatePath = tempDir.resolve("agent.state").toPath(),
+      interStatePath = tempDir.resolve("inter.state").toPath()
     )
 
     serverEngine.prepare(prepareCtx)
@@ -84,7 +84,7 @@ class FullEngineTest {
       val ctx = FederateContext(
         plan = plan,
         input = prepareCtx.agentStatePath,
-        output = tempDir.resolve("agent-trained-$i.ckpt").toPath(),
+        output = tempDir.resolve("agent-trained-$i.state").toPath(),
         getDataset = { name -> if (name == "data") dataset else throw IllegalArgumentException("Dataset '$name' not found") }
       )
 
@@ -92,21 +92,21 @@ class FullEngineTest {
       ctx.output.toFile().readBytes()
     }
 
-    // todo: refactor this place: we need to pass checkpoints via files
+    // todo: refactor this place: we need to pass states via files
     val channel = Channel<ByteString>(capacity = Channel.UNLIMITED).apply {
       agentStates.forEach { send(ByteString(it)) }
       close()
     }
 
     val aggregatedBytes = serverEngine.aggregate(plan, channel)
-    val aggregatedCheckpointPath = tempDir.resolve("aggregated.ckpt")
-    aggregatedCheckpointPath.writeBytes(aggregatedBytes.toByteArray())
+    val aggregatedStatePath = tempDir.resolve("aggregated.state")
+    aggregatedStatePath.writeBytes(aggregatedBytes.toByteArray())
 
     val finalizeCtx = FinalizeEngineContext(
       plan = plan,
-      aggrStatePath = aggregatedCheckpointPath.toPath(),
+      aggrStatePath = aggregatedStatePath.toPath(),
       interStatePath = prepareCtx.interStatePath,
-      serverStatePath = tempDir.resolve("server-final.ckpt").toPath()
+      serverStatePath = tempDir.resolve("server-final.state").toPath()
     )
 
     serverEngine.finalize(finalizeCtx)
