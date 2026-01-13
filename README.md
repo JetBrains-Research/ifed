@@ -65,7 +65,7 @@ ifed run my_task
    ```
 
 3. Run all services in Docker:
-   - Execute the `AllServices [Docker]` run configuration
+   - Execute the `All [Docker]` run configuration
 
 4. Create a task:
    ```bash
@@ -247,4 +247,4 @@ For command-line:
 - Change Sequence to Flow in the aggregation/federate function
 - Redesign ArtifactReadAccess/ArtifactWriteAccess: maybe through HttpStorage
 - Implement Dataset API
-- Return from driver server only external endpoint and init task with internal one before storing, remove storage from status
+- Return from driver server only external endpoint and init task with internal one before storing

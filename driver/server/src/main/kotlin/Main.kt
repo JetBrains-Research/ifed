@@ -44,6 +44,7 @@ fun main() {
     tlsCertPath = System.getenv("TEMPORAL_TLS_CERT"),
     tlsKeyPath = System.getenv("TEMPORAL_TLS_KEY"),
     tlsCaPath = System.getenv("TEMPORAL_TLS_CA"),
+    temporalUiUrl = System.getenv("TEMPORAL_UI_URL"),
     internalStorageSpec = internalStorageSpec,
     externalStorageSpec = externalStorageSpec,
   )

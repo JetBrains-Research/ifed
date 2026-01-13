@@ -1,0 +1,8 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Services [dev]" type="CompoundRunConfigurationType">
+    <toRun name="Assigner [Dev]" type="JetRunConfigurationType" />
+    <toRun name="Driver [Dev]" type="JetRunConfigurationType" />
+    <toRun name="Executor [Dev]" type="JetRunConfigurationType" />
+    <method v="2" />
+  </configuration>
+</component>

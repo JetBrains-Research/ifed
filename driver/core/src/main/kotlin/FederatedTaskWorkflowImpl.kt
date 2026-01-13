@@ -54,7 +54,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     }
 
     log.info("Task completed: task=$taskId")
-    return FederatedTaskResult(targetState = currentState, storage = task.storage)
+    return FederatedTaskResult(targetState = currentState)
   }
 
   private fun getInitState(task: FederatedTask, taskId: String): ArtifactReference {
