@@ -27,28 +27,34 @@ class DriverService(ctx: DriverContext) : WorkerService(
   tlsCaPath = ctx.tlsCaPath,
   log = LoggerFactory.getLogger(DriverService::class.java)
 ) {
-  private val core = DriverCore(client)
+  private val core = DriverCore(client, ctx.internalStorageSpec, ctx.externalStorageSpec)
 
   override fun Application.httpRoutes() {
     routing {
-      route("/driver/v1/tasks") {
-        post {
-          val spec = call.receive<FederatedTask>()
-          validateTask(spec) ?: return@post
-          val status = core.createTask(spec)
-          call.respond(status)
-        }
-        get("/{task-id}") {
-          log.info("Handling GET /driver/v1/tasks/{task-id} request")
-          val taskId = call.parameters["task-id"]
-          validateNe("task-id", taskId, null) ?: return@get
-          try {
-            val status = core.getTaskStatus(taskId!!)
+      route("/driver/v1") {
+        route("/tasks") {
+          post {
+            val spec = call.receive<FederatedTask>()
+            validateTask(spec) ?: return@post
+            val status = core.createTask(spec)
             call.respond(status)
-          } catch (e: WorkflowNotFoundException) {
-            log.warn("Federated task with id $taskId not found: $e")
-            notFound("Federated task with id $taskId not found: $e")
           }
+          get("/{task-id}") {
+            log.info("Handling GET /driver/v1/tasks/{task-id} request")
+            val taskId = call.parameters["task-id"]
+            validateNe("task-id", taskId, null) ?: return@get
+            try {
+              val status = core.getTaskStatus(taskId!!)
+              call.respond(status)
+            } catch (e: WorkflowNotFoundException) {
+              log.warn("Federated task with id $taskId not found: $e")
+              notFound("Federated task with id $taskId not found: $e")
+            }
+          }
+        }
+        get("/storage") {
+          val config = core.getStorageConfig()
+          call.respond(config)
         }
       }
     }

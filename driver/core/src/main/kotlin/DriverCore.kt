@@ -15,6 +15,8 @@ import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
+import org.jetbrains.ifed.driver.api.http.StorageConfig
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.DRIVER_TASK_QUEUE
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
 import org.slf4j.Logger
@@ -22,7 +24,11 @@ import org.slf4j.LoggerFactory
 import java.io.PrintWriter
 import java.io.StringWriter
 
-class DriverCore(private val client: WorkflowClient) : DriverApi {
+class DriverCore(
+  private val client: WorkflowClient,
+  private val internalStorageSpec: ArtifactStorageSpec,
+  private val externalStorageSpec: ArtifactStorageSpec
+) : DriverApi {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(DriverCore::class.java)
   }
@@ -118,5 +124,12 @@ class DriverCore(private val client: WorkflowClient) : DriverApi {
     val error = originalException ?: e.cause ?: e
     val stackTrace = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString()
     return stackTrace
+  }
+
+  override suspend fun getStorageConfig(): StorageConfig {
+    return StorageConfig(
+      internal = internalStorageSpec,
+      external = externalStorageSpec
+    )
   }
 }

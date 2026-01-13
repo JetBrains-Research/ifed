@@ -70,3 +70,9 @@ data class FederatedIteration(
 data class FederatedIterationResult(
   val targetState: ArtifactReference,
 )
+
+@NoArg
+data class StorageConfig(
+  val internal: ArtifactStorageSpec,
+  val external: ArtifactStorageSpec,
+)

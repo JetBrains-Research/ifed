@@ -77,9 +77,12 @@ class End2EndTest {
     driver = DriverService(
       DriverContext(
         temporalEndpoint = temporal.endpoint,
-        tlsCertPath = null,
-        tlsKeyPath = null,
-        tlsCaPath = null
+        internalStorageSpec = ArtifactStorageSpec.Gcs(
+          bucketName = "test-bucker",
+          projectId = "test-project",
+          prefix = "",
+          endpoint = gcs.endpoint
+        ),
       )
     ).also { it.start() }
     executor = ExecutorService(

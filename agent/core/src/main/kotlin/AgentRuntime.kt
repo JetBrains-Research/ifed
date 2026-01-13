@@ -14,7 +14,7 @@ import java.time.Duration
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.path.deleteIfExists
 
-data class AgentRuntimeV2Context(
+data class AgentRuntimeContext(
   val population: String,
   val version: Version,
   val retryDelay: Duration,
@@ -43,7 +43,7 @@ data class AgentStatus(
 )
 
 class AgentRuntime(
-  private val ctx: AgentRuntimeV2Context,
+  private val ctx: AgentRuntimeContext,
   private val assigner: AssignerApi,
   private val executor: TaskExecutor,
   private val history: TaskHistory,
@@ -95,10 +95,13 @@ class AgentRuntime(
   }
 
   private suspend fun round() {
+    log.info("Agent requests tasks")
     val assignment = assigner.assign(AgentTaskRequest(ctx.population, ctx.version))
+    log.info("Agent assigned with tasks: session=${assignment.agentId} count=${assignment.tasks.size}")
     assignment.tasks
       .filter { filterByPolicy(it) }
       .map { task ->
+        log.info("Executing task ${task.taskId} for agent ${assignment.agentId}")
         coroutineScope {
           launch {
             val executed = executeTask(task, assignment.agentId)
@@ -151,14 +154,14 @@ class AgentRuntime(
     return true
   }
 
-  private suspend fun executeTask(task: AgentTask, agentId: String): TaskExecutionResult {
-    log.info("Agent executes task: task=${task.taskId}, agent=$agentId")
+  private suspend fun executeTask(task: AgentTask, sessionId: String): TaskExecutionResult {
+    log.info("Agent executes task: task=${task.taskId}, session=$sessionId")
     val resultPath = executor.execute(task)
     return TaskExecutionResult(task, resultPath)
   }
 
-  private suspend fun proposeResult(proposedResult: TaskExecutionResult, agentId: String): TaskReviewedResult {
-    log.info("Agent proposes result: task=${proposedResult.task.taskId}, agent=$agentId")
+  private suspend fun proposeResult(proposedResult: TaskExecutionResult, sessionId: String): TaskReviewedResult {
+    log.info("Agent proposes result: task=${proposedResult.task.taskId}, session=$sessionId")
     val resultSize = withContext(Dispatchers.IO) { Files.size(proposedResult.path) }
     val decision = assigner.propose(
       AgentProposal(
@@ -171,16 +174,16 @@ class AgentRuntime(
     return TaskReviewedResult(proposedResult.task, decision.upload, proposedResult.path)
   }
 
-  private suspend fun submitResult(reviewedResult: TaskReviewedResult, agentId: String): TaskSubmittedResult? {
+  private suspend fun submitResult(reviewedResult: TaskReviewedResult, sessionId: String): TaskSubmittedResult? {
     if (reviewedResult.upload == null) {
-      log.info("Agent result declined: task=${reviewedResult.task.taskId}, agent=$agentId")
+      log.info("Agent result declined: task=${reviewedResult.task.taskId}, session=$sessionId")
       return null
     }
 
-    log.info("Agent result accepted: task=${reviewedResult.task.taskId}, agent=$agentId")
+    log.info("Agent result accepted: task=${reviewedResult.task.taskId}, session=$sessionId")
     val storage = createArtifactStorage(reviewedResult.upload.storage)
     val uploaded = storage.upload(reviewedResult.path, reviewedResult.upload.checkpoint)
-    log.info("Agent result uploaded: task=${reviewedResult.task.taskId}, agent=$agentId")
+    log.info("Agent result uploaded: task=${reviewedResult.task.taskId}, session=$sessionId")
     val submissionOk = assigner.submit(
       AgentSubmission(
         agentId = reviewedResult.task.agentIdDeprecated,
@@ -189,7 +192,7 @@ class AgentRuntime(
       )
     )
 
-    log.info("Agent result submitted: task=${reviewedResult.task.taskId}, agent=$agentId, ok=$submissionOk")
+    log.info("Agent result submitted: task=${reviewedResult.task.taskId}, session=$sessionId, ok=$submissionOk")
     return if (submissionOk) TaskSubmittedResult(reviewedResult.task) else null
   }
 

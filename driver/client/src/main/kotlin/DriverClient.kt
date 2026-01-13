@@ -13,6 +13,7 @@ import org.jetbrains.ifed.common.serialize.durationModule
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
+import org.jetbrains.ifed.driver.api.http.StorageConfig
 
 class DriverClient(private val endpoint: String) : DriverApi {
   private val client = HttpClient(CIO) {
@@ -36,5 +37,10 @@ class DriverClient(private val endpoint: String) : DriverApi {
   override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus {
     val response = client.get("$endpoint/driver/v1/tasks/$taskId")
     return response.body<FederatedTaskStatus>()
+  }
+
+  override suspend fun getStorageConfig(): StorageConfig {
+    val response = client.get("$endpoint/driver/v1/storage")
+    return response.body<StorageConfig>()
   }
 }

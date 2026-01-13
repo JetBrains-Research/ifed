@@ -455,8 +455,8 @@ class AgentRuntimeTest {
     datasets: DatasetStorage = mockk(relaxed = true),
     supervisor: SystemLoadDetector = SystemLoadDetectorNoOp(),
     retryDelay: Duration = Duration.ofMillis(100)
-  ): Pair<AgentRuntime, AgentRuntimeV2Context> {
-    val ctx = AgentRuntimeV2Context(
+  ): Pair<AgentRuntime, AgentRuntimeContext> {
+    val ctx = AgentRuntimeContext(
       population = "test-pop",
       version = Version(major = 1, minor = 0, patch = 0),
       retryDelay = retryDelay

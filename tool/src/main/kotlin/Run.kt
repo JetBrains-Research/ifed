@@ -7,9 +7,7 @@ import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.cli.default
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.ifed.agent.hive.parseAgents
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
@@ -21,41 +19,9 @@ import org.jetbrains.ifed.population.Version
 import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
-import java.nio.file.Files
 import java.nio.file.Path
-import kotlin.io.path.absolute
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
-
-interface RunEnvironment : AutoCloseable {
-  val driver: DriverApi
-  val storage: ArtifactStorageSpec
-  val wait: Boolean
-
-  fun start()
-}
-
-// todo: move to sep file
-class SimulationEnvironment(agentsConfig: Path) : RunEnvironment {
-  companion object {
-    private val log = LoggerFactory.getLogger(Simulator::class.java)
-  }
-
-  private val workDir = Files.createTempDirectory("ifed-simulator-")
-  override val driver = Simulator(workDir, parseAgents(agentsConfig.toFile()))
-  override val storage: ArtifactStorageSpec = ArtifactStorageSpec.Fs(workDir)
-  override val wait: Boolean = true
-
-  override fun start() {
-    log.info("Start simulation")
-    driver.start()
-  }
-
-  override fun close() {
-    driver.close()
-    workDir.toFile().deleteRecursively()
-  }
-}
 
 @OptIn(ExperimentalCli::class)
 class Run : Subcommand("run", "Run federated compute task with optional simulation") {
@@ -69,13 +35,25 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     description = "Directory containing Kotlin files",
   )
 
+  private val driver by option(
+    ArgType.String,
+    fullName = "driver",
+    description = "Driver server endpoint",
+  )
+
+  private val wait by option(
+    ArgType.Boolean,
+    fullName = "wait",
+    description = "Wait for task completion",
+  ).default(true)
+
   // todo: add --in with init state
 
   private val output by option(
     ArgType.String,
     fullName = "out",
     description = "path to result file",
-  ).default("result.state")
+  )
 
   private val yaml: ObjectMapper = ObjectMapper(YAMLFactory())
     .registerKotlinModule()
@@ -87,8 +65,8 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     try {
       makeEnv(taskDir).use {
         it.start()
-        val task = makeTask(taskSpec, planTraits, it.storage)
-        runTask(it.driver, task, wait = it.wait)
+        val task = makeTask(taskSpec, planTraits, it.storageConfig)
+        runTask(it.driver, task, wait = it.wait, it.storageConfig.external)
       }
     } catch (e: Exception) {
       log.error("Task execution failed", e)
@@ -100,6 +78,10 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     yaml.readValue(taskDir.resolve("task.yaml").toFile(), TaskSpec::class.java)
 
   private fun makeEnv(taskDir: Path): RunEnvironment {
+    if (driver != null) {
+      return ExternalEnvironment(driver!!, wait)
+    }
+
     return SimulationEnvironment(taskDir.resolve("agents.yaml"))
   }
 
@@ -117,34 +99,23 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     return TaskPlan.create(taskDir, engineType)
   }
 
-  private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean) {
-    var status = driver.createTask(task)
-    if (!wait) {
-      log.info("Task created: ${status.taskId}")
-      return
+  private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean, storageSpec: ArtifactStorageSpec) {
+    val status = driver.createTask(task)
+    log.info("Task created: ${status.taskId}")
+    if (wait) {
+      val outPath = output ?: "${status.taskId}.state"
+      Wait.waitForTask(status.taskId, driver, storageSpec, outPath)
     }
-
-    while (!status.isFinished()) {
-      status = driver.getTaskStatus(status.taskId)
-      delay(1000)
-    }
-
-    if (status.error != null) {
-      throw RuntimeException("Task failed: ${status.error}")
-    }
-
-    val storage = createArtifactStorage(status.result!!.storage)
-    storage.download(status.result!!.targetState, Path.of(output).absolute())
-    log.info("Result written to $output")
   }
 
   private suspend fun makeTask(
     taskSpec: TaskSpec,
     plan: TaskPlan,
-    storageSpec: ArtifactStorageSpec
+    storageConfig: StorageConfig
   ): FederatedTask {
-    val storage = createArtifactStorage(storageSpec)
-    val planRef = storage.write("plan.jar", plan.serialize())
+    val externalStorage = createArtifactStorage(storageConfig.external)
+    val planRef = externalStorage.write("plan.jar", plan.serialize())
+
     return FederatedTask(
       population = Population(
         name = taskSpec.population,
@@ -156,7 +127,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
         workDir = "tmp",
         serverPlan = planRef,
         agentPlan = planRef,
-        sourceState = taskSpec.init?.let { storage.upload(it, "init.st") } ?: ArtifactReference(
+        sourceState = taskSpec.init?.let { externalStorage.upload(it, "init.st") } ?: ArtifactReference(
           path = "",
           checksum = ""
         ),
@@ -166,7 +137,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
           assignSeparation = taskSpec.assignSeparation?.let { AssignSeparationPolicy(it.iterationDelta) }
         ),
       ),
-      storage = storageSpec,
+      storage = storageConfig.internal,
       iterationCount = taskSpec.iterations.toLong()
     )
   }
