@@ -246,5 +246,5 @@ For command-line:
 - Remove docker_tls.yaml in favor of config.docker.env
 - Change Sequence to Flow in the aggregation/federate function
 - Redesign ArtifactReadAccess/ArtifactWriteAccess: maybe through HttpStorage
-- Support 'ifed run --server <assigner-endpoint>' format to run task on external environment
 - Implement Dataset API
+- Return from driver server only external endpoint and init task with internal one before storing, remove storage from status
