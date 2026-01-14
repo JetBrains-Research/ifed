@@ -8,7 +8,6 @@ A platform for federated computations.
 ### Getting the IFED Tool
 
 ```bash
-# Install the latest version
 curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/latest.txt | xargs -I {} curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/{}/install.sh | sh
 ```
 

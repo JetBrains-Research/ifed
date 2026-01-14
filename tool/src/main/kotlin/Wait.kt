@@ -40,7 +40,7 @@ class Wait : BaseCommand("wait", "Wait for federated compute task result") {
       log.info("Task completed successfully")
       log.info("Fetching result...")
       storage.download(status.result!!.targetState, Path.of(output).absolute())
-      log.info("Result is in $output")
+      log.info("Result: $output")
     }
   }
 

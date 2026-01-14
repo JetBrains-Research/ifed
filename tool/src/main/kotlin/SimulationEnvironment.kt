@@ -72,7 +72,7 @@ class SimulationEnvironment(
 
   private fun configureLogging(): FileAppender<ILoggingEvent> {
     val logFile = runDir.resolve("simulation.log")
-    log.info("Simulation logs: $logFile")
+
     val ctx = LoggerFactory.getILoggerFactory() as LoggerContext
     val appender = FileAppender<ILoggingEvent>().apply {
       context = ctx
@@ -99,15 +99,18 @@ class SimulationEnvironment(
     val rootLogger = ctx.getLogger("ROOT")
     rootLogger.addAppender(appender)
     ctx.getLogger("org.jetbrains.ifed").level = Level.DEBUG
-    rootLogger.iteratorForAppenders().forEach {
-      if (it.name != "STDOUT") return@forEach
-      it.addFilter(object : Filter<ILoggingEvent>() {
-        override fun decide(event: ILoggingEvent) =
-          if (event.loggerName.startsWith("org.jetbrains.ifed") && event.level.levelInt < Level.WARN.levelInt)
-            FilterReply.DENY
-          else
-            FilterReply.NEUTRAL
-      })
+    rootLogger.iteratorForAppenders().forEach { appender ->
+      if (appender.name == "STDOUT") {
+        appender.addFilter(object : Filter<ILoggingEvent>() {
+          override fun decide(event: ILoggingEvent): FilterReply {
+            return if (event.loggerName.startsWith("org.jetbrains.ifed")) {
+              if (event.level.isGreaterOrEqual(Level.WARN)) FilterReply.ACCEPT else FilterReply.DENY
+            } else {
+              FilterReply.NEUTRAL
+            }
+          }
+        })
+      }
     }
 
     return appender
