@@ -62,7 +62,7 @@ class IterationSearch(private val client: WorkflowClient) {
       task
     }.filter { agentTask ->
       val taskVersion = agentTask.population.version
-      val matched = version in taskVersion.min..taskVersion.max
+      val matched = taskVersion.contains(version)
       log.debug(
         "Iteration {} (task {}/[{}]) matched ({}) to agent from '{}' by version: {} <=> {}",
         agentTask.iterationId,

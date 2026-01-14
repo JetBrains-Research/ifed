@@ -170,7 +170,7 @@ class FederatedIterationWorkflowTest {
     taskId = taskId,
     iterationNumber = iterationNumber,
     population = Population(
-      name = population, cardinality = cardinality, version = VersionRange(Version(0, 0, 0), Version(0, 0, 0))
+      name = population, cardinality = cardinality, version = VersionRange.of("0.0.0")
     ),
     storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of("")),
     computation = Computation(

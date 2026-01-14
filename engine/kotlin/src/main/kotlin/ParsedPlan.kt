@@ -10,11 +10,6 @@ import kotlin.reflect.jvm.kotlinFunction
 
 class ParsedPlan(plan: ByteString) {
   companion object {
-    // ANSI color codes
-    private const val YELLOW = "\u001B[33m"
-    private const val RESET = "\u001B[0m"
-
-    // JAR file magic bytes
     private const val PK_BYTE1 = 0x50.toByte()
     private const val PK_BYTE2 = 0x4B.toByte()
   }

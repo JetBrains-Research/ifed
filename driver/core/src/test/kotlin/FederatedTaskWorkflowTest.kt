@@ -137,7 +137,7 @@ class FederatedTaskWorkflowTest {
     serverPlan: String = "",
   ) = FederatedTask(
     population = Population(
-      name = population, cardinality = 0, version = VersionRange(Version(0, 0, 0), Version(0, 0, 0))
+      name = population, cardinality = 0, version = VersionRange.of("0.0.0")
     ),
     computation = Computation(
       engine = ComputationEngine(),

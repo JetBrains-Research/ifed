@@ -16,7 +16,6 @@ import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.engine.kotlin.ParsedPlan
 import org.jetbrains.ifed.population.Population
-import org.jetbrains.ifed.population.Version
 import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -149,10 +148,6 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       else -> emptyList()
     }
 
-    val assignSeparationPolicy = taskSpec.assignSeparation
-      ?.let { AssignSeparationPolicy(it.iterationDelta) }
-      ?: AssignSeparationPolicy(0)
-
     val initState = taskSpec.init?.let { externalStorage.upload(it, "$runId/init.st") } ?: ArtifactReference("", "")
     val planRef = externalStorage.write(runDir.resolve("plan.jar").toString(), planBytes)
     log.info("Plan uploaded: ${planRef.path}")
@@ -160,7 +155,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       population = Population(
         name = taskSpec.population,
         cardinality = taskSpec.cardinality,
-        version = parseVersionRange(taskSpec)
+        version = VersionRange.of(taskSpec.version ?: "*")
       ),
       computation = Computation(
         engine = ComputationEngine(type = plan.engine),
@@ -171,31 +166,11 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
         targetState = "",
         policy = ComputationPolicy(
           dataAvailability = dataAvailabilityPolicies,
-          assignSeparation = assignSeparationPolicy
+          assignSeparation = AssignSeparationPolicy(taskSpec.assignSeparation?.iterationDelta ?: 0)
         ),
       ),
       iterationCount = taskSpec.iterations.toLong(),
       storage = null  // Will be set server-side
-    )
-  }
-
-  private fun parseVersionRange(config: TaskSpec) = if (config.version != null) { // todo: make optional
-    // Examples:
-    // 1.2.3 => VersionRange(1.2.3, 1.2.3)
-    // 1.2.* => VersionRange(1.2.0, 1.2.INT_MAX)
-    // 1.2.3.. => VersionRange(1.2.3, INT_MAX.INT_MAX.INT_MAX)
-    // ..1.2.3 => VersionRange(0.0.0, 1.2.3)
-    // * => VersionRange(0.0.0, INT_MAX.INT_MAX.INT_MAX)
-    if (config.version.contains("..")) {
-      val parts = config.version.split("..")
-      VersionRange.of(parts[0], parts[1])
-    } else {
-      VersionRange.of(config.version)
-    }
-  } else {
-    VersionRange(
-      min = Version.parse("0.0.0"),
-      max = Version.parse("99999.99999.99999")
     )
   }
 }
