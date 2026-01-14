@@ -66,6 +66,7 @@ class Upgrade : Subcommand("upgrade", "Download and install the latest version o
 
     try {
       print("Downloading new version...")
+      println("DOWNLOADURL: $downloadUrl")
       val response = httpClient.get(downloadUrl)
       val bytes = response.readRawBytes()
       tempFile.writeBytes(bytes)
@@ -96,21 +97,14 @@ class Upgrade : Subcommand("upgrade", "Download and install the latest version o
           throw RuntimeException("Extracted directory not found")
         }
 
-        extractedDir.listFiles()?.forEach { file ->
-          val targetFile = File(installDir, file.name)
-          if (file.isDirectory) {
-            file.copyRecursively(targetFile, overwrite = true)
-          } else {
-            file.copyTo(targetFile, overwrite = true)
-          }
-        }
-
+        extractedDir.copyRecursively(installDir)
         File(installDir, "ifed").setExecutable(true)
+        println("INSTALLDIR: $installDir")
+
         println(" done!")
         backupDir.deleteRecursively()
         println("Upgrade successful!")
         println("New version: $latestVersion")
-
       } catch (e: Exception) {
         println(" failed!")
         print("Restoring from backup...")
@@ -121,7 +115,6 @@ class Upgrade : Subcommand("upgrade", "Download and install the latest version o
       } finally {
         tempDir.deleteRecursively()
       }
-
     } catch (e: Exception) {
       println("\nError during upgrade: ${e.message}")
       exitProcess(1)

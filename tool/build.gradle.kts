@@ -41,7 +41,6 @@ application {
   mainClass.set(main)
 }
 
-// Generate build info
 val generateBuildInfo by tasks.registering {
   val outputDir = layout.buildDirectory.dir("generated/buildInfo")
   val buildTimeFile = outputDir.map { it.file("buildTime.txt") }
@@ -50,13 +49,15 @@ val generateBuildInfo by tasks.registering {
   outputs.file(buildTimeFile)
   outputs.file(versionFile)
 
+  // Force task to always run (never up-to-date)
+  outputs.upToDateWhen { false }
+
   doLast {
     buildTimeFile.get().asFile.apply {
       parentFile.mkdirs()
       writeText(System.currentTimeMillis().toString())
     }
 
-    // Get git SHA
     val gitSha = try {
       val process = ProcessBuilder("git", "rev-parse", "--short=8", "HEAD")
         .directory(project.rootDir)
@@ -70,6 +71,8 @@ val generateBuildInfo by tasks.registering {
     versionFile.get().asFile.apply {
       writeText(gitSha)
     }
+
+    println("Generated version info: $gitSha")
   }
 }
 

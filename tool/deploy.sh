@@ -65,10 +65,27 @@ publish_package() {
 
 build_package() {
   echo "Building..."
-  cd "$REPO_ROOT"; ./gradlew :tool:shadowJar --no-configuration-cache > /dev/null; cd - > /dev/null
+  cd "$REPO_ROOT"
+  # Clean build to ensure fresh version.txt generation
+  ./gradlew :tool:clean :tool:shadowJar --no-configuration-cache --no-build-cache > /dev/null
+  cd - > /dev/null
+
+  # Read version from generated file
+  local version_file="$REPO_ROOT/tool/build/generated/buildInfo/version.txt"
+  if [ ! -f "$version_file" ]; then
+    die "Version file not found at $version_file"
+  fi
+
+  local jar_version=$(cat "$version_file" | tr -d '[:space:]')
+  if [ -z "$jar_version" ] || [ "$jar_version" = "unknown" ]; then
+    die "Failed to extract valid version from build"
+  fi
+
   rm -rf "$DIST_DIR"
   mkdir -p "$DIST_DIR/ifed"
   cp tool/build/libs/tool-shadowJar-1.0.0-all.jar "$DIST_DIR/ifed/ifed.jar"
+
+  echo "$jar_version"
   cat > "$DIST_DIR/ifed/ifed" << 'EOF'
 #!/bin/bash
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -86,13 +103,19 @@ EOF
   cd "$DIST_DIR"; tar -czf ifed.tar.gz ifed/; cd - > /dev/null
 }
 
-git_sha=$(get_git_sha)
+# Verify repository state before building
+get_git_sha  # This will check for uncommitted changes
+
 base_url="https://packages.jetbrains.team/files/p/fed/fedor/ifed"
-remote_url="$base_url/$git_sha"
-build_package
-publish_package "$remote_url" "$git_sha" "$base_url"
+
+# Build package and extract version from JAR
+jar_version=$(build_package)
+remote_url="$base_url/$jar_version"
+
+# Use JAR's version for upload
+publish_package "$remote_url" "$jar_version" "$base_url"
 
 echo ""
-echo "Version: $git_sha"
+echo "Version: $jar_version"
 echo "Installation:"
 echo "  curl -fsSL $remote_url/install.sh | sh"
