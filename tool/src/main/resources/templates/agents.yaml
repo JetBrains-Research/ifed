@@ -1,17 +1,15 @@
 - datasets:
     - name: selfTest
       data:
-        - count: 5
-        - count: 3
-        - count: 7
+        - count: 1
+        - count: 2
   version: "252.892.409"
   population: jetbrains/nightly/intellij_idea
 - datasets:
     - name: selfTest
       data:
-        - count: 5
-        - count: 3
-        - count: 7
-#       dataRef:      # path to local serialized dataset
+        - count: 10
+        - count: 20
+#      dataRef:      # path to local serialized dataset
 #  version:           # optional, default: 1.0.0
 #  population:        # optional, default: /

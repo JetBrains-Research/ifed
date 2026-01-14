@@ -14,8 +14,8 @@ import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.driver.api.http.*
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.engine.kotlin.ParsedPlan
 import org.jetbrains.ifed.population.Population
-import org.jetbrains.ifed.population.Version
 import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -62,9 +62,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     description = "Do not delete temporary files after task completion [in simulation mode only]"
   ).default(false)
 
-  private val yaml: ObjectMapper = ObjectMapper(YAMLFactory())
-    .registerKotlinModule()
-
+  private val yaml: ObjectMapper = ObjectMapper(YAMLFactory()).registerKotlinModule()
   private val runId = UUID.randomUUID().toString()
   private val runDir by lazy { Path.of(taskDirPath, "runs", runId) }
 
@@ -76,7 +74,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       makeEnv(taskDir).use {
         it.start()
         val task = makeTask(taskSpec, planTraits, it.storageConfig)
-        runTask(it.driver, task, wait = it.wait, it.storageConfig.external)
+        runTask(it.driver, task, wait = it.wait, it.storageConfig)
       }
     } catch (e: Exception) {
       log.error("Task execution failed", e)
@@ -92,7 +90,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       return ExternalEnvironment(driver!!, wait)
     }
 
-    return SimulationEnvironment(taskDir.resolve("agents.yaml"), !noCleanup)
+    return SimulationEnvironment(taskDir.resolve("agents.yaml"), runDir, !noCleanup, output)
   }
 
   private fun makePlan(taskDir: Path): TaskPlan {
@@ -124,45 +122,55 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
   private suspend fun makeTask(
     taskSpec: TaskSpec,
     plan: TaskPlan,
-    storageConfig: StorageConfig
+    externalStorageSpec: ArtifactStorageSpec,
   ): FederatedTask {
-    val externalStorage = createArtifactStorage(storageConfig.external)
-    val planRef = externalStorage.write(runDir.resolve("plan.jar").toString(), plan.serialize())
+    val externalStorage = createArtifactStorage(externalStorageSpec)
+    val planBytes = plan.serialize()
+    val datasetNames = if (plan.engine == ExecutionEngineType.KOTLIN) {
+      val parsedPlan = ParsedPlan(planBytes)
+      val names = parsedPlan.getDatasetNames()
+      log.debug("Extracted dataset names from federate function: {}", names)
+      names
+    } else {
+      // todo: support for other languages
+      emptyList()
+    }
+
+    val dataAvailabilityPolicies = when {
+      taskSpec.dataAvailability != null -> taskSpec.dataAvailability.map {
+        DataAvailabilityPolicy(it.dataset, it.minCount)
+      }
+
+      datasetNames.isNotEmpty() -> datasetNames.map {
+        DataAvailabilityPolicy(it, 1)
+      }
+
+      else -> emptyList()
+    }
+
+    val initState = taskSpec.init?.let { externalStorage.upload(it, "$runId/init.st") } ?: ArtifactReference("", "")
+    val planRef = externalStorage.write(runDir.resolve("plan.jar").toString(), planBytes)
     log.info("Plan uploaded: ${planRef.path}")
     return FederatedTask(
       population = Population(
         name = taskSpec.population,
         cardinality = taskSpec.cardinality,
-        version = parseVersionRange(taskSpec)
+        version = VersionRange.of(taskSpec.version ?: "*")
       ),
       computation = Computation(
         engine = ComputationEngine(type = plan.engine),
         workDir = "",
         serverPlan = planRef,
         agentPlan = planRef,
-        sourceState = taskSpec.init?.let { externalStorage.upload(it, "$runId/init.st") } ?: ArtifactReference("", ""),
+        sourceState = initState,
         targetState = "",
         policy = ComputationPolicy(
-          dataAvailability = taskSpec.dataAvailability?.let { DataAvailabilityPolicy(it.dataset, it.minCount) },
-          assignSeparation = taskSpec.assignSeparation?.let { AssignSeparationPolicy(it.iterationDelta) }
+          dataAvailability = dataAvailabilityPolicies,
+          assignSeparation = AssignSeparationPolicy(taskSpec.assignSeparation?.iterationDelta ?: 0)
         ),
       ),
-      storage = storageConfig.internal,
-      iterationCount = taskSpec.iterations.toLong()
-    )
-  }
-
-  private fun parseVersionRange(config: TaskSpec) = if (config.version != null) { // todo: make optional
-    if (config.version.contains("..")) {
-      val parts = config.version.split("..")
-      VersionRange.of(parts[0], parts[1])
-    } else {
-      VersionRange.of(config.version)
-    }
-  } else {
-    VersionRange(
-      min = Version.parse("0.0.0"),
-      max = Version.parse("9999.9999.9999")
+      iterationCount = taskSpec.iterations.toLong(),
+      storage = null  // Will be set server-side
     )
   }
 }

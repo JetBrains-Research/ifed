@@ -12,8 +12,6 @@ kotlinxCli = "0.3.6"
 ktor = "3.0.1"
 logback = "1.5.19"
 protobuf = "4.32.1"
-protobufPlugin = "0.9.5"
-protoLib = "2.62.0"
 gcloudBom = "26.69.0"
 grpcBom = "1.65.1"
 grpcKotlin = "1.5.0"
@@ -75,7 +73,6 @@ jacksonAnnotations = { module = "com.fasterxml.jackson.core:jackson-annotations"
 jacksonDataType = { module = "com.fasterxml.jackson.datatype:jackson-datatype-jsr310", version.ref = "jackson" }
 jacksonModule = { module = "com.fasterxml.jackson.module:jackson-module-kotlin", version.ref = "jackson" }
 jacksonYaml = { module = "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml", version.ref = "jackson" }
-commonProtos = { module = "com.google.api.grpc:proto-google-common-protos", version.ref = "protoLib" }
 apacheCompress = { module = "org.apache.commons:commons-compress", version.ref = "apacheCompress" }
 chronicleQueue = { module = "net.openhft:chronicle-queue", version.ref = "chronicleQueue" }
 nettyTcnative = { module = "io.netty:netty-tcnative-boringssl-static", version.ref = "nettyTcnative" }
@@ -102,5 +99,4 @@ jackson = ["jacksonBom", "jacksonAnnotations", "jacksonDataType", "jacksonModule
 
 [plugins]
 kotlinPluginSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
-protobuf = { id = "com.google.protobuf", version.ref = "protobufPlugin" }
 shadowJar = { id = "com.gradleup.shadow", version.ref = "shadowJar" }

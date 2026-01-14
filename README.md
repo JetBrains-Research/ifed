@@ -8,7 +8,19 @@ A platform for federated computations.
 ### Getting the IFED Tool
 
 ```bash
-curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/0.0.3/install.sh | sh
+curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/latest.txt | xargs -I {} curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/{}/install.sh | sh
+```
+
+### Upgrading the IFED Tool
+
+To upgrade to the latest version:
+```bash
+ifed upgrade
+```
+
+To force a reinstall (even if already on the latest version):
+```bash
+ifed upgrade --force
 ```
 
 ### Using the IFED Tool
@@ -19,7 +31,7 @@ After installation, the `ifed` command will be available. The tool allows you to
 
 **Create a new task:**
 ```bash
-ifed new kotlin my_task
+ifed new my_task                     # creates a task with default type (kotlin)
 ```
 
 **Execute a task:**
@@ -66,19 +78,23 @@ ifed run my_task
 
 3. Run all services in Docker:
    - Cleanup Docker containers: `Cleanup [docker]`
-   - Execute all the services in infra: `All [docker]`
+   - Execute all the services in docker: `All [docker]`
 
 4. Create a task:
    ```bash
-   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar new kotlin .tmp/my_first_task
+   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar new .tmp/mytask
    ```
 
 5. Run the task:
    ```bash
-   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar run .tmp/my_first_task --driver http://localhost:50004
+   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar run .tmp/mytask --driver http://localhost:50004 --out .tmp/mytask/result.state
+   ```
+6. View the task result:
+   ```bash
+   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar view .tmp/mytask .tmp/mytask/result.state
    ```
 
-6. Access the Temporal UI:
+7. Access the Temporal UI:
    - Open [Temporal UI](https://localhost:50007) (HTTPS)
    - Your browser will show a security warning due to self-signed certificates
    - Accept the certificate to proceed
@@ -90,10 +106,22 @@ ifed run my_task
 ./gradlew build -x test
 ```
 ### Deploy
-1. Build tool package: `tool/package.sh`
-2. Copy the following files to [repository](https://jetbrains.team/p/fed/packages/files/fedor/ifed):
-- `tool/build/libs/tool-shadowJar-1.0.0-all.jar`
-- `tool/install.sh`
+
+**Prerequisites:**
+- Repository must have no uncommitted changes (deployment will fail otherwise)
+
+**Deployment process:**
+```bash
+./tool/deploy.sh
+```
+
+This will:
+1. Check for uncommitted changes and fail if any exist
+2. Build the tool package with the current git SHA as version
+3. Upload to `https://packages.jetbrains.team/files/p/fed/fedor/ifed/{git-sha}/`
+4. Update `latest.txt` to point to the new version
+
+The deployment uses git SHA (8 characters) as the version identifier, ensuring each build is uniquely identifiable.
 
 ### Conventions
 
@@ -246,4 +274,3 @@ For command-line:
 - Change Sequence to Flow in the aggregation/federate function
 - Redesign ArtifactReadAccess/ArtifactWriteAccess: maybe through HttpStorage
 - Implement Dataset API
-- Return from driver server only external endpoint and init task with internal one before storing

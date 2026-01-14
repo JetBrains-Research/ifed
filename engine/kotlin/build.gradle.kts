@@ -4,10 +4,6 @@ plugins {
   application
 }
 
-application {
-  mainClass.set("org.jetbrains.ifed.engine.kotlin.MainKt")
-}
-
 dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(libs.logbackClassic)

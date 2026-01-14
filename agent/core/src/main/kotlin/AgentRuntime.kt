@@ -125,32 +125,29 @@ class AgentRuntime(
   }
 
   private suspend fun filterByPolicy(task: AgentTask): Boolean {
-    if (task.policy.dataAvailability != null) {
-      val policy = task.policy.dataAvailability!!
+    for (policy in task.policy.dataAvailability) {
       val actualCount = datasets.openToRead(policy.dataset).use { it.count() }
       if (actualCount < policy.minCount) {
         log.debug(
           "Skipping task ${task.taskId} due to dataAvailability policy: " +
-            "minCount=${policy.minCount}, actualCount=$actualCount"
+            "dataset=${policy.dataset}, minCount=${policy.minCount}, actualCount=$actualCount"
         )
 
         return false
       }
     }
 
-    if (task.policy.assignSeparation != null) {
-      val policy = task.policy.assignSeparation!!
-      val lastIterationNumber = history.findIteration(task.taskId)
-      if (lastIterationNumber != null && lastIterationNumber + policy.iterationDelta >= task.iterationNumber) {
-        log.debug(
-          "Skipping task ${task.taskId} due to assignSeparation policy: " +
-            "iterationDelta=${policy.iterationDelta}, " +
-            "lastIterationNumber=${lastIterationNumber}, " +
-            "currentIterationNumber=${task.iterationNumber}"
-        )
+    val policy = task.policy.assignSeparation
+    val lastIterationNumber = history.findIteration(task.taskId)
+    if (lastIterationNumber != null && lastIterationNumber + policy.iterationDelta >= task.iterationNumber) {
+      log.debug(
+        "Skipping task ${task.taskId} due to assignSeparation policy: " +
+          "iterationDelta=${policy.iterationDelta}, " +
+          "lastIterationNumber=${lastIterationNumber}, " +
+          "currentIterationNumber=${task.iterationNumber}"
+      )
 
-        return false
-      }
+      return false
     }
 
     return true

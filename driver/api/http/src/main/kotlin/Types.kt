@@ -19,8 +19,8 @@ data class AssignSeparationPolicy(
 
 @NoArg
 data class ComputationPolicy(
-  val dataAvailability: DataAvailabilityPolicy?,
-  val assignSeparation: AssignSeparationPolicy?,
+  val dataAvailability: List<DataAvailabilityPolicy>,
+  val assignSeparation: AssignSeparationPolicy,
 )
 
 @NoArg
@@ -38,8 +38,8 @@ data class Computation(
 data class FederatedTask(
   val population: Population,
   val computation: Computation,
-  val storage: ArtifactStorageSpec,
   val iterationCount: Long,
+  val storage: ArtifactStorageSpec? = null,
 )
 
 @NoArg
@@ -69,10 +69,4 @@ data class FederatedIteration(
 @NoArg
 data class FederatedIterationResult(
   val targetState: ArtifactReference,
-)
-
-@NoArg
-data class StorageConfig(
-  val internal: ArtifactStorageSpec,
-  val external: ArtifactStorageSpec,
 )

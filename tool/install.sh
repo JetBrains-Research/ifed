@@ -76,6 +76,15 @@ mkdir -p "$INSTALL_DIR"
 tar -xzf "$TARBALL" -C "$INSTALL_DIR" --strip-components=1
 rm -f "$TARBALL"
 chmod +x "$INSTALL_DIR/ifed"
+
+# Download version.txt file (extract base URL from DOWNLOAD_URL)
+VERSION_URL="${DOWNLOAD_URL%/ifed.tar.gz}/version.txt"
+if command -v curl > /dev/null 2>&1; then
+    curl -fsSL -o "$INSTALL_DIR/version.txt" "$VERSION_URL" 2>/dev/null || echo "dev" > "$INSTALL_DIR/version.txt"
+elif command -v wget > /dev/null 2>&1; then
+    wget -q -O "$INSTALL_DIR/version.txt" "$VERSION_URL" 2>/dev/null || echo "dev" > "$INSTALL_DIR/version.txt"
+fi
+
 echo "${GREEN}✓ Installation complete!${NC}"
 
 SHELL_RC=""

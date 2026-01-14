@@ -9,16 +9,20 @@ import org.jetbrains.ifed.engine.api.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.InitEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
 import org.jetbrains.ifed.engine.api.ServerEngine
-import kotlin.reflect.KFunction
+import org.slf4j.LoggerFactory
 import kotlin.reflect.KType
-import kotlin.reflect.full.callSuspend
 
 class KotlinServerEngine : ServerEngine {
+  companion object {
+    private val log = LoggerFactory.getLogger(KotlinServerEngine::class.java)
+  }
+
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun init(ctx: InitEngineContext) {
     val plan = ParsedPlan(ctx.plan)
+    val serverState = plan.init()
+      ?: throw IllegalStateException("init() must return non-null")
     val initFn = plan.getFunction("init")
-    val serverState = call<Any>(initFn)
     val serverStateBytes = encode(serverState, initFn.returnType)
     ctx.serverStatePath.toFile().writeBytes(serverStateBytes)
   }
@@ -29,7 +33,7 @@ class KotlinServerEngine : ServerEngine {
     val prepareFn = plan.getFunction("prepare")
     val serverStateType = prepareFn.parameters[0].type
     val serverState = decode(ctx.serverStatePath.toFile().readBytes(), serverStateType)
-    val (agentState, interState) = call<Pair<Any, Any>>(prepareFn, serverState)
+    val (agentState, interState) = plan.prepare(serverState)
     val agentStateBytes = encode(agentState, prepareFn.returnType.arguments[0].type!!)
     val interStateBytes = encode(interState, prepareFn.returnType.arguments[1].type!!)
     ctx.agentStatePath.toFile().writeBytes(agentStateBytes)
@@ -47,7 +51,8 @@ class KotlinServerEngine : ServerEngine {
       decode(bytes.toByteArray(), agentStateType)
     }
 
-    val aggregatedState = call<Any>(aggregateFn, agentStateSeq)
+    val aggregatedState = plan.aggregate(agentStateSeq)
+      ?: throw IllegalStateException("aggregate() must return non-null")
     return ByteString(encode(aggregatedState, aggregateFn.returnType))
   }
 
@@ -57,7 +62,8 @@ class KotlinServerEngine : ServerEngine {
     val finalizeFn = plan.getFunction("finalize")
     val aggrState = decode(ctx.aggrStatePath.toFile().readBytes(), finalizeFn.parameters[0].type)
     val interState = decode(ctx.interStatePath.toFile().readBytes(), finalizeFn.parameters[1].type)
-    val serverState = call<Any>(finalizeFn, aggrState, interState)
+    val serverState = plan.finalize(aggrState, interState)
+      ?: throw IllegalStateException("finalize() must return non-null")
     val serverStateBytes = encode(serverState, finalizeFn.returnType)
     ctx.serverStatePath.toFile().writeBytes(serverStateBytes)
   }
@@ -65,13 +71,6 @@ class KotlinServerEngine : ServerEngine {
   override suspend fun createAgentPlan(planBytes: ByteString, iterationNumber: Long?): ByteString {
     // For now, just return the plan as-is
     return planBytes
-  }
-
-  private suspend inline fun <reified T> call(fn: KFunction<*>, vararg args: Any?): T {
-    @Suppress("UNCHECKED_CAST")
-    val result = if (fn.isSuspend) fn.callSuspend(*args) else fn.call(*args)
-      ?: throw IllegalStateException("${fn.name}() must return non-null")
-    return result as? T ?: throw IllegalStateException("${fn.name}() must return ${T::class}")
   }
 
   @OptIn(ExperimentalSerializationApi::class)

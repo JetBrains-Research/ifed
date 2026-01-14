@@ -23,7 +23,7 @@ interface FederatedIterationWorkflow {
   fun propose(proposal: AgentProposal)
 
   @QueryMethod
-  fun agentTask(agentId: String): AgentTask
+  fun agentTask(): AgentTask
 
   @QueryMethod
   fun getApproval(agentId: String): AgentProposalUpload

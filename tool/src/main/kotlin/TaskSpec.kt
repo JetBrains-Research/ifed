@@ -8,7 +8,7 @@ data class TaskSpec(
   val version: String? = null,
   val iterations: Int = 2,
   val init: Path? = null,
-  val dataAvailability: DataAvailability? = null,
+  val dataAvailability: List<DataAvailability>? = null,
   val assignSeparation: AssignSeparation? = null,
   val gcs: String? = null,
 ) {

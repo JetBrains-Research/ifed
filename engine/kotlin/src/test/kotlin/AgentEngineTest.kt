@@ -313,6 +313,6 @@ class AgentEngineTest {
 
     engine.federate(context)
     val result = AgentState.load(context.output)
-    assertEquals(5.0, result.bias) // 3 trainings + 2 validation
+    assertEquals(5.0, result.bias) // 3 trainings + 2 validations
   }
 }

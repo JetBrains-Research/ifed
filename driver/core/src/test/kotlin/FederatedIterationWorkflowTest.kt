@@ -13,6 +13,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AgentProposal
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
+import org.jetbrains.ifed.driver.api.http.AssignSeparationPolicy
 import org.jetbrains.ifed.driver.api.http.Computation
 import org.jetbrains.ifed.driver.api.http.ComputationPolicy
 import org.jetbrains.ifed.driver.api.http.FederatedIteration
@@ -150,7 +151,7 @@ class FederatedIterationWorkflowTest {
     val iteration = makeIteration(cardinality = 1, workDir = "work")
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     testEnv.sleep(Duration.ofSeconds(1))
-    val agentTask = workflow.agentTask("agent-1")
+    val agentTask = workflow.agentTask()
     assertEquals("work/agent.state", agentTask.sourceState.path)
     assertEquals("work/agent_plan.pb", agentTask.plan.path)
     assertEquals(ExecutionEngineType.TFF, agentTask.engine.type)
@@ -169,7 +170,7 @@ class FederatedIterationWorkflowTest {
     taskId = taskId,
     iterationNumber = iterationNumber,
     population = Population(
-      name = population, cardinality = cardinality, version = VersionRange(Version(0, 0, 0), Version(0, 0, 0))
+      name = population, cardinality = cardinality, version = VersionRange.of("0.0.0")
     ),
     storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of("")),
     computation = Computation(
@@ -179,7 +180,7 @@ class FederatedIterationWorkflowTest {
       agentPlan = ArtifactReference("", ""),
       sourceState = ArtifactReference("", ""),
       targetState = targetState,
-      policy = ComputationPolicy(null, null),
+      policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0)),
     )
   )
 }

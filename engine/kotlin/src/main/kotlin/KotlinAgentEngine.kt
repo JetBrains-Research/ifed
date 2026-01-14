@@ -41,7 +41,7 @@ class KotlinAgentEngine : AgentEngine {
       }
     }
 
-    val result = federateFn.call(state, *datasetArgs.toTypedArray())
+    val result = planLoader.federate(state, *datasetArgs.toTypedArray())
       ?: throw IllegalStateException("federate() returned null")
     ctx.output.toFile().writeBytes(ProtoBuf.encodeToByteArray(stateSerializer, result))
   }

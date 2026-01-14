@@ -29,6 +29,7 @@ dependencies {
   implementation(project(":common:serialize"))
   implementation(project(":common:std"))
   implementation(project(":artifactStorage:factory"))
+  implementation(project(":engine:kotlin"))
   implementation(kotlin("compiler-embeddable"))
   implementation(libs.temporal)
   implementation(libs.temporalTesting)
@@ -40,17 +41,27 @@ application {
   mainClass.set(main)
 }
 
-// Generate build info
 val generateBuildInfo by tasks.registering {
   val outputDir = layout.buildDirectory.dir("generated/buildInfo")
   val buildTimeFile = outputDir.map { it.file("buildTime.txt") }
+  val versionFile = outputDir.map { it.file("version.txt") }
 
   outputs.file(buildTimeFile)
+  outputs.file(versionFile)
+
+  // Force task to always run (never up-to-date)
+  outputs.upToDateWhen { false }
 
   doLast {
     buildTimeFile.get().asFile.apply {
       parentFile.mkdirs()
       writeText(System.currentTimeMillis().toString())
+    }
+
+    // Use placeholder - actual hash will be computed after JAR is built
+    versionFile.get().asFile.apply {
+      parentFile.mkdirs()
+      writeText("PENDING")
     }
   }
 }
@@ -64,16 +75,12 @@ tasks.shadowJar {
   archiveClassifier.set("all")
   isZip64 = true
 
-  // Exclude signature files that cause security issues
+
   exclude("META-INF/*.SF")
   exclude("META-INF/*.DSA")
   exclude("META-INF/*.RSA")
-
-  // Exclude logback configs from dependencies
   exclude("logback.xml")
   exclude("logback-test.xml")
-
-  // Use ServiceFileTransformer properly - it handles merging automatically
   mergeServiceFiles()
 
   manifest {

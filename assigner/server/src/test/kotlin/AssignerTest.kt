@@ -31,6 +31,7 @@ import org.jetbrains.ifed.common.serialize.ProtobufConverter
 import org.jetbrains.ifed.common.serialize.durationModule
 import org.jetbrains.ifed.common.serialize.fromProto
 import org.jetbrains.ifed.common.serialize.toProto
+import org.jetbrains.ifed.driver.api.http.AssignSeparationPolicy
 import org.jetbrains.ifed.driver.api.http.Computation
 import org.jetbrains.ifed.driver.api.http.ComputationPolicy
 import org.jetbrains.ifed.driver.api.http.FederatedIteration
@@ -243,7 +244,7 @@ class AssignerTest {
             agentPlan = ArtifactReference("", ""),
             sourceState = sourceCp,
             targetState = "target/cp",
-            policy = ComputationPolicy(null, null),
+            policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0)),
           ),
           storage = ArtifactStorageSpec.Gcs(
             projectId = gcs.projectId,

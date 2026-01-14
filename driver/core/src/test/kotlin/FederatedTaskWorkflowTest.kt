@@ -8,10 +8,7 @@ import io.temporal.testing.TestWorkflowExtension
 import io.temporal.worker.Worker
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
-import org.jetbrains.ifed.driver.api.http.Computation
-import org.jetbrains.ifed.driver.api.http.ComputationPolicy
-import org.jetbrains.ifed.driver.api.http.FederatedIteration
-import org.jetbrains.ifed.driver.api.http.FederatedTask
+import org.jetbrains.ifed.driver.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.population.Population
@@ -20,6 +17,7 @@ import org.jetbrains.ifed.population.VersionRange
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
+import java.nio.file.Path
 
 class FederatedTaskWorkflowTest {
   @RegisterExtension
@@ -139,7 +137,7 @@ class FederatedTaskWorkflowTest {
     serverPlan: String = "",
   ) = FederatedTask(
     population = Population(
-      name = population, cardinality = 0, version = VersionRange(Version(0, 0, 0), Version(0, 0, 0))
+      name = population, cardinality = 0, version = VersionRange.of("0.0.0")
     ),
     computation = Computation(
       engine = ComputationEngine(),
@@ -148,9 +146,9 @@ class FederatedTaskWorkflowTest {
       agentPlan = ArtifactReference("", ""),
       sourceState = ArtifactReference(sourceState, ""),
       targetState = targetState,
-      policy = ComputationPolicy(null, null),
+      policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0)),
     ),
     iterationCount = iterationCount,
-    storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of(""))
+    storage = ArtifactStorageSpec.Fs(rootDir = Path.of(""))
   )
 }
