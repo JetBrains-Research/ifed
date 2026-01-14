@@ -70,22 +70,18 @@ class Upgrade : Subcommand("upgrade", "Download and install the latest version o
       val bytes = response.readRawBytes()
       tempFile.writeBytes(bytes)
       println(" done! (${bytes.size / 1024} KB)")
-
-      // Create temporary directory for extraction
       val tempDir = withContext(Dispatchers.IO) {
         Files.createTempDirectory("ifed-upgrade-").toFile()
       }
 
       print("Extracting...")
-      val extractProcess = ProcessBuilder("tar", "-xzf", tempFile.absolutePath, "-C", tempDir.absolutePath)
-        .start()
+      val extractProcess = ProcessBuilder("tar", "-xzf", tempFile.absolutePath, "-C", tempDir.absolutePath).start()
       val exitCode = extractProcess.waitFor()
       if (exitCode != 0) {
         throw RuntimeException("Failed to extract archive (exit code: $exitCode)")
       }
-      println(" done!")
 
-      // Backup current installation
+      println(" done!")
       val backupDir = File(installDir.parentFile, "ifed-backup-${System.currentTimeMillis()}")
       print("Creating backup...")
       installDir.copyRecursively(backupDir)
@@ -93,32 +89,29 @@ class Upgrade : Subcommand("upgrade", "Download and install the latest version o
 
       try {
         print("Installing new version...")
-
-        // Remove old installation
         installDir.deleteRecursively()
         installDir.mkdirs()
-
-        // Move new files
         val extractedDir = File(tempDir, "ifed")
         if (!extractedDir.exists()) {
           throw RuntimeException("Extracted directory not found")
         }
 
-        extractedDir.copyRecursively(installDir, overwrite = true)
+        extractedDir.listFiles()?.forEach { file ->
+          val targetFile = File(installDir, file.name)
+          if (file.isDirectory) {
+            file.copyRecursively(targetFile, overwrite = true)
+          } else {
+            file.copyTo(targetFile, overwrite = true)
+          }
+        }
 
-        // Make ifed executable
         File(installDir, "ifed").setExecutable(true)
-
         println(" done!")
-
-        // Clean up backup
         backupDir.deleteRecursively()
-
-        println("\nUpgrade successful!")
+        println("Upgrade successful!")
         println("New version: $latestVersion")
 
       } catch (e: Exception) {
-        // Restore from backup on failure
         println(" failed!")
         print("Restoring from backup...")
         installDir.deleteRecursively()
@@ -126,7 +119,6 @@ class Upgrade : Subcommand("upgrade", "Download and install the latest version o
         println(" done!")
         throw e
       } finally {
-        // Clean up temp files
         tempDir.deleteRecursively()
       }
 

@@ -26,7 +26,7 @@ object VersionChecker {
       VersionChecker::class.java.getResourceAsStream("/version.txt")?.use {
         it.bufferedReader().readText().trim()
       } ?: "unknown"
-    } catch (e: Exception) {
+    } catch (_: Exception) {
       "unknown"
     }
   }
@@ -38,7 +38,7 @@ object VersionChecker {
 
     val lastCheck = try {
       Instant.ofEpochMilli(updateCheckFile.readText().toLong())
-    } catch (e: Exception) {
+    } catch (_: Exception) {
       return true
     }
 
@@ -47,23 +47,16 @@ object VersionChecker {
 
   fun checkForUpdate(): UpdateStatus = runBlocking {
     try {
-      // Ensure directory exists
       updateCheckFile.parentFile?.mkdirs()
-
-      // Fetch latest version
       val latestVersion = httpClient.get(LATEST_URL).bodyAsText().trim()
       val currentVersion = getCurrentVersion()
-
-      // Update check timestamp
       updateCheckFile.writeText(Instant.now().toEpochMilli().toString())
-
       when {
         currentVersion == "unknown" -> UpdateStatus.Unknown
         latestVersion == currentVersion -> UpdateStatus.UpToDate
         else -> UpdateStatus.UpdateAvailable(latestVersion)
       }
-    } catch (e: Exception) {
-      // Silently fail - don't disrupt user workflow
+    } catch (_: Exception) {
       UpdateStatus.CheckFailed
     }
   }
@@ -72,7 +65,7 @@ object VersionChecker {
     return if (shouldCheckForUpdate()) {
       try {
         checkForUpdate()
-      } catch (e: Exception) {
+      } catch (_: Exception) {
         null
       }
     } else {

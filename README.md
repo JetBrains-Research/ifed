@@ -8,7 +8,20 @@ A platform for federated computations.
 ### Getting the IFED Tool
 
 ```bash
-curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/0.0.3/install.sh | sh
+# Install the latest version
+curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/latest.txt | xargs -I {} curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/{}/install.sh | sh
+```
+
+### Upgrading the IFED Tool
+
+To upgrade to the latest version:
+```bash
+ifed upgrade
+```
+
+To force a reinstall (even if already on the latest version):
+```bash
+ifed upgrade --force
 ```
 
 ### Using the IFED Tool
@@ -94,10 +107,22 @@ ifed run my_task
 ./gradlew build -x test
 ```
 ### Deploy
-1. Build tool package: `tool/package.sh`
-2. Copy the following files to [repository](https://jetbrains.team/p/fed/packages/files/fedor/ifed):
-- `tool/build/libs/tool-shadowJar-1.0.0-all.jar`
-- `tool/install.sh`
+
+**Prerequisites:**
+- Repository must have no uncommitted changes (deployment will fail otherwise)
+
+**Deployment process:**
+```bash
+./tool/deploy.sh
+```
+
+This will:
+1. Check for uncommitted changes and fail if any exist
+2. Build the tool package with the current git SHA as version
+3. Upload to `https://packages.jetbrains.team/files/p/fed/fedor/ifed/{git-sha}/`
+4. Update `latest.txt` to point to the new version
+
+The deployment uses git SHA (8 characters) as the version identifier, ensuring each build is uniquely identifiable.
 
 ### Conventions
 
