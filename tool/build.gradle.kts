@@ -45,13 +45,30 @@ application {
 val generateBuildInfo by tasks.registering {
   val outputDir = layout.buildDirectory.dir("generated/buildInfo")
   val buildTimeFile = outputDir.map { it.file("buildTime.txt") }
+  val versionFile = outputDir.map { it.file("version.txt") }
 
   outputs.file(buildTimeFile)
+  outputs.file(versionFile)
 
   doLast {
     buildTimeFile.get().asFile.apply {
       parentFile.mkdirs()
       writeText(System.currentTimeMillis().toString())
+    }
+
+    // Get git SHA
+    val gitSha = try {
+      val process = ProcessBuilder("git", "rev-parse", "--short=8", "HEAD")
+        .directory(project.rootDir)
+        .start()
+      process.inputStream.bufferedReader().readText().trim()
+    } catch (e: Exception) {
+      println("Warning: Failed to get git SHA: ${e.message}")
+      "unknown"
+    }
+
+    versionFile.get().asFile.apply {
+      writeText(gitSha)
     }
   }
 }

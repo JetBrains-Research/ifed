@@ -13,18 +13,24 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(realpath "$SCRIPT_DIR/..")
 DIST_DIR="tool/build/dist"
 
-parse_version() {
-  local version_file="$REPO_ROOT/VERSION"
-  if [[ ! -f "$version_file" ]]; then
-    die "VERSION file not found"
+get_git_sha() {
+  cd "$REPO_ROOT"
+
+  # Check for uncommitted changes
+  if ! git diff --quiet || ! git diff --staged --quiet; then
+    die "Repository has uncommitted changes. Please commit or stash them first."
   fi
 
-  VERSION=$(cat "$version_file")
-  if [ -z "$VERSION" ]; then
-    die "VERSION file is empty"
+  # Check for untracked files
+  if [[ -n $(git ls-files --others --exclude-standard) ]]; then
+    echo "Warning: Repository has untracked files" >&2
   fi
 
-  echo "$VERSION"
+  local sha=$(git rev-parse --short=8 HEAD)
+  if [ -z "$sha" ]; then
+    die "Failed to get git SHA"
+  fi
+  echo "$sha"
 }
 
 publish_artifact() {
@@ -40,15 +46,21 @@ publish_artifact() {
 publish_package() {
   echo "Uploading..."
   local remote_url=$1
-  local version=$2
+  local git_sha=$2
+  local base_url=$3
 
   # Generate install.sh with the correct version
   local install_script="$DIST_DIR/install.sh"
   sed "s|DEFAULT_DOWNLOAD_URL=\".*\"|DEFAULT_DOWNLOAD_URL=\"$remote_url/ifed.tar.gz\"|" \
     "$REPO_ROOT/tool/install.sh" > "$install_script"
 
+  # Upload package and install script to versioned directory
   publish_artifact "$remote_url/" "$DIST_DIR/ifed.tar.gz"
   publish_artifact "$remote_url/" "$install_script"
+
+  # Create and upload latest.txt with git SHA
+  echo "$git_sha" > "$DIST_DIR/latest.txt"
+  publish_artifact "$base_url/" "$DIST_DIR/latest.txt"
 }
 
 build_package() {
@@ -74,11 +86,13 @@ EOF
   cd "$DIST_DIR"; tar -czf ifed.tar.gz ifed/; cd - > /dev/null
 }
 
-version=$(parse_version)
-remote_url="https://packages.jetbrains.team/files/p/fed/fedor/ifed/$version"
+git_sha=$(get_git_sha)
+base_url="https://packages.jetbrains.team/files/p/fed/fedor/ifed"
+remote_url="$base_url/$git_sha"
 build_package
-publish_package "$remote_url" "$version"
+publish_package "$remote_url" "$git_sha" "$base_url"
 
 echo ""
+echo "Version: $git_sha"
 echo "Installation:"
 echo "  curl -fsSL $remote_url/install.sh | sh"
