@@ -1,30 +1,35 @@
 package org.jetbrains.ifed.tool
 
 import kotlinx.cli.ArgParser
+import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+private fun printVersion() {
+  val version = getVersion()
+  val buildTime = getBuildTime()
+  println("Version: ${version ?: "unknown"}")
+  println("Built: $buildTime")
+}
+
 @OptIn(ExperimentalCli::class)
 fun main(args: Array<String>) {
-  // Check for updates silently (once per hour)
-  if (!args.contains("upgrade") && !args.contains("--help") && !args.contains("-h") && args.isNotEmpty()) {
-    checkForUpdateSilently()
-  }
-
-  if (args.isEmpty() || args.contains("--help") || args.contains("-h")) {
-    val buildTime = getBuildTime()
-    val version = getVersion()
-    println("ifed - Federated Compute Tool")
-    println("Version: ${version ?: "unknown"}")
-    println("Built: $buildTime")
-    println()
-  }
-
+  checkForUpdateSilently()
   val parser = ArgParser("ifed")
+  val showVersion by parser.option(
+    ArgType.Boolean,
+    shortName = "v",
+    fullName = "version",
+    description = "Show version information"
+  )
+
   parser.subcommands(New(), Status(), Wait(), Test(), Run(), View(), Upgrade())
   parser.parse(args.ifEmpty { arrayOf("--help") })
+  if (showVersion == true) {
+    printVersion()
+  }
 }
 
 private fun getBuildTime(): String? {
