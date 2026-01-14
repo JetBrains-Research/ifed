@@ -22,13 +22,19 @@ object VersionChecker {
   }
 
   fun getCurrentVersion(): String {
-    return try {
-      VersionChecker::class.java.getResourceAsStream("/version.txt")?.use {
-        it.bufferedReader().readText().trim()
-      } ?: "unknown"
-    } catch (_: Exception) {
-      "unknown"
+
+    val installDir = File(System.getProperty("user.home"), ".local/ifed")
+    val versionFile = File(installDir, "version.txt")
+
+    if (versionFile.exists()) {
+      return try {
+        versionFile.readText().trim()
+      } catch (_: Exception) {
+        "unknown"
+      }
     }
+
+    return "dev"
   }
 
   fun shouldCheckForUpdate(): Boolean {

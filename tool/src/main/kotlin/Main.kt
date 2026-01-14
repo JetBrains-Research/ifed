@@ -8,9 +8,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private fun printVersion() {
-  val version = getVersion()
+  val version = VersionChecker.getCurrentVersion()
   val buildTime = getBuildTime()
-  println("Version: ${version ?: "unknown"}")
+  println("Version: $version")
   println("Built: $buildTime")
 }
 
@@ -41,16 +41,6 @@ private fun getBuildTime(): String? {
       val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z")
         .withZone(ZoneId.of("UTC"))
       formatter.format(instant)
-    }
-  } catch (_: Exception) {
-    null
-  }
-}
-
-private fun getVersion(): String? {
-  return try {
-    object {}.javaClass.getResourceAsStream("/version.txt")?.use {
-      it.bufferedReader().readText().trim()
     }
   } catch (_: Exception) {
     null

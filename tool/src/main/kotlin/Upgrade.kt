@@ -98,7 +98,9 @@ class Upgrade : Subcommand("upgrade", "Download and install the latest version o
 
         extractedDir.copyRecursively(installDir)
         File(installDir, "ifed").setExecutable(true)
+        File(installDir, "version.txt").writeText(latestVersion)
         println(" done!")
+
         backupDir.deleteRecursively()
         println("Upgrade successful!")
         println("New version: $latestVersion")

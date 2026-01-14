@@ -58,21 +58,11 @@ val generateBuildInfo by tasks.registering {
       writeText(System.currentTimeMillis().toString())
     }
 
-    val gitSha = try {
-      val process = ProcessBuilder("git", "rev-parse", "--short=8", "HEAD")
-        .directory(project.rootDir)
-        .start()
-      process.inputStream.bufferedReader().readText().trim()
-    } catch (e: Exception) {
-      println("Warning: Failed to get git SHA: ${e.message}")
-      "unknown"
-    }
-
+    // Use placeholder - actual hash will be computed after JAR is built
     versionFile.get().asFile.apply {
-      writeText(gitSha)
+      parentFile.mkdirs()
+      writeText("PENDING")
     }
-
-    println("Generated version info: $gitSha")
   }
 }
 
@@ -85,16 +75,12 @@ tasks.shadowJar {
   archiveClassifier.set("all")
   isZip64 = true
 
-  // Exclude signature files that cause security issues
+
   exclude("META-INF/*.SF")
   exclude("META-INF/*.DSA")
   exclude("META-INF/*.RSA")
-
-  // Exclude logback configs from dependencies
   exclude("logback.xml")
   exclude("logback-test.xml")
-
-  // Use ServiceFileTransformer properly - it handles merging automatically
   mergeServiceFiles()
 
   manifest {

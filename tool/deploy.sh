@@ -13,19 +13,7 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(realpath "$SCRIPT_DIR/..")
 DIST_DIR="tool/build/dist"
 
-check_repo_clean() {
-  cd "$REPO_ROOT"
 
-  # Check for uncommitted changes
-  if ! git diff --quiet || ! git diff --staged --quiet; then
-    die "Repository has uncommitted changes. Please commit or stash them first."
-  fi
-
-  # Check for untracked files
-  if [[ -n $(git ls-files --others --exclude-standard) ]]; then
-    echo "Warning: Repository has untracked files" >&2
-  fi
-}
 
 publish_artifact() {
   local remote_url=$1
@@ -40,28 +28,30 @@ publish_artifact() {
 publish_package() {
   echo "Uploading..."
   local remote_url=$1
-  local git_sha=$2
+  local version=$2
   local base_url=$3
   local install_script="$DIST_DIR/install.sh"
   sed "s|DEFAULT_DOWNLOAD_URL=\".*\"|DEFAULT_DOWNLOAD_URL=\"$remote_url/ifed.tar.gz\"|" \
     "$REPO_ROOT/tool/install.sh" > "$install_script"
 
+  echo "$version" > "$DIST_DIR/version.txt"
   publish_artifact "$remote_url/" "$DIST_DIR/ifed.tar.gz"
   publish_artifact "$remote_url/" "$install_script"
-  echo "$git_sha" > "$DIST_DIR/latest.txt"
+  publish_artifact "$remote_url/" "$DIST_DIR/version.txt"
+  echo "$version" > "$DIST_DIR/latest.txt"
   publish_artifact "$base_url/" "$DIST_DIR/latest.txt"
 }
 
-get_build_version() {
-  local version_file="$REPO_ROOT/tool/build/generated/buildInfo/version.txt"
-  if [ ! -f "$version_file" ]; then
-    die "Version file not found at $version_file"
+compute_jar_version() {
+  local jar_file="$REPO_ROOT/tool/build/libs/tool-shadowJar-1.0.0-all.jar"
+  if [ ! -f "$jar_file" ]; then
+    die "JAR file not found at $jar_file"
   fi
 
   local version
-  version=$(tr -d '[:space:]' < "$version_file")
-  if [ -z "$version" ] || [ "$version" = "unknown" ]; then
-    die "Failed to extract valid version from build"
+  version=$(shasum -a 256 "$jar_file" | cut -c1-8)
+  if [ -z "$version" ]; then
+    die "Failed to compute hash of JAR file"
   fi
   echo "$version"
 }
@@ -69,7 +59,7 @@ get_build_version() {
 build_package() {
   echo "Building..."
   cd "$REPO_ROOT"
-  ./gradlew :tool:clean :tool:shadowJar --no-configuration-cache --no-build-cache > /dev/null
+  ./gradlew :tool:shadowJar --no-configuration-cache > /dev/null
   cd - > /dev/null
 
   rm -rf "$DIST_DIR"
@@ -93,10 +83,9 @@ EOF
   cd "$DIST_DIR"; tar -czf ifed.tar.gz ifed/; cd - > /dev/null
 }
 
-check_repo_clean
 base_url="https://packages.jetbrains.team/files/p/fed/fedor/ifed"
 build_package
-jar_version=$(get_build_version)
+jar_version=$(compute_jar_version)
 remote_url="$base_url/$jar_version"
 publish_package "$remote_url" "$jar_version" "$base_url"
 
