@@ -52,21 +52,25 @@ publish_package() {
   publish_artifact "$base_url/" "$DIST_DIR/latest.txt"
 }
 
-build_package() {
-  echo "Building..."
-  cd "$REPO_ROOT"
-  ./gradlew :tool:clean :tool:shadowJar --no-configuration-cache --no-build-cache > /dev/null
-  cd - > /dev/null
+get_build_version() {
   local version_file="$REPO_ROOT/tool/build/generated/buildInfo/version.txt"
   if [ ! -f "$version_file" ]; then
     die "Version file not found at $version_file"
   fi
 
-  local jar_version
-  jar_version=$(tr -d '[:space:]' < "$version_file")
-  if [ -z "$jar_version" ] || [ "$jar_version" = "unknown" ]; then
+  local version
+  version=$(tr -d '[:space:]' < "$version_file")
+  if [ -z "$version" ] || [ "$version" = "unknown" ]; then
     die "Failed to extract valid version from build"
   fi
+  echo "$version"
+}
+
+build_package() {
+  echo "Building..."
+  cd "$REPO_ROOT"
+  ./gradlew :tool:clean :tool:shadowJar --no-configuration-cache --no-build-cache > /dev/null
+  cd - > /dev/null
 
   rm -rf "$DIST_DIR"
   mkdir -p "$DIST_DIR/ifed"
@@ -87,12 +91,12 @@ EOF
   chmod +x "$DIST_DIR/ifed/ifed"
   echo "Packing..."
   cd "$DIST_DIR"; tar -czf ifed.tar.gz ifed/; cd - > /dev/null
-  echo "$jar_version"
 }
 
 check_repo_clean
 base_url="https://packages.jetbrains.team/files/p/fed/fedor/ifed"
-jar_version=$(build_package)
+build_package
+jar_version=$(get_build_version)
 remote_url="$base_url/$jar_version"
 publish_package "$remote_url" "$jar_version" "$base_url"
 
