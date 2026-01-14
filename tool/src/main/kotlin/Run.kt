@@ -62,9 +62,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     description = "Do not delete temporary files after task completion [in simulation mode only]"
   ).default(false)
 
-  private val yaml: ObjectMapper = ObjectMapper(YAMLFactory())
-    .registerKotlinModule()
-
+  private val yaml: ObjectMapper = ObjectMapper(YAMLFactory()).registerKotlinModule()
   private val runId = UUID.randomUUID().toString()
   private val runDir by lazy { Path.of(taskDirPath, "runs", runId) }
 

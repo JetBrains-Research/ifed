@@ -21,6 +21,7 @@ class ParsedPlan(plan: ByteString) {
 
   private val classLoader = BytecodeClassLoader(this::class.java.classLoader)
   private val classes: Map<String, Class<*>>
+  private val simulationMode = System.getProperty("SIMULATION_MODE")?.toBoolean() ?: false
 
   init {
     val bytes = plan.toByteArray()
@@ -90,15 +91,25 @@ class ParsedPlan(plan: ByteString) {
 
   private suspend fun call(functionName: String, vararg args: Any?): Any? {
     val function = getFunction(functionName)
+    val tid = Thread.currentThread().id % 10000
+    tryPrint(functionName, tid) {
+      val argsHr = args.map { if (it is Sequence<*>) it.toList() else it }.joinToString(", ")
+      "($argsHr)..."
+    }
+
     val result = if (function.isSuspend) {
       function.callSuspend(*args)
     } else {
       function.call(*args)
     }
 
-    // todo: only in SIMULATION_MODE=true
-    val argsHr = args.map { if (it is Sequence<*>) it.toList() else it }.joinToString(", ")
-    println("$YELLOW[$functionName]: ($argsHr) => $result$RESET")
+    tryPrint(functionName, tid) { " => $result" }
     return result
+  }
+
+  private fun tryPrint(functionName: String, threadId: Long, message: () -> String) {
+    if (simulationMode) {
+      println("#$threadId $functionName${message()}")
+    }
   }
 }
