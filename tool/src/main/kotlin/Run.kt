@@ -137,14 +137,16 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       emptyList()
     }
 
-    val dataAvailabilityPolicy = when {
-      taskSpec.dataAvailability != null -> DataAvailabilityPolicy(
-        taskSpec.dataAvailability.dataset,
-        taskSpec.dataAvailability.minCount
-      )
+    val dataAvailabilityPolicies = when {
+      taskSpec.dataAvailability != null -> taskSpec.dataAvailability.map {
+        DataAvailabilityPolicy(it.dataset, it.minCount)
+      }
 
-      datasetNames.isNotEmpty() -> DataAvailabilityPolicy(datasetNames.first(), 1)
-      else -> null
+      datasetNames.isNotEmpty() -> datasetNames.map {
+        DataAvailabilityPolicy(it, 1)
+      }
+
+      else -> emptyList()
     }
 
     val assignSeparationPolicy = taskSpec.assignSeparation
@@ -168,7 +170,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
         sourceState = initState,
         targetState = "",
         policy = ComputationPolicy(
-          dataAvailability = dataAvailabilityPolicy,
+          dataAvailability = dataAvailabilityPolicies,
           assignSeparation = assignSeparationPolicy
         ),
       ),
@@ -177,7 +179,13 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     )
   }
 
-  private fun parseVersionRange(config: TaskSpec) = if (config.version != null) {
+  private fun parseVersionRange(config: TaskSpec) = if (config.version != null) { // todo: make optional
+    // Examples:
+    // 1.2.3 => VersionRange(1.2.3, 1.2.3)
+    // 1.2.* => VersionRange(1.2.0, 1.2.INT_MAX)
+    // 1.2.3.. => VersionRange(1.2.3, INT_MAX.INT_MAX.INT_MAX)
+    // ..1.2.3 => VersionRange(0.0.0, 1.2.3)
+    // * => VersionRange(0.0.0, INT_MAX.INT_MAX.INT_MAX)
     if (config.version.contains("..")) {
       val parts = config.version.split("..")
       VersionRange.of(parts[0], parts[1])
@@ -187,7 +195,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
   } else {
     VersionRange(
       min = Version.parse("0.0.0"),
-      max = Version.parse("9999.9999.9999")
+      max = Version.parse("99999.99999.99999")
     )
   }
 }

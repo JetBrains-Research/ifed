@@ -125,13 +125,12 @@ class AgentRuntime(
   }
 
   private suspend fun filterByPolicy(task: AgentTask): Boolean {
-    if (task.policy.dataAvailability != null) {
-      val policy = task.policy.dataAvailability!!
+    for (policy in task.policy.dataAvailability) {
       val actualCount = datasets.openToRead(policy.dataset).use { it.count() }
       if (actualCount < policy.minCount) {
         log.debug(
           "Skipping task ${task.taskId} due to dataAvailability policy: " +
-            "minCount=${policy.minCount}, actualCount=$actualCount"
+            "dataset=${policy.dataset}, minCount=${policy.minCount}, actualCount=$actualCount"
         )
 
         return false

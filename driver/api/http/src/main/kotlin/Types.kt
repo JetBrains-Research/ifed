@@ -19,7 +19,7 @@ data class AssignSeparationPolicy(
 
 @NoArg
 data class ComputationPolicy(
-  val dataAvailability: DataAvailabilityPolicy?, // todo list
+  val dataAvailability: List<DataAvailabilityPolicy>,
   val assignSeparation: AssignSeparationPolicy?,
 )
 

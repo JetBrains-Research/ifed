@@ -262,9 +262,11 @@ class AgentRuntimeTest {
     val task = createTestTask(
       taskId = "task-3",
       policy = ComputationPolicy(
-        dataAvailability = DataAvailabilityPolicy(
-          dataset = datasetRef,
-          minCount = 10
+        dataAvailability = listOf(
+          DataAvailabilityPolicy(
+            dataset = datasetRef,
+            minCount = 10
+          )
         ),
         assignSeparation = null
       )
@@ -310,9 +312,11 @@ class AgentRuntimeTest {
     val task = createTestTask(
       taskId = "task-4",
       policy = ComputationPolicy(
-        dataAvailability = DataAvailabilityPolicy(
-          dataset = datasetRef,
-          minCount = 10
+        dataAvailability = listOf(
+          DataAvailabilityPolicy(
+            dataset = datasetRef,
+            minCount = 10
+          )
         ),
         assignSeparation = null
       )
@@ -361,7 +365,7 @@ class AgentRuntimeTest {
       taskId = "task-5",
       iterationNumber = 10,
       policy = ComputationPolicy(
-        dataAvailability = null,
+        dataAvailability = emptyList(),
         assignSeparation = AssignSeparationPolicy(
           iterationDelta = 5
         )
@@ -408,7 +412,7 @@ class AgentRuntimeTest {
         taskId = "task-6",
         iterationNumber = 20,
         policy = ComputationPolicy(
-          dataAvailability = null,
+          dataAvailability = emptyList(),
           assignSeparation = AssignSeparationPolicy(
             iterationDelta = 5
           )
@@ -469,7 +473,7 @@ class AgentRuntimeTest {
     taskId: String,
     iterationNumber: Long = 1L,
     policy: ComputationPolicy = ComputationPolicy(
-      dataAvailability = null,
+      dataAvailability = emptyList(),
       assignSeparation = null
     )
   ): AgentTask {

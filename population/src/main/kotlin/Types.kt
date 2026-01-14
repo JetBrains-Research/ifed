@@ -4,8 +4,8 @@ import org.jetbrains.ifed.common.std.NoArg
 
 @NoArg
 data class VersionRange(
-  val min: Version,
-  val max: Version,
+  val min: Version, // todo: optional
+  val max: Version, // todo: optional
 ) {
   companion object {
     fun of(min: String, max: String? = null) = VersionRange(

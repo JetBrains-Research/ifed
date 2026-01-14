@@ -34,10 +34,12 @@
     },
     "targetState": "result.state",
     "policy": {
-      "dataAvailability": {
-        "dataset": "data",
-        "minCount": 1
-      },
+      "dataAvailability": [
+        {
+          "dataset": "data",
+          "minCount": 1
+        }
+      ],
       "assignSeparation": {
         "iterationDelta": 0
       }

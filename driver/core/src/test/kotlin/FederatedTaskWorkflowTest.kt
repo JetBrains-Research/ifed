@@ -148,7 +148,7 @@ class FederatedTaskWorkflowTest {
       agentPlan = ArtifactReference("", ""),
       sourceState = ArtifactReference(sourceState, ""),
       targetState = targetState,
-      policy = ComputationPolicy(null, null),
+      policy = ComputationPolicy(emptyList(), null),
     ),
     iterationCount = iterationCount,
     storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of(""))

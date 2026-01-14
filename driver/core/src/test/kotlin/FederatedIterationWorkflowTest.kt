@@ -179,7 +179,7 @@ class FederatedIterationWorkflowTest {
       agentPlan = ArtifactReference("", ""),
       sourceState = ArtifactReference("", ""),
       targetState = targetState,
-      policy = ComputationPolicy(null, null),
+      policy = ComputationPolicy(emptyList(), null),
     )
   )
 }

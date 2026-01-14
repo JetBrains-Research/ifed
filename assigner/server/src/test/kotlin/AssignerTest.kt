@@ -243,7 +243,7 @@ class AssignerTest {
             agentPlan = ArtifactReference("", ""),
             sourceState = sourceCp,
             targetState = "target/cp",
-            policy = ComputationPolicy(null, null),
+            policy = ComputationPolicy(emptyList(), null),
           ),
           storage = ArtifactStorageSpec.Gcs(
             projectId = gcs.projectId,
