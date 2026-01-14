@@ -77,6 +77,10 @@ class ParsedPlan(plan: ByteString) {
 
   suspend fun test(): Any? = call("test")
 
+  fun getDatasetNames() = getFunction("federate").parameters
+    .drop(1) // Skip the state parameter
+    .map { it.name ?: "data" }
+
   @OptIn(ExperimentalSerializationApi::class)
   fun serverState(bytes: ByteArray): String {
     return try {

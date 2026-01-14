@@ -14,6 +14,7 @@ import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.driver.api.http.*
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.engine.kotlin.ParsedPlan
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.Version
 import org.jetbrains.ifed.population.VersionRange
@@ -125,9 +126,34 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     externalStorageSpec: ArtifactStorageSpec,
   ): FederatedTask {
     val externalStorage = createArtifactStorage(externalStorageSpec)
-    val planRef = externalStorage.write(runDir.resolve("plan.jar").toString(), plan.serialize())
-    log.info("Plan uploaded: ${planRef.path}")
+    val planBytes = plan.serialize()
+    val datasetNames = if (plan.engine == ExecutionEngineType.KOTLIN) {
+      val parsedPlan = ParsedPlan(planBytes)
+      val names = parsedPlan.getDatasetNames()
+      log.debug("Extracted dataset names from federate function: {}", names)
+      names
+    } else {
+      // todo: support for other languages
+      emptyList()
+    }
 
+    val dataAvailabilityPolicy = when {
+      taskSpec.dataAvailability != null -> DataAvailabilityPolicy(
+        taskSpec.dataAvailability.dataset,
+        taskSpec.dataAvailability.minCount
+      )
+
+      datasetNames.isNotEmpty() -> DataAvailabilityPolicy(datasetNames.first(), 1)
+      else -> null
+    }
+
+    val assignSeparationPolicy = taskSpec.assignSeparation
+      ?.let { AssignSeparationPolicy(it.iterationDelta) }
+      ?: AssignSeparationPolicy(0)
+
+    val initState = taskSpec.init?.let { externalStorage.upload(it, "$runId/init.st") } ?: ArtifactReference("", "")
+    val planRef = externalStorage.write(runDir.resolve("plan.jar").toString(), planBytes)
+    log.info("Plan uploaded: ${planRef.path}")
     return FederatedTask(
       population = Population(
         name = taskSpec.population,
@@ -139,11 +165,11 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
         workDir = "",
         serverPlan = planRef,
         agentPlan = planRef,
-        sourceState = taskSpec.init?.let { externalStorage.upload(it, "$runId/init.st") } ?: ArtifactReference("", ""),
+        sourceState = initState,
         targetState = "",
         policy = ComputationPolicy(
-          dataAvailability = taskSpec.dataAvailability?.let { DataAvailabilityPolicy(it.dataset, it.minCount) },
-          assignSeparation = taskSpec.assignSeparation?.let { AssignSeparationPolicy(it.iterationDelta) }
+          dataAvailability = dataAvailabilityPolicy,
+          assignSeparation = assignSeparationPolicy
         ),
       ),
       iterationCount = taskSpec.iterations.toLong(),
@@ -151,7 +177,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     )
   }
 
-  private fun parseVersionRange(config: TaskSpec) = if (config.version != null) { // todo: make optional
+  private fun parseVersionRange(config: TaskSpec) = if (config.version != null) {
     if (config.version.contains("..")) {
       val parts = config.version.split("..")
       VersionRange.of(parts[0], parts[1])
