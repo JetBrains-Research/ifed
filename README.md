@@ -32,7 +32,7 @@ After installation, the `ifed` command will be available. The tool allows you to
 
 **Create a new task:**
 ```bash
-ifed new kotlin my_task
+ifed new my_task                     # creates a task with default type (kotlin)
 ```
 
 **Execute a task:**
@@ -83,7 +83,7 @@ ifed run my_task
 
 4. Create a task:
    ```bash
-   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar new kotlin .tmp/mytask
+   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar new .tmp/mytask
    ```
 
 5. Run the task:

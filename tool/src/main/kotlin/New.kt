@@ -3,21 +3,23 @@ package org.jetbrains.ifed.tool
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
+import kotlinx.cli.default
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import java.io.File
 
 @OptIn(ExperimentalCli::class)
 class New : Subcommand("new", "Create new federated task directory with templates") {
-  private val taskType by argument(
+  private val taskType by option(
     ArgType.Choice(
       listOf(ExecutionEngineType.KOTLIN),
       { ExecutionEngineType.valueOf(it.uppercase()) },
       { it.name.lowercase() }
     ),
-    fullName = "task-type",
-    description = "Task type"
-  )
+    fullName = "type",
+    shortName = "t",
+    description = "Task type (default: kotlin)"
+  ).default(ExecutionEngineType.KOTLIN)
 
   private val taskName by argument(ArgType.String, fullName = "task-name", description = "Name of the task directory")
 
