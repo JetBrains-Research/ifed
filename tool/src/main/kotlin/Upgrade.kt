@@ -30,8 +30,6 @@ class Upgrade : Subcommand("upgrade", "Download and install the latest version o
   }
 
   override fun execute() = runBlocking {
-    val currentVersion = VersionChecker.getCurrentVersion()
-    println("Current version: $currentVersion")
     print("Checking for updates...")
     val latestVersion = try {
       httpClient.get(VersionChecker.LATEST_URL).bodyAsText().trim()
@@ -40,8 +38,9 @@ class Upgrade : Subcommand("upgrade", "Download and install the latest version o
       println("Error: Unable to check for updates: ${e.message}")
       exitProcess(1)
     }
-    
+
     println(" done!")
+    val currentVersion = VersionChecker.getCurrentVersion()
     if (currentVersion == latestVersion && force != true) {
       println("You are already on the latest version: $latestVersion")
       return@runBlocking
