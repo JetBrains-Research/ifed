@@ -17,7 +17,8 @@ import kotlin.io.path.createDirectories
 class SimulationEnvironment(
   agentsConfig: Path,
   private val runDir: Path,
-  private val cleanup: Boolean
+  private val cleanup: Boolean,
+  private val output: String?
 ) : RunEnvironment {
   companion object {
     private val log = LoggerFactory.getLogger(Simulator::class.java)
@@ -65,7 +66,8 @@ class SimulationEnvironment(
       log.warn("Temporary files will not be deleted: $workDir")
     }
 
-    log.warn("Logs: ${runDir.resolve("simulation.log")}")
+    println("Logs: ${runDir.resolve("simulation.log")}")
+    output?.let { println("Result: $it") }
   }
 
   private fun configureLogging(): FileAppender<ILoggingEvent> {

@@ -91,7 +91,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       return ExternalEnvironment(driver!!, wait)
     }
 
-    return SimulationEnvironment(taskDir.resolve("agents.yaml"), runDir, !noCleanup)
+    return SimulationEnvironment(taskDir.resolve("agents.yaml"), runDir, !noCleanup, output)
   }
 
   private fun makePlan(taskDir: Path): TaskPlan {

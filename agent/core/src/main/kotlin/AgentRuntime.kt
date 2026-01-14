@@ -137,19 +137,17 @@ class AgentRuntime(
       }
     }
 
-    if (task.policy.assignSeparation != null) {
-      val policy = task.policy.assignSeparation!!
-      val lastIterationNumber = history.findIteration(task.taskId)
-      if (lastIterationNumber != null && lastIterationNumber + policy.iterationDelta >= task.iterationNumber) {
-        log.debug(
-          "Skipping task ${task.taskId} due to assignSeparation policy: " +
-            "iterationDelta=${policy.iterationDelta}, " +
-            "lastIterationNumber=${lastIterationNumber}, " +
-            "currentIterationNumber=${task.iterationNumber}"
-        )
+    val policy = task.policy.assignSeparation
+    val lastIterationNumber = history.findIteration(task.taskId)
+    if (lastIterationNumber != null && lastIterationNumber + policy.iterationDelta >= task.iterationNumber) {
+      log.debug(
+        "Skipping task ${task.taskId} due to assignSeparation policy: " +
+          "iterationDelta=${policy.iterationDelta}, " +
+          "lastIterationNumber=${lastIterationNumber}, " +
+          "currentIterationNumber=${task.iterationNumber}"
+      )
 
-        return false
-      }
+      return false
     }
 
     return true

@@ -268,7 +268,7 @@ class AgentRuntimeTest {
             minCount = 10
           )
         ),
-        assignSeparation = null
+        assignSeparation = AssignSeparationPolicy(0)
       )
     )
 
@@ -318,7 +318,7 @@ class AgentRuntimeTest {
             minCount = 10
           )
         ),
-        assignSeparation = null
+        assignSeparation = AssignSeparationPolicy(0)
       )
     )
 
@@ -474,7 +474,7 @@ class AgentRuntimeTest {
     iterationNumber: Long = 1L,
     policy: ComputationPolicy = ComputationPolicy(
       dataAvailability = emptyList(),
-      assignSeparation = null
+      assignSeparation = AssignSeparationPolicy(0)
     )
   ): AgentTask {
     return AgentTask(
