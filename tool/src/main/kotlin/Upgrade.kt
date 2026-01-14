@@ -66,7 +66,6 @@ class Upgrade : Subcommand("upgrade", "Download and install the latest version o
 
     try {
       print("Downloading new version...")
-      println("DOWNLOADURL: $downloadUrl")
       val response = httpClient.get(downloadUrl)
       val bytes = response.readRawBytes()
       tempFile.writeBytes(bytes)
@@ -99,8 +98,6 @@ class Upgrade : Subcommand("upgrade", "Download and install the latest version o
 
         extractedDir.copyRecursively(installDir)
         File(installDir, "ifed").setExecutable(true)
-        println("INSTALLDIR: $installDir")
-
         println(" done!")
         backupDir.deleteRecursively()
         println("Upgrade successful!")
