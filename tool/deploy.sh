@@ -13,8 +13,6 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(realpath "$SCRIPT_DIR/..")
 DIST_DIR="tool/build/dist"
 
-
-
 publish_artifact() {
   local remote_url=$1
   local artifact_path=$2
@@ -31,15 +29,16 @@ publish_package() {
   local version=$2
   local base_url=$3
   local install_script="$DIST_DIR/install.sh"
-  sed "s|DEFAULT_DOWNLOAD_URL=\".*\"|DEFAULT_DOWNLOAD_URL=\"$remote_url/ifed.tar.gz\"|" \
-    "$REPO_ROOT/tool/install.sh" > "$install_script"
+
+  cp "$REPO_ROOT/tool/install.sh" "$install_script"
 
   echo "$version" > "$DIST_DIR/version.txt"
   publish_artifact "$remote_url/" "$DIST_DIR/ifed.tar.gz"
-  publish_artifact "$remote_url/" "$install_script"
   publish_artifact "$remote_url/" "$DIST_DIR/version.txt"
+
   echo "$version" > "$DIST_DIR/latest.txt"
   publish_artifact "$base_url/" "$DIST_DIR/latest.txt"
+  publish_artifact "$base_url/" "$install_script"
 }
 
 compute_jar_version() {
@@ -92,4 +91,4 @@ publish_package "$remote_url" "$jar_version" "$base_url"
 echo ""
 echo "Version: $jar_version"
 echo "Installation:"
-echo "  curl -fsSL $remote_url/install.sh | sh"
+echo "  curl -fsSL $base_url/install.sh | sh"
