@@ -1,7 +1,5 @@
 # IFED Services
 
-A platform for federated computations.
-
 ## What is Federated Computing?
 
 Federated computing enables collaborative computation across distributed data sources without centralizing the data. Instead of moving data to a central server, the computation moves to where the data resides. This approach preserves data privacy and reduces bandwidth requirements while still allowing for collective insights and model training across multiple participants.
