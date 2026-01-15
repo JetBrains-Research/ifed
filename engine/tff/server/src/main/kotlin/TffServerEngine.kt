@@ -1,10 +1,7 @@
 package org.jetbrains.ifed.engine.tff.server
 
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.channels.ReceiveChannel
-import kotlinx.coroutines.flow.chunked
-import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.io.bytestring.ByteString
+import org.jetbrains.ifed.engine.api.AggregateEngineContext
 import org.jetbrains.ifed.engine.api.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.InitEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
@@ -52,21 +49,23 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
     )
   }
 
-  @OptIn(ExperimentalCoroutinesApi::class)
-  override suspend fun aggregate(planBytes: ByteString, agentStates: ReceiveChannel<ByteString>): ByteString {
+  override suspend fun aggregate(ctx: AggregateEngineContext) {
     // todo: make multi-level aggregation like in ODP, if there will be a need
-    log.info("Starting TFF aggregation with batch size: $batchSize")
-    val parser = PlanParser(planBytes.toByteArray())
+    log.info(
+      "Starting TFF aggregation with batch size: $batchSize, agent states count: {}",
+      ctx.agentStatePaths.size
+    )
+    val parser = PlanParser(ctx.plan.toByteArray())
     val session = parser.createAggregationSession()
-    var counter = 0
-    agentStates.consumeAsFlow().chunked(batchSize).collect { batch ->
-      val stateBatch = batch.map { it.toByteArray() }.toTypedArray()
-      session.accumulate(stateBatch)
-      counter += batch.size
+
+    // Process agent states in batches - pass file paths as strings
+    ctx.agentStatePaths.chunked(batchSize).forEach { batch ->
+      val pathBatch = batch.map { it.toString() }.toTypedArray()
+      session.accumulate(pathBatch)
     }
 
-    log.info("TFF state aggregation of $counter states completed")
-    return ByteString(session.report())
+    log.info("TFF state aggregation of ${ctx.agentStatePaths.size} states completed")
+    session.report(ctx.aggrStatePath.toString())
   }
 
   override suspend fun createAgentPlan(planBytes: ByteString, iterationNumber: Long?): ByteString {

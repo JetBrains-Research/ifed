@@ -1,10 +1,9 @@
 package org.jetbrains.ifed.engine.kotlin
 
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
-import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.jetbrains.ifed.dataset.api.DatasetRecord
+import org.jetbrains.ifed.engine.api.AggregateEngineContext
 import org.jetbrains.ifed.engine.api.FederateContext
 import org.jetbrains.ifed.engine.api.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
@@ -76,7 +75,7 @@ class FullEngineTest {
     )
 
     serverEngine.prepare(prepareCtx)
-    val agentStates = listOf(
+    val agentStatePaths = listOf(
       sequenceOf(DatasetRecord(mapOf("x" to 1.0, "y" to 2.0)), DatasetRecord(mapOf("x" to 3.0, "y" to 4.0))),
       sequenceOf(DatasetRecord(mapOf("x" to 2.0, "y" to 3.0)), DatasetRecord(mapOf("x" to 4.0, "y" to 5.0))),
       sequenceOf(DatasetRecord(mapOf("x" to 1.5, "y" to 2.5)), DatasetRecord(mapOf("x" to 3.5, "y" to 4.5)))
@@ -89,22 +88,19 @@ class FullEngineTest {
       )
 
       agentEngine.federate(ctx)
-      ctx.output.toFile().readBytes()
+      ctx.output
     }
 
-    // todo: refactor this place: we need to pass states via files
-    val channel = Channel<ByteString>(capacity = Channel.UNLIMITED).apply {
-      agentStates.forEach { send(ByteString(it)) }
-      close()
-    }
-
-    val aggregatedBytes = serverEngine.aggregate(plan, channel)
-    val aggregatedStatePath = tempDir.resolve("aggregated.state")
-    aggregatedStatePath.writeBytes(aggregatedBytes.toByteArray())
+    val aggregateCtx = AggregateEngineContext(
+      plan = plan,
+      agentStatePaths = agentStatePaths,
+      aggrStatePath = tempDir.resolve("aggregated.state").toPath()
+    )
+    serverEngine.aggregate(aggregateCtx)
 
     val finalizeCtx = FinalizeEngineContext(
       plan = plan,
-      aggrStatePath = aggregatedStatePath.toPath(),
+      aggrStatePath = aggregateCtx.aggrStatePath,
       interStatePath = prepareCtx.interStatePath,
       serverStatePath = tempDir.resolve("server-final.state").toPath()
     )

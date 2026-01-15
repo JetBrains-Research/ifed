@@ -15,8 +15,8 @@ data class AgentState(val weights: List<Double>, val bias: Double) {
   }
 
   @OptIn(ExperimentalSerializationApi::class)
-  fun save(dir: File): Path {
-    val file = dir.resolve("input.state")
+  fun save(dir: File, name: String = "input.state"): Path {
+    val file = dir.resolve(name)
     file.writeBytes(ProtoBuf.encodeToByteArray(serializer(), this))
     return file.toPath()
   }
@@ -60,6 +60,9 @@ data class IntermediateState(val momentum: List<Double>) {
 @Serializable
 data class AggregatedState(val sumWeights: List<Double>, val count: Int) {
   companion object {
+    @OptIn(ExperimentalSerializationApi::class)
+    fun load(path: Path): AggregatedState =
+      ProtoBuf.decodeFromByteArray(serializer(), path.toFile().readBytes())
 
     @OptIn(ExperimentalSerializationApi::class)
     fun fromBytes(bytes: ByteString): AggregatedState = ProtoBuf.decodeFromByteArray(serializer(), bytes.toByteArray())
