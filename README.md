@@ -2,6 +2,26 @@
 
 A platform for federated computations.
 
+## What is Federated Computing?
+
+Federated computing enables collaborative computation across distributed data sources without centralizing the data. Instead of moving data to a central server, the computation moves to where the data resides. This approach preserves data privacy and reduces bandwidth requirements while still allowing for collective insights and model training across multiple participants.
+
+## The IFED Solution
+
+IFED (Intelligent Federated Execution Driver) is a robust platform that orchestrates federated computations through:
+
+- **Iterative Processing**: Tasks run through multiple iterations where agents compute locally and contribute results that get aggregated centrally
+- **Flexible Agent Assignment**: Dynamic matching of agents to tasks based on data availability, version compatibility, and participation policies
+- **Multiple Computation Engines**: Support for different execution backends (currently Kotlin, with TensorFlow Federated in the engine layer)
+- **Temporal Orchestration**: Built on Temporal workflows for reliable, fault-tolerant distributed execution
+- **Privacy-Preserving Architecture**: Agents process their local data and only share computed results (states), never raw data
+
+The platform follows a prepare → federate → aggregate → finalize cycle in each iteration, where:
+1. **Prepare**: Server state is transformed into agent-specific states
+2. **Federate**: Agents perform local computations on their private datasets
+3. **Aggregate**: Agent contributions are combined into a new server state
+4. **Finalize**: The aggregated state is processed to produce the next iteration's starting point
+
 ---
 ## Installation
 
@@ -25,21 +45,218 @@ To force a reinstalling (even if already on the latest version):
 ifed upgrade --force
 ```
 
+The tool automatically checks for updates on each run and notifies you if a new version is available.
+
 ### Using the IFED Tool
 
-After installation, the `ifed` command will be available. The tool allows you to create and execute federated computation tasks.
+After installation, the `ifed` command will be available. The IFED tool is your primary interface for managing federated computation tasks, from creation through execution and monitoring.
 
-#### Basic Usage
+#### Available Commands
 
-**Create a new task:**
+The IFED tool provides the following commands:
+
+| Command | Description |
+|---------|-------------|
+| `new` | Create new federated task directory with templates |
+| `run` | Run federated compute task with optional simulation |
+| `test` | Compile and run test() function from Kotlin files |
+| `status` | Get federated compute task status |
+| `wait` | Wait for federated compute task result |
+| `view` | View deserialized state from a binary protobuf file |
+| `upgrade` | Upgrade the IFED tool to the latest version |
+
+#### Creating Federated Tasks
+
+The `new` command initializes a new federated task with the necessary structure and configuration:
+
 ```bash
-ifed new my_task                     # creates a task with default type (kotlin)
+# Create a task with Kotlin DSL engine (currently the only supported engine)
+ifed new my_task
+
+# Specify task type explicitly (only 'kotlin' is supported)
+ifed new my_task --type kotlin
 ```
 
-**Execute a task:**
+
+#### Running Federated Tasks
+
+The `run` command executes a federated task in either simulation or remote mode:
+
 ```bash
+# Run in simulation mode (default - starts local Temporal and agents)
 ifed run my_task
+
+# Run with external driver endpoint
+ifed run my_task --driver http://localhost:50004
+
+# Save results to specific location
+ifed run my_task --out ./results/my_task.state
+
+# Run without waiting for completion
+ifed run my_task --no-wait
+
+# Keep temporary files in simulation mode
+ifed run my_task --no-cleanup
 ```
+
+#### Testing Your Plan
+
+Before running the full federated task, you can test your Plan.kt implementation:
+
+```bash
+# Run the test() function from Plan.kt
+ifed test my_task
+```
+
+This compiles the Kotlin code and executes the `test()` function defined in your plan, allowing you to verify your logic locally.
+
+#### Monitoring Task Execution
+
+Track the status of running tasks:
+
+```bash
+# Get task status by ID
+ifed status <task-id> --driver http://localhost:50004
+```
+
+Wait for task completion and download results:
+
+```bash
+# Wait for task and save result
+ifed wait <task-id> --driver http://localhost:50004 --out result.state
+```
+
+#### Viewing Results
+
+Inspect the deserialized state after task completion:
+
+```bash
+# View the final state
+ifed view my_task ./results/my_task.state
+```
+
+The view command deserializes the binary protobuf state file and displays it in a human-readable format using the plan's view logic.
+
+#### Task Configuration
+
+##### task.yaml Parameters
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `population` | string | "/" | Population URI (e.g., `/jetbrains/nightly/intellij_idea`) |
+| `cardinality` | int | 2 | Number of agents to assign per iteration |
+| `iterations` | int | 2 | Number of iterations to run |
+| `version` | string | "*" | Agent version requirement (see examples below) |
+| `init` | path | from plan | Initial state file path |
+| `dataAvailability` | list | from plan | Dataset requirements (can specify multiple) |
+| `assignSeparation` | object | - | Controls agent re-assignment frequency |
+
+**Version Examples:**
+```yaml
+# Accept any version (default)
+version: "*"
+
+# Exact version match
+version: "251.0.0"
+
+# Version range
+version: "251.0.0..252.99999.0"
+
+# Specific build
+version: "252.892.409"
+```
+
+**Data Availability Examples:**
+```yaml
+# Multiple datasets with different requirements
+dataAvailability:
+  - dataset: "training_data"
+    minCount: 10          # Need at least 10 samples
+  - dataset: "validation_data"
+    minCount: 5           # Need at least 5 samples
+  - dataset: "test_data"
+    minCount: 3           # Need at least 3 samples
+```
+
+**Complete task.yaml Example:**
+```yaml
+population: /jetbrains/nightly/intellij_idea
+cardinality: 10
+iterations: 5
+version: "252.0.0..253.0.0"
+dataAvailability:
+  - dataset: "user_actions"
+    minCount: 20
+  - dataset: "error_logs"
+    minCount: 10
+assignSeparation:
+  iterationDelta: 2    # Agent can only participate every 3rd iteration
+```
+
+##### agents.yaml Configuration
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `datasets` | list | yes | List of dataset configurations for the agent |
+| `datasets[].name` | string | yes | Dataset identifier |
+| `datasets[].data` | list | conditional | Inline data samples |
+| `datasets[].dataRef` | path | conditional | Path to serialized dataset file (not implemented yet) |
+| `version` | string | no | Agent version (default: "1.0.0") |
+| `population` | string | no | Population identifier (default: "/") |
+
+**Agent Dataset Examples:**
+```yaml
+# Two agents with inline data
+- datasets:
+    - name: "user_actions"
+      data:
+        - action: "click"
+          count: 5
+        - action: "scroll"
+          count: 10
+    - name: "error_logs"
+      data:
+        - error_code: 404
+          frequency: 2
+  version: "252.892.409"
+  population: /jetbrains/nightly/intellij_idea
+
+# Agent with external dataset file
+- datasets:
+    - name: "training_data"
+      dataRef: "./data/agent2_training.bin"
+    - name: "validation_data"
+      data:
+        - samples: 100
+  version: "252.892.409"
+```
+
+#### Task Directory Structure
+
+After creating and running a task, the directory structure looks like:
+
+```
+my_task/
+├── task.yaml             # Task configuration
+├── agents.yaml           # Agent simulation config
+├── Plan.kt               # Kotlin DSL plan implementation
+├── type                  # Engine type marker (contains "KOTLIN")
+└── runs/                 # Execution runs (in simulation mode)
+    └── <run-id>/
+        ├── plan.jar      # Compiled plan
+        └── <task-id>.state  # Result state
+```
+
+
+#### Environment Configuration
+
+When running in simulation mode, IFED automatically:
+1. Starts an embedded Temporal server
+2. Launches local services (Driver, Assigner, Executor)
+3. Spawns simulated agents based on `agents.yaml`
+4. Manages artifact storage locally
+
+When using `--driver` flag, the tool connects to external services and expects them to be already running.
 
 ---
 
