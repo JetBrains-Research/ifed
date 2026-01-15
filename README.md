@@ -8,8 +8,10 @@ A platform for federated computations.
 ### Getting the IFED Tool
 
 ```bash
-curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/latest.txt | xargs -I {} curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/{}/install.sh | sh
+curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/install.sh | sh
 ```
+
+The installation script automatically fetches and installs the latest version.
 
 ### Upgrading the IFED Tool
 
@@ -18,7 +20,7 @@ To upgrade to the latest version:
 ifed upgrade
 ```
 
-To force a reinstall (even if already on the latest version):
+To force a reinstalling (even if already on the latest version):
 ```bash
 ifed upgrade --force
 ```

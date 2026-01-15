@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 
-DEFAULT_DOWNLOAD_URL="will be substituted on deploy"
+BASE_URL="https://packages.jetbrains.team/files/p/fed/fedor/ifed"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -15,12 +15,33 @@ echo "║   Installation Script                  ║"
 echo "╚════════════════════════════════════════╝"
 echo ""
 
+echo "${BLUE}Fetching latest version...${NC}"
+LATEST_URL="$BASE_URL/latest.txt"
+if command -v curl > /dev/null 2>&1; then
+    VERSION=$(curl -fsSL "$LATEST_URL" 2>/dev/null)
+elif command -v wget > /dev/null 2>&1; then
+    VERSION=$(wget -qO- "$LATEST_URL" 2>/dev/null)
+else
+    echo "${RED}✗ Neither curl nor wget found${NC}"
+    exit 1
+fi
+
+if [ -z "$VERSION" ]; then
+    echo "${RED}✗ Failed to fetch latest version${NC}"
+    echo ""
+    echo "Unable to determine the latest version."
+    echo "Please check your internet connection or try again later."
+    exit 1
+fi
+
+echo "${GREEN}✓ Latest version: $VERSION${NC}"
+
+DEFAULT_DOWNLOAD_URL="$BASE_URL/$VERSION/ifed.tar.gz"
 DOWNLOAD_URL="${IFED_DOWNLOAD_URL:-$DEFAULT_DOWNLOAD_URL}"
 INSTALL_DIR="${IFED_INSTALL_DIR:-$HOME/.local/ifed}"
 
 echo "${BLUE}Download URL: $DOWNLOAD_URL${NC}"
 echo "${BLUE}Install directory: $INSTALL_DIR${NC}"
-echo ""
 
 if ! command -v java > /dev/null 2>&1; then
     echo "${RED}✗ Java is not installed${NC}"
@@ -46,14 +67,14 @@ if command -v curl > /dev/null 2>&1; then
         echo "${RED}✗ Download failed${NC}"
         echo ""
         echo "Possible reasons:"
-        echo "  1. URL is incorrect - check DEFAULT_DOWNLOAD_URL in install.sh"
+        echo "  1. Version $VERSION is not available"
         echo "  2. Server is not accessible"
         echo "  3. Network issues"
         echo ""
         echo "Current URL: $DOWNLOAD_URL"
         echo ""
-        echo "To use a different URL:"
-        echo "  IFED_DOWNLOAD_URL=http://your-server/ifed.tar.gz curl ... | sh"
+        echo "To use a specific version or URL:"
+        echo "  IFED_DOWNLOAD_URL=http://your-server/ifed.tar.gz curl -fsSL $BASE_URL/install.sh | sh"
         echo ""
         echo "Manual installation:"
         echo "  1. Download ifed.tar.gz from your build machine"
@@ -77,13 +98,8 @@ tar -xzf "$TARBALL" -C "$INSTALL_DIR" --strip-components=1
 rm -f "$TARBALL"
 chmod +x "$INSTALL_DIR/ifed"
 
-# Download version.txt file (extract base URL from DOWNLOAD_URL)
-VERSION_URL="${DOWNLOAD_URL%/ifed.tar.gz}/version.txt"
-if command -v curl > /dev/null 2>&1; then
-    curl -fsSL -o "$INSTALL_DIR/version.txt" "$VERSION_URL" 2>/dev/null || echo "dev" > "$INSTALL_DIR/version.txt"
-elif command -v wget > /dev/null 2>&1; then
-    wget -q -O "$INSTALL_DIR/version.txt" "$VERSION_URL" 2>/dev/null || echo "dev" > "$INSTALL_DIR/version.txt"
-fi
+
+echo "$VERSION" > "$INSTALL_DIR/version.txt"
 
 echo "${GREEN}✓ Installation complete!${NC}"
 
