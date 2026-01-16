@@ -43,6 +43,23 @@ interface ArtifactStorage {
     return targetFile.toPath()
   }
 
+  suspend fun download(groupRef: ArtifactGroupReference, targetDir: Path): List<Path> {
+    val paths = mutableListOf<Path>()
+    withContext(Dispatchers.IO) {
+      targetDir.toFile().mkdirs()
+    }
+
+    var index = 0
+    for (ref in ungroup(groupRef)) {
+      val targetPath = targetDir.resolve("agent_state_$index.bin")
+      download(ref, targetPath)
+      paths.add(targetPath)
+      index++
+    }
+
+    return paths
+  }
+
   suspend fun upload(source: Path, target: String): ArtifactReference {
     val srcFile = source.toFile()
     val content = if (srcFile.exists()) srcFile.readBytes() else ByteArray(0)

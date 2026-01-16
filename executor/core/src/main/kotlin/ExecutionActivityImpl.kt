@@ -106,8 +106,7 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
 
   override fun aggregate(args: AggregationArgs): AggregationResult = runBlocking(Dispatchers.IO) {
     log.debug("Executing aggregation with args: {}", args)
-    val prefix = if (args.taskId.isEmpty()) "aggregate" else "${args.taskId}/aggregate"
-    val tmpDir = createTmpDir(prefix).toPath()
+    val tmpDir = createTmpDir(if (args.taskId.isEmpty()) "aggregate" else "${args.taskId}/aggregate").toPath()
     try {
       val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
       val engine = engines.create(args.engine.type)
@@ -115,16 +114,7 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
       val plan = storage.read(args.plan)
       log.debug("Reading states from storage: {}", args.agentStates)
 
-      // Download agent states to temporary files
-      val agentStateChannel = storage.read(args.agentStates)
-      val agentStatePaths = mutableListOf<Path>()
-      var index = 0
-      for (artifactItem in agentStateChannel) {
-        val statePath = tmpDir.resolve("agent_state_$index.bin")
-        storage.download(artifactItem.ref, statePath)
-        agentStatePaths.add(statePath)
-        index++
-      }
+      val agentStatePaths = storage.download(args.agentStates, tmpDir)
 
       log.debug("Executing aggregation with {} agent states", agentStatePaths.size)
       val aggrStatePath = tmpDir.resolve("aggr.state")
@@ -175,8 +165,6 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
       deleteRecursively()
     }
 
-    if (!exists()) {
-      require(mkdirs()) { "Failed to create directory: $this" }
-    }
+    require(mkdirs())
   }
 }

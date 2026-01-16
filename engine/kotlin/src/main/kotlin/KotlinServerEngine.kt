@@ -45,6 +45,7 @@ class KotlinServerEngine : ServerEngine {
     val aggregateFn = plan.getFunction("aggregate")
     val agentStateType = aggregateFn.parameters[0].type.arguments[0].type!!
 
+    // todo: use Flow instead of sequence
     val agentStateSeq = ctx.agentStatePaths.asSequence().map { path ->
       decode(path.toFile().readBytes(), agentStateType)
     }

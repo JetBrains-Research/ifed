@@ -51,10 +51,7 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
 
   override suspend fun aggregate(ctx: AggregateEngineContext) {
     // todo: make multi-level aggregation like in ODP, if there will be a need
-    log.info(
-      "Starting TFF aggregation with batch size: $batchSize, agent states count: {}",
-      ctx.agentStatePaths.size
-    )
+    log.info("Starting TFF aggregation with batch size: $batchSize, agent states count: ${ctx.agentStatePaths.size}")
     val parser = PlanParser(ctx.plan.toByteArray())
     val session = parser.createAggregationSession()
 
