@@ -3,14 +3,15 @@ package org.jetbrains.ifed.executor.core
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
-import org.jetbrains.ifed.common.std.map
 import org.jetbrains.ifed.common.temporal.nonRetryable
+import org.jetbrains.ifed.engine.api.AggregateEngineContext
 import org.jetbrains.ifed.engine.api.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.InitEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
 import org.jetbrains.ifed.executor.api.*
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import java.nio.file.Path
 
 class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionActivity {
   companion object {
@@ -105,22 +106,35 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
 
   override fun aggregate(args: AggregationArgs): AggregationResult = runBlocking(Dispatchers.IO) {
     log.debug("Executing aggregation with args: {}", args)
+    val tmpDir = createTmpDir(if (args.taskId.isEmpty()) "aggregate" else "${args.taskId}/aggregate").toPath()
     try {
       val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
       val engine = engines.create(args.engine.type)
       log.debug("Reading plan from storage: {}", args.plan)
       val plan = storage.read(args.plan)
       log.debug("Reading states from storage: {}", args.agentStates)
-      val states = storage.read(args.agentStates).map { it.content }
-      log.debug("Executing aggregation")
-      val aggregatedBytes = engine.aggregate(plan, states)
+
+      val agentStatePaths = storage.download(args.agentStates, tmpDir)
+
+      log.debug("Executing aggregation with {} agent states", agentStatePaths.size)
+      val aggrStatePath = tmpDir.resolve("aggr.state")
+      engine.aggregate(
+        AggregateEngineContext(
+          plan = plan,
+          agentStatePaths = agentStatePaths,
+          aggrStatePath = aggrStatePath,
+        )
+      )
+
       log.debug("Writing aggregation result to storage")
-      AggregationResult(aggrState = storage.write(args.aggrState, aggregatedBytes)).also {
+      AggregationResult(aggrState = storage.upload(aggrStatePath, args.aggrState)).also {
         log.debug("Aggregation completed successfully: {}", it)
       }
     } catch (e: Exception) {
       log.error("Aggregation failed", e)
       throw nonRetryable(e)
+    } finally {
+      tmpDir.toFile().deleteRecursively()
     }
   }
 

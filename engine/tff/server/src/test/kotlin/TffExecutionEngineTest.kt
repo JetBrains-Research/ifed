@@ -1,10 +1,12 @@
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.ByteString
-import kotlinx.io.bytestring.contentEquals
+import org.jetbrains.ifed.engine.api.AggregateEngineContext
 import org.jetbrains.ifed.engine.tff.server.TffServerEngine
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
 import java.nio.file.Paths
+import kotlin.io.path.readBytes
 
 class TffExecutionEngineTest {
   fun resource(path: String) = ByteString(
@@ -13,36 +15,53 @@ class TffExecutionEngineTest {
     }.toURI()).toFile().readBytes()
   )
 
+  fun resourcePath(path: String): Path =
+    Paths.get(requireNotNull(javaClass.classLoader.getResource(path)) {
+      "Resource not found: $path"
+    }.toURI())
+
   @Test
-  fun testBatch1() = runTest {
+  fun testBatch1(@TempDir tempDir: Path) = runTest {
     val engine = TffServerEngine(1)
     val plan = resource("input/plan.bin")
-    val states = Channel<ByteString>(3)
-    for (i in 1..3) {
-      val state = resource("input/checkpoint$i.bin")
-      states.send(state)
+    val agentStatePaths = (1..3).map { i ->
+      resourcePath("input/checkpoint$i.bin")
     }
+    val aggrStatePath = tempDir.resolve("aggregated.bin")
 
-    states.close()
-    val actual = engine.aggregate(plan, states)
-    val expected = resource("expected/aggregated.bin")
-    assert(actual.contentEquals(expected.toByteArray()))
+    engine.aggregate(
+      AggregateEngineContext(
+        plan = plan,
+        agentStatePaths = agentStatePaths,
+        aggrStatePath = aggrStatePath
+      )
+    )
+
+    val actual = aggrStatePath.readBytes()
+    val expected = resource("expected/aggregated.bin").toByteArray()
+    assert(actual.contentEquals(expected))
   }
 
   @Test
-  fun testBatch2() = runTest {
+  fun testBatch2(@TempDir tempDir: Path) = runTest {
     val engine = TffServerEngine(2)
     val plan = resource("input/plan.bin")
-    val states = Channel<ByteString>(3)
-    for (i in 1..3) {
-      val state = resource("input/checkpoint$i.bin")
-      states.send(state)
+    val agentStatePaths = (1..3).map { i ->
+      resourcePath("input/checkpoint$i.bin")
     }
+    val aggrStatePath = tempDir.resolve("aggregated.bin")
 
-    states.close()
-    val actual = engine.aggregate(plan, states)
-    val expected = resource("expected/aggregated.bin")
-    assert(actual.contentEquals(expected.toByteArray()))
+    engine.aggregate(
+      AggregateEngineContext(
+        plan = plan,
+        agentStatePaths = agentStatePaths,
+        aggrStatePath = aggrStatePath
+      )
+    )
+
+    val actual = aggrStatePath.readBytes()
+    val expected = resource("expected/aggregated.bin").toByteArray()
+    assert(actual.contentEquals(expected))
   }
 
   @Test
@@ -51,6 +70,6 @@ class TffExecutionEngineTest {
     val plan = resource("input/plan.bin")
     val actual = engine.createAgentPlan(plan, 4)
     val expected = resource("expected/clientPhase.bin")
-    assert(actual.contentEquals(expected.toByteArray()))
+    assert(actual.toByteArray().contentEquals(expected.toByteArray()))
   }
 }

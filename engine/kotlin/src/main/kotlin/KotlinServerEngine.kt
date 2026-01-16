@@ -1,10 +1,9 @@
 package org.jetbrains.ifed.engine.kotlin
 
-import kotlinx.coroutines.channels.ReceiveChannel
-import kotlinx.coroutines.channels.toList
 import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
+import org.jetbrains.ifed.engine.api.AggregateEngineContext
 import org.jetbrains.ifed.engine.api.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.InitEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
@@ -41,19 +40,20 @@ class KotlinServerEngine : ServerEngine {
   }
 
   @OptIn(ExperimentalSerializationApi::class)
-  override suspend fun aggregate(planBytes: ByteString, agentStates: ReceiveChannel<ByteString>): ByteString {
-    val plan = ParsedPlan(planBytes)
+  override suspend fun aggregate(ctx: AggregateEngineContext) {
+    val plan = ParsedPlan(ctx.plan)
     val aggregateFn = plan.getFunction("aggregate")
     val agentStateType = aggregateFn.parameters[0].type.arguments[0].type!!
+
     // todo: use Flow instead of sequence
-    val bytesList = agentStates.toList()
-    val agentStateSeq = bytesList.asSequence().map { bytes ->
-      decode(bytes.toByteArray(), agentStateType)
+    val agentStateSeq = ctx.agentStatePaths.asSequence().map { path ->
+      decode(path.toFile().readBytes(), agentStateType)
     }
 
     val aggregatedState = plan.aggregate(agentStateSeq)
       ?: throw IllegalStateException("aggregate() must return non-null")
-    return ByteString(encode(aggregatedState, aggregateFn.returnType))
+    val aggregatedBytes = encode(aggregatedState, aggregateFn.returnType)
+    ctx.aggrStatePath.toFile().writeBytes(aggregatedBytes)
   }
 
   @OptIn(ExperimentalSerializationApi::class)

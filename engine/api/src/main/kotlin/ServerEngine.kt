@@ -23,13 +23,16 @@ data class FinalizeEngineContext(
   val serverStatePath: Path,
 )
 
+data class AggregateEngineContext(
+  val plan: ByteString,
+  val agentStatePaths: List<Path>,
+  val aggrStatePath: Path,
+)
+
 interface ServerEngine {
   suspend fun init(ctx: InitEngineContext)
   suspend fun prepare(ctx: PrepareEngineContext)
-
-  // todo: pass states as a file paths, not memory
-  // todo: pass a context like in others
-  suspend fun aggregate(planBytes: ByteString, agentStates: ReceiveChannel<ByteString>): ByteString
+  suspend fun aggregate(ctx: AggregateEngineContext)
   suspend fun finalize(ctx: FinalizeEngineContext)
 
   // todo: remove this method, get client phase on sdk side, do not depend on iterationNumber

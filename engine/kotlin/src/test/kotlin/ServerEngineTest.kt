@@ -1,10 +1,8 @@
 package org.jetbrains.ifed.engine.kotlin
 
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
-import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.protobuf.ProtoBuf
+import org.jetbrains.ifed.engine.api.AggregateEngineContext
 import org.jetbrains.ifed.engine.api.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.InitEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
@@ -89,16 +87,20 @@ class ServerEngineTest {
       }
     """
 
-    val channel = Channel<ByteString>(capacity = Channel.UNLIMITED).apply {
-      send(AgentState(weights = listOf(1.0, 2.0, 3.0), bias = 0.0).toBytes())
-      send(AgentState(weights = listOf(4.0, 5.0, 6.0), bias = 0.0).toBytes())
-      send(AgentState(weights = listOf(7.0, 8.0, 9.0), bias = 0.0).toBytes())
-      close()
-    }
+    val agentStatePaths = listOf(
+      AgentState(weights = listOf(1.0, 2.0, 3.0), bias = 0.0).save(tempDir, "agent1.state"),
+      AgentState(weights = listOf(4.0, 5.0, 6.0), bias = 0.0).save(tempDir, "agent2.state"),
+      AgentState(weights = listOf(7.0, 8.0, 9.0), bias = 0.0).save(tempDir, "agent3.state")
+    )
 
-    val engine = KotlinServerEngine()
-    val resultBytes = engine.aggregate(compile(code, tempDir), channel)
-    val aggregatedState = AggregatedState.fromBytes(resultBytes)
+    val context = AggregateEngineContext(
+      plan = compile(code, tempDir),
+      agentStatePaths = agentStatePaths,
+      aggrStatePath = tempDir.resolve("aggr.state").toPath()
+    )
+
+    engine.aggregate(context)
+    val aggregatedState = AggregatedState.load(context.aggrStatePath)
     assertEquals(listOf(12.0, 15.0, 18.0), aggregatedState.sumWeights)
     assertEquals(3, aggregatedState.count)
   }
@@ -123,10 +125,14 @@ class ServerEngineTest {
       }
     """
 
-    val channel = Channel<ByteString>(capacity = Channel.UNLIMITED).apply { close() }
-    val engine = KotlinServerEngine()
-    val resultBytes = engine.aggregate(compile(code, tempDir), channel)
-    val aggregatedState = ProtoBuf.decodeFromByteArray(AggregatedState.serializer(), resultBytes.toByteArray())
+    val context = AggregateEngineContext(
+      plan = compile(code, tempDir),
+      agentStatePaths = emptyList(),
+      aggrStatePath = tempDir.resolve("aggr.state").toPath()
+    )
+
+    engine.aggregate(context)
+    val aggregatedState = AggregatedState.load(context.aggrStatePath)
     assertEquals(emptyList(), aggregatedState.sumWeights)
     assertEquals(0, aggregatedState.count)
   }
