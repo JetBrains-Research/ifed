@@ -457,6 +457,20 @@ For command-line:
     java -jar ./agent/hive/build/libs/agent-hive-shadowJar-1.0.0-all.jar start agent-bin
     ```
 
+# Deploly
+## Infrastructure
+### Prepare
+1. Install gcloud
+2. Auth with gcloud:
+   ```bash
+   gcloud config set account <your-login>@jetbrains.com
+   gcloud auth login
+   gcloud auth application-default login
+   gcloud auth application-default set-quota-project jetbrains-fed-compute
+   ```
+3. Init terraform staging infra: `./deploy/infra/stgn/init.sh`
+4. Apply terraform staging infra: `./deploy/infra/stgn/apply.sh`
+
 ## Tech Debt
 
 - Artifacts encryption
