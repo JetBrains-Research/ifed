@@ -164,3 +164,5 @@ resource "google_container_node_pool" "this" {
 output "endpoint" { value = google_container_cluster.this.endpoint }
 output "ca_certificate" { value = google_container_cluster.this.master_auth[0].cluster_ca_certificate }
 output "workload_identity_pool" { value = "${var.project}.svc.id.goog" }
+output "name" { value = google_container_cluster.this.name }
+output "location" { value = google_container_cluster.this.location }

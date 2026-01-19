@@ -22,7 +22,7 @@ locals {
   kube_pods_range_name        = "pods"
   kube_services_range_name    = "services"
   kube_master_ipv4_cidr_block = "172.16.0.0/28"
-  services                    = ["assigner", "driver", "executor"]
+  services                    = ["assigner", "driver", "executor", "api-gate"]
 }
 
 provider "google" {
@@ -124,11 +124,17 @@ output "driver_load_balancer_url" {
 */
 
 output "vpc_name" {
-  description = "Name of the VPC network"
-  value       = module.vpc.vpc_name
+  value = module.vpc.vpc_name
 }
 
 output "subnet_name" {
-  description = "Name of the subnet"
-  value       = module.vpc.subnet_name
+  value = module.vpc.subnet_name
+}
+
+output "kube_cluster_name" {
+  value = module.kube_cluster.name
+}
+
+output "kube_cluster_location" {
+  value = module.kube_cluster.location
 }
