@@ -1,0 +1,124 @@
+# Temporal Helm Chart values for staging environment
+# Uses Cloud SQL PostgreSQL with IAM authentication via Cloud SQL Proxy sidecar
+
+# Cloud SQL Proxy sidecar configuration (used by server, admintools, schema jobs)
+cloudsqlProxySidecar: &cloudsqlProxySidecar
+  name: cloud-sql-proxy
+  image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.14.3
+  args:
+    - "--structured-logs"
+    - "--auto-iam-authn"
+    - "--port=5432"
+    - "--exit-zero-on-sigterm"
+    - "jetbrains-fed-compute:europe-west4:jetbrains-fed-compute-stgn-temporal"
+  restartPolicy: Always
+  securityContext:
+    runAsNonRoot: true
+  resources:
+    requests:
+      cpu: 5m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+
+server:
+  replicaCount: 1
+
+  config:
+    persistence:
+      default:
+        driver: sql
+        sql:
+          driver: postgres12
+          host: 127.0.0.1
+          port: 5432
+          database: temporal
+          user: ifed-stgn-temporal@jetbrains-fed-compute.iam
+          maxConns: 20
+          maxIdleConns: 20
+      visibility:
+        driver: sql
+        sql:
+          driver: postgres12
+          host: 127.0.0.1
+          port: 5432
+          database: temporal_visibility
+          user: ifed-stgn-temporal@jetbrains-fed-compute.iam
+          maxConns: 10
+          maxIdleConns: 10
+
+  additionalInitContainers:
+    - *cloudsqlProxySidecar
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 1Gi
+
+admintools:
+  additionalInitContainers:
+    - *cloudsqlProxySidecar
+
+schema:
+  createDatabase:
+    enabled: false
+  setup:
+    enabled: true
+    backoffLimit: 10
+  update:
+    enabled: true
+    backoffLimit: 10
+  additionalInitContainers:
+    - *cloudsqlProxySidecar
+
+serviceAccount:
+  create: true
+  name: temporal
+  extraAnnotations:
+    iam.gke.io/gcp-service-account: ifed-stgn-temporal@jetbrains-fed-compute.iam.gserviceaccount.com
+
+# Disable components we don't need
+cassandra:
+  enabled: false
+
+mysql:
+  enabled: false
+
+postgresql:
+  enabled: false
+
+prometheus:
+  enabled: false
+
+grafana:
+  enabled: false
+
+elasticsearch:
+  enabled: false
+
+# Web UI configuration
+web:
+  enabled: true
+  replicaCount: 1
+
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+  service:
+    type: ClusterIP
+    port: 8080
+
+# Frontend service (gRPC endpoint for workers)
+frontend:
+  service:
+    type: ClusterIP
+    port: 7233

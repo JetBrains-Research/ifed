@@ -22,7 +22,7 @@ locals {
   kube_pods_range_name        = "pods"
   kube_services_range_name    = "services"
   kube_master_ipv4_cidr_block = "172.16.0.0/28"
-  // services                    = ["assigner", "driver", "executor", "api-gate", "temporal", "cert-manager"]
+
   services = ["assigner", "driver", "executor", "api-gate", "temporal"]
 }
 
@@ -101,30 +101,16 @@ module "load_balancer" {
 }
 
 module "temporal_database" {
-  source          = "./modules/postgres"
-  project         = local.project
-  region          = local.region
-  environment     = var.environment
-  instance_prefix = "temporal"
-  tier            = var.temporal_db_tier
-  database_name   = "temporal"
-  iam_users       = [module.service_identity["temporal"].service_account_email]
+  source           = "./modules/postgres"
+  project          = local.project
+  region           = local.region
+  environment      = var.environment
+  instance_prefix  = "temporal"
+  tier             = var.temporal_db_tier
+  database_names   = ["temporal", "temporal_visibility"]
+  iam_users        = [module.service_identity["temporal"].service_account_email]
+  postgres_version = "POSTGRES_15"
 }
-
-/*resource "google_project_iam_member" "cert_manager_dns_admin" {
-  project = local.project
-  role    = "roles/dns.admin"
-  member  = "serviceAccount:${module.service_identity["cert_manager"].service_account_email}"
-}
-
-module "certificate_authority_service" {
-  source                = "./modules/gcp-cas"
-  project               = local.project
-  region                = local.region
-  environment           = var.environment
-  product               = local.product
-  cert_manager_sa_email = module.service_identity["cert_manager"].service_account_email
-}*/
 
 output "load_balancer_ip" {
   description = "External IP address of the load balancer"
@@ -167,22 +153,14 @@ output "temporal_db_connection_name" {
   value       = module.temporal_database.connection_name
 }
 
-output "temporal_db_name" {
-  description = "Temporal database name"
-  value       = module.temporal_database.database_name
+output "temporal_db_names" {
+  description = "Temporal database names"
+  value       = module.temporal_database.database_names
 }
 
-/*output "cert_manager_service_account_email" {
-  description = "Email of the cert-manager service account"
-  value       = module.certificate_manager.service_account_email
+output "service_identity_accounts" {
+  description = "Service account emails for each service"
+  value = {
+    for service in local.services : service => module.service_identity[service].service_account_email
+  }
 }
-
-output "gcp_cas_pool_id" {
-  description = "Full resource ID of the GCP CAS pool"
-  value       = module.certificate_authority_service.ca_pool_id
-}
-
-output "gcp_cas_root_ca_name" {
-  description = "Full resource name of the GCP CAS root CA"
-  value       = module.certificate_authority_service.root_ca_name
-}*/

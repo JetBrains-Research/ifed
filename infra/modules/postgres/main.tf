@@ -23,9 +23,9 @@ variable "tier" {
   type        = string
 }
 
-variable "database_name" {
-  description = "Name of the database to create"
-  type        = string
+variable "database_names" {
+  description = "List of database names to create"
+  type        = list(string)
 }
 
 variable "iam_users" {
@@ -36,7 +36,6 @@ variable "iam_users" {
 variable "postgres_version" {
   description = "PostgreSQL version"
   type        = string
-  default     = "POSTGRES_15"
 }
 
 resource "google_sql_database_instance" "this" {
@@ -76,9 +75,15 @@ resource "google_sql_database_instance" "this" {
 }
 
 resource "google_sql_database" "this" {
-  name     = var.database_name
+  for_each = toset(var.database_names)
+
+  name     = each.value
   instance = google_sql_database_instance.this.name
   project  = var.project
+
+  # ABANDON: Don't delete database directly - instance deletion will cascade
+  # This avoids ownership issues when IAM users own objects in the database
+  deletion_policy = "ABANDON"
 }
 
 # Generate random password for postgres admin user
@@ -93,6 +98,9 @@ resource "google_sql_user" "postgres" {
   instance = google_sql_database_instance.this.name
   project  = var.project
   password = random_password.postgres.result
+
+  # ABANDON: Don't delete postgres user - instance deletion will handle it
+  deletion_policy = "ABANDON"
 }
 
 # Store password in Secret Manager
@@ -118,7 +126,7 @@ resource "google_secret_manager_secret_version" "postgres_password" {
 # Wait for IAM authentication to be fully initialized
 # The cloudsqliamserviceaccount role is created asynchronously
 resource "time_sleep" "wait_for_iam_auth" {
-  depends_on      = [google_sql_database.this]
+  depends_on      = [google_sql_database.this, google_sql_user.postgres]
   create_duration = "30s"
 }
 
@@ -130,6 +138,10 @@ resource "google_sql_user" "iam_users" {
   instance = google_sql_database_instance.this.name
   project  = var.project
   type     = "CLOUD_IAM_SERVICE_ACCOUNT"
+
+  # ABANDON: Don't delete user directly - instance deletion will cascade
+  # This avoids "role cannot be dropped because some objects depend on it" errors
+  deletion_policy = "ABANDON"
 
   depends_on = [time_sleep.wait_for_iam_auth]
 }
@@ -162,9 +174,9 @@ output "instance_name" {
   value       = google_sql_database_instance.this.name
 }
 
-output "database_name" {
-  description = "Database name"
-  value       = google_sql_database.this.name
+output "database_names" {
+  description = "Database names"
+  value       = [for db in google_sql_database.this : db.name]
 }
 
 output "instance_ip" {
