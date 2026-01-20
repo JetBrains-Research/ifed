@@ -26,7 +26,7 @@ NAMESPACE=default
 RELEASE_NAME=api-gate
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HELM_DIR="${SCRIPT_DIR}/../helm"
-IMAGE_REPO=$(grep -A2 '^image:' "${HELM_DIR}/values.yaml" | grep 'repository:' | awk '{print $2}')
+IMAGE_REPO=$(grep -A2 '^image:' "${HELM_DIR}/defaults.yaml" | grep 'repository:' | awk '{print $2}')
 IMAGE_URL="${IMAGE_REPO}:${IMAGE_TAG}"
 
 echo "Checking if image exists: $IMAGE_URL"
@@ -71,7 +71,7 @@ trap 'show_debug_info' ERR
 
 helm upgrade --install $RELEASE_NAME "$SCRIPT_DIR/../helm" \
   --namespace $NAMESPACE \
-  --values "$SCRIPT_DIR/../helm/values.yaml" \
+  --values "$SCRIPT_DIR/../helm/defaults.yaml" \
   --values "$SCRIPT_DIR/values.yaml" \
   --set image.tag="$IMAGE_TAG" \
   --wait \
