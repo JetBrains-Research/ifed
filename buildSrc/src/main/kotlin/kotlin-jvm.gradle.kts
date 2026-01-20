@@ -6,6 +6,7 @@ import org.gradle.jvm.tasks.Jar
 plugins {
   kotlin("jvm")
   id("org.jetbrains.kotlin.plugin.noarg")
+  `maven-publish`
 }
 
 group = "org.jetbrains.ifed"
@@ -59,5 +60,43 @@ tasks.withType<Test>().configureEach {
       TestLogEvent.PASSED,
       TestLogEvent.SKIPPED
     )
+  }
+}
+
+// Only publish agent:core and its dependencies
+val publishModules = setOf(
+  ":agent:core",
+  ":assigner:api:http",
+  ":assigner:client",
+  ":artifactStorage:api",
+  ":artifactStorage:factory",
+  ":artifactStorage:gcp:client",
+  ":common:serialize",
+  ":common:std",
+  ":dataset:api",
+  ":driver:api:http",
+  ":engine:api",
+  ":engine:kotlin",
+  ":population"
+)
+
+if (path in publishModules) {
+  publishing {
+    publications {
+      create<MavenPublication>("maven") {
+        from(components["java"])
+      }
+    }
+
+    repositories {
+      maven {
+        name = "JetBrainsSpace"
+        url = uri("https://packages.jetbrains.team/maven/p/fed/ifed")
+        credentials {
+          username = System.getenv("SPACE_MAVEN_USERNAME") ?: project.findProperty("space.maven.username") as String? ?: ""
+          password = System.getenv("SPACE_MAVEN_PASSWORD") ?: project.findProperty("space.maven.password") as String? ?: ""
+        }
+      }
+    }
   }
 }
