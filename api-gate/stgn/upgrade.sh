@@ -32,7 +32,7 @@ IMAGE_URL="${IMAGE_REPO}:${IMAGE_TAG}"
 echo "Checking if image exists: $IMAGE_URL"
 if ! gcloud container images describe "$IMAGE_URL" >/dev/null 2>&1; then
   echo "Image not found in registry. Building and pushing: $IMAGE_URL"
-  API_GATE_DIR="$SCRIPT_DIR/../.."
+  API_GATE_DIR="$SCRIPT_DIR/.."
   cd "$API_GATE_DIR"
   docker build --platform linux/amd64 -t "$IMAGE_URL" .
   docker push "$IMAGE_URL"

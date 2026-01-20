@@ -31,14 +31,14 @@ provider "google" {
 }
 
 module "artifact_registry" {
-  source        = "../modules/terraform/artifact-registry"
+  source        = "./modules/artifact-registry"
   project       = local.project
   location      = local.region
   repository_id = local.product
 }
 
 module "vpc" {
-  source              = "../modules/terraform/vpc"
+  source              = "./modules/vpc"
   project             = local.project
   region              = local.region
   environment         = var.environment
@@ -51,7 +51,7 @@ module "vpc" {
 }
 
 module "kube_cluster" {
-  source                     = "../modules/terraform/kube-cluster"
+  source                     = "./modules/kube-cluster"
   name                       = "${local.product}-${var.environment}"
   location                   = var.kube_zone
   project                    = local.project
@@ -70,15 +70,25 @@ module "kube_cluster" {
 module "service_identity" {
   for_each = toset(local.services)
 
-  source       = "../modules/terraform/workload-identity"
+  source       = "./modules/workload-identity"
   project      = local.project
   product      = local.product
   environment  = var.environment
   service_name = each.key
 }
 
+module "artifact_storage" {
+  source            = "./modules/gcs"
+  project           = local.project
+  location          = local.region
+  bucket_suffix     = "artifacts"
+  delete_after_days = 30
+  product           = local.product
+  environment       = var.environment
+}
+
 module "load_balancer" {
-  source      = "../modules/terraform/load-balancer"
+  source      = "./modules/load-balancer"
   project     = local.project
   region      = local.region
   environment = var.environment
@@ -113,4 +123,14 @@ output "kube_cluster_name" {
 
 output "kube_cluster_location" {
   value = module.kube_cluster.location
+}
+
+output "artifact_storage_bucket_name" {
+  description = "Name of the artifact storage bucket"
+  value       = module.artifact_storage.name
+}
+
+output "artifact_storage_url" {
+  description = "URL of the artifact storage bucket"
+  value       = module.artifact_storage.url
 }
