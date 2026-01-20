@@ -13,7 +13,7 @@ variable "environment" {
   type        = string
 }
 
-variable "name" {
+variable "instance_prefix" {
   description = "PostgreSQL instance name suffix"
   type        = string
 }
@@ -40,7 +40,7 @@ variable "postgres_version" {
 }
 
 resource "google_sql_database_instance" "this" {
-  name                = "${var.project}-${var.environment}-${var.name}"
+  name                = "${var.project}-${var.environment}-${var.instance_prefix}"
   project             = var.project
   region              = var.region
   database_version    = var.postgres_version
@@ -70,7 +70,7 @@ resource "google_sql_database_instance" "this" {
 
     user_labels = {
       environment = var.environment
-      service     = var.name
+      service     = var.instance_prefix
     }
   }
 }
@@ -97,7 +97,7 @@ resource "google_sql_user" "postgres" {
 
 # Store password in Secret Manager
 resource "google_secret_manager_secret" "postgres_password" {
-  secret_id = "${var.project}-${var.environment}-${var.name}-postgres-password"
+  secret_id = "${var.project}-${var.environment}-${var.instance_prefix}-postgres-password"
   project   = var.project
 
   replication {
@@ -106,7 +106,7 @@ resource "google_secret_manager_secret" "postgres_password" {
 
   labels = {
     environment = var.environment
-    service     = var.name
+    service     = var.instance_prefix
   }
 }
 
@@ -150,44 +150,6 @@ resource "google_project_iam_member" "cloudsql_instance_user" {
   project = var.project
   role    = "roles/cloudsql.instanceUser"
   member  = "serviceAccount:${each.value}"
-}
-
-# Grant PostgreSQL schema permissions to IAM users
-# Uses gcloud sql connect which auto-allowlists your IP temporarily
-resource "null_resource" "grant_iam_permissions" {
-  for_each = toset(var.iam_users)
-
-  triggers = {
-    iam_user = google_sql_user.iam_users[each.key].name
-  }
-
-  provisioner "local-exec" {
-    command = <<-EOT
-      # Create .pgpass file for passwordless auth
-      PGPASS_FILE=$(mktemp)
-      echo "${google_sql_database_instance.this.public_ip_address}:5432:${var.database_name}:postgres:${random_password.postgres.result}" > "$PGPASS_FILE"
-      chmod 600 "$PGPASS_FILE"
-
-      # Allowlist IP and run grants
-      gcloud sql instances patch ${google_sql_database_instance.this.name} \
-        --authorized-networks=$(curl -s ifconfig.me)/32 \
-        --quiet 2>/dev/null || true
-
-      sleep 5
-
-      PGPASSFILE="$PGPASS_FILE" psql \
-        "host=${google_sql_database_instance.this.public_ip_address} user=postgres dbname=${var.database_name} sslmode=require" \
-        -c "GRANT ALL ON SCHEMA public TO \"${google_sql_user.iam_users[each.key].name}\";" \
-        -c "GRANT ALL ON ALL TABLES IN SCHEMA public TO \"${google_sql_user.iam_users[each.key].name}\";" \
-        -c "GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO \"${google_sql_user.iam_users[each.key].name}\";" \
-        -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO \"${google_sql_user.iam_users[each.key].name}\";" \
-        -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO \"${google_sql_user.iam_users[each.key].name}\";"
-
-      rm -f "$PGPASS_FILE"
-    EOT
-  }
-
-  depends_on = [google_sql_user.iam_users, google_sql_user.postgres]
 }
 
 output "connection_name" {

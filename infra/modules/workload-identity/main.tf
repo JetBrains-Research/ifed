@@ -36,7 +36,7 @@ resource "google_service_account_iam_member" "workload_identity_binding" {
   member             = "serviceAccount:${var.project}.svc.id.goog[${var.namespace}/${var.service_name}]"
 }
 
-output "gcp_service_account_email" {
+output "service_account_email" {
   description = "Email of the GCP service account"
   value       = google_service_account.workload.email
 }

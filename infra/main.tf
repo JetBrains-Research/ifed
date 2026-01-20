@@ -22,7 +22,8 @@ locals {
   kube_pods_range_name        = "pods"
   kube_services_range_name    = "services"
   kube_master_ipv4_cidr_block = "172.16.0.0/28"
-  services                    = ["assigner", "driver", "executor", "api-gate"]
+  // services                    = ["assigner", "driver", "executor", "api-gate", "temporal", "cert-manager"]
+  services = ["assigner", "driver", "executor", "api-gate", "temporal"]
 }
 
 provider "google" {
@@ -99,6 +100,32 @@ module "load_balancer" {
   network     = module.vpc.vpc_name
 }
 
+module "temporal_database" {
+  source          = "./modules/postgres"
+  project         = local.project
+  region          = local.region
+  environment     = var.environment
+  instance_prefix = "temporal"
+  tier            = var.temporal_db_tier
+  database_name   = "temporal"
+  iam_users       = [module.service_identity["temporal"].service_account_email]
+}
+
+/*resource "google_project_iam_member" "cert_manager_dns_admin" {
+  project = local.project
+  role    = "roles/dns.admin"
+  member  = "serviceAccount:${module.service_identity["cert_manager"].service_account_email}"
+}
+
+module "certificate_authority_service" {
+  source                = "./modules/gcp-cas"
+  project               = local.project
+  region                = local.region
+  environment           = var.environment
+  product               = local.product
+  cert_manager_sa_email = module.service_identity["cert_manager"].service_account_email
+}*/
+
 output "load_balancer_ip" {
   description = "External IP address of the load balancer"
   value       = module.load_balancer.external_ip
@@ -134,3 +161,28 @@ output "artifact_storage_url" {
   description = "URL of the artifact storage bucket"
   value       = module.artifact_storage.url
 }
+
+output "temporal_db_connection_name" {
+  description = "Temporal Cloud SQL instance connection name"
+  value       = module.temporal_database.connection_name
+}
+
+output "temporal_db_name" {
+  description = "Temporal database name"
+  value       = module.temporal_database.database_name
+}
+
+/*output "cert_manager_service_account_email" {
+  description = "Email of the cert-manager service account"
+  value       = module.certificate_manager.service_account_email
+}
+
+output "gcp_cas_pool_id" {
+  description = "Full resource ID of the GCP CAS pool"
+  value       = module.certificate_authority_service.ca_pool_id
+}
+
+output "gcp_cas_root_ca_name" {
+  description = "Full resource name of the GCP CAS root CA"
+  value       = module.certificate_authority_service.root_ca_name
+}*/

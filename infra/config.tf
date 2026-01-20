@@ -29,3 +29,8 @@ variable "master_authorized_networks" {
     display_name = string
   }))
 }
+
+variable "temporal_db_tier" {
+  description = "Cloud SQL tier for Temporal database"
+  type        = string
+}
