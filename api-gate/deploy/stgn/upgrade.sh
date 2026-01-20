@@ -74,15 +74,11 @@ helm upgrade --install $RELEASE_NAME "$SCRIPT_DIR/../helm" \
   --values "$SCRIPT_DIR/../helm/defaults.yaml" \
   --values "$SCRIPT_DIR/values.yaml" \
   --set image.tag="$IMAGE_TAG" \
+  --atomic \
   --wait \
-  --debug \
   --timeout 5m
 
 echo ""
 echo "Deployment successful!"
-echo ""
 echo "Pod status:"
 kubectl get pods -n $NAMESPACE -l app=api-gate
-echo ""
-echo "Service endpoint:"
-kubectl get svc -n $NAMESPACE api-gate

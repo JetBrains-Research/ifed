@@ -50,7 +50,6 @@ module "vpc" {
   services_range_name = local.kube_services_range_name
 }
 
-# GKE Cluster with VPC configuration
 module "kube_cluster" {
   source                     = "../modules/terraform/kube-cluster"
   name                       = "${local.product}-${var.environment}"
@@ -78,50 +77,27 @@ module "service_identity" {
   service_name = each.key
 }
 
-/*module "assigner_load_balancer" {
+module "load_balancer" {
   source      = "../modules/terraform/load-balancer"
   project     = local.project
   region      = local.region
   environment = var.environment
-  name        = "assigner-load-balancer"
-  neg_name    = "assigner-load-balancer-neg"
+  name        = "load-balancer"
+  neg_name    = "api-gate-neg"
   port        = 8000
-  domain      = "assigner.${var.domain_suffix}"
+  domain      = var.domain_suffix
   network     = module.vpc.vpc_name
 }
 
-module "driver_load_balancer" {
-  source      = "../modules/terraform/load-balancer"
-  project     = local.project
-  region      = local.region
-  environment = var.environment
-  name        = "driver-load-balancer"
-  neg_name    = "driver-load-balancer"
-  port        = 8000
-  domain      = "driver.${var.domain_suffix}"
-  network     = module.vpc.vpc_name
+output "load_balancer_ip" {
+  description = "External IP address of the load balancer"
+  value       = module.load_balancer.external_ip
 }
 
-output "assigner_load_balancer_ip" {
-  description = "External IP address of the assigner load balancer"
-  value       = module.assigner_load_balancer.external_ip
+output "load_balancer_url" {
+  description = "HTTPS URL of the load balancer"
+  value       = module.load_balancer.https_url
 }
-
-output "assigner_load_balancer_url" {
-  description = "HTTPS URL of the assigner load balancer"
-  value       = module.assigner_load_balancer.https_url
-}
-
-output "driver_load_balancer_ip" {
-  description = "External IP address of the driver load balancer"
-  value       = module.driver_load_balancer.external_ip
-}
-
-output "driver_load_balancer_url" {
-  description = "HTTPS URL of the driver load balancer"
-  value       = module.driver_load_balancer.https_url
-}
-*/
 
 output "vpc_name" {
   value = module.vpc.vpc_name

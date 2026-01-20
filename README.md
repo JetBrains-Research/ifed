@@ -471,6 +471,16 @@ For command-line:
 3. Init terraform staging infra: `./deploy/infra/stgn/init.sh`
 4. Apply terraform staging infra: `./deploy/infra/stgn/apply.sh`
 
+## Services
+1. Build and deploy new version to staging:
+   ```bash
+   ./<service-name>/deploy/stgn/upgrade.sh
+   ```
+2. Rollback to an older version:
+   ```bash
+   helm history <service-name>    # get revision name
+   helm rollback <service-name> <revision-name> --force --wait --timeout 2m
+   ```
 ## Tech Debt
 
 - Artifacts encryption
