@@ -30,6 +30,12 @@ variable "environment" {
   type        = string
 }
 
+variable "admin_service_accounts" {
+  description = "List of service account emails to grant objectAdmin access"
+  type        = list(string)
+  default     = []
+}
+
 resource "google_storage_bucket" "this" {
   project                     = var.project
   name                        = "${var.product}-${var.environment}-${var.bucket_suffix}"
@@ -52,6 +58,13 @@ resource "google_storage_bucket" "this" {
       age = var.delete_after_days
     }
   }
+}
+
+resource "google_storage_bucket_iam_member" "object_admin" {
+  for_each = toset(var.admin_service_accounts)
+  bucket   = google_storage_bucket.this.name
+  role     = "roles/storage.objectAdmin"
+  member   = "serviceAccount:${each.value}"
 }
 
 output "name" {

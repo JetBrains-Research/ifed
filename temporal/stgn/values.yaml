@@ -105,6 +105,9 @@ elasticsearch:
 web:
   enabled: true
   replicaCount: 1
+  additionalEnv:
+    - name: TEMPORAL_UI_PUBLIC_PATH
+      value: /temporal
   resources:
     requests:
       cpu: 10m

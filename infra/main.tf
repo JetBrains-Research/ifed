@@ -128,6 +128,11 @@ module "artifact_storage" {
   delete_after_days = 30
   product           = local.product
   environment       = var.environment
+  admin_service_accounts = [
+    module.service_identity["executor"].service_account_email,
+    module.service_identity["driver"].service_account_email,
+    module.service_identity["agent-hive"].service_account_email, // todo: temporary, need signed urls
+  ]
 }
 
 output "artifact_storage" {

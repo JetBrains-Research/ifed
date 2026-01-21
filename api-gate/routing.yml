@@ -11,6 +11,19 @@ http:
       service: driver
       entryPoints: [ web ]
 
+    temporal-route:
+      rule: "PathPrefix(`/temporal/`)"
+      service: temporal
+      entryPoints: [ web ]
+      middlewares:
+        - temporal-strip
+
+  middlewares:
+    temporal-strip:
+      stripPrefix:
+        prefixes:
+          - "/temporal"
+
   services:
     assigner:
       loadBalancer:
@@ -20,3 +33,7 @@ http:
       loadBalancer:
         servers:
           - url: {{env "DRIVER_URL"}}
+    temporal:
+      loadBalancer:
+        servers:
+          - url: {{env "TEMPORAL_UI_URL"}}
