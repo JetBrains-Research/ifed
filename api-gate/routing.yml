@@ -1,0 +1,39 @@
+# @formatter:off
+http:
+  routers:
+    assigner-route:
+      rule: "PathPrefix(`/assigner/`)"
+      service: assigner
+      entryPoints: [ web ]
+
+    driver-route:
+      rule: "PathPrefix(`/driver/`)"
+      service: driver
+      entryPoints: [ web ]
+
+    temporal-route:
+      rule: "PathPrefix(`/temporal/`)"
+      service: temporal
+      entryPoints: [ web ]
+      middlewares:
+        - temporal-strip
+
+  middlewares:
+    temporal-strip:
+      stripPrefix:
+        prefixes:
+          - "/temporal"
+
+  services:
+    assigner:
+      loadBalancer:
+        servers:
+          - url: {{env "ASSIGNER_URL"}}
+    driver:
+      loadBalancer:
+        servers:
+          - url: {{env "DRIVER_URL"}}
+    temporal:
+      loadBalancer:
+        servers:
+          - url: {{env "TEMPORAL_UI_URL"}}

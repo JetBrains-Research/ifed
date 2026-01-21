@@ -1,0 +1,97 @@
+: "${NAMESPACE:=default}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[1]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+HELM_DIR="${SCRIPT_DIR}/../helm"
+
+generate_image_tag() {
+  if [ -z "$1" ]; then
+    BRANCH=$(git rev-parse --abbrev-ref HEAD | sed 's/[\/:]/-/g')
+    COMMIT=$(git rev-parse --short HEAD)
+    if ! git diff --quiet; then
+      DIRTY_HASH=$(git diff | md5sum | cut -c1-8)
+      IMAGE_TAG="${BRANCH}-${COMMIT}-dirty-${DIRTY_HASH}"
+    else
+      IMAGE_TAG="${BRANCH}-${COMMIT}"
+    fi
+  else
+    IMAGE_TAG="$1"
+  fi
+
+  if [[ "$IMAGE_TAG" == *"/"* ]] || [[ "$IMAGE_TAG" == *":"* ]]; then
+    echo "Error: Image tag contains invalid characters (/ or :): $IMAGE_TAG"
+    echo "Please provide a valid image tag or fix the branch name"
+    exit 1
+  fi
+
+  IMAGE_REPO=$(grep -A2 '^image:' "${HELM_DIR}/defaults.yaml" | grep 'repository:' | awk '{print $2}')
+  IMAGE_URL="${IMAGE_REPO}:${IMAGE_TAG}"
+}
+
+ensure_image() {
+  local dockerfile="${1:-Dockerfile}"
+  echo "Checking if image exists: $IMAGE_URL"
+  if ! gcloud container images describe "$IMAGE_URL" >/dev/null 2>&1; then
+    echo "Image not found in registry. Building and pushing: $IMAGE_URL"
+    cd "$REPO_ROOT"
+    docker build --platform linux/amd64 -t "$IMAGE_URL" -f "$dockerfile" .
+    docker push "$IMAGE_URL"
+    echo "Image built and pushed successfully"
+    cd - >/dev/null
+  else
+    echo "Image found in registry"
+  fi
+}
+
+helm_deploy() {
+  echo "Deploying $RELEASE_NAME to staging with image tag: $IMAGE_TAG"
+  helm upgrade --install "$RELEASE_NAME" "$HELM_DIR" \
+    --namespace "$NAMESPACE" \
+    --values "$HELM_DIR/defaults.yaml" \
+    --values "$SCRIPT_DIR/values.yaml" \
+    --set image.tag="$IMAGE_TAG" \
+    --atomic \
+    --wait \
+    --timeout 5m
+}
+
+show_success() {
+  echo ""
+  echo "=== Deployment successful! ==="
+  echo ""
+  echo "Pod status:"
+  kubectl get pods -n "$NAMESPACE" -l "$POD_SELECTOR"
+  if [ "${SHOW_SERVICES:-false}" = "true" ]; then
+    echo ""
+    echo "Services:"
+    kubectl get svc -n "$NAMESPACE" -l "$POD_SELECTOR"
+  fi
+}
+
+helm_uninstall() {
+  echo "=== ${RELEASE_NAME^} Staging Uninstall ==="
+  echo ""
+  echo "Uninstalling ${RELEASE_NAME}..."
+  helm uninstall "$RELEASE_NAME" -n "$NAMESPACE" 2>/dev/null \
+    && echo "${RELEASE_NAME^} uninstalled." \
+    || echo "${RELEASE_NAME^} not found, skipping."
+  echo ""
+  echo "=== Uninstall complete ==="
+}
+
+show_debug_info() {
+  echo ""
+  echo "=== Deployment failed. Showing debug information ==="
+  echo ""
+  echo "Pod status:"
+  kubectl get pods -n "$NAMESPACE" -l "$POD_SELECTOR"
+  echo ""
+  echo "Recent events:"
+  kubectl get events -n "$NAMESPACE" --sort-by='.lastTimestamp' | tail -20
+  echo ""
+  local log_selector="${LOG_SELECTOR:-$POD_SELECTOR}"
+  echo "Logs (selector: $log_selector):"
+  kubectl logs -n "$NAMESPACE" -l "$log_selector" --tail=50 2>/dev/null || echo "No logs available"
+  echo ""
+  echo "Pod descriptions:"
+  kubectl describe pods -n "$NAMESPACE" -l "$POD_SELECTOR" | head -100
+}

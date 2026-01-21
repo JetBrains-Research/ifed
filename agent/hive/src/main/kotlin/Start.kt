@@ -20,7 +20,6 @@ class Start : Subcommand("start", "Start agents") {
     val agents = runBlocking {
       manager.prepareRuntimes(
         serverEndpoint = requireEnv("SERVER_ENDPOINT"),
-        agentsDir = Path.of(requireEnv("POPULATION_BASE_DIR")),
         tmpDir = Path.of(System.getProperty("java.io.tmpdir")),
       )
     }.take(agentLimit)

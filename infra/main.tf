@@ -1,0 +1,186 @@
+terraform {
+  required_version = ">= 1.0.0"
+  required_providers {
+    google = { source = "hashicorp/google", version = "7.15.0" }
+    google-beta = { source = "hashicorp/google-beta", version = "7.15.0" }
+    time   = { source = "hashicorp/time", version = "0.12.1" }
+    random = { source = "hashicorp/random", version = "3.6.3" }
+    null   = { source = "hashicorp/null", version = "3.2.3" }
+  }
+  backend "gcs" {
+    bucket = "ifed-tfstate"
+    # prefix provided via -backend-config
+  }
+}
+
+locals {
+  project                     = "jetbrains-fed-compute"
+  region                      = "europe-west4"
+  product                     = "ifed"
+  kube_subnet_cidr            = "10.0.0.0/20"
+  kube_pods_cidr              = "10.4.0.0/14"
+  kube_services_cidr          = "10.8.0.0/20"
+  kube_pods_range_name        = "pods"
+  kube_services_range_name    = "services"
+  kube_master_ipv4_cidr_block = "172.16.0.0/28"
+
+  services = ["assigner", "driver", "executor", "api-gate", "temporal", "agent-hive"]
+}
+
+provider "google" {
+  project = local.project
+  region  = local.region
+}
+
+provider "google-beta" {
+  project = local.project
+  region  = local.region
+}
+
+module "artifact_registry" {
+  source        = "./modules/artifact-registry"
+  project       = local.project
+  location      = local.region
+  repository_id = local.product
+}
+
+output "artifact_registry" {
+  description = "Artifact registry"
+  value       = {
+    name = module.artifact_registry.name
+    url = module.artifact_registry.repository_url
+  }
+}
+
+module "vpc" {
+  source              = "./modules/vpc"
+  project             = local.project
+  region              = local.region
+  environment         = var.environment
+  product             = local.product
+  subnet_cidr         = local.kube_subnet_cidr
+  pods_cidr           = local.kube_pods_cidr
+  services_cidr       = local.kube_services_cidr
+  pods_range_name     = local.kube_pods_range_name
+  services_range_name = local.kube_services_range_name
+}
+
+output "vpc" {
+  description = "VPC"
+  value       = {
+    name = module.vpc.vpc_name
+    subnet_name = module.vpc.subnet_name
+    pods_range_name = module.vpc.pods_range_name
+    services_range_name = module.vpc.services_range_name
+  }
+}
+
+module "kube_cluster" {
+  source                     = "./modules/kube-cluster"
+  name                       = "${local.product}-${var.environment}"
+  location                   = var.kube_zone
+  project                    = local.project
+  node_count                 = var.kube_node_count
+  machine_type               = var.kube_machine_type
+  disk_size_gb               = var.kube_disk_size_gb
+  network                    = module.vpc.vpc_name
+  subnetwork                 = module.vpc.subnet_name
+  environment                = var.environment
+  pods_range_name            = module.vpc.pods_range_name
+  services_range_name        = module.vpc.services_range_name
+  master_authorized_networks = var.master_authorized_networks
+  master_ipv4_cidr_block     = local.kube_master_ipv4_cidr_block
+}
+
+output "kube_cluster" {
+  description = "Kube cluster"
+  value       = {
+    name = module.kube_cluster.name
+    location = module.kube_cluster.location
+  }
+}
+
+module "service_identity" {
+  for_each = toset(local.services)
+
+  source       = "./modules/workload-identity"
+  project      = local.project
+  product      = local.product
+  environment  = var.environment
+  service_name = each.key
+}
+
+output "service_identity" {
+  description = "Service identity"
+  value       = {
+    for service in local.services : service => {
+      name = module.service_identity[service].service_account_name
+      email = module.service_identity[service].service_account_email
+    }
+  }
+}
+
+module "artifact_storage" {
+  source            = "./modules/gcs"
+  project           = local.project
+  location          = local.region
+  bucket_suffix     = "artifacts"
+  delete_after_days = 30
+  product           = local.product
+  environment       = var.environment
+  admin_service_accounts = [
+    module.service_identity["executor"].service_account_email,
+    module.service_identity["driver"].service_account_email,
+    module.service_identity["agent-hive"].service_account_email, // todo: temporary, need signed urls
+  ]
+}
+
+output "artifact_storage" {
+  description = "Artifact storage"
+  value       = {
+    name = module.artifact_storage.name
+    url = module.artifact_storage.url
+  }
+}
+
+module "load_balancer" {
+  source      = "./modules/load-balancer"
+  project     = local.project
+  region      = local.region
+  environment = var.environment
+  name        = "load-balancer"
+  neg_name    = "api-gate-neg"
+  port        = 8000
+  domain      = var.domain_suffix
+  network     = module.vpc.vpc_name
+}
+
+output "load_balancer" {
+  description = "Load balancer"
+  value       = {
+    ip = module.load_balancer.external_ip
+    url = module.load_balancer.https_url
+  }
+}
+
+module "temporal_database" {
+  source           = "./modules/postgres"
+  project          = local.project
+  region           = local.region
+  environment      = var.environment
+  instance_prefix  = "temporal"
+  tier             = var.temporal_db_tier
+  database_names   = ["temporal", "temporal_visibility"]
+  iam_users        = [module.service_identity["temporal"].service_account_email]
+  postgres_version = "POSTGRES_15"
+}
+
+output "temporal_database" {
+  description = "Temporal database"
+  value = {
+    connection_name = module.temporal_database.connection_name
+    iam_user        = module.service_identity["temporal"].service_account_email
+    databases       = module.temporal_database.database_names
+  }
+}
+

@@ -35,13 +35,13 @@ data class AgentYamlSpec(
   val population: String?
 )
 
-fun parseAgents(yamlFile: File): List<AgentConfig> {
+fun parseAgents(yamlStream: java.io.InputStream): List<AgentConfig> {
   val parser = ObjectMapper(YAMLFactory())
     .registerKotlinModule()
     .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
 
   val spec = parser.readValue(
-    yamlFile,
+    yamlStream,
     parser.typeFactory.constructCollectionType(List::class.java, AgentYamlSpec::class.java)
   ) as List<AgentYamlSpec>
 
@@ -53,16 +53,22 @@ fun parseAgents(yamlFile: File): List<AgentConfig> {
       val hasDataRef = dataset.dataRef != null
 
       if (hasData && hasDataRef) {
-        error("Dataset '${dataset.name}' in ${yamlFile.path}: both 'data' and 'dataRef' are specified, only one is allowed")
+        error("Dataset '${dataset.name}': both 'data' and 'dataRef' are specified, only one is allowed")
       }
       if (!hasData && !hasDataRef) {
-        error("Dataset '${dataset.name}' in ${yamlFile.path}: either 'data' or 'dataRef' must be specified")
+        error("Dataset '${dataset.name}': either 'data' or 'dataRef' must be specified")
       }
 
       dataset.name to (dataset.data?.asSequence() ?: emptySequence())
     } ?: emptyMap()
 
     AgentConfig(version, population, datasets)
+  }
+}
+
+fun parseAgents(yamlFile: File): List<AgentConfig> {
+  return yamlFile.inputStream().use { stream ->
+    parseAgents(stream)
   }
 }
 
@@ -75,12 +81,31 @@ class AgentHiveControl {
   val runningJobs = mutableListOf<Job>()
   val scope = CoroutineScope(Dispatchers.Default)
 
+  suspend fun prepareRuntimes(serverEndpoint: String, tmpDir: Path) = withContext(Dispatchers.IO) {
+    val resourceStream = AgentHiveControl::class.java.getResourceAsStream("/agents.yaml")
+      ?: error("agents.yaml not found in resources")
+
+    val agentConfigs = resourceStream.use { stream ->
+      parseAgents(stream)
+    }
+
+    agentConfigs.mapIndexed { index, config ->
+      val cacheDir = tmpDir
+        .resolve(config.population)
+        .resolve("agents-$index")
+        .resolve("cache")
+      createAgentRuntimeV2(config, serverEndpoint, cacheDir)
+    }
+  }.toList()
+
   suspend fun prepareRuntimes(serverEndpoint: String, agentsDir: Path, tmpDir: Path) = withContext(Dispatchers.IO) {
     Files.walk(agentsDir).filter {
       it.isRegularFile() && it.extension == "yaml"
     }.toList()
   }.flatMap { configPath ->
-    val agentConfigs = parseAgents(configPath.toFile())
+    val agentConfigs = configPath.toFile().inputStream().use { stream ->
+      parseAgents(stream)
+    }
 
     agentConfigs.mapIndexed { index, config ->
       val cacheDir = tmpDir

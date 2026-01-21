@@ -36,9 +36,12 @@ class ProtobufConverter : ContentConverter {
     charset: Charset,
     typeInfo: TypeInfo,
     value: Any?
-  ): OutgoingContent {
+  ): OutgoingContent? {
+    if (value !is MessageLite) {
+      return null
+    }
     return ByteArrayContent(
-      (value as MessageLite).toByteArray(),
+      value.toByteArray(),
       ContentType.Application.ProtoBuf
     )
   }

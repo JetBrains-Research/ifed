@@ -1,0 +1,5 @@
+apiVersion: v2
+name: api-gate
+description: Traefik reverse proxy with JWT authentication
+version: 0.1.0
+appVersion: '1.0.0'
