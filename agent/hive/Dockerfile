@@ -10,7 +10,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     socat && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /workspace/agent/hive/build/libs/*-all.jar /app/app.jar
-COPY agent/hive/populations /populations
 
 ENTRYPOINT exec sh -c 'java \
     --add-exports java.base/jdk.internal.ref=ALL-UNNAMED \
