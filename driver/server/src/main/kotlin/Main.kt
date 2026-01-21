@@ -12,7 +12,7 @@ fun main() {
     "gcs" -> {
       val bucketName = requireEnv("GCS_BUCKET_NAME")
       val projectId = requireEnv("GCS_PROJECT_ID")
-      val prefix = System.getenv("GCS_PREFIX") ?: "ifed"
+      val prefix = System.getenv("GCS_PREFIX") ?: ""
       val internalEndpoint = requireEnv("GCS_ENDPOINT")
       val externalEndpoint = System.getenv("GCS_ENDPOINT_EXTERNAL") ?: internalEndpoint
 

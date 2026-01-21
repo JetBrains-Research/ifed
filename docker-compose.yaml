@@ -2,6 +2,21 @@ networks:
   local:
     driver: bridge
 services:
+  api-gate:
+    networks:
+      - local
+    build:
+      context: .
+      dockerfile: api-gate/Dockerfile
+    ports:
+      - "50080:80"
+    depends_on:
+      driver:
+        condition: service_healthy
+      assigner:
+        condition: service_healthy
+      executor:
+        condition: service_healthy
   executor:
     networks:
       - local

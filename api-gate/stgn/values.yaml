@@ -1,4 +1,4 @@
-replicas: 2
+replicas: 1
 gcpServiceAccountEmail: api-gate-stgn@jetbrains-fed-compute.iam.gserviceaccount.com
 resources:
   requests:
@@ -25,5 +25,5 @@ env:
   TRAEFIK_ACCESSLOG_FILEPATH: '/var/log/traefik/access.log'
   TRAEFIK_ACCESSLOG_FORMAT: 'json'
   TRAEFIK_ACCESSLOG_FILTERS_STATUSCODES: '200-299,400-599'
-  DRIVER_URL: http://driver:50004
-  ASSIGNER_URL: http://assigner:50005
+  DRIVER_URL: http://driver:8000
+  ASSIGNER_URL: http://assigner:8000
