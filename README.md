@@ -457,30 +457,105 @@ For command-line:
     java -jar ./agent/hive/build/libs/agent-hive-shadowJar-1.0.0-all.jar start agent-bin
     ```
 
-# Deploly
-## Infrastructure
-### Prepare
-1. Install gcloud
-2. Auth with gcloud:
+# Deploy
+
+## Prerequisites
+
+1. Install and configure gcloud CLI:
    ```bash
    gcloud config set account <your-login>@jetbrains.com
    gcloud auth login
    gcloud auth application-default login
    gcloud auth application-default set-quota-project jetbrains-fed-compute
    ```
-3. Init terraform staging infra: `./deploy/infra/stgn/init.sh`
-4. Apply terraform staging infra: `./deploy/infra/stgn/apply.sh`
+
+2. Configure kubectl to connect to the staging cluster:
+   ```bash
+   gcloud container clusters get-credentials ifed-stgn --zone europe-west4-a --project jetbrains-fed-compute
+   ```
+
+3. Ensure Helm is installed.
+
+## Infrastructure (Terraform)
+
+Infrastructure is managed via Terraform in the `infra/` directory.
+
+**Initialize Terraform backend:**
+```bash
+./infra/stgn/init.sh
+```
+
+**Apply infrastructure changes:**
+```bash
+./infra/stgn/apply.sh
+```
 
 ## Services
-1. Build and deploy new version to staging:
-   ```bash
-   ./<service-name>/deploy/stgn/upgrade.sh
-   ```
-2. Rollback to an older version:
-   ```bash
-   helm history <service-name>    # get revision name
-   helm rollback <service-name> <revision-name> --force --wait --timeout 2m
-   ```
+
+Each service has deployment scripts in its `stgn/` directory:
+
+| Service | Deploy | Uninstall |
+|---------|--------|-----------|
+| Temporal | `./temporal/stgn/upgrade.sh` | `./temporal/stgn/uninstall.sh` |
+| Driver | `./driver/stgn/upgrade.sh` | `./driver/stgn/uninstall.sh` |
+| Assigner | `./assigner/stgn/upgrade.sh` | `./assigner/stgn/uninstall.sh` |
+| Executor | `./executor/stgn/upgrade.sh` | `./executor/stgn/uninstall.sh` |
+| API Gateway | `./api-gate/stgn/upgrade.sh` | `./api-gate/stgn/uninstall.sh` |
+| Agent Hive | `./agent/hive/stgn/upgrade.sh` | `./agent/hive/stgn/uninstall.sh` |
+
+### Deploying a Service
+
+```bash
+./<service>/stgn/upgrade.sh [image-tag]
+```
+
+The upgrade script:
+1. Generates an image tag from the current git branch and commit (or uses the provided tag)
+2. Builds and pushes the Docker image if it doesn't exist in the registry
+3. Deploys using Helm with atomic rollback on failure
+4. Shows pod status on success or debug info on failure
+
+**Examples:**
+```bash
+./driver/stgn/upgrade.sh
+
+./executor/stgn/upgrade.sh my-custom-tag
+```
+
+### Uninstalling a Service
+
+```bash
+./<service>/stgn/uninstall.sh
+```
+
+The uninstall script removes the Helm release and cleans up any associated resources (e.g., secrets for Temporal).
+
+### Rollback to Previous Version
+
+```bash
+helm history <service-name>
+helm rollback <service-name> <revision> --wait --timeout 5m
+```
+
+### Environment Variables
+
+Each service has a `stgn/values.yaml` file containing environment-specific configuration (replicas, resources, environment variables). Modify these files to change service configuration.
+
+### Deployment Order
+
+For a fresh cluster, deploy services in this order:
+1. Infrastructure (`./infra/stgn/apply.sh`)
+2. Temporal (`./temporal/stgn/upgrade.sh`)
+3. Core services: Driver, Assigner, Executor (can be deployed in parallel)
+4. API Gateway (`./api-gate/stgn/upgrade.sh`)
+5. Agent Hive (optional, `./agent/hive/stgn/upgrade.sh`)
+
+### Namespace
+
+By default, all services deploy to the `default` namespace. Override with the `NAMESPACE` environment variable:
+```bash
+NAMESPACE=staging ./driver/stgn/upgrade.sh
+```
 ## Tech Debt
 
 - Artifacts encryption
