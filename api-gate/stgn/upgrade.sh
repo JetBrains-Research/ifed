@@ -1,6 +1,8 @@
 #!/bin/bash
 set -e
 
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../script/common/upgrade-common.sh"
+
 # Generate image tag from git info if not provided
 if [ -z "$1" ]; then
   BRANCH=$(git rev-parse --abbrev-ref HEAD | sed 's/[\/:]/-/g')
@@ -22,9 +24,7 @@ if [[ "$IMAGE_TAG" == *"/"* ]] || [[ "$IMAGE_TAG" == *":"* ]]; then
   exit 1
 fi
 
-NAMESPACE=default
 RELEASE_NAME=api-gate
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HELM_DIR="${SCRIPT_DIR}/../helm"
 IMAGE_REPO=$(grep -A2 '^image:' "${HELM_DIR}/defaults.yaml" | grep 'repository:' | awk '{print $2}')
 IMAGE_URL="${IMAGE_REPO}:${IMAGE_TAG}"
@@ -44,28 +44,7 @@ fi
 
 echo "Deploying api-gate to staging with image tag: $IMAGE_TAG"
 
-show_debug_info() {
-  echo ""
-  echo "=== Deployment failed. Showing debug information ==="
-  echo ""
-  echo "Pod status:"
-  kubectl get pods -n $NAMESPACE -l app=api-gate
-  echo ""
-  echo "Recent events:"
-  kubectl get events -n $NAMESPACE --sort-by='.lastTimestamp' | tail -20
-  echo ""
-  echo "Pod logs (if available):"
-  POD=$(kubectl get pods -n $NAMESPACE -l app=api-gate -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)
-  if [ -n "$POD" ]; then
-    echo "Logs from pod: $POD"
-    kubectl logs -n $NAMESPACE "$POD" --tail=50 || echo "Could not retrieve logs"
-  else
-    echo "No pods found"
-  fi
-  echo ""
-  echo "Pod descriptions:"
-  kubectl describe pods -n $NAMESPACE -l app=api-gate | head -100
-}
+POD_SELECTOR="app=api-gate"
 
 trap 'show_debug_info' ERR
 

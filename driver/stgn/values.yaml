@@ -1,0 +1,17 @@
+replicas: 1
+gcpServiceAccountEmail: ifed-stgn-driver@jetbrains-fed-compute.iam.gserviceaccount.com
+resources:
+  requests:
+    cpu: 50m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 1Gi
+env:
+  PORT: "8000"
+  TEMPORAL_ENDPOINT: temporal-frontend:7233
+  TEMPORAL_UI_URL: https://stgn.ifed.jbf.app/temporal
+  ARTIFACT_STORAGE_TYPE: gcs
+  GCS_BUCKET_NAME: ifed-stgn-artifacts
+  GCS_PROJECT_ID: jetbrains-fed-compute
+  GCS_ENDPOINT: https://storage.googleapis.com

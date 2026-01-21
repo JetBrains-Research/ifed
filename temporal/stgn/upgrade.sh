@@ -1,11 +1,11 @@
 #!/bin/bash
 set -e
 
-NAMESPACE=default
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../script/common/upgrade-common.sh"
+
 RELEASE_NAME=temporal
 PROJECT=jetbrains-fed-compute
 SECRET_NAME=jetbrains-fed-compute-stgn-temporal-postgres-password
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 echo "=== Temporal Staging Deployment ==="
 
@@ -34,20 +34,8 @@ else
   exit 1
 fi
 
-# Debug helper
-show_debug_info() {
-  echo ""
-  echo "=== Deployment failed. Showing debug information ==="
-  echo ""
-  echo "Pod status:"
-  kubectl get pods -n $NAMESPACE -l app.kubernetes.io/instance=temporal
-  echo ""
-  echo "Recent events:"
-  kubectl get events -n $NAMESPACE --sort-by='.lastTimestamp' | tail -20
-  echo ""
-  echo "Schema job logs (if available):"
-  kubectl logs -n $NAMESPACE -l app.kubernetes.io/component=schema --tail=50 2>/dev/null || echo "No schema job logs"
-}
+POD_SELECTOR="app.kubernetes.io/instance=temporal"
+LOG_SELECTOR="app.kubernetes.io/component=schema"
 
 trap 'show_debug_info' ERR
 
@@ -91,6 +79,24 @@ helm upgrade --install $RELEASE_NAME temporal/temporal \
   --set schema.update.enabled=false \
   --wait \
   --timeout 10m
+
+# Phase 3: Register default namespace
+echo ""
+echo "Phase 3: Registering Temporal namespaces..."
+kubectl exec deploy/temporal-admintools -n $NAMESPACE -- \
+  tctl namespace register default \
+  2>/dev/null && echo "Namespace 'default' registered." || echo "Namespace 'default' already exists."
+
+echo ""
+echo "Phase 4: Registering search attributes..."
+kubectl exec deploy/temporal-admintools -n $NAMESPACE -- \
+  temporal operator search-attribute create --namespace default --name Population --type Keyword \
+  --address temporal-frontend:7233 \
+  2>/dev/null && echo "Search attribute 'Population' created." || echo "Search attribute 'Population' already exists."
+kubectl exec deploy/temporal-admintools -n $NAMESPACE -- \
+  temporal operator search-attribute create --namespace default --name Assignable --type Bool \
+  --address temporal-frontend:7233 \
+  2>/dev/null && echo "Search attribute 'Assignable' created." || echo "Search attribute 'Assignable' already exists."
 
 echo ""
 echo "=== Deployment successful! ==="
