@@ -44,6 +44,14 @@ module "artifact_registry" {
   repository_id = local.product
 }
 
+output "artifact_registry" {
+  description = "Artifact registry"
+  value       = {
+    name = module.artifact_registry.name
+    url = module.artifact_registry.repository_url
+  }
+}
+
 module "vpc" {
   source              = "./modules/vpc"
   project             = local.project
@@ -55,6 +63,16 @@ module "vpc" {
   services_cidr       = local.kube_services_cidr
   pods_range_name     = local.kube_pods_range_name
   services_range_name = local.kube_services_range_name
+}
+
+output "vpc" {
+  description = "VPC"
+  value       = {
+    name = module.vpc.vpc_name
+    subnet_name = module.vpc.subnet_name
+    pods_range_name = module.vpc.pods_range_name
+    services_range_name = module.vpc.services_range_name
+  }
 }
 
 module "kube_cluster" {
@@ -74,6 +92,14 @@ module "kube_cluster" {
   master_ipv4_cidr_block     = local.kube_master_ipv4_cidr_block
 }
 
+output "kube_cluster" {
+  description = "Kube cluster"
+  value       = {
+    name = module.kube_cluster.name
+    location = module.kube_cluster.location
+  }
+}
+
 module "service_identity" {
   for_each = toset(local.services)
 
@@ -84,6 +110,16 @@ module "service_identity" {
   service_name = each.key
 }
 
+output "service_identity" {
+  description = "Service identity"
+  value       = {
+    for service in local.services : service => {
+      name = module.service_identity[service].service_account_name
+      email = module.service_identity[service].service_account_email
+    }
+  }
+}
+
 module "artifact_storage" {
   source            = "./modules/gcs"
   project           = local.project
@@ -92,6 +128,14 @@ module "artifact_storage" {
   delete_after_days = 30
   product           = local.product
   environment       = var.environment
+}
+
+output "artifact_storage" {
+  description = "Artifact storage"
+  value       = {
+    name = module.artifact_storage.name
+    url = module.artifact_storage.url
+  }
 }
 
 module "load_balancer" {
@@ -106,6 +150,14 @@ module "load_balancer" {
   network     = module.vpc.vpc_name
 }
 
+output "load_balancer" {
+  description = "Load balancer"
+  value       = {
+    ip = module.load_balancer.external_ip
+    url = module.load_balancer.https_url
+  }
+}
+
 module "temporal_database" {
   source           = "./modules/postgres"
   project          = local.project
@@ -118,7 +170,8 @@ module "temporal_database" {
   postgres_version = "POSTGRES_15"
 }
 
-output "temporal_config" {
+output "temporal_database" {
+  description = "Temporal database"
   value = {
     connection_name = module.temporal_database.connection_name
     iam_user        = module.service_identity["temporal"].service_account_email
@@ -126,45 +179,3 @@ output "temporal_config" {
   }
 }
 
-output "load_balancer_ip" {
-  description = "External IP address of the load balancer"
-  value       = module.load_balancer.external_ip
-}
-
-output "load_balancer_url" {
-  description = "HTTPS URL of the load balancer"
-  value       = module.load_balancer.https_url
-}
-
-output "vpc_name" {
-  value = module.vpc.vpc_name
-}
-
-output "subnet_name" {
-  value = module.vpc.subnet_name
-}
-
-output "kube_cluster_name" {
-  value = module.kube_cluster.name
-}
-
-output "kube_cluster_location" {
-  value = module.kube_cluster.location
-}
-
-output "artifact_storage_bucket_name" {
-  description = "Name of the artifact storage bucket"
-  value       = module.artifact_storage.name
-}
-
-output "artifact_storage_url" {
-  description = "URL of the artifact storage bucket"
-  value       = module.artifact_storage.url
-}
-
-output "service_identity_accounts" {
-  description = "Service account emails for each service"
-  value = {
-    for service in local.services : service => module.service_identity[service].service_account_email
-  }
-}

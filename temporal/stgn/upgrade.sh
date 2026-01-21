@@ -34,10 +34,7 @@ else
   exit 1
 fi
 
-# Deploy Temporal (schema setup is handled by the Temporal chart)
-echo ""
-echo "Deploying Temporal..."
-
+# Debug helper
 show_debug_info() {
   echo ""
   echo "=== Deployment failed. Showing debug information ==="
@@ -54,9 +51,44 @@ show_debug_info() {
 
 trap 'show_debug_info' ERR
 
+# Phase 1: Deploy schema only (servers disabled to avoid CrashLoopBackOff)
+echo ""
+echo "Phase 1: Setting up database schema..."
 helm upgrade --install $RELEASE_NAME temporal/temporal \
   --namespace $NAMESPACE \
   --values "$SCRIPT_DIR/values.yaml" \
+  --set server.enabled=false \
+  --set web.enabled=false \
+  --timeout 10m
+
+# Wait for schema jobs to be created and complete
+echo "Waiting for schema jobs..."
+
+# Wait for at least one schema job to exist (max 60 seconds)
+echo "  Waiting for schema job to be created..."
+for i in {1..30}; do
+  if kubectl get jobs -n $NAMESPACE -o name 2>/dev/null | grep -q "temporal-schema"; then
+    break
+  fi
+  sleep 2
+done
+
+# Wait for all schema jobs to complete
+for job in $(kubectl get jobs -n $NAMESPACE -o name 2>/dev/null | grep "temporal-schema"); do
+  echo "  Waiting for $job to complete..."
+  kubectl wait --for=condition=complete "$job" -n $NAMESPACE --timeout=10m
+done
+
+echo "Schema setup complete."
+
+# Phase 2: Deploy all components (schema already done)
+echo ""
+echo "Phase 2: Deploying Temporal services..."
+helm upgrade --install $RELEASE_NAME temporal/temporal \
+  --namespace $NAMESPACE \
+  --values "$SCRIPT_DIR/values.yaml" \
+  --set schema.setup.enabled=false \
+  --set schema.update.enabled=false \
   --wait \
   --timeout 10m
 
