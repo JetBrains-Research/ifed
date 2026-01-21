@@ -24,7 +24,7 @@ locals {
   kube_services_range_name    = "services"
   kube_master_ipv4_cidr_block = "172.16.0.0/28"
 
-  services = ["assigner", "driver", "executor", "api-gate", "temporal"]
+  services = ["assigner", "driver", "executor", "api-gate", "temporal", "agent-hive"]
 }
 
 provider "google" {
