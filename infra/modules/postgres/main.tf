@@ -38,6 +38,11 @@ variable "postgres_version" {
   type        = string
 }
 
+locals {
+  iam_usernames  = [for email in var.iam_users : trimsuffix(email, ".gserviceaccount.com")]
+  grant_job_name = "db-grants-${var.instance_prefix}-${var.environment}"
+}
+
 resource "google_sql_database_instance" "this" {
   name                = "${var.project}-${var.environment}-${var.instance_prefix}"
   project             = var.project
@@ -127,7 +132,7 @@ resource "google_secret_manager_secret_version" "postgres_password" {
 # The cloudsqliamserviceaccount role is created asynchronously
 resource "time_sleep" "wait_for_iam_auth" {
   depends_on      = [google_sql_database.this, google_sql_user.postgres]
-  create_duration = "30s"
+  create_duration = "30s" // todo: rework this place -- no timeout
 }
 
 # IAM database users (service accounts)
@@ -144,6 +149,131 @@ resource "google_sql_user" "iam_users" {
   deletion_policy = "ABANDON"
 
   depends_on = [time_sleep.wait_for_iam_auth]
+}
+
+resource "google_service_account" "grant_job" {
+  account_id   = "db-grant-${var.instance_prefix}-${var.environment}"
+  display_name = "DB grants job for ${var.instance_prefix} (${var.environment})"
+  project      = var.project
+}
+
+resource "google_project_iam_member" "grant_job_cloudsql_client" {
+  project = var.project
+  role    = "roles/cloudsql.client"
+  member  = "serviceAccount:${google_service_account.grant_job.email}"
+}
+
+resource "google_project_iam_member" "grant_job_run_admin" {
+  project = var.project
+  role    = "roles/run.admin"
+  member  = "serviceAccount:${google_service_account.grant_job.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "grant_job_secret_accessor" {
+  secret_id = google_secret_manager_secret.postgres_password.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.grant_job.email}"
+}
+
+resource "random_id" "grant_job_execution" {
+  byte_length = 4
+
+  keepers = {
+    iam_users = join(",", local.iam_usernames)
+    databases = join(",", var.database_names)
+  }
+}
+
+resource "google_cloud_run_v2_job" "grant_db_permissions" {
+  provider = google-beta
+  name                = local.grant_job_name
+  location            = var.region
+  project             = var.project
+  deletion_protection = false
+  run_execution_token = random_id.grant_job_execution.hex
+
+  template {
+    parallelism = 1
+    task_count  = 1
+
+    template {
+      service_account = google_service_account.grant_job.email
+
+      volumes {
+        name = "cloudsql"
+        cloud_sql_instance {
+          instances = [google_sql_database_instance.this.connection_name]
+        }
+      }
+
+      containers {
+        image = "gcr.io/google.com/cloudsdktool/cloud-sdk:slim"
+        command = ["bash", "-c"]
+        args = [<<-EOT
+          set -euo pipefail
+          apt-get update -y
+          apt-get install -y --no-install-recommends postgresql-client
+          export PGPASSWORD="$${POSTGRES_PASSWORD}"
+
+          IFS=',' read -r -a DBS <<< "$${DATABASES}"
+          IFS=',' read -r -a USERS <<< "$${IAM_USERS}"
+
+          for db in "$${DBS[@]}"; do
+            for user in "$${USERS[@]}"; do
+              psql "host=/cloudsql/$${CONNECTION_NAME} user=postgres dbname=$${db} sslmode=disable" -v ON_ERROR_STOP=1 <<SQL
+                GRANT ALL PRIVILEGES ON SCHEMA public TO "$${user}";
+                GRANT CREATE ON DATABASE "$${db}" TO "$${user}";
+                ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLES TO "$${user}";
+                ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO "$${user}";
+                ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO "$${user}";
+SQL
+            done
+          done
+
+        EOT
+        ]
+
+        env {
+          name  = "CONNECTION_NAME"
+          value = google_sql_database_instance.this.connection_name
+        }
+
+        env {
+          name  = "DATABASES"
+          value = join(",", var.database_names)
+        }
+
+        env {
+          name  = "IAM_USERS"
+          value = join(",", local.iam_usernames)
+        }
+
+        env {
+          name = "POSTGRES_PASSWORD"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.postgres_password.secret_id
+              version = "latest"
+            }
+          }
+        }
+
+        volume_mounts {
+          name       = "cloudsql"
+          mount_path = "/cloudsql"
+        }
+      }
+    }
+  }
+
+  depends_on = [
+    google_project_iam_member.grant_job_cloudsql_client,
+    google_project_iam_member.grant_job_run_admin,
+    google_secret_manager_secret_iam_member.grant_job_secret_accessor,
+    google_sql_user.postgres,
+    google_sql_user.iam_users,
+    google_sql_database.this
+  ]
 }
 
 # Grant Cloud SQL Client role to service accounts (for proxy connection)

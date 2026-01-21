@@ -21,10 +21,8 @@ cloudsqlProxySidecar: &cloudsqlProxySidecar
     limits:
       cpu: 100m
       memory: 128Mi
-
 server:
   replicaCount: 1
-
   config:
     persistence:
       default:
@@ -58,11 +56,9 @@ server:
     limits:
       cpu: 500m
       memory: 1Gi
-
 admintools:
   additionalInitContainers:
     - *cloudsqlProxySidecar
-
 schema:
   createDatabase:
     enabled: false
@@ -74,37 +70,26 @@ schema:
     backoffLimit: 10
   additionalInitContainers:
     - *cloudsqlProxySidecar
-
 serviceAccount:
   create: true
   name: temporal
   extraAnnotations:
     iam.gke.io/gcp-service-account: ifed-stgn-temporal@jetbrains-fed-compute.iam.gserviceaccount.com
-
-# Disable components we don't need
 cassandra:
   enabled: false
-
 mysql:
   enabled: false
-
 postgresql:
   enabled: false
-
 prometheus:
   enabled: false
-
 grafana:
   enabled: false
-
 elasticsearch:
   enabled: false
-
-# Web UI configuration
 web:
   enabled: true
   replicaCount: 1
-
   resources:
     requests:
       cpu: 10m
@@ -112,12 +97,9 @@ web:
     limits:
       cpu: 200m
       memory: 256Mi
-
   service:
     type: ClusterIP
     port: 8080
-
-# Frontend service (gRPC endpoint for workers)
 frontend:
   service:
     type: ClusterIP

@@ -40,3 +40,8 @@ output "service_account_email" {
   description = "Email of the GCP service account"
   value       = google_service_account.workload.email
 }
+
+output "service_account_name" {
+  description = "Full resource name of the GCP service account"
+  value       = google_service_account.workload.name
+}

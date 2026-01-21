@@ -34,35 +34,7 @@ else
   exit 1
 fi
 
-# Ensure service account exists for schema setup job
-echo ""
-echo "Ensuring Temporal service account exists..."
-kubectl apply -f - <<EOF
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: temporal
-  namespace: $NAMESPACE
-  annotations:
-    iam.gke.io/gcp-service-account: ifed-stgn-temporal@jetbrains-fed-compute.iam.gserviceaccount.com
-EOF
-
-# Run schema setup job to grant permissions
-echo ""
-echo "Running schema setup job..."
-kubectl delete job temporal-schema-setup -n "$NAMESPACE" 2>/dev/null || true
-kubectl apply -f "$SCRIPT_DIR/schema-setup-job.yaml"
-
-echo "Waiting for schema setup to complete..."
-if kubectl wait --for=condition=complete job/temporal-schema-setup -n "$NAMESPACE" --timeout=300s 2>/dev/null; then
-  echo "Schema setup completed successfully."
-else
-  echo "Schema setup failed. Checking logs..."
-  kubectl logs -n "$NAMESPACE" -l job-name=temporal-schema-setup -c schema-setup --tail=50
-  exit 1
-fi
-
-# Deploy Temporal
+# Deploy Temporal (schema setup is handled by the Temporal chart)
 echo ""
 echo "Deploying Temporal..."
 

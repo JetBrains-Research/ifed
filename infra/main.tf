@@ -2,6 +2,7 @@ terraform {
   required_version = ">= 1.0.0"
   required_providers {
     google = { source = "hashicorp/google", version = "7.15.0" }
+    google-beta = { source = "hashicorp/google-beta", version = "7.15.0" }
     time   = { source = "hashicorp/time", version = "0.12.1" }
     random = { source = "hashicorp/random", version = "3.6.3" }
     null   = { source = "hashicorp/null", version = "3.2.3" }
@@ -27,6 +28,11 @@ locals {
 }
 
 provider "google" {
+  project = local.project
+  region  = local.region
+}
+
+provider "google-beta" {
   project = local.project
   region  = local.region
 }
@@ -112,6 +118,14 @@ module "temporal_database" {
   postgres_version = "POSTGRES_15"
 }
 
+output "temporal_config" {
+  value = {
+    connection_name = module.temporal_database.connection_name
+    iam_user        = module.service_identity["temporal"].service_account_email
+    databases       = module.temporal_database.database_names
+  }
+}
+
 output "load_balancer_ip" {
   description = "External IP address of the load balancer"
   value       = module.load_balancer.external_ip
@@ -146,16 +160,6 @@ output "artifact_storage_bucket_name" {
 output "artifact_storage_url" {
   description = "URL of the artifact storage bucket"
   value       = module.artifact_storage.url
-}
-
-output "temporal_db_connection_name" {
-  description = "Temporal Cloud SQL instance connection name"
-  value       = module.temporal_database.connection_name
-}
-
-output "temporal_db_names" {
-  description = "Temporal database names"
-  value       = module.temporal_database.database_names
 }
 
 output "service_identity_accounts" {
