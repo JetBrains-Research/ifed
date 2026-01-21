@@ -125,7 +125,7 @@ resource "google_container_cluster" "this" {
 }
 
 resource "google_container_node_pool" "this" {
-  name       = "${var.name}-pool"
+  name       = "default-pool"
   cluster    = google_container_cluster.this.name
   location   = google_container_cluster.this.location
   node_count = var.node_count

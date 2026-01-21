@@ -1,0 +1,13 @@
+replicas: 1
+gcpServiceAccountEmail: ifed-stgn-executor@jetbrains-fed-compute.iam.gserviceaccount.com
+resources:
+  requests:
+    cpu: 50m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 1Gi
+env:
+  PORT: "8000"
+  TEMPORAL_ENDPOINT: temporal-frontend:7233
+  WORK_DIR: /tmp/ifed/executor
