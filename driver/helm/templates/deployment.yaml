@@ -29,6 +29,12 @@ spec:
             {{- end }}
           resources:
             {{ toYaml .Values.resources | nindent 12 }}
+          {{- if .Values.temporalTls }}
+          volumeMounts:
+            - name: temporal-tls
+              mountPath: /etc/temporal/certs
+              readOnly: true
+          {{- end }}
           livenessProbe:
             httpGet:
               path: /
@@ -45,3 +51,9 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 2
             failureThreshold: 3
+      {{- if .Values.temporalTls }}
+      volumes:
+        - name: temporal-tls
+          secret:
+            secretName: {{ .Values.temporalTls.secretName }}
+      {{- end }}

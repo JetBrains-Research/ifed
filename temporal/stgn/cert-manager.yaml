@@ -1,0 +1,50 @@
+---
+apiVersion: cas-issuer.jetstack.io/v1beta1
+kind: GoogleCASClusterIssuer
+metadata:
+  name: temporal-issuer
+spec:
+  project: jetbrains-fed-compute
+  location: europe-west4
+  caPoolId: temporal-stgn
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: temporal-server-cert
+  namespace: default
+spec:
+  secretName: temporal-server-tls
+  issuerRef:
+    group: cas-issuer.jetstack.io
+    kind: GoogleCASClusterIssuer
+    name: temporal-issuer
+  dnsNames:
+    - temporal-frontend
+    - temporal-frontend.temporal.svc.cluster.local
+  duration: 2160h
+  renewBefore: 360h
+  privateKey:
+    encoding: PKCS8
+  usages:
+    - server auth
+    - client auth
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: temporal-client-cert
+  namespace: default
+spec:
+  secretName: temporal-client-tls
+  issuerRef:
+    group: cas-issuer.jetstack.io
+    kind: GoogleCASClusterIssuer
+    name: temporal-issuer
+  commonName: temporal-client
+  duration: 2160h
+  renewBefore: 360h
+  privateKey:
+    encoding: PKCS8
+  usages:
+    - client auth

@@ -32,11 +32,11 @@ ensure_image() {
   echo "Checking if image exists: $IMAGE_URL"
   if ! gcloud container images describe "$IMAGE_URL" >/dev/null 2>&1; then
     echo "Image not found in registry. Building and pushing: $IMAGE_URL"
-    cd "$REPO_ROOT"
+    cd "$REPO_ROOT" || exit 1
     docker build --platform linux/amd64 -t "$IMAGE_URL" -f "$dockerfile" .
     docker push "$IMAGE_URL"
     echo "Image built and pushed successfully"
-    cd - >/dev/null
+    cd - >/dev/null || exit 1
   else
     echo "Image found in registry"
   fi

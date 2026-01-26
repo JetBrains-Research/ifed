@@ -1,11 +1,11 @@
 terraform {
   required_version = ">= 1.0.0"
   required_providers {
-    google = { source = "hashicorp/google", version = "7.15.0" }
+    google      = { source = "hashicorp/google", version = "7.15.0" }
     google-beta = { source = "hashicorp/google-beta", version = "7.15.0" }
-    time   = { source = "hashicorp/time", version = "0.12.1" }
-    random = { source = "hashicorp/random", version = "3.6.3" }
-    null   = { source = "hashicorp/null", version = "3.2.3" }
+    time        = { source = "hashicorp/time", version = "0.12.1" }
+    random      = { source = "hashicorp/random", version = "3.6.3" }
+    null        = { source = "hashicorp/null", version = "3.2.3" }
   }
   backend "gcs" {
     bucket = "ifed-tfstate"
@@ -46,9 +46,9 @@ module "artifact_registry" {
 
 output "artifact_registry" {
   description = "Artifact registry"
-  value       = {
+  value = {
     name = module.artifact_registry.name
-    url = module.artifact_registry.repository_url
+    url  = module.artifact_registry.repository_url
   }
 }
 
@@ -67,10 +67,10 @@ module "vpc" {
 
 output "vpc" {
   description = "VPC"
-  value       = {
-    name = module.vpc.vpc_name
-    subnet_name = module.vpc.subnet_name
-    pods_range_name = module.vpc.pods_range_name
+  value = {
+    name                = module.vpc.vpc_name
+    subnet_name         = module.vpc.subnet_name
+    pods_range_name     = module.vpc.pods_range_name
     services_range_name = module.vpc.services_range_name
   }
 }
@@ -94,8 +94,8 @@ module "kube_cluster" {
 
 output "kube_cluster" {
   description = "Kube cluster"
-  value       = {
-    name = module.kube_cluster.name
+  value = {
+    name     = module.kube_cluster.name
     location = module.kube_cluster.location
   }
 }
@@ -110,11 +110,29 @@ module "service_identity" {
   service_name = each.key
 }
 
+module "cert_manager_identity" {
+  source                   = "./modules/workload-identity"
+  project                  = local.project
+  product                  = local.product
+  environment              = var.environment
+  service_name             = "cert-manager"
+  namespace                = "cert-manager"
+  k8s_service_account_name = "cert-manager-google-cas-issuer"
+}
+
+output "cert_manager_identity" {
+  description = "Cert-manager service identity"
+  value = {
+    name  = module.cert_manager_identity.service_account_name
+    email = module.cert_manager_identity.service_account_email
+  }
+}
+
 output "service_identity" {
   description = "Service identity"
-  value       = {
+  value = {
     for service in local.services : service => {
-      name = module.service_identity[service].service_account_name
+      name  = module.service_identity[service].service_account_name
       email = module.service_identity[service].service_account_email
     }
   }
@@ -137,9 +155,9 @@ module "artifact_storage" {
 
 output "artifact_storage" {
   description = "Artifact storage"
-  value       = {
+  value = {
     name = module.artifact_storage.name
-    url = module.artifact_storage.url
+    url  = module.artifact_storage.url
   }
 }
 
@@ -157,8 +175,8 @@ module "load_balancer" {
 
 output "load_balancer" {
   description = "Load balancer"
-  value       = {
-    ip = module.load_balancer.external_ip
+  value = {
+    ip  = module.load_balancer.external_ip
     url = module.load_balancer.https_url
   }
 }
@@ -181,6 +199,25 @@ output "temporal_database" {
     connection_name = module.temporal_database.connection_name
     iam_user        = module.service_identity["temporal"].service_account_email
     databases       = module.temporal_database.database_names
+  }
+}
+
+module "private_ca" {
+  source                             = "./modules/private-ca"
+  project                            = local.project
+  region                             = local.region
+  environment                        = var.environment
+  name                               = "temporal"
+  organization                       = "JetBrains"
+  cert_manager_service_account_email = module.cert_manager_identity.service_account_email
+  deletion_protection                = var.environment == "prod"
+}
+
+output "private_ca" {
+  description = "Private CA for Temporal TLS"
+  value = {
+    ca_pool_name = module.private_ca.ca_pool_name
+    ca_pool_id   = module.private_ca.ca_pool_id
   }
 }
 

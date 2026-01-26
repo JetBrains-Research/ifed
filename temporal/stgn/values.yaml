@@ -36,6 +36,33 @@ waitForProxy: &waitForProxy
 server:
   replicaCount: 1
   config:
+    tls:
+      internode:
+        server:
+          certFile: /etc/temporal/certs/tls.crt
+          keyFile: /etc/temporal/certs/tls.key
+          requireClientAuth: true
+          clientCaFiles:
+            - /etc/temporal/certs/ca.crt
+        client:
+          serverName: temporal-frontend
+          rootCaFiles:
+            - /etc/temporal/certs/ca.crt
+          certFile: /etc/temporal/certs/tls.crt
+          keyFile: /etc/temporal/certs/tls.key
+      frontend:
+        server:
+          certFile: /etc/temporal/certs/tls.crt
+          keyFile: /etc/temporal/certs/tls.key
+          requireClientAuth: true
+          clientCaFiles:
+            - /etc/temporal/certs/ca.crt
+        client:
+          serverName: temporal-frontend
+          rootCaFiles:
+            - /etc/temporal/certs/ca.crt
+          certFile: /etc/temporal/certs/tls.crt
+          keyFile: /etc/temporal/certs/tls.key
     persistence:
       default:
         driver: sql
@@ -69,6 +96,14 @@ server:
     limits:
       cpu: 500m
       memory: 1Gi
+  additionalVolumes:
+    - name: temporal-tls
+      secret:
+        secretName: temporal-server-tls
+  additionalVolumeMounts:
+    - name: temporal-tls
+      mountPath: /etc/temporal/certs
+      readOnly: true
 admintools:
   additionalInitContainers:
     - *cloudsqlProxySidecar
@@ -108,6 +143,24 @@ web:
   additionalEnv:
     - name: TEMPORAL_UI_PUBLIC_PATH
       value: /temporal
+    - name: TEMPORAL_TLS_CA
+      value: /etc/temporal/certs/ca.crt
+    - name: TEMPORAL_TLS_CERT
+      value: /etc/temporal/certs/tls.crt
+    - name: TEMPORAL_TLS_KEY
+      value: /etc/temporal/certs/tls.key
+    - name: TEMPORAL_TLS_ENABLE_HOST_VERIFICATION
+      value: "false"
+    - name: TEMPORAL_TLS_SERVER_NAME
+      value: temporal-frontend
+  additionalVolumes:
+    - name: temporal-tls
+      secret:
+        secretName: temporal-client-tls
+  additionalVolumeMounts:
+    - name: temporal-tls
+      mountPath: /etc/temporal/certs
+      readOnly: true
   resources:
     requests:
       cpu: 10m

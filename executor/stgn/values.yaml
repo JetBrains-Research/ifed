@@ -10,4 +10,9 @@ resources:
 env:
   PORT: "8000"
   TEMPORAL_ENDPOINT: temporal-frontend:7233
+  TEMPORAL_TLS_CERT: /etc/temporal/certs/tls.crt
+  TEMPORAL_TLS_KEY: /etc/temporal/certs/tls.key
+  TEMPORAL_TLS_CA: /etc/temporal/certs/ca.crt
   WORK_DIR: /tmp/ifed/executor
+temporalTls:
+  secretName: temporal-client-tls
