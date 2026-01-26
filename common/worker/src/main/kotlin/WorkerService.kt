@@ -81,7 +81,11 @@ abstract class WorkerService(
   private fun createWorkflowClient(serverEndpoint: String): WorkflowClient {
     log.debug("Creating Workflow client for Temporal server at $serverEndpoint")
     val (host, port) = serverEndpoint.split(":")
-    val channelBuilder = NettyChannelBuilder.forAddress(host, port.toInt())
+    val channelBuilder = NettyChannelBuilder
+      .forAddress(host, port.toInt())
+      .keepAliveTime(30, TimeUnit.SECONDS)
+      .keepAliveTimeout(10, TimeUnit.SECONDS)
+      .keepAliveWithoutCalls(true)
     if (tlsCertPath != null && tlsKeyPath != null && tlsCaPath != null) {
       log.info("Configuring TLS connection to Temporal with certificates")
       channelBuilder.sslContext(
