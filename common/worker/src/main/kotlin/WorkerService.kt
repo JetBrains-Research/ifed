@@ -14,7 +14,14 @@ import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.common.server.createServer
 import org.slf4j.Logger
 import java.io.File
+import java.io.FileWriter
 import java.util.concurrent.TimeUnit
+
+// #region agent log
+private fun debugLog(location: String, message: String, data: Map<String, Any?> = emptyMap(), hypothesisId: String = "") {
+  try { FileWriter("/Users/yuraaka/work/ifed/.cursor/debug.log", true).use { it.write("""{"location":"$location","message":"$message","data":$data,"hypothesisId":"$hypothesisId","timestamp":${System.currentTimeMillis()}}""" + "\n") } } catch (_: Exception) {}
+}
+// #endregion
 
 abstract class WorkerService(
   private val serviceName: String,
@@ -48,10 +55,25 @@ abstract class WorkerService(
   suspend fun port(): Int = httpServer.engine.resolvedConnectors().first().port
 
   fun stop() {
+    // #region agent log
+    debugLog("WorkerService.kt:stop:entry", "stop() called", mapOf("serviceName" to "\"$serviceName\"", "channelInitialized" to this::channel.isInitialized), "A,B")
+    // #endregion
     channel.shutdown()
+    // #region agent log
+    debugLog("WorkerService.kt:stop:after-channel", "channel.shutdown() completed", emptyMap(), "A")
+    // #endregion
     httpServer.stop().also { log.info("Http server stopped") }
+    // #region agent log
+    debugLog("WorkerService.kt:stop:before-factory", "about to call factory.shutdown()", emptyMap(), "A")
+    // #endregion
     factory.shutdown()
+    // #region agent log
+    debugLog("WorkerService.kt:stop:after-factory-shutdown", "factory.shutdown() completed", emptyMap(), "A")
+    // #endregion
     factory.awaitTermination(10, TimeUnit.SECONDS).also { log.info("Temporal worker stopped") }
+    // #region agent log
+    debugLog("WorkerService.kt:stop:exit", "stop() completed successfully", emptyMap(), "A")
+    // #endregion
     log.info("$serviceName service is stopped gracefully")
     log.info("$serviceName is stopped gracefully")
   }
@@ -74,7 +96,11 @@ abstract class WorkerService(
     }
 
     val serviceStubsBuilder = WorkflowServiceStubsOptions.newBuilder()
-    serviceStubsBuilder.setChannel(channelBuilder.build())
+    // #region agent log
+    channel = channelBuilder.build()
+    debugLog("WorkerService.kt:createWorkflowClient", "channel built and assigned", mapOf("channelClass" to "\"${channel::class.simpleName}\""), "B")
+    serviceStubsBuilder.setChannel(channel)
+    // #endregion
     val service = WorkflowServiceStubs.newServiceStubs(serviceStubsBuilder.build())
     return WorkflowClient.newInstance(service)
   }

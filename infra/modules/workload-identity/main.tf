@@ -15,8 +15,14 @@ variable "namespace" {
 }
 
 variable "service_name" {
-  description = "Service name (used for both K8s and GCP service accounts)"
+  description = "Service name (used for GCP service account naming)"
   type        = string
+}
+
+variable "k8s_service_account_name" {
+  description = "Kubernetes service account name (defaults to service_name)"
+  type        = string
+  default     = null
 }
 
 variable "product" {
@@ -33,7 +39,7 @@ resource "google_service_account" "workload" {
 resource "google_service_account_iam_member" "workload_identity_binding" {
   service_account_id = google_service_account.workload.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "serviceAccount:${var.project}.svc.id.goog[${var.namespace}/${var.service_name}]"
+  member             = "serviceAccount:${var.project}.svc.id.goog[${var.namespace}/${coalesce(var.k8s_service_account_name, var.service_name)}]"
 }
 
 output "service_account_email" {
