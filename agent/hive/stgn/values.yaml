@@ -5,7 +5,7 @@ resources:
     cpu: 100m
     memory: 512Mi
   limits:
-    cpu: 1000m
-    memory: 2Gi
+    cpu: 500m
+    memory: 1Gi
 env:
   SERVER_ENDPOINT: http://assigner:8000
