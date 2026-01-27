@@ -70,6 +70,7 @@ class Simulator(
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus = driver.createTask(task)
   override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus = driver.getTaskStatus(taskId)
   override suspend fun getStorageConfig(): ArtifactStorageSpec = storageSpec
+  override suspend fun getUploads(names: List<String>) = driver.getUploads(names)
 
   private suspend fun createAgent(config: AgentConfig, index: Int): AgentRuntime {
     val cacheDir = workDir.resolve("agents-$index").createDirectories()

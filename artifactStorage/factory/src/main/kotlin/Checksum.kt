@@ -1,10 +1,10 @@
 package org.jetbrains.ifed.artifactStorage.factory
 
 import kotlinx.io.bytestring.ByteString
-import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import java.security.MessageDigest
+import java.time.Duration
 
 fun ByteString.checksum(): String = MessageDigest.getInstance("SHA-256").let {
   it.update(this.toByteArray())
@@ -18,6 +18,7 @@ class ChecksumMismatchException(
 ) : Exception("Checksum mismatch for '$path': expected $expected, got $actual")
 
 class ChecksumAwareStorage(private val storage: ArtifactStorage) : ArtifactStorage {
+  override val accessStorage = storage.accessStorage
   override suspend fun write(path: String, content: ByteString): ArtifactReference {
     return storage.write(path, content).copy(
       checksum = content.checksum()
@@ -40,7 +41,5 @@ class ChecksumAwareStorage(private val storage: ArtifactStorage) : ArtifactStora
   }
 
   override fun readAccess(ref: ArtifactReference) = storage.readAccess(ref)
-  override fun writeAccess(path: String) = storage.writeAccess(path)
-  override fun group(prefix: String, refs: List<ArtifactReference>) = storage.group(prefix, refs)
-  override fun ungroup(groupRef: ArtifactGroupReference) = storage.ungroup(groupRef)
+  override suspend fun writeAccess(path: String, duration: Duration) = storage.writeAccess(path, duration)
 }

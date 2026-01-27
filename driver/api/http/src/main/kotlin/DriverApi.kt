@@ -5,5 +5,6 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 interface DriverApi {
   suspend fun createTask(task: FederatedTask): FederatedTaskStatus
   suspend fun getTaskStatus(taskId: String): FederatedTaskStatus
-  suspend fun getStorageConfig(): ArtifactStorageSpec
+  suspend fun getStorageConfig(): ArtifactStorageSpec // todo: get rid
+  suspend fun getUploads(names: List<String>): ArtefactUploadResponse
 }

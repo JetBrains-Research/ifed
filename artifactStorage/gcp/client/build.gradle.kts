@@ -8,5 +8,17 @@ dependencies {
   implementation(libs.logbackClassic)
   implementation(platform(libs.gcloudBom))
   implementation(libs.gcloudStorage)
-  implementation(project(":artifactStorage:api"))
+  implementation(project(":artifactStorage:factory"))
+
+  testImplementation(project(":artifactStorage:gcp:server"))
+  testImplementation(platform(libs.junitBom))
+  testImplementation(libs.junitJupiter)
+  testImplementation(libs.bundles.testcontainers)
+  testImplementation(libs.kotlinCoroutinesTest)
+  testRuntimeOnly(libs.junitPlatformLauncher)
+}
+
+tasks.test {
+  systemProperty("projectDir", rootProject.projectDir.absolutePath)
+  useJUnitPlatform()
 }

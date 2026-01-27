@@ -2,8 +2,8 @@ package org.jetbrains.ifed.driver.core
 
 import io.temporal.common.SearchAttributeUpdate
 import io.temporal.workflow.Workflow
+import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.AgentProposal
 import org.jetbrains.ifed.assigner.api.http.AgentProposalUpload
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
@@ -148,13 +148,12 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
 
   private fun aggregate(submissions: Map<String, AgentSubmission>): AggregationResult {
     log.info("Aggregation phase: submissions=${submissions.size}, task=${iteration.taskId}, iteration=$iterationId")
-    val storage = createArtifactStorage(iteration.storage)
     return executor().aggregate(
       AggregationArgs(
         taskId = iteration.taskId,
         iterationNumber = iteration.iterationNumber,
         plan = iteration.computation.serverPlan,
-        agentStates = storage.group(
+        agentStates = ArtifactGroupReference.group(
           prefix = iteration.computation.workDir,
           refs = submissions.map {
             ArtifactReference(

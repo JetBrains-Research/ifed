@@ -9,6 +9,7 @@ import ch.qos.logback.core.filter.Filter
 import ch.qos.logback.core.spi.FilterReply
 import org.jetbrains.ifed.agent.hive.parseAgents
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
@@ -33,6 +34,7 @@ class SimulationEnvironment(
   override val driver = Simulator(workDir, parseAgents(agentsConfig.toFile()))
   override val storageConfig: ArtifactStorageSpec = ArtifactStorageSpec.Fs(workDir)
   override val wait: Boolean = true
+  private val storage = createArtifactStorage(storageConfig)
 
   private val fileAppender: FileAppender<ILoggingEvent>
 

@@ -14,7 +14,6 @@ class ExternalEnvironment(
   }
 
   override val driver = DriverClient(driverAddr)
-
   override lateinit var storageConfig: ArtifactStorageSpec
 
   override fun start() {

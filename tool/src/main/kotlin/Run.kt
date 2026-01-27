@@ -8,6 +8,7 @@ import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.cli.default
 import kotlinx.coroutines.runBlocking
+import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
@@ -19,9 +20,12 @@ import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import java.io.ByteArrayInputStream
+import java.io.InputStream
 import java.nio.file.Path
 import java.util.*
 import kotlin.io.path.exists
+import kotlin.io.path.inputStream
 import kotlin.io.path.isDirectory
 
 @OptIn(ExperimentalCli::class)
@@ -71,10 +75,10 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     val planTraits = makePlan(taskDir)
     val taskSpec = parseTaskSpec(taskDir)
     try {
-      makeEnv(taskDir).use {
-        it.start()
-        val task = makeTask(taskSpec, planTraits, it.storageConfig)
-        runTask(it.driver, task, wait = it.wait, it.storageConfig)
+      makeEnv(taskDir).use { env ->
+        env.start()
+        val task = makeTask(taskSpec, planTraits, env)
+        runTask(env.driver, task, wait = env.wait, env.storageConfig)
       }
     } catch (e: Exception) {
       log.error("Task execution failed", e)
@@ -119,12 +123,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     }
   }
 
-  private suspend fun makeTask(
-    taskSpec: TaskSpec,
-    plan: TaskPlan,
-    externalStorageSpec: ArtifactStorageSpec,
-  ): FederatedTask {
-    val externalStorage = createArtifactStorage(externalStorageSpec)
+  private suspend fun makeTask(taskSpec: TaskSpec, plan: TaskPlan, env: RunEnvironment): FederatedTask {
     val planBytes = plan.serialize()
     val datasetNames = if (plan.engine == ExecutionEngineType.KOTLIN) {
       val parsedPlan = ParsedPlan(planBytes)
@@ -148,9 +147,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       else -> emptyList()
     }
 
-    val initState = taskSpec.init?.let { externalStorage.upload(it, "$runId/init.st") } ?: ArtifactReference("", "")
-    val planRef = externalStorage.write(runDir.resolve("plan.jar").toString(), planBytes)
-    log.info("Plan uploaded: ${planRef.path}")
+    val artifacts = uploadArtifacts(env.driver, plan.filename, planBytes, taskSpec.init)
     return FederatedTask(
       population = Population(
         name = taskSpec.population,
@@ -160,9 +157,9 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       computation = Computation(
         engine = ComputationEngine(type = plan.engine),
         workDir = "",
-        serverPlan = planRef,
-        agentPlan = planRef,
-        sourceState = initState,
+        serverPlan = artifacts.planRef,
+        agentPlan = artifacts.planRef,
+        sourceState = artifacts.stateRef ?: ArtifactReference("", ""), // todo: fix
         targetState = "",
         policy = ComputationPolicy(
           dataAvailability = dataAvailabilityPolicies,
@@ -171,6 +168,37 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       ),
       iterationCount = taskSpec.iterations.toLong(),
       storage = null  // Will be set server-side
+    )
+  }
+
+  suspend fun uploadArtifacts(
+    driverApi: DriverApi,
+    planName: String,
+    planBytes: ByteString,
+    statePath: Path?
+  ): UploadedArtifacts {
+    val artifacts = mutableMapOf(
+      planName to ByteArrayInputStream(planBytes.toByteArray()) as InputStream,
+    )
+
+    val stateName = statePath?.fileName?.toString()
+    if (stateName != null) {
+      require(statePath.exists()) { "Init state path does not exist" }
+      artifacts[stateName] = statePath.inputStream()
+    }
+
+    val response = driverApi.getUploads(artifacts.keys.toList())
+    val storage = createArtifactStorage(response.storage)
+    val refs = response.uploads.mapValues { (name, path) ->
+      log.info("Uploading $name...")
+      val stream = artifacts[name] ?: throw IllegalStateException("Artifact stream not found: $name")
+      val content = ByteString(stream.readBytes()) // todo: rm
+      storage.write(path, content)
+    }
+
+    return UploadedArtifacts(
+      planRef = refs[planName]!!,
+      stateRef = stateName?.let { refs[stateName]!! }
     )
   }
 }

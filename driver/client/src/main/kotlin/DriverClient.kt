@@ -11,6 +11,7 @@ import io.ktor.http.*
 import io.ktor.serialization.jackson.*
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.common.serialize.durationModule
+import org.jetbrains.ifed.driver.api.http.ArtefactUploadResponse
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
@@ -42,5 +43,10 @@ class DriverClient(private val endpoint: String) : DriverApi {
   override suspend fun getStorageConfig(): ArtifactStorageSpec {
     val response = client.get("$endpoint/driver/v1/storage")
     return response.body<ArtifactStorageSpec>()
+  }
+
+  override suspend fun getUploads(names: List<String>): ArtefactUploadResponse {
+    val response = client.get("$endpoint/driver/v1/uploads")
+    return response.body<ArtefactUploadResponse>()
   }
 }

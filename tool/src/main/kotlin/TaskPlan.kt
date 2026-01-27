@@ -19,5 +19,6 @@ interface TaskPlan {
   fun view(stateFile: Path): String
 
   val engine: ExecutionEngineType
+  val filename: String
 }
 

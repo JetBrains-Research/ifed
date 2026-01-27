@@ -9,6 +9,7 @@ dependencies {
   implementation(project(":engine:tff:server"))
   implementation(project(":engine:kotlin"))
   implementation(project(":artifactStorage:factory"))
+  implementation(project(":artifactStorage:gcp:client"))
   implementation(project(":common:std"))
   implementation(project(":common:temporal"))
 

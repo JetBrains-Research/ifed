@@ -35,7 +35,9 @@ sealed class ArtifactStorageSpec {
     val rootDir: Path
   ) : ArtifactStorageSpec()
 
-  // todo data class Http -- for signed urls
+  @JsonTypeName("Http")
+  @NoArg
+  object Http : ArtifactStorageSpec()
 }
 
 @NoArg
@@ -44,26 +46,19 @@ data class ArtifactReference(
   val checksum: String,
 )
 
-@NoArg
-data class ArtifactGroupReference(
-  val dir: String,
-  val refs: List<ArtifactReference>,
-)
-
-enum class ArtifactReadAccessType {
+enum class ArtifactAccessType {
+  FILE,
   URL,
 }
 
-// todo: remove it when we'll have migrated to a new protocol
-// note: it's necessary for external interactions for systems, that does not use our Storage
 @NoArg
 data class ArtifactReadAccess(
-  val target: String,
-  val type: ArtifactReadAccessType
+  val uri: String,
+  val type: ArtifactAccessType,
+  val checksum: String,
 )
 
 @NoArg
 data class ArtifactWriteAccess(
-  val prefix: String,
-  val resource: String,
+  val path: String
 )

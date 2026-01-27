@@ -28,7 +28,8 @@ dependencies {
   implementation(project(":dataset:chronicleQueue"))
   implementation(project(":common:serialize"))
   implementation(project(":common:std"))
-  implementation(project(":artifactStorage:factory"))
+  implementation(project(":artifactStorage:factory")) // todo: remove
+  implementation(project(":artifactStorage:io"))
   implementation(project(":engine:kotlin"))
   implementation(kotlin("compiler-embeddable"))
   implementation(libs.temporal)

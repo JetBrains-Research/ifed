@@ -3,6 +3,7 @@ package org.jetbrains.ifed.executor.core
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
+import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.common.temporal.nonRetryable
 import org.jetbrains.ifed.engine.api.AggregateEngineContext
 import org.jetbrains.ifed.engine.api.FinalizeEngineContext
@@ -11,7 +12,6 @@ import org.jetbrains.ifed.engine.api.PrepareEngineContext
 import org.jetbrains.ifed.executor.api.*
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
-import java.nio.file.Path
 
 class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionActivity {
   companion object {
@@ -19,6 +19,10 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
   }
 
   private val engines = ServerEngineFactory(ctx)
+
+  init {
+    GcsStorageProvider.register()
+  }
 
   override fun init(args: InitArgs) = runBlocking(Dispatchers.IO) {
     log.debug("Executing init phase with args: {}", args)
@@ -113,9 +117,7 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
       log.debug("Reading plan from storage: {}", args.plan)
       val plan = storage.read(args.plan)
       log.debug("Reading states from storage: {}", args.agentStates)
-
-      val agentStatePaths = storage.download(args.agentStates, tmpDir)
-
+      val agentStatePaths = args.agentStates.download(storage, tmpDir)
       log.debug("Executing aggregation with {} agent states", agentStatePaths.size)
       val aggrStatePath = tmpDir.resolve("aggr.state")
       engine.aggregate(

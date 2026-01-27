@@ -23,6 +23,7 @@ data class ComputationPolicy(
   val assignSeparation: AssignSeparationPolicy,
 )
 
+// todo: make DriverComputation with appropriate fields, this goes to temporal
 @NoArg
 data class Computation(
   val engine: ComputationEngine,
@@ -69,4 +70,10 @@ data class FederatedIteration(
 @NoArg
 data class FederatedIterationResult(
   val targetState: ArtifactReference,
+)
+
+@NoArg
+data class ArtefactUploadResponse(
+  val storage: ArtifactStorageSpec,
+  val uploads: Map<String, String>  // name -> path/url
 )

@@ -19,10 +19,11 @@ class Status : BaseCommand("status", "Get federated compute task status") {
     if (status.error != null) {
       log.error("Task failed: {}", status.error)
     } else if (status.result != null) {
+      // return download link without TTL
       val storageSpec = driver.getStorageConfig()
       val storage = createArtifactStorage(storageSpec)
       val resultUri = storage.readAccess(status.result!!.targetState)
-      log.info("Task completed successfully: {}", resultUri.target)
+      log.info("Task completed successfully: {}", resultUri.uri)
     } else {
       log.info("Task is running")
     }

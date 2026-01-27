@@ -11,7 +11,10 @@ import io.temporal.failure.ApplicationFailure
 import io.temporal.failure.ChildWorkflowFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
+import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.driver.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.DRIVER_TASK_QUEUE
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
@@ -20,15 +23,23 @@ import org.slf4j.LoggerFactory
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.time.Duration
+import java.util.*
 
 class DriverCore(
   private val client: WorkflowClient,
-  private val internalStorageSpec: ArtifactStorageSpec,
+  private val internalStorageSpec: ArtifactStorageSpec, // todo: simplify!!
   private val externalStorageSpec: ArtifactStorageSpec,
   private val temporalUiUrl: String? = null
 ) : DriverApi {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(DriverCore::class.java)
+  }
+
+  private val externalStorage: ArtifactStorage
+
+  init {
+    GcsStorageProvider.register()
+    externalStorage = createArtifactStorage(externalStorageSpec)
   }
 
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
@@ -137,6 +148,17 @@ class DriverCore(
 
   override suspend fun getStorageConfig(): ArtifactStorageSpec {
     return externalStorageSpec
+  }
+
+  override suspend fun getUploads(names: List<String>): ArtefactUploadResponse {
+    val uploadId = UUID.randomUUID().toString()
+    return ArtefactUploadResponse(
+      storage = externalStorage.accessStorage,
+      uploads = names.associateWith {
+        val path = "uploads/$uploadId/$it"
+        externalStorage.writeAccess(path, Duration.ofMinutes(15)) // todo: to config
+      }
+    )
   }
 
   private fun constructTaskUrl(workflowId: String, runId: String): String? {

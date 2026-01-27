@@ -1,25 +1,36 @@
 package org.jetbrains.ifed.artifactStorage.gcp.client
 
+import com.google.auth.oauth2.ServiceAccountCredentials
 import com.google.cloud.NoCredentials
-import com.google.cloud.storage.BlobId
-import com.google.cloud.storage.BlobInfo
-import com.google.cloud.storage.Storage
-import com.google.cloud.storage.StorageOptions
+import com.google.cloud.storage.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.api.*
+import org.jetbrains.ifed.artifactStorage.factory.StorageProvider
+import org.jetbrains.ifed.artifactStorage.factory.StorageRegistry
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
-import java.nio.file.Path
-import kotlin.io.path.div
+import java.time.Duration
+import java.util.concurrent.TimeUnit
+
+object GcsStorageProvider : StorageProvider<ArtifactStorageSpec.Gcs> {
+  override fun create(spec: ArtifactStorageSpec.Gcs, mirror: String?) = GcsBucket(spec, mirror)
+
+  fun register() {
+    StorageRegistry.register(ArtifactStorageSpec.Gcs::class.java, this)
+  }
+}
 
 class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : ArtifactStorage {
   companion object {
     val log: Logger = LoggerFactory.getLogger(GcsBucket::class.java)
   }
 
+  override val accessStorage = ArtifactStorageSpec.Http
   private val storage: Storage
   private val storageSpec = spec.copy(endpoint = mirror ?: spec.endpoint)
 
@@ -57,30 +68,44 @@ class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : Artifac
     val path = resolveAbsolute(ref.path)
     val objectPath = URLEncoder.encode(path, StandardCharsets.UTF_8)
     return ArtifactReadAccess(
-      type = ArtifactReadAccessType.URL,
-      target = URI("$host/download/storage/v1/b/${storageSpec.bucketName}/o/$objectPath").toString()
+      type = ArtifactAccessType.URL,
+      uri = URI("$host/download/storage/v1/b/${storageSpec.bucketName}/o/$objectPath").toString(),
+      checksum = "" // todo: iml
     )
   }
 
-  override fun writeAccess(path: String): ArtifactWriteAccess {
-    val host = storageSpec.endpoint
-    return ArtifactWriteAccess(
-      prefix = URI("$host/upload/storage/v1/b/${storageSpec.bucketName}/o").toString(),
-      resource = resolveAbsolute(path)
+  override suspend fun writeAccess(path: String, duration: Duration): String {
+    val blobName = resolveAbsolute(path)
+    val blobInfo = BlobInfo.newBuilder(BlobId.of(storageSpec.bucketName, blobName)).build()
+    val options = mutableListOf(
+      Storage.SignUrlOption.httpMethod(HttpMethod.PUT),
+      Storage.SignUrlOption.withV4Signature()
     )
+
+    val emulatorMode = storageSpec.endpoint != GOOGLE_CLOUD_STORAGE_URL
+    if (emulatorMode) {
+      options.add(Storage.SignUrlOption.signWith(emulatorServiceAccount()))
+    }
+
+    val url = withContext(Dispatchers.IO) {
+      storage.signUrl(blobInfo, duration.toMinutes(), TimeUnit.MINUTES, *options.toTypedArray())
+    }.let {
+      if (emulatorMode) {
+        URI(it.toString().replace(storageSpec.endpoint, GOOGLE_CLOUD_STORAGE_URL))
+      } else {
+        it
+      }
+    }
+
+    return url.toString()
   }
-
-  override fun group(prefix: String, refs: List<ArtifactReference>) = ArtifactGroupReference(
-    dir = prefix,
-    refs = refs.map { it.copy(path = it.path.removePrefix(prefix).removePrefix("/")) }
-  )
-
-  override fun ungroup(groupRef: ArtifactGroupReference) = groupRef.refs.map {
-    it.copy(path = (Path.of(groupRef.dir) / it.path).toString())
-  }.toList()
 
   private fun resolveAbsolute(path: String): String {
     val prefix = storageSpec.prefix
     return if (prefix.isEmpty()) path else "$prefix/$path"
+  }
+
+  private fun emulatorServiceAccount(): ServiceAccountCredentials {
+    throw IllegalStateException("GCS emulator not configured")
   }
 }

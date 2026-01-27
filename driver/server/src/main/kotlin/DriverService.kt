@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.driver.service
 
+import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
@@ -27,7 +28,8 @@ class DriverService(ctx: DriverContext) : WorkerService(
   tlsCaPath = ctx.tlsCaPath,
   log = LoggerFactory.getLogger(DriverService::class.java)
 ) {
-  private val core = DriverCore(client, ctx.internalStorageSpec, ctx.externalStorageSpec, ctx.temporalUiUrl)
+  private val core =
+    DriverCore(client, ctx.internalStorageSpec, ctx.externalStorageSpec, ctx.temporalUiUrl)
 
   override fun Application.httpRoutes() {
     routing {
@@ -55,6 +57,15 @@ class DriverService(ctx: DriverContext) : WorkerService(
         get("/storage") {
           val config = core.getStorageConfig()
           call.respond(config)
+        }
+        get("/uploads") {
+          val targets = call.parameters.getAll("target")
+          if (targets == null) {
+            call.respondText(text = "Target must be specified", status = HttpStatusCode.BadRequest)
+          } else {
+            val uploads = core.getUploads(targets)
+            call.respond(uploads)
+          }
         }
       }
     }
