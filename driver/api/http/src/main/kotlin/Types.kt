@@ -73,7 +73,7 @@ data class FederatedIterationResult(
 )
 
 @NoArg
-data class ArtefactUploadResponse(
+data class ArtifactUploadResponse(
   val storage: ArtifactStorageSpec,
   val uploads: Map<String, String>  // name -> path/url
 )

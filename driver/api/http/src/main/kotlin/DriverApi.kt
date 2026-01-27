@@ -6,5 +6,5 @@ interface DriverApi {
   suspend fun createTask(task: FederatedTask): FederatedTaskStatus
   suspend fun getTaskStatus(taskId: String): FederatedTaskStatus
   suspend fun getStorageConfig(): ArtifactStorageSpec // todo: get rid
-  suspend fun getUploads(names: List<String>): ArtefactUploadResponse
+  suspend fun getUploads(targets: List<String>): ArtifactUploadResponse
 }

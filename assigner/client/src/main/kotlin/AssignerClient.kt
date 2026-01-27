@@ -8,6 +8,7 @@ import io.ktor.client.engine.cio.*
 import io.ktor.client.plugins.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
+import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.serialization.jackson.*
 import kotlinx.coroutines.delay
@@ -72,7 +73,7 @@ class AssignerClient(private val endpoint: String) : AssignerApi {
         contentType(ContentType.Application.Json)
         setBody(request)
       }
-      response.body<AgentAssignment>()
+      response.bodyOrThrow()
     }
   }
 
@@ -82,7 +83,7 @@ class AssignerClient(private val endpoint: String) : AssignerApi {
         contentType(ContentType.Application.Json)
         setBody(proposal)
       }
-      response.body<AgentProposalDecision>()
+      response.bodyOrThrow()
     }
   }
 
@@ -92,7 +93,24 @@ class AssignerClient(private val endpoint: String) : AssignerApi {
         contentType(ContentType.Application.Json)
         setBody(result)
       }
-      response.status == HttpStatusCode.OK
+      if (!response.status.isSuccess()) {
+        val errorBody = response.bodyAsText()
+        throw AssignerClientException(response.status, errorBody)
+      }
+      true
     }
   }
+
+  private suspend inline fun <reified T> HttpResponse.bodyOrThrow(): T {
+    if (!status.isSuccess()) {
+      val errorBody = bodyAsText()
+      throw AssignerClientException(status, errorBody)
+    }
+    return body()
+  }
 }
+
+class AssignerClientException(
+  val status: HttpStatusCode,
+  val errorBody: String
+) : Exception("Assigner request failed with status $status: $errorBody")

@@ -150,11 +150,11 @@ class DriverCore(
     return externalStorageSpec
   }
 
-  override suspend fun getUploads(names: List<String>): ArtefactUploadResponse {
+  override suspend fun getUploads(targets: List<String>): ArtifactUploadResponse {
     val uploadId = UUID.randomUUID().toString()
-    return ArtefactUploadResponse(
+    return ArtifactUploadResponse(
       storage = externalStorage.accessStorage,
-      uploads = names.associateWith {
+      uploads = targets.associateWith {
         val path = "uploads/$uploadId/$it"
         externalStorage.writeAccess(path, Duration.ofMinutes(15)) // todo: to config
       }

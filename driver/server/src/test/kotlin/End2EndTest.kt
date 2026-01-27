@@ -12,6 +12,7 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.agent.hive.AgentHiveControl
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.gcp.server.StorageEmulator
 import org.jetbrains.ifed.assigner.core.AssignerCoreContext
 import org.jetbrains.ifed.assigner.service.AssignerContext
@@ -78,7 +79,7 @@ class End2EndTest {
       DriverContext(
         temporalEndpoint = temporal.endpoint,
         internalStorageSpec = ArtifactStorageSpec.Gcs(
-          bucketName = "test-bucker",
+          bucketName = "test-bucket",
           projectId = "test-project",
           prefix = "",
           endpoint = gcs.endpoint
@@ -141,15 +142,18 @@ class End2EndTest {
       fun finalize(aggrState: AggrState, interState: InterState) = ServerState(aggrState.aggCount + interState.interCount)
     """
 
-    val plan = compile(code, tempDir.toFile()).let { storage.write("source/plan.pb", it) }
+    val plan = compile(code, tempDir.toFile())
+    val client = DriverClient("http://localhost:${driver.port()}")
     val task = readTaskSpec("input/task-kotlin.json").let {
+      val response = client.getUploads(listOf("plan.pb"))
+      val storage = createArtifactStorage(response.storage)
+      val path = response.uploads["plan.pb"]!!
+      val ref = storage.write(path, plan)
       it.copy(
-        computation = it.computation.copy(serverPlan = plan),
-        storage = (it.storage as ArtifactStorageSpec.Gcs).copy(endpoint = gcs.endpoint)
+        computation = it.computation.copy(serverPlan = ref)
       )
     }
 
-    val client = DriverClient("http://localhost:${driver.port()}")
     var status = client.createTask(task)
     while (!status.isFinished()) {
       delay(1000)
