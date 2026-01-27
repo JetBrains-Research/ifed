@@ -73,7 +73,13 @@ data class FederatedIterationResult(
 )
 
 @NoArg
+data class UploadInfo(
+  val path: String,
+  val uploadUri: String,
+)
+
+@NoArg
 data class ArtifactUploadResponse(
   val storage: ArtifactStorageSpec,
-  val uploads: Map<String, String>  // name -> path/url
+  val uploads: Map<String, UploadInfo>,
 )

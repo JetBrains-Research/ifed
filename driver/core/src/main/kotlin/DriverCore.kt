@@ -156,7 +156,8 @@ class DriverCore(
       storage = externalStorage.accessStorage,
       uploads = targets.associateWith {
         val path = "uploads/$uploadId/$it"
-        externalStorage.writeAccess(path, Duration.ofMinutes(15)) // todo: to config
+        val uploadUri = externalStorage.writeAccess(path, Duration.ofMinutes(15)) // todo: to config
+        UploadInfo(path = path, uploadUri = uploadUri)
       }
     )
   }

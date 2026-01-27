@@ -189,11 +189,11 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
 
     val response = driverApi.getUploads(artifacts.keys.toList())
     val storage = createArtifactStorage(response.storage)
-    val refs = response.uploads.mapValues { (name, path) ->
+    val refs = response.uploads.mapValues { (name, upload) ->
       log.info("Uploading $name...")
       val stream = artifacts[name] ?: throw IllegalStateException("Artifact stream not found: $name")
       val content = ByteString(stream.readBytes()) // todo: rm
-      storage.write(path, content)
+      storage.write(upload.uploadUri, upload.path, content)
     }
 
     return UploadedArtifacts(

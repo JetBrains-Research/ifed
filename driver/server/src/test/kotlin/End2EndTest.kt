@@ -147,8 +147,8 @@ class End2EndTest {
     val task = readTaskSpec("input/task-kotlin.json").let {
       val response = client.getUploads(listOf("plan.pb"))
       val storage = createArtifactStorage(response.storage)
-      val path = response.uploads["plan.pb"]!!
-      val ref = storage.write(path, plan)
+      val upload = response.uploads["plan.pb"]!!
+      val ref = storage.write(upload.uploadUri, upload.path, plan)
       it.copy(
         computation = it.computation.copy(serverPlan = ref)
       )

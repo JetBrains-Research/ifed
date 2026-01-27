@@ -45,12 +45,6 @@
       }
     }
   },
-  "storage": {
-    "type": "Gcs",
-    "bucketName": "test-bucket",
-    "projectId": "test-project",
-    "prefix": "",
-    "endpoint": "http://localhost:50003"
-  },
+  "storage": null,
   "iterationCount": 2
 }

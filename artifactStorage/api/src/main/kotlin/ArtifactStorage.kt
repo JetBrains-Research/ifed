@@ -16,9 +16,11 @@ interface ArtifactStorage {
   val accessStorage: ArtifactStorageSpec
 
   // todo suspend
-  // suspend fun readAccess2(ref: ArtifactReference, duration: Duration): ArtifactReference
+  // suspend fun readAccess(ref: ArtifactReference, duration: Duration): ArtifactReference
   fun readAccess(ref: ArtifactReference): ArtifactReadAccess
   suspend fun writeAccess(path: String, duration: Duration): String
+
+  suspend fun write(url: String, path: String, content: ByteString) = write(url, content).copy(path = path)
 
   suspend fun download(source: ArtifactReference, target: Path): Path {
     val content = read(source)

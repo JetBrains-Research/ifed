@@ -33,13 +33,30 @@ class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : Artifac
   override val accessStorage = ArtifactStorageSpec.Http
   private val storage: Storage
   private val storageSpec = spec.copy(endpoint = mirror ?: spec.endpoint)
+  private val signOptions: MutableList<Storage.SignUrlOption>
 
   init {
     val options = StorageOptions.newBuilder().setProjectId(storageSpec.projectId)
+    signOptions = mutableListOf(
+      Storage.SignUrlOption.httpMethod(HttpMethod.PUT),
+      Storage.SignUrlOption.withV4Signature(),
+      Storage.SignUrlOption.withPathStyle()
+    )
+
     if (storageSpec.endpoint != GOOGLE_CLOUD_STORAGE_URL) {
       options
         .setHost(storageSpec.endpoint)
         .setCredentials(NoCredentials.getInstance())
+
+      val stream = javaClass.classLoader.getResourceAsStream("gcs-emulator-service-account.json")
+        ?: throw IllegalStateException("GCS emulator service account not found in resources")
+      val creds = ServiceAccountCredentials.fromStream(stream)
+      signOptions.addAll(
+        listOf(
+          Storage.SignUrlOption.withHostName(storageSpec.endpoint),
+          Storage.SignUrlOption.signWith(creds)
+        )
+      )
     }
 
     storage = options.build().service
@@ -77,24 +94,13 @@ class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : Artifac
   override suspend fun writeAccess(path: String, duration: Duration): String {
     val blobName = resolveAbsolute(path)
     val blobInfo = BlobInfo.newBuilder(BlobId.of(storageSpec.bucketName, blobName)).build()
-    val options = mutableListOf(
-      Storage.SignUrlOption.httpMethod(HttpMethod.PUT),
-      Storage.SignUrlOption.withV4Signature()
-    )
-
-    val emulatorMode = storageSpec.endpoint != GOOGLE_CLOUD_STORAGE_URL
-    if (emulatorMode) {
-      options.add(Storage.SignUrlOption.signWith(emulatorServiceAccount()))
-    }
-
     val url = withContext(Dispatchers.IO) {
-      storage.signUrl(blobInfo, duration.toMinutes(), TimeUnit.MINUTES, *options.toTypedArray())
-    }.let {
-      if (emulatorMode) {
-        URI(it.toString().replace(storageSpec.endpoint, GOOGLE_CLOUD_STORAGE_URL))
-      } else {
-        it
-      }
+      storage.signUrl(
+        blobInfo,
+        duration.toMinutes(),
+        TimeUnit.MINUTES,
+        *signOptions.toTypedArray()
+      )
     }
 
     return url.toString()
@@ -103,9 +109,5 @@ class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : Artifac
   private fun resolveAbsolute(path: String): String {
     val prefix = storageSpec.prefix
     return if (prefix.isEmpty()) path else "$prefix/$path"
-  }
-
-  private fun emulatorServiceAccount(): ServiceAccountCredentials {
-    throw IllegalStateException("GCS emulator not configured")
   }
 }

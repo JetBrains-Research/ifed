@@ -1,6 +1,12 @@
 #!/usr/bin/env sh
 
-/bin/fake-gcs-server -scheme http -port "$PORT" -external-url "http://localhost:$PORT" &
+EXTERNAL_URL_ARG=""
+if [ -n "$EXTERNAL_URL" ]; then
+  PUBLIC_HOST=$(echo "$EXTERNAL_URL" | sed 's|^http://||')
+  EXTERNAL_URL_ARG="-external-url $EXTERNAL_URL -public-host $PUBLIC_HOST"
+fi
+
+/bin/fake-gcs-server -scheme http -port "$PORT" $EXTERNAL_URL_ARG &
 SERVER_PID=$!
 
 echo "Waiting for Google Cloud Storage to be ready on port $PORT..."
