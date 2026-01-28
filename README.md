@@ -53,15 +53,15 @@ After installation, the `ifed` command will be available. The IFED tool is your 
 
 The IFED tool provides the following commands:
 
-| Command | Description |
-|---------|-------------|
-| `new` | Create new federated task directory with templates |
-| `run` | Run federated compute task with optional simulation |
-| `test` | Compile and run test() function from Kotlin files |
-| `status` | Get federated compute task status |
-| `wait` | Wait for federated compute task result |
-| `view` | View deserialized state from a binary protobuf file |
-| `upgrade` | Upgrade the IFED tool to the latest version |
+| Command   | Description                                         |
+|-----------|-----------------------------------------------------|
+| `new`     | Create new federated task directory with templates  |
+| `run`     | Run federated compute task with optional simulation |
+| `test`    | Compile and run test() function from Kotlin files   |
+| `status`  | Get federated compute task status                   |
+| `wait`    | Wait for federated compute task result              |
+| `view`    | View deserialized state from a binary protobuf file |
+| `upgrade` | Upgrade the IFED tool to the latest version         |
 
 #### Creating Federated Tasks
 
@@ -139,15 +139,15 @@ The view command deserializes the binary protobuf state file and displays it in 
 
 ##### task.yaml Parameters
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `population` | string | "/" | Population URI (e.g., `/jetbrains/nightly/intellij_idea`) |
-| `cardinality` | int | 2 | Number of agents to assign per iteration |
-| `iterations` | int | 2 | Number of iterations to run |
-| `version` | string | "*" | Agent version requirement (see examples below) |
-| `init` | path | from plan | Initial state file path |
-| `dataAvailability` | list | from plan | Dataset requirements (can specify multiple) |
-| `assignSeparation` | object | - | Controls agent re-assignment frequency |
+| Parameter          | Type   | Default   | Description                                               |
+|--------------------|--------|-----------|-----------------------------------------------------------|
+| `population`       | string | "/"       | Population URI (e.g., `/jetbrains/nightly/intellij_idea`) |
+| `cardinality`      | int    | 2         | Number of agents to assign per iteration                  |
+| `iterations`       | int    | 2         | Number of iterations to run                               |
+| `version`          | string | "*"       | Agent version requirement (see examples below)            |
+| `init`             | path   | from plan | Initial state file path                                   |
+| `dataAvailability` | list   | from plan | Dataset requirements (can specify multiple)               |
+| `assignSeparation` | object | -         | Controls agent re-assignment frequency                    |
 
 **Version Examples:**
 ```yaml
@@ -193,14 +193,14 @@ assignSeparation:
 
 ##### agents.yaml Configuration
 
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `datasets` | list | yes | List of dataset configurations for the agent |
-| `datasets[].name` | string | yes | Dataset identifier |
-| `datasets[].data` | list | conditional | Inline data samples |
-| `datasets[].dataRef` | path | conditional | Path to serialized dataset file (not implemented yet) |
-| `version` | string | no | Agent version (default: "1.0.0") |
-| `population` | string | no | Population identifier (default: "/") |
+| Parameter            | Type   | Required    | Description                                           |
+|----------------------|--------|-------------|-------------------------------------------------------|
+| `datasets`           | list   | yes         | List of dataset configurations for the agent          |
+| `datasets[].name`    | string | yes         | Dataset identifier                                    |
+| `datasets[].data`    | list   | conditional | Inline data samples                                   |
+| `datasets[].dataRef` | path   | conditional | Path to serialized dataset file (not implemented yet) |
+| `version`            | string | no          | Agent version (default: "1.0.0")                      |
+| `population`         | string | no          | Population identifier (default: "/")                  |
 
 **Agent Dataset Examples:**
 ```yaml
@@ -401,7 +401,7 @@ The deployment uses git SHA (8 characters) as the version identifier, ensuring e
 
 All services communicate with Temporal using TLS for security. The architecture uses:
 - **nginx reverse proxy** for TLS termination
-- **Self-signed certificates** for development (generated via `temporal/generate_certs.sh`)
+- **Self-signed certificates** for development
 - **TLS for all external connections**: Workers → Temporal, UI access, API access
 
 **Certificate Locations:**
@@ -494,14 +494,14 @@ Infrastructure is managed via Terraform in the `infra/` directory.
 
 Each service has deployment scripts in its `stgn/` directory:
 
-| Service | Deploy | Uninstall |
-|---------|--------|-----------|
-| Temporal | `./temporal/stgn/upgrade.sh` | `./temporal/stgn/uninstall.sh` |
-| Driver | `./driver/stgn/upgrade.sh` | `./driver/stgn/uninstall.sh` |
-| Assigner | `./assigner/stgn/upgrade.sh` | `./assigner/stgn/uninstall.sh` |
-| Executor | `./executor/stgn/upgrade.sh` | `./executor/stgn/uninstall.sh` |
-| API Gateway | `./api-gate/stgn/upgrade.sh` | `./api-gate/stgn/uninstall.sh` |
-| Agent Hive | `./agent/hive/stgn/upgrade.sh` | `./agent/hive/stgn/uninstall.sh` |
+| Service     | Deploy                         | Uninstall                        |
+|-------------|--------------------------------|----------------------------------|
+| Temporal    | `./temporal/stgn/upgrade.sh`   | `./temporal/stgn/uninstall.sh`   |
+| Driver      | `./driver/stgn/upgrade.sh`     | `./driver/stgn/uninstall.sh`     |
+| Assigner    | `./assigner/stgn/upgrade.sh`   | `./assigner/stgn/uninstall.sh`   |
+| Executor    | `./executor/stgn/upgrade.sh`   | `./executor/stgn/uninstall.sh`   |
+| API Gateway | `./api-gate/stgn/upgrade.sh`   | `./api-gate/stgn/uninstall.sh`   |
+| Agent Hive  | `./agent/hive/stgn/upgrade.sh` | `./agent/hive/stgn/uninstall.sh` |
 
 ### Deploying a Service
 

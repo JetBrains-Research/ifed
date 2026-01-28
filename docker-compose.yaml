@@ -8,6 +8,8 @@ services:
     build:
       context: .
       dockerfile: api-gate/Dockerfile
+    env_file:
+      - api-gate/config.docker.env
     ports:
       - "50080:80"
     depends_on:

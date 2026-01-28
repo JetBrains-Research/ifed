@@ -6,6 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
+import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.isFinished
 import org.slf4j.Logger
@@ -25,6 +26,7 @@ class Wait : BaseCommand("wait", "Wait for federated compute task result") {
       storageSpec: ArtifactStorageSpec,
       output: String,
     ) {
+      GcsStorageProvider.register()
       log.info("Waiting for task completion...")
       var status = driver.getTaskStatus(taskId)
       while (!status.isFinished()) {
