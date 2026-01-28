@@ -8,8 +8,6 @@ import java.time.Duration
 
 interface ArtifactStorage {
   // todo: replace ByteString with InputStream/OutputStream
-
-  // kind = http, ArtifactReference.type = file/gcp/http?
   suspend fun read(ref: ArtifactReference): ByteString
   suspend fun write(path: String, content: ByteString): ArtifactReference
 

@@ -15,7 +15,8 @@ const val GOOGLE_CLOUD_STORAGE_URL = "https://storage.googleapis.com"
 )
 @JsonSubTypes(
   JsonSubTypes.Type(value = ArtifactStorageSpec.Gcs::class, name = "Gcs"),
-  JsonSubTypes.Type(value = ArtifactStorageSpec.Fs::class, name = "Fs")
+  JsonSubTypes.Type(value = ArtifactStorageSpec.Fs::class, name = "Fs"),
+  JsonSubTypes.Type(value = ArtifactStorageSpec.Http::class, name = "Http"),
 )
 sealed class ArtifactStorageSpec {
   companion object
@@ -44,21 +45,4 @@ sealed class ArtifactStorageSpec {
 data class ArtifactReference(
   val path: String,
   val checksum: String,
-)
-
-enum class ArtifactAccessType {
-  FILE,
-  URL,
-}
-
-@NoArg
-data class ArtifactReadAccess(
-  val uri: String,
-  val type: ArtifactAccessType,
-  val checksum: String,
-)
-
-@NoArg
-data class ArtifactWriteAccess(
-  val path: String
 )

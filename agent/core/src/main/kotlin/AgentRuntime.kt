@@ -3,7 +3,6 @@ package org.jetbrains.ifed.agent.core
 import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
-import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.population.Version
@@ -61,7 +60,6 @@ class AgentRuntime(
   private var job: Job? = null
 
   fun start() {
-    GcsStorageProvider.register()
     job = background.launch {
       while (currentCoroutineContext().isActive) {
         try {

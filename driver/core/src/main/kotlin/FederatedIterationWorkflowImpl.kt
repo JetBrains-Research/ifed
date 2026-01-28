@@ -2,6 +2,7 @@ package org.jetbrains.ifed.driver.core
 
 import io.temporal.common.SearchAttributeUpdate
 import io.temporal.workflow.Workflow
+import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
@@ -38,7 +39,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     log.debug("Executing federated iteration workflow: {}", iteration)
     this.iteration = iteration
     iterationId = Workflow.getInfo().workflowId
-    storage = createArtifactStorage(iteration.storage)
+    storage = createArtifactStorage(iteration.storage.outer)
     agentPlan = extractAgentPlan()
     prepared = prepare()
     val submissions = mutableMapOf<String, AgentSubmission>()
@@ -78,7 +79,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         taskId = iteration.taskId,
         iterationNumber = iteration.iterationNumber,
         plan = iteration.computation.serverPlan,
-        storage = iteration.storage,
+        storage = iteration.storage.inner,
         engine = iteration.computation.engine,
         clientPlan = Path.of(iteration.computation.workDir, "agent_plan.pb").toString(),
       )
@@ -103,17 +104,14 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     iterationNumber = iteration.iterationNumber,
     engine = iteration.computation.engine,
     policy = iteration.computation.policy,
-    plan = agentPlan,
-    state = prepared.agentState,
-    storage = iteration.storage,
-    /*plan = runBlocking { storage.readAccess(agentPlan, Duration.ofMinutes(15)) },
-    state = runBlocking { storage.readAccess(prepared.agentState, Duration.ofMinutes(15)) },
-    storage = storage.accessStorage, //internal todo: keep two in Task*/
+    plan = runBlocking { storage.readAccess(agentPlan, iteration.accessTtl) },
+    state = runBlocking { storage.readAccess(prepared.agentState, iteration.accessTtl) },
+    storage = storage.accessStorage,
   )
 
   override fun getApproval(agentId: String) = AgentProposalUpload(
-    state = makeTargetPath(agentId),
-    storage = iteration.storage
+    state = runBlocking { storage.writeAccess(makeTargetPath(agentId), iteration.accessTtl) },
+    storage = storage.accessStorage
   )
 
   private fun makeTargetPath(agentId: String) = Path.of(iteration.computation.workDir, "$agentId.state").toString()
@@ -123,7 +121,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     return executor().prepare(
       PreparationArgs(
         taskId = iteration.taskId,
-        storage = iteration.storage,
+        storage = iteration.storage.inner,
         engine = iteration.computation.engine,
         plan = iteration.computation.serverPlan,
         serverState = iteration.computation.sourceState,
@@ -141,7 +139,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     val result = executor().finalize(
       FinalizationArgs(
         taskId = iteration.taskId,
-        storage = iteration.storage,
+        storage = iteration.storage.inner,
         engine = iteration.computation.engine,
         plan = iteration.computation.serverPlan,
         aggrState = aggregatedState,
@@ -171,7 +169,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         ),
         aggrState = iteration.targetState,
         engine = iteration.computation.engine,
-        storage = iteration.storage,
+        storage = iteration.storage.inner,
       )
     )
   }

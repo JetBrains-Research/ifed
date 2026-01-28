@@ -34,10 +34,7 @@ import org.jetbrains.ifed.common.serialize.toProto
 import org.jetbrains.ifed.driver.api.http.AssignSeparationPolicy
 import org.jetbrains.ifed.driver.api.http.ComputationPolicy
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
-import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
-import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
-import org.jetbrains.ifed.driver.api.temporal.WorkflowComputation
-import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
+import org.jetbrains.ifed.driver.api.temporal.*
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
@@ -228,6 +225,13 @@ class AssignerTest {
       ServerState(init).toProto()
     )
     val fut = WorkflowClient.execute<FederatedIterationResult> {
+      val spec = ArtifactStorageSpec.Gcs(
+        projectId = gcs.projectId,
+        endpoint = gcs.endpoint,
+        bucketName = gcs.bucketName,
+        prefix = "",
+      )
+
       iterationWorkflow.execute(
         WorkflowIteration(
           taskId = task,
@@ -245,13 +249,9 @@ class AssignerTest {
             sourceState = sourceCp,
             policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0)),
           ),
-          storage = ArtifactStorageSpec.Gcs(
-            projectId = gcs.projectId,
-            endpoint = gcs.endpoint,
-            bucketName = gcs.bucketName,
-            prefix = "",
-          ),
+          storage = WorkflowStorage(spec, spec),
           targetState = "target/cp",
+          accessTtl = Duration.ofMinutes(10),
         )
       )
     }

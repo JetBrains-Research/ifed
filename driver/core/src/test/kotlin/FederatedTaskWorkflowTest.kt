@@ -12,6 +12,7 @@ import org.jetbrains.ifed.driver.api.http.AssignSeparationPolicy
 import org.jetbrains.ifed.driver.api.http.ComputationPolicy
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
 import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
+import org.jetbrains.ifed.driver.api.temporal.WorkflowStorage
 import org.jetbrains.ifed.driver.api.temporal.WorkflowTask
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.population.Population
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
 import java.nio.file.Path
+import java.time.Duration
 
 class FederatedTaskWorkflowTest {
   @RegisterExtension
@@ -146,6 +148,10 @@ class FederatedTaskWorkflowTest {
     sourceState = sourceState?.let { ArtifactReference(sourceState, "") },
     policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0)),
     iterationCount = iterationCount,
-    storage = ArtifactStorageSpec.Fs(rootDir = Path.of(""))
+    storage = WorkflowStorage(
+      ArtifactStorageSpec.Fs(rootDir = Path.of("")),
+      ArtifactStorageSpec.Fs(rootDir = Path.of(""))
+    ),
+    accessTtl = Duration.ofMinutes(10),
   )
 }
