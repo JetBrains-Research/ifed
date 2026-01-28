@@ -11,16 +11,18 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.time.Duration
 
-class HttpStorage : ArtifactStorage {
-  override suspend fun read(ref: ArtifactReference): ByteString {
-    return withContext(Dispatchers.IO) {
+class HttpStorage(spec: ArtifactStorageSpec.Http) : ArtifactStorage {
+  override suspend fun read(ref: ArtifactReference) = try {
+    withContext(Dispatchers.IO) {
       URI(ref.path).toURL().openStream().use {
         ByteString(it.readBytes())
       }
     }
+  } catch (e: Exception) {
+    throw RuntimeException("Failed to read artifact from HTTP storage: ${ref.path}", e)
   }
 
-  override suspend fun write(path: String, content: ByteString): ArtifactReference {
+  override suspend fun write(path: String, content: ByteString) = try {
     val stream = ByteArrayInputStream(content.toByteArray())
     val connection = withContext(Dispatchers.IO) { URI(path).toURL().openConnection() } as HttpURLConnection
     connection.requestMethod = "PUT"
@@ -35,10 +37,12 @@ class HttpStorage : ArtifactStorage {
       throw RuntimeException("Upload failed with response code: $responseCode")
     }
 
-    return ArtifactReference(path, "")
+    ArtifactReference(path, "")
+  } catch (e: Exception) {
+    throw RuntimeException("Failed to write artifact to HTTP storage: $path", e)
   }
 
-  override val accessStorage = ArtifactStorageSpec.Http
+  override val accessStorage = spec
 
   override suspend fun readAccess(ref: ArtifactReference, duration: Duration) = ref
 

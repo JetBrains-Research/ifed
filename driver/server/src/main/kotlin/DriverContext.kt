@@ -11,9 +11,8 @@ data class DriverContext(
   val tlsKeyPath: String? = null,
   val tlsCaPath: String? = null,
   val temporalUiUrl: String? = null,
-  val internalStorageSpec: ArtifactStorageSpec,
-  val externalStorageSpec: ArtifactStorageSpec = internalStorageSpec,
-  val signedUrlTTL: Duration = Duration.ofMinutes(15),
+  val storage: ArtifactStorageSpec,
+  val accessTtl: Duration = Duration.ofMinutes(15),
 ) {
   init {
     LoggerFactory.getLogger(DriverContext::class.java).info("Initializing...")

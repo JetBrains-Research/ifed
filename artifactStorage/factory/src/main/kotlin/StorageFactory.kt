@@ -4,7 +4,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 
 fun interface StorageProvider<T : ArtifactStorageSpec> {
-  fun create(spec: T, mirror: String?): ArtifactStorage
+  fun create(spec: T): ArtifactStorage
 }
 
 object StorageRegistry {
@@ -19,13 +19,13 @@ object StorageRegistry {
     providers[spec::class.java] as? StorageProvider<T>
 }
 
-fun createArtifactStorage(spec: ArtifactStorageSpec, mirror: String? = null): ArtifactStorage {
+fun createArtifactStorage(spec: ArtifactStorageSpec): ArtifactStorage {
   val storage = when (spec) {
-    is ArtifactStorageSpec.Gcs -> StorageRegistry.get(spec)?.create(spec, mirror)
+    is ArtifactStorageSpec.Gcs -> StorageRegistry.get(spec)?.create(spec)
       ?: error("GCS storage provider not registered")
 
     is ArtifactStorageSpec.Fs -> FileStorage(spec)
-    is ArtifactStorageSpec.Http -> HttpStorage()
+    is ArtifactStorageSpec.Http -> HttpStorage(spec)
   }
 
   return ChecksumAwareStorage(storage)

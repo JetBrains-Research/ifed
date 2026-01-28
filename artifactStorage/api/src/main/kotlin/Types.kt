@@ -6,8 +6,6 @@ import com.fasterxml.jackson.annotation.JsonTypeName
 import org.jetbrains.ifed.common.std.NoArg
 import java.nio.file.Path
 
-const val GOOGLE_CLOUD_STORAGE_URL = "https://storage.googleapis.com"
-
 @JsonTypeInfo(
   use = JsonTypeInfo.Id.NAME,
   include = JsonTypeInfo.As.PROPERTY,
@@ -38,7 +36,9 @@ sealed class ArtifactStorageSpec {
 
   @JsonTypeName("Http")
   @NoArg
-  object Http : ArtifactStorageSpec()
+  data class Http(
+    val endpoint: String
+  ) : ArtifactStorageSpec()
 }
 
 @NoArg

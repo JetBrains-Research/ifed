@@ -37,7 +37,7 @@ class AssignerCore(
     }
 
     log.debug("Give ${tasks.size} tasks for agent $jobId in population ${request.population}")
-    return AgentAssignment(agentId = jobId, tasks = tasks, delay = Duration.ZERO)
+    return AgentAssignment(agentId = jobId, tasks = tasks, delay = ctx.agentPollInterval)
   }
 
   override suspend fun propose(proposal: AgentProposal): AgentProposalDecision {

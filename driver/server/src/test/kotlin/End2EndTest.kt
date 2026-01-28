@@ -78,7 +78,7 @@ class End2EndTest {
     driver = DriverService(
       DriverContext(
         temporalEndpoint = temporal.endpoint,
-        internalStorageSpec = ArtifactStorageSpec.Gcs(
+        storage = ArtifactStorageSpec.Gcs(
           bucketName = "test-bucket",
           projectId = "test-project",
           prefix = "",

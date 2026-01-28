@@ -184,7 +184,6 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     }
 
     val response = driverApi.getUploads(artifacts.keys.toList())
-    log.info("Got upload URLs: {}", response.uploads)
     val storage = createArtifactStorage(response.storage)
     val refs = response.uploads.mapValues { (name, upload) ->
       log.info("Uploading $name...")
