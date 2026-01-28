@@ -28,11 +28,6 @@
       "path": "source/agent_plan.jar",
       "checksum": ""
     },
-    "sourceState": {
-      "path": "",
-      "checksum": ""
-    },
-    "targetState": "result.state",
     "policy": {
       "dataAvailability": [
         {
@@ -45,6 +40,5 @@
       }
     }
   },
-  "storage": null,
   "iterationCount": 2
 }

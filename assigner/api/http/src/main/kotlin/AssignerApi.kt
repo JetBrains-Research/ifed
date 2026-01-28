@@ -23,7 +23,7 @@ data class AgentTask(
   val engine: ComputationEngine,
   val policy: ComputationPolicy,
   val plan: ArtifactReference,
-  val sourceState: ArtifactReference,
+  val state: ArtifactReference,
   val storage: ArtifactStorageSpec,
 )
 

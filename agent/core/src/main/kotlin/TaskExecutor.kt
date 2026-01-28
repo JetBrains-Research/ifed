@@ -17,7 +17,7 @@ class TaskExecutor(private val workDir: Path, private val datasets: DatasetStora
       engine.federate(
         FederateContext(
           plan = storage.read(task.plan),
-          input = storage.download(task.sourceState, inputStatePath),
+          input = storage.download(task.state, inputStatePath),
           output = outputPath,
           getDataset = { datasets.openToRead(it).iterate() }
         )

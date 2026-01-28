@@ -9,7 +9,6 @@ import kotlinx.cli.Subcommand
 import kotlinx.cli.default
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.bytestring.ByteString
-import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.driver.api.http.*
 import org.jetbrains.ifed.engine.api.ComputationEngine
@@ -158,15 +157,13 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
         workDir = "",
         serverPlan = artifacts.planRef,
         agentPlan = artifacts.planRef,
-        sourceState = artifacts.stateRef ?: ArtifactReference("", ""), // todo: fix
-        targetState = "",
+        sourceState = artifacts.stateRef,
         policy = ComputationPolicy(
           dataAvailability = dataAvailabilityPolicies,
           assignSeparation = AssignSeparationPolicy(taskSpec.assignSeparation?.iterationDelta ?: 0)
         ),
       ),
       iterationCount = taskSpec.iterations.toLong(),
-      storage = null  // Will be set server-side
     )
   }
 

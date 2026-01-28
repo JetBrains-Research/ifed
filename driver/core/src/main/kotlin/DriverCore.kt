@@ -18,6 +18,7 @@ import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.driver.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.DRIVER_TASK_QUEUE
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
+import org.jetbrains.ifed.driver.api.temporal.WorkflowTask
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.io.PrintWriter
@@ -27,8 +28,8 @@ import java.util.*
 
 class DriverCore(
   private val client: WorkflowClient,
-  private val internalStorageSpec: ArtifactStorageSpec, // todo: simplify!!
-  private val externalStorageSpec: ArtifactStorageSpec,
+  private val internalStorageSpec: ArtifactStorageSpec,
+  externalStorageSpec: ArtifactStorageSpec,
   private val temporalUiUrl: String? = null,
   private val signedUrlTTL: Duration = Duration.ofMinutes(15)
 ) : DriverApi {
@@ -44,18 +45,13 @@ class DriverCore(
   }
 
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
-    val taskWithStorage = if (task.storage == null) {
-      task.copy(storage = internalStorageSpec)
-    } else {
-      task
-    }
-
+    val wfTask = WorkflowTask.of(task, internalStorageSpec)
     val execution = WorkflowClient.start {
       val options = WorkflowOptions.newBuilder()
         .setTaskQueue(DRIVER_TASK_QUEUE)
         .setWorkflowExecutionTimeout(Duration.ofHours(24))
         .build()
-      client.newWorkflowStub(FederatedTaskWorkflow::class.java, options).execute(taskWithStorage)
+      client.newWorkflowStub(FederatedTaskWorkflow::class.java, options).execute(wfTask)
     }
     val taskUrl = constructTaskUrl(execution.workflowId, execution.runId)
     return FederatedTaskStatus(

@@ -489,7 +489,7 @@ class AgentRuntimeTest {
       engine = ComputationEngine(type = org.jetbrains.ifed.engine.api.ExecutionEngineType.KOTLIN),
       policy = policy,
       plan = ArtifactReference(path = "plan-ref", checksum = "checksum-plan"),
-      sourceState = ArtifactReference(path = "source-ref", checksum = "checksum-source"),
+      state = ArtifactReference(path = "source-ref", checksum = "checksum-source"),
       storage = ArtifactStorageSpec.Fs(rootDir = tempDir),
     )
   }

@@ -8,11 +8,13 @@ import io.temporal.testing.TestWorkflowExtension
 import io.temporal.worker.Worker
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
-import org.jetbrains.ifed.driver.api.http.*
+import org.jetbrains.ifed.driver.api.http.AssignSeparationPolicy
+import org.jetbrains.ifed.driver.api.http.ComputationPolicy
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
+import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
+import org.jetbrains.ifed.driver.api.temporal.WorkflowTask
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.population.Population
-import org.jetbrains.ifed.population.Version
 import org.jetbrains.ifed.population.VersionRange
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -43,7 +45,7 @@ class FederatedTaskWorkflowTest {
     val w = WorkflowStub.fromTyped(workflow).execution!!.workflowId
     assertEquals("/tmp/federated/$w/result.state", result.targetState.path)
 
-    val captor = slot<FederatedIteration>()
+    val captor = slot<WorkflowIteration>()
     verify(exactly = 1) { iterationMock.execute(capture(captor)) }
 
     captor.captured.let {
@@ -63,26 +65,25 @@ class FederatedTaskWorkflowTest {
     val iterationMock = mockFederatedIterationWorkflow(worker).also { testEnv.start() }
     val task = makeTask(
       sourceState = "source",
-      targetState = "target",
       iterationCount = 2,
     )
 
     val result = workflow.execute(task)
     val w = WorkflowStub.fromTyped(workflow).execution!!.workflowId
     assertEquals("/tmp/federated/$w/result.state", result.targetState.path)
-    val capturedIterations = mutableListOf<FederatedIteration>()
+    val capturedIterations = mutableListOf<WorkflowIteration>()
     verify(exactly = 2) { iterationMock.execute(capture(capturedIterations)) }
 
     capturedIterations[0].let {
       assertEquals("/tmp/federated/$w/tmp/iterations/1", it.computation.workDir)
       assertEquals("source", it.computation.sourceState.path)
-      assertEquals("/tmp/federated/$w/tmp/iterations/1/result.state", it.computation.targetState)
+      assertEquals("/tmp/federated/$w/tmp/iterations/1/result.state", it.targetState)
     }
 
     capturedIterations[1].let {
       assertEquals("/tmp/federated/$w/tmp/iterations/2", it.computation.workDir)
       assertEquals("/tmp/federated/$w/tmp/iterations/1/result.state", it.computation.sourceState.path)
-      assertEquals("/tmp/federated/$w/result.state", it.computation.targetState)
+      assertEquals("/tmp/federated/$w/result.state", it.targetState)
     }
   }
 
@@ -107,7 +108,7 @@ class FederatedTaskWorkflowTest {
     val w = WorkflowStub.fromTyped(workflow).execution!!.workflowId
     assertEquals("/tmp/federated/$w/result.state", result.targetState.path)
 
-    val iterationCaptor = slot<FederatedIteration>()
+    val iterationCaptor = slot<WorkflowIteration>()
     verify(exactly = 1) { iterationMock.execute(capture(iterationCaptor)) }
 
     val initCaptor = slot<org.jetbrains.ifed.executor.api.InitArgs>()
@@ -130,24 +131,20 @@ class FederatedTaskWorkflowTest {
   }
 
   fun makeTask(
-    sourceState: String = "",
-    targetState: String = "",
+    sourceState: String? = null,
     iterationCount: Long = 1,
     population: String = "",
     serverPlan: String = "",
-  ) = FederatedTask(
+  ) = WorkflowTask(
     population = Population(
       name = population, cardinality = 0, version = VersionRange.of("0.0.0")
     ),
-    computation = Computation(
-      engine = ComputationEngine(),
-      workDir = "/tmp/federated",
-      serverPlan = ArtifactReference(serverPlan, ""),
-      agentPlan = ArtifactReference("", ""),
-      sourceState = ArtifactReference(sourceState, ""),
-      targetState = targetState,
-      policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0)),
-    ),
+    engine = ComputationEngine(),
+    workDir = "/tmp/federated",
+    serverPlan = ArtifactReference(serverPlan, ""),
+    agentPlan = ArtifactReference("", ""),
+    sourceState = sourceState?.let { ArtifactReference(sourceState, "") },
+    policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0)),
     iterationCount = iterationCount,
     storage = ArtifactStorageSpec.Fs(rootDir = Path.of(""))
   )

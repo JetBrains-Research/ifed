@@ -30,7 +30,7 @@ class AssignerCore(
     val query = IterationSearch.makeQuery(populations)
     val jobId = UUID.randomUUID().toString()
     val engines = setOf(ExecutionEngineType.KOTLIN)
-    val tasks = search.searchAgentTasks(query, request.version, request.population, jobId, engines)
+    val tasks = search.searchAgentTasks(query, request.version, request.population, engines)
     if (tasks.isEmpty()) {
       log.debug("Rejection: no tasks found for {}", request.population)
       return AgentAssignment(agentId = "", tasks = emptyList(), delay = ctx.agentPollInterval)

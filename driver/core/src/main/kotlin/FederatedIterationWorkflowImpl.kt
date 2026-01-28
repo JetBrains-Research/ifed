@@ -4,14 +4,16 @@ import io.temporal.common.SearchAttributeUpdate
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
+import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.AgentProposal
 import org.jetbrains.ifed.assigner.api.http.AgentProposalUpload
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.assigner.api.http.AgentTask
-import org.jetbrains.ifed.driver.api.http.FederatedIteration
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
+import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
 import org.jetbrains.ifed.executor.api.*
 import java.nio.file.Path
 import java.time.Duration
@@ -26,15 +28,17 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   private val proposalQueue = Workflow.newWorkflowQueue<AgentProposal>(Int.MAX_VALUE)
   private val submissionQueue = Workflow.newWorkflowQueue<AgentSubmission>(Int.MAX_VALUE)
 
-  private lateinit var iteration: FederatedIteration
+  private lateinit var iteration: WorkflowIteration
   private lateinit var agentPlan: ArtifactReference
   private lateinit var prepared: PreparationResult
   private lateinit var iterationId: String
+  private lateinit var storage: ArtifactStorage
 
-  override fun execute(iteration: FederatedIteration): FederatedIterationResult {
+  override fun execute(iteration: WorkflowIteration): FederatedIterationResult {
     log.debug("Executing federated iteration workflow: {}", iteration)
     this.iteration = iteration
     iterationId = Workflow.getInfo().workflowId
+    storage = createArtifactStorage(iteration.storage)
     agentPlan = extractAgentPlan()
     prepared = prepare()
     val submissions = mutableMapOf<String, AgentSubmission>()
@@ -49,7 +53,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     }
 
     val aggregated = aggregate(submissions)
-    log.debug("Aggregation finished, result: ${iteration.computation.targetState}")
+    log.debug("Aggregation finished, result: ${iteration.targetState}")
     return FederatedIterationResult(
       targetState = finalize(aggregated.aggrState, prepared.interState)
     )
@@ -98,10 +102,13 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     iterationId = iterationId,
     iterationNumber = iteration.iterationNumber,
     engine = iteration.computation.engine,
-    plan = agentPlan,
-    sourceState = prepared.agentState,
-    storage = iteration.storage,
     policy = iteration.computation.policy,
+    plan = agentPlan,
+    state = prepared.agentState,
+    storage = iteration.storage,
+    /*plan = runBlocking { storage.readAccess(agentPlan, Duration.ofMinutes(15)) },
+    state = runBlocking { storage.readAccess(prepared.agentState, Duration.ofMinutes(15)) },
+    storage = storage.accessStorage, //internal todo: keep two in Task*/
   )
 
   override fun getApproval(agentId: String) = AgentProposalUpload(
@@ -139,7 +146,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         plan = iteration.computation.serverPlan,
         aggrState = aggregatedState,
         interState = interState,
-        serverState = iteration.computation.targetState,
+        serverState = iteration.targetState,
       )
     )
 
@@ -162,7 +169,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
             )
           }
         ),
-        aggrState = iteration.computation.targetState,
+        aggrState = iteration.targetState,
         engine = iteration.computation.engine,
         storage = iteration.storage,
       )

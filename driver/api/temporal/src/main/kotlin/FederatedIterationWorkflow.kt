@@ -8,13 +8,12 @@ import org.jetbrains.ifed.assigner.api.http.AgentProposal
 import org.jetbrains.ifed.assigner.api.http.AgentProposalUpload
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.assigner.api.http.AgentTask
-import org.jetbrains.ifed.driver.api.http.FederatedIteration
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 
 @WorkflowInterface
 interface FederatedIterationWorkflow {
   @WorkflowMethod
-  fun execute(iteration: FederatedIteration): FederatedIterationResult
+  fun execute(iteration: WorkflowIteration): FederatedIterationResult
 
   @SignalMethod
   fun submit(submission: AgentSubmission)

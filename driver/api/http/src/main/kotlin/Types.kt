@@ -23,15 +23,13 @@ data class ComputationPolicy(
   val assignSeparation: AssignSeparationPolicy,
 )
 
-// todo: make DriverComputation with appropriate fields, this goes to temporal
 @NoArg
 data class Computation(
   val engine: ComputationEngine,
   val workDir: String,
   val serverPlan: ArtifactReference,
   val agentPlan: ArtifactReference,
-  val sourceState: ArtifactReference, // todo: make it nullable
-  val targetState: String,            // todo: remove from api, path defined automatically
+  val sourceState: ArtifactReference?,
   val policy: ComputationPolicy,
 )
 
@@ -40,7 +38,6 @@ data class FederatedTask(
   val population: Population,
   val computation: Computation,
   val iterationCount: Long,
-  val storage: ArtifactStorageSpec? = null,
 )
 
 @NoArg
@@ -53,20 +50,10 @@ data class FederatedTaskStatus(
 
 fun FederatedTaskStatus.isFinished() = this.result != null || this.error != null
 
-// todo: split types: driver api and workflow api
 @NoArg
 data class FederatedTaskResult(
   val storage: ArtifactStorageSpec,
   val targetState: ArtifactReference,
-)
-
-@NoArg
-data class FederatedIteration(
-  val taskId: String,
-  val iterationNumber: Long,
-  val population: Population,
-  val computation: Computation,
-  val storage: ArtifactStorageSpec,
 )
 
 @NoArg

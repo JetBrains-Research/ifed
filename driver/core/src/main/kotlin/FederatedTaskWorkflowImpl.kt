@@ -3,11 +3,8 @@ package org.jetbrains.ifed.driver.core
 import io.temporal.workflow.ChildWorkflowOptions
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.driver.api.http.FederatedIteration
-import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
-import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
-import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
+import org.jetbrains.ifed.driver.api.temporal.*
 import org.jetbrains.ifed.executor.api.InitArgs
 import java.nio.file.Path
 import java.time.Duration
@@ -17,10 +14,10 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     private val log = Workflow.getLogger(FederatedTaskWorkflowImpl::class.java)
   }
 
-  override fun execute(task: FederatedTask): FederatedTaskResult {
+  override fun execute(task: WorkflowTask): FederatedTaskResult {
     requireNotNull(task.storage) { "Storage must be configured by the server" }
     val taskId = Workflow.getInfo().workflowId
-    val taskDir = Path.of(task.computation.workDir, taskId)
+    val taskDir = Path.of(task.workDir, taskId)
     val tmpDir = taskDir.resolve("tmp")
     var currentState = getInitState(task, taskId, tmpDir)
     log.info("Task execution: task=$taskId")
@@ -35,20 +32,23 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       )
       val targetDir = if (i == task.iterationCount) taskDir else iterationWorkDir
       val targetPath = targetDir.resolve("result.state")
-      val iterationComputation = task.computation.copy(
-        sourceState = currentState,
-        targetState = targetPath.toString(),
-        agentPlan = task.computation.agentPlan,
+      val iterationComputation = WorkflowComputation(
+        engine = task.engine,
         workDir = iterationWorkDir.toString(),
+        serverPlan = task.serverPlan,
+        agentPlan = task.agentPlan,
+        sourceState = currentState,
+        policy = task.policy,
       )
 
       val iterationResult = iterationWorkflow.execute(
-        FederatedIteration(
+        WorkflowIteration(
           taskId = taskId,
           iterationNumber = i,
           population = task.population,
           computation = iterationComputation,
-          storage = task.storage!!,  // Already checked non-null above
+          storage = task.storage,
+          targetState = targetPath.toString(),
         )
       )
 
@@ -57,22 +57,23 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     }
 
     log.info("Task completed: task=$taskId")
-    return FederatedTaskResult(targetState = currentState, storage = task.storage!!)
+    return FederatedTaskResult(targetState = currentState, storage = task.storage)
   }
 
-  private fun getInitState(task: FederatedTask, taskId: String, tmpDir: Path): ArtifactReference {
-    if (task.computation.sourceState.path.isNotEmpty()) {
-      log.info("Init state will be used from task spec: task=$taskId, path=${task.computation.sourceState.path}")
-      return task.computation.sourceState
+  private fun getInitState(task: WorkflowTask, taskId: String, tmpDir: Path): ArtifactReference {
+    val sourceState = task.sourceState
+    if (sourceState != null) {
+      log.info("Init state will be used from task spec: task=$taskId, path=${sourceState.path}")
+      return task.sourceState!!
     }
 
     log.info("Init state will be computed from plan: task=$taskId")
     val result = executor().init(
       InitArgs(
         taskId = taskId,
-        storage = task.storage!!,  // Already checked non-null in execute()
-        engine = task.computation.engine,
-        plan = task.computation.serverPlan,
+        storage = task.storage,
+        engine = task.engine,
+        plan = task.serverPlan,
         serverState = tmpDir.resolve("init.state").toString(),
       )
     )
