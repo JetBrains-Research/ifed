@@ -146,9 +146,9 @@ class End2EndTest {
     val client = DriverClient("http://localhost:${driver.port()}")
     val task = readTaskSpec("input/task-kotlin.json").let {
       val response = client.getUploads(listOf("plan.pb"))
-      val storage = createArtifactStorage(response.storage)
+      val uploadStorage = createArtifactStorage(response.storage)
       val upload = response.uploads["plan.pb"]!!
-      val ref = storage.write(upload.uploadUri, upload.path, plan)
+      val ref = uploadStorage.write(upload.uploadUri, upload.path, plan)
       it.copy(
         computation = it.computation.copy(serverPlan = ref)
       )
@@ -163,7 +163,8 @@ class End2EndTest {
     assertEquals(null, status.error)
     assertNotNull(status.result)
 
-    val actual = ServerState.load(storage.read(status.result!!.targetState))
+    val resultStorage = createArtifactStorage(status.result!!.storage)
+    val actual = ServerState.load(resultStorage.read(status.result!!.targetState))
     assertEquals(2 * ((5 + 3 + 7) + (9 + 10 + 11)), actual.totalCount)
   }
 

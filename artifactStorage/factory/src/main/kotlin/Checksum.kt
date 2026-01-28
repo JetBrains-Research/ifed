@@ -40,6 +40,6 @@ class ChecksumAwareStorage(private val storage: ArtifactStorage) : ArtifactStora
     return content
   }
 
-  override fun readAccess(ref: ArtifactReference) = storage.readAccess(ref)
+  override suspend fun readAccess(ref: ArtifactReference, duration: Duration) = storage.readAccess(ref, duration)
   override suspend fun writeAccess(path: String, duration: Duration) = storage.writeAccess(path, duration)
 }

@@ -53,8 +53,10 @@ data class FederatedTaskStatus(
 
 fun FederatedTaskStatus.isFinished() = this.result != null || this.error != null
 
+// todo: split types: driver api and workflow api
 @NoArg
 data class FederatedTaskResult(
+  val storage: ArtifactStorageSpec,
   val targetState: ArtifactReference,
 )
 

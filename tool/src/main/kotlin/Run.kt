@@ -10,7 +10,6 @@ import kotlinx.cli.default
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.driver.api.http.*
 import org.jetbrains.ifed.engine.api.ComputationEngine
@@ -78,7 +77,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       makeEnv(taskDir).use { env ->
         env.start()
         val task = makeTask(taskSpec, planTraits, env)
-        runTask(env.driver, task, wait = env.wait, env.storageConfig)
+        runTask(env.driver, task, wait = env.wait)
       }
     } catch (e: Exception) {
       log.error("Task execution failed", e)
@@ -111,7 +110,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     return TaskPlan.create(taskDir, engineType)
   }
 
-  private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean, storageSpec: ArtifactStorageSpec) {
+  private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean) {
     val status = driver.createTask(task)
     log.info("Task created: ${status.taskId}")
     status.taskUrl?.let { url ->
@@ -119,7 +118,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     }
     if (wait) {
       val outPath = output ?: runDir.resolve("${status.taskId}.state").toString()
-      Wait.waitForTask(status.taskId, driver, storageSpec, outPath)
+      Wait.waitForTask(status.taskId, driver, outPath)
     }
   }
 
@@ -188,6 +187,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     }
 
     val response = driverApi.getUploads(artifacts.keys.toList())
+    log.info("Got upload URLs: {}", response.uploads)
     val storage = createArtifactStorage(response.storage)
     val refs = response.uploads.mapValues { (name, upload) ->
       log.info("Uploading $name...")

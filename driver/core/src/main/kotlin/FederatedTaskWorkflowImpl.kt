@@ -18,9 +18,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
   }
 
   override fun execute(task: FederatedTask): FederatedTaskResult {
-    // Storage should be set by the server at this point
     requireNotNull(task.storage) { "Storage must be configured by the server" }
-
     val taskId = Workflow.getInfo().workflowId
     val taskDir = Path.of(task.computation.workDir, taskId)
     val tmpDir = taskDir.resolve("tmp")
@@ -58,9 +56,8 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       log.info("Iteration completed: index=$i, task=$taskId")
     }
 
-    // todo: cleanup temp after finish
     log.info("Task completed: task=$taskId")
-    return FederatedTaskResult(targetState = currentState)
+    return FederatedTaskResult(targetState = currentState, storage = task.storage!!)
   }
 
   private fun getInitState(task: FederatedTask, taskId: String, tmpDir: Path): ArtifactReference {

@@ -6,14 +6,14 @@ import com.google.cloud.storage.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.io.bytestring.ByteString
-import org.jetbrains.ifed.artifactStorage.api.*
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.api.GOOGLE_CLOUD_STORAGE_URL
 import org.jetbrains.ifed.artifactStorage.factory.StorageProvider
 import org.jetbrains.ifed.artifactStorage.factory.StorageRegistry
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
-import java.net.URI
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 
@@ -38,7 +38,6 @@ class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : Artifac
   init {
     val options = StorageOptions.newBuilder().setProjectId(storageSpec.projectId)
     signOptions = mutableListOf(
-      Storage.SignUrlOption.httpMethod(HttpMethod.PUT),
       Storage.SignUrlOption.withV4Signature(),
       Storage.SignUrlOption.withPathStyle()
     )
@@ -79,28 +78,19 @@ class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : Artifac
     return ArtifactReference(path = path, checksum = "")
   }
 
-  override fun readAccess(ref: ArtifactReference): ArtifactReadAccess {
-    // todo: support signed URLs
-    val host = storageSpec.endpoint
-    val path = resolveAbsolute(ref.path)
-    val objectPath = URLEncoder.encode(path, StandardCharsets.UTF_8)
-    return ArtifactReadAccess(
-      type = ArtifactAccessType.URL,
-      uri = URI("$host/download/storage/v1/b/${storageSpec.bucketName}/o/$objectPath").toString(),
-      checksum = "" // todo: iml
-    )
-  }
+  override suspend fun readAccess(ref: ArtifactReference, duration: Duration) = ArtifactReference(
+    path = makeSignUrl(ref.path, HttpMethod.GET, duration),
+    checksum = ref.checksum
+  )
 
-  override suspend fun writeAccess(path: String, duration: Duration): String {
+  override suspend fun writeAccess(path: String, duration: Duration) = makeSignUrl(path, HttpMethod.PUT, duration)
+
+  private suspend fun makeSignUrl(path: String, method: HttpMethod, duration: Duration): String {
     val blobName = resolveAbsolute(path)
     val blobInfo = BlobInfo.newBuilder(BlobId.of(storageSpec.bucketName, blobName)).build()
+    signOptions.add(Storage.SignUrlOption.httpMethod(method))
     val url = withContext(Dispatchers.IO) {
-      storage.signUrl(
-        blobInfo,
-        duration.toMinutes(),
-        TimeUnit.MINUTES,
-        *signOptions.toTypedArray()
-      )
+      storage.signUrl(blobInfo, duration.toMinutes(), TimeUnit.MINUTES, *signOptions.toTypedArray())
     }
 
     return url.toString()

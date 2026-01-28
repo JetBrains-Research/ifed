@@ -89,10 +89,7 @@ class HttpStorageTest {
     }
 
     assertThrows<RuntimeException> {
-      storage.write(
-        "http://localhost:$serverPort/error",
-        "content".encodeToByteString()
-      )
+      storage.write("http://localhost:$serverPort/error", "content".encodeToByteString())
     }
   }
 
@@ -100,7 +97,6 @@ class HttpStorageTest {
   fun testWriteAccess() = runTest {
     val storage = HttpStorage()
     val url = "http://localhost:$serverPort/test.txt"
-
     val accessUrl = storage.writeAccess(url, java.time.Duration.ofMinutes(5))
     assertEquals(url, accessUrl)
   }

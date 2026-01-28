@@ -4,8 +4,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.ByteString
 import kotlinx.io.bytestring.decodeToString
 import kotlinx.io.bytestring.encodeToByteString
-import org.jetbrains.ifed.artifactStorage.api.ArtifactAccessType
-import org.jetbrains.ifed.artifactStorage.api.ArtifactReadAccess
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -34,9 +32,7 @@ class ChecksumTest {
   fun testChecksumAwareStorageWrite() = runTest {
     val mockStorage = MockStorage()
     val checksumStorage = ChecksumAwareStorage(mockStorage)
-
     val ref = checksumStorage.write("test.txt", "file content".encodeToByteString())
-
     assertEquals("test.txt", ref.path)
     assertEquals("e0ac3601005dfa1864f5392aabaf7d898b1b5bab854f1acb4491bcd806b76b0c", ref.checksum)
   }
@@ -46,9 +42,7 @@ class ChecksumTest {
     val mockStorage = MockStorage()
     mockStorage.data["test.txt"] = "file content".encodeToByteString()
     val checksumStorage = ChecksumAwareStorage(mockStorage)
-
     val content = checksumStorage.read(ArtifactReference("test.txt", ""))
-
     assertEquals("file content", content.decodeToString())
   }
 
@@ -57,7 +51,6 @@ class ChecksumTest {
     val mockStorage = MockStorage()
     mockStorage.data["test.txt"] = "file content".encodeToByteString()
     val checksumStorage = ChecksumAwareStorage(mockStorage)
-
     val content = checksumStorage.read(
       ArtifactReference(
         "test.txt",
@@ -73,7 +66,6 @@ class ChecksumTest {
     val mockStorage = MockStorage()
     mockStorage.data["test.txt"] = "file content".encodeToByteString()
     val checksumStorage = ChecksumAwareStorage(mockStorage)
-
     val exception = assertThrows<ChecksumMismatchException> {
       checksumStorage.read(ArtifactReference("test.txt", "wrong-checksum"))
     }
@@ -88,34 +80,29 @@ class ChecksumTest {
   fun testChecksumAwareStorageAccessStorage() {
     val mockStorage = MockStorage()
     val checksumStorage = ChecksumAwareStorage(mockStorage)
-
     assertEquals(ArtifactStorageSpec.Http, checksumStorage.accessStorage)
   }
 
   @Test
-  fun testChecksumAwareStorageReadAccess() {
+  fun testChecksumAwareStorageReadAccess() = runTest {
     val mockStorage = MockStorage()
     val checksumStorage = ChecksumAwareStorage(mockStorage)
-
     val ref = ArtifactReference("test.txt", "checksum")
-    val access = checksumStorage.readAccess(ref)
-
-    assertEquals("test.txt", access.uri)
+    val access = checksumStorage.readAccess(ref, Duration.ofMinutes(5))
+    assertEquals("http://mock/test.txt", access.path)
+    assertEquals("checksum", access.checksum)
   }
 
   @Test
   fun testChecksumAwareStorageWriteAccess() = runTest {
     val mockStorage = MockStorage()
     val checksumStorage = ChecksumAwareStorage(mockStorage)
-
     val url = checksumStorage.writeAccess("test.txt", Duration.ofMinutes(5))
-
     assertEquals("http://mock/test.txt", url)
   }
 
   private class MockStorage : ArtifactStorage {
     val data = mutableMapOf<String, ByteString>()
-
     override val accessStorage = ArtifactStorageSpec.Http
 
     override suspend fun read(ref: ArtifactReference): ByteString {
@@ -127,9 +114,10 @@ class ChecksumTest {
       return ArtifactReference(path, "")
     }
 
-    override fun readAccess(ref: ArtifactReference): ArtifactReadAccess {
-      return ArtifactReadAccess(ref.path, ArtifactAccessType.URL, ref.checksum)
-    }
+    override suspend fun readAccess(ref: ArtifactReference, duration: Duration) = ArtifactReference(
+      path = "http://mock/${ref.path}",
+      checksum = ref.checksum
+    )
 
     override suspend fun writeAccess(path: String, duration: Duration): String {
       return "http://mock/$path"

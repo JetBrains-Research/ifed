@@ -54,10 +54,6 @@ class DriverService(ctx: DriverContext) : WorkerService(
             }
           }
         }
-        get("/storage") {
-          val config = core.getStorageConfig()
-          call.respond(config)
-        }
         get("/uploads") {
           val targets = call.parameters.getAll("target")
           if (targets == null) {

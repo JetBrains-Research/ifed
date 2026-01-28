@@ -3,7 +3,6 @@ package org.jetbrains.ifed.artifactStorage.factory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.io.bytestring.ByteString
-import org.jetbrains.ifed.artifactStorage.api.ArtifactReadAccess
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -24,9 +23,6 @@ class FileStorage(val spec: ArtifactStorageSpec.Fs) : ArtifactStorage {
     ArtifactReference(path = path, checksum = "")
   }
 
-  override fun readAccess(ref: ArtifactReference): ArtifactReadAccess {
-    throw UnsupportedOperationException("File storage does not support access tokens")
-  }
-
+  override suspend fun readAccess(ref: ArtifactReference, duration: Duration) = ref
   override suspend fun writeAccess(path: String, duration: Duration) = path
 }

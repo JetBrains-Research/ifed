@@ -29,21 +29,21 @@ class DriverCore(
   private val client: WorkflowClient,
   private val internalStorageSpec: ArtifactStorageSpec, // todo: simplify!!
   private val externalStorageSpec: ArtifactStorageSpec,
-  private val temporalUiUrl: String? = null
+  private val temporalUiUrl: String? = null,
+  private val signedUrlTTL: Duration = Duration.ofMinutes(15)
 ) : DriverApi {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(DriverCore::class.java)
   }
 
-  private val externalStorage: ArtifactStorage
+  private val storage: ArtifactStorage
 
   init {
     GcsStorageProvider.register()
-    externalStorage = createArtifactStorage(externalStorageSpec)
+    storage = createArtifactStorage(externalStorageSpec)
   }
 
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
-    // Set internal storage if not provided
     val taskWithStorage = if (task.storage == null) {
       task.copy(storage = internalStorageSpec)
     } else {
@@ -95,7 +95,11 @@ class DriverCore(
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED -> {
         val stub = client.newUntypedWorkflowStub(taskId)
         try {
-          draft.copy(result = stub.getResult(FederatedTaskResult::class.java))
+          val result = FederatedTaskResult(
+            targetState = storage.readAccess(stub.getResult(FederatedTaskResult::class.java).targetState, signedUrlTTL),
+            storage = storage.accessStorage
+          )
+          draft.copy(result = result)
         } catch (e: WorkflowFailedException) {
           val failureMessage = extractDetailedErrorMessage(e)
           log.error("Workflow failed: $failureMessage", e)
@@ -112,6 +116,18 @@ class DriverCore(
         draft.copy(error = "Unknown workflow status: $status")
       }
     }
+  }
+
+  override suspend fun getUploads(targets: List<String>): ArtifactUploadResponse {
+    val uploadId = UUID.randomUUID().toString()
+    return ArtifactUploadResponse(
+      storage = storage.accessStorage,
+      uploads = targets.associateWith {
+        val path = "uploads/$uploadId/$it"
+        val uploadUri = storage.writeAccess(path, signedUrlTTL)
+        UploadInfo(path = path, uploadUri = uploadUri)
+      }
+    )
   }
 
   private fun extractDetailedErrorMessage(e: WorkflowFailedException): String {
@@ -144,22 +160,6 @@ class DriverCore(
     val error = originalException ?: e.cause ?: e
     val stackTrace = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString()
     return stackTrace
-  }
-
-  override suspend fun getStorageConfig(): ArtifactStorageSpec {
-    return externalStorageSpec
-  }
-
-  override suspend fun getUploads(targets: List<String>): ArtifactUploadResponse {
-    val uploadId = UUID.randomUUID().toString()
-    return ArtifactUploadResponse(
-      storage = externalStorage.accessStorage,
-      uploads = targets.associateWith {
-        val path = "uploads/$uploadId/$it"
-        val uploadUri = externalStorage.writeAccess(path, Duration.ofMinutes(15)) // todo: to config
-        UploadInfo(path = path, uploadUri = uploadUri)
-      }
-    )
   }
 
   private fun constructTaskUrl(workflowId: String, runId: String): String? {

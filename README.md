@@ -588,3 +588,4 @@ NAMESPACE=staging ./driver/stgn/upgrade.sh
 - Change Sequence to Flow in the aggregation/federate function
 - Redesign ArtifactReadAccess/ArtifactWriteAccess: maybe through HttpStorage
 - Implement Dataset API
+- Add Api Gate to docker compose and Intellij Configurations
