@@ -344,6 +344,33 @@ This will:
 
 The deployment uses git SHA (8 characters) as the version identifier, ensuring each build is uniquely identifiable.
 
+### Publishing Agent SDK to Maven Repository
+
+The IFED agent SDK and its dependencies can be published to a Maven repository for consumption by external projects.
+
+**Configuration:**
+
+Maven publishing is configured in `agent/core/build.gradle.kts` and automatically includes all transitive project dependencies. The configuration publishes to JetBrains Space and requires credentials via environment variables or Gradle properties:
+
+```bash
+# Via environment variables
+export SPACE_MAVEN_USERNAME="your-username"
+export SPACE_MAVEN_PASSWORD="your-password"
+
+# Or via gradle.properties
+space.maven.username=your-username
+space.maven.password=your-password
+```
+
+In order to publish to the IntelliJ repository, the credentials provided must be for a Space application with write access to the IntelliJ repository.
+
+**Publishing:**
+
+```bash
+# Publish all agent modules
+./gradlew publish
+```
+
 ### Conventions
 
 #### Environment types
