@@ -86,4 +86,49 @@ class FileStorageTest {
     assertEquals(ref.path, "some-path/test.txt")
     assertEquals(ref.checksum, "e0ac3601005dfa1864f5392aabaf7d898b1b5bab854f1acb4491bcd806b76b0c")
   }
+
+  @Test
+  fun testReadPathTraversalBlocked() = runTest {
+    val tmpDir = Files.createTempDirectory("test-storage")
+    try {
+      val rootDir = tmpDir.toFile().toPath()
+      val spec = ArtifactStorageSpec.Fs(rootDir = rootDir)
+      val store = createArtifactStorage(spec)
+      assertThrows<RuntimeException> {
+        store.read(ArtifactReference("../../../etc/passwd", ""))
+      }
+    } finally {
+      tmpDir.toFile().deleteRecursively()
+    }
+  }
+
+  @Test
+  fun testWritePathTraversalBlocked() = runTest {
+    val tmpDir = Files.createTempDirectory("test-storage")
+    try {
+      val rootDir = tmpDir.toFile().toPath()
+      val spec = ArtifactStorageSpec.Fs(rootDir = rootDir)
+      val store = createArtifactStorage(spec)
+      assertThrows<RuntimeException> {
+        store.write("../../../tmp/malicious.txt", "malicious content".encodeToByteString())
+      }
+    } finally {
+      tmpDir.toFile().deleteRecursively()
+    }
+  }
+
+  @Test
+  fun testPathTraversalWithEmbeddedDotDot() = runTest {
+    val tmpDir = Files.createTempDirectory("test-storage")
+    try {
+      val rootDir = tmpDir.toFile().toPath()
+      val spec = ArtifactStorageSpec.Fs(rootDir = rootDir)
+      val store = createArtifactStorage(spec)
+      assertThrows<RuntimeException> {
+        store.read(ArtifactReference("some-path/../../etc/passwd", ""))
+      }
+    } finally {
+      tmpDir.toFile().deleteRecursively()
+    }
+  }
 }

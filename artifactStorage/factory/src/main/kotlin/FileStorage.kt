@@ -11,9 +11,19 @@ import kotlin.io.path.div
 
 class FileStorage(val spec: ArtifactStorageSpec.Fs) : ArtifactStorage {
   override val accessStorage = spec
+
+  private fun resolveSecure(path: String): java.io.File {
+    val rootCanonical = spec.rootDir.toFile().canonicalFile
+    val targetFile = (spec.rootDir / path).toFile().canonicalFile
+    require(targetFile.toPath().startsWith(rootCanonical.toPath())) {
+      "Path traversal detected: $path escapes root directory"
+    }
+    return targetFile
+  }
+
   override suspend fun read(ref: ArtifactReference) = try {
     withContext(Dispatchers.IO) {
-      val targetFile = (spec.rootDir / ref.path).toFile()
+      val targetFile = resolveSecure(ref.path)
       ByteString(targetFile.readBytes())
     }
   } catch (e: Exception) {
@@ -22,7 +32,7 @@ class FileStorage(val spec: ArtifactStorageSpec.Fs) : ArtifactStorage {
 
   override suspend fun write(path: String, content: ByteString) = try {
     withContext(Dispatchers.IO) {
-      val targetFile = (spec.rootDir / path).toFile()
+      val targetFile = resolveSecure(path)
       targetFile.parentFile.mkdirs()
       targetFile.writeBytes(content.toByteArray())
       ArtifactReference(path = path, checksum = "")
