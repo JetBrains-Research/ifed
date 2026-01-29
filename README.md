@@ -346,7 +346,7 @@ The IFED agent SDK and its dependencies can be published to a Maven repository f
 
 **Configuration:**
 
-Maven publishing is configured in `buildSrc/src/main/kotlin/kotlin-jvm.gradle.kts` to publish to JetBrains Space. The configuration requires credentials via environment variables or Gradle properties:
+Maven publishing is configured in `agent/core/build.gradle.kts` and automatically includes all transitive project dependencies. The configuration publishes to JetBrains Space and requires credentials via environment variables or Gradle properties:
 
 ```bash
 # Via environment variables

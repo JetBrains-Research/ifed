@@ -2,16 +2,14 @@ package buildsrc.convention
 
 import org.gradle.api.tasks.testing.logging.TestLogEvent
 import org.gradle.jvm.tasks.Jar
-import org.gradle.api.artifacts.ProjectDependency
 
 plugins {
   kotlin("jvm")
   id("org.jetbrains.kotlin.plugin.noarg")
-  `maven-publish`
 }
 
 group = "org.jetbrains.ifed"
-version = "0.0.9"
+version = "0.0.901"
 
 kotlin {
   jvmToolchain(17)
@@ -59,57 +57,5 @@ tasks.withType<Test>().configureEach {
       TestLogEvent.PASSED,
       TestLogEvent.SKIPPED
     )
-  }
-}
-
-
-// Only publish agent:core and its dependencies
-val publishRootModule = ":agent:core"
-
-// Compute transitive dependencies dynamically
-fun computePublishModules(): Set<String> {
-  val modules = mutableSetOf<String>()
-
-  fun collectDependencies(projectPath: String) {
-    if (projectPath in modules) return
-    modules.add(projectPath)
-
-    val targetProject = rootProject.findProject(projectPath) ?: return
-
-    // Collect from both implementation and api configurations
-    listOf("implementation", "api").forEach { configName ->
-      targetProject.configurations.findByName(configName)?.allDependencies?.forEach { dep ->
-        if (dep is ProjectDependency) {
-          collectDependencies(dep.path)
-        }
-      }
-    }
-  }
-
-  collectDependencies(publishRootModule)
-  return modules
-}
-
-val publishModules by lazy { computePublishModules() }
-
-if (path in publishModules) {
-  publishing {
-    publications {
-      create<MavenPublication>("ifed") {
-        from(components["java"])
-        artifactId = uniqueName.ifEmpty { rootProject.name }
-      }
-    }
-
-    repositories {
-      maven {
-        name = "space-intellij-dependencies"
-        url = uri("https://packages.jetbrains.team/maven/p/ij/intellij-dependencies")
-        credentials {
-          username = System.getenv("SPACE_MAVEN_USERNAME") ?: project.findProperty("space.maven.username") as String? ?: ""
-          password = System.getenv("SPACE_MAVEN_PASSWORD") ?: project.findProperty("space.maven.password") as String? ?: ""
-        }
-      }
-    }
   }
 }
