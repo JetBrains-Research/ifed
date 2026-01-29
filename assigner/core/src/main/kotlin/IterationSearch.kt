@@ -14,6 +14,14 @@ import org.slf4j.LoggerFactory.getLogger
 class IterationSearch(private val client: WorkflowClient) {
   companion object {
     private val log = getLogger(IterationSearch::class.java)
+    private val SAFE_POPULATION_PATTERN = Regex("^[a-zA-Z0-9/_-]*$")
+
+    private fun sanitizePopulation(population: String): String {
+      require(SAFE_POPULATION_PATTERN.matches(population)) {
+        "Invalid population value: contains disallowed characters"
+      }
+      return population
+    }
 
     fun expandPopulation(population: String): List<String> {
       val normalized = if (population.startsWith("/")) population else "/$population"
@@ -26,10 +34,9 @@ class IterationSearch(private val client: WorkflowClient) {
 
     fun makeQuery(populations: List<String>): String {
       val populationFilter = if (populations.isEmpty()) {
-        // Empty list means all populations (no filter on population)
         ""
       } else {
-        val populationExpr = populations.joinToString(", ") { "'$it'" }
+        val populationExpr = populations.joinToString(", ") { "'${sanitizePopulation(it)}'" }
         "$SA_POPULATION IN ($populationExpr) AND\n            "
       }
 
