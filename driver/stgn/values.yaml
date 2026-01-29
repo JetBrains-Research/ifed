@@ -14,6 +14,7 @@ env:
   TEMPORAL_TLS_CERT: /etc/temporal/certs/tls.crt
   TEMPORAL_TLS_KEY: /etc/temporal/certs/tls.key
   TEMPORAL_TLS_CA: /etc/temporal/certs/ca.crt
+  REQUIRE_TLS: "true"
   STORAGE_TYPE: gcs
   STORAGE_GCS_BUCKET: ifed-stgn-artifacts
   STORAGE_GCS_PROJECT: jetbrains-fed-compute

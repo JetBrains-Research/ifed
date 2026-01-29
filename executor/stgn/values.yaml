@@ -13,6 +13,7 @@ env:
   TEMPORAL_TLS_CERT: /etc/temporal/certs/tls.crt
   TEMPORAL_TLS_KEY: /etc/temporal/certs/tls.key
   TEMPORAL_TLS_CA: /etc/temporal/certs/ca.crt
+  REQUIRE_TLS: "true"
   WORK_DIR: /tmp/ifed/executor
 temporalTls:
   secretName: temporal-client-tls
