@@ -80,6 +80,7 @@ class Simulator(
     log.info("Stop simulation")
     try {
       agents.forEach { it.stop() }
+      driver.close()
       workerFactory.shutdownNow()
       workerFactory.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)
       embeddedServer.close()

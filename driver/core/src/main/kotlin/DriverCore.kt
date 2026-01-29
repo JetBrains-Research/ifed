@@ -29,11 +29,11 @@ import java.util.*
 
 class DriverCore(
   private val client: WorkflowClient,
-  private val storageInner: ArtifactStorageSpec,
+  private val storageInner: ArtifactStorageSpec, // todo: leave only one storage
   private val storageOuter: ArtifactStorageSpec,
   private val temporalUiUrl: String? = null,
   private val accessTtl: Duration = Duration.ofMinutes(15)
-) : DriverApi {
+) : DriverApi, AutoCloseable {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(DriverCore::class.java)
   }
@@ -43,6 +43,10 @@ class DriverCore(
   init {
     GcsStorageProvider.register()
     storage = createArtifactStorage(storageOuter)
+  }
+
+  override fun close() {
+    storage.close()
   }
 
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {

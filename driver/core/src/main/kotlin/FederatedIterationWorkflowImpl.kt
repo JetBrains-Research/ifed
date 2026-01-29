@@ -55,9 +55,11 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
 
     val aggregated = aggregate(submissions)
     log.debug("Aggregation finished, result: ${iteration.targetState}")
-    return FederatedIterationResult(
+    val result = FederatedIterationResult(
       targetState = finalize(aggregated.aggrState, prepared.interState)
     )
+    storage.close()
+    return result
   }
 
   private fun setReadyForProposals(allow: Boolean) {

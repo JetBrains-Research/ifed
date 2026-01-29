@@ -34,10 +34,11 @@ class Wait : BaseCommand("wait", "Wait for federated compute task result") {
       }
 
       val result = status.result ?: throw RuntimeException("Task result is missing")
-      val storage = createArtifactStorage(result.storage.withOverride(storageOverride))
       log.info("Task completed successfully")
       log.info("Fetching result...")
-      storage.download(result.targetState, Path.of(output).absolute())
+      createArtifactStorage(result.storage.withOverride(storageOverride)).use { storage ->
+        storage.download(result.targetState, Path.of(output).absolute())
+      }
       log.info("Result: $output")
     }
   }

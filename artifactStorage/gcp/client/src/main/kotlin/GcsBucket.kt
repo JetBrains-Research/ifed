@@ -109,4 +109,12 @@ class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
     val prefix = spec.prefix
     return if (prefix.isEmpty()) path else "$prefix/$path"
   }
+
+  override fun close() {
+    try {
+      storage.close()
+    } catch (e: Exception) {
+      log.warn("Failed to close GCS storage client", e)
+    }
+  }
 }

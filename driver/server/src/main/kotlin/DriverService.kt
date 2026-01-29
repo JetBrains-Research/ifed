@@ -82,4 +82,9 @@ class DriverService(ctx: DriverContext) : WorkerService(
     }
     return Unit
   }
+
+  override fun close() {
+    core.close()
+    super.close()
+  }
 }
