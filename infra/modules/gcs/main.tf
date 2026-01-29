@@ -31,9 +31,21 @@ variable "environment" {
 }
 
 variable "admin_service_accounts" {
-  description = "List of service account emails to grant objectAdmin access"
-  type        = list(string)
-  default     = []
+  description = "List of service account objects to grant objectAdmin access"
+  type = list(object({
+    service_account_name  = string
+    service_account_email = string
+  }))
+  default = []
+}
+
+variable "token_creator_accounts" {
+  description = "List of service account objects to grant tokenCreator role (for signing URLs)"
+  type = list(object({
+    service_account_name  = string
+    service_account_email = string
+  }))
+  default = []
 }
 
 resource "google_storage_bucket" "this" {
@@ -61,10 +73,17 @@ resource "google_storage_bucket" "this" {
 }
 
 resource "google_storage_bucket_iam_member" "object_admin" {
-  for_each = toset(var.admin_service_accounts)
+  for_each = { for acc in var.admin_service_accounts : acc.service_account_email => acc }
   bucket   = google_storage_bucket.this.name
   role     = "roles/storage.objectAdmin"
-  member   = "serviceAccount:${each.value}"
+  member   = "serviceAccount:${each.value.service_account_email}"
+}
+
+resource "google_service_account_iam_member" "token_creator" {
+  for_each           = { for acc in var.token_creator_accounts : acc.service_account_email => acc }
+  service_account_id = each.value.service_account_name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = "serviceAccount:${each.value.service_account_email}"
 }
 
 output "name" {

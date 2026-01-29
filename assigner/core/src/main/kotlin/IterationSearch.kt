@@ -3,6 +3,7 @@ package org.jetbrains.ifed.assigner.core
 import io.temporal.client.WorkflowClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.AgentTask
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.SA_ASSIGNABLE
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.SA_POPULATION
@@ -10,6 +11,7 @@ import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.population.Version
 import org.slf4j.LoggerFactory.getLogger
+import java.time.Duration
 
 class IterationSearch(private val client: WorkflowClient) {
   companion object {
@@ -53,6 +55,7 @@ class IterationSearch(private val client: WorkflowClient) {
     version: Version,
     population: String,
     engines: Set<ExecutionEngineType>,
+    accessTtl: Duration,
   ): List<AgentTask> = withContext(Dispatchers.IO) {
     log.debug("Searching for eligible tasks: ${query.replace("\n", " ")}")
     val agentTasks = client.listExecutions(query).map {
@@ -85,6 +88,14 @@ class IterationSearch(private val client: WorkflowClient) {
       val matched = agentTask.engine.type in engines
       log.debug("Iteration {} matched ({}) to engines: {}", agentTask.iterationId, matched, engines)
       matched
+    }.map { task ->
+      createArtifactStorage(task.storage).use { storage ->
+        task.copy(
+          plan = storage.readAccess(task.plan, accessTtl),
+          state = storage.readAccess(task.state, accessTtl),
+          storage = storage.accessStorage,
+        )
+      }
     }.toList()
     log.debug("Found {} tasks with population '{}'", agentTasks.size, population)
     return@withContext agentTasks

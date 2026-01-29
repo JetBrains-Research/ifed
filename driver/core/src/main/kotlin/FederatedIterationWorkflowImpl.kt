@@ -2,7 +2,6 @@ package org.jetbrains.ifed.driver.core
 
 import io.temporal.common.SearchAttributeUpdate
 import io.temporal.workflow.Workflow
-import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
@@ -106,14 +105,14 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     iterationNumber = iteration.iterationNumber,
     engine = iteration.computation.engine,
     policy = iteration.computation.policy,
-    plan = runBlocking { storage.readAccess(agentPlan, iteration.accessTtl) },
-    state = runBlocking { storage.readAccess(prepared.agentState, iteration.accessTtl) },
-    storage = storage.accessStorage,
+    plan = agentPlan,
+    state = prepared.agentState,
+    storage = iteration.storage,
   )
 
   override fun getApproval(agentId: String) = AgentProposalUpload(
-    state = runBlocking { storage.writeAccess(makeTargetPath(agentId), iteration.accessTtl) },
-    storage = storage.accessStorage
+    path = makeTargetPath(agentId),
+    storage = iteration.storage,
   )
 
   private fun makeTargetPath(agentId: String) = Path.of(iteration.computation.workDir, "$agentId.state").toString()

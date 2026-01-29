@@ -191,7 +191,7 @@ class AgentRuntime(
 
     log.info("Agent result accepted: task=${reviewedResult.task.taskId}, session=$sessionId")
     val uploaded = createArtifactStorage(reviewedResult.upload.storage.withOverride(ctx.storageOverride)).use {
-      it.upload(reviewedResult.path, reviewedResult.upload.state)
+      it.upload(reviewedResult.path, reviewedResult.upload.path)
     }
     log.info("Agent result uploaded: task=${reviewedResult.task.taskId}, session=$sessionId")
     val submissionOk = assigner.submit(

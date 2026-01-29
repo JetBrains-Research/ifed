@@ -160,7 +160,7 @@ class AssignerTest {
     val upload = decision.upload!!
     val agentStorage = createArtifactStorage(upload.storage)
     val ref = agentStorage.write(
-      upload.state,
+      upload.path,
       AgentState(3).toProto()
     )
     val response = postHttp("/v2/assigner/task:submit") {

@@ -4,6 +4,7 @@ import org.jetbrains.ifed.assigner.core.AssignerCoreContext
 import org.jetbrains.ifed.common.std.awaitTermSignal
 import org.jetbrains.ifed.common.std.durationEnv
 import org.jetbrains.ifed.common.std.requireEnv
+import java.time.temporal.ChronoUnit
 
 fun main() {
   val ctx = AssignerContext(
@@ -14,7 +15,8 @@ fun main() {
     tlsCaPath = System.getenv("TEMPORAL_TLS_CA"),
     coreContext = AssignerCoreContext(
       agentPollInterval = durationEnv("AGENT_POLL_INTERVAL_SEC", 30),
-      contributionSizeLimitMb = System.getenv("CONTRIBUTION_SIZE_LIMIT_MB")?.toLong() ?: 100L
+      contributionSizeLimitMb = System.getenv("CONTRIBUTION_SIZE_LIMIT_MB")?.toLong() ?: 100L,
+      accessTtl = durationEnv("ACCESS_TTL_MINUTES", 15, ChronoUnit.MINUTES),
     ),
   )
 
