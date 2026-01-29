@@ -21,9 +21,7 @@ abstract class WorkerService(
   port: Int,
   private val temporalEndpoint: String,
   private val taskQueue: String,
-  private val tlsCertPath: String?,
-  private val tlsKeyPath: String?,
-  private val tlsCaPath: String?,
+  private val tls: TlsContext,
   protected val log: Logger,
 ) : AutoCloseable {
   abstract fun Application.httpRoutes()
@@ -63,17 +61,15 @@ abstract class WorkerService(
       .keepAliveTime(30, TimeUnit.SECONDS)
       .keepAliveTimeout(10, TimeUnit.SECONDS)
       .keepAliveWithoutCalls(true)
-    val tlsConfigured = tlsCertPath != null && tlsKeyPath != null && tlsCaPath != null
-    val requireTls = System.getenv("REQUIRE_TLS")?.toBoolean() ?: true
-    if (tlsConfigured) {
+    if (tls.isConfigured) {
       log.info("Configuring TLS connection to Temporal with certificates")
       channelBuilder.sslContext(
         GrpcSslContexts.configure(SslContextBuilder.forClient())
-          .trustManager(File(tlsCaPath!!))
-          .keyManager(File(tlsCertPath!!), File(tlsKeyPath!!))
+          .trustManager(File(tls.caPath!!))
+          .keyManager(File(tls.certPath!!), File(tls.keyPath!!))
           .build()
       )
-    } else if (requireTls) {
+    } else if (tls.required) {
       throw IllegalStateException("TLS is required but certificates are not configured")
     } else {
       log.warn("No TLS certificates found, using plaintext connection")

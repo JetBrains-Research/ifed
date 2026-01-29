@@ -22,6 +22,7 @@ import org.jetbrains.ifed.common.serialize.toProto
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.executor.api.*
+import org.jetbrains.ifed.common.worker.TlsContext
 import org.jetbrains.ifed.executor.core.ServerEngineContext
 import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.jetbrains.ifed.tool.compile
@@ -107,7 +108,7 @@ class ExecutorTest {
 
   @Test
   fun testHealthCheck() = runTest {
-    val ctx = ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir))
+    val ctx = ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir), tls = TlsContext.DISABLED)
     ExecutorService(ctx).use { server ->
       server.start()
       val port = server.port()
@@ -156,7 +157,7 @@ class ExecutorTest {
     )
 
     workers.start()
-    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir))).use { server ->
+    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir), tls = TlsContext.DISABLED)).use { server ->
       server.start()
       val result = workflow.aggregate(args)
       val aggregated = fromProto<TestAggregatedState>(storage.read(result.aggrState))
@@ -206,7 +207,7 @@ class ExecutorTest {
     )
 
     workers.start()
-    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir))).use { server ->
+    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir), tls = TlsContext.DISABLED)).use { server ->
       server.start()
       val result = workflow.prepare(args)
       val agentState = fromProto<TestAgentState>(storage.read(result.agentState))
@@ -257,7 +258,7 @@ class ExecutorTest {
     )
 
     workers.start()
-    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir))).use { server ->
+    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir), tls = TlsContext.DISABLED)).use { server ->
       server.start()
       val result = workflow.finalize(args)
       val serverState = fromProto<TestServerState>(storage.read(result.serverState))

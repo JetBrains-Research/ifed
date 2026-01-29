@@ -195,7 +195,11 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     log.debug("Collecting submissions for {} agents with timeout {}", proposals.size, proposeToSubmitTimeout)
     val submissions = mutableMapOf<String, AgentSubmission>()
     while (submissions.size < proposals.size) {
-      val submission = submissionQueue.cancellablePoll(proposeToSubmitTimeout) ?: break
+      val submission = submissionQueue.cancellablePoll(proposeToSubmitTimeout)
+      if (submission == null) {
+        log.debug("Submission collection timed out: collected=${submissions.size}/${proposals.size}, iteration=$iterationId")
+        break
+      }
       if (submission.agentId !in proposals) {
         log.debug("Submission for agent ${submission.agentId} ignored: not found")
         continue
