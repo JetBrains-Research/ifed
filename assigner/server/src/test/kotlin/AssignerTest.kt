@@ -249,7 +249,7 @@ class AssignerTest {
             sourceState = sourceCp,
             policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0)),
           ),
-          storage = WorkflowStorage(spec, spec),
+          storage = spec,
           targetState = "target/cp",
           accessTtl = Duration.ofMinutes(10),
         )

@@ -168,10 +168,7 @@ class FederatedIterationWorkflowTest {
     population = Population(
       name = population, cardinality = cardinality, version = VersionRange.of("0.0.0")
     ),
-    storage = WorkflowStorage(
-      ArtifactStorageSpec.Fs(rootDir = Path.of("")),
-      ArtifactStorageSpec.Fs(rootDir = Path.of(""))
-    ),
+    storage = ArtifactStorageSpec.Fs(rootDir = Path.of("")),
     computation = WorkflowComputation(
       engine = ComputationEngine(type = ExecutionEngineType.TFF),
       workDir = workDir,

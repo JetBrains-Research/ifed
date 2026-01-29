@@ -29,7 +29,7 @@ class DriverService(ctx: DriverContext) : WorkerService(
   log = LoggerFactory.getLogger(DriverService::class.java)
 ) {
   private val core =
-    DriverCore(client, ctx.storage, ctx.storage, ctx.temporalUiUrl, ctx.accessTtl)
+    DriverCore(client, ctx.storage, ctx.temporalUiUrl, ctx.accessTtl)
 
   override fun Application.httpRoutes() {
     routing {

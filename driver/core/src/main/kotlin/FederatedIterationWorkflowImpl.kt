@@ -39,7 +39,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     log.debug("Executing federated iteration workflow: {}", iteration)
     this.iteration = iteration
     iterationId = Workflow.getInfo().workflowId
-    storage = createArtifactStorage(iteration.storage.outer)
+    storage = createArtifactStorage(iteration.storage)
     agentPlan = extractAgentPlan()
     prepared = prepare()
     val submissions = mutableMapOf<String, AgentSubmission>()
@@ -81,7 +81,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         taskId = iteration.taskId,
         iterationNumber = iteration.iterationNumber,
         plan = iteration.computation.serverPlan,
-        storage = iteration.storage.inner,
+        storage = iteration.storage,
         engine = iteration.computation.engine,
         clientPlan = Path.of(iteration.computation.workDir, "agent_plan.pb").toString(),
       )
@@ -123,7 +123,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     return executor().prepare(
       PreparationArgs(
         taskId = iteration.taskId,
-        storage = iteration.storage.inner,
+        storage = iteration.storage,
         engine = iteration.computation.engine,
         plan = iteration.computation.serverPlan,
         serverState = iteration.computation.sourceState,
@@ -141,7 +141,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     val result = executor().finalize(
       FinalizationArgs(
         taskId = iteration.taskId,
-        storage = iteration.storage.inner,
+        storage = iteration.storage,
         engine = iteration.computation.engine,
         plan = iteration.computation.serverPlan,
         aggrState = aggregatedState,
@@ -171,7 +171,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         ),
         aggrState = iteration.targetState,
         engine = iteration.computation.engine,
-        storage = iteration.storage.inner,
+        storage = iteration.storage,
       )
     )
   }

@@ -18,7 +18,6 @@ import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.driver.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.DRIVER_TASK_QUEUE
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
-import org.jetbrains.ifed.driver.api.temporal.WorkflowStorage
 import org.jetbrains.ifed.driver.api.temporal.WorkflowTask
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -29,8 +28,7 @@ import java.util.*
 
 class DriverCore(
   private val client: WorkflowClient,
-  private val storageInner: ArtifactStorageSpec, // todo: leave only one storage
-  private val storageOuter: ArtifactStorageSpec,
+  private val storageSpec: ArtifactStorageSpec,
   private val temporalUiUrl: String? = null,
   private val accessTtl: Duration = Duration.ofMinutes(15)
 ) : DriverApi, AutoCloseable {
@@ -42,7 +40,7 @@ class DriverCore(
 
   init {
     GcsStorageProvider.register()
-    storage = createArtifactStorage(storageOuter)
+    storage = createArtifactStorage(storageSpec)
   }
 
   override fun close() {
@@ -50,7 +48,7 @@ class DriverCore(
   }
 
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
-    val wfTask = WorkflowTask.of(task, WorkflowStorage(storageInner, storageOuter), accessTtl)
+    val wfTask = WorkflowTask.of(task, storageSpec, accessTtl)
     val execution = WorkflowClient.start {
       val options = WorkflowOptions.newBuilder()
         .setTaskQueue(DRIVER_TASK_QUEUE)

@@ -10,12 +10,6 @@ import org.jetbrains.ifed.population.Population
 import java.time.Duration
 
 @NoArg
-data class WorkflowStorage(
-  val inner: ArtifactStorageSpec,
-  val outer: ArtifactStorageSpec,
-)
-
-@NoArg
 data class WorkflowTask(
   val population: Population,
   val engine: ComputationEngine,
@@ -25,11 +19,11 @@ data class WorkflowTask(
   val sourceState: ArtifactReference?,
   val policy: ComputationPolicy,
   val iterationCount: Long,
-  val storage: WorkflowStorage,
+  val storage: ArtifactStorageSpec,
   val accessTtl: Duration,
 ) {
   companion object {
-    fun of(task: FederatedTask, storage: WorkflowStorage, accessTtl: Duration) = WorkflowTask(
+    fun of(task: FederatedTask, storage: ArtifactStorageSpec, accessTtl: Duration) = WorkflowTask(
       task.population,
       task.computation.engine,
       task.computation.workDir,
@@ -60,7 +54,7 @@ data class WorkflowIteration(
   val iterationNumber: Long,
   val population: Population,
   val computation: WorkflowComputation,
-  val storage: WorkflowStorage,
+  val storage: ArtifactStorageSpec,
   val targetState: String,
   val accessTtl: Duration,
 )

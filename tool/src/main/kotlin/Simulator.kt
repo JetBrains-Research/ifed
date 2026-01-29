@@ -44,7 +44,7 @@ class Simulator(
 
   private val agents: MutableList<AgentRuntime> = mutableListOf()
   private val storageSpec = ArtifactStorageSpec.Fs(workDir)
-  private val driver = DriverCore(workflowClient, storageSpec, storageSpec)
+  private val driver = DriverCore(workflowClient, storageSpec)
   private val assigner: AssignerCore = AssignerCore(
     AssignerCoreContext(
       agentPollInterval = Duration.ofSeconds(5),
