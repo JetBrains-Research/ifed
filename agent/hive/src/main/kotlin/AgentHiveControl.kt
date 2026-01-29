@@ -6,6 +6,7 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.coroutines.*
 import org.jetbrains.ifed.agent.core.*
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AssignerApi
 import org.jetbrains.ifed.assigner.client.AssignerClient
 import org.jetbrains.ifed.dataset.api.DatasetRecord
@@ -81,7 +82,11 @@ class AgentHiveControl {
   val runningJobs = mutableListOf<Job>()
   val scope = CoroutineScope(Dispatchers.Default)
 
-  suspend fun prepareRuntimes(serverEndpoint: String, tmpDir: Path) = withContext(Dispatchers.IO) {
+  suspend fun prepareRuntimes(
+    serverEndpoint: String,
+    tmpDir: Path,
+    storageOverride: ArtifactStorageSpec? = null
+  ) = withContext(Dispatchers.IO) {
     val resourceStream = AgentHiveControl::class.java.getResourceAsStream("/agents.yaml")
       ?: error("agents.yaml not found in resources")
 
@@ -94,11 +99,16 @@ class AgentHiveControl {
         .resolve(config.population)
         .resolve("agents-$index")
         .resolve("cache")
-      createAgentRuntimeV2(config, serverEndpoint, cacheDir)
+      createAgentRuntimeV2(config, serverEndpoint, cacheDir, storageOverride)
     }
   }.toList()
 
-  suspend fun prepareRuntimes(serverEndpoint: String, agentsDir: Path, tmpDir: Path) = withContext(Dispatchers.IO) {
+  suspend fun prepareRuntimes(
+    serverEndpoint: String,
+    agentsDir: Path,
+    tmpDir: Path,
+    storageOverride: ArtifactStorageSpec? = null
+  ) = withContext(Dispatchers.IO) {
     Files.walk(agentsDir).filter {
       it.isRegularFile() && it.extension == "yaml"
     }.toList()
@@ -112,7 +122,7 @@ class AgentHiveControl {
         .resolve(config.population)
         .resolve("${configPath.fileName.nameWithoutExtension}-$index")
         .resolve("cache")
-      createAgentRuntimeV2(config, serverEndpoint, cacheDir)
+      createAgentRuntimeV2(config, serverEndpoint, cacheDir, storageOverride)
     }
   }.toList()
 
@@ -143,7 +153,8 @@ class AgentHiveControl {
   suspend fun createAgentRuntimeV2(
     config: AgentConfig,
     assigner: AssignerApi,
-    cacheDir: Path
+    cacheDir: Path,
+    storageOverride: ArtifactStorageSpec? = null
   ): AgentRuntime {
     val appDir = cacheDir.resolve("apps")
     val datasets = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(appDir, 100))
@@ -153,13 +164,14 @@ class AgentHiveControl {
       }
     }
 
-    val executor = TaskExecutor(cacheDir.resolve("executor"), datasets)
+    val executor = TaskExecutor(cacheDir.resolve("executor"), datasets, storageOverride)
     val history = ChronicleQueueTaskHistory(cacheDir.resolve("history"))
     val supervisor = SystemLoadDetectorNoOp()
     val ctx = AgentRuntimeContext(
       population = config.population,
       version = Version.parse(config.version),
-      retryDelay = Duration.ofSeconds(1)
+      retryDelay = Duration.ofSeconds(1),
+      storageOverride = storageOverride
     )
     return AgentRuntime(ctx, assigner, executor, history, datasets, supervisor)
   }
@@ -167,9 +179,10 @@ class AgentHiveControl {
   private suspend fun createAgentRuntimeV2(
     config: AgentConfig,
     serverEndpoint: String,
-    cacheDir: Path
+    cacheDir: Path,
+    storageOverride: ArtifactStorageSpec? = null
   ): AgentRuntime {
     val assigner = AssignerClient(serverEndpoint)
-    return createAgentRuntimeV2(config, assigner, cacheDir)
+    return createAgentRuntimeV2(config, assigner, cacheDir, storageOverride)
   }
 }

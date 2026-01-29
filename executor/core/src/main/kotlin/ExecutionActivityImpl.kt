@@ -28,7 +28,7 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
     log.debug("Executing init phase with args: {}", args)
     val tmpDir = createTmpDir("${args.taskId}/init").toPath()
     try {
-      val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
+      val storage = createArtifactStorage(args.storage)
       val engine = engines.create(args.engine.type)
       val initState = tmpDir.resolve("init.state")
       engine.init(
@@ -52,7 +52,7 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
     log.debug("Executing prepare phase with args: {}", args)
     val tmpDir = createTmpDir("${args.taskId}/prepared").toPath()
     try {
-      val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
+      val storage = createArtifactStorage(args.storage)
       val engine = engines.create(args.engine.type)
       val plan = storage.read(args.plan)
       val serverState = storage.download(args.serverState, tmpDir.resolve("server.state"))
@@ -83,7 +83,7 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
     log.debug("Executing finalize phase with args: {}", args)
     val tmpDir = createTmpDir("${args.taskId}/finalize").toPath()
     try {
-      val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
+      val storage = createArtifactStorage(args.storage)
       val engine = engines.create(args.engine.type)
       // todo: make local caching
       val plan = storage.read(args.plan)
@@ -112,7 +112,7 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
     log.debug("Executing aggregation with args: {}", args)
     val tmpDir = createTmpDir(if (args.taskId.isEmpty()) "aggregate" else "${args.taskId}/aggregate").toPath()
     try {
-      val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
+      val storage = createArtifactStorage(args.storage)
       val engine = engines.create(args.engine.type)
       log.debug("Reading plan from storage: {}", args.plan)
       val plan = storage.read(args.plan)
@@ -143,7 +143,7 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
   override fun extractAgentPlan(args: AgentPlanArgs): AgentPlanResult = runBlocking(Dispatchers.IO) {
     log.debug("Executing client plan extraction with args: {}", args)
     try {
-      val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
+      val storage = createArtifactStorage(args.storage)
       val engine = engines.create(args.engine.type)
       log.debug("Reading server plan from storage : {}", args.plan)
       val plan = storage.read(args.plan)

@@ -80,7 +80,7 @@ class ChecksumTest {
   fun testChecksumAwareStorageAccessStorage() {
     val mockStorage = MockStorage()
     val checksumStorage = ChecksumAwareStorage(mockStorage)
-    assertEquals(ArtifactStorageSpec.Http, checksumStorage.accessStorage)
+    assertEquals(ArtifactStorageSpec.Http("http://mock"), checksumStorage.accessStorage)
   }
 
   @Test
@@ -103,7 +103,7 @@ class ChecksumTest {
 
   private class MockStorage : ArtifactStorage {
     val data = mutableMapOf<String, ByteString>()
-    override val accessStorage = ArtifactStorageSpec.Http
+    override val accessStorage = ArtifactStorageSpec.Http("http://mock")
 
     override suspend fun read(ref: ArtifactReference): ByteString {
       return data[ref.path] ?: throw RuntimeException("Not found: ${ref.path}")

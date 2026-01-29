@@ -4,7 +4,10 @@ import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
+import org.jetbrains.ifed.artifactStorage.factory.parseStorageFromEnv
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.isFinished
 import org.slf4j.Logger
@@ -18,7 +21,7 @@ class Wait : BaseCommand("wait", "Wait for federated compute task result") {
   companion object {
     val log: Logger = LoggerFactory.getLogger(Wait::class.java)
 
-    suspend fun waitForTask(taskId: String, driver: DriverApi, output: String) {
+    suspend fun waitForTask(taskId: String, driver: DriverApi, output: String, storageOverride: ArtifactStorageSpec?) {
       log.info("Waiting for task completion...")
       var status = driver.getTaskStatus(taskId)
       while (!status.isFinished()) {
@@ -31,7 +34,7 @@ class Wait : BaseCommand("wait", "Wait for federated compute task result") {
       }
 
       val result = status.result ?: throw RuntimeException("Task result is missing")
-      val storage = createArtifactStorage(result.storage)
+      val storage = createArtifactStorage(result.storage.withOverride(storageOverride))
       log.info("Task completed successfully")
       log.info("Fetching result...")
       storage.download(result.targetState, Path.of(output).absolute())
@@ -49,6 +52,7 @@ class Wait : BaseCommand("wait", "Wait for federated compute task result") {
   @OptIn(ExperimentalAtomicApi::class)
   override fun execute(): Unit = runBlocking {
     val outPath = output ?: "${taskId}.state"
-    waitForTask(taskId, driver, outPath)
+    val storageOverride = parseStorageFromEnv()
+    waitForTask(taskId, driver, outPath, storageOverride)
   }
 }

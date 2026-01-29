@@ -1,6 +1,6 @@
 package org.jetbrains.ifed.driver.service
 
-import org.jetbrains.ifed.artifactStorage.factory.parseFromEnv
+import org.jetbrains.ifed.artifactStorage.factory.parseStorageFromEnv
 import org.jetbrains.ifed.common.std.awaitTermSignal
 import org.jetbrains.ifed.common.std.durationEnv
 import org.jetbrains.ifed.common.std.requireEnv
@@ -15,7 +15,7 @@ fun main() {
     tlsKeyPath = System.getenv("TEMPORAL_TLS_KEY"),
     tlsCaPath = System.getenv("TEMPORAL_TLS_CA"),
     temporalUiUrl = System.getenv("TEMPORAL_UI_URL"),
-    storage = parseFromEnv() ?: throw IllegalArgumentException("Storage configuration is required"),
+    storage = parseStorageFromEnv() ?: throw IllegalArgumentException("Storage configuration is required"),
     accessTtl = durationEnv("ACCESS_REF_TTL_MINUTES", 15, ChronoUnit.MINUTES)
   )
 

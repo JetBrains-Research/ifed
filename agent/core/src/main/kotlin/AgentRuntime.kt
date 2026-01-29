@@ -2,6 +2,8 @@ package org.jetbrains.ifed.agent.core
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.dataset.api.DatasetStorage
@@ -18,6 +20,7 @@ data class AgentRuntimeContext(
   val population: String,
   val version: Version,
   val retryDelay: Duration,
+  val storageOverride: ArtifactStorageSpec? = null,
 )
 
 private data class TaskExecutionResult(
@@ -187,7 +190,7 @@ class AgentRuntime(
     }
 
     log.info("Agent result accepted: task=${reviewedResult.task.taskId}, session=$sessionId")
-    val storage = createArtifactStorage(reviewedResult.upload.storage)
+    val storage = createArtifactStorage(reviewedResult.upload.storage.withOverride(ctx.storageOverride))
     val uploaded = storage.upload(reviewedResult.path, reviewedResult.upload.state)
     log.info("Agent result uploaded: task=${reviewedResult.task.taskId}, session=$sessionId")
     val submissionOk = assigner.submit(

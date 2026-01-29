@@ -3,6 +3,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.decodeToString
 import kotlinx.io.bytestring.encodeToByteString
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.HttpStorage
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -59,45 +60,40 @@ class HttpStorageTest {
 
   @Test
   fun testRead() = runTest {
-    val storage = HttpStorage()
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
     storedContent["/test.txt"] = "file content".toByteArray()
 
-    val content = storage.read(ArtifactReference("http://localhost:$serverPort/test.txt", ""))
+    val content = storage.read(ArtifactReference("/test.txt", ""))
     assertEquals("file content", content.decodeToString())
   }
 
   @Test
   fun testWrite() = runTest {
-    val storage = HttpStorage()
-    val ref = storage.write(
-      "http://localhost:$serverPort/test.txt",
-      "file content".encodeToByteString()
-    )
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    val ref = storage.write("/test.txt", "file content".encodeToByteString())
 
-    assertEquals("http://localhost:$serverPort/test.txt", ref.path)
+    assertEquals("/test.txt", ref.path)
     assertEquals("file content", String(storedContent["/test.txt"]!!))
   }
 
   @Test
   fun testWriteFailure() = runTest {
-    val storage = HttpStorage()
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
 
-    // Create a context that always returns 500
     server.createContext("/error") { exchange ->
       exchange.sendResponseHeaders(500, 0)
       exchange.responseBody.close()
     }
 
     assertThrows<RuntimeException> {
-      storage.write("http://localhost:$serverPort/error", "content".encodeToByteString())
+      storage.write("/error", "content".encodeToByteString())
     }
   }
 
   @Test
   fun testWriteAccess() = runTest {
-    val storage = HttpStorage()
-    val url = "http://localhost:$serverPort/test.txt"
-    val accessUrl = storage.writeAccess(url, java.time.Duration.ofMinutes(5))
-    assertEquals(url, accessUrl)
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    val accessUrl = storage.writeAccess("/test.txt", java.time.Duration.ofMinutes(5))
+    assertEquals("/test.txt", accessUrl)
   }
 }

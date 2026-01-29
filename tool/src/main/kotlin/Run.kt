@@ -9,7 +9,9 @@ import kotlinx.cli.Subcommand
 import kotlinx.cli.default
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.bytestring.ByteString
+import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
+import org.jetbrains.ifed.artifactStorage.factory.parseStorageFromEnv
 import org.jetbrains.ifed.driver.api.http.*
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
@@ -30,6 +32,8 @@ import kotlin.io.path.isDirectory
 class Run : Subcommand("run", "Run federated compute task with optional simulation") {
   companion object {
     val log: Logger = LoggerFactory.getLogger(Run::class.java)
+    const val YELLOW = "\u001B[33m"
+    const val RESET = "\u001B[0m"
   }
 
   private val taskDirPath by argument(
@@ -67,6 +71,9 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
   private val yaml: ObjectMapper = ObjectMapper(YAMLFactory()).registerKotlinModule()
   private val runId = UUID.randomUUID().toString()
   private val runDir by lazy { Path.of(taskDirPath, "runs", runId) }
+  private val storageOverride = parseStorageFromEnv()?.apply {
+    println("${YELLOW}Artifact storage will be overridden: $this${RESET}")
+  }
 
   override fun execute() = runBlocking {
     val taskDir = Path.of(taskDirPath)
@@ -117,7 +124,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     }
     if (wait) {
       val outPath = output ?: runDir.resolve("${status.taskId}.state").toString()
-      Wait.waitForTask(status.taskId, driver, outPath)
+      Wait.waitForTask(status.taskId, driver, outPath, storageOverride)
     }
   }
 
@@ -184,7 +191,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     }
 
     val response = driverApi.getUploads(artifacts.keys.toList())
-    val storage = createArtifactStorage(response.storage)
+    val storage = createArtifactStorage(response.storage.withOverride(storageOverride))
     val refs = response.uploads.mapValues { (name, upload) ->
       log.info("Uploading $name...")
       val stream = artifacts[name] ?: throw IllegalStateException("Artifact stream not found: $name")

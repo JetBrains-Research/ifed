@@ -5,7 +5,7 @@ import org.jetbrains.ifed.common.std.requireEnv
 import java.nio.file.Path
 
 const val GOOGLE_CLOUD_STORAGE_URL = "https://storage.googleapis.com"
-fun parseFromEnv(): ArtifactStorageSpec? {
+fun parseStorageFromEnv(): ArtifactStorageSpec? {
   val storageType = System.getenv("STORAGE_TYPE") ?: return null
   return when (storageType) {
     "gcs" -> {

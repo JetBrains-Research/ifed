@@ -75,7 +75,6 @@ ifed new my_task
 ifed new my_task --type kotlin
 ```
 
-
 #### Running Federated Tasks
 
 The `run` command executes a federated task in either simulation or remote mode:
@@ -84,8 +83,13 @@ The `run` command executes a federated task in either simulation or remote mode:
 # Run in simulation mode (default - starts local Temporal and agents)
 ifed run my_task
 
-# Run with external driver endpoint
+# Run with local driver endpoint (envvars needed for signed urls to work)
+STORAGE_TYPE=http \
+STORAGE_HTTP_ENDPOINT=http://localhost:50003 \
 ifed run my_task --driver http://localhost:50004
+
+# Run with staging driver endpoint
+ifed run my_task --driver https://stgn.ifed.jbf.app
 
 # Save results to specific location
 ifed run my_task --out ./results/my_task.state
@@ -334,7 +338,7 @@ When using `--driver` flag, the tool connects to external services and expects t
 
 This will:
 1. Check for uncommitted changes and fail if any exist
-2. Build the tool package with the current git SHA as version
+2. Build the tool package with the current git SHA as a version
 3. Upload to `https://packages.jetbrains.team/files/p/fed/fedor/ifed/{git-sha}/`
 4. Update `latest.txt` to point to the new version
 
@@ -422,7 +426,7 @@ Replace self-signed certificates in `temporal/certs/` with certificates from a t
 **Prerequisites:** Generate TLS certificates first (see Quick Start step 1)
 
 1. Run `Infra [docker]` for external infrastructure services setup
-2. Run `Agents [dev]` – for spawning two agents with [local configuration](agent/hive/populations) that will try to connect to Assigner
+2. Run `Agents [dev]` – for spawning two agents with [local configuration](agent/hive/src/main/resources/agents.yaml) that will try to connect to Assigner
 3. Run `Assigner [dev]` if you want to test a task assigning logic (requires: p. 1)
 4. Run `Executor [dev]` if you want to test aggregation logic (requires: p. 1)
 5. Run `Driver [dev]` if you want to test driver logic (requires: p. 1)
@@ -528,7 +532,7 @@ The upgrade script:
 ./<service>/stgn/uninstall.sh
 ```
 
-The uninstall script removes the Helm release and cleans up any associated resources (e.g., secrets for Temporal).
+The uninstallation script removes the Helm release and cleans up any associated resources (e.g., secrets for Temporal).
 
 ### Rollback to Previous Version
 

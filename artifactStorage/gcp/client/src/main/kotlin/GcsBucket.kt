@@ -14,6 +14,7 @@ import org.jetbrains.ifed.artifactStorage.factory.StorageProvider
 import org.jetbrains.ifed.artifactStorage.factory.StorageRegistry
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import java.net.URI
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 
@@ -95,8 +96,8 @@ class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
     val url = withContext(Dispatchers.IO) {
       storage.signUrl(blobInfo, duration.toMinutes(), TimeUnit.MINUTES, *signOptions.toTypedArray())
     }
-
-    return url.toString()
+    val uri = URI(url.toString())
+    return uri.rawPath + (uri.rawQuery?.let { "?$it" } ?: "")
   }
 
   private fun resolveAbsolute(path: String): String {

@@ -6,40 +6,53 @@ import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
-import java.io.ByteArrayInputStream
-import java.net.HttpURLConnection
 import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
 import java.time.Duration
 
-class HttpStorage(spec: ArtifactStorageSpec.Http) : ArtifactStorage {
+class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage {
+  companion object {
+    init {
+      System.setProperty("jdk.httpclient.allowRestrictedHeaders", "host")
+    }
+    private val httpClient = HttpClient.newBuilder().build()
+  }
+
   override suspend fun read(ref: ArtifactReference) = try {
+    val url = spec.endpoint + ref.path
     withContext(Dispatchers.IO) {
-      URI(ref.path).toURL().openStream().use {
-        ByteString(it.readBytes())
+      val requestBuilder = HttpRequest.newBuilder()
+        .uri(URI(url))
+        .GET()
+      spec.hostHeader?.let { requestBuilder.header("Host", it) }
+      val response = httpClient.send(requestBuilder.build(), HttpResponse.BodyHandlers.ofByteArray())
+      if (response.statusCode() !in 200..299) {
+        throw RuntimeException("Download from $url failed with code ${response.statusCode()}")
       }
+      ByteString(response.body())
     }
   } catch (e: Exception) {
     throw RuntimeException("Failed to read artifact from HTTP storage: ${ref.path}", e)
   }
 
   override suspend fun write(path: String, content: ByteString) = try {
-    val stream = ByteArrayInputStream(content.toByteArray())
-    val connection = withContext(Dispatchers.IO) { URI(path).toURL().openConnection() } as HttpURLConnection
-    connection.requestMethod = "PUT"
-    connection.doOutput = true
-    connection.setRequestProperty("Content-Type", "application/octet-stream")
-    connection.outputStream.use {
-      stream.copyTo(it)
+    val url = spec.endpoint + path
+    withContext(Dispatchers.IO) {
+      val requestBuilder = HttpRequest.newBuilder()
+        .uri(URI(url))
+        .PUT(HttpRequest.BodyPublishers.ofByteArray(content.toByteArray()))
+        .header("Content-Type", "application/octet-stream")
+      spec.hostHeader?.let { requestBuilder.header("Host", it) }
+      val response = httpClient.send(requestBuilder.build(), HttpResponse.BodyHandlers.ofString())
+      if (response.statusCode() !in 200..299) {
+        throw RuntimeException("Upload to $url failed with code ${response.statusCode()}: ${response.body()}")
+      }
     }
-
-    val responseCode = connection.responseCode
-    if (responseCode !in 200..299) {
-      throw RuntimeException("Upload failed with response code: $responseCode")
-    }
-
     ArtifactReference(path, "")
   } catch (e: Exception) {
-    throw RuntimeException("Failed to write artifact to HTTP storage: $path", e)
+    throw RuntimeException("Failed to write artifact to HTTP storage ($spec): $path", e)
   }
 
   override val accessStorage = spec

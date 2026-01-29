@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonSubTypes
 import com.fasterxml.jackson.annotation.JsonTypeInfo
 import com.fasterxml.jackson.annotation.JsonTypeName
 import org.jetbrains.ifed.common.std.NoArg
+import java.net.URI
 import java.nio.file.Path
 
 @JsonTypeInfo(
@@ -37,8 +38,22 @@ sealed class ArtifactStorageSpec {
   @JsonTypeName("Http")
   @NoArg
   data class Http(
-    val endpoint: String
+    val endpoint: String,
+    val hostHeader: String? = null,
   ) : ArtifactStorageSpec()
+}
+
+fun ArtifactStorageSpec.withOverride(override: ArtifactStorageSpec?): ArtifactStorageSpec {
+  if (override == null) return this
+  return when {
+    // it's for supporting sign urls in GCS emulator and docker compose
+    this is ArtifactStorageSpec.Http && override is ArtifactStorageSpec.Http -> {
+      val uri = URI(this.endpoint)
+      val originalHost = if (uri.port > 0) "${uri.host}:${uri.port}" else uri.host
+      ArtifactStorageSpec.Http(endpoint = override.endpoint, hostHeader = originalHost)
+    }
+    else -> this
+  }
 }
 
 @NoArg
