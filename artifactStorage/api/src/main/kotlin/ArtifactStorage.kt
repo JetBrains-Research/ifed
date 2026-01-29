@@ -14,7 +14,7 @@ interface ArtifactStorage : AutoCloseable {
   suspend fun readAccess(ref: ArtifactReference, duration: Duration): ArtifactReference
   suspend fun writeAccess(path: String, duration: Duration): String
 
-  suspend fun write(url: String, path: String, content: ByteString) = write(url, content).copy(path = path)
+  suspend fun write(storagePath: String, refPath: String, content: ByteString) = write(storagePath, content).copy(path = refPath)
   suspend fun download(source: ArtifactReference, target: Path): Path {
     val content = read(source)
     val targetFile = target.toFile()
