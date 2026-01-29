@@ -64,7 +64,7 @@ abstract class WorkerService(
       .keepAliveTimeout(10, TimeUnit.SECONDS)
       .keepAliveWithoutCalls(true)
     val tlsConfigured = tlsCertPath != null && tlsKeyPath != null && tlsCaPath != null
-    val requireTls = System.getenv("REQUIRE_TLS")?.toBoolean() ?: false
+    val requireTls = System.getenv("REQUIRE_TLS")?.toBoolean() ?: true
     if (tlsConfigured) {
       log.info("Configuring TLS connection to Temporal with certificates")
       channelBuilder.sslContext(

@@ -33,11 +33,11 @@ class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
 
   override val accessStorage = ArtifactStorageSpec.Http(spec.endpoint)
   private val storage: Storage
-  private val signOptions: MutableList<Storage.SignUrlOption>
+  private val baseSignOptions: List<Storage.SignUrlOption>
 
   init {
     val options = StorageOptions.newBuilder().setProjectId(spec.projectId)
-    signOptions = mutableListOf(
+    val signOptionsList = mutableListOf(
       Storage.SignUrlOption.withV4Signature(),
       Storage.SignUrlOption.withPathStyle()
     )
@@ -50,7 +50,7 @@ class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
       val stream = javaClass.classLoader.getResourceAsStream("gcs-emulator-service-account.json")
         ?: throw IllegalStateException("GCS emulator service account not found in resources")
       val creds = ServiceAccountCredentials.fromStream(stream)
-      signOptions.addAll(
+      signOptionsList.addAll(
         listOf(
           Storage.SignUrlOption.withHostName(spec.endpoint),
           Storage.SignUrlOption.signWith(creds)
@@ -58,6 +58,7 @@ class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
       )
     }
 
+    baseSignOptions = signOptionsList.toList()
     storage = options.build().service
   }
 
@@ -97,7 +98,7 @@ class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
   private suspend fun makeSignUrl(path: String, method: HttpMethod, duration: Duration): String {
     val blobName = resolveAbsolute(path)
     val blobInfo = BlobInfo.newBuilder(BlobId.of(spec.bucketName, blobName)).build()
-    signOptions.add(Storage.SignUrlOption.httpMethod(method))
+    val signOptions = baseSignOptions + Storage.SignUrlOption.httpMethod(method)
     val url = withContext(Dispatchers.IO) {
       storage.signUrl(blobInfo, duration.toMinutes(), TimeUnit.MINUTES, *signOptions.toTypedArray())
     }
