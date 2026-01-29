@@ -103,7 +103,8 @@ class End2EndTest {
         tlsCaPath = null,
         coreContext = AssignerCoreContext(
           agentPollInterval = Duration.ofSeconds(1),
-          contributionSizeLimitMb = 1
+          contributionSizeLimitMb = 1,
+          accessTtl = Duration.ofMinutes(15)
         )
       )
     ).also { it.start() }

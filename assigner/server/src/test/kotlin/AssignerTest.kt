@@ -88,7 +88,7 @@ class AssignerTest {
     storage = gcs.storage()
     val ctx = AssignerContext(
       temporalEndpoint = temporal.endpoint,
-      coreContext = AssignerCoreContext(Duration.ofSeconds(1), 100),
+      coreContext = AssignerCoreContext(Duration.ofSeconds(1), 100, Duration.ofMinutes(15)),
     )
     server = AssignerService(ctx)
     server.start()
@@ -160,7 +160,7 @@ class AssignerTest {
     val upload = decision.upload!!
     val agentStorage = createArtifactStorage(upload.storage)
     val ref = agentStorage.write(
-      upload.state,
+      upload.path,
       AgentState(3).toProto()
     )
     val response = postHttp("/v2/assigner/task:submit") {
@@ -249,7 +249,7 @@ class AssignerTest {
             sourceState = sourceCp,
             policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0)),
           ),
-          storage = WorkflowStorage(spec, spec),
+          storage = spec,
           targetState = "target/cp",
           accessTtl = Duration.ofMinutes(10),
         )

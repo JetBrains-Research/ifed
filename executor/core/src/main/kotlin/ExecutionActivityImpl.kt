@@ -28,18 +28,19 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
     log.debug("Executing init phase with args: {}", args)
     val tmpDir = createTmpDir("${args.taskId}/init").toPath()
     try {
-      val storage = createArtifactStorage(args.storage)
-      val engine = engines.create(args.engine.type)
-      val initState = tmpDir.resolve("init.state")
-      engine.init(
-        InitEngineContext(
-          plan = storage.read(args.plan),
-          serverStatePath = initState,
+      createArtifactStorage(args.storage).use { storage ->
+        val engine = engines.create(args.engine.type)
+        val initState = tmpDir.resolve("init.state")
+        engine.init(
+          InitEngineContext(
+            plan = storage.read(args.plan),
+            serverStatePath = initState,
+          )
         )
-      )
 
-      val serverState = storage.upload(initState, args.serverState)
-      InitResult(serverState)
+        val serverState = storage.upload(initState, args.serverState)
+        InitResult(serverState)
+      }
     } catch (e: Exception) {
       log.error("Init failed", e)
       throw nonRetryable(e)
@@ -52,25 +53,26 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
     log.debug("Executing prepare phase with args: {}", args)
     val tmpDir = createTmpDir("${args.taskId}/prepared").toPath()
     try {
-      val storage = createArtifactStorage(args.storage)
-      val engine = engines.create(args.engine.type)
-      val plan = storage.read(args.plan)
-      val serverState = storage.download(args.serverState, tmpDir.resolve("server.state"))
-      val agentState = tmpDir.resolve("agent.state")
-      val interState = tmpDir.resolve("inter.state")
-      engine.prepare(
-        PrepareEngineContext(
-          plan = plan,
-          serverStatePath = serverState,
-          agentStatePath = agentState,
-          interStatePath = interState,
+      createArtifactStorage(args.storage).use { storage ->
+        val engine = engines.create(args.engine.type)
+        val plan = storage.read(args.plan)
+        val serverState = storage.download(args.serverState, tmpDir.resolve("server.state"))
+        val agentState = tmpDir.resolve("agent.state")
+        val interState = tmpDir.resolve("inter.state")
+        engine.prepare(
+          PrepareEngineContext(
+            plan = plan,
+            serverStatePath = serverState,
+            agentStatePath = agentState,
+            interStatePath = interState,
+          )
         )
-      )
 
-      return@runBlocking PreparationResult(
-        interState = storage.upload(interState, args.interState),
-        agentState = storage.upload(agentState, args.agentState)
-      )
+        return@runBlocking PreparationResult(
+          interState = storage.upload(interState, args.interState),
+          agentState = storage.upload(agentState, args.agentState)
+        )
+      }
     } catch (e: Exception) {
       log.error("Prepare failed", e)
       throw nonRetryable(e)
@@ -83,23 +85,24 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
     log.debug("Executing finalize phase with args: {}", args)
     val tmpDir = createTmpDir("${args.taskId}/finalize").toPath()
     try {
-      val storage = createArtifactStorage(args.storage)
-      val engine = engines.create(args.engine.type)
-      // todo: make local caching
-      val plan = storage.read(args.plan)
-      val serverState = tmpDir.resolve("server.state")
-      engine.finalize(
-        FinalizeEngineContext(
-          plan = plan,
-          aggrStatePath = storage.download(args.aggrState, tmpDir.resolve("aggr.state")),
-          interStatePath = storage.download(args.interState, tmpDir.resolve("inter.state")),
-          serverStatePath = serverState,
+      createArtifactStorage(args.storage).use { storage ->
+        val engine = engines.create(args.engine.type)
+        // todo: make local caching
+        val plan = storage.read(args.plan)
+        val serverState = tmpDir.resolve("server.state")
+        engine.finalize(
+          FinalizeEngineContext(
+            plan = plan,
+            aggrStatePath = storage.download(args.aggrState, tmpDir.resolve("aggr.state")),
+            interStatePath = storage.download(args.interState, tmpDir.resolve("inter.state")),
+            serverStatePath = serverState,
+          )
         )
-      )
 
-      return@runBlocking FinalizationResult(
-        serverState = storage.upload(serverState, args.serverState),
-      )
+        return@runBlocking FinalizationResult(
+          serverState = storage.upload(serverState, args.serverState),
+        )
+      }
     } catch (e: Exception) {
       log.error("Prepare failed", e)
       throw nonRetryable(e)
@@ -112,25 +115,26 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
     log.debug("Executing aggregation with args: {}", args)
     val tmpDir = createTmpDir(if (args.taskId.isEmpty()) "aggregate" else "${args.taskId}/aggregate").toPath()
     try {
-      val storage = createArtifactStorage(args.storage)
-      val engine = engines.create(args.engine.type)
-      log.debug("Reading plan from storage: {}", args.plan)
-      val plan = storage.read(args.plan)
-      log.debug("Reading states from storage: {}", args.agentStates)
-      val agentStatePaths = args.agentStates.download(storage, tmpDir)
-      log.debug("Executing aggregation with {} agent states", agentStatePaths.size)
-      val aggrStatePath = tmpDir.resolve("aggr.state")
-      engine.aggregate(
-        AggregateEngineContext(
-          plan = plan,
-          agentStatePaths = agentStatePaths,
-          aggrStatePath = aggrStatePath,
+      createArtifactStorage(args.storage).use { storage ->
+        val engine = engines.create(args.engine.type)
+        log.debug("Reading plan from storage: {}", args.plan)
+        val plan = storage.read(args.plan)
+        log.debug("Reading states from storage: {}", args.agentStates)
+        val agentStatePaths = args.agentStates.download(storage, tmpDir)
+        log.debug("Executing aggregation with {} agent states", agentStatePaths.size)
+        val aggrStatePath = tmpDir.resolve("aggr.state")
+        engine.aggregate(
+          AggregateEngineContext(
+            plan = plan,
+            agentStatePaths = agentStatePaths,
+            aggrStatePath = aggrStatePath,
+          )
         )
-      )
 
-      log.debug("Writing aggregation result to storage")
-      AggregationResult(aggrState = storage.upload(aggrStatePath, args.aggrState)).also {
-        log.debug("Aggregation completed successfully: {}", it)
+        log.debug("Writing aggregation result to storage")
+        AggregationResult(aggrState = storage.upload(aggrStatePath, args.aggrState)).also {
+          log.debug("Aggregation completed successfully: {}", it)
+        }
       }
     } catch (e: Exception) {
       log.error("Aggregation failed", e)
@@ -143,19 +147,20 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
   override fun extractAgentPlan(args: AgentPlanArgs): AgentPlanResult = runBlocking(Dispatchers.IO) {
     log.debug("Executing client plan extraction with args: {}", args)
     try {
-      val storage = createArtifactStorage(args.storage)
-      val engine = engines.create(args.engine.type)
-      log.debug("Reading server plan from storage : {}", args.plan)
-      val plan = storage.read(args.plan)
-      log.debug("Building client plan")
-      val clientPlan = engine.createAgentPlan(plan, args.iterationNumber)
-      log.debug("Writing client plan to storage")
-      val result = AgentPlanResult(
-        plan = storage.write(args.clientPlan, clientPlan)
-      )
+      createArtifactStorage(args.storage).use { storage ->
+        val engine = engines.create(args.engine.type)
+        log.debug("Reading server plan from storage : {}", args.plan)
+        val plan = storage.read(args.plan)
+        log.debug("Building client plan")
+        val clientPlan = engine.createAgentPlan(plan, args.iterationNumber)
+        log.debug("Writing client plan to storage")
+        val result = AgentPlanResult(
+          plan = storage.write(args.clientPlan, clientPlan)
+        )
 
-      log.debug("Client plan extraction completed successfully: {}", result)
-      result
+        log.debug("Client plan extraction completed successfully: {}", result)
+        result
+      }
     } catch (e: Exception) {
       log.error("Client plan extraction failed", e)
       throw nonRetryable(e)

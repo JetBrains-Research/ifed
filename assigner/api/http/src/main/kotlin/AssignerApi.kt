@@ -42,7 +42,7 @@ data class AgentProposal(
 
 @NoArg
 data class AgentProposalUpload(
-  val state: String,
+  val path: String,
   val storage: ArtifactStorageSpec,
 )
 

@@ -184,7 +184,7 @@ class AgentRuntimeTest {
       agentId = "agent-1",
       iterationId = task.iterationId,
       upload = AgentProposalUpload(
-        state = "state-1",
+        path = "state-1",
         storage = task.storage
       )
     )

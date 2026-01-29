@@ -147,8 +147,13 @@ module "artifact_storage" {
   product           = local.product
   environment       = var.environment
   admin_service_accounts = [
-    module.service_identity["executor"].service_account_email,
-    module.service_identity["driver"].service_account_email,
+    module.service_identity["executor"],
+    module.service_identity["driver"],
+    module.service_identity["assigner"],
+  ]
+  token_creator_accounts = [
+    module.service_identity["driver"],
+    module.service_identity["assigner"],
   ]
 }
 
@@ -158,12 +163,6 @@ output "artifact_storage" {
     name = module.artifact_storage.name
     url  = module.artifact_storage.url
   }
-}
-
-resource "google_service_account_iam_member" "driver_token_creator" {
-  service_account_id = module.service_identity["driver"].service_account_name
-  role               = "roles/iam.serviceAccountTokenCreator"
-  member             = "serviceAccount:${module.service_identity["driver"].service_account_email}"
 }
 
 module "load_balancer" {

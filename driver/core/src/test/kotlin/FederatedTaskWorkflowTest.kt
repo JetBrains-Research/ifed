@@ -12,7 +12,6 @@ import org.jetbrains.ifed.driver.api.http.AssignSeparationPolicy
 import org.jetbrains.ifed.driver.api.http.ComputationPolicy
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
 import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
-import org.jetbrains.ifed.driver.api.temporal.WorkflowStorage
 import org.jetbrains.ifed.driver.api.temporal.WorkflowTask
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.population.Population
@@ -148,10 +147,7 @@ class FederatedTaskWorkflowTest {
     sourceState = sourceState?.let { ArtifactReference(sourceState, "") },
     policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0)),
     iterationCount = iterationCount,
-    storage = WorkflowStorage(
-      ArtifactStorageSpec.Fs(rootDir = Path.of("")),
-      ArtifactStorageSpec.Fs(rootDir = Path.of(""))
-    ),
+    storage = ArtifactStorageSpec.Fs(rootDir = Path.of("")),
     accessTtl = Duration.ofMinutes(10),
   )
 }

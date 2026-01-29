@@ -1,23 +1,20 @@
 package org.jetbrains.ifed.artifactStorage.api
 
+import java.nio.file.Path
+import java.time.Duration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.io.bytestring.ByteString
-import java.nio.file.Path
-import java.time.Duration
 
-interface ArtifactStorage {
+interface ArtifactStorage : AutoCloseable {
   // todo: replace ByteString with InputStream/OutputStream
+  val accessStorage: ArtifactStorageSpec
   suspend fun read(ref: ArtifactReference): ByteString
   suspend fun write(path: String, content: ByteString): ArtifactReference
-
-  val accessStorage: ArtifactStorageSpec
-
   suspend fun readAccess(ref: ArtifactReference, duration: Duration): ArtifactReference
   suspend fun writeAccess(path: String, duration: Duration): String
 
-  suspend fun write(url: String, path: String, content: ByteString) = write(url, content).copy(path = path)
-
+  suspend fun write(storagePath: String, refPath: String, content: ByteString) = write(storagePath, content).copy(path = refPath)
   suspend fun download(source: ArtifactReference, target: Path): Path {
     val content = read(source)
     val targetFile = target.toFile()
@@ -39,4 +36,6 @@ interface ArtifactStorage {
     val content = if (srcFile.exists()) srcFile.readBytes() else ByteArray(0)
     return write(target, ByteString(content))
   }
+
+  override fun close() {}
 }

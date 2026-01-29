@@ -44,11 +44,12 @@ class Simulator(
 
   private val agents: MutableList<AgentRuntime> = mutableListOf()
   private val storageSpec = ArtifactStorageSpec.Fs(workDir)
-  private val driver = DriverCore(workflowClient, storageSpec, storageSpec)
+  private val driver = DriverCore(workflowClient, storageSpec)
   private val assigner: AssignerCore = AssignerCore(
     AssignerCoreContext(
       agentPollInterval = Duration.ofSeconds(5),
-      contributionSizeLimitMb = 100
+      contributionSizeLimitMb = 100,
+      accessTtl = Duration.ofMinutes(15)
     ), workflowClient
   )
   private val hive = AgentHiveControl()
@@ -80,6 +81,7 @@ class Simulator(
     log.info("Stop simulation")
     try {
       agents.forEach { it.stop() }
+      driver.close()
       workerFactory.shutdownNow()
       workerFactory.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)
       embeddedServer.close()

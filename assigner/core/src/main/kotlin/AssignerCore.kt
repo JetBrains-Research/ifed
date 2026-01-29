@@ -2,6 +2,10 @@ package org.jetbrains.ifed.assigner.core
 
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowStub
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
+import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
@@ -14,6 +18,7 @@ import java.util.*
 data class AssignerCoreContext(
   val agentPollInterval: Duration,
   val contributionSizeLimitMb: Long,
+  val accessTtl: Duration,
 )
 
 class AssignerCore(
@@ -25,12 +30,17 @@ class AssignerCore(
   }
 
   private val search = IterationSearch(client)
+
+  init {
+    GcsStorageProvider.register()
+  }
+
   override suspend fun assign(request: AgentTaskRequest): AgentAssignment {
     val populations = IterationSearch.expandPopulation(request.population)
     val query = IterationSearch.makeQuery(populations)
     val jobId = UUID.randomUUID().toString()
     val engines = setOf(ExecutionEngineType.KOTLIN)
-    val tasks = search.searchAgentTasks(query, request.version, request.population, engines)
+    val tasks = search.searchAgentTasks(query, request.version, request.population, engines, ctx.accessTtl)
     if (tasks.isEmpty()) {
       log.debug("Rejection: no tasks found for {}", request.population)
       return AgentAssignment(agentId = "", tasks = emptyList(), delay = ctx.agentPollInterval)
@@ -41,8 +51,6 @@ class AssignerCore(
   }
 
   override suspend fun propose(proposal: AgentProposal): AgentProposalDecision {
-    // todo: DDoS protection: make rate limiter on http level (<100 rps)
-    // todo: make size filter in task
     if (proposal.sizeMb !in 0..ctx.contributionSizeLimitMb) {
       log.debug("Rejection: proposal size exceeds the limit (${ctx.contributionSizeLimitMb} MB): ${proposal.sizeMb} MB")
       return AgentProposalDecision(proposal, null)
@@ -57,7 +65,15 @@ class AssignerCore(
     }
 
     iteration.propose(proposal)
-    val approval = iteration.getApproval(proposal.agentId)
+    val rawApproval = iteration.getApproval(proposal.agentId)
+    val approval = withContext(Dispatchers.IO) {
+      createArtifactStorage(rawApproval.storage).use { storage ->
+        AgentProposalUpload(
+          path = storage.writeAccess(rawApproval.path, ctx.accessTtl),
+          storage = storage.accessStorage,
+        )
+      }
+    }
     return AgentProposalDecision(proposal, approval)
   }
 

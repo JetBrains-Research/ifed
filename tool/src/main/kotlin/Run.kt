@@ -95,8 +95,9 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     yaml.readValue(taskDir.resolve("task.yaml").toFile(), TaskSpec::class.java)
 
   private fun makeEnv(taskDir: Path): RunEnvironment {
-    if (driver != null) {
-      return ExternalEnvironment(driver!!, wait)
+    val driverEndpoint = driver
+    if (driverEndpoint != null) {
+      return ExternalEnvironment(driverEndpoint, wait)
     }
 
     return SimulationEnvironment(taskDir.resolve("agents.yaml"), runDir, !noCleanup, output)
@@ -191,17 +192,20 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     }
 
     val response = driverApi.getUploads(artifacts.keys.toList())
-    val storage = createArtifactStorage(response.storage.withOverride(storageOverride))
-    val refs = response.uploads.mapValues { (name, upload) ->
-      log.info("Uploading $name...")
-      val stream = artifacts[name] ?: throw IllegalStateException("Artifact stream not found: $name")
-      val content = ByteString(stream.readBytes()) // todo: rm
-      storage.write(upload.uploadUri, upload.path, content)
+    val refs = createArtifactStorage(response.storage.withOverride(storageOverride)).use { storage ->
+      response.uploads.mapValues { (name, upload) ->
+        log.info("Uploading $name...")
+        val stream = artifacts[name] ?: throw IllegalStateException("Artifact stream not found: $name")
+        val content = ByteString(stream.readBytes()) // todo: rm
+        storage.write(upload.uploadUri, upload.path, content)
+      }
     }
 
-    return UploadedArtifacts(
-      planRef = refs[planName]!!,
-      stateRef = stateName?.let { refs[stateName]!! }
-    )
+    val planRef = refs[planName]
+      ?: throw IllegalStateException("Plan upload failed: no reference returned for '$planName'")
+    val stateRef = stateName?.let { name ->
+      refs[name] ?: throw IllegalStateException("State upload failed: no reference returned for '$name'")
+    }
+    return UploadedArtifacts(planRef = planRef, stateRef = stateRef)
   }
 }

@@ -96,4 +96,74 @@ class HttpStorageTest {
     val accessUrl = storage.writeAccess("/test.txt", java.time.Duration.ofMinutes(5))
     assertEquals("/test.txt", accessUrl)
   }
+
+  @Test
+  fun testPathTraversalBlocked() = runTest {
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    assertThrows<IllegalArgumentException> {
+      storage.read(ArtifactReference("../etc/passwd", ""))
+    }
+    assertThrows<IllegalArgumentException> {
+      storage.read(ArtifactReference("/path/../secret", ""))
+    }
+    assertThrows<IllegalArgumentException> {
+      storage.write("../etc/passwd", "content".encodeToByteString())
+    }
+  }
+
+  @Test
+  fun testProtocolRelativeUrlBlocked() = runTest {
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    assertThrows<IllegalArgumentException> {
+      storage.read(ArtifactReference("//evil.com/path", ""))
+    }
+    assertThrows<IllegalArgumentException> {
+      storage.write("//evil.com/path", "content".encodeToByteString())
+    }
+  }
+
+  @Test
+  fun testSchemeInjectionBlocked() = runTest {
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    assertThrows<IllegalArgumentException> {
+      storage.read(ArtifactReference("http://evil.com/path", ""))
+    }
+    assertThrows<IllegalArgumentException> {
+      storage.write("https://evil.com/path", "content".encodeToByteString())
+    }
+  }
+
+  @Test
+  fun testUserinfoInjectionBlocked() = runTest {
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    assertThrows<IllegalArgumentException> {
+      storage.read(ArtifactReference("user@evil.com/path", ""))
+    }
+    assertThrows<IllegalArgumentException> {
+      storage.write("@evil.com/path", "content".encodeToByteString())
+    }
+  }
+
+  @Test
+  fun testFragmentInjectionBlocked() = runTest {
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    assertThrows<IllegalArgumentException> {
+      storage.read(ArtifactReference("/path#fragment", ""))
+    }
+    assertThrows<IllegalArgumentException> {
+      storage.write("/path#fragment", "content".encodeToByteString())
+    }
+  }
+
+  @Test
+  fun testValidNestedPathsAllowed() = runTest {
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    storedContent["/artifacts/task-123/state.bin"] = "data".toByteArray()
+
+    val content = storage.read(ArtifactReference("/artifacts/task-123/state.bin", ""))
+    assertEquals("data", content.decodeToString())
+
+    storage.write("/artifacts/task-456/output.bin", "output".encodeToByteString())
+    assertEquals("output", String(storedContent["/artifacts/task-456/output.bin"]!!))
+  }
 }

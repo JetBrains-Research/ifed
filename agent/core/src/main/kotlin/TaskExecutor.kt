@@ -19,15 +19,16 @@ class TaskExecutor(
     val inputStatePath = workDir.resolve("input.state")
     try {
       val engine = engines.create(task.engine.type)
-      val storage = createArtifactStorage(task.storage.withOverride(storageOverride))
-      engine.federate(
-        FederateContext(
-          plan = storage.read(task.plan),
-          input = storage.download(task.state, inputStatePath),
-          output = outputPath,
-          getDataset = { datasets.openToRead(it).iterate() }
+      createArtifactStorage(task.storage.withOverride(storageOverride)).use { storage ->
+        engine.federate(
+          FederateContext(
+            plan = storage.read(task.plan),
+            input = storage.download(task.state, inputStatePath),
+            output = outputPath,
+            getDataset = { datasets.openToRead(it).iterate() }
+          )
         )
-      )
+      }
     } finally {
       inputStatePath.toFile().delete()
     }

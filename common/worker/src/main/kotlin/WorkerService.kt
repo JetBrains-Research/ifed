@@ -63,14 +63,18 @@ abstract class WorkerService(
       .keepAliveTime(30, TimeUnit.SECONDS)
       .keepAliveTimeout(10, TimeUnit.SECONDS)
       .keepAliveWithoutCalls(true)
-    if (tlsCertPath != null && tlsKeyPath != null && tlsCaPath != null) {
+    val tlsConfigured = tlsCertPath != null && tlsKeyPath != null && tlsCaPath != null
+    val requireTls = System.getenv("REQUIRE_TLS")?.toBoolean() ?: false
+    if (tlsConfigured) {
       log.info("Configuring TLS connection to Temporal with certificates")
       channelBuilder.sslContext(
         GrpcSslContexts.configure(SslContextBuilder.forClient())
-          .trustManager(File(tlsCaPath))
-          .keyManager(File(tlsCertPath), File(tlsKeyPath))
+          .trustManager(File(tlsCaPath!!))
+          .keyManager(File(tlsCertPath!!), File(tlsKeyPath!!))
           .build()
       )
+    } else if (requireTls) {
+      throw IllegalStateException("TLS is required but certificates are not configured")
     } else {
       log.warn("No TLS certificates found, using plaintext connection")
       channelBuilder.usePlaintext()
