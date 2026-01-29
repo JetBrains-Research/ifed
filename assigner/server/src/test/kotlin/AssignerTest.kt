@@ -88,7 +88,7 @@ class AssignerTest {
     storage = gcs.storage()
     val ctx = AssignerContext(
       temporalEndpoint = temporal.endpoint,
-      coreContext = AssignerCoreContext(Duration.ofSeconds(1), 100),
+      coreContext = AssignerCoreContext(Duration.ofSeconds(1), 100, Duration.ofMinutes(15)),
     )
     server = AssignerService(ctx)
     server.start()

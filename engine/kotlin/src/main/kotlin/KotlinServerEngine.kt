@@ -33,8 +33,12 @@ class KotlinServerEngine : ServerEngine {
     val serverStateType = prepareFn.parameters[0].type
     val serverState = decode(ctx.serverStatePath.toFile().readBytes(), serverStateType)
     val (agentState, interState) = plan.prepare(serverState)
-    val agentStateBytes = encode(agentState, prepareFn.returnType.arguments[0].type!!)
-    val interStateBytes = encode(interState, prepareFn.returnType.arguments[1].type!!)
+    val agentStateType = prepareFn.returnType.arguments[0].type
+      ?: throw IllegalStateException("prepare() return type argument 0 has no type")
+    val interStateType = prepareFn.returnType.arguments[1].type
+      ?: throw IllegalStateException("prepare() return type argument 1 has no type")
+    val agentStateBytes = encode(agentState, agentStateType)
+    val interStateBytes = encode(interState, interStateType)
     ctx.agentStatePath.toFile().writeBytes(agentStateBytes)
     ctx.interStatePath.toFile().writeBytes(interStateBytes)
   }
@@ -43,7 +47,8 @@ class KotlinServerEngine : ServerEngine {
   override suspend fun aggregate(ctx: AggregateEngineContext) {
     val plan = ParsedPlan(ctx.plan)
     val aggregateFn = plan.getFunction("aggregate")
-    val agentStateType = aggregateFn.parameters[0].type.arguments[0].type!!
+    val agentStateType = aggregateFn.parameters[0].type.arguments[0].type
+      ?: throw IllegalStateException("aggregate() parameter type argument has no type")
 
     // todo: use Flow instead of sequence
     val agentStateSeq = ctx.agentStatePaths.asSequence().map { path ->

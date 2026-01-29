@@ -48,7 +48,8 @@ class Simulator(
   private val assigner: AssignerCore = AssignerCore(
     AssignerCoreContext(
       agentPollInterval = Duration.ofSeconds(5),
-      contributionSizeLimitMb = 100
+      contributionSizeLimitMb = 100,
+      accessTtl = Duration.ofMinutes(15)
     ), workflowClient
   )
   private val hive = AgentHiveControl()

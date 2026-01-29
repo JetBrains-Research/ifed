@@ -2,6 +2,9 @@ package org.jetbrains.ifed.assigner.core
 
 import io.temporal.client.WorkflowClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.stream.consumeAsFlow
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.AgentTask
@@ -88,7 +91,7 @@ class IterationSearch(private val client: WorkflowClient) {
       val matched = agentTask.engine.type in engines
       log.debug("Iteration {} matched ({}) to engines: {}", agentTask.iterationId, matched, engines)
       matched
-    }.map { task ->
+    }.consumeAsFlow().map { task ->
       createArtifactStorage(task.storage).use { storage ->
         task.copy(
           plan = storage.readAccess(task.plan, accessTtl),
@@ -97,6 +100,7 @@ class IterationSearch(private val client: WorkflowClient) {
         )
       }
     }.toList()
+
     log.debug("Found {} tasks with population '{}'", agentTasks.size, population)
     return@withContext agentTasks
   }

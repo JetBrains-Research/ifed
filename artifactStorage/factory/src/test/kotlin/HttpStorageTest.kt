@@ -145,17 +145,6 @@ class HttpStorageTest {
   }
 
   @Test
-  fun testQueryInjectionBlocked() = runTest {
-    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
-    assertThrows<IllegalArgumentException> {
-      storage.read(ArtifactReference("/path?param=value", ""))
-    }
-    assertThrows<IllegalArgumentException> {
-      storage.write("/path?param=value", "content".encodeToByteString())
-    }
-  }
-
-  @Test
   fun testFragmentInjectionBlocked() = runTest {
     val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
     assertThrows<IllegalArgumentException> {

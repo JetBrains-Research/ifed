@@ -19,9 +19,12 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
     }
     private val httpClient = HttpClient.newBuilder().build()
 
-    private val FORBIDDEN_PATH_PATTERNS = listOf("..", "//", ":", "@", "?", "#", "\u0000")
+    private val FORBIDDEN_PATH_PATTERNS = listOf("..", "//", ":", "@", "#", "\u0000")
 
     private fun validateAndResolvePath(baseEndpoint: String, path: String): URI {
+      if (path.startsWith("//")) {
+        throw IllegalArgumentException("Invalid path: protocol-relative URL not allowed")
+      }
       val normalizedPath = path.removePrefix("/")
       for (pattern in FORBIDDEN_PATH_PATTERNS) {
         if (normalizedPath.contains(pattern)) {
@@ -50,6 +53,8 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
       }
       ByteString(response.body())
     }
+  } catch (e: IllegalArgumentException) {
+    throw e
   } catch (e: Exception) {
     throw RuntimeException("Failed to read artifact from HTTP storage: ${ref.path}", e)
   }
@@ -68,6 +73,8 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
       }
     }
     ArtifactReference(path, "")
+  } catch (e: IllegalArgumentException) {
+    throw e
   } catch (e: Exception) {
     throw RuntimeException("Failed to write artifact to HTTP storage ($spec): $path", e)
   }

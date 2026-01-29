@@ -30,17 +30,22 @@ fun <T : Any> createSerializer(kType: kotlin.reflect.KType): KSerializer<T> {
     return serializer(kType) as KSerializer<T>
   }
 
+  val primaryCtor = kClass.primaryConstructor
+    ?: throw IllegalArgumentException("Class ${kClass.qualifiedName ?: kClass.simpleName} has no primary constructor")
+
   return object : KSerializer<T> {
     override val descriptor: SerialDescriptor =
-      buildClassSerialDescriptor(kClass.qualifiedName ?: kClass.simpleName!!) {
-        kClass.primaryConstructor?.parameters?.forEach { param ->
-          element(param.name!!, createSerializer<Any>(param.type).descriptor)
+      buildClassSerialDescriptor(kClass.qualifiedName ?: kClass.simpleName ?: "anonymous") {
+        primaryCtor.parameters.forEach { param ->
+          val paramName = param.name
+            ?: throw IllegalArgumentException("Parameter at index ${param.index} in ${kClass.qualifiedName} has no name")
+          element(paramName, createSerializer<Any>(param.type).descriptor)
         }
       }
 
     override fun serialize(encoder: Encoder, value: T) {
       encoder.encodeStructure(descriptor) {
-        kClass.primaryConstructor?.parameters?.forEachIndexed { index, param ->
+        primaryCtor.parameters.forEachIndexed { index, param ->
           val prop = kClass.memberProperties.find { it.name == param.name } as? kotlin.reflect.KProperty1<T, Any?>
           val fieldValue = prop?.get(value)
           val fieldSerializer = createSerializer<Any>(param.type)
@@ -65,17 +70,19 @@ fun <T : Any> createSerializer(kType: kotlin.reflect.KType): KSerializer<T> {
           if (index == CompositeDecoder.DECODE_DONE) break
 
           decodedIndices.add(index)
-          val param = kClass.primaryConstructor!!.parameters.getOrNull(index)
+          val param = primaryCtor.parameters.getOrNull(index)
             ?: throw IllegalArgumentException(
               "Data contains extra field at index $index not present in ${kClass.qualifiedName}"
             )
 
           val fieldSerializer = createSerializer<Any>(param.type)
-          values[param.name!!] = decodeSerializableElement(descriptor, index, fieldSerializer)
+          val paramName = param.name
+            ?: throw IllegalArgumentException("Parameter at index ${param.index} in ${kClass.qualifiedName} has no name")
+          values[paramName] = decodeSerializableElement(descriptor, index, fieldSerializer)
         }
       }
 
-      kClass.primaryConstructor!!.parameters.forEachIndexed { index, param ->
+      primaryCtor.parameters.forEachIndexed { index, param ->
         if (!param.isOptional && !param.type.isMarkedNullable && index !in decodedIndices) {
           throw IllegalArgumentException(
             "Required field '${param.name}' at index $index is missing from serialized data for ${kClass.qualifiedName}"
@@ -83,8 +90,8 @@ fun <T : Any> createSerializer(kType: kotlin.reflect.KType): KSerializer<T> {
         }
       }
 
-      return kClass.primaryConstructor!!.callBy(
-        kClass.primaryConstructor!!.parameters.mapNotNull { param ->
+      return primaryCtor.callBy(
+        primaryCtor.parameters.mapNotNull { param ->
           if (values.containsKey(param.name)) param to values[param.name]
           else null
         }.toMap()
