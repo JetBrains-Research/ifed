@@ -2,16 +2,19 @@ package org.jetbrains.ifed.driver.core
 
 import io.temporal.common.SearchAttributeUpdate
 import io.temporal.workflow.Workflow
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.AgentProposal
 import org.jetbrains.ifed.assigner.api.http.AgentProposalUpload
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.assigner.api.http.AgentTask
-import org.jetbrains.ifed.driver.api.http.FederatedIteration
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
+import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
 import org.jetbrains.ifed.executor.api.*
 import java.nio.file.Path
 import java.time.Duration
@@ -26,15 +29,17 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   private val proposalQueue = Workflow.newWorkflowQueue<AgentProposal>(Int.MAX_VALUE)
   private val submissionQueue = Workflow.newWorkflowQueue<AgentSubmission>(Int.MAX_VALUE)
 
-  private lateinit var iteration: FederatedIteration
+  private lateinit var iteration: WorkflowIteration
   private lateinit var agentPlan: ArtifactReference
   private lateinit var prepared: PreparationResult
   private lateinit var iterationId: String
+  private lateinit var storage: ArtifactStorage
 
-  override fun execute(iteration: FederatedIteration): FederatedIterationResult {
+  override fun execute(iteration: WorkflowIteration): FederatedIterationResult {
     log.debug("Executing federated iteration workflow: {}", iteration)
     this.iteration = iteration
     iterationId = Workflow.getInfo().workflowId
+    storage = createArtifactStorage(iteration.storage.outer)
     agentPlan = extractAgentPlan()
     prepared = prepare()
     val submissions = mutableMapOf<String, AgentSubmission>()
@@ -49,7 +54,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     }
 
     val aggregated = aggregate(submissions)
-    log.debug("Aggregation finished, result: ${iteration.computation.targetState}")
+    log.debug("Aggregation finished, result: ${iteration.targetState}")
     return FederatedIterationResult(
       targetState = finalize(aggregated.aggrState, prepared.interState)
     )
@@ -74,7 +79,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         taskId = iteration.taskId,
         iterationNumber = iteration.iterationNumber,
         plan = iteration.computation.serverPlan,
-        storage = iteration.storage,
+        storage = iteration.storage.inner,
         engine = iteration.computation.engine,
         clientPlan = Path.of(iteration.computation.workDir, "agent_plan.pb").toString(),
       )
@@ -98,15 +103,15 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     iterationId = iterationId,
     iterationNumber = iteration.iterationNumber,
     engine = iteration.computation.engine,
-    plan = agentPlan,
-    sourceState = prepared.agentState,
-    storage = iteration.storage,
     policy = iteration.computation.policy,
+    plan = runBlocking { storage.readAccess(agentPlan, iteration.accessTtl) },
+    state = runBlocking { storage.readAccess(prepared.agentState, iteration.accessTtl) },
+    storage = storage.accessStorage,
   )
 
   override fun getApproval(agentId: String) = AgentProposalUpload(
-    state = makeTargetPath(agentId),
-    storage = iteration.storage
+    state = runBlocking { storage.writeAccess(makeTargetPath(agentId), iteration.accessTtl) },
+    storage = storage.accessStorage
   )
 
   private fun makeTargetPath(agentId: String) = Path.of(iteration.computation.workDir, "$agentId.state").toString()
@@ -116,7 +121,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     return executor().prepare(
       PreparationArgs(
         taskId = iteration.taskId,
-        storage = iteration.storage,
+        storage = iteration.storage.inner,
         engine = iteration.computation.engine,
         plan = iteration.computation.serverPlan,
         serverState = iteration.computation.sourceState,
@@ -134,12 +139,12 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     val result = executor().finalize(
       FinalizationArgs(
         taskId = iteration.taskId,
-        storage = iteration.storage,
+        storage = iteration.storage.inner,
         engine = iteration.computation.engine,
         plan = iteration.computation.serverPlan,
         aggrState = aggregatedState,
         interState = interState,
-        serverState = iteration.computation.targetState,
+        serverState = iteration.targetState,
       )
     )
 
@@ -148,13 +153,12 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
 
   private fun aggregate(submissions: Map<String, AgentSubmission>): AggregationResult {
     log.info("Aggregation phase: submissions=${submissions.size}, task=${iteration.taskId}, iteration=$iterationId")
-    val storage = createArtifactStorage(iteration.storage)
     return executor().aggregate(
       AggregationArgs(
         taskId = iteration.taskId,
         iterationNumber = iteration.iterationNumber,
         plan = iteration.computation.serverPlan,
-        agentStates = storage.group(
+        agentStates = ArtifactGroupReference.group(
           prefix = iteration.computation.workDir,
           refs = submissions.map {
             ArtifactReference(
@@ -163,9 +167,9 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
             )
           }
         ),
-        aggrState = iteration.computation.targetState,
+        aggrState = iteration.targetState,
         engine = iteration.computation.engine,
-        storage = iteration.storage,
+        storage = iteration.storage.inner,
       )
     )
   }

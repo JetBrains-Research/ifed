@@ -11,40 +11,48 @@ import io.temporal.failure.ApplicationFailure
 import io.temporal.failure.ChildWorkflowFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
+import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.driver.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.DRIVER_TASK_QUEUE
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
+import org.jetbrains.ifed.driver.api.temporal.WorkflowStorage
+import org.jetbrains.ifed.driver.api.temporal.WorkflowTask
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.time.Duration
+import java.util.*
 
 class DriverCore(
   private val client: WorkflowClient,
-  private val internalStorageSpec: ArtifactStorageSpec,
-  private val externalStorageSpec: ArtifactStorageSpec,
-  private val temporalUiUrl: String? = null
+  private val storageInner: ArtifactStorageSpec,
+  private val storageOuter: ArtifactStorageSpec,
+  private val temporalUiUrl: String? = null,
+  private val accessTtl: Duration = Duration.ofMinutes(15)
 ) : DriverApi {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(DriverCore::class.java)
   }
 
-  override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
-    // Set internal storage if not provided
-    val taskWithStorage = if (task.storage == null) {
-      task.copy(storage = internalStorageSpec)
-    } else {
-      task
-    }
+  private val storage: ArtifactStorage
 
+  init {
+    GcsStorageProvider.register()
+    storage = createArtifactStorage(storageOuter)
+  }
+
+  override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
+    val wfTask = WorkflowTask.of(task, WorkflowStorage(storageInner, storageOuter), accessTtl)
     val execution = WorkflowClient.start {
       val options = WorkflowOptions.newBuilder()
         .setTaskQueue(DRIVER_TASK_QUEUE)
         .setWorkflowExecutionTimeout(Duration.ofHours(24))
         .build()
-      client.newWorkflowStub(FederatedTaskWorkflow::class.java, options).execute(taskWithStorage)
+      client.newWorkflowStub(FederatedTaskWorkflow::class.java, options).execute(wfTask)
     }
     val taskUrl = constructTaskUrl(execution.workflowId, execution.runId)
     return FederatedTaskStatus(
@@ -84,7 +92,11 @@ class DriverCore(
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED -> {
         val stub = client.newUntypedWorkflowStub(taskId)
         try {
-          draft.copy(result = stub.getResult(FederatedTaskResult::class.java))
+          val result = FederatedTaskResult(
+            targetState = storage.readAccess(stub.getResult(FederatedTaskResult::class.java).targetState, accessTtl),
+            storage = storage.accessStorage
+          )
+          draft.copy(result = result)
         } catch (e: WorkflowFailedException) {
           val failureMessage = extractDetailedErrorMessage(e)
           log.error("Workflow failed: $failureMessage", e)
@@ -101,6 +113,18 @@ class DriverCore(
         draft.copy(error = "Unknown workflow status: $status")
       }
     }
+  }
+
+  override suspend fun getUploads(targets: List<String>): ArtifactUploadResponse {
+    val uploadId = UUID.randomUUID().toString()
+    return ArtifactUploadResponse(
+      storage = storage.accessStorage,
+      uploads = targets.associateWith {
+        val path = "uploads/$uploadId/$it"
+        val uploadUri = storage.writeAccess(path, accessTtl)
+        UploadInfo(path = path, uploadUri = uploadUri)
+      }
+    )
   }
 
   private fun extractDetailedErrorMessage(e: WorkflowFailedException): String {
@@ -133,10 +157,6 @@ class DriverCore(
     val error = originalException ?: e.cause ?: e
     val stackTrace = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString()
     return stackTrace
-  }
-
-  override suspend fun getStorageConfig(): ArtifactStorageSpec {
-    return externalStorageSpec
   }
 
   private fun constructTaskUrl(workflowId: String, runId: String): String? {

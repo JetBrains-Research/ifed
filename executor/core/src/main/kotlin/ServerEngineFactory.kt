@@ -7,7 +7,6 @@ import java.nio.file.Path
 
 data class ServerEngineContext(
   val tmpDir: Path,
-  val artifactStorageMirror: String? = null,
   val batchSize: Int = 1,
 )
 

@@ -30,14 +30,14 @@ class AssignerCore(
     val query = IterationSearch.makeQuery(populations)
     val jobId = UUID.randomUUID().toString()
     val engines = setOf(ExecutionEngineType.KOTLIN)
-    val tasks = search.searchAgentTasks(query, request.version, request.population, jobId, engines)
+    val tasks = search.searchAgentTasks(query, request.version, request.population, engines)
     if (tasks.isEmpty()) {
       log.debug("Rejection: no tasks found for {}", request.population)
       return AgentAssignment(agentId = "", tasks = emptyList(), delay = ctx.agentPollInterval)
     }
 
     log.debug("Give ${tasks.size} tasks for agent $jobId in population ${request.population}")
-    return AgentAssignment(agentId = jobId, tasks = tasks, delay = Duration.ZERO)
+    return AgentAssignment(agentId = jobId, tasks = tasks, delay = ctx.agentPollInterval)
   }
 
   override suspend fun propose(proposal: AgentProposal): AgentProposalDecision {

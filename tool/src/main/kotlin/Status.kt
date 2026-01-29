@@ -3,7 +3,6 @@ package org.jetbrains.ifed.tool
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -19,10 +18,7 @@ class Status : BaseCommand("status", "Get federated compute task status") {
     if (status.error != null) {
       log.error("Task failed: {}", status.error)
     } else if (status.result != null) {
-      val storageSpec = driver.getStorageConfig()
-      val storage = createArtifactStorage(storageSpec)
-      val resultUri = storage.readAccess(status.result!!.targetState)
-      log.info("Task completed successfully: {}", resultUri.target)
+      log.info("Task completed successfully: {}", status.result!!.targetState)
     } else {
       log.info("Task is running")
     }

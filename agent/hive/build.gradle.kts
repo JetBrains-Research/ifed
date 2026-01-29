@@ -9,6 +9,7 @@ dependencies {
   implementation(project(":common:std"))
   implementation(project(":assigner:client"))
   implementation(project(":dataset:chronicleQueue"))
+  implementation(project(":artifactStorage:factory"))
   implementation(libs.bundles.jackson)
   implementation(libs.jacksonYaml)
   implementation(libs.kotlinxCli)

@@ -1,86 +1,112 @@
 package org.jetbrains.ifed.artifactStorage.gcp.client
 
+import com.google.auth.oauth2.ServiceAccountCredentials
 import com.google.cloud.NoCredentials
-import com.google.cloud.storage.BlobId
-import com.google.cloud.storage.BlobInfo
-import com.google.cloud.storage.Storage
-import com.google.cloud.storage.StorageOptions
+import com.google.cloud.storage.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.io.bytestring.ByteString
-import org.jetbrains.ifed.artifactStorage.api.*
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.factory.GOOGLE_CLOUD_STORAGE_URL
+import org.jetbrains.ifed.artifactStorage.factory.StorageProvider
+import org.jetbrains.ifed.artifactStorage.factory.StorageRegistry
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.net.URI
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
-import java.nio.file.Path
-import kotlin.io.path.div
+import java.time.Duration
+import java.util.concurrent.TimeUnit
 
-class GcsBucket(spec: ArtifactStorageSpec.Gcs, mirror: String? = null) : ArtifactStorage {
+object GcsStorageProvider : StorageProvider<ArtifactStorageSpec.Gcs> {
+  override fun create(spec: ArtifactStorageSpec.Gcs) = GcsBucket(spec)
+
+  fun register() {
+    StorageRegistry.register(ArtifactStorageSpec.Gcs::class.java, this)
+  }
+}
+
+class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
   companion object {
     val log: Logger = LoggerFactory.getLogger(GcsBucket::class.java)
   }
 
+  override val accessStorage = ArtifactStorageSpec.Http(spec.endpoint)
   private val storage: Storage
-  private val storageSpec = spec.copy(endpoint = mirror ?: spec.endpoint)
+  private val signOptions: MutableList<Storage.SignUrlOption>
 
   init {
-    val options = StorageOptions.newBuilder().setProjectId(storageSpec.projectId)
-    if (storageSpec.endpoint != GOOGLE_CLOUD_STORAGE_URL) {
+    val options = StorageOptions.newBuilder().setProjectId(spec.projectId)
+    signOptions = mutableListOf(
+      Storage.SignUrlOption.withV4Signature(),
+      Storage.SignUrlOption.withPathStyle()
+    )
+
+    if (spec.endpoint != GOOGLE_CLOUD_STORAGE_URL) {
       options
-        .setHost(storageSpec.endpoint)
+        .setHost(spec.endpoint)
         .setCredentials(NoCredentials.getInstance())
+
+      val stream = javaClass.classLoader.getResourceAsStream("gcs-emulator-service-account.json")
+        ?: throw IllegalStateException("GCS emulator service account not found in resources")
+      val creds = ServiceAccountCredentials.fromStream(stream)
+      signOptions.addAll(
+        listOf(
+          Storage.SignUrlOption.withHostName(spec.endpoint),
+          Storage.SignUrlOption.signWith(creds)
+        )
+      )
     }
 
     storage = options.build().service
   }
 
   override suspend fun read(ref: ArtifactReference): ByteString {
-    val blobName = "${storageSpec.prefix}/${ref.path}"
-    val blobId = BlobId.of(storageSpec.bucketName, blobName)
-    val blob = storage.get(blobId)
-      ?: throw NoSuchElementException("Artifact '$blobName' not found in bucket '${storageSpec.bucketName}'")
-
-    return ByteString(blob.getContent())
+    val blobName = resolveAbsolute(ref.path)
+    val blobId = BlobId.of(spec.bucketName, blobName)
+    try {
+      val blob = storage.get(blobId)
+        ?: throw NoSuchElementException("Artifact not found: gs://${spec.bucketName}/$blobName")
+      return ByteString(blob.getContent())
+    } catch (e: StorageException) {
+      throw RuntimeException("GCS error (code=${e.code}, reason=${e.reason}): gs://${spec.bucketName}/$blobName", e)
+    } catch (e: NoSuchElementException) {
+      throw e
+    } catch (e: Exception) {
+      throw RuntimeException("Failed to read from GCS: gs://${spec.bucketName}/$blobName", e)
+    }
   }
 
-  override suspend fun write(path: String, content: ByteString): ArtifactReference {
-    val blobName = "${storageSpec.prefix}/${path}"
-    val blobId = BlobId.of(storageSpec.bucketName, blobName)
+  override suspend fun write(path: String, content: ByteString) = try {
+    val blobName = resolveAbsolute(path)
+    val blobId = BlobId.of(spec.bucketName, blobName)
     val blobInfo = BlobInfo.newBuilder(blobId).build()
     storage.create(blobInfo, content.toByteArray())
-    return ArtifactReference(path = path, checksum = "")
+    ArtifactReference(path = path, checksum = "")
+  } catch (e: Exception) {
+    throw RuntimeException("Failed to write artifact to GCS ($spec): $path", e)
   }
 
-  override fun readAccess(ref: ArtifactReference): ArtifactReadAccess {
-    // todo: support signed URLs
-    val host = storageSpec.endpoint
-    val path = resolveAbsolute(ref.path)
-    val objectPath = URLEncoder.encode(path, StandardCharsets.UTF_8)
-    return ArtifactReadAccess(
-      type = ArtifactReadAccessType.URL,
-      target = URI("$host/download/storage/v1/b/${storageSpec.bucketName}/o/$objectPath").toString()
-    )
-  }
-
-  override fun writeAccess(path: String): ArtifactWriteAccess {
-    val host = storageSpec.endpoint
-    return ArtifactWriteAccess(
-      prefix = URI("$host/upload/storage/v1/b/${storageSpec.bucketName}/o").toString(),
-      resource = resolveAbsolute(path)
-    )
-  }
-
-  override fun group(prefix: String, refs: List<ArtifactReference>) = ArtifactGroupReference(
-    dir = prefix,
-    refs = refs.map { it.copy(path = it.path.removePrefix(prefix).removePrefix("/")) }
+  override suspend fun readAccess(ref: ArtifactReference, duration: Duration) = ArtifactReference(
+    path = makeSignUrl(ref.path, HttpMethod.GET, duration),
+    checksum = ref.checksum
   )
 
-  override fun ungroup(groupRef: ArtifactGroupReference) = groupRef.refs.map {
-    it.copy(path = (Path.of(groupRef.dir) / it.path).toString())
-  }.toList()
+  override suspend fun writeAccess(path: String, duration: Duration) = makeSignUrl(path, HttpMethod.PUT, duration)
+
+  private suspend fun makeSignUrl(path: String, method: HttpMethod, duration: Duration): String {
+    val blobName = resolveAbsolute(path)
+    val blobInfo = BlobInfo.newBuilder(BlobId.of(spec.bucketName, blobName)).build()
+    signOptions.add(Storage.SignUrlOption.httpMethod(method))
+    val url = withContext(Dispatchers.IO) {
+      storage.signUrl(blobInfo, duration.toMinutes(), TimeUnit.MINUTES, *signOptions.toTypedArray())
+    }
+    val uri = URI(url.toString())
+    return uri.rawPath + (uri.rawQuery?.let { "?$it" } ?: "")
+  }
 
   private fun resolveAbsolute(path: String): String {
-    val prefix = storageSpec.prefix
+    val prefix = spec.prefix
     return if (prefix.isEmpty()) path else "$prefix/$path"
   }
 }

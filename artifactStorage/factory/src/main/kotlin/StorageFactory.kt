@@ -2,12 +2,30 @@ package org.jetbrains.ifed.artifactStorage.factory
 
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
-import org.jetbrains.ifed.artifactStorage.gcp.client.GcsBucket
 
-fun createArtifactStorage(spec: ArtifactStorageSpec, mirror: String? = null): ArtifactStorage {
+fun interface StorageProvider<T : ArtifactStorageSpec> {
+  fun create(spec: T): ArtifactStorage
+}
+
+object StorageRegistry {
+  private val providers = mutableMapOf<Class<out ArtifactStorageSpec>, StorageProvider<*>>()
+
+  fun <T : ArtifactStorageSpec> register(specClass: Class<T>, provider: StorageProvider<T>) {
+    providers[specClass] = provider
+  }
+
+  @Suppress("UNCHECKED_CAST")
+  fun <T : ArtifactStorageSpec> get(spec: T): StorageProvider<T>? =
+    providers[spec::class.java] as? StorageProvider<T>
+}
+
+fun createArtifactStorage(spec: ArtifactStorageSpec): ArtifactStorage {
   val storage = when (spec) {
-    is ArtifactStorageSpec.Gcs -> GcsBucket(spec, mirror)
+    is ArtifactStorageSpec.Gcs -> StorageRegistry.get(spec)?.create(spec)
+      ?: error("GCS storage provider not registered")
+
     is ArtifactStorageSpec.Fs -> FileStorage(spec)
+    is ArtifactStorageSpec.Http -> HttpStorage(spec)
   }
 
   return ChecksumAwareStorage(storage)

@@ -14,12 +14,13 @@ data class VersionRange(
   /**
    * Checks if a version falls within this range (inclusive)
    */
-  fun contains(version: Version): Boolean = version >= min && version <= max
+  fun contains(version: Version): Boolean = version in min..max
 
   override fun toString(): String = when {
     min == max -> min.toString()
     min.major == 0 && min.minor == 0 && min.patch == 0 &&
       max.major == Int.MAX_VALUE && max.minor == Int.MAX_VALUE && max.patch == Int.MAX_VALUE -> "*"
+
     min.major == 0 && min.minor == 0 && min.patch == 0 -> "..$max"
     max.major == Int.MAX_VALUE && max.minor == Int.MAX_VALUE && max.patch == Int.MAX_VALUE -> "$min.."
     else -> "$min..$max"
@@ -30,13 +31,13 @@ data class VersionRange(
     internal val MAX_VERSION = Version(Int.MAX_VALUE, Int.MAX_VALUE, Int.MAX_VALUE)
 
     /**
-     * Parse version range from string patterns:
+     * Parse version ranges from string patterns:
      * - "1.2.3" -> exact version (min=max=1.2.3)
      * - "1.2.*" -> wildcard patch (min=1.2.0, max=1.2.MAX)
      * - "1.*" or "1.*.*" -> wildcard minor and patch (min=1.0.0, max=1.MAX.MAX)
      * - "*" -> all versions (min=0.0.0, max=MAX.MAX.MAX)
      * - "1.2.3.." -> open-ended range (min=1.2.3, max=MAX.MAX.MAX)
-     * - "..1.2.3" -> range from beginning (min=0.0.0, max=1.2.3)
+     * - "..1.2.3" -> range from the beginning (min=0.0.0, max=1.2.3)
      * - "1.2.3..4.5.6" -> explicit range (min=1.2.3, max=4.5.6)
      * - "1.2.*..1.5.8" -> range with wildcard min (min=1.2.0, max=1.5.8)
      * - "1.2.3..1.5.*" -> range with wildcard max (min=1.2.3, max=1.5.MAX)
@@ -83,10 +84,12 @@ data class VersionRange(
           Version(major, 0, 0),
           Version(major, Int.MAX_VALUE, Int.MAX_VALUE)
         )
+
         patch == null -> VersionRange(
           Version(major, minor, 0),
           Version(major, minor, Int.MAX_VALUE)
         )
+
         else -> VersionRange(
           Version(major, minor, patch),
           Version(major, minor, patch)

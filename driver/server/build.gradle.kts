@@ -14,6 +14,7 @@ dependencies {
   implementation(project(":common:std"))
   implementation(project(":driver:api:temporal"))
   implementation(project(":driver:core"))
+  implementation(project(":artifactStorage:factory"))
 
   testImplementation(platform(libs.junitBom))
   testImplementation(platform(libs.gcloudBom))

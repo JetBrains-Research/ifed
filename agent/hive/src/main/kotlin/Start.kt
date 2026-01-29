@@ -3,6 +3,7 @@ package org.jetbrains.ifed.agent.hive
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.coroutines.runBlocking
+import org.jetbrains.ifed.artifactStorage.factory.parseStorageFromEnv
 import org.jetbrains.ifed.common.std.requireEnv
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -21,6 +22,7 @@ class Start : Subcommand("start", "Start agents") {
       manager.prepareRuntimes(
         serverEndpoint = requireEnv("SERVER_ENDPOINT"),
         tmpDir = Path.of(System.getProperty("java.io.tmpdir")),
+        storageOverride = parseStorageFromEnv()
       )
     }.take(agentLimit)
 

@@ -110,6 +110,16 @@ module "service_identity" {
   service_name = each.key
 }
 
+output "service_identity" {
+  description = "Service identity"
+  value = {
+    for service in local.services : service => {
+      name  = module.service_identity[service].service_account_name
+      email = module.service_identity[service].service_account_email
+    }
+  }
+}
+
 module "cert_manager_identity" {
   source                   = "./modules/workload-identity"
   project                  = local.project
@@ -128,16 +138,6 @@ output "cert_manager_identity" {
   }
 }
 
-output "service_identity" {
-  description = "Service identity"
-  value = {
-    for service in local.services : service => {
-      name  = module.service_identity[service].service_account_name
-      email = module.service_identity[service].service_account_email
-    }
-  }
-}
-
 module "artifact_storage" {
   source            = "./modules/gcs"
   project           = local.project
@@ -149,7 +149,6 @@ module "artifact_storage" {
   admin_service_accounts = [
     module.service_identity["executor"].service_account_email,
     module.service_identity["driver"].service_account_email,
-    module.service_identity["agent-hive"].service_account_email, // todo: temporary, need signed urls
   ]
 }
 
@@ -159,6 +158,12 @@ output "artifact_storage" {
     name = module.artifact_storage.name
     url  = module.artifact_storage.url
   }
+}
+
+resource "google_service_account_iam_member" "driver_token_creator" {
+  service_account_id = module.service_identity["driver"].service_account_name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = "serviceAccount:${module.service_identity["driver"].service_account_email}"
 }
 
 module "load_balancer" {

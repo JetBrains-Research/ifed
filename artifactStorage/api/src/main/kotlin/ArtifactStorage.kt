@@ -1,31 +1,22 @@
 package org.jetbrains.ifed.artifactStorage.api
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.withContext
 import kotlinx.io.bytestring.ByteString
 import java.nio.file.Path
-
-data class ArtifactItem(val ref: ArtifactReference, val content: ByteString)
+import java.time.Duration
 
 interface ArtifactStorage {
   // todo: replace ByteString with InputStream/OutputStream
   suspend fun read(ref: ArtifactReference): ByteString
   suspend fun write(path: String, content: ByteString): ArtifactReference
 
-  fun readAccess(ref: ArtifactReference): ArtifactReadAccess
-  fun writeAccess(path: String): ArtifactWriteAccess
+  val accessStorage: ArtifactStorageSpec
 
-  fun group(prefix: String, refs: List<ArtifactReference>): ArtifactGroupReference
-  fun ungroup(groupRef: ArtifactGroupReference): List<ArtifactReference>
+  suspend fun readAccess(ref: ArtifactReference, duration: Duration): ArtifactReference
+  suspend fun writeAccess(path: String, duration: Duration): String
 
-  suspend fun read(groupRef: ArtifactGroupReference): ReceiveChannel<ArtifactItem> {
-    val ch = Channel<ArtifactItem>(Channel.BUFFERED)
-    ungroup(groupRef).forEach { ref -> ch.send(ArtifactItem(ref, read(ref))) }
-    ch.close()
-    return ch
-  }
+  suspend fun write(url: String, path: String, content: ByteString) = write(url, content).copy(path = path)
 
   suspend fun download(source: ArtifactReference, target: Path): Path {
     val content = read(source)
@@ -41,23 +32,6 @@ interface ArtifactStorage {
 
     targetFile.writeBytes(content.toByteArray())
     return targetFile.toPath()
-  }
-
-  suspend fun download(groupRef: ArtifactGroupReference, targetDir: Path): List<Path> {
-    val paths = mutableListOf<Path>()
-    withContext(Dispatchers.IO) {
-      targetDir.toFile().mkdirs()
-    }
-
-    var index = 0
-    for (ref in ungroup(groupRef)) {
-      val targetPath = targetDir.resolve("agent_state_$index.bin")
-      download(ref, targetPath)
-      paths.add(targetPath)
-      index++
-    }
-
-    return paths
   }
 
   suspend fun upload(source: Path, target: String): ArtifactReference {

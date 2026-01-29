@@ -29,8 +29,7 @@ data class Computation(
   val workDir: String,
   val serverPlan: ArtifactReference,
   val agentPlan: ArtifactReference,
-  val sourceState: ArtifactReference, // todo: make it nullable
-  val targetState: String,            // todo: remove from api, path defined automatically
+  val sourceState: ArtifactReference?,
   val policy: ComputationPolicy,
 )
 
@@ -39,7 +38,6 @@ data class FederatedTask(
   val population: Population,
   val computation: Computation,
   val iterationCount: Long,
-  val storage: ArtifactStorageSpec? = null,
 )
 
 @NoArg
@@ -54,19 +52,23 @@ fun FederatedTaskStatus.isFinished() = this.result != null || this.error != null
 
 @NoArg
 data class FederatedTaskResult(
-  val targetState: ArtifactReference,
-)
-
-@NoArg
-data class FederatedIteration(
-  val taskId: String,
-  val iterationNumber: Long,
-  val population: Population,
-  val computation: Computation,
   val storage: ArtifactStorageSpec,
+  val targetState: ArtifactReference,
 )
 
 @NoArg
 data class FederatedIterationResult(
   val targetState: ArtifactReference,
+)
+
+@NoArg
+data class UploadInfo(
+  val path: String,
+  val uploadUri: String,
+)
+
+@NoArg
+data class ArtifactUploadResponse(
+  val storage: ArtifactStorageSpec,
+  val uploads: Map<String, UploadInfo>,
 )

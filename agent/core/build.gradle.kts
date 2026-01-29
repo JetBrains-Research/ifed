@@ -10,7 +10,7 @@ dependencies {
   implementation(libs.chronicleQueue)
   implementation(project(":assigner:client"))
   implementation(project(":engine:kotlin"))
-  implementation(project(":artifactStorage:factory")) // todo: make lighter, agent doesn't need of gcs
+  implementation(project(":artifactStorage:factory"))
   api(project(":dataset:api"))
   api(project(":population"))
 

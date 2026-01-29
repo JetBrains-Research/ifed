@@ -4,9 +4,8 @@ import com.fasterxml.jackson.annotation.JsonSubTypes
 import com.fasterxml.jackson.annotation.JsonTypeInfo
 import com.fasterxml.jackson.annotation.JsonTypeName
 import org.jetbrains.ifed.common.std.NoArg
+import java.net.URI
 import java.nio.file.Path
-
-const val GOOGLE_CLOUD_STORAGE_URL = "https://storage.googleapis.com"
 
 @JsonTypeInfo(
   use = JsonTypeInfo.Id.NAME,
@@ -15,7 +14,8 @@ const val GOOGLE_CLOUD_STORAGE_URL = "https://storage.googleapis.com"
 )
 @JsonSubTypes(
   JsonSubTypes.Type(value = ArtifactStorageSpec.Gcs::class, name = "Gcs"),
-  JsonSubTypes.Type(value = ArtifactStorageSpec.Fs::class, name = "Fs")
+  JsonSubTypes.Type(value = ArtifactStorageSpec.Fs::class, name = "Fs"),
+  JsonSubTypes.Type(value = ArtifactStorageSpec.Http::class, name = "Http"),
 )
 sealed class ArtifactStorageSpec {
   companion object
@@ -35,35 +35,29 @@ sealed class ArtifactStorageSpec {
     val rootDir: Path
   ) : ArtifactStorageSpec()
 
-  // todo data class Http -- for signed urls
+  @JsonTypeName("Http")
+  @NoArg
+  data class Http(
+    val endpoint: String,
+    val hostHeader: String? = null,
+  ) : ArtifactStorageSpec()
+}
+
+fun ArtifactStorageSpec.withOverride(override: ArtifactStorageSpec?): ArtifactStorageSpec {
+  if (override == null) return this
+  return when {
+    // it's for supporting sign urls in GCS emulator and docker compose
+    this is ArtifactStorageSpec.Http && override is ArtifactStorageSpec.Http -> {
+      val uri = URI(this.endpoint)
+      val originalHost = if (uri.port > 0) "${uri.host}:${uri.port}" else uri.host
+      ArtifactStorageSpec.Http(endpoint = override.endpoint, hostHeader = originalHost)
+    }
+    else -> this
+  }
 }
 
 @NoArg
 data class ArtifactReference(
   val path: String,
   val checksum: String,
-)
-
-@NoArg
-data class ArtifactGroupReference(
-  val dir: String,
-  val refs: List<ArtifactReference>,
-)
-
-enum class ArtifactReadAccessType {
-  URL,
-}
-
-// todo: remove it when we'll have migrated to a new protocol
-// note: it's necessary for external interactions for systems, that does not use our Storage
-@NoArg
-data class ArtifactReadAccess(
-  val target: String,
-  val type: ArtifactReadAccessType
-)
-
-@NoArg
-data class ArtifactWriteAccess(
-  val prefix: String,
-  val resource: String,
 )

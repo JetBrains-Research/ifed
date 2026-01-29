@@ -32,12 +32,9 @@ import org.jetbrains.ifed.common.serialize.durationModule
 import org.jetbrains.ifed.common.serialize.fromProto
 import org.jetbrains.ifed.common.serialize.toProto
 import org.jetbrains.ifed.driver.api.http.AssignSeparationPolicy
-import org.jetbrains.ifed.driver.api.http.Computation
 import org.jetbrains.ifed.driver.api.http.ComputationPolicy
-import org.jetbrains.ifed.driver.api.http.FederatedIteration
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
-import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
-import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
+import org.jetbrains.ifed.driver.api.temporal.*
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
@@ -228,8 +225,15 @@ class AssignerTest {
       ServerState(init).toProto()
     )
     val fut = WorkflowClient.execute<FederatedIterationResult> {
+      val spec = ArtifactStorageSpec.Gcs(
+        projectId = gcs.projectId,
+        endpoint = gcs.endpoint,
+        bucketName = gcs.bucketName,
+        prefix = "",
+      )
+
       iterationWorkflow.execute(
-        FederatedIteration(
+        WorkflowIteration(
           taskId = task,
           iterationNumber = 0,
           population = Population(
@@ -237,21 +241,17 @@ class AssignerTest {
             cardinality = 1,
             version = VersionRange.of(version)
           ),
-          computation = Computation(
+          computation = WorkflowComputation(
             engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
             workDir = "work",
             serverPlan = planRef,
             agentPlan = ArtifactReference("", ""),
             sourceState = sourceCp,
-            targetState = "target/cp",
             policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0)),
           ),
-          storage = ArtifactStorageSpec.Gcs(
-            projectId = gcs.projectId,
-            endpoint = gcs.endpoint,
-            bucketName = gcs.bucketName,
-            prefix = "",
-          ),
+          storage = WorkflowStorage(spec, spec),
+          targetState = "target/cp",
+          accessTtl = Duration.ofMinutes(10),
         )
       )
     }

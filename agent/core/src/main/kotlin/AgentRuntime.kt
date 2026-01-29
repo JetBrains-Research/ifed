@@ -2,6 +2,8 @@ package org.jetbrains.ifed.agent.core
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.dataset.api.DatasetStorage
@@ -18,6 +20,7 @@ data class AgentRuntimeContext(
   val population: String,
   val version: Version,
   val retryDelay: Duration,
+  val storageOverride: ArtifactStorageSpec? = null,
 )
 
 private data class TaskExecutionResult(
@@ -106,14 +109,20 @@ class AgentRuntime(
         log.info("Executing task ${task.taskId} for agent ${assignment.agentId}")
         coroutineScope {
           launch {
-            val executed = executeTask(task, assignment.agentId)
+            val executed = try {
+              executeTask(task, assignment.agentId)
+            } catch (e: Exception) {
+              log.warn("Failed to execute task ${task.taskId}: ", e)
+              return@launch
+            }
+
             try {
               val reviewed = proposeResult(executed, assignment.agentId)
               val submitted = submitResult(reviewed, assignment.agentId)
               submitted?.let { updateHistory(submitted) }
             } catch (e: Exception) {
               // todo: collect and report exceptions to the server, on server-side decide: ignore or fail the whole task
-              log.warn("Failed to upload result for task ${executed.task.taskId}: ", e)
+              log.warn("Failed to submit task ${executed.task.taskId}: ", e)
             } finally {
               executed.path.deleteIfExists()
             }
@@ -121,6 +130,7 @@ class AgentRuntime(
         }
       }.joinAll()
 
+    log.info("Waiting for next task assignment in ${assignment.delay.toMillis()}ms")
     delay(assignment.delay.toMillis())
   }
 
@@ -180,7 +190,7 @@ class AgentRuntime(
     }
 
     log.info("Agent result accepted: task=${reviewedResult.task.taskId}, session=$sessionId")
-    val storage = createArtifactStorage(reviewedResult.upload.storage)
+    val storage = createArtifactStorage(reviewedResult.upload.storage.withOverride(ctx.storageOverride))
     val uploaded = storage.upload(reviewedResult.path, reviewedResult.upload.state)
     log.info("Agent result uploaded: task=${reviewedResult.task.taskId}, session=$sessionId")
     val submissionOk = assigner.submit(

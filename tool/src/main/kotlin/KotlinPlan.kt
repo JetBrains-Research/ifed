@@ -41,6 +41,7 @@ class KotlinPlan(private val taskDir: Path) : TaskPlan {
   }
 
   override val engine = ExecutionEngineType.KOTLIN
+  override val filename = "plan.jar"
 
   override fun view(stateFile: Path): String {
     val jarBytes = serialize()

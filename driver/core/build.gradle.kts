@@ -7,6 +7,7 @@ dependencies {
   implementation(project(":driver:api:temporal"))
   implementation(project(":executor:api"))
   implementation(project(":artifactStorage:factory"))
+  implementation(project(":artifactStorage:gcp:client"))
   implementation(project(":common:temporal"))
 
   testImplementation(platform(libs.junitBom))

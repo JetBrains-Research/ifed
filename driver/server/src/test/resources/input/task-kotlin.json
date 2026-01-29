@@ -28,11 +28,6 @@
       "path": "source/agent_plan.jar",
       "checksum": ""
     },
-    "sourceState": {
-      "path": "",
-      "checksum": ""
-    },
-    "targetState": "result.state",
     "policy": {
       "dataAvailability": [
         {
@@ -44,13 +39,6 @@
         "iterationDelta": 0
       }
     }
-  },
-  "storage": {
-    "type": "Gcs",
-    "bucketName": "test-bucket",
-    "projectId": "test-project",
-    "prefix": "",
-    "endpoint": "http://localhost:50003"
   },
   "iterationCount": 2
 }

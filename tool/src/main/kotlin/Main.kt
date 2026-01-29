@@ -55,7 +55,7 @@ private fun checkForUpdateSilently() {
       val reset = "\u001B[0m"
       println("\n${yellow}╔════════════════════════════════════════════════════════╗")
       println("║  New version available: ${status.newVersion.padEnd(30)} ║")
-      println("║  Run 'ifed upgrade' to update                         ║")
+      println("║  Run 'ifed upgrade' to update                          ║")
       println("╚════════════════════════════════════════════════════════╝${reset}\n")
     }
   } catch (_: Exception) {

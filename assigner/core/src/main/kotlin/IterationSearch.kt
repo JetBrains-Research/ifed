@@ -45,7 +45,6 @@ class IterationSearch(private val client: WorkflowClient) {
     query: String,
     version: Version,
     population: String,
-    agentId: String,
     engines: Set<ExecutionEngineType>,
   ): List<AgentTask> = withContext(Dispatchers.IO) {
     log.debug("Searching for eligible tasks: ${query.replace("\n", " ")}")

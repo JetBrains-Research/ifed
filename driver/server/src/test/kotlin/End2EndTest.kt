@@ -12,6 +12,7 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.agent.hive.AgentHiveControl
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.gcp.server.StorageEmulator
 import org.jetbrains.ifed.assigner.core.AssignerCoreContext
 import org.jetbrains.ifed.assigner.service.AssignerContext
@@ -77,8 +78,8 @@ class End2EndTest {
     driver = DriverService(
       DriverContext(
         temporalEndpoint = temporal.endpoint,
-        internalStorageSpec = ArtifactStorageSpec.Gcs(
-          bucketName = "test-bucker",
+        storage = ArtifactStorageSpec.Gcs(
+          bucketName = "test-bucket",
           projectId = "test-project",
           prefix = "",
           endpoint = gcs.endpoint
@@ -141,15 +142,18 @@ class End2EndTest {
       fun finalize(aggrState: AggrState, interState: InterState) = ServerState(aggrState.aggCount + interState.interCount)
     """
 
-    val plan = compile(code, tempDir.toFile()).let { storage.write("source/plan.pb", it) }
+    val plan = compile(code, tempDir.toFile())
+    val client = DriverClient("http://localhost:${driver.port()}")
     val task = readTaskSpec("input/task-kotlin.json").let {
+      val response = client.getUploads(listOf("plan.pb"))
+      val uploadStorage = createArtifactStorage(response.storage)
+      val upload = response.uploads["plan.pb"]!!
+      val ref = uploadStorage.write(upload.uploadUri, upload.path, plan)
       it.copy(
-        computation = it.computation.copy(serverPlan = plan),
-        storage = (it.storage as ArtifactStorageSpec.Gcs).copy(endpoint = gcs.endpoint)
+        computation = it.computation.copy(serverPlan = ref)
       )
     }
 
-    val client = DriverClient("http://localhost:${driver.port()}")
     var status = client.createTask(task)
     while (!status.isFinished()) {
       delay(1000)
@@ -159,7 +163,8 @@ class End2EndTest {
     assertEquals(null, status.error)
     assertNotNull(status.result)
 
-    val actual = ServerState.load(storage.read(status.result!!.targetState))
+    val resultStorage = createArtifactStorage(status.result!!.storage)
+    val actual = ServerState.load(resultStorage.read(status.result!!.targetState))
     assertEquals(2 * ((5 + 3 + 7) + (9 + 10 + 11)), actual.totalCount)
   }
 

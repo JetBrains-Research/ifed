@@ -3,6 +3,7 @@ package org.jetbrains.ifed.executor.core
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
+import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.common.temporal.nonRetryable
 import org.jetbrains.ifed.engine.api.AggregateEngineContext
 import org.jetbrains.ifed.engine.api.FinalizeEngineContext
@@ -11,7 +12,6 @@ import org.jetbrains.ifed.engine.api.PrepareEngineContext
 import org.jetbrains.ifed.executor.api.*
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
-import java.nio.file.Path
 
 class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionActivity {
   companion object {
@@ -20,11 +20,15 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
 
   private val engines = ServerEngineFactory(ctx)
 
+  init {
+    GcsStorageProvider.register()
+  }
+
   override fun init(args: InitArgs) = runBlocking(Dispatchers.IO) {
     log.debug("Executing init phase with args: {}", args)
     val tmpDir = createTmpDir("${args.taskId}/init").toPath()
     try {
-      val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
+      val storage = createArtifactStorage(args.storage)
       val engine = engines.create(args.engine.type)
       val initState = tmpDir.resolve("init.state")
       engine.init(
@@ -48,7 +52,7 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
     log.debug("Executing prepare phase with args: {}", args)
     val tmpDir = createTmpDir("${args.taskId}/prepared").toPath()
     try {
-      val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
+      val storage = createArtifactStorage(args.storage)
       val engine = engines.create(args.engine.type)
       val plan = storage.read(args.plan)
       val serverState = storage.download(args.serverState, tmpDir.resolve("server.state"))
@@ -79,7 +83,7 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
     log.debug("Executing finalize phase with args: {}", args)
     val tmpDir = createTmpDir("${args.taskId}/finalize").toPath()
     try {
-      val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
+      val storage = createArtifactStorage(args.storage)
       val engine = engines.create(args.engine.type)
       // todo: make local caching
       val plan = storage.read(args.plan)
@@ -108,14 +112,12 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
     log.debug("Executing aggregation with args: {}", args)
     val tmpDir = createTmpDir(if (args.taskId.isEmpty()) "aggregate" else "${args.taskId}/aggregate").toPath()
     try {
-      val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
+      val storage = createArtifactStorage(args.storage)
       val engine = engines.create(args.engine.type)
       log.debug("Reading plan from storage: {}", args.plan)
       val plan = storage.read(args.plan)
       log.debug("Reading states from storage: {}", args.agentStates)
-
-      val agentStatePaths = storage.download(args.agentStates, tmpDir)
-
+      val agentStatePaths = args.agentStates.download(storage, tmpDir)
       log.debug("Executing aggregation with {} agent states", agentStatePaths.size)
       val aggrStatePath = tmpDir.resolve("aggr.state")
       engine.aggregate(
@@ -141,7 +143,7 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
   override fun extractAgentPlan(args: AgentPlanArgs): AgentPlanResult = runBlocking(Dispatchers.IO) {
     log.debug("Executing client plan extraction with args: {}", args)
     try {
-      val storage = createArtifactStorage(args.storage, ctx.artifactStorageMirror)
+      val storage = createArtifactStorage(args.storage)
       val engine = engines.create(args.engine.type)
       log.debug("Reading server plan from storage : {}", args.plan)
       val plan = storage.read(args.plan)

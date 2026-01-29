@@ -14,24 +14,20 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AgentProposal
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.driver.api.http.AssignSeparationPolicy
-import org.jetbrains.ifed.driver.api.http.Computation
 import org.jetbrains.ifed.driver.api.http.ComputationPolicy
-import org.jetbrains.ifed.driver.api.http.FederatedIteration
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
-import org.jetbrains.ifed.driver.api.temporal.Constants
-import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
-import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
+import org.jetbrains.ifed.driver.api.temporal.*
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.executor.api.AggregationArgs
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import org.jetbrains.ifed.population.Population
-import org.jetbrains.ifed.population.Version
 import org.jetbrains.ifed.population.VersionRange
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.RegisterExtension
+import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.ExecutionException
 
@@ -152,7 +148,7 @@ class FederatedIterationWorkflowTest {
     val resultFuture = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
     testEnv.sleep(Duration.ofSeconds(1))
     val agentTask = workflow.agentTask()
-    assertEquals("work/agent.state", agentTask.sourceState.path)
+    assertEquals("work/agent.state", agentTask.state.path)
     assertEquals("work/agent_plan.pb", agentTask.plan.path)
     assertEquals(ExecutionEngineType.TFF, agentTask.engine.type)
     assertThrows<ExecutionException> { resultFuture.get() }
@@ -166,21 +162,25 @@ class FederatedIterationWorkflowTest {
     taskId: String = "",
     workDir: String = "",
     population: String = ""
-  ) = FederatedIteration(
+  ) = WorkflowIteration(
     taskId = taskId,
     iterationNumber = iterationNumber,
     population = Population(
       name = population, cardinality = cardinality, version = VersionRange.of("0.0.0")
     ),
-    storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of("")),
-    computation = Computation(
+    storage = WorkflowStorage(
+      ArtifactStorageSpec.Fs(rootDir = Path.of("")),
+      ArtifactStorageSpec.Fs(rootDir = Path.of(""))
+    ),
+    computation = WorkflowComputation(
       engine = ComputationEngine(type = ExecutionEngineType.TFF),
       workDir = workDir,
       serverPlan = ArtifactReference(serverPlan, ""),
       agentPlan = ArtifactReference("", ""),
       sourceState = ArtifactReference("", ""),
-      targetState = targetState,
       policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0)),
-    )
+    ),
+    targetState = targetState,
+    accessTtl = Duration.ofMinutes(10),
   )
 }
