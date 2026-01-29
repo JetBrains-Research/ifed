@@ -2,6 +2,7 @@ package buildsrc.convention
 
 import org.gradle.api.tasks.testing.logging.TestLogEvent
 import org.gradle.jvm.tasks.Jar
+import org.gradle.api.artifacts.ProjectDependency
 
 plugins {
   kotlin("jvm")
@@ -10,7 +11,7 @@ plugins {
 }
 
 group = "org.jetbrains.ifed"
-version = "1.0.0"
+version = "0.0.9"
 
 kotlin {
   jvmToolchain(17)
@@ -63,21 +64,33 @@ tasks.withType<Test>().configureEach {
 
 
 // Only publish agent:core and its dependencies
-val publishModules = setOf(
-  ":agent:core",
-  ":assigner:api:http",
-  ":assigner:client",
-  ":artifactStorage:api",
-  ":artifactStorage:factory",
-  ":artifactStorage:gcp:client",
-  ":common:serialize",
-  ":common:std",
-  ":dataset:api",
-  ":driver:api:http",
-  ":engine:api",
-  ":engine:kotlin",
-  ":population"
-)
+val publishRootModule = ":agent:core"
+
+// Compute transitive dependencies dynamically
+fun computePublishModules(): Set<String> {
+  val modules = mutableSetOf<String>()
+
+  fun collectDependencies(projectPath: String) {
+    if (projectPath in modules) return
+    modules.add(projectPath)
+
+    val targetProject = rootProject.findProject(projectPath) ?: return
+
+    // Collect from both implementation and api configurations
+    listOf("implementation", "api").forEach { configName ->
+      targetProject.configurations.findByName(configName)?.allDependencies?.forEach { dep ->
+        if (dep is ProjectDependency) {
+          collectDependencies(dep.path)
+        }
+      }
+    }
+  }
+
+  collectDependencies(publishRootModule)
+  return modules
+}
+
+val publishModules by lazy { computePublishModules() }
 
 if (path in publishModules) {
   publishing {

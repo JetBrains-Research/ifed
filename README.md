@@ -344,21 +344,6 @@ The deployment uses git SHA (8 characters) as the version identifier, ensuring e
 
 The IFED agent SDK and its dependencies can be published to a Maven repository for consumption by external projects.
 
-**Published Modules:**
-- `:agent:core` - Agent runtime core
-- `:assigner:api:http` - Assigner HTTP API client
-- `:assigner:client` - Assigner client implementation
-- `:artifactStorage:api` - Artifact storage API
-- `:artifactStorage:factory` - Artifact storage factory
-- `:artifactStorage:gcp:client` - GCP storage client
-- `:common:serialize` - Common serialization utilities
-- `:common:std` - Common standard library
-- `:dataset:api` - Dataset API
-- `:driver:api:http` - Driver HTTP API client
-- `:engine:api` - Engine API
-- `:engine:kotlin` - Kotlin DSL engine
-- `:population` - Population management
-
 **Configuration:**
 
 Maven publishing is configured in `buildSrc/src/main/kotlin/kotlin-jvm.gradle.kts` to publish to JetBrains Space. The configuration requires credentials via environment variables or Gradle properties:
@@ -380,16 +365,7 @@ In order to publish to the IntelliJ repository, the credentials provided must be
 ```bash
 # Publish all agent modules
 ./gradlew publish
-
-# Publish a specific module
-./gradlew :agent:core:publish
 ```
-
-Published artifacts follow the pattern:
-- **Group ID**: `org.jetbrains.ifed.{module.path}`
-- **Artifact ID**: `{module-path-with-dashes}`
-- **Version**: `1.0.0`
-- **Repository**: `https://packages.jetbrains.team/maven/p/ij/intellij-dependencies`
 
 ### Conventions
 
