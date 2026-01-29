@@ -34,17 +34,15 @@ dependencies {
 /// Workaround for old-known Gradle bug with cyclic dependencies with the same-named modules:
 // @see https://github.com/gradle/gradle/issues/847#issuecomment-1159365667
 val subGroup = path.substring(1).replace(":", ".")
-if (subGroup.isNotEmpty()) {
-  group = "${rootProject.group}.${subGroup}"
-}
+group = if (subGroup.isNotEmpty()) "org.jetbrains.ifed.$subGroup" else "org.jetbrains.ifed"
+val uniqueName = path.substring(1).replace(":", "-")
 
 // Ensure unique artifact (JAR) names across all subprojects to avoid collisions in distributions
 // like Application's lib/ where all runtime JARs are flattened. We derive the archive base name
 // from the Gradle path (":" -> "-") so that, e.g., ":driver:server" becomes "driver-server".
 // This resolves duplicate filenames such as "server-1.0.0.jar" that previously collided.
 tasks.withType<Jar>().configureEach {
-  val subPath = path.substring(1).replace(":", "-")
-  archiveBaseName.set(subPath.ifEmpty { rootProject.name })
+  archiveBaseName.set(uniqueName.ifEmpty { rootProject.name })
 }
 
 noArg {
@@ -62,6 +60,7 @@ tasks.withType<Test>().configureEach {
     )
   }
 }
+
 
 // Only publish agent:core and its dependencies
 val publishModules = setOf(
@@ -83,15 +82,16 @@ val publishModules = setOf(
 if (path in publishModules) {
   publishing {
     publications {
-      create<MavenPublication>("maven") {
+      create<MavenPublication>("ifed") {
         from(components["java"])
+        artifactId = uniqueName.ifEmpty { rootProject.name }
       }
     }
 
     repositories {
       maven {
-        name = "JetBrainsSpace"
-        url = uri("https://packages.jetbrains.team/maven/p/fed/ifed")
+        name = "space-intellij-dependencies"
+        url = uri("https://packages.jetbrains.team/maven/p/ij/intellij-dependencies")
         credentials {
           username = System.getenv("SPACE_MAVEN_USERNAME") ?: project.findProperty("space.maven.username") as String? ?: ""
           password = System.getenv("SPACE_MAVEN_PASSWORD") ?: project.findProperty("space.maven.password") as String? ?: ""
