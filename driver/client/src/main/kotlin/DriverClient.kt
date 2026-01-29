@@ -50,13 +50,24 @@ class DriverClient(private val endpoint: String) : DriverApi {
   private suspend inline fun <reified T> HttpResponse.bodyOrThrow(): T {
     if (!status.isSuccess()) {
       val errorBody = bodyAsText()
-      throw DriverClientException(status, errorBody)
+      throw DriverClientException(request.url.toString(), request.method, status, errorBody)
     }
     return body()
   }
 }
 
 class DriverClientException(
+  val url: String,
+  val method: HttpMethod,
   val status: HttpStatusCode,
   val errorBody: String
-) : Exception("Driver request failed with status $status: $errorBody")
+) : Exception(buildErrorMessage(url, method, status, errorBody))
+
+private fun buildErrorMessage(url: String, method: HttpMethod, status: HttpStatusCode, errorBody: String): String {
+  val baseMessage = "Driver request failed: $method $url returned $status"
+  return if (errorBody.isNotBlank()) {
+    "$baseMessage\nResponse body: $errorBody"
+  } else {
+    "$baseMessage\nNo response body provided by server"
+  }
+}

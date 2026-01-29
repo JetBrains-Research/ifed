@@ -161,6 +161,12 @@ output "artifact_storage" {
   }
 }
 
+resource "google_service_account_iam_member" "driver_token_creator" {
+  service_account_id = module.service_identity["driver"].service_account_name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = "serviceAccount:${module.service_identity["driver"].service_account_email}"
+}
+
 module "load_balancer" {
   source      = "./modules/load-balancer"
   project     = local.project

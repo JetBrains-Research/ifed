@@ -61,19 +61,24 @@ class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
     storage = options.build().service
   }
 
-  override suspend fun read(ref: ArtifactReference) = try {
-    val blobName = "${spec.prefix}/${ref.path}"
+  override suspend fun read(ref: ArtifactReference): ByteString {
+    val blobName = resolveAbsolute(ref.path)
     val blobId = BlobId.of(spec.bucketName, blobName)
-    val blob = storage.get(blobId)
-      ?: throw NoSuchElementException("Artifact '$blobName' not found in bucket '${spec.bucketName}'")
-
-    ByteString(blob.getContent())
-  } catch (e: Exception) {
-    throw RuntimeException("Failed to read artifact from GCS ($spec): ${ref.path}", e)
+    try {
+      val blob = storage.get(blobId)
+        ?: throw NoSuchElementException("Artifact not found: gs://${spec.bucketName}/$blobName")
+      return ByteString(blob.getContent())
+    } catch (e: StorageException) {
+      throw RuntimeException("GCS error (code=${e.code}, reason=${e.reason}): gs://${spec.bucketName}/$blobName", e)
+    } catch (e: NoSuchElementException) {
+      throw e
+    } catch (e: Exception) {
+      throw RuntimeException("Failed to read from GCS: gs://${spec.bucketName}/$blobName", e)
+    }
   }
 
   override suspend fun write(path: String, content: ByteString) = try {
-    val blobName = "${spec.prefix}/${path}"
+    val blobName = resolveAbsolute(path)
     val blobId = BlobId.of(spec.bucketName, blobName)
     val blobInfo = BlobInfo.newBuilder(blobId).build()
     storage.create(blobInfo, content.toByteArray())
