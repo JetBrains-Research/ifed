@@ -5,6 +5,7 @@ import io.temporal.client.WorkflowStub
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
+import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
@@ -29,6 +30,11 @@ class AssignerCore(
   }
 
   private val search = IterationSearch(client)
+
+  init {
+    GcsStorageProvider.register()
+  }
+
   override suspend fun assign(request: AgentTaskRequest): AgentAssignment {
     val populations = IterationSearch.expandPopulation(request.population)
     val query = IterationSearch.makeQuery(populations)
