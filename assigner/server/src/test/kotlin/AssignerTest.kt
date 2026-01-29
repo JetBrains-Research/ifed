@@ -23,6 +23,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.gcp.server.StorageEmulator
+import org.jetbrains.ifed.common.worker.TlsContext
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.assigner.core.AssignerCoreContext
 import org.jetbrains.ifed.assigner.service.AssignerContext
@@ -88,6 +89,7 @@ class AssignerTest {
     storage = gcs.storage()
     val ctx = AssignerContext(
       temporalEndpoint = temporal.endpoint,
+      tls = TlsContext.DISABLED,
       coreContext = AssignerCoreContext(Duration.ofSeconds(1), 100, Duration.ofMinutes(15)),
     )
     server = AssignerService(ctx)

@@ -18,6 +18,7 @@ import org.jetbrains.ifed.assigner.core.AssignerCoreContext
 import org.jetbrains.ifed.assigner.service.AssignerContext
 import org.jetbrains.ifed.assigner.service.AssignerService
 import org.jetbrains.ifed.common.serialize.durationModule
+import org.jetbrains.ifed.common.worker.TlsContext
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.isFinished
 import org.jetbrains.ifed.driver.client.DriverClient
@@ -78,6 +79,7 @@ class End2EndTest {
     driver = DriverService(
       DriverContext(
         temporalEndpoint = temporal.endpoint,
+        tls = TlsContext.DISABLED,
         storage = ArtifactStorageSpec.Gcs(
           bucketName = "test-bucket",
           projectId = "test-project",
@@ -90,17 +92,13 @@ class End2EndTest {
       ExecutorContext(
         temporalEndpoint = temporal.endpoint,
         engine = ServerEngineContext(tempDir),
-        tlsCertPath = null,
-        tlsKeyPath = null,
-        tlsCaPath = null
+        tls = TlsContext.DISABLED
       )
     ).also { it.start() }
     assigner = AssignerService(
       AssignerContext(
         temporalEndpoint = temporal.endpoint,
-        tlsCertPath = null,
-        tlsKeyPath = null,
-        tlsCaPath = null,
+        tls = TlsContext.DISABLED,
         coreContext = AssignerCoreContext(
           agentPollInterval = Duration.ofSeconds(1),
           contributionSizeLimitMb = 1,

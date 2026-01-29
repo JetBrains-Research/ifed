@@ -1,8 +1,11 @@
 package org.jetbrains.ifed.artifactStorage.api
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.common.std.NoArg
@@ -31,18 +34,19 @@ data class ArtifactGroupReference(
   }
 
   suspend fun download(storage: ArtifactStorage, targetDir: Path): List<Path> {
-    val paths = mutableListOf<Path>()
     withContext(Dispatchers.IO) {
       targetDir.toFile().mkdirs()
     }
 
-    for ((index, ref) in ungroup().withIndex()) {
-      val targetPath = targetDir.resolve("agent_state_$index.bin")
-      storage.download(ref, targetPath)
-      paths.add(targetPath)
+    return coroutineScope {
+      ungroup().mapIndexed { index, ref ->
+        async(Dispatchers.IO) {
+          val targetPath = targetDir.resolve("agent_state_$index.bin")
+          storage.download(ref, targetPath)
+          targetPath
+        }
+      }.awaitAll()
     }
-
-    return paths
   }
 
   fun ungroup() = this.refs.map {

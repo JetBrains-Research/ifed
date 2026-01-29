@@ -4,6 +4,7 @@ import org.jetbrains.ifed.artifactStorage.factory.parseStorageFromEnv
 import org.jetbrains.ifed.common.std.awaitTermSignal
 import org.jetbrains.ifed.common.std.durationEnv
 import org.jetbrains.ifed.common.std.requireEnv
+import org.jetbrains.ifed.common.worker.TlsContext
 import java.time.temporal.ChronoUnit
 
 fun main() {
@@ -11,9 +12,7 @@ fun main() {
   val ctx = DriverContext(
     temporalEndpoint = requireEnv("TEMPORAL_ENDPOINT"),
     port = requireEnv("PORT").toInt(),
-    tlsCertPath = System.getenv("TEMPORAL_TLS_CERT"),
-    tlsKeyPath = System.getenv("TEMPORAL_TLS_KEY"),
-    tlsCaPath = System.getenv("TEMPORAL_TLS_CA"),
+    tls = TlsContext.fromEnv(),
     temporalUiUrl = System.getenv("TEMPORAL_UI_URL"),
     storage = parseStorageFromEnv() ?: throw IllegalArgumentException("Storage configuration is required"),
     accessTtl = durationEnv("ACCESS_REF_TTL_MINUTES", 15, ChronoUnit.MINUTES)

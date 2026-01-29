@@ -12,9 +12,7 @@ class ExecutorService(private val ctx: ExecutorContext) : WorkerService(
   port = ctx.port,
   temporalEndpoint = ctx.temporalEndpoint,
   taskQueue = Constants.EXECUTION_TASK_QUEUE,
-  tlsCertPath = ctx.tlsCertPath,
-  tlsKeyPath = ctx.tlsKeyPath,
-  tlsCaPath = ctx.tlsCaPath,
+  tls = ctx.tls,
   log = LoggerFactory.getLogger(ExecutorService::class.java)
 ) {
   override fun Application.httpRoutes() {}

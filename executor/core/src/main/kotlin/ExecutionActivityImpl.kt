@@ -104,7 +104,7 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
         )
       }
     } catch (e: Exception) {
-      log.error("Prepare failed", e)
+      log.error("Finalize failed", e)
       throw nonRetryable(e)
     } finally {
       tmpDir.toFile().deleteRecursively()
