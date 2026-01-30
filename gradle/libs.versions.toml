@@ -27,6 +27,7 @@ apacheCompress = "1.28.0"
 nettyTcnative = "2.0.68.Final"
 chronicleQueue = "5.27ea11" # "5.25ea13"
 apacheCommons = "1.15.0"
+oshi = "6.6.5"
 
 [libraries]
 apacheCommonsText = { module = "org.apache.commons:commons-text", version.ref = "apacheCommons" }
@@ -76,6 +77,7 @@ jacksonYaml = { module = "com.fasterxml.jackson.dataformat:jackson-dataformat-ya
 apacheCompress = { module = "org.apache.commons:commons-compress", version.ref = "apacheCompress" }
 chronicleQueue = { module = "net.openhft:chronicle-queue", version.ref = "chronicleQueue" }
 nettyTcnative = { module = "io.netty:netty-tcnative-boringssl-static", version.ref = "nettyTcnative" }
+oshi = { module = "com.github.oshi:oshi-core", version.ref = "oshi" }
 
 # Platform-specific dependencies - selected dynamically via PlatformDependencies.kt
 #noinspection UnusedVersionCatalogEntry
