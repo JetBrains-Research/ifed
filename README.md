@@ -431,7 +431,7 @@ In order to publish to the IntelliJ repository, the credentials provided must be
 ### TLS/SSL Configuration
 
 All services communicate with Temporal using TLS for security. The architecture uses:
-- **nginx reverse proxy** for TLS termination
+- **Direct TLS on temporal-server** - TLS configured via config template
 - **Self-signed certificates** for development
 - **TLS for all external connections**: Workers → Temporal, UI access, API access
 
@@ -441,12 +441,12 @@ All services communicate with Temporal using TLS for security. The architecture 
 - `temporal/certs/client.pem` / `client.key` - Client certificate/key
 
 **Production Setup:**
-Replace self-signed certificates in `temporal/certs/` with certificates from a trusted CA. The nginx proxy configuration in `temporal/nginx/nginx.conf` references these certificate paths.
+Replace self-signed certificates in `temporal/certs/` with certificates from a trusted CA.
 
 **Ports:**
 - `50000` - Temporal gRPC (TLS)
-- `50001` - Temporal HTTP API (TLS)
-- `50007` - Temporal UI (HTTPS)
+- `50001` - Temporal HTTP API
+- `50080` - API Gateway (Traefik) - HTTP access to /temporal/, /driver/, /assigner/
 
 ### Testing
 

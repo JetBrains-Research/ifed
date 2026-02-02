@@ -11,7 +11,7 @@ services:
     env_file:
       - api-gate/config.docker.env
     ports:
-      - "50080:80"
+      - "50080:8000"
     depends_on:
       driver:
         condition: service_healthy
@@ -19,6 +19,19 @@ services:
         condition: service_healthy
       executor:
         condition: service_healthy
+      temporal-ui:
+        condition: service_started
+  oauth2-proxy:
+    networks:
+      - local
+    build:
+      context: auth
+      dockerfile: Dockerfile
+    env_file:
+      - auth/config.docker.env
+    environment:
+      - OAUTH2_PROXY_CLIENT_ID=${OAUTH2_PROXY_CLIENT_ID}
+      - OAUTH2_PROXY_CLIENT_SECRET=${OAUTH2_PROXY_CLIENT_SECRET}
   executor:
     networks:
       - local
@@ -34,7 +47,7 @@ services:
       start_period: 5s
       start_interval: 1s
     depends_on:
-      temporal-proxy:
+      temporal-server:
         condition: service_healthy
     ports:
       - "50006:8000"
@@ -53,7 +66,7 @@ services:
       start_period: 5s
       start_interval: 1s
     depends_on:
-      temporal-proxy:
+      temporal-server:
         condition: service_healthy
     ports:
       - "50005:8000"
@@ -72,7 +85,7 @@ services:
       start_period: 5s
       start_interval: 1s
     depends_on:
-      temporal-proxy:
+      temporal-server:
         condition: service_healthy
     ports:
       - "50004:8000"
@@ -132,48 +145,33 @@ services:
     env_file:
       - temporal/server/config.docker.env
     volumes:
-      - ./temporal/certs:/etc/temporal/certs
+      - ./temporal/certs:/etc/temporal/certs:ro
     healthcheck:
       test: [ "CMD-SHELL", "test -f /tmp/temporal-ready || exit 1" ]
       start_period: 5s
       start_interval: 1s
-    # Internal ports only - not exposed externally, access via temporal-proxy
+    ports:
+      - "50000:8000"  # gRPC with TLS
+      - "50001:8001"  # HTTP API
     depends_on:
       temporal-database:
         condition: service_healthy
-  temporal-proxy:
-    networks:
-      - local
-    build:
-      context: temporal/nginx
-      dockerfile: Dockerfile
-    volumes:
-      - ./temporal/certs:/etc/nginx/certs:ro
-    ports:
-      - "50000:8000"  # gRPC with TLS
-      - "50001:8001"  # HTTP API with TLS
-      - "50007:8080"  # Temporal UI with TLS
-    depends_on:
-      temporal-server:
-        condition: service_healthy
-      temporal-ui:
-        condition: service_started
-    healthcheck:
-      test: [ "CMD-SHELL", "ps aux | grep nginx | grep -v grep || exit 1" ]
-      start_period: 5s
-      start_interval: 1s
   temporal-ui:
     networks:
       - local
     image: temporalio/ui:2.43.2
     container_name: temporal-ui
     volumes:
-      - ./temporal/certs:/etc/temporal/certs
+      - ./temporal/certs:/etc/temporal/certs:ro
     depends_on:
       temporal-server:
         condition: service_healthy
     environment:
       - TEMPORAL_ADDRESS=temporal-server:8000
       - TEMPORAL_GRPC_ENDPOINT=temporal-server:8000
-    # UI backend connects directly to temporal-server gRPC (no TLS, internal)
-    # UI frontend accessed through temporal-proxy on port 50007 (HTTPS)
+      - TEMPORAL_UI_PUBLIC_PATH=/temporal
+      - TEMPORAL_TLS_CA=/etc/temporal/certs/ca.cert
+      - TEMPORAL_TLS_CERT=/etc/temporal/certs/client.pem
+      - TEMPORAL_TLS_KEY=/etc/temporal/certs/client.key
+      - TEMPORAL_TLS_ENABLE_HOST_VERIFICATION=false
+      - TEMPORAL_TLS_SERVER_NAME=temporal-server

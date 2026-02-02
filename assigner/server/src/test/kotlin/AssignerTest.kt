@@ -85,12 +85,21 @@ class AssignerTest {
   lateinit var workers: WorkerFactory
   lateinit var storage: ArtifactStorage
 
+  val tlsContext by lazy {
+    TlsContext(
+      certPath = rootDir.resolve("temporal/certs/client.pem").toString(),
+      keyPath = rootDir.resolve("temporal/certs/client.key").toString(),
+      caPath = rootDir.resolve("temporal/certs/ca.cert").toString(),
+      required = true
+    )
+  }
+
   @BeforeEach
   fun setUp() {
     storage = gcs.storage()
     val ctx = AssignerContext(
       temporalEndpoint = temporal.endpoint,
-      tls = TlsContext.DISABLED,
+      tls = tlsContext,
       coreContext = AssignerCoreContext(Duration.ofSeconds(1), 100, Duration.ofMinutes(15)),
     )
     server = AssignerService(ctx)

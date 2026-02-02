@@ -15,14 +15,6 @@ http:
       rule: "PathPrefix(`/temporal/`)"
       service: temporal
       entryPoints: [ web ]
-      middlewares:
-        - temporal-strip
-
-  middlewares:
-    temporal-strip:
-      stripPrefix:
-        prefixes:
-          - "/temporal"
 
   services:
     assigner:

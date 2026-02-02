@@ -2,8 +2,10 @@
 
 /etc/temporal/entrypoint.sh autosetup 2>&1 | grep -v "INFO" | grep -v "DEBUG" &
 
+TLS_OPTS="--tls --tls-cert-path /etc/temporal/certs/client.pem --tls-key-path /etc/temporal/certs/client.key --tls-ca-path /etc/temporal/certs/ca.cert --tls-disable-host-verification"
+
 echo "Waiting for Temporal to be ready..."
-until wget -q --spider "http://localhost:$FRONTEND_HTTP_PORT/api/v1/namespaces/default" 2>/dev/null; do
+until temporal operator cluster describe --address localhost:8000 $TLS_OPTS 2>/dev/null; do
   echo "Temporal not ready yet, retrying in 1s..."
   sleep 1
 done
@@ -28,12 +30,12 @@ retry() {
   done
 }
 
-# Register search attributes (Temporal server internally uses plaintext, TLS is handled by nginx proxy)
+echo "Creating default namespace..."
+retry temporal operator namespace create --address localhost:8000 $TLS_OPTS default || echo "Namespace may already exist"
+
 echo "Registering search attributes..."
-retry temporal operator search-attribute create --namespace default --name Population --type Keyword \
-  --address localhost:8000
-retry temporal operator search-attribute create --namespace default --name Assignable --type Bool \
-  --address localhost:8000
+retry temporal operator search-attribute create --address localhost:8000 $TLS_OPTS -n default --name Population --type Keyword
+retry temporal operator search-attribute create --address localhost:8000 $TLS_OPTS -n default --name Assignable --type Bool
 
 echo "Search attributes are registered"
 echo "Ready to serve!"
