@@ -76,6 +76,26 @@ fun parseAgents(yamlFile: File): List<AgentConfig> {
 class AgentHiveControl {
   companion object {
     val log: Logger = LoggerFactory.getLogger(AgentHiveControl::class.java)
+
+    /**
+     * Creates the appropriate SystemLoadDetector based on System properties or environment variables.
+     * Returns NoOp detector if no scheduler config is set (default for dev/docker).
+     * Returns CpuAwareSystemLoadDetector if any scheduler config is present.
+     */
+    private fun createSystemLoadDetector(): SystemLoadDetector {
+      val hasSchedulerConfig = System.getProperty("scheduler.idle.cpu.threshold.perc") != null ||
+                                System.getProperty("scheduler.busy.cpu.threshold.perc") != null ||
+                                System.getenv("SCHEDULER_IDLE_CPU_THRESHOLD_PERC") != null ||
+                                System.getenv("SCHEDULER_BUSY_CPU_THRESHOLD_PERC") != null
+
+      return if (hasSchedulerConfig) {
+        log.info("CPU-aware scheduler enabled")
+        CpuAwareSystemLoadDetector()
+      } else {
+        log.info("Using NoOp scheduler (CPU-aware scheduling disabled)")
+        SystemLoadDetectorNoOp()
+      }
+    }
   }
 
   val cancelWait = CompletableDeferred<Unit>()
@@ -166,7 +186,7 @@ class AgentHiveControl {
 
     val executor = TaskExecutor(cacheDir.resolve("executor"), datasets, storageOverride)
     val history = ChronicleQueueTaskHistory(cacheDir.resolve("history"))
-    val supervisor = SystemLoadDetectorNoOp()
+    val supervisor = createSystemLoadDetector()
     val ctx = AgentRuntimeContext(
       population = config.population,
       version = Version.parse(config.version),

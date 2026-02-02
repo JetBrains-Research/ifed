@@ -56,30 +56,50 @@ class CpuLoadStatistics(
 /**
  * CPU-aware system load detector that monitors system load and waits for appropriate conditions.
  *
- * Configuration via environment variables:
- * - SCHEDULER_IDLE_CPU_THRESHOLD_PERC: CPU threshold % for idle state (default: 20)
- * - SCHEDULER_IDLE_CPU_PERIOD_MS: Duration in ms to sustain idle state (default: 5000)
- * - SCHEDULER_IDLE_POLL_INTERVAL_MS: Polling interval in ms for idle detection (default: 1000)
- * - SCHEDULER_BUSY_CPU_THRESHOLD_PERC: CPU threshold % for busy state (default: 80)
- * - SCHEDULER_BUSY_CPU_PERIOD_MS: Duration in ms to sustain busy state (default: 5000)
- * - SCHEDULER_BUSY_POLL_INTERVAL_MS: Polling interval in ms for busy detection (default: 1000)
+ * Configuration via System properties (for IDE/JVM args) or environment variables:
+ * - scheduler.idle.cpu.threshold.perc / SCHEDULER_IDLE_CPU_THRESHOLD_PERC: CPU threshold % for idle state (default: 20)
+ * - scheduler.idle.cpu.period.ms / SCHEDULER_IDLE_CPU_PERIOD_MS: Duration in ms to sustain idle state (default: 5000)
+ * - scheduler.idle.poll.interval.ms / SCHEDULER_IDLE_POLL_INTERVAL_MS: Polling interval in ms for idle detection (default: 1000)
+ * - scheduler.busy.cpu.threshold.perc / SCHEDULER_BUSY_CPU_THRESHOLD_PERC: CPU threshold % for busy state (default: 80)
+ * - scheduler.busy.cpu.period.ms / SCHEDULER_BUSY_CPU_PERIOD_MS: Duration in ms to sustain busy state (default: 5000)
+ * - scheduler.busy.poll.interval.ms / SCHEDULER_BUSY_POLL_INTERVAL_MS: Polling interval in ms for busy detection (default: 1000)
+ *
+ * System properties take precedence over environment variables.
  */
 class CpuAwareSystemLoadDetector(
   private val idleProfile: LoadProfile = LoadProfile(
-    loadThresholdPerc = System.getenv("SCHEDULER_IDLE_CPU_THRESHOLD_PERC")?.toFloatOrNull() ?: 20f,
-    loadPeriod = (System.getenv("SCHEDULER_IDLE_CPU_PERIOD_MS")?.toLongOrNull() ?: 5000).milliseconds,
-    pollInterval = (System.getenv("SCHEDULER_IDLE_POLL_INTERVAL_MS")?.toLongOrNull() ?: 1000).milliseconds
+    loadThresholdPerc = getConfigFloat("scheduler.idle.cpu.threshold.perc", "SCHEDULER_IDLE_CPU_THRESHOLD_PERC", 20f),
+    loadPeriod = getConfigLong("scheduler.idle.cpu.period.ms", "SCHEDULER_IDLE_CPU_PERIOD_MS", 5000).milliseconds,
+    pollInterval = getConfigLong("scheduler.idle.poll.interval.ms", "SCHEDULER_IDLE_POLL_INTERVAL_MS", 1000).milliseconds
   ),
   private val busyProfile: LoadProfile = LoadProfile(
-    loadThresholdPerc = System.getenv("SCHEDULER_BUSY_CPU_THRESHOLD_PERC")?.toFloatOrNull() ?: 80f,
-    loadPeriod = (System.getenv("SCHEDULER_BUSY_CPU_PERIOD_MS")?.toLongOrNull() ?: 5000).milliseconds,
-    pollInterval = (System.getenv("SCHEDULER_BUSY_POLL_INTERVAL_MS")?.toLongOrNull() ?: 1000).milliseconds
+    loadThresholdPerc = getConfigFloat("scheduler.busy.cpu.threshold.perc", "SCHEDULER_BUSY_CPU_THRESHOLD_PERC", 80f),
+    loadPeriod = getConfigLong("scheduler.busy.cpu.period.ms", "SCHEDULER_BUSY_CPU_PERIOD_MS", 5000).milliseconds,
+    pollInterval = getConfigLong("scheduler.busy.poll.interval.ms", "SCHEDULER_BUSY_POLL_INTERVAL_MS", 1000).milliseconds
   ),
   private val excludePid: Long? = null
 ) : SystemLoadDetector {
 
   companion object {
     private val log = LoggerFactory.getLogger(CpuAwareSystemLoadDetector::class.java)
+
+    /**
+     * Get configuration value from System property (priority) or environment variable (fallback).
+     */
+    private fun getConfigFloat(sysProp: String, envVar: String, default: Float): Float {
+      return System.getProperty(sysProp)?.toFloatOrNull()
+        ?: System.getenv(envVar)?.toFloatOrNull()
+        ?: default
+    }
+
+    /**
+     * Get configuration value from System property (priority) or environment variable (fallback).
+     */
+    private fun getConfigLong(sysProp: String, envVar: String, default: Long): Long {
+      return System.getProperty(sysProp)?.toLongOrNull()
+        ?: System.getenv(envVar)?.toLongOrNull()
+        ?: default
+    }
   }
 
   private val cpuLoadStatistics = CpuLoadStatistics()
