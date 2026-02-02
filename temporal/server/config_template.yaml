@@ -48,6 +48,7 @@ global:
           - {{ default .Env.TEMPORAL_TLS_INTERNODE_CA "" }}
         certFile: {{ default .Env.TEMPORAL_TLS_INTERNODE_CERT "" }}
         keyFile: {{ default .Env.TEMPORAL_TLS_INTERNODE_KEY "" }}
+        disableHostVerification: true
     frontend:
       server:
         certFile: {{ default .Env.TEMPORAL_TLS_FRONTEND_CERT "" }}
