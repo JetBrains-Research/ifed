@@ -60,6 +60,7 @@ dependencies {
   implementation(libs.bundles.ktorClient)
   implementation(libs.apacheCompress)
   implementation(libs.chronicleQueue)
+  implementation(libs.oshi)
   implementation(project(":assigner:client"))
   implementation(project(":engine:kotlin"))
   implementation(project(":artifactStorage:factory"))
