@@ -1,5 +1,13 @@
 # @formatter:off
 http:
+  middlewares:
+    forward-auth:
+      forwardAuth:
+        address: "http://forward-auth:4181"
+        trustForwardHeader: true
+        authResponseHeaders:
+          - X-Forwarded-User
+
   routers:
     assigner-route:
       rule: "PathPrefix(`/assigner/`)"
@@ -10,11 +18,23 @@ http:
       rule: "PathPrefix(`/driver/`)"
       service: driver
       entryPoints: [ web ]
+      middlewares:
+        - forward-auth
 
     temporal-route:
       rule: "PathPrefix(`/temporal/`)"
       service: temporal
       entryPoints: [ web ]
+      middlewares:
+        - forward-auth
+
+    oauth-callback:
+      rule: "PathPrefix(`/_oauth`)"
+      service: forward-auth
+      entryPoints: [ web ]
+      priority: 1000
+      middlewares:
+        - forward-auth
 
   services:
     assigner:
@@ -29,3 +49,7 @@ http:
       loadBalancer:
         servers:
           - url: {{env "TEMPORAL_UI_URL"}}
+    forward-auth:
+      loadBalancer:
+        servers:
+          - url: "http://forward-auth:4181"

@@ -41,3 +41,7 @@ override.tf
 override.tf.json
 *_override.tf
 *_override.tf.json
+
+# Secrets
+auth/.private/*
+!auth/.private/.gitkeep
