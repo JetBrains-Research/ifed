@@ -1,6 +1,4 @@
 import kotlinx.coroutines.test.runTest
-import kotlinx.io.bytestring.decodeToString
-import kotlinx.io.bytestring.encodeToByteString
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
@@ -21,8 +19,8 @@ class FileStorageTest {
       Files.createDirectories(rootDir.resolve("some-path"))
       val tmpFile = tmpDir.resolve("some-path/test.txt")
       tmpFile.writeText("file content")
-      val content = store.read(ArtifactReference("some-path/test.txt", ""))
-      assertEquals("file content", content.decodeToString())
+      val content = store.read(ArtifactReference("some-path/test.txt", "")).use { it.readBytes().decodeToString() }
+      assertEquals("file content", content)
     } finally {
       tmpDir.toFile().deleteRecursively()
     }
@@ -43,8 +41,8 @@ class FileStorageTest {
           "some-path/test.txt",
           checksum = "e0ac3601005dfa1864f5392aabaf7d898b1b5bab854f1acb4491bcd806b76b0c"
         )
-      )
-      assertEquals("file content", content.decodeToString())
+      ).use { it.readBytes().decodeToString() }
+      assertEquals("file content", content)
     } finally {
       tmpDir.toFile().deleteRecursively()
     }
@@ -66,7 +64,7 @@ class FileStorageTest {
             "some-path/test.txt",
             checksum = "wrong-checksum"
           )
-        )
+        ).use { it.readBytes() }
       }
     } finally {
       tmpDir.toFile().deleteRecursively()
@@ -80,7 +78,7 @@ class FileStorageTest {
     val spec = ArtifactStorageSpec.Fs(rootDir = rootDir)
     val store = createArtifactStorage(spec)
     Files.createDirectories(rootDir.resolve("some-path"))
-    val ref = store.write("some-path/test.txt", "file content".encodeToByteString())
+    val ref = store.write("some-path/test.txt", "file content".toByteArray().inputStream())
     val tmpFile = tmpDir.resolve("some-path/test.txt")
     assertEquals("file content", tmpFile.toFile().readText())
     assertEquals(ref.path, "some-path/test.txt")
@@ -110,7 +108,7 @@ class FileStorageTest {
       val spec = ArtifactStorageSpec.Fs(rootDir = rootDir)
       val store = createArtifactStorage(spec)
       assertThrows<RuntimeException> {
-        store.write("../../../tmp/malicious.txt", "malicious content".encodeToByteString())
+        store.write("../../../tmp/malicious.txt", "malicious content".toByteArray().inputStream())
       }
     } finally {
       tmpDir.toFile().deleteRecursively()

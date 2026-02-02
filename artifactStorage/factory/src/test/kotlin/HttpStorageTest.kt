@@ -1,7 +1,5 @@
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.test.runTest
-import kotlinx.io.bytestring.decodeToString
-import kotlinx.io.bytestring.encodeToByteString
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.HttpStorage
@@ -63,14 +61,14 @@ class HttpStorageTest {
     val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
     storedContent["/test.txt"] = "file content".toByteArray()
 
-    val content = storage.read(ArtifactReference("/test.txt", ""))
-    assertEquals("file content", content.decodeToString())
+    val content = storage.read(ArtifactReference("/test.txt", "")).use { it.readBytes().decodeToString() }
+    assertEquals("file content", content)
   }
 
   @Test
   fun testWrite() = runTest {
     val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
-    val ref = storage.write("/test.txt", "file content".encodeToByteString())
+    val ref = storage.write("/test.txt", "file content".toByteArray().inputStream())
 
     assertEquals("/test.txt", ref.path)
     assertEquals("file content", String(storedContent["/test.txt"]!!))
@@ -86,7 +84,7 @@ class HttpStorageTest {
     }
 
     assertThrows<RuntimeException> {
-      storage.write("/error", "content".encodeToByteString())
+      storage.write("/error", "content".toByteArray().inputStream())
     }
   }
 
@@ -107,7 +105,7 @@ class HttpStorageTest {
       storage.read(ArtifactReference("/path/../secret", ""))
     }
     assertThrows<IllegalArgumentException> {
-      storage.write("../etc/passwd", "content".encodeToByteString())
+      storage.write("../etc/passwd", "content".toByteArray().inputStream())
     }
   }
 
@@ -118,7 +116,7 @@ class HttpStorageTest {
       storage.read(ArtifactReference("//evil.com/path", ""))
     }
     assertThrows<IllegalArgumentException> {
-      storage.write("//evil.com/path", "content".encodeToByteString())
+      storage.write("//evil.com/path", "content".toByteArray().inputStream())
     }
   }
 
@@ -129,7 +127,7 @@ class HttpStorageTest {
       storage.read(ArtifactReference("http://evil.com/path", ""))
     }
     assertThrows<IllegalArgumentException> {
-      storage.write("https://evil.com/path", "content".encodeToByteString())
+      storage.write("https://evil.com/path", "content".toByteArray().inputStream())
     }
   }
 
@@ -140,7 +138,7 @@ class HttpStorageTest {
       storage.read(ArtifactReference("user@evil.com/path", ""))
     }
     assertThrows<IllegalArgumentException> {
-      storage.write("@evil.com/path", "content".encodeToByteString())
+      storage.write("@evil.com/path", "content".toByteArray().inputStream())
     }
   }
 
@@ -151,7 +149,7 @@ class HttpStorageTest {
       storage.read(ArtifactReference("/path#fragment", ""))
     }
     assertThrows<IllegalArgumentException> {
-      storage.write("/path#fragment", "content".encodeToByteString())
+      storage.write("/path#fragment", "content".toByteArray().inputStream())
     }
   }
 
@@ -160,10 +158,10 @@ class HttpStorageTest {
     val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
     storedContent["/artifacts/task-123/state.bin"] = "data".toByteArray()
 
-    val content = storage.read(ArtifactReference("/artifacts/task-123/state.bin", ""))
-    assertEquals("data", content.decodeToString())
+    val content = storage.read(ArtifactReference("/artifacts/task-123/state.bin", "")).use { it.readBytes().decodeToString() }
+    assertEquals("data", content)
 
-    storage.write("/artifacts/task-456/output.bin", "output".encodeToByteString())
+    storage.write("/artifacts/task-456/output.bin", "output".toByteArray().inputStream())
     assertEquals("output", String(storedContent["/artifacts/task-456/output.bin"]!!))
   }
 }

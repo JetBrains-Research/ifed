@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.tool
 
-import kotlinx.io.bytestring.ByteString
 import org.jetbrains.kotlin.cli.common.ExitCode
 import org.jetbrains.kotlin.cli.common.arguments.K2JVMCompilerArguments
 import org.jetbrains.kotlin.cli.common.messages.MessageRenderer
@@ -8,8 +7,9 @@ import org.jetbrains.kotlin.cli.common.messages.PrintingMessageCollector
 import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler
 import org.jetbrains.kotlin.config.Services
 import java.io.File
+import java.io.InputStream
 
-fun compile(source: String, tempDir: File, sourceFileName: String = "Plan-${System.nanoTime()}.kt"): ByteString {
+fun compile(source: String, tempDir: File, sourceFileName: String = "Plan-${System.nanoTime()}.kt"): InputStream {
   val sourceFile = tempDir.resolve(sourceFileName)
   sourceFile.writeText(source)
   val outputJar = tempDir.resolve("${sourceFileName.removeSuffix(".kt")}-${System.nanoTime()}.jar")
@@ -39,5 +39,5 @@ fun compile(source: String, tempDir: File, sourceFileName: String = "Plan-${Syst
     throw IllegalStateException("JAR file was not created")
   }
 
-  return ByteString(outputJar.readBytes())
+  return outputJar.inputStream()
 }

@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.engine.kotlin
 
-import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.engine.api.AggregateEngineContext
@@ -9,6 +8,7 @@ import org.jetbrains.ifed.engine.api.InitEngineContext
 import org.jetbrains.ifed.engine.api.PrepareEngineContext
 import org.jetbrains.ifed.engine.api.ServerEngine
 import org.slf4j.LoggerFactory
+import java.io.InputStream
 import kotlin.reflect.KType
 
 class KotlinServerEngine : ServerEngine {
@@ -73,9 +73,9 @@ class KotlinServerEngine : ServerEngine {
     ctx.serverStatePath.toFile().writeBytes(serverStateBytes)
   }
 
-  override suspend fun createAgentPlan(planBytes: ByteString, iterationNumber: Long?): ByteString {
-    // For now, just return the plan as-is
-    return planBytes
+  override suspend fun createAgentPlan(planBytes: InputStream, iterationNumber: Long?): InputStream {
+    // For now, just return the plan as-is (read bytes to allow closing the original stream)
+    return planBytes.readBytes().inputStream()
   }
 
   @OptIn(ExperimentalSerializationApi::class)

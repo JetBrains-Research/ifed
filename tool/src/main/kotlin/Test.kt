@@ -24,8 +24,7 @@ class Test : Subcommand("test", "Compile and run test() function from Kotlin fil
     }
 
     val plan = TaskPlan.create(Paths.get(taskDir), ExecutionEngineType.KOTLIN)
-    val jarBytes = plan.serialize()
-    val parsedPlan = ParsedPlan(jarBytes)
+    val parsedPlan = ParsedPlan(plan.serialize())
 
     try {
       runBlocking {

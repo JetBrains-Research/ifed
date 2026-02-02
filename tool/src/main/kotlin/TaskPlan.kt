@@ -1,7 +1,7 @@
 package org.jetbrains.ifed.tool
 
-import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import java.io.InputStream
 import java.nio.file.Path
 
 interface TaskPlan {
@@ -14,7 +14,7 @@ interface TaskPlan {
     }
   }
 
-  fun serialize(): ByteString
+  fun serialize(): InputStream
   fun template(): Path
   fun view(stateFile: Path): String
 

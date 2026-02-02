@@ -1,38 +1,21 @@
 package org.jetbrains.ifed.artifactStorage.factory
 
 import kotlinx.coroutines.test.runTest
-import kotlinx.io.bytestring.ByteString
-import kotlinx.io.bytestring.decodeToString
-import kotlinx.io.bytestring.encodeToByteString
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import java.io.InputStream
 import java.time.Duration
 
 class ChecksumTest {
   @Test
-  fun testChecksumExtension() {
-    val content = "file content".encodeToByteString()
-    val checksum = content.checksum()
-    assertEquals("e0ac3601005dfa1864f5392aabaf7d898b1b5bab854f1acb4491bcd806b76b0c", checksum)
-  }
-
-  @Test
-  fun testChecksumEmptyContent() {
-    val content = "".encodeToByteString()
-    val checksum = content.checksum()
-    // SHA-256 of empty string
-    assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", checksum)
-  }
-
-  @Test
   fun testChecksumAwareStorageWrite() = runTest {
     val mockStorage = MockStorage()
     val checksumStorage = ChecksumAwareStorage(mockStorage)
-    val ref = checksumStorage.write("test.txt", "file content".encodeToByteString())
+    val ref = checksumStorage.write("test.txt", "file content".toByteArray().inputStream())
     assertEquals("test.txt", ref.path)
     assertEquals("e0ac3601005dfa1864f5392aabaf7d898b1b5bab854f1acb4491bcd806b76b0c", ref.checksum)
   }
@@ -40,34 +23,34 @@ class ChecksumTest {
   @Test
   fun testChecksumAwareStorageReadWithoutChecksum() = runTest {
     val mockStorage = MockStorage()
-    mockStorage.data["test.txt"] = "file content".encodeToByteString()
+    mockStorage.data["test.txt"] = "file content".toByteArray()
     val checksumStorage = ChecksumAwareStorage(mockStorage)
-    val content = checksumStorage.read(ArtifactReference("test.txt", ""))
-    assertEquals("file content", content.decodeToString())
+    val content = checksumStorage.read(ArtifactReference("test.txt", "")).use { it.readBytes().decodeToString() }
+    assertEquals("file content", content)
   }
 
   @Test
   fun testChecksumAwareStorageReadWithValidChecksum() = runTest {
     val mockStorage = MockStorage()
-    mockStorage.data["test.txt"] = "file content".encodeToByteString()
+    mockStorage.data["test.txt"] = "file content".toByteArray()
     val checksumStorage = ChecksumAwareStorage(mockStorage)
     val content = checksumStorage.read(
       ArtifactReference(
         "test.txt",
         "e0ac3601005dfa1864f5392aabaf7d898b1b5bab854f1acb4491bcd806b76b0c"
       )
-    )
+    ).use { it.readBytes().decodeToString() }
 
-    assertEquals("file content", content.decodeToString())
+    assertEquals("file content", content)
   }
 
   @Test
   fun testChecksumAwareStorageReadWithInvalidChecksum() = runTest {
     val mockStorage = MockStorage()
-    mockStorage.data["test.txt"] = "file content".encodeToByteString()
+    mockStorage.data["test.txt"] = "file content".toByteArray()
     val checksumStorage = ChecksumAwareStorage(mockStorage)
     val exception = assertThrows<ChecksumMismatchException> {
-      checksumStorage.read(ArtifactReference("test.txt", "wrong-checksum"))
+      checksumStorage.read(ArtifactReference("test.txt", "wrong-checksum")).use { it.readBytes() }
     }
 
     assertEquals(
@@ -102,15 +85,15 @@ class ChecksumTest {
   }
 
   private class MockStorage : ArtifactStorage {
-    val data = mutableMapOf<String, ByteString>()
+    val data = mutableMapOf<String, ByteArray>()
     override val accessStorage = ArtifactStorageSpec.Http("http://mock")
 
-    override suspend fun read(ref: ArtifactReference): ByteString {
-      return data[ref.path] ?: throw RuntimeException("Not found: ${ref.path}")
+    override suspend fun read(ref: ArtifactReference): InputStream {
+      return (data[ref.path] ?: throw RuntimeException("Not found: ${ref.path}")).inputStream()
     }
 
-    override suspend fun write(path: String, content: ByteString): ArtifactReference {
-      data[path] = content
+    override suspend fun write(path: String, content: InputStream): ArtifactReference {
+      data[path] = content.readBytes()
       return ArtifactReference(path, "")
     }
 

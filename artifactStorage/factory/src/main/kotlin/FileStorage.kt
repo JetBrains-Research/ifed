@@ -2,10 +2,10 @@ package org.jetbrains.ifed.artifactStorage.factory
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import java.io.InputStream
 import java.time.Duration
 import kotlin.io.path.div
 
@@ -21,20 +21,22 @@ class FileStorage(val spec: ArtifactStorageSpec.Fs) : ArtifactStorage {
     return targetFile
   }
 
-  override suspend fun read(ref: ArtifactReference) = try {
+  override suspend fun read(ref: ArtifactReference): InputStream = try {
     withContext(Dispatchers.IO) {
       val targetFile = resolveSecure(ref.path)
-      ByteString(targetFile.readBytes())
+      targetFile.inputStream()
     }
   } catch (e: Exception) {
     throw RuntimeException("Failed to read artifact from FS storage ($spec): ${ref.path}", e)
   }
 
-  override suspend fun write(path: String, content: ByteString) = try {
+  override suspend fun write(path: String, content: InputStream) = try {
     withContext(Dispatchers.IO) {
       val targetFile = resolveSecure(path)
       targetFile.parentFile.mkdirs()
-      targetFile.writeBytes(content.toByteArray())
+      targetFile.outputStream().use { output ->
+        content.copyTo(output)
+      }
       ArtifactReference(path = path, checksum = "")
     }
   } catch (e: Exception) {
