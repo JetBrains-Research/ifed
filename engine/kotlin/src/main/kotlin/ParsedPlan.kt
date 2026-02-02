@@ -1,14 +1,14 @@
 package org.jetbrains.ifed.engine.kotlin
 
-import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
+import java.io.InputStream
 import java.lang.reflect.Modifier
 import kotlin.reflect.KFunction
 import kotlin.reflect.full.callSuspend
 import kotlin.reflect.jvm.kotlinFunction
 
-class ParsedPlan(plan: ByteString) {
+class ParsedPlan(plan: InputStream) {
   companion object {
     private const val PK_BYTE1 = 0x50.toByte()
     private const val PK_BYTE2 = 0x4B.toByte()
@@ -19,7 +19,7 @@ class ParsedPlan(plan: ByteString) {
   private val simulationMode = System.getProperty("SIMULATION_MODE")?.toBoolean() ?: false
 
   init {
-    val bytes = plan.toByteArray()
+    val bytes = plan.readBytes()
     if (bytes.size < 2 || bytes[0] != PK_BYTE1 || bytes[1] != PK_BYTE2) {
       throw IllegalArgumentException("Plan must be a JAR file (detected invalid format)")
     }

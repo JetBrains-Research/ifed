@@ -5,7 +5,6 @@ import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -45,7 +44,7 @@ import java.time.Duration
 data class ServerState(val totalCount: Int) {
   companion object {
     @OptIn(ExperimentalSerializationApi::class)
-    fun load(bytes: ByteString): ServerState = ProtoBuf.decodeFromByteArray(serializer(), bytes.toByteArray())
+    fun load(bytes: ByteArray): ServerState = ProtoBuf.decodeFromByteArray(serializer(), bytes)
   }
 }
 
@@ -163,7 +162,7 @@ class End2EndTest {
     assertNotNull(status.result)
 
     val resultStorage = createArtifactStorage(status.result!!.storage)
-    val actual = ServerState.load(resultStorage.read(status.result!!.targetState))
+    val actual = ServerState.load(resultStorage.read(status.result!!.targetState).readBytes())
     assertEquals(2 * ((5 + 3 + 7) + (9 + 10 + 11)), actual.totalCount)
   }
 

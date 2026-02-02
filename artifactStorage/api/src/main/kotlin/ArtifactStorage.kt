@@ -1,22 +1,21 @@
 package org.jetbrains.ifed.artifactStorage.api
 
-import java.nio.file.Path
-import java.time.Duration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.io.bytestring.ByteString
+import java.io.InputStream
+import java.nio.file.Path
+import java.time.Duration
 
 interface ArtifactStorage : AutoCloseable {
-  // todo: replace ByteString with InputStream/OutputStream
   val accessStorage: ArtifactStorageSpec
-  suspend fun read(ref: ArtifactReference): ByteString
-  suspend fun write(path: String, content: ByteString): ArtifactReference
+  suspend fun read(ref: ArtifactReference): InputStream
+  suspend fun write(path: String, content: InputStream): ArtifactReference
   suspend fun readAccess(ref: ArtifactReference, duration: Duration): ArtifactReference
   suspend fun writeAccess(path: String, duration: Duration): String
+  suspend fun write(storagePath: String, refPath: String, content: InputStream) =
+    write(storagePath, content).copy(path = refPath)
 
-  suspend fun write(storagePath: String, refPath: String, content: ByteString) = write(storagePath, content).copy(path = refPath)
   suspend fun download(source: ArtifactReference, target: Path): Path {
-    val content = read(source)
     val targetFile = target.toFile()
     if (targetFile.exists()) {
       targetFile.delete()
@@ -25,16 +24,25 @@ interface ArtifactStorage : AutoCloseable {
     withContext(Dispatchers.IO) {
       targetFile.parentFile.mkdirs()
       targetFile.createNewFile()
+      read(source).use { input ->
+        targetFile.outputStream().use { output ->
+          input.copyTo(output)
+        }
+      }
     }
 
-    targetFile.writeBytes(content.toByteArray())
     return targetFile.toPath()
   }
 
   suspend fun upload(source: Path, target: String): ArtifactReference {
     val srcFile = source.toFile()
-    val content = if (srcFile.exists()) srcFile.readBytes() else ByteArray(0)
-    return write(target, ByteString(content))
+    return withContext(Dispatchers.IO) {
+      if (srcFile.exists()) {
+        srcFile.inputStream().use { write(target, it) }
+      } else {
+        write(target, ByteArray(0).inputStream())
+      }
+    }
   }
 
   override fun close() {}

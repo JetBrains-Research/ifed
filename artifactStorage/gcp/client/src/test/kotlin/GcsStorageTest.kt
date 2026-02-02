@@ -1,8 +1,6 @@
 package org.jetbrains.ifed.artifactStorage.gcp.client
 
 import kotlinx.coroutines.test.runTest
-import kotlinx.io.bytestring.decodeToString
-import kotlinx.io.bytestring.encodeToByteString
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.gcp.server.StorageEmulator
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -28,10 +26,10 @@ class GcsStorageTest {
     )
 
     val store = GcsBucket(spec)
-    val ref = store.write("some-path/test.txt", "file content".encodeToByteString())
+    val ref = store.write("some-path/test.txt", "file content".byteInputStream())
     assertEquals(ref.path, "some-path/test.txt")
 
     val content = store.read(ref)
-    assertEquals("file content", content.decodeToString())
+    assertEquals("file content", content.bufferedReader().readText())
   }
 }

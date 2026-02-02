@@ -1,15 +1,13 @@
 package org.jetbrains.ifed.artifactStorage.factory
 
-import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.DigestInputStream
+import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.time.Duration
-
-fun ByteString.checksum(): String = MessageDigest.getInstance("SHA-256").let {
-  it.update(this.toByteArray())
-  it.digest().toHexString()
-}
 
 class ChecksumMismatchException(
   path: String,
@@ -19,27 +17,40 @@ class ChecksumMismatchException(
 
 class ChecksumAwareStorage(private val storage: ArtifactStorage) : ArtifactStorage {
   override val accessStorage = storage.accessStorage
-  override suspend fun write(path: String, content: ByteString): ArtifactReference {
-    return storage.write(path, content).copy(
-      checksum = content.checksum()
-    )
+
+  override suspend fun write(path: String, content: InputStream): ArtifactReference {
+    val digest = MessageDigest.getInstance("SHA-256")
+    val digestStream = DigestInputStream(content, digest)
+    val ref = storage.write(path, digestStream)
+    val checksum = digest.digest().toHexString()
+    return ref.copy(checksum = checksum)
   }
 
-  override suspend fun read(ref: ArtifactReference): ByteString {
+  override suspend fun read(ref: ArtifactReference): InputStream {
     val expected = ref.checksum
     val content = storage.read(ref)
+
     if (expected.isEmpty()) {
       return content
     }
 
-    val actual = content.checksum()
-    if (actual != expected) {
-      throw ChecksumMismatchException(ref.path, expected, actual)
-    }
-
-    return content
+    return ChecksumVerifyingInputStream(content, expected, ref.path)
   }
 
   override suspend fun readAccess(ref: ArtifactReference, duration: Duration) = storage.readAccess(ref, duration)
   override suspend fun writeAccess(path: String, duration: Duration) = storage.writeAccess(path, duration)
+}
+
+private class ChecksumVerifyingInputStream(
+  source: InputStream,
+  private val expectedChecksum: String,
+  private val path: String
+) : DigestInputStream(source, MessageDigest.getInstance("SHA-256")) {
+  override fun close() {
+    super.close()
+    val actualChecksum = digest.digest().toHexString()
+    if (actualChecksum != expectedChecksum) {
+      throw ChecksumMismatchException(path, expectedChecksum, actualChecksum)
+    }
+  }
 }

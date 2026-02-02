@@ -8,7 +8,6 @@ import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.cli.default
 import kotlinx.coroutines.runBlocking
-import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.factory.parseStorageFromEnv
@@ -20,7 +19,6 @@ import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
-import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.nio.file.Path
 import java.util.*
@@ -130,9 +128,9 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
   }
 
   private suspend fun makeTask(taskSpec: TaskSpec, plan: TaskPlan, env: RunEnvironment): FederatedTask {
-    val planBytes = plan.serialize()
+    val planBytes = plan.serialize().use { it.readBytes() }
     val datasetNames = if (plan.engine == ExecutionEngineType.KOTLIN) {
-      val parsedPlan = ParsedPlan(planBytes)
+      val parsedPlan = ParsedPlan(planBytes.inputStream())
       val names = parsedPlan.getDatasetNames()
       log.debug("Extracted dataset names from federate function: {}", names)
       names
@@ -153,7 +151,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       else -> emptyList()
     }
 
-    val artifacts = uploadArtifacts(env.driver, plan.filename, planBytes, taskSpec.init)
+    val artifacts = uploadArtifacts(env.driver, plan.filename, planBytes.inputStream(), taskSpec.init)
     return FederatedTask(
       population = Population(
         name = taskSpec.population,
@@ -178,11 +176,11 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
   suspend fun uploadArtifacts(
     driverApi: DriverApi,
     planName: String,
-    planBytes: ByteString,
+    planStream: InputStream,
     statePath: Path?
   ): UploadedArtifacts {
     val artifacts = mutableMapOf(
-      planName to ByteArrayInputStream(planBytes.toByteArray()) as InputStream,
+      planName to planStream,
     )
 
     val stateName = statePath?.fileName?.toString()
@@ -196,8 +194,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       response.uploads.mapValues { (name, upload) ->
         log.info("Uploading $name...")
         val stream = artifacts[name] ?: throw IllegalStateException("Artifact stream not found: $name")
-        val content = ByteString(stream.readBytes()) // todo: rm
-        storage.write(upload.uploadUri, upload.path, content)
+        stream.use { storage.write(upload.uploadUri, upload.path, it) }
       }
     }
 

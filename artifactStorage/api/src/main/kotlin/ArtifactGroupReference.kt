@@ -3,11 +3,8 @@ package org.jetbrains.ifed.artifactStorage.api
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
-import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.common.std.NoArg
 import java.nio.file.Path
 import kotlin.io.path.div
@@ -22,15 +19,6 @@ data class ArtifactGroupReference(
       dir = prefix,
       refs = refs.map { it.copy(path = it.path.removePrefix(prefix).removePrefix("/")) }
     )
-  }
-
-  data class ArtifactGroupItem(val ref: ArtifactReference, val content: ByteString)
-
-  suspend fun read(storage: ArtifactStorage): ReceiveChannel<ArtifactGroupItem> {
-    val ch = Channel<ArtifactGroupItem>(Channel.BUFFERED)
-    ungroup().forEach { ref -> ch.send(ArtifactGroupItem(ref, storage.read(ref))) }
-    ch.close()
-    return ch
   }
 
   suspend fun download(storage: ArtifactStorage, targetDir: Path): List<Path> {

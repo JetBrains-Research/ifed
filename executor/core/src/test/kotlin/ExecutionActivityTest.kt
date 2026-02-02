@@ -1,4 +1,5 @@
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.Serializable
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
@@ -70,9 +71,9 @@ class ExecutionActivityTest {
       agentStates = ArtifactGroupReference(
         dir = "",
         refs = listOf(
-          storage.write("agent1.bin", TestAgentState(1).toProto()),
-          storage.write("agent2.bin", TestAgentState(3).toProto()),
-          storage.write("agent3.bin", TestAgentState(5).toProto()),
+          storage.write("agent1.bin", TestAgentState(1).toProto().toByteArray().inputStream()),
+          storage.write("agent2.bin", TestAgentState(3).toProto().toByteArray().inputStream()),
+          storage.write("agent3.bin", TestAgentState(5).toProto().toByteArray().inputStream()),
         )
       ),
       aggrState = "aggr.bin",
@@ -81,7 +82,7 @@ class ExecutionActivityTest {
     )
 
     val result = activity.aggregate(args)
-    val aggregated = fromProto<TestAggregatedState>(storage.read(result.aggrState))
+    val aggregated = storage.read(result.aggrState).use { fromProto<TestAggregatedState>(ByteString(it.readBytes())) }
     assertEquals(9, aggregated.sum)
   }
 
@@ -104,14 +105,14 @@ class ExecutionActivityTest {
       storage = storageSpec,
       engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
       plan = storage.write("plan.jar", compile(plan, tmpDir.toFile())),
-      serverState = storage.write("server_state.bin", TestServerState(3).toProto()),
+      serverState = storage.write("server_state.bin", TestServerState(3).toProto().toByteArray().inputStream()),
       interState = "inter.bin",
       agentState = "agent.bin",
     )
 
     val result = activity.prepare(args)
-    val agentState = fromProto<TestAgentState>(storage.read(result.agentState))
-    val interState = fromProto<TestIntermediateState>(storage.read(result.interState))
+    val agentState = storage.read(result.agentState).use { fromProto<TestAgentState>(ByteString(it.readBytes())) }
+    val interState = storage.read(result.interState).use { fromProto<TestIntermediateState>(ByteString(it.readBytes())) }
     assertEquals(9, agentState.value)
     assertEquals(9, interState.value)
   }
@@ -134,13 +135,13 @@ class ExecutionActivityTest {
       storage = storageSpec,
       engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
       plan = storage.write("plan.jar", compile(plan, tmpDir.toFile())),
-      interState = storage.write("inter_state.bin", TestIntermediateState(9).toProto()),
-      aggrState = storage.write("aggr_state.bin", TestAggregatedState(7).toProto()),
+      interState = storage.write("inter_state.bin", TestIntermediateState(9).toProto().toByteArray().inputStream()),
+      aggrState = storage.write("aggr_state.bin", TestAggregatedState(7).toProto().toByteArray().inputStream()),
       serverState = "server.bin",
     )
 
     val result = activity.finalize(args)
-    val serverState = fromProto<TestServerState>(storage.read(result.serverState))
+    val serverState = storage.read(result.serverState).use { fromProto<TestServerState>(ByteString(it.readBytes())) }
     assertEquals(16, serverState.value)
   }
 }

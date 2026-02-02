@@ -5,7 +5,6 @@ import com.google.cloud.NoCredentials
 import com.google.cloud.storage.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -14,7 +13,9 @@ import org.jetbrains.ifed.artifactStorage.factory.StorageProvider
 import org.jetbrains.ifed.artifactStorage.factory.StorageRegistry
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import java.io.InputStream
 import java.net.URI
+import java.nio.channels.Channels
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 
@@ -62,13 +63,13 @@ class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
     storage = options.build().service
   }
 
-  override suspend fun read(ref: ArtifactReference): ByteString {
+  override suspend fun read(ref: ArtifactReference): InputStream {
     val blobName = resolveAbsolute(ref.path)
     val blobId = BlobId.of(spec.bucketName, blobName)
     try {
       val blob = storage.get(blobId)
         ?: throw NoSuchElementException("Artifact not found: gs://${spec.bucketName}/$blobName")
-      return ByteString(blob.getContent())
+      return Channels.newInputStream(blob.reader())
     } catch (e: StorageException) {
       throw RuntimeException("GCS error (code=${e.code}, reason=${e.reason}): gs://${spec.bucketName}/$blobName", e)
     } catch (e: NoSuchElementException) {
@@ -78,11 +79,16 @@ class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
     }
   }
 
-  override suspend fun write(path: String, content: ByteString) = try {
+  override suspend fun write(path: String, content: InputStream) = try {
     val blobName = resolveAbsolute(path)
     val blobId = BlobId.of(spec.bucketName, blobName)
     val blobInfo = BlobInfo.newBuilder(blobId).build()
-    storage.create(blobInfo, content.toByteArray())
+    withContext(Dispatchers.IO) {
+      val writer = storage.writer(blobInfo)
+      Channels.newOutputStream(writer).use { output ->
+        content.copyTo(output)
+      }
+    }
     ArtifactReference(path = path, checksum = "")
   } catch (e: Exception) {
     throw RuntimeException("Failed to write artifact to GCS ($spec): $path", e)

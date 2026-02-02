@@ -17,6 +17,7 @@ import io.temporal.client.WorkflowStub
 import io.temporal.worker.WorkerFactory
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.Serializable
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
@@ -163,7 +164,7 @@ class AssignerTest {
     val agentStorage = createArtifactStorage(upload.storage)
     val ref = agentStorage.write(
       upload.path,
-      AgentState(3).toProto()
+      AgentState(3).toProto().toByteArray().inputStream()
     )
     val response = postHttp("/v2/assigner/task:submit") {
       AgentSubmission(
@@ -174,7 +175,7 @@ class AssignerTest {
     }
 
     assertEquals(HttpStatusCode.OK, response.status)
-    val answer = fromProto<ServerState>(storage.read(iteration.get().targetState))
+    val answer = storage.read(iteration.get().targetState).use { fromProto<ServerState>(ByteString(it.readBytes())) }
     assertEquals(37 * 37 + 3, answer.value)
   }
 
@@ -224,7 +225,7 @@ class AssignerTest {
     val planRef = storage.write("plan.pb", compile(code, tempDir.toFile()))
     val sourceCp = storage.write(
       "source/cp",
-      ServerState(init).toProto()
+      ServerState(init).toProto().toByteArray().inputStream()
     )
     val fut = WorkflowClient.execute<FederatedIterationResult> {
       val spec = ArtifactStorageSpec.Gcs(

@@ -2,10 +2,10 @@ package org.jetbrains.ifed.artifactStorage.factory
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.io.bytestring.ByteString
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import java.io.InputStream
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -40,18 +40,18 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
     }
   }
 
-  override suspend fun read(ref: ArtifactReference) = try {
+  override suspend fun read(ref: ArtifactReference): InputStream = try {
     val uri = validateAndResolvePath(spec.endpoint, ref.path)
     withContext(Dispatchers.IO) {
       val requestBuilder = HttpRequest.newBuilder()
         .uri(uri)
         .GET()
       spec.hostHeader?.let { requestBuilder.header("Host", it) }
-      val response = httpClient.send(requestBuilder.build(), HttpResponse.BodyHandlers.ofByteArray())
+      val response = httpClient.send(requestBuilder.build(), HttpResponse.BodyHandlers.ofInputStream())
       if (response.statusCode() !in 200..299) {
         throw RuntimeException("Download from $uri failed with code ${response.statusCode()}")
       }
-      ByteString(response.body())
+      response.body()
     }
   } catch (e: IllegalArgumentException) {
     throw e
@@ -59,12 +59,12 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
     throw RuntimeException("Failed to read artifact from HTTP storage: ${ref.path}", e)
   }
 
-  override suspend fun write(path: String, content: ByteString) = try {
+  override suspend fun write(path: String, content: InputStream) = try {
     val uri = validateAndResolvePath(spec.endpoint, path)
     withContext(Dispatchers.IO) {
       val requestBuilder = HttpRequest.newBuilder()
         .uri(uri)
-        .PUT(HttpRequest.BodyPublishers.ofByteArray(content.toByteArray()))
+        .PUT(HttpRequest.BodyPublishers.ofInputStream { content })
         .header("Content-Type", "application/octet-stream")
       spec.hostHeader?.let { requestBuilder.header("Host", it) }
       val response = httpClient.send(requestBuilder.build(), HttpResponse.BodyHandlers.ofString())

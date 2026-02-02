@@ -1,14 +1,10 @@
 package org.jetbrains.ifed.engine.tff.server
 
-import kotlinx.io.bytestring.ByteString
-import org.jetbrains.ifed.engine.api.AggregateEngineContext
-import org.jetbrains.ifed.engine.api.FinalizeEngineContext
-import org.jetbrains.ifed.engine.api.InitEngineContext
-import org.jetbrains.ifed.engine.api.PrepareEngineContext
-import org.jetbrains.ifed.engine.api.ServerEngine
+import org.jetbrains.ifed.engine.api.*
 import org.jetbrains.tff.engine.PlanParser
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import java.io.InputStream
 
 class TffServerEngine(private val batchSize: Int) : ServerEngine {
   companion object {
@@ -21,12 +17,10 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
   }
 
   override suspend fun prepare(ctx: PrepareEngineContext) {
-    log.info(
-      "Starting prepare phase for TFF execution engine: {}",
-      ctx.copy(plan = ByteString("<folder>".toByteArray()))
-    )
+    log.info("Starting prepare phase for TFF execution engine")
 
-    val parser = PlanParser(ctx.plan.toByteArray())
+    val planBytes = ctx.plan.readBytes()
+    val parser = PlanParser(planBytes)
     val session = parser.createPrepareSession()
     session.run(
       ctx.serverStatePath.toString(),
@@ -36,11 +30,9 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
   }
 
   override suspend fun finalize(ctx: FinalizeEngineContext) {
-    log.info(
-      "Starting finalize phase for TFF execution engine: {}",
-      ctx.copy(plan = ByteString("<folder>".toByteArray()))
-    )
-    val parser = PlanParser(ctx.plan.toByteArray())
+    log.info("Starting finalize phase for TFF execution engine")
+    val planBytes = ctx.plan.readBytes()
+    val parser = PlanParser(planBytes)
     val session = parser.createResultSession()
     session.run(
       ctx.interStatePath.toString(),
@@ -52,7 +44,8 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
   override suspend fun aggregate(ctx: AggregateEngineContext) {
     // todo: make multi-level aggregation like in ODP, if there will be a need
     log.info("Starting TFF aggregation with batch size: $batchSize, agent states count: ${ctx.agentStatePaths.size}")
-    val parser = PlanParser(ctx.plan.toByteArray())
+    val planBytes = ctx.plan.readBytes()
+    val parser = PlanParser(planBytes)
     val session = parser.createAggregationSession()
 
     // Process agent states in batches - pass file paths as strings
@@ -65,10 +58,11 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
     session.report(ctx.aggrStatePath.toString())
   }
 
-  override suspend fun createAgentPlan(planBytes: ByteString, iterationNumber: Long?): ByteString {
+  override suspend fun createAgentPlan(planBytes: InputStream, iterationNumber: Long?): InputStream {
     log.info("Extracting client phase from plan")
-    val parser = PlanParser(planBytes.toByteArray())
-    return ByteString(parser.createClientPhase(iterationNumber ?: -1))
+    val planBytesArray = planBytes.readBytes()
+    val parser = PlanParser(planBytesArray)
+    return parser.createClientPhase(iterationNumber ?: -1).inputStream()
   }
 }
 
