@@ -15,7 +15,8 @@ fun main() {
     tls = TlsContext.fromEnv(),
     temporalUiUrl = System.getenv("TEMPORAL_UI_URL"),
     storage = parseStorageFromEnv() ?: throw IllegalArgumentException("Storage configuration is required"),
-    accessTtl = durationEnv("ACCESS_REF_TTL_MINUTES", 15, ChronoUnit.MINUTES)
+    accessTtl = durationEnv("ACCESS_REF_TTL_MINUTES", 15, ChronoUnit.MINUTES),
+    oauthClientId = requireEnv("OAUTH_CLIENT_ID"),
   )
 
   DriverService(ctx).use {

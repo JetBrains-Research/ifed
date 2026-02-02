@@ -12,13 +12,14 @@ import org.jetbrains.ifed.common.server.validateGt
 import org.jetbrains.ifed.common.server.validateNe
 import org.jetbrains.ifed.common.worker.WorkerService
 import org.jetbrains.ifed.driver.api.http.FederatedTask
+import org.jetbrains.ifed.driver.api.http.OAuthConfig
 import org.jetbrains.ifed.driver.api.temporal.Constants
 import org.jetbrains.ifed.driver.core.DriverCore
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl
 import org.slf4j.LoggerFactory
 
-class DriverService(ctx: DriverContext) : WorkerService(
+class DriverService(private val ctx: DriverContext) : WorkerService(
   serviceName = "Driver",
   port = ctx.port,
   temporalEndpoint = ctx.temporalEndpoint,
@@ -60,6 +61,9 @@ class DriverService(ctx: DriverContext) : WorkerService(
             val uploads = core.getUploads(targets)
             call.respond(uploads)
           }
+        }
+        get("/oauth/config") {
+          call.respond(OAuthConfig(clientId = ctx.oauthClientId))
         }
       }
     }

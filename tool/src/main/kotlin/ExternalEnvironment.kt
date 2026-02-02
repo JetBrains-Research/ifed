@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.tool
 
+import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.driver.client.DriverClient
 import org.slf4j.LoggerFactory
 
@@ -14,6 +15,9 @@ class ExternalEnvironment(
   override val driver = DriverClient(driverAddr)
 
   override fun start() {
+    runBlocking {
+      Authenticator.ensureAuthenticated(driverAddr)
+    }
     log.info("External environment connected: $driverAddr")
   }
 
