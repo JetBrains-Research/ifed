@@ -3,13 +3,13 @@ http:
   middlewares:
     forward-auth:
       forwardAuth:
-        address: "http://forward-auth:4181" # todo: move to envvars
+        address: {{env "FORWARD_AUTH_URL"}}
         trustForwardHeader: true
         authResponseHeaders:
           - X-Forwarded-User
     bearer-auth:
       forwardAuth:
-        address: "http://bearer-auth:4182/oauth2/auth"
+        address: {{env "BEARER_AUTH_URL"}}
         trustForwardHeader: true
         authResponseHeaders:
           - X-Forwarded-User
@@ -58,4 +58,4 @@ http:
     forward-auth:
       loadBalancer:
         servers:
-          - url: "http://forward-auth:4181" # todo: move to envvars
+          - url: {{env "FORWARD_AUTH_URL"}}
