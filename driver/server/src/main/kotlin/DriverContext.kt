@@ -12,7 +12,6 @@ data class DriverContext(
   val temporalUiUrl: String? = null,
   val storage: ArtifactStorageSpec,
   val accessTtl: Duration = Duration.ofMinutes(15),
-  val oauthClientId: String,
 ) {
   init {
     LoggerFactory.getLogger(DriverContext::class.java).info("Initializing...")

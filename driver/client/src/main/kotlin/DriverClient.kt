@@ -15,7 +15,6 @@ import org.jetbrains.ifed.driver.api.http.ArtifactUploadResponse
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
-import org.jetbrains.ifed.driver.api.http.OAuthConfig
 
 class DriverClient(private val endpoint: String) : DriverApi {
   private val client = HttpClient(CIO) {
@@ -45,11 +44,6 @@ class DriverClient(private val endpoint: String) : DriverApi {
     val response = client.get("$endpoint/driver/v1/uploads") {
       targets.forEach { parameter("target", it) }
     }
-    return response.bodyOrThrow()
-  }
-
-  suspend fun getOAuthConfig(): OAuthConfig {
-    val response = client.get("$endpoint/driver/v1/oauth/config")
     return response.bodyOrThrow()
   }
 

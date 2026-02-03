@@ -303,16 +303,16 @@ When using `--driver` flag, the tool connects to external services and expects t
 
 4. Create a task:
    ```bash
-   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar new .tmp/mytask
+   java -jar tool/build/libs/tool-1.0.0-all.jar new .tmp/mytask
    ```
 
 5. Run the task:
    ```bash
-   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar run .tmp/mytask --driver http://localhost:50004 --out .tmp/mytask/result.state
+   java -jar tool/build/libs/tool-1.0.0-all.jar run .tmp/mytask --driver http://localhost:50004 --out .tmp/mytask/result.state
    ```
 6. View the task result:
    ```bash
-   java -jar tool/build/libs/tool-shadowJar-1.0.0-all.jar view .tmp/mytask .tmp/mytask/result.state
+   java -jar tool/build/libs/tool-1.0.0-all.jar view .tmp/mytask .tmp/mytask/result.state
    ```
 
 7. Access the Temporal UI:

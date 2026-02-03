@@ -8,25 +8,20 @@ import io.ktor.client.request.forms.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import kotlinx.coroutines.delay
-import org.jetbrains.ifed.driver.client.DriverClient
 import java.time.Instant
 
 object Authenticator {
-  private const val NO_AUTH_CLIENT_ID = "noauth"
   private val objectMapper = ObjectMapper().registerKotlinModule()
 
+  // OAuth credentials for Google Device Flow.
+  // These are "installed application" credentials which Google considers semi-public.
+  // The client_secret for installed apps is not truly secret - it identifies the app but doesn't protect it.
+  // Security comes from user consent in the browser and token storage on the device.
+  // See: https://developers.google.com/identity/protocols/oauth2/native-app#installed-app-client-secret
+  private const val GOOGLE_CLIENT_ID = "291466669625-jqu1cf01dma28d94j99tmrgaughvcfnj.apps.googleusercontent.com"
+  private const val GOOGLE_CLIENT_SECRET = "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"
+
   suspend fun ensureAuthenticated(driverEndpoint: String): Credentials? {
-    val driverClient = DriverClient(driverEndpoint)
-    val clientId = try {
-      driverClient.getOAuthConfig().clientId
-    } catch (e: Exception) {
-      throw RuntimeException("Failed to fetch OAuth config from driver: ${e.message}", e)
-    }
-
-    if (clientId == NO_AUTH_CLIENT_ID) {
-      return null
-    }
-
     val existing = CredentialStore.find(driverEndpoint)
     if (existing != null && !existing.isExpired()) {
       return existing
@@ -38,26 +33,25 @@ object Authenticator {
       println("Authentication required.")
     }
 
-    return authenticate(driverEndpoint, clientId)
+    return authenticate(driverEndpoint)
   }
 
-  private suspend fun authenticate(driverEndpoint: String, clientId: String): Credentials {
+  private suspend fun authenticate(driverEndpoint: String): Credentials {
     val httpClient = HttpClient(CIO) {
       engine {
         requestTimeout = 30000
       }
     }
 
-    httpClient.use { httpClient ->
-      val deviceCodeResponse = requestDeviceCode(httpClient, clientId)
-        ?: throw RuntimeException("Failed to request device code")
+    httpClient.use { client ->
+      val deviceCodeResponse = requestDeviceCode(client)
 
       println()
       println("To authenticate, visit: ${deviceCodeResponse.verificationUri}")
       println("And enter code: ${deviceCodeResponse.userCode}")
       println()
 
-      val credentials = pollForTokens(httpClient, clientId, deviceCodeResponse)
+      val credentials = pollForTokens(client, deviceCodeResponse)
         ?: throw RuntimeException("Authentication failed or timed out")
 
       CredentialStore.save(driverEndpoint, credentials)
@@ -66,39 +60,35 @@ object Authenticator {
     }
   }
 
-  private suspend fun requestDeviceCode(httpClient: HttpClient, clientId: String): DeviceCodeResponse? {
-    return try {
-      val response = httpClient.submitForm(
-        url = "https://oauth2.googleapis.com/device/code",
-        formParameters = parameters {
-          append("client_id", clientId)
-          append("scope", "openid email profile")
-        }
-      )
-
-      if (!response.status.isSuccess()) {
-        println("Device code request failed: ${response.status}")
-        println(response.bodyAsText())
-        return null
+  private suspend fun requestDeviceCode(httpClient: HttpClient): DeviceCodeResponse {
+    val response = httpClient.submitForm(
+      url = "https://oauth2.googleapis.com/device/code",
+      formParameters = parameters {
+        append("client_id", GOOGLE_CLIENT_ID)
+        append("scope", "openid email profile")
       }
+    )
 
-      val body = objectMapper.readTree(response.bodyAsText())
-      DeviceCodeResponse(
-        deviceCode = body["device_code"]?.asText() ?: return null,
-        userCode = body["user_code"]?.asText() ?: return null,
-        verificationUri = body["verification_uri"]?.asText() ?: return null,
-        expiresIn = body["expires_in"]?.asLong() ?: 300,
-        interval = body["interval"]?.asLong() ?: 5,
-      )
-    } catch (e: Exception) {
-      println("Error requesting device code: ${e.message}")
-      null
+    val bodyText = response.bodyAsText()
+    if (!response.status.isSuccess()) {
+      throw RuntimeException("Device code request failed (${response.status}): $bodyText")
     }
+
+    val body = objectMapper.readTree(bodyText)
+    return DeviceCodeResponse(
+      deviceCode = body["device_code"]?.asText()
+        ?: throw RuntimeException("Missing device_code in response: $bodyText"),
+      userCode = body["user_code"]?.asText()
+        ?: throw RuntimeException("Missing user_code in response: $bodyText"),
+      verificationUri = (body["verification_uri"] ?: body["verification_url"])?.asText()
+        ?: throw RuntimeException("Missing verification_uri/verification_url in response: $bodyText"),
+      expiresIn = body["expires_in"]?.asLong() ?: 300,
+      interval = body["interval"]?.asLong() ?: 5,
+    )
   }
 
   private suspend fun pollForTokens(
     httpClient: HttpClient,
-    clientId: String,
     deviceCode: DeviceCodeResponse
   ): Credentials? {
     val expiresAt = Instant.now().plusSeconds(deviceCode.expiresIn)
@@ -114,7 +104,8 @@ object Authenticator {
         val response = httpClient.submitForm(
           url = "https://oauth2.googleapis.com/token",
           formParameters = parameters {
-            append("client_id", clientId)
+            append("client_id", GOOGLE_CLIENT_ID)
+            //append("client_secret", GOOGLE_CLIENT_SECRET)
             append("device_code", deviceCode.deviceCode)
             append("grant_type", "urn:ietf:params:oauth:grant-type:device_code")
           }

@@ -72,8 +72,3 @@ data class ArtifactUploadResponse(
   val storage: ArtifactStorageSpec,
   val uploads: Map<String, UploadInfo>,
 )
-
-@NoArg
-data class OAuthConfig(
-  val clientId: String,
-)
