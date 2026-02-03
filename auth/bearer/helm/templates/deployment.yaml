@@ -1,0 +1,47 @@
+{{- if not .Values.image.tag }}
+{{ fail "image.tag is required. Use: --set image.tag=<sha>" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oauth-bearer
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      app: oauth-bearer
+  template:
+    metadata:
+      labels:
+        app: oauth-bearer
+    spec:
+      serviceAccountName: oauth-bearer
+      containers:
+        - name: oauth-bearer
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          ports:
+            - name: http
+              containerPort: 4182
+          env:
+            {{- range $key, $value := .Values.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+          resources:
+            {{ toYaml .Values.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: 4182
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: 4182
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3

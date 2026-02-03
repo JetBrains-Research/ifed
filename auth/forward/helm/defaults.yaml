@@ -1,0 +1,15 @@
+image:
+  repository: europe-west4-docker.pkg.dev/jetbrains-fed-compute/ifed/oauth-forward
+  tag: ""
+replicas: 1
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    cpu: 100m
+    memory: 128Mi
+externalSecret:
+  enabled: false
+  secretStoreRef: ""
+  secretName: ""

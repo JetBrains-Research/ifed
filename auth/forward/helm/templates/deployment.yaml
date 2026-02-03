@@ -1,0 +1,50 @@
+{{- if not .Values.image.tag }}
+{{ fail "image.tag is required. Use: --set image.tag=<sha>" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oauth-forward
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      app: oauth-forward
+  template:
+    metadata:
+      labels:
+        app: oauth-forward
+    spec:
+      serviceAccountName: oauth-forward
+      containers:
+        - name: oauth-forward
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          ports:
+            - name: http
+              containerPort: 4181
+          env:
+            - name: PORT
+              value: "4181"
+            {{- range $key, $value := .Values.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+          envFrom:
+            - secretRef:
+                name: oauth-forward-credentials
+          resources:
+            {{ toYaml .Values.resources | nindent 12 }}
+          livenessProbe:
+            tcpSocket:
+              port: 4181
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          readinessProbe:
+            tcpSocket:
+              port: 4181
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3

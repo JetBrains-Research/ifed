@@ -1,0 +1,19 @@
+replicas: 1
+gcpServiceAccountEmail: ifed-stgn-oauth-forward@jetbrains-fed-compute.iam.gserviceaccount.com
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    cpu: 100m
+    memory: 128Mi
+env:
+  DEFAULT_PROVIDER: google
+  COOKIE_DOMAIN: stgn.ifed.jbf.app
+  INSECURE_COOKIE: "false"
+  LOG_LEVEL: info
+  URL_PATH: /_oauth
+externalSecret:
+  enabled: true
+  secretStoreRef: gcp-secret-store
+  secretName: ifed-stgn-oauth-credentials

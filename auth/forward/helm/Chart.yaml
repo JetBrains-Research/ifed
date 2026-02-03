@@ -1,0 +1,5 @@
+apiVersion: v2
+name: oauth-forward
+description: Traefik Forward Auth for OAuth2 browser authentication
+version: 0.1.0
+appVersion: '2'
