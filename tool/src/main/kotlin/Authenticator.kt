@@ -17,8 +17,8 @@ object Authenticator {
   // These are "installed application" credentials which Google considers semi-public.
   // The client_secret for installed apps is not truly secret - it identifies the app but doesn't protect it.
   // Security comes from user consent in the browser and token storage on the device.
-  // See: https://developers.google.com/identity/protocols/oauth2/native-app#installed-app-client-secret
-  private const val GOOGLE_CLIENT_ID = "291466669625-jqu1cf01dma28d94j99tmrgaughvcfnj.apps.googleusercontent.com"
+  // See: https://developers.google.com/identity/protocols/oauth2/limited-input-device
+  private const val GOOGLE_CLIENT_ID = "291466669625-n7tsou4n40g5leqri9krc8av2d6oqhg3.apps.googleusercontent.com"
   private const val GOOGLE_CLIENT_SECRET = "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"
 
   suspend fun ensureAuthenticated(driverEndpoint: String): Credentials? {
@@ -105,7 +105,7 @@ object Authenticator {
           url = "https://oauth2.googleapis.com/token",
           formParameters = parameters {
             append("client_id", GOOGLE_CLIENT_ID)
-            //append("client_secret", GOOGLE_CLIENT_SECRET)
+            append("client_secret", GOOGLE_CLIENT_SECRET) // It's not obligatory for limited-input-device, but Google OAuth2 requires it (buggy implementation)
             append("device_code", deviceCode.deviceCode)
             append("grant_type", "urn:ietf:params:oauth:grant-type:device_code")
           }
