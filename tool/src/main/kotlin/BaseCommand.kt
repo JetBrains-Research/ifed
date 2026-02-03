@@ -22,7 +22,7 @@ abstract class BaseCommand(name: String, description: String) : Subcommand(name,
     DriverClient(endpoint)
   }
 
-  protected fun ensureAuthenticated(): Credentials? = runBlocking {
-    Authenticator.ensureAuthenticated(endpoint)
+  protected fun ensureAuthenticated(): Credentials = runBlocking {
+    Authenticator.ensureAuthenticated()
   }
 }

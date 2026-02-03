@@ -90,8 +90,7 @@ class End2EndTest {
           projectId = "test-project",
           prefix = "",
           endpoint = gcs.endpoint
-        ),
-        oauthClientId = "noauth"
+        )
       )
     ).also { it.start() }
     executor = ExecutorService(

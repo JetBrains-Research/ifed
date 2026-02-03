@@ -1,7 +1,6 @@
 package org.jetbrains.ifed.tool
 
 import com.fasterxml.jackson.annotation.JsonProperty
-import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.SerializationFeature
@@ -31,34 +30,11 @@ object CredentialStore {
     .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
     .configure(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS, false)
 
-  private val mapType = object : TypeReference<MutableMap<String, Credentials>>() {}
-
-  fun save(endpoint: String, creds: Credentials) {
-    val allCreds = loadAll().toMutableMap()
-    allCreds[normalizeEndpoint(endpoint)] = creds
-    saveAll(allCreds)
-  }
-
-  fun find(endpoint: String): Credentials? {
-    return loadAll()[normalizeEndpoint(endpoint)]
-  }
-
-  private fun loadAll(): Map<String, Credentials> {
-    if (!credentialsFile.exists()) {
-      return emptyMap()
-    }
-    return try {
-      objectMapper.readValue(credentialsFile, mapType)
-    } catch (_: Exception) {
-      emptyMap()
-    }
-  }
-
-  private fun saveAll(creds: Map<String, Credentials>) {
+  fun save(credentials: Credentials) {
     if (!credentialsDir.exists()) {
       credentialsDir.mkdirs()
     }
-    objectMapper.writerWithDefaultPrettyPrinter().writeValue(credentialsFile, creds)
+    objectMapper.writerWithDefaultPrettyPrinter().writeValue(credentialsFile, credentials)
     try {
       Files.setPosixFilePermissions(
         credentialsFile.toPath(),
@@ -68,7 +44,20 @@ object CredentialStore {
     }
   }
 
-  private fun normalizeEndpoint(endpoint: String): String {
-    return endpoint.trimEnd('/')
+  fun load(): Credentials? {
+    if (!credentialsFile.exists()) {
+      return null
+    }
+    return try {
+      objectMapper.readValue(credentialsFile, Credentials::class.java)
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  fun clear() {
+    if (credentialsFile.exists()) {
+      credentialsFile.delete()
+    }
   }
 }

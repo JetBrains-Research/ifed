@@ -16,7 +16,7 @@ class ExternalEnvironment(
 
   override fun start() {
     runBlocking {
-      Authenticator.ensureAuthenticated(driverAddr)
+      Authenticator.ensureAuthenticated()
     }
     log.info("External environment connected: $driverAddr")
   }
