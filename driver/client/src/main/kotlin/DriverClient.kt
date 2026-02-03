@@ -65,12 +65,8 @@ class DriverClient(
   }
 }
 
-class DriverClientException(
-  val url: String,
-  val method: HttpMethod,
-  val status: HttpStatusCode,
-  val errorBody: String
-) : Exception(buildErrorMessage(url, method, status, errorBody))
+class DriverClientException(url: String, method: HttpMethod, val status: HttpStatusCode, errorBody: String) :
+  Exception(buildErrorMessage(url, method, status, errorBody))
 
 private fun buildErrorMessage(url: String, method: HttpMethod, status: HttpStatusCode, errorBody: String): String {
   val baseMessage = "Driver request failed: $method $url returned $status"
