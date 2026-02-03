@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.tool
 
+import com.fasterxml.jackson.annotation.JsonIgnore
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.PropertyNamingStrategies
@@ -50,5 +51,6 @@ data class Credentials(
     }
   }
 
+  @JsonIgnore
   fun isExpired(): Boolean = Instant.now().isAfter(expiry)
 }

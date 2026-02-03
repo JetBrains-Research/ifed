@@ -25,6 +25,7 @@ object Authenticator {
       }
 
       if (existing.refreshToken != null) {
+        println("Refreshing credentials...")
         val refreshed = auth.refresh(existing.refreshToken)
         refreshed.save(credentialsFile)
         return refreshed
