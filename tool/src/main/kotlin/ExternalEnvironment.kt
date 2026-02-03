@@ -12,12 +12,12 @@ class ExternalEnvironment(
     private val log = LoggerFactory.getLogger(ExternalEnvironment::class.java)
   }
 
-  override val driver = DriverClient(driverAddr)
+  override lateinit var driver: DriverClient
+    private set
 
   override fun start() {
-    runBlocking {
-      Authenticator.getCredentials()
-    }
+    val credentials = runBlocking { Authenticator.getCredentials() }
+    driver = DriverClient(driverAddr, credentials.idToken)
     log.info("External environment connected: $driverAddr")
   }
 

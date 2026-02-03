@@ -23,6 +23,8 @@ services:
         condition: service_started
       forward-auth:
         condition: service_started
+      bearer-auth:
+        condition: service_started
   forward-auth:
     networks:
       - local
@@ -32,6 +34,14 @@ services:
     env_file:
       - auth/config.docker.env
       - auth/.private/config.docker.env
+  bearer-auth:
+    networks:
+      - local
+    build:
+      context: auth/bearer
+      dockerfile: Dockerfile
+    env_file:
+      - auth/bearer/config.docker.env
   executor:
     networks:
       - local

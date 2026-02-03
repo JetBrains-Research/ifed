@@ -14,7 +14,6 @@ class Status : BaseCommand("status", "Get federated compute task status") {
 
   @OptIn(ExperimentalAtomicApi::class)
   override fun execute() = runBlocking {
-    Authenticator.getCredentials()
     val status = driver.getTaskStatus(taskId)
     if (status.error != null) {
       log.error("Task failed: {}", status.error)
