@@ -49,7 +49,7 @@ data class ServerState(val totalCount: Int) {
 }
 
 @Testcontainers
-class End2EndTest {
+class DriverTest {
   val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
 
   @Container
