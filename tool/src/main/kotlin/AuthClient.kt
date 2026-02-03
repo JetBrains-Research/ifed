@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.tool
 
+import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.PropertyNamingStrategies
 import com.fasterxml.jackson.module.kotlin.readValue
@@ -20,7 +21,7 @@ data class DeviceCodeRequest(
 data class DeviceCodeResponse(
   val deviceCode: String,
   val userCode: String,
-  val verificationUri: String,
+  val verificationUrl: String,
   val expiresIn: Long,
   val interval: Long,
 )
@@ -66,6 +67,7 @@ class AuthClient(
   private val mapper = ObjectMapper()
     .registerKotlinModule()
     .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+    .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
 
   @Suppress("UNCHECKED_CAST")
   private fun <T> T.build(): Parameters {

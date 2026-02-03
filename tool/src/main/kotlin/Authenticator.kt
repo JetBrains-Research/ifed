@@ -31,14 +31,13 @@ object Authenticator {
       }
     }
 
-    println("Authentication required.")
     return authenticate()
   }
 
   private suspend fun authenticate(): Credentials {
     val deviceCodeResponse = auth.getDeviceCode()
     println()
-    println("To authenticate, visit: ${deviceCodeResponse.verificationUri}")
+    println("Authentication required, visit: ${deviceCodeResponse.verificationUrl}")
     println("And enter code: ${deviceCodeResponse.userCode}")
     println()
     val credentials = pollForTokens(deviceCodeResponse)

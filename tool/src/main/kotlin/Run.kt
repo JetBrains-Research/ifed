@@ -77,15 +77,10 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     val taskDir = Path.of(taskDirPath)
     val planTraits = makePlan(taskDir)
     val taskSpec = parseTaskSpec(taskDir)
-    try {
-      makeEnv(taskDir).use { env ->
-        env.start()
-        val task = makeTask(taskSpec, planTraits, env)
-        runTask(env.driver, task, wait = env.wait)
-      }
-    } catch (e: Exception) {
-      log.error("Task execution failed", e)
-      throw e
+    makeEnv(taskDir).use { env ->
+      env.start()
+      val task = makeTask(taskSpec, planTraits, env)
+      runTask(env.driver, task, wait = env.wait)
     }
   }
 

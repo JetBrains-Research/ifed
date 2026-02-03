@@ -6,6 +6,7 @@ import kotlinx.cli.ExperimentalCli
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.system.exitProcess
 
 private fun printVersion() {
   val version = VersionChecker.getCurrentVersion()
@@ -16,19 +17,24 @@ private fun printVersion() {
 
 @OptIn(ExperimentalCli::class)
 fun main(args: Array<String>) {
-  checkForUpdateSilently()
-  val parser = ArgParser("ifed")
-  val showVersion by parser.option(
-    ArgType.Boolean,
-    shortName = "v",
-    fullName = "version",
-    description = "Show version information"
-  )
+  try {
+    checkForUpdateSilently()
+    val parser = ArgParser("ifed")
+    val showVersion by parser.option(
+      ArgType.Boolean,
+      shortName = "v",
+      fullName = "version",
+      description = "Show version information"
+    )
 
-  parser.subcommands(New(), Status(), Wait(), Test(), Run(), View(), Upgrade())
-  parser.parse(args.ifEmpty { arrayOf("--help") })
-  if (showVersion == true) {
-    printVersion()
+    parser.subcommands(New(), Status(), Wait(), Test(), Run(), View(), Upgrade())
+    parser.parse(args.ifEmpty { arrayOf("--help") })
+    if (showVersion == true) {
+      printVersion()
+    }
+  } catch (e: Exception) {
+    System.err.println("\n\u001B[31mError: ${e.message}\u001B[0m")
+    exitProcess(1)
   }
 }
 
