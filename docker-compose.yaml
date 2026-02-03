@@ -29,11 +29,11 @@ services:
     networks:
       - local
     build:
-      context: auth
+      context: auth/forward
       dockerfile: Dockerfile
     env_file:
-      - auth/config.docker.env
-      - auth/.private/config.docker.env
+      - auth/forward/config.docker.env
+      - auth/forward/.private/config.docker.env
   bearer-auth:
     networks:
       - local
