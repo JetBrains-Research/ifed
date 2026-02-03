@@ -9,9 +9,13 @@ import io.ktor.client.engine.cio.*
 import io.ktor.client.request.forms.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
-import kotlinx.coroutines.delay
 import java.io.Closeable
 import java.time.Instant
+
+data class DeviceCodeRequest(
+  val clientId: String,
+  val scope: String,
+)
 
 data class DeviceCodeResponse(
   val deviceCode: String,
@@ -21,11 +25,36 @@ data class DeviceCodeResponse(
   val interval: Long,
 )
 
+data class DeviceTokenRequest(
+  val clientId: String,
+  val clientSecret: String,
+  val deviceCode: String,
+  val grantType: String = "urn:ietf:params:oauth:grant-type:device_code",
+)
+
+data class RefreshTokenRequest(
+  val clientId: String,
+  val clientSecret: String,
+  val refreshToken: String,
+  val grantType: String = "refresh_token",
+)
+
+data class TokenResponse(
+  val accessToken: String,
+  val refreshToken: String?,
+  val idToken: String?,
+  val expiresIn: Long,
+)
+
+data class ErrorResponse(
+  val error: String,
+  val errorDescription: String?,
+)
+
 sealed class TokenResult {
   data class Success(val credentials: Credentials) : TokenResult()
   data object Pending : TokenResult()
   data class SlowDown(val newInterval: Long) : TokenResult()
-  data class Error(val error: String, val description: String?) : TokenResult()
 }
 
 class AuthClient(
@@ -38,123 +67,86 @@ class AuthClient(
     .registerKotlinModule()
     .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
 
+  @Suppress("UNCHECKED_CAST")
+  private fun <T> T.build(): Parameters {
+    val map = mapper.convertValue(this, Map::class.java) as Map<String, Any>
+    return parameters {
+      map.forEach { (key, value) -> append(key, value.toString()) }
+    }
+  }
 
   suspend fun getDeviceCode(): DeviceCodeResponse {
     val response = client.submitForm(
       url = "https://oauth2.googleapis.com/device/code",
-      formParameters = parameters {
-        append("client_id", clientId)
-        append("scope", scopes)
-      }
+      formParameters = DeviceCodeRequest(
+        clientId = clientId,
+        scope = scopes
+      ).build()
     )
 
-    val bodyText = response.bodyAsText()
+    val body = response.bodyAsText()
     if (!response.status.isSuccess()) {
-      throw RuntimeException("Device code request failed (${response.status}): $bodyText")
+      throw RuntimeException("Device code request failed (${response.status}): $body")
     }
 
-    return mapper.readValue<DeviceCodeResponse>(bodyText)
+    return mapper.readValue<DeviceCodeResponse>(body)
   }
 
-  suspend fun exchangeDeviceCode(deviceCode: String): TokenResult {
+  suspend fun getToken(deviceCode: String): TokenResult {
     val response = client.submitForm(
       url = "https://oauth2.googleapis.com/token",
-      formParameters = parameters {
-        append("client_id", clientId)
-        append("client_secret", clientSecret)
-        append("device_code", deviceCode)
-        append("grant_type", "urn:ietf:params:oauth:grant-type:device_code")
-      }
+      formParameters = DeviceTokenRequest(
+        clientId = clientId,
+        clientSecret = clientSecret,
+        deviceCode = deviceCode
+      ).build()
     )
 
-    val body = mapper.readTree(response.bodyAsText())
-
+    val body = response.bodyAsText()
     if (response.status.isSuccess()) {
-      val accessToken = body["access_token"]?.asText()
-        ?: return TokenResult.Error("missing_token", "No access_token in response")
-      val refreshToken = body["refresh_token"]?.asText()
-      val idToken = body["id_token"]?.asText()
-      val expiresIn = body["expires_in"]?.asLong() ?: 3600
-
-      return TokenResult.Success(
-        Credentials(
-          accessToken = accessToken,
-          refreshToken = refreshToken,
-          idToken = idToken,
-          expiry = Instant.now().plusSeconds(expiresIn),
-        )
-      )
+      return TokenResult.Success(parseCredentials(body))
     }
 
-    return when (val error = body["error"]?.asText()) {
+    val errorResponse = mapper.readValue<ErrorResponse>(body)
+    return when (errorResponse.error) {
       "authorization_pending" -> TokenResult.Pending
       "slow_down" -> TokenResult.SlowDown(5000)
-      else -> TokenResult.Error(error ?: "unknown", body["error_description"]?.asText())
+      else -> throw RuntimeException("Token request failed: ${errorResponse.toMessage()}")
     }
   }
 
-  suspend fun refreshToken(refreshToken: String): Credentials? {
+  suspend fun refresh(token: String): Credentials {
     val response = client.submitForm(
       url = "https://oauth2.googleapis.com/token",
-      formParameters = parameters {
-        append("client_id", clientId)
-        append("client_secret", clientSecret)
-        append("refresh_token", refreshToken)
-        append("grant_type", "refresh_token")
-      }
+      formParameters = RefreshTokenRequest(
+        clientId = clientId,
+        clientSecret = clientSecret,
+        refreshToken = token
+      ).build()
     )
 
-    val bodyText = response.bodyAsText()
+    val body = response.bodyAsText()
     if (!response.status.isSuccess()) {
-      return null
+      val error = mapper.readValue<ErrorResponse>(body)
+      throw RuntimeException("Token refresh failed: ${error.toMessage()}")
     }
 
-    val body = mapper.readTree(bodyText)
-    val accessToken = body["access_token"]?.asText() ?: return null
-    val newRefreshToken = body["refresh_token"]?.asText() ?: refreshToken
-    val idToken = body["id_token"]?.asText()
-    val expiresIn = body["expires_in"]?.asLong() ?: 3600
+    return parseCredentials(body, token)
+  }
 
+  private fun parseCredentials(body: String, fallbackRefreshToken: String? = null): Credentials {
+    val token = mapper.readValue<TokenResponse>(body)
     return Credentials(
-      accessToken = accessToken,
-      refreshToken = newRefreshToken,
-      idToken = idToken,
-      expiry = Instant.now().plusSeconds(expiresIn),
+      accessToken = token.accessToken,
+      refreshToken = token.refreshToken ?: fallbackRefreshToken,
+      idToken = token.idToken,
+      expiry = Instant.now().plusSeconds(token.expiresIn),
     )
   }
 
-  suspend fun pollForTokens(deviceCodeResponse: DeviceCodeResponse): Credentials? {
-    val expiresAt = Instant.now().plusSeconds(deviceCodeResponse.expiresIn)
-    var interval = deviceCodeResponse.interval * 1000L
-
-    print("Waiting for authentication")
-    while (Instant.now().isBefore(expiresAt)) {
-      delay(interval)
-      print(".")
-      System.out.flush()
-
-      when (val result = exchangeDeviceCode(deviceCodeResponse.deviceCode)) {
-        is TokenResult.Success -> {
-          println(" done!")
-          return result.credentials
-        }
-
-        is TokenResult.Pending -> {}
-        is TokenResult.SlowDown -> {
-          interval += result.newInterval
-        }
-
-        is TokenResult.Error -> {
-          println()
-          println("Error: ${result.error} - ${result.description ?: "No details"}")
-          return null
-        }
-      }
-    }
-
-    println()
-    println("Authentication timed out. Please try again.")
-    return null
+  private fun ErrorResponse.toMessage(): String {
+    val description = errorDescription ?: "No details"
+    return "$error - $description"
   }
 
   override fun close() {

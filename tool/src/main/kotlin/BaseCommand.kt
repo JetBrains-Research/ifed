@@ -23,6 +23,6 @@ abstract class BaseCommand(name: String, description: String) : Subcommand(name,
   }
 
   protected fun ensureAuthenticated(): Credentials = runBlocking {
-    Authenticator.ensureAuthenticated()
+    Authenticator.getCredentials()
   }
 }

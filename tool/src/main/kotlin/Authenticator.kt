@@ -1,5 +1,10 @@
 package org.jetbrains.ifed.tool
 
+import kotlinx.coroutines.time.delay
+import java.io.File
+import java.time.Duration
+import java.time.Instant
+
 object Authenticator {
   // OAuth credentials for Google Device Flow.
   // These are "installed application" credentials which Google considers semi-public.
@@ -9,49 +14,59 @@ object Authenticator {
   private const val GOOGLE_CLIENT_ID = "291466669625-n7tsou4n40g5leqri9krc8av2d6oqhg3.apps.googleusercontent.com"
   private const val GOOGLE_CLIENT_SECRET = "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"
 
-  private val authClient = AuthClient(GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET)
+  private val credentialsFile = File(System.getProperty("user.home"), ".ifed/credentials.json")
+  private val auth = AuthClient(GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET)
 
-  suspend fun ensureAuthenticated(): Credentials {
-    val existing = CredentialStore.load()
+  suspend fun getCredentials(): Credentials {
+    val existing = Credentials.load(credentialsFile)
+    if (existing != null) {
+      if (!existing.isExpired()) {
+        return existing
+      }
 
-    if (existing != null && !existing.isExpired()) {
-      return existing
-    }
-
-    if (existing != null && existing.isExpired() && existing.refreshToken != null) {
-      val refreshed = authClient.refreshToken(existing.refreshToken)
-      if (refreshed != null) {
-        CredentialStore.save(refreshed)
+      if (existing.refreshToken != null) {
+        val refreshed = auth.refresh(existing.refreshToken)
+        refreshed.save(credentialsFile)
         return refreshed
       }
-      println("Token refresh failed. Please re-authenticate.")
-    } else if (existing?.isExpired() == true) {
-      println("Credentials expired. Please re-authenticate.")
-    } else {
-      println("Authentication required.")
     }
 
+    println("Authentication required.")
     return authenticate()
   }
 
   private suspend fun authenticate(): Credentials {
-    val deviceCodeResponse = authClient.getDeviceCode()
-
+    val deviceCodeResponse = auth.getDeviceCode()
     println()
     println("To authenticate, visit: ${deviceCodeResponse.verificationUri}")
     println("And enter code: ${deviceCodeResponse.userCode}")
     println()
-
-    val credentials = authClient.pollForTokens(deviceCodeResponse)
-      ?: throw RuntimeException("Authentication failed or timed out")
-
-    CredentialStore.save(credentials)
+    val credentials = pollForTokens(deviceCodeResponse)
+    credentials.save(credentialsFile)
     println("Authentication successful!")
     return credentials
   }
 
-  fun logout() {
-    CredentialStore.clear()
-    println("Logged out successfully.")
+  private suspend fun pollForTokens(deviceCodeResponse: DeviceCodeResponse): Credentials {
+    val expiresAt = Instant.now().plusSeconds(deviceCodeResponse.expiresIn)
+    val interval = Duration.ofSeconds(deviceCodeResponse.interval)
+    print("Waiting for authentication")
+    while (Instant.now().isBefore(expiresAt)) {
+      delay(interval)
+      print(".")
+      System.out.flush()
+      when (val result = auth.getToken(deviceCodeResponse.deviceCode)) {
+        is TokenResult.Success -> {
+          println(" done!")
+          return result.credentials
+        }
+
+        is TokenResult.Pending -> {}
+        is TokenResult.SlowDown -> interval.plusSeconds(result.newInterval)
+      }
+    }
+
+    println()
+    throw RuntimeException("Authentication timed out. Please try again.")
   }
 }
