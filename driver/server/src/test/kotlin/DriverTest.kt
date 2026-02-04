@@ -49,7 +49,7 @@ data class ServerState(val totalCount: Int) {
 }
 
 @Testcontainers
-class End2EndTest {
+class DriverTest {
   val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
 
   @Container
@@ -74,30 +74,36 @@ class End2EndTest {
   @OptIn(ExperimentalSerializationApi::class)
   @BeforeEach
   fun setUp() = runBlocking {
+    val tlsContext = TlsContext(
+      certPath = rootDir.resolve("temporal/certs/client.pem").toString(),
+      keyPath = rootDir.resolve("temporal/certs/client.key").toString(),
+      caPath = rootDir.resolve("temporal/certs/ca.cert").toString(),
+      required = true
+    )
     storage = gcs.storage()
     driver = DriverService(
       DriverContext(
         temporalEndpoint = temporal.endpoint,
-        tls = TlsContext.DISABLED,
+        tls = tlsContext,
         storage = ArtifactStorageSpec.Gcs(
           bucketName = "test-bucket",
           projectId = "test-project",
           prefix = "",
           endpoint = gcs.endpoint
-        ),
+        )
       )
     ).also { it.start() }
     executor = ExecutorService(
       ExecutorContext(
         temporalEndpoint = temporal.endpoint,
         engine = ServerEngineContext(tempDir),
-        tls = TlsContext.DISABLED
+        tls = tlsContext
       )
     ).also { it.start() }
     assigner = AssignerService(
       AssignerContext(
         temporalEndpoint = temporal.endpoint,
-        tls = TlsContext.DISABLED,
+        tls = tlsContext,
         coreContext = AssignerCoreContext(
           agentPollInterval = Duration.ofSeconds(1),
           contributionSizeLimitMb = 1,

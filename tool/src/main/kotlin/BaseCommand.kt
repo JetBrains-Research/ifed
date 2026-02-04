@@ -3,6 +3,7 @@ package org.jetbrains.ifed.tool
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
+import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.client.DriverClient
 
 @OptIn(ExperimentalCli::class)
@@ -13,8 +14,11 @@ abstract class BaseCommand(name: String, description: String) : Subcommand(name,
     description = "Driver service endpoint"
   )
 
-  val driver by lazy {
-    val endpoint = requireNotNull(driverEndpoint) { "Driver endpoint is required" }
-    DriverClient(endpoint)
+  protected val endpoint: String by lazy {
+    requireNotNull(driverEndpoint) { "Driver endpoint is required (--driver)" }
+  }
+
+  val driver: DriverApi by lazy {
+    AuthenticatingDriver(DriverClient(endpoint))
   }
 }

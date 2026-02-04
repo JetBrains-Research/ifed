@@ -7,7 +7,6 @@
             <option value="temporal-server" />
             <option value="artifact-storage" />
             <option value="temporal-ui" />
-            <option value="temporal-proxy" />
           </list>
         </option>
         <option name="sourceFilePath" value="docker-compose.yaml" />

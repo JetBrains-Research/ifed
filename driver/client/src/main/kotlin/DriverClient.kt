@@ -16,7 +16,12 @@ import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
 
-class DriverClient(private val endpoint: String) : DriverApi {
+class DriverClient(
+  private val endpoint: String
+) : DriverApi {
+  @Volatile
+  var token: String? = null
+
   private val client = HttpClient(CIO) {
     install(ContentNegotiation) {
       jackson {
@@ -29,6 +34,7 @@ class DriverClient(private val endpoint: String) : DriverApi {
 
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
     val response = client.post("$endpoint/driver/v1/tasks") {
+      applyAuth()
       contentType(ContentType.Application.Json)
       setBody(task)
     }
@@ -36,15 +42,22 @@ class DriverClient(private val endpoint: String) : DriverApi {
   }
 
   override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus {
-    val response = client.get("$endpoint/driver/v1/tasks/$taskId")
+    val response = client.get("$endpoint/driver/v1/tasks/$taskId") {
+      applyAuth()
+    }
     return response.bodyOrThrow()
   }
 
   override suspend fun getUploads(targets: List<String>): ArtifactUploadResponse {
     val response = client.get("$endpoint/driver/v1/uploads") {
+      applyAuth()
       targets.forEach { parameter("target", it) }
     }
     return response.bodyOrThrow()
+  }
+
+  private fun HttpRequestBuilder.applyAuth() {
+    token?.let { header("Authorization", "Bearer $it") }
   }
 
   private suspend inline fun <reified T> HttpResponse.bodyOrThrow(): T {
@@ -56,12 +69,8 @@ class DriverClient(private val endpoint: String) : DriverApi {
   }
 }
 
-class DriverClientException(
-  val url: String,
-  val method: HttpMethod,
-  val status: HttpStatusCode,
-  val errorBody: String
-) : Exception(buildErrorMessage(url, method, status, errorBody))
+class DriverClientException(url: String, method: HttpMethod, val status: HttpStatusCode, errorBody: String) :
+  Exception(buildErrorMessage(url, method, status, errorBody))
 
 private fun buildErrorMessage(url: String, method: HttpMethod, status: HttpStatusCode, errorBody: String): String {
   val baseMessage = "Driver request failed: $method $url returned $status"

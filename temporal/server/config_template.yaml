@@ -1,0 +1,105 @@
+log:
+  stdout: true
+  level: {{ default .Env.LOG_LEVEL "info" }}
+
+persistence:
+  defaultStore: default
+  visibilityStore: visibility
+  numHistoryShards: {{ default .Env.NUM_HISTORY_SHARDS "4" }}
+  datastores:
+    default:
+      sql:
+        pluginName: {{ default .Env.DB "postgres12" }}
+        databaseName: {{ default .Env.DBNAME "temporal" }}
+        connectAddr: "{{ default .Env.POSTGRES_SEEDS "127.0.0.1" }}:{{ default .Env.DB_PORT "5432" }}"
+        connectProtocol: "tcp"
+        user: {{ default .Env.POSTGRES_USER "temporal" }}
+        password: {{ default .Env.POSTGRES_PWD "temporal" }}
+        maxConns: 20
+        maxIdleConns: 20
+        maxConnLifetime: "1h"
+    visibility:
+      sql:
+        pluginName: {{ default .Env.VISIBILITY_DB "postgres12" }}
+        databaseName: {{ default .Env.VISIBILITY_DBNAME "temporal_visibility" }}
+        connectAddr: "{{ default .Env.VISIBILITY_POSTGRES_SEEDS "127.0.0.1" }}:{{ default .Env.VISIBILITY_DB_PORT "5432" }}"
+        connectProtocol: "tcp"
+        user: {{ default .Env.VISIBILITY_POSTGRES_USER "temporal" }}
+        password: {{ default .Env.VISIBILITY_POSTGRES_PWD "temporal" }}
+        maxConns: 10
+        maxIdleConns: 10
+        maxConnLifetime: "1h"
+
+global:
+  membership:
+    maxJoinDuration: 30s
+    broadcastAddress: {{ default .Env.BROADCAST_ADDRESS "0.0.0.0" }}
+  tls:
+    internode:
+      server:
+        certFile: {{ default .Env.TEMPORAL_TLS_INTERNODE_CERT "" }}
+        keyFile: {{ default .Env.TEMPORAL_TLS_INTERNODE_KEY "" }}
+        requireClientAuth: true
+        clientCaFiles:
+          - {{ default .Env.TEMPORAL_TLS_INTERNODE_CA "" }}
+      client:
+        serverName: {{ default .Env.TEMPORAL_TLS_INTERNODE_SERVER_NAME "temporal-server" }}
+        rootCaFiles:
+          - {{ default .Env.TEMPORAL_TLS_INTERNODE_CA "" }}
+        certFile: {{ default .Env.TEMPORAL_TLS_INTERNODE_CERT "" }}
+        keyFile: {{ default .Env.TEMPORAL_TLS_INTERNODE_KEY "" }}
+        disableHostVerification: true
+    frontend:
+      server:
+        certFile: {{ default .Env.TEMPORAL_TLS_FRONTEND_CERT "" }}
+        keyFile: {{ default .Env.TEMPORAL_TLS_FRONTEND_KEY "" }}
+        requireClientAuth: {{ default .Env.TEMPORAL_TLS_REQUIRE_CLIENT_AUTH "true" }}
+        clientCaFiles:
+          - {{ default .Env.TEMPORAL_TLS_FRONTEND_CA "" }}
+      client:
+        serverName: {{ default .Env.TEMPORAL_TLS_FRONTEND_SERVER_NAME "temporal-server" }}
+        rootCaFiles:
+          - {{ default .Env.TEMPORAL_TLS_FRONTEND_CA "" }}
+        certFile: {{ default .Env.TEMPORAL_TLS_CLIENT_CERT "" }}
+        keyFile: {{ default .Env.TEMPORAL_TLS_CLIENT_KEY "" }}
+
+services:
+  frontend:
+    rpc:
+      grpcPort: {{ default .Env.FRONTEND_GRPC_PORT "7233" }}
+      membershipPort: {{ default .Env.FRONTEND_MEMBERSHIP_PORT "6933" }}
+      bindOnIP: {{ default .Env.BIND_ON_IP "127.0.0.1" }}
+      httpPort: {{ default .Env.FRONTEND_HTTP_PORT "7243" }}
+  matching:
+    rpc:
+      grpcPort: {{ default .Env.MATCHING_GRPC_PORT "7235" }}
+      membershipPort: {{ default .Env.MATCHING_MEMBERSHIP_PORT "6935" }}
+      bindOnIP: {{ default .Env.BIND_ON_IP "127.0.0.1" }}
+  history:
+    rpc:
+      grpcPort: {{ default .Env.HISTORY_GRPC_PORT "7234" }}
+      membershipPort: {{ default .Env.HISTORY_MEMBERSHIP_PORT "6934" }}
+      bindOnIP: {{ default .Env.BIND_ON_IP "127.0.0.1" }}
+  worker:
+    rpc:
+      grpcPort: {{ default .Env.WORKER_GRPC_PORT "7239" }}
+      membershipPort: {{ default .Env.WORKER_MEMBERSHIP_PORT "6939" }}
+      bindOnIP: {{ default .Env.BIND_ON_IP "127.0.0.1" }}
+
+clusterMetadata:
+  enableGlobalNamespace: false
+  failoverVersionIncrement: 10
+  masterClusterName: "active"
+  currentClusterName: "active"
+  clusterInformation:
+    active:
+      enabled: true
+      initialFailoverVersion: 1
+      rpcName: "frontend"
+      rpcAddress: "127.0.0.1:{{ default .Env.FRONTEND_GRPC_PORT "7233" }}"
+
+publicClient:
+  hostPort: "127.0.0.1:{{ default .Env.FRONTEND_GRPC_PORT "7233" }}"
+
+dcRedirectionPolicy:
+  policy: "noop"

@@ -24,7 +24,7 @@ locals {
   kube_services_range_name    = "services"
   kube_master_ipv4_cidr_block = "172.16.0.0/28"
 
-  services = ["assigner", "driver", "executor", "api-gate", "temporal", "agent-hive"]
+  services = ["assigner", "driver", "executor", "api-gate", "temporal", "agent-hive", "oauth-forward", "oauth-bearer"]
 }
 
 provider "google" {
@@ -222,6 +222,27 @@ output "private_ca" {
   value = {
     ca_pool_name = module.private_ca.ca_pool_name
     ca_pool_id   = module.private_ca.ca_pool_id
+  }
+}
+
+module "oauth_secret" {
+  source = "./modules/oauth-secret"
+
+  project               = local.project
+  environment           = var.environment
+  product               = local.product
+  oauth_client_id       = var.oauth_client_id
+  oauth_client_secret   = var.oauth_client_secret
+  allowed_email_domain  = var.oauth_allowed_email_domain
+  cookie_secret         = var.oauth_cookie_secret
+  service_account_email = module.service_identity["oauth-forward"].service_account_email
+}
+
+output "oauth_secret" {
+  description = "OAuth credentials secret"
+  value = {
+    secret_id   = module.oauth_secret.secret_id
+    secret_name = module.oauth_secret.secret_name
   }
 }
 

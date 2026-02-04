@@ -101,6 +101,15 @@ class ExecutorTest {
   lateinit var storageSpec: ArtifactStorageSpec.Fs
   lateinit var storage: ArtifactStorage
 
+  val tlsContext by lazy {
+    TlsContext(
+      certPath = rootDir.resolve("temporal/certs/client.pem").toString(),
+      keyPath = rootDir.resolve("temporal/certs/client.key").toString(),
+      caPath = rootDir.resolve("temporal/certs/ca.cert").toString(),
+      required = true
+    )
+  }
+
   @BeforeEach
   fun setUp() {
     storageSpec = ArtifactStorageSpec.Fs(rootDir = tmpDir)
@@ -109,7 +118,7 @@ class ExecutorTest {
 
   @Test
   fun testHealthCheck() = runTest {
-    val ctx = ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir), tls = TlsContext.DISABLED)
+    val ctx = ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir), tls = tlsContext)
     ExecutorService(ctx).use { server ->
       server.start()
       val port = server.port()
@@ -158,7 +167,7 @@ class ExecutorTest {
     )
 
     workers.start()
-    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir), tls = TlsContext.DISABLED)).use { server ->
+    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir), tls = tlsContext)).use { server ->
       server.start()
       val result = workflow.aggregate(args)
       val aggregated = storage.read(result.aggrState).use { fromProto<TestAggregatedState>(ByteString(it.readBytes())) }
@@ -208,7 +217,7 @@ class ExecutorTest {
     )
 
     workers.start()
-    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir), tls = TlsContext.DISABLED)).use { server ->
+    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir), tls = tlsContext)).use { server ->
       server.start()
       val result = workflow.prepare(args)
       val agentState = storage.read(result.agentState).use { fromProto<TestAgentState>(ByteString(it.readBytes())) }
@@ -259,7 +268,7 @@ class ExecutorTest {
     )
 
     workers.start()
-    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir), tls = TlsContext.DISABLED)).use { server ->
+    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir), tls = tlsContext)).use { server ->
       server.start()
       val result = workflow.finalize(args)
       val serverState = storage.read(result.serverState).use { fromProto<TestServerState>(ByteString(it.readBytes())) }

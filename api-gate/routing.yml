@@ -1,5 +1,23 @@
 # @formatter:off
 http:
+  middlewares:
+    https-headers:
+      headers:
+        customRequestHeaders:
+          X-Forwarded-Proto: "https"
+    auth-forward:
+      forwardAuth:
+        address: {{env "AUTH_FORWARD_URL"}}
+        trustForwardHeader: true
+        authResponseHeaders:
+          - X-Forwarded-User
+    auth-bearer:
+      forwardAuth:
+        address: {{env "AUTH_BEARER_URL"}}
+        trustForwardHeader: true
+        authResponseHeaders:
+          - X-Forwarded-User
+
   routers:
     assigner-route:
       rule: "PathPrefix(`/assigner/`)"
@@ -10,19 +28,25 @@ http:
       rule: "PathPrefix(`/driver/`)"
       service: driver
       entryPoints: [ web ]
+      middlewares:
+        - auth-bearer
 
     temporal-route:
       rule: "PathPrefix(`/temporal/`)"
       service: temporal
       entryPoints: [ web ]
       middlewares:
-        - temporal-strip
+        - https-headers
+        - auth-forward
 
-  middlewares:
-    temporal-strip:
-      stripPrefix:
-        prefixes:
-          - "/temporal"
+    oauth-callback:
+      rule: "PathPrefix(`/_oauth`)"
+      service: auth-forward
+      entryPoints: [ web ]
+      priority: 1000
+      middlewares:
+        - https-headers
+        - auth-forward
 
   services:
     assigner:
@@ -37,3 +61,7 @@ http:
       loadBalancer:
         servers:
           - url: {{env "TEMPORAL_UI_URL"}}
+    auth-forward:
+      loadBalancer:
+        servers:
+          - url: {{env "AUTH_FORWARD_URL"}}
