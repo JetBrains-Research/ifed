@@ -484,12 +484,6 @@ Used for CLI/API access with JWT tokens:
 - Protected routes: `/driver/*`
 - Authentication is triggered lazily when the server returns 401; the CLI then initiates the device flow
 
-#### Configuration
-
-- `auth/forward/stgn/values.yaml` - Cookie domain, provider settings
-- `auth/bearer/stgn/values.yaml` - OIDC issuer, client ID, email domains
-- OAuth credentials are synced from GCP Secret Manager (`ifed-{env}-oauth-credentials`) during deployment
-
 ### Testing
 
 **Prerequisites:** Generate TLS certificates first (see Quick Start step 1)

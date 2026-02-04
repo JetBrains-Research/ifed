@@ -29,7 +29,6 @@ http:
       service: driver
       entryPoints: [ web ]
       middlewares:
-        - https-headers
         - auth-bearer
 
     temporal-route:
