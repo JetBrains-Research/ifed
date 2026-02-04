@@ -1,0 +1,75 @@
+syntax = "proto3";
+
+package org.jetbrains.ifed.sandbox;
+
+option java_multiple_files = true;
+option java_package = "org.jetbrains.ifed.sandbox";
+option java_outer_classname = "SandboxProto";
+
+message InitRequest {
+  string engine_type = 1;
+}
+
+message InitResponse {
+  string error = 1;
+}
+
+message PrepareRequest {
+  string engine_type = 1;
+}
+
+message PrepareResponse {
+  string error = 1;
+}
+
+message AggregateRequest {
+  string engine_type = 1;
+}
+
+message AggregateResponse {
+  string error = 1;
+}
+
+message FinalizeRequest {
+  string engine_type = 1;
+}
+
+message FinalizeResponse {
+  string error = 1;
+}
+
+message CreateAgentPlanRequest {
+  string engine_type = 1;
+  optional int64 iteration_number = 2;
+}
+
+message CreateAgentPlanResponse {
+  string error = 1;
+}
+
+message FederateRequest {
+  string engine_type = 1;
+  repeated string dataset_names = 2;
+}
+
+message FederateResponse {
+  string error = 1;
+}
+
+message ShutdownRequest {
+  string engine_type = 1;
+}
+
+message ShutdownResponse {
+  string error = 1;
+}
+
+service SandboxEngine {
+  rpc Init(InitRequest) returns (InitResponse);
+  rpc Prepare(PrepareRequest) returns (PrepareResponse);
+  rpc Aggregate(AggregateRequest) returns (AggregateResponse);
+  rpc Finalize(FinalizeRequest) returns (FinalizeResponse);
+  rpc CreateAgentPlan(CreateAgentPlanRequest) returns (CreateAgentPlanResponse);
+  rpc Federate(FederateRequest) returns (FederateResponse);
+  rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
+}
