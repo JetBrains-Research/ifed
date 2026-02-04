@@ -1,6 +1,10 @@
 # @formatter:off
 http:
   middlewares:
+    https-headers:
+      headers:
+        customRequestHeaders:
+          X-Forwarded-Proto: "https"
     auth-forward:
       forwardAuth:
         address: {{env "AUTH_FORWARD_URL"}}
@@ -25,6 +29,7 @@ http:
       service: driver
       entryPoints: [ web ]
       middlewares:
+        - https-headers
         - auth-bearer
 
     temporal-route:
@@ -32,6 +37,7 @@ http:
       service: temporal
       entryPoints: [ web ]
       middlewares:
+        - https-headers
         - auth-forward
 
     oauth-callback:
@@ -40,6 +46,7 @@ http:
       entryPoints: [ web ]
       priority: 1000
       middlewares:
+        - https-headers
         - auth-forward
 
   services:

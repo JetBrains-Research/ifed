@@ -1,7 +1,7 @@
 : "${NAMESPACE:=default}"
 : "${GCP_PROJECT:=jetbrains-fed-compute}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[1]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+REPO_ROOT="$(git rev-parse --show-toplevel)"
 HELM_DIR="${SCRIPT_DIR}/../helm"
 
 generate_image_tag() {

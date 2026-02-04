@@ -1,5 +1,5 @@
 replicas: 1
-gcpServiceAccountEmail: ifed-stgn-oauth-forward@jetbrains-fed-compute.iam.gserviceaccount.com
+gcpServiceAccountEmail: ifed-stgn-oauth-bearer@jetbrains-fed-compute.iam.gserviceaccount.com
 resources:
   requests:
     cpu: 10m
@@ -20,3 +20,4 @@ env:
   OAUTH2_PROXY_SET_XAUTHREQUEST: "true"
   OAUTH2_PROXY_API_ROUTES: ".*"
   OAUTH2_PROXY_SKIP_JWT_BEARER_TOKENS: "true"
+  OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256

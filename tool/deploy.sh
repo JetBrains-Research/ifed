@@ -42,7 +42,7 @@ publish_package() {
 }
 
 compute_jar_version() {
-  local jar_file="$REPO_ROOT/tool/build/libs/tool-shadowJar-1.0.0-all.jar"
+  local jar_file="$REPO_ROOT/tool/build/libs/tool-1.0.0-all.jar"
   if [ ! -f "$jar_file" ]; then
     die "JAR file not found at $jar_file"
   fi
@@ -63,7 +63,7 @@ build_package() {
 
   rm -rf "$DIST_DIR"
   mkdir -p "$DIST_DIR/ifed"
-  cp tool/build/libs/tool-shadowJar-1.0.0-all.jar "$DIST_DIR/ifed/ifed.jar"
+  cp tool/build/libs/tool-1.0.0-all.jar "$DIST_DIR/ifed/ifed.jar"
 
   cat > "$DIST_DIR/ifed/ifed" << 'EOF'
 #!/bin/bash

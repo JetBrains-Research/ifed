@@ -15,21 +15,41 @@ private fun printVersion() {
   println("Built: $buildTime")
 }
 
+private fun printDriverEndpoints() {
+  println("Well-known driver endpoints:")
+  println("  staging:         https://stgn.ifed.jbf.app")
+  println("  development:")
+  println("    env:           STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:50003")
+  println("    docker:        http://localhost:50004")
+  println("    docker/auth:   http://localhost:50080")
+  println("    local:         http://localhost:55004")
+}
+
+@OptIn(ExperimentalCli::class)
+private fun createParser(): Pair<ArgParser, Lazy<Boolean?>> {
+  val parser = ArgParser("ifed")
+  val showVersion by parser.option(
+    ArgType.Boolean,
+    shortName = "v",
+    fullName = "version",
+    description = "Show version information"
+  )
+  parser.subcommands(New(), Status(), Wait(), Test(), Run(), View(), Upgrade())
+  return parser to lazy { showVersion }
+}
+
 @OptIn(ExperimentalCli::class)
 fun main(args: Array<String>) {
   try {
-    checkForUpdateSilently()
-    val parser = ArgParser("ifed")
-    val showVersion by parser.option(
-      ArgType.Boolean,
-      shortName = "v",
-      fullName = "version",
-      description = "Show version information"
-    )
-
-    parser.subcommands(New(), Status(), Wait(), Test(), Run(), View(), Upgrade())
-    parser.parse(args.ifEmpty { arrayOf("--help") })
-    if (showVersion == true) {
+    checkForUpdate()
+    val effectiveArgs = args.ifEmpty { arrayOf("--help") }
+    val isHelp = effectiveArgs.contains("--help") || effectiveArgs.contains("-h")
+    if (isHelp) {
+      Runtime.getRuntime().addShutdownHook(Thread { printDriverEndpoints() })
+    }
+    val (parser, showVersion) = createParser()
+    parser.parse(effectiveArgs)
+    if (showVersion.value == true) {
       printVersion()
     }
   } catch (e: Exception) {
@@ -53,7 +73,7 @@ private fun getBuildTime(): String? {
   }
 }
 
-private fun checkForUpdateSilently() {
+private fun checkForUpdate() {
   try {
     val status = VersionChecker.checkSilently()
     if (status is VersionChecker.UpdateStatus.UpdateAvailable) {
