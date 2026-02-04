@@ -21,11 +21,11 @@ services:
         condition: service_healthy
       temporal-ui:
         condition: service_started
-      forward-auth:
+      auth-forward:
         condition: service_started
-      bearer-auth:
+      auth-bearer:
         condition: service_started
-  forward-auth:
+  auth-forward:
     networks:
       - local
     build:
@@ -34,7 +34,7 @@ services:
     env_file:
       - auth/forward/config.docker.env
       - auth/forward/.private/config.docker.env
-  bearer-auth:
+  auth-bearer:
     networks:
       - local
     build:

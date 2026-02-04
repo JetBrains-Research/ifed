@@ -1,15 +1,15 @@
 # @formatter:off
 http:
   middlewares:
-    forward-auth:
+    auth-forward:
       forwardAuth:
-        address: {{env "FORWARD_AUTH_URL"}}
+        address: {{env "AUTH_FORWARD_URL"}}
         trustForwardHeader: true
         authResponseHeaders:
           - X-Forwarded-User
-    bearer-auth:
+    auth-bearer:
       forwardAuth:
-        address: {{env "BEARER_AUTH_URL"}}
+        address: {{env "AUTH_BEARER_URL"}}
         trustForwardHeader: true
         authResponseHeaders:
           - X-Forwarded-User
@@ -25,22 +25,22 @@ http:
       service: driver
       entryPoints: [ web ]
       middlewares:
-        - bearer-auth
+        - auth-bearer
 
     temporal-route:
       rule: "PathPrefix(`/temporal/`)"
       service: temporal
       entryPoints: [ web ]
       middlewares:
-        - forward-auth
+        - auth-forward
 
     oauth-callback:
       rule: "PathPrefix(`/_oauth`)"
-      service: forward-auth
+      service: auth-forward
       entryPoints: [ web ]
       priority: 1000
       middlewares:
-        - forward-auth
+        - auth-forward
 
   services:
     assigner:
@@ -55,7 +55,7 @@ http:
       loadBalancer:
         servers:
           - url: {{env "TEMPORAL_UI_URL"}}
-    forward-auth:
+    auth-forward:
       loadBalancer:
         servers:
-          - url: {{env "FORWARD_AUTH_URL"}}
+          - url: {{env "AUTH_FORWARD_URL"}}
