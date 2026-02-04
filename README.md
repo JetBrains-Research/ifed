@@ -379,10 +379,11 @@ In order to publish to the IntelliJ repository, the credentials provided must be
 
 ![Dev/Docker topology scheme](docs/images/topology.jpg)
 
-#### Environment Variables
+#### Configuration
 
-1. All services **MUST** have environment configuration in the form of files `config.{env-type}.env`, where `env-type`
-   is one of the following: `dev`, `docker`, `prod`.
+1. **Local development (Docker):** Services use `config.docker.env` files in their directory.
+2. **Staging/Production:** Services use Helm values in `{service}/stgn/values.yaml` under the `env:` key.
+3. **Infrastructure (Terraform):** Variables are in `infra/stgn/config.tfvars`. Sensitive values are stored in `infra/stgn/.private/secrets.tfvars` (gitignored) and provisioned to GCP Secret Manager.
 
 #### Module Structure
 
@@ -447,6 +448,47 @@ Replace self-signed certificates in `temporal/certs/` with certificates from a t
 - `50000` - Temporal gRPC (TLS)
 - `50001` - Temporal HTTP API
 - `50080` - API Gateway (Traefik) - HTTP access to /temporal/, /driver/, /assigner/
+
+### Authentication
+
+IFED uses Google OAuth 2.0 for authentication with two complementary services:
+
+#### Auth Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                        API Gateway (Traefik)                    │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                 │
+│  /temporal/* ──► [oauth-forward] ──► Browser OAuth (cookies)   │
+│                                                                 │
+│  /driver/*   ──► [oauth-bearer]  ──► JWT token validation      │
+│                                                                 │
+│  /assigner/* ──► (no auth)       ──► Agent connections         │
+│                                                                 │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+#### OAuth Forward (Browser Authentication)
+
+Used for browser-based access (e.g., Temporal UI):
+- Service: `auth/forward/` using [traefik-forward-auth](https://github.com/thomseddon/traefik-forward-auth)
+- Flow: Redirects unauthenticated users to Google login, sets session cookie
+- Protected routes: `/temporal/*`, `/_oauth`
+
+#### OAuth Bearer (API Authentication)
+
+Used for CLI/API access with JWT tokens:
+- Service: `auth/bearer/` using [oauth2-proxy](https://oauth2-proxy.github.io/oauth2-proxy/)
+- Flow: Validates `Authorization: Bearer <token>` header against Google OIDC
+- Protected routes: `/driver/*`
+- Authentication is triggered lazily when the server returns 401; the CLI then initiates the device flow
+
+#### Configuration
+
+- `auth/forward/stgn/values.yaml` - Cookie domain, provider settings
+- `auth/bearer/stgn/values.yaml` - OIDC issuer, client ID, email domains
+- OAuth credentials are synced from GCP Secret Manager (`ifed-{env}-oauth-credentials`) during deployment
 
 ### Testing
 
@@ -525,14 +567,16 @@ Infrastructure is managed via Terraform in the `infra/` directory.
 
 Each service has deployment scripts in its `stgn/` directory:
 
-| Service     | Deploy                         | Uninstall                        |
-|-------------|--------------------------------|----------------------------------|
-| Temporal    | `./temporal/stgn/upgrade.sh`   | `./temporal/stgn/uninstall.sh`   |
-| Driver      | `./driver/stgn/upgrade.sh`     | `./driver/stgn/uninstall.sh`     |
-| Assigner    | `./assigner/stgn/upgrade.sh`   | `./assigner/stgn/uninstall.sh`   |
-| Executor    | `./executor/stgn/upgrade.sh`   | `./executor/stgn/uninstall.sh`   |
-| API Gateway | `./api-gate/stgn/upgrade.sh`   | `./api-gate/stgn/uninstall.sh`   |
-| Agent Hive  | `./agent/hive/stgn/upgrade.sh` | `./agent/hive/stgn/uninstall.sh` |
+| Service       | Deploy                           | Uninstall                          |
+|---------------|----------------------------------|----------------------------------- |
+| Temporal      | `./temporal/stgn/upgrade.sh`     | `./temporal/stgn/uninstall.sh`     |
+| Driver        | `./driver/stgn/upgrade.sh`       | `./driver/stgn/uninstall.sh`       |
+| Assigner      | `./assigner/stgn/upgrade.sh`     | `./assigner/stgn/uninstall.sh`     |
+| Executor      | `./executor/stgn/upgrade.sh`     | `./executor/stgn/uninstall.sh`     |
+| API Gateway   | `./api-gate/stgn/upgrade.sh`     | `./api-gate/stgn/uninstall.sh`     |
+| OAuth Forward | `./auth/forward/stgn/upgrade.sh` | -                                  |
+| OAuth Bearer  | `./auth/bearer/stgn/upgrade.sh`  | -                                  |
+| Agent Hive    | `./agent/hive/stgn/upgrade.sh`   | `./agent/hive/stgn/uninstall.sh`   |
 
 ### Deploying a Service
 
@@ -578,8 +622,9 @@ For a fresh cluster, deploy services in this order:
 1. Infrastructure (`./infra/stgn/apply.sh`)
 2. Temporal (`./temporal/stgn/upgrade.sh`)
 3. Core services: Driver, Assigner, Executor (can be deployed in parallel)
-4. API Gateway (`./api-gate/stgn/upgrade.sh`)
-5. Agent Hive (optional, `./agent/hive/stgn/upgrade.sh`)
+4. Auth services: OAuth Forward, OAuth Bearer (can be deployed in parallel)
+5. API Gateway (`./api-gate/stgn/upgrade.sh`)
+6. Agent Hive (optional, `./agent/hive/stgn/upgrade.sh`)
 
 ### Namespace
 
