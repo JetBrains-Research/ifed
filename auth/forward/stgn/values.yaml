@@ -13,7 +13,3 @@ env:
   INSECURE_COOKIE: "false"
   LOG_LEVEL: info
   URL_PATH: /_oauth
-externalSecret:
-  enabled: true
-  secretStoreRef: gcp-secret-store
-  secretName: ifed-stgn-oauth-credentials

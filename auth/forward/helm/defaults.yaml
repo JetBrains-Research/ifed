@@ -9,7 +9,3 @@ resources:
   limits:
     cpu: 100m
     memory: 128Mi
-externalSecret:
-  enabled: false
-  secretStoreRef: ""
-  secretName: ""

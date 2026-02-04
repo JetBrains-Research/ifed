@@ -1,4 +1,5 @@
 : "${NAMESPACE:=default}"
+: "${GCP_PROJECT:=jetbrains-fed-compute}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[1]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 HELM_DIR="${SCRIPT_DIR}/../helm"
@@ -28,6 +29,7 @@ generate_image_tag() {
 }
 
 ensure_image() {
+  _require_var IMAGE_URL
   local dockerfile="${1:-Dockerfile}"
   echo "Checking if image exists: $IMAGE_URL"
   if ! gcloud container images describe "$IMAGE_URL" >/dev/null 2>&1; then
@@ -43,6 +45,7 @@ ensure_image() {
 }
 
 helm_deploy() {
+  _require_var RELEASE_NAME IMAGE_TAG
   echo "Deploying $RELEASE_NAME to staging with image tag: $IMAGE_TAG"
   helm upgrade --install "$RELEASE_NAME" "$HELM_DIR" \
     --namespace "$NAMESPACE" \
@@ -54,7 +57,20 @@ helm_deploy() {
     --timeout 5m
 }
 
+helm_uninstall() {
+  _require_var RELEASE_NAME
+  echo "=== ${RELEASE_NAME^} Staging Uninstall ==="
+  echo ""
+  echo "Uninstalling ${RELEASE_NAME}..."
+  helm uninstall "$RELEASE_NAME" -n "$NAMESPACE" 2>/dev/null \
+    && echo "${RELEASE_NAME^} uninstalled." \
+    || echo "${RELEASE_NAME^} not found, skipping."
+  echo ""
+  echo "=== Uninstall complete ==="
+}
+
 show_success() {
+  _require_var POD_SELECTOR
   echo ""
   echo "=== Deployment successful! ==="
   echo ""
@@ -67,18 +83,8 @@ show_success() {
   fi
 }
 
-helm_uninstall() {
-  echo "=== ${RELEASE_NAME^} Staging Uninstall ==="
-  echo ""
-  echo "Uninstalling ${RELEASE_NAME}..."
-  helm uninstall "$RELEASE_NAME" -n "$NAMESPACE" 2>/dev/null \
-    && echo "${RELEASE_NAME^} uninstalled." \
-    || echo "${RELEASE_NAME^} not found, skipping."
-  echo ""
-  echo "=== Uninstall complete ==="
-}
-
 show_debug_info() {
+  _require_var POD_SELECTOR
   echo ""
   echo "=== Deployment failed. Showing debug information ==="
   echo ""
@@ -94,4 +100,68 @@ show_debug_info() {
   echo ""
   echo "Pod descriptions:"
   kubectl describe pods -n "$NAMESPACE" -l "$POD_SELECTOR" | head -100
+}
+
+sync_gcp_secret() {
+  _require_var GCP_SECRET_NAME K8S_SECRET_NAME K8S_SECRET_KEY
+  _fetch_gcp_secret
+  _K8S_SECRET_ARGS=("--from-literal=$K8S_SECRET_KEY=$_GCP_SECRET_DATA")
+  _apply_k8s_secret
+}
+
+sync_gcp_secret_json() {
+  _require_var GCP_SECRET_NAME K8S_SECRET_NAME
+  _require_array K8S_SECRET_MAPPINGS
+  _fetch_gcp_secret
+  
+  _K8S_SECRET_ARGS=()
+  for mapping in "${K8S_SECRET_MAPPINGS[@]}"; do
+    local env_name="${mapping%%=*}"
+    local json_key="${mapping#*=}"
+    local value
+    value=$(echo "$_GCP_SECRET_DATA" | jq -r ".$json_key")
+    _K8S_SECRET_ARGS+=("--from-literal=$env_name=$value")
+  done
+  
+  _apply_k8s_secret
+}
+
+_require_var() {
+  for var in "$@"; do
+    if [ -z "${!var}" ]; then
+      echo "Error: $var is required but not set."
+      exit 1
+    fi
+  done
+}
+
+_require_array() {
+  local arr_name="$1[@]"
+  local arr=("${!arr_name}")
+  if [ ${#arr[@]} -eq 0 ]; then
+    echo "Error: $1 is required but empty."
+    exit 1
+  fi
+}
+
+_fetch_gcp_secret() {
+  echo "Syncing secret from GCP Secret Manager to Kubernetes..."
+  echo "  GCP secret: $GCP_SECRET_NAME"
+  echo "  K8s secret: $K8S_SECRET_NAME"
+  
+  if ! gcloud secrets versions access latest --secret="$GCP_SECRET_NAME" --project="$GCP_PROJECT" > /dev/null 2>&1; then
+    echo "Error: Could not fetch secret '$GCP_SECRET_NAME' from GCP Secret Manager."
+    echo "Make sure the secret exists and you have access."
+    exit 1
+  fi
+  
+  _GCP_SECRET_DATA=$(gcloud secrets versions access latest --secret="$GCP_SECRET_NAME" --project="$GCP_PROJECT")
+}
+
+_apply_k8s_secret() {
+  kubectl create secret generic "$K8S_SECRET_NAME" \
+    "${_K8S_SECRET_ARGS[@]}" \
+    --namespace="$NAMESPACE" \
+    --dry-run=client -o yaml | kubectl apply -f -
+  echo "Secret synced successfully."
 }

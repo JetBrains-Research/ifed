@@ -4,8 +4,6 @@ set -e
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../script/common/upgrade.sh"
 
 RELEASE_NAME=temporal
-PROJECT=jetbrains-fed-compute
-SECRET_NAME=jetbrains-fed-compute-stgn-temporal-postgres-password
 
 echo "=== Temporal Staging Deployment ==="
 if ! helm repo list | grep -q "jetstack"; then
@@ -54,19 +52,10 @@ kubectl wait --for=condition=Ready certificate/temporal-server-cert -n temporal 
 kubectl wait --for=condition=Ready certificate/temporal-client-cert -n default --timeout=5m 2>/dev/null || echo "  Client certificate pending."
 echo "Certificate setup complete."
 echo ""
-echo "Syncing postgres password from GCP Secret Manager to GKE..."
-if gcloud secrets versions access latest --secret="$SECRET_NAME" --project="$PROJECT" > /dev/null 2>&1; then
-  PASSWORD=$(gcloud secrets versions access latest --secret="$SECRET_NAME" --project="$PROJECT")
-  kubectl create secret generic temporal-postgres-password \
-    --from-literal=password="$PASSWORD" \
-    --namespace="$NAMESPACE" \
-    --dry-run=client -o yaml | kubectl apply -f -
-  echo "Password secret synced successfully."
-else
-  echo "Warning: Could not fetch password from GCP Secret Manager."
-  echo "Make sure the database exists and you have access to the secret."
-  exit 1
-fi
+GCP_SECRET_NAME=jetbrains-fed-compute-stgn-temporal-postgres-password
+K8S_SECRET_NAME=temporal-postgres-password
+K8S_SECRET_KEY=password
+sync_gcp_secret
 
 export POD_SELECTOR="app.kubernetes.io/instance=temporal"
 export LOG_SELECTOR="app.kubernetes.io/component=schema"
