@@ -117,13 +117,13 @@ class AuthClient(
     }
   }
 
-  suspend fun refresh(token: String): Credentials {
+  suspend fun refresh(refreshToken: String, fallbackIdToken: String? = null): Credentials {
     val response = client.submitForm(
       url = "https://oauth2.googleapis.com/token",
       formParameters = RefreshTokenRequest(
         clientId = clientId,
         clientSecret = clientSecret,
-        refreshToken = token
+        refreshToken = refreshToken
       ).build()
     )
 
@@ -133,15 +133,19 @@ class AuthClient(
       throw RuntimeException("Token refresh failed: ${error.toMessage()}")
     }
 
-    return parseCredentials(body, token)
+    return parseCredentials(body, refreshToken, fallbackIdToken)
   }
 
-  private fun parseCredentials(body: String, fallbackRefreshToken: String? = null): Credentials {
+  private fun parseCredentials(
+    body: String,
+    fallbackRefreshToken: String? = null,
+    fallbackIdToken: String? = null
+  ): Credentials {
     val token = mapper.readValue<TokenResponse>(body)
     return Credentials(
       accessToken = token.accessToken,
       refreshToken = token.refreshToken ?: fallbackRefreshToken,
-      idToken = token.idToken,
+      idToken = token.idToken ?: fallbackIdToken,
       expiry = Instant.now().plusSeconds(token.expiresIn),
     )
   }

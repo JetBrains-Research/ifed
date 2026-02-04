@@ -52,7 +52,6 @@ class Wait : BaseCommand("wait", "Wait for federated compute task result") {
 
   @OptIn(ExperimentalAtomicApi::class)
   override fun execute(): Unit = runBlocking {
-    Authenticator.getCredentials()
     val outPath = output ?: "${taskId}.state"
     val storageOverride = parseStorageFromEnv()
     waitForTask(taskId, driver, outPath, storageOverride)

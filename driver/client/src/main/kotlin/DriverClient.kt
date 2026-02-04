@@ -18,9 +18,11 @@ import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
 
 class DriverClient(
-  private val endpoint: String,
-  private val idToken: String? = null
+  private val endpoint: String
 ) : DriverApi {
+  @Volatile
+  var token: String? = null
+
   private val client = HttpClient(CIO) {
     install(ContentNegotiation) {
       jackson {
@@ -29,15 +31,11 @@ class DriverClient(
         configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
       }
     }
-    if (idToken != null) {
-      defaultRequest {
-        header("Authorization", "Bearer $idToken")
-      }
-    }
   }
 
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
     val response = client.post("$endpoint/driver/v1/tasks") {
+      applyAuth()
       contentType(ContentType.Application.Json)
       setBody(task)
     }
@@ -45,15 +43,22 @@ class DriverClient(
   }
 
   override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus {
-    val response = client.get("$endpoint/driver/v1/tasks/$taskId")
+    val response = client.get("$endpoint/driver/v1/tasks/$taskId") {
+      applyAuth()
+    }
     return response.bodyOrThrow()
   }
 
   override suspend fun getUploads(targets: List<String>): ArtifactUploadResponse {
     val response = client.get("$endpoint/driver/v1/uploads") {
+      applyAuth()
       targets.forEach { parameter("target", it) }
     }
     return response.bodyOrThrow()
+  }
+
+  private fun HttpRequestBuilder.applyAuth() {
+    token?.let { header("Authorization", "Bearer $it") }
   }
 
   private suspend inline fun <reified T> HttpResponse.bodyOrThrow(): T {

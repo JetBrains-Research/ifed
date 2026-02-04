@@ -11,6 +11,7 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermission
 import java.time.Instant
+import java.util.Base64
 
 data class Credentials(
   val accessToken: String,

@@ -26,12 +26,16 @@ object Authenticator {
 
       if (existing.refreshToken != null) {
         println("Refreshing credentials...")
-        val refreshed = auth.refresh(existing.refreshToken)
+        val refreshed = auth.refresh(existing.refreshToken, existing.idToken)
         refreshed.save(credentialsFile)
         return refreshed
       }
     }
 
+    return authenticate()
+  }
+
+  suspend fun forceReauthenticate(): Credentials {
     return authenticate()
   }
 
