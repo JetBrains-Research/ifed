@@ -33,15 +33,15 @@ check_credentials() {
 build_modules() {
   echo "Building agent modules..."
   cd "$REPO_ROOT"
-  ./gradlew :agent:core:build || die "Build failed"
+  ./gradlew :agent:factory:build || die "Build failed"
   cd - > /dev/null
 }
 
-# Get version from agent:core module
+# Get version from agent:factory module
 get_version() {
   cd "$REPO_ROOT"
   local version
-  version=$(./gradlew :agent:core:properties -q | grep "^version:" | awk '{print $2}')
+  version=$(./gradlew :agent:factory:properties -q | grep "^version:" | awk '{print $2}')
   if [[ -z "$version" ]]; then
     die "Failed to determine version"
   fi
@@ -53,7 +53,7 @@ get_version() {
 publish_modules() {
   echo "Publishing agent modules to Maven repository..."
   cd "$REPO_ROOT"
-  ./gradlew :agent:core:publish || die "Publish failed"
+  ./gradlew :agent:factory:publish || die "Publish failed"
   cd - > /dev/null
 }
 
@@ -68,7 +68,7 @@ publish_modules
 echo ""
 echo "===== Deployment Successful ====="
 echo "Published modules:"
-echo "  - agent:core (and all transitive dependencies)"
+echo "  - agent:factory (and all transitive dependencies)"
 echo ""
 echo "Repository: https://packages.jetbrains.team/maven/p/ij/intellij-dependencies"
 echo "Group ID: org.jetbrains.ifed.*"

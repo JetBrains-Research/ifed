@@ -2,11 +2,14 @@ package org.jetbrains.ifed.agent.core
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
+import org.jetbrains.ifed.agent.api.AgentApi
+import org.jetbrains.ifed.agent.api.AgentStatus
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.dataset.api.DatasetStorage
+import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
@@ -40,19 +43,12 @@ private data class TaskSubmittedResult(
   val task: AgentTask,
 )
 
-data class AgentStatus(
-  val pid: Long,
-  val output: String,
-  val exitCode: Int?,
-  val alive: Boolean = exitCode == null
-)
-
 class AgentRuntime(
   private val ctx: AgentRuntimeContext,
   private val assigner: AssignerApi,
   private val executor: TaskExecutor,
   private val history: TaskHistory,
-  override val datasetStorage: DatasetStorage,
+  private val datasets: DatasetStorage,
   private val supervisor: SystemLoadDetector,
 ) : AgentApi {
   companion object {
@@ -61,6 +57,9 @@ class AgentRuntime(
 
   private val background = CoroutineScope(Dispatchers.Default + SupervisorJob())
   private var job: Job? = null
+
+  override fun openDataset(name: String, retention: RetentionPolicy) =
+    datasets.openToWrite(name, retention)
 
   override fun start() {
     job = background.launch {
@@ -136,7 +135,7 @@ class AgentRuntime(
 
   private suspend fun filterByPolicy(task: AgentTask): Boolean {
     for (policy in task.policy.dataAvailability) {
-      val actualCount = datasetStorage.openToRead(policy.dataset).use { it.count() }
+      val actualCount = datasets.openToRead(policy.dataset).use { it.count() }
       if (actualCount < policy.minCount) {
         log.debug(
           "Skipping task ${task.taskId} due to dataAvailability policy: " +

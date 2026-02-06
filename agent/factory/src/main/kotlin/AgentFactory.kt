@@ -1,6 +1,6 @@
 package org.jetbrains.ifed.agent.factory
 
-import org.jetbrains.ifed.agent.core.AgentApi
+import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.agent.core.AgentRuntime
 import org.jetbrains.ifed.agent.core.AgentRuntimeContext
 import org.jetbrains.ifed.agent.core.ChronicleQueueTaskHistory
@@ -30,13 +30,6 @@ data class AgentConfig(
 object AgentFactory {
   suspend fun create(config: AgentConfig): AgentApi {
     val assigner = AssignerClient(config.serverEndpoint)
-    return createWithAssigner(config, assigner)
-  }
-
-  private suspend fun createWithAssigner(
-    config: AgentConfig,
-    assigner: AssignerApi
-  ): AgentApi {
     val appDir = config.cacheDir.resolve("apps")
     val datasets = ChronicleQueueDatasetStorage(
       ChronicleQueueDatasetStorageContext(appDir, 100)
