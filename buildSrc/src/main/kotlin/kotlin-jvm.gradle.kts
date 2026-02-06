@@ -9,7 +9,7 @@ plugins {
 }
 
 group = "org.jetbrains.ifed"
-version = "1.0.0"
+version = "1.0.01"
 
 kotlin {
   jvmToolchain(17)

@@ -15,6 +15,7 @@ plugins {
 rootProject.name = "ifed"
 include("agent")
 include("agent:core")
+include("agent:factory")
 include("agent:hive")
 include("artifactStorage")
 include("artifactStorage:api")
