@@ -55,7 +55,8 @@ publishModules.forEach { modulePath ->
 }
 
 dependencies {
-  api(project(":agent:core"))
+  api(project(":agent:api"))
+  implementation(project(":agent:core"))
   api(project(":dataset:api"))
   implementation(project(":dataset:chronicleQueue"))
   implementation(project(":assigner:client"))
