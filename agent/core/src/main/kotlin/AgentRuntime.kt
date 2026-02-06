@@ -2,11 +2,14 @@ package org.jetbrains.ifed.agent.core
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
+import org.jetbrains.ifed.agent.api.AgentApi
+import org.jetbrains.ifed.agent.api.AgentStatus
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.dataset.api.DatasetStorage
+import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
@@ -40,13 +43,6 @@ private data class TaskSubmittedResult(
   val task: AgentTask,
 )
 
-data class AgentStatus(
-  val pid: Long,
-  val output: String,
-  val exitCode: Int?,
-  val alive: Boolean = exitCode == null
-)
-
 class AgentRuntime(
   private val ctx: AgentRuntimeContext,
   private val assigner: AssignerApi,
@@ -54,7 +50,7 @@ class AgentRuntime(
   private val history: TaskHistory,
   private val datasets: DatasetStorage,
   private val supervisor: SystemLoadDetector,
-) : AutoCloseable {
+) : AgentApi {
   companion object {
     val log: Logger = getLogger(AgentRuntime::class.java)
   }
@@ -62,7 +58,10 @@ class AgentRuntime(
   private val background = CoroutineScope(Dispatchers.Default + SupervisorJob())
   private var job: Job? = null
 
-  fun start() {
+  override fun openDataset(name: String, retention: RetentionPolicy) =
+    datasets.openToWrite(name, retention)
+
+  override fun start() {
     job = background.launch {
       while (currentCoroutineContext().isActive) {
         try {
@@ -87,9 +86,9 @@ class AgentRuntime(
     }
   }
 
-  fun status() = AgentStatus(pid = 1, output = "", exitCode = null, alive = true)
+  override fun status() = AgentStatus(pid = 1, output = "", exitCode = null, alive = true)
 
-  suspend fun stop(): AgentStatus {
+  override suspend fun stop(): AgentStatus {
     job?.cancelAndJoin()
     return AgentStatus(pid = 1, output = "", exitCode = 0, alive = false)
   }
