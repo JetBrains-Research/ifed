@@ -52,9 +52,9 @@ class AgentRuntime(
   private val assigner: AssignerApi,
   private val executor: TaskExecutor,
   private val history: TaskHistory,
-  private val datasets: DatasetStorage,
+  override val datasetStorage: DatasetStorage,
   private val supervisor: SystemLoadDetector,
-) : AutoCloseable {
+) : AgentApi {
   companion object {
     val log: Logger = getLogger(AgentRuntime::class.java)
   }
@@ -62,7 +62,7 @@ class AgentRuntime(
   private val background = CoroutineScope(Dispatchers.Default + SupervisorJob())
   private var job: Job? = null
 
-  fun start() {
+  override fun start() {
     job = background.launch {
       while (currentCoroutineContext().isActive) {
         try {
@@ -87,9 +87,9 @@ class AgentRuntime(
     }
   }
 
-  fun status() = AgentStatus(pid = 1, output = "", exitCode = null, alive = true)
+  override fun status() = AgentStatus(pid = 1, output = "", exitCode = null, alive = true)
 
-  suspend fun stop(): AgentStatus {
+  override suspend fun stop(): AgentStatus {
     job?.cancelAndJoin()
     return AgentStatus(pid = 1, output = "", exitCode = 0, alive = false)
   }
@@ -136,7 +136,7 @@ class AgentRuntime(
 
   private suspend fun filterByPolicy(task: AgentTask): Boolean {
     for (policy in task.policy.dataAvailability) {
-      val actualCount = datasets.openToRead(policy.dataset).use { it.count() }
+      val actualCount = datasetStorage.openToRead(policy.dataset).use { it.count() }
       if (actualCount < policy.minCount) {
         log.debug(
           "Skipping task ${task.taskId} due to dataAvailability policy: " +
