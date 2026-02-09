@@ -52,7 +52,7 @@ kubectl wait --for=condition=Ready certificate/temporal-server-cert -n temporal 
 kubectl wait --for=condition=Ready certificate/temporal-client-cert -n default --timeout=5m 2>/dev/null || echo "  Client certificate pending."
 echo "Certificate setup complete."
 echo ""
-GCP_SECRET_NAME=jetbrains-fed-compute-stgn-temporal-postgres-password
+GCP_SECRET_NAME=stgn-temporal-postgres-password
 K8S_SECRET_NAME=temporal-postgres-password
 K8S_SECRET_KEY=password
 sync_gcp_secret
@@ -66,8 +66,7 @@ echo "Phase 1: Setting up database schema..."
 helm upgrade --install $RELEASE_NAME temporal/temporal \
   --namespace "$NAMESPACE" \
   --values "$SCRIPT_DIR/values.yaml" \
-  --set server.enabled=false \
-  --set web.enabled=false \
+  --wait \
   --timeout 10m
 
 echo "Waiting for schema jobs..."
@@ -85,33 +84,22 @@ for job in $(kubectl get jobs -n "$NAMESPACE" -o name 2>/dev/null | grep "tempor
 done
 
 echo "Schema setup complete."
-
 echo ""
-echo "Phase 2: Deploying Temporal services..."
-helm upgrade --install $RELEASE_NAME temporal/temporal \
-  --namespace "$NAMESPACE" \
-  --values "$SCRIPT_DIR/values.yaml" \
-  --set schema.setup.enabled=false \
-  --set schema.update.enabled=false \
-  --wait \
-  --timeout 10m
-
-echo ""
-echo "Phase 3: Registering Temporal namespaces..."
-kubectl exec deploy/temporal-admintools -n "$NAMESPACE" -- \
-  tctl namespace register default \
-  2>/dev/null && echo "Namespace 'default' registered." || echo "Namespace 'default' already exists."
-
-echo ""
-echo "Phase 4: Registering search attributes..."
+echo "Phase 3: Registering search attributes..."
 kubectl exec deploy/temporal-admintools -n "$NAMESPACE" -- \
   temporal operator search-attribute create --namespace default --name Population --type Keyword \
-  --address temporal-frontend:7233 \
-  2>/dev/null && echo "Search attribute 'Population' created." || echo "Search attribute 'Population' already exists."
+  || { echo "Failed to register search attribute 'Population'" >&2; exit 1; }
 kubectl exec deploy/temporal-admintools -n "$NAMESPACE" -- \
   temporal operator search-attribute create --namespace default --name Assignable --type Bool \
-  --address temporal-frontend:7233 \
-  2>/dev/null && echo "Search attribute 'Assignable' created." || echo "Search attribute 'Assignable' already exists."
+  || { echo "Failed to register search attribute 'Assignable'" >&2; exit 1; }
+
+echo "Phase 4: Enabling archival visibility"
+kubectl exec deploy/temporal-admintools -n "$NAMESPACE" -- \
+  temporal operator namespace update --history-archival-state enabled -n default \
+  || { echo "Failed to enable history archival" >&2; exit 1; }
+kubectl exec deploy/temporal-admintools -n "$NAMESPACE" -- \
+  temporal operator namespace update --visibility-archival-state enabled -n default \
+  || { echo "Failed to enable visibility archival" >&2; exit 1; }
 
 export SHOW_SERVICES=true
 show_success

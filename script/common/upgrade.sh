@@ -59,12 +59,12 @@ helm_deploy() {
 
 helm_uninstall() {
   _require_var RELEASE_NAME
-  echo "=== ${RELEASE_NAME^} Staging Uninstall ==="
+  echo "=== ${RELEASE_NAME} Staging Uninstall ==="
   echo ""
   echo "Uninstalling ${RELEASE_NAME}..."
   helm uninstall "$RELEASE_NAME" -n "$NAMESPACE" 2>/dev/null \
-    && echo "${RELEASE_NAME^} uninstalled." \
-    || echo "${RELEASE_NAME^} not found, skipping."
+    && echo "${RELEASE_NAME} uninstalled." \
+    || echo "${RELEASE_NAME} not found, skipping."
   echo ""
   echo "=== Uninstall complete ==="
 }
@@ -113,7 +113,7 @@ sync_gcp_secret_json() {
   _require_var GCP_SECRET_NAME K8S_SECRET_NAME
   _require_array K8S_SECRET_MAPPINGS
   _fetch_gcp_secret
-  
+
   _K8S_SECRET_ARGS=()
   for mapping in "${K8S_SECRET_MAPPINGS[@]}"; do
     local env_name="${mapping%%=*}"
@@ -122,7 +122,7 @@ sync_gcp_secret_json() {
     value=$(echo "$_GCP_SECRET_DATA" | jq -r ".$json_key")
     _K8S_SECRET_ARGS+=("--from-literal=$env_name=$value")
   done
-  
+
   _apply_k8s_secret
 }
 
@@ -148,13 +148,13 @@ _fetch_gcp_secret() {
   echo "Syncing secret from GCP Secret Manager to Kubernetes..."
   echo "  GCP secret: $GCP_SECRET_NAME"
   echo "  K8s secret: $K8S_SECRET_NAME"
-  
+
   if ! gcloud secrets versions access latest --secret="$GCP_SECRET_NAME" --project="$GCP_PROJECT" > /dev/null 2>&1; then
     echo "Error: Could not fetch secret '$GCP_SECRET_NAME' from GCP Secret Manager."
     echo "Make sure the secret exists and you have access."
     exit 1
   fi
-  
+
   _GCP_SECRET_DATA=$(gcloud secrets versions access latest --secret="$GCP_SECRET_NAME" --project="$GCP_PROJECT")
 }
 
