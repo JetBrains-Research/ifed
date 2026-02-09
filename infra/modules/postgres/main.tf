@@ -44,7 +44,7 @@ locals {
 }
 
 resource "google_sql_database_instance" "this" {
-  name                = "${var.project}-${var.environment}-${var.instance_prefix}"
+  name                = "${var.environment}-${var.instance_prefix}"
   project             = var.project
   region              = var.region
   database_version    = var.postgres_version
@@ -54,22 +54,40 @@ resource "google_sql_database_instance" "this" {
     tier              = var.tier
     availability_type = var.environment == "prod" ? "REGIONAL" : "ZONAL"
     edition           = "ENTERPRISE"
+    connector_enforcement = "REQUIRED"
 
     database_flags {
       name  = "cloudsql.iam_authentication"
       value = "on"
     }
 
+    database_flags {
+      name  = "cloudsql.enable_pgaudit"
+      value = "on"
+    }
+    database_flags {
+      name  = "pgaudit.log"
+      value = "all"
+    }
+
     ip_configuration {
       ipv4_enabled = true
-      # Cloud SQL Auth Proxy handles secure connection
-      # No need for private IP in staging
+      ssl_mode = "ENCRYPTED_ONLY"
     }
 
     backup_configuration {
       enabled            = var.environment == "prod"
       start_time         = "03:00"
       binary_log_enabled = false
+    }
+
+    password_validation_policy {
+      enable_password_policy      = true
+      min_length                  = 8
+      complexity                  = "COMPLEXITY_DEFAULT"
+      reuse_interval              = 5
+      disallow_username_substring = true
+      password_change_interval    = "0s"
     }
 
     user_labels = {
@@ -94,7 +112,7 @@ resource "google_sql_database" "this" {
 # Generate random password for postgres admin user
 resource "random_password" "postgres" {
   length  = 24
-  special = false
+  special = true
 }
 
 # Set password for the default postgres user
@@ -110,7 +128,7 @@ resource "google_sql_user" "postgres" {
 
 # Store password in Secret Manager
 resource "google_secret_manager_secret" "postgres_password" {
-  secret_id = "${var.project}-${var.environment}-${var.instance_prefix}-postgres-password"
+  secret_id = "${var.environment}-${var.instance_prefix}-postgres-password"
   project   = var.project
 
   replication {
@@ -226,6 +244,7 @@ resource "google_cloud_run_v2_job" "grant_db_permissions" {
                 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLES TO "$${user}";
                 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO "$${user}";
                 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO "$${user}";
+                CREATE EXTENSION pgaudit;
 SQL
             done
           done

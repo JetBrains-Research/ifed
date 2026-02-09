@@ -23,6 +23,9 @@ class DriverClient(
   var token: String? = null
 
   private val client = HttpClient(CIO) {
+    install(HttpTimeout) {
+      requestTimeoutMillis = 30_000 // 30 seconds
+    }
     install(ContentNegotiation) {
       jackson {
         registerKotlinModule()

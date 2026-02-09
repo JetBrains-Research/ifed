@@ -656,3 +656,4 @@ NAMESPACE=staging ./driver/stgn/upgrade.sh
 - Change Sequence to Flow in the aggregation/federate function
 - Implement Dataset API
 - Add Api Gate to docker compose and Intellij Configurations
+- Work with infra services only from terraform (even for those that are in k8s): place them in infra/...

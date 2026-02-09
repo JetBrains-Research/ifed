@@ -10,7 +10,7 @@ cloudsqlProxySidecar: &cloudsqlProxySidecar
     - "--auto-iam-authn"
     - "--port=5432"
     - "--exit-zero-on-sigterm"
-    - "jetbrains-fed-compute:europe-west4:jetbrains-fed-compute-stgn-temporal"
+    - "jetbrains-fed-compute:europe-west4:stgn-temporal"
   restartPolicy: Always
   securityContext:
     runAsNonRoot: true
@@ -63,6 +63,11 @@ server:
             - /etc/temporal/certs/ca.crt
           certFile: /etc/temporal/certs/tls.crt
           keyFile: /etc/temporal/certs/tls.key
+    namespaces:
+      create: true
+      namespace:
+        - name: default
+          retention: 30d
     persistence:
       default:
         driver: sql
@@ -136,6 +141,25 @@ schema:
   update:
     enabled: true
     backoffLimit: 10
+  additionalEnv:
+    - name: TEMPORAL_TLS_CA
+      value: /etc/temporal/certs/ca.crt
+    - name: TEMPORAL_TLS_CERT
+      value: /etc/temporal/certs/tls.crt
+    - name: TEMPORAL_TLS_KEY
+      value: /etc/temporal/certs/tls.key
+    - name: TEMPORAL_TLS_ENABLE_HOST_VERIFICATION
+      value: "false"
+    - name: TEMPORAL_TLS_SERVER_NAME
+      value: temporal-frontend
+  additionalVolumes:
+    - name: temporal-tls
+      secret:
+        secretName: temporal-client-tls
+  additionalVolumeMounts:
+    - name: temporal-tls
+      mountPath: /etc/temporal/certs
+      readOnly: true
   additionalInitContainers:
     - *cloudsqlProxySidecar
     - *waitForProxy
