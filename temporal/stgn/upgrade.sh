@@ -106,12 +106,18 @@ echo ""
 echo "Phase 4: Registering search attributes..."
 kubectl exec deploy/temporal-admintools -n "$NAMESPACE" -- \
   temporal operator search-attribute create --namespace default --name Population --type Keyword \
-  --address temporal-frontend:7233 \
   2>/dev/null && echo "Search attribute 'Population' created." || echo "Search attribute 'Population' already exists."
 kubectl exec deploy/temporal-admintools -n "$NAMESPACE" -- \
   temporal operator search-attribute create --namespace default --name Assignable --type Bool \
-  --address temporal-frontend:7233 \
   2>/dev/null && echo "Search attribute 'Assignable' created." || echo "Search attribute 'Assignable' already exists."
+
+echo "Phase 5: Enabling archival visibility"
+kubectl exec deploy/temporal-admintools -n "$NAMESPACE" -- \
+  temporal operator namespace update --history-archival-state enabled -n default \
+  2>/dev/null && echo "History archival enabled." || echo "History archival already enabled."
+kubectl exec deploy/temporal-admintools -n "$NAMESPACE" -- \
+  temporal operator namespace update --visibility-archival-state enabled -n default \
+  2>/dev/null && echo "Visibility archival enabled." || echo "Visibility archival already enabled."
 
 export SHOW_SERVICES=true
 show_success

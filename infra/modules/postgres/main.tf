@@ -185,7 +185,7 @@ resource "random_id" "grant_job_execution" {
 }
 
 resource "google_cloud_run_v2_job" "grant_db_permissions" {
-  provider = google-beta
+  provider            = google-beta
   name                = local.grant_job_name
   location            = var.region
   project             = var.project
@@ -207,7 +207,7 @@ resource "google_cloud_run_v2_job" "grant_db_permissions" {
       }
 
       containers {
-        image = "gcr.io/google.com/cloudsdktool/cloud-sdk:slim"
+        image   = "gcr.io/google.com/cloudsdktool/cloud-sdk:slim"
         command = ["bash", "-c"]
         args = [<<-EOT
           set -euo pipefail
@@ -292,6 +292,21 @@ resource "google_project_iam_member" "cloudsql_instance_user" {
   project = var.project
   role    = "roles/cloudsql.instanceUser"
   member  = "serviceAccount:${each.value}"
+}
+
+resource "google_project_iam_audit_config" "cloudsql_audit" {
+  project = var.project
+  service = "cloudsql.googleapis.com"
+
+  audit_log_config {
+    log_type = "ADMIN_READ"
+  }
+  audit_log_config {
+    log_type = "DATA_READ"
+  }
+  audit_log_config {
+    log_type = "DATA_WRITE"
+  }
 }
 
 output "connection_name" {
