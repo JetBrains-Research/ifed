@@ -6,70 +6,30 @@ option java_multiple_files = true;
 option java_package = "org.jetbrains.ifed.sandbox";
 option java_outer_classname = "SandboxProto";
 
-message InitRequest {
+enum EngineType {
+  ET_UNDEFINED = 0;
+  ET_KOTLIN = 1;
+  ET_TFF = 2;
+}
+
+enum CommandType {
+  CT_UNDEFINED = 0;
+  CT_INIT = 1;
+  CT_PREPARE = 2;
+  CT_FEDERATE = 3;
+  CT_AGGREGATE = 4;
+  CT_FINALIZE = 5;
+  CT_AGENT_PLAN = 6;
+}
+
+message ExecuteRequest {
   string engine_type = 1;
 }
 
-message InitResponse {
-  string error = 1;
-}
-
-message PrepareRequest {
-  string engine_type = 1;
-}
-
-message PrepareResponse {
-  string error = 1;
-}
-
-message AggregateRequest {
-  string engine_type = 1;
-}
-
-message AggregateResponse {
-  string error = 1;
-}
-
-message FinalizeRequest {
-  string engine_type = 1;
-}
-
-message FinalizeResponse {
-  string error = 1;
-}
-
-message CreateAgentPlanRequest {
-  string engine_type = 1;
-  optional int64 iteration_number = 2;
-}
-
-message CreateAgentPlanResponse {
-  string error = 1;
-}
-
-message FederateRequest {
-  string engine_type = 1;
-  repeated string dataset_names = 2;
-}
-
-message FederateResponse {
-  string error = 1;
-}
-
-message ShutdownRequest {
-  string engine_type = 1;
-}
-
-message ShutdownResponse {
+message ExecuteResponse {
   string error = 1;
 }
 
 service SandboxEngine {
-  rpc Init(InitRequest) returns (InitResponse);
-  rpc Prepare(PrepareRequest) returns (PrepareResponse);
-  rpc Aggregate(AggregateRequest) returns (AggregateResponse);
-  rpc Finalize(FinalizeRequest) returns (FinalizeResponse);
-  rpc CreateAgentPlan(CreateAgentPlanRequest) returns (CreateAgentPlanResponse);
-  rpc Federate(FederateRequest) returns (FederateResponse);
-  rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
+  rpc Execute(ExecuteRequest) returns (ExecuteResponse);
 }
