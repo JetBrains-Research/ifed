@@ -24,10 +24,13 @@ enum CommandType {
 
 message ExecuteRequest {
   string engine_type = 1;
+  CommandType command_type = 2;
+  bytes payload = 3;
 }
 
 message ExecuteResponse {
   string error = 1;
+  bytes payload = 2;
 }
 
 service SandboxEngine {
