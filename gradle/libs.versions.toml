@@ -60,6 +60,8 @@ gcloudBom = { module = "com.google.cloud:libraries-bom", version.ref = "gcloudBo
 gcloudStorage = { module = "com.google.cloud:google-cloud-storage" }
 grpcKotlinStub = { module = "io.grpc:grpc-kotlin-stub", version.ref = "grpcKotlin" }
 grpcBom = { module = "io.grpc:grpc-bom", version.ref = "grpcBom" }
+grpcNetty = { module = "io.grpc:grpc-netty" }
+grpcStub = { module = "io.grpc:grpc-stub" }
 kotlinCoroutinesTest = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
 testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
 testcontainersGCloud = { module = "org.testcontainers:testcontainers-gcloud", version.ref = "testcontainers" }

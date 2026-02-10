@@ -25,32 +25,21 @@ import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import com.google.protobuf.ByteString as ProtoByteString
 
-/**
- * Returns the appropriate EventLoopGroup and Channel class for Unix domain sockets
- * based on the current operating system.
- * - macOS: Uses KQueue
- * - Linux: Uses Epoll
- */
 private fun createDomainSocketTransport(): Pair<EventLoopGroup, Class<out Channel>> {
   val osName = System.getProperty("os.name").lowercase()
   return when {
     osName.contains("mac") || osName.contains("darwin") -> {
       KQueueEventLoopGroup() to KQueueDomainSocketChannel::class.java
     }
-
     osName.contains("linux") -> {
       EpollEventLoopGroup() to EpollDomainSocketChannel::class.java
     }
-
     else -> throw UnsupportedOperationException(
       "Unix domain sockets are not supported on this platform: $osName"
     )
   }
 }
 
-/**
- * Creates a gRPC channel connected to a Unix domain socket.
- */
 fun createUnixDomainSocketChannel(socketPath: Path): ManagedChannel {
   val (eventLoopGroup, channelType) = createDomainSocketTransport()
   return NettyChannelBuilder.forAddress(DomainSocketAddress(socketPath.toFile()))
