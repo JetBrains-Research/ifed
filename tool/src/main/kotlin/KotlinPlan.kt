@@ -3,33 +3,24 @@ package org.jetbrains.ifed.tool
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.engine.kotlin.ParsedPlan
-import java.io.InputStream
-import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.absolute
 
-class KotlinPlan(private val taskDir: Path) : TaskPlan {
+class KotlinPlan(private val taskDir: Path, private val tmpDir: Path) : TaskPlan {
 
-  private fun compileToJarFile(targetDir: Path): Path {
+  private val parsed by lazy { ParsedPlan(serialize()) }
+
+  override val engine = ExecutionEngineType.KOTLIN
+  override val filename = "plan.jar"
+  override fun serialize(): Path {
     val path = taskDir.absolute()
-    val sources =
-      taskDir.toFile().listFiles { file -> file.extension == "kt" } ?: error("Cannot read directory '$path'")
+    val sources = taskDir.toFile()
+      .listFiles { file -> file.extension == "kt" }
+      ?: error("Cannot read directory '$path'")
     if (sources.isEmpty()) error("No .kt files found in directory '$path'")
     val sourceCode = sources.joinToString("\n\n") { it.readText() }
 
-    val jarFile = targetDir.resolve("plan.jar")
-    compile(sourceCode, targetDir.toFile(), "Plan.kt").use { jarStream ->
-      jarFile.toFile().writeBytes(jarStream.readBytes())
-    }
-    return jarFile
-  }
-
-  override fun serialize(): InputStream {
-    val tempDir = Files.createTempDirectory("ifed-serialize-")
-    val jarFile = compileToJarFile(tempDir)
-    val bytes = jarFile.toFile().readBytes()
-    tempDir.toFile().deleteRecursively()
-    return bytes.inputStream()
+    return compile(sourceCode, tmpDir.toFile(), "Plan.kt")
   }
 
   override fun template(): Path {
@@ -39,12 +30,9 @@ class KotlinPlan(private val taskDir: Path) : TaskPlan {
     return planKt
   }
 
-  override val engine = ExecutionEngineType.KOTLIN
-  override val filename = "plan.jar"
-
-  override fun view(stateFile: Path): String {
-    val plan = serialize().use { ParsedPlan(it) }
-    val stateBytes = stateFile.toFile().readBytes()
-    return plan.serverState(stateBytes)
+  override fun view(stateFile: Path) = parsed.serverState(stateFile.toFile().readBytes())
+  override fun datasetNames() = parsed.getDatasetNames()
+  override suspend fun test() {
+    parsed.test()
   }
 }

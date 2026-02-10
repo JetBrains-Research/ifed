@@ -153,7 +153,7 @@ class DriverTest {
       val response = client.getUploads(listOf("plan.pb"))
       val uploadStorage = createArtifactStorage(response.storage)
       val upload = response.uploads["plan.pb"]!!
-      val ref = uploadStorage.write(upload.uploadUri, upload.path, plan)
+      val ref = uploadStorage.upload(plan, upload.uploadUri).copy(path = upload.path)
       it.copy(
         computation = it.computation.copy(serverPlan = ref)
       )

@@ -66,11 +66,11 @@ class FullEngineTest {
       }
     """
 
-    val planBytes = compile(code, tempDir).readBytes()
+    val planPath = compile(code, tempDir)
     val serverEngine = KotlinServerEngine()
     val agentEngine = KotlinAgentEngine()
     val prepareCtx = PrepareEngineContext(
-      plan = planBytes.inputStream(),
+      plan = planPath,
       serverStatePath = ServerState(globalWeights = listOf(10.0, 20.0, 30.0), round = 0).save(tempDir),
       agentStatePath = tempDir.resolve("agent.state").toPath(),
       interStatePath = tempDir.resolve("inter.state").toPath()
@@ -83,7 +83,7 @@ class FullEngineTest {
       sequenceOf(DatasetRecord(mapOf("x" to 1.5, "y" to 2.5)), DatasetRecord(mapOf("x" to 3.5, "y" to 4.5)))
     ).mapIndexed { i, dataset ->
       val ctx = FederateContext(
-        plan = planBytes.inputStream(),
+        plan = planPath,
         input = prepareCtx.agentStatePath,
         output = tempDir.resolve("agent-trained-$i.state").toPath(),
         getDataset = { name -> if (name == "data") dataset else throw IllegalArgumentException("Dataset '$name' not found") }
@@ -94,14 +94,14 @@ class FullEngineTest {
     }
 
     val aggregateCtx = AggregateEngineContext(
-      plan = planBytes.inputStream(),
+      plan = planPath,
       agentStatePaths = agentStatePaths,
       aggrStatePath = tempDir.resolve("aggregated.state").toPath()
     )
     serverEngine.aggregate(aggregateCtx)
 
     val finalizeCtx = FinalizeEngineContext(
-      plan = planBytes.inputStream(),
+      plan = planPath,
       aggrStatePath = aggregateCtx.aggrStatePath,
       interStatePath = prepareCtx.interStatePath,
       serverStatePath = tempDir.resolve("server-final.state").toPath()

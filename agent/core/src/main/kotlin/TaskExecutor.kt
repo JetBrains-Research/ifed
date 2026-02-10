@@ -17,22 +17,23 @@ class TaskExecutor(
   suspend fun execute(task: AgentTask): Path {
     val outputPath = workDir.resolve("output.state")
     val inputStatePath = workDir.resolve("input.state")
+    val planPath = workDir.resolve("plan")
     try {
       val engine = engines.create(task.engine.type)
       createArtifactStorage(task.storage.withOverride(storageOverride)).use { storage ->
-        storage.read(task.plan).use { plan ->
-          engine.federate(
-            FederateContext(
-              plan = plan,
-              input = storage.download(task.state, inputStatePath),
-              output = outputPath,
-              getDataset = { datasets.openToRead(it).iterate() }
-            )
+
+        engine.federate(
+          FederateContext(
+            plan = storage.download(task.plan, planPath),
+            input = storage.download(task.state, inputStatePath),
+            output = outputPath,
+            getDataset = { datasets.openToRead(it).iterate() }
           )
-        }
+        )
       }
     } finally {
       inputStatePath.toFile().delete()
+      planPath.toFile().delete()
     }
 
     return outputPath

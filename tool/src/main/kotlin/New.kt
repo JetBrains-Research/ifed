@@ -40,7 +40,7 @@ class New : Subcommand("new", "Create new federated task directory with template
       createdFiles.add(file.name to description)
     }
 
-    TaskPlan.create(taskDir.toPath(), taskType).template()
+    TaskPlan.create(taskDir.toPath(), taskType, taskDir.toPath()).template()
     createdFiles.add("Plan.kt" to "Kotlin DSL plan (server & agent engines)")
     val typeFile = File(taskDir, "type")
     typeFile.writeText(taskType.name)

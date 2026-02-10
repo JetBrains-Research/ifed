@@ -4,7 +4,6 @@ import org.jetbrains.ifed.engine.server.api.*
 import org.jetbrains.tff.engine.PlanParser
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
-import java.io.InputStream
 
 class TffServerEngine(private val batchSize: Int) : ServerEngine {
   companion object {
@@ -19,7 +18,7 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
   override suspend fun prepare(ctx: PrepareEngineContext) {
     log.info("Starting prepare phase for TFF execution engine")
 
-    val planBytes = ctx.plan.readBytes()
+    val planBytes = ctx.plan.toFile().readBytes()
     val parser = PlanParser(planBytes)
     val session = parser.createPrepareSession()
     session.run(
@@ -31,7 +30,7 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
 
   override suspend fun finalize(ctx: FinalizeEngineContext) {
     log.info("Starting finalize phase for TFF execution engine")
-    val planBytes = ctx.plan.readBytes()
+    val planBytes = ctx.plan.toFile().readBytes()
     val parser = PlanParser(planBytes)
     val session = parser.createResultSession()
     session.run(
@@ -44,7 +43,7 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
   override suspend fun aggregate(ctx: AggregateEngineContext) {
     // todo: make multi-level aggregation like in ODP, if there will be a need
     log.info("Starting TFF aggregation with batch size: $batchSize, agent states count: ${ctx.agentStatePaths.size}")
-    val planBytes = ctx.plan.readBytes()
+    val planBytes = ctx.plan.toFile().readBytes()
     val parser = PlanParser(planBytes)
     val session = parser.createAggregationSession()
 
@@ -58,11 +57,12 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
     session.report(ctx.aggrStatePath.toString())
   }
 
-  override suspend fun createAgentPlan(planBytes: InputStream, iterationNumber: Long?): InputStream {
+  override suspend fun createAgentPlan(ctx: CreateAgentPlanContext) {
     log.info("Extracting client phase from plan")
-    val planBytesArray = planBytes.readBytes()
-    val parser = PlanParser(planBytesArray)
-    return parser.createClientPhase(iterationNumber ?: -1).inputStream()
+    val planBytes = ctx.plan.toFile().readBytes()
+    val parser = PlanParser(planBytes)
+    val clientPhaseBytes = parser.createClientPhase(ctx.iterationNumber ?: -1)
+    ctx.agentPlan.toFile().writeBytes(clientPhaseBytes)
   }
 }
 

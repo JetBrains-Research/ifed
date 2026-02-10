@@ -1,19 +1,14 @@
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.engine.server.api.AggregateEngineContext
+import org.jetbrains.ifed.engine.server.api.CreateAgentPlanContext
 import org.jetbrains.ifed.engine.server.tff.TffServerEngine
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import java.io.InputStream
 import java.nio.file.Path
 import java.nio.file.Paths
 import kotlin.io.path.readBytes
 
 class TffExecutionEngineTest {
-  fun resourceStream(path: String): InputStream =
-    Paths.get(requireNotNull(javaClass.classLoader.getResource(path)) {
-      "Resource not found: $path"
-    }.toURI()).toFile().inputStream()
-
   fun resourceBytes(path: String): ByteArray =
     Paths.get(requireNotNull(javaClass.classLoader.getResource(path)) {
       "Resource not found: $path"
@@ -27,7 +22,7 @@ class TffExecutionEngineTest {
   @Test
   fun testBatch1(@TempDir tempDir: Path) = runTest {
     val engine = TffServerEngine(1)
-    val plan = resourceStream("input/plan.bin")
+    val plan = resourcePath("input/plan.bin")
     val agentStatePaths = (1..3).map { i ->
       resourcePath("input/checkpoint$i.bin")
     }
@@ -49,7 +44,7 @@ class TffExecutionEngineTest {
   @Test
   fun testBatch2(@TempDir tempDir: Path) = runTest {
     val engine = TffServerEngine(2)
-    val plan = resourceStream("input/plan.bin")
+    val plan = resourcePath("input/plan.bin")
     val agentStatePaths = (1..3).map { i ->
       resourcePath("input/checkpoint$i.bin")
     }
@@ -69,11 +64,17 @@ class TffExecutionEngineTest {
   }
 
   @Test
-  fun testClientPhase() = runTest {
+  fun testClientPhase(@TempDir tempDir: Path) = runTest {
     val engine = TffServerEngine(1)
-    val plan = resourceStream("input/plan.bin")
-    val actual = engine.createAgentPlan(plan, 4)
+    val plan = resourcePath("input/plan.bin")
+    val ctx = CreateAgentPlanContext(
+      plan = plan,
+      iterationNumber = 4,
+      agentPlan = tempDir.resolve("clientPhase.bin")
+    )
+
+    engine.createAgentPlan(ctx)
     val expected = resourceBytes("expected/clientPhase.bin")
-    assert(actual.readBytes().contentEquals(expected))
+    assert(ctx.agentPlan.readBytes().contentEquals(expected))
   }
 }

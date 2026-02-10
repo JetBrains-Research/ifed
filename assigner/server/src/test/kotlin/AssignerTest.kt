@@ -236,7 +236,7 @@ class AssignerTest {
       }
     """
 
-    val planRef = storage.write("plan.pb", compile(code, tempDir.toFile()))
+    val planRef = storage.upload(compile(code, tempDir.toFile()), "plan.pb")
     val sourceCp = storage.write(
       "source/cp",
       ServerState(init).toProto().toByteArray().inputStream()

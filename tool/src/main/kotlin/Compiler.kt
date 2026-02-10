@@ -7,9 +7,9 @@ import org.jetbrains.kotlin.cli.common.messages.PrintingMessageCollector
 import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler
 import org.jetbrains.kotlin.config.Services
 import java.io.File
-import java.io.InputStream
+import java.nio.file.Path
 
-fun compile(source: String, tempDir: File, sourceFileName: String = "Plan-${System.nanoTime()}.kt"): InputStream {
+fun compile(source: String, tempDir: File, sourceFileName: String = "Plan-${System.nanoTime()}.kt"): Path {
   val sourceFile = tempDir.resolve(sourceFileName)
   sourceFile.writeText(source)
   val outputJar = tempDir.resolve("${sourceFileName.removeSuffix(".kt")}-${System.nanoTime()}.jar")
@@ -39,5 +39,5 @@ fun compile(source: String, tempDir: File, sourceFileName: String = "Plan-${Syst
     throw IllegalStateException("JAR file was not created")
   }
 
-  return outputJar.inputStream()
+  return outputJar.toPath()
 }

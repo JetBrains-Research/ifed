@@ -1,22 +1,23 @@
 package org.jetbrains.ifed.tool
 
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
-import java.io.InputStream
 import java.nio.file.Path
 
 interface TaskPlan {
   companion object {
-    fun create(dir: Path, engine: ExecutionEngineType): TaskPlan {
+    fun create(taskDir: Path, engine: ExecutionEngineType, tmpDir: Path): TaskPlan {
       return when (engine) {
-        ExecutionEngineType.KOTLIN -> KotlinPlan(dir)
+        ExecutionEngineType.KOTLIN -> KotlinPlan(taskDir, tmpDir)
         else -> error("Unsupported task type: $engine")
       }
     }
   }
 
-  fun serialize(): InputStream
+  fun serialize(): Path
   fun template(): Path
   fun view(stateFile: Path): String
+  fun datasetNames(): List<String>
+  suspend fun test()
 
   val engine: ExecutionEngineType
   val filename: String

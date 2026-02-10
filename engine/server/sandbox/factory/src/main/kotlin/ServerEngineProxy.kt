@@ -10,7 +10,6 @@ import org.jetbrains.ifed.engine.server.api.*
 import org.jetbrains.ifed.sandbox.CommandType
 import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.jetbrains.ifed.sandbox.ExecuteResponse
-import java.io.InputStream
 
 @Serializable
 data class InitPayload(
@@ -45,11 +44,7 @@ data class FinalizePayload(
 data class AgentPlanPayload(
   val plan: ByteArray,
   val iterationNumber: Long?,
-)
-
-@Serializable
-data class AgentPlanResponsePayload(
-  val planBytes: ByteArray,
+  val agentPlanPath: String,
 )
 
 class ServerEngineProxy(private val engineType: ExecutionEngineType) : ServerEngine {
@@ -83,7 +78,7 @@ class ServerEngineProxy(private val engineType: ExecutionEngineType) : ServerEng
 
   override suspend fun init(ctx: InitEngineContext) {
     val payload = InitPayload(
-      plan = ctx.plan.readBytes(),
+      plan = ctx.plan.toFile().readBytes(),
       serverStatePath = ctx.serverStatePath.toString(),
     )
     val request = buildRequest(CommandType.CT_INIT, payload)
@@ -93,7 +88,7 @@ class ServerEngineProxy(private val engineType: ExecutionEngineType) : ServerEng
 
   override suspend fun prepare(ctx: PrepareEngineContext) {
     val payload = PreparePayload(
-      plan = ctx.plan.readBytes(),
+      plan = ctx.plan.toFile().readBytes(),
       serverStatePath = ctx.serverStatePath.toString(),
       agentStatePath = ctx.agentStatePath.toString(),
       interStatePath = ctx.interStatePath.toString(),
@@ -105,7 +100,7 @@ class ServerEngineProxy(private val engineType: ExecutionEngineType) : ServerEng
 
   override suspend fun aggregate(ctx: AggregateEngineContext) {
     val payload = AggregatePayload(
-      plan = ctx.plan.readBytes(),
+      plan = ctx.plan.toFile().readBytes(),
       agentStatePaths = ctx.agentStatePaths.map { it.toString() },
       aggrStatePath = ctx.aggrStatePath.toString(),
     )
@@ -116,7 +111,7 @@ class ServerEngineProxy(private val engineType: ExecutionEngineType) : ServerEng
 
   override suspend fun finalize(ctx: FinalizeEngineContext) {
     val payload = FinalizePayload(
-      plan = ctx.plan.readBytes(),
+      plan = ctx.plan.toFile().readBytes(),
       aggrStatePath = ctx.aggrStatePath.toString(),
       interStatePath = ctx.interStatePath.toString(),
       serverStatePath = ctx.serverStatePath.toString(),
@@ -126,18 +121,14 @@ class ServerEngineProxy(private val engineType: ExecutionEngineType) : ServerEng
     checkResponse(response)
   }
 
-  override suspend fun createAgentPlan(planBytes: InputStream, iterationNumber: Long?): InputStream {
+  override suspend fun createAgentPlan(ctx: CreateAgentPlanContext) {
     val payload = AgentPlanPayload(
-      plan = planBytes.readBytes(),
-      iterationNumber = iterationNumber,
+      plan = ctx.plan.toFile().readBytes(),
+      iterationNumber = ctx.iterationNumber,
+      agentPlanPath = ctx.agentPlan.toString(),
     )
     val request = buildRequest(CommandType.CT_AGENT_PLAN, payload)
     val response = execute(request)
     checkResponse(response)
-
-    val responsePayload = fromProto<AgentPlanResponsePayload>(
-      KotlinxByteString(response.payload.toByteArray())
-    )
-    return responsePayload.planBytes.inputStream()
   }
 }

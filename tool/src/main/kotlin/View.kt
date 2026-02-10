@@ -5,6 +5,7 @@ import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import java.io.File
+import java.nio.file.Files
 import java.nio.file.Paths
 
 @OptIn(ExperimentalCli::class)
@@ -32,8 +33,13 @@ class View : Subcommand("view", "View deserialized state from a binary protobuf 
       error("State file '$stateFile' does not exist or is not a file")
     }
 
-    val plan = TaskPlan.create(Paths.get(taskDir), ExecutionEngineType.KOTLIN)
-    val result = plan.view(Paths.get(stateFile))
-    println(result)
+    val tempDir = Files.createTempDirectory("ifed-test-")
+    try {
+      val plan = TaskPlan.create(Paths.get(taskDir), ExecutionEngineType.KOTLIN, tempDir)
+      val result = plan.view(Paths.get(stateFile))
+      println(result)
+    } finally {
+      tempDir.toFile().deleteRecursively()
+    }
   }
 }

@@ -20,11 +20,11 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.common.serialize.fromProto
 import org.jetbrains.ifed.common.serialize.toProto
+import org.jetbrains.ifed.common.worker.TlsContext
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
-import org.jetbrains.ifed.executor.api.*
-import org.jetbrains.ifed.common.worker.TlsContext
 import org.jetbrains.ifed.engine.server.factory.ServerEngineContext
+import org.jetbrains.ifed.executor.api.*
 import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -152,7 +152,7 @@ class ExecutorTest {
     val args = AggregationArgs(
       taskId = "",
       iterationNumber = 0,
-      plan = storage.write("plan.jar", compile(plan, tmpDir.toFile())),
+      plan = storage.upload(compile(plan, tmpDir.toFile()), "plan.jar"),
       agentStates = ArtifactGroupReference(
         dir = "",
         refs = listOf(
@@ -210,7 +210,7 @@ class ExecutorTest {
       taskId = "1",
       storage = storageSpec,
       engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
-      plan = storage.write("plan.jar", compile(code, tmpDir.toFile())),
+      plan = storage.upload(compile(code, tmpDir.toFile()), "plan.jar"),
       serverState = storage.write("server_state.bin", TestServerState(3).toProto().toByteArray().inputStream()),
       interState = "inter.bin",
       agentState = "agent.bin",
@@ -221,7 +221,8 @@ class ExecutorTest {
       server.start()
       val result = workflow.prepare(args)
       val agentState = storage.read(result.agentState).use { fromProto<TestAgentState>(ByteString(it.readBytes())) }
-      val interState = storage.read(result.interState).use { fromProto<TestIntermediateState>(ByteString(it.readBytes())) }
+      val interState =
+        storage.read(result.interState).use { fromProto<TestIntermediateState>(ByteString(it.readBytes())) }
       assertEquals(9, agentState.value)
       assertEquals(9, interState.value)
     }
@@ -261,7 +262,7 @@ class ExecutorTest {
       taskId = "1",
       storage = storageSpec,
       engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
-      plan = storage.write("plan.jar", compile(code, tmpDir.toFile())),
+      plan = storage.upload(compile(code, tmpDir.toFile()), "plan.jar"),
       interState = storage.write("inter_state.bin", TestIntermediateState(9).toProto().toByteArray().inputStream()),
       aggrState = storage.write("aggr_state.bin", TestAggregatedState(7).toProto().toByteArray().inputStream()),
       serverState = "server.bin",

@@ -68,7 +68,7 @@ class ExecutionActivityTest {
     val args = AggregationArgs(
       taskId = "",
       iterationNumber = 0,
-      plan = storage.write("plan.jar", compile(plan, tmpDir.toFile())),
+      plan = storage.write("plan.jar", compile(plan, tmpDir.toFile()).toFile().inputStream()),
       agentStates = ArtifactGroupReference(
         dir = "",
         refs = listOf(
@@ -105,7 +105,7 @@ class ExecutionActivityTest {
       taskId = "1",
       storage = storageSpec,
       engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
-      plan = storage.write("plan.jar", compile(plan, tmpDir.toFile())),
+      plan = storage.write("plan.jar", compile(plan, tmpDir.toFile()).toFile().inputStream()),
       serverState = storage.write("server_state.bin", TestServerState(3).toProto().toByteArray().inputStream()),
       interState = "inter.bin",
       agentState = "agent.bin",
@@ -135,7 +135,7 @@ class ExecutionActivityTest {
       taskId = "1",
       storage = storageSpec,
       engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
-      plan = storage.write("plan.jar", compile(plan, tmpDir.toFile())),
+      plan = storage.write("plan.jar", compile(plan, tmpDir.toFile()).toFile().inputStream()),
       interState = storage.write("inter_state.bin", TestIntermediateState(9).toProto().toByteArray().inputStream()),
       aggrState = storage.write("aggr_state.bin", TestAggregatedState(7).toProto().toByteArray().inputStream()),
       serverState = "server.bin",

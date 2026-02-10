@@ -5,7 +5,7 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.engine.server.api.*
 import org.jetbrains.ifed.engine.kotlin.*
 import org.slf4j.LoggerFactory
-import java.io.InputStream
+import java.nio.file.Path
 import kotlin.reflect.KType
 
 class KotlinServerEngine : ServerEngine {
@@ -70,9 +70,9 @@ class KotlinServerEngine : ServerEngine {
     ctx.serverStatePath.toFile().writeBytes(serverStateBytes)
   }
 
-  override suspend fun createAgentPlan(planBytes: InputStream, iterationNumber: Long?): InputStream {
-    // For now, just return the plan as-is (read bytes to allow closing the original stream)
-    return planBytes.readBytes().inputStream()
+  override suspend fun createAgentPlan(ctx: CreateAgentPlanContext) {
+    // For now, just copy the plan as-is
+    ctx.plan.toFile().copyTo(ctx.agentPlan.toFile(), overwrite = true)
   }
 
   @OptIn(ExperimentalSerializationApi::class)
