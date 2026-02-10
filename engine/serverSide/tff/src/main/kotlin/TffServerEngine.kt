@@ -1,6 +1,6 @@
-package org.jetbrains.ifed.engine.tff.server
+package org.jetbrains.ifed.engine.serverSide.tff
 
-import org.jetbrains.ifed.engine.api.*
+import org.jetbrains.ifed.engine.serverSide.api.*
 import org.jetbrains.tff.engine.PlanParser
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory

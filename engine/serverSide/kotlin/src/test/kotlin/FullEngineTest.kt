@@ -1,12 +1,14 @@
-package org.jetbrains.ifed.engine.kotlin
+package org.jetbrains.ifed.engine.serverSide.kotlin
 
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.jetbrains.ifed.dataset.api.DatasetRecord
-import org.jetbrains.ifed.engine.api.AggregateEngineContext
-import org.jetbrains.ifed.engine.api.FederateContext
-import org.jetbrains.ifed.engine.api.FinalizeEngineContext
-import org.jetbrains.ifed.engine.api.PrepareEngineContext
+import org.jetbrains.ifed.engine.agentSide.api.FederateContext
+import org.jetbrains.ifed.engine.agentSide.kotlin.KotlinAgentEngine
+import org.jetbrains.ifed.engine.kotlin.ServerState
+import org.jetbrains.ifed.engine.serverSide.api.AggregateEngineContext
+import org.jetbrains.ifed.engine.serverSide.api.FinalizeEngineContext
+import org.jetbrains.ifed.engine.serverSide.api.PrepareEngineContext
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.io.TempDir
 import java.io.File

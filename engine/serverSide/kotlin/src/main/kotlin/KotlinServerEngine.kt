@@ -1,12 +1,9 @@
-package org.jetbrains.ifed.engine.kotlin
+package org.jetbrains.ifed.engine.serverSide.kotlin
 
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
-import org.jetbrains.ifed.engine.api.AggregateEngineContext
-import org.jetbrains.ifed.engine.api.FinalizeEngineContext
-import org.jetbrains.ifed.engine.api.InitEngineContext
-import org.jetbrains.ifed.engine.api.PrepareEngineContext
-import org.jetbrains.ifed.engine.api.ServerEngine
+import org.jetbrains.ifed.engine.serverSide.api.*
+import org.jetbrains.ifed.engine.kotlin.*
 import org.slf4j.LoggerFactory
 import java.io.InputStream
 import kotlin.reflect.KType

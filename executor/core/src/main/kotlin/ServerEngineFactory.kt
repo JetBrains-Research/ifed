@@ -1,8 +1,8 @@
 package org.jetbrains.ifed.executor.core
 
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
-import org.jetbrains.ifed.engine.kotlin.KotlinServerEngine
-import org.jetbrains.ifed.engine.tff.server.TffServerEngine
+import org.jetbrains.ifed.engine.serverSide.kotlin.KotlinServerEngine
+import org.jetbrains.ifed.engine.serverSide.tff.TffServerEngine
 import java.nio.file.Path
 
 data class ServerEngineContext(

@@ -4,7 +4,7 @@ import org.apache.commons.text.similarity.LevenshteinDistance
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
 
-internal fun isTypeCompatible(value: Any?, type: KType): Boolean {
+fun isTypeCompatible(value: Any?, type: KType): Boolean {
   if (value == null) {
     return type.isMarkedNullable
   }
@@ -13,7 +13,7 @@ internal fun isTypeCompatible(value: Any?, type: KType): Boolean {
   return cls.isInstance(value)
 }
 
-internal fun findSimilar(
+fun findSimilar(
   targetName: String,
   availableNames: Collection<String>,
   maxSuggestions: Int = 3
@@ -36,4 +36,4 @@ internal fun findSimilar(
     .toList()
 }
 
-internal fun getTypeName(type: KClass<*>) = type.simpleName ?: type.qualifiedName ?: type.toString()
+fun getTypeName(type: KClass<*>) = type.simpleName ?: type.qualifiedName ?: type.toString()

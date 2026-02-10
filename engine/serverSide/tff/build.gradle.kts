@@ -10,6 +10,7 @@ dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(libs.logbackClassic)
   api(project(":engine:api"))
+  api(project(":engine:serverSide:api"))
 
   testImplementation(platform(libs.junitBom))
   testImplementation(libs.junitJupiter)

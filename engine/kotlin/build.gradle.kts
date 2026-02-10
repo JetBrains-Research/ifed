@@ -1,17 +1,17 @@
 plugins {
   id("buildsrc.convention.kotlin-jvm")
   alias(libs.plugins.kotlinPluginSerialization)
-  application
+  `java-test-fixtures`
 }
 
 dependencies {
-  implementation(libs.bundles.kotlinxEcosystem)
-  implementation(libs.logbackClassic)
-  implementation(libs.kotlinReflect)
+  api(libs.bundles.kotlinxEcosystem)
+  api(libs.kotlinReflect)
   api(project(":engine:api"))
-  implementation(project(":common:std"))
+  api(project(":common:std"))
   implementation(project(":dataset:api"))
   implementation(libs.apacheCommonsText)
+  implementation(libs.logbackClassic)
 
   testImplementation(kotlin("test"))
   testImplementation(project(":tool"))

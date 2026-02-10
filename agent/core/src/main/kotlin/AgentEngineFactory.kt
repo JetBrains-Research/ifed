@@ -1,7 +1,7 @@
 package org.jetbrains.ifed.agent.core
 
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
-import org.jetbrains.ifed.engine.kotlin.KotlinAgentEngine
+import org.jetbrains.ifed.engine.agentSide.kotlin.KotlinAgentEngine
 
 class AgentEngineFactory {
   private val kotlinEngine = KotlinAgentEngine()

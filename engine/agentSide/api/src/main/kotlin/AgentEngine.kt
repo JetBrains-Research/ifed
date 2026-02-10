@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.engine.api
+package org.jetbrains.ifed.engine.agentSide.api
 
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import java.io.InputStream

@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.engine.api
+package org.jetbrains.ifed.engine.serverSide.api
 
 import java.io.InputStream
 import java.nio.file.Path

@@ -10,7 +10,7 @@ dependencies {
   implementation(libs.chronicleQueue)
   implementation(libs.oshi)
   implementation(project(":assigner:client"))
-  implementation(project(":engine:kotlin"))
+  implementation(project(":engine:agentSide:kotlin"))
   implementation(project(":artifactStorage:factory"))
   api(project(":agent:api"))
   api(project(":dataset:api"))

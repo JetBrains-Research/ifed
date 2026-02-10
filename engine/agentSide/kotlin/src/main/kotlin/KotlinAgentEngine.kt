@@ -1,10 +1,11 @@
-package org.jetbrains.ifed.engine.kotlin
+package org.jetbrains.ifed.engine.agentSide.kotlin
 
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.dataset.api.DatasetRecord
-import org.jetbrains.ifed.engine.api.AgentEngine
-import org.jetbrains.ifed.engine.api.FederateContext
+import org.jetbrains.ifed.engine.agentSide.api.AgentEngine
+import org.jetbrains.ifed.engine.agentSide.api.FederateContext
+import org.jetbrains.ifed.engine.kotlin.*
 import kotlin.reflect.KClass
 import kotlin.reflect.KParameter
 import kotlin.reflect.full.primaryConstructor
