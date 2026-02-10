@@ -21,7 +21,8 @@ import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
-import org.jetbrains.ifed.executor.core.ServerEngineContext
+import org.jetbrains.ifed.engine.server.factory.LocalServerEngineFactory
+import org.jetbrains.ifed.engine.server.factory.ServerEngineContext
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import java.time.Duration
@@ -61,7 +62,10 @@ class Simulator(
     )
 
     assignerWorker.registerWorkflowImplementationTypes(AgentSessionWorkflowImpl::class.java)
-    executorWorker.registerActivitiesImplementations(ExecutionActivityImpl(ServerEngineContext(workDir.resolve("exec"))))
+    val execDir = workDir.resolve("exec")
+    executorWorker.registerActivitiesImplementations(
+      ExecutionActivityImpl(LocalServerEngineFactory(ServerEngineContext()), execDir)
+    )
     workerFactory.start()
     log.info("Start agents: ${agentConfigs.size}")
     agentConfigs.forEachIndexed { index, config -> agents.add(createAgent(config, index)) }

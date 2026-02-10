@@ -28,6 +28,7 @@ dependencies {
   testImplementation(project(":driver:server"))
   testImplementation(project(":driver:client"))
   testImplementation(project(":executor:server"))
+  testImplementation(project(":engine:server:factory"))
   testImplementation(project(":agent:hive"))
   testImplementation(project(":common:serialize"))
   testImplementation(project(":artifactStorage:gcp:server"))

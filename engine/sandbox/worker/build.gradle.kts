@@ -6,8 +6,8 @@ plugins {
 
 dependencies {
   implementation(project(":engine:sandbox:api"))
-  implementation(project(":engine:serverSide:kotlin"))
-  implementation(project(":engine:serverSide:tff"))
+  implementation(project(":engine:server:kotlin"))
+  implementation(project(":engine:server:tff"))
   implementation(platform(libs.grpcBom))
   implementation(libs.bundles.protobuf)
   implementation("io.grpc:grpc-netty-shaded")

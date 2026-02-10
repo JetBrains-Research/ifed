@@ -5,7 +5,7 @@ import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.AgentTask
 import org.jetbrains.ifed.dataset.api.DatasetStorage
-import org.jetbrains.ifed.engine.agentSide.api.FederateContext
+import org.jetbrains.ifed.engine.agent.api.FederateContext
 import java.nio.file.Path
 
 class TaskExecutor(

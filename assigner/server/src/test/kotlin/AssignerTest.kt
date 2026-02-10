@@ -24,7 +24,6 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.gcp.server.StorageEmulator
-import org.jetbrains.ifed.common.worker.TlsContext
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.assigner.core.AssignerCoreContext
 import org.jetbrains.ifed.assigner.service.AssignerContext
@@ -33,16 +32,21 @@ import org.jetbrains.ifed.common.serialize.ProtobufConverter
 import org.jetbrains.ifed.common.serialize.durationModule
 import org.jetbrains.ifed.common.serialize.fromProto
 import org.jetbrains.ifed.common.serialize.toProto
+import org.jetbrains.ifed.common.worker.TlsContext
 import org.jetbrains.ifed.driver.api.http.AssignSeparationPolicy
 import org.jetbrains.ifed.driver.api.http.ComputationPolicy
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
-import org.jetbrains.ifed.driver.api.temporal.*
+import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
+import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
+import org.jetbrains.ifed.driver.api.temporal.WorkflowComputation
+import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.engine.api.ComputationEngine
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.engine.server.factory.LocalServerEngineFactory
+import org.jetbrains.ifed.engine.server.factory.ServerEngineContext
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
-import org.jetbrains.ifed.executor.core.ServerEngineContext
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.Version
 import org.jetbrains.ifed.population.VersionRange
@@ -122,7 +126,8 @@ class AssignerTest {
     workers = WorkerFactory.newInstance(temporal.client)
     val worker = workers.newWorker(EXECUTION_TASK_QUEUE)
     worker.registerWorkflowImplementationTypes(FederatedIterationWorkflowImpl::class.java)
-    worker.registerActivitiesImplementations(ExecutionActivityImpl(ServerEngineContext(tempDir)))
+    val engines = LocalServerEngineFactory(ServerEngineContext())
+    worker.registerActivitiesImplementations(ExecutionActivityImpl(engines, tempDir))
     workers.start()
   }
 

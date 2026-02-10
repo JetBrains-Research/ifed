@@ -3,7 +3,7 @@ package org.jetbrains.ifed.executor.service
 import org.jetbrains.ifed.common.std.awaitTermSignal
 import org.jetbrains.ifed.common.std.requireEnv
 import org.jetbrains.ifed.common.worker.TlsContext
-import org.jetbrains.ifed.executor.core.ServerEngineContext
+import org.jetbrains.ifed.engine.server.factory.ServerEngineContext
 import java.nio.file.Path
 
 fun main() {
@@ -11,9 +11,9 @@ fun main() {
     temporalEndpoint = requireEnv("TEMPORAL_ENDPOINT"),
     port = requireEnv("PORT").toInt(),
     tls = TlsContext.fromEnv(),
+    tmpDir = Path.of(System.getenv("WORK_DIR") ?: System.getProperty("java.io.tmpdir")),
     engine = ServerEngineContext(
       batchSize = System.getenv("ENGINE_BATCH_SIZE")?.toInt() ?: 1,
-      tmpDir = Path.of(System.getenv("WORK_DIR") ?: System.getProperty("java.io.tmpdir"))
     )
   )
 

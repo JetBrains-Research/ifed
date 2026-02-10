@@ -6,8 +6,7 @@ plugins {
 dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
   api(project(":executor:api"))
-  implementation(project(":engine:serverSide:tff"))
-  implementation(project(":engine:serverSide:kotlin"))
+  implementation(project(":engine:server:factory"))
   implementation(project(":artifactStorage:factory"))
   implementation(project(":artifactStorage:gcp:client"))
   implementation(project(":common:std"))

@@ -5,20 +5,23 @@ import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.common.temporal.nonRetryable
-import org.jetbrains.ifed.engine.serverSide.api.AggregateEngineContext
-import org.jetbrains.ifed.engine.serverSide.api.FinalizeEngineContext
-import org.jetbrains.ifed.engine.serverSide.api.InitEngineContext
-import org.jetbrains.ifed.engine.serverSide.api.PrepareEngineContext
+import org.jetbrains.ifed.engine.server.api.AggregateEngineContext
+import org.jetbrains.ifed.engine.server.api.FinalizeEngineContext
+import org.jetbrains.ifed.engine.server.api.InitEngineContext
+import org.jetbrains.ifed.engine.server.api.PrepareEngineContext
+import org.jetbrains.ifed.engine.server.api.ServerEngineFactory
 import org.jetbrains.ifed.executor.api.*
+import java.nio.file.Path
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
-class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionActivity {
+class ExecutionActivityImpl(
+  private val engines: ServerEngineFactory,
+  private val tmpDir: Path,
+) : ExecutionActivity {
   companion object {
     val log: Logger = LoggerFactory.getLogger(ExecutionActivityImpl::class.java)
   }
-
-  private val engines = ServerEngineFactory(ctx)
 
   init {
     GcsStorageProvider.register()
@@ -171,7 +174,7 @@ class ExecutionActivityImpl(private val ctx: ServerEngineContext) : ExecutionAct
     }
   }
 
-  private fun createTmpDir(prefix: String) = ctx.tmpDir.resolve(prefix).toFile().apply {
+  private fun createTmpDir(prefix: String) = tmpDir.resolve(prefix).toFile().apply {
     if (exists()) {
       deleteRecursively()
     }

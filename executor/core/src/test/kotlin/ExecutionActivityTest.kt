@@ -13,7 +13,8 @@ import org.jetbrains.ifed.executor.api.AggregationArgs
 import org.jetbrains.ifed.executor.api.FinalizationArgs
 import org.jetbrains.ifed.executor.api.PreparationArgs
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
-import org.jetbrains.ifed.executor.core.ServerEngineContext
+import org.jetbrains.ifed.engine.server.factory.LocalServerEngineFactory
+import org.jetbrains.ifed.engine.server.factory.ServerEngineContext
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
@@ -47,7 +48,7 @@ class ExecutionActivityTest {
 
   lateinit var storageSpec: ArtifactStorageSpec.Fs
   lateinit var storage: ArtifactStorage
-  fun context() = ServerEngineContext(tmpDir)
+  fun activity() = ExecutionActivityImpl(LocalServerEngineFactory(ServerEngineContext()), tmpDir)
 
   @BeforeEach
   fun setUp() {
@@ -57,7 +58,7 @@ class ExecutionActivityTest {
 
   @Test
   fun testAggregate() = runTest {
-    val activity = ExecutionActivityImpl(context())
+    val activity = activity()
     val plan = """
       data class AgentState(val value: Int)
       data class AggregatedState(val sum: Int)
@@ -88,7 +89,7 @@ class ExecutionActivityTest {
 
   @Test
   fun testPrepare() = runTest {
-    val activity = ExecutionActivityImpl(context())
+    val activity = activity()
     val plan = """
       data class TestServerState(val value: Int)
       data class TestAgentState(val value: Int)
@@ -119,7 +120,7 @@ class ExecutionActivityTest {
 
   @Test
   fun testFinalize() = runTest {
-    val activity = ExecutionActivityImpl(context())
+    val activity = activity()
     val plan = """
       data class TestServerState(val value: Int)
       data class TestAggregatedState(val sum: Int)
