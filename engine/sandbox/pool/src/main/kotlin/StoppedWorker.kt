@@ -1,8 +1,16 @@
 import com.google.common.io.MoreFiles.deleteRecursively
+import io.grpc.ManagedChannel
+import io.grpc.netty.NettyChannelBuilder
+import io.netty.channel.Channel
+import io.netty.channel.EventLoopGroup
+import io.netty.channel.epoll.EpollDomainSocketChannel
+import io.netty.channel.epoll.EpollEventLoopGroup
+import io.netty.channel.kqueue.KQueueDomainSocketChannel
+import io.netty.channel.kqueue.KQueueEventLoopGroup
+import io.netty.channel.unix.DomainSocketAddress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import org.jetbrains.ifed.engine.server.sandbox.factory.createUnixDomainSocketChannel
 import org.jetbrains.ifed.sandbox.SandboxEngineGrpc
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
@@ -10,6 +18,32 @@ import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
 import java.util.*
+
+private fun getTransport(): Pair<EventLoopGroup, Class<out Channel>> {
+  val osName = System.getProperty("os.name").lowercase()
+  return when {
+    osName.contains("mac") || osName.contains("darwin") -> {
+      KQueueEventLoopGroup() to KQueueDomainSocketChannel::class.java
+    }
+
+    osName.contains("linux") -> {
+      EpollEventLoopGroup() to EpollDomainSocketChannel::class.java
+    }
+
+    else -> throw UnsupportedOperationException(
+      "Unix domain sockets are not supported on this platform: $osName"
+    )
+  }
+}
+
+private fun makeChannel(socketPath: Path): ManagedChannel {
+  val (eventLoopGroup, channelType) = getTransport()
+  return NettyChannelBuilder.forAddress(DomainSocketAddress(socketPath.toFile()))
+    .eventLoopGroup(eventLoopGroup)
+    .channelType(channelType)
+    .usePlaintext()
+    .build()
+}
 
 class StoppedWorker(
   val workerId: String = UUID.randomUUID().toString()
@@ -43,7 +77,7 @@ class StoppedWorker(
       delay(100)
     }
 
-    val channel = createUnixDomainSocketChannel(socketPath)
+    val channel = makeChannel(socketPath)
     val stub = SandboxEngineGrpc.newBlockingStub(channel)
     log.info("Worker $workerId is ready")
     return RunningWorker(

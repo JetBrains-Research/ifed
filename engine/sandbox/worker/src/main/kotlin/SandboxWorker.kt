@@ -21,9 +21,11 @@ private fun createDomainSocketTransport(): Pair<EventLoopGroup, Class<out Server
     osName.contains("mac") || osName.contains("darwin") -> {
       KQueueEventLoopGroup() to KQueueServerDomainSocketChannel::class.java
     }
+
     osName.contains("linux") -> {
       EpollEventLoopGroup() to EpollServerDomainSocketChannel::class.java
     }
+
     else -> throw UnsupportedOperationException(
       "Unix domain sockets are not supported on this platform: $osName"
     )
@@ -32,6 +34,7 @@ private fun createDomainSocketTransport(): Pair<EventLoopGroup, Class<out Server
 
 @OptIn(ExperimentalCli::class)
 fun main(args: Array<String>) {
+  // todo: suicide if parent dead
   val log = LoggerFactory.getLogger("SandboxWorker::class.java")
   log.info("Starting sandbox worker")
   val parser = ArgParser("sandbox-worker")

@@ -1,25 +1,25 @@
 package org.jetbrains.ifed.engine.server.sandbox.factory
 
-import io.grpc.ManagedChannel
+import SandboxWorkerPool
+import SandboxWorkerPoolConfig
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
-import org.jetbrains.ifed.engine.server.api.ServerEngine
 import org.jetbrains.ifed.engine.server.api.ServerEngineFactory
-import java.io.Closeable
-import java.nio.file.Path
 
-class SandboxServerEngineFactory(socketPath: Path) : ServerEngineFactory, Closeable {
-  private val channel: ManagedChannel = createUnixDomainSocketChannel(socketPath)
-  private val tffEngine = ServerEngineProxy(ExecutionEngineType.TFF, channel)
-  private val kotlinEngine = ServerEngineProxy(ExecutionEngineType.KOTLIN, channel)
+class SandboxServerEngineFactory(config: SandboxWorkerPoolConfig) : ServerEngineFactory {
+  private val workers = SandboxWorkerPool(config)
+  private val tffEngine = ServerEngineProxy(ExecutionEngineType.TFF, workers)
+  private val kotlinEngine = ServerEngineProxy(ExecutionEngineType.KOTLIN, workers)
+  override suspend fun start() {
+    workers.start()
+  }
 
-  override fun create(type: ExecutionEngineType): ServerEngine = when (type) {
+  override fun create(type: ExecutionEngineType) = when (type) {
     ExecutionEngineType.TFF -> tffEngine
     ExecutionEngineType.KOTLIN -> kotlinEngine
     else -> throw IllegalArgumentException("Unknown execution engine type: $type")
   }
 
   override fun close() {
-    tffEngine.close()
-    kotlinEngine.close()
+    workers.close()
   }
 }

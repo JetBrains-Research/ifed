@@ -35,7 +35,6 @@ class SandboxWorkerPool(
 
     repeat(config.poolSize) { stoppedWorkers.send(StoppedWorker()) }
     log.info("Initialized worker pool with ${config.poolSize} cold workers")
-
     stopperJob = scope.launch {
       while (currentCoroutineContext().isActive) {
         delay(config.idleTimeout)

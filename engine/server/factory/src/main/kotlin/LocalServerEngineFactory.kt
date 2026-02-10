@@ -19,4 +19,7 @@ class LocalServerEngineFactory(ctx: ServerEngineContext) : ServerEngineFactory {
     ExecutionEngineType.KOTLIN -> kotlinEngine
     else -> throw IllegalArgumentException("Unknown execution engine type: $type")
   }
+
+  override suspend fun start() {}
+  override fun close() {}
 }

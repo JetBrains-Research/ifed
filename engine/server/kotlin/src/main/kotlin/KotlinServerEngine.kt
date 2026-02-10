@@ -2,17 +2,13 @@ package org.jetbrains.ifed.engine.server.kotlin
 
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
+import org.jetbrains.ifed.engine.kotlin.ParsedPlan
+import org.jetbrains.ifed.engine.kotlin.createSerializer
 import org.jetbrains.ifed.engine.server.api.*
-import org.jetbrains.ifed.engine.kotlin.*
-import org.slf4j.LoggerFactory
 import kotlin.io.path.Path
 import kotlin.reflect.KType
 
 class KotlinServerEngine : ServerEngine {
-  companion object {
-    private val log = LoggerFactory.getLogger(KotlinServerEngine::class.java)
-  }
-
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun init(ctx: InitEngineContext) {
     val plan = ParsedPlan(Path(ctx.planPath))
