@@ -30,9 +30,9 @@ class TffExecutionEngineTest {
 
     engine.aggregate(
       AggregateEngineContext(
-        plan = plan,
-        agentStatePaths = agentStatePaths,
-        aggrStatePath = aggrStatePath
+        planPath = plan.toString(),
+        agentStatePaths = agentStatePaths.map { it.toString() },
+        aggrStatePath = aggrStatePath.toString()
       )
     )
 
@@ -52,9 +52,9 @@ class TffExecutionEngineTest {
 
     engine.aggregate(
       AggregateEngineContext(
-        plan = plan,
-        agentStatePaths = agentStatePaths,
-        aggrStatePath = aggrStatePath
+        planPath = plan.toString(),
+        agentStatePaths = agentStatePaths.map { it.toString() },
+        aggrStatePath = aggrStatePath.toString()
       )
     )
 
@@ -67,14 +67,15 @@ class TffExecutionEngineTest {
   fun testClientPhase(@TempDir tempDir: Path) = runTest {
     val engine = TffServerEngine(1)
     val plan = resourcePath("input/plan.bin")
+    val agentPlanPath = tempDir.resolve("clientPhase.bin")
     val ctx = CreateAgentPlanContext(
-      plan = plan,
+      planPath = plan.toString(),
       iterationNumber = 4,
-      agentPlan = tempDir.resolve("clientPhase.bin")
+      agentPlanPath = agentPlanPath.toString()
     )
 
     engine.createAgentPlan(ctx)
     val expected = resourceBytes("expected/clientPhase.bin")
-    assert(ctx.agentPlan.readBytes().contentEquals(expected))
+    assert(agentPlanPath.readBytes().contentEquals(expected))
   }
 }

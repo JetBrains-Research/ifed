@@ -30,13 +30,14 @@ class ServerEngineTest {
       fun init(): ServerState = ServerState(listOf(0.0, 0.0, 0.0), 0)
     """
 
+    val serverStatePath = tempDir.resolve("server.state").toPath()
     val context = InitEngineContext(
-      plan = compile(code, tempDir),
-      serverStatePath = tempDir.resolve("server.state").toPath(),
+      planPath = compile(code, tempDir).toString(),
+      serverStatePath = serverStatePath.toString(),
     )
 
     engine.init(context)
-    val serverState = ServerState.load(context.serverStatePath)
+    val serverState = ServerState.load(serverStatePath)
     assertEquals(listOf(0.0, 0.0, 0.0), serverState.globalWeights)
     assertEquals(0, serverState.round)
   }
@@ -55,16 +56,18 @@ class ServerEngineTest {
       }
     """
 
+    val agentStatePath = tempDir.resolve("agent.state").toPath()
+    val interStatePath = tempDir.resolve("inter.state").toPath()
     val context = PrepareEngineContext(
-      plan = compile(code, tempDir),
-      serverStatePath = ServerState(globalWeights = listOf(1.0, 2.0, 3.0), round = 0).save(tempDir),
-      agentStatePath = tempDir.resolve("agent.state").toPath(),
-      interStatePath = tempDir.resolve("inter.state").toPath(),
+      planPath = compile(code, tempDir).toString(),
+      serverStatePath = ServerState(globalWeights = listOf(1.0, 2.0, 3.0), round = 0).save(tempDir).toString(),
+      agentStatePath = agentStatePath.toString(),
+      interStatePath = interStatePath.toString(),
     )
 
     engine.prepare(context)
-    val agentState = AgentState.load(context.agentStatePath)
-    val interState = IntermediateState.load(context.interStatePath)
+    val agentState = AgentState.load(agentStatePath)
+    val interState = IntermediateState.load(interStatePath)
     assertEquals(listOf(1.0, 2.0, 3.0), agentState.weights)
     assertEquals(0.1, interState.momentum[0], 0.0001)
     assertEquals(0.2, interState.momentum[1], 0.0001)
@@ -97,14 +100,15 @@ class ServerEngineTest {
       AgentState(weights = listOf(7.0, 8.0, 9.0), bias = 0.0).save(tempDir, "agent3.state")
     )
 
+    val aggrStatePath = tempDir.resolve("aggr.state").toPath()
     val context = AggregateEngineContext(
-      plan = compile(code, tempDir),
-      agentStatePaths = agentStatePaths,
-      aggrStatePath = tempDir.resolve("aggr.state").toPath()
+      planPath = compile(code, tempDir).toString(),
+      agentStatePaths = agentStatePaths.map { it.toString() },
+      aggrStatePath = aggrStatePath.toString()
     )
 
     engine.aggregate(context)
-    val aggregatedState = AggregatedState.load(context.aggrStatePath)
+    val aggregatedState = AggregatedState.load(aggrStatePath)
     assertEquals(listOf(12.0, 15.0, 18.0), aggregatedState.sumWeights)
     assertEquals(3, aggregatedState.count)
   }
@@ -129,14 +133,15 @@ class ServerEngineTest {
       }
     """
 
+    val aggrStatePath = tempDir.resolve("aggr.state").toPath()
     val context = AggregateEngineContext(
-      plan = compile(code, tempDir),
+      planPath = compile(code, tempDir).toString(),
       agentStatePaths = emptyList(),
-      aggrStatePath = tempDir.resolve("aggr.state").toPath()
+      aggrStatePath = aggrStatePath.toString()
     )
 
     engine.aggregate(context)
-    val aggregatedState = AggregatedState.load(context.aggrStatePath)
+    val aggregatedState = AggregatedState.load(aggrStatePath)
     assertEquals(emptyList(), aggregatedState.sumWeights)
     assertEquals(0, aggregatedState.count)
   }
@@ -159,15 +164,16 @@ class ServerEngineTest {
       }
     """
 
+    val serverStatePath = tempDir.resolve("server.state").toPath()
     val context = FinalizeEngineContext(
-      plan = compile(code, tempDir),
-      aggrStatePath = AggregatedState(sumWeights = listOf(12.0, 15.0, 18.0), count = 3).save(tempDir),
-      interStatePath = IntermediateState(momentum = listOf(0.1, 0.2, 0.3)).save(tempDir),
-      serverStatePath = tempDir.resolve("server.state").toPath(),
+      planPath = compile(code, tempDir).toString(),
+      aggrStatePath = AggregatedState(sumWeights = listOf(12.0, 15.0, 18.0), count = 3).save(tempDir).toString(),
+      interStatePath = IntermediateState(momentum = listOf(0.1, 0.2, 0.3)).save(tempDir).toString(),
+      serverStatePath = serverStatePath.toString(),
     )
 
     engine.finalize(context)
-    val serverState = ServerState.load(context.serverStatePath)
+    val serverState = ServerState.load(serverStatePath)
     assertEquals(listOf(4.1, 5.2, 6.3), serverState.globalWeights)
     assertEquals(1, serverState.round)
   }

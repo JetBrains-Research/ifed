@@ -69,11 +69,13 @@ class FullEngineTest {
     val planPath = compile(code, tempDir)
     val serverEngine = KotlinServerEngine()
     val agentEngine = KotlinAgentEngine()
+    val agentStatePath = tempDir.resolve("agent.state").toPath()
+    val interStatePath = tempDir.resolve("inter.state").toPath()
     val prepareCtx = PrepareEngineContext(
-      plan = planPath,
-      serverStatePath = ServerState(globalWeights = listOf(10.0, 20.0, 30.0), round = 0).save(tempDir),
-      agentStatePath = tempDir.resolve("agent.state").toPath(),
-      interStatePath = tempDir.resolve("inter.state").toPath()
+      planPath = planPath.toString(),
+      serverStatePath = ServerState(globalWeights = listOf(10.0, 20.0, 30.0), round = 0).save(tempDir).toString(),
+      agentStatePath = agentStatePath.toString(),
+      interStatePath = interStatePath.toString()
     )
 
     serverEngine.prepare(prepareCtx)
@@ -84,7 +86,7 @@ class FullEngineTest {
     ).mapIndexed { i, dataset ->
       val ctx = FederateContext(
         plan = planPath,
-        input = prepareCtx.agentStatePath,
+        input = agentStatePath,
         output = tempDir.resolve("agent-trained-$i.state").toPath(),
         getDataset = { name -> if (name == "data") dataset else throw IllegalArgumentException("Dataset '$name' not found") }
       )
@@ -93,22 +95,24 @@ class FullEngineTest {
       ctx.output
     }
 
+    val aggrStatePath = tempDir.resolve("aggregated.state").toPath()
     val aggregateCtx = AggregateEngineContext(
-      plan = planPath,
-      agentStatePaths = agentStatePaths,
-      aggrStatePath = tempDir.resolve("aggregated.state").toPath()
+      planPath = planPath.toString(),
+      agentStatePaths = agentStatePaths.map { it.toString() },
+      aggrStatePath = aggrStatePath.toString()
     )
     serverEngine.aggregate(aggregateCtx)
 
+    val serverStatePath = tempDir.resolve("server-final.state").toPath()
     val finalizeCtx = FinalizeEngineContext(
-      plan = planPath,
-      aggrStatePath = aggregateCtx.aggrStatePath,
-      interStatePath = prepareCtx.interStatePath,
-      serverStatePath = tempDir.resolve("server-final.state").toPath()
+      planPath = planPath.toString(),
+      aggrStatePath = aggrStatePath.toString(),
+      interStatePath = interStatePath.toString(),
+      serverStatePath = serverStatePath.toString()
     )
 
     serverEngine.finalize(finalizeCtx)
-    val finalServerState = ServerState.load(finalizeCtx.serverStatePath)
+    val finalServerState = ServerState.load(serverStatePath)
     assertEquals(1, finalServerState.round)
     assertEquals(3, finalServerState.globalWeights.size)
   }

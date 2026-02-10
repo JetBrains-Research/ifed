@@ -189,15 +189,8 @@ class ExecutorTest {
     )
 
     val code = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
       data class TestServerState(val value: Int)
-
-      @Serializable
       data class TestAgentState(val value: Int)
-
-      @Serializable
       data class TestIntermediateState(val value: Int)
 
       fun prepare(serverState: TestServerState): Pair<TestAgentState, TestIntermediateState> {
@@ -242,15 +235,8 @@ class ExecutorTest {
     )
 
     val code = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
       data class TestServerState(val value: Int)
-
-      @Serializable
       data class TestAggregatedState(val sum: Int)
-
-      @Serializable
       data class TestIntermediateState(val value: Int)
 
       fun finalize(aggregatedState: TestAggregatedState, intermediateState: TestIntermediateState): TestServerState {

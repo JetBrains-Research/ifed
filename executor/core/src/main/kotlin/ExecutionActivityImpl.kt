@@ -38,8 +38,8 @@ class ExecutionActivityImpl(
         val planPath = storage.download(args.plan, tmpDir.resolve("plan"))
         engine.init(
           InitEngineContext(
-            plan = planPath,
-            serverStatePath = initState,
+            planPath = planPath.toString(),
+            serverStatePath = initState.toString(),
           )
         )
 
@@ -66,10 +66,10 @@ class ExecutionActivityImpl(
         val planPath = storage.download(args.plan, tmpDir.resolve("plan"))
         engine.prepare(
           PrepareEngineContext(
-            plan = planPath,
-            serverStatePath = serverState,
-            agentStatePath = agentState,
-            interStatePath = interState,
+            planPath = planPath.toString(),
+            serverStatePath = serverState.toString(),
+            agentStatePath = agentState.toString(),
+            interStatePath = interState.toString(),
           )
         )
 
@@ -97,10 +97,10 @@ class ExecutionActivityImpl(
         val planPath = storage.download(args.plan, tmpDir.resolve("plan"))
         engine.finalize(
           FinalizeEngineContext(
-            plan = planPath,
-            aggrStatePath = storage.download(args.aggrState, tmpDir.resolve("aggr.state")),
-            interStatePath = storage.download(args.interState, tmpDir.resolve("inter.state")),
-            serverStatePath = serverState,
+            planPath = planPath.toString(),
+            aggrStatePath = storage.download(args.aggrState, tmpDir.resolve("aggr.state")).toString(),
+            interStatePath = storage.download(args.interState, tmpDir.resolve("inter.state")).toString(),
+            serverStatePath = serverState.toString(),
           )
         )
 
@@ -130,9 +130,9 @@ class ExecutionActivityImpl(
         val planPath = storage.download(args.plan, tmpDir.resolve("plan"))
         engine.aggregate(
           AggregateEngineContext(
-            plan = planPath,
-            agentStatePaths = agentStatePaths,
-            aggrStatePath = aggrStatePath,
+            planPath = planPath.toString(),
+            agentStatePaths = agentStatePaths.map { it.toString() },
+            aggrStatePath = aggrStatePath.toString(),
           )
         )
 
@@ -161,9 +161,9 @@ class ExecutionActivityImpl(
         log.debug("Building client plan")
         engine.createAgentPlan(
           CreateAgentPlanContext(
-            plan = planPath,
+            planPath = planPath.toString(),
             iterationNumber = args.iterationNumber,
-            agentPlan = agentPlanPath,
+            agentPlanPath = agentPlanPath.toString(),
           )
         )
         log.debug("Writing client plan to storage")

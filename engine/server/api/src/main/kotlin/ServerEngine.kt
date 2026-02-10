@@ -1,36 +1,41 @@
 package org.jetbrains.ifed.engine.server.api
 
-import java.nio.file.Path
+import kotlinx.serialization.Serializable
 
+@Serializable
 data class InitEngineContext(
-  val plan: Path,
-  val serverStatePath: Path,
+  val planPath: String,
+  val serverStatePath: String,
 )
 
+@Serializable
 data class PrepareEngineContext(
-  val plan: Path,
-  val serverStatePath: Path,
-  val agentStatePath: Path,
-  val interStatePath: Path,
+  val planPath: String,
+  val serverStatePath: String,
+  val agentStatePath: String,
+  val interStatePath: String,
 )
 
+@Serializable
 data class FinalizeEngineContext(
-  val plan: Path,
-  val aggrStatePath: Path,
-  val interStatePath: Path,
-  val serverStatePath: Path,
+  val planPath: String,
+  val aggrStatePath: String,
+  val interStatePath: String,
+  val serverStatePath: String,
 )
 
+@Serializable
 data class AggregateEngineContext(
-  val plan: Path,
-  val agentStatePaths: List<Path>,
-  val aggrStatePath: Path,
+  val planPath: String,
+  val agentStatePaths: List<String>,
+  val aggrStatePath: String,
 )
 
+@Serializable
 data class CreateAgentPlanContext(
-  val plan: Path,
+  val planPath: String,
   val iterationNumber: Long?,
-  val agentPlan: Path,
+  val agentPlanPath: String,
 )
 
 interface ServerEngine {
