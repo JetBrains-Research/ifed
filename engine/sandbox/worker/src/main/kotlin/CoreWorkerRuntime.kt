@@ -11,8 +11,13 @@ import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 
-class WorkerTransport {
+class WorkerTransport : AutoCloseable {
+  companion object {
+    private val log = LoggerFactory.getLogger(WorkerTransport::class.java)
+  }
+
   val eventLoopGroup: EventLoopGroup
   val channelType: Class<out ServerChannel>
 
@@ -26,6 +31,14 @@ class WorkerTransport {
       channelType = EpollServerDomainSocketChannel::class.java
     } else {
       throw UnsupportedOperationException("Unix domain sockets are not supported on this platform: $osName")
+    }
+  }
+
+  override fun close() {
+    try {
+      eventLoopGroup.shutdownGracefully(0, 2, TimeUnit.SECONDS).sync()
+    } catch (e: Exception) {
+      log.warn("Error shutting down event loop group: ${e.message}")
     }
   }
 }
@@ -62,11 +75,32 @@ class CoreWorkerRuntime(val workDir: Path) : WorkerRuntime {
   }
 
   override suspend fun stop(): Unit = withContext(Dispatchers.IO) {
-    log.info("Shutting down sandbox worker, removing socket file")
-    server.shutdown()
-    Files.deleteIfExists(socketPath)
+    if (server.isShutdown) return@withContext
+    log.info("Shutting down sandbox worker")
+    try {
+      server.shutdown()
+      if (!server.awaitTermination(5, TimeUnit.SECONDS)) {
+        log.warn("Server did not terminate in time, forcing shutdown")
+        server.shutdownNow()
+      }
+    } catch (e: Exception) {
+      log.warn("Error shutting down server: ${e.message}")
+      server.shutdownNow()
+    }
+
+    transport.close()
+    try {
+      Files.deleteIfExists(socketPath)
+    } catch (e: Exception) {
+      log.warn("Error deleting socket file: ${e.message}")
+    }
+
+    log.info("Sandbox worker stopped")
   }
 
-  override suspend fun wait() = server.awaitTermination()
-  override suspend fun alive() = server.isTerminated.not()
+  override suspend fun wait() = withContext(Dispatchers.IO) {
+    server.awaitTermination()
+  }
+
+  override suspend fun alive() = !server.isShutdown
 }
