@@ -1,4 +1,4 @@
-import com.google.protobuf.gradle.*
+import com.google.protobuf.gradle.id
 
 plugins {
   id("buildsrc.convention.kotlin-jvm")
@@ -11,6 +11,7 @@ dependencies {
   implementation(libs.bundles.protobuf)
   implementation("io.grpc:grpc-protobuf")
   implementation("io.grpc:grpc-stub")
+  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
 }
 
 protobuf {

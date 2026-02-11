@@ -11,7 +11,7 @@ import io.netty.channel.unix.DomainSocketAddress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import org.jetbrains.ifed.sandbox.SandboxEngineGrpc
+import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
@@ -52,6 +52,7 @@ class StoppedWorker(
     private val log = LoggerFactory.getLogger(StoppedWorker::class.java)
   }
 
+  // todo: abstract process runner
   suspend fun run(baseDir: Path, jarPath: Path): RunningWorker {
     val homeDir = baseDir.resolve("worker-$workerId")
     deleteRecursively(homeDir)
@@ -78,7 +79,7 @@ class StoppedWorker(
     }
 
     val channel = makeChannel(socketPath)
-    val stub = SandboxEngineGrpc.newBlockingStub(channel)
+    val stub = SandboxEngineGrpcKt.SandboxEngineCoroutineStub(channel)
     log.info("Worker $workerId is ready")
     return RunningWorker(
       workerId = workerId,

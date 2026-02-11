@@ -3,7 +3,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.jetbrains.ifed.sandbox.ExecuteResponse
-import org.jetbrains.ifed.sandbox.SandboxEngineGrpc
+import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
 class RunningWorker(
   val workerId: String,
   private val channel: ManagedChannel,
-  private val stub: SandboxEngineGrpc.SandboxEngineBlockingStub,
+  private val stub: SandboxEngineGrpcKt.SandboxEngineCoroutineStub,
   private val socketPath: Path,
   private val process: Process,
 ) {
@@ -25,17 +25,15 @@ class RunningWorker(
   private var lastAccessTime: Instant = Instant.now()
 
   fun alive() = process.isAlive
-  fun execute(request: ExecuteRequest): ExecuteResponse {
-    return stub.execute(request).also {
-      lastAccessTime = Instant.now()
-    }
+  suspend fun execute(request: ExecuteRequest): ExecuteResponse {
+    return stub.execute(request).also { lastAccessTime = Instant.now() }
   }
 
   suspend fun idlePeriod(): Duration = withContext(Dispatchers.IO) {
     Duration.between(lastAccessTime, Instant.now())
   }
 
-  suspend fun stop(): StoppedWorker = withContext(Dispatchers.IO) {
+  suspend fun stop() = withContext(Dispatchers.IO) {
     log.info("Stopping worker $workerId")
     try {
       channel.shutdown()

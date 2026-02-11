@@ -1,39 +1,14 @@
-import io.grpc.netty.NettyServerBuilder
-import io.netty.channel.EventLoopGroup
-import io.netty.channel.ServerChannel
-import io.netty.channel.epoll.EpollEventLoopGroup
-import io.netty.channel.epoll.EpollServerDomainSocketChannel
-import io.netty.channel.kqueue.KQueueEventLoopGroup
-import io.netty.channel.kqueue.KQueueServerDomainSocketChannel
-import io.netty.channel.unix.DomainSocketAddress
 import kotlinx.cli.ArgParser
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.required
+import kotlinx.coroutines.runBlocking
 import org.slf4j.LoggerFactory
-import java.nio.file.Files
 import java.nio.file.Paths
 import kotlin.system.exitProcess
 
-private fun createDomainSocketTransport(): Pair<EventLoopGroup, Class<out ServerChannel>> {
-  val osName = System.getProperty("os.name").lowercase()
-  return when {
-    osName.contains("mac") || osName.contains("darwin") -> {
-      KQueueEventLoopGroup() to KQueueServerDomainSocketChannel::class.java
-    }
-
-    osName.contains("linux") -> {
-      EpollEventLoopGroup() to EpollServerDomainSocketChannel::class.java
-    }
-
-    else -> throw UnsupportedOperationException(
-      "Unix domain sockets are not supported on this platform: $osName"
-    )
-  }
-}
-
 @OptIn(ExperimentalCli::class)
-fun main(args: Array<String>) {
+suspend fun main(args: Array<String>) {
   // todo: suicide if parent dead
   val log = LoggerFactory.getLogger("SandboxWorker::class.java")
   log.info("Starting sandbox worker")
@@ -45,40 +20,18 @@ fun main(args: Array<String>) {
     description = "Working directory for sandbox operations (required)"
   ).required()
 
-  val socketPath by parser.option(
-    ArgType.String,
-    fullName = "socket",
-    shortName = "s",
-    description = "Unix domain socket path"
-  ).required()
-
   parser.parse(args)
   val workDir = Paths.get(workDirArg)
-  val socketFile = Paths.get(socketPath)
-
-  Files.deleteIfExists(socketFile)
-
-  val (eventLoopGroup, channelType) = createDomainSocketTransport()
-  val server = NettyServerBuilder.forAddress(DomainSocketAddress(socketFile.toFile()))
-    .channelType(channelType)
-    .bossEventLoopGroup(eventLoopGroup)
-    .workerEventLoopGroup(eventLoopGroup)
-    .addService(SandboxServiceImpl(workDir))
-    .build()
-
-  Runtime.getRuntime().addShutdownHook(Thread {
-    log.info("Shutting down sandbox worker, removing socket file")
-    server.shutdown()
-    Files.deleteIfExists(socketFile)
-  })
+  val core = CoreWorkerRuntime(workDir)
+  Runtime.getRuntime().addShutdownHook(Thread { runBlocking { core.stop() } })
 
   try {
-    server.start()
-    log.info("Sandbox worker started on Unix socket: $socketPath")
-    server.awaitTermination()
+    core.start()
+    core.wait()
   } catch (e: Exception) {
     log.error("Failed to start sandbox worker: ${e.message}", e)
-    Files.deleteIfExists(socketFile)
     exitProcess(1)
+  } finally {
+    core.stop()
   }
 }
