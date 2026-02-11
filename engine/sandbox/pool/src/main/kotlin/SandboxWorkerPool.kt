@@ -20,13 +20,13 @@ class SandboxWorkerPool(
 ) : AutoCloseable {
 
   private val log = LoggerFactory.getLogger(SandboxWorkerPool::class.java)
-  private val stoppedWorkers = Channel<StoppedWorker>(config.poolSize)
-  private val runningWorkers = Channel<RunningWorker>(config.poolSize)
+  private val stopped = Channel<StoppedWorker>(config.poolSize)
+  private val running = Channel<RunningWorker>(config.poolSize)
   private var stopperJob: Job? = null
 
   suspend fun start() {
     repeat(config.poolSize) {
-      stoppedWorkers.send(StoppedWorker(runtimes.create()))
+      stopped.send(StoppedWorker(runtimes.create()))
     }
 
     log.info("Initialized worker pool with ${config.poolSize} cold workers")
@@ -34,7 +34,7 @@ class SandboxWorkerPool(
       while (currentCoroutineContext().isActive) {
         delay(config.idleTimeout)
         try {
-          stopIdleWorkers()
+          stopIdle()
         } catch (e: Exception) {
           log.error("Error in stopper routine", e)
         }
@@ -44,13 +44,13 @@ class SandboxWorkerPool(
 
   suspend fun post(request: ExecuteRequest): ExecuteResponse {
     while (currentCoroutineContext().isActive) {
-      val worker = runningWorkers.tryReceive().getOrNull() ?: select {
-        runningWorkers.onReceive { it }
-        stoppedWorkers.onReceive {
+      val worker = running.tryReceive().getOrNull() ?: select {
+        running.onReceive { it }
+        stopped.onReceive {
           try {
             it.run()
           } catch (e: Exception) {
-            stoppedWorkers.send(it)
+            stopped.send(it)
             throw e
           }
         }
@@ -58,36 +58,36 @@ class SandboxWorkerPool(
 
       if (!worker.alive()) {
         log.warn("Worker ${worker.workerId} is not alive, restarting")
-        stoppedWorkers.send(worker.stop())
+        stopped.send(worker.stop())
         continue
       }
 
       try {
         return worker.execute(request)
       } finally {
-        runningWorkers.send(worker)
+        running.send(worker)
       }
     }
 
     throw IllegalStateException("Pool is closed")
   }
 
-  private suspend fun stopIdleWorkers() {
+  private suspend fun stopIdle() {
     val idleTimeout = config.idleTimeout
-    var worker = runningWorkers.tryReceive().getOrNull()
+    var worker = running.tryReceive().getOrNull()
     while (worker != null && worker.idlePeriod() > idleTimeout) {
-      stoppedWorkers.send(worker.stop())
-      worker = runningWorkers.tryReceive().getOrNull()
+      stopped.send(worker.stop())
+      worker = running.tryReceive().getOrNull()
     }
   }
 
   override fun close() = runBlocking {
     log.info("Shutting down worker pool")
     stopperJob?.cancelAndJoin()
-    stoppedWorkers.close()
+    stopped.close()
     log.info("Shutting down running workers")
-    runningWorkers.consumeEach { it.stop() }
-    runningWorkers.close()
+    running.consumeEach { it.stop() }
+    running.close()
     scope.cancel()
     log.info("Worker pool shut down")
   }

@@ -28,7 +28,7 @@ class CoreWorkerRuntime(
     .channelType(transport.channelType)
     .bossEventLoopGroup(transport.eventLoopGroup)
     .workerEventLoopGroup(transport.eventLoopGroup)
-    .addService(SandboxServiceImpl(workDir))
+    .addService(EngineService(workDir))
     .build()
 
   override suspend fun start(): Path = withContext(Dispatchers.IO) {

@@ -11,20 +11,20 @@ import java.util.*
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-class ProcessWorkerRuntimeFactory(
+class SpawnedWorkerRuntimeFactory(
   private val baseDir: Path,
   private val jarPath: Path
 ) : WorkerRuntimeFactory {
-  override fun create() = ProcessWorkerRuntime(baseDir, jarPath)
+  override fun create() = SpawnedWorkerRuntime(baseDir, jarPath)
 }
 
-class ProcessWorkerRuntime(
+class SpawnedWorkerRuntime(
   baseDir: Path,
   private val jarPath: Path,
   override val workerId: String = UUID.randomUUID().toString(),
 ) : WorkerRuntime {
   companion object {
-    private val log = LoggerFactory.getLogger(ProcessWorkerRuntime::class.java)
+    private val log = LoggerFactory.getLogger(SpawnedWorkerRuntime::class.java)
   }
 
   private val workDir = baseDir.resolve("worker-$workerId")
