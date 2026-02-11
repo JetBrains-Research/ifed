@@ -5,58 +5,38 @@ import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.jetbrains.ifed.sandbox.ExecuteResponse
 import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
 import org.slf4j.LoggerFactory
-import java.nio.file.Files
-import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 class RunningWorker(
-  val workerId: String,
   private val channel: ManagedChannel,
   private val stub: SandboxEngineGrpcKt.SandboxEngineCoroutineStub,
-  private val socketPath: Path,
-  private val process: Process,
+  private val runtime: WorkerRuntime,
 ) {
   companion object {
     private val log = LoggerFactory.getLogger(RunningWorker::class.java)
   }
 
+  val workerId = runtime.workerId
   private var lastAccessTime: Instant = Instant.now()
 
-  fun alive() = process.isAlive
+  fun alive() = runtime.alive()
   suspend fun execute(request: ExecuteRequest): ExecuteResponse {
     return stub.execute(request).also { lastAccessTime = Instant.now() }
   }
 
   fun idlePeriod(): Duration = Duration.between(lastAccessTime, Instant.now())
 
-  suspend fun stop() = withContext(Dispatchers.IO) {
-    log.info("Stopping worker $workerId")
+  suspend fun stop(): StoppedWorker {
     try {
       channel.shutdown()
-      channel.awaitTermination(5, TimeUnit.SECONDS)
+      withContext(Dispatchers.IO) { channel.awaitTermination(5, TimeUnit.SECONDS) }
     } catch (e: Exception) {
-      log.warn("Error shutting down channel for worker $workerId: ${e.message}")
+      log.warn("Worker ${runtime.workerId}: error shutting down channel: ${e.message}")
     }
 
-    try {
-      process.destroy()
-      val waitResult = process.waitFor(5, TimeUnit.SECONDS)
-      if (!waitResult) {
-        process.destroyForcibly()
-      }
-    } catch (e: Exception) {
-      log.warn("Error stopping process for worker $workerId: ${e.message}")
-    }
-
-    try {
-      Files.deleteIfExists(socketPath)
-    } catch (e: Exception) {
-      log.warn("Error deleting socket file for worker $workerId: ${e.message}")
-    }
-
-    log.info("Worker $workerId stopped")
-    return@withContext StoppedWorker(workerId)
+    runtime.stop()
+    return StoppedWorker(runtime)
   }
 }

@@ -8,7 +8,11 @@ import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-class CoreWorkerRuntime(val workDir: Path) : WorkerRuntime {
+class CoreWorkerRuntime(
+  private val workDir: Path,
+  private val socketPath: Path,
+  override val workerId: String
+) : WorkerRuntime {
   companion object {
     private val log = LoggerFactory.getLogger(CoreWorkerRuntime::class.java)
   }
@@ -18,7 +22,6 @@ class CoreWorkerRuntime(val workDir: Path) : WorkerRuntime {
   }
 
   private val transport = WorkerTransport()
-  private val socketPath = workDir.resolve("worker.sock")
   private val stopping = AtomicBoolean(false)
   private val server = NettyServerBuilder.forAddress(DomainSocketAddress(socketPath.toFile()))
     .channelType(transport.channelType)
@@ -31,10 +34,10 @@ class CoreWorkerRuntime(val workDir: Path) : WorkerRuntime {
     try {
       Files.deleteIfExists(socketPath)
       server.start()
-      log.info("Sandbox worker started on Unix socket: $socketPath")
+      log.info("Worker $workerId: started on Unix socket: $socketPath")
       return@withContext socketPath
     } catch (e: Exception) {
-      log.error("Failed to start sandbox worker: ${e.message}", e)
+      log.error("Worker $workerId: failed to start: ${e.message}", e)
       Files.deleteIfExists(socketPath)
       throw e
     }
@@ -42,15 +45,15 @@ class CoreWorkerRuntime(val workDir: Path) : WorkerRuntime {
 
   override suspend fun stop(): Unit = withContext(Dispatchers.IO) {
     if (!stopping.compareAndSet(false, true)) return@withContext
-    log.info("Shutting down sandbox worker")
+    log.info("Worker $workerId: shutting down")
     try {
       server.shutdown()
       if (!server.awaitTermination(5, TimeUnit.SECONDS)) {
-        log.warn("Server did not terminate in time, forcing shutdown")
+        log.warn("Worker $workerId: server did not terminate in time, forcing shutdown")
         server.shutdownNow()
       }
     } catch (e: Exception) {
-      log.warn("Error shutting down server: ${e.message}")
+      log.warn("Worker $workerId: error shutting down server: ${e.message}")
       server.shutdownNow()
     }
 
@@ -58,15 +61,15 @@ class CoreWorkerRuntime(val workDir: Path) : WorkerRuntime {
     try {
       Files.deleteIfExists(socketPath)
     } catch (e: Exception) {
-      log.warn("Error deleting socket file: ${e.message}")
+      log.warn("Worker $workerId: error deleting socket file: ${e.message}")
     }
 
-    log.info("Sandbox worker stopped")
+    log.info("Worker $workerId: stopped")
   }
 
   override suspend fun wait() = withContext(Dispatchers.IO) {
     server.awaitTermination()
   }
 
-  override suspend fun alive() = !server.isShutdown
+  override fun alive() = !server.isShutdown
 }

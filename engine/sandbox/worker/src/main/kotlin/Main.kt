@@ -7,25 +7,34 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.selects.select
 import org.slf4j.LoggerFactory
-import java.nio.file.Paths
+import java.nio.file.Path
 import kotlin.system.exitProcess
 
 @OptIn(ExperimentalCli::class)
 suspend fun main(args: Array<String>): Unit = coroutineScope {
-  // todo: suicide if parent dead
   val log = LoggerFactory.getLogger("SandboxWorker::class.java")
   log.info("Starting sandbox worker")
   val parser = ArgParser("sandbox-worker")
-  val workDirArg by parser.option(
+  val workDir by parser.option(
     ArgType.String,
     fullName = "work-dir",
-    shortName = "w",
     description = "Working directory for sandbox operations (required)"
   ).required()
 
+  val socketPath by parser.option(
+    ArgType.String,
+    fullName = "socket",
+    description = "Unix domain socket path"
+  ).required()
+
+  val workerId by parser.option(
+    ArgType.String,
+    fullName = "id",
+    description = "Worker ID"
+  ).required()
+
   parser.parse(args)
-  val workDir = Paths.get(workDirArg)
-  val core = CoreWorkerRuntime(workDir)
+  val core = CoreWorkerRuntime(Path.of(workDir), Path.of(socketPath), workerId)
   val shutdown = CompletableDeferred<Unit>()
   Runtime.getRuntime().addShutdownHook(Thread { shutdown.complete(Unit) })
   try {
