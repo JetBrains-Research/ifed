@@ -1,3 +1,5 @@
+package org.jetbrains.ifed.engine.sandbox.transport
+
 import io.netty.channel.EventLoopGroup
 import io.netty.channel.ServerChannel
 import io.netty.channel.epoll.EpollEventLoopGroup
@@ -8,10 +10,6 @@ import org.slf4j.LoggerFactory
 import java.util.concurrent.TimeUnit
 
 class WorkerTransport : AutoCloseable {
-  companion object {
-    private val log = LoggerFactory.getLogger(WorkerTransport::class.java)
-  }
-
   val eventLoopGroup: EventLoopGroup
   val channelType: Class<out ServerChannel>
 
@@ -34,5 +32,9 @@ class WorkerTransport : AutoCloseable {
     } catch (e: Exception) {
       log.warn("Error shutting down event loop group: ${e.message}")
     }
+  }
+
+  companion object {
+    private val log = LoggerFactory.getLogger(WorkerTransport::class.java)
   }
 }

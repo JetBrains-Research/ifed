@@ -2,6 +2,7 @@ import io.grpc.netty.NettyServerBuilder
 import io.netty.channel.unix.DomainSocketAddress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jetbrains.ifed.engine.sandbox.transport.WorkerTransport
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
