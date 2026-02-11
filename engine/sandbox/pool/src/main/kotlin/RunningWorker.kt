@@ -29,9 +29,7 @@ class RunningWorker(
     return stub.execute(request).also { lastAccessTime = Instant.now() }
   }
 
-  suspend fun idlePeriod(): Duration = withContext(Dispatchers.IO) {
-    Duration.between(lastAccessTime, Instant.now())
-  }
+  fun idlePeriod(): Duration = Duration.between(lastAccessTime, Instant.now())
 
   suspend fun stop() = withContext(Dispatchers.IO) {
     log.info("Stopping worker $workerId")

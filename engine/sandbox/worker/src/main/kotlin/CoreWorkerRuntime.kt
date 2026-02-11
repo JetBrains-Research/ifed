@@ -1,10 +1,4 @@
 import io.grpc.netty.NettyServerBuilder
-import io.netty.channel.EventLoopGroup
-import io.netty.channel.ServerChannel
-import io.netty.channel.epoll.EpollEventLoopGroup
-import io.netty.channel.epoll.EpollServerDomainSocketChannel
-import io.netty.channel.kqueue.KQueueEventLoopGroup
-import io.netty.channel.kqueue.KQueueServerDomainSocketChannel
 import io.netty.channel.unix.DomainSocketAddress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -12,36 +6,7 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
-
-class WorkerTransport : AutoCloseable {
-  companion object {
-    private val log = LoggerFactory.getLogger(WorkerTransport::class.java)
-  }
-
-  val eventLoopGroup: EventLoopGroup
-  val channelType: Class<out ServerChannel>
-
-  init {
-    val osName = System.getProperty("os.name").lowercase()
-    if (osName.contains("mac") || osName.contains("darwin")) {
-      eventLoopGroup = KQueueEventLoopGroup()
-      channelType = KQueueServerDomainSocketChannel::class.java
-    } else if (osName.contains("linux")) {
-      eventLoopGroup = EpollEventLoopGroup()
-      channelType = EpollServerDomainSocketChannel::class.java
-    } else {
-      throw UnsupportedOperationException("Unix domain sockets are not supported on this platform: $osName")
-    }
-  }
-
-  override fun close() {
-    try {
-      eventLoopGroup.shutdownGracefully(0, 2, TimeUnit.SECONDS).sync()
-    } catch (e: Exception) {
-      log.warn("Error shutting down event loop group: ${e.message}")
-    }
-  }
-}
+import java.util.concurrent.atomic.AtomicBoolean
 
 class CoreWorkerRuntime(val workDir: Path) : WorkerRuntime {
   companion object {
@@ -54,6 +19,7 @@ class CoreWorkerRuntime(val workDir: Path) : WorkerRuntime {
 
   private val transport = WorkerTransport()
   private val socketPath = workDir.resolve("worker.sock")
+  private val stopping = AtomicBoolean(false)
   private val server = NettyServerBuilder.forAddress(DomainSocketAddress(socketPath.toFile()))
     .channelType(transport.channelType)
     .bossEventLoopGroup(transport.eventLoopGroup)
@@ -75,7 +41,7 @@ class CoreWorkerRuntime(val workDir: Path) : WorkerRuntime {
   }
 
   override suspend fun stop(): Unit = withContext(Dispatchers.IO) {
-    if (server.isShutdown) return@withContext
+    if (!stopping.compareAndSet(false, true)) return@withContext
     log.info("Shutting down sandbox worker")
     try {
       server.shutdown()
