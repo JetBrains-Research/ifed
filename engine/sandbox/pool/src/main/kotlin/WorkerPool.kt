@@ -57,7 +57,7 @@ class WorkerPool(
           try {
             it.run()
           } catch (e: Exception) {
-            stopped.send(it)
+            stopped.send(StoppedWorker(runtimes.create()))
             throw e
           }
         }

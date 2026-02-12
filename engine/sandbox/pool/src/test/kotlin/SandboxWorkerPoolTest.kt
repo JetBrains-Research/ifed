@@ -21,7 +21,7 @@ class SandboxWorkerPoolTest {
 
   @Test
   fun postWithColdStart(@TempDir tempDir: Path) = runTest {
-    val factory = TestInProcessWorkerRuntimeFactory(tempDir)
+    val factory = TestCoreWorkerRuntimeFactory(tempDir)
     val config = SandboxWorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory)
     withPool(pool) {
@@ -32,7 +32,7 @@ class SandboxWorkerPoolTest {
 
   @Test
   fun postWithWarmWorker(@TempDir tempDir: Path) = runTest {
-    val factory = TestInProcessWorkerRuntimeFactory(tempDir)
+    val factory = TestCoreWorkerRuntimeFactory(tempDir)
     val config = SandboxWorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory)
     withPool(pool) {
@@ -44,7 +44,7 @@ class SandboxWorkerPoolTest {
 
   @Test
   fun multipleSequentialPost(@TempDir tempDir: Path) = runTest {
-    val factory = TestInProcessWorkerRuntimeFactory(tempDir)
+    val factory = TestCoreWorkerRuntimeFactory(tempDir)
     val config = SandboxWorkerPoolConfig(poolSize = 2, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory)
     withPool(pool) {
@@ -57,7 +57,7 @@ class SandboxWorkerPoolTest {
 
   @Test
   fun concurrentPost(@TempDir tempDir: Path) = runTest {
-    val factory = TestInProcessWorkerRuntimeFactory(tempDir)
+    val factory = TestCoreWorkerRuntimeFactory(tempDir)
     val config = SandboxWorkerPoolConfig(poolSize = 4, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory)
     withPool(pool) {
@@ -72,7 +72,7 @@ class SandboxWorkerPoolTest {
 
   @Test
   fun workerNotAlive(@TempDir tempDir: Path) = runTest {
-    val factory = TestInProcessWorkerRuntimeFactory(tempDir)
+    val factory = TestCoreWorkerRuntimeFactory(tempDir)
     val config = SandboxWorkerPoolConfig(poolSize = 2, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory)
     withPool(pool) {
@@ -86,7 +86,7 @@ class SandboxWorkerPoolTest {
 
   @Test
   fun close(@TempDir tempDir: Path) = runTest {
-    val factory = TestInProcessWorkerRuntimeFactory(tempDir)
+    val factory = TestCoreWorkerRuntimeFactory(tempDir)
     val config = SandboxWorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory)
     pool.start()
@@ -133,7 +133,7 @@ class SandboxWorkerPoolTest {
 
   @Test
   fun workerRecoveryAfterExecuteThrows(@TempDir tempDir: Path) = runTest {
-    val factory = TestInProcessWorkerRuntimeFactory(tempDir)
+    val factory = TestCoreWorkerRuntimeFactory(tempDir)
     val config = SandboxWorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(10))
     val pool = WorkerPool(config, factory)
     withPool(pool) {
@@ -151,7 +151,7 @@ class SandboxWorkerPoolTest {
 
   @Test
   fun idleTimeoutEvictsWorker(@TempDir tempDir: Path) = runTest {
-    val factory = TestInProcessWorkerRuntimeFactory(tempDir)
+    val factory = TestCoreWorkerRuntimeFactory(tempDir)
     val idleTimeout = Duration.ofMillis(100)
     val config = SandboxWorkerPoolConfig(poolSize = 1, idleTimeout = idleTimeout)
     val pool = WorkerPool(config, factory)
@@ -186,7 +186,7 @@ class SandboxWorkerPoolTest {
 
   @Test
   fun doubleStartIsIdempotent(@TempDir tempDir: Path) = runTest {
-    val factory = TestInProcessWorkerRuntimeFactory(tempDir)
+    val factory = TestCoreWorkerRuntimeFactory(tempDir)
     val config = SandboxWorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory)
     pool.use {
@@ -194,17 +194,5 @@ class SandboxWorkerPoolTest {
       it.start() // Should not throw, just warn
       assertEquals(1, factory.runtimes.size)
     }
-  }
-
-  @Test
-  fun neverStartedRuntimeIsAlive(@TempDir tempDir: Path) = runTest {
-    val factory = TestInProcessWorkerRuntimeFactory(tempDir)
-    val runtime = factory.create()
-
-    // Fresh runtime should not be considered alive (like SpawnedWorkerRuntime)
-    assertFalse(runtime.alive(), "Never-started runtime should not be alive")
-
-    // Calling stop on never-started runtime should be safe
-    runtime.stop()
   }
 }

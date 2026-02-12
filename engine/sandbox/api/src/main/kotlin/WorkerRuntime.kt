@@ -1,6 +1,7 @@
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Path
 
+/// @warning this API is not thread-safe and not assume concurrent access
 interface WorkerRuntime : AutoCloseable {
   val workerId: String
 

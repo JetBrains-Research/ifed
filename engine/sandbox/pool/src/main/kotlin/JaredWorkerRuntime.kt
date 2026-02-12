@@ -9,72 +9,70 @@ import java.time.Duration
 import java.time.Instant
 import java.util.*
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 
 class SpawnedWorkerRuntimeFactory(
   private val baseDir: Path,
   private val jarPath: Path
 ) : WorkerRuntimeFactory {
-  override fun create() = SpawnedWorkerRuntime(baseDir, jarPath)
+  override fun create() = JaredWorkerRuntime(baseDir, jarPath)
 }
 
-class SpawnedWorkerRuntime(
+class JaredWorkerRuntime(
   baseDir: Path,
   private val jarPath: Path,
   override val workerId: String = UUID.randomUUID().toString(),
 ) : WorkerRuntime {
   companion object {
-    private val log = LoggerFactory.getLogger(SpawnedWorkerRuntime::class.java)
+    private val log = LoggerFactory.getLogger(JaredWorkerRuntime::class.java)
   }
 
   private val workDir = baseDir.resolve("worker-$workerId")
   private var process: Process? = null
   private val socketPath = workDir.resolve("unix.sock")
-  private val stopping = AtomicBoolean(false)
 
   override suspend fun start(): Path = withContext(Dispatchers.IO) {
+    if (process != null) return@withContext socketPath
     deleteRecursively(workDir)
     Files.createDirectories(workDir)
-    val processBuilder = ProcessBuilder(
+    val running = ProcessBuilder(
       "java",
       "-jar",
       jarPath.toString(),
       "--work-dir", workDir.toString(),
-      "--socket", socketPath.toString()
-    )
+      "--socket", socketPath.toString(),
+      "--id", workerId
+    ).start()
 
-    val startedProcess = processBuilder.start()
-    process = startedProcess
-    log.info("Started worker process $workerId (PID: ${startedProcess.pid()})")
+    log.info("Started worker process $workerId (PID: ${running.pid()})")
     val maxWaitTime = Duration.ofSeconds(10)
     val startTime = Instant.now()
     while (!Files.exists(socketPath)) {
       if (Instant.now().minus(maxWaitTime) > startTime) {
-        startedProcess.destroyForcibly()
+        running.destroyForcibly()
         throw RuntimeException("Worker $workerId failed to create socket file within timeout")
       }
       delay(100)
     }
 
+    process = running
     log.info("Worker $workerId is ready")
     return@withContext socketPath
   }
 
   override suspend fun stop() = withContext(Dispatchers.IO) {
-    if (!stopping.compareAndSet(false, true)) return@withContext
-    log.info("Stopping worker $workerId")
+    val running = process
+    process = null
+    if (running == null) return@withContext
 
-    val currentProcess = process
-    if (currentProcess != null) {
-      try {
-        currentProcess.destroy()
-        val waitResult = currentProcess.waitFor(5, TimeUnit.SECONDS)
-        if (!waitResult) {
-          currentProcess.destroyForcibly()
-        }
-      } catch (e: Exception) {
-        log.warn("Error stopping process for worker $workerId: ${e.message}")
+    log.info("Stopping worker $workerId")
+    try {
+      running.destroy()
+      val waitResult = running.waitFor(5, TimeUnit.SECONDS)
+      if (!waitResult) {
+        running.destroyForcibly()
       }
+    } catch (e: Exception) {
+      log.warn("Error stopping process for worker $workerId: ${e.message}")
     }
 
     try {

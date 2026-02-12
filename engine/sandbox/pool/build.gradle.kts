@@ -16,4 +16,5 @@ dependencies {
   testImplementation(platform(libs.junitBom))
   testImplementation(libs.junitJupiter)
   testImplementation(libs.protobuf)
+  testImplementation(project(":engine:sandbox:worker"))
 }
