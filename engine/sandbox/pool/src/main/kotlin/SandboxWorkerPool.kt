@@ -81,14 +81,14 @@ class SandboxWorkerPool(
     }
   }
 
-  override fun close() = runBlocking {
+  override fun close() = runBlocking(Dispatchers.IO) {
     log.info("Shutting down worker pool")
-    stopperJob?.cancelAndJoin()
+    scope.cancel()
+    stopperJob?.join()
     stopped.close()
     log.info("Shutting down running workers")
     running.consumeEach { it.stop() }
     running.close()
-    scope.cancel()
     log.info("Worker pool shut down")
   }
 }

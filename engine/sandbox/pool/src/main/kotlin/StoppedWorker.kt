@@ -11,7 +11,7 @@ class StoppedWorker(private val runtime: WorkerRuntime) {
     val socketPath = runtime.start()
     val channel = NettyChannelBuilder.forAddress(DomainSocketAddress(socketPath.toFile()))
       .eventLoopGroup(transport.eventLoopGroup)
-      .channelType(transport.channelType)
+      .channelType(transport.clientChannelType)
       .usePlaintext()
       .build()
 

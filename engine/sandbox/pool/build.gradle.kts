@@ -10,4 +10,10 @@ dependencies {
   implementation(libs.grpcKotlinStub)
   implementation(libs.logbackClassic)
   implementation(libs.grpcNetty)
+
+  testImplementation(kotlin("test"))
+  testImplementation(libs.kotlinCoroutinesTest)
+  testImplementation(platform(libs.junitBom))
+  testImplementation(libs.junitJupiter)
+  testImplementation(libs.protobuf)
 }
