@@ -1,21 +1,20 @@
 package org.jetbrains.ifed.engine.server.sandbox.factory
 
+import JaredWorkerRuntimeConfig
+import JaredWorkerRuntimeFactory
 import SandboxWorkerPoolConfig
-import SpawnedWorkerRuntimeFactory
 import WorkerPool
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.engine.server.api.ServerEngineFactory
-import java.nio.file.Path
 
 data class SandboxServerEngineConfig(
-  val workDir: Path,
-  val workerJarPath: Path,
-  val poolConfig: SandboxWorkerPoolConfig,
+  val runtime: JaredWorkerRuntimeConfig,
+  val pool: SandboxWorkerPoolConfig,
 )
 
 class SandboxServerEngineFactory(config: SandboxServerEngineConfig) : ServerEngineFactory {
-  private val runtimes = SpawnedWorkerRuntimeFactory(config.workDir, config.workerJarPath)
-  private val workers = WorkerPool(config.poolConfig, runtimes)
+  private val runtimes = JaredWorkerRuntimeFactory(config.runtime)
+  private val workers = WorkerPool(config.pool, runtimes)
   private val tffEngine = ServerEngineProxy(ExecutionEngineType.TFF, workers)
   private val kotlinEngine = ServerEngineProxy(ExecutionEngineType.KOTLIN, workers)
   override suspend fun start() {

@@ -10,23 +10,25 @@ import java.time.Instant
 import java.util.*
 import java.util.concurrent.TimeUnit
 
-class SpawnedWorkerRuntimeFactory(
-  private val baseDir: Path,
-  private val jarPath: Path
-) : WorkerRuntimeFactory {
-  override fun create() = JaredWorkerRuntime(baseDir, jarPath)
+data class JaredWorkerRuntimeConfig(
+  val jarPath: Path,
+  val baseDir: Path,
+  val tffBatchSize: Int,
+)
+
+class JaredWorkerRuntimeFactory(private val config: JaredWorkerRuntimeConfig) : WorkerRuntimeFactory {
+  override fun create() = JaredWorkerRuntime(config)
 }
 
 class JaredWorkerRuntime(
-  baseDir: Path,
-  private val jarPath: Path,
+  private val config: JaredWorkerRuntimeConfig,
   override val workerId: String = UUID.randomUUID().toString(),
 ) : WorkerRuntime {
   companion object {
     private val log = LoggerFactory.getLogger(JaredWorkerRuntime::class.java)
   }
 
-  private val workDir = baseDir.resolve("worker-$workerId")
+  private val workDir = config.baseDir.resolve("worker-$workerId")
   private var process: Process? = null
   private val socketPath = workDir.resolve("unix.sock")
 
@@ -37,8 +39,8 @@ class JaredWorkerRuntime(
     val running = ProcessBuilder(
       "java",
       "-jar",
-      jarPath.toString(),
-      "--work-dir", workDir.toString(),
+      config.jarPath.toString(),
+      "--tff-batch-size", config.tffBatchSize.toString(),
       "--socket", socketPath.toString(),
       "--id", workerId
     ).start()
