@@ -1,6 +1,5 @@
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.jetbrains.ifed.sandbox.ExecuteResponse
@@ -172,6 +171,28 @@ class SandboxWorkerPoolTest {
       // Pool should still work by starting a new worker
       val response = pool.post(ExecuteRequest.getDefaultInstance())
       assertEquals(ExecuteResponse.getDefaultInstance(), response)
+    }
+  }
+
+  @Test
+  fun postBeforeStart() = runTest {
+    val factory = FailingStartRuntimeFactory()
+    val config = SandboxWorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
+    val pool = SandboxWorkerPool(config, factory)
+    assertThrows<IllegalStateException> {
+      pool.post(ExecuteRequest.getDefaultInstance())
+    }
+  }
+
+  @Test
+  fun doubleStartIsIdempotent(@TempDir tempDir: Path) = runTest {
+    val factory = TestInProcessWorkerRuntimeFactory(tempDir)
+    val config = SandboxWorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
+    val pool = SandboxWorkerPool(config, factory)
+    pool.use {
+      it.start()
+      it.start() // Should not throw, just warn
+      assertEquals(1, factory.runtimes.size)
     }
   }
 }

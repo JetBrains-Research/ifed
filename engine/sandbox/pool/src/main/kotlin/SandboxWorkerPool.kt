@@ -23,8 +23,15 @@ class SandboxWorkerPool(
   private val stopped = Channel<StoppedWorker>(config.poolSize)
   private val running = Channel<RunningWorker>(config.poolSize)
   private var stopperJob: Job? = null
+  @Volatile
+  private var started = false
 
   suspend fun start() {
+    if (started) {
+      log.warn("Pool already started")
+      return
+    }
+    started = true
     repeat(config.poolSize) {
       stopped.send(StoppedWorker(runtimes.create()))
     }
@@ -43,6 +50,7 @@ class SandboxWorkerPool(
   }
 
   suspend fun post(request: ExecuteRequest): ExecuteResponse {
+    check(started) { "Pool not started" }
     while (currentCoroutineContext().isActive) {
       val worker = running.tryReceive().getOrNull() ?: select {
         running.onReceive { it }
