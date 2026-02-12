@@ -50,6 +50,7 @@ class WorkerPool(
 
   suspend fun post(request: ExecuteRequest): ExecuteResponse {
     check(started.get()) { "Pool not started" }
+    var retries = 0
     while (currentCoroutineContext().isActive) {
       val worker = running.tryReceive().getOrNull() ?: select {
         running.onReceive { it }
@@ -66,6 +67,9 @@ class WorkerPool(
       if (!worker.alive()) {
         log.warn("Worker ${worker.workerId} is not alive, restarting")
         stopped.send(worker.stop())
+        if (++retries > config.poolSize) {
+          throw IllegalStateException("All workers are dead, giving up after $retries retries")
+        }
         continue
       }
 
@@ -96,8 +100,7 @@ class WorkerPool(
 
   override fun close() = runBlocking {
     log.info("Shutting down worker pool")
-    scope.cancel()
-    stopperJob?.join()
+    stopperJob?.cancelAndJoin()
     log.info("Shutting down running workers")
     running.close()
     running.consumeEach {
@@ -109,6 +112,7 @@ class WorkerPool(
       it.stop()
     }
 
+    scope.cancel()
     log.info("Worker pool shut down")
   }
 }
