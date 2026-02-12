@@ -63,9 +63,13 @@ class SandboxWorkerPool(
       }
 
       try {
-        return worker.execute(request)
-      } finally {
+        val response = worker.execute(request)
         running.send(worker)
+        return response
+      } catch (e: Exception) {
+        log.warn("Worker ${worker.workerId} failed to execute, restarting", e)
+        stopped.send(worker.stop())
+        throw e
       }
     }
 

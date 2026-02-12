@@ -6,21 +6,26 @@ import org.jetbrains.ifed.engine.sandbox.transport.WorkerTransport
 import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
 
 class StoppedWorker(private val runtime: WorkerRuntime) {
-  private val transport = WorkerTransport()
   suspend fun run(): RunningWorker = withContext(Dispatchers.IO) {
-    val socketPath = runtime.start()
-    val channel = NettyChannelBuilder.forAddress(DomainSocketAddress(socketPath.toFile()))
-      .eventLoopGroup(transport.eventLoopGroup)
-      .channelType(transport.clientChannelType)
-      .usePlaintext()
-      .build()
+    val transport = WorkerTransport()
+    try {
+      val socketPath = runtime.start()
+      val channel = NettyChannelBuilder.forAddress(DomainSocketAddress(socketPath.toFile()))
+        .eventLoopGroup(transport.eventLoopGroup)
+        .channelType(transport.clientChannelType)
+        .usePlaintext()
+        .build()
 
-    val stub = SandboxEngineGrpcKt.SandboxEngineCoroutineStub(channel)
-    return@withContext RunningWorker(
-      channel = channel,
-      stub = stub,
-      runtime = runtime,
-      transport = transport
-    )
+      val stub = SandboxEngineGrpcKt.SandboxEngineCoroutineStub(channel)
+      return@withContext RunningWorker(
+        channel = channel,
+        stub = stub,
+        runtime = runtime,
+        transport = transport
+      )
+    } catch (e: Exception) {
+      transport.close()
+      throw e
+    }
   }
 }

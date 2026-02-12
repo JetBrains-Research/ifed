@@ -9,7 +9,6 @@ import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 
 class TestExecuteService : SandboxEngineGrpcKt.SandboxEngineCoroutineImplBase() {
   override suspend fun execute(request: ExecuteRequest): ExecuteResponse = ExecuteResponse.getDefaultInstance()

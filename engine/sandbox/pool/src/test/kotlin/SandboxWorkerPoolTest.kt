@@ -1,5 +1,6 @@
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.jetbrains.ifed.sandbox.ExecuteResponse
@@ -9,18 +10,14 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Duration
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SandboxWorkerPoolTest {
 
-  private suspend fun <T> withPool(
-    pool: SandboxWorkerPool,
-    block: suspend () -> T
-  ): T = try {
-    pool.start()
+  private suspend fun <T> withPool(pool: SandboxWorkerPool, block: suspend () -> T): T = pool.use {
+    it.start()
     block()
-  } finally {
-    pool.close()
   }
 
   @Test
@@ -132,6 +129,49 @@ class SandboxWorkerPoolTest {
       assertThrows<Exception> {
         pool.post(ExecuteRequest.getDefaultInstance())
       }
+    }
+  }
+
+  @Test
+  fun workerRecoveryAfterExecuteThrows(@TempDir tempDir: Path) = runTest {
+    val factory = TestInProcessWorkerRuntimeFactory(tempDir)
+    val config = SandboxWorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(10))
+    val pool = SandboxWorkerPool(config, factory)
+    withPool(pool) {
+      // First call succeeds and warms up the worker
+      pool.post(ExecuteRequest.getDefaultInstance())
+
+      // Stop the worker's server to simulate failure
+      factory.runtimes.first().stop()
+
+      // Next call should detect dead worker, restart it, and succeed
+      val response = pool.post(ExecuteRequest.getDefaultInstance())
+      assertEquals(ExecuteResponse.getDefaultInstance(), response)
+    }
+  }
+
+  @Test
+  fun idleTimeoutEvictsWorker(@TempDir tempDir: Path) = runTest {
+    val factory = TestInProcessWorkerRuntimeFactory(tempDir)
+    val idleTimeout = Duration.ofMillis(100)
+    val config = SandboxWorkerPoolConfig(poolSize = 1, idleTimeout = idleTimeout)
+    val pool = SandboxWorkerPool(config, factory)
+    withPool(pool) {
+      // Warm up worker
+      pool.post(ExecuteRequest.getDefaultInstance())
+      val firstRuntime = factory.runtimes.first()
+      assertTrue(firstRuntime.alive())
+
+      // Wait for idle timeout + multiple stopper intervals to ensure eviction
+      // Use Thread.sleep for real time since pool runs on separate scope
+      Thread.sleep(idleTimeout.toMillis() * 3)
+
+      // Worker should have been stopped
+      assertFalse(firstRuntime.alive())
+
+      // Pool should still work by starting a new worker
+      val response = pool.post(ExecuteRequest.getDefaultInstance())
+      assertEquals(ExecuteResponse.getDefaultInstance(), response)
     }
   }
 }
