@@ -1,7 +1,6 @@
 import io.grpc.netty.NettyServerBuilder
 import io.netty.channel.unix.DomainSocketAddress
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.engine.sandbox.transport.WorkerTransport
 import org.jetbrains.ifed.sandbox.ExecuteRequest
@@ -20,12 +19,6 @@ class ThrowingExecuteService : SandboxEngineGrpcKt.SandboxEngineCoroutineImplBas
   override suspend fun execute(request: ExecuteRequest): ExecuteResponse = throw RuntimeException("execute failed")
 }
 
-class DelayedThrowingExecuteService : SandboxEngineGrpcKt.SandboxEngineCoroutineImplBase() {
-  override suspend fun execute(request: ExecuteRequest): ExecuteResponse {
-    delay(50)
-    throw RuntimeException("execute failed")
-  }
-}
 
 class TestInProcessWorkerRuntime(
   private val workDir: Path,
@@ -127,15 +120,3 @@ class FailingStartRuntimeFactory : WorkerRuntimeFactory {
   override fun create(): WorkerRuntime = FailingStartRuntime()
 }
 
-class MixedWorkerRuntimeFactory(private val baseDir: Path) : WorkerRuntimeFactory {
-  private var count = 0
-
-  override fun create(): WorkerRuntime {
-    count++
-    val id = count
-    val workDir = baseDir.resolve("worker-$id").also { Files.createDirectories(it) }
-    val socketPath = baseDir.resolve("worker-mixed-$id.sock")
-    val service = if (id == 1) DelayedThrowingExecuteService() else TestExecuteService()
-    return TestInProcessWorkerRuntime(workDir, socketPath, "worker-$id", service)
-  }
-}

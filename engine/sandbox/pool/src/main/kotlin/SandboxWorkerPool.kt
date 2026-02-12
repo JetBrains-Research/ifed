@@ -73,11 +73,13 @@ class SandboxWorkerPool(
   }
 
   private suspend fun stopIdle() {
-    val idleTimeout = config.idleTimeout
     var worker = running.tryReceive().getOrNull()
-    while (worker != null && worker.idlePeriod() > idleTimeout) {
+    while (worker != null && worker.idlePeriod() > config.idleTimeout) {
       stopped.send(worker.stop())
       worker = running.tryReceive().getOrNull()
+    }
+    if (worker != null) {
+      running.send(worker)
     }
   }
 
@@ -85,10 +87,11 @@ class SandboxWorkerPool(
     log.info("Shutting down worker pool")
     scope.cancel()
     stopperJob?.join()
-    stopped.close()
     log.info("Shutting down running workers")
-    running.consumeEach { it.stop() }
     running.close()
+    running.consumeEach { it.stop() }
+    stopped.close()
+    stopped.consumeEach { }
     log.info("Worker pool shut down")
   }
 }

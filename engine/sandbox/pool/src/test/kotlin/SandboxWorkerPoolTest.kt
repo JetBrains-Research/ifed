@@ -1,6 +1,5 @@
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.jetbrains.ifed.sandbox.ExecuteResponse
@@ -10,28 +9,18 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Duration
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class SandboxWorkerPoolTest {
 
-  @Test
-  fun startInitializesPool(@TempDir tempDir: Path): Unit = runBlocking {
-    val factory = TestInProcessWorkerRuntimeFactory(tempDir)
-    val config = SandboxWorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
-    val pool = SandboxWorkerPool(config, factory)
-    try {
-      pool.start()
-      val response = pool.post(ExecuteRequest.getDefaultInstance())
-      assertNotNull(response)
-    } finally {
-      Thread {
-        try {
-          pool.close()
-        } catch (_: Exception) {
-        }
-      }.apply { isDaemon = true; start() }
-    }
+  private suspend fun <T> withPool(
+    pool: SandboxWorkerPool,
+    block: suspend () -> T
+  ): T = try {
+    pool.start()
+    block()
+  } finally {
+    pool.close()
   }
 
   @Test
@@ -39,17 +28,9 @@ class SandboxWorkerPoolTest {
     val factory = TestInProcessWorkerRuntimeFactory(tempDir)
     val config = SandboxWorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = SandboxWorkerPool(config, factory)
-    try {
-      pool.start()
+    withPool(pool) {
       val response = pool.post(ExecuteRequest.getDefaultInstance())
       assertEquals(ExecuteResponse.getDefaultInstance(), response)
-    } finally {
-      Thread {
-        try {
-          pool.close()
-        } catch (_: Exception) {
-        }
-      }.apply { isDaemon = true; start() }
     }
   }
 
@@ -58,18 +39,10 @@ class SandboxWorkerPoolTest {
     val factory = TestInProcessWorkerRuntimeFactory(tempDir)
     val config = SandboxWorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = SandboxWorkerPool(config, factory)
-    try {
-      pool.start()
+    withPool(pool) {
       pool.post(ExecuteRequest.getDefaultInstance())
       val response = pool.post(ExecuteRequest.getDefaultInstance())
       assertEquals(ExecuteResponse.getDefaultInstance(), response)
-    } finally {
-      Thread {
-        try {
-          pool.close()
-        } catch (_: Exception) {
-        }
-      }.apply { isDaemon = true; start() }
     }
   }
 
@@ -78,19 +51,11 @@ class SandboxWorkerPoolTest {
     val factory = TestInProcessWorkerRuntimeFactory(tempDir)
     val config = SandboxWorkerPoolConfig(poolSize = 2, idleTimeout = Duration.ofSeconds(1))
     val pool = SandboxWorkerPool(config, factory)
-    try {
-      pool.start()
+    withPool(pool) {
       repeat(5) {
         val response = pool.post(ExecuteRequest.getDefaultInstance())
         assertEquals(ExecuteResponse.getDefaultInstance(), response)
       }
-    } finally {
-      Thread {
-        try {
-          pool.close()
-        } catch (_: Exception) {
-        }
-      }.apply { isDaemon = true; start() }
     }
   }
 
@@ -99,21 +64,13 @@ class SandboxWorkerPoolTest {
     val factory = TestInProcessWorkerRuntimeFactory(tempDir)
     val config = SandboxWorkerPoolConfig(poolSize = 4, idleTimeout = Duration.ofSeconds(1))
     val pool = SandboxWorkerPool(config, factory)
-    try {
-      pool.start()
+    withPool(pool) {
       val requests = List(8) {
         async { pool.post(ExecuteRequest.getDefaultInstance()) }
       }
       requests.forEach { deferred ->
         assertEquals(ExecuteResponse.getDefaultInstance(), deferred.await())
       }
-    } finally {
-      Thread {
-        try {
-          pool.close()
-        } catch (_: Exception) {
-        }
-      }.apply { isDaemon = true; start() }
     }
   }
 
@@ -122,20 +79,12 @@ class SandboxWorkerPoolTest {
     val factory = TestInProcessWorkerRuntimeFactory(tempDir)
     val config = SandboxWorkerPoolConfig(poolSize = 2, idleTimeout = Duration.ofSeconds(1))
     val pool = SandboxWorkerPool(config, factory)
-    try {
-      pool.start()
+    withPool(pool) {
       pool.post(ExecuteRequest.getDefaultInstance())
       pool.post(ExecuteRequest.getDefaultInstance())
       factory.runtimes.first().stop()
       val response = pool.post(ExecuteRequest.getDefaultInstance())
       assertEquals(ExecuteResponse.getDefaultInstance(), response)
-    } finally {
-      Thread {
-        try {
-          pool.close()
-        } catch (_: Exception) {
-        }
-      }.apply { isDaemon = true; start() }
     }
   }
 
@@ -146,25 +95,18 @@ class SandboxWorkerPoolTest {
     val pool = SandboxWorkerPool(config, factory)
     pool.start()
     pool.post(ExecuteRequest.getDefaultInstance())
-    Thread {
-      try {
-        pool.close()
-      } catch (_: Exception) {
-      }
-    }.apply { isDaemon = true; start() }
+    pool.close()
   }
 
   @Test
-  fun postAfterClose() = runBlocking {
+  fun postAfterClose() = runTest {
     val factory = FailingStartRuntimeFactory()
     val config = SandboxWorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = SandboxWorkerPool(config, factory)
     pool.start()
     pool.close()
     assertThrows<ClosedReceiveChannelException> {
-      kotlinx.coroutines.runBlocking {
-        pool.post(ExecuteRequest.getDefaultInstance())
-      }
+      pool.post(ExecuteRequest.getDefaultInstance())
     }
   }
 
@@ -173,13 +115,12 @@ class SandboxWorkerPoolTest {
     val factory = FailingStartRuntimeFactory()
     val config = SandboxWorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = SandboxWorkerPool(config, factory)
-    pool.start()
-    val thrown = assertThrows<RuntimeException> {
-      kotlinx.coroutines.runBlocking {
+    withPool(pool) {
+      val thrown = assertThrows<RuntimeException> {
         pool.post(ExecuteRequest.getDefaultInstance())
       }
+      assertTrue(thrown.message!!.contains("start failed"))
     }
-    assertTrue(thrown.message!!.contains("start failed"))
   }
 
   @Test
@@ -187,17 +128,10 @@ class SandboxWorkerPoolTest {
     val factory = ThrowingExecuteWorkerRuntimeFactory(tempDir)
     val config = SandboxWorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = SandboxWorkerPool(config, factory)
-    pool.start()
-    assertThrows<Exception> {
-      kotlinx.coroutines.runBlocking {
+    withPool(pool) {
+      assertThrows<Exception> {
         pool.post(ExecuteRequest.getDefaultInstance())
       }
     }
-    Thread {
-      try {
-        pool.close()
-      } catch (_: Exception) {
-      }
-    }.apply { isDaemon = true; start() }
   }
 }
