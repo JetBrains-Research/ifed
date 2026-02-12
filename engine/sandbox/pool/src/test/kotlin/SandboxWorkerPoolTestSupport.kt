@@ -30,10 +30,8 @@ class TestInProcessWorkerRuntime(
     require(Files.isDirectory(workDir)) { "Work directory '$workDir' does not exist or is not a directory" }
   }
 
-  @Volatile
-  private var transport = WorkerTransport()
-  @Volatile
-  private var server = buildServer(transport)
+  private var transport: WorkerTransport? = null
+  private var server: io.grpc.Server? = null
 
   private fun buildServer(t: WorkerTransport) = NettyServerBuilder.forAddress(DomainSocketAddress(socketPath.toFile()))
     .channelType(t.channelType)
@@ -45,11 +43,11 @@ class TestInProcessWorkerRuntime(
   override suspend fun start(): Path = withContext(Dispatchers.IO) {
     try {
       Files.deleteIfExists(socketPath)
-      if (server.isShutdown) {
+      if (server?.isShutdown != false) {
         transport = WorkerTransport()
-        server = buildServer(transport)
+        server = buildServer(transport!!)
       }
-      server.start()
+      server!!.start()
       socketPath
     } catch (e: Exception) {
       Files.deleteIfExists(socketPath)
@@ -58,15 +56,18 @@ class TestInProcessWorkerRuntime(
   }
 
   override suspend fun stop(): Unit = withContext(Dispatchers.IO) {
-    try {
-      server.shutdown()
-      if (!server.awaitTermination(5, TimeUnit.SECONDS)) {
-        server.shutdownNow()
+    val currentServer = server
+    if (currentServer != null) {
+      try {
+        currentServer.shutdown()
+        if (!currentServer.awaitTermination(5, TimeUnit.SECONDS)) {
+          currentServer.shutdownNow()
+        }
+      } catch (e: Exception) {
+        currentServer.shutdownNow()
       }
-    } catch (e: Exception) {
-      server.shutdownNow()
     }
-    transport.close()
+    transport?.close()
     try {
       Files.deleteIfExists(socketPath)
     } catch (e: Exception) {
@@ -74,10 +75,10 @@ class TestInProcessWorkerRuntime(
   }
 
   override suspend fun wait() = withContext(Dispatchers.IO) {
-    server.awaitTermination()
+    server?.awaitTermination() ?: throw IllegalStateException("Worker not started")
   }
 
-  override fun alive() = !server.isShutdown
+  override fun alive() = server?.isShutdown == false
 }
 
 class TestInProcessWorkerRuntimeFactory(

@@ -1,6 +1,6 @@
 package org.jetbrains.ifed.engine.server.sandbox.factory
 
-import SandboxWorkerPool
+import WorkerPool
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.serializer
@@ -12,7 +12,7 @@ import com.google.protobuf.ByteString as ProtoByteString
 
 class ServerEngineProxy(
   private val engineType: ExecutionEngineType,
-  private val workers: SandboxWorkerPool
+  private val workers: WorkerPool
 ) : ServerEngine {
   @OptIn(ExperimentalSerializationApi::class)
   private suspend inline fun <reified T> execute(commandType: CommandType, payload: T) {

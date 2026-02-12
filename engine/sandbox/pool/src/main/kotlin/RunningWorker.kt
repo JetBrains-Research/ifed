@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 class RunningWorker(
   private val channel: ManagedChannel,
@@ -21,14 +22,14 @@ class RunningWorker(
   }
 
   val workerId = runtime.workerId
-  private var lastAccessTime: Instant = Instant.now()
+  private val lastAccessTime = AtomicReference(Instant.now())
 
   fun alive() = runtime.alive()
   suspend fun execute(request: ExecuteRequest): ExecuteResponse {
-    return stub.execute(request).also { lastAccessTime = Instant.now() }
+    return stub.execute(request).also { lastAccessTime.set(Instant.now()) }
   }
 
-  fun idlePeriod(): Duration = Duration.between(lastAccessTime, Instant.now())
+  fun idlePeriod(): Duration = Duration.between(lastAccessTime.get(), Instant.now())
 
   suspend fun stop() = withContext(Dispatchers.IO) {
     try {

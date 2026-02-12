@@ -7,6 +7,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.selects.select
 import org.slf4j.LoggerFactory
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.system.exitProcess
 
@@ -34,7 +35,10 @@ suspend fun main(args: Array<String>): Unit = coroutineScope {
   ).required()
 
   parser.parse(args)
-  val core = CoreWorkerRuntime(Path.of(workDir), Path.of(socketPath), workerId)
+  val workDirPath = Path.of(workDir)
+  require(Files.isDirectory(workDirPath)) { "Work directory '$workDirPath' does not exist or is not a directory" }
+  val service = EngineService(workDirPath)
+  val core = CoreWorkerRuntime(Path.of(socketPath), workerId, service)
   val shutdown = CompletableDeferred<Unit>()
   Runtime.getRuntime().addShutdownHook(Thread { shutdown.complete(Unit) })
   try {

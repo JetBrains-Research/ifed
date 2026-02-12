@@ -3,6 +3,7 @@ import io.netty.channel.unix.DomainSocketAddress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.engine.sandbox.transport.WorkerTransport
+import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
@@ -10,16 +11,12 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 class CoreWorkerRuntime(
-  private val workDir: Path,
   private val socketPath: Path,
-  override val workerId: String
+  override val workerId: String,
+  service: SandboxEngineGrpcKt.SandboxEngineCoroutineImplBase
 ) : WorkerRuntime {
   companion object {
     private val log = LoggerFactory.getLogger(CoreWorkerRuntime::class.java)
-  }
-
-  init {
-    require(Files.isDirectory(workDir)) { "Work directory '$workDir' does not exist or is not a directory" }
   }
 
   private val transport = WorkerTransport()
@@ -28,7 +25,7 @@ class CoreWorkerRuntime(
     .channelType(transport.channelType)
     .bossEventLoopGroup(transport.eventLoopGroup)
     .workerEventLoopGroup(transport.eventLoopGroup)
-    .addService(EngineService(workDir))
+    .addService(service)
     .build()
 
   override suspend fun start(): Path = withContext(Dispatchers.IO) {

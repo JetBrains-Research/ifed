@@ -5,7 +5,7 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.engine.sandbox.transport.WorkerTransport
 import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
 
-class StoppedWorker(private val runtime: WorkerRuntime) {
+class StoppedWorker(private val runtime: WorkerRuntime) : AutoCloseable {
   suspend fun run(): RunningWorker = withContext(Dispatchers.IO) {
     val transport = WorkerTransport()
     try {
@@ -28,4 +28,7 @@ class StoppedWorker(private val runtime: WorkerRuntime) {
       throw e
     }
   }
+
+  suspend fun stop() = runtime.stop()
+  override fun close() = runtime.close()
 }

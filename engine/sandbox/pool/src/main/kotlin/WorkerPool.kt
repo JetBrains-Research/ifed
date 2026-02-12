@@ -7,31 +7,30 @@ import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.jetbrains.ifed.sandbox.ExecuteResponse
 import org.slf4j.LoggerFactory
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class SandboxWorkerPoolConfig(
   val poolSize: Int,
   val idleTimeout: Duration,
 )
 
-class SandboxWorkerPool(
+class WorkerPool(
   private val config: SandboxWorkerPoolConfig,
   private val runtimes: WorkerRuntimeFactory,
   private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 ) : AutoCloseable {
 
-  private val log = LoggerFactory.getLogger(SandboxWorkerPool::class.java)
+  private val log = LoggerFactory.getLogger(WorkerPool::class.java)
   private val stopped = Channel<StoppedWorker>(config.poolSize)
   private val running = Channel<RunningWorker>(config.poolSize)
   private var stopperJob: Job? = null
-  @Volatile
-  private var started = false
+  private val started = AtomicBoolean(false)
 
   suspend fun start() {
-    if (started) {
+    if (!started.compareAndSet(false, true)) {
       log.warn("Pool already started")
       return
     }
-    started = true
     repeat(config.poolSize) {
       stopped.send(StoppedWorker(runtimes.create()))
     }
@@ -50,7 +49,7 @@ class SandboxWorkerPool(
   }
 
   suspend fun post(request: ExecuteRequest): ExecuteResponse {
-    check(started) { "Pool not started" }
+    check(started.get()) { "Pool not started" }
     while (currentCoroutineContext().isActive) {
       val worker = running.tryReceive().getOrNull() ?: select {
         running.onReceive { it }
@@ -95,15 +94,21 @@ class SandboxWorkerPool(
     }
   }
 
-  override fun close() = runBlocking(Dispatchers.IO) {
+  override fun close() = runBlocking {
     log.info("Shutting down worker pool")
     scope.cancel()
     stopperJob?.join()
     log.info("Shutting down running workers")
     running.close()
-    running.consumeEach { it.stop() }
+    running.consumeEach {
+      it.stop()
+    }
+
     stopped.close()
-    stopped.consumeEach { }
+    stopped.consumeEach {
+      it.stop()
+    }
+
     log.info("Worker pool shut down")
   }
 }
