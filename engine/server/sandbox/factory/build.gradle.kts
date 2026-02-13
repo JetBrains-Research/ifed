@@ -23,4 +23,9 @@ dependencies {
   testImplementation(libs.kotlinCoroutinesTest)
   testImplementation(platform(libs.junitBom))
   testImplementation(libs.junitJupiter)
+  testImplementation(project(":tool"))
+}
+
+tasks.test {
+  dependsOn(":engine:sandbox:worker:shadowJar")
 }

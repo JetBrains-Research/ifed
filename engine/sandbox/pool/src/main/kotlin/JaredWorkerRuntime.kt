@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
 data class JaredWorkerRuntimeConfig(
   val jarPath: Path,
   val baseDir: Path,
-  val tffBatchSize: Int,
+  val tffBatchSize: Int = 1,
 )
 
 class JaredWorkerRuntimeFactory(
