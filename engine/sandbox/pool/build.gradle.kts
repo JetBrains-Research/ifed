@@ -7,6 +7,7 @@ dependencies {
   implementation(project(":engine:sandbox:api"))
   implementation(project(":engine:sandbox:transport"))
   implementation(libs.kotlinxCoroutines)
+  implementation(libs.kotlinxSerializationProto)
   implementation(platform(libs.grpcBom))
   implementation(libs.grpcKotlinStub)
   implementation(libs.logbackClassic)

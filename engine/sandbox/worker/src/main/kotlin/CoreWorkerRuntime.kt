@@ -1,5 +1,14 @@
+import io.grpc.ForwardingServerCall.SimpleForwardingServerCall
+import io.grpc.Metadata
 import io.grpc.Server
+import io.grpc.ServerCall
+import io.grpc.ServerCallHandler
+import io.grpc.ServerInterceptor
+import io.grpc.Status
+import io.grpc.StatusRuntimeException
 import io.grpc.netty.NettyServerBuilder
+import org.jetbrains.ifed.sandbox.ExecuteRequest
+import org.jetbrains.ifed.sandbox.ExecuteResponse
 import io.netty.channel.unix.DomainSocketAddress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -9,6 +18,26 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
+
+private object ExceptionTransmittingInterceptor : ServerInterceptor {
+  override fun <ReqT, RespT> interceptCall(
+    call: ServerCall<ReqT, RespT>,
+    headers: Metadata,
+    next: ServerCallHandler<ReqT, RespT>
+  ): ServerCall.Listener<ReqT> {
+    val wrappedCall = object : SimpleForwardingServerCall<ReqT, RespT>(call) {
+      override fun close(status: Status, trailers: Metadata) {
+        if (status.code == Status.Code.UNKNOWN && status.description == null && status.cause != null) {
+          val newStatus = Status.INTERNAL.withDescription(status.cause!!.stackTraceToString()).withCause(status.cause)
+          super.close(newStatus, trailers)
+        } else {
+          super.close(status, trailers)
+        }
+      }
+    }
+    return next.startCall(wrappedCall, headers)
+  }
+}
 
 class CoreWorkerRuntime(
   private val socketPath: Path,
@@ -32,6 +61,7 @@ class CoreWorkerRuntime(
         .bossEventLoopGroup(newTransport.eventLoopGroup)
         .workerEventLoopGroup(newTransport.eventLoopGroup)
         .addService(service)
+        .intercept(ExceptionTransmittingInterceptor)
         .build()
         .start()
       log.info("Worker $workerId: started on Unix socket: $socketPath")

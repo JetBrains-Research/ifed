@@ -1,0 +1,78 @@
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.protobuf.ProtoBuf
+import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.sandbox.CommandType
+import org.jetbrains.ifed.sandbox.ExecuteRequest
+import org.jetbrains.ifed.sandbox.ExecuteResponse
+import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Duration
+import kotlin.io.path.exists
+import kotlin.io.path.readText
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+@Serializable
+data class TestContext(
+  val inputPath: String = "",
+  val outputPath: String = ""
+)
+
+class CommandExecutorTest {
+
+  private suspend fun <T> withPool(pool: WorkerPool, block: suspend () -> T): T = pool.use {
+    it.start()
+    block()
+  }
+
+  @Test
+  fun transformsPathsAndLinksOutputFile(@TempDir tempDir: Path) = runTest {
+    val inputFile = tempDir.resolve("input.txt").also { Files.writeString(it, "input data") }
+    val outputFile = tempDir.resolve("output.txt").also { assertFalse(Files.exists(it)) }
+    val workerPaths = WorkerPaths(tempDir.resolve("sandbox"))
+    val workerId = "myworker"
+    val service = object : SandboxEngineGrpcKt.SandboxEngineCoroutineImplBase() {
+      @OptIn(ExperimentalSerializationApi::class)
+      override suspend fun execute(request: ExecuteRequest): ExecuteResponse {
+        val context = ProtoBuf.decodeFromByteArray(TestContext.serializer(), request.payload.toByteArray())
+        val inputPath = Path.of(context.inputPath)
+        val outputPath = Path.of(context.outputPath)
+        Files.writeString(outputPath, "output data")
+        assertEquals(tempDir.resolve("sandbox/$workerId/input/input.txt"), inputPath)
+        assertEquals(tempDir.resolve("sandbox/$workerId/output/output.txt"), outputPath)
+        assertTrue(inputPath.exists())
+        assertEquals("input data", inputPath.readText())
+        return ExecuteResponse.getDefaultInstance()
+      }
+    }
+
+    val factory = object : WorkerRuntimeFactory {
+      override fun create(): WorkerRuntime {
+        Files.createDirectories(workerPaths.workDir(workerId))
+        val socketPath = workerPaths.socketPath(workerId)
+        return CoreWorkerRuntime(socketPath, workerId, service)
+      }
+    }
+
+    val config = WorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
+    val pool = WorkerPool(config, factory, workerPaths)
+    withPool(pool) {
+      val executor = CommandExecutor(pool, ExecutionEngineType.KOTLIN)
+      executor.run(CommandType.CT_INIT) {
+        TestContext(
+          inputPath = it.inn(inputFile.toString()),
+          outputPath = it.out(outputFile.toString())
+        )
+      }
+
+      assertTrue(outputFile.exists())
+      assertEquals("output data", outputFile.readText())
+    }
+  }
+}
