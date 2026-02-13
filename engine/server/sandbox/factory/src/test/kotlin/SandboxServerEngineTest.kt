@@ -5,6 +5,7 @@ import WorkerPoolConfig
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.engine.kotlin.ParsedPlan
 import org.jetbrains.ifed.engine.server.api.InitEngineContext
 import org.jetbrains.ifed.engine.server.api.ServerEngine
 import org.jetbrains.ifed.tool.compile
@@ -18,7 +19,8 @@ import java.time.Duration
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
-import kotlin.test.assertTrue
+import kotlin.io.path.readBytes
+import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
 
 class SandboxServerEngineTest {
@@ -69,13 +71,19 @@ class SandboxServerEngineTest {
     return jarPath
   }
 
+  private fun parseState(plan: Path, state: Path): String {
+    val plan1 = ParsedPlan(plan)
+    return plan1.serverState(state.readBytes())
+  }
+
   @Test
   fun startsWorkerProcessAndExecutesCommand(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
     val planCode = "fun init() = 42"
     val planPath = compile(planCode, tempDir.toFile())
     val serverStatePath = tempDir.resolve("server_state.bin")
+
     engine.init(InitEngineContext(planPath = planPath.toString(), serverStatePath = serverStatePath.toString()))
-    assertTrue(serverStatePath.exists(), "Server state file should be created")
+    assertEquals("42", parseState(planPath, serverStatePath))
   }
 
   @Test
@@ -86,10 +94,10 @@ class SandboxServerEngineTest {
     val serverStatePath2 = tempDir.resolve("server_state2.bin")
 
     engine.init(InitEngineContext(planPath1.toString(), serverStatePath1.toString()))
-    assertTrue(serverStatePath1.exists())
+    assertEquals("1", parseState(planPath1, serverStatePath1))
 
     engine.init(InitEngineContext(planPath2.toString(), serverStatePath2.toString()))
-    assertTrue(serverStatePath2.exists())
+    assertEquals("2", parseState(planPath2, serverStatePath2))
   }
 
   @Test
@@ -98,8 +106,9 @@ class SandboxServerEngineTest {
       val planCode = "fun init() = $index"
       val planPath = compile(planCode, tempDir.toFile())
       val serverStatePath = tempDir.resolve("server_state_$index.bin")
+
       engine.init(InitEngineContext(planPath.toString(), serverStatePath.toString()))
-      assertTrue(serverStatePath.exists())
+      assertEquals("$index", parseState(planPath, serverStatePath))
     }
   }
 }

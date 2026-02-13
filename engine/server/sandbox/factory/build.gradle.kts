@@ -24,6 +24,7 @@ dependencies {
   testImplementation(platform(libs.junitBom))
   testImplementation(libs.junitJupiter)
   testImplementation(project(":tool"))
+  testImplementation(project(":engine:kotlin"))
 }
 
 tasks.test {
