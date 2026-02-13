@@ -17,31 +17,29 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
-import kotlin.io.path.ExperimentalPathApi
-import kotlin.io.path.deleteRecursively
-import kotlin.io.path.exists
-import kotlin.io.path.readBytes
+import kotlin.io.path.*
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 class SandboxServerEngineTest {
   /// @note we do not use @TmpDir because it generates too long file paths that are not appropriate for Unix domain sockets
-  val tmpDir: Path = Path.of("/tmp/ifed-test-${System.currentTimeMillis()}")
+  val workDir: Path = Path.of("/tmp/ifed-test-${System.currentTimeMillis()}")
   lateinit var factory: SandboxServerEngineFactory
   lateinit var engine: ServerEngine
 
   @BeforeEach
   fun setUp() {
-    Files.createDirectories(tmpDir)
+    Files.createDirectories(workDir)
 
     val config = SandboxServerEngineConfig(
       runtime = JaredWorkerRuntimeConfig(
         jarPath = findWorkerJar(),
-        baseDir = tmpDir,
+        baseDir = workDir,
       ),
       pool = WorkerPoolConfig(
         poolSize = 2,
-        idleTimeout = Duration.ofSeconds(5)
+        idleTimeout = Duration.ofMillis(500)
       )
     )
 
@@ -54,7 +52,7 @@ class SandboxServerEngineTest {
   @AfterEach
   fun tearDown() {
     factory.close()
-    tmpDir.deleteRecursively()
+    workDir.deleteRecursively()
   }
 
   private fun findWorkerJar(): Path {
@@ -125,6 +123,15 @@ class SandboxServerEngineTest {
     assertEquals("100", parseState(planPath, serverStatePath))
 
     factory.close()
+
+    // Verify all socket files are cleaned up (workers are stopped)
+    val socketsAfter = workDir.listDirectoryEntries("*.sock")
+    assertTrue(
+      socketsAfter.isEmpty(),
+      "Expected all socket files to be cleaned up after close, but found: $socketsAfter"
+    )
+
+    // Verify that subsequent calls fail with ClosedReceiveChannelException (pool is closed)
     val newServerStatePath = tempDir.resolve("server_state2.bin")
     assertThrows<ClosedReceiveChannelException> {
       engine.init(InitEngineContext(planPath.toString(), newServerStatePath.toString()))
@@ -162,5 +169,24 @@ class SandboxServerEngineTest {
       @OptIn(ExperimentalPathApi::class)
       tempDir.deleteRecursively()
     }
+  }
+
+  @Test
+  fun idleTimeoutStopsWorkerProcesses(@TempDir tempDir: Path) = runTest(timeout = 60.seconds) {
+    val planCode = "fun init() = 42"
+    val planPath = compile(planCode, tempDir.toFile())
+    val serverStatePath = tempDir.resolve("server_state.bin")
+    engine.init(InitEngineContext(planPath.toString(), serverStatePath.toString()))
+
+    val socketsBefore = workDir.listDirectoryEntries("*.sock")
+    assertTrue(socketsBefore.isNotEmpty())
+    Thread.sleep(2000)
+
+    val socketsAfter = workDir.listDirectoryEntries("*.sock")
+    assertTrue(socketsAfter.isEmpty())
+
+    val serverStatePath2 = tempDir.resolve("server_state2.bin")
+    engine.init(InitEngineContext(planPath.toString(), serverStatePath2.toString()))
+    assertEquals("42", parseState(planPath, serverStatePath2))
   }
 }
