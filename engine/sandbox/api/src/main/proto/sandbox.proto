@@ -6,12 +6,6 @@ option java_multiple_files = true;
 option java_package = "org.jetbrains.ifed.sandbox";
 option java_outer_classname = "SandboxProto";
 
-enum EngineType {
-  ET_UNDEFINED = 0;
-  ET_KOTLIN = 1;
-  ET_TFF = 2;
-}
-
 enum CommandType {
   CT_UNDEFINED = 0;
   CT_INIT = 1;

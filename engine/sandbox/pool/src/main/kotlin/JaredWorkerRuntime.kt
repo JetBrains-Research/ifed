@@ -1,4 +1,5 @@
 import com.google.common.io.MoreFiles.deleteRecursively
+import com.google.common.io.RecursiveDeleteOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -38,8 +39,12 @@ class JaredWorkerRuntime(
 
   override suspend fun start(): Path = withContext(Dispatchers.IO) {
     if (process != null) return@withContext socketPath
-    deleteRecursively(workDir)
+    if (Files.exists(workDir)) {
+      deleteRecursively(workDir, RecursiveDeleteOption.ALLOW_INSECURE)
+    }
     Files.createDirectories(workDir)
+    val stdoutLog = workDir.resolve("stdout.log")
+    val stderrLog = workDir.resolve("stderr.log")
     val running = ProcessBuilder(
       "java",
       "-jar",
@@ -47,15 +52,20 @@ class JaredWorkerRuntime(
       "--tff-batch-size", config.tffBatchSize.toString(),
       "--socket", socketPath.toString(),
       "--id", workerId
-    ).start()
+    )
+      .redirectOutput(stdoutLog.toFile())
+      .redirectError(stderrLog.toFile())
+      .start()
 
-    log.info("Started worker process $workerId (PID: ${running.pid()})")
+    log.info("Started worker process $workerId (PID: ${running.pid()}, logs in: $workDir)")
     val maxWaitTime = Duration.ofSeconds(10)
     val startTime = Instant.now()
     while (!Files.exists(socketPath)) {
       if (Instant.now().minus(maxWaitTime) > startTime) {
         running.destroyForcibly()
-        throw RuntimeException("Worker $workerId failed to create socket file within timeout")
+        val stdout = if (Files.exists(stdoutLog)) Files.readString(stdoutLog) else "N/A"
+        val stderr = if (Files.exists(stderrLog)) Files.readString(stderrLog) else "N/A"
+        throw RuntimeException("Worker $workerId failed to create socket file within timeout.\nStdout: $stdout\nStderr: $stderr")
       }
       delay(100)
     }

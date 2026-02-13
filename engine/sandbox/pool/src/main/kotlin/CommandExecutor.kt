@@ -7,7 +7,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import com.google.protobuf.ByteString as ProtoByteString
 
-// todo: share with agent
+// todo: move to sandbox/proxy
 interface ContextTransformer {
   fun inn(src: String): String
   fun out(src: String): String

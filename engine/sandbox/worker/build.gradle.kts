@@ -16,7 +16,7 @@ dependencies {
   implementation(libs.kotlinxCli)
 }
 
-val main = "SandboxWorkerKt"
+val main = "MainKt"
 application {
   mainClass.set(main)
 }

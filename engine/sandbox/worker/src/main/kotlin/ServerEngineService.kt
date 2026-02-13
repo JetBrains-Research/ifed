@@ -1,6 +1,7 @@
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.serializer
+import org.jetbrains.ifed.engine.api.ExecutionEngineType
 import org.jetbrains.ifed.engine.server.kotlin.KotlinServerEngine
 import org.jetbrains.ifed.engine.server.tff.TffServerEngine
 import org.jetbrains.ifed.sandbox.CommandType
@@ -15,9 +16,9 @@ class ServerEngineService(tffBatchSize: Int) : SandboxEngineGrpcKt.SandboxEngine
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun execute(request: ExecuteRequest): ExecuteResponse {
     return try {
-      val engine = when (request.engineType) {
-        "kotlin" -> kotlinEngine
-        "tff" -> tffEngine
+      val engine = when (ExecutionEngineType.valueOf(request.engineType)) {
+        ExecutionEngineType.KOTLIN -> kotlinEngine
+        ExecutionEngineType.TFF -> tffEngine
         else -> throw IllegalArgumentException("Unknown engine type: ${request.engineType}")
       }
 
