@@ -16,6 +16,13 @@ class TestCommand : WorkerCommand {
   override fun done() {}
 }
 
+class FailingMakeRequestCommand : WorkerCommand {
+  override fun makeRequest(inputDir: Path, outputDir: Path): ExecuteRequest {
+    throw RuntimeException("makeRequest failed")
+  }
+  override fun done() {}
+}
+
 class SandboxWorkerPoolTest {
 
   private suspend fun <T> withPool(pool: WorkerPool, block: suspend () -> T): T = pool.use {
@@ -24,23 +31,21 @@ class SandboxWorkerPoolTest {
   }
 
   @Test
-  fun postWithColdStart(@TempDir tempDir: Path) = runTest {
+  fun postColdStartAndWarmReuse(@TempDir tempDir: Path) = runTest {
     val factory = TestCoreWorkerRuntimeFactory(tempDir)
     val config = WorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
     withPool(pool) {
       pool.post(TestCommand())
-    }
-  }
+      // Verify worker was created
+      assertEquals(1, factory.runtimes.size)
+      val firstWorker = factory.runtimes.first()
 
-  @Test
-  fun postWithWarmWorker(@TempDir tempDir: Path) = runTest {
-    val factory = TestCoreWorkerRuntimeFactory(tempDir)
-    val config = WorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
-    val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
-    withPool(pool) {
+      // Second post should reuse the warm worker
       pool.post(TestCommand())
-      pool.post(TestCommand())
+      // No new worker should be created
+      assertEquals(1, factory.runtimes.size)
+      assertTrue(firstWorker.alive())
     }
   }
 
@@ -94,7 +99,7 @@ class SandboxWorkerPoolTest {
 
   @Test
   fun postAfterClose(@TempDir tempDir: Path) = runTest {
-    val factory = FailingStartRuntimeFactory()
+    val factory = TestCoreWorkerRuntimeFactory(tempDir)
     val config = WorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
     pool.start()
@@ -126,6 +131,47 @@ class SandboxWorkerPoolTest {
       assertThrows<Exception> {
         pool.post(TestCommand())
       }
+    }
+  }
+
+  @Test
+  fun commandMakeRequestThrows(@TempDir tempDir: Path) = runTest {
+    val factory = TestCoreWorkerRuntimeFactory(tempDir)
+    val config = WorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
+    val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
+    withPool(pool) {
+      val thrown = assertThrows<RuntimeException> {
+        pool.post(FailingMakeRequestCommand())
+      }
+      assertTrue(thrown.message!!.contains("makeRequest failed"))
+      // Worker should be returned to pool and still be available
+      pool.post(TestCommand())
+    }
+  }
+
+  @Test
+  fun responseWithError(@TempDir tempDir: Path) = runTest {
+    val factory = ErrorResponseWorkerRuntimeFactory(tempDir)
+    val config = WorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
+    val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
+    withPool(pool) {
+      val thrown = assertThrows<RuntimeException> {
+        pool.post(TestCommand())
+      }
+      assertTrue(thrown.message!!.contains("Worker execution failed: execution error"))
+    }
+  }
+
+  @Test
+  fun retryExhaustion(@TempDir tempDir: Path) = runTest {
+    val factory = AlwaysDeadRuntimeFactory()
+    val config = WorkerPoolConfig(poolSize = 2, idleTimeout = Duration.ofSeconds(1))
+    val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
+    withPool(pool) {
+      val thrown = assertThrows<IllegalStateException> {
+        pool.post(TestCommand())
+      }
+      assertTrue(thrown.message!!.contains("All workers are dead, giving up after"))
     }
   }
 

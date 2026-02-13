@@ -12,6 +12,11 @@ class ThrowingExecuteService : SandboxEngineGrpcKt.SandboxEngineCoroutineImplBas
   override suspend fun execute(request: ExecuteRequest): ExecuteResponse = throw RuntimeException("execute failed")
 }
 
+class ErrorResponseService : SandboxEngineGrpcKt.SandboxEngineCoroutineImplBase() {
+  override suspend fun execute(request: ExecuteRequest): ExecuteResponse =
+    ExecuteResponse.newBuilder().setError("execution error").build()
+}
+
 class TestCoreWorkerRuntimeFactory(
   private val baseDir: Path
 ) : WorkerRuntimeFactory {
@@ -31,12 +36,26 @@ class TestCoreWorkerRuntimeFactory(
 }
 
 class ThrowingExecuteWorkerRuntimeFactory(private val baseDir: Path) : WorkerRuntimeFactory {
+  private var counter = 0
 
   override fun create(): WorkerRuntime {
-    val id = System.currentTimeMillis()
-    Files.createDirectories(baseDir.resolve("worker-$id"))
+    counter++
+    val id = counter
+    Files.createDirectories(baseDir.resolve("worker-throw-$id"))
     val socketPath = baseDir.resolve("worker-throw-$id.sock")
-    return CoreWorkerRuntime(socketPath, "worker-$id", ThrowingExecuteService())
+    return CoreWorkerRuntime(socketPath, "worker-throw-$id", ThrowingExecuteService())
+  }
+}
+
+class ErrorResponseWorkerRuntimeFactory(private val baseDir: Path) : WorkerRuntimeFactory {
+  private var counter = 0
+
+  override fun create(): WorkerRuntime {
+    counter++
+    val id = counter
+    Files.createDirectories(baseDir.resolve("worker-error-$id"))
+    val socketPath = baseDir.resolve("worker-error-$id.sock")
+    return CoreWorkerRuntime(socketPath, "worker-error-$id", ErrorResponseService())
   }
 }
 
@@ -49,5 +68,16 @@ class FailingStartRuntime(override val workerId: String = "failing") : WorkerRun
 
 class FailingStartRuntimeFactory : WorkerRuntimeFactory {
   override fun create(): WorkerRuntime = FailingStartRuntime()
+}
+
+class AlwaysDeadRuntime(override val workerId: String = "dead") : WorkerRuntime {
+  override suspend fun start(): Path = Path.of("/tmp/dead.sock")
+  override suspend fun stop() {}
+  override suspend fun wait() {}
+  override fun alive() = false
+}
+
+class AlwaysDeadRuntimeFactory : WorkerRuntimeFactory {
+  override fun create(): WorkerRuntime = AlwaysDeadRuntime()
 }
 
