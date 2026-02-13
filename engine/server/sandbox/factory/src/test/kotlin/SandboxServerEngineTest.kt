@@ -4,6 +4,7 @@ import JaredWorkerRuntimeConfig
 import WorkerPoolConfig
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
@@ -11,9 +12,7 @@ import org.jetbrains.ifed.engine.kotlin.ParsedPlan
 import org.jetbrains.ifed.engine.server.api.InitEngineContext
 import org.jetbrains.ifed.engine.server.api.ServerEngine
 import org.jetbrains.ifed.tool.compile
-import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.*
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
@@ -113,6 +112,55 @@ class SandboxServerEngineTest {
 
       engine.init(InitEngineContext(planPath.toString(), serverStatePath.toString()))
       assertEquals("$index", parseState(planPath, serverStatePath))
+    }
+  }
+
+  @Test
+  fun factoryCloseStopsWorkerProcesses(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
+    val planCode = "fun init() = 100"
+    val planPath = compile(planCode, tempDir.toFile())
+    val serverStatePath = tempDir.resolve("server_state.bin")
+
+    engine.init(InitEngineContext(planPath.toString(), serverStatePath.toString()))
+    assertEquals("100", parseState(planPath, serverStatePath))
+
+    factory.close()
+    val newServerStatePath = tempDir.resolve("server_state2.bin")
+    assertThrows<ClosedReceiveChannelException> {
+      engine.init(InitEngineContext(planPath.toString(), newServerStatePath.toString()))
+    }
+  }
+
+  @Test
+  fun factoryCreateSupportsKotlinAndTffEngineTypes() {
+    val kotlinEngine = factory.create(ExecutionEngineType.KOTLIN)
+    val tffEngine = factory.create(ExecutionEngineType.TFF)
+
+    assertNotNull(kotlinEngine)
+    assertNotNull(tffEngine)
+  }
+
+  @Test
+  fun factoryCreateThrowsForUnknownEngineType() {
+    assertThrows<IllegalArgumentException> {
+      factory.create(ExecutionEngineType.UNKNOWN)
+    }
+  }
+
+  @Test
+  fun factoryDoubleStartIsIdempotent() = runTest(timeout = 30.seconds) {
+    // Factory is already started in setUp, calling start again should not throw
+    factory.start()
+    val tempDir = Files.createTempDirectory("double-start-test")
+    try {
+      val planCode = "fun init() = 999"
+      val planPath = compile(planCode, tempDir.toFile())
+      val serverStatePath = tempDir.resolve("server_state.bin")
+      engine.init(InitEngineContext(planPath.toString(), serverStatePath.toString()))
+      assertEquals("999", parseState(planPath, serverStatePath))
+    } finally {
+      @OptIn(ExperimentalPathApi::class)
+      tempDir.deleteRecursively()
     }
   }
 }
