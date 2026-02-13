@@ -2,6 +2,8 @@ package org.jetbrains.ifed.engine.server.sandbox.factory
 
 import JaredWorkerRuntimeConfig
 import WorkerPoolConfig
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.engine.api.ExecutionEngineType
@@ -93,10 +95,12 @@ class SandboxServerEngineTest {
     val planPath2 = compile("fun init() = 2", tempDir.toFile())
     val serverStatePath2 = tempDir.resolve("server_state2.bin")
 
-    engine.init(InitEngineContext(planPath1.toString(), serverStatePath1.toString()))
-    assertEquals("1", parseState(planPath1, serverStatePath1))
+    listOf(
+      async { engine.init(InitEngineContext(planPath1.toString(), serverStatePath1.toString())) },
+      async { engine.init(InitEngineContext(planPath2.toString(), serverStatePath2.toString())) }
+    ).awaitAll()
 
-    engine.init(InitEngineContext(planPath2.toString(), serverStatePath2.toString()))
+    assertEquals("1", parseState(planPath1, serverStatePath1))
     assertEquals("2", parseState(planPath2, serverStatePath2))
   }
 
