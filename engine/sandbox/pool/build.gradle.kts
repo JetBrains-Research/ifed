@@ -1,5 +1,6 @@
 plugins {
   id("buildsrc.convention.kotlin-jvm")
+  alias(libs.plugins.kotlinPluginSerialization)
 }
 
 dependencies {
@@ -10,6 +11,7 @@ dependencies {
   implementation(libs.grpcKotlinStub)
   implementation(libs.logbackClassic)
   implementation(libs.grpcNetty)
+  implementation(libs.grpcProtobuf)
 
   testImplementation(kotlin("test"))
   testImplementation(libs.kotlinCoroutinesTest)

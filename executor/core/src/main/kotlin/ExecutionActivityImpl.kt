@@ -5,16 +5,12 @@ import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.common.temporal.nonRetryable
-import org.jetbrains.ifed.engine.server.api.AggregateEngineContext
-import org.jetbrains.ifed.engine.server.api.CreateAgentPlanContext
-import org.jetbrains.ifed.engine.server.api.FinalizeEngineContext
-import org.jetbrains.ifed.engine.server.api.InitEngineContext
-import org.jetbrains.ifed.engine.server.api.PrepareEngineContext
-import org.jetbrains.ifed.engine.server.api.ServerEngineFactory
+import org.jetbrains.ifed.engine.server.api.*
 import org.jetbrains.ifed.executor.api.*
-import java.nio.file.Path
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import java.nio.file.Path
+import kotlin.io.path.name
 
 class ExecutionActivityImpl(
   private val engines: ServerEngineFactory,
@@ -38,7 +34,7 @@ class ExecutionActivityImpl(
         val planPath = storage.download(args.plan, tmpDir.resolve("plan"))
         engine.init(
           InitEngineContext(
-            planPath = planPath.toString(),
+            planPath = planPath.name,
             serverStatePath = initState.toString(),
           )
         )

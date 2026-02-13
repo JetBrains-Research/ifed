@@ -62,6 +62,7 @@ grpcKotlinStub = { module = "io.grpc:grpc-kotlin-stub", version.ref = "grpcKotli
 grpcBom = { module = "io.grpc:grpc-bom", version.ref = "grpcBom" }
 grpcNetty = { module = "io.grpc:grpc-netty" }
 grpcStub = { module = "io.grpc:grpc-stub" }
+grpcProtobuf = { module = "io.grpc:grpc-protobuf" }
 kotlinCoroutinesTest = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
 testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
 testcontainersGCloud = { module = "org.testcontainers:testcontainers-gcloud", version.ref = "testcontainers" }

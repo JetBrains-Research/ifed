@@ -3,13 +3,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.engine.sandbox.transport.WorkerTransport
 import org.jetbrains.ifed.sandbox.ExecuteRequest
-import org.jetbrains.ifed.sandbox.ExecuteResponse
 import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
 import org.slf4j.LoggerFactory
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 
 class RunningWorker(
   private val channel: ManagedChannel,
@@ -21,15 +19,15 @@ class RunningWorker(
     private val log = LoggerFactory.getLogger(RunningWorker::class.java)
   }
 
-  val workerId = runtime.workerId
-  private val lastAccessTime = AtomicReference(Instant.now())
+  val workerId = runtime.workerId // runtime.start(workerId, inputDir, outputDir) !!!
+  private var lastAccessTime = Instant.now()
 
   fun alive() = runtime.alive()
-  suspend fun execute(request: ExecuteRequest): ExecuteResponse {
-    return stub.execute(request).also { lastAccessTime.set(Instant.now()) }
+  suspend fun execute(request: ExecuteRequest) = stub.execute(request).also {
+    lastAccessTime = Instant.now()
   }
 
-  fun idlePeriod(): Duration = Duration.between(lastAccessTime.get(), Instant.now())
+  fun idlePeriod(): Duration = Duration.between(lastAccessTime, Instant.now())
 
   suspend fun stop() = withContext(Dispatchers.IO) {
     try {

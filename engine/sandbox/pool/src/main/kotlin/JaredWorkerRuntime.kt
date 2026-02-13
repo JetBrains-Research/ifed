@@ -16,21 +16,25 @@ data class JaredWorkerRuntimeConfig(
   val tffBatchSize: Int,
 )
 
-class JaredWorkerRuntimeFactory(private val config: JaredWorkerRuntimeConfig) : WorkerRuntimeFactory {
-  override fun create() = JaredWorkerRuntime(config)
+class JaredWorkerRuntimeFactory(
+  private val config: JaredWorkerRuntimeConfig,
+  private val dirs: WorkerPaths
+) : WorkerRuntimeFactory {
+  override fun create() = JaredWorkerRuntime(config, dirs)
 }
 
 class JaredWorkerRuntime(
   private val config: JaredWorkerRuntimeConfig,
-  override val workerId: String = UUID.randomUUID().toString(),
+  dirs: WorkerPaths,
 ) : WorkerRuntime {
   companion object {
     private val log = LoggerFactory.getLogger(JaredWorkerRuntime::class.java)
   }
 
-  private val workDir = config.baseDir.resolve("worker-$workerId")
+  override val workerId: String = UUID.randomUUID().toString()
+  private val workDir = dirs.workDir(workerId)
   private var process: Process? = null
-  private val socketPath = workDir.resolve("unix.sock")
+  private val socketPath = dirs.socketPath(workerId)
 
   override suspend fun start(): Path = withContext(Dispatchers.IO) {
     if (process != null) return@withContext socketPath

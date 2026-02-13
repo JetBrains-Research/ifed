@@ -4,19 +4,26 @@ import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.time.delay
 import org.jetbrains.ifed.sandbox.ExecuteRequest
-import org.jetbrains.ifed.sandbox.ExecuteResponse
 import org.slf4j.LoggerFactory
+import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicBoolean
 
-data class SandboxWorkerPoolConfig(
+data class WorkerPoolConfig(
   val poolSize: Int,
   val idleTimeout: Duration,
+  // workerInputDir/workerOutputDir ???
 )
 
+interface WorkerCommand {
+  fun makeRequest(inputDir: Path, outputDir: Path): ExecuteRequest
+  fun done()
+}
+
 class WorkerPool(
-  private val config: SandboxWorkerPoolConfig,
+  private val config: WorkerPoolConfig,
   private val runtimes: WorkerRuntimeFactory,
+  private val dirs: WorkerPaths,
   private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 ) : AutoCloseable {
 
@@ -48,7 +55,7 @@ class WorkerPool(
     }
   }
 
-  suspend fun post(request: ExecuteRequest): ExecuteResponse {
+  suspend fun post(command: WorkerCommand) {
     check(started.get()) { "Pool not started" }
     var retries = 0
     while (currentCoroutineContext().isActive) {
@@ -73,15 +80,29 @@ class WorkerPool(
         continue
       }
 
-      try {
-        val response = worker.execute(request)
+      val inputDir = dirs.inputDir(worker.workerId)
+      val outputDir = dirs.outputDir(worker.workerId)
+      val request = try {
+        command.makeRequest(inputDir, outputDir)
+      } catch (e: Exception) {
+        log.warn("Command for worker ${worker.workerId} failed to prepare", e)
         running.send(worker)
-        return response
+        throw e
+      }
+
+      val response = try {
+        worker.execute(request).also { running.send(worker) }
       } catch (e: Exception) {
         log.warn("Worker ${worker.workerId} failed to execute, restarting", e)
         stopped.send(worker.stop())
         throw e
       }
+
+      if (response.error.isNotEmpty()) {
+        throw RuntimeException("Worker execution failed: ${response.error}")
+      }
+
+      command.done(outputDir)
     }
 
     throw IllegalStateException("Pool is closed")

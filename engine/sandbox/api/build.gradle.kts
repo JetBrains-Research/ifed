@@ -9,9 +9,9 @@ dependencies {
   api(project(":engine:api"))
   implementation(platform(libs.grpcBom))
   implementation(libs.bundles.protobuf)
-  implementation("io.grpc:grpc-protobuf")
-  implementation("io.grpc:grpc-stub")
-  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
+  implementation(libs.grpcProtobuf)
+  implementation(libs.grpcStub)
+  implementation(libs.kotlinxCoroutines)
 }
 
 protobuf {
