@@ -102,7 +102,7 @@ class WorkerPool(
         throw RuntimeException("Worker execution failed: ${response.error}")
       }
 
-      command.done()
+      return command.done()
     }
 
     throw IllegalStateException("Pool is closed")
