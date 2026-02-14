@@ -10,7 +10,7 @@
       "jdkDistro": "open"
     },
     "ghcr.io/devcontainers/features/gradle": {
-      "version": "latest"
+      "version": "9"
     },
     "ghcr.io/devcontainers/features/git": {
       "version": "latest"
