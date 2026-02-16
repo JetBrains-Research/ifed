@@ -26,6 +26,7 @@ import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import java.time.Duration
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.createDirectories
 
 class Simulator(
@@ -65,6 +66,17 @@ class Simulator(
     val execDir = workDir.resolve("exec")
     executorWorker.registerActivitiesImplementations(
       ExecutionActivityImpl(InprocServerEngineFactory(InprocServerEngineConfig()), execDir)
+      /*ExecutionActivityImpl(
+        SandboxServerEngineFactory(
+          SandboxServerEngineConfig(
+            runtime = SubProcessWorkerRuntimeConfig(
+              jarPath = execDir.resolve("executor.jar"), // ???
+              baseDir = execDir.resolve("server/sandbox")
+            ),
+            pool = WorkerPoolConfig(1, Duration.ofMinutes(1))
+          )
+        ), execDir
+      )*/
     )
     workerFactory.start()
     log.info("Start agents: ${agentConfigs.size}")
@@ -87,7 +99,7 @@ class Simulator(
       agents.forEach { it.stop() }
       driver.close()
       workerFactory.shutdownNow()
-      workerFactory.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)
+      workerFactory.awaitTermination(5, TimeUnit.SECONDS)
       embeddedServer.close()
     } catch (e: Exception) {
       log.warn("Error during shutdown: ${e.message}")

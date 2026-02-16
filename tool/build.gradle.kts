@@ -23,7 +23,8 @@ dependencies {
   implementation(project(":executor:server"))
   implementation(project(":executor:core"))
   implementation(project(":executor:api"))
-  implementation(project(":engine:factory:inproc:server"))
+  implementation(project(":engine:factory:inproc:server"))  // todo: rm
+  implementation(project(":engine:factory:sandbox:server"))
   implementation(project(":agent:core"))
   implementation(project(":agent:hive"))
   implementation(project(":dataset:chronicleQueue"))

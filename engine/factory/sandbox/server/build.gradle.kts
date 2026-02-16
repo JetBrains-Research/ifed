@@ -3,10 +3,10 @@ plugins {
 }
 
 dependencies {
-  implementation(project(":engine:api:common"))
-  implementation(project(":engine:api:server"))
+  api(project(":engine:api:common"))
+  api(project(":engine:api:server"))
   implementation(project(":engine:sandbox:api"))
-  implementation(project(":engine:sandbox:pool"))
+  api(project(":engine:sandbox:pool"))
   implementation(project(":engine:sandbox:server:proxy"))
 
   testImplementation(kotlin("test"))
