@@ -12,7 +12,7 @@ dependencies {
   implementation(project(":common:worker"))
   implementation(project(":common:std"))
   implementation(project(":executor:api"))
-  implementation(project(":engine:factory:server"))
+  implementation(project(":engine:factory:inproc:server"))
   api(project(":executor:core"))
 
   testImplementation(platform(libs.junitBom))

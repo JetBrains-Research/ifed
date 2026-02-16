@@ -23,7 +23,7 @@ dependencies {
   implementation(project(":executor:server"))
   implementation(project(":executor:core"))
   implementation(project(":executor:api"))
-  implementation(project(":engine:factory:server"))
+  implementation(project(":engine:factory:inproc:server"))
   implementation(project(":agent:core"))
   implementation(project(":agent:hive"))
   implementation(project(":dataset:chronicleQueue"))

@@ -43,8 +43,8 @@ import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
-import org.jetbrains.ifed.engine.factory.server.LocalServerEngineFactory
-import org.jetbrains.ifed.engine.factory.server.ServerEngineContext
+import org.jetbrains.ifed.engine.factory.inproc.server.InprocServerEngineConfig
+import org.jetbrains.ifed.engine.factory.inproc.server.InprocServerEngineFactory
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
 import org.jetbrains.ifed.population.Population
@@ -126,7 +126,7 @@ class AssignerTest {
     workers = WorkerFactory.newInstance(temporal.client)
     val worker = workers.newWorker(EXECUTION_TASK_QUEUE)
     worker.registerWorkflowImplementationTypes(FederatedIterationWorkflowImpl::class.java)
-    val engines = LocalServerEngineFactory(ServerEngineContext())
+    val engines = InprocServerEngineFactory(InprocServerEngineConfig())
     worker.registerActivitiesImplementations(ExecutionActivityImpl(engines, tempDir))
     workers.start()
   }

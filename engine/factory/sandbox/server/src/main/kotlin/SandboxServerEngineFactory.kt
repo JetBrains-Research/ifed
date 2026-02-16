@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.engine.sandbox.server
+package org.jetbrains.ifed.engine.factory.sandbox.server
 
 import JaredWorkerRuntimeConfig
 import JaredWorkerRuntimeFactory
@@ -7,6 +7,7 @@ import WorkerPool
 import WorkerPoolConfig
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.api.server.ServerEngineFactory
+import org.jetbrains.ifed.engine.sandbox.server.ServerEngineProxy
 
 data class SandboxServerEngineConfig(
   val runtime: JaredWorkerRuntimeConfig,

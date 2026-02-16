@@ -9,12 +9,12 @@ import org.jetbrains.ifed.common.serialize.fromProto
 import org.jetbrains.ifed.common.serialize.toProto
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.engine.factory.inproc.server.InprocServerEngineConfig
+import org.jetbrains.ifed.engine.factory.inproc.server.InprocServerEngineFactory
 import org.jetbrains.ifed.executor.api.AggregationArgs
 import org.jetbrains.ifed.executor.api.FinalizationArgs
 import org.jetbrains.ifed.executor.api.PreparationArgs
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
-import org.jetbrains.ifed.engine.factory.server.LocalServerEngineFactory
-import org.jetbrains.ifed.engine.factory.server.ServerEngineContext
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
@@ -48,7 +48,7 @@ class ExecutionActivityTest {
 
   lateinit var storageSpec: ArtifactStorageSpec.Fs
   lateinit var storage: ArtifactStorage
-  fun activity() = ExecutionActivityImpl(LocalServerEngineFactory(ServerEngineContext()), tmpDir)
+  fun activity() = ExecutionActivityImpl(InprocServerEngineFactory(InprocServerEngineConfig()), tmpDir)
 
   @BeforeEach
   fun setUp() {
@@ -113,7 +113,8 @@ class ExecutionActivityTest {
 
     val result = activity.prepare(args)
     val agentState = storage.read(result.agentState).use { fromProto<TestAgentState>(ByteString(it.readBytes())) }
-    val interState = storage.read(result.interState).use { fromProto<TestIntermediateState>(ByteString(it.readBytes())) }
+    val interState =
+      storage.read(result.interState).use { fromProto<TestIntermediateState>(ByteString(it.readBytes())) }
     assertEquals(9, agentState.value)
     assertEquals(9, interState.value)
   }

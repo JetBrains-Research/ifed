@@ -30,7 +30,7 @@ dependencies {
   testImplementation(project(":driver:api:temporal"))
   testImplementation(project(":driver:core"))
   testImplementation(project(":executor:core"))
-  testImplementation(project(":engine:factory:server"))
+  testImplementation(project(":engine:factory:inproc:server"))
   testImplementation(project(":temporal:server"))
   testImplementation(project(":tool"))
   testRuntimeOnly(libs.junitPlatformLauncher)

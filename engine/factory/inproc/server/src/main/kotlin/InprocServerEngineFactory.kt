@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.engine.factory.server
+package org.jetbrains.ifed.engine.factory.inproc.server
 
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.api.server.ServerEngine
@@ -6,11 +6,11 @@ import org.jetbrains.ifed.engine.api.server.ServerEngineFactory
 import org.jetbrains.ifed.engine.kotlin.server.KotlinServerEngine
 import org.jetbrains.ifed.engine.tff.server.TffServerEngine
 
-data class ServerEngineContext(
+data class InprocServerEngineConfig(
   val batchSize: Int = 1,
 )
 
-class LocalServerEngineFactory(ctx: ServerEngineContext) : ServerEngineFactory {
+class InprocServerEngineFactory(ctx: InprocServerEngineConfig) : ServerEngineFactory {
   private val tffEngine = TffServerEngine(ctx.batchSize)
   private val kotlinEngine = KotlinServerEngine()
 

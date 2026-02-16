@@ -23,7 +23,7 @@ import org.jetbrains.ifed.common.serialize.toProto
 import org.jetbrains.ifed.common.worker.TlsContext
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
-import org.jetbrains.ifed.engine.factory.server.ServerEngineContext
+import org.jetbrains.ifed.engine.factory.inproc.server.InprocServerEngineConfig
 import org.jetbrains.ifed.executor.api.*
 import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.jetbrains.ifed.tool.compile
@@ -118,7 +118,7 @@ class ExecutorTest {
 
   @Test
   fun testHealthCheck() = runTest {
-    val ctx = ExecutorContext(temporal.endpoint, ServerEngineContext(), tmpDir, tls = tlsContext)
+    val ctx = ExecutorContext(temporal.endpoint, InprocServerEngineConfig(), tmpDir, tls = tlsContext)
     ExecutorService(ctx).use { server ->
       server.start()
       val port = server.port()
@@ -167,7 +167,14 @@ class ExecutorTest {
     )
 
     workers.start()
-    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(), tmpDir, tls = tlsContext)).use { server ->
+    ExecutorService(
+      ExecutorContext(
+        temporal.endpoint,
+        InprocServerEngineConfig(),
+        tmpDir,
+        tls = tlsContext
+      )
+    ).use { server ->
       server.start()
       val result = workflow.aggregate(args)
       val aggregated = storage.read(result.aggrState).use { fromProto<TestAggregatedState>(ByteString(it.readBytes())) }
@@ -210,7 +217,14 @@ class ExecutorTest {
     )
 
     workers.start()
-    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(), tmpDir, tls = tlsContext)).use { server ->
+    ExecutorService(
+      ExecutorContext(
+        temporal.endpoint,
+        InprocServerEngineConfig(),
+        tmpDir,
+        tls = tlsContext
+      )
+    ).use { server ->
       server.start()
       val result = workflow.prepare(args)
       val agentState = storage.read(result.agentState).use { fromProto<TestAgentState>(ByteString(it.readBytes())) }
@@ -255,7 +269,14 @@ class ExecutorTest {
     )
 
     workers.start()
-    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(), tmpDir, tls = tlsContext)).use { server ->
+    ExecutorService(
+      ExecutorContext(
+        temporal.endpoint,
+        InprocServerEngineConfig(),
+        tmpDir,
+        tls = tlsContext
+      )
+    ).use { server ->
       server.start()
       val result = workflow.finalize(args)
       val serverState = storage.read(result.serverState).use { fromProto<TestServerState>(ByteString(it.readBytes())) }

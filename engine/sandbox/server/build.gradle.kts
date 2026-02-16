@@ -18,15 +18,4 @@ dependencies {
   implementation(variantOf(libs.nettyKqueueOsxAarch64) { classifier("osx-aarch_64") })
   implementation(variantOf(libs.nettyEpollLinuxX86) { classifier("linux-x86_64") })
   implementation(variantOf(libs.nettyEpollLinuxAarch64) { classifier("linux-aarch_64") })
-
-  testImplementation(kotlin("test"))
-  testImplementation(libs.kotlinCoroutinesTest)
-  testImplementation(platform(libs.junitBom))
-  testImplementation(libs.junitJupiter)
-  testImplementation(project(":tool"))
-  testImplementation(project(":engine:kotlin:common"))
-}
-
-tasks.test {
-  dependsOn(":engine:sandbox:worker:shadowJar")
 }

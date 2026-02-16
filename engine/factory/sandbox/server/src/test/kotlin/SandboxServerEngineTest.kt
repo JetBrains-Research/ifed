@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.engine.sandbox.server
+package org.jetbrains.ifed.engine.factory.sandbox.server
 
 import JaredWorkerRuntimeConfig
 import WorkerPoolConfig
@@ -124,14 +124,12 @@ class SandboxServerEngineTest {
 
     factory.close()
 
-    // Verify all socket files are cleaned up (workers are stopped)
     val socketsAfter = workDir.listDirectoryEntries("*.sock")
     assertTrue(
       socketsAfter.isEmpty(),
       "Expected all socket files to be cleaned up after close, but found: $socketsAfter"
     )
 
-    // Verify that subsequent calls fail with ClosedReceiveChannelException (pool is closed)
     val newServerStatePath = tempDir.resolve("server_state2.bin")
     assertThrows<ClosedReceiveChannelException> {
       engine.init(InitEngineContext(planPath.toString(), newServerStatePath.toString()))
@@ -156,7 +154,6 @@ class SandboxServerEngineTest {
 
   @Test
   fun factoryDoubleStartIsIdempotent() = runTest(timeout = 30.seconds) {
-    // Factory is already started in setUp, calling start again should not throw
     factory.start()
     val tempDir = Files.createTempDirectory("double-start-test")
     try {
