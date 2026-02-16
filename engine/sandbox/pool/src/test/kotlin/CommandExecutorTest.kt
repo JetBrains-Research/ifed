@@ -41,6 +41,7 @@ class CommandExecutorTest {
     val inputFile = tempDir.resolve("input.txt").also { Files.writeString(it, "input data") }
     val outputFile = tempDir.resolve("output.txt").also { assertFalse(Files.exists(it)) }
     val workerPaths = WorkerPaths(tempDir.resolve("sandbox"))
+    workerPaths.setup()
     val workerId = "myworker"
     val service = object : SandboxEngineGrpcKt.SandboxEngineCoroutineImplBase() {
       @OptIn(ExperimentalSerializationApi::class)
@@ -67,17 +68,21 @@ class CommandExecutorTest {
 
     val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory, workerPaths)
-    withPool(pool) {
-      val executor = CommandExecutor(pool, ExecutionEngineType.KOTLIN)
-      executor.run(CommandType.CT_INIT) {
-        TestContext(
-          inputPath = it.source(inputFile.toString()),
-          outputPath = it.target(outputFile.toString())
-        )
-      }
+    try {
+      withPool(pool) {
+        val executor = CommandExecutor(pool, ExecutionEngineType.KOTLIN)
+        executor.run(CommandType.CT_INIT) {
+          TestContext(
+            inputPath = it.source(inputFile.toString()),
+            outputPath = it.target(outputFile.toString())
+          )
+        }
 
-      assertTrue(outputFile.exists())
-      assertEquals("output data", outputFile.readText())
+        assertTrue(outputFile.exists())
+        assertEquals("output data", outputFile.readText())
+      }
+    } finally {
+      workerPaths.cleanup()
     }
   }
 }

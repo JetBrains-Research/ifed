@@ -18,7 +18,7 @@ interface ContextTransformer {
 }
 
 class CommandExecutor(
-  val scheduler: WorkerPool,
+  val workers: WorkerPool,
   val engineType: ExecutionEngineType
 ) {
   companion object {
@@ -78,6 +78,6 @@ class CommandExecutor(
       }
     }
 
-    scheduler.post(command)
+    workers.post(command)
   }
 }

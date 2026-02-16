@@ -22,7 +22,7 @@ class RunningWorker(
     private val log = LoggerFactory.getLogger(RunningWorker::class.java)
   }
 
-  val workerId = runtime.workerId // runtime.start(workerId, inputDir, outputDir) !!!
+  val workerId = runtime.workerId
   private var lastAccessTime = Instant.now()
 
   fun alive() = runtime.alive()

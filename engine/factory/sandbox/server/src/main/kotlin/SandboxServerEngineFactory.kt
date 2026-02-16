@@ -15,7 +15,7 @@ data class SandboxServerEngineConfig(
 )
 
 class SandboxServerEngineFactory(config: SandboxServerEngineConfig) : ServerEngineFactory {
-  private val dirs = WorkerPaths(config.runtime.baseDir)
+  internal val dirs = WorkerPaths(config.runtime.baseDir)
   private val runtimes = SubProcessWorkerRuntimeFactory(config.runtime, dirs)
   private val workers = WorkerPool(config.pool, runtimes, dirs)
   override suspend fun start() {

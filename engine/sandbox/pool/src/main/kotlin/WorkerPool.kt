@@ -12,6 +12,9 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.createDirectories
+import kotlin.io.path.deleteRecursively
 
 data class WorkerPoolConfig(
   val workerCount: Int,
@@ -61,6 +64,7 @@ class WorkerPool(
     }
   }
 
+  @OptIn(ExperimentalPathApi::class)
   suspend fun post(command: WorkerCommand) {
     check(started.get()) { "Pool not started" }
     var retries = 0
@@ -90,32 +94,36 @@ class WorkerPool(
         continue
       }
 
-      val inputDir = dirs.inputDir(worker.workerId)
-      val outputDir = dirs.outputDir(worker.workerId)
+      val inputDir = dirs.inputDir(worker.workerId).also { it.deleteRecursively(); it.createDirectories() }
+      val outputDir = dirs.outputDir(worker.workerId).also { it.deleteRecursively(); it.createDirectories() }
       val request = try {
         command.makeRequest(inputDir, outputDir)
       } catch (e: Exception) {
-        log.warn("Command for worker ${worker.workerId} failed to prepare", e)
+        log.warn("Command for worker ${worker.workerId} failed to make request", e)
         running.send(worker)
         throw e
       }
 
-      val response = try {
-        worker.execute(request).also {
-          log.debug("Worker ${worker.workerId} executed command and goes back to pool")
-          running.send(worker)
+      try {
+        val response = try {
+          worker.execute(request)
+        } catch (e: Exception) {
+          log.warn("Worker ${worker.workerId} failed to execute", e)
+          stopped.send(worker.stop())
+          throw e
         }
-      } catch (e: Exception) {
-        log.warn("Worker ${worker.workerId} failed to execute, restarting", e)
-        stopped.send(worker.stop())
-        throw e
-      }
 
-      if (response.error.isNotEmpty()) {
-        throw RuntimeException("Worker execution failed: ${response.error}")
-      }
+        log.debug("Worker ${worker.workerId} executed command and goes back to pool")
+        running.send(worker)
+        if (response.error.isNotEmpty()) {
+          throw RuntimeException("Worker execution failed: ${response.error}")
+        }
 
-      return command.done()
+        return command.done()
+      } finally {
+        inputDir.deleteRecursively()
+        outputDir.deleteRecursively()
+      }
     }
 
     throw IllegalStateException("Pool is closed")

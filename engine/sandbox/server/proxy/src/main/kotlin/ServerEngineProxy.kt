@@ -1,9 +1,9 @@
 package org.jetbrains.ifed.engine.sandbox.server.proxy
 
-import org.jetbrains.ifed.engine.sandbox.pool.CommandExecutor
-import org.jetbrains.ifed.engine.sandbox.pool.WorkerPool
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.api.server.*
+import org.jetbrains.ifed.engine.sandbox.pool.CommandExecutor
+import org.jetbrains.ifed.engine.sandbox.pool.WorkerPool
 import org.jetbrains.ifed.sandbox.CommandType
 
 class ServerEngineProxy(engineType: ExecutionEngineType, workers: WorkerPool) : ServerEngine {
@@ -36,9 +36,9 @@ class ServerEngineProxy(engineType: ExecutionEngineType, workers: WorkerPool) : 
   override suspend fun finalize(ctx: FinalizeEngineContext) = executor.run(CommandType.CT_FINALIZE) {
     FinalizeEngineContext(
       planPath = it.source(ctx.planPath),
-      serverStatePath = it.source(ctx.serverStatePath),
-      aggrStatePath = it.target(ctx.aggrStatePath),
-      interStatePath = it.target(ctx.interStatePath),
+      aggrStatePath = it.source(ctx.aggrStatePath),
+      interStatePath = it.source(ctx.interStatePath),
+      serverStatePath = it.target(ctx.serverStatePath),
     )
   }
 

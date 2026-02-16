@@ -22,6 +22,7 @@ import kotlin.io.path.deleteRecursively
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.readBytes
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
@@ -109,12 +110,12 @@ class SandboxServerEngineTest {
     engine.init(InitEngineContext(planPath.toString(), serverStatePath.toString()))
     assertEquals("100", parseState(planPath, serverStatePath))
 
+    val socketDir = factory.dirs.socketDir()
     factory.close()
 
-    val socketsAfter = workDir.listDirectoryEntries("*.sock")
-    assertTrue(
-      socketsAfter.isEmpty(),
-      "Expected all socket files to be cleaned up after close, but found: $socketsAfter"
+    assertFalse(
+      Files.exists(socketDir),
+      "Expected socket directory to be cleaned up after close, but it still exists: $socketDir"
     )
 
     val newServerStatePath = tempDir.resolve("server_state2.bin")
@@ -162,11 +163,12 @@ class SandboxServerEngineTest {
     val serverStatePath = tempDir.resolve("server_state.bin")
     engine.init(InitEngineContext(planPath.toString(), serverStatePath.toString()))
 
-    val socketsBefore = workDir.listDirectoryEntries("*.sock")
+    val socketDir = factory.dirs.socketDir()
+    val socketsBefore = socketDir.listDirectoryEntries("*.sock")
     assertTrue(socketsBefore.isNotEmpty())
     Thread.sleep(2000)
 
-    val socketsAfter = workDir.listDirectoryEntries("*.sock")
+    val socketsAfter = socketDir.listDirectoryEntries("*.sock")
     assertTrue(socketsAfter.isEmpty())
 
     val serverStatePath2 = tempDir.resolve("server_state2.bin")
