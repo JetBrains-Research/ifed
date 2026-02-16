@@ -1,7 +1,7 @@
 package org.jetbrains.ifed.engine.sandbox.server.proxy
 
-import CommandExecutor
-import WorkerPool
+import org.jetbrains.ifed.engine.sandbox.pool.CommandExecutor
+import org.jetbrains.ifed.engine.sandbox.pool.WorkerPool
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.api.server.*
 import org.jetbrains.ifed.sandbox.CommandType

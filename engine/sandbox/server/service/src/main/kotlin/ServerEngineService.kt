@@ -1,3 +1,5 @@
+package org.jetbrains.ifed.engine.sandbox.server.service
+
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.serializer

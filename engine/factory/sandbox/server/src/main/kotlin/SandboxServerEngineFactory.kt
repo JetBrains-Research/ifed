@@ -1,10 +1,10 @@
 package org.jetbrains.ifed.engine.factory.sandbox.server
 
-import SubProcessWorkerRuntimeConfig
-import SubProcessWorkerRuntimeFactory
-import WorkerPaths
-import WorkerPool
-import WorkerPoolConfig
+import org.jetbrains.ifed.engine.sandbox.pool.SubProcessWorkerRuntimeConfig
+import org.jetbrains.ifed.engine.sandbox.pool.SubProcessWorkerRuntimeFactory
+import org.jetbrains.ifed.engine.sandbox.pool.WorkerPaths
+import org.jetbrains.ifed.engine.sandbox.pool.WorkerPool
+import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.api.server.ServerEngineFactory
 import org.jetbrains.ifed.engine.sandbox.server.proxy.ServerEngineProxy

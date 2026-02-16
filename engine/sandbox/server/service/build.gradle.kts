@@ -17,7 +17,7 @@ dependencies {
   implementation(libs.kotlinxCli)
 }
 
-val main = "MainKt"
+val main = "org.jetbrains.ifed.engine.sandbox.server.service.MainKt"
 application {
   mainClass.set(main)
 }

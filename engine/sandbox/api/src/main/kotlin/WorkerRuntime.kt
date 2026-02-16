@@ -1,3 +1,5 @@
+package org.jetbrains.ifed.engine.sandbox.api
+
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Path
 

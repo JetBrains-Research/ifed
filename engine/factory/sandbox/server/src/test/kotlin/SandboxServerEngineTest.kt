@@ -1,7 +1,7 @@
 package org.jetbrains.ifed.engine.factory.sandbox.server
 
-import SubProcessWorkerRuntimeConfig
-import WorkerPoolConfig
+import org.jetbrains.ifed.engine.sandbox.pool.SubProcessWorkerRuntimeConfig
+import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.ClosedReceiveChannelException

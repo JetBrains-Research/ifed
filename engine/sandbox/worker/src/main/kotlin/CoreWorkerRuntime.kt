@@ -1,17 +1,12 @@
+package org.jetbrains.ifed.engine.sandbox.worker
+
+import io.grpc.*
 import io.grpc.ForwardingServerCall.SimpleForwardingServerCall
-import io.grpc.Metadata
-import io.grpc.Server
-import io.grpc.ServerCall
-import io.grpc.ServerCallHandler
-import io.grpc.ServerInterceptor
-import io.grpc.Status
-import io.grpc.StatusRuntimeException
 import io.grpc.netty.NettyServerBuilder
-import org.jetbrains.ifed.sandbox.ExecuteRequest
-import org.jetbrains.ifed.sandbox.ExecuteResponse
 import io.netty.channel.unix.DomainSocketAddress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
 import org.jetbrains.ifed.engine.sandbox.transport.WorkerTransport
 import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
 import org.slf4j.LoggerFactory
@@ -64,11 +59,11 @@ class CoreWorkerRuntime(
         .intercept(ExceptionTransmittingInterceptor)
         .build()
         .start()
-      log.info("Worker $workerId: started on Unix socket: $socketPath")
+      log.info("Started on Unix socket: $socketPath")
       transport = newTransport
       socketPath
     } catch (e: Exception) {
-      log.error("Worker $workerId: failed to start: ${e.message}", e)
+      log.error("Failed to start: ${e.message}", e)
       newTransport.close()
       Files.deleteIfExists(socketPath)
       throw e
@@ -78,15 +73,15 @@ class CoreWorkerRuntime(
   override suspend fun stop(): Unit = withContext(Dispatchers.IO) {
     val running = server
     if (running != null) {
-      log.info("Worker $workerId: shutting down")
+      log.info("Shutting down")
       try {
         running.shutdown()
         if (!running.awaitTermination(5, TimeUnit.SECONDS)) {
-          log.warn("Worker $workerId: server did not terminate in time, forcing shutdown")
+          log.warn("Server did not terminate in time, forcing shutdown")
           running.shutdownNow()
         }
       } catch (e: Exception) {
-        log.warn("Worker $workerId: error shutting down server: ${e.message}")
+        log.warn("Error shutting down server: ${e.message}")
         running.shutdownNow()
       }
 
@@ -97,10 +92,10 @@ class CoreWorkerRuntime(
     try {
       Files.deleteIfExists(socketPath)
     } catch (e: Exception) {
-      log.warn("Worker $workerId: error deleting socket file: ${e.message}")
+      log.warn("Error deleting socket file: ${e.message}")
     }
 
-    log.info("Worker $workerId: stopped")
+    log.info("Stopped")
   }
 
   override suspend fun wait() = withContext(Dispatchers.IO) {

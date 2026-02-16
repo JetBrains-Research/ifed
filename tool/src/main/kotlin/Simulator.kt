@@ -1,7 +1,7 @@
 package org.jetbrains.ifed.tool
 
-import SubProcessWorkerRuntimeConfig
-import WorkerPoolConfig
+import org.jetbrains.ifed.engine.sandbox.pool.SubProcessWorkerRuntimeConfig
+import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import io.temporal.client.WorkflowClient
 import io.temporal.worker.Worker
 import io.temporal.worker.WorkerFactory
