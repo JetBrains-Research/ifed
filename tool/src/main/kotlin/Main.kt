@@ -1,8 +1,11 @@
 package org.jetbrains.ifed.tool
 
+import ch.qos.logback.classic.LoggerContext
+import ch.qos.logback.core.FileAppender
 import kotlinx.cli.ArgParser
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
+import org.slf4j.LoggerFactory
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -38,6 +41,8 @@ private fun createParser(): Pair<ArgParser, Lazy<Boolean?>> {
   return parser to lazy { showVersion }
 }
 
+private val log = LoggerFactory.getLogger("org.jetbrains.ifed.tool.Main")
+
 @OptIn(ExperimentalCli::class)
 fun main(args: Array<String>) {
   try {
@@ -53,7 +58,15 @@ fun main(args: Array<String>) {
       printVersion()
     }
   } catch (e: Exception) {
-    System.err.println("\n\u001B[31mError: ${e.message}\u001B[0m")
+    log.error("Command failed", e)
+    val brief = e.message?.lineSequence()?.firstOrNull() ?: e.toString()
+    System.err.println("\n\u001B[31mError: $brief\u001B[0m")
+    val logFile = (LoggerFactory.getILoggerFactory() as? LoggerContext)
+      ?.getLogger("ROOT")
+      ?.iteratorForAppenders()?.asSequence()
+      ?.filterIsInstance<FileAppender<*>>()
+      ?.firstOrNull()?.file
+
     exitProcess(1)
   }
 }

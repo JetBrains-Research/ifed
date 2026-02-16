@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.tool
 
+import ch.qos.logback.classic.LoggerContext
+import ch.qos.logback.core.FileAppender
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
@@ -21,6 +23,7 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.*
+import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 
@@ -73,6 +76,8 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
 
   override fun execute() = runBlocking {
     val taskDir = Path.of(taskDirPath)
+    runDir.createDirectories()
+    setLogDir(runDir)
     val tmpDir = Files.createTempDirectory("ifed-run-")
     try {
       val plan = makePlan(taskDir, tmpDir)
@@ -115,10 +120,8 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
 
   private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean) {
     val status = driver.createTask(task)
-    log.info("Task created: ${status.taskId}")
-    status.taskUrl?.let { url ->
-      log.info("Task status: $url")
-    }
+    println("Task created: ${status.taskId}")
+    status.taskUrl?.let { println("Task URL: $it") }
     if (wait) {
       val outPath = output ?: runDir.resolve("${status.taskId}.state").toString()
       Wait.waitForTask(status.taskId, driver, outPath, storageOverride)
@@ -162,6 +165,14 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     )
   }
 
+  private fun setLogDir(dir: Path) {
+    val ctx = LoggerFactory.getILoggerFactory() as LoggerContext
+    val appender = ctx.getLogger("ROOT").getAppender("FILE") as? FileAppender<*> ?: return
+    appender.stop()
+    appender.file = dir.resolve("ifed.log").toString()
+    appender.start()
+  }
+
   suspend fun uploadArtifacts(driverApi: DriverApi, plan: TaskPlan, statePath: Path?): UploadedArtifacts {
     val planName = plan.filename
     val artifacts = mutableMapOf(planName to plan.serialize())
@@ -174,7 +185,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     val response = driverApi.getUploads(artifacts.keys.toList())
     val refs = createArtifactStorage(response.storage.withOverride(storageOverride)).use { storage ->
       response.uploads.mapValues { (name, upload) ->
-        log.info("Uploading $name...")
+        println("Uploading $name...")
         val path = artifacts[name] ?: throw IllegalStateException("Artifact path not found: $name")
         storage.upload(path, upload.uploadUri).copy(path = upload.path)
       }

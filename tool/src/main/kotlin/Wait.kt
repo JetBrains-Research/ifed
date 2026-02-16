@@ -22,7 +22,7 @@ class Wait : BaseCommand("wait", "Wait for federated compute task result") {
     val log: Logger = LoggerFactory.getLogger(Wait::class.java)
 
     suspend fun waitForTask(taskId: String, driver: DriverApi, output: String, storageOverride: ArtifactStorageSpec?) {
-      log.info("Waiting for task completion...")
+      println("Waiting for task completion...")
       var status = driver.getTaskStatus(taskId)
       while (!status.isFinished()) {
         delay(1000)
@@ -34,12 +34,12 @@ class Wait : BaseCommand("wait", "Wait for federated compute task result") {
       }
 
       val result = status.result ?: throw RuntimeException("Task result is missing")
-      log.info("Task completed successfully")
-      log.info("Fetching result...")
+      println("Task completed")
+      log.info("Fetching result to {}", output)
       createArtifactStorage(result.storage.withOverride(storageOverride)).use { storage ->
         storage.download(result.targetState, Path.of(output).absolute())
       }
-      log.info("Result: $output")
+      println("Result: $output")
     }
   }
 
