@@ -11,25 +11,25 @@ import java.time.Instant
 import java.util.*
 import java.util.concurrent.TimeUnit
 
-data class JaredWorkerRuntimeConfig(
+data class SubProcessWorkerRuntimeConfig(
   val jarPath: Path,
   val baseDir: Path,
   val tffBatchSize: Int = 1,
 )
 
-class JaredWorkerRuntimeFactory(
-  private val config: JaredWorkerRuntimeConfig,
+class SubProcessWorkerRuntimeFactory(
+  private val config: SubProcessWorkerRuntimeConfig,
   private val dirs: WorkerPaths
 ) : WorkerRuntimeFactory {
-  override fun create() = JaredWorkerRuntime(config, dirs)
+  override fun create() = SubProcessWorkerRuntime(config, dirs)
 }
 
-class JaredWorkerRuntime(
-  private val config: JaredWorkerRuntimeConfig,
+class SubProcessWorkerRuntime(
+  private val config: SubProcessWorkerRuntimeConfig,
   dirs: WorkerPaths,
 ) : WorkerRuntime {
   companion object {
-    private val log = LoggerFactory.getLogger(JaredWorkerRuntime::class.java)
+    private val log = LoggerFactory.getLogger(SubProcessWorkerRuntime::class.java)
   }
 
   override val workerId: String = UUID.randomUUID().toString()
