@@ -10,7 +10,6 @@ import org.jetbrains.ifed.executor.api.*
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
-import kotlin.io.path.name
 
 class ExecutionActivityImpl(
   private val engines: ServerEngineFactory,
@@ -34,7 +33,7 @@ class ExecutionActivityImpl(
         val planPath = storage.download(args.plan, tmpDir.resolve("plan"))
         engine.init(
           InitEngineContext(
-            planPath = planPath.name,
+            planPath = planPath.toString(),
             serverStatePath = initState.toString(),
           )
         )

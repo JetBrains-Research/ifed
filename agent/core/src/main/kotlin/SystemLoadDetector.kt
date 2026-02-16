@@ -8,7 +8,6 @@ import org.slf4j.LoggerFactory
 import oshi.SystemInfo
 import oshi.hardware.CentralProcessor
 import oshi.software.os.OperatingSystem
-import kotlin.coroutines.coroutineContext
 import kotlin.math.max
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -23,18 +22,12 @@ class SystemLoadDetectorNoOp : SystemLoadDetector {
   override suspend fun waitForHighLoad() = delay(Duration.INFINITE)
 }
 
-/**
- * Configuration for load detection profiles.
- */
 data class LoadProfile(
   val loadThresholdPerc: Float,
   val loadPeriod: Duration,
   val pollInterval: Duration,
 )
 
-/**
- * Monitors CPU load using OSHI library for cross-platform support (Linux, macOS, Windows).
- */
 class CpuLoadStatistics(
   private val sys: SystemInfo = SystemInfo(),
   private val os: OperatingSystem = sys.operatingSystem,
@@ -70,12 +63,20 @@ class CpuAwareSystemLoadDetector(
   private val idleProfile: LoadProfile = LoadProfile(
     loadThresholdPerc = getConfigFloat("scheduler.idle.cpu.threshold.perc", "SCHEDULER_IDLE_CPU_THRESHOLD_PERC", 20f),
     loadPeriod = getConfigLong("scheduler.idle.cpu.period.ms", "SCHEDULER_IDLE_CPU_PERIOD_MS", 5000).milliseconds,
-    pollInterval = getConfigLong("scheduler.idle.poll.interval.ms", "SCHEDULER_IDLE_POLL_INTERVAL_MS", 1000).milliseconds
+    pollInterval = getConfigLong(
+      "scheduler.idle.poll.interval.ms",
+      "SCHEDULER_IDLE_POLL_INTERVAL_MS",
+      1000
+    ).milliseconds
   ),
   private val busyProfile: LoadProfile = LoadProfile(
     loadThresholdPerc = getConfigFloat("scheduler.busy.cpu.threshold.perc", "SCHEDULER_BUSY_CPU_THRESHOLD_PERC", 80f),
     loadPeriod = getConfigLong("scheduler.busy.cpu.period.ms", "SCHEDULER_BUSY_CPU_PERIOD_MS", 5000).milliseconds,
-    pollInterval = getConfigLong("scheduler.busy.poll.interval.ms", "SCHEDULER_BUSY_POLL_INTERVAL_MS", 1000).milliseconds
+    pollInterval = getConfigLong(
+      "scheduler.busy.poll.interval.ms",
+      "SCHEDULER_BUSY_POLL_INTERVAL_MS",
+      1000
+    ).milliseconds
   ),
   private val excludePid: Long? = null
 ) : SystemLoadDetector {

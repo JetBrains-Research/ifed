@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.engine.kotlin
 
-import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -20,9 +19,6 @@ data class AgentState(val weights: List<Double>, val bias: Double) {
     file.writeBytes(ProtoBuf.encodeToByteArray(serializer(), this))
     return file.toPath()
   }
-
-  @OptIn(ExperimentalSerializationApi::class)
-  fun toBytes() = ByteString(ProtoBuf.encodeToByteArray(serializer(), this))
 }
 
 @Serializable
@@ -63,9 +59,6 @@ data class AggregatedState(val sumWeights: List<Double>, val count: Int) {
     @OptIn(ExperimentalSerializationApi::class)
     fun load(path: Path): AggregatedState =
       ProtoBuf.decodeFromByteArray(serializer(), path.toFile().readBytes())
-
-    @OptIn(ExperimentalSerializationApi::class)
-    fun fromBytes(bytes: ByteString): AggregatedState = ProtoBuf.decodeFromByteArray(serializer(), bytes.toByteArray())
   }
 
   @OptIn(ExperimentalSerializationApi::class)
