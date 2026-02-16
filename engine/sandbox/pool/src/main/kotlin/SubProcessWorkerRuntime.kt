@@ -47,23 +47,37 @@ class SubProcessWorkerRuntime(
   private var process: Process? = null
   private val socketPath = dirs.socketPath(workerId)
   private var logJob: Job? = null
+  private val simulationMode = System.getProperty("SIMULATION_MODE")?.toBoolean() ?: false
 
   override suspend fun start(): Path = withContext(Dispatchers.IO) {
     if (process != null) return@withContext socketPath
     workDir.createDirectories()
-    val args = listOf(
-      "java", "-jar", jarPath.toString(), "--socket", socketPath.toString(),
-      "--id", workerId, "--tff-batch-size", config.tffBatchSize.toString()
-    )
-    
-    log.debug("Starting worker process: ${args.joinToString(" ")}")
-    val running = ProcessBuilder(args)
+    val jvmArgs = buildList {
+      add("java")
+      if (simulationMode) add("-DSIMULATION_MODE=true")
+      addAll(
+        listOf(
+          "-jar", jarPath.toString(),
+          "--socket", socketPath.toString(),
+          "--id", workerId,
+          "--tff-batch-size", config.tffBatchSize.toString()
+        )
+      )
+    }
+
+    log.debug("Starting worker process: ${jvmArgs.joinToString(" ")}")
+    val running = ProcessBuilder(jvmArgs)
       .redirectErrorStream(true)
       .start()
 
     logJob = CoroutineScope(Dispatchers.IO).launch {
       running.inputStream.bufferedReader().useLines { lines ->
-        lines.forEach { log.debug("[worker-$workerId] $it") }
+        lines.forEach { line ->
+          if (simulationMode && line.startsWith("#")) {
+            println(line)
+          }
+          log.debug("[worker-$workerId] $line")
+        }
       }
     }
 
