@@ -18,19 +18,19 @@ class SandboxServerEngineFactory(config: SandboxServerEngineConfig) : ServerEngi
   private val dirs = WorkerPaths(config.runtime.baseDir)
   private val runtimes = SubProcessWorkerRuntimeFactory(config.runtime, dirs)
   private val workers = WorkerPool(config.pool, runtimes, dirs)
-  private val tffEngine = ServerEngineProxy(ExecutionEngineType.TFF, workers)
-  private val kotlinEngine = ServerEngineProxy(ExecutionEngineType.KOTLIN, workers)
   override suspend fun start() {
+    dirs.setup()
     workers.start()
   }
 
   override fun create(type: ExecutionEngineType) = when (type) {
-    ExecutionEngineType.TFF -> tffEngine
-    ExecutionEngineType.KOTLIN -> kotlinEngine
+    ExecutionEngineType.TFF -> ServerEngineProxy(ExecutionEngineType.TFF, workers)
+    ExecutionEngineType.KOTLIN -> ServerEngineProxy(ExecutionEngineType.KOTLIN, workers)
     else -> throw IllegalArgumentException("Unknown execution engine type: $type")
   }
 
   override fun close() {
     workers.close()
+    dirs.cleanup()
   }
 }

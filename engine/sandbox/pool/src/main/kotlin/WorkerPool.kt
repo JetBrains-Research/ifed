@@ -4,13 +4,14 @@ import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.time.delay
 import org.jetbrains.ifed.sandbox.ExecuteRequest
+import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicBoolean
 
 data class WorkerPoolConfig(
-  val poolSize: Int,
+  val workerCount: Int,
   val idleTimeout: Duration,
 )
 
@@ -25,10 +26,12 @@ class WorkerPool(
   private val dirs: WorkerPaths,
   private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 ) : AutoCloseable {
+  companion object {
+    val log: Logger = LoggerFactory.getLogger(WorkerPool::class.java)
+  }
 
-  private val log = LoggerFactory.getLogger(WorkerPool::class.java)
-  private val stopped = Channel<StoppedWorker>(config.poolSize)
-  private val running = Channel<RunningWorker>(config.poolSize)
+  private val stopped = Channel<StoppedWorker>(config.workerCount)
+  private val running = Channel<RunningWorker>(config.workerCount)
   private var stopperJob: Job? = null
   private val started = AtomicBoolean(false)
 
@@ -37,11 +40,12 @@ class WorkerPool(
       log.warn("Pool already started")
       return
     }
-    repeat(config.poolSize) {
+
+    repeat(config.workerCount) {
       stopped.send(StoppedWorker(runtimes.create()))
     }
 
-    log.info("Initialized worker pool with ${config.poolSize} cold workers")
+    log.info("Initialized worker pool with ${config.workerCount} cold workers")
     stopperJob = scope.launch {
       while (currentCoroutineContext().isActive) {
         delay(config.idleTimeout)
@@ -58,22 +62,26 @@ class WorkerPool(
     check(started.get()) { "Pool not started" }
     var retries = 0
     while (currentCoroutineContext().isActive) {
+      log.debug("Selecting worker for command")
       val worker = running.tryReceive().getOrNull() ?: select {
         running.onReceive { it }
         stopped.onReceive {
           try {
+            log.debug("Starting new worker")
             it.run()
           } catch (e: Exception) {
+            log.warn("Failed to start worker: ${e.message}", e)
             stopped.send(StoppedWorker(runtimes.create()))
             throw e
           }
         }
       }
 
+      log.debug("Worker ${worker.workerId} selected for command")
       if (!worker.alive()) {
         log.warn("Worker ${worker.workerId} is not alive, restarting")
         stopped.send(worker.stop())
-        if (++retries > config.poolSize) {
+        if (++retries > config.workerCount) {
           throw IllegalStateException("All workers are dead, giving up after $retries retries")
         }
         continue
@@ -90,7 +98,10 @@ class WorkerPool(
       }
 
       val response = try {
-        worker.execute(request).also { running.send(worker) }
+        worker.execute(request).also {
+          log.debug("Worker ${worker.workerId} executed command and goes back to pool")
+          running.send(worker)
+        }
       } catch (e: Exception) {
         log.warn("Worker ${worker.workerId} failed to execute, restarting", e)
         stopped.send(worker.stop())
@@ -110,6 +121,7 @@ class WorkerPool(
   private suspend fun stopIdle() {
     var worker = running.tryReceive().getOrNull()
     while (worker != null && worker.idlePeriod() > config.idleTimeout) {
+      log.debug("Stopping idle worker ${worker.workerId}")
       stopped.send(worker.stop())
       worker = running.tryReceive().getOrNull()
     }

@@ -25,8 +25,8 @@ class Wait : BaseCommand("wait", "Wait for federated compute task result") {
       log.info("Waiting for task completion...")
       var status = driver.getTaskStatus(taskId)
       while (!status.isFinished()) {
-        status = driver.getTaskStatus(taskId)
         delay(1000)
+        status = driver.getTaskStatus(taskId)
       }
 
       if (status.error != null) {

@@ -20,6 +20,7 @@ class FailingMakeRequestCommand : WorkerCommand {
   override fun makeRequest(inputDir: Path, outputDir: Path): ExecuteRequest {
     throw RuntimeException("makeRequest failed")
   }
+
   override fun done() {}
 }
 
@@ -33,7 +34,7 @@ class SandboxWorkerPoolTest {
   @Test
   fun postColdStartAndWarmReuse(@TempDir tempDir: Path) = runTest {
     val factory = TestCoreWorkerRuntimeFactory(tempDir)
-    val config = WorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
     withPool(pool) {
       pool.post(TestCommand())
@@ -52,7 +53,7 @@ class SandboxWorkerPoolTest {
   @Test
   fun multipleSequentialPost(@TempDir tempDir: Path) = runTest {
     val factory = TestCoreWorkerRuntimeFactory(tempDir)
-    val config = WorkerPoolConfig(poolSize = 2, idleTimeout = Duration.ofSeconds(1))
+    val config = WorkerPoolConfig(workerCount = 2, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
     withPool(pool) {
       repeat(5) {
@@ -64,7 +65,7 @@ class SandboxWorkerPoolTest {
   @Test
   fun concurrentPost(@TempDir tempDir: Path) = runTest {
     val factory = TestCoreWorkerRuntimeFactory(tempDir)
-    val config = WorkerPoolConfig(poolSize = 4, idleTimeout = Duration.ofSeconds(1))
+    val config = WorkerPoolConfig(workerCount = 4, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
     withPool(pool) {
       val requests = List(8) {
@@ -77,7 +78,7 @@ class SandboxWorkerPoolTest {
   @Test
   fun workerNotAlive(@TempDir tempDir: Path) = runTest {
     val factory = TestCoreWorkerRuntimeFactory(tempDir)
-    val config = WorkerPoolConfig(poolSize = 2, idleTimeout = Duration.ofSeconds(1))
+    val config = WorkerPoolConfig(workerCount = 2, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
     withPool(pool) {
       pool.post(TestCommand())
@@ -90,7 +91,7 @@ class SandboxWorkerPoolTest {
   @Test
   fun close(@TempDir tempDir: Path) = runTest {
     val factory = TestCoreWorkerRuntimeFactory(tempDir)
-    val config = WorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
     pool.start()
     pool.post(TestCommand())
@@ -100,7 +101,7 @@ class SandboxWorkerPoolTest {
   @Test
   fun postAfterClose(@TempDir tempDir: Path) = runTest {
     val factory = TestCoreWorkerRuntimeFactory(tempDir)
-    val config = WorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
     pool.start()
     pool.close()
@@ -112,7 +113,7 @@ class SandboxWorkerPoolTest {
   @Test
   fun stoppedWorkerRunThrows(@TempDir tempDir: Path) = runTest {
     val factory = FailingStartRuntimeFactory()
-    val config = WorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
     withPool(pool) {
       val thrown = assertThrows<RuntimeException> {
@@ -125,7 +126,7 @@ class SandboxWorkerPoolTest {
   @Test
   fun workerExecuteThrows(@TempDir tempDir: Path) = runTest {
     val factory = ThrowingExecuteWorkerRuntimeFactory(tempDir)
-    val config = WorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
     withPool(pool) {
       assertThrows<Exception> {
@@ -137,7 +138,7 @@ class SandboxWorkerPoolTest {
   @Test
   fun commandMakeRequestThrows(@TempDir tempDir: Path) = runTest {
     val factory = TestCoreWorkerRuntimeFactory(tempDir)
-    val config = WorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
     withPool(pool) {
       val thrown = assertThrows<RuntimeException> {
@@ -152,7 +153,7 @@ class SandboxWorkerPoolTest {
   @Test
   fun responseWithError(@TempDir tempDir: Path) = runTest {
     val factory = ErrorResponseWorkerRuntimeFactory(tempDir)
-    val config = WorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
     withPool(pool) {
       val thrown = assertThrows<RuntimeException> {
@@ -165,7 +166,7 @@ class SandboxWorkerPoolTest {
   @Test
   fun retryExhaustion(@TempDir tempDir: Path) = runTest {
     val factory = AlwaysDeadRuntimeFactory()
-    val config = WorkerPoolConfig(poolSize = 2, idleTimeout = Duration.ofSeconds(1))
+    val config = WorkerPoolConfig(workerCount = 2, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
     withPool(pool) {
       val thrown = assertThrows<IllegalStateException> {
@@ -178,7 +179,7 @@ class SandboxWorkerPoolTest {
   @Test
   fun workerRecoveryAfterExecuteThrows(@TempDir tempDir: Path) = runTest {
     val factory = TestCoreWorkerRuntimeFactory(tempDir)
-    val config = WorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(10))
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(10))
     val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
     withPool(pool) {
       // First call succeeds and warms up the worker
@@ -196,7 +197,7 @@ class SandboxWorkerPoolTest {
   fun idleTimeoutEvictsWorker(@TempDir tempDir: Path) = runTest {
     val factory = TestCoreWorkerRuntimeFactory(tempDir)
     val idleTimeout = Duration.ofMillis(100)
-    val config = WorkerPoolConfig(poolSize = 1, idleTimeout = idleTimeout)
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = idleTimeout)
     val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
     withPool(pool) {
       // Warm up worker
@@ -219,7 +220,7 @@ class SandboxWorkerPoolTest {
   @Test
   fun postBeforeStart(@TempDir tempDir: Path) = runTest {
     val factory = FailingStartRuntimeFactory()
-    val config = WorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
     assertThrows<IllegalStateException> {
       pool.post(TestCommand())
@@ -229,7 +230,7 @@ class SandboxWorkerPoolTest {
   @Test
   fun doubleStartIsIdempotent(@TempDir tempDir: Path) = runTest {
     val factory = TestCoreWorkerRuntimeFactory(tempDir)
-    val config = WorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory, WorkerPaths(tempDir))
     pool.use {
       it.start()

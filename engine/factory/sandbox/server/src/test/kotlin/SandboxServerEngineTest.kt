@@ -17,7 +17,10 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
-import kotlin.io.path.*
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteRecursively
+import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.readBytes
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -37,7 +40,7 @@ class SandboxServerEngineTest {
         baseDir = workDir,
       ),
       pool = WorkerPoolConfig(
-        poolSize = 2,
+        workerCount = 2,
         idleTimeout = Duration.ofMillis(500)
       )
     )

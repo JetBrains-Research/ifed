@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.tool
 
+import SubProcessWorkerRuntimeConfig
+import WorkerPoolConfig
 import io.temporal.client.WorkflowClient
 import io.temporal.worker.Worker
 import io.temporal.worker.WorkerFactory
@@ -19,8 +21,8 @@ import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.DRIVER_TASK_QU
 import org.jetbrains.ifed.driver.core.DriverCore
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl
-import org.jetbrains.ifed.engine.factory.inproc.server.InprocServerEngineConfig
-import org.jetbrains.ifed.engine.factory.inproc.server.InprocServerEngineFactory
+import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
+import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineFactory
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
 import org.slf4j.LoggerFactory
@@ -36,6 +38,14 @@ class Simulator(
   companion object {
     private val log = LoggerFactory.getLogger(Simulator::class.java)
   }
+
+  private val execDir = workDir.resolve("exec")
+  private val engineFactory = SandboxServerEngineFactory(
+    SandboxServerEngineConfig(
+      runtime = SubProcessWorkerRuntimeConfig(baseDir = execDir.resolve("server/sandbox")),
+      pool = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofMinutes(1))
+    )
+  )
 
   private val embeddedServer: EmbeddedTemporalServer = EmbeddedTemporalServer()
   private val workflowClient: WorkflowClient = embeddedServer.workflowClient
@@ -57,26 +67,14 @@ class Simulator(
   private val hive = AgentHiveControl()
 
   fun start() = runBlocking {
+    engineFactory.start()
     driverWorker.registerWorkflowImplementationTypes(
       FederatedTaskWorkflowImpl::class.java,
       FederatedIterationWorkflowImpl::class.java
     )
 
     assignerWorker.registerWorkflowImplementationTypes(AgentSessionWorkflowImpl::class.java)
-    val execDir = workDir.resolve("exec")
-    executorWorker.registerActivitiesImplementations(
-      ExecutionActivityImpl(InprocServerEngineFactory(InprocServerEngineConfig()), execDir)
-      /*ExecutionActivityImpl(
-        SandboxServerEngineFactory(
-          SandboxServerEngineConfig(
-            runtime = SubProcessWorkerRuntimeConfig(
-              baseDir = execDir.resolve("server/sandbox")
-            ),
-            pool = WorkerPoolConfig(1, Duration.ofMinutes(1))
-          )
-        ), execDir
-      )*/
-    )
+    executorWorker.registerActivitiesImplementations(ExecutionActivityImpl(engineFactory, execDir))
     workerFactory.start()
     log.info("Start agents: ${agentConfigs.size}")
     agentConfigs.forEachIndexed { index, config -> agents.add(createAgent(config, index)) }
@@ -96,12 +94,19 @@ class Simulator(
     log.info("Stop simulation")
     try {
       agents.forEach { it.stop() }
-      driver.close()
+    } catch (e: Exception) {
+      log.warn("Error during agent stop: ${e.message}")
+    }
+
+    driver.close()
+    try {
       workerFactory.shutdownNow()
       workerFactory.awaitTermination(5, TimeUnit.SECONDS)
-      embeddedServer.close()
     } catch (e: Exception) {
-      log.warn("Error during shutdown: ${e.message}")
+      log.warn("Error during worker shutdown: ${e.message}")
     }
+
+    embeddedServer.close()
+    engineFactory.close()
   }
 }

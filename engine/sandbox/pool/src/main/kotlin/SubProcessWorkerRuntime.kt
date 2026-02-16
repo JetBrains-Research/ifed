@@ -1,8 +1,4 @@
-import com.google.common.io.MoreFiles.deleteRecursively
-import com.google.common.io.RecursiveDeleteOption
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
@@ -11,6 +7,7 @@ import java.time.Duration
 import java.time.Instant
 import java.util.*
 import java.util.concurrent.TimeUnit
+import kotlin.io.path.createDirectories
 
 data class SubProcessWorkerRuntimeConfig(
   val baseDir: Path,
@@ -22,8 +19,7 @@ class SubProcessWorkerRuntimeFactory(
   private val dirs: WorkerPaths
 ) : WorkerRuntimeFactory {
   private val jarPath: Path by lazy {
-    val tempFile = Files.createTempFile("ifed-worker-", ".jar")
-    tempFile.toFile().deleteOnExit()
+    val tempFile = Files.createTempFile("ifed-worker-", ".jar").also { it.toFile().deleteOnExit() }
     SubProcessWorkerRuntimeFactory::class.java.getResourceAsStream("/embedded/worker.jar")
       ?.use { Files.copy(it, tempFile, StandardCopyOption.REPLACE_EXISTING) }
       ?: error("Embedded worker JAR not found on classpath")
@@ -46,36 +42,34 @@ class SubProcessWorkerRuntime(
   private val workDir = dirs.workDir(workerId)
   private var process: Process? = null
   private val socketPath = dirs.socketPath(workerId)
+  private var logJob: Job? = null
 
   override suspend fun start(): Path = withContext(Dispatchers.IO) {
     if (process != null) return@withContext socketPath
-    if (Files.exists(workDir)) {
-      deleteRecursively(workDir, RecursiveDeleteOption.ALLOW_INSECURE)
-    }
-    Files.createDirectories(workDir)
-    val stdoutLog = workDir.resolve("stdout.log")
-    val stderrLog = workDir.resolve("stderr.log")
-    val running = ProcessBuilder(
-      "java",
-      "-jar",
-      jarPath.toString(),
-      "--tff-batch-size", config.tffBatchSize.toString(),
-      "--socket", socketPath.toString(),
-      "--id", workerId
+    workDir.createDirectories()
+    val args = listOf(
+      "java", "-jar", jarPath.toString(), "--socket", socketPath.toString(),
+      "--id", workerId, "--tff-batch-size", config.tffBatchSize.toString()
     )
-      .redirectOutput(stdoutLog.toFile())
-      .redirectError(stderrLog.toFile())
+    
+    log.debug("Starting worker process: ${args.joinToString(" ")}")
+    val running = ProcessBuilder(args)
+      .redirectErrorStream(true)
       .start()
 
-    log.info("Started worker process $workerId (PID: ${running.pid()}, logs in: $workDir)")
+    logJob = CoroutineScope(Dispatchers.IO).launch {
+      running.inputStream.bufferedReader().useLines { lines ->
+        lines.forEach { log.debug("[worker-$workerId] $it") }
+      }
+    }
+
+    log.info("Started worker process $workerId (PID: ${running.pid()}, workDir: $workDir)")
     val maxWaitTime = Duration.ofSeconds(10)
     val startTime = Instant.now()
     while (!Files.exists(socketPath)) {
       if (Instant.now().minus(maxWaitTime) > startTime) {
         running.destroyForcibly()
-        val stdout = if (Files.exists(stdoutLog)) Files.readString(stdoutLog) else "N/A"
-        val stderr = if (Files.exists(stderrLog)) Files.readString(stderrLog) else "N/A"
-        throw RuntimeException("Worker $workerId failed to create socket file within timeout.\nStdout: $stdout\nStderr: $stderr")
+        throw RuntimeException("Worker $workerId failed to create socket file $socketPath.")
       }
       delay(100)
     }
@@ -100,6 +94,9 @@ class SubProcessWorkerRuntime(
     } catch (e: Exception) {
       log.warn("Error stopping process for worker $workerId: ${e.message}")
     }
+
+    logJob?.cancelAndJoin()
+    logJob = null
 
     try {
       Files.deleteIfExists(socketPath)

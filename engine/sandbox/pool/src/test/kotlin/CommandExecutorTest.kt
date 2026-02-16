@@ -60,14 +60,14 @@ class CommandExecutorTest {
       }
     }
 
-    val config = WorkerPoolConfig(poolSize = 1, idleTimeout = Duration.ofSeconds(1))
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory, workerPaths)
     withPool(pool) {
       val executor = CommandExecutor(pool, ExecutionEngineType.KOTLIN)
       executor.run(CommandType.CT_INIT) {
         TestContext(
-          inputPath = it.inn(inputFile.toString()),
-          outputPath = it.out(outputFile.toString())
+          inputPath = it.source(inputFile.toString()),
+          outputPath = it.target(outputFile.toString())
         )
       }
 
