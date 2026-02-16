@@ -34,7 +34,6 @@ class SandboxServerEngineTest {
 
     val config = SandboxServerEngineConfig(
       runtime = SubProcessWorkerRuntimeConfig(
-        jarPath = findWorkerJar(),
         baseDir = workDir,
       ),
       pool = WorkerPoolConfig(
@@ -53,21 +52,6 @@ class SandboxServerEngineTest {
   fun tearDown() {
     factory.close()
     workDir.deleteRecursively()
-  }
-
-  private fun findWorkerJar(): Path {
-    var current = Path.of("").toAbsolutePath()
-    while (!current.resolve("settings.gradle.kts").exists() && current.parent != null) {
-      current = current.parent
-    }
-    val jarPath = current.resolve("engine/sandbox/server/service/build/libs/engine-sandbox-server-service-1.0.0-all.jar")
-    if (!jarPath.exists()) {
-      throw IllegalStateException(
-        "Worker JAR not found at $jarPath. " +
-          "Please build it first with: ./gradlew :engine:sandbox:server:service:shadowJar"
-      )
-    }
-    return jarPath
   }
 
   private fun parseState(plan: Path, state: Path): String {

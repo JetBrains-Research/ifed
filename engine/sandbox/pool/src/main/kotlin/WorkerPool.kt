@@ -12,7 +12,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 data class WorkerPoolConfig(
   val poolSize: Int,
   val idleTimeout: Duration,
-  // workerInputDir/workerOutputDir ???
 )
 
 interface WorkerCommand {

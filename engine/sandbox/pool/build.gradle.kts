@@ -3,7 +3,13 @@ plugins {
   alias(libs.plugins.kotlinPluginSerialization)
 }
 
+val workerJar by configurations.creating {
+  isCanBeResolved = true
+  isCanBeConsumed = false
+}
+
 dependencies {
+  workerJar(project(path = ":engine:sandbox:server:service", configuration = "shadow"))
   implementation(project(":engine:sandbox:api"))
   implementation(project(":engine:sandbox:transport"))
   implementation(libs.kotlinxCoroutines)
@@ -20,4 +26,11 @@ dependencies {
   testImplementation(libs.junitJupiter)
   testImplementation(libs.protobuf)
   testImplementation(project(":engine:sandbox:worker"))
+}
+
+tasks.processResources {
+  from(workerJar) {
+    into("embedded")
+    rename { "worker.jar" }
+  }
 }

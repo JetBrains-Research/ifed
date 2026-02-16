@@ -70,7 +70,6 @@ class Simulator(
         SandboxServerEngineFactory(
           SandboxServerEngineConfig(
             runtime = SubProcessWorkerRuntimeConfig(
-              jarPath = execDir.resolve("executor.jar"), // ???
               baseDir = execDir.resolve("server/sandbox")
             ),
             pool = WorkerPoolConfig(1, Duration.ofMinutes(1))

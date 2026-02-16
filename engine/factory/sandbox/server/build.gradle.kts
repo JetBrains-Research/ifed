@@ -16,7 +16,3 @@ dependencies {
   testImplementation(project(":tool"))
   testImplementation(project(":engine:kotlin:common"))
 }
-
-tasks.test {
-  dependsOn(":engine:sandbox:server:service:shadowJar")
-}

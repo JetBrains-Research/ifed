@@ -6,13 +6,13 @@ import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.time.Duration
 import java.time.Instant
 import java.util.*
 import java.util.concurrent.TimeUnit
 
 data class SubProcessWorkerRuntimeConfig(
-  val jarPath: Path,
   val baseDir: Path,
   val tffBatchSize: Int = 1,
 )
@@ -21,12 +21,22 @@ class SubProcessWorkerRuntimeFactory(
   private val config: SubProcessWorkerRuntimeConfig,
   private val dirs: WorkerPaths
 ) : WorkerRuntimeFactory {
-  override fun create() = SubProcessWorkerRuntime(config, dirs)
+  private val jarPath: Path by lazy {
+    val tempFile = Files.createTempFile("ifed-worker-", ".jar")
+    tempFile.toFile().deleteOnExit()
+    SubProcessWorkerRuntimeFactory::class.java.getResourceAsStream("/embedded/worker.jar")
+      ?.use { Files.copy(it, tempFile, StandardCopyOption.REPLACE_EXISTING) }
+      ?: error("Embedded worker JAR not found on classpath")
+    tempFile
+  }
+
+  override fun create() = SubProcessWorkerRuntime(config, dirs, jarPath)
 }
 
 class SubProcessWorkerRuntime(
   private val config: SubProcessWorkerRuntimeConfig,
   dirs: WorkerPaths,
+  private val jarPath: Path,
 ) : WorkerRuntime {
   companion object {
     private val log = LoggerFactory.getLogger(SubProcessWorkerRuntime::class.java)
@@ -48,7 +58,7 @@ class SubProcessWorkerRuntime(
     val running = ProcessBuilder(
       "java",
       "-jar",
-      config.jarPath.toString(),
+      jarPath.toString(),
       "--tff-batch-size", config.tffBatchSize.toString(),
       "--socket", socketPath.toString(),
       "--id", workerId
