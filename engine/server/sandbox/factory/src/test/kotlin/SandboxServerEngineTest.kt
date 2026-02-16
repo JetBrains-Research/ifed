@@ -7,10 +7,10 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.kotlin.ParsedPlan
-import org.jetbrains.ifed.engine.server.api.InitEngineContext
-import org.jetbrains.ifed.engine.server.api.ServerEngine
+import org.jetbrains.ifed.engine.api.server.InitEngineContext
+import org.jetbrains.ifed.engine.api.server.ServerEngine
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.*
 import org.junit.jupiter.api.io.TempDir

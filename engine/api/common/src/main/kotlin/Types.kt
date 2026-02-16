@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.engine.api
+package org.jetbrains.ifed.engine.api.common
 
 enum class
 

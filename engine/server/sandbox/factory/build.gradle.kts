@@ -4,8 +4,8 @@ plugins {
 }
 
 dependencies {
-  implementation(project(":engine:api"))
-  implementation(project(":engine:server:api"))
+  implementation(project(":engine:api:common"))
+  implementation(project(":engine:api:server"))
   implementation(project(":engine:sandbox:api"))
   implementation(project(":engine:sandbox:pool"))
   implementation(project(":common:serialize"))

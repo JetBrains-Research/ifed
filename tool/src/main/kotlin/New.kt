@@ -5,7 +5,7 @@ import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.cli.default
 import org.jetbrains.ifed.common.std.resource
-import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import java.io.File
 
 @OptIn(ExperimentalCli::class)

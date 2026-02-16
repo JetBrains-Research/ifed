@@ -1,6 +1,6 @@
 package org.jetbrains.ifed.tool
 
-import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import java.nio.file.Path
 
 interface TaskPlan {

@@ -4,7 +4,7 @@ plugins {
 
 dependencies {
   api(project(":engine:kotlin"))
-  api(project(":engine:agent:api"))
+  api(project(":engine:api:agent"))
   implementation(libs.kotlinReflect)
 
   testImplementation(kotlin("test"))

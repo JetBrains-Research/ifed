@@ -5,7 +5,7 @@ import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.common.temporal.nonRetryable
-import org.jetbrains.ifed.engine.server.api.*
+import org.jetbrains.ifed.engine.api.server.*
 import org.jetbrains.ifed.executor.api.*
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory

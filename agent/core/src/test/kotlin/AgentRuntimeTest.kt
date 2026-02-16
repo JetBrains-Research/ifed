@@ -14,7 +14,7 @@ import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.driver.api.http.AssignSeparationPolicy
 import org.jetbrains.ifed.driver.api.http.ComputationPolicy
 import org.jetbrains.ifed.driver.api.http.DataAvailabilityPolicy
-import org.jetbrains.ifed.engine.api.ComputationEngine
+import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.Version
 import org.jetbrains.ifed.population.VersionRange
@@ -486,7 +486,7 @@ class AgentRuntimeTest {
         cardinality = 10,
         version = VersionRange.of("1.0.0")
       ),
-      engine = ComputationEngine(type = org.jetbrains.ifed.engine.api.ExecutionEngineType.KOTLIN),
+      engine = ComputationEngine(type = org.jetbrains.ifed.engine.api.common.ExecutionEngineType.KOTLIN),
       policy = policy,
       plan = ArtifactReference(path = "plan-ref", checksum = "checksum-plan"),
       state = ArtifactReference(path = "source-ref", checksum = "checksum-source"),

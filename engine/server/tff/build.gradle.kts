@@ -9,8 +9,8 @@ dependencies {
   implementation(tffEngine())
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(libs.logbackClassic)
-  api(project(":engine:api"))
-  api(project(":engine:server:api"))
+  api(project(":engine:api:common"))
+  api(project(":engine:api:server"))
 
   testImplementation(platform(libs.junitBom))
   testImplementation(libs.junitJupiter)

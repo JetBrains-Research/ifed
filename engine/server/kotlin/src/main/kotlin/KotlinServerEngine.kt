@@ -4,7 +4,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.engine.kotlin.ParsedPlan
 import org.jetbrains.ifed.engine.kotlin.createSerializer
-import org.jetbrains.ifed.engine.server.api.*
+import org.jetbrains.ifed.engine.api.server.*
 import kotlin.io.path.Path
 import kotlin.reflect.KType
 

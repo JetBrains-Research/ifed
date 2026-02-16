@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.engine.server.api
+package org.jetbrains.ifed.engine.api.server
 
 import kotlinx.serialization.Serializable
 

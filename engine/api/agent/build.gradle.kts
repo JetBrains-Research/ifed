@@ -3,6 +3,6 @@ plugins {
 }
 
 dependencies {
-  api(project(":engine:api"))
+  api(project(":engine:api:common"))
   api(project(":dataset:api"))
 }

@@ -1,7 +1,7 @@
 package org.jetbrains.ifed.tool
 
 import org.jetbrains.ifed.common.std.resource
-import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.kotlin.ParsedPlan
 import java.nio.file.Path
 import kotlin.io.path.absolute

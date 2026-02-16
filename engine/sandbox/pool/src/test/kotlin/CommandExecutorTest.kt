@@ -2,7 +2,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
-import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.sandbox.CommandType
 import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.jetbrains.ifed.sandbox.ExecuteResponse

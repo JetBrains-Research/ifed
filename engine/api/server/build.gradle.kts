@@ -4,6 +4,6 @@ plugins {
 }
 
 dependencies {
-  api(project(":engine:api"))
+  api(project(":engine:api:common"))
   api(libs.kotlinxSerializationProto)
 }

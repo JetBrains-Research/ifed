@@ -7,7 +7,7 @@ plugins {
 dependencies {
   api(libs.bundles.kotlinxEcosystem)
   api(libs.kotlinReflect)
-  api(project(":engine:api"))
+  api(project(":engine:api:common"))
   api(project(":common:std"))
   implementation(project(":dataset:api"))
   implementation(libs.apacheCommonsText)

@@ -1,7 +1,7 @@
 package org.jetbrains.ifed.engine.server.tff
 
 import kotlin.io.path.Path
-import org.jetbrains.ifed.engine.server.api.*
+import org.jetbrains.ifed.engine.api.server.*
 import org.jetbrains.tff.engine.PlanParser
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory

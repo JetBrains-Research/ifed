@@ -11,7 +11,7 @@ import org.jetbrains.ifed.assigner.api.http.AgentTask
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.SA_ASSIGNABLE
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.SA_POPULATION
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
-import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.population.Version
 import org.slf4j.LoggerFactory.getLogger
 import java.time.Duration

@@ -3,8 +3,8 @@ package org.jetbrains.ifed.engine.agent.kotlin
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.dataset.api.DatasetRecord
-import org.jetbrains.ifed.engine.agent.api.AgentEngine
-import org.jetbrains.ifed.engine.agent.api.FederateContext
+import org.jetbrains.ifed.engine.api.agent.AgentEngine
+import org.jetbrains.ifed.engine.api.agent.FederateContext
 import org.jetbrains.ifed.engine.kotlin.*
 import kotlin.reflect.KClass
 import kotlin.reflect.KParameter

@@ -1,8 +1,8 @@
 package org.jetbrains.ifed.engine.server.factory
 
-import org.jetbrains.ifed.engine.api.ExecutionEngineType
-import org.jetbrains.ifed.engine.server.api.ServerEngine
-import org.jetbrains.ifed.engine.server.api.ServerEngineFactory
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.engine.api.server.ServerEngine
+import org.jetbrains.ifed.engine.api.server.ServerEngineFactory
 import org.jetbrains.ifed.engine.server.kotlin.KotlinServerEngine
 import org.jetbrains.ifed.engine.server.tff.TffServerEngine
 

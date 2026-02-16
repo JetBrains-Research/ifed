@@ -1,6 +1,6 @@
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.ifed.engine.server.api.AggregateEngineContext
-import org.jetbrains.ifed.engine.server.api.CreateAgentPlanContext
+import org.jetbrains.ifed.engine.api.server.AggregateEngineContext
+import org.jetbrains.ifed.engine.api.server.CreateAgentPlanContext
 import org.jetbrains.ifed.engine.server.tff.TffServerEngine
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir

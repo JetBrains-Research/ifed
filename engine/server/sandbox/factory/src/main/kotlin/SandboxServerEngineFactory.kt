@@ -5,8 +5,8 @@ import JaredWorkerRuntimeFactory
 import WorkerPaths
 import WorkerPool
 import WorkerPoolConfig
-import org.jetbrains.ifed.engine.api.ExecutionEngineType
-import org.jetbrains.ifed.engine.server.api.ServerEngineFactory
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.engine.api.server.ServerEngineFactory
 
 data class SandboxServerEngineConfig(
   val runtime: JaredWorkerRuntimeConfig,

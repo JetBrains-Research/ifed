@@ -1,6 +1,6 @@
 package org.jetbrains.ifed.agent.core
 
-import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.agent.kotlin.KotlinAgentEngine
 
 class AgentEngineFactory {

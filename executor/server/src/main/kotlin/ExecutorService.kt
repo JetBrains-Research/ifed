@@ -3,7 +3,7 @@ package org.jetbrains.ifed.executor.service
 import io.ktor.server.application.*
 import io.temporal.worker.Worker
 import org.jetbrains.ifed.common.worker.WorkerService
-import org.jetbrains.ifed.engine.server.api.ServerEngineFactory
+import org.jetbrains.ifed.engine.api.server.ServerEngineFactory
 import org.jetbrains.ifed.engine.server.factory.LocalServerEngineFactory
 import org.jetbrains.ifed.executor.api.Constants
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl

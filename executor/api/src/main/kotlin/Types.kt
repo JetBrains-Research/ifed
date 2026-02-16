@@ -4,7 +4,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.common.std.NoArg
-import org.jetbrains.ifed.engine.api.ComputationEngine
+import org.jetbrains.ifed.engine.api.common.ComputationEngine
 
 @NoArg
 data class InitArgs(

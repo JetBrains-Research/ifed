@@ -2,8 +2,8 @@ package org.jetbrains.ifed.engine.server.sandbox.factory
 
 import CommandExecutor
 import WorkerPool
-import org.jetbrains.ifed.engine.api.ExecutionEngineType
-import org.jetbrains.ifed.engine.server.api.*
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.engine.api.server.*
 import org.jetbrains.ifed.sandbox.CommandType
 
 class ServerEngineProxy(engineType: ExecutionEngineType, workers: WorkerPool) : ServerEngine {

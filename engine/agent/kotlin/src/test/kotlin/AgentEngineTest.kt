@@ -3,7 +3,7 @@ package org.jetbrains.ifed.engine.agent.kotlin
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.jetbrains.ifed.dataset.api.DatasetRecord
-import org.jetbrains.ifed.engine.agent.api.FederateContext
+import org.jetbrains.ifed.engine.api.agent.FederateContext
 import org.jetbrains.ifed.engine.kotlin.AgentState
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.Test

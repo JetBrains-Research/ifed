@@ -6,7 +6,7 @@ plugins {
 }
 
 dependencies {
-  api(project(":engine:api"))
+  api(project(":engine:api:common"))
   implementation(platform(libs.grpcBom))
   implementation(libs.bundles.protobuf)
   implementation(libs.grpcProtobuf)

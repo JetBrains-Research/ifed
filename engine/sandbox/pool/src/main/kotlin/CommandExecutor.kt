@@ -13,7 +13,7 @@ interface ContextTransformer {
   fun out(src: String): String
 }
 
-class CommandExecutor(val scheduler: WorkerPool, val engineType: org.jetbrains.ifed.engine.api.ExecutionEngineType) {
+class CommandExecutor(val scheduler: WorkerPool, val engineType: org.jetbrains.ifed.engine.api.common.ExecutionEngineType) {
   suspend inline fun <reified T> run(
     commandType: CommandType,
     crossinline block: (ContextTransformer) -> T

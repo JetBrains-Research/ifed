@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.engine.agent.api
+package org.jetbrains.ifed.engine.api.agent
 
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import java.nio.file.Path

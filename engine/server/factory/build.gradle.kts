@@ -3,8 +3,8 @@ plugins {
 }
 
 dependencies {
-  api(project(":engine:api"))
-  api(project(":engine:server:api"))
+  api(project(":engine:api:common"))
+  api(project(":engine:api:server"))
   implementation(project(":engine:server:kotlin"))
   implementation(project(":engine:server:tff"))
 }
