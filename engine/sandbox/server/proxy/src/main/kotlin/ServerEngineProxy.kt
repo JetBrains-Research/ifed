@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.engine.sandbox.server
+package org.jetbrains.ifed.engine.sandbox.server.proxy
 
 import CommandExecutor
 import WorkerPool

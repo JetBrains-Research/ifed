@@ -7,7 +7,7 @@ import WorkerPool
 import WorkerPoolConfig
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.api.server.ServerEngineFactory
-import org.jetbrains.ifed.engine.sandbox.server.ServerEngineProxy
+import org.jetbrains.ifed.engine.sandbox.server.proxy.ServerEngineProxy
 
 data class SandboxServerEngineConfig(
   val runtime: SubProcessWorkerRuntimeConfig,

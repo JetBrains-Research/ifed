@@ -7,7 +7,7 @@ dependencies {
   implementation(project(":engine:api:server"))
   implementation(project(":engine:sandbox:api"))
   implementation(project(":engine:sandbox:pool"))
-  implementation(project(":engine:sandbox:server"))
+  implementation(project(":engine:sandbox:server:proxy"))
 
   testImplementation(kotlin("test"))
   testImplementation(libs.kotlinCoroutinesTest)
@@ -18,5 +18,5 @@ dependencies {
 }
 
 tasks.test {
-  dependsOn(":engine:sandbox:worker:shadowJar")
+  dependsOn(":engine:sandbox:server:service:shadowJar")
 }
