@@ -3,7 +3,7 @@ package org.jetbrains.ifed.executor.service
 import org.jetbrains.ifed.common.std.awaitTermSignal
 import org.jetbrains.ifed.common.std.requireEnv
 import org.jetbrains.ifed.common.worker.TlsContext
-import org.jetbrains.ifed.engine.server.factory.ServerEngineContext
+import org.jetbrains.ifed.engine.factory.server.ServerEngineContext
 import java.nio.file.Path
 
 fun main() {

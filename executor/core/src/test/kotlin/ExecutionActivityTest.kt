@@ -13,8 +13,8 @@ import org.jetbrains.ifed.executor.api.AggregationArgs
 import org.jetbrains.ifed.executor.api.FinalizationArgs
 import org.jetbrains.ifed.executor.api.PreparationArgs
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
-import org.jetbrains.ifed.engine.server.factory.LocalServerEngineFactory
-import org.jetbrains.ifed.engine.server.factory.ServerEngineContext
+import org.jetbrains.ifed.engine.factory.server.LocalServerEngineFactory
+import org.jetbrains.ifed.engine.factory.server.ServerEngineContext
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach

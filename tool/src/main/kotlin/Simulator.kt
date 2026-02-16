@@ -21,8 +21,8 @@ import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
-import org.jetbrains.ifed.engine.server.factory.LocalServerEngineFactory
-import org.jetbrains.ifed.engine.server.factory.ServerEngineContext
+import org.jetbrains.ifed.engine.factory.server.LocalServerEngineFactory
+import org.jetbrains.ifed.engine.factory.server.ServerEngineContext
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import java.time.Duration

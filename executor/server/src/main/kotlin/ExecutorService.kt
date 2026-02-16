@@ -4,7 +4,7 @@ import io.ktor.server.application.*
 import io.temporal.worker.Worker
 import org.jetbrains.ifed.common.worker.WorkerService
 import org.jetbrains.ifed.engine.api.server.ServerEngineFactory
-import org.jetbrains.ifed.engine.server.factory.LocalServerEngineFactory
+import org.jetbrains.ifed.engine.factory.server.LocalServerEngineFactory
 import org.jetbrains.ifed.executor.api.Constants
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
 import org.slf4j.LoggerFactory

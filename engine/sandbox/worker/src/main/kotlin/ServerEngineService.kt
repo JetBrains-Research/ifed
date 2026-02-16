@@ -2,8 +2,8 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.serializer
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
-import org.jetbrains.ifed.engine.server.kotlin.KotlinServerEngine
-import org.jetbrains.ifed.engine.server.tff.TffServerEngine
+import org.jetbrains.ifed.engine.kotlin.server.KotlinServerEngine
+import org.jetbrains.ifed.engine.tff.server.TffServerEngine
 import org.jetbrains.ifed.sandbox.CommandType
 import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.jetbrains.ifed.sandbox.ExecuteResponse

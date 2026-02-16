@@ -23,7 +23,7 @@ import org.jetbrains.ifed.common.serialize.toProto
 import org.jetbrains.ifed.common.worker.TlsContext
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
-import org.jetbrains.ifed.engine.server.factory.ServerEngineContext
+import org.jetbrains.ifed.engine.factory.server.ServerEngineContext
 import org.jetbrains.ifed.executor.api.*
 import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.jetbrains.ifed.tool.compile

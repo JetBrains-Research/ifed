@@ -7,8 +7,8 @@ plugins {
 dependencies {
   implementation(project(":engine:sandbox:api"))
   implementation(project(":engine:sandbox:transport"))
-  implementation(project(":engine:server:kotlin"))
-  implementation(project(":engine:server:tff"))
+  implementation(project(":engine:kotlin:server"))
+  implementation(project(":engine:tff:server"))
   implementation(platform(libs.grpcBom))
   implementation(libs.bundles.protobuf)
   implementation(libs.grpcNetty)

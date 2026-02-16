@@ -23,7 +23,7 @@ dependencies {
   implementation(project(":executor:server"))
   implementation(project(":executor:core"))
   implementation(project(":executor:api"))
-  implementation(project(":engine:server:factory"))
+  implementation(project(":engine:factory:server"))
   implementation(project(":agent:core"))
   implementation(project(":agent:hive"))
   implementation(project(":dataset:chronicleQueue"))
@@ -31,7 +31,7 @@ dependencies {
   implementation(project(":common:std"))
   implementation(project(":artifactStorage:factory"))
   implementation(project(":artifactStorage:gcp:client"))  // todo: remove after signed urls
-  implementation(project(":engine:kotlin"))
+  implementation(project(":engine:kotlin:common"))
   implementation(kotlin("compiler-embeddable"))
   implementation(libs.temporal)
   implementation(libs.temporalTesting)
