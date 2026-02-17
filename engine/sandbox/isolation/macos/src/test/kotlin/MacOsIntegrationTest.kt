@@ -98,6 +98,36 @@ class MacOsIntegrationTest {
   }
 
   @Test
+  fun subprocessBlocked(@TempDir tempDir: Path) {
+    val isolation = createIsolation(tempDir)
+    isolation.setup()
+    try {
+      val result = runIsolated(isolation, "org.jetbrains.ifed.engine.sandbox.isolation.macos.TestSubprocessBlocked")
+      assertContains(result.output, "SUBPROCESS_BLOCKED", message = "Expected subprocess to be blocked. Output: ${result.output}")
+    } finally {
+      isolation.close()
+    }
+  }
+
+  @Test
+  fun symlinkInOutputDirBlocked(@TempDir tempDir: Path) {
+    val outputDir = tempDir.resolve("output")
+    Files.createDirectories(outputDir)
+    val isolation = createIsolation(tempDir, outputDir = outputDir)
+    isolation.setup()
+    try {
+      val result = runIsolated(
+        isolation,
+        "org.jetbrains.ifed.engine.sandbox.isolation.macos.TestSymlinkBlocked",
+        outputDir.toAbsolutePath().toString()
+      )
+      assertContains(result.output, "SYMLINK_BLOCKED", message = "Expected symlink creation to be blocked. Output: ${result.output}")
+    } finally {
+      isolation.close()
+    }
+  }
+
+  @Test
   fun readFromHomeDirectoryBlocked(@TempDir tempDir: Path) {
     val home = Path.of(System.getProperty("user.home"))
     val secretDir = home.resolve(".ifed-sandbox-test-${System.currentTimeMillis()}")
