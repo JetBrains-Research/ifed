@@ -6,6 +6,8 @@ dependencies {
   api(project(":engine:api:common"))
   api(project(":engine:api:server"))
   implementation(project(":engine:sandbox:api"))
+  implementation(project(":engine:sandbox:common"))
+  implementation(project(":engine:sandbox:isolation:factory"))
   api(project(":engine:sandbox:pool"))
   implementation(project(":engine:sandbox:server:proxy"))
 

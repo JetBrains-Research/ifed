@@ -3,6 +3,8 @@ package org.jetbrains.ifed.engine.sandbox.pool
 import kotlinx.coroutines.*
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
+import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
+import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolationFactory
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
@@ -20,7 +22,8 @@ data class SubProcessWorkerRuntimeConfig(
 
 class SubProcessWorkerRuntimeFactory(
   private val config: SubProcessWorkerRuntimeConfig,
-  private val dirs: WorkerPaths
+  private val dirs: WorkerPaths,
+  private val isolationFactory: ProcessIsolationFactory,
 ) : WorkerRuntimeFactory {
   private val jarPath: Path by lazy {
     val tempFile = Files.createTempFile("ifed-worker-", ".jar").also { it.toFile().deleteOnExit() }
@@ -30,13 +33,14 @@ class SubProcessWorkerRuntimeFactory(
     tempFile
   }
 
-  override fun create() = SubProcessWorkerRuntime(config, dirs, jarPath)
+  override fun create() = SubProcessWorkerRuntime(config, dirs, jarPath, isolationFactory)
 }
 
 class SubProcessWorkerRuntime(
   private val config: SubProcessWorkerRuntimeConfig,
   dirs: WorkerPaths,
   private val jarPath: Path,
+  isolationFactory: ProcessIsolationFactory,
 ) : WorkerRuntime {
   companion object {
     private val log = LoggerFactory.getLogger(SubProcessWorkerRuntime::class.java)
@@ -44,6 +48,7 @@ class SubProcessWorkerRuntime(
 
   override val workerId: String = UUID.randomUUID().toString()
   private val workDir = dirs.workDir(workerId)
+  private val isolation = isolationFactory.create(workerId)
   private var process: Process? = null
   private val socketPath = dirs.socketPath(workerId)
   private var logJob: Job? = null
@@ -52,6 +57,9 @@ class SubProcessWorkerRuntime(
   override suspend fun start(): Path = withContext(Dispatchers.IO) {
     if (process != null) return@withContext socketPath
     workDir.createDirectories()
+
+    isolation.setup()
+
     val jvmArgs = buildList {
       add("java")
       if (simulationMode) add("-DSIMULATION_MODE=true")
@@ -65,8 +73,9 @@ class SubProcessWorkerRuntime(
       )
     }
 
-    log.debug("Starting worker process: ${jvmArgs.joinToString(" ")}")
-    val running = ProcessBuilder(jvmArgs)
+    val command = isolation.wrapCommand(jvmArgs)
+    log.debug("Starting worker process: ${command.joinToString(" ")}")
+    val running = ProcessBuilder(command)
       .redirectErrorStream(true)
       .start()
 
@@ -115,6 +124,8 @@ class SubProcessWorkerRuntime(
 
     logJob?.cancelAndJoin()
     logJob = null
+
+    isolation.close()
 
     try {
       Files.deleteIfExists(socketPath)

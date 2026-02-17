@@ -11,7 +11,8 @@ val workerJar by configurations.creating {
 dependencies {
   workerJar(project(path = ":engine:sandbox:server:service", configuration = "shadow"))
   implementation(project(":engine:sandbox:api"))
-  implementation(project(":engine:sandbox:transport"))
+  implementation(project(":engine:sandbox:common"))
+  implementation(project(":engine:sandbox:isolation:api"))
   implementation(libs.kotlinxCoroutines)
   implementation(libs.kotlinxSerializationProto)
   implementation(platform(libs.grpcBom))

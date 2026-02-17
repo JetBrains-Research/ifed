@@ -1,0 +1,13 @@
+plugins {
+  id("buildsrc.convention.kotlin-jvm")
+}
+
+dependencies {
+  implementation(project(":engine:sandbox:isolation:api"))
+  implementation(project(":engine:sandbox:common"))
+  implementation(libs.logbackClassic)
+
+  testImplementation(kotlin("test"))
+  testImplementation(platform(libs.junitBom))
+  testImplementation(libs.junitJupiter)
+}

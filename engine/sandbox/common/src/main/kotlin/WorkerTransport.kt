@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.engine.sandbox.transport
+package org.jetbrains.ifed.engine.sandbox.common
 
 import io.netty.channel.Channel
 import io.netty.channel.EventLoopGroup

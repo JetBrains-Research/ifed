@@ -1,0 +1,31 @@
+(version 1)
+(deny default)
+
+;; ---- File read: system paths allowed, user home blocked by default ----
+(allow file-read* (require-not (subpath "{{userHome}}")))
+(allow file-read-metadata)
+
+;; ---- File read: whitelisted paths (JVM home + user-specified) ----
+(allow file-read* (subpath "{{javaHome}}"))
+{{readRules}}
+
+;; ---- File write: restricted to output and socket only ----
+(allow file-write* (subpath "{{outputDir}}"))
+(allow file-write* (subpath "{{socketDir}}"))
+
+;; ---- Unix domain socket for gRPC IPC ----
+(allow network-bind (local unix))
+(allow network-outbound (local unix))
+(allow network-inbound (local unix))
+
+;; ---- TCP/UDP network: always blocked (denied by default) ----
+
+;; ---- JVM internals ----
+(allow process-exec (literal "{{javaPath}}"))
+(allow process-fork)
+(allow signal (target self))
+(allow sysctl-read)
+(allow mach-lookup)
+(allow ipc-posix-shm-read-data)
+(allow ipc-posix-shm-write-data)
+(allow ipc-posix-shm-write-create)

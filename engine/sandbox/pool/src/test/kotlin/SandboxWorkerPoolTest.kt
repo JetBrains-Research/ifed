@@ -3,6 +3,7 @@ package org.jetbrains.ifed.engine.sandbox.pool
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
 import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows

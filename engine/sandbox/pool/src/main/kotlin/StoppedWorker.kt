@@ -5,7 +5,7 @@ import io.netty.channel.unix.DomainSocketAddress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
-import org.jetbrains.ifed.engine.sandbox.transport.WorkerTransport
+import org.jetbrains.ifed.engine.sandbox.common.WorkerTransport
 import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
 
 class StoppedWorker(private val runtime: WorkerRuntime) : AutoCloseable {
