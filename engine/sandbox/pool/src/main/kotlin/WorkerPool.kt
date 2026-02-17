@@ -20,6 +20,7 @@ import kotlin.io.path.deleteRecursively
 data class WorkerPoolConfig(
   val workerCount: Int,
   val idleTimeout: Duration,
+  val executionTimeout: Duration = Duration.ofMinutes(10),
 )
 
 interface WorkerCommand {
@@ -107,7 +108,16 @@ class WorkerPool(
 
       try {
         val response = try {
-          worker.execute(request)
+          worker.execute(request, config.executionTimeout)
+        } catch (e: io.grpc.StatusException) {
+          if (e.status.code == io.grpc.Status.Code.DEADLINE_EXCEEDED) {
+            log.error("Worker ${worker.workerId} timed out after ${config.executionTimeout}")
+            stopped.send(worker.stop())
+            throw RuntimeException("Worker execution timed out after ${config.executionTimeout}", e)
+          }
+          log.warn("Worker ${worker.workerId} failed to execute", e)
+          stopped.send(worker.stop())
+          throw e
         } catch (e: Exception) {
           log.warn("Worker ${worker.workerId} failed to execute", e)
           stopped.send(worker.stop())

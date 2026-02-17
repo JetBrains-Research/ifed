@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
 import org.jetbrains.ifed.engine.sandbox.common.WorkerTransport
 import org.jetbrains.ifed.sandbox.ExecuteRequest
+import org.jetbrains.ifed.sandbox.ExecuteResponse
 import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
 import org.slf4j.LoggerFactory
 import java.time.Duration
@@ -26,8 +27,15 @@ class RunningWorker(
   private var lastAccessTime = Instant.now()
 
   fun alive() = runtime.alive()
-  suspend fun execute(request: ExecuteRequest) = stub.execute(request).also {
-    lastAccessTime = Instant.now()
+  suspend fun execute(request: ExecuteRequest, timeout: Duration? = null): ExecuteResponse {
+    val effectiveStub = if (timeout != null) {
+      stub.withDeadlineAfter(timeout.toMillis(), TimeUnit.MILLISECONDS)
+    } else {
+      stub
+    }
+    return effectiveStub.execute(request).also {
+      lastAccessTime = Instant.now()
+    }
   }
 
   fun idlePeriod(): Duration = Duration.between(lastAccessTime, Instant.now())
