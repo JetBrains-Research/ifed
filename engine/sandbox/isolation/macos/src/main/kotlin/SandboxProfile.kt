@@ -13,12 +13,10 @@ object SandboxProfile {
 
   fun generate(javaHome: Path, outputDir: Path, socketDir: Path, readablePaths: List<Path>): String {
     val javaPath = javaHome.resolve("bin/java")
-    val userHome = Path.of(System.getProperty("user.home"))
     val readRules = readablePaths.joinToString("\n") { path ->
       "(allow file-read* (subpath \"${resolvePath(path)}\"))"
     }
     return template
-      .replace("{{userHome}}", resolvePath(userHome))
       .replace("{{javaHome}}", resolvePath(javaHome))
       .replace("{{readRules}}", readRules)
       .replace("{{outputDir}}", resolvePath(outputDir))

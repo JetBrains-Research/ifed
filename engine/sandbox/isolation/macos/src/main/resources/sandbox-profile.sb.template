@@ -1,11 +1,15 @@
 (version 1)
 (deny default)
 
-;; ---- File read: system paths allowed, user home blocked by default ----
-(allow file-read* (require-not (subpath "{{userHome}}")))
+;; ---- File read: global metadata (stat, readdir) ----
 (allow file-read-metadata)
+(allow file-read-data (literal "/"))
 
-;; ---- File read: whitelisted paths (JVM home + user-specified) ----
+;; ---- File read: JVM system paths whitelist ----
+(allow file-read* (subpath "/private/var/folders"))
+(allow file-read* (subpath "/private/tmp"))
+
+;; ---- File read: JVM home + user-specified paths ----
 (allow file-read* (subpath "{{javaHome}}"))
 {{readRules}}
 
