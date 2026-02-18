@@ -10,6 +10,7 @@ import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
 import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicBoolean
@@ -96,8 +97,8 @@ class WorkerPool(
         continue
       }
 
-      val inputDir = dirs.inputDir(worker.workerId).also { it.deleteRecursively(); it.createDirectories() }
-      val outputDir = dirs.outputDir(worker.workerId).also { it.deleteRecursively(); it.createDirectories() }
+      val inputDir = dirs.inputDir(worker.workerId).also { ensureEmptyDir(it) }
+      val outputDir = dirs.outputDir(worker.workerId).also { ensureEmptyDir(it) }
       val request = try {
         command.makeRequest(inputDir, outputDir)
       } catch (e: Exception) {
@@ -132,8 +133,8 @@ class WorkerPool(
 
         return command.done()
       } finally {
-        inputDir.deleteRecursively()
-        outputDir.deleteRecursively()
+        clearDirectory(inputDir)
+        clearDirectory(outputDir)
       }
     }
 
@@ -149,6 +150,22 @@ class WorkerPool(
     }
     if (worker != null) {
       running.send(worker)
+    }
+  }
+
+  @OptIn(ExperimentalPathApi::class)
+  private fun clearDirectory(dir: Path) {
+    if (!Files.exists(dir)) return
+    Files.newDirectoryStream(dir).use { stream ->
+      stream.forEach { it.deleteRecursively() }
+    }
+  }
+
+  private fun ensureEmptyDir(dir: Path) {
+    if (Files.exists(dir)) {
+      clearDirectory(dir)
+    } else {
+      dir.createDirectories()
     }
   }
 

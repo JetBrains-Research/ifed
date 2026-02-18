@@ -22,6 +22,7 @@ import org.jetbrains.ifed.driver.core.DriverCore
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
+import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineFactory
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
@@ -42,8 +43,12 @@ class Simulator(
   private val execDir = workDir.resolve("exec")
   private val engineFactory = SandboxServerEngineFactory(
     SandboxServerEngineConfig(
-      runtime = SubProcessWorkerRuntimeConfig(baseDir = execDir.resolve("server/sandbox")),
-      pool = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofMinutes(1))
+      runtime = SubProcessWorkerRuntimeConfig(),
+      pool = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofMinutes(1)),
+      isolation = IsolationConfig(
+        memoryLimitMb = 512,
+        cpuLimit = 1,
+      ),
     )
   )
 

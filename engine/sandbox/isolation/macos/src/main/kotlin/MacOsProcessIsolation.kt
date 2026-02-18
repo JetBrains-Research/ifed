@@ -1,43 +1,52 @@
 package org.jetbrains.ifed.engine.sandbox.isolation.macos
 
+import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolation
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
+import java.util.concurrent.TimeUnit
 
 class MacOsProcessIsolation(
-  private val memoryLimit: String,
-  private val cpuLimit: Int,
-  private val readablePaths: List<Path>,
-  private val outputDir: Path,
-  private val socketDir: Path,
+  private val config: IsolationConfig,
   private val javaHome: Path,
-  private val canRunAsNobody: Boolean,
+  private val workerTmpDir: Path,
+  private val sudoAvailable: () -> Boolean = ::probeSudo,
 ) : ProcessIsolation {
   private lateinit var profilePath: Path
+  private var runAsNobody: Boolean = false
 
   override fun setup() {
-    val profile = SandboxProfile.generate(javaHome, outputDir, socketDir, readablePaths)
+    config.writablePaths.forEach { Files.createDirectories(it) }
+
+    val profile = SandboxProfile.generate(config)
     profilePath = Files.createTempFile(Path.of("/tmp"), "ifed-sandbox-", ".sb")
     Files.writeString(profilePath, profile)
 
-    if (canRunAsNobody) {
+    runAsNobody = sudoAvailable()
+    if (runAsNobody) {
       setPermissionsForNobody()
+    } else {
+      log.warn(
+        "Cannot run workers as 'nobody' — sudo is not available or not configured for passwordless access. " +
+          "Workers will run as the current user."
+      )
     }
   }
 
-  override fun wrapCommand(jvmArgs: List<String>): List<String> {
+  override fun wrapCommand(args: List<String>): List<String> {
     val result = mutableListOf<String>()
-    if (canRunAsNobody) {
+    if (runAsNobody) {
       result.addAll(listOf("sudo", "-n", "-u", "nobody"))
     }
     result.addAll(listOf("sandbox-exec", "-f", profilePath.toString()))
 
-    val enriched = jvmArgs.toMutableList()
+    val enriched = args.toMutableList()
     enriched[0] = javaHome.resolve("bin/java").toString()
-    enriched.add(1, "-Xmx$memoryLimit")
-    enriched.add(1, "-XX:ActiveProcessorCount=$cpuLimit")
+    enriched.add(1, "-Xmx${config.memoryLimitMb}m")
+    enriched.add(1, "-XX:ActiveProcessorCount=${config.cpuLimit}")
+    enriched.add(1, "-Djava.io.tmpdir=$workerTmpDir")
     result.addAll(enriched)
 
     return result
@@ -54,24 +63,34 @@ class MacOsProcessIsolation(
   }
 
   private fun setPermissionsForNobody() {
-    try {
-      val worldReadWrite = PosixFilePermissions.fromString("rwxrwxrwx")
+    Files.setPosixFilePermissions(profilePath, PosixFilePermissions.fromString("rw-r--r--"))
 
-      if (Files.exists(outputDir)) {
-        Files.setPosixFilePermissions(outputDir, worldReadWrite)
+    val worldRwx = PosixFilePermissions.fromString("rwxrwxrwx")
+    for (dir in config.writablePaths) {
+      try {
+        if (Files.exists(dir)) {
+          Files.setPosixFilePermissions(dir, worldRwx)
+        }
+      } catch (e: Exception) {
+        log.warn("Failed to set permissions on {}: {}", dir, e.message)
       }
-
-      if (Files.exists(socketDir)) {
-        Files.setPosixFilePermissions(socketDir, worldReadWrite)
-      }
-
-      Files.setPosixFilePermissions(profilePath, PosixFilePermissions.fromString("rw-r--r--"))
-    } catch (e: Exception) {
-      log.warn("Failed to set permissions for nobody user: {}", e.message)
     }
   }
 
   companion object {
     private val log = LoggerFactory.getLogger(MacOsProcessIsolation::class.java)
+
+    internal fun probeSudo(): Boolean {
+      return try {
+        val process = ProcessBuilder("sudo", "-n", "-u", "nobody", "true")
+          .redirectErrorStream(true)
+          .start()
+        val finished = process.waitFor(5, TimeUnit.SECONDS)
+        if (!finished) process.destroyForcibly()
+        finished && process.exitValue() == 0
+      } catch (_: Exception) {
+        false
+      }
+    }
   }
 }

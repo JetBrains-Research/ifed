@@ -41,7 +41,7 @@ class CommandExecutorTest {
   fun transformsPathsAndLinksOutputFile(@TempDir tempDir: Path) = runTest {
     val inputFile = tempDir.resolve("input.txt").also { Files.writeString(it, "input data") }
     val outputFile = tempDir.resolve("output.txt").also { assertFalse(Files.exists(it)) }
-    val workerPaths = WorkerPaths(tempDir.resolve("sandbox"))
+    val workerPaths = WorkerPaths()
     workerPaths.setup()
     val workerId = "myworker"
     val service = object : SandboxEngineGrpcKt.SandboxEngineCoroutineImplBase() {
@@ -51,8 +51,8 @@ class CommandExecutorTest {
         val inputPath = Path.of(context.inputPath)
         val outputPath = Path.of(context.outputPath)
         Files.writeString(outputPath, "output data")
-        assertEquals(tempDir.resolve("sandbox/$workerId/input/input.txt"), inputPath)
-        assertEquals(tempDir.resolve("sandbox/$workerId/output/output.txt"), outputPath)
+        assertEquals(workerPaths.inputDir(workerId).resolve("input.txt"), inputPath)
+        assertEquals(workerPaths.outputDir(workerId).resolve("output.txt"), outputPath)
         assertTrue(inputPath.exists())
         assertEquals("input data", inputPath.readText())
         return ExecuteResponse.getDefaultInstance()

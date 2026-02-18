@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.engine.sandbox.isolation.macos
 
+import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import java.nio.file.Path
 import kotlin.io.path.absolute
 import kotlin.io.path.exists
@@ -11,19 +12,20 @@ object SandboxProfile {
       ?: error("sandbox-profile.sb.template not found on classpath")
   }
 
-  fun generate(javaHome: Path, outputDir: Path, socketDir: Path, readablePaths: List<Path>): String {
-    val javaPath = javaHome.resolve("bin/java")
-    val tempDir = Path.of(System.getProperty("java.io.tmpdir"))
-    val readRules = readablePaths.joinToString("\n") { path ->
+  fun generate(config: IsolationConfig): String {
+    val readRules = config.readablePaths.joinToString("\n") { path ->
       "(allow file-read* (subpath \"${resolvePath(path)}\"))"
     }
+    val writeRules = config.writablePaths.joinToString("\n") { path ->
+      "(allow file-read* file-write* (subpath \"${resolvePath(path)}\"))"
+    }
+    val execRules = config.executablePaths.joinToString("\n") { path ->
+      "(allow process-exec (literal \"${resolvePath(path)}\"))"
+    }
     return template
-      .replace("{{javaHome}}", resolvePath(javaHome))
-      .replace("{{tempDir}}", resolvePath(tempDir.parent))
       .replace("{{readRules}}", readRules)
-      .replace("{{outputDir}}", resolvePath(outputDir))
-      .replace("{{socketDir}}", resolvePath(socketDir))
-      .replace("{{javaPath}}", resolvePath(javaPath))
+      .replace("{{writeRules}}", writeRules)
+      .replace("{{execRules}}", execRules)
   }
 
   internal fun resolvePath(path: Path): String {

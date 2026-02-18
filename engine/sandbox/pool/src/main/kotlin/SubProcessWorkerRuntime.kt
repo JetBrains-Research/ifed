@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFilePermissions
 import java.time.Duration
 import java.time.Instant
 import java.util.*
@@ -16,7 +17,6 @@ import java.util.concurrent.TimeUnit
 import kotlin.io.path.createDirectories
 
 data class SubProcessWorkerRuntimeConfig(
-  val baseDir: Path,
   val tffBatchSize: Int = 1,
 )
 
@@ -26,10 +26,11 @@ class SubProcessWorkerRuntimeFactory(
   private val isolationFactory: ProcessIsolationFactory,
 ) : WorkerRuntimeFactory {
   private val jarPath: Path by lazy {
-    val tempFile = Files.createTempFile("ifed-worker-", ".jar").also { it.toFile().deleteOnExit() }
+    val tempFile = Files.createTempFile(Path.of("/tmp"), "ifed-worker-", ".jar").also { it.toFile().deleteOnExit() }
     SubProcessWorkerRuntimeFactory::class.java.getResourceAsStream("/embedded/worker.jar")
       ?.use { Files.copy(it, tempFile, StandardCopyOption.REPLACE_EXISTING) }
       ?: error("Embedded worker JAR not found on classpath")
+    Files.setPosixFilePermissions(tempFile, PosixFilePermissions.fromString("rw-r--r--"))
     tempFile
   }
 
@@ -57,10 +58,8 @@ class SubProcessWorkerRuntime(
   override suspend fun start(): Path = withContext(Dispatchers.IO) {
     if (process != null) return@withContext socketPath
     workDir.createDirectories()
-
     isolation.setup()
-
-    val jvmArgs = buildList {
+    val args = buildList {
       add("java")
       if (simulationMode) add("-DSIMULATION_MODE=true")
       addAll(
@@ -73,9 +72,10 @@ class SubProcessWorkerRuntime(
       )
     }
 
-    val command = isolation.wrapCommand(jvmArgs)
+    val command = isolation.wrapCommand(args)
     log.debug("Starting worker process: ${command.joinToString(" ")}")
     val running = ProcessBuilder(command)
+      .directory(workDir.toFile())
       .redirectErrorStream(true)
       .start()
 

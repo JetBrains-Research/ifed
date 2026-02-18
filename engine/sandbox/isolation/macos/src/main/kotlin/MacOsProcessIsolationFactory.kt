@@ -1,47 +1,38 @@
 package org.jetbrains.ifed.engine.sandbox.isolation.macos
 
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
+import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolation
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolationFactory
-import org.slf4j.LoggerFactory
 import java.nio.file.Path
-import java.util.concurrent.TimeUnit
 
 class MacOsProcessIsolationFactory(
-  private val memoryLimit: String,
-  private val cpuLimit: Int,
-  private val readablePaths: List<Path>,
+  private val config: IsolationConfig,
   private val paths: WorkerPaths,
 ) : ProcessIsolationFactory {
   private val javaHome: Path = Path.of(System.getProperty("java.home"))
-  private val canRunAsNobody: Boolean by lazy { detectNobodyAccess() }
+  private val systemPaths: List<Path> = listOf(
+    javaHome,
+    Path.of(System.getProperty("java.io.tmpdir")).parent,
+    Path.of("/private/tmp"),
+    Path.of("/System"),
+  )
 
   override fun create(workerId: String): ProcessIsolation {
-    return MacOsProcessIsolation(
-      memoryLimit = memoryLimit,
-      cpuLimit = cpuLimit,
-      readablePaths = readablePaths,
-      outputDir = paths.outputDir(workerId),
-      socketDir = paths.socketDir(),
-      javaHome = javaHome,
-      canRunAsNobody = canRunAsNobody,
+    val workDir = paths.workDir(workerId)
+    val outputDir = paths.outputDir(workerId)
+    val tmpDir = paths.tmpDir()
+    val workerTmpDir = tmpDir.resolve("$workerId-tmp")
+    val workerConfig = config.copy(
+      readablePaths = systemPaths + config.readablePaths + listOf(workDir),
+      writablePaths = config.writablePaths + listOf(outputDir, tmpDir, workerTmpDir),
+      executablePaths = config.executablePaths + listOf(javaHome.resolve("bin/java")),
     )
-  }
 
-  private fun detectNobodyAccess(): Boolean {
-    return try {
-      val process = ProcessBuilder("sudo", "-n", "-u", "nobody", "true")
-        .redirectErrorStream(true)
-        .start()
-      val finished = process.waitFor(5, TimeUnit.SECONDS)
-      finished && process.exitValue() == 0
-    } catch (e: Exception) {
-      log.debug("Cannot switch to nobody user: {}", e.message)
-      false
-    }
-  }
-
-  companion object {
-    private val log = LoggerFactory.getLogger(MacOsProcessIsolationFactory::class.java)
+    return MacOsProcessIsolation(
+      config = workerConfig,
+      javaHome = javaHome,
+      workerTmpDir = workerTmpDir,
+    )
   }
 }

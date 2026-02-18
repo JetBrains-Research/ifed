@@ -12,6 +12,7 @@ import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.TimeUnit
 
 private object ExceptionTransmittingInterceptor : ServerInterceptor {
@@ -59,6 +60,7 @@ class CoreWorkerRuntime(
         .intercept(ExceptionTransmittingInterceptor)
         .build()
         .start()
+      Files.setPosixFilePermissions(socketPath, PosixFilePermissions.fromString("rwxrwxrwx"))
       log.info("Started on Unix socket: $socketPath")
       transport = newTransport
       socketPath

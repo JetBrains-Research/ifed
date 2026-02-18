@@ -18,17 +18,17 @@ class WorkerTransport : AutoCloseable {
   val clientChannelType: Class<out Channel>
 
   init {
-    val osName = System.getProperty("os.name").lowercase()
-    if (osName.contains("mac") || osName.contains("darwin")) {
-      eventLoopGroup = KQueueEventLoopGroup()
-      serverChannelType = KQueueServerDomainSocketChannel::class.java
-      clientChannelType = KQueueDomainSocketChannel::class.java
-    } else if (osName.contains("linux")) {
-      eventLoopGroup = EpollEventLoopGroup()
-      serverChannelType = EpollServerDomainSocketChannel::class.java
-      clientChannelType = EpollDomainSocketChannel::class.java
-    } else {
-      throw UnsupportedOperationException("Unix domain sockets are not supported on this platform: $osName")
+    when (OsPlatform.current) {
+      OsPlatform.MAC_OS -> {
+        eventLoopGroup = KQueueEventLoopGroup()
+        serverChannelType = KQueueServerDomainSocketChannel::class.java
+        clientChannelType = KQueueDomainSocketChannel::class.java
+      }
+      OsPlatform.LINUX -> {
+        eventLoopGroup = EpollEventLoopGroup()
+        serverChannelType = EpollServerDomainSocketChannel::class.java
+        clientChannelType = EpollDomainSocketChannel::class.java
+      }
     }
   }
 

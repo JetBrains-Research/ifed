@@ -3,18 +3,19 @@
 
 (allow file-read-metadata)
 (allow file-read-data (literal "/"))
-(allow file-read* (subpath "{{tempDir}}"))
-(allow file-read* (subpath "{{javaHome}}"))
+(allow file-read-data (subpath "/dev"))
+(allow file* (literal "/dev/dtracehelper"))
 {{readRules}}
 
-(allow file-write* (subpath "{{outputDir}}"))
-(allow file-write* (subpath "{{socketDir}}"))
+{{writeRules}}
 (deny file-write-create (vnode-type SYMLINK))
+
+(allow ipc-posix-shm-read-data)
 
 (allow network-bind (local unix))
 (allow network-outbound (local unix))
 (allow network-inbound (local unix))
 
-(allow process-exec (literal "{{javaPath}}"))
+{{execRules}}
 (allow sysctl-read)
 (allow mach-lookup (global-name-prefix "com.apple."))

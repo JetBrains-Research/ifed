@@ -1,7 +1,5 @@
 package org.jetbrains.ifed.engine.factory.sandbox.server
 
-import org.jetbrains.ifed.engine.sandbox.pool.SubProcessWorkerRuntimeConfig
-import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
@@ -11,6 +9,9 @@ import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.api.server.InitEngineContext
 import org.jetbrains.ifed.engine.api.server.ServerEngine
 import org.jetbrains.ifed.engine.kotlin.common.ParsedPlan
+import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
+import org.jetbrains.ifed.engine.sandbox.pool.SubProcessWorkerRuntimeConfig
+import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.*
 import org.junit.jupiter.api.io.TempDir
@@ -27,23 +28,21 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 class SandboxServerEngineTest {
-  /// @note we do not use @TmpDir because it generates too long file paths that are not appropriate for Unix domain sockets
-  val workDir: Path = Path.of("/tmp/ifed-test-${System.currentTimeMillis()}")
   lateinit var factory: SandboxServerEngineFactory
   lateinit var engine: ServerEngine
 
   @BeforeEach
   fun setUp() {
-    Files.createDirectories(workDir)
-
     val config = SandboxServerEngineConfig(
-      runtime = SubProcessWorkerRuntimeConfig(
-        baseDir = workDir,
-      ),
+      runtime = SubProcessWorkerRuntimeConfig(),
       pool = WorkerPoolConfig(
         workerCount = 2,
         idleTimeout = Duration.ofMillis(500)
-      )
+      ),
+      isolation = IsolationConfig(
+        memoryLimitMb = 512,
+        cpuLimit = 1,
+      ),
     )
 
     factory = SandboxServerEngineFactory(config)
@@ -51,11 +50,9 @@ class SandboxServerEngineTest {
     engine = factory.create(ExecutionEngineType.KOTLIN)
   }
 
-  @OptIn(ExperimentalPathApi::class)
   @AfterEach
   fun tearDown() {
     factory.close()
-    workDir.deleteRecursively()
   }
 
   private fun parseState(plan: Path, state: Path): String {
@@ -110,7 +107,7 @@ class SandboxServerEngineTest {
     engine.init(InitEngineContext(planPath.toString(), serverStatePath.toString()))
     assertEquals("100", parseState(planPath, serverStatePath))
 
-    val socketDir = factory.dirs.socketDir()
+    val socketDir = factory.dirs.tmpDir()
     factory.close()
 
     assertFalse(
@@ -163,7 +160,7 @@ class SandboxServerEngineTest {
     val serverStatePath = tempDir.resolve("server_state.bin")
     engine.init(InitEngineContext(planPath.toString(), serverStatePath.toString()))
 
-    val socketDir = factory.dirs.socketDir()
+    val socketDir = factory.dirs.tmpDir()
     val socketsBefore = socketDir.listDirectoryEntries("*.sock")
     assertTrue(socketsBefore.isNotEmpty())
     Thread.sleep(2000)
