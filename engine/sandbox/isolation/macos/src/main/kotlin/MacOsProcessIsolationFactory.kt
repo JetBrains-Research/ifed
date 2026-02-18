@@ -8,10 +8,9 @@ import java.nio.file.Path
 
 class MacOsProcessIsolationFactory(
   private val config: IsolationConfig,
-  private val paths: WorkerPaths,
 ) : ProcessIsolationFactory {
   private val javaHome: Path = Path.of(System.getProperty("java.home"))
-  private val systemPaths: List<Path> = listOf(
+  private val systemReadablePaths: List<Path> = listOf(
     javaHome,
     Path.of(System.getProperty("java.io.tmpdir")).parent,
     Path.of("/private/tmp"),
@@ -19,13 +18,11 @@ class MacOsProcessIsolationFactory(
   )
 
   override fun create(workerId: String): ProcessIsolation {
-    val workDir = paths.workDir(workerId)
-    val outputDir = paths.outputDir(workerId)
-    val tmpDir = paths.tmpDir()
-    val workerTmpDir = tmpDir.resolve("$workerId-tmp")
+    val paths = WorkerPaths(workerId)
+    val workerTmpDir = paths.workDir.resolve("tmp")
     val workerConfig = config.copy(
-      readablePaths = systemPaths + config.readablePaths + listOf(workDir),
-      writablePaths = config.writablePaths + listOf(outputDir, tmpDir, workerTmpDir),
+      readablePaths = systemReadablePaths + config.readablePaths + listOf(paths.workDir),
+      writablePaths = config.writablePaths + listOf(paths.outputDir, paths.socketDir, workerTmpDir),
       executablePaths = config.executablePaths + listOf(javaHome.resolve("bin/java")),
     )
 

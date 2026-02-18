@@ -22,7 +22,6 @@ data class SubProcessWorkerRuntimeConfig(
 
 class SubProcessWorkerRuntimeFactory(
   private val config: SubProcessWorkerRuntimeConfig,
-  private val dirs: WorkerPaths,
   private val isolationFactory: ProcessIsolationFactory,
 ) : WorkerRuntimeFactory {
   private val jarPath: Path by lazy {
@@ -34,12 +33,11 @@ class SubProcessWorkerRuntimeFactory(
     tempFile
   }
 
-  override fun create() = SubProcessWorkerRuntime(config, dirs, jarPath, isolationFactory)
+  override fun create() = SubProcessWorkerRuntime(config, jarPath, isolationFactory)
 }
 
 class SubProcessWorkerRuntime(
   private val config: SubProcessWorkerRuntimeConfig,
-  dirs: WorkerPaths,
   private val jarPath: Path,
   isolationFactory: ProcessIsolationFactory,
 ) : WorkerRuntime {
@@ -48,16 +46,15 @@ class SubProcessWorkerRuntime(
   }
 
   override val workerId: String = UUID.randomUUID().toString()
-  private val workDir = dirs.workDir(workerId)
+  private val paths = WorkerPaths(workerId)
   private val isolation = isolationFactory.create(workerId)
   private var process: Process? = null
-  private val socketPath = dirs.socketPath(workerId)
   private var logJob: Job? = null
   private val simulationMode = System.getProperty("SIMULATION_MODE")?.toBoolean() ?: false
 
   override suspend fun start(): Path = withContext(Dispatchers.IO) {
-    if (process != null) return@withContext socketPath
-    workDir.createDirectories()
+    if (process != null) return@withContext paths.socketPath
+    paths.workDir.createDirectories()
     isolation.setup()
     val args = buildList {
       add("java")
@@ -65,7 +62,7 @@ class SubProcessWorkerRuntime(
       addAll(
         listOf(
           "-jar", jarPath.toString(),
-          "--socket", socketPath.toString(),
+          "--socket", paths.socketPath.toString(),
           "--id", workerId,
           "--tff-batch-size", config.tffBatchSize.toString()
         )
@@ -75,7 +72,7 @@ class SubProcessWorkerRuntime(
     val command = isolation.wrapCommand(args)
     log.debug("Starting worker process: ${command.joinToString(" ")}")
     val running = ProcessBuilder(command)
-      .directory(workDir.toFile())
+      .directory(paths.workDir.toFile())
       .redirectErrorStream(true)
       .start()
 
@@ -90,20 +87,20 @@ class SubProcessWorkerRuntime(
       }
     }
 
-    log.info("Started worker process $workerId (PID: ${running.pid()}, workDir: $workDir)")
+    log.info("Started worker process $workerId (PID: ${running.pid()}, workDir: ${paths.workDir})")
     val maxWaitTime = Duration.ofSeconds(10)
     val startTime = Instant.now()
-    while (!Files.exists(socketPath)) {
+    while (!Files.exists(paths.socketPath)) {
       if (Instant.now().minus(maxWaitTime) > startTime) {
         running.destroyForcibly()
-        throw RuntimeException("Worker $workerId failed to create socket file $socketPath.")
+        throw RuntimeException("Worker $workerId failed to create socket file ${paths.socketPath}.")
       }
       delay(100)
     }
 
     process = running
     log.info("Worker $workerId is ready")
-    return@withContext socketPath
+    return@withContext paths.socketPath
   }
 
   override suspend fun stop() = withContext(Dispatchers.IO) {
@@ -128,7 +125,7 @@ class SubProcessWorkerRuntime(
     isolation.close()
 
     try {
-      Files.deleteIfExists(socketPath)
+      Files.deleteIfExists(paths.socketPath)
     } catch (e: Exception) {
       log.warn("Error deleting socket file for worker $workerId: ${e.message}")
     }

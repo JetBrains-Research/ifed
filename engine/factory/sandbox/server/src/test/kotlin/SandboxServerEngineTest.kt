@@ -20,11 +20,8 @@ import java.nio.file.Path
 import java.time.Duration
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
-import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.readBytes
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 class SandboxServerEngineTest {
@@ -107,13 +104,7 @@ class SandboxServerEngineTest {
     engine.init(InitEngineContext(planPath.toString(), serverStatePath.toString()))
     assertEquals("100", parseState(planPath, serverStatePath))
 
-    val socketDir = factory.dirs.tmpDir()
     factory.close()
-
-    assertFalse(
-      Files.exists(socketDir),
-      "Expected socket directory to be cleaned up after close, but it still exists: $socketDir"
-    )
 
     val newServerStatePath = tempDir.resolve("server_state2.bin")
     assertThrows<ClosedReceiveChannelException> {
@@ -154,19 +145,14 @@ class SandboxServerEngineTest {
   }
 
   @Test
-  fun idleTimeoutStopsWorkerProcesses(@TempDir tempDir: Path) = runTest(timeout = 60.seconds) {
+  fun idleTimeoutStopsAndRestartsWorker(@TempDir tempDir: Path) = runTest(timeout = 60.seconds) {
     val planCode = "fun init() = 42"
     val planPath = compile(planCode, tempDir.toFile())
     val serverStatePath = tempDir.resolve("server_state.bin")
     engine.init(InitEngineContext(planPath.toString(), serverStatePath.toString()))
+    assertEquals("42", parseState(planPath, serverStatePath))
 
-    val socketDir = factory.dirs.tmpDir()
-    val socketsBefore = socketDir.listDirectoryEntries("*.sock")
-    assertTrue(socketsBefore.isNotEmpty())
     Thread.sleep(2000)
-
-    val socketsAfter = socketDir.listDirectoryEntries("*.sock")
-    assertTrue(socketsAfter.isEmpty())
 
     val serverStatePath2 = tempDir.resolve("server_state2.bin")
     engine.init(InitEngineContext(planPath.toString(), serverStatePath2.toString()))

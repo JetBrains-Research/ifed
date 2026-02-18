@@ -2,7 +2,6 @@ package org.jetbrains.ifed.engine.factory.sandbox.server
 
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.api.server.ServerEngineFactory
-import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.isolation.factory.createProcessIsolationFactory
 import org.jetbrains.ifed.engine.sandbox.pool.SubProcessWorkerRuntimeConfig
@@ -18,13 +17,11 @@ data class SandboxServerEngineConfig(
 )
 
 class SandboxServerEngineFactory(config: SandboxServerEngineConfig) : ServerEngineFactory {
-  internal val dirs = WorkerPaths()
-  private val isolationFactory = createProcessIsolationFactory(config.isolation, dirs)
-  private val runtimes = SubProcessWorkerRuntimeFactory(config.runtime, dirs, isolationFactory)
-  private val workers = WorkerPool(config.pool, runtimes, dirs)
+  private val isolationFactory = createProcessIsolationFactory(config.isolation)
+  private val runtimes = SubProcessWorkerRuntimeFactory(config.runtime, isolationFactory)
+  private val workers = WorkerPool(config.pool, runtimes)
 
   override suspend fun start() {
-    dirs.setup()
     workers.start()
   }
 
@@ -36,6 +33,5 @@ class SandboxServerEngineFactory(config: SandboxServerEngineConfig) : ServerEngi
 
   override fun close() {
     workers.close()
-    dirs.cleanup()
   }
 }

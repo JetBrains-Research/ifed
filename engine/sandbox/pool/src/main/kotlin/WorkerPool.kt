@@ -32,7 +32,6 @@ interface WorkerCommand {
 class WorkerPool(
   private val config: WorkerPoolConfig,
   private val runtimes: WorkerRuntimeFactory,
-  private val dirs: WorkerPaths,
   private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 ) : AutoCloseable {
   companion object {
@@ -97,8 +96,9 @@ class WorkerPool(
         continue
       }
 
-      val inputDir = dirs.inputDir(worker.workerId).also { ensureEmptyDir(it) }
-      val outputDir = dirs.outputDir(worker.workerId).also { ensureEmptyDir(it) }
+      val workerPaths = WorkerPaths(worker.workerId)
+      val inputDir = workerPaths.inputDir.also { ensureEmptyDir(it) }
+      val outputDir = workerPaths.outputDir.also { ensureEmptyDir(it) }
       val request = try {
         command.makeRequest(inputDir, outputDir)
       } catch (e: Exception) {

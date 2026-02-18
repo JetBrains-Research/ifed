@@ -41,9 +41,8 @@ class CommandExecutorTest {
   fun transformsPathsAndLinksOutputFile(@TempDir tempDir: Path) = runTest {
     val inputFile = tempDir.resolve("input.txt").also { Files.writeString(it, "input data") }
     val outputFile = tempDir.resolve("output.txt").also { assertFalse(Files.exists(it)) }
-    val workerPaths = WorkerPaths()
-    workerPaths.setup()
     val workerId = "myworker"
+    val workerPaths = WorkerPaths(workerId)
     val service = object : SandboxEngineGrpcKt.SandboxEngineCoroutineImplBase() {
       @OptIn(ExperimentalSerializationApi::class)
       override suspend fun execute(request: ExecuteRequest): ExecuteResponse {
@@ -51,8 +50,8 @@ class CommandExecutorTest {
         val inputPath = Path.of(context.inputPath)
         val outputPath = Path.of(context.outputPath)
         Files.writeString(outputPath, "output data")
-        assertEquals(workerPaths.inputDir(workerId).resolve("input.txt"), inputPath)
-        assertEquals(workerPaths.outputDir(workerId).resolve("output.txt"), outputPath)
+        assertEquals(workerPaths.inputDir.resolve("input.txt"), inputPath)
+        assertEquals(workerPaths.outputDir.resolve("output.txt"), outputPath)
         assertTrue(inputPath.exists())
         assertEquals("input data", inputPath.readText())
         return ExecuteResponse.getDefaultInstance()
@@ -61,14 +60,13 @@ class CommandExecutorTest {
 
     val factory = object : WorkerRuntimeFactory {
       override fun create(): WorkerRuntime {
-        Files.createDirectories(workerPaths.workDir(workerId))
-        val socketPath = workerPaths.socketPath(workerId)
-        return CoreWorkerRuntime(socketPath, workerId, service)
+        Files.createDirectories(workerPaths.socketDir)
+        return CoreWorkerRuntime(workerPaths.socketPath, workerId, service)
       }
     }
 
     val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(1))
-    val pool = WorkerPool(config, factory, workerPaths)
+    val pool = WorkerPool(config, factory)
     try {
       withPool(pool) {
         val executor = CommandExecutor(pool, ExecutionEngineType.KOTLIN)
@@ -83,7 +81,7 @@ class CommandExecutorTest {
         assertEquals("output data", outputFile.readText())
       }
     } finally {
-      workerPaths.cleanup()
+      workerPaths.workDir.toFile().parentFile.deleteRecursively()
     }
   }
 }
