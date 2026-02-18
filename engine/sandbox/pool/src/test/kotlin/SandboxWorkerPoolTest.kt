@@ -3,10 +3,12 @@ package org.jetbrains.ifed.engine.sandbox.pool
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
 import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 import kotlin.test.assertEquals
@@ -226,6 +228,62 @@ class SandboxWorkerPoolTest {
     val pool = WorkerPool(config, factory)
     assertThrows<IllegalStateException> {
       pool.post(TestCommand())
+    }
+  }
+
+  @Test
+  fun cleansUpWorkerDirectoriesAfterExecution(@TempDir tempDir: Path) = runTest {
+    val factory = TestCoreWorkerRuntimeFactory(tempDir)
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(1))
+    val pool = WorkerPool(config, factory)
+
+    var capturedInputDir: Path? = null
+    var capturedOutputDir: Path? = null
+    val command = object : WorkerCommand {
+      override fun makeRequest(inputDir: Path, outputDir: Path): ExecuteRequest {
+        capturedInputDir = inputDir
+        capturedOutputDir = outputDir
+        Files.createDirectories(inputDir)
+        Files.createDirectories(outputDir)
+        Files.writeString(inputDir.resolve("input.txt"), "data")
+        Files.writeString(outputDir.resolve("output.txt"), "data")
+        return ExecuteRequest.getDefaultInstance()
+      }
+      override fun done() {}
+    }
+
+    val workerId = try {
+      withPool(pool) {
+        pool.post(command)
+        factory.runtimes.first().workerId
+      }
+    } finally {
+      WorkerPaths(factory.runtimes.first().workerId).delete()
+    }
+
+    val paths = WorkerPaths(workerId)
+    assertTrue(capturedInputDir!!.toFile().list().isNullOrEmpty())
+    assertTrue(capturedOutputDir!!.toFile().list().isNullOrEmpty())
+  }
+
+  @Test
+  fun cleanupPreservesSocketDir(@TempDir tempDir: Path) {
+    val paths = WorkerPaths("cleanup-test")
+    try {
+      paths.create()
+      Files.writeString(paths.inputDir.resolve("input.txt"), "data")
+      Files.writeString(paths.outputDir.resolve("output.txt"), "data")
+      Files.writeString(paths.tmpDir.resolve("tmp.txt"), "data")
+      Files.writeString(paths.socketDir.resolve("worker.sock"), "socket")
+
+      paths.cleanup()
+
+      assertTrue(paths.inputDir.toFile().list().isNullOrEmpty())
+      assertTrue(paths.outputDir.toFile().list().isNullOrEmpty())
+      assertTrue(paths.tmpDir.toFile().list().isNullOrEmpty())
+      assertTrue(Files.exists(paths.socketDir.resolve("worker.sock")))
+    } finally {
+      paths.delete()
     }
   }
 
