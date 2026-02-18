@@ -1,6 +1,9 @@
 package org.jetbrains.ifed.engine.sandbox.isolation.macos
 
+import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
+import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolation
+import org.jetbrains.ifed.engine.sandbox.isolation.factory.NobodyIsolationFactory
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -10,50 +13,36 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.ExperimentalPathApi
-import kotlin.io.path.deleteRecursively
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @EnabledOnOs(OS.MAC)
 class MacOsProcessIsolationTest {
-  private val tempDir: Path = Path.of("/tmp/ifed-isolation-test-${System.currentTimeMillis()}")
+  private val workerId = System.currentTimeMillis().toString()
+  private val paths = WorkerPaths(workerId)
 
   @BeforeEach
   fun setUp() {
-    Files.createDirectories(tempDir)
+    paths.create()
   }
 
   @OptIn(ExperimentalPathApi::class)
   @AfterEach
   fun tearDown() {
-    tempDir.deleteRecursively()
-  }
-
-  @Test
-  fun setupCreatesProfileAndCloseDeletesIt() {
-    val isolation = createIsolation(sudoAvailable = { false })
-    isolation.setup()
-
-    val profilePath = extractProfilePath(isolation)
-    assertTrue(Files.exists(profilePath))
-    assertTrue(Files.size(profilePath) > 0)
-
-    isolation.close()
-    assertFalse(Files.exists(profilePath))
+    paths.cleanup()
+    paths.delete()
+    paths.workDir.toFile().deleteRecursively()
   }
 
   @Test
   fun wrapCommandInjectsResourceLimits() {
-    val isolation = createIsolation(memoryLimitMb = 2048, cpuLimit = 4, sudoAvailable = { false })
+    val isolation = createIsolation(memoryLimitMb = 2048, cpuLimit = 4)
     isolation.setup()
-    try {
-      val command = isolation.wrapCommand(listOf("java", "-jar", "worker.jar"))
+    isolation.use { isolation ->
+      val command = isolation.javaCommand(listOf("-jar", "worker.jar"))
       assertContains(command, "-Xmx2048m")
       assertContains(command, "-XX:ActiveProcessorCount=4")
-    } finally {
-      isolation.close()
     }
   }
 
@@ -61,48 +50,40 @@ class MacOsProcessIsolationTest {
   fun networkAccessBlocked() {
     val isolation = createIsolation()
     isolation.setup()
-    try {
+    isolation.use { isolation ->
       val result = runIsolated(isolation, "org.jetbrains.ifed.engine.sandbox.isolation.macos.TestNetworkAccess")
       assertContains(
         result.output,
         "NETWORK_BLOCKED",
         message = "Expected network to be blocked. Output: ${result.output}"
       )
-    } finally {
-      isolation.close()
     }
   }
 
   @Test
   fun writeToInputDirBlocked() {
-    val inputDir = tempDir.resolve("input")
-    Files.createDirectories(inputDir)
-    val isolation = createIsolation(readablePaths = listOf(inputDir))
+    val isolation = createIsolation()
     isolation.setup()
-    try {
+    isolation.use { isolation ->
       val result = runIsolated(
         isolation,
         "org.jetbrains.ifed.engine.sandbox.isolation.macos.TestWriteToInputDir",
-        inputDir.toAbsolutePath().toString()
+        paths.inputDir.toAbsolutePath().toString()
       )
       assertContains(
         result.output,
         "WRITE_BLOCKED",
         message = "Expected write to inputDir to be blocked. Output: ${result.output}"
       )
-    } finally {
-      isolation.close()
     }
   }
 
   @Test
   fun writeToOutputDirAllowed() {
-    val outputDir = tempDir.resolve("output")
-    Files.createDirectories(outputDir)
-    val isolation = createIsolation(outputDir = outputDir)
+    val isolation = createIsolation()
     isolation.setup()
-    try {
-      val outputFile = outputDir.resolve("result.txt").toAbsolutePath()
+    isolation.use { isolation ->
+      val outputFile = paths.outputDir.resolve("result.txt").toAbsolutePath()
       val result = runIsolated(
         isolation,
         "org.jetbrains.ifed.engine.sandbox.isolation.macos.TestWriteToOutputDir",
@@ -114,24 +95,18 @@ class MacOsProcessIsolationTest {
         message = "Expected write to outputDir to succeed. Output: ${result.output}"
       )
       assertTrue(Files.exists(outputFile), "Output file should exist")
-    } finally {
-      isolation.close()
     }
   }
 
   @Test
   fun readInputAndWriteOutputSucceeds() {
-    val inputDir = tempDir.resolve("input")
-    val outputDir = tempDir.resolve("output")
-    Files.createDirectories(inputDir)
-    Files.createDirectories(outputDir)
-    Files.writeString(inputDir.resolve("input.txt"), "hello sandbox")
+    Files.writeString(paths.inputDir.resolve("input.txt"), "hello sandbox")
 
-    val isolation = createIsolation(outputDir = outputDir, readablePaths = listOf(inputDir))
+    val isolation = createIsolation()
     isolation.setup()
-    try {
-      val inputFile = inputDir.resolve("input.txt").toAbsolutePath()
-      val outputFile = outputDir.resolve("output.txt").toAbsolutePath()
+    isolation.use { isolation ->
+      val inputFile = paths.inputDir.resolve("input.txt").toAbsolutePath()
+      val outputFile = paths.outputDir.resolve("output.txt").toAbsolutePath()
       val result = runIsolated(
         isolation,
         "org.jetbrains.ifed.engine.sandbox.isolation.macos.TestReadWriteHappyPath",
@@ -142,8 +117,6 @@ class MacOsProcessIsolationTest {
       assertEquals(0, result.exitCode, "Expected exit code 0. Output: ${result.output}")
       assertTrue(Files.exists(outputFile), "Output file should exist")
       assertEquals("hello sandbox", Files.readString(outputFile))
-    } finally {
-      isolation.close()
     }
   }
 
@@ -151,37 +124,31 @@ class MacOsProcessIsolationTest {
   fun subprocessBlocked() {
     val isolation = createIsolation()
     isolation.setup()
-    try {
+    isolation.use { isolation ->
       val result = runIsolated(isolation, "org.jetbrains.ifed.engine.sandbox.isolation.macos.TestSubprocessBlocked")
       assertContains(
         result.output,
         "SUBPROCESS_BLOCKED",
         message = "Expected subprocess to be blocked. Output: ${result.output}"
       )
-    } finally {
-      isolation.close()
     }
   }
 
   @Test
   fun symlinkInOutputDirBlocked() {
-    val outputDir = tempDir.resolve("output")
-    Files.createDirectories(outputDir)
-    val isolation = createIsolation(outputDir = outputDir)
+    val isolation = createIsolation()
     isolation.setup()
-    try {
+    isolation.use { isolation ->
       val result = runIsolated(
         isolation,
         "org.jetbrains.ifed.engine.sandbox.isolation.macos.TestSymlinkBlocked",
-        outputDir.toAbsolutePath().toString()
+        paths.outputDir.toAbsolutePath().toString()
       )
       assertContains(
         result.output,
         "SYMLINK_BLOCKED",
         message = "Expected symlink creation to be blocked. Output: ${result.output}"
       )
-    } finally {
-      isolation.close()
     }
   }
 
@@ -214,17 +181,13 @@ class MacOsProcessIsolationTest {
 
   @Test
   fun readInputAndWriteOutputSucceedsWithoutSudo() {
-    val inputDir = tempDir.resolve("input")
-    val outputDir = tempDir.resolve("output")
-    Files.createDirectories(inputDir)
-    Files.createDirectories(outputDir)
-    Files.writeString(inputDir.resolve("input.txt"), "hello no-sudo sandbox")
+    Files.writeString(paths.inputDir.resolve("input.txt"), "hello no-sudo sandbox")
 
-    val isolation = createIsolation(outputDir = outputDir, readablePaths = listOf(inputDir), sudoAvailable = { false })
+    val isolation = createIsolation(nobody = false)
     isolation.setup()
-    try {
-      val inputFile = inputDir.resolve("input.txt").toAbsolutePath()
-      val outputFile = outputDir.resolve("output.txt").toAbsolutePath()
+    isolation.use { isolation ->
+      val inputFile = paths.inputDir.resolve("input.txt").toAbsolutePath()
+      val outputFile = paths.outputDir.resolve("output.txt").toAbsolutePath()
       val result = runIsolated(
         isolation,
         "org.jetbrains.ifed.engine.sandbox.isolation.macos.TestReadWriteHappyPath",
@@ -239,67 +202,22 @@ class MacOsProcessIsolationTest {
       assertEquals(0, result.exitCode, "Expected exit code 0. Output: ${result.output}")
       assertTrue(Files.exists(outputFile), "Output file should exist")
       assertEquals("hello no-sudo sandbox", Files.readString(outputFile))
-    } finally {
-      isolation.close()
     }
   }
 
-  private fun classpathPaths(): List<Path> {
-    return System.getProperty("java.class.path").split(":").map { Path.of(it) }
+  private fun createIsolation(memoryLimitMb: Int = 512, cpuLimit: Int = 1, nobody: Boolean = true): ProcessIsolation {
+    val classpaths = System.getProperty("java.class.path").split(":").map { Path.of(it) }
+    val config = IsolationConfig(memoryLimitMb, cpuLimit, classpaths)
+    val base = MacOsProcessIsolationFactory(config)
+    return if (nobody) {
+      NobodyIsolationFactory(base).create(workerId)
+    } else base.create(workerId)
   }
 
-  private fun createIsolation(
-    outputDir: Path = tempDir.resolve("output"),
-    readablePaths: List<Path> = emptyList(),
-    writablePaths: List<Path> = emptyList(),
-    memoryLimitMb: Int = 512,
-    cpuLimit: Int = 1,
-    sudoAvailable: () -> Boolean = MacOsProcessIsolation::probeSudo,
-  ): MacOsProcessIsolation {
-    val javaHome = Path.of(System.getProperty("java.home"))
-    val socketDir = tempDir.resolve("socket")
-    val workerTmpDir = socketDir.resolve("tmp")
-    val config = IsolationConfig(
-      memoryLimitMb = memoryLimitMb,
-      cpuLimit = cpuLimit,
-      readablePaths = listOf(
-        javaHome,
-        Path.of(System.getProperty("java.io.tmpdir")).parent,
-        Path.of("/private/tmp"),
-        Path.of("/System"),
-        tempDir,
-      ) + classpathPaths() + readablePaths,
-      writablePaths = listOf(outputDir, socketDir, workerTmpDir) + writablePaths,
-      executablePaths = listOf(javaHome.resolve("bin/java")),
-    )
-    return MacOsProcessIsolation(
-      config = config,
-      javaHome = javaHome,
-      workerTmpDir = workerTmpDir,
-      sudoAvailable = sudoAvailable,
-    )
-  }
-
-  private fun extractProfilePath(isolation: MacOsProcessIsolation): Path {
-    val cmd = isolation.wrapCommand(listOf("java"))
-    return Path.of(cmd[cmd.indexOf("-f") + 1])
-  }
-
-  private fun runIsolated(
-    isolation: MacOsProcessIsolation,
-    mainClass: String,
-    vararg extraArgs: String
-  ): ProcessResult {
-    val baseCommand = mutableListOf(
-      "java", "-cp", System.getProperty("java.class.path"),
-      mainClass
-    )
-    baseCommand.addAll(extraArgs)
-
-    val command = isolation.wrapCommand(baseCommand)
-
+  private fun runIsolated(isolation: ProcessIsolation, mainClass: String, vararg args: String): ProcessResult {
+    val command = isolation.javaCommand(listOf("-cp", System.getProperty("java.class.path"), mainClass) + args.toList())
     val process = ProcessBuilder(command)
-      .directory(Path.of("/tmp").toFile())
+      .directory(paths.tmpDir.toFile())
       .redirectErrorStream(true)
       .start()
 

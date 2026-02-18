@@ -10,4 +10,5 @@ dependencies {
   testImplementation(kotlin("test"))
   testImplementation(platform(libs.junitBom))
   testImplementation(libs.junitJupiter)
+  testImplementation(project(":engine:sandbox:isolation:factory"))
 }

@@ -55,8 +55,15 @@ class ProcessWorkerRuntime(
     if (process != null) return@withContext paths.socketPath
     paths.create()
     isolation.setup()
-    val args = buildList {
-      add("java")
+    val args = listOf(
+      "-jar", jarPath.toString(),
+      "--socket", paths.socketPath.toString(),
+      "--id", workerId,
+      "--tff-batch-size", config.tffBatchSize.toString()
+    )
+
+    /*val args = buildList {
+      add(javaHome.resolve("bin/java"))
       if (simulationMode) add("-DSIMULATION_MODE=true")
       addAll(
         listOf(
@@ -66,12 +73,12 @@ class ProcessWorkerRuntime(
           "--tff-batch-size", config.tffBatchSize.toString()
         )
       )
-    }
+    }*/
 
-    val command = isolation.wrapCommand(args)
+    val command = isolation.javaCommand(args)
     log.debug("Starting worker process: ${command.joinToString(" ")}")
     val running = ProcessBuilder(command)
-      .directory(paths.homeDir.toFile())
+      .directory(paths.tmpDir.toFile())
       .redirectErrorStream(true)
       .start()
 

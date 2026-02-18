@@ -7,73 +7,35 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.TimeUnit
+import kotlin.io.path.writeText
 
 class MacOsProcessIsolation(
   private val config: IsolationConfig,
   private val javaHome: Path,
-  private val workerTmpDir: Path,
-  private val sudoAvailable: () -> Boolean = ::probeSudo,
+  private val tmpDir: Path,
 ) : ProcessIsolation {
-  private lateinit var profilePath: Path
-  private var runAsNobody: Boolean = false
+  private val profilePath = Files.createTempFile(Path.of("/tmp"), "ifed-sandbox-", ".sb") // todo: move to worker dir
 
   override fun setup() {
     config.writablePaths.forEach { Files.createDirectories(it) }
-
-    val profile = SandboxProfile.generate(config)
-    profilePath = Files.createTempFile(Path.of("/tmp"), "ifed-sandbox-", ".sb")
-    Files.writeString(profilePath, profile)
-
-    runAsNobody = sudoAvailable()
-    if (runAsNobody) {
-      setPermissionsForNobody()
-    } else {
-      log.warn(
-        "Cannot run workers as 'nobody' — sudo is not available or not configured for passwordless access. " +
-          "Workers will run as the current user."
-      )
-    }
+    Files.setPosixFilePermissions(profilePath, PosixFilePermissions.fromString("rw-r--r--"))
+    profilePath.writeText(SandboxProfile.generate(config))
   }
 
-  override fun wrapCommand(args: List<String>): List<String> {
-    val result = mutableListOf<String>()
-    if (runAsNobody) {
-      result.addAll(listOf("sudo", "-n", "-u", "nobody"))
-    }
-    result.addAll(listOf("sandbox-exec", "-f", profilePath.toString()))
+  override fun javaCommand(args: List<String>) = listOf(
+    "sandbox-exec", "-f", profilePath.toString(),
+    javaHome.resolve("bin/java").toString(),
+    "-Xmx${config.memoryLimitMb}m",
+    "-XX:ActiveProcessorCount=${config.cpuLimit}",
+    "-Djava.io.tmpdir=$tmpDir"
+  ) + args
 
-    val enriched = args.toMutableList()
-    enriched[0] = javaHome.resolve("bin/java").toString()
-    enriched.add(1, "-Xmx${config.memoryLimitMb}m")
-    enriched.add(1, "-XX:ActiveProcessorCount=${config.cpuLimit}")
-    enriched.add(1, "-Djava.io.tmpdir=$workerTmpDir")
-    result.addAll(enriched)
-
-    return result
-  }
 
   override fun close() {
-    if (::profilePath.isInitialized) {
-      try {
-        Files.deleteIfExists(profilePath)
-      } catch (e: Exception) {
-        log.warn("Failed to delete sandbox profile {}: {}", profilePath, e.message)
-      }
-    }
-  }
-
-  private fun setPermissionsForNobody() {
-    Files.setPosixFilePermissions(profilePath, PosixFilePermissions.fromString("rw-r--r--"))
-
-    val worldRwx = PosixFilePermissions.fromString("rwxrwxrwx")
-    for (dir in config.writablePaths) {
-      try {
-        if (Files.exists(dir)) {
-          Files.setPosixFilePermissions(dir, worldRwx)
-        }
-      } catch (e: Exception) {
-        log.warn("Failed to set permissions on {}: {}", dir, e.message)
-      }
+    try {
+      Files.deleteIfExists(profilePath)
+    } catch (e: Exception) {
+      log.warn("Failed to delete sandbox profile {}: {}", profilePath, e.message)
     }
   }
 
