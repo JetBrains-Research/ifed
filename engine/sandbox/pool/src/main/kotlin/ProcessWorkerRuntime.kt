@@ -19,13 +19,13 @@ data class SubProcessWorkerRuntimeConfig(
   val tffBatchSize: Int = 1,
 )
 
-class SubProcessWorkerRuntimeFactory(
+class ProcessWorkerRuntimeFactory(
   private val config: SubProcessWorkerRuntimeConfig,
   private val isolationFactory: ProcessIsolationFactory,
 ) : WorkerRuntimeFactory {
   private val jarPath: Path by lazy {
     val tempFile = Files.createTempFile(Path.of("/tmp"), "ifed-worker-", ".jar").also { it.toFile().deleteOnExit() }
-    SubProcessWorkerRuntimeFactory::class.java.getResourceAsStream("/embedded/worker.jar")
+    ProcessWorkerRuntimeFactory::class.java.getResourceAsStream("/embedded/worker.jar")
       ?.use { Files.copy(it, tempFile, StandardCopyOption.REPLACE_EXISTING) }
       ?: error("Embedded worker JAR not found on classpath")
     Files.setPosixFilePermissions(tempFile, PosixFilePermissions.fromString("rw-r--r--"))
@@ -51,62 +51,22 @@ class ProcessWorkerRuntime(
   private var logJob: Job? = null
   private val simulationMode = System.getProperty("SIMULATION_MODE")?.toBoolean() ?: false
 
-  override suspend fun start(): Path = withContext(Dispatchers.IO) {
-    if (process != null) return@withContext paths.socketPath
+  override suspend fun start(): Path {
+    if (process != null) return paths.socketPath
     paths.create()
     isolation.setup()
     val args = listOf(
+      "-DSIMULATION_MODE=$simulationMode",
       "-jar", jarPath.toString(),
       "--socket", paths.socketPath.toString(),
       "--id", workerId,
       "--tff-batch-size", config.tffBatchSize.toString()
     )
 
-    /*val args = buildList {
-      add(javaHome.resolve("bin/java"))
-      if (simulationMode) add("-DSIMULATION_MODE=true")
-      addAll(
-        listOf(
-          "-jar", jarPath.toString(),
-          "--socket", paths.socketPath.toString(),
-          "--id", workerId,
-          "--tff-batch-size", config.tffBatchSize.toString()
-        )
-      )
-    }*/
-
     val command = isolation.java(args)
-    log.debug("Starting worker process: ${command.joinToString(" ")}")
-    val running = ProcessBuilder(command)
-      .directory(paths.tmpDir.toFile())
-      .redirectErrorStream(true)
-      .start()
-
-    logJob = CoroutineScope(Dispatchers.IO).launch {
-      running.inputStream.bufferedReader().useLines { lines ->
-        lines.forEach { line ->
-          if (simulationMode && line.startsWith("#")) {
-            println(line)
-          }
-          log.debug("[worker-$workerId] $line")
-        }
-      }
-    }
-
-    log.info("Started worker process $workerId (PID: ${running.pid()}, workDir: ${paths.workDir})")
-    val maxWaitTime = Duration.ofSeconds(10)
-    val startTime = Instant.now()
-    while (!Files.exists(paths.socketPath)) {
-      if (Instant.now().minus(maxWaitTime) > startTime) {
-        running.destroyForcibly()
-        throw RuntimeException("Worker $workerId failed to create socket file ${paths.socketPath}.")
-      }
-      delay(100)
-    }
-
-    process = running
+    process = spawnProcess(command)
     log.info("Worker $workerId is ready")
-    return@withContext paths.socketPath
+    return paths.socketPath
   }
 
   override suspend fun stop() = withContext(Dispatchers.IO) {
@@ -129,12 +89,6 @@ class ProcessWorkerRuntime(
     logJob = null
     isolation.close()
     paths.delete()
-    try {
-      Files.deleteIfExists(paths.socketPath)
-    } catch (e: Exception) {
-      log.warn("Error deleting socket file for worker $workerId: ${e.message}")
-    }
-
     log.info("Worker $workerId stopped")
   }
 
@@ -143,4 +97,47 @@ class ProcessWorkerRuntime(
   }
 
   override fun alive() = process?.isAlive == true
+
+  private suspend fun spawnProcess(command: List<String>): Process {
+    log.debug("Starting worker process: ${command.joinToString(" ")}")
+    val running = withContext(Dispatchers.IO) {
+      ProcessBuilder(command)
+        .directory(paths.tmpDir.toFile())
+        .redirectErrorStream(true)
+        .start()
+    }
+
+    logJob = CoroutineScope(Dispatchers.IO).launch {
+      running.inputStream.bufferedReader().useLines { lines ->
+        lines.forEach { line ->
+          if (simulationMode && line.startsWith("#")) {
+            println(line)
+          }
+          log.debug("[worker-$workerId] $line")
+        }
+      }
+    }
+
+    log.info("Started worker process $workerId (PID: ${running.pid()}, workDir: ${paths.workDir})")
+    try {
+      waitForSocket()
+    } catch (e: Exception) {
+      running.destroyForcibly()
+      logJob?.cancelAndJoin()
+      throw e
+    }
+
+    return running
+  }
+
+  private suspend fun waitForSocket() {
+    val maxWaitTime = Duration.ofSeconds(10)
+    val startTime = Instant.now()
+    while (!Files.exists(paths.socketPath)) {
+      if (Instant.now().minus(maxWaitTime) > startTime) {
+        throw RuntimeException("Worker $workerId failed to create socket file ${paths.socketPath}.")
+      }
+      delay(100)
+    }
+  }
 }

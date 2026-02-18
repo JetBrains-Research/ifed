@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.engine.sandbox.pool
 
+import io.grpc.Status
+import io.grpc.StatusException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.consumeEach
@@ -8,6 +10,7 @@ import kotlinx.coroutines.time.delay
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
 import org.jetbrains.ifed.sandbox.ExecuteRequest
+import org.jetbrains.ifed.sandbox.ExecuteResponse
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
@@ -63,78 +66,91 @@ class WorkerPool(
     }
   }
 
-  // todo: simplify
   @OptIn(ExperimentalPathApi::class)
   suspend fun post(command: WorkerCommand) {
     check(started.get()) { "Pool not started" }
     var retries = 0
     while (currentCoroutineContext().isActive) {
-      log.debug("Selecting worker for command")
-      val worker = running.tryReceive().getOrNull() ?: select {
-        running.onReceive { it }
-        stopped.onReceive {
-          try {
-            log.debug("Starting new worker")
-            it.run()
-          } catch (e: Exception) {
-            log.warn("Failed to start worker: ${e.message}", e)
-            stopped.send(StoppedWorker(runtimes.create()))
-            throw e
-          }
-        }
-      }
-
-      log.debug("Worker ${worker.workerId} selected for command")
-      if (!worker.alive()) {
-        log.warn("Worker ${worker.workerId} is not alive, restarting")
-        stopped.send(worker.stop())
-        if (++retries > config.workerCount) {
-          throw IllegalStateException("All workers are dead, giving up after $retries retries")
-        }
+      val worker = selectWorker()
+      if (!ensureAlive(worker, retries)) {
+        ++retries
         continue
       }
 
-      val paths = WorkerPaths(worker.workerId)
-      paths.cleanup()
-      val request = try {
-        command.makeRequest(paths.inputDir, paths.outputDir)
-      } catch (e: Exception) {
-        log.warn("Command for worker ${worker.workerId} failed to make request", e)
-        running.send(worker)
-        throw e
-      }
-
+      val paths = WorkerPaths(worker.workerId).apply { cleanup() }
       try {
-        val response = try {
-          worker.execute(request, config.executionTimeout)
-        } catch (e: io.grpc.StatusException) {
-          if (e.status.code == io.grpc.Status.Code.DEADLINE_EXCEEDED) {
-            log.error("Worker ${worker.workerId} timed out after ${config.executionTimeout}")
-            stopped.send(worker.stop())
-            throw RuntimeException("Worker execution timed out after ${config.executionTimeout}", e)
-          }
-          log.warn("Worker ${worker.workerId} failed to execute", e)
-          stopped.send(worker.stop())
-          throw e
-        } catch (e: Exception) {
-          log.warn("Worker ${worker.workerId} failed to execute", e)
-          stopped.send(worker.stop())
-          throw e
-        }
-
-        log.debug("Worker ${worker.workerId} executed command and goes back to pool")
-        running.send(worker)
-        if (response.error.isNotEmpty()) {
-          throw RuntimeException("Worker execution failed: ${response.error}")
-        }
-
-        return command.done()
+        return execute(worker, command, paths)
       } finally {
         paths.cleanup()
       }
     }
 
     throw IllegalStateException("Pool is closed")
+  }
+
+  private suspend fun selectWorker() = running.tryReceive().getOrNull() ?: select {
+    log.debug("Selecting worker for command")
+    running.onReceive { it }
+    stopped.onReceive {
+      try {
+        log.debug("Starting new worker")
+        it.run()
+      } catch (e: Exception) {
+        log.warn("Failed to start worker: ${e.message}", e)
+        stopped.send(StoppedWorker(runtimes.create()))
+        throw e
+      }
+    }
+  }.also { log.debug("Selected worker ${it.workerId}") }
+
+  private suspend fun ensureAlive(worker: RunningWorker, attempt: Int) = if (!worker.alive()) {
+    log.warn("Worker ${worker.workerId} is not alive, restarting")
+    stopped.send(worker.stop())
+    if (attempt > config.workerCount) {
+      throw IllegalStateException("All workers are dead, giving up after $attempt retries")
+    }
+    false
+  } else {
+    true
+  }
+
+  private suspend fun makeRequest(command: WorkerCommand, worker: RunningWorker, paths: WorkerPaths) = try {
+    command.makeRequest(paths.inputDir, paths.outputDir)
+  } catch (e: Exception) {
+    log.warn("Command for worker ${worker.workerId} failed to make request", e)
+    running.send(worker)
+    throw e
+  }
+
+  private suspend fun execute(worker: RunningWorker, command: WorkerCommand, paths: WorkerPaths) {
+    val request = makeRequest(command, worker, paths)
+    val response = try {
+      worker.execute(request, config.executionTimeout)
+    } catch (e: StatusException) {
+      if (e.status.code == Status.Code.DEADLINE_EXCEEDED) {
+        log.warn("Worker ${worker.workerId} timed out after ${config.executionTimeout}")
+        stopped.send(worker.stop())
+        throw RuntimeException("Worker execution timed out after ${config.executionTimeout}", e)
+      }
+      log.warn("Worker ${worker.workerId} failed to execute", e)
+      stopped.send(worker.stop())
+      throw e
+    } catch (e: Exception) {
+      log.warn("Worker ${worker.workerId} failed to execute", e)
+      stopped.send(worker.stop())
+      throw e
+    }
+
+    log.debug("Worker ${worker.workerId} executed command and goes back to pool")
+    running.send(worker)
+    checkResponse(response)
+    command.done()
+  }
+
+  private fun checkResponse(response: ExecuteResponse) {
+    if (response.error.isNotEmpty()) {
+      throw RuntimeException("Worker execution failed: ${response.error}")
+    }
   }
 
   private suspend fun stopIdle() {

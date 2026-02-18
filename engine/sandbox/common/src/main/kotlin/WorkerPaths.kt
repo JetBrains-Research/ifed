@@ -6,6 +6,7 @@ import java.nio.file.attribute.PosixFilePermissions
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
+import kotlin.io.path.forEachDirectoryEntry
 
 class WorkerPaths(workerId: String) {
   val workDir: Path = Path.of("/tmp/ifed-worker-$workerId")
@@ -17,17 +18,17 @@ class WorkerPaths(workerId: String) {
 
   private val dirs = listOf(tmpDir, inputDir, outputDir, socketDir)
   fun create() {
-    val arwx = PosixFilePermissions.fromString("rwxrwxrwx")
+    val rwx = PosixFilePermissions.fromString("rwxrwxrwx")
     dirs.forEach {
       it.toFile().mkdirs()
-      Files.setPosixFilePermissions(it, arwx)
+      Files.setPosixFilePermissions(it, rwx)
     }
   }
 
   @OptIn(ExperimentalPathApi::class)
   fun cleanup() = dirs.forEach { dir ->
-    if (dir.exists()) {
-      dir.forEach { it.deleteRecursively() }
+    if (dir.exists() && dir != socketDir) {
+      dir.forEachDirectoryEntry { it.deleteRecursively() }
     }
   }
 
