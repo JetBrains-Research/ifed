@@ -10,13 +10,10 @@ import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
 import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
-import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.io.path.ExperimentalPathApi
-import kotlin.io.path.createDirectories
-import kotlin.io.path.deleteRecursively
 
 data class WorkerPoolConfig(
   val workerCount: Int,
@@ -66,6 +63,7 @@ class WorkerPool(
     }
   }
 
+  // todo: simplify
   @OptIn(ExperimentalPathApi::class)
   suspend fun post(command: WorkerCommand) {
     check(started.get()) { "Pool not started" }
@@ -96,11 +94,10 @@ class WorkerPool(
         continue
       }
 
-      val workerPaths = WorkerPaths(worker.workerId)
-      val inputDir = workerPaths.inputDir.also { ensureEmptyDir(it) }
-      val outputDir = workerPaths.outputDir.also { ensureEmptyDir(it) }
+      val paths = WorkerPaths(worker.workerId)
+      paths.cleanup()
       val request = try {
-        command.makeRequest(inputDir, outputDir)
+        command.makeRequest(paths.inputDir, paths.outputDir)
       } catch (e: Exception) {
         log.warn("Command for worker ${worker.workerId} failed to make request", e)
         running.send(worker)
@@ -133,8 +130,7 @@ class WorkerPool(
 
         return command.done()
       } finally {
-        clearDirectory(inputDir)
-        clearDirectory(outputDir)
+        paths.cleanup()
       }
     }
 
@@ -150,22 +146,6 @@ class WorkerPool(
     }
     if (worker != null) {
       running.send(worker)
-    }
-  }
-
-  @OptIn(ExperimentalPathApi::class)
-  private fun clearDirectory(dir: Path) {
-    if (!Files.exists(dir)) return
-    Files.newDirectoryStream(dir).use { stream ->
-      stream.forEach { it.deleteRecursively() }
-    }
-  }
-
-  private fun ensureEmptyDir(dir: Path) {
-    if (Files.exists(dir)) {
-      clearDirectory(dir)
-    } else {
-      dir.createDirectories()
     }
   }
 

@@ -14,7 +14,6 @@ import java.time.Duration
 import java.time.Instant
 import java.util.*
 import java.util.concurrent.TimeUnit
-import kotlin.io.path.createDirectories
 
 data class SubProcessWorkerRuntimeConfig(
   val tffBatchSize: Int = 1,
@@ -33,16 +32,16 @@ class SubProcessWorkerRuntimeFactory(
     tempFile
   }
 
-  override fun create() = SubProcessWorkerRuntime(config, jarPath, isolationFactory)
+  override fun create() = ProcessWorkerRuntime(config, jarPath, isolationFactory)
 }
 
-class SubProcessWorkerRuntime(
+class ProcessWorkerRuntime(
   private val config: SubProcessWorkerRuntimeConfig,
   private val jarPath: Path,
   isolationFactory: ProcessIsolationFactory,
 ) : WorkerRuntime {
   companion object {
-    private val log = LoggerFactory.getLogger(SubProcessWorkerRuntime::class.java)
+    private val log = LoggerFactory.getLogger(ProcessWorkerRuntime::class.java)
   }
 
   override val workerId: String = UUID.randomUUID().toString()
@@ -54,7 +53,7 @@ class SubProcessWorkerRuntime(
 
   override suspend fun start(): Path = withContext(Dispatchers.IO) {
     if (process != null) return@withContext paths.socketPath
-    paths.workDir.createDirectories()
+    paths.create()
     isolation.setup()
     val args = buildList {
       add("java")
@@ -72,7 +71,7 @@ class SubProcessWorkerRuntime(
     val command = isolation.wrapCommand(args)
     log.debug("Starting worker process: ${command.joinToString(" ")}")
     val running = ProcessBuilder(command)
-      .directory(paths.workDir.toFile())
+      .directory(paths.homeDir.toFile())
       .redirectErrorStream(true)
       .start()
 
@@ -121,9 +120,8 @@ class SubProcessWorkerRuntime(
 
     logJob?.cancelAndJoin()
     logJob = null
-
     isolation.close()
-
+    paths.delete()
     try {
       Files.deleteIfExists(paths.socketPath)
     } catch (e: Exception) {

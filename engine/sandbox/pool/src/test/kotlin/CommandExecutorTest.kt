@@ -81,7 +81,7 @@ class CommandExecutorTest {
         assertEquals("output data", outputFile.readText())
       }
     } finally {
-      workerPaths.workDir.toFile().parentFile.deleteRecursively()
+      workerPaths.workDir.toFile().deleteRecursively()
     }
   }
 }
