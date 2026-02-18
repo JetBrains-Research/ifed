@@ -32,6 +32,6 @@ class NobodyIsolationFactory(private val impl: ProcessIsolationFactory) : Proces
 
 class NobodyIsolation(private val wrapee: ProcessIsolation) : ProcessIsolation {
   override fun setup() = wrapee.setup()
-  override fun javaCommand(args: List<String>) = listOf("sudo", "-n", "-u", "nobody") + wrapee.javaCommand(args)
+  override fun java(args: List<String>) = listOf("sudo", "-n", "-u", "nobody") + wrapee.java(args)
   override fun close() = wrapee.close()
 }

@@ -75,7 +75,7 @@ class ProcessWorkerRuntime(
       )
     }*/
 
-    val command = isolation.javaCommand(args)
+    val command = isolation.java(args)
     log.debug("Starting worker process: ${command.joinToString(" ")}")
     val running = ProcessBuilder(command)
       .directory(paths.tmpDir.toFile())

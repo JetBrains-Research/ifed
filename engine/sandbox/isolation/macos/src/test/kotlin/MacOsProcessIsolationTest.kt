@@ -40,7 +40,7 @@ class MacOsProcessIsolationTest {
     val isolation = createIsolation(memoryLimitMb = 2048, cpuLimit = 4)
     isolation.setup()
     isolation.use { isolation ->
-      val command = isolation.javaCommand(listOf("-jar", "worker.jar"))
+      val command = isolation.java(listOf("-jar", "worker.jar"))
       assertContains(command, "-Xmx2048m")
       assertContains(command, "-XX:ActiveProcessorCount=4")
     }
@@ -215,7 +215,7 @@ class MacOsProcessIsolationTest {
   }
 
   private fun runIsolated(isolation: ProcessIsolation, mainClass: String, vararg args: String): ProcessResult {
-    val command = isolation.javaCommand(listOf("-cp", System.getProperty("java.class.path"), mainClass) + args.toList())
+    val command = isolation.java(listOf("-cp", System.getProperty("java.class.path"), mainClass) + args.toList())
     val process = ProcessBuilder(command)
       .directory(paths.tmpDir.toFile())
       .redirectErrorStream(true)
