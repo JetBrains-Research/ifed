@@ -29,6 +29,7 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
 
   override fun openToRead(dataset: String): DatasetReader {
     val path = ctx.appDir.resolve(dataset)
+    require(path.exists()) { "Dataset '$dataset' not found at $path" }
     val queue = SingleChronicleQueueBuilder.binary(path)
       .readOnly(true)
       .build()

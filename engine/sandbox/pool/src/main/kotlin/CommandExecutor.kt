@@ -46,7 +46,7 @@ class CommandExecutor(
       }
 
       override fun makeRequest(inputDir: Path, outputDir: Path): ExecuteRequest {
-        log.debug("Creating request for command {} with inputDir {} and outputDir {}", commandType, inputDir, outputDir)
+        log.debug("Creating request for command={} with inputDir={} and outputDir={}", commandType, inputDir, outputDir)
         Files.createDirectories(inputDir)
         Files.createDirectories(outputDir)
 

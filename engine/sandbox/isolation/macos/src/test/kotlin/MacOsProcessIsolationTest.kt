@@ -3,7 +3,7 @@ package org.jetbrains.ifed.engine.sandbox.isolation.macos
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolation
-import org.jetbrains.ifed.engine.sandbox.isolation.factory.NobodyIsolationFactory
+
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -179,39 +179,10 @@ class MacOsProcessIsolationTest {
     }
   }
 
-  @Test
-  fun readInputAndWriteOutputSucceedsWithoutSudo() {
-    Files.writeString(paths.inputDir.resolve("input.txt"), "hello no-sudo sandbox")
-
-    val isolation = createIsolation(nobody = false)
-    isolation.setup()
-    isolation.use { isolation ->
-      val inputFile = paths.inputDir.resolve("input.txt").toAbsolutePath()
-      val outputFile = paths.outputDir.resolve("output.txt").toAbsolutePath()
-      val result = runIsolated(
-        isolation,
-        "org.jetbrains.ifed.engine.sandbox.isolation.macos.TestReadWriteHappyPath",
-        inputFile.toString(),
-        outputFile.toString()
-      )
-      assertContains(
-        result.output,
-        "SUCCESS",
-        message = "Expected happy path to succeed without sudo. Output: ${result.output}"
-      )
-      assertEquals(0, result.exitCode, "Expected exit code 0. Output: ${result.output}")
-      assertTrue(Files.exists(outputFile), "Output file should exist")
-      assertEquals("hello no-sudo sandbox", Files.readString(outputFile))
-    }
-  }
-
-  private fun createIsolation(memoryLimitMb: Int = 512, cpuLimit: Int = 1, nobody: Boolean = true): ProcessIsolation {
+  private fun createIsolation(memoryLimitMb: Int = 512, cpuLimit: Int = 1): ProcessIsolation {
     val classpaths = System.getProperty("java.class.path").split(":").map { Path.of(it) }
     val config = IsolationConfig(memoryLimitMb, cpuLimit, classpaths)
-    val base = MacOsProcessIsolationFactory(config)
-    return if (nobody) {
-      NobodyIsolationFactory(base).create(workerId)
-    } else base.create(workerId)
+    return MacOsProcessIsolationFactory(config).create(workerId)
   }
 
   private fun runIsolated(isolation: ProcessIsolation, mainClass: String, vararg args: String): ProcessResult {

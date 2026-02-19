@@ -178,6 +178,7 @@ class AgentRuntimeTest {
       }
     }
 
+    coEvery { executor.start() } just Runs
     coEvery { executor.execute(task) } returns resultPath
 
     coEvery { assigner.propose(any()) } returns AgentProposalDecision(
@@ -228,6 +229,7 @@ class AgentRuntimeTest {
       }
     }
 
+    coEvery { executor.start() } just Runs
     coEvery { executor.execute(task) } returns resultPath
 
     coEvery { assigner.propose(any()) } coAnswers {
@@ -290,6 +292,7 @@ class AgentRuntimeTest {
     every { datasets.openToRead(datasetRef) } returns datasetReader
 
     val executor = mockk<TaskExecutor>()
+    coEvery { executor.start() } just Runs
     val (runtime, _) = createRuntime(assigner = assigner, executor = executor, datasets = datasets)
     runtime.start()
 
@@ -338,6 +341,7 @@ class AgentRuntimeTest {
     coEvery { datasetReader.count() } returns 15
     every { datasets.openToRead(datasetRef) } returns datasetReader
 
+    coEvery { executor.start() } just Runs
     coEvery { executor.execute(task) } coAnswers {
       executeCalled.complete(Unit)
       resultPath
@@ -390,6 +394,7 @@ class AgentRuntimeTest {
     coEvery { history.append(any()) } returns Unit
     every { history.close() } returns Unit
 
+    coEvery { executor.start() } just Runs
     val (runtime, _) = createRuntime(assigner = assigner, executor = executor, history = history)
     runtime.start()
 
@@ -436,6 +441,7 @@ class AgentRuntimeTest {
       coEvery { history.append(any()) } returns Unit
       every { history.close() } returns Unit
 
+      coEvery { executor.start() } just Runs
       coEvery { executor.execute(task) } coAnswers {
         executeCalled.complete(Unit)
         resultPath

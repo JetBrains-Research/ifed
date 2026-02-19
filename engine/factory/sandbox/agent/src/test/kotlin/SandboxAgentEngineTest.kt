@@ -21,7 +21,7 @@ import org.junit.jupiter.api.*
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.attribute.PosixFilePermissions
+
 import java.time.Duration
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
@@ -36,14 +36,12 @@ class SandboxAgentEngineTest {
     @BeforeAll
     @JvmStatic
     fun setUpDatasets() = runBlocking {
-      datasetDir = Files.createTempDirectory(Path.of("/tmp"), "ifed-test-datasets-")
-      Files.setPosixFilePermissions(datasetDir, PosixFilePermissions.fromString("rwxr-xr-x"))
+      datasetDir = Files.createTempDirectory("ifed-test-datasets-")
       val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(datasetDir))
       storage.openToWrite("data", RetentionPolicy()).use { writer ->
         writer.write(DatasetRecord(mapOf("x" to 1.0, "y" to 2.0)))
         writer.write(DatasetRecord(mapOf("x" to 3.0, "y" to 4.0)))
       }
-      setWorldReadable(datasetDir)
     }
 
     @AfterAll
@@ -51,18 +49,6 @@ class SandboxAgentEngineTest {
     @OptIn(ExperimentalPathApi::class)
     fun cleanUpDatasets() {
       if (::datasetDir.isInitialized) datasetDir.deleteRecursively()
-    }
-
-    private fun setWorldReadable(path: Path) {
-      Files.walk(path).use { stream ->
-        stream.forEach { p ->
-          if (Files.isDirectory(p)) {
-            Files.setPosixFilePermissions(p, PosixFilePermissions.fromString("rwxr-xr-x"))
-          } else {
-            Files.setPosixFilePermissions(p, PosixFilePermissions.fromString("rw-r--r--"))
-          }
-        }
-      }
     }
   }
 

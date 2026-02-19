@@ -95,10 +95,12 @@ class Simulator(
 
   override fun close() = runBlocking {
     log.info("Stop simulation")
-    try {
-      agents.forEach { it.stop() }
-    } catch (e: Exception) {
-      log.warn("Error during agent stop: ${e.message}")
+    agents.forEach {
+      try {
+        it.close()
+      } catch (e: Exception) {
+        log.warn("Error closing agent: ${e.message}")
+      }
     }
 
     driver.close()

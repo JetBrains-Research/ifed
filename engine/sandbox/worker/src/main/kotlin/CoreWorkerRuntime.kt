@@ -75,7 +75,7 @@ class CoreWorkerRuntime(
   override suspend fun stop(): Unit = withContext(Dispatchers.IO) {
     val running = server
     if (running != null) {
-      log.info("Shutting down")
+      log.info("Shutting down grpc server")
       try {
         running.shutdown()
         if (!running.awaitTermination(5, TimeUnit.SECONDS)) {
@@ -87,9 +87,11 @@ class CoreWorkerRuntime(
         running.shutdownNow()
       }
 
+      log.info("Grpc server stopped")
       server = null
     }
 
+    log.info("Stopping transport")
     transport?.close()
     try {
       Files.deleteIfExists(socketPath)
@@ -97,7 +99,7 @@ class CoreWorkerRuntime(
       log.warn("Error deleting socket file: ${e.message}")
     }
 
-    log.info("Stopped")
+    log.info("Runtime stopped")
   }
 
   override suspend fun wait() = withContext(Dispatchers.IO) {

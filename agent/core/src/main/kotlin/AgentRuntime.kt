@@ -63,6 +63,7 @@ class AgentRuntime(
 
   override fun start() {
     job = background.launch {
+      executor.start()
       while (currentCoroutineContext().isActive) {
         try {
           val roundJob = background.launch { round() }
@@ -96,6 +97,7 @@ class AgentRuntime(
   override fun close() {
     runBlocking { stop() }
     history.close()
+    executor.close()
   }
 
   private suspend fun round() {

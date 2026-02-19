@@ -56,12 +56,14 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
   private val input by option(
     ArgType.String,
     fullName = "in",
+    shortName = "i",
     description = "path to init state file",
   )
 
   private val output by option(
     ArgType.String,
     fullName = "out",
+    shortName = "o",
     description = "path to result state file",
   )
 

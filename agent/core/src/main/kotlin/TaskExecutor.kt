@@ -12,7 +12,11 @@ class TaskExecutor(
   private val workDir: Path,
   private val engines: AgentEngineFactory,
   private val storageOverride: ArtifactStorageSpec? = null,
-) {
+) : AutoCloseable {
+  suspend fun start() {
+    engines.start()
+  }
+
   suspend fun execute(task: AgentTask): Path {
     val outputPath = workDir.resolve("output.state")
     val inputStatePath = workDir.resolve("input.state")
@@ -20,7 +24,6 @@ class TaskExecutor(
     try {
       val engine = engines.create(task.engine.type)
       createArtifactStorage(task.storage.withOverride(storageOverride)).use { storage ->
-
         engine.federate(
           FederateContext(
             plan = storage.download(task.plan, planPath).toString(),
@@ -35,5 +38,9 @@ class TaskExecutor(
     }
 
     return outputPath
+  }
+
+  override fun close() {
+    engines.close()
   }
 }
