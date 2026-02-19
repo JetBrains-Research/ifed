@@ -5,6 +5,7 @@ plugins {
 dependencies {
   api(project(":engine:kotlin:common"))
   api(project(":engine:api:agent"))
+  implementation(project(":dataset:api"))
   implementation(libs.kotlinReflect)
 
   testImplementation(kotlin("test"))

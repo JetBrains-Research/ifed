@@ -5,6 +5,5 @@ plugins {
 
 dependencies {
   api(project(":engine:api:common"))
-  api(project(":dataset:api"))
   implementation(libs.kotlinxSerializationProto)
 }

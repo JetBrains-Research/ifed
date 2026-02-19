@@ -23,7 +23,6 @@ dependencies {
   implementation(project(":executor:server"))
   implementation(project(":executor:core"))
   implementation(project(":executor:api"))
-  implementation(project(":engine:factory:inproc:server"))  // todo: rm
   implementation(project(":engine:factory:sandbox:server"))
   implementation(project(":agent:core"))
   implementation(project(":agent:hive"))
@@ -31,7 +30,6 @@ dependencies {
   implementation(project(":common:serialize"))
   implementation(project(":common:std"))
   implementation(project(":artifactStorage:factory"))
-  implementation(project(":artifactStorage:gcp:client"))  // todo: remove after signed urls
   implementation(project(":engine:kotlin:common"))
   implementation(kotlin("compiler-embeddable"))
   implementation(libs.temporal)

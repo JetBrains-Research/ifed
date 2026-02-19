@@ -15,8 +15,8 @@ import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
 
 class AgentEngineService(
   private val datasets: DatasetStorage,
-) : SandboxEngineGrpcKt.SandboxEngineCoroutineImplBase() { // todo: reuse factory here
-  private val kotlinEngine = KotlinAgentEngine { datasets.openToRead(it).iterate() }
+) : SandboxEngineGrpcKt.SandboxEngineCoroutineImplBase() {
+  private val kotlinEngine = KotlinAgentEngine(datasets)
 
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun execute(request: ExecuteRequest): ExecuteResponse {

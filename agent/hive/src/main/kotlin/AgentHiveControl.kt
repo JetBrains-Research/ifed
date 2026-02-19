@@ -185,7 +185,7 @@ class AgentHiveControl {
       }
     }
 
-    val executor = TaskExecutor(cacheDir.resolve("executor"), datasets, InprocAgentEngineFactory(), storageOverride)
+    val executor = TaskExecutor(cacheDir.resolve("executor"), InprocAgentEngineFactory(datasets), storageOverride)
     val history = ChronicleQueueTaskHistory(cacheDir.resolve("history"))
     val supervisor = createSystemLoadDetector()
     val ctx = AgentRuntimeContext(

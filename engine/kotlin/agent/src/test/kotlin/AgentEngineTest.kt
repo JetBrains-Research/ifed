@@ -3,6 +3,8 @@ package org.jetbrains.ifed.engine.kotlin.agent
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.jetbrains.ifed.dataset.api.DatasetRecord
+import org.jetbrains.ifed.dataset.api.DatasetReader
+import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.engine.api.agent.FederateContext
 import org.jetbrains.ifed.engine.kotlin.common.AgentState
 import org.jetbrains.ifed.tool.compile
@@ -13,12 +15,25 @@ import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
+private class MapDatasetStorageView(
+  private val datasets: Map<String, Sequence<DatasetRecord>>
+) : DatasetStorageView {
+  override fun openToRead(dataset: String): DatasetReader {
+    val data = datasets[dataset] ?: throw IllegalArgumentException("Dataset '$dataset' not found")
+    return object : DatasetReader {
+      override suspend fun count() = data.count().toLong()
+      override suspend fun iterate() = data
+      override fun close() {}
+    }
+  }
+}
+
 class AgentEngineTest {
   @TempDir
   lateinit var tempDir: File
 
   private fun createEngine(datasets: Map<String, Sequence<DatasetRecord>>): KotlinAgentEngine {
-    return KotlinAgentEngine { name -> datasets[name] ?: throw IllegalArgumentException("Dataset '$name' not found") }
+    return KotlinAgentEngine(MapDatasetStorageView(datasets))
   }
 
   private fun createFederateContext(
@@ -235,7 +250,6 @@ class AgentEngineTest {
     val context = createFederateContext(code, init)
 
     engine.federate(context)
-    // (10+20+30) + (5+2+3) + (1+2+3) = 60 + 10 + 6 = 76
     val result = AgentState.load(Path.of(context.output))
     assertEquals(76.0, result.bias)
   }

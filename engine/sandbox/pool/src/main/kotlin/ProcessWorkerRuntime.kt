@@ -15,12 +15,12 @@ import java.time.Instant
 import java.util.*
 import java.util.concurrent.TimeUnit
 
-data class SubProcessWorkerRuntimeConfig(
+data class ProcessWorkerRuntimeConfig(
   val extraArgs: List<String> = emptyList(),
 )
 
 class ProcessWorkerRuntimeFactory(
-  private val config: SubProcessWorkerRuntimeConfig,
+  private val config: ProcessWorkerRuntimeConfig,
   private val isolationFactory: ProcessIsolationFactory,
   private val workerJarResourcePath: String,
 ) : WorkerRuntimeFactory {
@@ -37,7 +37,7 @@ class ProcessWorkerRuntimeFactory(
 }
 
 class ProcessWorkerRuntime(
-  private val config: SubProcessWorkerRuntimeConfig,
+  private val config: ProcessWorkerRuntimeConfig,
   private val jarPath: Path,
   isolationFactory: ProcessIsolationFactory,
 ) : WorkerRuntime {

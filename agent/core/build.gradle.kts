@@ -11,7 +11,6 @@ dependencies {
   implementation(libs.oshi)
   implementation(project(":assigner:client"))
   api(project(":engine:api:agent"))
-  implementation(project(":engine:factory:inproc:agent"))
   implementation(project(":artifactStorage:factory"))
   api(project(":agent:api"))
   api(project(":dataset:api"))

@@ -3,6 +3,8 @@ package org.jetbrains.ifed.engine.kotlin.server
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.jetbrains.ifed.dataset.api.DatasetRecord
+import org.jetbrains.ifed.dataset.api.DatasetReader
+import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.engine.api.agent.FederateContext
 import org.jetbrains.ifed.engine.kotlin.agent.KotlinAgentEngine
 import org.jetbrains.ifed.engine.kotlin.common.ServerState
@@ -15,6 +17,19 @@ import java.io.File
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
+
+private class MapDatasetStorageView(
+  private val datasets: Map<String, Sequence<DatasetRecord>>
+) : DatasetStorageView {
+  override fun openToRead(dataset: String): DatasetReader {
+    val data = datasets[dataset] ?: throw IllegalArgumentException("Dataset '$dataset' not found")
+    return object : DatasetReader {
+      override suspend fun count() = data.count().toLong()
+      override suspend fun iterate() = data
+      override fun close() {}
+    }
+  }
+}
 
 class FullEngineTest {
   @TempDir
@@ -84,9 +99,7 @@ class FullEngineTest {
       sequenceOf(DatasetRecord(mapOf("x" to 2.0, "y" to 3.0)), DatasetRecord(mapOf("x" to 4.0, "y" to 5.0))),
       sequenceOf(DatasetRecord(mapOf("x" to 1.5, "y" to 2.5)), DatasetRecord(mapOf("x" to 3.5, "y" to 4.5)))
     ).mapIndexed { i, dataset ->
-      val agentEngine = KotlinAgentEngine { name ->
-        if (name == "data") dataset else throw IllegalArgumentException("Dataset '$name' not found")
-      }
+      val agentEngine = KotlinAgentEngine(MapDatasetStorageView(mapOf("data" to dataset)))
       val ctx = FederateContext(
         plan = planPath.toString(),
         input = agentStatePath.toString(),

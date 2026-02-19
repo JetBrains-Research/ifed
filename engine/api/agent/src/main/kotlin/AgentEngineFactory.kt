@@ -4,5 +4,5 @@ import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 
 interface AgentEngineFactory : AutoCloseable {
   suspend fun start()
-  fun create(type: ExecutionEngineType, getDataset: DatasetGetter): AgentEngine
+  fun create(type: ExecutionEngineType): AgentEngine
 }
