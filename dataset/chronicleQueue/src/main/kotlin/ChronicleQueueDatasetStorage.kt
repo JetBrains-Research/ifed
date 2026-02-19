@@ -15,7 +15,7 @@ import kotlin.math.max
 
 data class ChronicleQueueDatasetStorageContext(
   val appDir: Path,
-  val retentionFrequency: Long = 1000L
+  val retentionFrequency: Long = 1000L,
 )
 
 private const val KB = 1024L
@@ -27,17 +27,16 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
     private val log: Logger = LoggerFactory.getLogger(ChronicleQueueDatasetStorage::class.java)
   }
 
-  init {
-    ctx.appDir.createDirectories()
-  }
-
   override fun openToRead(dataset: String): DatasetReader {
     val path = ctx.appDir.resolve(dataset)
-    val queue = SingleChronicleQueueBuilder.binary(path).build()
+    val queue = SingleChronicleQueueBuilder.binary(path)
+      .readOnly(true)
+      .build()
     return ChronicleQueueDatasetReader(queue)
   }
 
   override fun openToWrite(dataset: String, retention: RetentionPolicy): DatasetWriter {
+    ctx.appDir.createDirectories()
     val path = ctx.appDir.resolve(dataset)
     val blockSize = calculateBlockSize(retention)
     val rollCycle = selectRollCycle(retention, blockSize)

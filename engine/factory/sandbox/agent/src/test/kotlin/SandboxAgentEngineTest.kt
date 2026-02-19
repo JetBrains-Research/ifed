@@ -80,7 +80,7 @@ class SandboxAgentEngineTest {
       isolation = IsolationConfig(
         memoryLimitMb = 512,
         cpuLimit = 1,
-        writablePaths = listOf(datasetDir),
+        readablePaths = listOf(datasetDir),
       ),
     )
 

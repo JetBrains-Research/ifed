@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.tool
 
-import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import io.temporal.client.WorkflowClient
 import io.temporal.worker.Worker
 import io.temporal.worker.WorkerFactory
@@ -21,8 +20,9 @@ import org.jetbrains.ifed.driver.core.DriverCore
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
-import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineFactory
+import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
+import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
 import org.slf4j.LoggerFactory
@@ -90,7 +90,7 @@ class Simulator(
 
   private suspend fun createAgent(config: AgentConfig, index: Int): AgentRuntime {
     val cacheDir = workDir.resolve("agents-$index").createDirectories()
-    return hive.createAgentRuntimeV2(config, assigner, cacheDir)
+    return hive.createAgentRuntime(config, assigner, cacheDir)
   }
 
   override fun close() = runBlocking {
