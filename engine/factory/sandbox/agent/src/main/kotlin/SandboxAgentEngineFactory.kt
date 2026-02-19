@@ -21,6 +21,17 @@ class SandboxAgentEngineFactory(config: SandboxAgentEngineConfig) : AgentEngineF
   private val isolationFactory = createProcessIsolationFactory(config.isolation)
   private val runtimes = ProcessWorkerRuntimeFactory(
     config = ProcessWorkerRuntimeConfig(
+      jvmArgs = listOf(
+        "--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED",
+        "--add-exports=java.base/sun.nio.ch=ALL-UNNAMED",
+        "--add-exports=jdk.unsupported/sun.misc=ALL-UNNAMED",
+        "--add-exports=jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED",
+        "--add-opens=jdk.compiler/com.sun.tools.javac=ALL-UNNAMED",
+        "--add-opens=java.base/java.lang=ALL-UNNAMED",
+        "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+        "--add-opens=java.base/java.io=ALL-UNNAMED",
+        "--add-opens=java.base/java.util=ALL-UNNAMED",
+      ),
       extraArgs = listOf("--dataset-dir", config.datasetDir),
     ),
     isolationFactory = isolationFactory,

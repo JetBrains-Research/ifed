@@ -16,6 +16,7 @@ import java.util.*
 import java.util.concurrent.TimeUnit
 
 data class ProcessWorkerRuntimeConfig(
+  val jvmArgs: List<String> = emptyList(),
   val extraArgs: List<String> = emptyList(),
 )
 
@@ -56,7 +57,7 @@ class ProcessWorkerRuntime(
     if (process != null) return paths.socketPath
     paths.create()
     isolation.setup()
-    val args = listOf(
+    val args = config.jvmArgs + listOf(
       "-DSIMULATION_MODE=$simulationMode",
       "-jar", jarPath.toString(),
       "--socket", paths.socketPath.toString(),

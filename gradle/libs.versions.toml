@@ -27,7 +27,7 @@ jacksonShort = "2.20"
 apacheCompress = "1.28.0"
 nettyTcnative = "2.0.68.Final"
 nettyNative = "4.1.119.Final"
-chronicleQueue = "5.27ea11" # "5.25ea13"
+chronicleQueue = "5.27ea11"
 apacheCommons = "1.15.0"
 oshi = "6.6.5"
 

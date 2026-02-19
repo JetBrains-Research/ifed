@@ -10,7 +10,7 @@ dependencies {
   implementation(project(":engine:sandbox:worker"))
   implementation(project(":engine:sandbox:common"))
   implementation(project(":engine:api:agent"))
-  implementation(project(":engine:kotlin:agent"))
+  implementation(project(":engine:factory:inproc:agent"))
   implementation(project(":dataset:api"))
   implementation(project(":dataset:chronicleQueue"))
   implementation(platform(libs.grpcBom))

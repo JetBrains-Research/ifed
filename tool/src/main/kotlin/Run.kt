@@ -53,12 +53,16 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     description = "Wait for task completion",
   ).default(true)
 
-  // todo: add --in with init state
+  private val input by option(
+    ArgType.String,
+    fullName = "in",
+    description = "path to init state file",
+  )
 
   private val output by option(
     ArgType.String,
     fullName = "out",
-    description = "path to result file",
+    description = "path to result state file",
   )
 
   private val noCleanup by option(
@@ -143,7 +147,8 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       else -> emptyList()
     }
 
-    val artifacts = uploadArtifacts(env.driver, plan, taskSpec.init)
+    val initPath = input?.let { Path.of(it) } ?: taskSpec.init
+    val artifacts = uploadArtifacts(env.driver, plan, initPath)
     return FederatedTask(
       population = Population(
         name = taskSpec.population,

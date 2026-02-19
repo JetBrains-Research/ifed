@@ -5,7 +5,6 @@ import org.jetbrains.ifed.engine.api.agent.AgentEngineFactory
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.kotlin.agent.KotlinAgentEngine
 
-// todo: pass getDataset thru ctro args
 class InprocAgentEngineFactory(private val datasets: DatasetStorageView) : AgentEngineFactory {
   override suspend fun start() {}
 

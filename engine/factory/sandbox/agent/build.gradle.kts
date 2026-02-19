@@ -16,6 +16,29 @@ dependencies {
   api(project(":engine:sandbox:isolation:factory"))
   api(project(":engine:sandbox:pool"))
   implementation(project(":engine:sandbox:agent:proxy"))
+
+  testImplementation(kotlin("test"))
+  testImplementation(libs.kotlinCoroutinesTest)
+  testImplementation(platform(libs.junitBom))
+  testImplementation(libs.junitJupiter)
+  testImplementation(project(":tool"))
+  testImplementation(project(":engine:kotlin:common"))
+  testImplementation(testFixtures(project(":engine:kotlin:common")))
+  testImplementation(project(":dataset:chronicleQueue"))
+}
+
+tasks.test {
+  jvmArgs(
+    "--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED",
+    "--add-exports=java.base/sun.nio.ch=ALL-UNNAMED",
+    "--add-exports=jdk.unsupported/sun.misc=ALL-UNNAMED",
+    "--add-exports=jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED",
+    "--add-opens=jdk.compiler/com.sun.tools.javac=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+    "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens=java.base/java.io=ALL-UNNAMED",
+    "--add-opens=java.base/java.util=ALL-UNNAMED"
+  )
 }
 
 tasks.processResources {
