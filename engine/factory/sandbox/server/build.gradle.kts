@@ -2,7 +2,13 @@ plugins {
   id("buildsrc.convention.kotlin-jvm")
 }
 
+val workerJar by configurations.creating {
+  isCanBeResolved = true
+  isCanBeConsumed = false
+}
+
 dependencies {
+  workerJar(project(path = ":engine:sandbox:server:service", configuration = "shadow"))
   api(project(":engine:api:common"))
   api(project(":engine:api:server"))
   implementation(project(":engine:sandbox:api"))
@@ -17,4 +23,11 @@ dependencies {
   testImplementation(libs.junitJupiter)
   testImplementation(project(":tool"))
   testImplementation(project(":engine:kotlin:common"))
+}
+
+tasks.processResources {
+  from(workerJar) {
+    into("embedded")
+    rename { "server-worker.jar" }
+  }
 }

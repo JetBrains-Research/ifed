@@ -6,6 +6,7 @@ plugins {
 
 dependencies {
   api(project(":agent:core"))
+  implementation(project(":engine:factory:inproc:agent"))
   implementation(project(":common:std"))
   implementation(project(":assigner:client"))
   implementation(project(":dataset:chronicleQueue"))

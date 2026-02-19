@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.tool
 
-import org.jetbrains.ifed.engine.sandbox.pool.SubProcessWorkerRuntimeConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import io.temporal.client.WorkflowClient
 import io.temporal.worker.Worker
@@ -43,7 +42,6 @@ class Simulator(
   private val execDir = workDir.resolve("exec")
   private val engineFactory = SandboxServerEngineFactory(
     SandboxServerEngineConfig(
-      runtime = SubProcessWorkerRuntimeConfig(),
       pool = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofMinutes(1)),
       isolation = IsolationConfig(
         memoryLimitMb = 512,

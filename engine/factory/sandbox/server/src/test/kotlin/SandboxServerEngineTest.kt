@@ -10,7 +10,6 @@ import org.jetbrains.ifed.engine.api.server.InitEngineContext
 import org.jetbrains.ifed.engine.api.server.ServerEngine
 import org.jetbrains.ifed.engine.kotlin.common.ParsedPlan
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
-import org.jetbrains.ifed.engine.sandbox.pool.SubProcessWorkerRuntimeConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.*
@@ -31,7 +30,6 @@ class SandboxServerEngineTest {
   @BeforeEach
   fun setUp() {
     val config = SandboxServerEngineConfig(
-      runtime = SubProcessWorkerRuntimeConfig(),
       pool = WorkerPoolConfig(
         workerCount = 2,
         idleTimeout = Duration.ofMillis(500)

@@ -16,18 +16,19 @@ import java.util.*
 import java.util.concurrent.TimeUnit
 
 data class SubProcessWorkerRuntimeConfig(
-  val tffBatchSize: Int = 1,
+  val extraArgs: List<String> = emptyList(),
 )
 
 class ProcessWorkerRuntimeFactory(
   private val config: SubProcessWorkerRuntimeConfig,
   private val isolationFactory: ProcessIsolationFactory,
+  private val workerJarResourcePath: String,
 ) : WorkerRuntimeFactory {
   private val jarPath: Path by lazy {
     val tempFile = Files.createTempFile(Path.of("/tmp"), "ifed-worker-", ".jar").also { it.toFile().deleteOnExit() }
-    ProcessWorkerRuntimeFactory::class.java.getResourceAsStream("/embedded/worker.jar")
+    ProcessWorkerRuntimeFactory::class.java.getResourceAsStream(workerJarResourcePath)
       ?.use { Files.copy(it, tempFile, StandardCopyOption.REPLACE_EXISTING) }
-      ?: error("Embedded worker JAR not found on classpath")
+      ?: error("Embedded worker JAR not found on classpath at $workerJarResourcePath")
     Files.setPosixFilePermissions(tempFile, PosixFilePermissions.fromString("rw-r--r--"))
     tempFile
   }
@@ -60,8 +61,7 @@ class ProcessWorkerRuntime(
       "-jar", jarPath.toString(),
       "--socket", paths.socketPath.toString(),
       "--id", workerId,
-      "--tff-batch-size", config.tffBatchSize.toString()
-    )
+    ) + config.extraArgs
 
     val command = isolation.java(args)
     process = spawnProcess(command)

@@ -1,13 +1,15 @@
 package org.jetbrains.ifed.engine.api.agent
 
+import kotlinx.serialization.Serializable
 import org.jetbrains.ifed.dataset.api.DatasetRecord
-import java.nio.file.Path
 
+typealias DatasetGetter = suspend (String) -> Sequence<DatasetRecord>
+
+@Serializable
 data class FederateContext(
-  val plan: Path,
-  val input: Path,
-  val output: Path,
-  val getDataset: suspend (String) -> Sequence<DatasetRecord>
+  val plan: String,
+  val input: String,
+  val output: String,
 )
 
 interface AgentEngine {

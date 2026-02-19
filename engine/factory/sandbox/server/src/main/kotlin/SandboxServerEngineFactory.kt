@@ -11,14 +11,20 @@ import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.engine.sandbox.server.proxy.ServerEngineProxy
 
 data class SandboxServerEngineConfig(
-  val runtime: SubProcessWorkerRuntimeConfig,
+  val tffBatchSize: Int = 1,
   val pool: WorkerPoolConfig,
   val isolation: IsolationConfig,
 )
 
 class SandboxServerEngineFactory(config: SandboxServerEngineConfig) : ServerEngineFactory {
   private val isolationFactory = createProcessIsolationFactory(config.isolation)
-  private val runtimes = ProcessWorkerRuntimeFactory(config.runtime, isolationFactory)
+  private val runtimes = ProcessWorkerRuntimeFactory(
+    config = SubProcessWorkerRuntimeConfig(
+      extraArgs = listOf("--tff-batch-size", config.tffBatchSize.toString()),
+    ),
+    isolationFactory = isolationFactory,
+    workerJarResourcePath = "/embedded/server-worker.jar",
+  )
   private val workers = WorkerPool(config.pool, runtimes)
 
   override suspend fun start() {

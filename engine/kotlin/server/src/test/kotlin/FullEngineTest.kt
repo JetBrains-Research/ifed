@@ -12,6 +12,7 @@ import org.jetbrains.ifed.engine.api.server.PrepareEngineContext
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -68,7 +69,6 @@ class FullEngineTest {
 
     val planPath = compile(code, tempDir)
     val serverEngine = KotlinServerEngine()
-    val agentEngine = KotlinAgentEngine()
     val agentStatePath = tempDir.resolve("agent.state").toPath()
     val interStatePath = tempDir.resolve("inter.state").toPath()
     val prepareCtx = PrepareEngineContext(
@@ -84,11 +84,13 @@ class FullEngineTest {
       sequenceOf(DatasetRecord(mapOf("x" to 2.0, "y" to 3.0)), DatasetRecord(mapOf("x" to 4.0, "y" to 5.0))),
       sequenceOf(DatasetRecord(mapOf("x" to 1.5, "y" to 2.5)), DatasetRecord(mapOf("x" to 3.5, "y" to 4.5)))
     ).mapIndexed { i, dataset ->
+      val agentEngine = KotlinAgentEngine { name ->
+        if (name == "data") dataset else throw IllegalArgumentException("Dataset '$name' not found")
+      }
       val ctx = FederateContext(
-        plan = planPath,
-        input = agentStatePath,
-        output = tempDir.resolve("agent-trained-$i.state").toPath(),
-        getDataset = { name -> if (name == "data") dataset else throw IllegalArgumentException("Dataset '$name' not found") }
+        plan = planPath.toString(),
+        input = agentStatePath.toString(),
+        output = tempDir.resolve("agent-trained-$i.state").toPath().toString(),
       )
 
       agentEngine.federate(ctx)
@@ -98,7 +100,7 @@ class FullEngineTest {
     val aggrStatePath = tempDir.resolve("aggregated.state").toPath()
     val aggregateCtx = AggregateEngineContext(
       planPath = planPath.toString(),
-      agentStatePaths = agentStatePaths.map { it.toString() },
+      agentStatePaths = agentStatePaths,
       aggrStatePath = aggrStatePath.toString()
     )
     serverEngine.aggregate(aggregateCtx)

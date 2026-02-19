@@ -9,24 +9,26 @@ import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class AgentEngineTest {
   @TempDir
   lateinit var tempDir: File
-  val engine = KotlinAgentEngine()
+
+  private fun createEngine(datasets: Map<String, Sequence<DatasetRecord>>): KotlinAgentEngine {
+    return KotlinAgentEngine { name -> datasets[name] ?: throw IllegalArgumentException("Dataset '$name' not found") }
+  }
 
   private fun createFederateContext(
     code: String,
     init: AgentState,
-    datasets: Map<String, Sequence<DatasetRecord>>
   ): FederateContext {
     return FederateContext(
-      plan = compile(code, tempDir),
-      input = init.save(tempDir),
-      output = tempDir.resolve("out.state").toPath(),
-      getDataset = { name -> datasets[name] ?: throw IllegalArgumentException("Dataset '$name' not found") }
+      plan = compile(code, tempDir).toString(),
+      input = init.save(tempDir).toString(),
+      output = tempDir.resolve("out.state").toPath().toString(),
     )
   }
 
@@ -48,10 +50,11 @@ class AgentEngineTest {
       DatasetRecord(mapOf("x" to 3.0, "y" to 4.0))
     )
 
-    val context = createFederateContext(code, init, mapOf("data" to dataset))
+    val engine = createEngine(mapOf("data" to dataset))
+    val context = createFederateContext(code, init)
 
     engine.federate(context)
-    val result = AgentState.load(context.output)
+    val result = AgentState.load(Path.of(context.output))
     assertEquals(listOf(1.0, 2.0), result.weights)
     assertEquals(2.0, result.bias)
   }
@@ -74,11 +77,12 @@ class AgentEngineTest {
       DatasetRecord(mapOf("x" to 2.0))
     )
 
-    val context = createFederateContext(code, init, mapOf("data" to dataset))
+    val engine = createEngine(mapOf("data" to dataset))
+    val context = createFederateContext(code, init)
 
     engine.federate(context)
-    val result = AgentState.load(context.output)
-    assertEquals(2.0, result.bias) // 1.0 + 1.0 = 2.0 (default values)
+    val result = AgentState.load(Path.of(context.output))
+    assertEquals(2.0, result.bias)
   }
 
   @OptIn(ExperimentalSerializationApi::class)
@@ -94,17 +98,17 @@ class AgentEngineTest {
     """
 
     val init = AgentState(weights = listOf(1.0), bias = 0.0)
-    // 'weight' field is present with custom values
     val dataset = sequenceOf(
       DatasetRecord(mapOf("x" to 1.0, "weight" to 2.0)),
       DatasetRecord(mapOf("x" to 2.0, "weight" to 3.0))
     )
 
-    val context = createFederateContext(code, init, mapOf("data" to dataset))
+    val engine = createEngine(mapOf("data" to dataset))
+    val context = createFederateContext(code, init)
 
     engine.federate(context)
-    val result = AgentState.load(context.output)
-    assertEquals(5.0, result.bias) // 2.0 + 3.0 = 5.0
+    val result = AgentState.load(Path.of(context.output))
+    assertEquals(5.0, result.bias)
   }
 
   @OptIn(ExperimentalSerializationApi::class)
@@ -121,9 +125,10 @@ class AgentEngineTest {
     """
 
     val init = AgentState(weights = listOf(1.0), bias = 0.0)
-    // Missing required 'label' field, but have 'label1' (typo)
     val dataset = sequenceOf(DatasetRecord(mapOf("features" to listOf(1.0), "label" to 1.0)))
-    val context = createFederateContext(code, init, mapOf("data" to dataset))
+
+    val engine = createEngine(mapOf("data" to dataset))
+    val context = createFederateContext(code, init)
 
     val exception = assertFailsWith<Exception> { engine.federate(context) }
     assertEquals("TrainingData.label1 is not in dataset. Maybe: 'label'?", exception.cause!!.message)
@@ -142,12 +147,12 @@ class AgentEngineTest {
     """
 
     val init = AgentState(weights = listOf(1.0), bias = 0.0)
-    // 'label' should be String but providing Double
     val dataset = sequenceOf(
       DatasetRecord(mapOf("x" to 1.0, "label" to 123.0))
     )
 
-    val context = createFederateContext(code, init, mapOf("data" to dataset))
+    val engine = createEngine(mapOf("data" to dataset))
+    val context = createFederateContext(code, init)
 
     val exception = assertFailsWith<Exception> { engine.federate(context) }
     assertEquals("TrainingData.label is Double, not String!", exception.cause!!.message)
@@ -166,12 +171,13 @@ class AgentEngineTest {
     """
 
     val init = AgentState(weights = listOf(1.0), bias = 0.0)
-    // Using ArrayList, which should be compatible with List<Double>
     val dataset = sequenceOf(DatasetRecord(mapOf("features" to arrayListOf(2.0, 3.0))))
-    val context = createFederateContext(code, init, mapOf("data" to dataset))
+
+    val engine = createEngine(mapOf("data" to dataset))
+    val context = createFederateContext(code, init)
 
     engine.federate(context)
-    val result = AgentState.load(context.output)
+    val result = AgentState.load(Path.of(context.output))
     assertEquals(listOf(2.0, 3.0), result.weights)
   }
 
@@ -188,17 +194,17 @@ class AgentEngineTest {
     """
 
     val init = AgentState(weights = listOf(1.0), bias = 0.0)
-    // Dataset has extra fields 'y' and 'z,' which should be ignored
     val dataset = sequenceOf(
       DatasetRecord(mapOf("x" to 1.0, "y" to 999.0, "z" to "ignored")),
       DatasetRecord(mapOf("x" to 2.0, "y" to 888.0, "z" to "also ignored"))
     )
 
-    val context = createFederateContext(code, init, mapOf("data" to dataset))
+    val engine = createEngine(mapOf("data" to dataset))
+    val context = createFederateContext(code, init)
 
     engine.federate(context)
-    val result = AgentState.load(context.output)
-    assertEquals(3.0, result.bias) // 1.0 + 2.0 = 3.0
+    val result = AgentState.load(Path.of(context.output))
+    assertEquals(3.0, result.bias)
   }
 
   @OptIn(ExperimentalSerializationApi::class)
@@ -220,16 +226,17 @@ class AgentEngineTest {
 
     val init = AgentState(weights = listOf(1.0), bias = 0.0)
     val dataset = sequenceOf(
-      DatasetRecord(mapOf("x" to 1.0, "w1" to 10.0, "w2" to 20.0, "w3" to 30.0)), // all optional fields present
-      DatasetRecord(mapOf("x" to 2.0, "w1" to 5.0)),  // some optional fields missing
-      DatasetRecord(mapOf("x" to 3.0)) // all optional fields missing
+      DatasetRecord(mapOf("x" to 1.0, "w1" to 10.0, "w2" to 20.0, "w3" to 30.0)),
+      DatasetRecord(mapOf("x" to 2.0, "w1" to 5.0)),
+      DatasetRecord(mapOf("x" to 3.0))
     )
 
-    val context = createFederateContext(code, init, mapOf("data" to dataset))
+    val engine = createEngine(mapOf("data" to dataset))
+    val context = createFederateContext(code, init)
 
     engine.federate(context)
-    val result = AgentState.load(context.output)
     // (10+20+30) + (5+2+3) + (1+2+3) = 60 + 10 + 6 = 76
+    val result = AgentState.load(Path.of(context.output))
     assertEquals(76.0, result.bias)
   }
 
@@ -247,10 +254,12 @@ class AgentEngineTest {
 
     val init = AgentState(weights = listOf(1.0, 2.0), bias = 5.0)
     val dataset = emptySequence<DatasetRecord>()
-    val context = createFederateContext(code, init, mapOf("data" to dataset))
+
+    val engine = createEngine(mapOf("data" to dataset))
+    val context = createFederateContext(code, init)
 
     engine.federate(context)
-    val result = AgentState.load(context.output)
+    val result = AgentState.load(Path.of(context.output))
     assertEquals(0.0, result.bias)
   }
 
@@ -272,10 +281,11 @@ class AgentEngineTest {
       DatasetRecord(mapOf("intVal" to 10, "longVal" to 20L, "floatVal" to 30.5f, "boolVal" to true))
     )
 
-    val context = createFederateContext(code, init, mapOf("data" to dataset))
+    val engine = createEngine(mapOf("data" to dataset))
+    val context = createFederateContext(code, init)
 
     engine.federate(context)
-    val result = AgentState.load(context.output)
+    val result = AgentState.load(Path.of(context.output))
     assertEquals(60.5, result.bias)
   }
 
@@ -310,10 +320,11 @@ class AgentEngineTest {
       DatasetRecord(mapOf("feature" to 30.0, "label" to 40.0))
     )
 
-    val context = createFederateContext(code, init, mapOf("training" to training, "validation" to validation))
+    val engine = createEngine(mapOf("training" to training, "validation" to validation))
+    val context = createFederateContext(code, init)
 
     engine.federate(context)
-    val result = AgentState.load(context.output)
-    assertEquals(5.0, result.bias) // 3 trainings + 2 validations
+    val result = AgentState.load(Path.of(context.output))
+    assertEquals(5.0, result.bias)
   }
 }

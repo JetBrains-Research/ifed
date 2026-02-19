@@ -6,6 +6,7 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.coroutines.*
 import org.jetbrains.ifed.agent.core.*
+import org.jetbrains.ifed.engine.factory.inproc.agent.InprocAgentEngineFactory
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AssignerApi
 import org.jetbrains.ifed.assigner.client.AssignerClient
@@ -184,7 +185,7 @@ class AgentHiveControl {
       }
     }
 
-    val executor = TaskExecutor(cacheDir.resolve("executor"), datasets, storageOverride)
+    val executor = TaskExecutor(cacheDir.resolve("executor"), datasets, InprocAgentEngineFactory(), storageOverride)
     val history = ChronicleQueueTaskHistory(cacheDir.resolve("history"))
     val supervisor = createSystemLoadDetector()
     val ctx = AgentRuntimeContext(

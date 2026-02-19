@@ -4,23 +4,25 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.engine.api.agent.AgentEngine
+import org.jetbrains.ifed.engine.api.agent.DatasetGetter
 import org.jetbrains.ifed.engine.api.agent.FederateContext
 import org.jetbrains.ifed.engine.kotlin.common.*
+import java.nio.file.Path
 import kotlin.reflect.KClass
 import kotlin.reflect.KParameter
 import kotlin.reflect.full.primaryConstructor
 
-class KotlinAgentEngine : AgentEngine {
+class KotlinAgentEngine(private val getDataset: DatasetGetter) : AgentEngine {
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun federate(ctx: FederateContext) {
-    val planLoader = ParsedPlan(ctx.plan)
+    val planLoader = ParsedPlan(Path.of(ctx.plan))
     val federateFn = planLoader.getFunction("federate")
     val stateArg = federateFn.parameters.first()
     val stateSerializer = createSerializer<Any>(stateArg.type)
-    val state = ProtoBuf.decodeFromByteArray(stateSerializer, ctx.input.toFile().readBytes())
+    val state = ProtoBuf.decodeFromByteArray(stateSerializer, Path.of(ctx.input).toFile().readBytes())
     val datasetArgs = federateFn.parameters.drop(1).map { datasetArg ->
       val datasetName = datasetArg.name ?: throw IllegalArgumentException("Dataset arg has no name")
-      val dataset = ctx.getDataset.invoke(datasetName)
+      val dataset = getDataset.invoke(datasetName)
       val recordType = datasetArg.type.arguments.first().type
         ?: throw IllegalArgumentException("Cannot determine element type for parameter ${datasetArg.name}")
 
@@ -44,7 +46,7 @@ class KotlinAgentEngine : AgentEngine {
 
     val result = planLoader.federate(state, *datasetArgs.toTypedArray())
       ?: throw IllegalStateException("federate() returned null")
-    ctx.output.toFile().writeBytes(ProtoBuf.encodeToByteArray(stateSerializer, result))
+    Path.of(ctx.output).toFile().writeBytes(ProtoBuf.encodeToByteArray(stateSerializer, result))
   }
 
   private fun makeStructField(targetStruct: KClass<*>, targetField: KParameter, source: DatasetRecord): Any? {
