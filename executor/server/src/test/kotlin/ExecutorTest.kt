@@ -23,7 +23,6 @@ import org.jetbrains.ifed.common.serialize.toProto
 import org.jetbrains.ifed.common.worker.TlsContext
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
-import org.jetbrains.ifed.engine.factory.inproc.server.InprocServerEngineConfig
 import org.jetbrains.ifed.executor.api.*
 import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.jetbrains.ifed.tool.compile
@@ -118,7 +117,14 @@ class ExecutorTest {
 
   @Test
   fun testHealthCheck() = runTest {
-    val ctx = ExecutorContext(temporal.endpoint, InprocServerEngineConfig(), tmpDir, tls = tlsContext)
+    val ctx = ExecutorContext(
+      temporal.endpoint, batchSize = 1,
+      workerCount = 1,
+      memoryLimitMb = 512,
+      cpuLimit = 1,
+      tmpDir,
+      tls = tlsContext
+    )
     ExecutorService(ctx).use { server ->
       server.start()
       val port = server.port()
@@ -170,7 +176,10 @@ class ExecutorTest {
     ExecutorService(
       ExecutorContext(
         temporal.endpoint,
-        InprocServerEngineConfig(),
+        batchSize = 1,
+        workerCount = 1,
+        memoryLimitMb = 512,
+        cpuLimit = 1,
         tmpDir,
         tls = tlsContext
       )
@@ -220,7 +229,10 @@ class ExecutorTest {
     ExecutorService(
       ExecutorContext(
         temporal.endpoint,
-        InprocServerEngineConfig(),
+        batchSize = 1,
+        workerCount = 1,
+        memoryLimitMb = 512,
+        cpuLimit = 1,
         tmpDir,
         tls = tlsContext
       )
@@ -272,7 +284,10 @@ class ExecutorTest {
     ExecutorService(
       ExecutorContext(
         temporal.endpoint,
-        InprocServerEngineConfig(),
+        batchSize = 1,
+        workerCount = 1,
+        memoryLimitMb = 512,
+        cpuLimit = 1,
         tmpDir,
         tls = tlsContext
       )

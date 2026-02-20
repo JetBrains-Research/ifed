@@ -23,7 +23,6 @@ import org.jetbrains.ifed.driver.api.http.isFinished
 import org.jetbrains.ifed.driver.client.DriverClient
 import org.jetbrains.ifed.driver.service.DriverContext
 import org.jetbrains.ifed.driver.service.DriverService
-import org.jetbrains.ifed.engine.factory.inproc.server.InprocServerEngineConfig
 import org.jetbrains.ifed.executor.service.ExecutorContext
 import org.jetbrains.ifed.executor.service.ExecutorService
 import org.jetbrains.ifed.temporal.server.TemporalServer
@@ -96,9 +95,12 @@ class DriverTest {
     executor = ExecutorService(
       ExecutorContext(
         temporalEndpoint = temporal.endpoint,
-        engine = InprocServerEngineConfig(),
         tmpDir = tempDir,
-        tls = tlsContext
+        tls = tlsContext,
+        batchSize = 1,
+        workerCount = 1,
+        memoryLimitMb = 512,
+        cpuLimit = 1,
       )
     ).also { it.start() }
     assigner = AssignerService(

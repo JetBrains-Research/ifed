@@ -56,6 +56,7 @@ class LinuxProcessIsolationFactory(
       tmpDir = paths.tmpDir,
       rootDir = rootDir,
       seccompExec = getSeccompExec(),
+      workerId = workerId,
     )
   }
 
@@ -78,7 +79,7 @@ class LinuxProcessIsolationFactory(
     try {
       val source = LinuxProcessIsolationFactory::class.java.getResourceAsStream("/seccomp-exec.c")
       if (source == null) {
-        logger.warning("seccomp-exec.c not found on classpath; symlink blocking disabled")
+        logger.warning("seccomp-exec.c not found on classpath; running without capability drops and syscall filtering")
         return null
       }
       source.use { Files.copy(it, srcPath) }
@@ -89,7 +90,7 @@ class LinuxProcessIsolationFactory(
       val finished = process.waitFor(10, TimeUnit.SECONDS)
       if (!finished) {
         process.destroyForcibly()
-        logger.warning("Seccomp helper compilation timed out; symlink blocking disabled")
+        logger.warning("Seccomp helper compilation timed out; running without capability drops and syscall filtering")
         return null
       }
       if (process.exitValue() != 0) {
@@ -100,7 +101,7 @@ class LinuxProcessIsolationFactory(
       logger.info("Seccomp helper compiled successfully at $binPath")
       return binPath
     } catch (e: Exception) {
-      logger.log(Level.WARNING, "Seccomp helper compilation failed; symlink blocking disabled", e)
+      logger.log(Level.WARNING, "Seccomp helper compilation failed; running without capability drops and syscall filtering", e)
       return null
     } finally {
       Files.deleteIfExists(srcPath)

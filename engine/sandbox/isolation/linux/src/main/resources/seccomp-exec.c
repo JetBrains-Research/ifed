@@ -1,7 +1,7 @@
 /*
- * seccomp-exec: Installs a BPF seccomp filter that blocks link creation
- * syscalls (symlink, symlinkat, link, linkat — returning EPERM),
- * then execs argv[1] with remaining arguments.
+ * seccomp-exec: Drops all Linux capabilities, installs a default-deny
+ * seccomp BPF filter (only OpenJDK 17/21 syscalls permitted), then execs
+ * argv[1] with remaining arguments.  Unknown syscalls return EPERM.
  *
  * Compile: cc -O2 -o seccomp-exec seccomp-exec.c
  */
@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include <linux/audit.h>
+#include <linux/capability.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 #include <sys/prctl.h>
@@ -33,51 +34,299 @@
 
 #define DENY_ERRNO (SECCOMP_RET_ERRNO | (EPERM & SECCOMP_RET_DATA))
 
+/*
+ * ALLOW_SYSCALL(nr): if syscall == nr, return ALLOW; else fall through.
+ * Each entry is 2 BPF instructions.  Conditional inclusion via #ifdef
+ * keeps the filter correct on aarch64 where legacy syscalls don't exist.
+ */
+#define ALLOW_SYSCALL(nr) \
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, nr, 0, 1), \
+    BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW)
+
+/*
+ * Read the highest capability number from the kernel.
+ * Falls back to 40 (covers all caps up to Linux 6.x).
+ */
+static int get_last_cap(void) {
+    int last_cap = 40;
+    FILE *f = fopen("/proc/sys/kernel/cap_last_cap", "r");
+    if (f) {
+        if (fscanf(f, "%d", &last_cap) != 1)
+            last_cap = 40;
+        fclose(f);
+    }
+    return last_cap;
+}
+
+/*
+ * Drop all Linux capabilities:
+ *  1. Clear ambient capabilities
+ *  2. Drop every capability from the bounding set
+ *  3. Zero effective/permitted/inheritable sets via capset()
+ */
+static int drop_all_caps(void) {
+    int last_cap = get_last_cap();
+
+    /* Clear ambient capabilities (ignore EINVAL on older kernels) */
+    prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0);
+
+    /* Drop each capability from the bounding set */
+    for (int cap = 0; cap <= last_cap; cap++) {
+        if (prctl(PR_CAPBSET_DROP, cap, 0, 0, 0) != 0 && errno != EINVAL) {
+            fprintf(stderr, "prctl(PR_CAPBSET_DROP, %d): %s\n", cap, strerror(errno));
+            return -1;
+        }
+    }
+
+    /* Zero effective/permitted/inheritable sets */
+    struct __user_cap_header_struct hdr = {
+        .version = _LINUX_CAPABILITY_VERSION_3,
+        .pid = 0,
+    };
+    struct __user_cap_data_struct data[2] = {{0}, {0}};
+
+    if (syscall(SYS_capset, &hdr, data) != 0) {
+        perror("capset");
+        return -1;
+    }
+
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         fprintf(stderr, "usage: seccomp-exec program [args...]\n");
         return 1;
     }
 
+    /* Step 1: Drop all capabilities */
+    if (drop_all_caps() != 0) {
+        fprintf(stderr, "Failed to drop capabilities\n");
+        return 1;
+    }
+
+    /* Step 2: Install seccomp filter */
     struct sock_filter filter[] = {
-        /* [0] Load architecture */
+        /* --- Architecture check --- */
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
                  offsetof(struct seccomp_data, arch)),
-        /* [1] Verify architecture */
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, ARCH_NR, 1, 0),
-        /* [2] Wrong arch: kill */
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
 
-        /* [3] Load syscall number */
+        /* --- Load syscall number --- */
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
                  offsetof(struct seccomp_data, nr)),
 
-#ifdef __NR_symlink
-        /* [4] Check symlink */
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_symlink, 0, 1),
-        /* [5] Block symlink */
-        BPF_STMT(BPF_RET | BPF_K, DENY_ERRNO),
+        /* --- Memory management --- */
+        ALLOW_SYSCALL(__NR_brk),
+        ALLOW_SYSCALL(__NR_mmap),
+        ALLOW_SYSCALL(__NR_mprotect),
+        ALLOW_SYSCALL(__NR_munmap),
+        ALLOW_SYSCALL(__NR_mremap),
+        ALLOW_SYSCALL(__NR_madvise),
+#ifdef __NR_mincore
+        ALLOW_SYSCALL(__NR_mincore),
 #endif
 
-        /* Check symlinkat */
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_symlinkat, 0, 1),
-        /* Block symlinkat */
-        BPF_STMT(BPF_RET | BPF_K, DENY_ERRNO),
-
-#ifdef __NR_link
-        /* Check link */
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_link, 0, 1),
-        /* Block link */
-        BPF_STMT(BPF_RET | BPF_K, DENY_ERRNO),
+        /* --- File I/O --- */
+        ALLOW_SYSCALL(__NR_read),
+        ALLOW_SYSCALL(__NR_write),
+        ALLOW_SYSCALL(__NR_openat),
+        ALLOW_SYSCALL(__NR_close),
+        ALLOW_SYSCALL(__NR_fstat),
+        ALLOW_SYSCALL(__NR_newfstatat),
+        ALLOW_SYSCALL(__NR_lseek),
+        ALLOW_SYSCALL(__NR_pread64),
+        ALLOW_SYSCALL(__NR_pwrite64),
+        ALLOW_SYSCALL(__NR_readv),
+        ALLOW_SYSCALL(__NR_writev),
+        ALLOW_SYSCALL(__NR_faccessat),
+        ALLOW_SYSCALL(__NR_readlinkat),
+        ALLOW_SYSCALL(__NR_getcwd),
+        ALLOW_SYSCALL(__NR_dup3),
+        ALLOW_SYSCALL(__NR_ftruncate),
+        ALLOW_SYSCALL(__NR_getdents64),
+        ALLOW_SYSCALL(__NR_renameat2),
+        ALLOW_SYSCALL(__NR_mkdirat),
+        ALLOW_SYSCALL(__NR_unlinkat),
+        ALLOW_SYSCALL(__NR_statfs),
+        ALLOW_SYSCALL(__NR_fstatfs),
+        ALLOW_SYSCALL(__NR_fallocate),
+        ALLOW_SYSCALL(__NR_utimensat),
+#ifdef __NR_copy_file_range
+        ALLOW_SYSCALL(__NR_copy_file_range),
+#endif
+#ifdef __NR_statx
+        ALLOW_SYSCALL(__NR_statx),
+#endif
+#ifdef __NR_faccessat2
+        ALLOW_SYSCALL(__NR_faccessat2),
+#endif
+#ifdef __NR_close_range
+        ALLOW_SYSCALL(__NR_close_range),
+#endif
+#ifdef __NR_fadvise64
+        ALLOW_SYSCALL(__NR_fadvise64),
+#endif
+        /* x86_64 legacy syscalls (not present on aarch64) */
+#ifdef __NR_open
+        ALLOW_SYSCALL(__NR_open),
+#endif
+#ifdef __NR_stat
+        ALLOW_SYSCALL(__NR_stat),
+#endif
+#ifdef __NR_lstat
+        ALLOW_SYSCALL(__NR_lstat),
+#endif
+#ifdef __NR_access
+        ALLOW_SYSCALL(__NR_access),
+#endif
+#ifdef __NR_readlink
+        ALLOW_SYSCALL(__NR_readlink),
+#endif
+#ifdef __NR_dup2
+        ALLOW_SYSCALL(__NR_dup2),
+#endif
+#ifdef __NR_dup
+        ALLOW_SYSCALL(__NR_dup),
+#endif
+#ifdef __NR_rename
+        ALLOW_SYSCALL(__NR_rename),
+#endif
+#ifdef __NR_renameat
+        ALLOW_SYSCALL(__NR_renameat),
+#endif
+#ifdef __NR_mkdir
+        ALLOW_SYSCALL(__NR_mkdir),
+#endif
+#ifdef __NR_unlink
+        ALLOW_SYSCALL(__NR_unlink),
+#endif
+#ifdef __NR_rmdir
+        ALLOW_SYSCALL(__NR_rmdir),
 #endif
 
-        /* Check linkat */
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_linkat, 0, 1),
-        /* Block linkat */
-        BPF_STMT(BPF_RET | BPF_K, DENY_ERRNO),
+        /* --- Process/thread management --- */
+        ALLOW_SYSCALL(__NR_clone),
+#ifdef __NR_clone3
+        ALLOW_SYSCALL(__NR_clone3),
+#endif
+        ALLOW_SYSCALL(__NR_futex),
+        ALLOW_SYSCALL(__NR_exit),
+        ALLOW_SYSCALL(__NR_exit_group),
+        ALLOW_SYSCALL(__NR_getpid),
+        ALLOW_SYSCALL(__NR_gettid),
+        ALLOW_SYSCALL(__NR_getppid),
+        ALLOW_SYSCALL(__NR_tgkill),
+        ALLOW_SYSCALL(__NR_rt_sigaction),
+        ALLOW_SYSCALL(__NR_rt_sigprocmask),
+        ALLOW_SYSCALL(__NR_rt_sigreturn),
+        ALLOW_SYSCALL(__NR_rt_sigpending),
+        ALLOW_SYSCALL(__NR_sigaltstack),
+        ALLOW_SYSCALL(__NR_sched_yield),
+        ALLOW_SYSCALL(__NR_sched_getaffinity),
+        ALLOW_SYSCALL(__NR_nanosleep),
+        ALLOW_SYSCALL(__NR_clock_nanosleep),
+        ALLOW_SYSCALL(__NR_clock_gettime),
+        ALLOW_SYSCALL(__NR_clock_getres),
+        ALLOW_SYSCALL(__NR_getuid),
+        ALLOW_SYSCALL(__NR_getgid),
+        ALLOW_SYSCALL(__NR_geteuid),
+        ALLOW_SYSCALL(__NR_getegid),
+        ALLOW_SYSCALL(__NR_getgroups),
+        ALLOW_SYSCALL(__NR_getresuid),
+        ALLOW_SYSCALL(__NR_getresgid),
+        ALLOW_SYSCALL(__NR_capget),
+#ifdef __NR_gettimeofday
+        ALLOW_SYSCALL(__NR_gettimeofday),
+#endif
+#ifdef __NR_set_tid_address
+        ALLOW_SYSCALL(__NR_set_tid_address),
+#endif
+#ifdef __NR_set_robust_list
+        ALLOW_SYSCALL(__NR_set_robust_list),
+#endif
+#ifdef __NR_rseq
+        ALLOW_SYSCALL(__NR_rseq),
+#endif
+#ifdef __NR_futex_waitv
+        ALLOW_SYSCALL(__NR_futex_waitv),
+#endif
 
-        /* Default: allow */
-        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+        /* --- Socket (Unix domain — network namespace blocks TCP/IP) --- */
+        ALLOW_SYSCALL(__NR_socket),
+        ALLOW_SYSCALL(__NR_connect),
+        ALLOW_SYSCALL(__NR_bind),
+        ALLOW_SYSCALL(__NR_listen),
+#ifdef __NR_accept
+        ALLOW_SYSCALL(__NR_accept),
+#endif
+        ALLOW_SYSCALL(__NR_accept4),
+        ALLOW_SYSCALL(__NR_sendto),
+        ALLOW_SYSCALL(__NR_recvfrom),
+        ALLOW_SYSCALL(__NR_sendmsg),
+        ALLOW_SYSCALL(__NR_recvmsg),
+        ALLOW_SYSCALL(__NR_shutdown),
+        ALLOW_SYSCALL(__NR_getsockname),
+        ALLOW_SYSCALL(__NR_getpeername),
+        ALLOW_SYSCALL(__NR_getsockopt),
+        ALLOW_SYSCALL(__NR_setsockopt),
+        ALLOW_SYSCALL(__NR_socketpair),
+
+        /* --- I/O multiplexing --- */
+#ifdef __NR_poll
+        ALLOW_SYSCALL(__NR_poll),
+#endif
+        ALLOW_SYSCALL(__NR_ppoll),
+#ifdef __NR_select
+        ALLOW_SYSCALL(__NR_select),
+#endif
+        ALLOW_SYSCALL(__NR_pselect6),
+        ALLOW_SYSCALL(__NR_epoll_create1),
+        ALLOW_SYSCALL(__NR_epoll_ctl),
+#ifdef __NR_epoll_wait
+        ALLOW_SYSCALL(__NR_epoll_wait),
+#endif
+        ALLOW_SYSCALL(__NR_epoll_pwait),
+#ifdef __NR_epoll_pwait2
+        ALLOW_SYSCALL(__NR_epoll_pwait2),
+#endif
+
+        /* --- Misc --- */
+        ALLOW_SYSCALL(__NR_ioctl),
+        ALLOW_SYSCALL(__NR_fcntl),
+        ALLOW_SYSCALL(__NR_pipe2),
+#ifdef __NR_pipe
+        ALLOW_SYSCALL(__NR_pipe),
+#endif
+        ALLOW_SYSCALL(__NR_eventfd2),
+        ALLOW_SYSCALL(__NR_prctl),
+#ifdef __NR_arch_prctl
+        ALLOW_SYSCALL(__NR_arch_prctl),
+#endif
+        ALLOW_SYSCALL(__NR_getrandom),
+        ALLOW_SYSCALL(__NR_prlimit64),
+        ALLOW_SYSCALL(__NR_sysinfo),
+        ALLOW_SYSCALL(__NR_uname),
+#ifdef __NR_memfd_create
+        ALLOW_SYSCALL(__NR_memfd_create),
+#endif
+#ifdef __NR_membarrier
+        ALLOW_SYSCALL(__NR_membarrier),
+#endif
+
+        /* --- Exec (needed by seccomp-exec to launch Java) ---
+         * Note: execve persists across exec, so the JVM can also call it.
+         * Subprocess blocking relies on the filesystem layer (pivot_root
+         * ensures only explicitly mounted paths are visible, and writable
+         * mounts use noexec).  See TestSubprocessBlocked for verification. */
+        ALLOW_SYSCALL(__NR_execve),
+#ifdef __NR_execveat
+        ALLOW_SYSCALL(__NR_execveat),
+#endif
+
+        /* --- Default: deny with EPERM --- */
+        BPF_STMT(BPF_RET | BPF_K, DENY_ERRNO),
     };
 
     struct sock_fprog prog = {

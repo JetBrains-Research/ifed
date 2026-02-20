@@ -28,6 +28,7 @@ object SandboxScript {
     javaPath: Path,
     seccompExec: Path? = null,
     executableWritePaths: Set<Path> = emptySet(),
+    cgroupPath: String? = null,
   ): String {
     val newRoot = escapeForShell(rootDir.toAbsolutePath().toString())
     val java = escapeForShell(javaPath.toAbsolutePath().toString())
@@ -66,10 +67,13 @@ object SandboxScript {
 
     val seccomp = seccompExec?.let { escapeForShell(it.toAbsolutePath().toString()) } ?: ""
 
+    val cgroup = cgroupPath?.let { escapeForShell(it) } ?: ""
+
     val replacements = mapOf(
       "NEWROOT" to newRoot,
       "JAVA_PATH" to java,
       "SECCOMP_EXEC" to seccomp,
+      "CGROUP_PATH" to cgroup,
       "MOUNT_POINTS" to mountPoints,
       "RO_MOUNTS" to roMounts,
       "RW_MOUNTS" to rwMounts,

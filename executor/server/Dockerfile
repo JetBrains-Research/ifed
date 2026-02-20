@@ -9,7 +9,9 @@ RUN --mount=type=cache,target=/root/.gradle/caches,id=gradle-caches-executor \
 FROM eclipse-temurin:21-jre-noble AS runtime
 ENV PORT=8000
 EXPOSE 8000
-RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    tini util-linux gcc libc6-dev && \
+    rm -rf /var/lib/apt/lists/*
 USER nobody
 WORKDIR /app
 COPY --from=build /workspace/executor/server/build/libs/*-all.jar /app/app.jar

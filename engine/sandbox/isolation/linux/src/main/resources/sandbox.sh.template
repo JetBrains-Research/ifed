@@ -4,6 +4,10 @@ set -eu
 # Phase 1: re-exec inside new namespaces
 if [ -z "${_IFED_SANDBOX:-}" ]; then
   export _IFED_SANDBOX=1
+  # Move into resource-limited cgroup before entering namespaces
+  if [ -n "{{CGROUP_PATH}}" ] && [ -d "{{CGROUP_PATH}}" ]; then
+    echo $$ > "{{CGROUP_PATH}}/cgroup.procs" 2>/dev/null || true
+  fi
   exec unshare --user --map-root-user --mount --pid --net --ipc --fork /bin/sh "$0" "$@"
 fi
 
@@ -45,7 +49,7 @@ pivot_root . .old_root
   exit 1
 }
 
-# Apply seccomp filter (block symlink creation) if helper is available
+# Drop capabilities and apply seccomp filter (default-deny allowlist)
 if [ -n "{{SECCOMP_EXEC}}" ] && [ -x "{{SECCOMP_EXEC}}" ]; then
   exec "{{SECCOMP_EXEC}}" "{{JAVA_PATH}}" "$@"
 else
