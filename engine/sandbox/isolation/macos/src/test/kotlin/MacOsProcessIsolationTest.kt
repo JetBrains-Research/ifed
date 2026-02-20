@@ -9,10 +9,10 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledOnOs
 import org.junit.jupiter.api.condition.OS
+import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
-import kotlin.io.path.ExperimentalPathApi
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -27,12 +27,10 @@ class MacOsProcessIsolationTest {
     paths.create()
   }
 
-  @OptIn(ExperimentalPathApi::class)
   @AfterEach
   fun tearDown() {
     paths.cleanup()
     paths.delete()
-    paths.workDir.toFile().deleteRecursively()
   }
 
   @Test
@@ -163,24 +161,25 @@ class MacOsProcessIsolationTest {
     val isolation = createIsolation()
     isolation.setup()
     try {
-      val result = runIsolated(
-        isolation,
-        "org.jetbrains.ifed.engine.sandbox.isolation.test.TestReadFile",
-        secretFile.toAbsolutePath().toString()
-      )
-      assertContains(
-        result.output,
-        "READ_BLOCKED",
-        message = "Expected read from home dir to be blocked. Output: ${result.output}"
-      )
+      isolation.use { isolation ->
+        val result = runIsolated(
+          isolation,
+          "org.jetbrains.ifed.engine.sandbox.isolation.test.TestReadFile",
+          secretFile.toAbsolutePath().toString()
+        )
+        assertContains(
+          result.output,
+          "READ_BLOCKED",
+          message = "Expected read from home dir to be blocked. Output: ${result.output}"
+        )
+      }
     } finally {
-      isolation.close()
       secretDir.toFile().deleteRecursively()
     }
   }
 
   private fun createIsolation(memoryLimitMb: Int = 512, cpuLimit: Int = 1): ProcessIsolation {
-    val classpaths = System.getProperty("java.class.path").split(":").map { Path.of(it) }
+    val classpaths = System.getProperty("java.class.path").split(File.pathSeparator).map { Path.of(it) }
     val config = IsolationConfig(memoryLimitMb, cpuLimit, classpaths)
     return MacOsProcessIsolationFactory(config).create(workerId)
   }

@@ -50,5 +50,6 @@ class SandboxAgentEngineFactory(config: SandboxAgentEngineConfig) : AgentEngineF
 
   override fun close() {
     workers.close()
+    isolationFactory.close()
   }
 }

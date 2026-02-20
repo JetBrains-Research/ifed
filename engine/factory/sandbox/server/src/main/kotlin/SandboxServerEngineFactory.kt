@@ -39,5 +39,6 @@ class SandboxServerEngineFactory(config: SandboxServerEngineConfig) : ServerEngi
 
   override fun close() {
     workers.close()
+    isolationFactory.close()
   }
 }

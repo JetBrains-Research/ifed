@@ -9,6 +9,14 @@ import kotlin.io.path.exists
 import kotlin.io.path.forEachDirectoryEntry
 
 class WorkerPaths(workerId: String) {
+  companion object {
+    private val WORKER_ID_PATTERN = Regex("[a-zA-Z0-9_-]+")
+  }
+
+  init {
+    require(workerId.matches(WORKER_ID_PATTERN)) { "workerId must be alphanumeric: $workerId" }
+  }
+
   val workDir: Path = Path.of("/tmp/ifed-worker-$workerId")
   val tmpDir: Path = workDir.resolve("tmp")
   val inputDir: Path = workDir.resolve("input")
@@ -18,7 +26,8 @@ class WorkerPaths(workerId: String) {
 
   private val dirs = listOf(tmpDir, inputDir, outputDir, socketDir)
   fun create() {
-    val rwx = PosixFilePermissions.fromString("rwxrwxrwx")
+    val rwx = PosixFilePermissions.fromString("rwx------")
+    Files.createDirectories(workDir, PosixFilePermissions.asFileAttribute(rwx))
     dirs.forEach {
       it.toFile().mkdirs()
       Files.setPosixFilePermissions(it, rwx)
@@ -33,5 +42,5 @@ class WorkerPaths(workerId: String) {
   }
 
   @OptIn(ExperimentalPathApi::class)
-  fun delete() = dirs.forEach { it.deleteRecursively() }
+  fun delete() = workDir.deleteRecursively()
 }

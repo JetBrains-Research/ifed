@@ -5,6 +5,7 @@ import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder
 import org.junit.platform.launcher.core.LauncherFactory
 import org.junit.platform.launcher.listeners.SummaryGeneratingListener
 import java.io.PrintWriter
+import kotlin.system.exitProcess
 
 /**
  * Runs [LinuxProcessIsolationTest] programmatically via the JUnit Platform Launcher API.
@@ -27,7 +28,7 @@ object LinuxTestRunner {
         println("FAILED: ${failure.testIdentifier.displayName}")
         failure.exception.printStackTrace()
       }
-      System.exit(1)
+      exitProcess(1)
     }
   }
 }

@@ -163,3 +163,6 @@ Each service has `config.{env-type}.env` files:
 Integration tests use `@Testcontainers` with Temporal server and GCS emulator. Tests spin up full service stacks (Driver, Assigner, Executor, AgentHive) and exercise end-to-end federated task flows.
 
 Unit tests for activities use `runTest {}` coroutine scope with `InprocServerEngineFactory` and filesystem-backed artifact storage.
+
+## Auxiliary
+See @.claude/skills/project-conventions/SKILL.md for project conventions

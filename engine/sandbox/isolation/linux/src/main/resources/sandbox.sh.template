@@ -32,13 +32,22 @@ mount --bind /dev/urandom "{{NEWROOT}}/dev/urandom"
 
 # Pivot root — new root must be a mount point.
 # Use --rbind (recursive) so that child bind mounts survive the pivot.
-# After pivot_root, no external binaries are available (the dynamic linker
-# resolves libraries relative to the new root). The old root remains at
-# /.old_root but is harmless: the user namespace prevents privilege escalation,
-# and the mount namespace is destroyed when the last process exits.
 mount --rbind "{{NEWROOT}}" "{{NEWROOT}}"
 cd "{{NEWROOT}}"
 mkdir -p .old_root
 pivot_root . .old_root
 
-exec "{{JAVA_PATH}}" "$@"
+# Detach the old root so the host filesystem is no longer reachable.
+# The umount binary on the old root is used because no /usr/bin exists in the
+# new root yet; the ELF interpreter at /lib resolves correctly after --rbind.
+/.old_root/usr/bin/umount -l /.old_root 2>/dev/null || /.old_root/bin/umount -l /.old_root 2>/dev/null || {
+  echo "FATAL: failed to detach old root" >&2
+  exit 1
+}
+
+# Apply seccomp filter (block symlink creation) if helper is available
+if [ -n "{{SECCOMP_EXEC}}" ] && [ -x "{{SECCOMP_EXEC}}" ]; then
+  exec "{{SECCOMP_EXEC}}" "{{JAVA_PATH}}" "$@"
+else
+  exec "{{JAVA_PATH}}" "$@"
+fi

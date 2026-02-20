@@ -29,6 +29,10 @@ class LinuxProcessIsolationContainerTest {
     private val projectRoot: String = findProjectRoot()
     private val gradleHome: String = "${System.getProperty("user.home")}/.gradle"
 
+    // WARNING: privileged mode grants the container full access to the host's
+    // devices and disables most security isolation. It is required here so that
+    // the sandbox can create user/mount/PID/network namespaces, but must NOT be
+    // used in production.
     @Container
     @JvmStatic
     val container: GenericContainer<*> = GenericContainer(DockerImageName.parse("eclipse-temurin:17-jdk"))
@@ -41,9 +45,13 @@ class LinuxProcessIsolationContainerTest {
     @JvmStatic
     fun installDependencies() {
       // The sandbox script requires mount/umount/unshare/pivot_root from util-linux
-      container.execInContainer("apt-get", "update", "-qq")
-      val install = container.execInContainer("apt-get", "install", "-y", "-qq", "util-linux")
-      check(install.exitCode == 0) { "Failed to install util-linux: ${install.stderr}" }
+      // and a C compiler (cc/gcc) for the seccomp helper
+      val probe = container.execInContainer("sh", "-c", "command -v unshare && command -v pivot_root && command -v cc")
+      if (probe.exitCode != 0) {
+        container.execInContainer("apt-get", "update", "-qq")
+        val install = container.execInContainer("apt-get", "install", "-y", "-qq", "util-linux", "gcc", "libc6-dev")
+        check(install.exitCode == 0) { "Failed to install dependencies: ${install.stderr}" }
+      }
     }
 
     private fun findProjectRoot(): String {
@@ -72,9 +80,9 @@ class LinuxProcessIsolationContainerTest {
   }
 
   private fun remapClasspath(hostCp: String): String {
-    return hostCp.split(":").filter { entry ->
+    return hostCp.split(File.pathSeparator).filter { entry ->
       File(entry).exists()
-    }.joinToString(":") { entry ->
+    }.joinToString(":") { entry -> // Always ":" — the classpath targets a Linux container
       when {
         entry.startsWith(projectRoot) -> entry.replace(projectRoot, "/project")
         entry.startsWith(gradleHome) -> entry.replace(gradleHome, "/gradle")

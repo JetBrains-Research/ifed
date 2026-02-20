@@ -3,23 +3,30 @@ package org.jetbrains.ifed.engine.sandbox.isolation.linux
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolation
-
-import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Disabled
-import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.*
 import org.junit.jupiter.api.condition.EnabledOnOs
 import org.junit.jupiter.api.condition.OS
+import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
-import kotlin.io.path.ExperimentalPathApi
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @EnabledOnOs(OS.LINUX)
 class LinuxProcessIsolationTest {
+  companion object {
+    val defaultClasspath = System.getProperty("java.class.path").split(File.pathSeparator).map { Path.of(it) }
+    val defaultFactory = LinuxProcessIsolationFactory(IsolationConfig(512, 1, defaultClasspath))
+
+    @AfterAll
+    @JvmStatic
+    fun closeFactories() {
+      defaultFactory.close()
+    }
+  }
+
   private val workerId = System.currentTimeMillis().toString()
   private val paths = WorkerPaths(workerId)
 
@@ -28,7 +35,6 @@ class LinuxProcessIsolationTest {
     paths.create()
   }
 
-  @OptIn(ExperimentalPathApi::class)
   @AfterEach
   fun tearDown() {
     paths.cleanup()
@@ -37,18 +43,21 @@ class LinuxProcessIsolationTest {
 
   @Test
   fun wrapCommandInjectsResourceLimits() {
-    val isolation = createIsolation(memoryLimitMb = 2048, cpuLimit = 4)
-    isolation.setup()
-    isolation.use { isolation ->
-      val command = isolation.java(listOf("-jar", "worker.jar"))
-      assertContains(command, "-Xmx2048m")
-      assertContains(command, "-XX:ActiveProcessorCount=4")
+    val factory = LinuxProcessIsolationFactory(IsolationConfig(memoryLimitMb = 2048, cpuLimit = 4, defaultClasspath))
+    factory.use {
+      val isolation = it.create(workerId)
+      isolation.setup()
+      isolation.use { isolation ->
+        val command = isolation.java(listOf("-jar", "worker.jar"))
+        assertContains(command, "-Xmx2048m")
+        assertContains(command, "-XX:ActiveProcessorCount=4")
+      }
     }
   }
 
   @Test
   fun networkAccessBlocked() {
-    val isolation = createIsolation()
+    val isolation = defaultFactory.create(workerId)
     isolation.setup()
     isolation.use { isolation ->
       val result = runIsolated(isolation, "org.jetbrains.ifed.engine.sandbox.isolation.test.TestNetworkAccess")
@@ -62,7 +71,7 @@ class LinuxProcessIsolationTest {
 
   @Test
   fun writeToInputDirBlocked() {
-    val isolation = createIsolation()
+    val isolation = defaultFactory.create(workerId)
     isolation.setup()
     isolation.use { isolation ->
       val result = runIsolated(
@@ -80,7 +89,7 @@ class LinuxProcessIsolationTest {
 
   @Test
   fun writeToOutputDirAllowed() {
-    val isolation = createIsolation()
+    val isolation = defaultFactory.create(workerId)
     isolation.setup()
     isolation.use { isolation ->
       val outputFile = paths.outputDir.resolve("result.txt").toAbsolutePath()
@@ -101,7 +110,7 @@ class LinuxProcessIsolationTest {
   @Test
   fun readInputAndWriteOutputSucceeds() {
     Files.writeString(paths.inputDir.resolve("input.txt"), "hello sandbox")
-    val isolation = createIsolation()
+    val isolation = defaultFactory.create(workerId)
     isolation.setup()
     isolation.use { isolation ->
       val inputFile = paths.inputDir.resolve("input.txt").toAbsolutePath()
@@ -121,7 +130,7 @@ class LinuxProcessIsolationTest {
 
   @Test
   fun subprocessBlocked() {
-    val isolation = createIsolation()
+    val isolation = defaultFactory.create(workerId)
     isolation.setup()
     isolation.use { isolation ->
       val result = runIsolated(isolation, "org.jetbrains.ifed.engine.sandbox.isolation.test.TestSubprocessBlocked")
@@ -133,10 +142,13 @@ class LinuxProcessIsolationTest {
     }
   }
 
-  @Disabled("Linux namespace isolation cannot block symlink creation without seccomp")
   @Test
   fun symlinkInOutputDirBlocked() {
-    val isolation = createIsolation()
+    Assumptions.assumeTrue(
+      ProcessBuilder("sh", "-c", "command -v cc").start().waitFor() == 0,
+      "C compiler not available — seccomp helper cannot be built"
+    )
+    val isolation = defaultFactory.create(workerId)
     isolation.setup()
     isolation.use { isolation ->
       val result = runIsolated(
@@ -160,29 +172,24 @@ class LinuxProcessIsolationTest {
     val secretFile = secretDir.resolve("password.txt")
     Files.writeString(secretFile, "s3cret")
 
-    val isolation = createIsolation()
+    val isolation = defaultFactory.create(workerId)
     isolation.setup()
     try {
-      val result = runIsolated(
-        isolation,
-        "org.jetbrains.ifed.engine.sandbox.isolation.test.TestReadFile",
-        secretFile.toAbsolutePath().toString()
-      )
-      assertContains(
-        result.output,
-        "READ_BLOCKED",
-        message = "Expected read from home dir to be blocked. Output: ${result.output}"
-      )
+      isolation.use { isolation ->
+        val result = runIsolated(
+          isolation,
+          "org.jetbrains.ifed.engine.sandbox.isolation.test.TestReadFile",
+          secretFile.toAbsolutePath().toString()
+        )
+        assertContains(
+          result.output,
+          "READ_BLOCKED",
+          message = "Expected read from home dir to be blocked. Output: ${result.output}"
+        )
+      }
     } finally {
-      isolation.close()
       secretDir.toFile().deleteRecursively()
     }
-  }
-
-  private fun createIsolation(memoryLimitMb: Int = 512, cpuLimit: Int = 1): ProcessIsolation {
-    val classpaths = System.getProperty("java.class.path").split(":").map { Path.of(it) }
-    val config = IsolationConfig(memoryLimitMb, cpuLimit, classpaths)
-    return LinuxProcessIsolationFactory(config).create(workerId)
   }
 
   private fun runIsolated(isolation: ProcessIsolation, mainClass: String, vararg args: String): ProcessResult {
