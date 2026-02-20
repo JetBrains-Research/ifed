@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.engine.sandbox.isolation.macos
+package org.jetbrains.ifed.engine.sandbox.isolation.test
 
 object TestSubprocessBlocked {
   @JvmStatic

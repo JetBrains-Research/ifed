@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.engine.sandbox.isolation.macos
+package org.jetbrains.ifed.engine.sandbox.isolation.test
 
 import java.nio.file.Files
 import java.nio.file.Path

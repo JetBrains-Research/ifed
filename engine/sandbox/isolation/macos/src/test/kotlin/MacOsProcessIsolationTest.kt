@@ -51,7 +51,7 @@ class MacOsProcessIsolationTest {
     val isolation = createIsolation()
     isolation.setup()
     isolation.use { isolation ->
-      val result = runIsolated(isolation, "org.jetbrains.ifed.engine.sandbox.isolation.macos.TestNetworkAccess")
+      val result = runIsolated(isolation, "org.jetbrains.ifed.engine.sandbox.isolation.test.TestNetworkAccess")
       assertContains(
         result.output,
         "NETWORK_BLOCKED",
@@ -67,7 +67,7 @@ class MacOsProcessIsolationTest {
     isolation.use { isolation ->
       val result = runIsolated(
         isolation,
-        "org.jetbrains.ifed.engine.sandbox.isolation.macos.TestWriteToInputDir",
+        "org.jetbrains.ifed.engine.sandbox.isolation.test.TestWriteToInputDir",
         paths.inputDir.toAbsolutePath().toString()
       )
       assertContains(
@@ -86,7 +86,7 @@ class MacOsProcessIsolationTest {
       val outputFile = paths.outputDir.resolve("result.txt").toAbsolutePath()
       val result = runIsolated(
         isolation,
-        "org.jetbrains.ifed.engine.sandbox.isolation.macos.TestWriteToOutputDir",
+        "org.jetbrains.ifed.engine.sandbox.isolation.test.TestWriteToOutputDir",
         outputFile.toString()
       )
       assertContains(
@@ -109,7 +109,7 @@ class MacOsProcessIsolationTest {
       val outputFile = paths.outputDir.resolve("output.txt").toAbsolutePath()
       val result = runIsolated(
         isolation,
-        "org.jetbrains.ifed.engine.sandbox.isolation.macos.TestReadWriteHappyPath",
+        "org.jetbrains.ifed.engine.sandbox.isolation.test.TestReadWriteHappyPath",
         inputFile.toString(),
         outputFile.toString()
       )
@@ -125,7 +125,7 @@ class MacOsProcessIsolationTest {
     val isolation = createIsolation()
     isolation.setup()
     isolation.use { isolation ->
-      val result = runIsolated(isolation, "org.jetbrains.ifed.engine.sandbox.isolation.macos.TestSubprocessBlocked")
+      val result = runIsolated(isolation, "org.jetbrains.ifed.engine.sandbox.isolation.test.TestSubprocessBlocked")
       assertContains(
         result.output,
         "SUBPROCESS_BLOCKED",
@@ -141,7 +141,7 @@ class MacOsProcessIsolationTest {
     isolation.use { isolation ->
       val result = runIsolated(
         isolation,
-        "org.jetbrains.ifed.engine.sandbox.isolation.macos.TestSymlinkBlocked",
+        "org.jetbrains.ifed.engine.sandbox.isolation.test.TestSymlinkBlocked",
         paths.outputDir.toAbsolutePath().toString()
       )
       assertContains(
@@ -165,7 +165,7 @@ class MacOsProcessIsolationTest {
     try {
       val result = runIsolated(
         isolation,
-        "org.jetbrains.ifed.engine.sandbox.isolation.macos.TestReadFile",
+        "org.jetbrains.ifed.engine.sandbox.isolation.test.TestReadFile",
         secretFile.toAbsolutePath().toString()
       )
       assertContains(

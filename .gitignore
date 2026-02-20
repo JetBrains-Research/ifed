@@ -23,6 +23,7 @@
 .gradle/
 .kotlin/
 .cursor/
+.claude/
 build
 bin/
 
