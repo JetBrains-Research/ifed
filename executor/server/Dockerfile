@@ -16,6 +16,5 @@ WORKDIR /app
 COPY --from=build /workspace/executor/server/build/libs/*-all.jar /app/app.jar
 COPY executor/server/entrypoint.sh /app/entrypoint.sh
 RUN chmod +x /app/entrypoint.sh
-USER nobody
 ENTRYPOINT [ "/usr/bin/tini", "--", "/app/entrypoint.sh" ]
 CMD ["java", "-jar", "/app/app.jar"]

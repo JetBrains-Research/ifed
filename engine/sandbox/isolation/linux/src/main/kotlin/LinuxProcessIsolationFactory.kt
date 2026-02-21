@@ -54,7 +54,7 @@ class LinuxProcessIsolationFactory(
    * Returns the parent cgroup path under which per-worker cgroups can be created,
    * or null if cgroup delegation is unavailable.
    */
-  fun getCgroupParent(): Path? = synchronized(this) {
+  private fun getCgroupParent(): Path? = synchronized(this) {
     if (!cgroupInitialized) {
       if (!closed) cgroupParent = detectDelegatedCgroupParent()
       cgroupInitialized = true
@@ -120,9 +120,9 @@ class LinuxProcessIsolationFactory(
 
       val subtreeControl = parent.resolve("cgroup.subtree_control")
       if (!subtreeControl.exists()) return null
-      val enabled = subtreeControl.readText().trim()
-      if ("memory" !in enabled || "cpu" !in enabled || "pids" !in enabled) {
-        log.debug("Cgroup controllers not delegated at {} (subtree_control='{}')", parent, enabled)
+      val controllers = subtreeControl.readText().trim().split(" ").toSet()
+      if (!controllers.containsAll(listOf("memory", "cpu", "pids"))) {
+        log.debug("Cgroup controllers not delegated at {} (enabled={})", parent, controllers)
         return null
       }
 
@@ -158,11 +158,11 @@ class LinuxProcessIsolationFactory(
         return null
       }
       if (process.exitValue() != 0) {
-        log.warn("Seccomp helper compilation failed (exit ${process.exitValue()}): $compilerOutput")
+        log.warn("Seccomp helper compilation failed (exit {}): {}", process.exitValue(), compilerOutput)
         return null
       }
       Files.setPosixFilePermissions(binPath, PosixFilePermissions.fromString("rwx------"))
-      log.info("Seccomp helper compiled successfully at $binPath")
+      log.info("Seccomp helper compiled successfully at {}", binPath)
       return binPath
     } catch (e: Exception) {
       log.warn("Seccomp helper compilation failed; running without capability drops and syscall filtering", e)

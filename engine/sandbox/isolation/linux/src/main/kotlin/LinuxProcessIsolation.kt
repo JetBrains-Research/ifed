@@ -61,7 +61,7 @@ class LinuxProcessIsolation(
       try {
         Files.deleteIfExists(path)
       } catch (e: Exception) {
-        log.warn("Failed to remove cgroup directory: $path", e)
+        log.warn("Failed to remove cgroup directory: {}", path, e)
       }
       cgroupPath = null
     }
@@ -85,7 +85,7 @@ class LinuxProcessIsolation(
         cgroupDir.resolve("pids.max").writeText(config.pidsLimit.toString())
       }
 
-      log.info("Created cgroup at $cgroupDir (memory=${config.memoryLimitMb}MB, cpu=${config.cpuLimit}, pids=${config.pidsLimit})")
+      log.info("Created cgroup at {} (memory={}MB, cpu={}, pids={})", cgroupDir, config.memoryLimitMb, config.cpuLimit, config.pidsLimit)
       return cgroupDir
     } catch (e: Exception) {
       log.warn("Failed to create worker cgroup; using JVM-only resource limits", e)

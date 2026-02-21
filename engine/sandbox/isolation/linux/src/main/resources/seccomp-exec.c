@@ -32,7 +32,8 @@
   #define SECCOMP_RET_KILL_PROCESS 0x80000000U
 #endif
 
-#define DENY_ERRNO (SECCOMP_RET_ERRNO | (EPERM & SECCOMP_RET_DATA))
+#define DENY_ERRNO  (SECCOMP_RET_ERRNO | (EPERM  & SECCOMP_RET_DATA))
+#define DENY_ENOSYS (SECCOMP_RET_ERRNO | (ENOSYS & SECCOMP_RET_DATA))
 
 /*
  * ALLOW_SYSCALL(nr): if syscall == nr, return ALLOW; else fall through.
@@ -42,6 +43,49 @@
 #define ALLOW_SYSCALL(nr) \
     BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, nr, 0, 1), \
     BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW)
+
+/*
+ * Mask of all clone namespace flags.  If any of these are set in clone's
+ * first argument, the call is denied — preventing namespace creation
+ * via clone(2).  (unshare(2) and setns(2) are separately blocked by
+ * the default-deny policy.)
+ *
+ *   CLONE_NEWTIME    0x00000080
+ *   CLONE_NEWNS      0x00020000
+ *   CLONE_NEWCGROUP  0x02000000
+ *   CLONE_NEWUTS     0x04000000
+ *   CLONE_NEWIPC     0x08000000
+ *   CLONE_NEWUSER    0x10000000
+ *   CLONE_NEWPID     0x20000000
+ *   CLONE_NEWNET     0x40000000
+ */
+#define CLONE_NS_FLAGS_MASK 0x7E020080U
+
+/*
+ * ALLOW_CLONE_NO_NS: allow clone(2) for normal thread creation but deny
+ * if any namespace flag is set.  After the check the BPF accumulator is
+ * restored to the syscall number so subsequent ALLOW_SYSCALL entries work.
+ * Total: 7 BPF instructions.
+ */
+#define ALLOW_CLONE_NO_NS                                                   \
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_clone, 0, 5),                \
+    BPF_STMT(BPF_LD  | BPF_W   | BPF_ABS,                                  \
+             offsetof(struct seccomp_data, args[0])),                       \
+    BPF_STMT(BPF_ALU | BPF_AND | BPF_K, CLONE_NS_FLAGS_MASK),              \
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0, 1, 0),                         \
+    BPF_STMT(BPF_RET | BPF_K, DENY_ERRNO),                                 \
+    BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),                          \
+    BPF_STMT(BPF_LD  | BPF_W   | BPF_ABS,                                  \
+             offsetof(struct seccomp_data, nr))
+
+/*
+ * DENY_CLONE3_ENOSYS: return ENOSYS for clone3 so that glibc falls back
+ * to clone(2) where we can inspect the flags argument.  (clone3 passes
+ * flags inside a struct pointed to by arg0, which BPF cannot dereference.)
+ */
+#define DENY_CLONE3_ENOSYS                                                  \
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_clone3, 0, 1),               \
+    BPF_STMT(BPF_RET | BPF_K, DENY_ENOSYS)
 
 /*
  * Read the highest capability number from the kernel.
@@ -207,9 +251,11 @@ int main(int argc, char **argv) {
 #endif
 
         /* --- Process/thread management --- */
-        ALLOW_SYSCALL(__NR_clone),
+        /* clone: allow thread creation but block namespace flags */
+        ALLOW_CLONE_NO_NS,
+        /* clone3: return ENOSYS → glibc falls back to clone */
 #ifdef __NR_clone3
-        ALLOW_SYSCALL(__NR_clone3),
+        DENY_CLONE3_ENOSYS,
 #endif
         ALLOW_SYSCALL(__NR_futex),
         ALLOW_SYSCALL(__NR_exit),
