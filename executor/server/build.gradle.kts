@@ -12,7 +12,6 @@ dependencies {
   implementation(project(":common:worker"))
   implementation(project(":common:std"))
   implementation(project(":executor:api"))
-  implementation(project(":engine:factory:inproc:server"))
   implementation(project(":engine:factory:sandbox:server"))
   api(project(":executor:core"))
 

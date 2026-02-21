@@ -23,6 +23,9 @@ import org.jetbrains.ifed.common.serialize.toProto
 import org.jetbrains.ifed.common.worker.TlsContext
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
+import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
+import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.executor.api.*
 import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.jetbrains.ifed.tool.compile
@@ -118,10 +121,12 @@ class ExecutorTest {
   @Test
   fun testHealthCheck() = runTest {
     val ctx = ExecutorContext(
-      temporal.endpoint, batchSize = 1,
-      workerCount = 1,
-      memoryLimitMb = 512,
-      cpuLimit = 1,
+      temporal.endpoint,
+      sandbox = SandboxServerEngineConfig(
+        tffBatchSize = 1,
+        pool = WorkerPoolConfig(workerCount = 1, idleTimeout = java.time.Duration.ofMinutes(10)),
+        isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
+      ),
       tmpDir,
       tls = tlsContext
     )
@@ -176,10 +181,11 @@ class ExecutorTest {
     ExecutorService(
       ExecutorContext(
         temporal.endpoint,
-        batchSize = 1,
-        workerCount = 1,
-        memoryLimitMb = 512,
-        cpuLimit = 1,
+        sandbox = SandboxServerEngineConfig(
+          tffBatchSize = 1,
+          pool = WorkerPoolConfig(workerCount = 1, idleTimeout = java.time.Duration.ofMinutes(10)),
+          isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
+        ),
         tmpDir,
         tls = tlsContext
       )
@@ -229,10 +235,11 @@ class ExecutorTest {
     ExecutorService(
       ExecutorContext(
         temporal.endpoint,
-        batchSize = 1,
-        workerCount = 1,
-        memoryLimitMb = 512,
-        cpuLimit = 1,
+        sandbox = SandboxServerEngineConfig(
+          tffBatchSize = 1,
+          pool = WorkerPoolConfig(workerCount = 1, idleTimeout = java.time.Duration.ofMinutes(10)),
+          isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
+        ),
         tmpDir,
         tls = tlsContext
       )
@@ -284,10 +291,11 @@ class ExecutorTest {
     ExecutorService(
       ExecutorContext(
         temporal.endpoint,
-        batchSize = 1,
-        workerCount = 1,
-        memoryLimitMb = 512,
-        cpuLimit = 1,
+        sandbox = SandboxServerEngineConfig(
+          tffBatchSize = 1,
+          pool = WorkerPoolConfig(workerCount = 1, idleTimeout = java.time.Duration.ofMinutes(10)),
+          isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
+        ),
         tmpDir,
         tls = tlsContext
       )

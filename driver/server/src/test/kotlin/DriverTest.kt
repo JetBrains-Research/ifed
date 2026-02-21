@@ -23,6 +23,9 @@ import org.jetbrains.ifed.driver.api.http.isFinished
 import org.jetbrains.ifed.driver.client.DriverClient
 import org.jetbrains.ifed.driver.service.DriverContext
 import org.jetbrains.ifed.driver.service.DriverService
+import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
+import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
+import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.executor.service.ExecutorContext
 import org.jetbrains.ifed.executor.service.ExecutorService
 import org.jetbrains.ifed.temporal.server.TemporalServer
@@ -97,10 +100,17 @@ class DriverTest {
         temporalEndpoint = temporal.endpoint,
         tmpDir = tempDir,
         tls = tlsContext,
-        batchSize = 1,
-        workerCount = 1,
-        memoryLimitMb = 512,
-        cpuLimit = 1,
+        sandbox = SandboxServerEngineConfig(
+          tffBatchSize = 1,
+          pool = WorkerPoolConfig(
+            workerCount = 1,
+            idleTimeout = Duration.ofMinutes(10),
+          ),
+          isolation = IsolationConfig(
+            memoryLimitMb = 512,
+            cpuLimit = 1,
+          ),
+        ),
       )
     ).also { it.start() }
     assigner = AssignerService(

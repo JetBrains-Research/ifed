@@ -43,10 +43,7 @@ class Simulator(
   private val engineFactory = SandboxServerEngineFactory(
     SandboxServerEngineConfig(
       pool = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofMinutes(1)),
-      isolation = IsolationConfig(
-        memoryLimitMb = 512,
-        cpuLimit = 1,
-      ),
+      isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
     )
   )
 

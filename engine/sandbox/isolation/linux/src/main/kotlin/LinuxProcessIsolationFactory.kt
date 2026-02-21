@@ -8,8 +8,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.TimeUnit
-import java.util.logging.Level
-import java.util.logging.Logger
+import org.slf4j.LoggerFactory
 import kotlin.io.path.exists
 
 class LinuxProcessIsolationFactory(
@@ -79,7 +78,7 @@ class LinuxProcessIsolationFactory(
     try {
       val source = LinuxProcessIsolationFactory::class.java.getResourceAsStream("/seccomp-exec.c")
       if (source == null) {
-        logger.warning("seccomp-exec.c not found on classpath; running without capability drops and syscall filtering")
+        log.warn("seccomp-exec.c not found on classpath; running without capability drops and syscall filtering")
         return null
       }
       source.use { Files.copy(it, srcPath) }
@@ -90,18 +89,18 @@ class LinuxProcessIsolationFactory(
       val finished = process.waitFor(10, TimeUnit.SECONDS)
       if (!finished) {
         process.destroyForcibly()
-        logger.warning("Seccomp helper compilation timed out; running without capability drops and syscall filtering")
+        log.warn("Seccomp helper compilation timed out; running without capability drops and syscall filtering")
         return null
       }
       if (process.exitValue() != 0) {
-        logger.warning("Seccomp helper compilation failed (exit ${process.exitValue()}): $compilerOutput")
+        log.warn("Seccomp helper compilation failed (exit ${process.exitValue()}): $compilerOutput")
         return null
       }
       Files.setPosixFilePermissions(binPath, PosixFilePermissions.fromString("rwx------"))
-      logger.info("Seccomp helper compiled successfully at $binPath")
+      log.info("Seccomp helper compiled successfully at $binPath")
       return binPath
     } catch (e: Exception) {
-      logger.log(Level.WARNING, "Seccomp helper compilation failed; running without capability drops and syscall filtering", e)
+      log.warn("Seccomp helper compilation failed; running without capability drops and syscall filtering", e)
       return null
     } finally {
       Files.deleteIfExists(srcPath)
@@ -109,6 +108,6 @@ class LinuxProcessIsolationFactory(
   }
 
   companion object {
-    private val logger = Logger.getLogger(LinuxProcessIsolationFactory::class.java.name)
+    private val log = LoggerFactory.getLogger(LinuxProcessIsolationFactory::class.java)
   }
 }
