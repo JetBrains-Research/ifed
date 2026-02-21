@@ -20,7 +20,7 @@ class MacOsProcessIsolationFactory(
   override fun create(workerId: String): ProcessIsolation {
     val paths = WorkerPaths(workerId)
     val workerConfig = config.copy(
-      readablePaths = systemReadablePaths + config.readablePaths + listOf(paths.inputDir),
+      readablePaths = systemReadablePaths + config.readablePaths + listOf(paths.inputDir, paths.libDir),
       writablePaths = config.writablePaths + listOf(paths.outputDir, paths.socketDir, paths.tmpDir),
       executablePaths = config.executablePaths + listOf(javaHome.resolve("bin/java")),
     )

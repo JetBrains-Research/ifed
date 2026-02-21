@@ -197,6 +197,10 @@ int main(int argc, char **argv) {
         ALLOW_SYSCALL(__NR_fstatfs),
         ALLOW_SYSCALL(__NR_fallocate),
         ALLOW_SYSCALL(__NR_utimensat),
+#ifdef __NR_fchmod
+        ALLOW_SYSCALL(__NR_fchmod),
+#endif
+        ALLOW_SYSCALL(__NR_fchmodat),
 #ifdef __NR_copy_file_range
         ALLOW_SYSCALL(__NR_copy_file_range),
 #endif
@@ -337,6 +341,9 @@ int main(int argc, char **argv) {
 #ifdef __NR_epoll_pwait2
         ALLOW_SYSCALL(__NR_epoll_pwait2),
 #endif
+        ALLOW_SYSCALL(__NR_timerfd_create),
+        ALLOW_SYSCALL(__NR_timerfd_settime),
+        ALLOW_SYSCALL(__NR_timerfd_gettime),
 
         /* --- Misc --- */
         ALLOW_SYSCALL(__NR_ioctl),

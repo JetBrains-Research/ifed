@@ -6,6 +6,7 @@ import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolationFactory
 import org.slf4j.LoggerFactory
+import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -56,10 +57,11 @@ class ProcessWorkerRuntime(
   override suspend fun start(): Path {
     if (process != null) return paths.socketPath
     paths.create()
+    val workerJarPath = linkJar()
     isolation.setup()
     val args = config.jvmArgs + listOf(
       "-DSIMULATION_MODE=$simulationMode",
-      "-jar", jarPath.toString(),
+      "-jar", workerJarPath.toString(),
       "--socket", paths.socketPath.toString(),
       "--id", workerId,
     ) + config.extraArgs
@@ -68,6 +70,16 @@ class ProcessWorkerRuntime(
     process = spawnProcess(command)
     log.info("Worker $workerId is ready")
     return paths.socketPath
+  }
+
+  private fun linkJar(): Path {
+    val target = paths.libDir.resolve("worker.jar")
+    try {
+      Files.createLink(target, jarPath)
+    } catch (_: FileSystemException) {
+      Files.copy(jarPath, target, StandardCopyOption.REPLACE_EXISTING)
+    }
+    return target
   }
 
   override suspend fun stop() = withContext(Dispatchers.IO) {
@@ -135,8 +147,14 @@ class ProcessWorkerRuntime(
     val maxWaitTime = Duration.ofSeconds(10)
     val startTime = Instant.now()
     while (!Files.exists(paths.socketPath)) {
+      val running = process
+      if (running != null && !running.isAlive) {
+        throw RuntimeException(
+          "Worker $workerId exited with code ${running.exitValue()} before creating socket ${paths.socketPath}"
+        )
+      }
       if (Instant.now().minus(maxWaitTime) > startTime) {
-        throw RuntimeException("Worker $workerId failed to create socket file ${paths.socketPath}.")
+        throw RuntimeException("Worker $workerId failed to create socket file ${paths.socketPath} within $maxWaitTime")
       }
       delay(100)
     }

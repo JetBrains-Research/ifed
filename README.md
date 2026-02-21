@@ -14,7 +14,7 @@ IFED (Intelligent Federated Execution Driver) is a robust platform that orchestr
 - **Temporal Orchestration**: Built on Temporal workflows for reliable, fault-tolerant distributed execution
 - **Privacy-Preserving Architecture**: Agents process their local data and only share computed results (states), never raw data
 
-The platform follows a prepare → federate → aggregate → finalize cycle in each iteration, where:
+The platform follows prepare → federate → aggregate → finalize cycle in each iteration, where:
 1. **Prepare**: Server state is transformed into agent-specific states
 2. **Federate**: Agents perform local computations on their private datasets
 3. **Aggregate**: Agent contributions are combined into a new server state
@@ -362,7 +362,7 @@ space.maven.username=your-username
 space.maven.password=your-password
 ```
 
-In order to publish to the IntelliJ repository, the credentials provided must be for a Space application with write access to the IntelliJ repository.
+To publish to the IntelliJ repository, the credentials provided must be for a Space application with write access to the IntelliJ repository.
 
 **Publishing:**
 
@@ -447,7 +447,7 @@ Replace self-signed certificates in `temporal/certs/` with certificates from a t
 **Ports:**
 - `50000` - Temporal gRPC (TLS)
 - `50001` - Temporal HTTP API
-- `50080` - API Gateway (Traefik) - HTTP access to /temporal/, /driver/, /assigner/
+- `50080` - API Gateway (Traefik) – HTTP access to /temporal/, /driver/, /assigner/
 
 ### Authentication
 
@@ -561,16 +561,16 @@ Infrastructure is managed via Terraform in the `infra/` directory.
 
 Each service has deployment scripts in its `stgn/` directory:
 
-| Service       | Deploy                           | Uninstall                          |
-|---------------|----------------------------------|----------------------------------- |
-| Temporal      | `./temporal/stgn/upgrade.sh`     | `./temporal/stgn/uninstall.sh`     |
-| Driver        | `./driver/stgn/upgrade.sh`       | `./driver/stgn/uninstall.sh`       |
-| Assigner      | `./assigner/stgn/upgrade.sh`     | `./assigner/stgn/uninstall.sh`     |
-| Executor      | `./executor/stgn/upgrade.sh`     | `./executor/stgn/uninstall.sh`     |
-| API Gateway   | `./api-gate/stgn/upgrade.sh`     | `./api-gate/stgn/uninstall.sh`     |
-| OAuth Forward | `./auth/forward/stgn/upgrade.sh` | -                                  |
-| OAuth Bearer  | `./auth/bearer/stgn/upgrade.sh`  | -                                  |
-| Agent Hive    | `./agent/hive/stgn/upgrade.sh`   | `./agent/hive/stgn/uninstall.sh`   |
+| Service       | Deploy                           | Uninstall                        |
+|---------------|----------------------------------|----------------------------------|
+| Temporal      | `./temporal/stgn/upgrade.sh`     | `./temporal/stgn/uninstall.sh`   |
+| Driver        | `./driver/stgn/upgrade.sh`       | `./driver/stgn/uninstall.sh`     |
+| Assigner      | `./assigner/stgn/upgrade.sh`     | `./assigner/stgn/uninstall.sh`   |
+| Executor      | `./executor/stgn/upgrade.sh`     | `./executor/stgn/uninstall.sh`   |
+| API Gateway   | `./api-gate/stgn/upgrade.sh`     | `./api-gate/stgn/uninstall.sh`   |
+| OAuth Forward | `./auth/forward/stgn/upgrade.sh` | -                                |
+| OAuth Bearer  | `./auth/bearer/stgn/upgrade.sh`  | -                                |
+| Agent Hive    | `./agent/hive/stgn/upgrade.sh`   | `./agent/hive/stgn/uninstall.sh` |
 
 ### Deploying a Service
 

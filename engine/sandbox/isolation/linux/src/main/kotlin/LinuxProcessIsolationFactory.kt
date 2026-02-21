@@ -66,7 +66,7 @@ class LinuxProcessIsolationFactory(
     val paths = WorkerPaths(workerId)
     val rootDir = paths.workDir.resolve("root")
     val workerConfig = config.copy(
-      readablePaths = systemReadablePaths + config.readablePaths + listOf(paths.inputDir),
+      readablePaths = systemReadablePaths + config.readablePaths + listOf(paths.inputDir, paths.libDir),
       writablePaths = config.writablePaths + listOf(paths.outputDir, paths.socketDir, paths.tmpDir),
       executablePaths = config.executablePaths + listOf(javaHome.resolve("bin/java")),
     )

@@ -22,13 +22,15 @@ class WorkerPaths(workerId: String) {
   val inputDir: Path = workDir.resolve("input")
   val outputDir: Path = workDir.resolve("output")
   val socketDir: Path = workDir.resolve("sockets")
+  val libDir: Path = workDir.resolve("lib")
   val socketPath: Path = socketDir.resolve("worker.sock")
 
   private val dirs = listOf(tmpDir, inputDir, outputDir, socketDir)
+  private val allDirs = dirs + listOf(libDir)
   fun create() {
     val rwx = PosixFilePermissions.fromString("rwx------")
     Files.createDirectories(workDir, PosixFilePermissions.asFileAttribute(rwx))
-    dirs.forEach {
+    allDirs.forEach {
       it.toFile().mkdirs()
       Files.setPosixFilePermissions(it, rwx)
     }

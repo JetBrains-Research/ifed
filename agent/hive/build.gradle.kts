@@ -25,6 +25,8 @@ application {
 
 tasks.shadowJar {
   archiveClassifier.set("all")
+  duplicatesStrategy = DuplicatesStrategy.INCLUDE
+  mergeServiceFiles()
   manifest {
     attributes(mapOf("Main-Class" to main))
   }

@@ -107,6 +107,11 @@ services:
   agent-hive:
     networks:
       - local
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - seccomp:unconfined
+      - apparmor:unconfined
     build:
       context: .
       dockerfile: agent/hive/Dockerfile

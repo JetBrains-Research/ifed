@@ -267,7 +267,7 @@ class SandboxWorkerPoolTest {
   }
 
   @Test
-  fun cleanupPreservesSocketDir(@TempDir tempDir: Path) {
+  fun cleanupPreservesSocketAndLibDirs(@TempDir tempDir: Path) {
     val paths = WorkerPaths("cleanup-test")
     try {
       paths.create()
@@ -275,6 +275,7 @@ class SandboxWorkerPoolTest {
       Files.writeString(paths.outputDir.resolve("output.txt"), "data")
       Files.writeString(paths.tmpDir.resolve("tmp.txt"), "data")
       Files.writeString(paths.socketDir.resolve("worker.sock"), "socket")
+      Files.writeString(paths.libDir.resolve("worker.jar"), "jar-content")
 
       paths.cleanup()
 
@@ -282,6 +283,18 @@ class SandboxWorkerPoolTest {
       assertTrue(paths.outputDir.toFile().list().isNullOrEmpty())
       assertTrue(paths.tmpDir.toFile().list().isNullOrEmpty())
       assertTrue(Files.exists(paths.socketDir.resolve("worker.sock")))
+      assertTrue(Files.exists(paths.libDir.resolve("worker.jar")))
+    } finally {
+      paths.delete()
+    }
+  }
+
+  @Test
+  fun workerPathsCreatesLibDir() {
+    val paths = WorkerPaths("libdir-test")
+    try {
+      paths.create()
+      assertTrue(Files.isDirectory(paths.libDir))
     } finally {
       paths.delete()
     }

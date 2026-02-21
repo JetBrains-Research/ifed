@@ -10,7 +10,7 @@ FROM eclipse-temurin:21-jre-noble AS runtime
 ENV PORT=8000
 EXPOSE 8000
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    tini util-linux gcc libc6-dev && \
+    tini util-linux gcc libc6-dev iproute2 && \
     rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /workspace/executor/server/build/libs/*-all.jar /app/app.jar
