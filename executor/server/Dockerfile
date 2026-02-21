@@ -12,8 +12,10 @@ EXPOSE 8000
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tini util-linux gcc libc6-dev && \
     rm -rf /var/lib/apt/lists/*
-USER nobody
 WORKDIR /app
 COPY --from=build /workspace/executor/server/build/libs/*-all.jar /app/app.jar
-ENTRYPOINT [ "/usr/bin/tini", "--" ]
+COPY executor/server/entrypoint.sh /app/entrypoint.sh
+RUN chmod +x /app/entrypoint.sh
+USER nobody
+ENTRYPOINT [ "/usr/bin/tini", "--", "/app/entrypoint.sh" ]
 CMD ["java", "-jar", "/app/app.jar"]

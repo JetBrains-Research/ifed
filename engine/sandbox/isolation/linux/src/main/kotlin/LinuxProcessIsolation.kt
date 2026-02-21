@@ -18,6 +18,7 @@ class LinuxProcessIsolation(
   private val rootDir: Path,
   private val seccompExec: Path?,
   private val workerId: String,
+  private val cgroupParent: Path?,
 ) : ProcessIsolation {
   private val scriptPath = tmpDir.resolve("sandbox.sh")
   private var cgroupPath: Path? = null
@@ -66,24 +67,15 @@ class LinuxProcessIsolation(
     }
   }
 
+  /**
+   * Creates a per-worker cgroup under the delegated parent.
+   * The parent's subtree_control is already configured by the factory.
+   */
   private fun tryCreateCgroup(): Path? {
+    val parent = cgroupParent ?: return null
     try {
-      val controllersFile = Path.of("/sys/fs/cgroup/cgroup.controllers")
-      if (!controllersFile.exists()) {
-        log.debug("cgroup v2 not available; using JVM-only resource limits")
-        return null
-      }
-      val parentCgroup = detectParentCgroup() ?: return null
-      val cgroupDir = parentCgroup.resolve("ifed-worker-$workerId")
+      val cgroupDir = parent.resolve("ifed-worker-$workerId")
       Files.createDirectories(cgroupDir)
-      val subtreeControl = parentCgroup.resolve("cgroup.subtree_control")
-      try {
-        subtreeControl.writeText("+memory +cpu +pids")
-      } catch (e: Exception) {
-        log.debug("Failed to enable cgroup controllers on {}", parentCgroup, e)
-        cgroupDir.toFile().delete()
-        return null
-      }
 
       val memoryBytes = config.memoryLimitMb.toLong() * 1024 * 1024
       cgroupDir.resolve("memory.max").writeText(memoryBytes.toString())
@@ -96,19 +88,9 @@ class LinuxProcessIsolation(
       log.info("Created cgroup at $cgroupDir (memory=${config.memoryLimitMb}MB, cpu=${config.cpuLimit}, pids=${config.pidsLimit})")
       return cgroupDir
     } catch (e: Exception) {
-      log.warn("Failed to create cgroup; using JVM-only resource limits", e)
+      log.warn("Failed to create worker cgroup; using JVM-only resource limits", e)
       return null
     }
-  }
-  
-  private fun detectParentCgroup(): Path? {
-    val cgroupFile = Path.of("/proc/self/cgroup")
-    if (!cgroupFile.exists()) return null
-    // cgroup v2 format: "0::/relative/path"
-    val line = cgroupFile.readText().lines().firstOrNull { it.startsWith("0::") } ?: return null
-    val relativePath = line.removePrefix("0::")
-    val cgroupDir = Path.of("/sys/fs/cgroup").resolve(relativePath.trimStart('/'))
-    return cgroupDir.takeIf { it.exists() }
   }
 
   companion object {

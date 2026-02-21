@@ -19,6 +19,9 @@ spec:
       containers:
         - name: executor
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          securityContext:
+            capabilities:
+              add: [ "SYS_ADMIN" ]
           ports:
             - name: http
               containerPort: 8000

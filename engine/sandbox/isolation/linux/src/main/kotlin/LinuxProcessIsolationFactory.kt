@@ -10,6 +10,7 @@ import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.TimeUnit
 import org.slf4j.LoggerFactory
 import kotlin.io.path.exists
+import kotlin.io.path.readText
 
 class LinuxProcessIsolationFactory(
   private val config: IsolationConfig,
@@ -32,12 +33,33 @@ class LinuxProcessIsolationFactory(
   private var seccompExec: Path? = null
   private var seccompInitialized = false
 
+  /**
+   * Detects the pre-delegated cgroup parent set up by the entrypoint script.
+   * The entrypoint moves the process into an "init" child cgroup and enables
+   * controllers on the parent. We detect this by checking if we're in a cgroup
+   * named "init" and the parent has controllers delegated.
+   */
+  private var cgroupParent: Path? = null
+  private var cgroupInitialized = false
+
   private fun getSeccompExec(): Path? = synchronized(this) {
     if (!seccompInitialized) {
       if (!closed) seccompExec = tryCompileSeccompHelper()
       seccompInitialized = true
     }
     seccompExec
+  }
+
+  /**
+   * Returns the parent cgroup path under which per-worker cgroups can be created,
+   * or null if cgroup delegation is unavailable.
+   */
+  fun getCgroupParent(): Path? = synchronized(this) {
+    if (!cgroupInitialized) {
+      if (!closed) cgroupParent = detectDelegatedCgroupParent()
+      cgroupInitialized = true
+    }
+    cgroupParent
   }
 
   override fun create(workerId: String): ProcessIsolation {
@@ -56,6 +78,7 @@ class LinuxProcessIsolationFactory(
       rootDir = rootDir,
       seccompExec = getSeccompExec(),
       workerId = workerId,
+      cgroupParent = getCgroupParent(),
     )
   }
 
@@ -66,6 +89,48 @@ class LinuxProcessIsolationFactory(
         dir.toFile().deleteRecursively()
         seccompBuildDir = null
       }
+    }
+  }
+
+  /**
+   * Detects the pre-delegated cgroup parent set up by the container entrypoint script.
+   * The entrypoint creates an "init" child cgroup, moves all processes there, and
+   * enables controllers on the parent via subtree_control.
+   *
+   * If the current process lives in ".../init", the parent is one level up.
+   * Otherwise, the current cgroup itself is checked for delegation.
+   */
+  private fun detectDelegatedCgroupParent(): Path? {
+    try {
+      val cgroupFile = Path.of("/proc/self/cgroup")
+      if (!cgroupFile.exists()) return null
+      val line = cgroupFile.readText().lines().firstOrNull { it.startsWith("0::") } ?: return null
+      val relativePath = line.removePrefix("0::")
+      val selfCgroup = Path.of("/sys/fs/cgroup").resolve(relativePath.trimStart('/'))
+      if (!selfCgroup.exists()) return null
+
+      // Check if entrypoint set up delegation: we should be in ".../init"
+      // and the parent should have subtree_control with our controllers
+      val parent = if (selfCgroup.fileName.toString() == "init") {
+        selfCgroup.parent
+      } else {
+        selfCgroup
+      }
+      if (parent == null) return null
+
+      val subtreeControl = parent.resolve("cgroup.subtree_control")
+      if (!subtreeControl.exists()) return null
+      val enabled = subtreeControl.readText().trim()
+      if ("memory" !in enabled || "cpu" !in enabled || "pids" !in enabled) {
+        log.debug("Cgroup controllers not delegated at {} (subtree_control='{}')", parent, enabled)
+        return null
+      }
+
+      log.info("Detected delegated cgroup parent at {}", parent)
+      return parent
+    } catch (e: Exception) {
+      log.debug("Could not detect delegated cgroup parent", e)
+      return null
     }
   }
 
