@@ -23,7 +23,7 @@ import kotlin.test.assertEquals
  */
 @EnabledOnOs(OS.MAC)
 @Testcontainers
-class LinuxProcessIsolationContainerTest {
+class LinuxOnMacOsProcessIsolationTest {
 
   companion object {
     private val projectRoot: String = findProjectRoot()
@@ -76,7 +76,11 @@ class LinuxProcessIsolationContainerTest {
 
     println(result.stdout)
     if (result.stderr.isNotBlank()) System.err.println(result.stderr)
-    assertEquals(0, result.exitCode, "Linux isolation tests failed inside container:\n${result.stdout}\n${result.stderr}")
+    assertEquals(
+      0,
+      result.exitCode,
+      "Linux isolation tests failed inside container:\n${result.stdout}\n${result.stderr}"
+    )
   }
 
   private fun remapClasspath(hostCp: String): String {

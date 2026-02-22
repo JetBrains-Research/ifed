@@ -14,5 +14,4 @@ dependencies {
   testImplementation(libs.testcontainers)
   testImplementation(libs.testcontainersJunit)
   testImplementation(testFixtures(project(":engine:sandbox:isolation:api")))
-  testImplementation(project(":engine:sandbox:isolation:factory"))
 }

@@ -1,8 +1,6 @@
 package org.jetbrains.ifed.engine.api.common
 
-enum class
-
-ExecutionEngineType {
+enum class ExecutionEngineType {
   UNKNOWN,
   TFF,
   KOTLIN,

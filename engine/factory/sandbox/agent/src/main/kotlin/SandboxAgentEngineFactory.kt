@@ -4,8 +4,11 @@ import org.jetbrains.ifed.engine.api.agent.AgentEngine
 import org.jetbrains.ifed.engine.api.agent.AgentEngineFactory
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.sandbox.agent.proxy.AgentEngineProxy
+import org.jetbrains.ifed.engine.sandbox.common.OsPlatform
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
-import org.jetbrains.ifed.engine.sandbox.isolation.factory.createProcessIsolationFactory
+import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolationFactory
+import org.jetbrains.ifed.engine.sandbox.isolation.linux.LinuxProcessIsolationFactory
+import org.jetbrains.ifed.engine.sandbox.isolation.macos.MacOsProcessIsolationFactory
 import org.jetbrains.ifed.engine.sandbox.pool.ProcessWorkerRuntimeConfig
 import org.jetbrains.ifed.engine.sandbox.pool.ProcessWorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPool
@@ -18,7 +21,10 @@ data class SandboxAgentEngineConfig(
 )
 
 class SandboxAgentEngineFactory(config: SandboxAgentEngineConfig) : AgentEngineFactory {
-  private val isolationFactory = createProcessIsolationFactory(config.isolation)
+  private val isolationFactory: ProcessIsolationFactory = when (OsPlatform.current) {
+    OsPlatform.MAC_OS -> MacOsProcessIsolationFactory(config.isolation)
+    OsPlatform.LINUX -> LinuxProcessIsolationFactory(config.isolation)
+  }
   private val runtimes = ProcessWorkerRuntimeFactory(
     config = ProcessWorkerRuntimeConfig(
       jvmArgs = listOf(

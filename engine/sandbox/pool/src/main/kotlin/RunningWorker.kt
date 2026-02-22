@@ -4,7 +4,6 @@ import io.grpc.ManagedChannel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
-import org.jetbrains.ifed.engine.sandbox.common.WorkerTransport
 import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.jetbrains.ifed.sandbox.ExecuteResponse
 import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
@@ -17,7 +16,6 @@ class RunningWorker(
   private val channel: ManagedChannel,
   private val stub: SandboxEngineGrpcKt.SandboxEngineCoroutineStub,
   private val runtime: WorkerRuntime,
-  private val transport: WorkerTransport,
 ) {
   companion object {
     private val log = LoggerFactory.getLogger(RunningWorker::class.java)
@@ -48,7 +46,6 @@ class RunningWorker(
       log.warn("Worker ${runtime.workerId}: error shutting down channel: ${e.message}")
     }
 
-    transport.close()
     runtime.stop()
     return@withContext StoppedWorker(runtime)
   }

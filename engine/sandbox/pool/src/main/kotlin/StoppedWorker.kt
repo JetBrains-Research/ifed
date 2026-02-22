@@ -9,27 +9,20 @@ import org.jetbrains.ifed.engine.sandbox.common.WorkerTransport
 import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
 
 class StoppedWorker(private val runtime: WorkerRuntime) : AutoCloseable {
-  suspend fun run(): RunningWorker = withContext(Dispatchers.IO) {
-    val transport = WorkerTransport()
-    try {
-      val socketPath = runtime.start()
-      val channel = NettyChannelBuilder.forAddress(DomainSocketAddress(socketPath.toFile()))
-        .eventLoopGroup(transport.eventLoopGroup)
-        .channelType(transport.clientChannelType)
-        .usePlaintext()
-        .build()
+  suspend fun run(transport: WorkerTransport): RunningWorker = withContext(Dispatchers.IO) {
+    val socketPath = runtime.start()
+    val channel = NettyChannelBuilder.forAddress(DomainSocketAddress(socketPath.toFile()))
+      .eventLoopGroup(transport.eventLoopGroup)
+      .channelType(transport.clientChannelType)
+      .usePlaintext()
+      .build()
 
-      val stub = SandboxEngineGrpcKt.SandboxEngineCoroutineStub(channel)
-      return@withContext RunningWorker(
-        channel = channel,
-        stub = stub,
-        runtime = runtime,
-        transport = transport
-      )
-    } catch (e: Exception) {
-      transport.close()
-      throw e
-    }
+    val stub = SandboxEngineGrpcKt.SandboxEngineCoroutineStub(channel)
+    return@withContext RunningWorker(
+      channel = channel,
+      stub = stub,
+      runtime = runtime,
+    )
   }
 
   suspend fun stop() = runtime.stop()

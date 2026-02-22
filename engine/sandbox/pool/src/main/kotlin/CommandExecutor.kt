@@ -18,11 +18,12 @@ interface ContextTransformer {
 }
 
 class CommandExecutor(
-  val workers: WorkerPool,
-  val engineType: ExecutionEngineType
+  @PublishedApi internal val workers: WorkerPool,
+  @PublishedApi internal val engineType: ExecutionEngineType
 ) {
   companion object {
-    val log: Logger = LoggerFactory.getLogger(CommandExecutor::class.java)
+    @PublishedApi
+    internal val log: Logger = LoggerFactory.getLogger(CommandExecutor::class.java)
   }
 
   suspend inline fun <reified T> run(

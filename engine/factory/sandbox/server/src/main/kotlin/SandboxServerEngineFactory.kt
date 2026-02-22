@@ -2,8 +2,11 @@ package org.jetbrains.ifed.engine.factory.sandbox.server
 
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.api.server.ServerEngineFactory
+import org.jetbrains.ifed.engine.sandbox.common.OsPlatform
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
-import org.jetbrains.ifed.engine.sandbox.isolation.factory.createProcessIsolationFactory
+import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolationFactory
+import org.jetbrains.ifed.engine.sandbox.isolation.linux.LinuxProcessIsolationFactory
+import org.jetbrains.ifed.engine.sandbox.isolation.macos.MacOsProcessIsolationFactory
 import org.jetbrains.ifed.engine.sandbox.pool.ProcessWorkerRuntimeConfig
 import org.jetbrains.ifed.engine.sandbox.pool.ProcessWorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPool
@@ -17,7 +20,10 @@ data class SandboxServerEngineConfig(
 )
 
 class SandboxServerEngineFactory(config: SandboxServerEngineConfig) : ServerEngineFactory {
-  private val isolationFactory = createProcessIsolationFactory(config.isolation)
+  private val isolationFactory: ProcessIsolationFactory = when (OsPlatform.current) {
+    OsPlatform.MAC_OS -> MacOsProcessIsolationFactory(config.isolation)
+    OsPlatform.LINUX -> LinuxProcessIsolationFactory(config.isolation)
+  }
   private val runtimes = ProcessWorkerRuntimeFactory(
     config = ProcessWorkerRuntimeConfig(
       extraArgs = listOf("--tff-batch-size", config.tffBatchSize.toString()),

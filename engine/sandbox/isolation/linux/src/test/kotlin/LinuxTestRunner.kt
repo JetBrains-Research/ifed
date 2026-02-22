@@ -9,7 +9,7 @@ import kotlin.system.exitProcess
 
 /**
  * Runs [LinuxProcessIsolationTest] programmatically via the JUnit Platform Launcher API.
- * Used by [LinuxProcessIsolationContainerTest] to execute the Linux-only tests inside
+ * Used by [LinuxOnMacOsProcessIsolationTest] to execute the Linux-only tests inside
  * a privileged Linux container on macOS.
  */
 object LinuxTestRunner {

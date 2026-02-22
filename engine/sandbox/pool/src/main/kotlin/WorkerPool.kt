@@ -9,6 +9,7 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.time.delay
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
+import org.jetbrains.ifed.engine.sandbox.common.WorkerTransport
 import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.jetbrains.ifed.sandbox.ExecuteResponse
 import org.slf4j.Logger
@@ -35,13 +36,14 @@ class WorkerPool(
   private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 ) : AutoCloseable {
   companion object {
-    val log: Logger = LoggerFactory.getLogger(WorkerPool::class.java)
+    private val log: Logger = LoggerFactory.getLogger(WorkerPool::class.java)
   }
 
   private val stopped = Channel<StoppedWorker>(config.workerCount)
   private val running = Channel<RunningWorker>(config.workerCount)
   private var stopperJob: Job? = null
   private val started = AtomicBoolean(false)
+  private lateinit var transport: WorkerTransport
 
   suspend fun start() {
     if (!started.compareAndSet(false, true)) {
@@ -49,6 +51,7 @@ class WorkerPool(
       return
     }
 
+    transport = WorkerTransport()
     repeat(config.workerCount) {
       stopped.send(StoppedWorker(runtimes.create()))
     }
@@ -94,7 +97,7 @@ class WorkerPool(
     stopped.onReceive {
       try {
         log.debug("Starting new worker")
-        it.run()
+        it.run(transport)
       } catch (e: Exception) {
         log.warn("Failed to start worker: ${e.message}", e)
         stopped.send(StoppedWorker(runtimes.create()))
@@ -177,6 +180,10 @@ class WorkerPool(
     stopped.close()
     stopped.consumeEach {
       it.stop()
+    }
+
+    if (started.get()) {
+      transport.close()
     }
 
     scope.cancel()

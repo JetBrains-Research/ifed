@@ -3,11 +3,12 @@ plugins {
 }
 
 dependencies {
-  implementation(project(":engine:sandbox:api"))
+  api(project(":engine:sandbox:api"))
   implementation(project(":engine:sandbox:common"))
   implementation(libs.kotlinxCoroutines)
   implementation(platform(libs.grpcBom))
   implementation(libs.grpcNetty)
   implementation(libs.grpcKotlinStub)
+  implementation(libs.bundles.protobuf)
   implementation(libs.logbackClassic)
 }

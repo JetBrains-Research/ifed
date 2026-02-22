@@ -13,7 +13,9 @@ dependencies {
   api(project(":engine:api:server"))
   implementation(project(":engine:sandbox:api"))
   implementation(project(":engine:sandbox:common"))
-  api(project(":engine:sandbox:isolation:factory"))
+  api(project(":engine:sandbox:isolation:api"))
+  implementation(project(":engine:sandbox:isolation:macos"))
+  implementation(project(":engine:sandbox:isolation:linux"))
   api(project(":engine:sandbox:pool"))
   implementation(project(":engine:sandbox:server:proxy"))
 

@@ -65,10 +65,14 @@ class LinuxProcessIsolationFactory(
   override fun create(workerId: String): ProcessIsolation {
     val paths = WorkerPaths(workerId)
     val rootDir = paths.workDir.resolve("root")
-    val workerConfig = config.copy(
-      readablePaths = systemReadablePaths + config.readablePaths + listOf(paths.inputDir, paths.libDir),
-      writablePaths = config.writablePaths + listOf(paths.outputDir, paths.socketDir, paths.tmpDir),
-      executablePaths = config.executablePaths + listOf(javaHome.resolve("bin/java")),
+    val workerConfig = config.forWorker(
+      javaHome = javaHome,
+      systemReadablePaths = systemReadablePaths,
+      inputDir = paths.inputDir,
+      libDir = paths.libDir,
+      outputDir = paths.outputDir,
+      socketDir = paths.socketDir,
+      tmpDir = paths.tmpDir,
     )
 
     return LinuxProcessIsolation(

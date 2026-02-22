@@ -51,10 +51,7 @@ class LinuxProcessIsolation(
 
   override fun java(args: List<String>) = listOf(
     "/bin/sh", scriptPath.toString(),
-    "-Xmx${config.memoryLimitMb}m",
-    "-XX:ActiveProcessorCount=${config.cpuLimit}",
-    "-Djava.io.tmpdir=$tmpDir"
-  ) + args
+  ) + config.jvmResourceFlags(tmpDir) + args
 
   override fun close() {
     cgroupPath?.let { path ->
@@ -67,10 +64,6 @@ class LinuxProcessIsolation(
     }
   }
 
-  /**
-   * Creates a per-worker cgroup under the delegated parent.
-   * The parent's subtree_control is already configured by the factory.
-   */
   private fun tryCreateCgroup(): Path? {
     val parent = cgroupParent ?: return null
     try {
@@ -85,7 +78,13 @@ class LinuxProcessIsolation(
         cgroupDir.resolve("pids.max").writeText(config.pidsLimit.toString())
       }
 
-      log.info("Created cgroup at {} (memory={}MB, cpu={}, pids={})", cgroupDir, config.memoryLimitMb, config.cpuLimit, config.pidsLimit)
+      log.info(
+        "Created cgroup at {} (memory={}MB, cpu={}, pids={})",
+        cgroupDir,
+        config.memoryLimitMb,
+        config.cpuLimit,
+        config.pidsLimit
+      )
       return cgroupDir
     } catch (e: Exception) {
       log.warn("Failed to create worker cgroup; using JVM-only resource limits", e)

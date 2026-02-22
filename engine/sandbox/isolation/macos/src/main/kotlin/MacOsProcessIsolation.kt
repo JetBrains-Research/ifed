@@ -22,10 +22,7 @@ class MacOsProcessIsolation(
   override fun java(args: List<String>) = listOf(
     "sandbox-exec", "-f", profilePath.toString(),
     javaHome.resolve("bin/java").toString(),
-    "-Xmx${config.memoryLimitMb}m",
-    "-XX:ActiveProcessorCount=${config.cpuLimit}",
-    "-Djava.io.tmpdir=$tmpDir"
-  ) + args
+  ) + config.jvmResourceFlags(tmpDir) + args
 
   override fun close() {}
 }

@@ -25,6 +25,7 @@ fun main() {
       isolation = IsolationConfig(
         memoryLimitMb = System.getenv("SANDBOX_MEMORY_LIMIT_MB")?.toInt() ?: 512,
         cpuLimit = System.getenv("SANDBOX_CPU_LIMIT")?.toInt() ?: cpuCount,
+        pidsLimit = System.getenv("SANDBOX_PIDS_LIMIT")?.toInt() ?: 128,
       ),
     ),
   )
