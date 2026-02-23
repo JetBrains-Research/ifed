@@ -45,12 +45,29 @@ cd "{{NEWROOT}}"
 mkdir -p .old_root
 pivot_root . .old_root
 
+# Make the new root filesystem read-only BEFORE detaching old_root, because
+# the mount binary only exists on the old root (no coreutils in the new root).
+# The root is a bind mount (from --rbind), so use remount,ro,bind.
+# Explicit writable bind mounts are not affected by the read-only remount.
+# Note: /dev/null may not be accessible after pivot_root, so avoid 2>/dev/null.
+if /.old_root/usr/bin/mount -o remount,ro,bind /; then :
+elif /.old_root/bin/mount -o remount,ro,bind /; then :
+elif /.old_root/sbin/mount -o remount,ro,bind /; then :
+else echo "FATAL: could not remount / as read-only" >&2; exit 1
+fi
+
 # Detach the old root so the host filesystem is no longer reachable.
-# The umount binary on the old root is used because no /usr/bin exists in the
-# new root yet; the ELF interpreter at /lib resolves correctly after --rbind.
 # umount may fail inside nested user namespaces (e.g. Docker Desktop) where
-# the kernel blocks unmounting mounts from the parent namespace.
-/.old_root/usr/bin/umount -l /.old_root 2>/dev/null || /.old_root/bin/umount -l /.old_root 2>/dev/null || true
+# the kernel blocks unmounting mounts from the parent namespace; fall back
+# to overmounting with an empty read-only tmpfs to hide the contents.
+if /.old_root/usr/bin/umount -l /.old_root; then :
+elif /.old_root/bin/umount -l /.old_root; then :
+elif /.old_root/sbin/umount -l /.old_root; then :
+elif /.old_root/usr/bin/mount -t tmpfs -o ro,size=0 tmpfs /.old_root; then :
+elif /.old_root/bin/mount -t tmpfs -o ro,size=0 tmpfs /.old_root; then :
+elif /.old_root/sbin/mount -t tmpfs -o ro,size=0 tmpfs /.old_root; then :
+else echo "FATAL: could not detach or hide /.old_root" >&2; exit 1
+fi
 
 # Drop capabilities and apply seccomp filter (default-deny allowlist)
 if [ -n "{{SECCOMP_EXEC}}" ] && [ -x "{{SECCOMP_EXEC}}" ]; then

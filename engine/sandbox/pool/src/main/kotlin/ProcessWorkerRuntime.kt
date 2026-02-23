@@ -50,7 +50,7 @@ class ProcessWorkerRuntime(
   override val workerId: String = UUID.randomUUID().toString()
   private val paths = WorkerPaths(workerId)
   private val isolation = isolationFactory.create(workerId)
-  private var process: Process? = null
+  @Volatile private var process: Process? = null
   private var logJob: Job? = null
   private val simulationMode = System.getProperty("SIMULATION_MODE")?.toBoolean() ?: false
 
@@ -114,10 +114,14 @@ class ProcessWorkerRuntime(
   private suspend fun spawnProcess(command: List<String>): Process {
     log.debug("Starting worker process: ${command.joinToString(" ")}")
     val running = withContext(Dispatchers.IO) {
-      ProcessBuilder(command)
+      val pb = ProcessBuilder(command)
         .directory(paths.tmpDir.toFile())
         .redirectErrorStream(true)
-        .start()
+      // Clear inherited environment to prevent secret leakage (VULN-2).
+      // Only preserve variables essential for JVM and locale operation.
+      val keepVars = setOf("PATH", "HOME", "JAVA_HOME", "LANG", "LC_ALL", "TZ")
+      pb.environment().keys.retainAll(keepVars)
+      pb.start()
     }
 
     logJob = CoroutineScope(Dispatchers.IO).launch {

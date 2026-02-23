@@ -12,8 +12,6 @@ class MacOsProcessIsolationFactory(
   private val javaHome: Path = Path.of(System.getProperty("java.home"))
   private val systemReadablePaths: List<Path> = listOf(
     javaHome,
-    Path.of(System.getProperty("java.io.tmpdir")).parent,
-    Path.of("/private/tmp"),
     Path.of("/System"),
   )
 

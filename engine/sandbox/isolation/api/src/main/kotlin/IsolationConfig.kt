@@ -18,6 +18,7 @@ data class IsolationConfig(
 
   fun jvmResourceFlags(tmpDir: Path) = listOf(
     "-Xmx${memoryLimitMb}m",
+    "-XX:MaxDirectMemorySize=${memoryLimitMb / 2}m",
     "-XX:ActiveProcessorCount=$cpuLimit",
     "-Djava.io.tmpdir=$tmpDir",
   )
