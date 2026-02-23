@@ -47,11 +47,13 @@ class ProcessWorkerRuntime(
     private val log = LoggerFactory.getLogger(ProcessWorkerRuntime::class.java)
   }
 
+  private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
   override val workerId: String = UUID.randomUUID().toString()
   private val paths = WorkerPaths(workerId)
   private val isolation = isolationFactory.create(workerId)
-  @Volatile private var process: Process? = null
-  private var logJob: Job? = null
+
+  @Volatile
+  private var process: Process? = null
   private val simulationMode = System.getProperty("SIMULATION_MODE")?.toBoolean() ?: false
 
   override suspend fun start(): Path {
@@ -98,8 +100,7 @@ class ProcessWorkerRuntime(
       log.warn("Error stopping process for worker $workerId: ${e.message}")
     }
 
-    logJob?.cancelAndJoin()
-    logJob = null
+    scope.cancel()
     isolation.close()
     paths.delete()
     log.info("Worker $workerId stopped")
@@ -124,7 +125,7 @@ class ProcessWorkerRuntime(
       pb.start()
     }
 
-    logJob = CoroutineScope(Dispatchers.IO).launch {
+    val logJob = scope.launch {
       running.inputStream.bufferedReader().useLines { lines ->
         lines.forEach { line ->
           if (simulationMode && line.startsWith("#")) {
@@ -140,7 +141,7 @@ class ProcessWorkerRuntime(
       waitForSocket()
     } catch (e: Exception) {
       running.destroyForcibly()
-      logJob?.cancelAndJoin()
+      logJob.cancel()
       throw e
     }
 
