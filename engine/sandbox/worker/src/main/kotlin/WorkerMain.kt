@@ -1,0 +1,37 @@
+package org.jetbrains.ifed.engine.sandbox.worker
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.selects.select
+import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
+import org.slf4j.LoggerFactory
+import java.nio.file.Path
+import kotlin.system.exitProcess
+
+suspend fun workerMain(
+  name: String,
+  socketPath: String,
+  workerId: String,
+  service: SandboxEngineGrpcKt.SandboxEngineCoroutineImplBase,
+  scope: CoroutineScope,
+) {
+  val log = LoggerFactory.getLogger(name)
+  log.info("Starting $name")
+  val core = CoreWorkerRuntime(Path.of(socketPath), workerId, service)
+  val shutdown = CompletableDeferred<Unit>()
+  Runtime.getRuntime().addShutdownHook(Thread { shutdown.complete(Unit) })
+  try {
+    core.start()
+    val waiting = scope.async { core.wait() }
+    select<Unit> {
+      shutdown.onAwait { waiting.cancel() }
+      waiting.onJoin { }
+    }
+  } catch (e: Exception) {
+    log.error("Failed to start $name: ${e.message}", e)
+    exitProcess(1)
+  } finally {
+    core.stop()
+  }
+}
