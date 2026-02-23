@@ -138,7 +138,7 @@ class ProcessWorkerRuntime(
 
     log.info("Started worker process $workerId (PID: ${running.pid()}, workDir: ${paths.workDir})")
     try {
-      waitForSocket()
+      waitForSocket(running)
     } catch (e: Exception) {
       running.destroyForcibly()
       logJob.cancel()
@@ -148,14 +148,13 @@ class ProcessWorkerRuntime(
     return running
   }
 
-  private suspend fun waitForSocket() {
+  private suspend fun waitForSocket(process: Process) {
     val maxWaitTime = Duration.ofSeconds(10)
     val startTime = Instant.now()
     while (!Files.exists(paths.socketPath)) {
-      val running = process
-      if (running != null && !running.isAlive) {
+      if (!process.isAlive) {
         throw RuntimeException(
-          "Worker $workerId exited with code ${running.exitValue()} before creating socket ${paths.socketPath}"
+          "Worker $workerId exited with code ${process.exitValue()} before creating socket ${paths.socketPath}"
         )
       }
       if (Instant.now().minus(maxWaitTime) > startTime) {
