@@ -13,12 +13,12 @@ fi
 
 # Phase 2: inside namespaces — set up filesystem isolation
 
-# Try to make mount tree private. If mount operations aren't supported
-# (e.g. gVisor runtime), skip filesystem isolation entirely — the runtime
-# already provides its own sandboxing. PID/net/IPC namespaces still apply.
+# Make mount tree private so our bind mounts don't propagate to the host.
+# If this fails (e.g. gVisor runtime), abort — running without filesystem
+# isolation would expose the host process to untrusted worker code.
 if ! mount --make-rprivate / 2>/dev/null; then
-  echo "WARN: mount operations unavailable, skipping filesystem isolation" >&2
-  exec "{{JAVA_PATH}}" "$@"
+  echo "FATAL: mount operations unavailable; cannot establish filesystem isolation. Use a container runtime that supports mount namespaces (e.g. runc)." >&2
+  exit 1
 fi
 
 # Bring up loopback so Netty can discover at least one network interface

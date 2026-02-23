@@ -19,6 +19,9 @@ spec:
       containers:
         - name: agent-hive
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          securityContext:
+            seccompProfile:
+              type: Unconfined
           env:
             {{- range $key, $value := .Values.env }}
             - name: {{ $key }}
