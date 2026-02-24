@@ -41,12 +41,18 @@ publish_package() {
   publish_artifact "$base_url/" "$install_script"
 }
 
-compute_jar_version() {
-  local jar_file="$REPO_ROOT/tool/build/libs/tool-1.0.0-all.jar"
-  if [ ! -f "$jar_file" ]; then
-    die "JAR file not found at $jar_file"
+find_shadow_jar() {
+  local pattern="$REPO_ROOT/tool/build/libs/tool-*-all.jar"
+  local jar_file
+  jar_file=$(ls -t $pattern 2>/dev/null | head -1)
+  if [ -z "$jar_file" ]; then
+    die "Shadow JAR not found matching $pattern"
   fi
+  echo "$jar_file"
+}
 
+compute_jar_version() {
+  local jar_file=$1
   local version
   version=$(shasum -a 256 "$jar_file" | cut -c1-8)
   if [ -z "$version" ]; then
@@ -63,7 +69,7 @@ build_package() {
 
   rm -rf "$DIST_DIR"
   mkdir -p "$DIST_DIR/ifed"
-  cp tool/build/libs/tool-1.0.0-all.jar "$DIST_DIR/ifed/ifed.jar"
+  cp "$(find_shadow_jar)" "$DIST_DIR/ifed/ifed.jar"
 
   cat > "$DIST_DIR/ifed/ifed" << 'EOF'
 #!/bin/bash
@@ -84,7 +90,8 @@ EOF
 
 base_url="https://packages.jetbrains.team/files/p/fed/fedor/ifed"
 build_package
-jar_version=$(compute_jar_version)
+jar_file=$(find_shadow_jar)
+jar_version=$(compute_jar_version "$jar_file")
 remote_url="$base_url/$jar_version"
 publish_package "$remote_url" "$jar_version" "$base_url"
 

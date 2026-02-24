@@ -23,7 +23,9 @@ import org.jetbrains.ifed.driver.api.http.isFinished
 import org.jetbrains.ifed.driver.client.DriverClient
 import org.jetbrains.ifed.driver.service.DriverContext
 import org.jetbrains.ifed.driver.service.DriverService
-import org.jetbrains.ifed.executor.core.ServerEngineContext
+import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
+import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
+import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.executor.service.ExecutorContext
 import org.jetbrains.ifed.executor.service.ExecutorService
 import org.jetbrains.ifed.temporal.server.TemporalServer
@@ -96,8 +98,19 @@ class DriverTest {
     executor = ExecutorService(
       ExecutorContext(
         temporalEndpoint = temporal.endpoint,
-        engine = ServerEngineContext(tempDir),
-        tls = tlsContext
+        tmpDir = tempDir,
+        tls = tlsContext,
+        sandbox = SandboxServerEngineConfig(
+          tffBatchSize = 1,
+          pool = WorkerPoolConfig(
+            workerCount = 1,
+            idleTimeout = Duration.ofMinutes(10),
+          ),
+          isolation = IsolationConfig(
+            memoryLimitMb = 512,
+            cpuLimit = 1,
+          ),
+        ),
       )
     ).also { it.start() }
     assigner = AssignerService(
@@ -152,7 +165,7 @@ class DriverTest {
       val response = client.getUploads(listOf("plan.pb"))
       val uploadStorage = createArtifactStorage(response.storage)
       val upload = response.uploads["plan.pb"]!!
-      val ref = uploadStorage.write(upload.uploadUri, upload.path, plan)
+      val ref = uploadStorage.upload(plan, upload.uploadUri).copy(path = upload.path)
       it.copy(
         computation = it.computation.copy(serverPlan = ref)
       )

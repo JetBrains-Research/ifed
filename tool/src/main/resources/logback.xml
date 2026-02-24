@@ -1,14 +1,16 @@
 <configuration>
   <statusListener class="ch.qos.logback.core.status.NopStatusListener"/>
-  <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+
+  <appender name="FILE" class="ch.qos.logback.core.FileAppender">
+    <file>${java.io.tmpdir}/ifed/ifed.log</file>
     <encoder>
-      <pattern>%msg%n</pattern>
+      <pattern>%d{HH:mm:ss.SSS} %-5level %logger{36} - %msg%n</pattern>
     </encoder>
   </appender>
 
-  <logger name="org.jetbrains.ifed" level="INFO"/>
+  <logger name="org.jetbrains.ifed" level="DEBUG"/>
   <logger name="org.jetbrains.ifed.tool.EmbeddedTemporalServer" level="ERROR"/>
   <root level="ERROR">
-    <appender-ref ref="STDOUT"/>
+    <appender-ref ref="FILE"/>
   </root>
 </configuration>

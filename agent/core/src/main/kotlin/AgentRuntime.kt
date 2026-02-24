@@ -3,7 +3,6 @@ package org.jetbrains.ifed.agent.core
 import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
 import org.jetbrains.ifed.agent.api.AgentApi
-import org.jetbrains.ifed.agent.api.AgentStatus
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
@@ -55,18 +54,18 @@ class AgentRuntime(
     val log: Logger = getLogger(AgentRuntime::class.java)
   }
 
-  private val background = CoroutineScope(Dispatchers.Default + SupervisorJob())
-  private var job: Job? = null
+  private val bg = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
   override fun openDataset(name: String, retention: RetentionPolicy) =
     datasets.openToWrite(name, retention)
 
   override fun start() {
-    job = background.launch {
+    bg.launch {
+      executor.start()
       while (currentCoroutineContext().isActive) {
         try {
-          val roundJob = background.launch { round() }
-          val busyJob = background.launch { supervisor.waitForHighLoad() }
+          val roundJob = bg.launch { round() }
+          val busyJob = bg.launch { supervisor.waitForHighLoad() }
           select {
             roundJob.onJoin { busyJob.cancel() }
             busyJob.onJoin {
@@ -86,16 +85,14 @@ class AgentRuntime(
     }
   }
 
-  override fun status() = AgentStatus(pid = 1, output = "", exitCode = null, alive = true)
-
-  override suspend fun stop(): AgentStatus {
-    job?.cancelAndJoin()
-    return AgentStatus(pid = 1, output = "", exitCode = 0, alive = false)
+  override suspend fun stop() {
+    bg.cancel()
   }
 
   override fun close() {
     runBlocking { stop() }
     history.close()
+    executor.close()
   }
 
   private suspend fun round() {
@@ -110,6 +107,8 @@ class AgentRuntime(
           launch {
             val executed = try {
               executeTask(task, assignment.agentId)
+            } catch (e: CancellationException) {
+              throw e
             } catch (e: Exception) {
               log.warn("Failed to execute task ${task.taskId}: ", e)
               return@launch
@@ -119,8 +118,9 @@ class AgentRuntime(
               val reviewed = proposeResult(executed, assignment.agentId)
               val submitted = submitResult(reviewed, assignment.agentId)
               submitted?.let { updateHistory(submitted) }
+            } catch (e: CancellationException) {
+              throw e
             } catch (e: Exception) {
-              // todo: collect and report exceptions to the server, on server-side decide: ignore or fail the whole task
               log.warn("Failed to submit task ${executed.task.taskId}: ", e)
             } finally {
               executed.path.deleteIfExists()

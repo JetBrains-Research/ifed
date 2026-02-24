@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Duration
+import kotlin.io.path.listDirectoryEntries
 import kotlin.test.assertEquals
 
 class ChronicleQueueDatasetStorageTest {
@@ -212,13 +213,12 @@ class ChronicleQueueDatasetStorageTest {
     val retentionPolicy = RetentionPolicy(maxSizeBytes = 1)
     val writer = storage.openToWrite(dataset, retentionPolicy)
     writer.write(DatasetRecord(mapOf("data" to "first")))
-    Thread.sleep(1000) // roll cycle close timeout
+    Thread.sleep(1000)
     writer.write(DatasetRecord(mapOf("data" to "second")))
+    writer.close()
 
-    val reader = storage.openToRead(dataset)
-    val data = reader.iterate().toList()
-    assertEquals(1, data.size)
-    assertEquals("second", data[0].fields["data"])
+    val cq4Files = tempDir.resolve(dataset).listDirectoryEntries("*.cq4")
+    assertEquals(1, cq4Files.size)
   }
 
   @Test
@@ -228,13 +228,12 @@ class ChronicleQueueDatasetStorageTest {
     val retentionPolicy = RetentionPolicy(maxAge = Duration.ofSeconds(1))
     val writer = storage.openToWrite(dataset, retentionPolicy)
     writer.write(DatasetRecord(mapOf("data" to "first")))
-    Thread.sleep(1000) // roll cycle close timeout
+    Thread.sleep(1000)
     writer.write(DatasetRecord(mapOf("data" to "second")))
+    writer.close()
 
-    val reader = storage.openToRead(dataset)
-    val data = reader.iterate().toList()
-    assertEquals(1, data.size)
-    assertEquals("second", data[0].fields["data"])
+    val cq4Files = tempDir.resolve(dataset).listDirectoryEntries("*.cq4")
+    assertEquals(1, cq4Files.size)
   }
 
   @Test

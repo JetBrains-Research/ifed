@@ -5,6 +5,7 @@ import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.engine.cio.*
+import io.ktor.client.plugins.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
@@ -24,7 +25,8 @@ class DriverClient(
 
   private val client = HttpClient(CIO) {
     install(HttpTimeout) {
-      requestTimeoutMillis = 30_000 // 30 seconds
+      requestTimeoutMillis = 30_000
+      connectTimeoutMillis = 30_000
     }
     install(ContentNegotiation) {
       jackson {

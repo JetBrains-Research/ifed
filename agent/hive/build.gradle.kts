@@ -6,6 +6,8 @@ plugins {
 
 dependencies {
   api(project(":agent:core"))
+  implementation(project(":agent:factory"))
+  implementation(project(":engine:factory:sandbox:agent"))
   implementation(project(":common:std"))
   implementation(project(":assigner:client"))
   implementation(project(":dataset:chronicleQueue"))
@@ -24,6 +26,8 @@ application {
 
 tasks.shadowJar {
   archiveClassifier.set("all")
+  duplicatesStrategy = DuplicatesStrategy.INCLUDE
+  mergeServiceFiles()
   manifest {
     attributes(mapOf("Main-Class" to main))
   }

@@ -2,6 +2,7 @@ package org.jetbrains.ifed.agent.core
 
 import io.mockk.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -14,7 +15,7 @@ import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.driver.api.http.AssignSeparationPolicy
 import org.jetbrains.ifed.driver.api.http.ComputationPolicy
 import org.jetbrains.ifed.driver.api.http.DataAvailabilityPolicy
-import org.jetbrains.ifed.engine.api.ComputationEngine
+import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.Version
 import org.jetbrains.ifed.population.VersionRange
@@ -23,9 +24,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Duration
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 
 class AgentRuntimeTest {
@@ -36,16 +34,6 @@ class AgentRuntimeTest {
   @AfterEach
   fun cleanup() {
     clearAllMocks()
-  }
-
-  @Test
-  fun `status returns alive agent`() = runTest {
-    val (runtime, _) = createRuntime()
-
-    val status = runtime.status()
-
-    assertTrue(status.alive)
-    assertEquals(null, status.exitCode)
   }
 
   @Test
@@ -67,25 +55,6 @@ class AgentRuntimeTest {
 
     coVerify(atLeast = 1) { assigner.assign(any()) }
   }
-
-  @Test
-  fun `stop cancels background job and returns stopped status`() =
-    runTest(timeout = 2000.milliseconds) {
-      val assigner = mockk<AssignerClient>()
-      coEvery { assigner.assign(any()) } coAnswers {
-        delay(10)
-        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(100))
-      }
-
-      val (runtime, _) = createRuntime(assigner = assigner)
-      runtime.start()
-      delay(50)
-
-      val status = runtime.stop()
-
-      assertFalse(status.alive)
-      assertEquals(0, status.exitCode)
-    }
 
   @Test
   fun `close stops runtime and closes history`() = runTest {
@@ -178,6 +147,7 @@ class AgentRuntimeTest {
       }
     }
 
+    coEvery { executor.start() } just Runs
     coEvery { executor.execute(task) } returns resultPath
 
     coEvery { assigner.propose(any()) } returns AgentProposalDecision(
@@ -228,6 +198,7 @@ class AgentRuntimeTest {
       }
     }
 
+    coEvery { executor.start() } just Runs
     coEvery { executor.execute(task) } returns resultPath
 
     coEvery { assigner.propose(any()) } coAnswers {
@@ -290,6 +261,7 @@ class AgentRuntimeTest {
     every { datasets.openToRead(datasetRef) } returns datasetReader
 
     val executor = mockk<TaskExecutor>()
+    coEvery { executor.start() } just Runs
     val (runtime, _) = createRuntime(assigner = assigner, executor = executor, datasets = datasets)
     runtime.start()
 
@@ -338,6 +310,7 @@ class AgentRuntimeTest {
     coEvery { datasetReader.count() } returns 15
     every { datasets.openToRead(datasetRef) } returns datasetReader
 
+    coEvery { executor.start() } just Runs
     coEvery { executor.execute(task) } coAnswers {
       executeCalled.complete(Unit)
       resultPath
@@ -390,6 +363,7 @@ class AgentRuntimeTest {
     coEvery { history.append(any()) } returns Unit
     every { history.close() } returns Unit
 
+    coEvery { executor.start() } just Runs
     val (runtime, _) = createRuntime(assigner = assigner, executor = executor, history = history)
     runtime.start()
 
@@ -436,6 +410,7 @@ class AgentRuntimeTest {
       coEvery { history.append(any()) } returns Unit
       every { history.close() } returns Unit
 
+      coEvery { executor.start() } just Runs
       coEvery { executor.execute(task) } coAnswers {
         executeCalled.complete(Unit)
         resultPath
@@ -451,6 +426,47 @@ class AgentRuntimeTest {
 
       coVerify { executor.execute(task) }
     }
+
+  @Test
+  fun `high load cancels running task execution`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val supervisor = mockk<SystemLoadDetector>()
+    val executionStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val executionCancelled = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    val task = createTestTask(taskId = "task-cancel")
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+      } else {
+        delay(10000)
+        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+      }
+    }
+
+    coEvery { executor.start() } just Runs
+    coEvery { executor.execute(task) } coAnswers {
+      executionStarted.complete(Unit)
+      suspendCancellableCoroutine { it.invokeOnCancellation { executionCancelled.complete(Unit) } }
+    }
+
+    coEvery { supervisor.waitForHighLoad() } coAnswers {
+      executionStarted.await()
+    }
+    coEvery { supervisor.waitForLowLoad() } coAnswers {
+      delay(50)
+    }
+
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, supervisor = supervisor)
+    runtime.start()
+
+    executionCancelled.await()
+    runtime.stop()
+  }
 
   private fun createRuntime(
     assigner: AssignerClient = mockk(relaxed = true),
@@ -486,7 +502,7 @@ class AgentRuntimeTest {
         cardinality = 10,
         version = VersionRange.of("1.0.0")
       ),
-      engine = ComputationEngine(type = org.jetbrains.ifed.engine.api.ExecutionEngineType.KOTLIN),
+      engine = ComputationEngine(type = org.jetbrains.ifed.engine.api.common.ExecutionEngineType.KOTLIN),
       policy = policy,
       plan = ArtifactReference(path = "plan-ref", checksum = "checksum-plan"),
       state = ArtifactReference(path = "source-ref", checksum = "checksum-source"),

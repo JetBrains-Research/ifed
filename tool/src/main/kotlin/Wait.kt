@@ -21,12 +21,23 @@ class Wait : BaseCommand("wait", "Wait for federated compute task result") {
   companion object {
     val log: Logger = LoggerFactory.getLogger(Wait::class.java)
 
+    private const val MAX_POLL_RETRIES = 5
+
     suspend fun waitForTask(taskId: String, driver: DriverApi, output: String, storageOverride: ArtifactStorageSpec?) {
-      log.info("Waiting for task completion...")
+      println("Waiting for task completion...")
       var status = driver.getTaskStatus(taskId)
+      var consecutiveErrors = 0
       while (!status.isFinished()) {
-        status = driver.getTaskStatus(taskId)
         delay(1000)
+        try {
+          status = driver.getTaskStatus(taskId)
+          consecutiveErrors = 0
+        } catch (e: Exception) {
+          consecutiveErrors++
+          if (consecutiveErrors >= MAX_POLL_RETRIES) throw e
+          log.warn("Poll failed (attempt $consecutiveErrors/$MAX_POLL_RETRIES): ${e.message}")
+          delay(2000L * consecutiveErrors)
+        }
       }
 
       if (status.error != null) {
@@ -34,12 +45,12 @@ class Wait : BaseCommand("wait", "Wait for federated compute task result") {
       }
 
       val result = status.result ?: throw RuntimeException("Task result is missing")
-      log.info("Task completed successfully")
-      log.info("Fetching result...")
+      println("Task completed")
+      log.info("Fetching result to {}", output)
       createArtifactStorage(result.storage.withOverride(storageOverride)).use { storage ->
         storage.download(result.targetState, Path.of(output).absolute())
       }
-      log.info("Result: $output")
+      println("Result: $output")
     }
   }
 

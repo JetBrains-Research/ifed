@@ -9,7 +9,7 @@ import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
-import org.jetbrains.ifed.engine.api.ExecutionEngineType
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
 import java.time.Duration

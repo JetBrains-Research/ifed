@@ -19,6 +19,13 @@ spec:
       containers:
         - name: executor
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          securityContext:
+            capabilities:
+              add: [ "SYS_ADMIN" ]
+            appArmorProfile:
+              type: Unconfined
+            seccompProfile:
+              type: Unconfined
           ports:
             - name: http
               containerPort: 8000

@@ -4,9 +4,9 @@ import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.ifed.engine.api.ExecutionEngineType
-import org.jetbrains.ifed.engine.kotlin.ParsedPlan
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import java.io.File
+import java.nio.file.Files
 import java.nio.file.Paths
 
 @OptIn(ExperimentalCli::class)
@@ -23,17 +23,16 @@ class Test : Subcommand("test", "Compile and run test() function from Kotlin fil
       error("Directory '$taskDir' does not exist or is not a directory")
     }
 
-    val plan = TaskPlan.create(Paths.get(taskDir), ExecutionEngineType.KOTLIN)
-    val parsedPlan = ParsedPlan(plan.serialize())
-
+    val tempDir = Files.createTempDirectory("ifed-test-")
     try {
-      runBlocking {
-        parsedPlan.test()
-      }
+      val plan = TaskPlan.create(Paths.get(taskDir), ExecutionEngineType.KOTLIN, tempDir)
+      runBlocking { plan.test() }
     } catch (e: Exception) {
       System.err.println("Error during execution:")
       e.printStackTrace()
       throw e
+    } finally {
+      tempDir.toFile().deleteRecursively()
     }
   }
 }

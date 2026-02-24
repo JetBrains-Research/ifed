@@ -5,18 +5,18 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.coroutines.*
-import org.jetbrains.ifed.agent.core.*
+import org.jetbrains.ifed.agent.api.AgentApi
+import org.jetbrains.ifed.agent.factory.AgentConfig
+import org.jetbrains.ifed.agent.factory.AgentFactory
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AssignerApi
-import org.jetbrains.ifed.assigner.client.AssignerClient
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
-import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
-import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.io.File
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -36,7 +36,7 @@ data class AgentYamlSpec(
   val population: String?
 )
 
-fun parseAgents(yamlStream: java.io.InputStream): List<AgentConfig> {
+fun parseAgents(yamlStream: InputStream): List<HiveAgentConfig> {
   val parser = ObjectMapper(YAMLFactory())
     .registerKotlinModule()
     .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
@@ -63,11 +63,11 @@ fun parseAgents(yamlStream: java.io.InputStream): List<AgentConfig> {
       dataset.name to (dataset.data?.asSequence() ?: emptySequence())
     } ?: emptyMap()
 
-    AgentConfig(version, population, datasets)
+    HiveAgentConfig(version, population, datasets)
   }
 }
 
-fun parseAgents(yamlFile: File): List<AgentConfig> {
+fun parseAgents(yamlFile: File): List<HiveAgentConfig> {
   return yamlFile.inputStream().use { stream ->
     parseAgents(stream)
   }
@@ -76,52 +76,26 @@ fun parseAgents(yamlFile: File): List<AgentConfig> {
 class AgentHiveControl {
   companion object {
     val log: Logger = LoggerFactory.getLogger(AgentHiveControl::class.java)
-
-    /**
-     * Creates the appropriate SystemLoadDetector based on System properties or environment variables.
-     * Returns NoOp detector if no scheduler config is set (default for dev/docker).
-     * Returns CpuAwareSystemLoadDetector if any scheduler config is present.
-     */
-    private fun createSystemLoadDetector(): SystemLoadDetector {
-      val hasSchedulerConfig = System.getProperty("scheduler.idle.cpu.threshold.perc") != null ||
-                                System.getProperty("scheduler.busy.cpu.threshold.perc") != null ||
-                                System.getenv("SCHEDULER_IDLE_CPU_THRESHOLD_PERC") != null ||
-                                System.getenv("SCHEDULER_BUSY_CPU_THRESHOLD_PERC") != null
-
-      return if (hasSchedulerConfig) {
-        log.info("CPU-aware scheduler enabled")
-        CpuAwareSystemLoadDetector()
-      } else {
-        log.info("Using NoOp scheduler (CPU-aware scheduling disabled)")
-        SystemLoadDetectorNoOp()
-      }
-    }
   }
 
   val cancelWait = CompletableDeferred<Unit>()
   val runningJobs = mutableListOf<Job>()
   val scope = CoroutineScope(Dispatchers.Default)
 
-  suspend fun prepareRuntimes(
-    serverEndpoint: String,
-    tmpDir: Path,
-    storageOverride: ArtifactStorageSpec? = null
-  ) = withContext(Dispatchers.IO) {
-    val resourceStream = AgentHiveControl::class.java.getResourceAsStream("/agents.yaml")
-      ?: error("agents.yaml not found in resources")
+  suspend fun prepareRuntimes(serverEndpoint: String, tmpDir: Path, storageOverride: ArtifactStorageSpec? = null) =
+    withContext(Dispatchers.IO) {
+      val resourceStream = AgentHiveControl::class.java.getResourceAsStream("/agents.yaml")
+        ?: error("agents.yaml not found in resources")
 
-    val agentConfigs = resourceStream.use { stream ->
-      parseAgents(stream)
-    }
-
-    agentConfigs.mapIndexed { index, config ->
-      val cacheDir = tmpDir
-        .resolve(config.population)
-        .resolve("agents-$index")
-        .resolve("cache")
-      createAgentRuntimeV2(config, serverEndpoint, cacheDir, storageOverride)
-    }
-  }.toList()
+      val agentConfigs = resourceStream.use { parseAgents(it) }
+      agentConfigs.mapIndexed { index, config ->
+        val cacheDir = tmpDir
+          .resolve(config.population)
+          .resolve("agents-$index")
+          .resolve("cache")
+        createAgentRuntime(config, serverEndpoint, cacheDir, storageOverride)
+      }
+    }.toList()
 
   suspend fun prepareRuntimes(
     serverEndpoint: String,
@@ -129,32 +103,26 @@ class AgentHiveControl {
     tmpDir: Path,
     storageOverride: ArtifactStorageSpec? = null
   ) = withContext(Dispatchers.IO) {
-    Files.walk(agentsDir).filter {
-      it.isRegularFile() && it.extension == "yaml"
-    }.toList()
+    Files.walk(agentsDir).filter { it.isRegularFile() && it.extension == "yaml" }.toList()
   }.flatMap { configPath ->
-    val agentConfigs = configPath.toFile().inputStream().use { stream ->
-      parseAgents(stream)
-    }
-
-    agentConfigs.mapIndexed { index, config ->
-      val cacheDir = tmpDir
-        .resolve(config.population)
-        .resolve("${configPath.fileName.nameWithoutExtension}-$index")
-        .resolve("cache")
-      createAgentRuntimeV2(config, serverEndpoint, cacheDir, storageOverride)
-    }
+    configPath.toFile().inputStream()
+      .use { parseAgents(it) }
+      .mapIndexed { index, config ->
+        val cacheDir = tmpDir
+          .resolve(config.population)
+          .resolve("${configPath.fileName.nameWithoutExtension}-$index")
+          .resolve("cache")
+        createAgentRuntime(config, serverEndpoint, cacheDir, storageOverride)
+      }
   }.toList()
 
-  fun runAll(agents: List<AgentRuntime>) {
+  fun runAll(agents: List<AgentApi>) {
     log.info("Agent hive contains ${agents.size} agents")
     agents.forEach { agent ->
       runningJobs.add(scope.launch {
         agent.start()
-        var status = agent.status()
-        while (status.alive && cancelWait.isActive) {
+        while (cancelWait.isActive) {
           delay(1000)
-          status = agent.status()
         }
 
         agent.stop()
@@ -170,39 +138,36 @@ class AgentHiveControl {
     runningJobs.joinAll()
   }
 
-  suspend fun createAgentRuntimeV2(
-    config: AgentConfig,
-    assigner: AssignerApi,
+  suspend fun createAgentRuntime(
+    config: HiveAgentConfig,
+    serverEndpoint: String,
     cacheDir: Path,
-    storageOverride: ArtifactStorageSpec? = null
-  ): AgentRuntime {
-    val appDir = cacheDir.resolve("apps")
-    val datasets = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(appDir, 100))
+    storageOverride: ArtifactStorageSpec? = null,
+    server: AssignerApi? = null,
+  ): AgentApi {
+    val agent = AgentFactory.create(
+      AgentConfig(
+        serverEndpoint = serverEndpoint,
+        server = server,
+        population = config.population,
+        version = Version.parse(config.version),
+        cacheDir = cacheDir,
+        retryDelay = Duration.ofSeconds(1),
+        storageOverride = storageOverride,
+        memoryLimitMb = 512,
+        cpuLimit = 1,
+        workerCount = 1,
+        workerIdleTimeout = Duration.ofMinutes(10),
+        datasetRetentionFrequency = 100,
+      )
+    )
+
     config.datasets.forEach { (name, value) ->
-      datasets.openToWrite(name, RetentionPolicy()).use { writer ->
+      agent.openDataset(name, RetentionPolicy()).use { writer ->
         value.forEach { writer.write(DatasetRecord(it)) }
       }
     }
 
-    val executor = TaskExecutor(cacheDir.resolve("executor"), datasets, storageOverride)
-    val history = ChronicleQueueTaskHistory(cacheDir.resolve("history"))
-    val supervisor = createSystemLoadDetector()
-    val ctx = AgentRuntimeContext(
-      population = config.population,
-      version = Version.parse(config.version),
-      retryDelay = Duration.ofSeconds(1),
-      storageOverride = storageOverride
-    )
-    return AgentRuntime(ctx, assigner, executor, history, datasets, supervisor)
-  }
-
-  private suspend fun createAgentRuntimeV2(
-    config: AgentConfig,
-    serverEndpoint: String,
-    cacheDir: Path,
-    storageOverride: ArtifactStorageSpec? = null
-  ): AgentRuntime {
-    val assigner = AssignerClient(serverEndpoint)
-    return createAgentRuntimeV2(config, assigner, cacheDir, storageOverride)
+    return agent
   }
 }

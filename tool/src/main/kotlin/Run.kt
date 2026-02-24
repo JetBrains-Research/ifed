@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.tool
 
+import ch.qos.logback.classic.LoggerContext
+import ch.qos.logback.core.FileAppender
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
@@ -12,18 +14,17 @@ import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.factory.parseStorageFromEnv
 import org.jetbrains.ifed.driver.api.http.*
-import org.jetbrains.ifed.engine.api.ComputationEngine
-import org.jetbrains.ifed.engine.api.ExecutionEngineType
-import org.jetbrains.ifed.engine.kotlin.ParsedPlan
+import org.jetbrains.ifed.engine.api.common.ComputationEngine
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
-import java.io.InputStream
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.*
+import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
-import kotlin.io.path.inputStream
 import kotlin.io.path.isDirectory
 
 @OptIn(ExperimentalCli::class)
@@ -52,12 +53,18 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     description = "Wait for task completion",
   ).default(true)
 
-  // todo: add --in with init state
+  private val input by option(
+    ArgType.String,
+    fullName = "in",
+    shortName = "i",
+    description = "path to init state file",
+  )
 
   private val output by option(
     ArgType.String,
     fullName = "out",
-    description = "path to result file",
+    shortName = "o",
+    description = "path to result state file",
   )
 
   private val noCleanup by option(
@@ -75,12 +82,19 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
 
   override fun execute() = runBlocking {
     val taskDir = Path.of(taskDirPath)
-    val planTraits = makePlan(taskDir)
-    val taskSpec = parseTaskSpec(taskDir)
-    makeEnv(taskDir).use { env ->
-      env.start()
-      val task = makeTask(taskSpec, planTraits, env)
-      runTask(env.driver, task, wait = env.wait)
+    runDir.createDirectories()
+    setLogDir(runDir)
+    val tmpDir = Files.createTempDirectory("ifed-run-")
+    try {
+      val plan = makePlan(taskDir, tmpDir)
+      val taskSpec = parseTaskSpec(taskDir)
+      makeEnv(taskDir).use { env ->
+        env.start()
+        val task = makeTask(taskSpec, plan, env)
+        runTask(env.driver, task, wait = env.wait)
+      }
+    } finally {
+      tmpDir.toFile().deleteRecursively()
     }
   }
 
@@ -96,7 +110,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     return SimulationEnvironment(taskDir.resolve("agents.yaml"), runDir, !noCleanup, output)
   }
 
-  private fun makePlan(taskDir: Path): TaskPlan {
+  private fun makePlan(taskDir: Path, tmpDir: Path): TaskPlan {
     if (!taskDir.exists() || !taskDir.isDirectory()) {
       error("Directory '$taskDirPath' does not exist or is not a directory")
     }
@@ -107,15 +121,13 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     }
 
     val engineType = ExecutionEngineType.valueOf(typeFile.toFile().readText().trim())
-    return TaskPlan.create(taskDir, engineType)
+    return TaskPlan.create(taskDir, engineType, tmpDir)
   }
 
   private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean) {
     val status = driver.createTask(task)
-    log.info("Task created: ${status.taskId}")
-    status.taskUrl?.let { url ->
-      log.info("Task status: $url")
-    }
+    println("Task created: ${status.taskId}")
+    status.taskUrl?.let { println("Task URL: $it") }
     if (wait) {
       val outPath = output ?: runDir.resolve("${status.taskId}.state").toString()
       Wait.waitForTask(status.taskId, driver, outPath, storageOverride)
@@ -123,17 +135,8 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
   }
 
   private suspend fun makeTask(taskSpec: TaskSpec, plan: TaskPlan, env: RunEnvironment): FederatedTask {
-    val planBytes = plan.serialize().use { it.readBytes() }
-    val datasetNames = if (plan.engine == ExecutionEngineType.KOTLIN) {
-      val parsedPlan = ParsedPlan(planBytes.inputStream())
-      val names = parsedPlan.getDatasetNames()
-      log.debug("Extracted dataset names from federate function: {}", names)
-      names
-    } else {
-      // todo: support for other languages
-      emptyList()
-    }
-
+    val datasetNames = plan.datasetNames()
+    log.debug("Extracted dataset names from federate function: {}", datasetNames)
     val dataAvailabilityPolicies = when {
       taskSpec.dataAvailability != null -> taskSpec.dataAvailability.map {
         DataAvailabilityPolicy(it.dataset, it.minCount)
@@ -146,7 +149,8 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
       else -> emptyList()
     }
 
-    val artifacts = uploadArtifacts(env.driver, plan.filename, planBytes.inputStream(), taskSpec.init)
+    val initPath = input?.let { Path.of(it) } ?: taskSpec.init
+    val artifacts = uploadArtifacts(env.driver, plan, initPath)
     return FederatedTask(
       population = Population(
         name = taskSpec.population,
@@ -168,36 +172,35 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     )
   }
 
-  suspend fun uploadArtifacts(
-    driverApi: DriverApi,
-    planName: String,
-    planStream: InputStream,
-    statePath: Path?
-  ): UploadedArtifacts {
-    val artifacts = mutableMapOf(
-      planName to planStream,
-    )
+  private fun setLogDir(dir: Path) {
+    val ctx = LoggerFactory.getILoggerFactory() as LoggerContext
+    val appender = ctx.getLogger("ROOT").getAppender("FILE") as? FileAppender<*> ?: return
+    appender.stop()
+    appender.file = dir.resolve("ifed.log").toString()
+    appender.start()
+  }
 
+  suspend fun uploadArtifacts(driverApi: DriverApi, plan: TaskPlan, statePath: Path?): UploadedArtifacts {
+    val planName = plan.filename
+    val artifacts = mutableMapOf(planName to plan.serialize())
     val stateName = statePath?.fileName?.toString()
     if (stateName != null) {
       require(statePath.exists()) { "Init state path does not exist" }
-      artifacts[stateName] = statePath.inputStream()
+      artifacts[stateName] = statePath
     }
 
     val response = driverApi.getUploads(artifacts.keys.toList())
     val refs = createArtifactStorage(response.storage.withOverride(storageOverride)).use { storage ->
       response.uploads.mapValues { (name, upload) ->
-        log.info("Uploading $name...")
-        val stream = artifacts[name] ?: throw IllegalStateException("Artifact stream not found: $name")
-        stream.use { storage.write(upload.uploadUri, upload.path, it) }
+        println("Uploading $name...")
+        val path = artifacts[name] ?: throw IllegalStateException("Artifact path not found: $name")
+        storage.upload(path, upload.uploadUri).copy(path = upload.path)
       }
     }
 
-    val planRef = refs[planName]
-      ?: throw IllegalStateException("Plan upload failed: no reference returned for '$planName'")
-    val stateRef = stateName?.let { name ->
-      refs[name] ?: throw IllegalStateException("State upload failed: no reference returned for '$name'")
-    }
-    return UploadedArtifacts(planRef = planRef, stateRef = stateRef)
+    return UploadedArtifacts(
+      planRef = refs[planName] ?: throw IllegalStateException("Upload failed for '$planName'"),
+      stateRef = stateName?.let { refs[stateName] ?: throw IllegalStateException("Upload failed for '$stateName'") }
+    )
   }
 }

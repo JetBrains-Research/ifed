@@ -15,5 +15,8 @@ env:
   TEMPORAL_TLS_CA: /etc/temporal/certs/ca.crt
   REQUIRE_TLS: "true"
   WORK_DIR: /tmp/ifed/executor
+  SANDBOX_WORKER_COUNT: 2
+  SANDBOX_MEMORY_LIMIT_MB: 900
+  SANDBOX_CPU_LIMIT: 1
 temporalTls:
   secretName: temporal-client-tls

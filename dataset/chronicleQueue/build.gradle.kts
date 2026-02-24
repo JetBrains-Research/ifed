@@ -6,7 +6,7 @@ plugins {
 dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(project(":dataset:api"))
-  implementation(libs.chronicleQueue) // todo: move to buildSrc chronicleQueue = "5.26ea0"
+  implementation(libs.chronicleQueue)
   implementation(libs.logbackClassic)
 
   testImplementation(kotlin("test"))

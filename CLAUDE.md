@@ -14,68 +14,68 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # Run all tests
 ./gradlew test
 
-# Run a specific test
+# Run a specific test class
 ./gradlew :driver:server:test --tests "End2EndTest"
 ./gradlew :driver:server:test --tests "DriverTest"
 
 # Run a single module's tests
 ./gradlew :executor:core:test
+
+# Publish agent SDK to Maven
+./gradlew publish
 ```
 
 ## Running Services
 
-Services can be run either locally (dev environment) or via Docker:
-
 ```bash
+# Generate TLS certificates (required before first run)
+cd temporal && ./generate_certs.sh
+
 # Start all services in Docker
 docker-compose up --build
-
-# Generate TLS certificates (required before running)
-cd temporal && ./generate_certs.sh
 ```
 
-### Docker Service Ports
-- `50000` - Temporal gRPC (TLS)
-- `50001` - Temporal HTTP API (TLS)
-- `50003` - Artifact Storage
-- `50004` - Driver
-- `50005` - Assigner
-- `50006` - Executor
-- `50007` - Temporal UI (HTTPS)
+### Ports
 
-### Local Development Ports (5500X)
-Local services use port `5500X` where X matches the docker port `5000X`.
+| Service          | Docker  | Local Dev |
+|------------------|---------|-----------|
+| Temporal gRPC    | 50000   | 55000     |
+| Temporal HTTP    | 50001   | 55001     |
+| Artifact Storage | 50003   | 55003     |
+| Driver           | 50004   | 55004     |
+| Assigner         | 50005   | 55005     |
+| Executor         | 50006   | 55006     |
+| Temporal UI      | 50007   | 55007     |
+| API Gateway      | 50080   | -         |
+
+Every service in Docker exposes port `8000` internally (via `PORT` env var).
 
 ## Architecture
 
-IFED is a federated computation platform. A **federated task** runs multiple **iterations**, where each iteration:
+IFED (Intelligent Federated Execution Driver) orchestrates federated computations. A **federated task** runs multiple **iterations**, each following a prepare → federate → aggregate → finalize cycle:
 
-1. **Driver** orchestrates the task lifecycle via Temporal workflows
-2. **Prepare** phase: Executor prepares agent state from server state
-3. **Agent assignment**: Assigner assigns agents to iterations via Temporal search attributes
-4. **Federate** phase: Agents compute locally using their datasets
-5. **Aggregate** phase: Executor aggregates agent contributions
-6. **Finalize** phase: Executor produces new server state
+1. **Prepare**: Executor splits server state into agent-specific states
+2. **Federate**: Agents compute locally on their private datasets
+3. **Aggregate**: Executor combines agent contributions
+4. **Finalize**: Executor produces next iteration's server state
 
-### Core Components
+### Core Services
 
-- **Driver** (`driver/`) - Temporal workflows (`FederatedTaskWorkflow`, `FederatedIterationWorkflow`) that orchestrate task execution
-- **Assigner** (`assigner/`) - Matches agents to iterations, manages agent sessions via `AgentSessionWorkflow`
-- **Executor** (`executor/`) - Temporal activities for init/prepare/aggregate/finalize operations
-- **Engine** (`engine/`) - Computation backends (`ServerEngine`, `AgentEngine`)
-  - `engine/kotlin/` - Kotlin DSL-based engine
-  - `engine/tff/` - TensorFlow Federated engine via JNI
-- **Agent** (`agent/`) - Client-side runtime and hive for spawning multiple agents
-- **Tool** (`tool/`) - CLI for creating and running federated tasks (`ifed new`, `ifed run`)
+- **Driver** (`driver/`) — Temporal workflows (`FederatedTaskWorkflow`, `FederatedIterationWorkflow`) orchestrating task lifecycle
+- **Assigner** (`assigner/`) — Matches agents to iterations via Temporal search attributes (`POPULATION`, `ASSIGNABLE`), manages `AgentSessionWorkflow`
+- **Executor** (`executor/`) — Temporal activities for init/prepare/aggregate/finalize; delegates to engine factories
+- **Engine** (`engine/`) — Computation backends behind `ServerEngine`/`AgentEngine` interfaces
+- **Agent** (`agent/`) — `AgentRuntime` (task execution loop) and `AgentHive` (multi-agent spawner)
+- **Tool** (`tool/`) — CLI (`ifed new`, `ifed run`, `ifed test`, `ifed status`, `ifed wait`, `ifed view`)
 
-### Temporal Workflow Structure
+### Temporal Workflow Hierarchy
 
 ```
 FederatedTaskWorkflow (driver)
   └── FederatedIterationWorkflow (per iteration)
         ├── extractAgentPlan activity
         ├── prepare activity
-        ├── [wait for agent proposals/submissions]
+        ├── [wait for agent proposals/submissions via signals]
         ├── aggregate activity
         └── finalize activity
 
@@ -83,34 +83,86 @@ AgentSessionWorkflow (assigner)
   └── assigns agents to matching iterations
 ```
 
-### Module Organization
+### Engine Architecture
 
-Modules form a tree; source files live only in leaf modules:
+Two factory strategies control how engines execute:
+
+- **InprocServerEngineFactory** — Runs engines in the same JVM process (no isolation)
+- **SandboxServerEngineFactory** — Spawns isolated worker processes from embedded JAR, communicates via protobuf RPC (`SandboxEngine` gRPC service)
+
+Engine types: `KOTLIN` (Kotlin DSL via reflection + dynamic protobuf serialization), `TFF` (TensorFlow Federated via JNI).
+
+The sandbox system has several layers: `engine/sandbox/api/` (protobuf definitions), `engine/sandbox/pool/` (worker pool), `engine/sandbox/isolation/` (OS-level isolation with macOS implementation), `engine/sandbox/server/proxy/` and `engine/sandbox/agent/proxy/` (engine proxies).
+
+### Artifact Storage
+
+Three backends behind `ArtifactStorageSpec` sealed class: `Gcs` (Google Cloud Storage), `Fs` (local filesystem), `Http` (HTTP API with signed URLs). Artifacts are referenced via `ArtifactReference(path, checksum)`.
+
+## Module Conventions
+
+### Structure
+
+Modules form a tree; **source files live only in leaf modules**:
 ```
 service/
-  ├── api/http/src/   # HTTP API types
-  ├── api/temporal/   # Temporal workflow interfaces
-  ├── client/src/     # Client implementation
-  ├── core/src/       # Workflow/activity implementations
-  └── server/src/     # Server entry point
+  ├── api/http/src/       # HTTP API types (@NoArg data classes)
+  ├── api/temporal/src/   # Temporal workflow/activity interfaces
+  ├── client/src/         # Client implementation
+  ├── core/src/           # Workflow/activity implementations
+  └── server/src/         # HTTP server + Temporal worker entry point
 ```
 
-Package names follow the path from root: `org.jetbrains.ifed.{module.path}`
+### Package Naming
 
-## Conventions
-
-### Environment Configuration
-- Each service has `config.{env-type}.env` files where env-type is `dev`, `docker`, or `prod`
-- Services in docker communicate on internal network; local services communicate with external endpoints
-
-### Temporal API Data Classes
-Data classes for Temporal must have a default constructor filling all fields with defaults, but fields themselves cannot have default values.
+Package = `org.jetbrains.ifed.{module.path}` where module path follows directory structure.
+Proto message classes add suffix `proto` (e.g., `org.jetbrains.ifed.executor.api.proto`).
+Do not use filesystem packages; declare packages only in file headers.
 
 ### Gradle
+
 Every `build.gradle.kts` must include:
 ```kotlin
 id("buildsrc.convention.kotlin-jvm")
 ```
 
-### Artifact Storage
-Artifacts (plans, states) are stored in GCS or local filesystem. Use `ArtifactStorageSpec` to configure.
+The convention plugin (`buildSrc/src/main/kotlin/kotlin-jvm.gradle.kts`) provides:
+- Java 17 toolchain
+- gRPC BOM (1.65.1) for version alignment across Temporal SDK
+- `@NoArg` annotation support (auto-generates default constructors)
+- Unique JAR names derived from Gradle path (`:driver:server` → `driver-server-1.0.0.jar`)
+- JUnit Platform + Testcontainers reuse
+
+### Temporal Data Classes
+
+Data classes for Temporal API must be annotated with `@NoArg` and have a default constructor filling all fields with defaults, but **fields themselves cannot have default values**:
+
+```kotlin
+@NoArg
+data class WorkflowTask(
+    val population: Population,
+    val engine: ComputationEngine,
+    val workDir: String
+)
+```
+
+### Environment Configuration
+
+Each service has `config.{env-type}.env` files:
+- `docker` — Services communicating on Docker internal network
+- `dev` — Services running locally or communicating with external endpoints
+- `prod` — Kubernetes/Helm (via `{service}/stgn/values.yaml` under `env:` key)
+
+### Docker
+
+- Dockerfiles live inside each service's project folder
+- Every service container exposes port `8000` internally
+- Host ports follow `5000X` (Docker) / `5500X` (local dev) convention
+
+## Testing
+
+Integration tests use `@Testcontainers` with Temporal server and GCS emulator. Tests spin up full service stacks (Driver, Assigner, Executor, AgentHive) and exercise end-to-end federated task flows.
+
+Unit tests for activities use `runTest {}` coroutine scope with `InprocServerEngineFactory` and filesystem-backed artifact storage.
+
+## Auxiliary
+See @.claude/skills/project-conventions/SKILL.md for project conventions

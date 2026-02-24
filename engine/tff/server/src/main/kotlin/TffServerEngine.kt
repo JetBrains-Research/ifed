@@ -1,10 +1,10 @@
 package org.jetbrains.ifed.engine.tff.server
 
-import org.jetbrains.ifed.engine.api.*
+import kotlin.io.path.Path
+import org.jetbrains.ifed.engine.api.server.*
 import org.jetbrains.tff.engine.PlanParser
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
-import java.io.InputStream
 
 class TffServerEngine(private val batchSize: Int) : ServerEngine {
   companion object {
@@ -19,50 +19,50 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
   override suspend fun prepare(ctx: PrepareEngineContext) {
     log.info("Starting prepare phase for TFF execution engine")
 
-    val planBytes = ctx.plan.readBytes()
+    val planBytes = Path(ctx.planPath).toFile().readBytes()
     val parser = PlanParser(planBytes)
     val session = parser.createPrepareSession()
     session.run(
-      ctx.serverStatePath.toString(),
-      ctx.agentStatePath.toString(),
-      ctx.interStatePath.toString()
+      ctx.serverStatePath,
+      ctx.agentStatePath,
+      ctx.interStatePath
     )
   }
 
   override suspend fun finalize(ctx: FinalizeEngineContext) {
     log.info("Starting finalize phase for TFF execution engine")
-    val planBytes = ctx.plan.readBytes()
+    val planBytes = Path(ctx.planPath).toFile().readBytes()
     val parser = PlanParser(planBytes)
     val session = parser.createResultSession()
     session.run(
-      ctx.interStatePath.toString(),
-      ctx.aggrStatePath.toString(),
-      ctx.serverStatePath.toString()
+      ctx.interStatePath,
+      ctx.aggrStatePath,
+      ctx.serverStatePath
     )
   }
 
   override suspend fun aggregate(ctx: AggregateEngineContext) {
     // todo: make multi-level aggregation like in ODP, if there will be a need
     log.info("Starting TFF aggregation with batch size: $batchSize, agent states count: ${ctx.agentStatePaths.size}")
-    val planBytes = ctx.plan.readBytes()
+    val planBytes = Path(ctx.planPath).toFile().readBytes()
     val parser = PlanParser(planBytes)
     val session = parser.createAggregationSession()
 
     // Process agent states in batches - pass file paths as strings
     ctx.agentStatePaths.chunked(batchSize).forEach { batch ->
-      val pathBatch = batch.map { it.toString() }.toTypedArray()
-      session.accumulate(pathBatch)
+      session.accumulate(batch.toTypedArray())
     }
 
     log.info("TFF state aggregation of ${ctx.agentStatePaths.size} states completed")
-    session.report(ctx.aggrStatePath.toString())
+    session.report(ctx.aggrStatePath)
   }
 
-  override suspend fun createAgentPlan(planBytes: InputStream, iterationNumber: Long?): InputStream {
+  override suspend fun createAgentPlan(ctx: CreateAgentPlanContext) {
     log.info("Extracting client phase from plan")
-    val planBytesArray = planBytes.readBytes()
-    val parser = PlanParser(planBytesArray)
-    return parser.createClientPhase(iterationNumber ?: -1).inputStream()
+    val planBytes = Path(ctx.planPath).toFile().readBytes()
+    val parser = PlanParser(planBytes)
+    val clientPhaseBytes = parser.createClientPhase(ctx.iterationNumber ?: -1)
+    Path(ctx.agentPlanPath).toFile().writeBytes(clientPhaseBytes)
   }
 }
 

@@ -1,0 +1,92 @@
+#!/bin/sh
+set -eu
+
+# Phase 1: re-exec inside new namespaces
+if [ -z "${_IFED_SANDBOX:-}" ]; then
+  export _IFED_SANDBOX=1
+  # Move into resource-limited cgroup before entering namespaces
+  if [ -n "{{CGROUP_PATH}}" ] && [ -d "{{CGROUP_PATH}}" ]; then
+    echo $$ > "{{CGROUP_PATH}}/cgroup.procs" 2>&1 || echo "WARN: failed to join cgroup {{CGROUP_PATH}}" >&2
+  fi
+  # Probe whether privileged namespaces work (Kubernetes with CAP_SYS_ADMIN).
+  # exec replaces the shell, so "exec A || exec B" is broken: if A's binary
+  # starts but the unshare() syscall fails, the shell is already gone and B
+  # never runs.  Test with a lightweight no-op first, then exec the real one.
+  if unshare --mount --pid --fork true 2>/dev/null; then
+    exec unshare --mount --propagation unchanged --pid --net --ipc --fork /bin/sh "$0" "$@"
+  fi
+  # Fall back to user namespace (Docker Desktop without CAP_SYS_ADMIN).
+  exec unshare --user --map-root-user --mount --propagation unchanged --pid --net --ipc --fork /bin/sh "$0" "$@"
+fi
+
+# Phase 2: inside namespaces — set up filesystem isolation
+
+# Make mount tree private so our bind mounts don't propagate to the host.
+# If this fails (e.g. gVisor runtime), abort — running without filesystem
+# isolation would expose the host process to untrusted worker code.
+if ! mount --make-rprivate / 2>/dev/null; then
+  echo "FATAL: mount operations unavailable; cannot establish filesystem isolation. Use a container runtime that supports mount namespaces (e.g. runc)." >&2
+  exit 1
+fi
+
+# Bring up loopback so Netty can discover at least one network interface
+# (must happen before pivot_root while /usr/sbin/ip is still reachable)
+/usr/sbin/ip link set lo up 2>/dev/null || ip link set lo up 2>/dev/null || true
+
+# Create all mount points before any mounts (parents may become read-only)
+{{MOUNT_POINTS}}
+
+# Mount proc for PID namespace (optional — may be blocked inside user namespaces)
+mkdir -p "{{NEWROOT}}/proc"
+mount -t proc proc "{{NEWROOT}}/proc" 2>/dev/null || true
+
+# Minimal /dev
+mkdir -p "{{NEWROOT}}/dev"
+mount -t tmpfs -o nosuid,noexec,size=1m tmpfs "{{NEWROOT}}/dev"
+touch "{{NEWROOT}}/dev/null" "{{NEWROOT}}/dev/zero" "{{NEWROOT}}/dev/urandom"
+mount --bind /dev/null "{{NEWROOT}}/dev/null"
+mount --bind /dev/zero "{{NEWROOT}}/dev/zero"
+mount --bind /dev/urandom "{{NEWROOT}}/dev/urandom"
+
+# Read-only bind mounts
+{{RO_MOUNTS}}
+
+# Read-write bind mounts
+{{RW_MOUNTS}}
+
+# Pivot root — new root must be a mount point.
+# Use --rbind (recursive) so that child bind mounts survive the pivot.
+mount --rbind "{{NEWROOT}}" "{{NEWROOT}}"
+cd "{{NEWROOT}}"
+mkdir -p .old_root
+pivot_root . .old_root
+
+# Locate mount/umount in the old root (no coreutils in the new root).
+old_mount=""
+for p in /.old_root/usr/bin/mount /.old_root/bin/mount /.old_root/sbin/mount; do
+  if [ -x "$p" ]; then old_mount="$p"; break; fi
+done
+[ -n "$old_mount" ] || { echo "FATAL: mount not found in old root" >&2; exit 1; }
+
+old_umount=""
+for p in /.old_root/usr/bin/umount /.old_root/bin/umount /.old_root/sbin/umount; do
+  if [ -x "$p" ]; then old_umount="$p"; break; fi
+done
+
+# Make the new root filesystem read-only.
+# The root is a bind mount (from --rbind), so use remount,ro,bind.
+# Explicit writable bind mounts are not affected by the read-only remount.
+"$old_mount" -o remount,ro,bind / || { echo "FATAL: could not remount / as read-only" >&2; exit 1; }
+
+# Detach the old root so the host filesystem is no longer reachable.
+# umount may fail inside nested user namespaces (e.g. Docker Desktop) where
+# the kernel blocks unmounting mounts from the parent namespace; fall back
+# to overmounting with an empty read-only tmpfs to hide the contents.
+if [ -n "$old_umount" ]; then
+  "$old_umount" -l /.old_root 2>&1 || "$old_mount" -t tmpfs -o ro,size=0 tmpfs /.old_root || { echo "FATAL: could not detach or hide /.old_root" >&2; exit 1; }
+else
+  "$old_mount" -t tmpfs -o ro,size=0 tmpfs /.old_root || { echo "FATAL: could not detach or hide /.old_root" >&2; exit 1; }
+fi
+
+# Drop capabilities and apply seccomp filter (default-deny allowlist)
+exec "{{SECCOMP_EXEC}}" "{{JAVA_PATH}}" "$@"

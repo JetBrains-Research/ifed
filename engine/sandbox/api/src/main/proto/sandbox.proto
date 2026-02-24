@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package org.jetbrains.ifed.sandbox;
+
+option java_multiple_files = true;
+option java_package = "org.jetbrains.ifed.sandbox";
+option java_outer_classname = "SandboxProto";
+
+enum CommandType {
+  CT_UNDEFINED = 0;
+  CT_INIT = 1;
+  CT_PREPARE = 2;
+  CT_FEDERATE = 3;
+  CT_AGGREGATE = 4;
+  CT_FINALIZE = 5;
+  CT_AGENT_PLAN = 6;
+}
+
+message ExecuteRequest {
+  string engine_type = 1;
+  CommandType command_type = 2;
+  bytes payload = 3;
+}
+
+message ExecuteResponse {
+  string error = 1;
+  bytes payload = 2;
+}
+
+service SandboxEngine {
+  rpc Execute(ExecuteRequest) returns (ExecuteResponse);
+}

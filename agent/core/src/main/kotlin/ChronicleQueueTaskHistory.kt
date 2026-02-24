@@ -3,23 +3,18 @@ package org.jetbrains.ifed.agent.core
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import net.openhft.chronicle.queue.ChronicleQueue
-import net.openhft.chronicle.queue.ExcerptAppender
-import net.openhft.chronicle.queue.ExcerptTailer
 import net.openhft.chronicle.wire.WireIn
+import org.slf4j.LoggerFactory.getLogger
 import java.nio.file.Path
-import java.util.concurrent.ConcurrentHashMap
 
 class ChronicleQueueTaskHistory(queuePath: Path) : TaskHistory {
+  companion object {
+    private val log = getLogger(ChronicleQueueTaskHistory::class.java)
+  }
 
-  private val queue: ChronicleQueue = ChronicleQueue.single(queuePath.toString())
-  private val tailers = ConcurrentHashMap<Thread, ExcerptTailer>()
-  private val appenders = ConcurrentHashMap<Thread, ExcerptAppender>()
-  private val tailer = ThreadLocal.withInitial {
-    queue.createTailer().also { tailers[Thread.currentThread()] = it }
-  }
-  private val appender = ThreadLocal.withInitial {
-    queue.createAppender().also { appenders[Thread.currentThread()] = it }
-  }
+  private val queue = ChronicleQueue.single(queuePath.toString())
+  private val tailer = ThreadLocal.withInitial { queue.createTailer() }
+  private val appender = ThreadLocal.withInitial { queue.createAppender() }
 
   init {
     queuePath.toFile().mkdirs()
@@ -52,11 +47,9 @@ class ChronicleQueueTaskHistory(queuePath: Path) : TaskHistory {
     lastIteration
   }
 
-  override fun close() {
-    tailers.values.forEach { runCatching { it.close() } }
-    appenders.values.forEach { runCatching { it.close() } }
-    tailers.clear()
-    appenders.clear()
+  override fun close() = try {
     queue.close()
+  } catch (e: Exception) {
+    log.warn("Failed to close ChronicleQueue", e)
   }
 }

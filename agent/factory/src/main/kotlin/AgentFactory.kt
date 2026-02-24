@@ -1,19 +1,16 @@
 package org.jetbrains.ifed.agent.factory
 
 import org.jetbrains.ifed.agent.api.AgentApi
-import org.jetbrains.ifed.agent.core.AgentRuntime
-import org.jetbrains.ifed.agent.core.AgentRuntimeContext
-import org.jetbrains.ifed.agent.core.ChronicleQueueTaskHistory
-import org.jetbrains.ifed.agent.core.CpuAwareSystemLoadDetector
-import org.jetbrains.ifed.agent.core.TaskExecutor
+import org.jetbrains.ifed.agent.core.*
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AssignerApi
 import org.jetbrains.ifed.assigner.client.AssignerClient
-import org.jetbrains.ifed.dataset.api.DatasetRecord
-import org.jetbrains.ifed.dataset.api.DatasetStorage
-import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
+import org.jetbrains.ifed.engine.factory.sandbox.agent.SandboxAgentEngineConfig
+import org.jetbrains.ifed.engine.factory.sandbox.agent.SandboxAgentEngineFactory
+import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
+import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.population.Version
 import java.nio.file.Path
 import java.time.Duration
@@ -24,25 +21,47 @@ data class AgentConfig(
   val version: Version,
   val cacheDir: Path,
   val retryDelay: Duration = Duration.ofSeconds(1),
-  val storageOverride: ArtifactStorageSpec? = null
+  val storageOverride: ArtifactStorageSpec? = null,
+  val memoryLimitMb: Int = 512,
+  val cpuLimit: Int = 1,
+  val workerCount: Int = 1,
+  val workerIdleTimeout: Duration = Duration.ofMinutes(10),
+  val datasetRetentionFrequency: Long = 100,
+  val server: AssignerApi? = null, // for simulation only, overrides serverEndpoint
+  val supervisor: CpuAwareSystemLoadDetectorConfig? = null,
 )
 
 object AgentFactory {
-  suspend fun create(config: AgentConfig): AgentApi {
-    val assigner = AssignerClient(config.serverEndpoint)
+  fun create(config: AgentConfig): AgentApi {
+    val assigner = config.server ?: AssignerClient(config.serverEndpoint)
     val appDir = config.cacheDir.resolve("apps")
     val datasets = ChronicleQueueDatasetStorage(
-      ChronicleQueueDatasetStorageContext(appDir, 100)
+      ChronicleQueueDatasetStorageContext(
+        appDir = appDir,
+        retentionFrequency = config.datasetRetentionFrequency,
+      )
     )
 
-    val executor = TaskExecutor(
-      config.cacheDir.resolve("executor"),
-      datasets,
-      config.storageOverride
+    val pidCollector = WorkloadPidCollector()
+    val engines = SandboxAgentEngineFactory(
+      SandboxAgentEngineConfig(
+        datasetDir = appDir.toString(),
+        pool = WorkerPoolConfig(
+          workerCount = config.workerCount,
+          idleTimeout = config.workerIdleTimeout,
+        ),
+        isolation = IsolationConfig(
+          memoryLimitMb = config.memoryLimitMb,
+          cpuLimit = config.cpuLimit,
+          readablePaths = listOf(appDir),
+        ),
+      ),
+      pidObserver = pidCollector
     )
 
+    val executor = TaskExecutor(config.cacheDir.resolve("executor"), engines, config.storageOverride)
     val history = ChronicleQueueTaskHistory(config.cacheDir.resolve("history"))
-    val supervisor = CpuAwareSystemLoadDetector()
+    val supervisor = config.supervisor?.let { CpuAwareSystemLoadDetector(it, pidCollector) } ?: SystemLoadDetectorNoOp()
     val ctx = AgentRuntimeContext(
       population = config.population,
       version = config.version,

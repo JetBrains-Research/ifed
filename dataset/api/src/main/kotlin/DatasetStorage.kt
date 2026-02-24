@@ -20,7 +20,10 @@ interface DatasetWriter : AutoCloseable {
   suspend fun write(record: DatasetRecord)
 }
 
-interface DatasetStorage {
+interface DatasetStorageView {
   fun openToRead(dataset: String): DatasetReader
+}
+
+interface DatasetStorage : DatasetStorageView {
   fun openToWrite(dataset: String, retention: RetentionPolicy): DatasetWriter
 }

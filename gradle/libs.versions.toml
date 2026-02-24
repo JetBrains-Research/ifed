@@ -13,9 +13,10 @@ ktor = "3.0.1"
 logback = "1.5.26"
 protobuf = "4.32.1"
 gcloudBom = "26.69.0"
-grpcBom = "1.65.1"
+grpcBom = "1.79.0"
 grpcKotlin = "1.5.0"
 shadowJar = "9.2.2"
+protobufGradlePlugin = "0.9.4"
 testcontainers = "2.0.3"
 junitBom = "6.0.0"
 tffEngine = "3.0.1"
@@ -25,7 +26,8 @@ jackson = "2.20.0"
 jacksonShort = "2.20"
 apacheCompress = "1.28.0"
 nettyTcnative = "2.0.68.Final"
-chronicleQueue = "5.27ea11" # "5.25ea13"
+nettyNative = "4.1.119.Final"
+chronicleQueue = "5.27ea11"
 apacheCommons = "1.15.0"
 oshi = "6.6.5"
 
@@ -36,7 +38,7 @@ kotlinNoArg = { module = "org.jetbrains.kotlin:kotlin-noarg", version.ref = "kot
 kotlinReflect = { module = "org.jetbrains.kotlin:kotlin-reflect", version.ref = "kotlin" }
 kotlinxDatetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinxDatetime" }
 kotlinxSerializationJson = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
-kotlinxSerializationProto = { module = "org.jetbrains.kotlinx:kotlinx-serialization-protobuf", version = "kotlinxSerialization" }
+kotlinxSerializationProto = { module = "org.jetbrains.kotlinx:kotlinx-serialization-protobuf", version.ref = "kotlinxSerialization" }
 kotlinxCoroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
 kotlinxIoCore = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref = "kotlinxIoCore" }
 kotlinxCli = { module = "org.jetbrains.kotlinx:kotlinx-cli", version.ref = "kotlinxCli" }
@@ -58,6 +60,9 @@ gcloudBom = { module = "com.google.cloud:libraries-bom", version.ref = "gcloudBo
 gcloudStorage = { module = "com.google.cloud:google-cloud-storage" }
 grpcKotlinStub = { module = "io.grpc:grpc-kotlin-stub", version.ref = "grpcKotlin" }
 grpcBom = { module = "io.grpc:grpc-bom", version.ref = "grpcBom" }
+grpcNetty = { module = "io.grpc:grpc-netty" }
+grpcStub = { module = "io.grpc:grpc-stub" }
+grpcProtobuf = { module = "io.grpc:grpc-protobuf" }
 kotlinCoroutinesTest = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
 testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
 testcontainersGCloud = { module = "org.testcontainers:testcontainers-gcloud", version.ref = "testcontainers" }
@@ -87,6 +92,12 @@ tffServerEngine-linux-aarch64 = { module = "org.jetbrains:tff-engine-linux-aarch
 #noinspection UnusedVersionCatalogEntry
 tffServerEngine-linux-x86_64 = { module = "org.jetbrains:tff-engine-linux-x86_64", version.ref = "tffEngine" }
 
+# Netty native transports for Unix domain sockets (KQueue for macOS, Epoll for Linux)
+nettyKqueueOsxX86 = { module = "io.netty:netty-transport-native-kqueue", version.ref = "nettyNative" }
+nettyKqueueOsxAarch64 = { module = "io.netty:netty-transport-native-kqueue", version.ref = "nettyNative" }
+nettyEpollLinuxX86 = { module = "io.netty:netty-transport-native-epoll", version.ref = "nettyNative" }
+nettyEpollLinuxAarch64 = { module = "io.netty:netty-transport-native-epoll", version.ref = "nettyNative" }
+
 [bundles]
 kotlinxEcosystem = ["kotlinxDatetime", "kotlinxSerializationJson", "kotlinxSerializationProto", "kotlinxCoroutines", "kotlinxIoCore"]
 ktorServer = ["ktorServerCore", "ktorServerCio", "ktorServerContentNegotiation",
@@ -98,7 +109,9 @@ ktorClient = ["ktorClientCore", "ktorClientCio", "ktorClientContentNegotiation",
 protobuf = ["protobuf", "grpcKotlinStub"]
 testcontainers = ["testcontainers", "testcontainersJunit", "testcontainersGCloud"]
 jackson = ["jacksonBom", "jacksonAnnotations", "jacksonDataType", "jacksonModule", "jacksonYaml"]
+nettyNativeTransport = ["nettyKqueueOsxX86", "nettyKqueueOsxAarch64", "nettyEpollLinuxX86", "nettyEpollLinuxAarch64"]
 
 [plugins]
 kotlinPluginSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 shadowJar = { id = "com.gradleup.shadow", version.ref = "shadowJar" }
+protobuf = { id = "com.google.protobuf", version.ref = "protobufGradlePlugin" }

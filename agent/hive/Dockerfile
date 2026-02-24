@@ -1,13 +1,26 @@
+# check=skip=FromPlatformFlagConstDisallowed
+FROM --platform=linux/amd64 alpine:3 AS seccomp-x86
+RUN apk add --no-cache gcc musl-dev linux-headers
+COPY engine/sandbox/isolation/linux/src/main/c/seccomp-exec.c /src/seccomp-exec.c
+RUN cc -O2 -static -o /seccomp-exec-x86_64 /src/seccomp-exec.c
+
+FROM --platform=linux/arm64 alpine:3 AS seccomp-arm
+RUN apk add --no-cache gcc musl-dev linux-headers
+COPY engine/sandbox/isolation/linux/src/main/c/seccomp-exec.c /src/seccomp-exec.c
+RUN cc -O2 -static -o /seccomp-exec-aarch64 /src/seccomp-exec.c
+
 FROM gradle:jdk17 AS build
 WORKDIR /workspace
 COPY . .
-RUN gradle :agent:hive:shadowJar --no-daemon
+COPY --from=seccomp-x86 /seccomp-exec-x86_64 engine/sandbox/isolation/linux/build/generated-resources/seccomp-exec-x86_64
+COPY --from=seccomp-arm /seccomp-exec-aarch64 engine/sandbox/isolation/linux/build/generated-resources/seccomp-exec-aarch64
+RUN gradle :agent:hive:shadowJar --no-daemon -x compileSeccomp_x86_64 -x compileSeccomp_aarch64
 
 FROM eclipse-temurin:21-jre-noble AS runtime
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    socat && rm -rf /var/lib/apt/lists/*
+    socat iproute2 && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /workspace/agent/hive/build/libs/*-all.jar /app/app.jar
 

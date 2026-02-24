@@ -2,16 +2,10 @@ package org.jetbrains.ifed.tool
 
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.LoggerContext
-import ch.qos.logback.classic.encoder.PatternLayoutEncoder
-import ch.qos.logback.classic.spi.ILoggingEvent
-import ch.qos.logback.core.FileAppender
-import ch.qos.logback.core.filter.Filter
-import ch.qos.logback.core.spi.FilterReply
 import org.jetbrains.ifed.agent.hive.parseAgents
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
-import kotlin.io.path.createDirectories
 
 class SimulationEnvironment(
   agentsConfig: Path,
@@ -32,11 +26,9 @@ class SimulationEnvironment(
   override val driver = Simulator(workDir, parseAgents(agentsConfig.toFile()))
   override val wait: Boolean = true
 
-  private val fileAppender: FileAppender<ILoggingEvent>
-
   init {
-    runDir.createDirectories()
-    fileAppender = configureLogging()
+    (LoggerFactory.getILoggerFactory() as LoggerContext)
+      .getLogger("org.jetbrains.ifed").level = Level.DEBUG
   }
 
   override fun start() {
@@ -49,68 +41,13 @@ class SimulationEnvironment(
   override fun close() {
     driver.close()
 
-    try {
-      val loggerContext = LoggerFactory.getILoggerFactory() as LoggerContext
-      val rootLogger = loggerContext.getLogger("ROOT")
-      rootLogger.detachAppender(fileAppender)
-      fileAppender.stop()
-    } catch (e: Exception) {
-      log.warn("Error closing log appender: ${e.message}")
-    }
-
     if (cleanup) {
       workDir.toFile().deleteRecursively()
     } else {
-      log.warn("Temporary files will not be deleted: $workDir")
+      println("Temporary files preserved: $workDir")
     }
 
-    println("Logs: ${runDir.resolve("simulation.log")}")
+    println("Logs: ${runDir.resolve("ifed.log")}")
     output?.let { println("Result: $it") }
-  }
-
-  private fun configureLogging(): FileAppender<ILoggingEvent> {
-    val logFile = runDir.resolve("simulation.log")
-
-    val ctx = LoggerFactory.getILoggerFactory() as LoggerContext
-    val appender = FileAppender<ILoggingEvent>().apply {
-      context = ctx
-      name = "SimulationFileAppender"
-      file = logFile.toString()
-      encoder = PatternLayoutEncoder().apply {
-        context = ctx
-        pattern = "%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
-        start()
-      }
-
-      addFilter(object : Filter<ILoggingEvent>() {
-        override fun decide(event: ILoggingEvent) = when {
-          event.level.isGreaterOrEqual(Level.DEBUG) && event.loggerName.startsWith("org.jetbrains.ifed") ->
-            FilterReply.ACCEPT
-
-          event.level.isGreaterOrEqual(Level.WARN) -> FilterReply.ACCEPT
-          else -> FilterReply.DENY
-        }
-      })
-      start()
-    }
-
-    val rootLogger = ctx.getLogger("ROOT")
-    rootLogger.addAppender(appender)
-    ctx.getLogger("org.jetbrains.ifed").level = Level.DEBUG
-    rootLogger.iteratorForAppenders().forEach { appender ->
-      if (appender.name == "STDOUT") {
-        appender.addFilter(object : Filter<ILoggingEvent>() {
-          override fun decide(event: ILoggingEvent): FilterReply {
-            return if (event.loggerName.startsWith("org.jetbrains.ifed")) {
-              if (event.level.isGreaterOrEqual(Level.WARN)) FilterReply.ACCEPT else FilterReply.DENY
-            } else {
-              FilterReply.NEUTRAL
-            }
-          }
-        })
-      }
-    }
-
-    return appender
   }
 }

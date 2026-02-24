@@ -19,6 +19,13 @@ spec:
       containers:
         - name: agent-hive
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          securityContext:
+            capabilities:
+              add: ["SYS_ADMIN"]
+            appArmorProfile:
+              type: Unconfined
+            seccompProfile:
+              type: Unconfined
           env:
             {{- range $key, $value := .Values.env }}
             - name: {{ $key }}

@@ -1,0 +1,21 @@
+(version 1)
+(deny default)
+
+(allow file-read-metadata)
+(allow file-read-data (literal "/"))
+(allow file-read-data (subpath "/dev"))
+(allow file* (literal "/dev/dtracehelper"))
+{{readRules}}
+
+{{writeRules}}
+(deny file-write-create (vnode-type SYMLINK))
+
+(allow ipc-posix-shm-read-data)
+
+(allow network-bind (local unix))
+(allow network-outbound (local unix))
+(allow network-inbound (local unix))
+
+{{execRules}}
+(allow sysctl-read)
+(allow mach-lookup (global-name-prefix "com.apple."))

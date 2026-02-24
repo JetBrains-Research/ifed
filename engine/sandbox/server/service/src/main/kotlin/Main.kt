@@ -1,0 +1,40 @@
+package org.jetbrains.ifed.engine.sandbox.server.service
+
+import kotlinx.cli.ArgParser
+import kotlinx.cli.ArgType
+import kotlinx.cli.ExperimentalCli
+import kotlinx.cli.required
+import kotlinx.coroutines.coroutineScope
+import org.jetbrains.ifed.engine.sandbox.worker.workerMain
+
+@OptIn(ExperimentalCli::class)
+suspend fun main(args: Array<String>): Unit = coroutineScope {
+  val parser = ArgParser("sandbox-worker")
+  val socketPath by parser.option(
+    ArgType.String,
+    fullName = "socket",
+    description = "Unix domain socket path"
+  ).required()
+
+  val workerId by parser.option(
+    ArgType.String,
+    fullName = "id",
+    description = "Worker ID"
+  ).required()
+
+  val tffBatchSize by parser.option(
+    ArgType.Int,
+    fullName = "tff-batch-size",
+    description = "TFF aggregation batch size"
+  ).required()
+
+  parser.parse(args)
+  val service = ServerEngineService(tffBatchSize)
+  workerMain(
+    name = "ServerSandboxWorker",
+    socketPath = socketPath,
+    workerId = workerId,
+    service = service,
+    scope = this,
+  )
+}

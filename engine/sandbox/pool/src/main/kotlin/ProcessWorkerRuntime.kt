@@ -1,0 +1,183 @@
+package org.jetbrains.ifed.engine.sandbox.pool
+
+import kotlinx.coroutines.*
+import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
+import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
+import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
+import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolationFactory
+import org.slf4j.LoggerFactory
+import java.nio.file.FileSystemException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFilePermissions
+import java.time.Duration
+import java.time.Instant
+import java.util.*
+import java.util.concurrent.TimeUnit
+
+data class ProcessWorkerRuntimeConfig(
+  val jvmArgs: List<String> = emptyList(),
+  val extraArgs: List<String> = emptyList(),
+)
+
+interface WorkloadPidObserver {
+  suspend fun addPid(pid: Long)
+  suspend fun removePid(pid: Long)
+}
+
+class ProcessWorkerRuntimeFactory(
+  private val config: ProcessWorkerRuntimeConfig,
+  private val isolationFactory: ProcessIsolationFactory,
+  private val workerJarResourcePath: String,
+  private val workloadPidObserver: WorkloadPidObserver? = null,
+) : WorkerRuntimeFactory {
+  private val jarPath: Path by lazy {
+    val tempFile = Files.createTempFile(Path.of("/tmp"), "ifed-worker-", ".jar").also { it.toFile().deleteOnExit() }
+    ProcessWorkerRuntimeFactory::class.java.getResourceAsStream(workerJarResourcePath)
+      ?.use { Files.copy(it, tempFile, StandardCopyOption.REPLACE_EXISTING) }
+      ?: error("Embedded worker JAR not found on classpath at $workerJarResourcePath")
+    Files.setPosixFilePermissions(tempFile, PosixFilePermissions.fromString("rw-r--r--"))
+    tempFile
+  }
+
+  override fun create() = ProcessWorkerRuntime(config, jarPath, isolationFactory, workloadPidObserver)
+}
+
+class ProcessWorkerRuntime(
+  private val config: ProcessWorkerRuntimeConfig,
+  private val jarPath: Path,
+  isolationFactory: ProcessIsolationFactory,
+  private val workloadPidObserver: WorkloadPidObserver? = null,
+) : WorkerRuntime {
+  companion object {
+    private val log = LoggerFactory.getLogger(ProcessWorkerRuntime::class.java)
+  }
+
+  private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+  override val workerId: String = UUID.randomUUID().toString()
+  private val paths = WorkerPaths(workerId)
+  private val isolation = isolationFactory.create(workerId)
+
+  @Volatile
+  private var process: Process? = null
+
+  @Volatile
+  private var pid: Long? = null
+  private val simulationMode = System.getProperty("SIMULATION_MODE")?.toBoolean() ?: false
+
+  override suspend fun start(): Path {
+    if (process != null) return paths.socketPath
+    paths.create()
+    val workerJarPath = linkJar()
+    isolation.setup()
+    val args = config.jvmArgs + listOf(
+      "-DSIMULATION_MODE=$simulationMode",
+      "-jar", workerJarPath.toString(),
+      "--socket", paths.socketPath.toString(),
+      "--id", workerId,
+    ) + config.extraArgs
+
+    val command = isolation.java(args)
+    process = spawnProcess(command)
+    log.info("Worker $workerId is ready")
+    workloadPidObserver?.addPid(pid!!)
+    return paths.socketPath
+  }
+
+  private fun linkJar(): Path {
+    val target = paths.libDir.resolve("worker.jar")
+    try {
+      Files.createLink(target, jarPath)
+    } catch (_: FileSystemException) {
+      Files.copy(jarPath, target, StandardCopyOption.REPLACE_EXISTING)
+    }
+    return target
+  }
+
+  override suspend fun stop() = withContext(Dispatchers.IO) {
+    val running = process
+    process = null
+    if (running == null) return@withContext
+
+    log.info("Stopping worker $workerId")
+    try {
+      running.destroy()
+      val waitResult = running.waitFor(5, TimeUnit.SECONDS)
+      if (!waitResult) {
+        running.destroyForcibly()
+      }
+    } catch (e: Exception) {
+      log.warn("Error stopping process for worker $workerId: ${e.message}")
+    }
+
+    scope.cancel()
+    isolation.close()
+    paths.delete()
+    log.info("Worker $workerId stopped")
+    workloadPidObserver?.removePid(pid!!)
+  }
+
+  override suspend fun wait(): Unit = withContext(Dispatchers.IO) {
+    process?.waitFor() ?: throw IllegalStateException("Worker $workerId not started")
+  }
+
+  override fun alive(): Boolean = runBlocking {
+    val alive = process?.isAlive
+    alive ?: workloadPidObserver?.removePid(pid ?: 0)
+    return@runBlocking process?.isAlive == true
+  }
+
+  private suspend fun spawnProcess(command: List<String>): Process {
+    log.debug("Starting worker process: ${command.joinToString(" ")}")
+    val running = withContext(Dispatchers.IO) {
+      val pb = ProcessBuilder(command)
+        .directory(paths.tmpDir.toFile())
+        .redirectErrorStream(true)
+      // Clear inherited environment to prevent secret leakage (VULN-2).
+      // Only preserve variables essential for JVM and locale operation.
+      val keepVars = setOf("PATH", "HOME", "JAVA_HOME", "LANG", "LC_ALL", "TZ")
+      pb.environment().keys.retainAll(keepVars)
+      pb.start()
+    }
+
+    val logJob = scope.launch {
+      running.inputStream.bufferedReader().useLines { lines ->
+        lines.forEach { line ->
+          if (simulationMode && line.startsWith("#")) {
+            println(line)
+          }
+          log.debug("[worker-$workerId] $line")
+        }
+      }
+    }
+
+    log.info("Started worker process $workerId (PID: ${running.pid()}, workDir: ${paths.workDir})")
+    try {
+      waitForSocket(running)
+    } catch (e: Exception) {
+      running.destroyForcibly()
+      logJob.cancel()
+      throw e
+    }
+
+    pid = running.pid()
+    return running
+  }
+
+  private suspend fun waitForSocket(process: Process) {
+    val maxWaitTime = Duration.ofSeconds(30)
+    val startTime = Instant.now()
+    while (!Files.exists(paths.socketPath)) {
+      if (!process.isAlive) {
+        throw RuntimeException(
+          "Worker $workerId exited with code ${process.exitValue()} before creating socket ${paths.socketPath}"
+        )
+      }
+      if (Instant.now().minus(maxWaitTime) > startTime) {
+        throw RuntimeException("Worker $workerId failed to create socket file ${paths.socketPath} within $maxWaitTime")
+      }
+      delay(100)
+    }
+  }
+}

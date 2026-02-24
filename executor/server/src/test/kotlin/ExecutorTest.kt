@@ -20,11 +20,13 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.common.serialize.fromProto
 import org.jetbrains.ifed.common.serialize.toProto
-import org.jetbrains.ifed.engine.api.ComputationEngine
-import org.jetbrains.ifed.engine.api.ExecutionEngineType
-import org.jetbrains.ifed.executor.api.*
 import org.jetbrains.ifed.common.worker.TlsContext
-import org.jetbrains.ifed.executor.core.ServerEngineContext
+import org.jetbrains.ifed.engine.api.common.ComputationEngine
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
+import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
+import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
+import org.jetbrains.ifed.executor.api.*
 import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -118,7 +120,16 @@ class ExecutorTest {
 
   @Test
   fun testHealthCheck() = runTest {
-    val ctx = ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir), tls = tlsContext)
+    val ctx = ExecutorContext(
+      temporal.endpoint,
+      sandbox = SandboxServerEngineConfig(
+        tffBatchSize = 1,
+        pool = WorkerPoolConfig(workerCount = 1, idleTimeout = java.time.Duration.ofMinutes(10)),
+        isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
+      ),
+      tmpDir,
+      tls = tlsContext
+    )
     ExecutorService(ctx).use { server ->
       server.start()
       val port = server.port()
@@ -152,7 +163,7 @@ class ExecutorTest {
     val args = AggregationArgs(
       taskId = "",
       iterationNumber = 0,
-      plan = storage.write("plan.jar", compile(plan, tmpDir.toFile())),
+      plan = storage.upload(compile(plan, tmpDir.toFile()), "plan.jar"),
       agentStates = ArtifactGroupReference(
         dir = "",
         refs = listOf(
@@ -167,7 +178,18 @@ class ExecutorTest {
     )
 
     workers.start()
-    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir), tls = tlsContext)).use { server ->
+    ExecutorService(
+      ExecutorContext(
+        temporal.endpoint,
+        sandbox = SandboxServerEngineConfig(
+          tffBatchSize = 1,
+          pool = WorkerPoolConfig(workerCount = 1, idleTimeout = java.time.Duration.ofMinutes(10)),
+          isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
+        ),
+        tmpDir,
+        tls = tlsContext
+      )
+    ).use { server ->
       server.start()
       val result = workflow.aggregate(args)
       val aggregated = storage.read(result.aggrState).use { fromProto<TestAggregatedState>(ByteString(it.readBytes())) }
@@ -189,15 +211,8 @@ class ExecutorTest {
     )
 
     val code = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
       data class TestServerState(val value: Int)
-
-      @Serializable
       data class TestAgentState(val value: Int)
-
-      @Serializable
       data class TestIntermediateState(val value: Int)
 
       fun prepare(serverState: TestServerState): Pair<TestAgentState, TestIntermediateState> {
@@ -210,18 +225,30 @@ class ExecutorTest {
       taskId = "1",
       storage = storageSpec,
       engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
-      plan = storage.write("plan.jar", compile(code, tmpDir.toFile())),
+      plan = storage.upload(compile(code, tmpDir.toFile()), "plan.jar"),
       serverState = storage.write("server_state.bin", TestServerState(3).toProto().toByteArray().inputStream()),
       interState = "inter.bin",
       agentState = "agent.bin",
     )
 
     workers.start()
-    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir), tls = tlsContext)).use { server ->
+    ExecutorService(
+      ExecutorContext(
+        temporal.endpoint,
+        sandbox = SandboxServerEngineConfig(
+          tffBatchSize = 1,
+          pool = WorkerPoolConfig(workerCount = 1, idleTimeout = java.time.Duration.ofMinutes(10)),
+          isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
+        ),
+        tmpDir,
+        tls = tlsContext
+      )
+    ).use { server ->
       server.start()
       val result = workflow.prepare(args)
       val agentState = storage.read(result.agentState).use { fromProto<TestAgentState>(ByteString(it.readBytes())) }
-      val interState = storage.read(result.interState).use { fromProto<TestIntermediateState>(ByteString(it.readBytes())) }
+      val interState =
+        storage.read(result.interState).use { fromProto<TestIntermediateState>(ByteString(it.readBytes())) }
       assertEquals(9, agentState.value)
       assertEquals(9, interState.value)
     }
@@ -241,15 +268,8 @@ class ExecutorTest {
     )
 
     val code = """
-      import kotlinx.serialization.Serializable
-
-      @Serializable
       data class TestServerState(val value: Int)
-
-      @Serializable
       data class TestAggregatedState(val sum: Int)
-
-      @Serializable
       data class TestIntermediateState(val value: Int)
 
       fun finalize(aggregatedState: TestAggregatedState, intermediateState: TestIntermediateState): TestServerState {
@@ -261,14 +281,25 @@ class ExecutorTest {
       taskId = "1",
       storage = storageSpec,
       engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
-      plan = storage.write("plan.jar", compile(code, tmpDir.toFile())),
+      plan = storage.upload(compile(code, tmpDir.toFile()), "plan.jar"),
       interState = storage.write("inter_state.bin", TestIntermediateState(9).toProto().toByteArray().inputStream()),
       aggrState = storage.write("aggr_state.bin", TestAggregatedState(7).toProto().toByteArray().inputStream()),
       serverState = "server.bin",
     )
 
     workers.start()
-    ExecutorService(ExecutorContext(temporal.endpoint, ServerEngineContext(tmpDir), tls = tlsContext)).use { server ->
+    ExecutorService(
+      ExecutorContext(
+        temporal.endpoint,
+        sandbox = SandboxServerEngineConfig(
+          tffBatchSize = 1,
+          pool = WorkerPoolConfig(workerCount = 1, idleTimeout = java.time.Duration.ofMinutes(10)),
+          isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
+        ),
+        tmpDir,
+        tls = tlsContext
+      )
+    ).use { server ->
       server.start()
       val result = workflow.finalize(args)
       val serverState = storage.read(result.serverState).use { fromProto<TestServerState>(ByteString(it.readBytes())) }

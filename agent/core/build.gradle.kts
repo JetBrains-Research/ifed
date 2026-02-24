@@ -3,6 +3,11 @@ plugins {
 }
 
 dependencies {
+  api(project(":engine:api:agent"))
+  api(project(":agent:api"))
+  api(project(":dataset:api"))
+  api(project(":population"))
+  api(project(":engine:factory:sandbox:agent"))
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(libs.logbackClassic)
   implementation(libs.bundles.ktorClient)
@@ -10,11 +15,7 @@ dependencies {
   implementation(libs.chronicleQueue)
   implementation(libs.oshi)
   implementation(project(":assigner:client"))
-  implementation(project(":engine:kotlin"))
   implementation(project(":artifactStorage:factory"))
-  api(project(":agent:api"))
-  api(project(":dataset:api"))
-  api(project(":population"))
 
   testImplementation(platform(libs.junitBom))
   testImplementation(libs.junitJupiter)

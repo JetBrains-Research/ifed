@@ -14,7 +14,7 @@ IFED (Intelligent Federated Execution Driver) is a robust platform that orchestr
 - **Temporal Orchestration**: Built on Temporal workflows for reliable, fault-tolerant distributed execution
 - **Privacy-Preserving Architecture**: Agents process their local data and only share computed results (states), never raw data
 
-The platform follows a prepare → federate → aggregate → finalize cycle in each iteration, where:
+The platform follows prepare → federate → aggregate → finalize cycle in each iteration, where:
 1. **Prepare**: Server state is transformed into agent-specific states
 2. **Federate**: Agents perform local computations on their private datasets
 3. **Aggregate**: Agent contributions are combined into a new server state
@@ -362,7 +362,7 @@ space.maven.username=your-username
 space.maven.password=your-password
 ```
 
-In order to publish to the IntelliJ repository, the credentials provided must be for a Space application with write access to the IntelliJ repository.
+To publish to the IntelliJ repository, the credentials provided must be for a Space application with write access to the IntelliJ repository.
 
 **Publishing:**
 
@@ -447,7 +447,7 @@ Replace self-signed certificates in `temporal/certs/` with certificates from a t
 **Ports:**
 - `50000` - Temporal gRPC (TLS)
 - `50001` - Temporal HTTP API
-- `50080` - API Gateway (Traefik) - HTTP access to /temporal/, /driver/, /assigner/
+- `50080` - API Gateway (Traefik) – HTTP access to /temporal/, /driver/, /assigner/
 
 ### Authentication
 
@@ -561,16 +561,16 @@ Infrastructure is managed via Terraform in the `infra/` directory.
 
 Each service has deployment scripts in its `stgn/` directory:
 
-| Service       | Deploy                           | Uninstall                          |
-|---------------|----------------------------------|----------------------------------- |
-| Temporal      | `./temporal/stgn/upgrade.sh`     | `./temporal/stgn/uninstall.sh`     |
-| Driver        | `./driver/stgn/upgrade.sh`       | `./driver/stgn/uninstall.sh`       |
-| Assigner      | `./assigner/stgn/upgrade.sh`     | `./assigner/stgn/uninstall.sh`     |
-| Executor      | `./executor/stgn/upgrade.sh`     | `./executor/stgn/uninstall.sh`     |
-| API Gateway   | `./api-gate/stgn/upgrade.sh`     | `./api-gate/stgn/uninstall.sh`     |
-| OAuth Forward | `./auth/forward/stgn/upgrade.sh` | -                                  |
-| OAuth Bearer  | `./auth/bearer/stgn/upgrade.sh`  | -                                  |
-| Agent Hive    | `./agent/hive/stgn/upgrade.sh`   | `./agent/hive/stgn/uninstall.sh`   |
+| Service       | Deploy                           | Uninstall                        |
+|---------------|----------------------------------|----------------------------------|
+| Temporal      | `./temporal/stgn/upgrade.sh`     | `./temporal/stgn/uninstall.sh`   |
+| Driver        | `./driver/stgn/upgrade.sh`       | `./driver/stgn/uninstall.sh`     |
+| Assigner      | `./assigner/stgn/upgrade.sh`     | `./assigner/stgn/uninstall.sh`   |
+| Executor      | `./executor/stgn/upgrade.sh`     | `./executor/stgn/uninstall.sh`   |
+| API Gateway   | `./api-gate/stgn/upgrade.sh`     | `./api-gate/stgn/uninstall.sh`   |
+| OAuth Forward | `./auth/forward/stgn/upgrade.sh` | -                                |
+| OAuth Bearer  | `./auth/bearer/stgn/upgrade.sh`  | -                                |
+| Agent Hive    | `./agent/hive/stgn/upgrade.sh`   | `./agent/hive/stgn/uninstall.sh` |
 
 ### Deploying a Service
 
@@ -635,17 +635,14 @@ NAMESPACE=staging ./driver/stgn/upgrade.sh
 - Setup [Temporal visibility](https://docs.temporal.io/self-hosted-guide/visibility)
 - In Assigner API: auth/client token as JWT
 - Agent auth with JWT + JB tokens (see legacy impl)
-- Support local file and inplace for agent
 - Handle cancels for tasks and assignments with proper cleanup
 - Run-as-new for Iterations to allow bigger populations
 - Make assign-to-submit timeout smarter (OR wait for a new agent protocol)
-- Generate signed urls for GCS target artifacts
 - Make DDoS protection: rate-limiting on assigner
 - Create heartbeat callback for execution engine aggregate fun
 - Test the case, when a client receives a non-zero state (current tests don't do it)
 - Use GraalVM for all the service images
 - [Replace JNI with WASM](https://jetbrains.team/blog/Using_Native_Libraries%2A_in_Java_Without_JNI%3A_The_GraalWasm_Approach) (currently block by TFF build fail)
-- Calculate checksum of uploaded artifacts on the agent side and pass via a message
 - Implement abort handling for the agent session: clean the agent state on it, send explicit unsubscribe signal to iteration workflow.
 - Implement execution isolation on the server and agent side: spawn low-privilege process Isolator, which will run JVM and JNI
 - Cleanup task work dir after completion
