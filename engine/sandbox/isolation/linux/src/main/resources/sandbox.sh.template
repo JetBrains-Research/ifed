@@ -8,12 +8,15 @@ if [ -z "${_IFED_SANDBOX:-}" ]; then
   if [ -n "{{CGROUP_PATH}}" ] && [ -d "{{CGROUP_PATH}}" ]; then
     echo $$ > "{{CGROUP_PATH}}/cgroup.procs" 2>&1 || echo "WARN: failed to join cgroup {{CGROUP_PATH}}" >&2
   fi
-  # Try without user namespace first (Kubernetes with CAP_SYS_ADMIN).
+  # Probe whether privileged namespaces work (Kubernetes with CAP_SYS_ADMIN).
+  # exec replaces the shell, so "exec A || exec B" is broken: if A's binary
+  # starts but the unshare() syscall fails, the shell is already gone and B
+  # never runs.  Test with a lightweight no-op first, then exec the real one.
+  if unshare --mount --pid --fork true 2>/dev/null; then
+    exec unshare --mount --propagation unchanged --pid --net --ipc --fork /bin/sh "$0" "$@"
+  fi
   # Fall back to user namespace (Docker Desktop without CAP_SYS_ADMIN).
-  # NOTE: do NOT redirect stderr here — the child process inherits the fd,
-  # which would suppress all error output from Phase 2.
-  exec unshare --mount --propagation unchanged --pid --net --ipc --fork /bin/sh "$0" "$@" \
-    || exec unshare --user --map-root-user --mount --propagation unchanged --pid --net --ipc --fork /bin/sh "$0" "$@"
+  exec unshare --user --map-root-user --mount --propagation unchanged --pid --net --ipc --fork /bin/sh "$0" "$@"
 fi
 
 # Phase 2: inside namespaces — set up filesystem isolation
@@ -80,7 +83,7 @@ done
 # the kernel blocks unmounting mounts from the parent namespace; fall back
 # to overmounting with an empty read-only tmpfs to hide the contents.
 if [ -n "$old_umount" ]; then
-  "$old_umount" -l /.old_root 2>/dev/null || "$old_mount" -t tmpfs -o ro,size=0 tmpfs /.old_root || { echo "FATAL: could not detach or hide /.old_root" >&2; exit 1; }
+  "$old_umount" -l /.old_root 2>&1 || "$old_mount" -t tmpfs -o ro,size=0 tmpfs /.old_root || { echo "FATAL: could not detach or hide /.old_root" >&2; exit 1; }
 else
   "$old_mount" -t tmpfs -o ro,size=0 tmpfs /.old_root || { echo "FATAL: could not detach or hide /.old_root" >&2; exit 1; }
 fi

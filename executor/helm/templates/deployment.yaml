@@ -22,6 +22,8 @@ spec:
           securityContext:
             capabilities:
               add: [ "SYS_ADMIN" ]
+            appArmorProfile:
+              type: Unconfined
             seccompProfile:
               type: Unconfined
           ports:

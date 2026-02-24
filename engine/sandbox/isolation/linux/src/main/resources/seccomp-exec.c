@@ -253,6 +253,9 @@ int main(int argc, char **argv) {
 #ifdef __NR_rmdir
         ALLOW_SYSCALL(__NR_rmdir),
 #endif
+#ifdef __NR_chmod
+        ALLOW_SYSCALL(__NR_chmod),
+#endif
 
         /* --- Process/thread management --- */
         /* clone: allow thread creation but block namespace flags */
