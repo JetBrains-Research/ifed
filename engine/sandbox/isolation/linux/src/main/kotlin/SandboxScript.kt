@@ -26,7 +26,7 @@ object SandboxScript {
     config: IsolationConfig,
     rootDir: Path,
     javaPath: Path,
-    seccompExec: Path? = null,
+    seccompExec: Path,
     executableWritePaths: Set<Path> = emptySet(),
     cgroupPath: String? = null,
   ): String {
@@ -65,7 +65,7 @@ object SandboxScript {
       "mount --bind \"$escapedPath\" \"$newRoot$escapedPath\"\nmount -o remount,bind,$options \"$newRoot$escapedPath\""
     }
 
-    val seccomp = seccompExec?.let { escapeForShell(it.toAbsolutePath().toString()) } ?: ""
+    val seccomp = escapeForShell(seccompExec.toAbsolutePath().toString())
 
     val cgroup = cgroupPath?.let { escapeForShell(it) } ?: ""
 

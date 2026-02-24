@@ -89,8 +89,4 @@ else
 fi
 
 # Drop capabilities and apply seccomp filter (default-deny allowlist)
-if [ -n "{{SECCOMP_EXEC}}" ] && [ -x "{{SECCOMP_EXEC}}" ]; then
-  exec "{{SECCOMP_EXEC}}" "{{JAVA_PATH}}" "$@"
-else
-  exec "{{JAVA_PATH}}" "$@"
-fi
+exec "{{SECCOMP_EXEC}}" "{{JAVA_PATH}}" "$@"

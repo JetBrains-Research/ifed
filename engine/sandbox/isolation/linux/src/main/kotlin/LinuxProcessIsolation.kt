@@ -16,7 +16,7 @@ class LinuxProcessIsolation(
   private val javaHome: Path,
   private val tmpDir: Path,
   private val rootDir: Path,
-  private val seccompExec: Path?,
+  private val seccompExec: Path,
   private val workerId: String,
   private val cgroupParent: Path?,
 ) : ProcessIsolation {
@@ -33,12 +33,9 @@ class LinuxProcessIsolation(
     }
     // Copy seccomp binary into tmpDir (which is bind-mounted into the sandbox)
     // so it remains accessible after pivot_root detaches the old root.
-    val localSeccomp = seccompExec?.let { src ->
-      val dst = tmpDir.resolve("seccomp-exec")
-      Files.copy(src, dst, StandardCopyOption.REPLACE_EXISTING)
-      Files.setPosixFilePermissions(dst, PosixFilePermissions.fromString("rwx------"))
-      dst
-    }
+    val localSeccomp = tmpDir.resolve("seccomp-exec")
+    Files.copy(seccompExec, localSeccomp, StandardCopyOption.REPLACE_EXISTING)
+    Files.setPosixFilePermissions(localSeccomp, PosixFilePermissions.fromString("rwx------"))
     cgroupPath = tryCreateCgroup()
     scriptPath.writeText(
       SandboxScript.generate(

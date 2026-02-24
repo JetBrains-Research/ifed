@@ -28,9 +28,9 @@ class LinuxProcessIsolationFactory(
     Path.of("/usr/share/zoneinfo").takeIf { it.exists() },
   )
 
-  /** Compiled once per factory; null if cc is unavailable or compilation fails. */
+  /** Compiled once per factory; set on first access. */
   private var seccompBuildDir: Path? = null
-  private var seccompExec: Path? = null
+  private lateinit var seccompExec: Path
   private var seccompInitialized = false
 
   /**
@@ -42,9 +42,10 @@ class LinuxProcessIsolationFactory(
   private var cgroupParent: Path? = null
   private var cgroupInitialized = false
 
-  private fun getSeccompExec(): Path? = synchronized(this) {
+  private fun getSeccompExec(): Path = synchronized(this) {
     if (!seccompInitialized) {
-      if (!closed) seccompExec = tryCompileSeccompHelper()
+      check(!closed) { "Factory is closed" }
+      seccompExec = compileSeccompHelper()
       seccompInitialized = true
     }
     seccompExec
@@ -138,18 +139,14 @@ class LinuxProcessIsolationFactory(
     }
   }
 
-  private fun tryCompileSeccompHelper(): Path? {
-    if (closed) return null
+  private fun compileSeccompHelper(): Path {
     val buildDir = Files.createTempDirectory("ifed-seccomp")
     seccompBuildDir = buildDir
     val srcPath = buildDir.resolve("seccomp-exec.c")
     val binPath = buildDir.resolve("seccomp-exec")
     try {
       val source = LinuxProcessIsolationFactory::class.java.getResourceAsStream("/seccomp-exec.c")
-      if (source == null) {
-        log.warn("seccomp-exec.c not found on classpath; running without capability drops and syscall filtering")
-        return null
-      }
+        ?: error("seccomp-exec.c not found on classpath")
       source.use { Files.copy(it, srcPath) }
       val process = ProcessBuilder("cc", "-O2", "-o", binPath.toString(), srcPath.toString())
         .redirectErrorStream(true)
@@ -158,19 +155,18 @@ class LinuxProcessIsolationFactory(
       val finished = process.waitFor(10, TimeUnit.SECONDS)
       if (!finished) {
         process.destroyForcibly()
-        log.warn("Seccomp helper compilation timed out; running without capability drops and syscall filtering")
-        return null
+        error("Seccomp helper compilation timed out")
       }
       if (process.exitValue() != 0) {
-        log.warn("Seccomp helper compilation failed (exit {}): {}", process.exitValue(), compilerOutput)
-        return null
+        error("Seccomp helper compilation failed (exit ${process.exitValue()}): $compilerOutput")
       }
       Files.setPosixFilePermissions(binPath, PosixFilePermissions.fromString("rwx------"))
       log.info("Seccomp helper compiled successfully at {}", binPath)
       return binPath
+    } catch (e: IllegalStateException) {
+      throw e
     } catch (e: Exception) {
-      log.warn("Seccomp helper compilation failed; running without capability drops and syscall filtering", e)
-      return null
+      throw IllegalStateException("Seccomp helper compilation failed", e)
     } finally {
       Files.deleteIfExists(srcPath)
     }
