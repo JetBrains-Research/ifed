@@ -8,7 +8,12 @@ if [ -z "${_IFED_SANDBOX:-}" ]; then
   if [ -n "{{CGROUP_PATH}}" ] && [ -d "{{CGROUP_PATH}}" ]; then
     echo $$ > "{{CGROUP_PATH}}/cgroup.procs" 2>&1 || echo "WARN: failed to join cgroup {{CGROUP_PATH}}" >&2
   fi
-  exec unshare --user --map-root-user --mount --propagation unchanged --pid --net --ipc --fork /bin/sh "$0" "$@"
+  # Try without user namespace first (Kubernetes with CAP_SYS_ADMIN).
+  # Fall back to user namespace (Docker Desktop without CAP_SYS_ADMIN).
+  # NOTE: do NOT redirect stderr here — the child process inherits the fd,
+  # which would suppress all error output from Phase 2.
+  exec unshare --mount --propagation unchanged --pid --net --ipc --fork /bin/sh "$0" "$@" \
+    || exec unshare --user --map-root-user --mount --propagation unchanged --pid --net --ipc --fork /bin/sh "$0" "$@"
 fi
 
 # Phase 2: inside namespaces — set up filesystem isolation

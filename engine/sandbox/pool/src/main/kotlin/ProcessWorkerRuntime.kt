@@ -149,7 +149,7 @@ class ProcessWorkerRuntime(
   }
 
   private suspend fun waitForSocket(process: Process) {
-    val maxWaitTime = Duration.ofSeconds(10)
+    val maxWaitTime = Duration.ofSeconds(30)
     val startTime = Instant.now()
     while (!Files.exists(paths.socketPath)) {
       if (!process.isAlive) {
