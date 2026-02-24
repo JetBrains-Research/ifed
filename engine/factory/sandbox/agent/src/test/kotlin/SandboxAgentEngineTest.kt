@@ -1,9 +1,7 @@
 package org.jetbrains.ifed.engine.factory.sandbox.agent
 
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.jetbrains.ifed.dataset.api.DatasetRecord
@@ -187,6 +185,36 @@ class SandboxAgentEngineTest {
 
     val result2 = runFederate(code, init, tempDir, "-after")
     assertEquals(42.0, result2.bias)
+  }
+
+  @Test
+  fun cancelledFederateStopsWorkerAndPoolRecovers(@TempDir tempDir: Path) = runBlocking {
+    val slowCode = federateCode("Thread.sleep(60_000); return ModelState(state.weights, state.bias)")
+    val planPath = compile(slowCode, tempDir.toFile())
+    val init = AgentState(listOf(1.0), 0.0)
+    val inputPath = init.save(tempDir.toFile(), "input-slow.state")
+    val outputPath = tempDir.resolve("output-slow.state")
+
+    val federateJob = launch {
+      engine.federate(
+        FederateContext(
+          plan = planPath.toString(),
+          input = inputPath.toString(),
+          output = outputPath.toString(),
+        )
+      )
+    }
+
+    delay(3000)
+    val cancelStart = System.currentTimeMillis()
+    federateJob.cancel()
+    federateJob.join()
+    val cancelDuration = System.currentTimeMillis() - cancelStart
+    assert(cancelDuration < 10_000) { "Cancellation took ${cancelDuration}ms, expected < 10s" }
+
+    val quickCode = federateCode("return ModelState(state.weights, 42.0)")
+    val result = runFederate(quickCode, init, tempDir, "-after-cancel")
+    assertEquals(42.0, result.bias)
   }
 
   @Test
