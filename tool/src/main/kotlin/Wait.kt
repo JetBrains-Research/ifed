@@ -21,12 +21,23 @@ class Wait : BaseCommand("wait", "Wait for federated compute task result") {
   companion object {
     val log: Logger = LoggerFactory.getLogger(Wait::class.java)
 
+    private const val MAX_POLL_RETRIES = 5
+
     suspend fun waitForTask(taskId: String, driver: DriverApi, output: String, storageOverride: ArtifactStorageSpec?) {
       println("Waiting for task completion...")
       var status = driver.getTaskStatus(taskId)
+      var consecutiveErrors = 0
       while (!status.isFinished()) {
         delay(1000)
-        status = driver.getTaskStatus(taskId)
+        try {
+          status = driver.getTaskStatus(taskId)
+          consecutiveErrors = 0
+        } catch (e: Exception) {
+          consecutiveErrors++
+          if (consecutiveErrors >= MAX_POLL_RETRIES) throw e
+          log.warn("Poll failed (attempt $consecutiveErrors/$MAX_POLL_RETRIES): ${e.message}")
+          delay(2000L * consecutiveErrors)
+        }
       }
 
       if (status.error != null) {

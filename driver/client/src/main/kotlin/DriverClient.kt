@@ -25,7 +25,8 @@ class DriverClient(
 
   private val client = HttpClient(CIO) {
     install(HttpTimeout) {
-      requestTimeoutMillis = 30_000 // 30 seconds
+      requestTimeoutMillis = 30_000
+      connectTimeoutMillis = 30_000
     }
     install(ContentNegotiation) {
       jackson {
