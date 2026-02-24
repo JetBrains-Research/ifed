@@ -7,7 +7,6 @@ import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolationFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
-import java.util.concurrent.TimeUnit
 import org.slf4j.LoggerFactory
 import kotlin.io.path.exists
 import kotlin.io.path.readText
@@ -28,8 +27,7 @@ class LinuxProcessIsolationFactory(
     Path.of("/usr/share/zoneinfo").takeIf { it.exists() },
   )
 
-  /** Compiled once per factory; set on first access. */
-  private var seccompBuildDir: Path? = null
+  private var seccompDir: Path? = null
   private lateinit var seccompExec: Path
   private var seccompInitialized = false
 
@@ -45,7 +43,7 @@ class LinuxProcessIsolationFactory(
   private fun getSeccompExec(): Path = synchronized(this) {
     if (!seccompInitialized) {
       check(!closed) { "Factory is closed" }
-      seccompExec = compileSeccompHelper()
+      seccompExec = extractSeccompHelper()
       seccompInitialized = true
     }
     seccompExec
@@ -90,9 +88,9 @@ class LinuxProcessIsolationFactory(
   override fun close() {
     synchronized(this) {
       closed = true
-      seccompBuildDir?.let { dir ->
+      seccompDir?.let { dir ->
         dir.toFile().deleteRecursively()
-        seccompBuildDir = null
+        seccompDir = null
       }
     }
   }
@@ -139,37 +137,22 @@ class LinuxProcessIsolationFactory(
     }
   }
 
-  private fun compileSeccompHelper(): Path {
-    val buildDir = Files.createTempDirectory("ifed-seccomp")
-    seccompBuildDir = buildDir
-    val srcPath = buildDir.resolve("seccomp-exec.c")
-    val binPath = buildDir.resolve("seccomp-exec")
-    try {
-      val source = LinuxProcessIsolationFactory::class.java.getResourceAsStream("/seccomp-exec.c")
-        ?: error("seccomp-exec.c not found on classpath")
-      source.use { Files.copy(it, srcPath) }
-      val process = ProcessBuilder("cc", "-O2", "-o", binPath.toString(), srcPath.toString())
-        .redirectErrorStream(true)
-        .start()
-      val compilerOutput = process.inputStream.bufferedReader().readText()
-      val finished = process.waitFor(10, TimeUnit.SECONDS)
-      if (!finished) {
-        process.destroyForcibly()
-        error("Seccomp helper compilation timed out")
-      }
-      if (process.exitValue() != 0) {
-        error("Seccomp helper compilation failed (exit ${process.exitValue()}): $compilerOutput")
-      }
-      Files.setPosixFilePermissions(binPath, PosixFilePermissions.fromString("rwx------"))
-      log.info("Seccomp helper compiled successfully at {}", binPath)
-      return binPath
-    } catch (e: IllegalStateException) {
-      throw e
-    } catch (e: Exception) {
-      throw IllegalStateException("Seccomp helper compilation failed", e)
-    } finally {
-      Files.deleteIfExists(srcPath)
+  private fun extractSeccompHelper(): Path {
+    val arch = when (val raw = System.getProperty("os.arch")) {
+      "amd64", "x86_64" -> "x86_64"
+      "aarch64" -> "aarch64"
+      else -> error("Unsupported architecture: $raw")
     }
+    val resourceName = "/seccomp-exec-$arch"
+    val dir = Files.createTempDirectory("ifed-seccomp")
+    seccompDir = dir
+    val binPath = dir.resolve("seccomp-exec")
+    val stream = LinuxProcessIsolationFactory::class.java.getResourceAsStream(resourceName)
+      ?: error("$resourceName not found on classpath; run the compileSeccomp Gradle task")
+    stream.use { Files.copy(it, binPath) }
+    Files.setPosixFilePermissions(binPath, PosixFilePermissions.fromString("rwx------"))
+    log.info("Extracted seccomp helper for {} to {}", arch, binPath)
+    return binPath
   }
 
   companion object {

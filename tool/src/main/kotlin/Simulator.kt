@@ -4,9 +4,9 @@ import io.temporal.client.WorkflowClient
 import io.temporal.worker.Worker
 import io.temporal.worker.WorkerFactory
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.ifed.agent.core.AgentRuntime
-import org.jetbrains.ifed.agent.hive.AgentConfig
+import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.agent.hive.AgentHiveControl
+import org.jetbrains.ifed.agent.hive.HiveAgentConfig
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.temporal.Constants.Companion.ASSIGNMENT_TASK_QUEUE
 import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
@@ -33,7 +33,7 @@ import kotlin.io.path.createDirectories
 
 class Simulator(
   private val workDir: Path,
-  private val agentConfigs: List<AgentConfig> = emptyList()
+  private val agentConfigs: List<HiveAgentConfig> = emptyList()
 ) : DriverApi, AutoCloseable {
   companion object {
     private val log = LoggerFactory.getLogger(Simulator::class.java)
@@ -54,7 +54,7 @@ class Simulator(
   private val assignerWorker: Worker = workerFactory.newWorker(ASSIGNMENT_TASK_QUEUE)
   private val executorWorker: Worker = workerFactory.newWorker(EXECUTION_TASK_QUEUE)
 
-  private val agents: MutableList<AgentRuntime> = mutableListOf()
+  private val agents: MutableList<AgentApi> = mutableListOf()
   private val storageSpec = ArtifactStorageSpec.Fs(workDir)
   private val driver = DriverCore(workflowClient, storageSpec)
   private val assigner: AssignerCore = AssignerCore(
@@ -85,9 +85,9 @@ class Simulator(
   override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus = driver.getTaskStatus(taskId)
   override suspend fun getUploads(targets: List<String>) = driver.getUploads(targets)
 
-  private suspend fun createAgent(config: AgentConfig, index: Int): AgentRuntime {
+  private suspend fun createAgent(config: HiveAgentConfig, index: Int): AgentApi {
     val cacheDir = workDir.resolve("agents-$index").createDirectories()
-    return hive.createAgentRuntime(config, assigner, cacheDir)
+    return hive.createAgentRuntime(config, "", cacheDir, null, assigner)
   }
 
   override fun close() = runBlocking {

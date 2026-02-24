@@ -6,6 +6,7 @@ plugins {
 
 dependencies {
   api(project(":agent:core"))
+  implementation(project(":agent:factory"))
   implementation(project(":engine:factory:sandbox:agent"))
   implementation(project(":common:std"))
   implementation(project(":assigner:client"))

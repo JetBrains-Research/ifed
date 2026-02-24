@@ -7,7 +7,7 @@ FROM eclipse-temurin:21-jre-noble AS runtime
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    socat iproute2 gcc libc6-dev && rm -rf /var/lib/apt/lists/*
+    socat iproute2 && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /workspace/agent/hive/build/libs/*-all.jar /app/app.jar
 

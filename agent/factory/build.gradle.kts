@@ -44,8 +44,10 @@ publishModules.forEach { modulePath ->
             name = "space-intellij-dependencies"
             url = uri("https://packages.jetbrains.team/maven/p/ij/intellij-dependencies")
             credentials {
-              username = System.getenv("SPACE_MAVEN_USERNAME") ?: project.findProperty("space.maven.username") as String? ?: ""
-              password = System.getenv("SPACE_MAVEN_PASSWORD") ?: project.findProperty("space.maven.password") as String? ?: ""
+              username =
+                System.getenv("SPACE_MAVEN_USERNAME") ?: project.findProperty("space.maven.username") as String? ?: ""
+              password =
+                System.getenv("SPACE_MAVEN_PASSWORD") ?: project.findProperty("space.maven.password") as String? ?: ""
             }
           }
         }
@@ -59,6 +61,7 @@ dependencies {
   implementation(project(":agent:core"))
   api(project(":dataset:api"))
   implementation(project(":dataset:chronicleQueue"))
+  implementation(project(":engine:factory:sandbox:agent"))
   implementation(project(":assigner:client"))
   implementation(project(":artifactStorage:factory"))
   implementation(project(":population"))
