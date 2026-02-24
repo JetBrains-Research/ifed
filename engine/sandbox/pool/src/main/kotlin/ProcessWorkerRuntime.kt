@@ -21,10 +21,16 @@ data class ProcessWorkerRuntimeConfig(
   val extraArgs: List<String> = emptyList(),
 )
 
+interface WorkloadPidObserver {
+  suspend fun addPid(pid: Long)
+  suspend fun removePid(pid: Long)
+}
+
 class ProcessWorkerRuntimeFactory(
   private val config: ProcessWorkerRuntimeConfig,
   private val isolationFactory: ProcessIsolationFactory,
   private val workerJarResourcePath: String,
+  private val workloadPidObserver: WorkloadPidObserver? = null,
 ) : WorkerRuntimeFactory {
   private val jarPath: Path by lazy {
     val tempFile = Files.createTempFile(Path.of("/tmp"), "ifed-worker-", ".jar").also { it.toFile().deleteOnExit() }
@@ -35,13 +41,14 @@ class ProcessWorkerRuntimeFactory(
     tempFile
   }
 
-  override fun create() = ProcessWorkerRuntime(config, jarPath, isolationFactory)
+  override fun create() = ProcessWorkerRuntime(config, jarPath, isolationFactory, workloadPidObserver)
 }
 
 class ProcessWorkerRuntime(
   private val config: ProcessWorkerRuntimeConfig,
   private val jarPath: Path,
   isolationFactory: ProcessIsolationFactory,
+  private val workloadPidObserver: WorkloadPidObserver? = null,
 ) : WorkerRuntime {
   companion object {
     private val log = LoggerFactory.getLogger(ProcessWorkerRuntime::class.java)
@@ -54,6 +61,9 @@ class ProcessWorkerRuntime(
 
   @Volatile
   private var process: Process? = null
+
+  @Volatile
+  private var pid: Long? = null
   private val simulationMode = System.getProperty("SIMULATION_MODE")?.toBoolean() ?: false
 
   override suspend fun start(): Path {
@@ -71,6 +81,7 @@ class ProcessWorkerRuntime(
     val command = isolation.java(args)
     process = spawnProcess(command)
     log.info("Worker $workerId is ready")
+    workloadPidObserver?.addPid(pid!!)
     return paths.socketPath
   }
 
@@ -104,13 +115,18 @@ class ProcessWorkerRuntime(
     isolation.close()
     paths.delete()
     log.info("Worker $workerId stopped")
+    workloadPidObserver?.removePid(pid!!)
   }
 
   override suspend fun wait(): Unit = withContext(Dispatchers.IO) {
     process?.waitFor() ?: throw IllegalStateException("Worker $workerId not started")
   }
 
-  override fun alive() = process?.isAlive == true
+  override fun alive(): Boolean = runBlocking {
+    val alive = process?.isAlive
+    alive ?: workloadPidObserver?.removePid(pid ?: 0)
+    return@runBlocking process?.isAlive == true
+  }
 
   private suspend fun spawnProcess(command: List<String>): Process {
     log.debug("Starting worker process: ${command.joinToString(" ")}")
@@ -145,6 +161,7 @@ class ProcessWorkerRuntime(
       throw e
     }
 
+    pid = running.pid()
     return running
   }
 

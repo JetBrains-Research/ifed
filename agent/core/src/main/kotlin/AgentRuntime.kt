@@ -55,19 +55,18 @@ class AgentRuntime(
     val log: Logger = getLogger(AgentRuntime::class.java)
   }
 
-  private val background = CoroutineScope(Dispatchers.Default + SupervisorJob())
-  private var job: Job? = null
+  private val bg = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
   override fun openDataset(name: String, retention: RetentionPolicy) =
     datasets.openToWrite(name, retention)
 
   override fun start() {
-    job = background.launch {
+    bg.launch {
       executor.start()
       while (currentCoroutineContext().isActive) {
         try {
-          val roundJob = background.launch { round() }
-          val busyJob = background.launch { supervisor.waitForHighLoad() }
+          val roundJob = bg.launch { round() }
+          val busyJob = bg.launch { supervisor.waitForHighLoad() }
           select {
             roundJob.onJoin { busyJob.cancel() }
             busyJob.onJoin {
@@ -90,7 +89,7 @@ class AgentRuntime(
   override fun status() = AgentStatus(pid = 1, output = "", exitCode = null, alive = true)
 
   override suspend fun stop(): AgentStatus {
-    job?.cancelAndJoin()
+    bg.cancel()
     return AgentStatus(pid = 1, output = "", exitCode = 0, alive = false)
   }
 

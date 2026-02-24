@@ -6,13 +6,12 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.coroutines.*
 import org.jetbrains.ifed.agent.api.AgentApi
-import org.jetbrains.ifed.agent.core.CpuAwareSystemLoadDetector
-import org.jetbrains.ifed.agent.core.SystemLoadDetector
-import org.jetbrains.ifed.agent.core.SystemLoadDetectorNoOp
 import org.jetbrains.ifed.agent.factory.AgentConfig
 import org.jetbrains.ifed.agent.factory.AgentFactory
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AssignerApi
+import org.jetbrains.ifed.dataset.api.DatasetRecord
+import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -77,26 +76,6 @@ fun parseAgents(yamlFile: File): List<HiveAgentConfig> {
 class AgentHiveControl {
   companion object {
     val log: Logger = LoggerFactory.getLogger(AgentHiveControl::class.java)
-
-    /**
-     * Creates the appropriate SystemLoadDetector based on System properties or environment variables.
-     * Returns NoOp detector if no scheduler config is set (default for dev/docker).
-     * Returns CpuAwareSystemLoadDetector if any scheduler config is present.
-     */
-    private fun createSystemLoadDetector(): SystemLoadDetector {
-      val hasSchedulerConfig = System.getProperty("scheduler.idle.cpu.threshold.perc") != null ||
-        System.getProperty("scheduler.busy.cpu.threshold.perc") != null ||
-        System.getenv("SCHEDULER_IDLE_CPU_THRESHOLD_PERC") != null ||
-        System.getenv("SCHEDULER_BUSY_CPU_THRESHOLD_PERC") != null
-
-      return if (hasSchedulerConfig) {
-        log.info("CPU-aware scheduler enabled")
-        CpuAwareSystemLoadDetector()
-      } else {
-        log.info("Using NoOp scheduler (CPU-aware scheduling disabled)")
-        SystemLoadDetectorNoOp()
-      }
-    }
   }
 
   val cancelWait = CompletableDeferred<Unit>()
@@ -168,7 +147,7 @@ class AgentHiveControl {
     storageOverride: ArtifactStorageSpec? = null,
     server: AssignerApi? = null,
   ): AgentApi {
-    return AgentFactory.create(
+    val agent = AgentFactory.create(
       AgentConfig(
         serverEndpoint = serverEndpoint,
         server = server,
@@ -184,5 +163,13 @@ class AgentHiveControl {
         datasetRetentionFrequency = 100,
       )
     )
+
+    config.datasets.forEach { (name, value) ->
+      agent.openDataset(name, RetentionPolicy()).use { writer ->
+        value.forEach { writer.write(DatasetRecord(it)) }
+      }
+    }
+
+    return agent
   }
 }

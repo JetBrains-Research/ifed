@@ -28,10 +28,11 @@ data class AgentConfig(
   val workerIdleTimeout: Duration = Duration.ofMinutes(10),
   val datasetRetentionFrequency: Long = 100,
   val server: AssignerApi? = null, // for simulation only, overrides serverEndpoint
+  val supervisor: CpuAwareSystemLoadDetectorConfig? = null,
 )
 
 object AgentFactory {
-  suspend fun create(config: AgentConfig): AgentApi {
+  fun create(config: AgentConfig): AgentApi {
     val assigner = config.server ?: AssignerClient(config.serverEndpoint)
     val appDir = config.cacheDir.resolve("apps")
     val datasets = ChronicleQueueDatasetStorage(
@@ -41,6 +42,7 @@ object AgentFactory {
       )
     )
 
+    val pidCollector = WorkloadPidCollector()
     val engines = SandboxAgentEngineFactory(
       SandboxAgentEngineConfig(
         datasetDir = appDir.toString(),
@@ -53,12 +55,13 @@ object AgentFactory {
           cpuLimit = config.cpuLimit,
           readablePaths = listOf(appDir),
         ),
-      )
+      ),
+      pidObserver = pidCollector
     )
 
     val executor = TaskExecutor(config.cacheDir.resolve("executor"), engines, config.storageOverride)
     val history = ChronicleQueueTaskHistory(config.cacheDir.resolve("history"))
-    val supervisor = CpuAwareSystemLoadDetector()
+    val supervisor = config.supervisor?.let { CpuAwareSystemLoadDetector(it, pidCollector) } ?: SystemLoadDetectorNoOp()
     val ctx = AgentRuntimeContext(
       population = config.population,
       version = config.version,

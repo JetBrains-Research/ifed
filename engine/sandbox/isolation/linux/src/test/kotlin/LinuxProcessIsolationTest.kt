@@ -3,7 +3,10 @@ package org.jetbrains.ifed.engine.sandbox.isolation.linux
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolation
 import org.jetbrains.ifed.engine.sandbox.isolation.test.AbstractProcessIsolationTest
-import org.junit.jupiter.api.*
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledOnOs
 import org.junit.jupiter.api.condition.OS
 import java.io.File
@@ -25,17 +28,18 @@ class LinuxProcessIsolationTest : AbstractProcessIsolationTest() {
     @BeforeAll
     @JvmStatic
     fun compileTestHelpers() {
-      cloneTestBinary = compileTestBinary("test-clone-ns")
+      cloneTestBinary = compileTestBinary()
     }
 
     @AfterAll
     @JvmStatic
     fun closeFactories() {
       defaultFactory.close()
-      cloneTestBinary?.let { it.parent.toFile().deleteRecursively() }
+      cloneTestBinary?.parent?.toFile()?.deleteRecursively()
     }
 
-    private fun compileTestBinary(name: String): Path {
+    private fun compileTestBinary(): Path {
+      val name = "test-clone-ns"
       val source = LinuxProcessIsolationTest::class.java.getResourceAsStream("/$name.c")
         ?: error("$name.c not found on test classpath")
       val tmpDir = Files.createTempDirectory("ifed-test-")

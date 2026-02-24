@@ -9,10 +9,7 @@ import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolationFactory
 import org.jetbrains.ifed.engine.sandbox.isolation.linux.LinuxProcessIsolationFactory
 import org.jetbrains.ifed.engine.sandbox.isolation.macos.MacOsProcessIsolationFactory
-import org.jetbrains.ifed.engine.sandbox.pool.ProcessWorkerRuntimeConfig
-import org.jetbrains.ifed.engine.sandbox.pool.ProcessWorkerRuntimeFactory
-import org.jetbrains.ifed.engine.sandbox.pool.WorkerPool
-import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
+import org.jetbrains.ifed.engine.sandbox.pool.*
 
 data class SandboxAgentEngineConfig(
   val datasetDir: String,
@@ -20,7 +17,10 @@ data class SandboxAgentEngineConfig(
   val isolation: IsolationConfig,
 )
 
-class SandboxAgentEngineFactory(config: SandboxAgentEngineConfig) : AgentEngineFactory {
+class SandboxAgentEngineFactory(
+  config: SandboxAgentEngineConfig,
+  pidObserver: WorkloadPidObserver? = null,
+) : AgentEngineFactory {
   private val isolationFactory: ProcessIsolationFactory = when (OsPlatform.current) {
     OsPlatform.MAC_OS -> MacOsProcessIsolationFactory(config.isolation)
     OsPlatform.LINUX -> LinuxProcessIsolationFactory(config.isolation)
@@ -42,6 +42,7 @@ class SandboxAgentEngineFactory(config: SandboxAgentEngineConfig) : AgentEngineF
     ),
     isolationFactory = isolationFactory,
     workerJarResourcePath = "/embedded/agent-worker.jar",
+    workloadPidObserver = pidObserver,
   )
   private val workers = WorkerPool(config.pool, runtimes)
 

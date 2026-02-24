@@ -3,14 +3,16 @@ package org.jetbrains.ifed.agent.core
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.jetbrains.ifed.engine.sandbox.pool.WorkloadPidObserver
 import org.slf4j.LoggerFactory
 import oshi.SystemInfo
 import oshi.hardware.CentralProcessor
 import oshi.software.os.OperatingSystem
 import kotlin.math.max
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 
 interface SystemLoadDetector {
   suspend fun waitForLowLoad()
@@ -46,103 +48,75 @@ class CpuLoadStatistics(
   }
 }
 
-/**
- * CPU-aware system load detector that monitors system load and waits for appropriate conditions.
- *
- * Configuration via System properties (for IDE/JVM args) or environment variables:
- * - scheduler.idle.cpu.threshold.perc / SCHEDULER_IDLE_CPU_THRESHOLD_PERC: CPU threshold % for idle state (default: 20)
- * - scheduler.idle.cpu.period.ms / SCHEDULER_IDLE_CPU_PERIOD_MS: Duration in ms to sustain idle state (default: 5000)
- * - scheduler.idle.poll.interval.ms / SCHEDULER_IDLE_POLL_INTERVAL_MS: Polling interval in ms for idle detection (default: 1000)
- * - scheduler.busy.cpu.threshold.perc / SCHEDULER_BUSY_CPU_THRESHOLD_PERC: CPU threshold % for busy state (default: 80)
- * - scheduler.busy.cpu.period.ms / SCHEDULER_BUSY_CPU_PERIOD_MS: Duration in ms to sustain busy state (default: 5000)
- * - scheduler.busy.poll.interval.ms / SCHEDULER_BUSY_POLL_INTERVAL_MS: Polling interval in ms for busy detection (default: 1000)
- *
- * System properties take precedence over environment variables.
- */
-class CpuAwareSystemLoadDetector(
-  private val idleProfile: LoadProfile = LoadProfile(
-    loadThresholdPerc = getConfigFloat("scheduler.idle.cpu.threshold.perc", "SCHEDULER_IDLE_CPU_THRESHOLD_PERC", 20f),
-    loadPeriod = getConfigLong("scheduler.idle.cpu.period.ms", "SCHEDULER_IDLE_CPU_PERIOD_MS", 5000).milliseconds,
-    pollInterval = getConfigLong(
-      "scheduler.idle.poll.interval.ms",
-      "SCHEDULER_IDLE_POLL_INTERVAL_MS",
-      1000
-    ).milliseconds
-  ),
-  private val busyProfile: LoadProfile = LoadProfile(
-    loadThresholdPerc = getConfigFloat("scheduler.busy.cpu.threshold.perc", "SCHEDULER_BUSY_CPU_THRESHOLD_PERC", 80f),
-    loadPeriod = getConfigLong("scheduler.busy.cpu.period.ms", "SCHEDULER_BUSY_CPU_PERIOD_MS", 5000).milliseconds,
-    pollInterval = getConfigLong(
-      "scheduler.busy.poll.interval.ms",
-      "SCHEDULER_BUSY_POLL_INTERVAL_MS",
-      1000
-    ).milliseconds
-  ),
-  private val excludePid: Long? = null
-) : SystemLoadDetector {
+data class CpuAwareSystemLoadDetectorConfig(
+  val idleProfile: LoadProfile,
+  val busyProfile: LoadProfile,
+)
 
+interface WorkloadPidProvider {
+  suspend fun getPids(): List<Long>
+}
+
+class WorkloadPidCollector : WorkloadPidProvider, WorkloadPidObserver {
+  private val mutex = Mutex()
+  private val pids = mutableListOf<Long>()
+  override suspend fun getPids(): List<Long> = mutex.withLock { pids.toList() }
+  override suspend fun addPid(pid: Long) = mutex.withLock {
+    pids += pid
+  }
+
+  override suspend fun removePid(pid: Long) = mutex.withLock {
+    pids -= pid
+  }
+}
+
+class CpuAwareSystemLoadDetector(
+  private val config: CpuAwareSystemLoadDetectorConfig,
+  private val workloadPids: WorkloadPidProvider,
+) : SystemLoadDetector {
   companion object {
     private val log = LoggerFactory.getLogger(CpuAwareSystemLoadDetector::class.java)
-
-    /**
-     * Get configuration value from System property (priority) or environment variable (fallback).
-     */
-    private fun getConfigFloat(sysProp: String, envVar: String, default: Float): Float {
-      return System.getProperty(sysProp)?.toFloatOrNull()
-        ?: System.getenv(envVar)?.toFloatOrNull()
-        ?: default
-    }
-
-    /**
-     * Get configuration value from System property (priority) or environment variable (fallback).
-     */
-    private fun getConfigLong(sysProp: String, envVar: String, default: Long): Long {
-      return System.getProperty(sysProp)?.toLongOrNull()
-        ?: System.getenv(envVar)?.toLongOrNull()
-        ?: default
-    }
   }
 
   private val cpuLoadStatistics = CpuLoadStatistics()
 
   override suspend fun waitForLowLoad() {
-    log.debug("Waiting for system idle with config: $idleProfile")
-    waitFor(idleProfile, null) { busyPerc ->
-      if (busyPerc <= idleProfile.loadThresholdPerc) ConditionResult.MET else ConditionResult.UNMET
+    log.debug("Waiting for system idle with config: {}", config.idleProfile)
+    waitFor(config.idleProfile) { busyPerc ->
+      if (busyPerc <= config.idleProfile.loadThresholdPerc) ConditionResult.MET else ConditionResult.UNMET
     }
-    log.debug("System is idle according to $idleProfile")
+    log.debug("System is idle according to {}", config.idleProfile)
   }
 
   override suspend fun waitForHighLoad() {
-    log.debug("Waiting for system busy with config: $busyProfile")
-    val conditionSet = waitFor(busyProfile, excludePid) { busyPerc ->
-      if (busyPerc >= busyProfile.loadThresholdPerc) ConditionResult.MET else ConditionResult.UNMET
+    log.debug("Waiting for system busy with config: {}", config.busyProfile)
+    val conditionSet = waitFor(config.busyProfile) { busyPerc ->
+      if (busyPerc >= config.busyProfile.loadThresholdPerc) ConditionResult.MET else ConditionResult.UNMET
     }
 
     if (conditionSet) {
-      log.debug("System is busy according to $busyProfile")
+      log.debug("System is busy according to {}", config.busyProfile)
     }
   }
 
   private suspend fun waitFor(
     profile: LoadProfile,
-    excludePid: Long?,
     condition: suspend (Double) -> ConditionResult
   ): Boolean = withContext(Dispatchers.IO) {
     var (startBusy, startIdle) = cpuLoadStatistics.getTotalBusyAndIdleCount()
-    var startProcBusy = excludePid?.let { cpuLoadStatistics.getProcessBusyCount(excludePid) } ?: 0
+    var startWorkloadBusy = workloadPids.getPids().sumOf { cpuLoadStatistics.getProcessBusyCount(it) }
     var conditionPeriod = Duration.ZERO
 
     while (conditionPeriod < profile.loadPeriod && coroutineContext.isActive) {
       delay(profile.pollInterval)
       val (endBusy, endIdle) = cpuLoadStatistics.getTotalBusyAndIdleCount()
-      val endProcBusy = excludePid?.let { cpuLoadStatistics.getProcessBusyCount(excludePid) } ?: 0
+      val endProcBusy = workloadPids.getPids().sumOf { cpuLoadStatistics.getProcessBusyCount(it) }
       val idlePeriod = endIdle - startIdle
       val busyPeriod = endBusy - startBusy
-      val procBusyPeriod = max(endProcBusy - startProcBusy, 0)
-      val busyPeriodExcludingProc = max(busyPeriod - procBusyPeriod, 0)
+      val procBusyPeriod = max(endProcBusy - startWorkloadBusy, 0)
+      val busyPeriodExcludingWorkload = max(busyPeriod - procBusyPeriod, 0)
       val totalPeriod = max(busyPeriod + idlePeriod, 1)
-      val busyPerc = busyPeriodExcludingProc * 100.0 / totalPeriod
+      val busyPerc = busyPeriodExcludingWorkload * 100.0 / totalPeriod
 
       when (condition(busyPerc)) {
         ConditionResult.MET -> conditionPeriod += profile.pollInterval
@@ -152,7 +126,7 @@ class CpuAwareSystemLoadDetector(
 
       startBusy = endBusy
       startIdle = endIdle
-      startProcBusy = endProcBusy
+      startWorkloadBusy = endProcBusy
     }
 
     return@withContext true

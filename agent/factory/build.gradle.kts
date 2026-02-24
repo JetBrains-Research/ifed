@@ -61,7 +61,6 @@ dependencies {
   implementation(project(":agent:core"))
   api(project(":dataset:api"))
   implementation(project(":dataset:chronicleQueue"))
-  implementation(project(":engine:factory:sandbox:agent"))
   implementation(project(":assigner:client"))
   implementation(project(":artifactStorage:factory"))
   implementation(project(":population"))
