@@ -34,7 +34,7 @@ class WorkerTransport : AutoCloseable {
 
   override fun close() {
     try {
-      eventLoopGroup.shutdownGracefully(0, 2, TimeUnit.SECONDS).sync()
+      eventLoopGroup.shutdownGracefully(100, 2000, TimeUnit.MILLISECONDS).sync()
     } catch (e: Exception) {
       log.warn("Error shutting down event loop group: ${e.message}")
     }

@@ -1,16 +1,22 @@
 package org.jetbrains.ifed.engine.sandbox.pool
 
-import kotlinx.coroutines.async
+import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
+import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
+import org.jetbrains.ifed.engine.sandbox.worker.CoreWorkerRuntime
 import org.jetbrains.ifed.sandbox.ExecuteRequest
+import org.jetbrains.ifed.sandbox.ExecuteResponse
+import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -297,6 +303,51 @@ class SandboxWorkerPoolTest {
       assertTrue(Files.isDirectory(paths.libDir))
     } finally {
       paths.delete()
+    }
+  }
+
+  @Test
+  fun cancellationStopsWorkerAndPoolRecovers(@TempDir tempDir: Path) = runBlocking {
+    val executionStarted = CompletableDeferred<Unit>()
+    val firstCall = AtomicBoolean(true)
+    val service = object : SandboxEngineGrpcKt.SandboxEngineCoroutineImplBase() {
+      override suspend fun execute(request: ExecuteRequest): ExecuteResponse {
+        if (firstCall.getAndSet(false)) {
+          executionStarted.complete(Unit)
+          suspendCancellableCoroutine<Unit> { }
+        }
+        return ExecuteResponse.getDefaultInstance()
+      }
+    }
+
+    val runtimes = mutableListOf<CoreWorkerRuntime>()
+    var counter = 0
+    val factory = object : WorkerRuntimeFactory {
+      override fun create(): WorkerRuntime {
+        counter++
+        val socketPath = tempDir.resolve("worker-cancel-$counter.sock")
+        val runtime = CoreWorkerRuntime(socketPath, "worker-cancel-$counter", service)
+        runtimes.add(runtime)
+        return runtime
+      }
+    }
+
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(10))
+    val pool = WorkerPool(config, factory)
+    pool.start()
+
+    try {
+      val postJob = launch { pool.post(TestCommand()) }
+      executionStarted.await()
+      postJob.cancel()
+      postJob.join()
+
+      assertFalse(runtimes.first().alive())
+
+      pool.post(TestCommand())
+      assertTrue(runtimes.first().alive())
+    } finally {
+      pool.close()
     }
   }
 

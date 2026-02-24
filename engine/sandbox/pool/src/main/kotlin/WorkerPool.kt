@@ -129,6 +129,12 @@ class WorkerPool(
     val request = makeRequest(command, worker, paths)
     val response = try {
       worker.execute(request, config.executionTimeout)
+    } catch (e: CancellationException) {
+      withContext(NonCancellable) {
+        log.info("Worker ${worker.workerId} execution cancelled, stopping process")
+        stopped.send(worker.stop())
+      }
+      throw e
     } catch (e: StatusException) {
       if (e.status.code == Status.Code.DEADLINE_EXCEEDED) {
         log.warn("Worker ${worker.workerId} timed out after ${config.executionTimeout}")

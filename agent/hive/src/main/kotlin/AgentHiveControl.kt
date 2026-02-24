@@ -121,10 +121,8 @@ class AgentHiveControl {
     agents.forEach { agent ->
       runningJobs.add(scope.launch {
         agent.start()
-        var status = agent.status()
-        while (status.alive && cancelWait.isActive) {
+        while (cancelWait.isActive) {
           delay(1000)
-          status = agent.status()
         }
 
         agent.stop()

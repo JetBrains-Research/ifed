@@ -3,7 +3,6 @@ package org.jetbrains.ifed.agent.core
 import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
 import org.jetbrains.ifed.agent.api.AgentApi
-import org.jetbrains.ifed.agent.api.AgentStatus
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
@@ -86,11 +85,8 @@ class AgentRuntime(
     }
   }
 
-  override fun status() = AgentStatus(pid = 1, output = "", exitCode = null, alive = true)
-
-  override suspend fun stop(): AgentStatus {
+  override suspend fun stop() {
     bg.cancel()
-    return AgentStatus(pid = 1, output = "", exitCode = 0, alive = false)
   }
 
   override fun close() {
@@ -111,6 +107,8 @@ class AgentRuntime(
           launch {
             val executed = try {
               executeTask(task, assignment.agentId)
+            } catch (e: CancellationException) {
+              throw e
             } catch (e: Exception) {
               log.warn("Failed to execute task ${task.taskId}: ", e)
               return@launch
@@ -120,8 +118,9 @@ class AgentRuntime(
               val reviewed = proposeResult(executed, assignment.agentId)
               val submitted = submitResult(reviewed, assignment.agentId)
               submitted?.let { updateHistory(submitted) }
+            } catch (e: CancellationException) {
+              throw e
             } catch (e: Exception) {
-              // todo: collect and report exceptions to the server, on server-side decide: ignore or fail the whole task
               log.warn("Failed to submit task ${executed.task.taskId}: ", e)
             } finally {
               executed.path.deleteIfExists()
