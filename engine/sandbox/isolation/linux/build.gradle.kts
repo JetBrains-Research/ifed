@@ -50,7 +50,7 @@ abstract class CompileSeccompLock : DefaultTask() {
       "alpine:3",
       "sh", "-c",
       "apk add --no-cache gcc musl-dev linux-headers openjdk17-jdk && " +
-        "cc -O2 -shared -fPIC " +
+        "cc -O2 -shared -fPIC -nostdlib " +
         "-I/usr/lib/jvm/java-17-openjdk/include " +
         "-I/usr/lib/jvm/java-17-openjdk/include/linux " +
         "-o /out/libseccomp_lock-${arch.get()}.so /src/seccomp-lock.c"

@@ -12,7 +12,7 @@ RUN cc -O2 -static -o /seccomp-exec-aarch64 /src/seccomp-exec.c
 FROM --platform=linux/amd64 alpine:3 AS seccomp-lock-x86
 RUN apk add --no-cache gcc musl-dev linux-headers openjdk17-jdk
 COPY engine/sandbox/isolation/linux/src/main/c/seccomp-lock.c /src/seccomp-lock.c
-RUN cc -O2 -shared -fPIC \
+RUN cc -O2 -shared -fPIC -nostdlib \
     -I/usr/lib/jvm/java-17-openjdk/include \
     -I/usr/lib/jvm/java-17-openjdk/include/linux \
     -o /libseccomp_lock-x86_64.so /src/seccomp-lock.c
@@ -20,7 +20,7 @@ RUN cc -O2 -shared -fPIC \
 FROM --platform=linux/arm64 alpine:3 AS seccomp-lock-arm
 RUN apk add --no-cache gcc musl-dev linux-headers openjdk17-jdk
 COPY engine/sandbox/isolation/linux/src/main/c/seccomp-lock.c /src/seccomp-lock.c
-RUN cc -O2 -shared -fPIC \
+RUN cc -O2 -shared -fPIC -nostdlib \
     -I/usr/lib/jvm/java-17-openjdk/include \
     -I/usr/lib/jvm/java-17-openjdk/include/linux \
     -o /libseccomp_lock-aarch64.so /src/seccomp-lock.c
