@@ -4,14 +4,42 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.selects.select
+import org.jetbrains.ifed.engine.sandbox.isolation.linux.SeccompLock
 import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
 import org.slf4j.LoggerFactory
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.system.exitProcess
+
+private val SAFE_PROPERTIES = setOf(
+  "os.name",
+  "os.arch",
+  "os.version",
+  "file.separator",
+  "path.separator",
+  "line.separator",
+  "file.encoding",
+  "user.dir",
+  "java.version",
+  "java.vendor",
+  "java.vm.name",
+  "java.vm.version",
+  "java.specification.version",
+)
+
+private fun sanitizeSystemProperties() {
+  val keys = System.getProperties().stringPropertyNames().toSet()
+  for (key in keys) {
+    if (key !in SAFE_PROPERTIES) {
+      System.clearProperty(key)
+    }
+  }
+}
 
 suspend fun workerMain(
   name: String,
   socketPath: String,
+  readyPath: String,
   workerId: String,
   service: SandboxEngineGrpcKt.SandboxEngineCoroutineImplBase,
   scope: CoroutineScope,
@@ -23,6 +51,10 @@ suspend fun workerMain(
   Runtime.getRuntime().addShutdownHook(Thread { shutdown.complete(Unit) })
   try {
     core.start()
+    SeccompLock.lock()
+    sanitizeSystemProperties()
+    Files.createFile(Path.of(readyPath))
+    log.info("Worker hardened: seccomp locked, properties sanitized")
     val waiting = scope.async { core.wait() }
     select<Unit> {
       shutdown.onAwait { waiting.cancel() }

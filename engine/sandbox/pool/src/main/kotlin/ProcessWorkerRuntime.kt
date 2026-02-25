@@ -75,6 +75,7 @@ class ProcessWorkerRuntime(
       "-DSIMULATION_MODE=$simulationMode",
       "-jar", workerJarPath.toString(),
       "--socket", paths.socketPath.toString(),
+      "--ready", paths.readyPath.toString(),
       "--id", workerId,
     ) + config.extraArgs
 
@@ -154,7 +155,7 @@ class ProcessWorkerRuntime(
 
     log.info("Started worker process $workerId (PID: ${running.pid()}, workDir: ${paths.workDir})")
     try {
-      waitForSocket(running)
+      waitForReady(running)
     } catch (e: Exception) {
       running.destroyForcibly()
       logJob.cancel()
@@ -165,17 +166,17 @@ class ProcessWorkerRuntime(
     return running
   }
 
-  private suspend fun waitForSocket(process: Process) {
+  private suspend fun waitForReady(process: Process) {
     val maxWaitTime = Duration.ofSeconds(30)
     val startTime = Instant.now()
-    while (!Files.exists(paths.socketPath)) {
+    while (!Files.exists(paths.readyPath)) {
       if (!process.isAlive) {
         throw RuntimeException(
-          "Worker $workerId exited with code ${process.exitValue()} before creating socket ${paths.socketPath}"
+          "Worker $workerId exited with code ${process.exitValue()} before becoming ready"
         )
       }
       if (Instant.now().minus(maxWaitTime) > startTime) {
-        throw RuntimeException("Worker $workerId failed to create socket file ${paths.socketPath} within $maxWaitTime")
+        throw RuntimeException("Worker $workerId failed to become ready within $maxWaitTime")
       }
       delay(100)
     }

@@ -21,6 +21,8 @@ data class IsolationConfig(
     "-XX:MaxDirectMemorySize=${memoryLimitMb / 2}m",
     "-XX:ActiveProcessorCount=$cpuLimit",
     "-Djava.io.tmpdir=$tmpDir",
+    "-XX:-UsePerfData",
+    "-XX:+DisableAttachMechanism",
   )
 
   fun forWorker(

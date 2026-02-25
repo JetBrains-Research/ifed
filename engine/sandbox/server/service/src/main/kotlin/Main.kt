@@ -16,6 +16,12 @@ suspend fun main(args: Array<String>): Unit = coroutineScope {
     description = "Unix domain socket path"
   ).required()
 
+  val readyPath by parser.option(
+    ArgType.String,
+    fullName = "ready",
+    description = "Ready signal file path"
+  ).required()
+
   val workerId by parser.option(
     ArgType.String,
     fullName = "id",
@@ -33,6 +39,7 @@ suspend fun main(args: Array<String>): Unit = coroutineScope {
   workerMain(
     name = "ServerSandboxWorker",
     socketPath = socketPath,
+    readyPath = readyPath,
     workerId = workerId,
     service = service,
     scope = this,
