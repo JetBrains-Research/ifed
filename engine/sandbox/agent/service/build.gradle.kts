@@ -9,6 +9,8 @@ dependencies {
   implementation(project(":engine:sandbox:api"))
   implementation(project(":engine:sandbox:worker"))
   implementation(project(":engine:sandbox:common"))
+  implementation(project(":engine:sandbox:isolation:linux"))
+  implementation(project(":engine:sandbox:isolation:macos"))
   implementation(project(":engine:api:agent"))
   implementation(project(":engine:factory:inproc:agent"))
   implementation(project(":dataset:api"))

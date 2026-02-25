@@ -8,6 +8,8 @@ dependencies {
   implementation(project(":engine:sandbox:api"))
   implementation(project(":engine:sandbox:worker"))
   implementation(project(":engine:sandbox:common"))
+  implementation(project(":engine:sandbox:isolation:linux"))
+  implementation(project(":engine:sandbox:isolation:macos"))
   implementation(project(":engine:kotlin:server"))
   implementation(project(":engine:tff:server"))
   implementation(platform(libs.grpcBom))

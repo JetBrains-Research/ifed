@@ -5,6 +5,9 @@ import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.required
 import kotlinx.coroutines.coroutineScope
+import org.jetbrains.ifed.engine.sandbox.common.OsPlatform
+import org.jetbrains.ifed.engine.sandbox.isolation.linux.LinuxWorkerHardening
+import org.jetbrains.ifed.engine.sandbox.isolation.macos.MacOsWorkerHardening
 import org.jetbrains.ifed.engine.sandbox.worker.workerMain
 
 @OptIn(ExperimentalCli::class)
@@ -36,12 +39,17 @@ suspend fun main(args: Array<String>): Unit = coroutineScope {
 
   parser.parse(args)
   val service = ServerEngineService(tffBatchSize)
+  val hardening = when (OsPlatform.current) {
+    OsPlatform.LINUX -> LinuxWorkerHardening()
+    else -> MacOsWorkerHardening()
+  }
   workerMain(
     name = "ServerSandboxWorker",
     socketPath = socketPath,
     readyPath = readyPath,
     workerId = workerId,
     service = service,
+    hardening = hardening,
     scope = this,
   )
 }

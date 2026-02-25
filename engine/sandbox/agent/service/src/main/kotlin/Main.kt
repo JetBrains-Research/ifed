@@ -5,6 +5,9 @@ import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.required
 import kotlinx.coroutines.coroutineScope
+import org.jetbrains.ifed.engine.sandbox.common.OsPlatform
+import org.jetbrains.ifed.engine.sandbox.isolation.linux.LinuxWorkerHardening
+import org.jetbrains.ifed.engine.sandbox.isolation.macos.MacOsWorkerHardening
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
 import org.jetbrains.ifed.engine.sandbox.worker.workerMain
@@ -40,12 +43,17 @@ suspend fun main(args: Array<String>): Unit = coroutineScope {
   parser.parse(args)
   val datasets = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(Path.of(datasetDir)))
   val service = AgentEngineService(datasets)
+  val hardening = when (OsPlatform.current) {
+    OsPlatform.LINUX -> LinuxWorkerHardening()
+    else -> MacOsWorkerHardening()
+  }
   workerMain(
     name = "AgentSandboxWorker",
     socketPath = socketPath,
     readyPath = readyPath,
     workerId = workerId,
     service = service,
+    hardening = hardening,
     scope = this,
   )
 }
