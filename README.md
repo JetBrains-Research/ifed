@@ -371,6 +371,9 @@ To publish to the IntelliJ repository, the credentials provided must be for a Sp
 ./gradlew publish
 ```
 
+### Metrics
+Service logs: [staging](https://cloudlogging.app.goo.gl/3yDX9AhbQQpWXDPG8)
+
 ### Conventions
 
 #### Environment types

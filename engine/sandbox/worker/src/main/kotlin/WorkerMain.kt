@@ -25,6 +25,7 @@ private val SAFE_PROPERTIES = setOf(
   "java.vm.name",
   "java.vm.version",
   "java.specification.version",
+  "SIMULATION_MODE",
 )
 
 private fun sanitizeSystemProperties() {

@@ -10,7 +10,7 @@ dependencies {
   implementation(libs.bundles.jackson)
   implementation(libs.bundles.ktorClient)
   implementation(libs.bundles.kotlinxEcosystem)
-  implementation(libs.logbackClassic)
+  implementation(libs.bundles.logging)
   implementation(project(":driver:client"))
   implementation(project(":driver:server"))
   implementation(project(":driver:core"))

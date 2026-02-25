@@ -5,7 +5,7 @@ plugins {
 dependencies {
   api(project(":engine:kotlin:common"))
   api(project(":engine:api:server"))
-  implementation(libs.logbackClassic)
+  implementation(libs.bundles.logging)
 
   testImplementation(kotlin("test"))
   testImplementation(project(":tool"))

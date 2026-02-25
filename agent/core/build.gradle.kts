@@ -9,7 +9,7 @@ dependencies {
   api(project(":population"))
   api(project(":engine:factory:sandbox:agent"))
   implementation(libs.bundles.kotlinxEcosystem)
-  implementation(libs.logbackClassic)
+  implementation(libs.bundles.logging)
   implementation(libs.bundles.ktorClient)
   implementation(libs.apacheCompress)
   implementation(libs.chronicleQueue)

@@ -4,7 +4,7 @@ plugins {
 
 dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
-  implementation(libs.logbackClassic)
+  implementation(libs.bundles.logging)
   implementation(libs.bundles.testcontainers)
   implementation(project(":common:std"))
   implementation(project(":temporal:database"))

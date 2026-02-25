@@ -15,7 +15,7 @@ dependencies {
   implementation(platform(libs.grpcBom))
   implementation(libs.bundles.protobuf)
   implementation(libs.grpcNetty)
-  implementation(libs.logbackClassic)
+  implementation(libs.bundles.logging)
   implementation(libs.kotlinxCli)
 }
 

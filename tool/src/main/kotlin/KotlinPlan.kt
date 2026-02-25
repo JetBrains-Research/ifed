@@ -35,4 +35,6 @@ class KotlinPlan(private val taskDir: Path, private val tmpDir: Path) : TaskPlan
   override suspend fun test() {
     parsed.test()
   }
+
+  override val simulationHint = "To debug trace: write 'println(\"#<your message>\")' in any place in Plan.kt"
 }

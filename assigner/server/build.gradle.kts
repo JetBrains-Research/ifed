@@ -8,7 +8,7 @@ plugins {
 dependencies {
   implementation(libs.bundles.ktorServer)
   implementation(libs.bundles.kotlinxEcosystem)
-  implementation(libs.logbackClassic)
+  implementation(libs.bundles.logging)
   implementation(libs.temporal)
   api(project(":common:worker"))
   implementation(project(":common:std"))

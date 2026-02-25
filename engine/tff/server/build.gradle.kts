@@ -8,7 +8,7 @@ plugins {
 dependencies {
   implementation(tffEngine())
   implementation(libs.bundles.kotlinxEcosystem)
-  implementation(libs.logbackClassic)
+  implementation(libs.bundles.logging)
   api(project(":engine:api:common"))
   api(project(":engine:api:server"))
 
