@@ -11,4 +11,5 @@
     <appender-ref ref="STDOUT"/>
   </root>
   <logger name="org.jetbrains.ifed" level="DEBUG"/>
+  <logger name="io.netty.bootstrap" level="ERROR"/>
 </configuration>
