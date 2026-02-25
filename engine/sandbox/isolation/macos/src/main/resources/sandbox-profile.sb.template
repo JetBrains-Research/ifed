@@ -10,6 +10,8 @@
 {{writeRules}}
 (deny file-write-create (vnode-type SYMLINK))
 
+(deny process-fork)
+
 (allow ipc-posix-shm-read-data)
 
 (allow network-bind (local unix))

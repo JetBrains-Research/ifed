@@ -2,7 +2,8 @@ package org.jetbrains.ifed.engine.sandbox.common
 
 enum class OsPlatform {
   MAC_OS,
-  LINUX;
+  LINUX,
+  UNKNOWN;
 
   companion object {
     val current: OsPlatform by lazy {
@@ -10,7 +11,7 @@ enum class OsPlatform {
       when {
         osName.contains("mac") || osName.contains("darwin") -> MAC_OS
         osName.contains("linux") -> LINUX
-        else -> throw UnsupportedOperationException("Unsupported OS: $osName")
+        else -> UNKNOWN
       }
     }
   }

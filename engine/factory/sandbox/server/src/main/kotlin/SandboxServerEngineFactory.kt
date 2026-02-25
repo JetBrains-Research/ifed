@@ -23,6 +23,7 @@ class SandboxServerEngineFactory(config: SandboxServerEngineConfig) : ServerEngi
   private val isolationFactory: ProcessIsolationFactory = when (OsPlatform.current) {
     OsPlatform.MAC_OS -> MacOsProcessIsolationFactory(config.isolation)
     OsPlatform.LINUX -> LinuxProcessIsolationFactory(config.isolation)
+    else -> throw IllegalStateException("Unsupported OS: ${OsPlatform.current}")
   }
   private val runtimes = ProcessWorkerRuntimeFactory(
     config = ProcessWorkerRuntimeConfig(

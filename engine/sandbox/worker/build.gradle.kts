@@ -5,6 +5,7 @@ plugins {
 dependencies {
   api(project(":engine:sandbox:api"))
   implementation(project(":engine:sandbox:common"))
+  api(project(":engine:sandbox:isolation:api"))
   implementation(libs.kotlinxCoroutines)
   implementation(platform(libs.grpcBom))
   implementation(libs.grpcNetty)

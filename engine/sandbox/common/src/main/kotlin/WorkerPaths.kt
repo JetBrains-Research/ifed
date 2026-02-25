@@ -24,6 +24,7 @@ class WorkerPaths(workerId: String) {
   val socketDir: Path = workDir.resolve("sockets")
   val libDir: Path = workDir.resolve("lib")
   val socketPath: Path = socketDir.resolve("worker.sock")
+  val readyPath: Path = socketDir.resolve("ready")
 
   private val dirs = listOf(tmpDir, inputDir, outputDir, socketDir)
   private val allDirs = dirs + listOf(libDir)

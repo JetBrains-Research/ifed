@@ -24,11 +24,14 @@ class WorkerTransport : AutoCloseable {
         serverChannelType = KQueueServerDomainSocketChannel::class.java
         clientChannelType = KQueueDomainSocketChannel::class.java
       }
+
       OsPlatform.LINUX -> {
         eventLoopGroup = EpollEventLoopGroup()
         serverChannelType = EpollServerDomainSocketChannel::class.java
         clientChannelType = EpollDomainSocketChannel::class.java
       }
+
+      else -> throw IllegalStateException("Unsupported OS: ${OsPlatform.current}")
     }
   }
 

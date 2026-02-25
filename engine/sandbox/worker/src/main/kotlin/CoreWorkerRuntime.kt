@@ -60,7 +60,7 @@ class CoreWorkerRuntime(
         .intercept(ExceptionTransmittingInterceptor)
         .build()
         .start()
-      Files.setPosixFilePermissions(socketPath, PosixFilePermissions.fromString("rwxrwxrwx"))
+      Files.setPosixFilePermissions(socketPath, PosixFilePermissions.fromString("rw-------"))
       log.info("Started on Unix socket: $socketPath")
       transport = newTransport
       socketPath
