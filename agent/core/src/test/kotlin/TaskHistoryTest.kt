@@ -5,14 +5,16 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class TaskHistoryTest {
 
   @Test
   fun `append and find single event`(@TempDir tempDir: Path) = runTest {
     ChronicleQueueTaskHistory(tempDir.resolve("queue")).use { history ->
-      val event = TaskEvent(taskId = "task-1", iterationNumber = 1)
+      val event = TaskEvent(taskId = "task-1", iterationNumber = 1, iterationId = "iter-1", type = TaskEventType.SUCCESS)
       history.append(event)
 
       val result = history.findIteration("task-1")
@@ -31,9 +33,9 @@ class TaskHistoryTest {
   @Test
   fun `find returns last iteration for task with multiple events`(@TempDir tempDir: Path) = runTest {
     ChronicleQueueTaskHistory(tempDir.resolve("queue")).use { history ->
-      history.append(TaskEvent(taskId = "task-1", iterationNumber = 1))
-      history.append(TaskEvent(taskId = "task-1", iterationNumber = 2))
-      history.append(TaskEvent(taskId = "task-1", iterationNumber = 3))
+      history.append(TaskEvent(taskId = "task-1", iterationNumber = 1, iterationId = "iter-1", type = TaskEventType.SUCCESS))
+      history.append(TaskEvent(taskId = "task-1", iterationNumber = 2, iterationId = "iter-2", type = TaskEventType.SUCCESS))
+      history.append(TaskEvent(taskId = "task-1", iterationNumber = 3, iterationId = "iter-3", type = TaskEventType.SUCCESS))
 
       val result = history.findIteration("task-1")
       assertEquals(3, result)
@@ -43,10 +45,10 @@ class TaskHistoryTest {
   @Test
   fun `multiple tasks can be stored and retrieved independently`(@TempDir tempDir: Path) = runTest {
     ChronicleQueueTaskHistory(tempDir.resolve("queue")).use { history ->
-      history.append(TaskEvent(taskId = "task-1", iterationNumber = 10))
-      history.append(TaskEvent(taskId = "task-2", iterationNumber = 20))
-      history.append(TaskEvent(taskId = "task-1", iterationNumber = 30))
-      history.append(TaskEvent(taskId = "task-3", iterationNumber = 40))
+      history.append(TaskEvent(taskId = "task-1", iterationNumber = 10, iterationId = "iter-1", type = TaskEventType.SUCCESS))
+      history.append(TaskEvent(taskId = "task-2", iterationNumber = 20, iterationId = "iter-2", type = TaskEventType.SUCCESS))
+      history.append(TaskEvent(taskId = "task-1", iterationNumber = 30, iterationId = "iter-3", type = TaskEventType.SUCCESS))
+      history.append(TaskEvent(taskId = "task-3", iterationNumber = 40, iterationId = "iter-4", type = TaskEventType.SUCCESS))
 
       assertEquals(30, history.findIteration("task-1"))
       assertEquals(20, history.findIteration("task-2"))
@@ -67,7 +69,7 @@ class TaskHistoryTest {
     val queuePath = tempDir.resolve("queue")
 
     ChronicleQueueTaskHistory(queuePath).use { history ->
-      history.append(TaskEvent(taskId = "task-1", iterationNumber = 100))
+      history.append(TaskEvent(taskId = "task-1", iterationNumber = 100, iterationId = "iter-1", type = TaskEventType.SUCCESS))
     }
 
     ChronicleQueueTaskHistory(queuePath).use { history ->
@@ -80,7 +82,7 @@ class TaskHistoryTest {
   fun `can append multiple events in sequence`(@TempDir tempDir: Path) = runTest {
     ChronicleQueueTaskHistory(tempDir.resolve("queue")).use { history ->
       for (i in 1..10) {
-        history.append(TaskEvent(taskId = "task-$i", iterationNumber = i.toLong()))
+        history.append(TaskEvent(taskId = "task-$i", iterationNumber = i.toLong(), iterationId = "iter-$i", type = TaskEventType.SUCCESS))
       }
 
       for (i in 1..10) {
@@ -92,13 +94,60 @@ class TaskHistoryTest {
   @Test
   fun `handles tasks with same prefix correctly`(@TempDir tempDir: Path) = runTest {
     ChronicleQueueTaskHistory(tempDir.resolve("queue")).use { history ->
-      history.append(TaskEvent(taskId = "task", iterationNumber = 1))
-      history.append(TaskEvent(taskId = "task-1", iterationNumber = 2))
-      history.append(TaskEvent(taskId = "task-10", iterationNumber = 3))
+      history.append(TaskEvent(taskId = "task", iterationNumber = 1, iterationId = "iter-0", type = TaskEventType.SUCCESS))
+      history.append(TaskEvent(taskId = "task-1", iterationNumber = 2, iterationId = "iter-1", type = TaskEventType.SUCCESS))
+      history.append(TaskEvent(taskId = "task-10", iterationNumber = 3, iterationId = "iter-10", type = TaskEventType.SUCCESS))
 
       assertEquals(1, history.findIteration("task"))
       assertEquals(2, history.findIteration("task-1"))
       assertEquals(3, history.findIteration("task-10"))
+    }
+  }
+
+  @Test
+  fun `hasFailure returns false for non-existent iteration`(@TempDir tempDir: Path) = runTest {
+    ChronicleQueueTaskHistory(tempDir.resolve("queue")).use { history ->
+      assertFalse(history.hasFailure("non-existent"))
+    }
+  }
+
+  @Test
+  fun `hasFailure returns true after recording a failure`(@TempDir tempDir: Path) = runTest {
+    ChronicleQueueTaskHistory(tempDir.resolve("queue")).use { history ->
+      history.append(TaskEvent(taskId = "task-1", iterationNumber = 1, iterationId = "iter-1", type = TaskEventType.FAILURE))
+      assertTrue(history.hasFailure("iter-1"))
+    }
+  }
+
+  @Test
+  fun `hasFailure returns false for success events`(@TempDir tempDir: Path) = runTest {
+    ChronicleQueueTaskHistory(tempDir.resolve("queue")).use { history ->
+      history.append(TaskEvent(taskId = "task-1", iterationNumber = 1, iterationId = "iter-1", type = TaskEventType.SUCCESS))
+      assertFalse(history.hasFailure("iter-1"))
+    }
+  }
+
+  @Test
+  fun `hasFailure distinguishes between iterations`(@TempDir tempDir: Path) = runTest {
+    ChronicleQueueTaskHistory(tempDir.resolve("queue")).use { history ->
+      history.append(TaskEvent(taskId = "task-1", iterationNumber = 1, iterationId = "iter-1", type = TaskEventType.SUCCESS))
+      history.append(TaskEvent(taskId = "task-1", iterationNumber = 2, iterationId = "iter-2", type = TaskEventType.FAILURE))
+
+      assertFalse(history.hasFailure("iter-1"))
+      assertTrue(history.hasFailure("iter-2"))
+    }
+  }
+
+  @Test
+  fun `hasFailure persists across reopening`(@TempDir tempDir: Path) = runTest {
+    val queuePath = tempDir.resolve("queue")
+
+    ChronicleQueueTaskHistory(queuePath).use { history ->
+      history.append(TaskEvent(taskId = "task-1", iterationNumber = 1, iterationId = "iter-1", type = TaskEventType.FAILURE))
+    }
+
+    ChronicleQueueTaskHistory(queuePath).use { history ->
+      assertTrue(history.hasFailure("iter-1"))
     }
   }
 }

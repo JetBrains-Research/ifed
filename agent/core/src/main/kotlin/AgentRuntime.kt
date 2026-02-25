@@ -111,6 +111,7 @@ class AgentRuntime(
               throw e
             } catch (e: Exception) {
               log.warn("Failed to execute task ${task.taskId}: ", e)
+              recordFailure(task)
               return@launch
             }
 
@@ -122,6 +123,7 @@ class AgentRuntime(
               throw e
             } catch (e: Exception) {
               log.warn("Failed to submit task ${executed.task.taskId}: ", e)
+              recordFailure(executed.task)
             } finally {
               executed.path.deleteIfExists()
             }
@@ -134,6 +136,13 @@ class AgentRuntime(
   }
 
   private suspend fun filterByPolicy(task: AgentTask): Boolean {
+    if (history.hasFailure(task.iterationId)) {
+      log.debug(
+        "Skipping task ${task.taskId} (iteration ${task.iterationId}) due to previous failure"
+      )
+      return false
+    }
+
     for (policy in task.policy.dataAvailability) {
       val actualCount = datasets.openToRead(policy.dataset).use { it.count() }
       if (actualCount < policy.minCount) {
@@ -206,6 +215,20 @@ class AgentRuntime(
   }
 
   private suspend fun updateHistory(result: TaskSubmittedResult) {
-    history.append(TaskEvent(result.task.taskId, result.task.iterationNumber))
+    history.append(TaskEvent(
+      taskId = result.task.taskId,
+      iterationNumber = result.task.iterationNumber,
+      iterationId = result.task.iterationId,
+      type = TaskEventType.SUCCESS,
+    ))
+  }
+
+  private suspend fun recordFailure(task: AgentTask) {
+    history.append(TaskEvent(
+      taskId = task.taskId,
+      iterationNumber = task.iterationNumber,
+      iterationId = task.iterationId,
+      type = TaskEventType.FAILURE,
+    ))
   }
 }

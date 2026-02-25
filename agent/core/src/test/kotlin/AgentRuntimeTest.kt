@@ -173,7 +173,7 @@ class AgentRuntimeTest {
     coVerify { executor.execute(task) }
     coVerify { assigner.propose(match { it.iterationId == task.iterationId }) }
     coVerify { assigner.submit(match { it.iterationId == task.iterationId }) }
-    coVerify { history.append(match { it.taskId == "task-1" && it.iterationNumber == 1L }) }
+    coVerify { history.append(match { it.taskId == "task-1" && it.iterationNumber == 1L && it.type == TaskEventType.SUCCESS }) }
   }
 
   @Test
@@ -356,6 +356,7 @@ class AgentRuntimeTest {
       }
     }
 
+    coEvery { history.hasFailure(any()) } returns false
     coEvery { history.findIteration("task-5") } coAnswers {
       historyChecked.complete(Unit)
       8L
@@ -406,6 +407,7 @@ class AgentRuntimeTest {
         }
       }
 
+      coEvery { history.hasFailure(any()) } returns false
       coEvery { history.findIteration("task-6") } returns 10L
       coEvery { history.append(any()) } returns Unit
       every { history.close() } returns Unit
@@ -466,6 +468,164 @@ class AgentRuntimeTest {
 
     executionCancelled.await()
     runtime.stop()
+  }
+
+  @Test
+  fun `execution failure records failure in history`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val history = mockk<TaskHistory>(relaxed = true)
+    val failureRecorded = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    val task = createTestTask(taskId = "task-fail", iterationNumber = 1)
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+      } else {
+        delay(1000)
+        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+      }
+    }
+
+    coEvery { executor.start() } just Runs
+    coEvery { executor.execute(task) } throws RuntimeException("execution failed")
+
+    coEvery { history.append(match { it.type == TaskEventType.FAILURE }) } coAnswers {
+      failureRecorded.complete(Unit)
+    }
+
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, history = history)
+    runtime.start()
+
+    failureRecorded.await()
+    runtime.stop()
+
+    coVerify { history.append(match { it.taskId == "task-fail" && it.iterationId == task.iterationId && it.type == TaskEventType.FAILURE }) }
+  }
+
+  @Test
+  fun `propose failure records failure in history`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val history = mockk<TaskHistory>(relaxed = true)
+    val failureRecorded = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    val task = createTestTask(taskId = "task-propose-fail", iterationNumber = 1)
+    val resultPath = java.nio.file.Files.createTempFile("test-result", ".zip")
+    resultPath.toFile().writeText("test result")
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+      } else {
+        delay(1000)
+        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+      }
+    }
+
+    coEvery { executor.start() } just Runs
+    coEvery { executor.execute(task) } returns resultPath
+    coEvery { assigner.propose(any()) } throws RuntimeException("propose failed")
+
+    coEvery { history.append(match { it.type == TaskEventType.FAILURE }) } coAnswers {
+      failureRecorded.complete(Unit)
+    }
+
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, history = history)
+    runtime.start()
+
+    failureRecorded.await()
+    runtime.stop()
+
+    coVerify { history.append(match { it.taskId == "task-propose-fail" && it.type == TaskEventType.FAILURE }) }
+  }
+
+  @Test
+  fun `previously failed task is skipped`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val history = mockk<TaskHistory>()
+    val filterChecked = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    val task = createTestTask(taskId = "task-skip", iterationNumber = 1)
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+      } else {
+        delay(1000)
+        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+      }
+    }
+
+    coEvery { history.hasFailure(task.iterationId) } coAnswers {
+      filterChecked.complete(Unit)
+      true
+    }
+    coEvery { history.append(any()) } returns Unit
+    every { history.close() } returns Unit
+
+    coEvery { executor.start() } just Runs
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, history = history)
+    runtime.start()
+
+    filterChecked.await()
+    delay(50)
+    runtime.stop()
+
+    coVerify(exactly = 0) { executor.execute(any()) }
+  }
+
+  @Test
+  fun `different iteration of same task is accepted after failure on previous`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val history = mockk<TaskHistory>(relaxed = true)
+    val executeCalled = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    val failedTask = createTestTask(taskId = "task-x", iterationNumber = 1)
+    val newTask = createTestTask(taskId = "task-x", iterationNumber = 2)
+
+    // First iteration failed, second did not
+    coEvery { history.hasFailure(failedTask.iterationId) } returns true
+    coEvery { history.hasFailure(newTask.iterationId) } returns false
+
+    val resultPath = java.nio.file.Files.createTempFile("test-result", ".zip")
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment("agent-1", listOf(failedTask, newTask), Duration.ofMillis(10))
+      } else {
+        delay(1000)
+        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+      }
+    }
+
+    coEvery { executor.start() } just Runs
+    coEvery { executor.execute(newTask) } coAnswers {
+      executeCalled.complete(Unit)
+      resultPath
+    }
+    coEvery { assigner.propose(any()) } returns AgentProposalDecision("agent-1", newTask.iterationId, null)
+
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, history = history)
+    runtime.start()
+
+    executeCalled.await()
+    runtime.stop()
+
+    // newTask was executed, failedTask was not
+    coVerify { executor.execute(newTask) }
+    coVerify(exactly = 0) { executor.execute(failedTask) }
   }
 
   private fun createRuntime(
