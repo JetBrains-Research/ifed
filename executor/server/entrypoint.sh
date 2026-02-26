@@ -30,6 +30,9 @@ setup_cgroup_delegation() {
     esac
   done
 
+  # Kubernetes mounts /sys/fs/cgroup read-only; remount rw (requires SYS_ADMIN).
+  mount -o remount,rw /sys/fs/cgroup 2>/dev/null
+
   # Create init child cgroup
   init_dir="$cgroup_dir/init"
   mkdir -p "$init_dir" 2>/dev/null || return

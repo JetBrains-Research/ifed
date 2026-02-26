@@ -12,6 +12,7 @@
   <logger name="org.jetbrains.ifed" level="DEBUG"/>
   <logger name="io.netty.util.NetUtilInitializations" level="ERROR"/>
   <logger name="io.netty.util.internal.MacAddressUtil" level="ERROR"/>
+  <logger name="io.netty.bootstrap" level="ERROR"/>
   <root level="WARN">
     <appender-ref ref="STDOUT"/>
   </root>

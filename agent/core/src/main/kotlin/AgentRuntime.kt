@@ -96,9 +96,9 @@ class AgentRuntime(
   }
 
   private suspend fun round() {
-    log.info("Agent requests tasks")
+    log.debug("Agent requests tasks")
     val assignment = assigner.assign(AgentTaskRequest(ctx.population, ctx.version))
-    log.info("Agent assigned with tasks: session=${assignment.agentId} count=${assignment.tasks.size}")
+    log.debug("Agent assigned with tasks: session=${assignment.agentId} count=${assignment.tasks.size}")
     assignment.tasks
       .filter { filterByPolicy(it) }
       .map { task ->
@@ -131,7 +131,7 @@ class AgentRuntime(
         }
       }.joinAll()
 
-    log.info("Waiting for next task assignment in ${assignment.delay.toMillis()}ms")
+    log.debug("Waiting for next task assignment in ${assignment.delay.toMillis()}ms")
     delay(assignment.delay.toMillis())
   }
 
@@ -215,20 +215,24 @@ class AgentRuntime(
   }
 
   private suspend fun updateHistory(result: TaskSubmittedResult) {
-    history.append(TaskEvent(
-      taskId = result.task.taskId,
-      iterationNumber = result.task.iterationNumber,
-      iterationId = result.task.iterationId,
-      type = TaskEventType.SUCCESS,
-    ))
+    history.append(
+      TaskEvent(
+        taskId = result.task.taskId,
+        iterationNumber = result.task.iterationNumber,
+        iterationId = result.task.iterationId,
+        type = TaskEventType.SUCCESS,
+      )
+    )
   }
 
   private suspend fun recordFailure(task: AgentTask) {
-    history.append(TaskEvent(
-      taskId = task.taskId,
-      iterationNumber = task.iterationNumber,
-      iterationId = task.iterationId,
-      type = TaskEventType.FAILURE,
-    ))
+    history.append(
+      TaskEvent(
+        taskId = task.taskId,
+        iterationNumber = task.iterationNumber,
+        iterationId = task.iterationId,
+        type = TaskEventType.FAILURE,
+      )
+    )
   }
 }
