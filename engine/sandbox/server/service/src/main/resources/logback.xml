@@ -1,8 +1,11 @@
 <configuration>
   <statusListener class="ch.qos.logback.core.status.NopStatusListener"/>
   <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
-    <encoder>
-      <pattern>%msg%n</pattern>
+    <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+      <fieldNames>
+        <level>severity</level>
+        <timestamp>timestamp</timestamp>
+      </fieldNames>
     </encoder>
   </appender>
 

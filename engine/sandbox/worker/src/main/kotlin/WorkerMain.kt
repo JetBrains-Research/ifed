@@ -20,6 +20,7 @@ private val SAFE_PROPERTIES = setOf(
   "line.separator",
   "file.encoding",
   "user.dir",
+  "java.io.tmpdir",
   "java.version",
   "java.vendor",
   "java.vm.name",
