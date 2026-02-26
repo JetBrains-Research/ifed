@@ -4,17 +4,18 @@ import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolation
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolationFactory
+import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
-import org.slf4j.LoggerFactory
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 
 class LinuxProcessIsolationFactory(
   private val config: IsolationConfig,
 ) : ProcessIsolationFactory {
-  @Volatile private var closed = false
+  @Volatile
+  private var closed = false
   private val javaHome: Path = Path.of(System.getProperty("java.home"))
   private val systemReadablePaths: List<Path> = listOfNotNull(
     javaHome,
@@ -106,11 +107,23 @@ class LinuxProcessIsolationFactory(
   private fun detectDelegatedCgroupParent(): Path? {
     try {
       val cgroupFile = Path.of("/proc/self/cgroup")
-      if (!cgroupFile.exists()) return null
-      val line = cgroupFile.readText().lines().firstOrNull { it.startsWith("0::") } ?: return null
+      if (!cgroupFile.exists()) {
+        log.debug("Cgroup file not found at {}", cgroupFile)
+        return null
+      }
+
+      val line = cgroupFile.readText().lines().firstOrNull { it.startsWith("0::") }
+      if (line == null) {
+        log.debug("No delegated cgroup found in {}", cgroupFile)
+        return null
+      }
+
       val relativePath = line.removePrefix("0::")
       val selfCgroup = Path.of("/sys/fs/cgroup").resolve(relativePath.trimStart('/'))
-      if (!selfCgroup.exists()) return null
+      if (!selfCgroup.exists()) {
+        log.debug("Cgroup directory not found at {}", selfCgroup)
+        return null
+      }
 
       // Check if entrypoint set up delegation: we should be in ".../init"
       // and the parent should have subtree_control with our controllers
@@ -119,10 +132,17 @@ class LinuxProcessIsolationFactory(
       } else {
         selfCgroup
       }
-      if (parent == null) return null
+      if (parent == null) {
+        log.debug("Could not detect delegated cgroup parent")
+        return null
+      }
 
       val subtreeControl = parent.resolve("cgroup.subtree_control")
-      if (!subtreeControl.exists()) return null
+      if (!subtreeControl.exists()) {
+        log.debug("Cgroup subtree_control not found at {}", subtreeControl)
+        return null
+      }
+      
       val controllers = subtreeControl.readText().trim().split(" ").toSet()
       if (!controllers.containsAll(listOf("memory", "cpu", "pids"))) {
         log.debug("Cgroup controllers not delegated at {} (enabled={})", parent, controllers)
