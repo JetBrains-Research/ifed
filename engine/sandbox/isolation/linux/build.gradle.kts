@@ -99,7 +99,7 @@ tasks.processResources {
 dependencies {
   implementation(project(":engine:sandbox:isolation:api"))
   implementation(project(":engine:sandbox:common"))
-  implementation(libs.logbackClassic)
+  implementation(libs.bundles.logging)
 
   testImplementation(kotlin("test"))
   testImplementation(platform(libs.junitBom))

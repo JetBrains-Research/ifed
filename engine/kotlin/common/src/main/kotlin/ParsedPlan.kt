@@ -1,7 +1,6 @@
 package org.jetbrains.ifed.engine.kotlin.common
 
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.protobuf.ProtoBuf
 import java.lang.reflect.Modifier
 import java.nio.file.Path
 import kotlin.reflect.KFunction
@@ -81,7 +80,7 @@ class ParsedPlan(plan: Path) {
     return try {
       val stateType = getFunction("init").returnType
       val serializer = createSerializer<Any>(stateType)
-      val state = ProtoBuf.decodeFromByteArray(serializer, bytes)
+      val state = proto.decodeFromByteArray(serializer, bytes)
       state.toString()
     } catch (_: Exception) {
       bytes.joinToString("") { "%02x".format(it) }

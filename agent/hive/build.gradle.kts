@@ -16,7 +16,7 @@ dependencies {
   implementation(libs.jacksonYaml)
   implementation(libs.kotlinxCli)
   implementation(libs.kotlinxCoroutines)
-  implementation(libs.logbackClassic)
+  implementation(libs.bundles.logging)
 }
 
 val main = "org.jetbrains.ifed.agent.hive.MainKt"

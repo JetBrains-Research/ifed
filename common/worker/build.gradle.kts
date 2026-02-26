@@ -6,7 +6,7 @@ dependencies {
   implementation(libs.jacksonBom)
   implementation(libs.bundles.ktorServer)
   implementation(libs.bundles.kotlinxEcosystem)
-  implementation(libs.logbackClassic)
+  implementation(libs.bundles.logging)
   implementation(libs.grpcBom)
   implementation(libs.temporal)
   implementation(libs.nettyTcnative)

@@ -5,9 +5,19 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.encoding.*
+import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.serializer
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.full.primaryConstructor
+
+/**
+ * Shared ProtoBuf instance with [encodeDefaults] = true.
+ * Protobuf3 omits fields with default values (0, false, empty list, etc.),
+ * which breaks the reflection-based [createSerializer] deserializer.
+ * This instance ensures all fields are always written to the wire.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+val proto = ProtoBuf { encodeDefaults = true }
 
 private fun isPrimitive(kClass: kotlin.reflect.KClass<*>) =
   kClass.javaPrimitiveType != null || kClass.java.isPrimitive ||

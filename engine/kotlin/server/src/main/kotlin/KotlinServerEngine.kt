@@ -1,9 +1,9 @@
 package org.jetbrains.ifed.engine.kotlin.server
 
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.engine.kotlin.common.ParsedPlan
 import org.jetbrains.ifed.engine.kotlin.common.createSerializer
+import org.jetbrains.ifed.engine.kotlin.common.proto
 import org.jetbrains.ifed.engine.api.server.*
 import kotlin.io.path.Path
 import kotlin.reflect.KType
@@ -74,12 +74,12 @@ class KotlinServerEngine : ServerEngine {
   @OptIn(ExperimentalSerializationApi::class)
   private fun encode(field: Any, type: KType): ByteArray {
     val serializer = createSerializer<Any>(type)
-    return ProtoBuf.encodeToByteArray(serializer, field)
+    return proto.encodeToByteArray(serializer, field)
   }
 
   @OptIn(ExperimentalSerializationApi::class)
   private fun decode(bytes: ByteArray, arg: KType): Any {
     val serializer = createSerializer<Any>(arg)
-    return ProtoBuf.decodeFromByteArray(serializer, bytes)
+    return proto.decodeFromByteArray(serializer, bytes)
   }
 }

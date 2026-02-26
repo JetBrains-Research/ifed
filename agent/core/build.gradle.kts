@@ -9,7 +9,7 @@ dependencies {
   api(project(":population"))
   api(project(":engine:factory:sandbox:agent"))
   implementation(libs.bundles.kotlinxEcosystem)
-  implementation(libs.logbackClassic)
+  implementation(libs.bundles.logging)
   implementation(libs.bundles.ktorClient)
   implementation(libs.apacheCompress)
   implementation(libs.chronicleQueue)
@@ -29,8 +29,6 @@ tasks.test {
     "--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED",
     "--add-exports=java.base/sun.nio.ch=ALL-UNNAMED",
     "--add-exports=jdk.unsupported/sun.misc=ALL-UNNAMED",
-    "--add-exports=jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED",
-    "--add-opens=jdk.compiler/com.sun.tools.javac=ALL-UNNAMED",
     "--add-opens=java.base/java.lang=ALL-UNNAMED",
     "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
     "--add-opens=java.base/java.io=ALL-UNNAMED",

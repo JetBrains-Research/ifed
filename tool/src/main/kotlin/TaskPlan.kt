@@ -19,6 +19,8 @@ interface TaskPlan {
   fun datasetNames(): List<String>
   suspend fun test()
 
+  val simulationHint: String
+
   val engine: ExecutionEngineType
   val filename: String
 }

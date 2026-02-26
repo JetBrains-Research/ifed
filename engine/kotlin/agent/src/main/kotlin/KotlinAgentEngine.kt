@@ -1,7 +1,7 @@
 package org.jetbrains.ifed.engine.kotlin.agent
 
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.protobuf.ProtoBuf
+import org.jetbrains.ifed.engine.kotlin.common.proto
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.engine.api.agent.AgentEngine
@@ -19,7 +19,7 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
     val federateFn = planLoader.getFunction("federate")
     val stateArg = federateFn.parameters.first()
     val stateSerializer = createSerializer<Any>(stateArg.type)
-    val state = ProtoBuf.decodeFromByteArray(stateSerializer, Path.of(ctx.input).toFile().readBytes())
+    val state = proto.decodeFromByteArray(stateSerializer, Path.of(ctx.input).toFile().readBytes())
     val datasetArgs = federateFn.parameters.drop(1).map { datasetArg ->
       val datasetName = datasetArg.name ?: throw IllegalArgumentException("Dataset arg has no name")
       val dataset = datasets.openToRead(datasetName)
@@ -47,7 +47,7 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
     // todo: make dataset traversal lazy
     val result = planLoader.federate(state, *datasetArgs.toTypedArray())
       ?: throw IllegalStateException("federate() returned null")
-    Path.of(ctx.output).toFile().writeBytes(ProtoBuf.encodeToByteArray(stateSerializer, result))
+    Path.of(ctx.output).toFile().writeBytes(proto.encodeToByteArray(stateSerializer, result))
   }
 
   private fun makeStructField(targetStruct: KClass<*>, targetField: KParameter, source: DatasetRecord): Any? {

@@ -8,6 +8,6 @@ dependencies {
   implementation(libs.bundles.jackson)
   implementation(libs.bundles.ktorClient)
   implementation(libs.bundles.kotlinxEcosystem)
-  implementation(libs.logbackClassic)
+  implementation(libs.bundles.logging)
   implementation(project(":common:serialize"))
 }

@@ -11,7 +11,7 @@ dependencies {
   api(project(":common:std"))
   implementation(project(":dataset:api"))
   implementation(libs.apacheCommonsText)
-  implementation(libs.logbackClassic)
+  implementation(libs.bundles.logging)
 
   testImplementation(kotlin("test"))
   testImplementation(project(":tool"))

@@ -11,7 +11,7 @@ dependencies {
   implementation(libs.kotlinxSerializationProto)
   implementation(platform(libs.grpcBom))
   implementation(libs.grpcKotlinStub)
-  implementation(libs.logbackClassic)
+  implementation(libs.bundles.logging)
   implementation(libs.grpcNetty)
   implementation(libs.grpcProtobuf)
 

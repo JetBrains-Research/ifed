@@ -8,5 +8,5 @@ dependencies {
   implementation(variantOf(libs.nettyKqueueOsxAarch64) { classifier("osx-aarch_64") })
   implementation(variantOf(libs.nettyEpollLinuxX86) { classifier("linux-x86_64") })
   implementation(variantOf(libs.nettyEpollLinuxAarch64) { classifier("linux-aarch_64") })
-  implementation(libs.logbackClassic)
+  implementation(libs.bundles.logging)
 }

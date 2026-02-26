@@ -11,5 +11,5 @@ dependencies {
   implementation(libs.grpcNetty)
   implementation(libs.grpcKotlinStub)
   implementation(libs.bundles.protobuf)
-  implementation(libs.logbackClassic)
+  implementation(libs.bundles.logging)
 }

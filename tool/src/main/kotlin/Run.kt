@@ -88,7 +88,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     try {
       val plan = makePlan(taskDir, tmpDir)
       val taskSpec = parseTaskSpec(taskDir)
-      makeEnv(taskDir).use { env ->
+      makeEnv(taskDir, plan.simulationHint).use { env ->
         env.start()
         val task = makeTask(taskSpec, plan, env)
         runTask(env.driver, task, wait = env.wait)
@@ -101,12 +101,13 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
   private fun parseTaskSpec(taskDir: Path) =
     yaml.readValue(taskDir.resolve("task.yaml").toFile(), TaskSpec::class.java)
 
-  private fun makeEnv(taskDir: Path): RunEnvironment {
+  private fun makeEnv(taskDir: Path, hint: String): RunEnvironment {
     val driverEndpoint = driver
     if (driverEndpoint != null) {
       return ExternalEnvironment(driverEndpoint, wait)
     }
 
+    println("${YELLOW}$hint${RESET}")
     return SimulationEnvironment(taskDir.resolve("agents.yaml"), runDir, !noCleanup, output)
   }
 

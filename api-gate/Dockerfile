@@ -1,4 +1,4 @@
-FROM traefik:v3.6.7
+FROM traefik:v3.6.8
 RUN apk add --no-cache tini
 RUN mkdir -p /var/log/traefik
 RUN chown -R nobody:nogroup /usr/local/bin/traefik /entrypoint.sh /var/log/traefik

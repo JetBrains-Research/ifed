@@ -5,7 +5,7 @@ plugins {
 
 dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
-  implementation(libs.logbackClassic)
+  implementation(libs.bundles.logging)
   implementation(platform(libs.gcloudBom))
   implementation(libs.gcloudStorage)
   implementation(project(":artifactStorage:factory"))

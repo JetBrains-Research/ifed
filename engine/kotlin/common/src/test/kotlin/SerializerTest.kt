@@ -154,4 +154,41 @@ class SerializerTest {
 
     Assertions.assertEquals(original, decoded)
   }
+
+  @OptIn(ExperimentalSerializationApi::class)
+  @Test
+  fun `round-trip preserves proto3 default values`() {
+    data class AgentState(val weights: List<Double>, val count: Int, val label: String, val active: Boolean)
+
+    val serializer = createSerializer<AgentState>(typeOf<AgentState>())
+    val original = AgentState(emptyList(), 0, "", false)
+
+    val bytes = proto.encodeToByteArray(serializer, original)
+    val decoded = proto.decodeFromByteArray(serializer, bytes)
+
+    Assertions.assertEquals(original.weights, decoded.weights)
+    Assertions.assertEquals(original.count, decoded.count)
+    Assertions.assertEquals(original.label, decoded.label)
+    Assertions.assertEquals(original.active, decoded.active)
+  }
+
+  @OptIn(ExperimentalSerializationApi::class)
+  @Test
+  fun `round-trip with non-default values then default values`() {
+    data class State(val round: Int, val values: List<Double>)
+
+    val serializer = createSerializer<State>(typeOf<State>())
+
+    // First encode with non-default values
+    val nonDefault = State(5, listOf(1.0, 2.0))
+    val bytes1 = proto.encodeToByteArray(serializer, nonDefault)
+    val decoded1 = proto.decodeFromByteArray(serializer, bytes1)
+    Assertions.assertEquals(nonDefault, decoded1)
+
+    // Then encode the same type with default/empty values
+    val withDefaults = State(0, emptyList())
+    val bytes2 = proto.encodeToByteArray(serializer, withDefaults)
+    val decoded2 = proto.decodeFromByteArray(serializer, bytes2)
+    Assertions.assertEquals(withDefaults, decoded2)
+  }
 }

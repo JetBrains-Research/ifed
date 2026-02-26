@@ -11,6 +11,7 @@ kotlinxIoCore = "0.8.0"
 kotlinxCli = "0.3.6"
 ktor = "3.0.1"
 logback = "1.5.26"
+logstashLogbackEncoder = "8.0"
 protobuf = "4.32.1"
 gcloudBom = "26.69.0"
 grpcBom = "1.79.0"
@@ -55,6 +56,7 @@ ktorClientContentNegotiation = { module = "io.ktor:ktor-client-content-negotiati
 ktorSerializationJackson = { module = "io.ktor:ktor-serialization-jackson", version.ref = "ktor" }
 ktorSerializationKotlinxProtobuf = { module = "io.ktor:ktor-serialization-kotlinx-protobuf", version.ref = "ktor" }
 logbackClassic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+logstashLogbackEncoder = { module = "net.logstash.logback:logstash-logback-encoder", version.ref = "logstashLogbackEncoder" }
 protobuf = { module = "com.google.protobuf:protobuf-kotlin", version.ref = "protobuf" }
 gcloudBom = { module = "com.google.cloud:libraries-bom", version.ref = "gcloudBom" }
 gcloudStorage = { module = "com.google.cloud:google-cloud-storage" }
@@ -109,6 +111,7 @@ ktorClient = ["ktorClientCore", "ktorClientCio", "ktorClientContentNegotiation",
 protobuf = ["protobuf", "grpcKotlinStub"]
 testcontainers = ["testcontainers", "testcontainersJunit", "testcontainersGCloud"]
 jackson = ["jacksonBom", "jacksonAnnotations", "jacksonDataType", "jacksonModule", "jacksonYaml"]
+logging = ["logbackClassic", "logstashLogbackEncoder"]
 nettyNativeTransport = ["nettyKqueueOsxX86", "nettyKqueueOsxAarch64", "nettyEpollLinuxX86", "nettyEpollLinuxAarch64"]
 
 [plugins]
