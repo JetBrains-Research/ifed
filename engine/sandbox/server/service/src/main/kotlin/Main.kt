@@ -44,7 +44,7 @@ suspend fun main(args: Array<String>): Unit = coroutineScope {
     else -> MacOsWorkerHardening()
   }
   workerMain(
-    name = "ServerSandboxWorker",
+    name = "org.jetbrains.ifed.engine.sandbox.server.service.main",
     socketPath = socketPath,
     readyPath = readyPath,
     workerId = workerId,

@@ -40,7 +40,7 @@ class DriverService(ctx: DriverContext) : WorkerService(
             call.respond(status)
           }
           get("/{task-id}") {
-            log.info("Handling GET /driver/v1/tasks/{task-id} request")
+            log.debug("Handling GET /driver/v1/tasks/{task-id} request")
             val taskId = call.parameters["task-id"]
             validateNe("task-id", taskId, null) ?: return@get
             try {
