@@ -12,4 +12,5 @@
   </root>
   <logger name="org.jetbrains.ifed" level="DEBUG"/>
   <logger name="io.netty.bootstrap" level="ERROR"/>
+  <logger name="net.openhft.chronicle" level="ERROR"/>
 </configuration>
