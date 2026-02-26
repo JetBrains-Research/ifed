@@ -48,7 +48,7 @@ setup_cgroup_delegation() {
     done < "$cgroup_dir/cgroup.procs"
 
     if echo "+memory +cpu +pids" > "$cgroup_dir/cgroup.subtree_control" 2>/dev/null; then
-      echo "cgroup v2 delegation configured at $cgroup_dir" >&2
+      echo "cgroup v2 delegation configured at $cgroup_dir"
       return
     fi
     attempt=$((attempt + 1))
