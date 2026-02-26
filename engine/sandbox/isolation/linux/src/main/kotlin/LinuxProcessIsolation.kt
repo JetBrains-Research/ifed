@@ -64,10 +64,10 @@ class LinuxProcessIsolation(
   private fun tryCreateCgroup(): Path? {
     val parent = cgroupParent
     if (parent == null) {
-      log.debug("No delegated cgroup parent, using JVM-only resource limits")
+      log.warn("No delegated cgroup parent, using JVM-only resource limits")
       return null
     }
-    
+
     try {
       val cgroupDir = parent.resolve("ifed-worker-$workerId")
       Files.createDirectories(cgroupDir)

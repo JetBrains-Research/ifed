@@ -21,6 +21,7 @@ private val SAFE_PROPERTIES = setOf(
   "file.encoding",
   "user.dir",
   "java.io.tmpdir",
+  "chronicle.analytics.disable",
   "java.version",
   "java.vendor",
   "java.vm.name",
