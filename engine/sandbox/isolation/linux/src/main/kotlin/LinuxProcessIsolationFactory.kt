@@ -137,20 +137,26 @@ class LinuxProcessIsolationFactory(
         return null
       }
 
-      val subtreeControl = parent.resolve("cgroup.subtree_control")
+      val workersDir = parent.resolve("workers")
+      if (!workersDir.exists()) {
+        log.debug("Cgroup workers directory not found at {}", workersDir)
+        return null
+      }
+
+      val subtreeControl = workersDir.resolve("cgroup.subtree_control")
       if (!subtreeControl.exists()) {
         log.debug("Cgroup subtree_control not found at {}", subtreeControl)
         return null
       }
-      
+
       val controllers = subtreeControl.readText().trim().split(" ").toSet()
       if (!controllers.containsAll(listOf("memory", "cpu", "pids"))) {
-        log.debug("Cgroup controllers not delegated at {} (enabled={})", parent, controllers)
+        log.debug("Cgroup controllers not delegated at {} (enabled={})", workersDir, controllers)
         return null
       }
 
-      log.info("Detected delegated cgroup parent at {}", parent)
-      return parent
+      log.info("Detected delegated cgroup parent at {}", workersDir)
+      return workersDir
     } catch (e: Exception) {
       log.debug("Could not detect delegated cgroup parent", e)
       return null
