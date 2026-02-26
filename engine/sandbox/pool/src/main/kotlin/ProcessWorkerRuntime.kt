@@ -1,6 +1,9 @@
 package org.jetbrains.ifed.engine.sandbox.pool
 
 import kotlinx.coroutines.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
@@ -52,6 +55,26 @@ class ProcessWorkerRuntime(
 ) : WorkerRuntime {
   companion object {
     private val log = LoggerFactory.getLogger(ProcessWorkerRuntime::class.java)
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private fun forwardWorkerLog(workerId: String, line: String) {
+      val prefix = "[worker-$workerId]"
+      try {
+        val obj = json.parseToJsonElement(line).jsonObject
+        val severity = obj["severity"]?.jsonPrimitive?.content
+        val message = obj["message"]?.jsonPrimitive?.content ?: line
+        val stackTrace = obj["stack_trace"]?.jsonPrimitive?.content
+        val formatted = if (stackTrace != null) "$prefix $message\n$stackTrace" else "$prefix $message"
+        when (severity) {
+          "ERROR" -> log.error(formatted)
+          "WARN" -> log.warn(formatted)
+          "INFO" -> log.info(formatted)
+          else -> log.debug(formatted)
+        }
+      } catch (_: Exception) {
+        log.debug("$prefix $line")
+      }
+    }
   }
 
   private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -148,7 +171,7 @@ class ProcessWorkerRuntime(
           if (simulationMode && line.startsWith("#")) {
             println(line)
           }
-          log.debug("[worker-$workerId] $line")
+          forwardWorkerLog(workerId, line)
         }
       }
     }
