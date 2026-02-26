@@ -5,6 +5,7 @@ import org.jetbrains.ifed.agent.core.*
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AssignerApi
 import org.jetbrains.ifed.assigner.client.AssignerClient
+import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
 import org.jetbrains.ifed.engine.factory.sandbox.agent.SandboxAgentEngineConfig
@@ -27,6 +28,8 @@ data class AgentConfig(
   val workerCount: Int = 1,
   val workerIdleTimeout: Duration = Duration.ofMinutes(10),
   val datasetRetentionFrequency: Long = 100,
+  val historyMaxSizeBytes: Long = 100L * 1024 * 1024,
+  val historyMaxAgeDays: Long = 7,
   val server: AssignerApi? = null, // for simulation only, overrides serverEndpoint
   val supervisor: CpuAwareSystemLoadDetectorConfig? = null,
 )
@@ -60,7 +63,11 @@ object AgentFactory {
     )
 
     val executor = TaskExecutor(config.cacheDir.resolve("executor"), engines, config.storageOverride)
-    val history = ChronicleQueueTaskHistory(config.cacheDir.resolve("history"))
+    val historyRetention = RetentionPolicy(
+      maxSizeBytes = config.historyMaxSizeBytes,
+      maxAge = Duration.ofDays(config.historyMaxAgeDays),
+    )
+    val history = DatasetStorageTaskHistory(datasets, historyRetention)
     val supervisor = config.supervisor?.let { CpuAwareSystemLoadDetector(it, pidCollector) } ?: SystemLoadDetectorNoOp()
     val ctx = AgentRuntimeContext(
       population = config.population,

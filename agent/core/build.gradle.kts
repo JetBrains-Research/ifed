@@ -12,11 +12,11 @@ dependencies {
   implementation(libs.bundles.logging)
   implementation(libs.bundles.ktorClient)
   implementation(libs.apacheCompress)
-  implementation(libs.chronicleQueue)
   implementation(libs.oshi)
   implementation(project(":assigner:client"))
   implementation(project(":artifactStorage:factory"))
 
+  testImplementation(project(":dataset:chronicleQueue"))
   testImplementation(platform(libs.junitBom))
   testImplementation(libs.junitJupiter)
   testImplementation(libs.kotlinCoroutinesTest)
