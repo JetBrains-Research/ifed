@@ -66,7 +66,7 @@ class ProcessWorkerRuntime(
         val obj = json.parseToJsonElement(line).jsonObject
         val severity = obj["severity"]?.jsonPrimitive?.content
         val message = obj["message"]?.jsonPrimitive?.content ?: line
-        var marker: LogstashMarker = Markers.append("worker", workerId)
+        var marker = Markers.append("worker", workerId)
         for ((key, value) in obj) {
           if (key in SKIP_FIELDS) continue
           val field = if (key in PREFIX_FIELDS) "worker_$key" else key
