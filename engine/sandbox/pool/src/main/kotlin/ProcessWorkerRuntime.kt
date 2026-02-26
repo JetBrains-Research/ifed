@@ -4,6 +4,7 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import net.logstash.logback.marker.Markers
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
@@ -57,22 +58,27 @@ class ProcessWorkerRuntime(
     private val log = LoggerFactory.getLogger(ProcessWorkerRuntime::class.java)
     private val json = Json { ignoreUnknownKeys = true }
 
+    private val SKIP_FIELDS = setOf("severity", "message", "timestamp", "@timestamp", "@version")
+
     private fun forwardWorkerLog(workerId: String, line: String) {
-      val prefix = "[worker-$workerId]"
       try {
         val obj = json.parseToJsonElement(line).jsonObject
         val severity = obj["severity"]?.jsonPrimitive?.content
         val message = obj["message"]?.jsonPrimitive?.content ?: line
-        val stackTrace = obj["stack_trace"]?.jsonPrimitive?.content
-        val formatted = if (stackTrace != null) "$prefix $message\n$stackTrace" else "$prefix $message"
+        var marker = Markers.append("worker", workerId)
+        for ((key, value) in obj) {
+          if (key !in SKIP_FIELDS) {
+            marker = marker.and(Markers.append(key, value.jsonPrimitive.content))
+          }
+        }
         when (severity) {
-          "ERROR" -> log.error(formatted)
-          "WARN" -> log.warn(formatted)
-          "INFO" -> log.info(formatted)
-          else -> log.debug(formatted)
+          "ERROR" -> log.error(marker, message)
+          "WARN" -> log.warn(marker, message)
+          "INFO" -> log.info(marker, message)
+          else -> log.debug(marker, message)
         }
       } catch (_: Exception) {
-        log.debug("$prefix $line")
+        log.debug(Markers.append("worker", workerId), line)
       }
     }
   }
