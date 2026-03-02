@@ -38,21 +38,24 @@ FROM eclipse-temurin:21-jre-noble AS runtime
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    socat iproute2 && rm -rf /var/lib/apt/lists/*
+    tini util-linux socat iproute2 && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /workspace/agent/hive/build/libs/*-all.jar /app/app.jar
+COPY agent/hive/entrypoint.sh /app/entrypoint.sh
+RUN chmod +x /app/entrypoint.sh
 
-ENTRYPOINT exec sh -c 'java \
-    --add-exports java.base/jdk.internal.ref=ALL-UNNAMED \
-    --add-exports java.base/sun.nio.ch=ALL-UNNAMED \
-    --add-exports java.base/jdk.internal.misc=ALL-UNNAMED \
-    --add-exports jdk.unsupported/sun.misc=ALL-UNNAMED \
-    --add-opens java.base/java.lang=ALL-UNNAMED \
-    --add-opens java.base/java.lang.reflect=ALL-UNNAMED \
-    --add-opens java.base/java.io=ALL-UNNAMED \
-    --add-opens java.base/java.util=ALL-UNNAMED \
-    --add-opens java.base/java.nio=ALL-UNNAMED \
-    --add-opens java.base/sun.nio.ch=ALL-UNNAMED \
-    --add-opens java.base/jdk.internal.misc=ALL-UNNAMED \
-    --add-opens java.base/java.nio.channels.spi=ALL-UNNAMED \
-    -jar /app/app.jar start'
+ENTRYPOINT [ "/usr/bin/tini", "--", "/app/entrypoint.sh" ]
+CMD ["java", \
+    "--add-exports", "java.base/jdk.internal.ref=ALL-UNNAMED", \
+    "--add-exports", "java.base/sun.nio.ch=ALL-UNNAMED", \
+    "--add-exports", "java.base/jdk.internal.misc=ALL-UNNAMED", \
+    "--add-exports", "jdk.unsupported/sun.misc=ALL-UNNAMED", \
+    "--add-opens", "java.base/java.lang=ALL-UNNAMED", \
+    "--add-opens", "java.base/java.lang.reflect=ALL-UNNAMED", \
+    "--add-opens", "java.base/java.io=ALL-UNNAMED", \
+    "--add-opens", "java.base/java.util=ALL-UNNAMED", \
+    "--add-opens", "java.base/java.nio=ALL-UNNAMED", \
+    "--add-opens", "java.base/sun.nio.ch=ALL-UNNAMED", \
+    "--add-opens", "java.base/jdk.internal.misc=ALL-UNNAMED", \
+    "--add-opens", "java.base/java.nio.channels.spi=ALL-UNNAMED", \
+    "-jar", "/app/app.jar", "start"]

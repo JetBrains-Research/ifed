@@ -1,6 +1,10 @@
 package org.jetbrains.ifed.engine.sandbox.pool
 
 import kotlinx.coroutines.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import net.logstash.logback.marker.Markers
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
@@ -52,6 +56,32 @@ class ProcessWorkerRuntime(
 ) : WorkerRuntime {
   companion object {
     private val log = LoggerFactory.getLogger(ProcessWorkerRuntime::class.java)
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private val SKIP_FIELDS = setOf("severity", "message", "timestamp", "@timestamp", "@version", "level_value")
+    private val PREFIX_FIELDS = setOf("logger_name", "thread_name")
+
+    private fun forwardWorkerLog(workerId: String, line: String) {
+      try {
+        val obj = json.parseToJsonElement(line).jsonObject
+        val severity = obj["severity"]?.jsonPrimitive?.content
+        val message = obj["message"]?.jsonPrimitive?.content ?: line
+        var marker = Markers.append("worker", workerId)
+        for ((key, value) in obj) {
+          if (key in SKIP_FIELDS) continue
+          val field = if (key in PREFIX_FIELDS) "worker_$key" else key
+          marker = marker.and(Markers.append(field, value.jsonPrimitive.content))
+        }
+        when (severity) {
+          "ERROR" -> log.error(marker, message)
+          "WARN" -> log.warn(marker, message)
+          "INFO" -> log.info(marker, message)
+          else -> log.debug(marker, message)
+        }
+      } catch (_: Exception) {
+        log.debug(Markers.append("worker", workerId), line)
+      }
+    }
   }
 
   private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -148,7 +178,7 @@ class ProcessWorkerRuntime(
           if (simulationMode && line.startsWith("#")) {
             println(line)
           }
-          log.debug("[worker-$workerId] $line")
+          forwardWorkerLog(workerId, line)
         }
       }
     }

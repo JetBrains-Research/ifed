@@ -5,11 +5,11 @@ import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.required
 import kotlinx.coroutines.coroutineScope
+import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
+import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
 import org.jetbrains.ifed.engine.sandbox.common.OsPlatform
 import org.jetbrains.ifed.engine.sandbox.isolation.linux.LinuxWorkerHardening
 import org.jetbrains.ifed.engine.sandbox.isolation.macos.MacOsWorkerHardening
-import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
-import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
 import org.jetbrains.ifed.engine.sandbox.worker.workerMain
 import java.nio.file.Path
 
@@ -48,7 +48,7 @@ suspend fun main(args: Array<String>): Unit = coroutineScope {
     else -> MacOsWorkerHardening()
   }
   workerMain(
-    name = "AgentSandboxWorker",
+    name = "org.jetbrains.ifed.engine.sandbox.agent.service.main",
     socketPath = socketPath,
     readyPath = readyPath,
     workerId = workerId,

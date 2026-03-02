@@ -45,6 +45,10 @@ fun createServer(port: Int, routes: Application.() -> Unit = {}) =
     install(StatusPages) {
       exception<Throwable> { call, cause ->
         call.application.log.error("Request failed: ${call.request.uri}", cause)
+        try {
+          call.respond(HttpStatusCode.InternalServerError)
+        } catch (_: Exception) {
+        }
       }
     }
 

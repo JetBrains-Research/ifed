@@ -8,7 +8,7 @@ import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.slf4j.LoggerFactory
 
 class DatasetStorageTaskHistory(
-  private val storage: DatasetStorage,
+  storage: DatasetStorage,
   retention: RetentionPolicy,
 ) : TaskHistory {
   companion object {
@@ -53,7 +53,15 @@ class DatasetStorageTaskHistory(
   }
 
   override fun close() {
-    try { reader.close() } catch (e: Exception) { log.warn("Failed to close history reader", e) }
-    try { writer.close() } catch (e: Exception) { log.warn("Failed to close history writer", e) }
+    try {
+      reader.close()
+    } catch (e: Exception) {
+      log.warn("Failed to close history reader", e)
+    }
+    try {
+      writer.close()
+    } catch (e: Exception) {
+      log.warn("Failed to close history writer", e)
+    }
   }
 }

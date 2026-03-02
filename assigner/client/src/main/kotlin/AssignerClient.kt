@@ -31,9 +31,9 @@ class AssignerClient(private val endpoint: String) : AssignerApi {
     }
 
     install(HttpTimeout) {
-      requestTimeoutMillis = 3000 // 30-second total request timeout
-      connectTimeoutMillis = 5000  // 5-second connection timeout
-      socketTimeoutMillis = 10000  // 10 seconds socket timeout
+      requestTimeoutMillis = 30000
+      connectTimeoutMillis = 5000
+      socketTimeoutMillis = 30000
     }
 
     engine {

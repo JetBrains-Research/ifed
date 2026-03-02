@@ -9,6 +9,7 @@ dependencies {
   implementation(project(":engine:sandbox:isolation:api"))
   implementation(libs.kotlinxCoroutines)
   implementation(libs.kotlinxSerializationProto)
+  implementation(libs.kotlinxSerializationJson)
   implementation(platform(libs.grpcBom))
   implementation(libs.grpcKotlinStub)
   implementation(libs.bundles.logging)

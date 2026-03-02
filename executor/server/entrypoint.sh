@@ -30,6 +30,9 @@ setup_cgroup_delegation() {
     esac
   done
 
+  # Kubernetes mounts /sys/fs/cgroup read-only; remount rw (requires SYS_ADMIN).
+  mount -o remount,rw /sys/fs/cgroup 2>/dev/null
+
   # Create init child cgroup
   init_dir="$cgroup_dir/init"
   mkdir -p "$init_dir" 2>/dev/null || return
@@ -45,7 +48,29 @@ setup_cgroup_delegation() {
     done < "$cgroup_dir/cgroup.procs"
 
     if echo "+memory +cpu +pids" > "$cgroup_dir/cgroup.subtree_control" 2>/dev/null; then
-      echo "cgroup v2 delegation configured at $cgroup_dir" >&2
+      workers_dir="$cgroup_dir/workers"
+      mkdir -p "$workers_dir"
+      echo "+memory +cpu +pids" > "$workers_dir/cgroup.subtree_control" 2>/dev/null
+
+      parent_mem=$(cat "$cgroup_dir/memory.max" 2>/dev/null)
+      parent_cpu=$(cat "$cgroup_dir/cpu.max" 2>/dev/null)
+      parent_pids=$(cat "$cgroup_dir/pids.max" 2>/dev/null)
+      if [ "$parent_mem" != "max" ] && [ -n "$parent_mem" ]; then
+        echo $(( parent_mem * 80 / 100 )) > "$workers_dir/memory.max"
+      fi
+      if [ "$parent_cpu" != "max" ] && [ -n "$parent_cpu" ]; then
+        quota=$(echo "$parent_cpu" | cut -d' ' -f1)
+        period=$(echo "$parent_cpu" | cut -d' ' -f2)
+        if [ "$quota" != "max" ]; then
+          echo "$(( quota * 80 / 100 )) $period" > "$workers_dir/cpu.max"
+        fi
+      fi
+      if [ "$parent_pids" != "max" ] && [ -n "$parent_pids" ]; then
+        echo $(( parent_pids * 50 / 100 )) > "$workers_dir/pids.max"
+      fi
+
+      chown 65534:65534 "$workers_dir" "$workers_dir/cgroup.procs" "$workers_dir/cgroup.subtree_control" "$workers_dir/cgroup.threads" 2>/dev/null
+      echo "cgroup v2 delegation configured at $workers_dir"
       return
     fi
     attempt=$((attempt + 1))
