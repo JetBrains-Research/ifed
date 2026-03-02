@@ -43,6 +43,10 @@ fun createServer(port: Int, routes: Application.() -> Unit = {}) =
     }
 
     install(StatusPages) {
+      exception<io.ktor.server.plugins.BadRequestException> { call, cause ->
+        call.application.log.warn("Bad request: ${call.request.uri}: ${cause.message}", cause.cause)
+        call.respond(HttpStatusCode.BadRequest)
+      }
       exception<Throwable> { call, cause ->
         call.application.log.error("Request failed: ${call.request.uri}", cause)
         try {
