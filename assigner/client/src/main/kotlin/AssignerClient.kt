@@ -37,7 +37,7 @@ class AssignerClient(private val endpoint: String) : AssignerApi {
     }
 
     engine {
-      pipelining = true
+      pipelining = false
     }
   }
 
