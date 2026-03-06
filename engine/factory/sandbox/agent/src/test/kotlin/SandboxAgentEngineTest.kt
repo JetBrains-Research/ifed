@@ -4,7 +4,9 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
-import org.jetbrains.ifed.dataset.api.*
+import org.jetbrains.ifed.dataset.api.DatasetMetadata
+import org.jetbrains.ifed.dataset.api.DatasetRecord
+import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
 import org.jetbrains.ifed.engine.api.agent.AgentEngine
@@ -18,7 +20,6 @@ import org.junit.jupiter.api.*
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
-
 import java.time.Duration
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
@@ -30,7 +31,7 @@ class SandboxAgentEngineTest {
   companion object {
     lateinit var datasetDir: Path
 
-    val DATA_META = DatasetMetadata(
+    val DATA_META = DatasetMetadata.of(
       name = "data",
       fields = mapOf("x" to "kotlin.Double", "y" to "kotlin.Double"),
     )
@@ -99,7 +100,7 @@ class SandboxAgentEngineTest {
         plan = planPath.toString(),
         input = inputPath.toString(),
         output = outputPath.toString(),
-        datasetVersions = mapOf("data" to DATA_META.version()),
+        datasetVersions = mapOf("data" to DATA_META.version),
       )
     )
     return AgentState.load(outputPath)
@@ -206,7 +207,7 @@ class SandboxAgentEngineTest {
           plan = planPath.toString(),
           input = inputPath.toString(),
           output = outputPath.toString(),
-          datasetVersions = mapOf("data" to DATA_META.version()),
+          datasetVersions = mapOf("data" to DATA_META.version),
         )
       )
     }
@@ -225,10 +226,12 @@ class SandboxAgentEngineTest {
 
   @Test
   fun federateUsesDatasetFromStorage(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
-    val code = federateCode("""
+    val code = federateCode(
+      """
       val sum = data.sumOf { it.x + it.y }
       return ModelState(state.weights, sum)
-    """)
+    """
+    )
     val result = runFederate(code, AgentState(listOf(1.0), 0.0), tempDir)
     assertEquals(10.0, result.bias)
   }

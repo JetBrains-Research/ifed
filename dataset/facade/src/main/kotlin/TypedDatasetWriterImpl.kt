@@ -47,6 +47,10 @@ class TypedDatasetWriterImpl<T : Any>(
       values.fill(null)
     }
   }
+
+  override fun close() {
+    delegate.close()
+  }
 }
 
 private fun resolveRetention(ann: Dataset, global: RetentionPolicy) = RetentionPolicy(

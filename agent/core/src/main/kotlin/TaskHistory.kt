@@ -4,7 +4,7 @@ import org.jetbrains.ifed.dataset.api.Dataset
 
 enum class TaskEventType { SUCCESS, FAILURE }
 
-@Dataset("__history__")
+@Dataset("__history__", maxAgeHours = 24 * 7)
 data class TaskEvent(
   val taskId: String,
   val iterationNumber: Long,
@@ -15,5 +15,5 @@ data class TaskEvent(
 interface TaskHistory : AutoCloseable {
   suspend fun append(event: TaskEvent)
   suspend fun findIteration(taskId: String): Long?
-  suspend fun hasFailure(iterationId: String): Boolean
+  suspend fun hasFailure(iterId: String): Boolean
 }

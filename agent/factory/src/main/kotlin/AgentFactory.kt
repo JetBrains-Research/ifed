@@ -68,7 +68,7 @@ object AgentFactory {
       maxSizeBytes = config.historyMaxSizeBytes,
       maxAge = Duration.ofDays(config.historyMaxAgeDays),
     )
-    val history = DatasetStorageTaskHistory(datasets, historyRetention)
+    val history = TaskHistoryStorage(datasets, historyRetention)
     val supervisor = config.supervisor?.let { CpuAwareSystemLoadDetector(it, pidCollector) } ?: SystemLoadDetectorNoOp()
     val ctx = AgentRuntimeContext(
       population = config.population,

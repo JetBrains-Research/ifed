@@ -20,6 +20,7 @@ data class DatasetMetadata(
   }
 }
 
+// todo: move to facade
 fun <T : Any> getDatasetAnnotation(clazz: KClass<T>) = clazz.findAnnotation<Dataset>()
   ?: error("Class ${clazz.qualifiedName} must be annotated with @Dataset")
 

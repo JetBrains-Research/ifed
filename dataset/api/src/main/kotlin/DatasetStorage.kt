@@ -22,7 +22,7 @@ interface DatasetWriter : AutoCloseable {
 }
 
 interface DatasetStorageView {
-  fun openToRead(dataset: String, version: String): DatasetReader
+  fun openToRead(dataset: String, version: String): DatasetReader // todo: use metadata as arg
 }
 
 interface DatasetStorage : DatasetStorageView, AutoCloseable {

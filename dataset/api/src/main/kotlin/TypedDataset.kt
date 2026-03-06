@@ -8,7 +8,7 @@ annotation class Dataset(
   val maxAgeHours: Long = -1,
 )
 
-interface TypedDatasetWriter<T : Any> {
+interface TypedDatasetWriter<T : Any> : AutoCloseable {
   suspend fun write(record: T)
   val version: String
 }
