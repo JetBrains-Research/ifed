@@ -150,7 +150,7 @@ The view command deserializes the binary protobuf state file and displays it in 
 | `iterations`       | int    | 2         | Number of iterations to run                               |
 | `version`          | string | "*"       | Agent version requirement (see examples below)            |
 | `init`             | path   | from plan | Initial state file path                                   |
-| `dataAvailability` | list   | from plan | Dataset requirements (can specify multiple)               |
+| `dataAvailability` | list   | from plan | Dataset requirements (version optional, see below)        |
 | `assignSeparation` | object | -         | Controls agent re-assignment frequency                    |
 
 **Version Examples:**
@@ -178,7 +178,30 @@ dataAvailability:
     minCount: 5           # Need at least 5 samples
   - dataset: "test_data"
     minCount: 3           # Need at least 3 samples
+
+# Explicit version pinning
+dataAvailability:
+  - dataset: "user_actions"
+    version: "abc123"
+    minCount: 20
+
+# Omit version to auto-match by field schema (see below)
+dataAvailability:
+  - dataset: "user_actions"
+    minCount: 20
 ```
+
+**Automatic Version Resolution:**
+
+When `version` is omitted from a `dataAvailability` entry (or when `dataAvailability` is omitted entirely), the system automatically resolves compatible dataset versions using field-set matching:
+
+1. The plan's `federate` function declares typed data classes as parameters (e.g., `userActions: Sequence<UserAction>`). The field names and types are extracted from these data classes.
+2. Each dataset version stores its field schema (name → type mapping) in metadata when written via the Typed Dataset API.
+3. At runtime, the agent finds all versions of the named dataset whose stored schema contains **all** fields required by the plan. Extra fields in the dataset are ignored.
+4. Data from all matching versions is **concatenated** into a single sequence passed to `federate`.
+5. The `minCount` threshold is checked against the **total** record count across all matching versions.
+
+If no `dataAvailability` is specified in `task.yaml`, it is inferred from the plan: each dataset parameter becomes a policy with `version: null` and `minCount: 1`.
 
 **Complete task.yaml Example:**
 ```yaml
