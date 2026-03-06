@@ -10,7 +10,9 @@ import net.openhft.chronicle.queue.impl.single.SingleChronicleQueueBuilder
 import org.jetbrains.ifed.dataset.api.*
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
 import kotlin.io.path.*
 import kotlin.math.max
 
@@ -56,7 +58,7 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
       .rollCycle(rollCycle)
       .blockSize(blockSize.toInt())
       .build()
-    return ChronicleQueueDatasetWriter(queue, path, retention, ctx.retentionFrequency).also { it.shrink() }
+    return ChronicleQueueDatasetWriter(queue, path, retention, ctx.retentionFrequency)
   }
 
   override fun list(): List<DatasetMetadata> {
@@ -106,7 +108,16 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
     return RollCycles.FAST_DAILY
   }
 
-  override fun close() {}
+  override fun close() {
+    if (!ctx.datastoreDir.exists()) return
+    for (datasetDir in ctx.datastoreDir.listDirectoryEntries().filter { it.isDirectory() }) {
+      val hasVersions = datasetDir.listDirectoryEntries().any { it.isDirectory() }
+      if (!hasVersions) {
+        log.debug("Removing empty dataset '{}'", datasetDir)
+        datasetDir.toFile().deleteRecursively()
+      }
+    }
+  }
 }
 
 class ChronicleQueueDatasetReader(private val queue: ChronicleQueue) : DatasetReader {
@@ -156,41 +167,39 @@ class ChronicleQueueDatasetWriter(
     val proto = ProtoBuf.encodeToByteArray(SerializableDatasetRecord.serializer(), serializable)
     appender.get().writeBytes { bytes -> bytes.write(proto) }
     if (++recordCount % retentionFrequency == 0L) {
-      shrink()
+      shrink(true)
     }
   }
 
-  fun shrink() {
-    log.debug("Shrinking dataset '{}' by policy '{}'", queuePath, retentionPolicy)
+  fun shrink(guardLast: Boolean) {
     val maxSize = retentionPolicy.maxSizeBytes
     val maxAge = retentionPolicy.maxAge
     if (maxSize == null && maxAge == null) return
     if (!queuePath.exists()) return
     val queueFiles = queuePath.listDirectoryEntries("*.cq4").sortedBy { it.fileName.toString() }
     if (queueFiles.isEmpty()) return
+    val last = queueFiles.last()
     val filesToDelete = mutableSetOf<Path>()
     if (maxSize != null) {
       var totalSize = queueFiles.sumOf { it.fileSize() }
-      var deleteIndex = 0
-      while (totalSize > maxSize && deleteIndex < queueFiles.size - 1) {
-        val fileToDelete = queueFiles[deleteIndex]
-        totalSize -= fileToDelete.fileSize()
-        filesToDelete.add(fileToDelete)
-        deleteIndex++
+      for (file in queueFiles) {
+        if (totalSize <= maxSize) break
+        if (guardLast && file == last) break
+        totalSize -= file.fileSize()
+        filesToDelete.add(file)
       }
     }
-
     if (maxAge != null) {
-      val now = System.currentTimeMillis()
-      val cutoffTime = now - maxAge.inWholeMilliseconds
+      val cutoffTime = System.currentTimeMillis() - maxAge.inWholeMilliseconds
       for (file in queueFiles) {
-        val fileModifiedTime = file.getLastModifiedTime().toMillis()
-        if (fileModifiedTime < cutoffTime && file != queueFiles.last()) {
+        if (guardLast && file == last) continue
+        val creationTime = Files.readAttributes(file, BasicFileAttributes::class.java).creationTime().toMillis()
+        val cycleEndTime = creationTime + queue.rollCycle().lengthInMillis()
+        if (cycleEndTime < cutoffTime) {
           filesToDelete.add(file)
         }
       }
     }
-
     log.debug("Deleting {} files from queue '{}'", filesToDelete.size, queuePath)
     filesToDelete.forEach { file ->
       try {
@@ -203,5 +212,10 @@ class ChronicleQueueDatasetWriter(
 
   override fun close() {
     queue.close()
+    shrink(false)
+    if (queuePath.exists() && queuePath.listDirectoryEntries("*.cq4").isEmpty()) {
+      log.debug("Removing empty dataset version '{}'", queuePath)
+      queuePath.toFile().deleteRecursively()
+    }
   }
 }

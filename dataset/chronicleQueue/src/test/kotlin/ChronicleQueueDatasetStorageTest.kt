@@ -8,10 +8,13 @@ import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
+import kotlin.io.path.exists
 import kotlin.io.path.listDirectoryEntries
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
-import kotlin.test.assertEquals
 
 class ChronicleQueueDatasetStorageTest {
   @TempDir
@@ -221,27 +224,30 @@ class ChronicleQueueDatasetStorageTest {
     writer.write(DatasetRecord(mapOf("data" to "first")))
     Thread.sleep(1000)
     writer.write(DatasetRecord(mapOf("data" to "second")))
-    writer.close()
 
-    val cq4Files = tempDir.resolve(m.name).resolve(m.version).listDirectoryEntries("*.cq4")
+    // During writing, shrink preserves the last file
+    val versionDir = tempDir.resolve(m.name).resolve(m.version)
+    val cq4Files = versionDir.listDirectoryEntries("*.cq4")
     assertEquals(1, cq4Files.size)
+
+    // On close, purge removes all over-budget files — version dir is cleaned up
+    writer.close()
+    assertFalse(versionDir.exists())
   }
 
   @Test
   fun `should apply time-based retention`() = runTest {
-    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir, retentionFrequency = 2))
+    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir, retentionFrequency = 1))
     val m = DatasetIdentity("test-queue-time-retention", "1")
+    val versionDir = tempDir.resolve(m.name).resolve(m.version)
     val retentionPolicy = RetentionPolicy(maxAge = 1.seconds)
     val writer = storage.openToWrite(DatasetMetadata(m, retentionPolicy, emptyMap()))
     writer.write(DatasetRecord(mapOf("data" to "first")))
-    // Sleep 2s so the first file is clearly older than maxAge (1s).
-    // File mtime has second-level granularity, so 1s sleep is on the boundary.
-    Thread.sleep(2000)
+    Thread.sleep(3000)
     writer.write(DatasetRecord(mapOf("data" to "second")))
     writer.close()
 
-    val cq4Files = tempDir.resolve(m.name).resolve(m.version).listDirectoryEntries("*.cq4")
-    assertEquals(1, cq4Files.size)
+    assertEquals(1, versionDir.listDirectoryEntries("*.cq4").size)
   }
 
   @Test
@@ -293,5 +299,51 @@ class ChronicleQueueDatasetStorageTest {
     assertEquals(2, listed.size)
     assertEquals(fields1, listed[0].fields)
     assertEquals(fields2, listed[1].fields)
+  }
+
+  @Test
+  fun `writer close removes version with no records`() = runTest {
+    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
+    val m = DatasetIdentity("test-purge-empty", "v1")
+    val versionDir = tempDir.resolve(m.name).resolve(m.version)
+
+    val writer = storage.openToWrite(DatasetMetadata(m, RetentionPolicy(), emptyMap()))
+    assertTrue(versionDir.exists())
+    writer.close()
+
+    assertFalse(versionDir.exists())
+  }
+
+  @Test
+  fun `storage close removes dataset with no versions`() = runTest {
+    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
+    val m = DatasetIdentity("test-purge-dataset", "v1")
+    val datasetDir = tempDir.resolve(m.name)
+
+    val writer = storage.openToWrite(DatasetMetadata(m, RetentionPolicy(), emptyMap()))
+    writer.close() // removes empty version dir
+    assertTrue(datasetDir.exists()) // dataset dir still exists (may have stale files)
+
+    storage.close()
+    assertFalse(datasetDir.exists())
+  }
+
+  @Test
+  fun `retention deletes all records then close purges version and dataset`() = runTest {
+    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir, retentionFrequency = 1))
+    val m = DatasetIdentity("test-purge-retained", "v1")
+    val datasetDir = tempDir.resolve(m.name)
+    val versionDir = datasetDir.resolve(m.version)
+
+    // maxSizeBytes=1 ensures shrink deletes all but the last file; purge on close deletes all
+    val writer = storage.openToWrite(DatasetMetadata(m, RetentionPolicy(maxSizeBytes = 1), emptyMap()))
+    writer.write(DatasetRecord(mapOf("data" to "first")))
+    assertTrue(versionDir.listDirectoryEntries("*.cq4").isNotEmpty())
+
+    writer.close()
+    assertFalse(versionDir.exists())
+
+    storage.close()
+    assertFalse(datasetDir.exists())
   }
 }

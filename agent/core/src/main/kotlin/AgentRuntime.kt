@@ -64,7 +64,7 @@ class AgentRuntime(
   override fun <T : Any> dataset(clazz: KClass<T>) = TypedDatasetWriterImpl(clazz, datasets, ctx.datasetRetention)
 
   override fun start() {
-    datasets.list().forEach { datasets.openToWrite(it) }
+    datasets.list().forEach { datasets.openToWrite(it).close() }
     bg.launch {
       executor.start()
       while (currentCoroutineContext().isActive) {
