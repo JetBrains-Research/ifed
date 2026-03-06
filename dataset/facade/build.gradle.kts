@@ -8,4 +8,11 @@ dependencies {
   implementation(libs.kotlinReflect)
   implementation(libs.kotlinxSerializationJson)
   implementation(libs.byteBuddy)
+
+  testImplementation(platform(libs.junitBom))
+  testImplementation(libs.junitJupiter)
+  testImplementation(libs.kotlinCoroutinesTest)
+  testImplementation(libs.mockk)
+  testImplementation(kotlin("test"))
+  testRuntimeOnly(libs.junitPlatformLauncher)
 }

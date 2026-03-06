@@ -1,10 +1,10 @@
 package org.jetbrains.ifed.dataset.facade
 
-import jdk.internal.org.objectweb.asm.Opcodes
 import net.bytebuddy.ByteBuddy
 import net.bytebuddy.description.annotation.AnnotationDescription
 import net.bytebuddy.dynamic.loading.ClassLoadingStrategy
 import org.jetbrains.ifed.dataset.api.Dataset
+import java.lang.reflect.Modifier
 import kotlin.reflect.KClass
 
 class ParsedDatasetRecordBuilder(
@@ -36,7 +36,7 @@ class ParsedDatasetRecordBuilder(
 
     for ((fieldName, typeName) in schema) {
       val fieldType = typeMap[typeName] ?: error("Unsupported type '$typeName' for field '$fieldName'")
-      builder = builder.defineField(fieldName, fieldType, Opcodes.ACC_PUBLIC)
+      builder = builder.defineField(fieldName, fieldType, Modifier.PUBLIC)
     }
 
     clazz = builder.make()
@@ -45,7 +45,7 @@ class ParsedDatasetRecordBuilder(
   }
 
   fun createInstance(data: Map<String, Any>): Any {
-    val instance = clazz.java.getDeclaredConstructor().newInstaddnce()
+    val instance = clazz.java.getDeclaredConstructor().newInstance()
     for ((fieldName, value) in data) {
       val field = clazz.java.getField(fieldName)
       field.set(instance, coerceType(value, field.type))

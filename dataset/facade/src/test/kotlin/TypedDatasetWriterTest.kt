@@ -1,4 +1,14 @@
-import org.jetbrains.ifed.dataset.api.Dataset
+package org.jetbrains.ifed.dataset.facade
+
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
+import kotlinx.coroutines.test.runTest
+import org.jetbrains.ifed.dataset.api.*
+import org.junit.jupiter.api.Test
+import java.time.Duration
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 @Dataset(name = "test-records")
 data class TestRecord(
@@ -14,109 +24,84 @@ data class RetentionRecord(
 data class NotAnnotated(val x: Int)
 
 class TypedDatasetWriterTest {
-  /*
-  @TempDir
-  lateinit var tempDir: Path
-
-  @AfterEach
-  fun cleanup() {
-    clearAllMocks()
+  private fun mockStorage(): Pair<DatasetStorage, DatasetWriter> {
+    val delegate = mockk<DatasetWriter>(relaxed = true)
+    val storage = mockk<DatasetStorage>(relaxed = true)
+    every { storage.openToWrite(any(), any()) } returns delegate
+    return storage to delegate
   }
 
   @Test
-  fun `dataset returns typed writer with correct version`() {
-    val writer = TypedDatasetWriterImpl<TestRecord>()
+  fun `returns correct version`() {
+    val (storage, _) = mockStorage()
+    val writer = TypedDatasetWriterImpl(TestRecord::class, storage, RetentionPolicy())
 
-    val expectedVersion = "adf"
-    assertEquals(expectedVersion, writer.version)
+    val expected = DatasetMetadata.of(TestRecord::class).version
+    assertEquals(expected, writer.version)
   }
 
   @Test
-  fun `dataset writes records that can be read back`() = runTest {
-    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
-    val runtime = createRuntime(storage)
+  fun `writes record fields to delegate`() = runTest {
+    val written = mutableListOf<Map<String, Any?>>()
+    val delegate = object : DatasetWriter {
+      override suspend fun write(record: DatasetRecord) {
+        written.add(HashMap(record.fields))
+      }
 
-    val writer = runtime.dataset<TestRecord>()
+      override fun close() {}
+    }
+    val storage = mockk<DatasetStorage>(relaxed = true)
+    every { storage.openToWrite(any(), any()) } returns delegate
+
+    val writer = TypedDatasetWriterImpl(TestRecord::class, storage, RetentionPolicy())
     writer.write(TestRecord(count = 1, label = "first"))
-    writer.write(TestRecord(count = 2, label = "second"))
 
-    val reader = storage.openToRead("test-records", writer.version)
-    val records = reader.iterate().toList()
-
-    assertEquals(2, records.size)
-    assertEquals(1, records[0].fields["count"])
-    assertEquals("first", records[0].fields["label"])
-    assertEquals(2, records[1].fields["count"])
-    assertEquals("second", records[1].fields["label"])
+    assertEquals(1, written.size)
+    assertEquals(1, written[0]["count"])
+    assertEquals("first", written[0]["label"])
   }
 
   @Test
-  fun `dataset called twice returns writer with same version`() {
-    val runtime = createRuntime()
+  fun `two writers for same class have same version`() {
+    val (storage, _) = mockStorage()
 
-    val writer1 = runtime.dataset<TestRecord>()
-    val writer2 = runtime.dataset<TestRecord>()
+    val writer1 = TypedDatasetWriterImpl(TestRecord::class, storage, RetentionPolicy())
+    val writer2 = TypedDatasetWriterImpl(TestRecord::class, storage, RetentionPolicy())
 
     assertEquals(writer1.version, writer2.version)
   }
 
   @Test
-  fun `dataset throws for class without @Dataset annotation`() {
-    val runtime = createRuntime()
+  fun `throws for class without @Dataset annotation`() {
+    val (storage, _) = mockStorage()
 
     assertFailsWith<IllegalStateException> {
-      runtime.dataset(NotAnnotated::class)
+      TypedDatasetWriterImpl(NotAnnotated::class, storage, RetentionPolicy())
     }
   }
 
   @Test
-  fun `dataset resolves retention from annotation`() {
-    val datasets = mockk<DatasetStorage>(relaxed = true)
-    val mockWriter = mockk<DatasetWriter>(relaxed = true)
+  fun `resolves retention from annotation`() {
+    val storage = mockk<DatasetStorage>(relaxed = true)
     val retentionSlot = slot<RetentionPolicy>()
-    every { datasets.openToWrite(any(), capture(retentionSlot)) } returns mockWriter
+    every { storage.openToWrite(any(), capture(retentionSlot)) } returns mockk(relaxed = true)
 
-    val runtime = createRuntime(datasets)
-    runtime.dataset<RetentionRecord>()
+    TypedDatasetWriterImpl(RetentionRecord::class, storage, RetentionPolicy())
 
     assertEquals(1024L, retentionSlot.captured.maxSizeBytes)
     assertEquals(Duration.ofHours(2), retentionSlot.captured.maxAge)
   }
 
   @Test
-  fun `dataset uses default retention when annotation has sentinel values`() {
-    val datasets = mockk<DatasetStorage>(relaxed = true)
-    val mockWriter = mockk<DatasetWriter>(relaxed = true)
+  fun `uses global retention when annotation has sentinel values`() {
+    val storage = mockk<DatasetStorage>(relaxed = true)
     val retentionSlot = slot<RetentionPolicy>()
-    every { datasets.openToWrite(any(), capture(retentionSlot)) } returns mockWriter
+    every { storage.openToWrite(any(), capture(retentionSlot)) } returns mockk(relaxed = true)
 
-    val defaultRetention = RetentionPolicy(maxSizeBytes = 999, maxAge = Duration.ofHours(10))
-    val runtime = createRuntime(datasets, datasetRetention = defaultRetention)
-
-    // TestRecord has maxSizeBytes=-1, maxAgeHours=-1, so defaults should apply
-    runtime.dataset<TestRecord>()
+    val globalRetention = RetentionPolicy(maxSizeBytes = 999, maxAge = Duration.ofHours(10))
+    TypedDatasetWriterImpl(TestRecord::class, storage, globalRetention)
 
     assertEquals(999L, retentionSlot.captured.maxSizeBytes)
     assertEquals(Duration.ofHours(10), retentionSlot.captured.maxAge)
   }
-
-  private fun createRuntime(
-    storage: DatasetStorage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir)),
-    datasetRetention: RetentionPolicy = RetentionPolicy(),
-  ): AgentRuntime {
-    val ctx = AgentRuntimeContext(
-      population = "test-pop",
-      version = Version(major = 1, minor = 0, patch = 0),
-      retryDelay = Duration.ofMillis(100),
-      datasetRetention = datasetRetention,
-    )
-    return AgentRuntime(
-      ctx = ctx,
-      assigner = mockk<AssignerClient>(relaxed = true),
-      executor = mockk(relaxed = true),
-      history = mockk(relaxed = true),
-      datasets = storage,
-      supervisor = SystemLoadDetectorNoOp(),
-    )
-  }*/
 }
