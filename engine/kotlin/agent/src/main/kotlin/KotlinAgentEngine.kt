@@ -22,7 +22,9 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
     val state = proto.decodeFromByteArray(stateSerializer, Path.of(ctx.input).toFile().readBytes())
     val datasetArgs = federateFn.parameters.drop(1).map { datasetArg ->
       val datasetName = datasetArg.name ?: throw IllegalArgumentException("Dataset arg has no name")
-      val dataset = datasets.openToRead(datasetName)
+      val version = ctx.datasetVersions[datasetName]
+        ?: error("No version for dataset '$datasetName' in FederateContext")
+      val dataset = datasets.openToRead(datasetName, version)
       val recordType = datasetArg.type.arguments.first().type
         ?: throw IllegalArgumentException("Cannot determine element type for parameter ${datasetArg.name}")
 

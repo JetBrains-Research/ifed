@@ -1,10 +1,11 @@
 package org.jetbrains.ifed.agent.api
 
-import org.jetbrains.ifed.dataset.api.DatasetWriter
-import org.jetbrains.ifed.dataset.api.RetentionPolicy
+import kotlin.reflect.KClass
 
 interface AgentApi : AutoCloseable {
-  fun openDataset(name: String, retention: RetentionPolicy): DatasetWriter
+  fun <T : Any> dataset(clazz: KClass<T>): TypedDatasetWriter<T>
   fun start()
   suspend fun stop()
 }
+
+inline fun <reified T : Any> AgentApi.dataset(): TypedDatasetWriter<T> = dataset(T::class)

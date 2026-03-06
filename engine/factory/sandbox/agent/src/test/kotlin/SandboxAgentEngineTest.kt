@@ -4,8 +4,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
-import org.jetbrains.ifed.dataset.api.DatasetRecord
-import org.jetbrains.ifed.dataset.api.RetentionPolicy
+import org.jetbrains.ifed.dataset.api.*
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
 import org.jetbrains.ifed.engine.api.agent.AgentEngine
@@ -31,12 +30,18 @@ class SandboxAgentEngineTest {
   companion object {
     lateinit var datasetDir: Path
 
+    val DATA_META = DatasetMetadata(
+      name = "data",
+      recordClass = null,
+      fields = mapOf("x" to "kotlin.Double", "y" to "kotlin.Double"),
+    )
+
     @BeforeAll
     @JvmStatic
     fun setUpDatasets() = runBlocking {
       datasetDir = Files.createTempDirectory("ifed-test-datasets-")
       val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(datasetDir))
-      storage.openToWrite("data", RetentionPolicy()).use { writer ->
+      storage.openToWrite(DATA_META, RetentionPolicy()).use { writer ->
         writer.write(DatasetRecord(mapOf("x" to 1.0, "y" to 2.0)))
         writer.write(DatasetRecord(mapOf("x" to 3.0, "y" to 4.0)))
       }
@@ -95,6 +100,7 @@ class SandboxAgentEngineTest {
         plan = planPath.toString(),
         input = inputPath.toString(),
         output = outputPath.toString(),
+        datasetVersions = mapOf("data" to DATA_META.version()),
       )
     )
     return AgentState.load(outputPath)
@@ -201,6 +207,7 @@ class SandboxAgentEngineTest {
           plan = planPath.toString(),
           input = inputPath.toString(),
           output = outputPath.toString(),
+          datasetVersions = mapOf("data" to DATA_META.version()),
         )
       )
     }

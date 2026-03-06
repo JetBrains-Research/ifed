@@ -2,9 +2,7 @@ package org.jetbrains.ifed.agent.core
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.jetbrains.ifed.dataset.api.DatasetRecord
-import org.jetbrains.ifed.dataset.api.DatasetStorage
-import org.jetbrains.ifed.dataset.api.RetentionPolicy
+import org.jetbrains.ifed.dataset.api.*
 import org.slf4j.LoggerFactory
 
 class DatasetStorageTaskHistory(
@@ -18,10 +16,20 @@ class DatasetStorageTaskHistory(
     private const val FIELD_ITERATION_NUMBER = "iterationNumber"
     private const val FIELD_ITERATION_ID = "iterationId"
     private const val FIELD_TYPE = "type"
+    val HISTORY_METADATA = DatasetMetadata(
+      name = DATASET_NAME,
+      recordClass = null,
+      fields = mapOf(
+        FIELD_TASK_ID to "kotlin.String",
+        FIELD_ITERATION_NUMBER to "kotlin.Long",
+        FIELD_ITERATION_ID to "kotlin.String",
+        FIELD_TYPE to "kotlin.String",
+      ),
+    )
   }
 
-  private val writer = storage.openToWrite(DATASET_NAME, retention)
-  private val reader = storage.openToRead(DATASET_NAME)
+  private val writer = storage.openToWrite(HISTORY_METADATA, retention)
+  private val reader = storage.openToRead(DATASET_NAME, HISTORY_METADATA.version())
 
   override suspend fun append(event: TaskEvent): Unit = withContext(Dispatchers.IO) {
     writer.write(

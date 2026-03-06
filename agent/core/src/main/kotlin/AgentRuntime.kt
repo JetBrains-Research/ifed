@@ -3,12 +3,13 @@ package org.jetbrains.ifed.agent.core
 import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
 import org.jetbrains.ifed.agent.api.AgentApi
+import org.jetbrains.ifed.agent.api.Dataset
+import org.jetbrains.ifed.agent.api.TypedDatasetWriter
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.*
-import org.jetbrains.ifed.dataset.api.DatasetStorage
-import org.jetbrains.ifed.dataset.api.RetentionPolicy
+import org.jetbrains.ifed.dataset.api.*
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
@@ -17,12 +18,17 @@ import java.nio.file.Path
 import java.time.Duration
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.path.deleteIfExists
+import kotlin.reflect.KClass
+import kotlin.reflect.full.findAnnotation
+import kotlin.reflect.full.memberProperties
+import kotlin.reflect.jvm.isAccessible
 
 data class AgentRuntimeContext(
   val population: String,
   val version: Version,
   val retryDelay: Duration,
   val storageOverride: ArtifactStorageSpec? = null,
+  val datasetRetention: RetentionPolicy = RetentionPolicy(),
 )
 
 private data class TaskExecutionResult(
@@ -56,10 +62,56 @@ class AgentRuntime(
 
   private val bg = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
-  override fun openDataset(name: String, retention: RetentionPolicy) =
-    datasets.openToWrite(name, retention)
+  override fun <T : Any> dataset(clazz: KClass<T>): TypedDatasetWriter<T> {
+    val annotation = clazz.findAnnotation<Dataset>()
+      ?: error("Class ${clazz.qualifiedName} must be annotated with @Dataset")
+
+    val metadata = DatasetMetadata(
+      name = annotation.name,
+      recordClass = clazz.qualifiedName,
+      fields = extractFields(clazz),
+    )
+
+    val retention = resolveRetention(annotation)
+    val writer = datasets.openToWrite(metadata, retention)
+    val version = metadata.version()
+    val extractors = buildFieldExtractors(clazz)
+    return TypedDatasetWriterImpl(writer, version, extractors)
+  }
+
+  private fun resolveRetention(ann: Dataset) = RetentionPolicy(
+    maxSizeBytes = if (ann.maxSizeBytes >= 0) ann.maxSizeBytes else ctx.datasetRetention.maxSizeBytes,
+    maxAge = if (ann.maxAgeHours >= 0) Duration.ofHours(ann.maxAgeHours) else ctx.datasetRetention.maxAge
+  )
+
+  private fun <T : Any> buildFieldExtractors(clazz: KClass<T>): List<Pair<String, (T) -> Any?>> {
+    // Try Kotlin reflection first
+    val props = try {
+      clazz.memberProperties.toList()
+    } catch (_: Exception) {
+      null
+    }
+
+    if (!props.isNullOrEmpty()) {
+      return props.map { prop ->
+        @Suppress("UNCHECKED_CAST")
+        val p = prop
+        p.isAccessible = true
+        p.name to { record: T -> p.get(record) }
+      }
+    }
+
+    // Fallback to Java reflection (for ByteBuddy-generated classes)
+    return clazz.java.declaredFields
+      .filter { !java.lang.reflect.Modifier.isStatic(it.modifiers) }
+      .map { field ->
+        field.isAccessible = true
+        field.name to { record: T -> field.get(record) }
+      }
+  }
 
   override fun start() {
+    datasets.openAllForWrite(ctx.datasetRetention)
     bg.launch {
       executor.start()
       while (currentCoroutineContext().isActive) {
@@ -93,6 +145,7 @@ class AgentRuntime(
     runBlocking { stop() }
     history.close()
     executor.close()
+    datasets.close()
   }
 
   private suspend fun round() {
@@ -144,7 +197,7 @@ class AgentRuntime(
     }
 
     for (policy in task.policy.dataAvailability) {
-      val actualCount = datasets.openToRead(policy.dataset).use { it.count() }
+      val actualCount = datasets.openToRead(policy.dataset, policy.version).use { it.count() }
       if (actualCount < policy.minCount) {
         log.debug(
           "Skipping task ${task.taskId} due to dataAvailability policy: " +
@@ -173,7 +226,8 @@ class AgentRuntime(
 
   private suspend fun executeTask(task: AgentTask, sessionId: String): TaskExecutionResult {
     log.info("Agent executes task: task=${task.taskId}, session=$sessionId")
-    val resultPath = executor.execute(task)
+    val datasetVersions = task.policy.dataAvailability.associate { it.dataset to it.version }
+    val resultPath = executor.execute(task, datasetVersions)
     return TaskExecutionResult(task, sessionId, resultPath)
   }
 

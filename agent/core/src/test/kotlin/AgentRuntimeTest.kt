@@ -148,7 +148,7 @@ class AgentRuntimeTest {
     }
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task) } returns resultPath
+    coEvery { executor.execute(task, any()) } returns resultPath
 
     coEvery { assigner.propose(any()) } returns AgentProposalDecision(
       agentId = "agent-1",
@@ -170,7 +170,7 @@ class AgentRuntimeTest {
     taskCompleted.await()
     runtime.stop()
 
-    coVerify { executor.execute(task) }
+    coVerify { executor.execute(task, any()) }
     coVerify { assigner.propose(match { it.iterationId == task.iterationId }) }
     coVerify { assigner.submit(match { it.iterationId == task.iterationId }) }
     coVerify { history.append(match { it.taskId == "task-1" && it.iterationNumber == 1L && it.type == TaskEventType.SUCCESS }) }
@@ -199,7 +199,7 @@ class AgentRuntimeTest {
     }
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task) } returns resultPath
+    coEvery { executor.execute(task, any()) } returns resultPath
 
     coEvery { assigner.propose(any()) } coAnswers {
       proposalDeclined.complete(Unit)
@@ -216,7 +216,7 @@ class AgentRuntimeTest {
     proposalDeclined.await()
     runtime.stop()
 
-    coVerify { executor.execute(task) }
+    coVerify { executor.execute(task, any()) }
     coVerify { assigner.propose(match { it.iterationId == task.iterationId }) }
     coVerify(exactly = 0) { assigner.submit(any()) }
     coVerify(exactly = 0) { history.append(any()) }
@@ -236,7 +236,8 @@ class AgentRuntimeTest {
         dataAvailability = listOf(
           DataAvailabilityPolicy(
             dataset = datasetRef,
-            minCount = 10
+            version = "v1",
+            minCount = 10,
           )
         ),
         assignSeparation = AssignSeparationPolicy(0)
@@ -258,7 +259,7 @@ class AgentRuntimeTest {
       filteringCompleted.complete(Unit)
       5
     }
-    every { datasets.openToRead(datasetRef) } returns datasetReader
+    every { datasets.openToRead(eq(datasetRef), any()) } returns datasetReader
 
     val executor = mockk<TaskExecutor>()
     coEvery { executor.start() } just Runs
@@ -269,7 +270,7 @@ class AgentRuntimeTest {
     delay(50) // Give time for filtering to complete
     runtime.stop()
 
-    coVerify(exactly = 0) { executor.execute(any()) }
+    coVerify(exactly = 0) { executor.execute(any(), any()) }
   }
 
   @Test
@@ -287,7 +288,8 @@ class AgentRuntimeTest {
         dataAvailability = listOf(
           DataAvailabilityPolicy(
             dataset = datasetRef,
-            minCount = 10
+            version = "v1",
+            minCount = 10,
           )
         ),
         assignSeparation = AssignSeparationPolicy(0)
@@ -308,10 +310,10 @@ class AgentRuntimeTest {
     }
 
     coEvery { datasetReader.count() } returns 15
-    every { datasets.openToRead(datasetRef) } returns datasetReader
+    every { datasets.openToRead(eq(datasetRef), any()) } returns datasetReader
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task) } coAnswers {
+    coEvery { executor.execute(task, any()) } coAnswers {
       executeCalled.complete(Unit)
       resultPath
     }
@@ -324,7 +326,7 @@ class AgentRuntimeTest {
     executeCalled.await()
     runtime.stop()
 
-    coVerify { executor.execute(task) }
+    coVerify { executor.execute(task, any()) }
   }
 
   @Test
@@ -372,7 +374,7 @@ class AgentRuntimeTest {
     delay(50) // Give time for filtering to complete
     runtime.stop()
 
-    coVerify(exactly = 0) { executor.execute(any()) }
+    coVerify(exactly = 0) { executor.execute(any(), any()) }
   }
 
   @Test
@@ -413,7 +415,7 @@ class AgentRuntimeTest {
       every { history.close() } returns Unit
 
       coEvery { executor.start() } just Runs
-      coEvery { executor.execute(task) } coAnswers {
+      coEvery { executor.execute(task, any()) } coAnswers {
         executeCalled.complete(Unit)
         resultPath
       }
@@ -426,7 +428,7 @@ class AgentRuntimeTest {
       executeCalled.await()
       runtime.stop()
 
-      coVerify { executor.execute(task) }
+      coVerify { executor.execute(task, any()) }
     }
 
   @Test
@@ -451,7 +453,7 @@ class AgentRuntimeTest {
     }
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task) } coAnswers {
+    coEvery { executor.execute(task, any()) } coAnswers {
       executionStarted.complete(Unit)
       suspendCancellableCoroutine { it.invokeOnCancellation { executionCancelled.complete(Unit) } }
     }
@@ -491,7 +493,7 @@ class AgentRuntimeTest {
     }
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task) } throws RuntimeException("execution failed")
+    coEvery { executor.execute(task, any()) } throws RuntimeException("execution failed")
 
     coEvery { history.append(match { it.type == TaskEventType.FAILURE }) } coAnswers {
       failureRecorded.complete(Unit)
@@ -529,7 +531,7 @@ class AgentRuntimeTest {
     }
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task) } returns resultPath
+    coEvery { executor.execute(task, any()) } returns resultPath
     coEvery { assigner.propose(any()) } throws RuntimeException("propose failed")
 
     coEvery { history.append(match { it.type == TaskEventType.FAILURE }) } coAnswers {
@@ -580,7 +582,7 @@ class AgentRuntimeTest {
     delay(50)
     runtime.stop()
 
-    coVerify(exactly = 0) { executor.execute(any()) }
+    coVerify(exactly = 0) { executor.execute(any(), any()) }
   }
 
   @Test
@@ -611,7 +613,7 @@ class AgentRuntimeTest {
     }
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(newTask) } coAnswers {
+    coEvery { executor.execute(newTask, any()) } coAnswers {
       executeCalled.complete(Unit)
       resultPath
     }
@@ -624,8 +626,8 @@ class AgentRuntimeTest {
     runtime.stop()
 
     // newTask was executed, failedTask was not
-    coVerify { executor.execute(newTask) }
-    coVerify(exactly = 0) { executor.execute(failedTask) }
+    coVerify { executor.execute(newTask, any()) }
+    coVerify(exactly = 0) { executor.execute(failedTask, any()) }
   }
 
   private fun createRuntime(
@@ -636,10 +638,11 @@ class AgentRuntimeTest {
     supervisor: SystemLoadDetector = SystemLoadDetectorNoOp(),
     retryDelay: Duration = Duration.ofMillis(100)
   ): Pair<AgentRuntime, AgentRuntimeContext> {
+    every { datasets.openAllForWrite(any()) } returns emptyMap()
     val ctx = AgentRuntimeContext(
       population = "test-pop",
       version = Version(major = 1, minor = 0, patch = 0),
-      retryDelay = retryDelay
+      retryDelay = retryDelay,
     )
     val runtime = AgentRuntime(ctx, assigner, executor, history, datasets, supervisor)
     return runtime to ctx

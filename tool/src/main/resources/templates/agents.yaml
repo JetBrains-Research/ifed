@@ -1,5 +1,7 @@
 - datasets:
     - name: selfTest
+      schema:
+        count: Int
       data:
         - count: 1
         - count: 2
@@ -7,6 +9,8 @@
   population: jetbrains/nightly/intellij_idea
 - datasets:
     - name: selfTest
+      schema:
+        count: Int
       data:
         - count: 10
         - count: 20

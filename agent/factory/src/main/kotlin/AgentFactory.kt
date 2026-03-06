@@ -32,6 +32,7 @@ data class AgentConfig(
   val historyMaxAgeDays: Long = 7,
   val server: AssignerApi? = null, // for simulation only, overrides serverEndpoint
   val supervisor: CpuAwareSystemLoadDetectorConfig? = null,
+  val datasetRetention: RetentionPolicy = RetentionPolicy(),
 )
 
 object AgentFactory {
@@ -73,7 +74,8 @@ object AgentFactory {
       population = config.population,
       version = config.version,
       retryDelay = config.retryDelay,
-      storageOverride = config.storageOverride
+      storageOverride = config.storageOverride,
+      datasetRetention = config.datasetRetention,
     )
 
     return AgentRuntime(ctx, assigner, executor, history, datasets, supervisor)

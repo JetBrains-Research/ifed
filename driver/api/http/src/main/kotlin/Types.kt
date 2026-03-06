@@ -9,6 +9,7 @@ import org.jetbrains.ifed.population.Population
 @NoArg
 data class DataAvailabilityPolicy(
   val dataset: String,
+  val version: String,
   val minCount: Int,
 )
 

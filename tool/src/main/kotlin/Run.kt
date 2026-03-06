@@ -140,11 +140,11 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     log.debug("Extracted dataset names from federate function: {}", datasetNames)
     val dataAvailabilityPolicies = when {
       taskSpec.dataAvailability != null -> taskSpec.dataAvailability.map {
-        DataAvailabilityPolicy(it.dataset, it.minCount)
+        DataAvailabilityPolicy(it.dataset, it.version, it.minCount)
       }
 
       datasetNames.isNotEmpty() -> datasetNames.map {
-        DataAvailabilityPolicy(it, 1)
+        DataAvailabilityPolicy(it, "", 1)
       }
 
       else -> emptyList()

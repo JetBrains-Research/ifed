@@ -21,7 +21,7 @@ import kotlin.test.assertEquals
 private class MapDatasetStorageView(
   private val datasets: Map<String, Sequence<DatasetRecord>>
 ) : DatasetStorageView {
-  override fun openToRead(dataset: String): DatasetReader {
+  override fun openToRead(dataset: String, version: String): DatasetReader {
     val data = datasets[dataset] ?: throw IllegalArgumentException("Dataset '$dataset' not found")
     return object : DatasetReader {
       override suspend fun count() = data.count().toLong()
@@ -104,6 +104,7 @@ class FullEngineTest {
         plan = planPath.toString(),
         input = agentStatePath.toString(),
         output = tempDir.resolve("agent-trained-$i.state").toPath().toString(),
+        datasetVersions = mapOf("data" to "v1"),
       )
 
       agentEngine.federate(ctx)

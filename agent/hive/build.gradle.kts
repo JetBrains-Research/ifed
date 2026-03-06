@@ -17,6 +17,7 @@ dependencies {
   implementation(libs.kotlinxCli)
   implementation(libs.kotlinxCoroutines)
   implementation(libs.bundles.logging)
+  implementation(libs.byteBuddy)
 }
 
 val main = "org.jetbrains.ifed.agent.hive.MainKt"
