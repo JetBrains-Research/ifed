@@ -44,16 +44,16 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
     return ChronicleQueueDatasetReader(queue)
   }
 
-  override fun openToWrite(metadata: DatasetMetadata, retention: RetentionPolicy): DatasetWriter {
-    val version = metadata.version
-    val cacheKey = "${metadata.name}/$version"
+  override fun openToWrite(datasetId: DatasetIdentity, retention: RetentionPolicy): DatasetWriter {
+    val version = datasetId.version
+    val cacheKey = "${datasetId.name}/$version"
     writerCache[cacheKey]?.let { return it }
 
-    val path = ctx.appDir.resolve(metadata.name).resolve(version)
+    val path = ctx.appDir.resolve(datasetId.name).resolve(version)
     path.createDirectories()
 
     val metaPath = path.resolve(META_FILE)
-    validateOrStoreMeta(metaPath, metadata)
+    validateOrStoreMeta(metaPath, datasetId)
 
     val blockSize = calculateBlockSize(retention)
     val rollCycle = selectRollCycle(retention, blockSize)
@@ -83,7 +83,7 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
     return result
   }
 
-  private fun validateOrStoreMeta(metaPath: Path, metadata: DatasetMetadata) {
+  private fun validateOrStoreMeta(metaPath: Path, metadata: DatasetIdentity) {
     if (metaPath.exists()) {
       val existing = readMeta(metaPath)
       val existingVersion = existing.version
@@ -92,12 +92,12 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
         "Schema hash mismatch for dataset '${metadata.name}': existing=$existingVersion, new=$newVersion"
       }
     } else {
-      metaPath.writeText(Json.encodeToString(DatasetMetadata.serializer(), metadata))
+      metaPath.writeText(Json.encodeToString(DatasetIdentity.serializer(), metadata))
     }
   }
 
-  private fun readMeta(metaPath: Path): DatasetMetadata {
-    return Json.decodeFromString(DatasetMetadata.serializer(), metaPath.readText())
+  private fun readMeta(metaPath: Path): DatasetIdentity {
+    return Json.decodeFromString(DatasetIdentity.serializer(), metaPath.readText())
   }
 
   private fun calculateBlockSize(policy: RetentionPolicy): Long {

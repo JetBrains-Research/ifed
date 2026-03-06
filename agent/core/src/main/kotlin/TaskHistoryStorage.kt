@@ -1,16 +1,17 @@
 package org.jetbrains.ifed.agent.core
 
-import org.jetbrains.ifed.dataset.api.DatasetMetadata
+import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.facade.TypedDatasetWriterImpl
+import org.jetbrains.ifed.dataset.facade.of
 
 class TaskHistoryStorage(
   storage: DatasetStorage,
   retention: RetentionPolicy,
 ) : TaskHistory {
   companion object {
-    val metadata = DatasetMetadata.of(TaskEvent::class)
+    val metadata = DatasetIdentity.of(TaskEvent::class)
   }
 
   private val writer = TypedDatasetWriterImpl(TaskEvent::class, storage, retention)

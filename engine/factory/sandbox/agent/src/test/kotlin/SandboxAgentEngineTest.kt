@@ -4,7 +4,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
-import org.jetbrains.ifed.dataset.api.DatasetMetadata
+import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
@@ -31,9 +31,9 @@ class SandboxAgentEngineTest {
   companion object {
     lateinit var datasetDir: Path
 
-    val DATA_META = DatasetMetadata.of(
+    val DATA_META = DatasetIdentity(
       name = "data",
-      fields = mapOf("x" to "kotlin.Double", "y" to "kotlin.Double"),
+      version = "1"
     )
 
     @BeforeAll

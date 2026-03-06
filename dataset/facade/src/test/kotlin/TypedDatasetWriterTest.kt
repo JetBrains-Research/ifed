@@ -36,7 +36,7 @@ class TypedDatasetWriterTest {
     val (storage, _) = mockStorage()
     val writer = TypedDatasetWriterImpl(TestRecord::class, storage, RetentionPolicy())
 
-    val expected = DatasetMetadata.of(TestRecord::class).version
+    val expected = DatasetIdentity.of(TestRecord::class).version
     assertEquals(expected, writer.version)
   }
 

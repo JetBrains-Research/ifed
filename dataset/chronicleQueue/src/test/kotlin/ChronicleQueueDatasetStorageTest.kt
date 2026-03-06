@@ -1,7 +1,7 @@
 package org.jetbrains.ifed.dataset.chronicleQueue
 
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.ifed.dataset.api.DatasetMetadata
+import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.junit.jupiter.api.Test
@@ -15,14 +15,9 @@ class ChronicleQueueDatasetStorageTest {
   @TempDir
   lateinit var tempDir: Path
 
-  private val testMeta = DatasetMetadata.of(
+  private val testMeta = DatasetIdentity(
     name = "test-queue",
-    fields = mapOf("key1" to "kotlin.String", "key2" to "kotlin.Int"),
-  )
-
-  private fun meta(name: String, vararg fields: Pair<String, String>) = DatasetMetadata.of(
-    name = name,
-    fields = fields.toMap(),
+    version = "1.0",
   )
 
   @Test
@@ -43,7 +38,7 @@ class ChronicleQueueDatasetStorageTest {
   @Test
   fun `should write and read multiple records`() = runTest {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
-    val m = meta("test-queue-multiple", "id" to "kotlin.Int", "name" to "kotlin.String")
+    val m = DatasetIdentity("test-queue-multiple", "1.0")
 
     val writer = storage.openToWrite(m, RetentionPolicy())
     val records = listOf(
@@ -65,7 +60,7 @@ class ChronicleQueueDatasetStorageTest {
   @Test
   fun `should count records correctly`() = runTest {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
-    val m = meta("test-queue-count", "index" to "kotlin.Int")
+    val m = DatasetIdentity("test-queue-count", "1")
 
     val writer = storage.openToWrite(m, RetentionPolicy())
     repeat(5) { i ->
@@ -83,7 +78,7 @@ class ChronicleQueueDatasetStorageTest {
   @Test
   fun `should handle empty queue`() = runTest {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
-    val m = meta("test-queue-empty", "data" to "kotlin.String")
+    val m = DatasetIdentity("test-queue-empty", "1")
 
     storage.openToWrite(m, RetentionPolicy())
     val reader = storage.openToRead(m.name, m.version)
@@ -97,7 +92,7 @@ class ChronicleQueueDatasetStorageTest {
   @Test
   fun `should persist data across reader instances`() = runTest {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
-    val m = meta("test-queue-persist", "test" to "kotlin.String")
+    val m = DatasetIdentity("test-queue-persist", "1")
 
     val writer = storage.openToWrite(m, RetentionPolicy())
     writer.write(DatasetRecord(mapOf("test" to "persistence")))
@@ -115,11 +110,7 @@ class ChronicleQueueDatasetStorageTest {
   @Test
   fun `should handle complex nested data structures`() = runTest {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
-    val m = meta(
-      "test-queue-nested", "simple" to "kotlin.String", "number" to "kotlin.Int",
-      "nested" to "kotlin.collections.Map", "list" to "kotlin.collections.List"
-    )
-
+    val m = DatasetIdentity("test-queue-nested", "1")
     val writer = storage.openToWrite(m, RetentionPolicy())
     val complexRecord = DatasetRecord(
       mapOf(
@@ -142,7 +133,7 @@ class ChronicleQueueDatasetStorageTest {
   @Test
   fun `should handle null values in fields`() = runTest {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
-    val m = meta("test-queue-null", "name" to "kotlin.String", "age" to "kotlin.Int", "address" to "kotlin.String")
+    val m = DatasetIdentity("test-queue-null", "1")
 
     val writer = storage.openToWrite(m, RetentionPolicy())
     val record = DatasetRecord(
@@ -166,10 +157,7 @@ class ChronicleQueueDatasetStorageTest {
   @Test
   fun `should handle null values in nested structures`() = runTest {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
-    val m = meta(
-      "test-queue-null-nested", "user" to "kotlin.collections.Map",
-      "tags" to "kotlin.collections.List", "metadata" to "kotlin.String"
-    )
+    val m = DatasetIdentity("test-queue-null-nested", "1")
 
     val writer = storage.openToWrite(m, RetentionPolicy())
     val record = DatasetRecord(
@@ -201,8 +189,7 @@ class ChronicleQueueDatasetStorageTest {
   @Test
   fun `should handle all null fields`() = runTest {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
-    val m =
-      meta("test-queue-all-null", "field1" to "kotlin.String", "field2" to "kotlin.String", "field3" to "kotlin.String")
+    val m = DatasetIdentity("test-queue-all-null", "1")
 
     val writer = storage.openToWrite(m, RetentionPolicy())
     val record = DatasetRecord(
@@ -226,7 +213,7 @@ class ChronicleQueueDatasetStorageTest {
   @Test
   fun `should apply size-based retention`() = runTest {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir, retentionFrequency = 2))
-    val m = meta("test-queue-size-retention", "data" to "kotlin.String")
+    val m = DatasetIdentity("test-queue-size-retention", "1")
     val retentionPolicy = RetentionPolicy(maxSizeBytes = 1)
     val writer = storage.openToWrite(m, retentionPolicy)
     writer.write(DatasetRecord(mapOf("data" to "first")))
@@ -241,7 +228,7 @@ class ChronicleQueueDatasetStorageTest {
   @Test
   fun `should apply time-based retention`() = runTest {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir, retentionFrequency = 2))
-    val m = meta("test-queue-time-retention", "data" to "kotlin.String")
+    val m = DatasetIdentity("test-queue-time-retention", "1")
     val retentionPolicy = RetentionPolicy(maxAge = Duration.ofSeconds(1))
     val writer = storage.openToWrite(m, retentionPolicy)
     writer.write(DatasetRecord(mapOf("data" to "first")))
@@ -256,7 +243,7 @@ class ChronicleQueueDatasetStorageTest {
   @Test
   fun `should not apply retention when no policy is set`() = runTest {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir, retentionFrequency = 2))
-    val m = meta("test-queue-no-retention", "data" to "kotlin.String")
+    val m = DatasetIdentity("test-queue-no-retention", "1")
     val retentionPolicy = RetentionPolicy()
     val writer = storage.openToWrite(m, retentionPolicy)
     writer.write(DatasetRecord(mapOf("data" to "first")))
