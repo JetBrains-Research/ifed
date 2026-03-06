@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.agent.api
+package org.jetbrains.ifed.dataset.api
 
 @Target(AnnotationTarget.CLASS)
 @Retention(AnnotationRetention.RUNTIME)

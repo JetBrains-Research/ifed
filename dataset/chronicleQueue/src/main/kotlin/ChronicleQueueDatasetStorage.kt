@@ -45,7 +45,7 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
   }
 
   override fun openToWrite(metadata: DatasetMetadata, retention: RetentionPolicy): DatasetWriter {
-    val version = metadata.version()
+    val version = metadata.version
     val cacheKey = "${metadata.name}/$version"
     writerCache[cacheKey]?.let { return it }
 
@@ -86,8 +86,8 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
   private fun validateOrStoreMeta(metaPath: Path, metadata: DatasetMetadata) {
     if (metaPath.exists()) {
       val existing = readMeta(metaPath)
-      val existingVersion = existing.version()
-      val newVersion = metadata.version()
+      val existingVersion = existing.version
+      val newVersion = metadata.version
       check(existingVersion == newVersion) {
         "Schema hash mismatch for dataset '${metadata.name}': existing=$existingVersion, new=$newVersion"
       }

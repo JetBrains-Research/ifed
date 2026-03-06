@@ -5,17 +5,13 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.coroutines.*
-import net.bytebuddy.ByteBuddy
-import net.bytebuddy.description.annotation.AnnotationDescription
-import net.bytebuddy.dynamic.loading.ClassLoadingStrategy
-import net.bytebuddy.jar.asm.Opcodes
 import org.jetbrains.ifed.agent.api.AgentApi
-import org.jetbrains.ifed.agent.api.Dataset
-import org.jetbrains.ifed.agent.api.TypedDatasetWriter
 import org.jetbrains.ifed.agent.factory.AgentConfig
 import org.jetbrains.ifed.agent.factory.AgentFactory
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AssignerApi
+import org.jetbrains.ifed.dataset.api.TypedDatasetWriter
+import org.jetbrains.ifed.dataset.facade.ParsedDatasetRecordBuilder
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -27,7 +23,6 @@ import java.time.Duration
 import kotlin.io.path.extension
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.nameWithoutExtension
-import kotlin.reflect.KClass
 
 data class DatasetYamlSpec(
   val name: String,
@@ -81,55 +76,6 @@ fun parseAgents(yamlFile: File): List<HiveAgentConfig> {
   return yamlFile.inputStream().use { stream ->
     parseAgents(stream)
   }
-}
-
-private val typeMap = mapOf(
-  "Int" to Int::class.java,
-  "Long" to Long::class.java,
-  "Double" to Double::class.java,
-  "Float" to Float::class.java,
-  "Boolean" to Boolean::class.java,
-  "String" to String::class.java,
-)
-
-fun buildDatasetClass(name: String, schema: Map<String, String>): KClass<*> {
-  var builder = ByteBuddy()
-    .subclass(Any::class.java)
-    .name("org.jetbrains.ifed.agent.hive.dynamic.${name.replaceFirstChar { it.uppercase() }}Record")
-    .annotateType(
-      AnnotationDescription.Builder.ofType(Dataset::class.java)
-        .define("name", name)
-        .build()
-    )
-
-  for ((fieldName, typeName) in schema) {
-    val fieldType = typeMap[typeName] ?: error("Unsupported type '$typeName' for field '$fieldName'")
-    builder = builder.defineField(fieldName, fieldType, Opcodes.ACC_PUBLIC)
-  }
-
-  return builder.make()
-    .load(AgentHiveControl::class.java.classLoader, ClassLoadingStrategy.Default.WRAPPER)
-    .loaded.kotlin
-}
-
-fun createInstance(clazz: KClass<*>, data: Map<String, Any>): Any {
-  val instance = clazz.java.getDeclaredConstructor().newInstance()
-  for ((fieldName, value) in data) {
-    val field = clazz.java.getField(fieldName)
-    field.set(instance, coerceType(value, field.type))
-  }
-  return instance
-}
-
-@Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
-private fun coerceType(value: Any, targetType: Class<*>): Any = when (targetType) {
-  Int::class.java, Integer::class.java -> (value as Number).toInt()
-  Long::class.java, java.lang.Long::class.java -> (value as Number).toLong()
-  Double::class.java, java.lang.Double::class.java -> (value as Number).toDouble()
-  Float::class.java, java.lang.Float::class.java -> (value as Number).toFloat()
-  Boolean::class.java, java.lang.Boolean::class.java -> value as Boolean
-  String::class.java -> value.toString()
-  else -> value
 }
 
 class AgentHiveControl {
@@ -222,12 +168,12 @@ class AgentHiveControl {
     )
 
     config.datasets.forEach { spec ->
-      val clazz = buildDatasetClass(spec.name, spec.schema)
+      val builder = ParsedDatasetRecordBuilder(spec.name, spec.schema)
 
       @Suppress("UNCHECKED_CAST")
-      val writer = agent.dataset(clazz) as TypedDatasetWriter<Any>
+      val writer = agent.dataset(builder.clazz) as TypedDatasetWriter<Any>
       spec.records.forEach { map ->
-        writer.write(createInstance(clazz, map))
+        writer.write(builder.createInstance(map))
       }
     }
 

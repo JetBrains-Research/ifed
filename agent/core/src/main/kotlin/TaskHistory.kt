@@ -1,7 +1,10 @@
 package org.jetbrains.ifed.agent.core
 
+import org.jetbrains.ifed.dataset.api.Dataset
+
 enum class TaskEventType { SUCCESS, FAILURE }
 
+@Dataset("__history__")
 data class TaskEvent(
   val taskId: String,
   val iterationNumber: Long,

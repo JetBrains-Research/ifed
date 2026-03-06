@@ -10,6 +10,7 @@ dependencies {
   implementation(project(":engine:factory:sandbox:agent"))
   implementation(project(":common:std"))
   implementation(project(":assigner:client"))
+  implementation(project(":dataset:facade"))
   implementation(project(":dataset:chronicleQueue"))
   implementation(project(":artifactStorage:factory"))
   implementation(libs.bundles.jackson)
@@ -17,7 +18,6 @@ dependencies {
   implementation(libs.kotlinxCli)
   implementation(libs.kotlinxCoroutines)
   implementation(libs.bundles.logging)
-  implementation(libs.byteBuddy)
 }
 
 val main = "org.jetbrains.ifed.agent.hive.MainKt"

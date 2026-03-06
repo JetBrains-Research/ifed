@@ -32,7 +32,6 @@ class SandboxAgentEngineTest {
 
     val DATA_META = DatasetMetadata(
       name = "data",
-      recordClass = null,
       fields = mapOf("x" to "kotlin.Double", "y" to "kotlin.Double"),
     )
 

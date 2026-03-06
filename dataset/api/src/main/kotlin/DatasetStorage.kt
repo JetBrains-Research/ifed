@@ -27,5 +27,5 @@ interface DatasetStorageView {
 
 interface DatasetStorage : DatasetStorageView, AutoCloseable {
   fun openToWrite(metadata: DatasetMetadata, retention: RetentionPolicy): DatasetWriter
-  fun openAllForWrite(retention: RetentionPolicy): Map<String, DatasetWriter>
+  fun openAllForWrite(retention: RetentionPolicy): Map<String, DatasetWriter> // todo: remove, add list + openToWrite
 }

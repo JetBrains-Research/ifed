@@ -1,5 +1,6 @@
-package org.jetbrains.ifed.agent.core
+package org.jetbrains.ifed.dataset.facade
 
+// todo: move to common
 class ArrayBackedMap(
   private val ks: Array<String>,
   private val vs: Array<Any?>,

@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.agent.api
 
+import org.jetbrains.ifed.dataset.api.TypedDatasetWriter
 import kotlin.reflect.KClass
 
 interface AgentApi : AutoCloseable {
