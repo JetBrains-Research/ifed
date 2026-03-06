@@ -3,15 +3,14 @@ package org.jetbrains.ifed.dataset.facade
 import org.jetbrains.ifed.dataset.api.*
 import java.lang.reflect.Modifier
 import java.security.MessageDigest
-import java.time.Duration
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
 import kotlin.reflect.full.findAnnotation
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.jvm.isAccessible
 import kotlin.reflect.jvm.javaType
+import kotlin.time.Duration.Companion.hours
 
-// todo: move TypedDatasetWriter and ann to api, include api to agent
 class TypedDatasetWriterImpl<T : Any>(
   clazz: KClass<T>,
   datasets: DatasetStorage,
@@ -63,7 +62,7 @@ fun DatasetIdentity.Companion.of(name: String, fields: Map<String, String>) =
 
 private fun resolveRetention(ann: Dataset, global: RetentionPolicy) = RetentionPolicy(
   maxSizeBytes = if (ann.maxSizeBytes >= 0) ann.maxSizeBytes else global.maxSizeBytes,
-  maxAge = if (ann.maxAgeHours >= 0) Duration.ofHours(ann.maxAgeHours) else global.maxAge
+  maxAge = if (ann.maxAgeHours >= 0) ann.maxAgeHours.hours else global.maxAge
 )
 
 private fun <T : Any> buildFieldExtractors(clazz: KClass<T>): List<Pair<String, (T) -> Any?>> {

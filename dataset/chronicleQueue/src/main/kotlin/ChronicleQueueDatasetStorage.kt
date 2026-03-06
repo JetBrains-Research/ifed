@@ -97,8 +97,8 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
 
     policy.maxAge?.let { maxAge ->
       return when {
-        maxAge.toSeconds() < 60 -> ExtendedRollCycles.SECONDLY
-        maxAge.toHours() < 24 -> RollCycles.FAST_HOURLY
+        maxAge.inWholeSeconds < 60 -> ExtendedRollCycles.SECONDLY
+        maxAge.inWholeHours < 24 -> RollCycles.FAST_HOURLY
         else -> RollCycles.FAST_DAILY
       }
     }
@@ -182,7 +182,7 @@ class ChronicleQueueDatasetWriter(
 
     if (maxAge != null) {
       val now = System.currentTimeMillis()
-      val cutoffTime = now - maxAge.toMillis()
+      val cutoffTime = now - maxAge.inWholeMilliseconds
       for (file in queueFiles) {
         val fileModifiedTime = file.getLastModifiedTime().toMillis()
         if (fileModifiedTime < cutoffTime && file != queueFiles.last()) {

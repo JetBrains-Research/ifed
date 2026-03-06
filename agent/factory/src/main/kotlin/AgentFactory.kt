@@ -13,6 +13,7 @@ import org.jetbrains.ifed.engine.factory.sandbox.agent.SandboxAgentEngineFactory
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.population.Version
+import kotlin.time.Duration.Companion.days
 import java.nio.file.Path
 import java.time.Duration
 
@@ -66,7 +67,7 @@ object AgentFactory {
     val executor = TaskExecutor(config.cacheDir.resolve("executor"), engines, config.storageOverride)
     val historyRetention = RetentionPolicy(
       maxSizeBytes = config.historyMaxSizeBytes,
-      maxAge = Duration.ofDays(config.historyMaxAgeDays),
+      maxAge = config.historyMaxAgeDays.days,
     )
     val history = TaskHistoryStorage(datasets, historyRetention)
     val supervisor = config.supervisor?.let { CpuAwareSystemLoadDetector(it, pidCollector) } ?: SystemLoadDetectorNoOp()

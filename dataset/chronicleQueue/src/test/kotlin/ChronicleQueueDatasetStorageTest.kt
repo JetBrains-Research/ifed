@@ -8,8 +8,9 @@ import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
-import java.time.Duration
 import kotlin.io.path.listDirectoryEntries
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 import kotlin.test.assertEquals
 
 class ChronicleQueueDatasetStorageTest {
@@ -230,10 +231,12 @@ class ChronicleQueueDatasetStorageTest {
   fun `should apply time-based retention`() = runTest {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir, retentionFrequency = 2))
     val m = DatasetIdentity("test-queue-time-retention", "1")
-    val retentionPolicy = RetentionPolicy(maxAge = Duration.ofSeconds(1))
+    val retentionPolicy = RetentionPolicy(maxAge = 1.seconds)
     val writer = storage.openToWrite(DatasetMetadata(m, retentionPolicy))
     writer.write(DatasetRecord(mapOf("data" to "first")))
-    Thread.sleep(1000)
+    // Sleep 2s so the first file is clearly older than maxAge (1s).
+    // File mtime has second-level granularity, so 1s sleep is on the boundary.
+    Thread.sleep(2000)
     writer.write(DatasetRecord(mapOf("data" to "second")))
     writer.close()
 
@@ -260,7 +263,7 @@ class ChronicleQueueDatasetStorageTest {
   @Test
   fun `list returns metadata with retention`() = runTest {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
-    val retention = RetentionPolicy(maxSizeBytes = 512, maxAge = Duration.ofHours(3))
+    val retention = RetentionPolicy(maxSizeBytes = 512, maxAge = 3.hours)
     val m1 = DatasetMetadata(DatasetIdentity("ds-a", "v1"), retention)
     val m2 = DatasetMetadata(DatasetIdentity("ds-b", "v2"), RetentionPolicy())
     storage.openToWrite(m1)
@@ -270,7 +273,7 @@ class ChronicleQueueDatasetStorageTest {
     assertEquals(2, listed.size)
     assertEquals("ds-a", listed[0].id.name)
     assertEquals(512L, listed[0].retention.maxSizeBytes)
-    assertEquals(Duration.ofHours(3), listed[0].retention.maxAge)
+    assertEquals(3.hours, listed[0].retention.maxAge)
     assertEquals("ds-b", listed[1].id.name)
     assertEquals(null, listed[1].retention.maxSizeBytes)
     assertEquals(null, listed[1].retention.maxAge)

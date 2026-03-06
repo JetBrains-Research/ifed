@@ -7,7 +7,7 @@ import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageCon
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
-import java.time.Duration
+import kotlin.time.Duration.Companion.days
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -279,7 +279,7 @@ class TaskHistoryTest {
   @Test
   fun `retention policy is applied via DatasetStorage`(@TempDir tempDir: Path) = runTest {
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(datastoreDir = tempDir))
-    val retention = RetentionPolicy(maxSizeBytes = 100L * 1024 * 1024, maxAge = Duration.ofDays(7))
+    val retention = RetentionPolicy(maxSizeBytes = 100L * 1024 * 1024, maxAge = 7.days)
     TaskHistoryStorage(storage, retention).use { history ->
       history.append(
         TaskEvent(

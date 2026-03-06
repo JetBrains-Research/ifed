@@ -6,8 +6,8 @@ import io.mockk.slot
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.dataset.api.*
 import org.junit.jupiter.api.Test
-import java.time.Duration
 import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.hours
 import kotlin.test.assertFailsWith
 
 @Dataset(name = "test-records")
@@ -89,7 +89,7 @@ class TypedDatasetWriterTest {
     TypedDatasetWriterImpl(RetentionRecord::class, storage, RetentionPolicy())
 
     assertEquals(1024L, metadataSlot.captured.retention.maxSizeBytes)
-    assertEquals(Duration.ofHours(2), metadataSlot.captured.retention.maxAge)
+    assertEquals(2.hours, metadataSlot.captured.retention.maxAge)
   }
 
   @Test
@@ -98,10 +98,10 @@ class TypedDatasetWriterTest {
     val metadataSlot = slot<DatasetMetadata>()
     every { storage.openToWrite(capture(metadataSlot)) } returns mockk(relaxed = true)
 
-    val globalRetention = RetentionPolicy(maxSizeBytes = 999, maxAge = Duration.ofHours(10))
+    val globalRetention = RetentionPolicy(maxSizeBytes = 999, maxAge = 10.hours)
     TypedDatasetWriterImpl(TestRecord::class, storage, globalRetention)
 
     assertEquals(999L, metadataSlot.captured.retention.maxSizeBytes)
-    assertEquals(Duration.ofHours(10), metadataSlot.captured.retention.maxAge)
+    assertEquals(10.hours, metadataSlot.captured.retention.maxAge)
   }
 }
