@@ -7,6 +7,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.*
+import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.facade.TypedDatasetWriterImpl
@@ -62,7 +63,7 @@ class AgentRuntime(
   override fun <T : Any> dataset(clazz: KClass<T>) = TypedDatasetWriterImpl(clazz, datasets, ctx.datasetRetention)
 
   override fun start() {
-    datasets.openAllForWrite(ctx.datasetRetention)
+    datasets.list().forEach { datasets.openToWrite(it) }
     bg.launch {
       executor.start()
       while (currentCoroutineContext().isActive) {
@@ -148,7 +149,7 @@ class AgentRuntime(
     }
 
     for (policy in task.policy.dataAvailability) {
-      val actualCount = datasets.openToRead(policy.dataset, policy.version).use { it.count() }
+      val actualCount = datasets.openToRead(DatasetIdentity(policy.dataset, policy.version)).use { it.count() }
       if (actualCount < policy.minCount) {
         log.debug(
           "Skipping task ${task.taskId} due to dataAvailability policy: " +

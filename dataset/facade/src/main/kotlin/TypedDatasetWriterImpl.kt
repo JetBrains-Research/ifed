@@ -26,13 +26,13 @@ class TypedDatasetWriterImpl<T : Any>(
 
   init {
     val annotation = clazz.findAnnotation<Dataset>() ?: error("Class ${clazz.qualifiedName} without @Dataset")
-    val metadata = DatasetIdentity.of(annotation.name, clazz)
+    val id = DatasetIdentity.of(annotation.name, clazz)
     val fieldExtractors = buildFieldExtractors(clazz)
     val names = Array(fieldExtractors.size) { fieldExtractors[it].first }
-    val retention = resolveRetention(annotation, retention)
+    val resolvedRetention = resolveRetention(annotation, retention)
 
-    version = metadata.version
-    delegate = datasets.openToWrite(metadata, retention)
+    version = id.version
+    delegate = datasets.openToWrite(DatasetMetadata(id, resolvedRetention))
     getters = Array(fieldExtractors.size) { fieldExtractors[it].second }
     values = Array(fieldExtractors.size) { null }
     mapView = ArrayBackedMap(names, values)

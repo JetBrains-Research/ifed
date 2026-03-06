@@ -12,6 +12,7 @@ import org.jetbrains.ifed.assigner.api.http.AgentProposalDecision
 import org.jetbrains.ifed.assigner.api.http.AgentProposalUpload
 import org.jetbrains.ifed.assigner.api.http.AgentTask
 import org.jetbrains.ifed.assigner.client.AssignerClient
+import org.jetbrains.ifed.dataset.api.DatasetMetadata
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.driver.api.http.AssignSeparationPolicy
@@ -261,7 +262,7 @@ class AgentRuntimeTest {
       filteringCompleted.complete(Unit)
       5
     }
-    every { datasets.openToRead(eq(datasetRef), any()) } returns datasetReader
+    every { datasets.openToRead(match { it.name == datasetRef }) } returns datasetReader
 
     val executor = mockk<TaskExecutor>()
     coEvery { executor.start() } just Runs
@@ -312,7 +313,7 @@ class AgentRuntimeTest {
     }
 
     coEvery { datasetReader.count() } returns 15
-    every { datasets.openToRead(eq(datasetRef), any()) } returns datasetReader
+    every { datasets.openToRead(match { it.name == datasetRef }) } returns datasetReader
 
     coEvery { executor.start() } just Runs
     coEvery { executor.execute(task, any()) } coAnswers {
@@ -641,7 +642,7 @@ class AgentRuntimeTest {
     supervisor: SystemLoadDetector = SystemLoadDetectorNoOp(),
     retryDelay: Duration = Duration.ofMillis(100)
   ): Pair<AgentRuntime, AgentRuntimeContext> {
-    every { datasets.openAllForWrite(any()) } returns emptyMap()
+    every { datasets.list() } returns emptyList<DatasetMetadata>()
     val ctx = AgentRuntimeContext(
       population = "test-pop",
       version = Version(major = 1, minor = 0, patch = 0),

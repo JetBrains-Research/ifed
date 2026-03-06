@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
 class TaskHistoryTest {
 
   private fun createHistory(appDir: Path): TaskHistoryStorage {
-    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(appDir = appDir))
+    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(datastoreDir = appDir))
     return TaskHistoryStorage(storage, RetentionPolicy())
   }
 
@@ -278,7 +278,7 @@ class TaskHistoryTest {
 
   @Test
   fun `retention policy is applied via DatasetStorage`(@TempDir tempDir: Path) = runTest {
-    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(appDir = tempDir))
+    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(datastoreDir = tempDir))
     val retention = RetentionPolicy(maxSizeBytes = 100L * 1024 * 1024, maxAge = Duration.ofDays(7))
     TaskHistoryStorage(storage, retention).use { history ->
       history.append(

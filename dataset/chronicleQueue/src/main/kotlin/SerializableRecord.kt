@@ -55,6 +55,7 @@ sealed class DatasetValue {
       is Boolean -> BooleanValue(value)
       is List<*> -> ListValue(value.map { fromAny(it) })
       is Map<*, *> -> MapValue(value.entries.associate { (k, v) -> k.toString() to fromAny(v) })
+      is Enum<*> -> StringValue(value.name)
       else -> throw IllegalArgumentException("Unsupported type: ${value::class}")
     }
   }

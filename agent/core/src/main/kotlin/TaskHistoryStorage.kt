@@ -15,7 +15,7 @@ class TaskHistoryStorage(
   }
 
   private val writer = TypedDatasetWriterImpl(TaskEvent::class, storage, retention)
-  private val reader = storage.openToRead(metadata.name, metadata.version)
+  private val reader = storage.openToRead(metadata)
 
   override suspend fun append(event: TaskEvent): Unit = writer.write(event)
 

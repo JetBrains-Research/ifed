@@ -2,6 +2,7 @@ package org.jetbrains.ifed.engine.kotlin.agent
 
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.jetbrains.ifed.engine.kotlin.common.proto
+import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.engine.api.agent.AgentEngine
@@ -24,7 +25,7 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
       val datasetName = datasetArg.name ?: throw IllegalArgumentException("Dataset arg has no name")
       val version = ctx.datasetVersions[datasetName]
         ?: error("No version for dataset '$datasetName' in FederateContext")
-      val dataset = datasets.openToRead(datasetName, version)
+      val dataset = datasets.openToRead(DatasetIdentity(datasetName, version))
       val recordType = datasetArg.type.arguments.first().type
         ?: throw IllegalArgumentException("Cannot determine element type for parameter ${datasetArg.name}")
 

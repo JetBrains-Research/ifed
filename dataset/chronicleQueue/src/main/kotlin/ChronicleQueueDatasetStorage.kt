@@ -11,12 +11,11 @@ import org.jetbrains.ifed.dataset.api.*
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.*
 import kotlin.math.max
 
 data class ChronicleQueueDatasetStorageContext(
-  val appDir: Path,
+  val datastoreDir: Path,
   val retentionFrequency: Long = 1000L,
 )
 
@@ -25,17 +24,18 @@ private const val MB = 1024L * 1024
 private const val GB = 1024L * 1024 * 1024
 private const val META_FILE = ".meta"
 
+fun DatasetMetadata.save(path: Path) = path.writeText(Json.encodeToString(DatasetMetadata.serializer(), this))
+fun DatasetMetadata.Companion.load(path: Path) = Json.decodeFromString(DatasetMetadata.serializer(), path.readText())
+
 class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorageContext) : DatasetStorage {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(ChronicleQueueDatasetStorage::class.java)
   }
 
-  private val writerCache = ConcurrentHashMap<String, DatasetWriter>()
-
-  override fun openToRead(dataset: String, version: String): DatasetReader {
-    val path = ctx.appDir.resolve(dataset).resolve(version)
+  override fun openToRead(id: DatasetIdentity): DatasetReader {
+    val path = ctx.datastoreDir.resolve(id.name).resolve(id.version)
     if (!path.exists()) {
-      log.debug("Dataset '{}' version '{}' not found at {}", dataset, version, path)
+      log.debug("Dataset '{}' version '{}' not found at {}", id.name, id.version, path)
     }
 
     val queue = SingleChronicleQueueBuilder.binary(path)
@@ -44,17 +44,11 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
     return ChronicleQueueDatasetReader(queue)
   }
 
-  override fun openToWrite(datasetId: DatasetIdentity, retention: RetentionPolicy): DatasetWriter {
-    val version = datasetId.version
-    val cacheKey = "${datasetId.name}/$version"
-    writerCache[cacheKey]?.let { return it }
-
-    val path = ctx.appDir.resolve(datasetId.name).resolve(version)
-    path.createDirectories()
-
-    val metaPath = path.resolve(META_FILE)
-    validateOrStoreMeta(metaPath, datasetId)
-
+  override fun openToWrite(metadata: DatasetMetadata): DatasetWriter {
+    val id = metadata.id
+    val path = ctx.datastoreDir.resolve(id.name).resolve(id.version).also { it.createDirectories() }
+    metadata.save(path.resolve(META_FILE))
+    val retention = metadata.retention
     val blockSize = calculateBlockSize(retention)
     val rollCycle = selectRollCycle(retention, blockSize)
     log.debug("Creating queue '{}' with roll cycle '{}', block size '{}'", path, rollCycle, blockSize)
@@ -62,42 +56,21 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
       .rollCycle(rollCycle)
       .blockSize(blockSize.toInt())
       .build()
-    val writer = ChronicleQueueDatasetWriter(queue, path, retention, ctx.retentionFrequency)
-    writerCache[cacheKey] = writer
-    return writer
+    return ChronicleQueueDatasetWriter(queue, path, retention, ctx.retentionFrequency).also { it.shrink() }
   }
 
-  override fun openAllForWrite(retention: RetentionPolicy): Map<String, DatasetWriter> {
-    if (!ctx.appDir.exists()) return emptyMap()
-    val result = mutableMapOf<String, DatasetWriter>()
-    for (datasetDir in ctx.appDir.listDirectoryEntries().filter { it.isDirectory() }) {
+  override fun list(): List<DatasetMetadata> {
+    if (!ctx.datastoreDir.exists()) return emptyList()
+    val result = mutableListOf<DatasetMetadata>()
+    for (datasetDir in ctx.datastoreDir.listDirectoryEntries().filter { it.isDirectory() }) {
       for (versionDir in datasetDir.listDirectoryEntries().filter { it.isDirectory() }) {
         val metaPath = versionDir.resolve(META_FILE)
         if (metaPath.exists()) {
-          val metadata = readMeta(metaPath)
-          val writer = openToWrite(metadata, retention)
-          result["${datasetDir.name}/${versionDir.name}"] = writer
+          result.add(DatasetMetadata.load(metaPath))
         }
       }
     }
     return result
-  }
-
-  private fun validateOrStoreMeta(metaPath: Path, metadata: DatasetIdentity) {
-    if (metaPath.exists()) {
-      val existing = readMeta(metaPath)
-      val existingVersion = existing.version
-      val newVersion = metadata.version
-      check(existingVersion == newVersion) {
-        "Schema hash mismatch for dataset '${metadata.name}': existing=$existingVersion, new=$newVersion"
-      }
-    } else {
-      metaPath.writeText(Json.encodeToString(DatasetIdentity.serializer(), metadata))
-    }
-  }
-
-  private fun readMeta(metaPath: Path): DatasetIdentity {
-    return Json.decodeFromString(DatasetIdentity.serializer(), metaPath.readText())
   }
 
   private fun calculateBlockSize(policy: RetentionPolicy): Long {
@@ -133,9 +106,7 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
     return RollCycles.FAST_DAILY
   }
 
-  override fun close() {
-    writerCache.forEach { (_, writer) -> writer.close() }
-  }
+  override fun close() {}
 }
 
 class ChronicleQueueDatasetReader(private val queue: ChronicleQueue) : DatasetReader {
@@ -184,14 +155,13 @@ class ChronicleQueueDatasetWriter(
     val serializable = record.toSerializable()
     val proto = ProtoBuf.encodeToByteArray(SerializableDatasetRecord.serializer(), serializable)
     appender.get().writeBytes { bytes -> bytes.write(proto) }
-
     if (++recordCount % retentionFrequency == 0L) {
       shrink()
     }
   }
 
-  private fun shrink() {
-    log.debug("Shrinking queue '{}' by policy '{}'", queuePath, retentionPolicy)
+  fun shrink() {
+    log.debug("Shrinking dataset '{}' by policy '{}'", queuePath, retentionPolicy)
     val maxSize = retentionPolicy.maxSizeBytes
     val maxAge = retentionPolicy.maxAge
     if (maxSize == null && maxAge == null) return

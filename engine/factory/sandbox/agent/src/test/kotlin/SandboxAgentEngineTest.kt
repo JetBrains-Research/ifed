@@ -5,6 +5,7 @@ import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
+import org.jetbrains.ifed.dataset.api.DatasetMetadata
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
@@ -41,7 +42,7 @@ class SandboxAgentEngineTest {
     fun setUpDatasets() = runBlocking {
       datasetDir = Files.createTempDirectory("ifed-test-datasets-")
       val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(datasetDir))
-      storage.openToWrite(DATA_META, RetentionPolicy()).use { writer ->
+      storage.openToWrite(DatasetMetadata(DATA_META, RetentionPolicy())).use { writer ->
         writer.write(DatasetRecord(mapOf("x" to 1.0, "y" to 2.0)))
         writer.write(DatasetRecord(mapOf("x" to 3.0, "y" to 4.0)))
       }

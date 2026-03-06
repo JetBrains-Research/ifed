@@ -38,10 +38,10 @@ data class AgentConfig(
 object AgentFactory {
   fun create(config: AgentConfig): AgentApi {
     val assigner = config.server ?: AssignerClient(config.serverEndpoint)
-    val appDir = config.cacheDir.resolve("apps")
+    val datastoreDir = config.cacheDir.resolve("datastore")
     val datasets = ChronicleQueueDatasetStorage(
       ChronicleQueueDatasetStorageContext(
-        appDir = appDir,
+        datastoreDir = datastoreDir,
         retentionFrequency = config.datasetRetentionFrequency,
       )
     )
@@ -49,7 +49,7 @@ object AgentFactory {
     val pidCollector = WorkloadPidCollector()
     val engines = SandboxAgentEngineFactory(
       SandboxAgentEngineConfig(
-        datasetDir = appDir.toString(),
+        datasetDir = datastoreDir.toString(),
         pool = WorkerPoolConfig(
           workerCount = config.workerCount,
           idleTimeout = config.workerIdleTimeout,
@@ -57,7 +57,7 @@ object AgentFactory {
         isolation = IsolationConfig(
           memoryLimitMb = config.memoryLimitMb,
           cpuLimit = config.cpuLimit,
-          readablePaths = listOf(appDir),
+          readablePaths = listOf(datastoreDir),
         ),
       ),
       pidObserver = pidCollector

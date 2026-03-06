@@ -27,7 +27,7 @@ class TypedDatasetWriterTest {
   private fun mockStorage(): Pair<DatasetStorage, DatasetWriter> {
     val delegate = mockk<DatasetWriter>(relaxed = true)
     val storage = mockk<DatasetStorage>(relaxed = true)
-    every { storage.openToWrite(any(), any()) } returns delegate
+    every { storage.openToWrite(any()) } returns delegate
     return storage to delegate
   }
 
@@ -51,7 +51,7 @@ class TypedDatasetWriterTest {
       override fun close() {}
     }
     val storage = mockk<DatasetStorage>(relaxed = true)
-    every { storage.openToWrite(any(), any()) } returns delegate
+    every { storage.openToWrite(any()) } returns delegate
 
     val writer = TypedDatasetWriterImpl(TestRecord::class, storage, RetentionPolicy())
     writer.write(TestRecord(count = 1, label = "first"))
@@ -83,25 +83,25 @@ class TypedDatasetWriterTest {
   @Test
   fun `resolves retention from annotation`() {
     val storage = mockk<DatasetStorage>(relaxed = true)
-    val retentionSlot = slot<RetentionPolicy>()
-    every { storage.openToWrite(any(), capture(retentionSlot)) } returns mockk(relaxed = true)
+    val metadataSlot = slot<DatasetMetadata>()
+    every { storage.openToWrite(capture(metadataSlot)) } returns mockk(relaxed = true)
 
     TypedDatasetWriterImpl(RetentionRecord::class, storage, RetentionPolicy())
 
-    assertEquals(1024L, retentionSlot.captured.maxSizeBytes)
-    assertEquals(Duration.ofHours(2), retentionSlot.captured.maxAge)
+    assertEquals(1024L, metadataSlot.captured.retention.maxSizeBytes)
+    assertEquals(Duration.ofHours(2), metadataSlot.captured.retention.maxAge)
   }
 
   @Test
   fun `uses global retention when annotation has sentinel values`() {
     val storage = mockk<DatasetStorage>(relaxed = true)
-    val retentionSlot = slot<RetentionPolicy>()
-    every { storage.openToWrite(any(), capture(retentionSlot)) } returns mockk(relaxed = true)
+    val metadataSlot = slot<DatasetMetadata>()
+    every { storage.openToWrite(capture(metadataSlot)) } returns mockk(relaxed = true)
 
     val globalRetention = RetentionPolicy(maxSizeBytes = 999, maxAge = Duration.ofHours(10))
     TypedDatasetWriterImpl(TestRecord::class, storage, globalRetention)
 
-    assertEquals(999L, retentionSlot.captured.maxSizeBytes)
-    assertEquals(Duration.ofHours(10), retentionSlot.captured.maxAge)
+    assertEquals(999L, metadataSlot.captured.retention.maxSizeBytes)
+    assertEquals(Duration.ofHours(10), metadataSlot.captured.retention.maxAge)
   }
 }
