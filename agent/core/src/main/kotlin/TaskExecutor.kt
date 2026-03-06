@@ -17,7 +17,7 @@ class TaskExecutor(
     engines.start()
   }
 
-  suspend fun execute(task: AgentTask, datasetVersions: Map<String, String> = emptyMap()): Path {
+  suspend fun execute(task: AgentTask, datasetVersions: Map<String, List<String>> = emptyMap()): Path {
     val outputPath = workDir.resolve("output.state")
     val inputStatePath = workDir.resolve("input.state")
     val planPath = workDir.resolve("plan")

@@ -16,7 +16,7 @@ interface TaskPlan {
   fun serialize(): Path
   fun template(): Path
   fun view(stateFile: Path): String
-  fun datasetNames(): List<String>
+  fun datasetFields(): Map<String, Map<String, String>>
   suspend fun test()
 
   val simulationHint: String

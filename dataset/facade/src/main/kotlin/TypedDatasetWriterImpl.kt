@@ -30,8 +30,9 @@ class TypedDatasetWriterImpl<T : Any>(
     val names = Array(fieldExtractors.size) { fieldExtractors[it].first }
     val resolvedRetention = resolveRetention(annotation, retention)
 
+    val fieldSchema = extractFields(clazz)
     version = id.version
-    delegate = datasets.openToWrite(DatasetMetadata(id, resolvedRetention))
+    delegate = datasets.openToWrite(DatasetMetadata(id, resolvedRetention, fieldSchema))
     getters = Array(fieldExtractors.size) { fieldExtractors[it].second }
     values = Array(fieldExtractors.size) { null }
     mapView = ArrayBackedMap(names, values)

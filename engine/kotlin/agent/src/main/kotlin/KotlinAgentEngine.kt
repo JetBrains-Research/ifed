@@ -21,11 +21,11 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
     val stateArg = federateFn.parameters.first()
     val stateSerializer = createSerializer<Any>(stateArg.type)
     val state = proto.decodeFromByteArray(stateSerializer, Path.of(ctx.input).toFile().readBytes())
-    val datasetArgs = federateFn.parameters.drop(1).map { datasetArg ->
+    val datasetArgs = mutableListOf<Sequence<Any>>()
+    for (datasetArg in federateFn.parameters.drop(1)) {
       val datasetName = datasetArg.name ?: throw IllegalArgumentException("Dataset arg has no name")
-      val version = ctx.datasetVersions[datasetName]
-        ?: error("No version for dataset '$datasetName' in FederateContext")
-      val dataset = datasets.openToRead(DatasetIdentity(datasetName, version))
+      val versions = ctx.datasetVersions[datasetName]
+        ?: error("No versions for dataset '$datasetName' in FederateContext")
       val recordType = datasetArg.type.arguments.first().type
         ?: throw IllegalArgumentException("Cannot determine element type for parameter ${datasetArg.name}")
 
@@ -34,17 +34,24 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
       val recordCtor =
         recordClass.primaryConstructor ?: throw IllegalArgumentException("$recordTypeName has no constructor")
 
-      dataset.iterate().map { record ->
-        val args = recordCtor.parameters.mapNotNull { param ->
-          val fieldValue = makeStructField(recordClass, param, record)
-          if (fieldValue != null) {
-            param to fieldValue
-          } else {
-            null
-          }
-        }.toMap()
-        recordCtor.callBy(args)
+      val perVersion = mutableListOf<Sequence<DatasetRecord>>()
+      for (version in versions) {
+        val dataset = datasets.openToRead(DatasetIdentity(datasetName, version))
+        perVersion.add(dataset.iterate())
       }
+      datasetArgs.add(perVersion.asSequence().flatMap { records ->
+        records.map { record ->
+          val args = recordCtor.parameters.mapNotNull { param ->
+            val fieldValue = makeStructField(recordClass, param, record)
+            if (fieldValue != null) {
+              param to fieldValue
+            } else {
+              null
+            }
+          }.toMap()
+          recordCtor.callBy(args)
+        }
+      })
     }
 
     // todo: make dataset traversal lazy

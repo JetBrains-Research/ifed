@@ -5,6 +5,7 @@ import java.lang.reflect.Modifier
 import java.nio.file.Path
 import kotlin.reflect.KFunction
 import kotlin.reflect.full.callSuspend
+import kotlin.reflect.full.primaryConstructor
 import kotlin.reflect.jvm.kotlinFunction
 
 class ParsedPlan(plan: Path) {
@@ -71,9 +72,23 @@ class ParsedPlan(plan: Path) {
 
   suspend fun test(): Any? = call("test")
 
-  fun getDatasetNames() = getFunction("federate").parameters
-    .drop(1) // Skip the state parameter
-    .map { it.name ?: "data" }
+  fun getDatasetFields(): Map<String, Map<String, String>> {
+    val federateFn = getFunction("federate")
+    return federateFn.parameters.drop(1).associate { param ->
+      val name = param.name ?: error("federate() parameter has no name")
+      val recordType = param.type.arguments.first().type
+      val recordClass = recordType?.classifier as? kotlin.reflect.KClass<*>
+        ?: error("Cannot resolve record class for dataset '$name'")
+      val ctor = recordClass.primaryConstructor
+        ?: error("Record class ${recordClass.qualifiedName} has no primary constructor")
+      val fields = ctor.parameters.associate { p ->
+        val fieldName = p.name ?: error("Record field has no name")
+        val typeName = (p.type.classifier as? kotlin.reflect.KClass<*>)?.qualifiedName ?: p.type.toString()
+        fieldName to typeName
+      }
+      name to fields
+    }
+  }
 
   @OptIn(ExperimentalSerializationApi::class)
   fun serverState(bytes: ByteArray): String {

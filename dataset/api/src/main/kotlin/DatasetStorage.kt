@@ -24,6 +24,7 @@ data class DatasetIdentity(
 data class DatasetMetadata(
   val id: DatasetIdentity,
   val retention: RetentionPolicy,
+  val fields: Map<String, String>,
 )
 
 interface DatasetReader : AutoCloseable {

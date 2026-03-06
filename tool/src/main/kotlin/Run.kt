@@ -136,15 +136,15 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
   }
 
   private suspend fun makeTask(taskSpec: TaskSpec, plan: TaskPlan, env: RunEnvironment): FederatedTask {
-    val datasetNames = plan.datasetNames()
-    log.debug("Extracted dataset names from federate function: {}", datasetNames)
+    val datasetFields = plan.datasetFields()
+    log.debug("Extracted dataset fields from federate function: {}", datasetFields)
     val dataAvailabilityPolicies = when {
       taskSpec.dataAvailability != null -> taskSpec.dataAvailability.map {
-        DataAvailabilityPolicy(it.dataset, it.version, it.minCount)
+        DataAvailabilityPolicy(it.dataset, it.version, it.minCount, datasetFields[it.dataset] ?: emptyMap())
       }
 
-      datasetNames.isNotEmpty() -> datasetNames.map {
-        DataAvailabilityPolicy(it, "", 1)
+      datasetFields.isNotEmpty() -> datasetFields.map { (name, fields) ->
+        DataAvailabilityPolicy(name, null, 1, fields)
       }
 
       else -> emptyList()

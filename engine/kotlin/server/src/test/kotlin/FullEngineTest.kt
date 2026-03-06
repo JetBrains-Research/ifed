@@ -105,7 +105,7 @@ class FullEngineTest {
         plan = planPath.toString(),
         input = agentStatePath.toString(),
         output = tempDir.resolve("agent-trained-$i.state").toPath().toString(),
-        datasetVersions = mapOf("data" to "v1"),
+        datasetVersions = mapOf("data" to listOf("v1")),
       )
 
       agentEngine.federate(ctx)

@@ -12,6 +12,7 @@ import org.jetbrains.ifed.assigner.api.http.AgentProposalDecision
 import org.jetbrains.ifed.assigner.api.http.AgentProposalUpload
 import org.jetbrains.ifed.assigner.api.http.AgentTask
 import org.jetbrains.ifed.assigner.client.AssignerClient
+import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetMetadata
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
@@ -241,6 +242,7 @@ class AgentRuntimeTest {
             dataset = datasetRef,
             version = "v1",
             minCount = 10,
+            fields = emptyMap(),
           )
         ),
         assignSeparation = AssignSeparationPolicy(0)
@@ -293,6 +295,7 @@ class AgentRuntimeTest {
             dataset = datasetRef,
             version = "v1",
             minCount = 10,
+            fields = emptyMap(),
           )
         ),
         assignSeparation = AssignSeparationPolicy(0)
@@ -633,6 +636,245 @@ class AgentRuntimeTest {
       coVerify { executor.execute(newTask, any()) }
       coVerify(exactly = 0) { executor.execute(failedTask, any()) }
     }
+
+  @Test
+  fun `null version resolves to compatible versions by field-set`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val datasets = mockk<DatasetStorage>(relaxed = true)
+    val datasetReader = mockk<org.jetbrains.ifed.dataset.api.DatasetReader>(relaxed = true)
+    val executeCalled = CompletableDeferred<Unit>()
+
+    val task = createTestTask(
+      taskId = "task-resolve",
+      policy = ComputationPolicy(
+        dataAvailability = listOf(
+          DataAvailabilityPolicy(
+            dataset = "train",
+            version = null,
+            minCount = 1,
+            fields = mapOf("x" to "kotlin.Double", "y" to "kotlin.Double"),
+          )
+        ),
+        assignSeparation = AssignSeparationPolicy(0)
+      )
+    )
+
+    val resultPath = java.nio.file.Files.createTempFile("test-result", ".zip")
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+      } else {
+        delay(1000)
+        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+      }
+    }
+
+    coEvery { datasetReader.count() } returns 5
+    every { datasets.openToRead(any()) } returns datasetReader
+
+    coEvery { executor.start() } just Runs
+    coEvery { executor.execute(task, any()) } coAnswers {
+      executeCalled.complete(Unit)
+      resultPath
+    }
+    coEvery { assigner.propose(any()) } returns AgentProposalDecision("agent-1", task.iterationId, null)
+
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, datasets = datasets)
+    // Override list() after createRuntime (which sets it to emptyList)
+    every { datasets.list() } returns listOf(
+      DatasetMetadata(DatasetIdentity("train", "v1"), RetentionPolicy(), mapOf("x" to "kotlin.Double", "y" to "kotlin.Double", "z" to "kotlin.Double")),
+      DatasetMetadata(DatasetIdentity("train", "v2"), RetentionPolicy(), mapOf("x" to "kotlin.Double", "y" to "kotlin.Double")),
+      DatasetMetadata(DatasetIdentity("train", "v3"), RetentionPolicy(), mapOf("x" to "kotlin.Double")), // missing "y"
+    )
+    runtime.start()
+
+    executeCalled.await()
+    runtime.stop()
+
+    // Should resolve to v1 and v2 (both have x + y), not v3
+    coVerify {
+      executor.execute(task, match {
+        val versions = it["train"] ?: return@match false
+        versions.containsAll(listOf("v1", "v2")) && !versions.contains("v3")
+      })
+    }
+  }
+
+  @Test
+  fun `null version with no compatible versions filters task`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val datasets = mockk<DatasetStorage>(relaxed = true)
+    val roundDone = CompletableDeferred<Unit>()
+
+    val task = createTestTask(
+      taskId = "task-no-compat",
+      policy = ComputationPolicy(
+        dataAvailability = listOf(
+          DataAvailabilityPolicy(
+            dataset = "train",
+            version = null,
+            minCount = 1,
+            fields = mapOf("x" to "kotlin.Double", "y" to "kotlin.Double", "z" to "kotlin.Double"),
+          )
+        ),
+        assignSeparation = AssignSeparationPolicy(0)
+      )
+    )
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+      } else {
+        roundDone.complete(Unit)
+        delay(1000)
+        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+      }
+    }
+
+    coEvery { executor.start() } just Runs
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, datasets = datasets)
+    // No version has all three fields
+    every { datasets.list() } returns listOf(
+      DatasetMetadata(DatasetIdentity("train", "v1"), RetentionPolicy(), mapOf("x" to "kotlin.Double", "y" to "kotlin.Double")),
+      DatasetMetadata(DatasetIdentity("train", "v2"), RetentionPolicy(), mapOf("x" to "kotlin.Double")),
+    )
+    runtime.start()
+
+    roundDone.await()
+    delay(50)
+    runtime.stop()
+
+    coVerify(exactly = 0) { executor.execute(any(), any()) }
+  }
+
+  @Test
+  fun `multiple compatible versions sum counts for minCount check`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val datasets = mockk<DatasetStorage>(relaxed = true)
+    val executeCalled = CompletableDeferred<Unit>()
+
+    val task = createTestTask(
+      taskId = "task-sum",
+      policy = ComputationPolicy(
+        dataAvailability = listOf(
+          DataAvailabilityPolicy(
+            dataset = "train",
+            version = null,
+            minCount = 10,
+            fields = mapOf("x" to "kotlin.Double"),
+          )
+        ),
+        assignSeparation = AssignSeparationPolicy(0)
+      )
+    )
+
+    val resultPath = java.nio.file.Files.createTempFile("test-result", ".zip")
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+      } else {
+        delay(1000)
+        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+      }
+    }
+
+    // Each version has 6 records, total = 12 >= minCount of 10
+    val readerV1 = mockk<org.jetbrains.ifed.dataset.api.DatasetReader>(relaxed = true)
+    coEvery { readerV1.count() } returns 6
+    val readerV2 = mockk<org.jetbrains.ifed.dataset.api.DatasetReader>(relaxed = true)
+    coEvery { readerV2.count() } returns 6
+    every { datasets.openToRead(DatasetIdentity("train", "v1")) } returns readerV1
+    every { datasets.openToRead(DatasetIdentity("train", "v2")) } returns readerV2
+
+    coEvery { executor.start() } just Runs
+    coEvery { executor.execute(task, any()) } coAnswers {
+      executeCalled.complete(Unit)
+      resultPath
+    }
+    coEvery { assigner.propose(any()) } returns AgentProposalDecision("agent-1", task.iterationId, null)
+
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, datasets = datasets)
+    every { datasets.list() } returns listOf(
+      DatasetMetadata(DatasetIdentity("train", "v1"), RetentionPolicy(), mapOf("x" to "kotlin.Double", "y" to "kotlin.Double")),
+      DatasetMetadata(DatasetIdentity("train", "v2"), RetentionPolicy(), mapOf("x" to "kotlin.Double")),
+    )
+    runtime.start()
+
+    executeCalled.await()
+    runtime.stop()
+
+    coVerify { executor.execute(task, any()) }
+  }
+
+  @Test
+  fun `multiple versions insufficient total count filters task`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val datasets = mockk<DatasetStorage>(relaxed = true)
+    val filteringCompleted = CompletableDeferred<Unit>()
+
+    val task = createTestTask(
+      taskId = "task-sum-fail",
+      policy = ComputationPolicy(
+        dataAvailability = listOf(
+          DataAvailabilityPolicy(
+            dataset = "train",
+            version = null,
+            minCount = 20,
+            fields = mapOf("x" to "kotlin.Double"),
+          )
+        ),
+        assignSeparation = AssignSeparationPolicy(0)
+      )
+    )
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+      } else {
+        delay(1000)
+        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+      }
+    }
+
+    // Each version has 6 records, total = 12 < minCount of 20
+    val readerV1 = mockk<org.jetbrains.ifed.dataset.api.DatasetReader>(relaxed = true)
+    coEvery { readerV1.count() } returns 6
+    val readerV2 = mockk<org.jetbrains.ifed.dataset.api.DatasetReader>(relaxed = true)
+    coEvery { readerV2.count() } coAnswers {
+      filteringCompleted.complete(Unit)
+      6
+    }
+    every { datasets.openToRead(DatasetIdentity("train", "v1")) } returns readerV1
+    every { datasets.openToRead(DatasetIdentity("train", "v2")) } returns readerV2
+
+    coEvery { executor.start() } just Runs
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, datasets = datasets)
+    every { datasets.list() } returns listOf(
+      DatasetMetadata(DatasetIdentity("train", "v1"), RetentionPolicy(), mapOf("x" to "kotlin.Double", "y" to "kotlin.Double")),
+      DatasetMetadata(DatasetIdentity("train", "v2"), RetentionPolicy(), mapOf("x" to "kotlin.Double")),
+    )
+    runtime.start()
+
+    filteringCompleted.await()
+    delay(50)
+    runtime.stop()
+
+    coVerify(exactly = 0) { executor.execute(any(), any()) }
+  }
 
   private fun createRuntime(
     assigner: AssignerClient = mockk(relaxed = true),

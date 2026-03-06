@@ -14,7 +14,7 @@ data class TaskSpec(
 ) {
   data class DataAvailability(
     val dataset: String,
-    val version: String,
+    val version: String? = null,
     val minCount: Int = 1,
   )
 
