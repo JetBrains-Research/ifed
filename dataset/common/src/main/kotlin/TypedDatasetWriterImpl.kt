@@ -2,7 +2,6 @@ package org.jetbrains.ifed.dataset.common
 
 import org.jetbrains.ifed.dataset.api.*
 import java.lang.reflect.Modifier
-import java.security.MessageDigest
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
 import kotlin.reflect.full.findAnnotation
@@ -59,7 +58,7 @@ class TypedDatasetWriterImpl<T : Any>(
 fun DatasetIdentity.Companion.of(clazz: KClass<*>) = of(getDatasetAnnotation(clazz).name, clazz)
 fun DatasetIdentity.Companion.of(name: String, clazz: KClass<*>) = of(name, extractFields(clazz))
 fun DatasetIdentity.Companion.of(name: String, fields: Map<String, String>) =
-  DatasetIdentity(name, schemaVersion(fields))
+  DatasetIdentity(name, DatasetIdentity.computeVersion(fields))
 
 private fun resolveRetention(ann: Dataset, global: RetentionPolicy) = RetentionPolicy(
   maxSizeBytes = if (ann.maxSizeBytes >= 0) ann.maxSizeBytes else global.maxSizeBytes,
@@ -96,14 +95,6 @@ private fun <T : Any> buildFieldExtractors(clazz: KClass<T>): List<Pair<String, 
 
 fun <T : Any> getDatasetAnnotation(clazz: KClass<T>) = clazz.findAnnotation<Dataset>()
   ?: error("Class ${clazz.qualifiedName} must be annotated with @Dataset")
-
-private fun schemaVersion(fields: Map<String, String>): String {
-  val normalized = fields.entries
-    .sortedBy { it.key }
-    .joinToString(",") { "${it.key}:${it.value}" }
-  val digest = MessageDigest.getInstance("SHA-256").digest(normalized.toByteArray())
-  return digest.take(8).joinToString("") { "%02x".format(it) }
-}
 
 private fun extractFields(clazz: KClass<*>): Map<String, String> {
   // Try Kotlin reflection first (works for normal Kotlin classes)

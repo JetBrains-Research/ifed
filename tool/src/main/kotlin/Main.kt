@@ -37,7 +37,7 @@ private fun createParser(): Pair<ArgParser, Lazy<Boolean?>> {
     fullName = "version",
     description = "Show version information"
   )
-  parser.subcommands(New(), Status(), Wait(), Test(), Run(), View(), Upgrade())
+  parser.subcommands(New(), Status(), Wait(), Test(), Run(), View(), Upgrade(), Data())
   return parser to lazy { showVersion }
 }
 
@@ -48,7 +48,7 @@ fun main(args: Array<String>) {
   try {
     checkForUpdate()
     val effectiveArgs = args.ifEmpty { arrayOf("--help") }
-    val isHelp = effectiveArgs.contains("--help") || effectiveArgs.contains("-h")
+    val isHelp = (effectiveArgs.contains("--help") || effectiveArgs.contains("-h")) && effectiveArgs.contains("run")
     if (isHelp) {
       Runtime.getRuntime().addShutdownHook(Thread { printDriverEndpoints() })
     }
@@ -67,6 +67,7 @@ fun main(args: Array<String>) {
       ?.filterIsInstance<FileAppender<*>>()
       ?.firstOrNull()?.file
 
+    System.err.println("See $logFile for more details")
     exitProcess(1)
   }
 }

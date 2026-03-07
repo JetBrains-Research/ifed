@@ -7,15 +7,28 @@ import net.openhft.chronicle.queue.ChronicleQueue
 import net.openhft.chronicle.queue.RollCycle
 import net.openhft.chronicle.queue.RollCycles
 import net.openhft.chronicle.queue.impl.single.SingleChronicleQueueBuilder
-import org.jetbrains.ifed.dataset.api.*
+import org.jetbrains.ifed.dataset.api.DatasetIdentity
+import org.jetbrains.ifed.dataset.api.DatasetMetadata
+import org.jetbrains.ifed.dataset.api.DatasetReader
+import org.jetbrains.ifed.dataset.api.DatasetRecord
+import org.jetbrains.ifed.dataset.api.DatasetStorage
+import org.jetbrains.ifed.dataset.api.DatasetWriter
+import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.common.RateLimitedDatasetWriter
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.io.path.*
+import kotlin.io.path.createDirectories
+import kotlin.io.path.deleteIfExists
+import kotlin.io.path.exists
+import kotlin.io.path.isDirectory
+import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
 import kotlin.math.max
 
 data class ChronicleQueueDatasetStorageContext(
@@ -25,7 +38,6 @@ data class ChronicleQueueDatasetStorageContext(
 
 private const val KB = 1024L
 private const val MB = 1024L * 1024
-private const val GB = 1024L * 1024 * 1024
 private const val META_FILE = ".meta"
 
 fun DatasetMetadata.save(path: Path) = path.writeText(Json.encodeToString(DatasetMetadata.serializer(), this))
@@ -35,6 +47,8 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
   companion object {
     private val log: Logger = LoggerFactory.getLogger(ChronicleQueueDatasetStorage::class.java)
   }
+
+  @Volatile private var dirty = false
 
   override fun openToRead(id: DatasetIdentity): DatasetReader {
     val path = ctx.datastoreDir.resolve(id.name).resolve(id.version)
@@ -60,6 +74,7 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
       .rollCycle(rollCycle)
       .blockSize(blockSize.toInt())
       .build()
+    dirty = true
     val writer = ChronicleQueueDatasetWriter(queue, path, retention, ctx.retentionFrequency)
     return RateLimitedDatasetWriter.wrap(writer, retention)
   }
@@ -67,8 +82,8 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
   override fun list(): List<DatasetMetadata> {
     if (!ctx.datastoreDir.exists()) return emptyList()
     val result = mutableListOf<DatasetMetadata>()
-    for (datasetDir in ctx.datastoreDir.listDirectoryEntries().filter { it.isDirectory() }) {
-      for (versionDir in datasetDir.listDirectoryEntries().filter { it.isDirectory() }) {
+    for (datasetDir in ctx.datastoreDir.listDirectoryEntries().filter { it.isDirectory(LinkOption.NOFOLLOW_LINKS) }) {
+      for (versionDir in datasetDir.listDirectoryEntries().filter { it.isDirectory(LinkOption.NOFOLLOW_LINKS) }) {
         val metaPath = versionDir.resolve(META_FILE)
         if (metaPath.exists()) {
           result.add(DatasetMetadata.load(metaPath))
@@ -81,7 +96,7 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
   private fun calculateBlockSize(policy: RetentionPolicy): Long {
     policy.maxSizeBytes?.let { maxSize ->
       val targetBlockSize = maxSize / 10
-      return targetBlockSize.coerceIn(64 * KB, 2 * GB)
+      return targetBlockSize.coerceIn(64 * KB, Int.MAX_VALUE.toLong())
     }
 
     return 64 * MB
@@ -113,8 +128,9 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
 
   override fun close() {
     if (!ctx.datastoreDir.exists()) return
-    for (datasetDir in ctx.datastoreDir.listDirectoryEntries().filter { it.isDirectory() }) {
-      val hasVersions = datasetDir.listDirectoryEntries().any { it.isDirectory() }
+    if (!dirty) return
+    for (datasetDir in ctx.datastoreDir.listDirectoryEntries().filter { it.isDirectory(LinkOption.NOFOLLOW_LINKS) }) {
+      val hasVersions = datasetDir.listDirectoryEntries().any { it.isDirectory(LinkOption.NOFOLLOW_LINKS) }
       if (!hasVersions) {
         log.debug("Removing empty dataset '{}'", datasetDir)
         datasetDir.toFile().deleteRecursively()
@@ -127,9 +143,10 @@ class ChronicleQueueDatasetReader(private val queue: ChronicleQueue) : DatasetRe
   private val tailer = ThreadLocal.withInitial { queue.createTailer() }
 
   override suspend fun count(): Long {
-    tailer.get().toStart()
+    val t = queue.createTailer()
+    t.toStart()
     var count = 0L
-    while (tailer.get().readDocument { _ -> }) {
+    while (t.readDocument { _ -> }) {
       count++
     }
     return count
@@ -137,9 +154,10 @@ class ChronicleQueueDatasetReader(private val queue: ChronicleQueue) : DatasetRe
 
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun iterate() = sequence {
-    tailer.get().toStart()
+    val t = tailer.get()
+    t.toStart()
     var bytes: ByteArray? = null
-    while (tailer.get().readDocument { bytes = it.bytes().toByteArray() }) {
+    while (t.readDocument { bytes = it.bytes().toByteArray() }) {
       val serializable = ProtoBuf.decodeFromByteArray(SerializableDatasetRecord.serializer(), bytes!!)
       yield(serializable.toDatasetRecord())
     }
