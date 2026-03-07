@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.io.path.*
 import kotlin.math.max
 
@@ -58,7 +59,8 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
       .rollCycle(rollCycle)
       .blockSize(blockSize.toInt())
       .build()
-    return ChronicleQueueDatasetWriter(queue, path, retention, ctx.retentionFrequency)
+    val writer = ChronicleQueueDatasetWriter(queue, path, retention, ctx.retentionFrequency)
+    return RateLimitedDatasetWriter.wrap(writer, retention)
   }
 
   override fun list(): List<DatasetMetadata> {
@@ -158,7 +160,7 @@ class ChronicleQueueDatasetWriter(
   }
 
   private val appender = ThreadLocal.withInitial { queue.createAppender() }
-  private var recordCount = 0L
+  private val recordCount = AtomicLong()
 
   // todo: optimize write path
   @OptIn(ExperimentalSerializationApi::class)
@@ -166,12 +168,13 @@ class ChronicleQueueDatasetWriter(
     val serializable = record.toSerializable()
     val proto = ProtoBuf.encodeToByteArray(SerializableDatasetRecord.serializer(), serializable)
     appender.get().writeBytes { bytes -> bytes.write(proto) }
-    if (++recordCount % retentionFrequency == 0L) {
+    if (recordCount.incrementAndGet() % retentionFrequency == 0L) {
       shrink(true)
     }
   }
 
-  fun shrink(guardLast: Boolean) {
+  @Synchronized
+  internal fun shrink(guardLast: Boolean) {
     val maxSize = retentionPolicy.maxSizeBytes
     val maxAge = retentionPolicy.maxAge
     if (maxSize == null && maxAge == null) return
@@ -179,21 +182,22 @@ class ChronicleQueueDatasetWriter(
     val queueFiles = queuePath.listDirectoryEntries("*.cq4").sortedBy { it.fileName.toString() }
     if (queueFiles.isEmpty()) return
     val last = queueFiles.last()
+    val fileAttrs = queueFiles.map { it to Files.readAttributes(it, BasicFileAttributes::class.java) }
     val filesToDelete = mutableSetOf<Path>()
     if (maxSize != null) {
-      var totalSize = queueFiles.sumOf { it.fileSize() }
-      for (file in queueFiles) {
+      var totalSize = fileAttrs.sumOf { it.second.size() }
+      for ((file, attrs) in fileAttrs) {
         if (totalSize <= maxSize) break
         if (guardLast && file == last) break
-        totalSize -= file.fileSize()
+        totalSize -= attrs.size()
         filesToDelete.add(file)
       }
     }
     if (maxAge != null) {
       val cutoffTime = System.currentTimeMillis() - maxAge.inWholeMilliseconds
-      for (file in queueFiles) {
+      for ((file, attrs) in fileAttrs) {
         if (guardLast && file == last) continue
-        val creationTime = Files.readAttributes(file, BasicFileAttributes::class.java).creationTime().toMillis()
+        val creationTime = attrs.creationTime().toMillis().let { if (it == 0L) attrs.lastModifiedTime().toMillis() else it }
         val cycleEndTime = creationTime + queue.rollCycle().lengthInMillis()
         if (cycleEndTime < cutoffTime) {
           filesToDelete.add(file)

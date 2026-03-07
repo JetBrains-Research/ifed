@@ -346,4 +346,20 @@ class ChronicleQueueDatasetStorageTest {
     storage.close()
     assertFalse(datasetDir.exists())
   }
+
+  @Test
+  fun `should skip writes exceeding maxWriteRpm`() = runTest {
+    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(tempDir))
+    val m = DatasetIdentity("test-queue-rate-limit", "1")
+
+    val writer = storage.openToWrite(DatasetMetadata(m, RetentionPolicy(maxWriteRpm = 5), emptyMap()))
+    repeat(10) { i ->
+      writer.write(DatasetRecord(mapOf("index" to i)))
+    }
+
+    val reader = storage.openToRead(m)
+    val records = reader.iterate().toList()
+
+    assertEquals(5, records.size)
+  }
 }

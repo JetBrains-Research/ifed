@@ -63,7 +63,8 @@ fun DatasetIdentity.Companion.of(name: String, fields: Map<String, String>) =
 
 private fun resolveRetention(ann: Dataset, global: RetentionPolicy) = RetentionPolicy(
   maxSizeBytes = if (ann.maxSizeBytes >= 0) ann.maxSizeBytes else global.maxSizeBytes,
-  maxAge = if (ann.maxAgeHours >= 0) ann.maxAgeHours.hours else global.maxAge
+  maxAge = if (ann.maxAgeHours >= 0) ann.maxAgeHours.hours else global.maxAge,
+  maxWriteRpm = global.maxWriteRpm,
 )
 
 private fun <T : Any> buildFieldExtractors(clazz: KClass<T>): List<Pair<String, (T) -> Any?>> {

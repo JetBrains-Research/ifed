@@ -12,6 +12,7 @@ value class DatasetRecord(
 data class RetentionPolicy(
   val maxSizeBytes: Long? = null,
   val maxAge: Duration? = null,
+  val maxWriteRpm: Long? = null, // records per minute
 )
 
 @Serializable
