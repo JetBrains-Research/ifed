@@ -3,8 +3,8 @@ package org.jetbrains.ifed.agent.core
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
-import org.jetbrains.ifed.dataset.facade.TypedDatasetWriterImpl
-import org.jetbrains.ifed.dataset.facade.of
+import org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl
+import org.jetbrains.ifed.dataset.common.of
 
 class TaskHistoryStorage(
   storage: DatasetStorage,

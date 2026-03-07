@@ -10,7 +10,7 @@ import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
-import org.jetbrains.ifed.dataset.facade.TypedDatasetWriterImpl
+import org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl
 import org.jetbrains.ifed.driver.api.http.DataAvailabilityPolicy
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger

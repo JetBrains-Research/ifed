@@ -7,7 +7,7 @@ dependencies {
   api(project(":agent:api"))
   api(project(":population"))
   api(project(":engine:factory:sandbox:agent"))
-  implementation(project(":dataset:facade"))
+  implementation(project(":dataset:common"))
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(libs.bundles.logging)
   implementation(libs.bundles.ktorClient)

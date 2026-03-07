@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.dataset.facade
+package org.jetbrains.ifed.dataset.common
 
 import org.jetbrains.ifed.dataset.api.*
 import java.lang.reflect.Modifier

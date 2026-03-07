@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.dataset.facade
+package org.jetbrains.ifed.dataset.common
 
 import io.mockk.every
 import io.mockk.mockk

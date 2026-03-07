@@ -10,7 +10,7 @@ dependencies {
   implementation(project(":engine:factory:sandbox:agent"))
   implementation(project(":common:std"))
   implementation(project(":assigner:client"))
-  implementation(project(":dataset:facade"))
+  implementation(project(":dataset:common"))
   implementation(project(":dataset:chronicleQueue"))
   implementation(project(":artifactStorage:factory"))
   implementation(libs.bundles.jackson)

@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.dataset.facade
+package org.jetbrains.ifed.dataset.common
 
 import net.bytebuddy.ByteBuddy
 import net.bytebuddy.description.annotation.AnnotationDescription

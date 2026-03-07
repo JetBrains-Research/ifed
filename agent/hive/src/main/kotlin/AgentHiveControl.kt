@@ -11,7 +11,7 @@ import org.jetbrains.ifed.agent.factory.AgentFactory
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AssignerApi
 import org.jetbrains.ifed.dataset.api.TypedDatasetWriter
-import org.jetbrains.ifed.dataset.facade.ParsedDatasetRecordBuilder
+import org.jetbrains.ifed.dataset.common.ParsedDatasetRecordBuilder
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory

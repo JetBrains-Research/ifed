@@ -1,7 +1,10 @@
-package org.jetbrains.ifed.dataset.api
+package org.jetbrains.ifed.dataset.common
 
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.jetbrains.ifed.dataset.api.DatasetRecord
+import org.jetbrains.ifed.dataset.api.DatasetWriter
+import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.slf4j.LoggerFactory
 
 class RateLimitedDatasetWriter(

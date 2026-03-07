@@ -1,6 +1,9 @@
-package org.jetbrains.ifed.dataset.api
+package org.jetbrains.ifed.dataset.common
 
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.ifed.dataset.api.DatasetRecord
+import org.jetbrains.ifed.dataset.api.DatasetWriter
+import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import kotlin.test.assertEquals
