@@ -65,7 +65,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     val sourceState = task.sourceState
     if (sourceState != null) {
       log.info("Init state will be used from task spec: task=$taskId, path=${sourceState.path}")
-      return task.sourceState!!
+      return sourceState
     }
 
     log.info("Init state will be computed from plan: task=$taskId")

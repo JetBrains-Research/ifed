@@ -6,7 +6,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
-import org.jetbrains.ifed.common.temporal.nonRetryable
+import org.jetbrains.ifed.common.temporal.nonRetryableIfPermanent
 import org.jetbrains.ifed.engine.api.server.*
 import org.jetbrains.ifed.executor.api.*
 import org.slf4j.Logger
@@ -50,7 +50,7 @@ class ExecutionActivityImpl(
       InitResult(serverState)
     } catch (e: Exception) {
       log.error("Init failed", e)
-      throw nonRetryable(e)
+      nonRetryableIfPermanent(e)
     } finally {
       tmpDir.toFile().deleteRecursively()
     }
@@ -81,7 +81,7 @@ class ExecutionActivityImpl(
       )
     } catch (e: Exception) {
       log.error("Prepare failed", e)
-      throw nonRetryable(e)
+      nonRetryableIfPermanent(e)
     } finally {
       tmpDir.toFile().deleteRecursively()
     }
@@ -110,7 +110,7 @@ class ExecutionActivityImpl(
       )
     } catch (e: Exception) {
       log.error("Finalize failed", e)
-      throw nonRetryable(e)
+      nonRetryableIfPermanent(e)
     } finally {
       tmpDir.toFile().deleteRecursively()
     }
@@ -142,7 +142,7 @@ class ExecutionActivityImpl(
       }
     } catch (e: Exception) {
       log.error("Aggregation failed", e)
-      throw nonRetryable(e)
+      nonRetryableIfPermanent(e)
     } finally {
       tmpDir.toFile().deleteRecursively()
     }
@@ -172,7 +172,7 @@ class ExecutionActivityImpl(
       result
     } catch (e: Exception) {
       log.error("Client plan extraction failed", e)
-      throw nonRetryable(e)
+      nonRetryableIfPermanent(e)
     } finally {
       tmpDir.toFile().deleteRecursively()
     }
