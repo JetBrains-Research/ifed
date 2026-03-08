@@ -41,10 +41,10 @@ class TaskRun : Subcommand("run", "Run federated compute task with optional simu
     description = "Directory containing Kotlin files",
   )
 
-  private val driver by option(
+  private val server by option(
     ArgType.String,
-    fullName = "driver",
-    description = "Driver server endpoint",
+    fullName = "server",
+    description = "IFED server endpoint",
   )
 
   private val wait by option(
@@ -102,9 +102,9 @@ class TaskRun : Subcommand("run", "Run federated compute task with optional simu
     yaml.readValue(taskDir.resolve("task.yaml").toFile(), TaskSpec::class.java)
 
   private fun makeEnv(taskDir: Path, hint: String): RunEnvironment {
-    val driverEndpoint = driver
-    if (driverEndpoint != null) {
-      return ExternalEnvironment(driverEndpoint, wait)
+    val serverEndpoint = server
+    if (serverEndpoint != null) {
+      return ExternalEnvironment(serverEndpoint, wait)
     }
 
     println("${YELLOW}$hint${RESET}")

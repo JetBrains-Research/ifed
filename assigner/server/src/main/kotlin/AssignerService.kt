@@ -9,11 +9,35 @@ import io.temporal.worker.Worker
 import org.jetbrains.ifed.assigner.api.http.AgentProposal
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.assigner.api.http.AgentTaskRequest
+import org.jetbrains.ifed.assigner.api.http.AssignerApi
 import org.jetbrains.ifed.assigner.api.temporal.Constants
 import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
 import org.jetbrains.ifed.assigner.core.AssignerCore
 import org.jetbrains.ifed.common.worker.WorkerService
 import org.slf4j.LoggerFactory
+
+fun Routing.assignerRoutes(assigner: AssignerApi) {
+  route("/v2/assigner") {
+    post("/task:request") {
+      val request = call.receive<AgentTaskRequest>()
+      val response = assigner.assign(request)
+      call.respond(response)
+    }
+
+    post("/task:propose") {
+      val proposal = call.receive<AgentProposal>()
+      val decision = assigner.propose(proposal)
+      call.respond(decision)
+    }
+
+    post("/task:submit") {
+      val submission = call.receive<AgentSubmission>()
+      val submitted = assigner.submit(submission)
+      val code = if (submitted) HttpStatusCode.OK else HttpStatusCode.Gone
+      call.respond(code)
+    }
+  }
+}
 
 class AssignerService(ctx: AssignerContext) : WorkerService(
   serviceName = "Assigner",
@@ -26,28 +50,7 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
   private val protocolV2 = AssignerCore(ctx.coreContext, client)
 
   override fun Application.httpRoutes() {
-    routing {
-      route("/v2/assigner") {
-        post("/task:request") {
-          val request = call.receive<AgentTaskRequest>()
-          val response = protocolV2.assign(request)
-          call.respond(response)
-        }
-
-        post("/task:propose") {
-          val proposal = call.receive<AgentProposal>()
-          val decision = protocolV2.propose(proposal)
-          call.respond(decision)
-        }
-
-        post("/task:submit") {
-          val submission = call.receive<AgentSubmission>()
-          val submitted = protocolV2.submit(submission)
-          val code = if (submitted) HttpStatusCode.OK else HttpStatusCode.Gone
-          call.respond(code)
-        }
-      }
-    }
+    routing { assignerRoutes(protocolV2) }
   }
 
   override fun temporalJobs(worker: Worker) {

@@ -142,7 +142,7 @@ class WorkflowExecutionTracker {
           } else true
         }
 
-        else -> true
+        else -> false
       }
     }
   }

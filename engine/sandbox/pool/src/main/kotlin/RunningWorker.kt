@@ -40,8 +40,8 @@ class RunningWorker(
 
   suspend fun stop() = withContext(Dispatchers.IO) {
     try {
-      channel.shutdown()
-      channel.awaitTermination(5, TimeUnit.SECONDS)
+      channel.shutdownNow()
+      channel.awaitTermination(2, TimeUnit.SECONDS)
     } catch (e: Exception) {
       log.warn("Worker ${runtime.workerId}: error shutting down channel: ${e.message}")
     }

@@ -10,7 +10,22 @@ fun isTypeCompatible(value: Any?, type: KType): Boolean {
   }
 
   val cls = type.classifier as? KClass<*> ?: return false
-  return cls.isInstance(value)
+  if (cls.isInstance(value)) return true
+  return value is Number && cls in numericTypes
+}
+
+private val numericTypes = setOf(
+  Int::class, Long::class, Float::class, Double::class, Short::class, Byte::class
+)
+
+fun coerceNumber(value: Number, target: KClass<*>): Number = when (target) {
+  Int::class -> value.toInt()
+  Long::class -> value.toLong()
+  Float::class -> value.toFloat()
+  Double::class -> value.toDouble()
+  Short::class -> value.toShort()
+  Byte::class -> value.toByte()
+  else -> throw IllegalArgumentException("Unsupported numeric type: ${target.simpleName}")
 }
 
 fun findSimilar(

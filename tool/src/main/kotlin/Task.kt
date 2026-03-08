@@ -9,8 +9,8 @@ class Task : Subcommand("task", "Federated task commands") {
     val children = listOf(TaskNew(), TaskRun(), TaskWait(), TaskStatus(), TaskTest(), TaskView())
     val index = children.associateBy { it.name }
 
-    private fun printDriverEndpoints() {
-      println("Well-known driver endpoints:")
+    private fun printServerEndpoints() {
+      println("Well-known server endpoints:")
       println("  staging:         https://stgn.ifed.jbf.app")
       println("  development:")
       println("    env:           STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:50003")
@@ -20,8 +20,8 @@ class Task : Subcommand("task", "Federated task commands") {
     }
 
     fun tryHelp(args: List<String>) {
-      if (args.contains("run")) {
-        Runtime.getRuntime().addShutdownHook(Thread { printDriverEndpoints() })
+      if (args.firstOrNull() == "task" && args.getOrNull(1) == "run" && args.contains("--help")) {
+        printServerEndpoints()
       }
 
       trySubcommandHelp(args, "task", index)

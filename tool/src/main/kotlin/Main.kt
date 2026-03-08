@@ -27,7 +27,7 @@ private fun createParser(): Pair<ArgParser, Lazy<Boolean?>> {
     fullName = "version",
     description = "Show version information"
   )
-  parser.subcommands(Task(), Upgrade(), Data())
+  parser.subcommands(Task(), Upgrade(), Data(), Server(), Agent())
   return parser to lazy { showVersion }
 }
 

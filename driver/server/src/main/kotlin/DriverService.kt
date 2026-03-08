@@ -11,12 +11,54 @@ import org.jetbrains.ifed.common.server.notFound
 import org.jetbrains.ifed.common.server.validateGt
 import org.jetbrains.ifed.common.server.validateNe
 import org.jetbrains.ifed.common.worker.WorkerService
+import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.temporal.Constants
 import org.jetbrains.ifed.driver.core.DriverCore
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl
 import org.slf4j.LoggerFactory
+
+fun Routing.driverRoutes(driver: DriverApi) {
+  route("/driver/v1") {
+    route("/tasks") {
+      post {
+        val spec = call.receive<FederatedTask>()
+        validateTask(spec) ?: return@post
+        val status = driver.createTask(spec)
+        call.respond(status)
+      }
+      get("/{task-id}") {
+        val taskId = call.parameters["task-id"]
+        validateNe("task-id", taskId, null) ?: return@get
+        try {
+          val status = driver.getTaskStatus(taskId!!)
+          call.respond(status)
+        } catch (e: WorkflowNotFoundException) {
+          notFound("Federated task with id $taskId not found: $e")
+        }
+      }
+    }
+    get("/uploads") {
+      val targets = call.parameters.getAll("target")
+      if (targets == null) {
+        call.respondText(text = "Target must be specified", status = HttpStatusCode.BadRequest)
+      } else {
+        val uploads = driver.getUploads(targets)
+        call.respond(uploads)
+      }
+    }
+  }
+}
+
+private suspend fun RoutingContext.validateTask(task: FederatedTask): Unit? {
+  validateGt("iterationCount", task.iterationCount, 0) ?: return null
+  task.population.apply {
+    validateNe("population.name", name, "") ?: return null
+    validateGt("population.cardinality.min", cardinality, 0) ?: return null
+  }
+  return Unit
+}
 
 class DriverService(ctx: DriverContext) : WorkerService(
   serviceName = "Driver",
@@ -30,39 +72,7 @@ class DriverService(ctx: DriverContext) : WorkerService(
     DriverCore(client, ctx.storage, ctx.temporalUiUrl, ctx.accessTtl)
 
   override fun Application.httpRoutes() {
-    routing {
-      route("/driver/v1") {
-        route("/tasks") {
-          post {
-            val spec = call.receive<FederatedTask>()
-            validateTask(spec) ?: return@post
-            val status = core.createTask(spec)
-            call.respond(status)
-          }
-          get("/{task-id}") {
-            log.debug("Handling GET /driver/v1/tasks/{task-id} request")
-            val taskId = call.parameters["task-id"]
-            validateNe("task-id", taskId, null) ?: return@get
-            try {
-              val status = core.getTaskStatus(taskId!!)
-              call.respond(status)
-            } catch (e: WorkflowNotFoundException) {
-              log.warn("Federated task with id $taskId not found: $e")
-              notFound("Federated task with id $taskId not found: $e")
-            }
-          }
-        }
-        get("/uploads") {
-          val targets = call.parameters.getAll("target")
-          if (targets == null) {
-            call.respondText(text = "Target must be specified", status = HttpStatusCode.BadRequest)
-          } else {
-            val uploads = core.getUploads(targets)
-            call.respond(uploads)
-          }
-        }
-      }
-    }
+    routing { driverRoutes(core) }
   }
 
   override fun temporalJobs(worker: Worker) {
@@ -70,15 +80,6 @@ class DriverService(ctx: DriverContext) : WorkerService(
       FederatedTaskWorkflowImpl::class.java,
       FederatedIterationWorkflowImpl::class.java,
     )
-  }
-
-  private suspend fun RoutingContext.validateTask(task: FederatedTask): Unit? {
-    validateGt("iterationCount", task.iterationCount, 0) ?: return null
-    task.population.apply {
-      validateNe("population.name", name, "") ?: return null
-      validateGt("population.cardinality.min", cardinality, 0) ?: return null
-    }
-    return Unit
   }
 
   override fun close() {

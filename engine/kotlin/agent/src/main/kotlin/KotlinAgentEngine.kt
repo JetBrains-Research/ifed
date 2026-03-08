@@ -73,13 +73,17 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
       throw IllegalArgumentException("$structName.$targetName is not in dataset. Maybe: $suggested?")
     }
 
-    val targetType = getTypeName(targetField.type.classifier as KClass<*>)
+    val targetClass = targetField.type.classifier as KClass<*>
+    val targetType = getTypeName(targetClass)
     val sourceType = sourceValue::class
     if (!isTypeCompatible(sourceValue, targetField.type)) {
       val sourceTypeName = getTypeName(sourceType)
       throw IllegalArgumentException("$structName.$targetName is $sourceTypeName, not $targetType!")
     }
 
+    if (sourceValue is Number && !targetClass.isInstance(sourceValue)) {
+      return coerceNumber(sourceValue, targetClass)
+    }
     return sourceValue
   }
 }

@@ -55,6 +55,8 @@ The IFED tool provides the following commands:
 
 | Command         | Description                                         |
 |-----------------|-----------------------------------------------------|
+| `server`        | Start a local IFED server (Driver + Assigner + embedded Temporal) |
+| `agent`         | Start an agent that connects to a running server    |
 | `task new`      | Create new federated task directory with templates  |
 | `task run`      | Run federated compute task with optional simulation |
 | `task test`     | Compile and run test() function from Kotlin files   |
@@ -67,6 +69,75 @@ The IFED tool provides the following commands:
 | `data info`     | Show dataset version info                           |
 | `data read`     | Read and print dataset records                      |
 | `upgrade`       | Upgrade the IFED tool to the latest version         |
+
+#### Starting a Local Server
+
+The `server` command starts a standalone IFED server with embedded Temporal, Driver, and Assigner — no Docker or external services needed:
+
+```bash
+# Start server with auto-selected port
+ifed server
+
+# Start on a specific port
+ifed server --port 8080
+
+# Use a persistent working directory for artifacts
+ifed server --work-dir ./my-server-data
+
+# Enable debug logging
+ifed server --debug
+```
+
+The server prints its URL on startup. Press Ctrl+C to stop. When no `--work-dir` is specified, a temp directory is used and cleaned up on exit.
+
+| Option       | Default    | Description                              |
+|--------------|------------|------------------------------------------|
+| `--port, -p` | auto       | HTTP server port (0 = auto-select)       |
+| `--work-dir` | temp dir   | Working directory for artifacts and state |
+| `--debug`    | false      | Enable debug logging (stdout)            |
+
+#### Starting an Agent
+
+The `agent` command starts an agent that connects to a running server and executes federated tasks using a local datastore:
+
+```bash
+# Start agent with default settings
+ifed agent http://localhost:8080 ./my-datastore
+
+# Specify population and version
+ifed agent http://localhost:8080 ./my-datastore --population /my/population --version 252.0.0
+
+# Enable debug logging
+ifed agent http://localhost:8080 ./my-datastore --debug
+```
+
+The agent polls the server for tasks and executes them locally. Press Ctrl+C to stop.
+
+| Argument/Option  | Default | Description                                 |
+|------------------|---------|---------------------------------------------|
+| `server`         | —       | IFED server URL (e.g. `http://localhost:8080`) |
+| `store`          | —       | Path to datastore directory (created via `ifed data set`) |
+| `--population`   | `/`     | Population name                             |
+| `--version`      | `1.0.0` | Agent version                               |
+| `--debug`        | false   | Enable debug logging (stdout)               |
+
+#### Running Server + Agent Locally
+
+A typical local workflow:
+
+```bash
+# 1. Create a datastore
+ifed data set my-dataset.yaml ./my-store
+
+# 2. Start the server (in one terminal)
+ifed server --port 8080
+
+# 3. Start one or more agents (in other terminals)
+ifed agent http://localhost:8080 ./my-store/myds/<version>
+
+# 4. Submit a task
+ifed task run my-task --server http://localhost:8080
+```
 
 #### Creating Federated Tasks
 
@@ -91,10 +162,10 @@ ifed task run my_task
 # Run with local driver endpoint (envvars needed for signed urls to work)
 STORAGE_TYPE=http \
 STORAGE_HTTP_ENDPOINT=http://localhost:50003 \
-ifed task run my_task --driver http://localhost:50004
+ifed task run my_task --server http://localhost:50004
 
 # Run with staging driver endpoint
-ifed task run my_task --driver https://stgn.ifed.jbf.app
+ifed task run my_task --server https://stgn.ifed.jbf.app
 
 # Save results to specific location
 ifed task run my_task --out ./results/my_task.state
@@ -123,14 +194,14 @@ Track the status of running tasks:
 
 ```bash
 # Get task status by ID
-ifed task status <task-id> --driver http://localhost:50004
+ifed task status <task-id> --server http://localhost:50004
 ```
 
 Wait for task completion and download results:
 
 ```bash
 # Wait for task and save result
-ifed task wait <task-id> --driver http://localhost:50004 --out result.state
+ifed task wait <task-id> --server http://localhost:50004 --out result.state
 ```
 
 #### Viewing Results
@@ -286,7 +357,7 @@ When running in simulation mode, IFED automatically:
 3. Spawns simulated agents based on `agents.yaml`
 4. Manages artifact storage locally
 
-When using `--driver` flag, the tool connects to external services and expects them to be already running.
+When using `--server` flag, the tool connects to external services and expects them to be already running.
 
 ---
 
@@ -336,7 +407,7 @@ When using `--driver` flag, the tool connects to external services and expects t
 
 5. Run the task:
    ```bash
-   java -jar tool/build/libs/tool-1.0.0-all.jar task run .tmp/mytask --driver http://localhost:50004 --out .tmp/mytask/result.state
+   java -jar tool/build/libs/tool-1.0.0-all.jar task run .tmp/mytask --server http://localhost:50004 --out .tmp/mytask/result.state
    ```
 6. View the task result:
    ```bash

@@ -58,7 +58,7 @@ class TaskNew : Subcommand("new", "Create new federated task directory with temp
     println("\nNext steps:")
     println("   ifed test $taskName                   # Run test() function from Plan.kt")
     println("   ifed task run $taskName               # Run task in simulated environment")
-    println("   ifed task run $taskName --driver URL  # Run task in remote environment")
+    println("   ifed task run $taskName --server URL  # Run task in remote environment")
     println("   ifed view $taskName PATH              # View task result")
 
     println("\nDocumentation:")

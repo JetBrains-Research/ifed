@@ -34,12 +34,13 @@ data class AgentConfig(
   val server: AssignerApi? = null, // for simulation only, overrides serverEndpoint
   val supervisor: CpuAwareSystemLoadDetectorConfig? = null,
   val datasetRetention: RetentionPolicy = RetentionPolicy(),
+  val datastoreDir: Path? = null, // overrides cacheDir.resolve("datastore") when set
 )
 
 object AgentFactory {
   fun create(config: AgentConfig): AgentApi {
     val assigner = config.server ?: AssignerClient(config.serverEndpoint)
-    val datastoreDir = config.cacheDir.resolve("datastore")
+    val datastoreDir = config.datastoreDir ?: config.cacheDir.resolve("datastore")
     val datasets = ChronicleQueueDatasetStorage(
       ChronicleQueueDatasetStorageContext(
         datastoreDir = datastoreDir,
