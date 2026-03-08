@@ -1,14 +1,47 @@
 package org.jetbrains.ifed.dataset.api
 
-import java.time.Duration
+import kotlinx.serialization.Serializable
+import java.security.MessageDigest
+import kotlin.time.Duration
 
-data class DatasetRecord(
+@JvmInline
+value class DatasetRecord(
   val fields: Map<String, Any?>
 )
 
+@Serializable
 data class RetentionPolicy(
   val maxSizeBytes: Long? = null,
-  val maxAge: Duration? = null
+  val maxAge: Duration? = null,
+  val maxWriteRpm: Long? = null, // records per minute
+)
+
+@Serializable
+data class DatasetIdentity(
+  val name: String,
+  val version: String,
+) {
+  init {
+    require(SAFE_SEGMENT.matches(name)) { "Invalid dataset name: '$name'" }
+    require(SAFE_SEGMENT.matches(version)) { "Invalid dataset version: '$version'" }
+  }
+
+  companion object {
+    private val SAFE_SEGMENT = Regex("^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$")
+
+    fun computeVersion(fields: Map<String, String>): String {
+      val input = fields.entries.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value}" }
+      val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
+      return digest.take(8).joinToString("") { "%02x".format(it) }
+    }
+  }
+}
+
+@Serializable
+data class DatasetMetadata(
+  val id: DatasetIdentity,
+  val retention: RetentionPolicy,
+  val fields: Map<String, String>,
 )
 
 interface DatasetReader : AutoCloseable {
@@ -21,9 +54,10 @@ interface DatasetWriter : AutoCloseable {
 }
 
 interface DatasetStorageView {
-  fun openToRead(dataset: String): DatasetReader
+  fun openToRead(id: DatasetIdentity): DatasetReader
 }
 
-interface DatasetStorage : DatasetStorageView {
-  fun openToWrite(dataset: String, retention: RetentionPolicy): DatasetWriter
+interface DatasetStorage : DatasetStorageView, AutoCloseable {
+  fun openToWrite(metadata: DatasetMetadata): DatasetWriter
+  fun list(): List<DatasetMetadata>
 }

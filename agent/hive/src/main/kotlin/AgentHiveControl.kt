@@ -10,8 +10,9 @@ import org.jetbrains.ifed.agent.factory.AgentConfig
 import org.jetbrains.ifed.agent.factory.AgentFactory
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AssignerApi
-import org.jetbrains.ifed.dataset.api.DatasetRecord
-import org.jetbrains.ifed.dataset.api.RetentionPolicy
+import org.jetbrains.ifed.dataset.api.TypedDatasetWriter
+import org.jetbrains.ifed.dataset.common.DatasetYamlSpec
+import org.jetbrains.ifed.dataset.common.ParsedDatasetRecordBuilder
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -24,16 +25,10 @@ import kotlin.io.path.extension
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.nameWithoutExtension
 
-data class DatasetYamlSpec(
-  val name: String,
-  val data: List<Map<String, Any>>?,
-  val dataRef: String?
-)
-
 data class AgentYamlSpec(
   val datasets: List<DatasetYamlSpec>?,
   val version: String?,
-  val population: String?
+  val population: String?,
 )
 
 fun parseAgents(yamlStream: InputStream): List<HiveAgentConfig> {
@@ -49,7 +44,7 @@ fun parseAgents(yamlStream: InputStream): List<HiveAgentConfig> {
   return spec.map { spec ->
     val version = spec.version ?: "1.0.0"
     val population = spec.population ?: "/"
-    val datasets = spec.datasets?.associate { dataset ->
+    val datasets = spec.datasets?.map { dataset ->
       val hasData = dataset.data != null
       val hasDataRef = dataset.dataRef != null
 
@@ -60,8 +55,14 @@ fun parseAgents(yamlStream: InputStream): List<HiveAgentConfig> {
         error("Dataset '${dataset.name}': either 'data' or 'dataRef' must be specified")
       }
 
-      dataset.name to (dataset.data?.asSequence() ?: emptySequence())
-    } ?: emptyMap()
+      require(dataset.schema.isNotEmpty()) { "Dataset '${dataset.name}': schema required" }
+
+      HiveDatasetConfig(
+        name = dataset.name,
+        schema = dataset.schema,
+        records = dataset.data?.asSequence() ?: emptySequence(),
+      )
+    } ?: emptyList()
 
     HiveAgentConfig(version, population, datasets)
   }
@@ -162,9 +163,13 @@ class AgentHiveControl {
       )
     )
 
-    config.datasets.forEach { (name, value) ->
-      agent.openDataset(name, RetentionPolicy()).use { writer ->
-        value.forEach { writer.write(DatasetRecord(it)) }
+    config.datasets.forEach { spec ->
+      val builder = ParsedDatasetRecordBuilder(spec.name, spec.schema)
+
+      @Suppress("UNCHECKED_CAST")
+      val writer = agent.dataset(builder.clazz) as TypedDatasetWriter<Any>
+      spec.records.forEach { map ->
+        writer.write(builder.createInstance(map))
       }
     }
 

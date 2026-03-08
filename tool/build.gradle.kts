@@ -9,6 +9,8 @@ dependencies {
   implementation(libs.kotlinxCoroutines)
   implementation(libs.bundles.jackson)
   implementation(libs.bundles.ktorClient)
+  implementation(libs.bundles.ktorServer)
+  implementation(project(":common:server"))
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(libs.bundles.logging)
   implementation(project(":driver:client"))
@@ -24,8 +26,11 @@ dependencies {
   implementation(project(":executor:core"))
   implementation(project(":executor:api"))
   implementation(project(":engine:factory:sandbox:server"))
+  implementation(project(":engine:factory:sandbox:agent"))
+  implementation(project(":agent:factory"))
   implementation(project(":agent:core"))
   implementation(project(":agent:hive"))
+  implementation(project(":dataset:common"))
   implementation(project(":dataset:chronicleQueue"))
   implementation(project(":common:serialize"))
   implementation(project(":common:std"))
@@ -35,6 +40,23 @@ dependencies {
   implementation(libs.temporal)
   implementation(libs.temporalTesting)
   implementation(libs.temporalTestServer)
+
+  testImplementation(kotlin("test"))
+  testImplementation(platform(libs.junitBom))
+  testImplementation(libs.junitJupiter)
+  testImplementation(libs.kotlinCoroutinesTest)
+  testRuntimeOnly(libs.junitPlatformLauncher)
+}
+
+tasks.withType<Test> {
+  jvmArgs(
+    "--add-opens", "java.base/java.lang=ALL-UNNAMED",
+    "--add-opens", "java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens", "java.base/java.io=ALL-UNNAMED",
+    "--add-opens", "java.base/java.nio=ALL-UNNAMED",
+    "--add-opens", "java.base/sun.nio.ch=ALL-UNNAMED",
+    "--add-opens", "java.base/java.util=ALL-UNNAMED"
+  )
 }
 
 val main = "org.jetbrains.ifed.tool.MainKt"

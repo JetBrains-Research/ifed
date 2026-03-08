@@ -6,9 +6,8 @@ import sun.misc.Signal
 
 fun awaitTermSignal() {
   val shutdown = CompletableDeferred<Unit>()
-  Signal.handle(Signal("TERM")) {
-    shutdown.complete(Unit)
-  }
-
+  val handler = sun.misc.SignalHandler { shutdown.complete(Unit) }
+  Signal.handle(Signal("TERM"), handler)
+  Signal.handle(Signal("INT"), handler)
   runBlocking { shutdown.await() }
 }

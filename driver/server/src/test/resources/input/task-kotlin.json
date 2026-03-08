@@ -32,7 +32,9 @@
       "dataAvailability": [
         {
           "dataset": "data",
-          "minCount": 1
+          "version": "caa2f87d5149d9de",
+          "minCount": 1,
+          "fields": {}
         }
       ],
       "assignSeparation": {

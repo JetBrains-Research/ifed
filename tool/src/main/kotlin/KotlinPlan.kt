@@ -31,7 +31,7 @@ class KotlinPlan(private val taskDir: Path, private val tmpDir: Path) : TaskPlan
   }
 
   override fun view(stateFile: Path) = parsed.serverState(stateFile.toFile().readBytes())
-  override fun datasetNames() = parsed.getDatasetNames()
+  override fun datasetFields() = parsed.getDatasetFields()
   override suspend fun test() {
     parsed.test()
   }

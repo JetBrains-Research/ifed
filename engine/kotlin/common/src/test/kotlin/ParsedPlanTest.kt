@@ -11,8 +11,7 @@ class ParsedPlanTest {
   lateinit var tempDir: File
 
   @Test
-  fun `getFederateDatasetNames extracts dataset parameter names from federate function`() {
-    // Test with single dataset parameter
+  fun `getDatasetFields extracts dataset fields from federate function`() {
     val codeSingle = """
       data class AgentState(val count: Int)
       data class DataRecord(val value: Int)
@@ -24,11 +23,11 @@ class ParsedPlanTest {
 
     val planBytesSingle = compile(codeSingle, tempDir, "Plan.kt")
     val parsedPlanSingle = ParsedPlan(planBytesSingle)
-    val datasetNamesSingle = parsedPlanSingle.getDatasetNames()
+    val fieldsSingle = parsedPlanSingle.getDatasetFields()
 
-    assertEquals(listOf("myDataset"), datasetNamesSingle)
+    assertEquals(setOf("myDataset"), fieldsSingle.keys)
+    assertEquals(mapOf("value" to "kotlin.Int"), fieldsSingle["myDataset"])
 
-    // Test with multiple dataset parameters
     val codeMultiple = """
       data class AgentState(val count: Int)
       data class DataRecord(val value: Int)
@@ -40,13 +39,15 @@ class ParsedPlanTest {
 
     val planBytesMultiple = compile(codeMultiple, tempDir, "PlanMultiple.kt")
     val parsedPlanMultiple = ParsedPlan(planBytesMultiple)
-    val datasetNamesMultiple = parsedPlanMultiple.getDatasetNames()
+    val fieldsMultiple = parsedPlanMultiple.getDatasetFields()
 
-    assertEquals(listOf("trainData", "testData"), datasetNamesMultiple)
+    assertEquals(setOf("trainData", "testData"), fieldsMultiple.keys)
+    assertEquals(mapOf("value" to "kotlin.Int"), fieldsMultiple["trainData"])
+    assertEquals(mapOf("value" to "kotlin.Int"), fieldsMultiple["testData"])
   }
 
   @Test
-  fun `getFederateDatasetNames handles federate function with no dataset parameters`() {
+  fun `getDatasetFields handles federate function with no dataset parameters`() {
     val code = """
       data class AgentState(val count: Int)
 
@@ -57,8 +58,8 @@ class ParsedPlanTest {
 
     val planBytes = compile(code, tempDir, "PlanNoDataset.kt")
     val parsedPlan = ParsedPlan(planBytes)
-    val datasetNames = parsedPlan.getDatasetNames()
+    val fields = parsedPlan.getDatasetFields()
 
-    assertEquals(emptyList(), datasetNames)
+    assertEquals(emptyMap(), fields)
   }
 }

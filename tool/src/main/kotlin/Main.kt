@@ -18,16 +18,6 @@ private fun printVersion() {
   println("Built: $buildTime")
 }
 
-private fun printDriverEndpoints() {
-  println("Well-known driver endpoints:")
-  println("  staging:         https://stgn.ifed.jbf.app")
-  println("  development:")
-  println("    env:           STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:50003")
-  println("    docker:        http://localhost:50004")
-  println("    docker/auth:   http://localhost:50080")
-  println("    local:         http://localhost:55004")
-}
-
 @OptIn(ExperimentalCli::class)
 private fun createParser(): Pair<ArgParser, Lazy<Boolean?>> {
   val parser = ArgParser("ifed")
@@ -37,9 +27,14 @@ private fun createParser(): Pair<ArgParser, Lazy<Boolean?>> {
     fullName = "version",
     description = "Show version information"
   )
-  parser.subcommands(New(), Status(), Wait(), Test(), Run(), View(), Upgrade())
+  parser.subcommands(Task(), Upgrade(), Data(), Server(), Agent())
   return parser to lazy { showVersion }
 }
+
+private val nestedHelp: List<(List<String>) -> Unit> = listOf(
+  Task::tryHelp,
+  Data::tryHelp,
+)
 
 private val log = LoggerFactory.getLogger("org.jetbrains.ifed.tool.Main")
 
@@ -48,10 +43,12 @@ fun main(args: Array<String>) {
   try {
     checkForUpdate()
     val effectiveArgs = args.ifEmpty { arrayOf("--help") }
-    val isHelp = effectiveArgs.contains("--help") || effectiveArgs.contains("-h")
-    if (isHelp) {
-      Runtime.getRuntime().addShutdownHook(Thread { printDriverEndpoints() })
+    if (effectiveArgs.firstOrNull() == "completions") {
+      Completions.run(effectiveArgs.drop(1))
+      return
     }
+    val argsList = effectiveArgs.toList()
+    nestedHelp.forEach { it(argsList) }
     val (parser, showVersion) = createParser()
     parser.parse(effectiveArgs)
     if (showVersion.value == true) {
@@ -67,6 +64,7 @@ fun main(args: Array<String>) {
       ?.filterIsInstance<FileAppender<*>>()
       ?.firstOrNull()?.file
 
+    System.err.println("See $logFile for more details")
     exitProcess(1)
   }
 }

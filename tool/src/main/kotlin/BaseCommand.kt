@@ -8,14 +8,14 @@ import org.jetbrains.ifed.driver.client.DriverClient
 
 @OptIn(ExperimentalCli::class)
 abstract class BaseCommand(name: String, description: String) : Subcommand(name, description) {
-  private val driverEndpoint by option(
+  private val serverEndpoint by option(
     ArgType.String,
-    fullName = "driver",
-    description = "Driver service endpoint"
+    fullName = "server",
+    description = "IFED server endpoint"
   )
 
   protected val endpoint: String by lazy {
-    requireNotNull(driverEndpoint) { "Driver endpoint is required (--driver)" }
+    requireNotNull(serverEndpoint) { "Server endpoint is required (--server)" }
   }
 
   val driver: DriverApi by lazy {

@@ -2,6 +2,8 @@
   population: jetbrains/nightly/intellij_idea
   datasets:
     - name: data
+      schema:
+        count: Int
       data:
         - count: 5
         - count: 3
@@ -11,6 +13,8 @@
   population: jetbrains/nightly/intellij_idea
   datasets:
     - name: data
+      schema:
+        count: Int
       data:
         - count: 9
         - count: 10

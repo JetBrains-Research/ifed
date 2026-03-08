@@ -9,7 +9,7 @@ import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import java.io.File
 
 @OptIn(ExperimentalCli::class)
-class New : Subcommand("new", "Create new federated task directory with templates") {
+class TaskNew : Subcommand("new", "Create new federated task directory with templates") {
   private val taskType by option(
     ArgType.Choice(
       listOf(ExecutionEngineType.KOTLIN),
@@ -46,7 +46,7 @@ class New : Subcommand("new", "Create new federated task directory with template
     typeFile.writeText(taskType.name)
     println("Task successfully created!")
     println("$taskName/")
-    val targetColumn = "   ifed test $taskName             ".length
+    val targetColumn = "   ifed task run $taskName               ".length
     createdFiles.forEachIndexed { index, (fileName, description) ->
       val isLast = index == createdFiles.size - 1
       val prefix = if (isLast) "└── " else "├── "
@@ -56,10 +56,10 @@ class New : Subcommand("new", "Create new federated task directory with template
     }
 
     println("\nNext steps:")
-    println("   ifed test $taskName              # Run test() function from Plan.kt")
-    println("   ifed run $taskName               # Run task in simulated environment")
-    println("   ifed run $taskName --driver URL  # Run task in remote environment")
-    println("   ifed view $taskName PATH         # View task result")
+    println("   ifed test $taskName                   # Run test() function from Plan.kt")
+    println("   ifed task run $taskName               # Run task in simulated environment")
+    println("   ifed task run $taskName --server URL  # Run task in remote environment")
+    println("   ifed view $taskName PATH              # View task result")
 
     println("\nDocumentation:")
     println("   https://github.com/JetBrains-Research/ifed/blob/main/README.md#using-the-ifed-tool")

@@ -2,6 +2,7 @@ package org.jetbrains.ifed.engine.kotlin.agent
 
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.jetbrains.ifed.engine.kotlin.common.proto
+import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.engine.api.agent.AgentEngine
@@ -20,9 +21,11 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
     val stateArg = federateFn.parameters.first()
     val stateSerializer = createSerializer<Any>(stateArg.type)
     val state = proto.decodeFromByteArray(stateSerializer, Path.of(ctx.input).toFile().readBytes())
-    val datasetArgs = federateFn.parameters.drop(1).map { datasetArg ->
+    val datasetArgs = mutableListOf<Sequence<Any>>()
+    for (datasetArg in federateFn.parameters.drop(1)) {
       val datasetName = datasetArg.name ?: throw IllegalArgumentException("Dataset arg has no name")
-      val dataset = datasets.openToRead(datasetName)
+      val versions = ctx.datasetVersions[datasetName]
+        ?: error("No versions for dataset '$datasetName' in FederateContext")
       val recordType = datasetArg.type.arguments.first().type
         ?: throw IllegalArgumentException("Cannot determine element type for parameter ${datasetArg.name}")
 
@@ -31,17 +34,24 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
       val recordCtor =
         recordClass.primaryConstructor ?: throw IllegalArgumentException("$recordTypeName has no constructor")
 
-      dataset.iterate().map { record ->
-        val args = recordCtor.parameters.mapNotNull { param ->
-          val fieldValue = makeStructField(recordClass, param, record)
-          if (fieldValue != null) {
-            param to fieldValue
-          } else {
-            null
-          }
-        }.toMap()
-        recordCtor.callBy(args)
+      val perVersion = mutableListOf<Sequence<DatasetRecord>>()
+      for (version in versions) {
+        val dataset = datasets.openToRead(DatasetIdentity(datasetName, version))
+        perVersion.add(dataset.iterate())
       }
+      datasetArgs.add(perVersion.asSequence().flatMap { records ->
+        records.map { record ->
+          val args = recordCtor.parameters.mapNotNull { param ->
+            val fieldValue = makeStructField(recordClass, param, record)
+            if (fieldValue != null) {
+              param to fieldValue
+            } else {
+              null
+            }
+          }.toMap()
+          recordCtor.callBy(args)
+        }
+      })
     }
 
     // todo: make dataset traversal lazy
@@ -63,13 +73,17 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
       throw IllegalArgumentException("$structName.$targetName is not in dataset. Maybe: $suggested?")
     }
 
-    val targetType = getTypeName(targetField.type.classifier as KClass<*>)
+    val targetClass = targetField.type.classifier as KClass<*>
+    val targetType = getTypeName(targetClass)
     val sourceType = sourceValue::class
     if (!isTypeCompatible(sourceValue, targetField.type)) {
       val sourceTypeName = getTypeName(sourceType)
       throw IllegalArgumentException("$structName.$targetName is $sourceTypeName, not $targetType!")
     }
 
+    if (sourceValue is Number && !targetClass.isInstance(sourceValue)) {
+      return coerceNumber(sourceValue, targetClass)
+    }
     return sourceValue
   }
 }

@@ -10,7 +10,7 @@ import java.nio.file.Files
 import java.nio.file.Paths
 
 @OptIn(ExperimentalCli::class)
-class Test : Subcommand("test", "Compile and run test() function from Kotlin files in directory") {
+class TaskTest : Subcommand("test", "Compile and run test() function from Kotlin files in directory") {
   private val taskDir by argument(
     ArgType.String,
     fullName = "task-dir",

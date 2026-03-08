@@ -53,52 +53,128 @@ After installation, the `ifed` command will be available. The IFED tool is your 
 
 The IFED tool provides the following commands:
 
-| Command   | Description                                         |
-|-----------|-----------------------------------------------------|
-| `new`     | Create new federated task directory with templates  |
-| `run`     | Run federated compute task with optional simulation |
-| `test`    | Compile and run test() function from Kotlin files   |
-| `status`  | Get federated compute task status                   |
-| `wait`    | Wait for federated compute task result              |
-| `view`    | View deserialized state from a binary protobuf file |
-| `upgrade` | Upgrade the IFED tool to the latest version         |
+| Command         | Description                                         |
+|-----------------|-----------------------------------------------------|
+| `server`        | Start a local IFED server (Driver + Assigner + embedded Temporal) |
+| `agent`         | Start an agent that connects to a running server    |
+| `task new`      | Create new federated task directory with templates  |
+| `task run`      | Run federated compute task with optional simulation |
+| `task test`     | Compile and run test() function from Kotlin files   |
+| `task status`   | Get federated compute task status                   |
+| `task wait`     | Wait for federated compute task result              |
+| `task view`     | View deserialized state from a binary protobuf file |
+| `data spec`     | Generate dataset YAML template                      |
+| `data set`      | Create dataset from YAML spec                       |
+| `data list`     | List datasets in a store                            |
+| `data info`     | Show dataset version info                           |
+| `data read`     | Read and print dataset records                      |
+| `upgrade`       | Upgrade the IFED tool to the latest version         |
+
+#### Starting a Local Server
+
+The `server` command starts a standalone IFED server with embedded Temporal, Driver, and Assigner — no Docker or external services needed:
+
+```bash
+# Start server with auto-selected port
+ifed server
+
+# Start on a specific port
+ifed server --port 8080
+
+# Use a persistent working directory for artifacts
+ifed server --work-dir ./my-server-data
+
+# Enable debug logging
+ifed server --debug
+```
+
+The server prints its URL on startup. Press Ctrl+C to stop. When no `--work-dir` is specified, a temp directory is used and cleaned up on exit.
+
+| Option       | Default    | Description                              |
+|--------------|------------|------------------------------------------|
+| `--port, -p` | auto       | HTTP server port (0 = auto-select)       |
+| `--work-dir` | temp dir   | Working directory for artifacts and state |
+| `--debug`    | false      | Enable debug logging (stdout)            |
+
+#### Starting an Agent
+
+The `agent` command starts an agent that connects to a running server and executes federated tasks using a local datastore:
+
+```bash
+# Start agent with default settings
+ifed agent http://localhost:8080 ./my-datastore
+
+# Specify population and version
+ifed agent http://localhost:8080 ./my-datastore --population /my/population --version 252.0.0
+
+# Enable debug logging
+ifed agent http://localhost:8080 ./my-datastore --debug
+```
+
+The agent polls the server for tasks and executes them locally. Press Ctrl+C to stop.
+
+| Argument/Option  | Default | Description                                 |
+|------------------|---------|---------------------------------------------|
+| `server`         | —       | IFED server URL (e.g. `http://localhost:8080`) |
+| `store`          | —       | Path to datastore directory (created via `ifed data set`) |
+| `--population`   | `/`     | Population name                             |
+| `--version`      | `1.0.0` | Agent version                               |
+| `--debug`        | false   | Enable debug logging (stdout)               |
+
+#### Running Server + Agent Locally
+
+A typical local workflow:
+
+```bash
+# 1. Create a datastore
+ifed data set my-dataset.yaml ./my-store
+
+# 2. Start the server (in one terminal)
+ifed server --port 8080
+
+# 3. Start one or more agents (in other terminals)
+ifed agent http://localhost:8080 ./my-store/myds/<version>
+
+# 4. Submit a task
+ifed task run my-task --server http://localhost:8080
+```
 
 #### Creating Federated Tasks
 
-The `new` command initializes a new federated task with the necessary structure and configuration:
+The `task new` command initializes a new federated task with the necessary structure and configuration:
 
 ```bash
 # Create a task with Kotlin DSL engine (currently the only supported engine)
-ifed new my_task
+ifed task new my_task
 
 # Specify task type explicitly (only 'kotlin' is supported)
-ifed new my_task --type kotlin
+ifed task new my_task --type kotlin
 ```
 
 #### Running Federated Tasks
 
-The `run` command executes a federated task in either simulation or remote mode:
+The `task run` command executes a federated task in either simulation or remote mode:
 
 ```bash
 # Run in simulation mode (default - starts local Temporal and agents)
-ifed run my_task
+ifed task run my_task
 
 # Run with local driver endpoint (envvars needed for signed urls to work)
 STORAGE_TYPE=http \
 STORAGE_HTTP_ENDPOINT=http://localhost:50003 \
-ifed run my_task --driver http://localhost:50004
+ifed task run my_task --server http://localhost:50004
 
 # Run with staging driver endpoint
-ifed run my_task --driver https://stgn.ifed.jbf.app
+ifed task run my_task --server https://stgn.ifed.jbf.app
 
 # Save results to specific location
-ifed run my_task --out ./results/my_task.state
+ifed task run my_task --out ./results/my_task.state
 
 # Run without waiting for completion
-ifed run my_task --no-wait
+ifed task run my_task --no-wait
 
 # Keep temporary files in simulation mode
-ifed run my_task --no-cleanup
+ifed task run my_task --no-cleanup
 ```
 
 #### Testing Your Plan
@@ -107,7 +183,7 @@ Before running the full federated task, you can test your Plan.kt implementation
 
 ```bash
 # Run the test() function from Plan.kt
-ifed test my_task
+ifed task test my_task
 ```
 
 This compiles the Kotlin code and executes the `test()` function defined in your plan, allowing you to verify your logic locally.
@@ -118,14 +194,14 @@ Track the status of running tasks:
 
 ```bash
 # Get task status by ID
-ifed status <task-id> --driver http://localhost:50004
+ifed task status <task-id> --server http://localhost:50004
 ```
 
 Wait for task completion and download results:
 
 ```bash
 # Wait for task and save result
-ifed wait <task-id> --driver http://localhost:50004 --out result.state
+ifed task wait <task-id> --server http://localhost:50004 --out result.state
 ```
 
 #### Viewing Results
@@ -134,7 +210,7 @@ Inspect the deserialized state after task completion:
 
 ```bash
 # View the final state
-ifed view my_task ./results/my_task.state
+ifed task view my_task ./results/my_task.state
 ```
 
 The view command deserializes the binary protobuf state file and displays it in a human-readable format using the plan's view logic.
@@ -150,7 +226,7 @@ The view command deserializes the binary protobuf state file and displays it in 
 | `iterations`       | int    | 2         | Number of iterations to run                               |
 | `version`          | string | "*"       | Agent version requirement (see examples below)            |
 | `init`             | path   | from plan | Initial state file path                                   |
-| `dataAvailability` | list   | from plan | Dataset requirements (can specify multiple)               |
+| `dataAvailability` | list   | from plan | Dataset requirements (version optional, see below)        |
 | `assignSeparation` | object | -         | Controls agent re-assignment frequency                    |
 
 **Version Examples:**
@@ -178,7 +254,30 @@ dataAvailability:
     minCount: 5           # Need at least 5 samples
   - dataset: "test_data"
     minCount: 3           # Need at least 3 samples
+
+# Explicit version pinning
+dataAvailability:
+  - dataset: "user_actions"
+    version: "abc123"
+    minCount: 20
+
+# Omit version to auto-match by field schema (see below)
+dataAvailability:
+  - dataset: "user_actions"
+    minCount: 20
 ```
+
+**Automatic Version Resolution:**
+
+When `version` is omitted from a `dataAvailability` entry (or when `dataAvailability` is omitted entirely), the system automatically resolves compatible dataset versions using field-set matching:
+
+1. The plan's `federate` function declares typed data classes as parameters (e.g., `userActions: Sequence<UserAction>`). The field names and types are extracted from these data classes.
+2. Each dataset version stores its field schema (name → type mapping) in metadata when written via the Typed Dataset API.
+3. At runtime, the agent finds all versions of the named dataset whose stored schema contains **all** fields required by the plan. Extra fields in the dataset are ignored.
+4. Data from all matching versions is **concatenated** into a single sequence passed to `federate`.
+5. The `minCount` threshold is checked against the **total** record count across all matching versions.
+
+If no `dataAvailability` is specified in `task.yaml`, it is inferred from the plan: each dataset parameter becomes a policy with `version: null` and `minCount: 1`.
 
 **Complete task.yaml Example:**
 ```yaml
@@ -258,7 +357,7 @@ When running in simulation mode, IFED automatically:
 3. Spawns simulated agents based on `agents.yaml`
 4. Manages artifact storage locally
 
-When using `--driver` flag, the tool connects to external services and expects them to be already running.
+When using `--server` flag, the tool connects to external services and expects them to be already running.
 
 ---
 
@@ -303,16 +402,16 @@ When using `--driver` flag, the tool connects to external services and expects t
 
 4. Create a task:
    ```bash
-   java -jar tool/build/libs/tool-1.0.0-all.jar new .tmp/mytask
+   java -jar tool/build/libs/tool-1.0.0-all.jar task new .tmp/mytask
    ```
 
 5. Run the task:
    ```bash
-   java -jar tool/build/libs/tool-1.0.0-all.jar run .tmp/mytask --driver http://localhost:50004 --out .tmp/mytask/result.state
+   java -jar tool/build/libs/tool-1.0.0-all.jar task run .tmp/mytask --server http://localhost:50004 --out .tmp/mytask/result.state
    ```
 6. View the task result:
    ```bash
-   java -jar tool/build/libs/tool-1.0.0-all.jar view .tmp/mytask .tmp/mytask/result.state
+   java -jar tool/build/libs/tool-1.0.0-all.jar task view .tmp/mytask .tmp/mytask/result.state
    ```
 
 7. Access the Temporal UI:
@@ -370,6 +469,62 @@ To publish to the IntelliJ repository, the credentials provided must be for a Sp
 # Publish all agent modules
 ./gradlew publish
 ```
+
+### Typed Dataset API
+
+Agents push local data to typed datasets, which are then used during federated computation tasks.
+
+#### 1. Define a record class
+
+Annotate a data class with `@Dataset`. The `name` identifies the dataset on disk. Optional retention limits control how much data is kept.
+
+```kotlin
+import org.jetbrains.ifed.dataset.api.Dataset
+
+@Dataset(name = "userActions")
+data class UserAction(
+  val action: String,
+  val count: Int,
+  val timestamp: Long,
+)
+```
+
+`@Dataset` parameters:
+
+| Parameter      | Type   | Default | Description                                           |
+|----------------|--------|---------|-------------------------------------------------------|
+| `name`         | string | —       | Dataset name (used as directory name on disk)         |
+| `maxSizeBytes` | long   | -1      | Max total size on disk (-1 = use global default)      |
+| `maxAgeHours`  | long   | -1      | Max age of records in hours (-1 = use global default) |
+
+#### 2. Open a dataset and write records
+
+Call `agent.dataset<T>()` to get a `TypedDatasetWriter<T>`. The schema version is computed automatically from field names and types.
+
+```kotlin
+val dataset = agent.dataset<UserAction>()
+
+dataset.write(UserAction(action = "click", count = 5, timestamp = System.currentTimeMillis()))
+dataset.write(UserAction(action = "scroll", count = 12, timestamp = System.currentTimeMillis()))
+```
+
+The dataset is reusable — call `write()` as many times as needed. Retention policies are applied automatically in the background.
+
+#### 3. Reference the dataset in a federated plan
+
+In your `Plan.kt`, declare a matching data class and use it as a parameter in the `federate` function:
+
+```kotlin
+data class ServerState(val weights: List<Double>)
+data class UserAction(val action: String, val count: Int, val timestamp: Long)
+
+fun federate(state: ServerState, userActions: Sequence<UserAction>): ServerState {
+  val totalClicks = userActions.filter { it.action == "click" }.sumOf { it.count }
+  return ServerState(state.weights.map { it + totalClicks })
+}
+```
+
+The parameter name (`userActions`) must match the dataset name. Field names and types are validated at runtime — missing required fields produce a suggestion; type mismatches produce a clear error. Extra fields in the dataset are ignored, and fields with default values are optional.
 
 ### Metrics
 Service logs: [staging](https://cloudlogging.app.goo.gl/3yDX9AhbQQpWXDPG8)
@@ -657,3 +812,5 @@ NAMESPACE=staging ./driver/stgn/upgrade.sh
 - Implement Dataset API
 - Add Api Gate to docker compose and Intellij Configurations
 - Work with infra services only from terraform (even for those that are in k8s): place them in infra/...
+- for task generate a Gradle project with tests (prefilled) and build jar and run tests using it (it will allow developing big tasks in IDE), all the description moves to autogenerated README.md in the root; add to Gradle tasks for simulating, local run, stgn run, etc.
+- add write throttling to dataset, skip over the limit

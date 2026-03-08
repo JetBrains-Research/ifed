@@ -66,7 +66,7 @@ IFED (Intelligent Federated Execution Driver) orchestrates federated computation
 - **Executor** (`executor/`) — Temporal activities for init/prepare/aggregate/finalize; delegates to engine factories
 - **Engine** (`engine/`) — Computation backends behind `ServerEngine`/`AgentEngine` interfaces
 - **Agent** (`agent/`) — `AgentRuntime` (task execution loop) and `AgentHive` (multi-agent spawner)
-- **Tool** (`tool/`) — CLI (`ifed new`, `ifed run`, `ifed test`, `ifed status`, `ifed wait`, `ifed view`)
+- **Tool** (`tool/`) — CLI (`ifed task {new,run,test,status,wait,view}`, `ifed data {spec,set,list,info,read}`)
 
 ### Temporal Workflow Hierarchy
 

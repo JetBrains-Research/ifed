@@ -2,6 +2,7 @@ package org.jetbrains.ifed.engine.kotlin.server
 
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.ExperimentalSerializationApi
+import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetReader
 import org.jetbrains.ifed.dataset.api.DatasetStorageView
@@ -21,8 +22,8 @@ import kotlin.test.assertEquals
 private class MapDatasetStorageView(
   private val datasets: Map<String, Sequence<DatasetRecord>>
 ) : DatasetStorageView {
-  override fun openToRead(dataset: String): DatasetReader {
-    val data = datasets[dataset] ?: throw IllegalArgumentException("Dataset '$dataset' not found")
+  override fun openToRead(id: DatasetIdentity): DatasetReader {
+    val data = datasets[id.name] ?: throw IllegalArgumentException("Dataset '${id.name}' not found")
     return object : DatasetReader {
       override suspend fun count() = data.count().toLong()
       override suspend fun iterate() = data
@@ -104,6 +105,7 @@ class FullEngineTest {
         plan = planPath.toString(),
         input = agentStatePath.toString(),
         output = tempDir.resolve("agent-trained-$i.state").toPath().toString(),
+        datasetVersions = mapOf("data" to listOf("v1")),
       )
 
       agentEngine.federate(ctx)

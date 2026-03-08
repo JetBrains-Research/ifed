@@ -13,6 +13,7 @@ import org.jetbrains.ifed.engine.factory.sandbox.agent.SandboxAgentEngineFactory
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.population.Version
+import kotlin.time.Duration.Companion.days
 import java.nio.file.Path
 import java.time.Duration
 
@@ -32,15 +33,17 @@ data class AgentConfig(
   val historyMaxAgeDays: Long = 7,
   val server: AssignerApi? = null, // for simulation only, overrides serverEndpoint
   val supervisor: CpuAwareSystemLoadDetectorConfig? = null,
+  val datasetRetention: RetentionPolicy = RetentionPolicy(),
+  val datastoreDir: Path? = null, // overrides cacheDir.resolve("datastore") when set
 )
 
 object AgentFactory {
   fun create(config: AgentConfig): AgentApi {
     val assigner = config.server ?: AssignerClient(config.serverEndpoint)
-    val appDir = config.cacheDir.resolve("apps")
+    val datastoreDir = config.datastoreDir ?: config.cacheDir.resolve("datastore")
     val datasets = ChronicleQueueDatasetStorage(
       ChronicleQueueDatasetStorageContext(
-        appDir = appDir,
+        datastoreDir = datastoreDir,
         retentionFrequency = config.datasetRetentionFrequency,
       )
     )
@@ -48,7 +51,7 @@ object AgentFactory {
     val pidCollector = WorkloadPidCollector()
     val engines = SandboxAgentEngineFactory(
       SandboxAgentEngineConfig(
-        datasetDir = appDir.toString(),
+        datasetDir = datastoreDir.toString(),
         pool = WorkerPoolConfig(
           workerCount = config.workerCount,
           idleTimeout = config.workerIdleTimeout,
@@ -56,7 +59,7 @@ object AgentFactory {
         isolation = IsolationConfig(
           memoryLimitMb = config.memoryLimitMb,
           cpuLimit = config.cpuLimit,
-          readablePaths = listOf(appDir),
+          readablePaths = listOf(datastoreDir),
         ),
       ),
       pidObserver = pidCollector
@@ -65,15 +68,16 @@ object AgentFactory {
     val executor = TaskExecutor(config.cacheDir.resolve("executor"), engines, config.storageOverride)
     val historyRetention = RetentionPolicy(
       maxSizeBytes = config.historyMaxSizeBytes,
-      maxAge = Duration.ofDays(config.historyMaxAgeDays),
+      maxAge = config.historyMaxAgeDays.days,
     )
-    val history = DatasetStorageTaskHistory(datasets, historyRetention)
+    val history = TaskHistoryStorage(datasets, historyRetention)
     val supervisor = config.supervisor?.let { CpuAwareSystemLoadDetector(it, pidCollector) } ?: SystemLoadDetectorNoOp()
     val ctx = AgentRuntimeContext(
       population = config.population,
       version = config.version,
       retryDelay = config.retryDelay,
-      storageOverride = config.storageOverride
+      storageOverride = config.storageOverride,
+      datasetRetention = config.datasetRetention,
     )
 
     return AgentRuntime(ctx, assigner, executor, history, datasets, supervisor)

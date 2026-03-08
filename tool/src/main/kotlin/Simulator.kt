@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.tool
 
+import io.ktor.server.engine.*
+import io.ktor.server.routing.*
 import io.temporal.client.WorkflowClient
 import io.temporal.worker.Worker
 import io.temporal.worker.WorkerFactory
@@ -12,6 +14,8 @@ import org.jetbrains.ifed.assigner.api.temporal.Constants.Companion.ASSIGNMENT_T
 import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
 import org.jetbrains.ifed.assigner.core.AssignerCore
 import org.jetbrains.ifed.assigner.core.AssignerCoreContext
+import org.jetbrains.ifed.assigner.service.assignerRoutes
+import org.jetbrains.ifed.common.server.createServer
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
@@ -19,6 +23,7 @@ import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.DRIVER_TASK_QU
 import org.jetbrains.ifed.driver.core.DriverCore
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl
+import org.jetbrains.ifed.driver.service.driverRoutes
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineFactory
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
@@ -37,18 +42,25 @@ class Simulator(
 ) : DriverApi, AutoCloseable {
   companion object {
     private val log = LoggerFactory.getLogger(Simulator::class.java)
+    val DEFAULT_POOL_CONFIG = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofMinutes(1))
+    val DEFAULT_ISOLATION_CONFIG = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1)
+    val DEFAULT_ASSIGNER_CONTEXT = AssignerCoreContext(
+      agentPollInterval = Duration.ofSeconds(5),
+      contributionSizeLimitMb = 100,
+      accessTtl = Duration.ofMinutes(15),
+    )
   }
 
   private val execDir = workDir.resolve("exec")
   private val engineFactory = SandboxServerEngineFactory(
     SandboxServerEngineConfig(
-      pool = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofMinutes(1)),
-      isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
+      pool = DEFAULT_POOL_CONFIG,
+      isolation = DEFAULT_ISOLATION_CONFIG,
     )
   )
 
-  private val embeddedServer: EmbeddedTemporalServer = EmbeddedTemporalServer()
-  private val workflowClient: WorkflowClient = embeddedServer.workflowClient
+  private val embeddedTemporal: EmbeddedTemporalServer = EmbeddedTemporalServer()
+  private val workflowClient: WorkflowClient = embeddedTemporal.workflowClient
   private val workerFactory: WorkerFactory = WorkerFactory.newInstance(workflowClient)
   private val driverWorker: Worker = workerFactory.newWorker(DRIVER_TASK_QUEUE)
   private val assignerWorker: Worker = workerFactory.newWorker(ASSIGNMENT_TASK_QUEUE)
@@ -57,14 +69,12 @@ class Simulator(
   private val agents: MutableList<AgentApi> = mutableListOf()
   private val storageSpec = ArtifactStorageSpec.Fs(workDir)
   private val driver = DriverCore(workflowClient, storageSpec)
-  private val assigner: AssignerCore = AssignerCore(
-    AssignerCoreContext(
-      agentPollInterval = Duration.ofSeconds(5),
-      contributionSizeLimitMb = 100,
-      accessTtl = Duration.ofMinutes(15)
-    ), workflowClient
-  )
+  private val assigner: AssignerCore = AssignerCore(DEFAULT_ASSIGNER_CONTEXT, workflowClient)
   private val hive = AgentHiveControl()
+
+  private var httpServer: EmbeddedServer<*, *>? = null
+  var resolvedPort: Int = 0
+    private set
 
   fun start() = runBlocking {
     engineFactory.start()
@@ -79,6 +89,18 @@ class Simulator(
     log.info("Start agents: ${agentConfigs.size}")
     agentConfigs.forEachIndexed { index, config -> agents.add(createAgent(config, index)) }
     agents.forEach { it.start() }
+  }
+
+  fun startHttpServer(port: Int, host: String = "127.0.0.1") = runBlocking {
+    httpServer = createServer(port, host) {
+      routing {
+        driverRoutes(driver)
+        assignerRoutes(assigner)
+      }
+    }
+    httpServer!!.start(wait = false)
+    resolvedPort = httpServer!!.engine.resolvedConnectors().first().port
+    log.info("HTTP server started on $host:$resolvedPort")
   }
 
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus = driver.createTask(task)
@@ -108,7 +130,8 @@ class Simulator(
       log.warn("Error during worker shutdown: ${e.message}")
     }
 
-    embeddedServer.close()
+    httpServer?.stop(1000, 5000)
+    embeddedTemporal.close()
     engineFactory.close()
   }
 }

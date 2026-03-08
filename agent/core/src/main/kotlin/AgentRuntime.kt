@@ -7,8 +7,11 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.*
+import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
+import org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl
+import org.jetbrains.ifed.driver.api.http.DataAvailabilityPolicy
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
@@ -17,11 +20,13 @@ import java.nio.file.Path
 import java.time.Duration
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.path.deleteIfExists
+import kotlin.reflect.KClass
 
 data class AgentRuntimeContext(
   val population: String,
   val version: Version,
   val retryDelay: Duration,
+  val datasetRetention: RetentionPolicy,
   val storageOverride: ArtifactStorageSpec? = null,
 )
 
@@ -56,10 +61,10 @@ class AgentRuntime(
 
   private val bg = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
-  override fun openDataset(name: String, retention: RetentionPolicy) =
-    datasets.openToWrite(name, retention)
+  override fun <T : Any> dataset(clazz: KClass<T>) = TypedDatasetWriterImpl(clazz, datasets, ctx.datasetRetention)
 
   override fun start() {
+    datasets.list().forEach { datasets.openToWrite(it).close() }
     bg.launch {
       executor.start()
       while (currentCoroutineContext().isActive) {
@@ -93,6 +98,7 @@ class AgentRuntime(
     runBlocking { stop() }
     history.close()
     executor.close()
+    datasets.close()
   }
 
   private suspend fun round() {
@@ -100,13 +106,14 @@ class AgentRuntime(
     val assignment = assigner.assign(AgentTaskRequest(ctx.population, ctx.version))
     log.debug("Agent assigned with tasks: session=${assignment.agentId} count=${assignment.tasks.size}")
     assignment.tasks
-      .filter { filterByPolicy(it) }
-      .map { task ->
+      .map { task -> resolveDatasets(task.policy.dataAvailability).let { task to it } }
+      .filter { (task, versions) -> filterByPolicy(task, versions) }
+      .map { (task, versions) ->
         log.info("Executing task ${task.taskId} for agent ${assignment.agentId}")
         coroutineScope {
           launch {
             val executed = try {
-              executeTask(task, assignment.agentId)
+              executeTask(task, assignment.agentId, versions)
             } catch (e: CancellationException) {
               throw e
             } catch (e: Exception) {
@@ -135,7 +142,28 @@ class AgentRuntime(
     delay(assignment.delay.toMillis())
   }
 
-  private suspend fun filterByPolicy(task: AgentTask): Boolean {
+  private fun resolveDatasets(policies: List<DataAvailabilityPolicy>): Map<String, List<String>> {
+    return policies.associate { policy ->
+      val requiredVersion = policy.version
+      val requiredFields = policy.fields.keys
+      val versions =
+        if (requiredVersion != null) listOf(requiredVersion)
+        else if (requiredFields.isEmpty()) emptyList()
+        else {
+          datasets.list()
+            .filter { it.id.name == policy.dataset && it.fields.keys.containsAll(requiredFields) }
+            .map { it.id.version }
+        }
+
+      if (versions.isEmpty()) {
+        log.debug("No compatible versions for dataset '{}' with fields {}", policy.dataset, policy.fields)
+      }
+
+      policy.dataset to versions
+    }
+  }
+
+  private suspend fun filterByPolicy(task: AgentTask, resolvedVersions: Map<String, List<String>>): Boolean {
     if (history.hasFailure(task.iterationId)) {
       log.debug(
         "Skipping task ${task.taskId} (iteration ${task.iterationId}) due to previous failure"
@@ -144,11 +172,15 @@ class AgentRuntime(
     }
 
     for (policy in task.policy.dataAvailability) {
-      val actualCount = datasets.openToRead(policy.dataset).use { it.count() }
-      if (actualCount < policy.minCount) {
+      val versions = resolvedVersions[policy.dataset] ?: return false
+      if (versions.isEmpty()) return false
+      val totalCount = versions.sumOf { v ->
+        datasets.openToRead(DatasetIdentity(policy.dataset, v)).use { it.count() }
+      }
+      if (totalCount < policy.minCount) {
         log.debug(
           "Skipping task ${task.taskId} due to dataAvailability policy: " +
-            "dataset=${policy.dataset}, minCount=${policy.minCount}, actualCount=$actualCount"
+            "dataset=${policy.dataset}, minCount=${policy.minCount}, actualCount=$totalCount"
         )
 
         return false
@@ -171,9 +203,13 @@ class AgentRuntime(
     return true
   }
 
-  private suspend fun executeTask(task: AgentTask, sessionId: String): TaskExecutionResult {
+  private suspend fun executeTask(
+    task: AgentTask,
+    sessionId: String,
+    datasets: Map<String, List<String>>,
+  ): TaskExecutionResult {
     log.info("Agent executes task: task=${task.taskId}, session=$sessionId")
-    val resultPath = executor.execute(task)
+    val resultPath = executor.execute(task, datasets)
     return TaskExecutionResult(task, sessionId, resultPath)
   }
 

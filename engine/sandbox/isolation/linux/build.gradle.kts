@@ -6,10 +6,11 @@ val seccompSrc = layout.projectDirectory.file("src/main/c/seccomp-exec.c")
 val seccompLockSrc = layout.projectDirectory.file("src/main/c/seccomp-lock.c")
 val seccompOutDir = layout.buildDirectory.dir("generated-resources")
 
+@CacheableTask
 abstract class CompileSeccomp : DefaultTask() {
   @get:Input abstract val arch: Property<String>
   @get:Input abstract val platform: Property<String>
-  @get:InputFile abstract val source: RegularFileProperty
+  @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val source: RegularFileProperty
   @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
   @TaskAction
@@ -33,10 +34,11 @@ abstract class CompileSeccomp : DefaultTask() {
   }
 }
 
+@CacheableTask
 abstract class CompileSeccompLock : DefaultTask() {
   @get:Input abstract val arch: Property<String>
   @get:Input abstract val platform: Property<String>
-  @get:InputFile abstract val source: RegularFileProperty
+  @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val source: RegularFileProperty
   @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
   @TaskAction

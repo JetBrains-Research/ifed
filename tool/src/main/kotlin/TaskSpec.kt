@@ -14,7 +14,8 @@ data class TaskSpec(
 ) {
   data class DataAvailability(
     val dataset: String,
-    val minCount: Int = 1
+    val version: String? = null,
+    val minCount: Int = 1,
   )
 
   data class AssignSeparation(

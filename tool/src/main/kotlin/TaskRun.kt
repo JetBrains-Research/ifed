@@ -28,9 +28,9 @@ import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 
 @OptIn(ExperimentalCli::class)
-class Run : Subcommand("run", "Run federated compute task with optional simulation") {
+class TaskRun : Subcommand("run", "Run federated compute task with optional simulation") {
   companion object {
-    val log: Logger = LoggerFactory.getLogger(Run::class.java)
+    val log: Logger = LoggerFactory.getLogger(TaskRun::class.java)
     const val YELLOW = "\u001B[33m"
     const val RESET = "\u001B[0m"
   }
@@ -41,10 +41,10 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     description = "Directory containing Kotlin files",
   )
 
-  private val driver by option(
+  private val server by option(
     ArgType.String,
-    fullName = "driver",
-    description = "Driver server endpoint",
+    fullName = "server",
+    description = "IFED server endpoint",
   )
 
   private val wait by option(
@@ -102,9 +102,9 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     yaml.readValue(taskDir.resolve("task.yaml").toFile(), TaskSpec::class.java)
 
   private fun makeEnv(taskDir: Path, hint: String): RunEnvironment {
-    val driverEndpoint = driver
-    if (driverEndpoint != null) {
-      return ExternalEnvironment(driverEndpoint, wait)
+    val serverEndpoint = server
+    if (serverEndpoint != null) {
+      return ExternalEnvironment(serverEndpoint, wait)
     }
 
     println("${YELLOW}$hint${RESET}")
@@ -131,20 +131,20 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     status.taskUrl?.let { println("Task URL: $it") }
     if (wait) {
       val outPath = output ?: runDir.resolve("${status.taskId}.state").toString()
-      Wait.waitForTask(status.taskId, driver, outPath, storageOverride)
+      TaskWait.waitForTask(status.taskId, driver, outPath, storageOverride)
     }
   }
 
   private suspend fun makeTask(taskSpec: TaskSpec, plan: TaskPlan, env: RunEnvironment): FederatedTask {
-    val datasetNames = plan.datasetNames()
-    log.debug("Extracted dataset names from federate function: {}", datasetNames)
+    val datasetFields = plan.datasetFields()
+    log.debug("Extracted dataset fields from federate function: {}", datasetFields)
     val dataAvailabilityPolicies = when {
       taskSpec.dataAvailability != null -> taskSpec.dataAvailability.map {
-        DataAvailabilityPolicy(it.dataset, it.minCount)
+        DataAvailabilityPolicy(it.dataset, it.version, it.minCount, datasetFields[it.dataset] ?: emptyMap())
       }
 
-      datasetNames.isNotEmpty() -> datasetNames.map {
-        DataAvailabilityPolicy(it, 1)
+      datasetFields.isNotEmpty() -> datasetFields.map { (name, fields) ->
+        DataAvailabilityPolicy(name, null, 1, fields)
       }
 
       else -> emptyList()

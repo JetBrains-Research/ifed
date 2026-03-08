@@ -21,8 +21,8 @@ import org.jetbrains.ifed.common.serialize.durationModule
 import org.slf4j.event.Level
 import java.util.*
 
-fun createServer(port: Int, routes: Application.() -> Unit = {}) =
-  embeddedServer(CIO, port = port) {
+fun createServer(port: Int, host: String = "0.0.0.0", routes: Application.() -> Unit = {}) =
+  embeddedServer(CIO, port = port, host = host) {
     install(ContentNegotiation) {
       register(ContentType.Application.ProtoBuf, ProtobufConverter())
       jackson {

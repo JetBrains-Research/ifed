@@ -6,6 +6,7 @@ plugins {
 dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(project(":dataset:api"))
+  implementation(project(":dataset:common"))
   implementation(libs.chronicleQueue)
   implementation(libs.bundles.logging)
 

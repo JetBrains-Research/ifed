@@ -5,4 +5,6 @@ plugins {
 
 dependencies {
   implementation(project(":common:std"))
+  implementation(libs.kotlinReflect)
+  implementation(libs.kotlinxSerializationJson)
 }

@@ -4,6 +4,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
+import org.jetbrains.ifed.dataset.api.DatasetIdentity
+import org.jetbrains.ifed.dataset.api.DatasetMetadata
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
@@ -19,7 +21,6 @@ import org.junit.jupiter.api.*
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
-
 import java.time.Duration
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
@@ -31,12 +32,17 @@ class SandboxAgentEngineTest {
   companion object {
     lateinit var datasetDir: Path
 
+    val DATA_META = DatasetIdentity(
+      name = "data",
+      version = "1"
+    )
+
     @BeforeAll
     @JvmStatic
     fun setUpDatasets() = runBlocking {
       datasetDir = Files.createTempDirectory("ifed-test-datasets-")
       val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(datasetDir))
-      storage.openToWrite("data", RetentionPolicy()).use { writer ->
+      storage.openToWrite(DatasetMetadata(DATA_META, RetentionPolicy(), emptyMap())).use { writer ->
         writer.write(DatasetRecord(mapOf("x" to 1.0, "y" to 2.0)))
         writer.write(DatasetRecord(mapOf("x" to 3.0, "y" to 4.0)))
       }
@@ -95,6 +101,7 @@ class SandboxAgentEngineTest {
         plan = planPath.toString(),
         input = inputPath.toString(),
         output = outputPath.toString(),
+        datasetVersions = mapOf("data" to listOf(DATA_META.version)),
       )
     )
     return AgentState.load(outputPath)
@@ -201,6 +208,7 @@ class SandboxAgentEngineTest {
           plan = planPath.toString(),
           input = inputPath.toString(),
           output = outputPath.toString(),
+          datasetVersions = mapOf("data" to listOf(DATA_META.version)),
         )
       )
     }
@@ -219,10 +227,12 @@ class SandboxAgentEngineTest {
 
   @Test
   fun federateUsesDatasetFromStorage(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
-    val code = federateCode("""
+    val code = federateCode(
+      """
       val sum = data.sumOf { it.x + it.y }
       return ModelState(state.weights, sum)
-    """)
+    """
+    )
     val result = runFederate(code, AgentState(listOf(1.0), 0.0), tempDir)
     assertEquals(10.0, result.bias)
   }

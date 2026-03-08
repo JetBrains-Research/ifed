@@ -188,3 +188,6 @@ if ! echo "$PATH" | grep -q "$INSTALL_DIR"; then
         echo "  For tcsh:         setenv PATH \${PATH}:$INSTALL_DIR"
     fi
 fi
+
+# Install shell completions
+"$INSTALL_DIR/ifed" completions 2>/dev/null && echo "${GREEN}✓ Shell completions installed${NC}" || true
