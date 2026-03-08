@@ -1,7 +1,7 @@
 # ifed fish completion
 # Commands: task data server agent upgrade completions
 
-set -l commands task data server agent upgrade completions
+set -l commands task data server agent upgrade
 set -l task_commands new run wait status test view
 set -l data_commands spec set list info read
 
@@ -14,7 +14,6 @@ complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a data -d "Data
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a server -d "Start IFED server"
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a agent -d "Start IFED agent"
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a upgrade -d "Upgrade ifed to latest version"
-complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a completions -d "Install shell completions"
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -s v -l version -d "Show version"
 
 # task subcommands
@@ -77,6 +76,3 @@ complete -c ifed -n "__fish_seen_subcommand_from agent" -F
 # upgrade
 complete -c ifed -n "__fish_seen_subcommand_from upgrade" -s f -l force -d "Force reinstall"
 
-# completions
-complete -c ifed -n "__fish_seen_subcommand_from completions" -l shell -d "Shell type" -a "bash zsh fish"
-complete -c ifed -n "__fish_seen_subcommand_from completions" -l print -d "Print to stdout"

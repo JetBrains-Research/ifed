@@ -3,7 +3,7 @@
 
 _ifed() {
   local cur="${COMP_WORDS[COMP_CWORD]}"
-  local commands="task data server agent upgrade completions"
+  local commands="task data server agent upgrade"
   local task_commands="new run wait status test view"
   local data_commands="spec set list info read"
 
@@ -92,11 +92,6 @@ _ifed() {
     upgrade)
       case "$cur" in
         -*) COMPREPLY=($(compgen -W "-f --force --help" -- "$cur")) ;;
-      esac
-      ;;
-    completions)
-      case "$cur" in
-        -*) COMPREPLY=($(compgen -W "--shell --print --help" -- "$cur")) ;;
       esac
       ;;
     *)

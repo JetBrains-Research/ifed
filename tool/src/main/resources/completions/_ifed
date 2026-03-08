@@ -11,7 +11,6 @@ _ifed() {
     'server:Start IFED server'
     'agent:Start IFED agent'
     'upgrade:Upgrade ifed to latest version'
-    'completions:Install shell completions'
   )
 
   task_commands=(
@@ -130,12 +129,6 @@ _ifed() {
     upgrade)
       _arguments \
         '(-f --force)'{-f,--force}'[Force reinstall]' \
-        '--help[Show help]'
-      ;;
-    completions)
-      _arguments \
-        '--shell[Shell type]:shell:(bash zsh fish)' \
-        '--print[Print to stdout]' \
         '--help[Show help]'
       ;;
   esac
