@@ -13,8 +13,8 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AgentProposal
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
-import org.jetbrains.ifed.driver.api.http.AssignSeparationPolicy
-import org.jetbrains.ifed.driver.api.http.ComputationPolicy
+import org.jetbrains.ifed.common.types.AssignSeparationPolicy
+import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.temporal.*
 import org.jetbrains.ifed.engine.api.common.ComputationEngine

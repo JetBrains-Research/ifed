@@ -1,0 +1,22 @@
+package org.jetbrains.ifed.common.types
+
+import org.jetbrains.ifed.common.std.NoArg
+
+@NoArg
+data class DataAvailabilityPolicy(
+  val dataset: String,
+  val version: String?,
+  val minCount: Int,
+  val fields: Map<String, String>,
+)
+
+@NoArg
+data class AssignSeparationPolicy(
+  val iterationDelta: Long,
+)
+
+@NoArg
+data class ComputationPolicy(
+  val dataAvailability: List<DataAvailabilityPolicy>,
+  val assignSeparation: AssignSeparationPolicy,
+)

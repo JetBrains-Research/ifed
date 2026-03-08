@@ -6,5 +6,7 @@ dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(project(":common:std"))
   api(project(":artifactStorage:api"))
-  api(project(":driver:api:http"))
+  api(project(":common:types"))
+  api(project(":engine:api:common"))
+  api(project(":population"))
 }
