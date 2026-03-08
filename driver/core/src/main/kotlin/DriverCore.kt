@@ -21,8 +21,6 @@ import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
 import org.jetbrains.ifed.driver.api.temporal.WorkflowTask
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
-import java.io.PrintWriter
-import java.io.StringWriter
 import java.time.Duration
 import java.util.*
 
@@ -157,8 +155,7 @@ class DriverCore(
       current = current.cause
     }
     val error = originalException ?: e.cause ?: e
-    val stackTrace = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString()
-    return stackTrace
+    return error.message ?: error.toString()
   }
 
   private fun constructTaskUrl(workflowId: String, runId: String): String? {
