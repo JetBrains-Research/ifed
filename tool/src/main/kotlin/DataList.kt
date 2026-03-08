@@ -26,14 +26,17 @@ class DataList : Subcommand("list", "List datasets in a store") {
       return
     }
 
+    val absStore = storePath.toAbsolutePath()
     val nameWidth = maxOf(datasets.maxOf { it.id.name.length }, 4)
     val versionWidth = maxOf(datasets.maxOf { it.id.version.length }, 7)
-    val header = "%-${nameWidth}s  %-${versionWidth}s  %s".format("NAME", "VERSION", "FIELDS")
+    val paths = datasets.map { absStore.resolve(it.id.name).resolve(it.id.version).toString() }
+    val pathWidth = maxOf(paths.maxOf { it.length }, 4)
+    val header = "%-${nameWidth}s  %-${versionWidth}s  %-${pathWidth}s  %s".format("NAME", "VERSION", "PATH", "FIELDS")
     println(header)
     println("-".repeat(header.length))
-    for (ds in datasets) {
+    for ((i, ds) in datasets.withIndex()) {
       val fieldsStr = ds.fields.entries.joinToString(", ") { "${it.key}: ${it.value}" }
-      println("%-${nameWidth}s  %-${versionWidth}s  %s".format(ds.id.name, ds.id.version, fieldsStr))
+      println("%-${nameWidth}s  %-${versionWidth}s  %-${pathWidth}s  %s".format(ds.id.name, ds.id.version, paths[i], fieldsStr))
     }
   }
 }

@@ -41,6 +41,10 @@ private fun createParser(): Pair<ArgParser, Lazy<Boolean?>> {
   return parser to lazy { showVersion }
 }
 
+private val nestedHelp: List<(List<String>) -> Boolean> = listOf(
+  Data::tryHelp,
+)
+
 private val log = LoggerFactory.getLogger("org.jetbrains.ifed.tool.Main")
 
 @OptIn(ExperimentalCli::class)
@@ -53,7 +57,7 @@ fun main(args: Array<String>) {
     if (isHelp && argsList.contains("run")) {
       Runtime.getRuntime().addShutdownHook(Thread { printDriverEndpoints() })
     }
-    if (isHelp && Data.tryHelp(argsList)) return // todo: generalize
+    if (isHelp && nestedHelp.any { it(argsList) }) return
     val (parser, showVersion) = createParser()
     parser.parse(effectiveArgs)
     if (showVersion.value == true) {
