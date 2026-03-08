@@ -117,10 +117,12 @@ class DriverCore(
 
   override suspend fun getUploads(targets: List<String>): ArtifactUploadResponse {
     val uploadId = UUID.randomUUID().toString()
+    val prefix = "uploads/$uploadId/"
     return ArtifactUploadResponse(
       storage = storage.accessStorage,
       uploads = targets.associateWith {
-        val path = "uploads/$uploadId/$it"
+        require(!it.contains("..") && !it.startsWith("/")) { "Invalid upload target: $it" }
+        val path = "$prefix$it"
         val uploadUri = storage.writeAccess(path, accessTtl)
         UploadInfo(path = path, uploadUri = uploadUri)
       }
