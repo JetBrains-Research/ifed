@@ -43,6 +43,10 @@ fun main(args: Array<String>) {
   try {
     checkForUpdate()
     val effectiveArgs = args.ifEmpty { arrayOf("--help") }
+    if (effectiveArgs.firstOrNull() == "completions") {
+      Completions.run(effectiveArgs.drop(1))
+      return
+    }
     val argsList = effectiveArgs.toList()
     nestedHelp.forEach { it(argsList) }
     val (parser, showVersion) = createParser()

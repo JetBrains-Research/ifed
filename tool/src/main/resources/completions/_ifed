@@ -1,0 +1,144 @@
+#compdef ifed
+# ifed zsh completion
+# Commands: task data server agent upgrade completions
+
+_ifed() {
+  local -a commands task_commands data_commands
+
+  commands=(
+    'task:Federated task commands'
+    'data:Dataset management commands'
+    'server:Start IFED server'
+    'agent:Start IFED agent'
+    'upgrade:Upgrade ifed to latest version'
+    'completions:Install shell completions'
+  )
+
+  task_commands=(
+    'new:Create new federated task directory'
+    'run:Run federated compute task'
+    'wait:Wait for task result'
+    'status:Get task status'
+    'test:Run test() function from Plan.kt'
+    'view:View deserialized state'
+  )
+
+  data_commands=(
+    'spec:Generate dataset YAML template'
+    'set:Create dataset from YAML spec'
+    'list:List datasets in a store'
+    'info:Show dataset version info'
+    'read:Read and print dataset records'
+  )
+
+  if (( CURRENT == 2 )); then
+    _describe 'command' commands
+    return
+  fi
+
+  case "${words[2]}" in
+    task)
+      if (( CURRENT == 3 )); then
+        _describe 'subcommand' task_commands
+        return
+      fi
+      case "${words[3]}" in
+        new)
+          _arguments \
+            '1:task-name:_files -/' \
+            '(-t --type)'{-t,--type}'[Task type]:type:(kotlin)' \
+            '--help[Show help]'
+          ;;
+        run)
+          _arguments \
+            '1:task-dir:_files -/' \
+            '--server[IFED server endpoint]:url:' \
+            '--wait[Wait for completion]' \
+            '--no-cleanup[Keep temporary files]' \
+            '(-i --in)'{-i,--in}'[Init state file]:file:_files' \
+            '(-o --out)'{-o,--out}'[Result state file]:file:_files' \
+            '--help[Show help]'
+          ;;
+        wait)
+          _arguments \
+            '1:task-id:' \
+            '--server[IFED server endpoint]:url:' \
+            '--out[Result file path]:file:_files' \
+            '--help[Show help]'
+          ;;
+        status)
+          _arguments \
+            '1:task-id:' \
+            '--server[IFED server endpoint]:url:' \
+            '--help[Show help]'
+          ;;
+        test)
+          _arguments \
+            '1:task-dir:_files -/' \
+            '--help[Show help]'
+          ;;
+        view)
+          _arguments \
+            '1:task-dir:_files -/' \
+            '2:state-file:_files' \
+            '--help[Show help]'
+          ;;
+      esac
+      ;;
+    data)
+      if (( CURRENT == 3 )); then
+        _describe 'subcommand' data_commands
+        return
+      fi
+      case "${words[3]}" in
+        spec)
+          _arguments '1:dataset-name:' '--help[Show help]'
+          ;;
+        set)
+          _arguments '1:spec-file:_files' '2:store-dir:_files -/' '--help[Show help]'
+          ;;
+        list)
+          _arguments '1:store-dir:_files -/' '--help[Show help]'
+          ;;
+        info)
+          _arguments '1:dataset-path:_files -/' '--help[Show help]'
+          ;;
+        read)
+          _arguments \
+            '1:dataset-path:_files -/' \
+            '(-n --limit)'{-n,--limit}'[Max records]:count:' \
+            '--help[Show help]'
+          ;;
+      esac
+      ;;
+    server)
+      _arguments \
+        '(-p --port)'{-p,--port}'[HTTP port]:port:' \
+        '--work-dir[Working directory]:dir:_files -/' \
+        '--debug[Enable debug logging]' \
+        '--help[Show help]'
+      ;;
+    agent)
+      _arguments \
+        '1:server-url:' \
+        '2:datastore-path:_files -/' \
+        '--population[Population name]:name:' \
+        '--debug[Enable debug logging]' \
+        '--version[Agent version]:version:' \
+        '--help[Show help]'
+      ;;
+    upgrade)
+      _arguments \
+        '(-f --force)'{-f,--force}'[Force reinstall]' \
+        '--help[Show help]'
+      ;;
+    completions)
+      _arguments \
+        '--shell[Shell type]:shell:(bash zsh fish)' \
+        '--print[Print to stdout]' \
+        '--help[Show help]'
+      ;;
+  esac
+}
+
+_ifed "$@"

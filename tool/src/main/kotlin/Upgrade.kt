@@ -102,6 +102,12 @@ class Upgrade : Subcommand("upgrade", "Download and install the latest version o
         println(" done!")
 
         backupDir.deleteRecursively()
+        try {
+          val result = ShellCompletions().install()
+          println("Shell completions: $result")
+        } catch (e: Exception) {
+          println("Shell completions: skipped (${e.message})")
+        }
         println("Upgrade successful!")
         println("New version: $latestVersion")
       } catch (e: Exception) {
