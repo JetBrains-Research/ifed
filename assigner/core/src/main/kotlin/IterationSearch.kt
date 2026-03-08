@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.AgentTask
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.SA_ASSIGNABLE
@@ -15,7 +16,7 @@ import org.jetbrains.ifed.population.Version
 import org.slf4j.LoggerFactory.getLogger
 import java.time.Duration
 
-class IterationSearch(private val client: WorkflowClient) {
+class IterationSearch(private val client: WorkflowClient, private val searchTimeout: Duration) {
   companion object {
     private val log = getLogger(IterationSearch::class.java)
     private val SAFE_POPULATION_PATTERN = Regex("^[a-zA-Z0-9/_-]*$")
@@ -60,50 +61,62 @@ class IterationSearch(private val client: WorkflowClient) {
     accessTtl: Duration,
   ): List<AgentTask> = withContext(Dispatchers.IO) {
     log.debug("Searching for eligible tasks: ${query.replace("\n", " ")}")
-    val executions = client.listExecutions(query).toList()
-    val agentTasks = executions.map { exec ->
-      async {
-        log.debug("Found workflow: workflowId={}, runId={}", exec.execution.workflowId, exec.execution.runId)
-        val iteration = client.newWorkflowStub(
-          FederatedIterationWorkflow::class.java,
-          exec.execution.workflowId
+    val result = withTimeoutOrNull(searchTimeout.toMillis()) {
+      val executions = client.listExecutions(query).toList()
+      executions.map { exec ->
+        async {
+          log.debug("Found workflow: workflowId={}, runId={}", exec.execution.workflowId, exec.execution.runId)
+          val iteration = client.newWorkflowStub(
+            FederatedIterationWorkflow::class.java,
+            exec.execution.workflowId
+          )
+
+          log.debug("Querying workflow {} for agentTask", exec.execution.workflowId)
+          try {
+            val task = iteration.agentTask()
+            log.debug("Query succeeded for workflow {}", exec.execution.workflowId)
+            task
+          } catch (e: Exception) {
+            log.debug("Query failed for workflow {}: {}", exec.execution.workflowId, e.message)
+            null
+          }
+        }
+      }.awaitAll().filterNotNull().filter { agentTask ->
+        val taskVersion = agentTask.population.version
+        val matched = taskVersion.contains(version)
+        log.debug(
+          "Iteration {} (task {}/[{}]) matched ({}) to agent from '{}' by version: {} <=> {}",
+          agentTask.iterationId,
+          agentTask.taskId,
+          agentTask.iterationNumber,
+          matched,
+          population,
+          version,
+          taskVersion
         )
 
-        log.debug("Querying workflow {} for agentTask", exec.execution.workflowId)
-        val task = iteration.agentTask()
-        log.debug("Query succeeded for workflow {}", exec.execution.workflowId)
-        task
-      }
-    }.awaitAll().filter { agentTask ->
-      val taskVersion = agentTask.population.version
-      val matched = taskVersion.contains(version)
-      log.debug(
-        "Iteration {} (task {}/[{}]) matched ({}) to agent from '{}' by version: {} <=> {}",
-        agentTask.iterationId,
-        agentTask.taskId,
-        agentTask.iterationNumber,
-        matched,
-        population,
-        version,
-        taskVersion
-      )
-
-      matched
-    }.filter { agentTask ->
-      val matched = agentTask.engine.type in engines
-      log.debug("Iteration {} matched ({}) to engines: {}", agentTask.iterationId, matched, engines)
-      matched
-    }.map { task ->
-      createArtifactStorage(task.storage).use { storage ->
-        task.copy(
-          plan = storage.readAccess(task.plan, accessTtl),
-          state = storage.readAccess(task.state, accessTtl),
-          storage = storage.accessStorage,
-        )
+        matched
+      }.filter { agentTask ->
+        val matched = agentTask.engine.type in engines
+        log.debug("Iteration {} matched ({}) to engines: {}", agentTask.iterationId, matched, engines)
+        matched
+      }.map { task ->
+        createArtifactStorage(task.storage).use { storage ->
+          task.copy(
+            plan = storage.readAccess(task.plan, accessTtl),
+            state = storage.readAccess(task.state, accessTtl),
+            storage = storage.accessStorage,
+          )
+        }
       }
     }
 
-    log.debug("Found {} tasks with population '{}'", agentTasks.size, population)
-    return@withContext agentTasks
+    if (result == null) {
+      log.warn("Search timed out after {}s for population '{}'", searchTimeout.seconds, population)
+      return@withContext emptyList()
+    }
+
+    log.debug("Found {} tasks with population '{}'", result.size, population)
+    return@withContext result
   }
 }

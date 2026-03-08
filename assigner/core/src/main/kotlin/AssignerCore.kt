@@ -19,6 +19,7 @@ data class AssignerCoreContext(
   val agentPollInterval: Duration,
   val contributionSizeLimitMb: Long,
   val accessTtl: Duration,
+  val searchTimeout: Duration = Duration.ofSeconds(20),
 )
 
 class AssignerCore(
@@ -29,7 +30,7 @@ class AssignerCore(
     val log: Logger = getLogger(AssignerCore::class.java)
   }
 
-  private val search = IterationSearch(client)
+  private val search = IterationSearch(client, ctx.searchTimeout)
 
   init {
     GcsStorageProvider.register()
