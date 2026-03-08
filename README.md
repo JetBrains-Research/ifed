@@ -53,52 +53,57 @@ After installation, the `ifed` command will be available. The IFED tool is your 
 
 The IFED tool provides the following commands:
 
-| Command   | Description                                         |
-|-----------|-----------------------------------------------------|
-| `new`     | Create new federated task directory with templates  |
-| `run`     | Run federated compute task with optional simulation |
-| `test`    | Compile and run test() function from Kotlin files   |
-| `status`  | Get federated compute task status                   |
-| `wait`    | Wait for federated compute task result              |
-| `view`    | View deserialized state from a binary protobuf file |
-| `upgrade` | Upgrade the IFED tool to the latest version         |
+| Command         | Description                                         |
+|-----------------|-----------------------------------------------------|
+| `task new`      | Create new federated task directory with templates  |
+| `task run`      | Run federated compute task with optional simulation |
+| `task test`     | Compile and run test() function from Kotlin files   |
+| `task status`   | Get federated compute task status                   |
+| `task wait`     | Wait for federated compute task result              |
+| `task view`     | View deserialized state from a binary protobuf file |
+| `data spec`     | Generate dataset YAML template                      |
+| `data set`      | Create dataset from YAML spec                       |
+| `data list`     | List datasets in a store                            |
+| `data info`     | Show dataset version info                           |
+| `data read`     | Read and print dataset records                      |
+| `upgrade`       | Upgrade the IFED tool to the latest version         |
 
 #### Creating Federated Tasks
 
-The `new` command initializes a new federated task with the necessary structure and configuration:
+The `task new` command initializes a new federated task with the necessary structure and configuration:
 
 ```bash
 # Create a task with Kotlin DSL engine (currently the only supported engine)
-ifed new my_task
+ifed task new my_task
 
 # Specify task type explicitly (only 'kotlin' is supported)
-ifed new my_task --type kotlin
+ifed task new my_task --type kotlin
 ```
 
 #### Running Federated Tasks
 
-The `run` command executes a federated task in either simulation or remote mode:
+The `task run` command executes a federated task in either simulation or remote mode:
 
 ```bash
 # Run in simulation mode (default - starts local Temporal and agents)
-ifed run my_task
+ifed task run my_task
 
 # Run with local driver endpoint (envvars needed for signed urls to work)
 STORAGE_TYPE=http \
 STORAGE_HTTP_ENDPOINT=http://localhost:50003 \
-ifed run my_task --driver http://localhost:50004
+ifed task run my_task --driver http://localhost:50004
 
 # Run with staging driver endpoint
-ifed run my_task --driver https://stgn.ifed.jbf.app
+ifed task run my_task --driver https://stgn.ifed.jbf.app
 
 # Save results to specific location
-ifed run my_task --out ./results/my_task.state
+ifed task run my_task --out ./results/my_task.state
 
 # Run without waiting for completion
-ifed run my_task --no-wait
+ifed task run my_task --no-wait
 
 # Keep temporary files in simulation mode
-ifed run my_task --no-cleanup
+ifed task run my_task --no-cleanup
 ```
 
 #### Testing Your Plan
@@ -107,7 +112,7 @@ Before running the full federated task, you can test your Plan.kt implementation
 
 ```bash
 # Run the test() function from Plan.kt
-ifed test my_task
+ifed task test my_task
 ```
 
 This compiles the Kotlin code and executes the `test()` function defined in your plan, allowing you to verify your logic locally.
@@ -118,14 +123,14 @@ Track the status of running tasks:
 
 ```bash
 # Get task status by ID
-ifed status <task-id> --driver http://localhost:50004
+ifed task status <task-id> --driver http://localhost:50004
 ```
 
 Wait for task completion and download results:
 
 ```bash
 # Wait for task and save result
-ifed wait <task-id> --driver http://localhost:50004 --out result.state
+ifed task wait <task-id> --driver http://localhost:50004 --out result.state
 ```
 
 #### Viewing Results
@@ -134,7 +139,7 @@ Inspect the deserialized state after task completion:
 
 ```bash
 # View the final state
-ifed view my_task ./results/my_task.state
+ifed task view my_task ./results/my_task.state
 ```
 
 The view command deserializes the binary protobuf state file and displays it in a human-readable format using the plan's view logic.
@@ -326,16 +331,16 @@ When using `--driver` flag, the tool connects to external services and expects t
 
 4. Create a task:
    ```bash
-   java -jar tool/build/libs/tool-1.0.0-all.jar new .tmp/mytask
+   java -jar tool/build/libs/tool-1.0.0-all.jar task new .tmp/mytask
    ```
 
 5. Run the task:
    ```bash
-   java -jar tool/build/libs/tool-1.0.0-all.jar run .tmp/mytask --driver http://localhost:50004 --out .tmp/mytask/result.state
+   java -jar tool/build/libs/tool-1.0.0-all.jar task run .tmp/mytask --driver http://localhost:50004 --out .tmp/mytask/result.state
    ```
 6. View the task result:
    ```bash
-   java -jar tool/build/libs/tool-1.0.0-all.jar view .tmp/mytask .tmp/mytask/result.state
+   java -jar tool/build/libs/tool-1.0.0-all.jar task view .tmp/mytask .tmp/mytask/result.state
    ```
 
 7. Access the Temporal UI:

@@ -27,7 +27,7 @@ class DataInfo : Subcommand("info", "Show dataset version info") {
       println("Records: $recordCount")
       println("Fields:")
       for ((name, type) in metadata.fields) {
-        println("  $name: $type")
+        println("  $name: ${type.removePrefix("kotlin.")}")
       }
       println("Retention:")
       metadata.retention.maxSizeBytes?.let { println("  maxSizeBytes: $it") }

@@ -28,9 +28,9 @@ import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 
 @OptIn(ExperimentalCli::class)
-class Run : Subcommand("run", "Run federated compute task with optional simulation") {
+class TaskRun : Subcommand("run", "Run federated compute task with optional simulation") {
   companion object {
-    val log: Logger = LoggerFactory.getLogger(Run::class.java)
+    val log: Logger = LoggerFactory.getLogger(TaskRun::class.java)
     const val YELLOW = "\u001B[33m"
     const val RESET = "\u001B[0m"
   }
@@ -131,7 +131,7 @@ class Run : Subcommand("run", "Run federated compute task with optional simulati
     status.taskUrl?.let { println("Task URL: $it") }
     if (wait) {
       val outPath = output ?: runDir.resolve("${status.taskId}.state").toString()
-      Wait.waitForTask(status.taskId, driver, outPath, storageOverride)
+      TaskWait.waitForTask(status.taskId, driver, outPath, storageOverride)
     }
   }
 

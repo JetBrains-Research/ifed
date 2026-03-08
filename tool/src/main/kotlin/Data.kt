@@ -6,14 +6,19 @@ import kotlinx.cli.Subcommand
 
 @OptIn(ExperimentalCli::class)
 fun trySubcommandHelp(args: List<String>, commandName: String, index: Map<String, Subcommand>): Boolean {
-  if (args.size < 3) return false
+  if (args.isEmpty()) return false
   if (args[0] != commandName) return false
-  if (!args.contains("--help") && !args.contains("-h")) return false
-  val subcmdName = args[1]
-  val subcmd = index[subcmdName] ?: return false
+  val subArgs = args.drop(1).ifEmpty { listOf("--help") }
+  if (!subArgs.contains("--help") && !subArgs.contains("-h")) return false
+  val subcmdName = subArgs[0]
   val parser = ArgParser("ifed $commandName")
-  parser.subcommands(subcmd)
-  parser.parse(args.drop(1).toTypedArray())
+  if (subcmdName == "--help" || subcmdName == "-h") {
+    parser.subcommands(*index.values.toTypedArray())
+  } else {
+    val subcmd = index[subcmdName] ?: return false
+    parser.subcommands(subcmd)
+  }
+  parser.parse(subArgs.toTypedArray())
   return true
 }
 
@@ -23,7 +28,9 @@ class Data : Subcommand("data", "Dataset management commands") {
     val children = listOf(DataSpec(), DataSet(), DataList(), DataInfo(), DataRead())
     val index = children.associateBy { it.name }
 
-    fun tryHelp(args: List<String>) = trySubcommandHelp(args, "data", index)
+    fun tryHelp(args: List<String>) {
+      trySubcommandHelp(args, "data", index)
+    }
   }
 
   init {

@@ -18,16 +18,6 @@ private fun printVersion() {
   println("Built: $buildTime")
 }
 
-private fun printDriverEndpoints() {
-  println("Well-known driver endpoints:")
-  println("  staging:         https://stgn.ifed.jbf.app")
-  println("  development:")
-  println("    env:           STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:50003")
-  println("    docker:        http://localhost:50004")
-  println("    docker/auth:   http://localhost:50080")
-  println("    local:         http://localhost:55004")
-}
-
 @OptIn(ExperimentalCli::class)
 private fun createParser(): Pair<ArgParser, Lazy<Boolean?>> {
   val parser = ArgParser("ifed")
@@ -37,11 +27,12 @@ private fun createParser(): Pair<ArgParser, Lazy<Boolean?>> {
     fullName = "version",
     description = "Show version information"
   )
-  parser.subcommands(New(), Status(), Wait(), Test(), Run(), View(), Upgrade(), Data())
+  parser.subcommands(Task(), Upgrade(), Data())
   return parser to lazy { showVersion }
 }
 
-private val nestedHelp: List<(List<String>) -> Boolean> = listOf(
+private val nestedHelp: List<(List<String>) -> Unit> = listOf(
+  Task::tryHelp,
   Data::tryHelp,
 )
 
@@ -53,11 +44,7 @@ fun main(args: Array<String>) {
     checkForUpdate()
     val effectiveArgs = args.ifEmpty { arrayOf("--help") }
     val argsList = effectiveArgs.toList()
-    val isHelp = argsList.contains("--help") || argsList.contains("-h")
-    if (isHelp && argsList.contains("run")) {
-      Runtime.getRuntime().addShutdownHook(Thread { printDriverEndpoints() })
-    }
-    if (isHelp && nestedHelp.any { it(argsList) }) return
+    nestedHelp.forEach { it(argsList) }
     val (parser, showVersion) = createParser()
     parser.parse(effectiveArgs)
     if (showVersion.value == true) {

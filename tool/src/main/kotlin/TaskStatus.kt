@@ -8,8 +8,8 @@ import org.slf4j.LoggerFactory
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 @OptIn(ExperimentalCli::class)
-class Status : BaseCommand("status", "Get federated compute task status") {
-  val log: Logger = LoggerFactory.getLogger(Status::class.java)
+class TaskStatus : BaseCommand("status", "Get federated compute task status") {
+  val log: Logger = LoggerFactory.getLogger(TaskStatus::class.java)
   val taskId by argument(ArgType.String, fullName = "task-id")
 
   @OptIn(ExperimentalAtomicApi::class)

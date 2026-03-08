@@ -9,7 +9,7 @@ import java.nio.file.Files
 import java.nio.file.Paths
 
 @OptIn(ExperimentalCli::class)
-class View : Subcommand("view", "View deserialized state from a binary protobuf file") {
+class TaskView : Subcommand("view", "View deserialized state from a binary protobuf file") {
   private val taskDir by argument(
     ArgType.String,
     fullName = "task-dir",

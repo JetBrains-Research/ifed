@@ -6,7 +6,6 @@ import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
-import kotlinx.cli.required
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetMetadata
@@ -33,11 +32,11 @@ class DataSet : Subcommand("set", "Create a dataset from a YAML spec") {
     description = "Path to dataset.yaml",
   )
 
-  private val store by option(
+  private val store by argument(
     ArgType.String,
     fullName = "store",
     description = "Dataset store directory",
-  ).required()
+  )
 
   private val yaml = ObjectMapper(YAMLFactory()).registerKotlinModule()
 
@@ -49,7 +48,7 @@ class DataSet : Subcommand("set", "Create a dataset from a YAML spec") {
     println("Dataset created:")
     println("  name:    ${metadata.id.name}")
     println("  version: ${metadata.id.version}")
-    println("  fields:  ${metadata.fields}")
+    println("  fields:  ${metadata.fields.mapValues { (_, v) -> v.removePrefix("kotlin.") }}")
     println("  store:   ${Path.of(store).toAbsolutePath()}")
   }
 }

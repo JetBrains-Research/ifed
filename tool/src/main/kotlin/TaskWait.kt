@@ -17,9 +17,9 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.io.path.absolute
 
 @OptIn(ExperimentalCli::class)
-class Wait : BaseCommand("wait", "Wait for federated compute task result") {
+class TaskWait : BaseCommand("wait", "Wait for federated compute task result") {
   companion object {
-    val log: Logger = LoggerFactory.getLogger(Wait::class.java)
+    val log: Logger = LoggerFactory.getLogger(TaskWait::class.java)
 
     private const val MAX_POLL_RETRIES = 5
 
