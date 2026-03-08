@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.dataset.chronicleQueue
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -7,13 +9,7 @@ import net.openhft.chronicle.queue.ChronicleQueue
 import net.openhft.chronicle.queue.RollCycle
 import net.openhft.chronicle.queue.RollCycles
 import net.openhft.chronicle.queue.impl.single.SingleChronicleQueueBuilder
-import org.jetbrains.ifed.dataset.api.DatasetIdentity
-import org.jetbrains.ifed.dataset.api.DatasetMetadata
-import org.jetbrains.ifed.dataset.api.DatasetReader
-import org.jetbrains.ifed.dataset.api.DatasetRecord
-import org.jetbrains.ifed.dataset.api.DatasetStorage
-import org.jetbrains.ifed.dataset.api.DatasetWriter
-import org.jetbrains.ifed.dataset.api.RetentionPolicy
+import org.jetbrains.ifed.dataset.api.*
 import org.jetbrains.ifed.dataset.common.RateLimitedDatasetWriter
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -22,13 +18,8 @@ import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.io.path.createDirectories
-import kotlin.io.path.deleteIfExists
-import kotlin.io.path.exists
-import kotlin.io.path.isDirectory
-import kotlin.io.path.listDirectoryEntries
-import kotlin.io.path.readText
-import kotlin.io.path.writeText
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.io.path.*
 import kotlin.math.max
 
 data class ChronicleQueueDatasetStorageContext(
@@ -48,7 +39,8 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
     private val log: Logger = LoggerFactory.getLogger(ChronicleQueueDatasetStorage::class.java)
   }
 
-  @Volatile private var dirty = false
+  @Volatile
+  private var dirty = false
 
   override fun openToRead(id: DatasetIdentity): DatasetReader {
     val path = ctx.datastoreDir.resolve(id.name).resolve(id.version)
@@ -143,7 +135,7 @@ class ChronicleQueueDatasetReader(private val queue: ChronicleQueue) : DatasetRe
   private val tailer = ThreadLocal.withInitial { queue.createTailer() }
 
   override suspend fun count(): Long {
-    val t = queue.createTailer()
+    val t = tailer.get()
     t.toStart()
     var count = 0L
     while (t.readDocument { _ -> }) {
@@ -158,7 +150,8 @@ class ChronicleQueueDatasetReader(private val queue: ChronicleQueue) : DatasetRe
     t.toStart()
     var bytes: ByteArray? = null
     while (t.readDocument { bytes = it.bytes().toByteArray() }) {
-      val serializable = ProtoBuf.decodeFromByteArray(SerializableDatasetRecord.serializer(), bytes!!)
+      val b = bytes ?: continue
+      val serializable = ProtoBuf.decodeFromByteArray(SerializableDatasetRecord.serializer(), b)
       yield(serializable.toDatasetRecord())
     }
   }
@@ -180,19 +173,26 @@ class ChronicleQueueDatasetWriter(
 
   private val appender = ThreadLocal.withInitial { queue.createAppender() }
   private val recordCount = AtomicLong()
+  private val shrinkLock = ReentrantLock()
 
-  // todo: optimize write path
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun write(record: DatasetRecord) {
     val serializable = record.toSerializable()
     val proto = ProtoBuf.encodeToByteArray(SerializableDatasetRecord.serializer(), serializable)
-    appender.get().writeBytes { bytes -> bytes.write(proto) }
-    if (recordCount.incrementAndGet() % retentionFrequency == 0L) {
-      shrink(true)
+    withContext(Dispatchers.IO) {
+      appender.get().writeBytes { bytes -> bytes.write(proto) }
+      if (recordCount.incrementAndGet() % retentionFrequency == 0L) {
+        if (shrinkLock.tryLock()) {
+          try {
+            shrink(true)
+          } finally {
+            shrinkLock.unlock()
+          }
+        }
+      }
     }
   }
 
-  @Synchronized
   internal fun shrink(guardLast: Boolean) {
     val maxSize = retentionPolicy.maxSizeBytes
     val maxAge = retentionPolicy.maxAge
@@ -216,7 +216,8 @@ class ChronicleQueueDatasetWriter(
       val cutoffTime = System.currentTimeMillis() - maxAge.inWholeMilliseconds
       for ((file, attrs) in fileAttrs) {
         if (guardLast && file == last) continue
-        val creationTime = attrs.creationTime().toMillis().let { if (it == 0L) attrs.lastModifiedTime().toMillis() else it }
+        val creationTime =
+          attrs.creationTime().toMillis().let { if (it == 0L) attrs.lastModifiedTime().toMillis() else it }
         val cycleEndTime = creationTime + queue.rollCycle().lengthInMillis()
         if (cycleEndTime < cutoffTime) {
           filesToDelete.add(file)

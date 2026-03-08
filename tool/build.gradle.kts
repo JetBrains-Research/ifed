@@ -26,6 +26,7 @@ dependencies {
   implementation(project(":engine:factory:sandbox:server"))
   implementation(project(":agent:core"))
   implementation(project(":agent:hive"))
+  implementation(project(":dataset:common"))
   implementation(project(":dataset:chronicleQueue"))
   implementation(project(":common:serialize"))
   implementation(project(":common:std"))

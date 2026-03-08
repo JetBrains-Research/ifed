@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
+import org.jetbrains.ifed.dataset.common.DatasetYamlSpec
+import org.jetbrains.ifed.dataset.common.canonicalTypeName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -143,7 +145,7 @@ class DataCommandsTest {
     val yaml = ObjectMapper(YAMLFactory()).registerKotlinModule()
     val original = DatasetYamlSpec(
       name = "my-dataset",
-      fields = mapOf("id" to "Int", "score" to "Float"),
+      schema = mapOf("id" to "Int", "score" to "Float"),
       retention = DatasetYamlSpec.RetentionSpec(
         maxSizeBytes = 1048576L,
         maxAgeHours = 48L,
@@ -156,7 +158,7 @@ class DataCommandsTest {
     val loaded = yaml.readValue(file, DatasetYamlSpec::class.java)
 
     assertEquals(original.name, loaded.name)
-    assertEquals(original.fields, loaded.fields)
+    assertEquals(original.schema, loaded.schema)
     assertEquals(original.retention.maxSizeBytes, loaded.retention.maxSizeBytes)
     assertEquals(original.retention.maxAgeHours, loaded.retention.maxAgeHours)
     assertEquals(original.retention.maxWriteRpm, loaded.retention.maxWriteRpm)
@@ -167,7 +169,7 @@ class DataCommandsTest {
     val yaml = ObjectMapper(YAMLFactory()).registerKotlinModule()
     val original = DatasetYamlSpec(
       name = "bare-dataset",
-      fields = mapOf("label" to "String"),
+      schema = mapOf("label" to "String"),
       retention = DatasetYamlSpec.RetentionSpec(),
     )
 
@@ -184,14 +186,14 @@ class DataCommandsTest {
   @Test
   fun `DatasetYamlSpec deserializes with defaults when fields are absent`() {
     val yaml = ObjectMapper(YAMLFactory()).registerKotlinModule()
-    val yamlText = "name: minimal\nfields:\n  x: Int\n"
+    val yamlText = "name: minimal\nschema:\n  x: Int\n"
     val file = tempDir.resolve("minimal.yaml").toFile()
     file.writeText(yamlText)
 
     val loaded = yaml.readValue(file, DatasetYamlSpec::class.java)
 
     assertEquals("minimal", loaded.name)
-    assertEquals(mapOf("x" to "Int"), loaded.fields)
+    assertEquals(mapOf("x" to "Int"), loaded.schema)
     assertNull(loaded.retention.maxSizeBytes)
     assertNull(loaded.retention.maxAgeHours)
   }
@@ -199,14 +201,14 @@ class DataCommandsTest {
   @Test
   fun `DatasetYamlSpec preserves multiple fields in YAML round-trip`() {
     val yaml = ObjectMapper(YAMLFactory()).registerKotlinModule()
-    val fields = mapOf("id" to "Int", "name" to "String", "score" to "Double", "active" to "Boolean")
-    val original = DatasetYamlSpec(name = "multi", fields = fields)
+    val schema = mapOf("id" to "Int", "name" to "String", "score" to "Double", "active" to "Boolean")
+    val original = DatasetYamlSpec(name = "multi", schema = schema)
 
     val file = tempDir.resolve("multi.yaml").toFile()
     yaml.writeValue(file, original)
     val loaded = yaml.readValue(file, DatasetYamlSpec::class.java)
 
-    assertEquals(fields, loaded.fields)
+    assertEquals(schema, loaded.schema)
   }
 
   // ----------------------------------------------------------------
@@ -218,7 +220,7 @@ class DataCommandsTest {
     val yaml = ObjectMapper(YAMLFactory()).registerKotlinModule()
     val spec = DatasetYamlSpec(
       name = "test-ds",
-      fields = mapOf("id" to "Int", "value" to "Float"),
+      schema = mapOf("id" to "Int", "value" to "Float"),
       retention = DatasetYamlSpec.RetentionSpec(
         maxSizeBytes = 104857600,
         maxAgeHours = 24,
@@ -230,7 +232,7 @@ class DataCommandsTest {
     assertTrue(file.exists())
     val loaded = yaml.readValue(file, DatasetYamlSpec::class.java)
     assertEquals("test-ds", loaded.name)
-    assertEquals(mapOf("id" to "Int", "value" to "Float"), loaded.fields)
+    assertEquals(mapOf("id" to "Int", "value" to "Float"), loaded.schema)
     assertEquals(104857600L, loaded.retention.maxSizeBytes)
     assertEquals(24L, loaded.retention.maxAgeHours)
   }
@@ -240,7 +242,7 @@ class DataCommandsTest {
     val yaml = ObjectMapper(YAMLFactory()).registerKotlinModule()
     val spec = DatasetYamlSpec(
       name = "my-ds",
-      fields = mapOf("id" to "Int", "value" to "Float"),
+      schema = mapOf("id" to "Int", "value" to "Float"),
       retention = DatasetYamlSpec.RetentionSpec(
         maxSizeBytes = 104857600,
         maxAgeHours = 24,
@@ -261,7 +263,7 @@ class DataCommandsTest {
     val specFile = tempDir.resolve("dataset.yaml").toFile()
     val spec = DatasetYamlSpec(
       name = "parseable-ds",
-      fields = mapOf("id" to "Int"),
+      schema = mapOf("id" to "Int"),
       retention = DatasetYamlSpec.RetentionSpec(maxSizeBytes = 1024),
     )
     yaml.writeValue(specFile, spec)
@@ -269,7 +271,7 @@ class DataCommandsTest {
     // Must not throw
     val loaded = yaml.readValue(specFile, DatasetYamlSpec::class.java)
     assertFalse(loaded.name.isBlank())
-    assertTrue(loaded.fields.isNotEmpty())
+    assertTrue(loaded.schema.isNotEmpty())
   }
 
   // ----------------------------------------------------------------
@@ -280,9 +282,9 @@ class DataCommandsTest {
   fun `DataSet canonicalizes short field types from spec`() {
     val spec = DatasetYamlSpec(
       name = "ds",
-      fields = mapOf("id" to "Int", "score" to "Float", "label" to "String"),
+      schema = mapOf("id" to "Int", "score" to "Float", "label" to "String"),
     )
-    val canonical = spec.fields.mapValues { (_, type) -> canonicalTypeName(type) }
+    val canonical = spec.schema.mapValues { (_, type) -> canonicalTypeName(type) }
 
     assertEquals("kotlin.Int", canonical["id"])
     assertEquals("kotlin.Float", canonical["score"])
@@ -293,9 +295,9 @@ class DataCommandsTest {
   fun `DataSet leaves fully qualified types unchanged during canonicalization`() {
     val spec = DatasetYamlSpec(
       name = "ds",
-      fields = mapOf("custom" to "com.example.MyType"),
+      schema = mapOf("custom" to "com.example.MyType"),
     )
-    val canonical = spec.fields.mapValues { (_, type) -> canonicalTypeName(type) }
+    val canonical = spec.schema.mapValues { (_, type) -> canonicalTypeName(type) }
 
     assertEquals("com.example.MyType", canonical["custom"])
   }
@@ -304,9 +306,9 @@ class DataCommandsTest {
   fun `DataSet computes consistent version from spec fields`() {
     val spec = DatasetYamlSpec(
       name = "ds",
-      fields = mapOf("id" to "Int", "value" to "Float"),
+      schema = mapOf("id" to "Int", "value" to "Float"),
     )
-    val canonical = spec.fields.mapValues { (_, type) -> canonicalTypeName(type) }
+    val canonical = spec.schema.mapValues { (_, type) -> canonicalTypeName(type) }
     val version = DatasetIdentity.computeVersion(canonical)
 
     // Same spec should always yield the same version
@@ -325,7 +327,7 @@ class DataCommandsTest {
   @Test
   fun `DataSet spec loading requires non-blank name`() {
     val yaml = ObjectMapper(YAMLFactory()).registerKotlinModule()
-    val spec = DatasetYamlSpec(name = "", fields = mapOf("id" to "Int"))
+    val spec = DatasetYamlSpec(name = "", schema = mapOf("id" to "Int"))
     val file = tempDir.resolve("blank-name.yaml").toFile()
     yaml.writeValue(file, spec)
 
@@ -336,12 +338,12 @@ class DataCommandsTest {
   @Test
   fun `DataSet spec loading detects empty fields`() {
     val yaml = ObjectMapper(YAMLFactory()).registerKotlinModule()
-    val spec = DatasetYamlSpec(name = "ds", fields = emptyMap())
+    val spec = DatasetYamlSpec(name = "ds", schema = emptyMap())
     val file = tempDir.resolve("no-fields.yaml").toFile()
     yaml.writeValue(file, spec)
 
     val loaded = yaml.readValue(file, DatasetYamlSpec::class.java)
-    assertTrue(loaded.fields.isEmpty())
+    assertTrue(loaded.schema.isEmpty())
   }
 
   // ----------------------------------------------------------------
@@ -350,26 +352,26 @@ class DataCommandsTest {
 
   @Test
   fun `createDataset rejects path traversal in name`() {
-    val spec = DatasetYamlSpec(name = "../../etc/evil", fields = mapOf("id" to "Int"))
+    val spec = DatasetYamlSpec(name = "../../etc/evil", schema = mapOf("id" to "Int"))
     val thrown = assertFailsWith<IllegalArgumentException> { createDataset(spec, tempDir) }
     assertTrue(thrown.message!!.contains("must match"))
   }
 
   @Test
   fun `createDataset rejects dot as name`() {
-    val spec = DatasetYamlSpec(name = ".", fields = mapOf("id" to "Int"))
+    val spec = DatasetYamlSpec(name = ".", schema = mapOf("id" to "Int"))
     assertFailsWith<IllegalArgumentException> { createDataset(spec, tempDir) }
   }
 
   @Test
   fun `createDataset rejects blank name`() {
-    val spec = DatasetYamlSpec(name = "", fields = mapOf("id" to "Int"))
+    val spec = DatasetYamlSpec(name = "", schema = mapOf("id" to "Int"))
     assertFailsWith<IllegalArgumentException> { createDataset(spec, tempDir) }
   }
 
   @Test
   fun `createDataset rejects empty fields`() {
-    val spec = DatasetYamlSpec(name = "valid-name", fields = emptyMap())
+    val spec = DatasetYamlSpec(name = "valid-name", schema = emptyMap())
     assertFailsWith<IllegalArgumentException> { createDataset(spec, tempDir) }
   }
 
@@ -379,19 +381,19 @@ class DataCommandsTest {
 
   @Test
   fun `createDataset rejects field name with path traversal`() {
-    val spec = DatasetYamlSpec(name = "ds", fields = mapOf("../../etc/passwd" to "Int"))
+    val spec = DatasetYamlSpec(name = "ds", schema = mapOf("../../etc/passwd" to "Int"))
     assertFailsWith<IllegalArgumentException> { createDataset(spec, tempDir) }
   }
 
   @Test
   fun `createDataset rejects field name starting with digit`() {
-    val spec = DatasetYamlSpec(name = "ds", fields = mapOf("1field" to "Int"))
+    val spec = DatasetYamlSpec(name = "ds", schema = mapOf("1field" to "Int"))
     assertFailsWith<IllegalArgumentException> { createDataset(spec, tempDir) }
   }
 
   @Test
   fun `createDataset accepts valid field names`() {
-    val spec = DatasetYamlSpec(name = "ds", fields = mapOf("_id" to "Int", "my_field" to "String"))
+    val spec = DatasetYamlSpec(name = "ds", schema = mapOf("_id" to "Int", "my_field" to "String"))
     val metadata = createDataset(spec, tempDir)
     assertEquals(2, metadata.fields.size)
   }

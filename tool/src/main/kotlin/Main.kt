@@ -48,10 +48,12 @@ fun main(args: Array<String>) {
   try {
     checkForUpdate()
     val effectiveArgs = args.ifEmpty { arrayOf("--help") }
-    val isHelp = (effectiveArgs.contains("--help") || effectiveArgs.contains("-h")) && effectiveArgs.contains("run")
-    if (isHelp) {
+    val argsList = effectiveArgs.toList()
+    val isHelp = argsList.contains("--help") || argsList.contains("-h")
+    if (isHelp && argsList.contains("run")) {
       Runtime.getRuntime().addShutdownHook(Thread { printDriverEndpoints() })
     }
+    if (isHelp && Data.tryHelp(argsList)) return // todo: generalize
     val (parser, showVersion) = createParser()
     parser.parse(effectiveArgs)
     if (showVersion.value == true) {

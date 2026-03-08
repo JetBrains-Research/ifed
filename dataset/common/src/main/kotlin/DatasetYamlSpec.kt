@@ -1,9 +1,11 @@
-package org.jetbrains.ifed.tool
+package org.jetbrains.ifed.dataset.common
 
 data class DatasetYamlSpec(
   val name: String = "",
-  val fields: Map<String, String> = emptyMap(),
+  val schema: Map<String, String> = emptyMap(),
   val retention: RetentionSpec = RetentionSpec(),
+  val data: List<Map<String, Any>>? = null,
+  val dataRef: String? = null,
 ) {
   data class RetentionSpec(
     val maxSizeBytes: Long? = null,

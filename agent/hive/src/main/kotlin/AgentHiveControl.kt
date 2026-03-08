@@ -11,6 +11,7 @@ import org.jetbrains.ifed.agent.factory.AgentFactory
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AssignerApi
 import org.jetbrains.ifed.dataset.api.TypedDatasetWriter
+import org.jetbrains.ifed.dataset.common.DatasetYamlSpec
 import org.jetbrains.ifed.dataset.common.ParsedDatasetRecordBuilder
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
@@ -23,13 +24,6 @@ import java.time.Duration
 import kotlin.io.path.extension
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.nameWithoutExtension
-
-data class DatasetYamlSpec(
-  val name: String,
-  val schema: Map<String, String>?,
-  val data: List<Map<String, Any>>?,
-  val dataRef: String?,
-)
 
 data class AgentYamlSpec(
   val datasets: List<DatasetYamlSpec>?,
@@ -61,9 +55,11 @@ fun parseAgents(yamlStream: InputStream): List<HiveAgentConfig> {
         error("Dataset '${dataset.name}': either 'data' or 'dataRef' must be specified")
       }
 
+      require(dataset.schema.isNotEmpty()) { "Dataset '${dataset.name}': schema required" }
+
       HiveDatasetConfig(
         name = dataset.name,
-        schema = dataset.schema ?: error("Dataset '${dataset.name}': schema required"),
+        schema = dataset.schema,
         records = dataset.data?.asSequence() ?: emptySequence(),
       )
     } ?: emptyList()

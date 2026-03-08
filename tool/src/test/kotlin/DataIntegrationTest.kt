@@ -7,6 +7,7 @@ import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
+import org.jetbrains.ifed.dataset.common.DatasetYamlSpec
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -38,7 +39,7 @@ class DataIntegrationTest {
 
     val spec = DatasetYamlSpec(
       name = "sensor-data",
-      fields = mapOf("timestamp" to "Long", "temperature" to "Float", "label" to "String"),
+      schema = mapOf("timestamp" to "Long", "temperature" to "Float", "label" to "String"),
       retention = DatasetYamlSpec.RetentionSpec(maxSizeBytes = 1048576L),
     )
     createFromSpec(writeSpecFile(spec), storeDir)
@@ -68,15 +69,15 @@ class DataIntegrationTest {
 
     val spec1 = DatasetYamlSpec(
       name = "images",
-      fields = mapOf("path" to "String", "width" to "Int", "height" to "Int"),
+      schema = mapOf("path" to "String", "width" to "Int", "height" to "Int"),
     )
     val spec2 = DatasetYamlSpec(
       name = "labels",
-      fields = mapOf("image_id" to "Int", "class_name" to "String"),
+      schema = mapOf("image_id" to "Int", "class_name" to "String"),
     )
     val spec3 = DatasetYamlSpec(
       name = "metrics",
-      fields = mapOf("step" to "Long", "loss" to "Double", "accuracy" to "Double"),
+      schema = mapOf("step" to "Long", "loss" to "Double", "accuracy" to "Double"),
     )
 
     createFromSpec(writeSpecFile(spec1, "images.yaml"), storeDir)
@@ -97,7 +98,7 @@ class DataIntegrationTest {
 
     val spec = DatasetYamlSpec(
       name = "training-samples",
-      fields = mapOf("id" to "Int", "value" to "Float"),
+      schema = mapOf("id" to "Int", "value" to "Float"),
     )
     createFromSpec(writeSpecFile(spec), storeDir)
 
@@ -128,7 +129,7 @@ class DataIntegrationTest {
 
     val spec = DatasetYamlSpec(
       name = "fixed-schema",
-      fields = mapOf("x" to "Double", "y" to "Double"),
+      schema = mapOf("x" to "Double", "y" to "Double"),
     )
 
     createFromSpec(writeSpecFile(spec, "schema1.yaml"), storeDir1)
@@ -144,8 +145,8 @@ class DataIntegrationTest {
   fun `version changes when fields change`() {
     val storeDir = tempDir.resolve("schema-change-store")
 
-    val specV1 = DatasetYamlSpec(name = "evolving", fields = mapOf("id" to "Int"))
-    val specV2 = DatasetYamlSpec(name = "evolving", fields = mapOf("id" to "Int", "extra" to "String"))
+    val specV1 = DatasetYamlSpec(name = "evolving", schema = mapOf("id" to "Int"))
+    val specV2 = DatasetYamlSpec(name = "evolving", schema = mapOf("id" to "Int", "extra" to "String"))
 
     createFromSpec(writeSpecFile(specV1, "v1.yaml"), storeDir)
     createFromSpec(writeSpecFile(specV2, "v2.yaml"), storeDir)
@@ -161,7 +162,7 @@ class DataIntegrationTest {
 
     val spec = DatasetYamlSpec(
       name = "bounded",
-      fields = mapOf("data" to "String"),
+      schema = mapOf("data" to "String"),
       retention = DatasetYamlSpec.RetentionSpec(
         maxSizeBytes = 52428800L,
         maxAgeHours = 48L,
@@ -183,7 +184,7 @@ class DataIntegrationTest {
 
     val spec = DatasetYamlSpec(
       name = "consistency-check",
-      fields = mapOf("feature" to "Float", "target" to "Int"),
+      schema = mapOf("feature" to "Float", "target" to "Int"),
       retention = DatasetYamlSpec.RetentionSpec(maxSizeBytes = 2097152L),
     )
     createFromSpec(writeSpecFile(spec), storeDir)
@@ -210,7 +211,7 @@ class DataIntegrationTest {
 
     val spec = DatasetYamlSpec(
       name = "all-primitives",
-      fields = mapOf(
+      schema = mapOf(
         "a" to "Int", "b" to "Long", "c" to "Float",
         "d" to "Double", "e" to "String", "f" to "Boolean",
       ),
@@ -231,7 +232,7 @@ class DataIntegrationTest {
   fun `info shows zero record count for freshly created empty dataset`() {
     val storeDir = tempDir.resolve("empty-info-store")
 
-    val spec = DatasetYamlSpec(name = "empty-dataset", fields = mapOf("value" to "Double"))
+    val spec = DatasetYamlSpec(name = "empty-dataset", schema = mapOf("value" to "Double"))
     createFromSpec(writeSpecFile(spec), storeDir)
 
     val listedMeta = listDatasets(storeDir).single()
@@ -245,7 +246,7 @@ class DataIntegrationTest {
   fun `multiple records written across open-write sessions are all counted`() {
     val storeDir = tempDir.resolve("multi-session-store")
 
-    val spec = DatasetYamlSpec(name = "incremental", fields = mapOf("n" to "Int"))
+    val spec = DatasetYamlSpec(name = "incremental", schema = mapOf("n" to "Int"))
     createFromSpec(writeSpecFile(spec), storeDir)
 
     val listedMeta = listDatasets(storeDir).single()
