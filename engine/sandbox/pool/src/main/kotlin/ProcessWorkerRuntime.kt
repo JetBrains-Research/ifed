@@ -153,10 +153,10 @@ class ProcessWorkerRuntime(
     process?.waitFor() ?: throw IllegalStateException("Worker $workerId not started")
   }
 
-  override fun alive(): Boolean = runBlocking {
-    val alive = process?.isAlive
-    alive ?: workloadPidObserver?.removePid(pid ?: 0)
-    return@runBlocking process?.isAlive == true
+  override fun alive(): Boolean {
+    val alive = process?.isAlive == true
+    if (!alive) workloadPidObserver?.let { runBlocking { it.removePid(pid ?: 0) } }
+    return alive
   }
 
   private suspend fun spawnProcess(command: List<String>): Process {
