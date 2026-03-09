@@ -133,7 +133,7 @@ ifed data set my-dataset.yaml ./my-store
 ifed server --port 8080
 
 # 3. Start one or more agents (in other terminals)
-ifed agent http://localhost:8080 ./my-store/myds/<version>
+ifed agent http://localhost:8080 ./my-store
 
 # 4. Submit a task
 ifed task run my-task --server http://localhost:8080
