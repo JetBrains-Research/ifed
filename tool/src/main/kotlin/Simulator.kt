@@ -10,8 +10,6 @@ import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.agent.hive.AgentHiveControl
 import org.jetbrains.ifed.agent.hive.HiveAgentConfig
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
-import org.jetbrains.ifed.assigner.api.temporal.Constants.Companion.ASSIGNMENT_TASK_QUEUE
-import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
 import org.jetbrains.ifed.assigner.core.AssignerCore
 import org.jetbrains.ifed.assigner.core.AssignerCoreContext
 import org.jetbrains.ifed.assigner.service.assignerRoutes
@@ -63,7 +61,6 @@ class Simulator(
   private val workflowClient: WorkflowClient = embeddedTemporal.workflowClient
   private val workerFactory: WorkerFactory = WorkerFactory.newInstance(workflowClient)
   private val driverWorker: Worker = workerFactory.newWorker(DRIVER_TASK_QUEUE)
-  private val assignerWorker: Worker = workerFactory.newWorker(ASSIGNMENT_TASK_QUEUE)
   private val executorWorker: Worker = workerFactory.newWorker(EXECUTION_TASK_QUEUE)
 
   private val agents: MutableList<AgentApi> = mutableListOf()
@@ -83,7 +80,6 @@ class Simulator(
       FederatedIterationWorkflowImpl::class.java
     )
 
-    assignerWorker.registerWorkflowImplementationTypes(AgentSessionWorkflowImpl::class.java)
     executorWorker.registerActivitiesImplementations(ExecutionActivityImpl(engineFactory, execDir))
     workerFactory.start()
     log.info("Start agents: ${agentConfigs.size}")

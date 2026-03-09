@@ -11,7 +11,6 @@ import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.assigner.api.http.AgentTaskRequest
 import org.jetbrains.ifed.assigner.api.http.AssignerApi
 import org.jetbrains.ifed.assigner.api.temporal.Constants
-import org.jetbrains.ifed.assigner.core.AgentSessionWorkflowImpl
 import org.jetbrains.ifed.assigner.core.AssignerCore
 import org.jetbrains.ifed.common.worker.WorkerService
 import org.slf4j.LoggerFactory
@@ -54,6 +53,5 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
   }
 
   override fun temporalJobs(worker: Worker) {
-    worker.registerWorkflowImplementationTypes(AgentSessionWorkflowImpl::class.java)
   }
 }

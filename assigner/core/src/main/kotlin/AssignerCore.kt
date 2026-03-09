@@ -40,6 +40,7 @@ class AssignerCore(
     val populations = IterationSearch.expandPopulation(request.population)
     val query = IterationSearch.makeQuery(populations)
     val jobId = UUID.randomUUID().toString()
+    // todo: TFF is not supported because there is no (yet) agent-side engine, so skip for now
     val engines = setOf(ExecutionEngineType.KOTLIN)
     val tasks = search.searchAgentTasks(query, request.version, request.population, engines, ctx.accessTtl)
     if (tasks.isEmpty()) {
