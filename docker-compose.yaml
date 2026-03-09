@@ -33,7 +33,8 @@ services:
       dockerfile: Dockerfile
     env_file:
       - auth/forward/config.docker.env
-      - auth/forward/.private/config.docker.env
+      - path: auth/forward/.private/config.docker.env
+        required: false
   auth-bearer:
     networks:
       - local
