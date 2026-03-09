@@ -165,6 +165,26 @@ output "artifact_storage" {
   }
 }
 
+module "deps_storage" {
+  source            = "./modules/gcs"
+  project           = local.project
+  location          = local.region
+  bucket_suffix     = "deps"
+  product           = local.product
+  environment       = var.environment
+  admin_service_accounts = [
+    module.service_identity["assigner"],
+  ]
+}
+
+output "deps_storage" {
+  description = "Deps storage"
+  value = {
+    name = module.deps_storage.name
+    url  = module.deps_storage.url
+  }
+}
+
 module "load_balancer" {
   source      = "./modules/load-balancer"
   project     = local.project

@@ -197,7 +197,7 @@ class ExecutorTest {
     }
 
     workers.shutdownNow()
-    workers.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)
+    workers.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)
   }
 
   @Test
@@ -254,7 +254,7 @@ class ExecutorTest {
     }
 
     workers.shutdownNow()
-    workers.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)
+    workers.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)
   }
 
   @Test
@@ -307,6 +307,6 @@ class ExecutorTest {
     }
 
     workers.shutdownNow()
-    workers.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)
+    workers.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)
   }
 }

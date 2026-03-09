@@ -23,8 +23,8 @@ interface ArtifactStorage : AutoCloseable {
       targetFile.parentFile.mkdirs()
       targetFile.createNewFile()
       read(source).use { input ->
-        targetFile.outputStream().use { output ->
-          input.copyTo(output)
+        targetFile.outputStream().buffered(BUFFER_SIZE).use { output ->
+          input.copyTo(output, BUFFER_SIZE)
         }
       }
     }
@@ -36,11 +36,15 @@ interface ArtifactStorage : AutoCloseable {
     val srcFile = source.toFile()
     return withContext(Dispatchers.IO) {
       if (srcFile.exists()) {
-        srcFile.inputStream().use { write(target, it) }
+        srcFile.inputStream().buffered(BUFFER_SIZE).use { write(target, it) }
       } else {
         write(target, ByteArray(0).inputStream())
       }
     }
+  }
+
+  companion object {
+    const val BUFFER_SIZE = 65536
   }
 
   override fun close() {}

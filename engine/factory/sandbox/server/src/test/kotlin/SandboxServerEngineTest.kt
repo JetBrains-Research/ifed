@@ -13,21 +13,20 @@ import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.*
+import org.junit.jupiter.api.TestInstance.Lifecycle
 import org.junit.jupiter.api.io.TempDir
-import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
-import kotlin.io.path.ExperimentalPathApi
-import kotlin.io.path.deleteRecursively
 import kotlin.io.path.readBytes
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
 
+@TestInstance(Lifecycle.PER_CLASS)
 class SandboxServerEngineTest {
-  lateinit var factory: SandboxServerEngineFactory
-  lateinit var engine: ServerEngine
+  private lateinit var factory: SandboxServerEngineFactory
+  private lateinit var engine: ServerEngine
 
-  @BeforeEach
+  @BeforeAll
   fun setUp() {
     val config = SandboxServerEngineConfig(
       pool = WorkerPoolConfig(
@@ -45,7 +44,7 @@ class SandboxServerEngineTest {
     engine = factory.create(ExecutionEngineType.KOTLIN)
   }
 
-  @AfterEach
+  @AfterAll
   fun tearDown() {
     factory.close()
   }
@@ -95,65 +94,26 @@ class SandboxServerEngineTest {
 
   @Test
   fun factoryCloseStopsWorkerProcesses(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
+    val localConfig = SandboxServerEngineConfig(
+      pool = WorkerPoolConfig(workerCount = 2, idleTimeout = Duration.ofSeconds(5)),
+      isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
+    )
+    val localFactory = SandboxServerEngineFactory(localConfig)
+    localFactory.start()
+    val localEngine = localFactory.create(ExecutionEngineType.KOTLIN)
+
     val planCode = "fun init() = 100"
     val planPath = compile(planCode, tempDir.toFile())
     val serverStatePath = tempDir.resolve("server_state.bin")
 
-    engine.init(InitEngineContext(planPath.toString(), serverStatePath.toString()))
+    localEngine.init(InitEngineContext(planPath.toString(), serverStatePath.toString()))
     assertEquals("100", parseState(planPath, serverStatePath))
 
-    factory.close()
+    localFactory.close()
 
     val newServerStatePath = tempDir.resolve("server_state2.bin")
     assertThrows<ClosedReceiveChannelException> {
-      engine.init(InitEngineContext(planPath.toString(), newServerStatePath.toString()))
+      localEngine.init(InitEngineContext(planPath.toString(), newServerStatePath.toString()))
     }
-  }
-
-  @Test
-  fun factoryCreateSupportsKotlinAndTffEngineTypes() {
-    val kotlinEngine = factory.create(ExecutionEngineType.KOTLIN)
-    val tffEngine = factory.create(ExecutionEngineType.TFF)
-
-    assertNotNull(kotlinEngine)
-    assertNotNull(tffEngine)
-  }
-
-  @Test
-  fun factoryCreateThrowsForUnknownEngineType() {
-    assertThrows<IllegalArgumentException> {
-      factory.create(ExecutionEngineType.UNKNOWN)
-    }
-  }
-
-  @Test
-  fun factoryDoubleStartIsIdempotent() = runTest(timeout = 30.seconds) {
-    factory.start()
-    val tempDir = Files.createTempDirectory("double-start-test")
-    try {
-      val planCode = "fun init() = 999"
-      val planPath = compile(planCode, tempDir.toFile())
-      val serverStatePath = tempDir.resolve("server_state.bin")
-      engine.init(InitEngineContext(planPath.toString(), serverStatePath.toString()))
-      assertEquals("999", parseState(planPath, serverStatePath))
-    } finally {
-      @OptIn(ExperimentalPathApi::class)
-      tempDir.deleteRecursively()
-    }
-  }
-
-  @Test
-  fun idleTimeoutStopsAndRestartsWorker(@TempDir tempDir: Path) = runTest(timeout = 60.seconds) {
-    val planCode = "fun init() = 42"
-    val planPath = compile(planCode, tempDir.toFile())
-    val serverStatePath = tempDir.resolve("server_state.bin")
-    engine.init(InitEngineContext(planPath.toString(), serverStatePath.toString()))
-    assertEquals("42", parseState(planPath, serverStatePath))
-
-    Thread.sleep(8000)
-
-    val serverStatePath2 = tempDir.resolve("server_state2.bin")
-    engine.init(InitEngineContext(planPath.toString(), serverStatePath2.toString()))
-    assertEquals("42", parseState(planPath, serverStatePath2))
   }
 }

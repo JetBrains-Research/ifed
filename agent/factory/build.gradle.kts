@@ -56,6 +56,15 @@ publishModules.forEach { modulePath ->
   }
 }
 
+val bridgeVersion: Configuration by configurations.creating {
+  isCanBeConsumed = false
+  isCanBeResolved = true
+}
+
+tasks.processResources {
+  from(bridgeVersion)
+}
+
 dependencies {
   api(project(":agent:api"))
   implementation(project(":agent:core"))
@@ -64,4 +73,6 @@ dependencies {
   implementation(project(":assigner:client"))
   implementation(project(":artifactStorage:factory"))
   implementation(project(":population"))
+  implementation(libs.bundles.logging)
+  bridgeVersion(project(path = ":engine:pytorch:agent", configuration = "bridgeVersionElements"))
 }

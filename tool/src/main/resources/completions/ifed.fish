@@ -2,7 +2,7 @@
 # Commands: task data server agent upgrade completions
 
 set -l commands task data server agent upgrade
-set -l task_commands new run wait status test view
+set -l task_commands kotlin pytorch run wait status test view
 set -l data_commands spec set list info read
 
 # Disable file completions by default
@@ -17,16 +17,16 @@ complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a upgrade -d "U
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -s v -l version -d "Show version"
 
 # task subcommands
-complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a new -d "Create new task directory"
+complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a kotlin -d "Create new Kotlin task"
+complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a pytorch -d "Create new PyTorch task"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a run -d "Run federated compute task"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a wait -d "Wait for task result"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a status -d "Get task status"
-complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a test -d "Run test() from Plan.kt"
+complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a test -d "Run test() from plan"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a view -d "View deserialized state"
 
-# task new
-complete -c ifed -n "__fish_seen_subcommand_from new" -s t -l type -d "Task type" -a "kotlin"
-complete -c ifed -n "__fish_seen_subcommand_from new" -F
+# task kotlin/pytorch
+complete -c ifed -n "__fish_seen_subcommand_from kotlin pytorch" -F
 
 # task run
 complete -c ifed -n "__fish_seen_subcommand_from run" -l server -d "IFED server endpoint"

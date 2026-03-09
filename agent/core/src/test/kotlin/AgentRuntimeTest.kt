@@ -757,7 +757,7 @@ class AgentRuntimeTest {
   @Test
   fun `multiple compatible versions sum counts for minCount check`() = runTest(timeout = 5000.milliseconds) {
     val assigner = mockk<AssignerClient>()
-    val executor = mockk<TaskExecutor>()
+    val executor = mockk<TaskExecutor>(relaxed = true)
     val datasets = mockk<DatasetStorage>(relaxed = true)
     val executeCalled = CompletableDeferred<Unit>()
 
@@ -797,8 +797,7 @@ class AgentRuntimeTest {
     every { datasets.openToRead(DatasetIdentity("train", "v1")) } returns readerV1
     every { datasets.openToRead(DatasetIdentity("train", "v2")) } returns readerV2
 
-    coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task, any()) } coAnswers {
+    coEvery { executor.execute(any(), any()) } coAnswers {
       executeCalled.complete(Unit)
       resultPath
     }

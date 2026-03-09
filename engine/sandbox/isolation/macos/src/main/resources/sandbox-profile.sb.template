@@ -12,7 +12,11 @@
 
 (deny process-fork)
 
-(allow ipc-posix-shm-read-data)
+(allow ipc-posix-shm*)
+
+;; Allow JIT code generation (needed by CPython's libffi for ctypes closures on arm64)
+(allow dynamic-code-generation)
+(allow mach*)
 
 (allow network-bind (local unix))
 (allow network-outbound (local unix))

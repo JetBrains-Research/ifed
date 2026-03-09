@@ -1,0 +1,220 @@
+package org.jetbrains.ifed.agent.core
+
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.common.std.TarGz
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
+import org.jetbrains.ifed.assigner.api.http.AssignerApi
+import org.jetbrains.ifed.assigner.api.http.DependencyResolveRequest
+import org.jetbrains.ifed.assigner.api.http.DependencyResolveResponse
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.exists
+import kotlin.io.path.readText
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class DependencyResolverTest {
+
+  private fun createTarGz(dest: Path, entryName: String, content: String) {
+    TarGz.create(dest, mapOf(entryName to content.toByteArray()))
+  }
+
+  private suspend fun uploadTarball(localTarball: Path, spec: ArtifactStorageSpec, path: String): ArtifactReference {
+    return createArtifactStorage(spec).use { storage ->
+      Files.newInputStream(localTarball).use { input -> storage.write(path, input) }
+    }
+  }
+
+  @Test
+  fun `resolve downloads and extracts artifact on first call`(@TempDir tmpDir: Path) = runTest {
+    val storageRoot = tmpDir.resolve("storage").also { Files.createDirectories(it) }
+    val storageSpec = ArtifactStorageSpec.Fs(rootDir = storageRoot)
+    val localTar = tmpDir.resolve("mylib.tar.gz")
+    createTarGz(localTar, "mylib.so", "native library content")
+    val ref = uploadTarball(localTar, storageSpec, "deps/mylib.tar.gz")
+
+    val assigner = mockk<AssignerApi>(relaxed = true)
+    coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
+      storage = storageSpec, artifacts = mapOf("mylib" to ref),
+    )
+
+    val resolver = AssignerDependencyResolver(tmpDir.resolve("cache"), assigner)
+    val path = resolver.resolve("mylib")
+
+    assertNotNull(path)
+    assertTrue(path.resolve("mylib.so").exists())
+    assertEquals("native library content", path.resolve("mylib.so").readText())
+  }
+
+  @Test
+  fun `resolve writes checksum after download`(@TempDir tmpDir: Path) = runTest {
+    val storageRoot = tmpDir.resolve("storage").also { Files.createDirectories(it) }
+    val storageSpec = ArtifactStorageSpec.Fs(rootDir = storageRoot)
+    val localTar = tmpDir.resolve("mylib.tar.gz")
+    createTarGz(localTar, "lib.so", "content")
+    val ref = uploadTarball(localTar, storageSpec, "deps/mylib.tar.gz")
+
+    val assigner = mockk<AssignerApi>(relaxed = true)
+    coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
+      storage = storageSpec, artifacts = mapOf("mylib" to ref),
+    )
+
+    val cacheDir = tmpDir.resolve("cache")
+    val resolver = AssignerDependencyResolver(cacheDir, assigner)
+    resolver.resolve("mylib")
+
+    val checksumFile = cacheDir.resolve("deps/mylib/.checksum")
+    assertTrue(checksumFile.exists())
+    assertEquals(ref.checksum, checksumFile.readText().trim())
+  }
+
+  @Test
+  fun `resolve returns cached path when checksum matches`(@TempDir tmpDir: Path) = runTest {
+    val storageRoot = tmpDir.resolve("storage").also { Files.createDirectories(it) }
+    val storageSpec = ArtifactStorageSpec.Fs(rootDir = storageRoot)
+    val cacheDir = tmpDir.resolve("cache")
+    val depDir = cacheDir.resolve("deps/mylib").also { Files.createDirectories(it) }
+    depDir.resolve(".checksum").toFile().writeText("matching-checksum")
+    depDir.resolve("lib.so").toFile().writeText("cached")
+
+    val assigner = mockk<AssignerApi>(relaxed = true)
+    coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
+      storage = storageSpec, artifacts = emptyMap(),
+    )
+
+    val resolver = AssignerDependencyResolver(cacheDir, assigner)
+    val path = resolver.resolve("mylib")
+
+    // Returns cached path, artifact not in response but cached locally
+    assertNotNull(path)
+    assertEquals(depDir, path)
+  }
+
+  @Test
+  fun `resolve returns null for unknown artifact`(@TempDir tmpDir: Path) = runTest {
+    val storageSpec = ArtifactStorageSpec.Fs(rootDir = tmpDir.resolve("storage").also { Files.createDirectories(it) })
+    val assigner = mockk<AssignerApi>(relaxed = true)
+    coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
+      storage = storageSpec, artifacts = emptyMap(),
+    )
+
+    val resolver = AssignerDependencyResolver(tmpDir.resolve("cache"), assigner)
+    val path = resolver.resolve("nonexistent")
+
+    assertNull(path)
+  }
+
+  @Test
+  fun `resolve queries assigner only once for multiple calls`(@TempDir tmpDir: Path) = runTest {
+    val storageRoot = tmpDir.resolve("storage").also { Files.createDirectories(it) }
+    val storageSpec = ArtifactStorageSpec.Fs(rootDir = storageRoot)
+
+    val tarA = tmpDir.resolve("libA.tar.gz")
+    val tarB = tmpDir.resolve("libB.tar.gz")
+    createTarGz(tarA, "a.so", "A")
+    createTarGz(tarB, "b.so", "B")
+    val refA = uploadTarball(tarA, storageSpec, "deps/libA.tar.gz")
+    val refB = uploadTarball(tarB, storageSpec, "deps/libB.tar.gz")
+
+    val assigner = mockk<AssignerApi>(relaxed = true)
+    coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
+      storage = storageSpec, artifacts = mapOf("libA" to refA, "libB" to refB),
+    )
+
+    val resolver = AssignerDependencyResolver(tmpDir.resolve("cache"), assigner)
+
+    // First call triggers the assigner query
+    val pathA = resolver.resolve("libA")
+    // Second call reuses cached manifest, downloads only libB
+    val pathB = resolver.resolve("libB")
+
+    assertNotNull(pathA)
+    assertNotNull(pathB)
+    assertTrue(pathA.resolve("a.so").exists())
+    assertTrue(pathB.resolve("b.so").exists())
+
+    // Assigner was called exactly once
+    coVerify(exactly = 1) { assigner.resolveDependencies(any()) }
+  }
+
+  @Test
+  fun `resolve sends capabilities and requestedVersions`(@TempDir tmpDir: Path) = runTest {
+    val storageSpec = ArtifactStorageSpec.Fs(rootDir = tmpDir.resolve("storage").also { Files.createDirectories(it) })
+    val cacheDir = tmpDir.resolve("cache")
+
+    val assigner = mockk<AssignerApi>(relaxed = true)
+    var captured: DependencyResolveRequest? = null
+    coEvery { assigner.resolveDependencies(any()) } coAnswers {
+      captured = firstArg()
+      DependencyResolveResponse(storage = storageSpec, artifacts = emptyMap())
+    }
+
+    val resolver = AssignerDependencyResolver(cacheDir, assigner)
+    resolver.resolve("anything")
+
+    assertNotNull(captured)
+    assertTrue(captured!!.capabilities.contains("cpu"))
+    assertNotNull(captured!!.requestedVersions)
+  }
+
+  @Test
+  fun `resolve throws when assigner fails`(@TempDir tmpDir: Path) = runTest {
+    val assigner = mockk<AssignerApi>(relaxed = true)
+    coEvery { assigner.resolveDependencies(any()) } throws RuntimeException("unreachable")
+
+    val resolver = AssignerDependencyResolver(tmpDir.resolve("cache"), assigner)
+    assertFailsWith<RuntimeException> { resolver.resolve("mylib") }
+  }
+
+  @Test
+  fun `resolve cleans up tarball after extraction`(@TempDir tmpDir: Path) = runTest {
+    val storageRoot = tmpDir.resolve("storage").also { Files.createDirectories(it) }
+    val storageSpec = ArtifactStorageSpec.Fs(rootDir = storageRoot)
+    val localTar = tmpDir.resolve("mylib.tar.gz")
+    createTarGz(localTar, "lib.so", "content")
+    val ref = uploadTarball(localTar, storageSpec, "deps/mylib.tar.gz")
+
+    val assigner = mockk<AssignerApi>(relaxed = true)
+    coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
+      storage = storageSpec, artifacts = mapOf("mylib" to ref),
+    )
+
+    val cacheDir = tmpDir.resolve("cache")
+    val resolver = AssignerDependencyResolver(cacheDir, assigner)
+    resolver.resolve("mylib")
+
+    assertFalse(cacheDir.resolve("deps/mylib/download.tar.gz").exists())
+  }
+
+  @Test
+  fun `resolve extracts nested directory structure`(@TempDir tmpDir: Path) = runTest {
+    val storageRoot = tmpDir.resolve("storage").also { Files.createDirectories(it) }
+    val storageSpec = ArtifactStorageSpec.Fs(rootDir = storageRoot)
+    val localTar = tmpDir.resolve("mylib.tar.gz")
+    TarGz.create(localTar, mapOf("include/mylib.h" to "header".toByteArray()))
+    val ref = uploadTarball(localTar, storageSpec, "deps/mylib.tar.gz")
+
+    val assigner = mockk<AssignerApi>(relaxed = true)
+    coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
+      storage = storageSpec, artifacts = mapOf("mylib" to ref),
+    )
+
+    val cacheDir = tmpDir.resolve("cache")
+    val resolver = AssignerDependencyResolver(cacheDir, assigner)
+    resolver.resolve("mylib")
+
+    assertTrue(cacheDir.resolve("deps/mylib/include/mylib.h").exists())
+    assertEquals("header", cacheDir.resolve("deps/mylib/include/mylib.h").readText())
+  }
+}

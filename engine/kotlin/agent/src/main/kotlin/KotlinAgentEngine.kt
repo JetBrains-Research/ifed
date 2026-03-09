@@ -1,10 +1,10 @@
 package org.jetbrains.ifed.engine.kotlin.agent
 
 import kotlinx.serialization.ExperimentalSerializationApi
-import org.jetbrains.ifed.engine.kotlin.common.proto
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetStorageView
+import org.jetbrains.ifed.dataset.common.CompositeDatasetReader
 import org.jetbrains.ifed.engine.api.agent.AgentEngine
 import org.jetbrains.ifed.engine.api.agent.FederateContext
 import org.jetbrains.ifed.engine.kotlin.common.*
@@ -21,43 +21,39 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
     val stateArg = federateFn.parameters.first()
     val stateSerializer = createSerializer<Any>(stateArg.type)
     val state = proto.decodeFromByteArray(stateSerializer, Path.of(ctx.input).toFile().readBytes())
-    val datasetArgs = mutableListOf<Sequence<Any>>()
-    for (datasetArg in federateFn.parameters.drop(1)) {
-      val datasetName = datasetArg.name ?: throw IllegalArgumentException("Dataset arg has no name")
-      val versions = ctx.datasetVersions[datasetName]
-        ?: error("No versions for dataset '$datasetName' in FederateContext")
-      val recordType = datasetArg.type.arguments.first().type
-        ?: throw IllegalArgumentException("Cannot determine element type for parameter ${datasetArg.name}")
+    val compositeReaders = mutableListOf<CompositeDatasetReader>()
+    try {
+      val datasetArgs = mutableListOf<Sequence<Any>>()
+      for (datasetArg in federateFn.parameters.drop(1)) {
+        val datasetName = datasetArg.name ?: throw IllegalArgumentException("Dataset arg has no name")
+        val versions = ctx.datasets[datasetName]
+          ?: error("No versions for dataset '$datasetName' in FederateContext")
+        val recordType = datasetArg.type.arguments.first().type
+          ?: throw IllegalArgumentException("Cannot determine element type for parameter ${datasetArg.name}")
 
-      val recordClass = recordType.classifier as KClass<*>
-      val recordTypeName = getTypeName(recordClass)
-      val recordCtor =
-        recordClass.primaryConstructor ?: throw IllegalArgumentException("$recordTypeName has no constructor")
+        val recordClass = recordType.classifier as KClass<*>
+        val recordTypeName = getTypeName(recordClass)
+        val recordCtor =
+          recordClass.primaryConstructor ?: throw IllegalArgumentException("$recordTypeName has no constructor")
 
-      val perVersion = mutableListOf<Sequence<DatasetRecord>>()
-      for (version in versions) {
-        val dataset = datasets.openToRead(DatasetIdentity(datasetName, version))
-        perVersion.add(dataset.iterate())
-      }
-      datasetArgs.add(perVersion.asSequence().flatMap { records ->
-        records.map { record ->
+        val readers = versions.map { datasets.openToRead(DatasetIdentity(datasetName, it)) }
+        val compositeReader = CompositeDatasetReader(readers)
+        compositeReaders.add(compositeReader)
+        datasetArgs.add(compositeReader.iterate().map { record ->
           val args = recordCtor.parameters.mapNotNull { param ->
-            val fieldValue = makeStructField(recordClass, param, record)
-            if (fieldValue != null) {
-              param to fieldValue
-            } else {
-              null
-            }
+            makeStructField(recordClass, param, record)?.let { param to it }
           }.toMap()
           recordCtor.callBy(args)
-        }
-      })
-    }
+        })
+      }
 
-    // todo: make dataset traversal lazy
-    val result = planLoader.federate(state, *datasetArgs.toTypedArray())
-      ?: throw IllegalStateException("federate() returned null")
-    Path.of(ctx.output).toFile().writeBytes(proto.encodeToByteArray(stateSerializer, result))
+      // todo: make dataset traversal lazy
+      val result = planLoader.federate(state, *datasetArgs.toTypedArray())
+        ?: throw IllegalStateException("federate() returned null")
+      Path.of(ctx.output).toFile().writeBytes(proto.encodeToByteArray(stateSerializer, result))
+    } finally {
+      compositeReaders.forEach { it.close() }
+    }
   }
 
   private fun makeStructField(targetStruct: KClass<*>, targetField: KParameter, source: DatasetRecord): Any? {

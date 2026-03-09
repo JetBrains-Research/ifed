@@ -1,0 +1,21 @@
+- version: "252.23892.409"
+  population: jetbrains/nightly/intellij_idea
+  datasets:
+    - name: data
+      schema:
+        count: int32
+      values:
+        - count: 5
+        - count: 3
+        - count: 7
+
+- version: "251.23774.207"
+  population: jetbrains/nightly/intellij_idea
+  datasets:
+    - name: data
+      schema:
+        count: int32
+      values:
+        - count: 9
+        - count: 10
+        - count: 11

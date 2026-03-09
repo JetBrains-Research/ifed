@@ -12,14 +12,22 @@ class ParsedDatasetRecordBuilder(
   schema: Map<String, String>,
 ) {
   companion object {
+    private val TENSOR_PATTERN = Regex("^(float|int)\\w*(?:_tensor)?\\[.+]$")
+
     private val typeMap = mapOf(
-      "Int" to Int::class.java,
-      "Long" to Long::class.java,
-      "Double" to Double::class.java,
-      "Float" to Float::class.java,
-      "Boolean" to Boolean::class.java,
-      "String" to String::class.java,
+      "int32" to Int::class.java,
+      "int64" to Long::class.java,
+      "float32" to Float::class.java,
+      "float64" to Double::class.java,
+      "bool" to Boolean::class.java,
+      "string" to String::class.java,
     )
+
+    private fun resolveType(typeName: String): Class<*> {
+      typeMap[typeName]?.let { return it }
+      if (TENSOR_PATTERN.matches(typeName)) return List::class.java
+      error("Unsupported type '$typeName'")
+    }
   }
 
   val clazz: KClass<*>
@@ -35,7 +43,7 @@ class ParsedDatasetRecordBuilder(
       )
 
     for ((fieldName, typeName) in schema) {
-      val fieldType = typeMap[typeName] ?: error("Unsupported type '$typeName' for field '$fieldName'")
+      val fieldType = resolveType(typeName)
       builder = builder.defineField(fieldName, fieldType, Modifier.PUBLIC)
     }
 
@@ -54,13 +62,16 @@ class ParsedDatasetRecordBuilder(
   }
 
   @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
-  private fun coerceType(value: Any, targetType: Class<*>): Any = when (targetType) {
-    Int::class.java, Integer::class.java -> (value as Number).toInt()
-    Long::class.java, java.lang.Long::class.java -> (value as Number).toLong()
-    Double::class.java, java.lang.Double::class.java -> (value as Number).toDouble()
-    Float::class.java, java.lang.Float::class.java -> (value as Number).toFloat()
-    Boolean::class.java, java.lang.Boolean::class.java -> value as Boolean
-    String::class.java -> value.toString()
+  private fun coerceType(value: Any, targetType: Class<*>): Any = when {
+    targetType == Int::class.java || targetType == Integer::class.java -> (value as Number).toInt()
+    targetType == Long::class.java || targetType == java.lang.Long::class.java -> (value as Number).toLong()
+    targetType == Double::class.java || targetType == java.lang.Double::class.java -> (value as Number).toDouble()
+    targetType == Float::class.java || targetType == java.lang.Float::class.java -> (value as Number).toFloat()
+    targetType == Boolean::class.java || targetType == java.lang.Boolean::class.java -> value as Boolean
+    targetType == String::class.java -> value.toString()
+    List::class.java.isAssignableFrom(targetType) && value is List<*> ->
+      value.map { (it as Number).toDouble() }
+
     else -> value
   }
 }

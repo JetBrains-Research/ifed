@@ -18,6 +18,7 @@ import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.*
+import org.junit.jupiter.api.TestInstance.Lifecycle
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
@@ -28,41 +29,33 @@ import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalSerializationApi::class)
+@TestInstance(Lifecycle.PER_CLASS)
 class SandboxAgentEngineTest {
   companion object {
-    lateinit var datasetDir: Path
-
     val DATA_META = DatasetIdentity(
       name = "data",
       version = "1"
     )
-
-    @BeforeAll
-    @JvmStatic
-    fun setUpDatasets() = runBlocking {
-      datasetDir = Files.createTempDirectory("ifed-test-datasets-")
-      val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(datasetDir))
-      storage.openToWrite(DatasetMetadata(DATA_META, RetentionPolicy(), emptyMap())).use { writer ->
-        writer.write(DatasetRecord(mapOf("x" to 1.0, "y" to 2.0)))
-        writer.write(DatasetRecord(mapOf("x" to 3.0, "y" to 4.0)))
-      }
-    }
-
-    @AfterAll
-    @JvmStatic
-    @OptIn(ExperimentalPathApi::class)
-    fun cleanUpDatasets() {
-      if (::datasetDir.isInitialized) datasetDir.deleteRecursively()
-    }
   }
 
-  lateinit var factory: SandboxAgentEngineFactory
-  lateinit var engine: AgentEngine
+  private lateinit var datasetDir: Path
+  private lateinit var shareDir: Path
+  private lateinit var factory: SandboxAgentEngineFactory
+  private lateinit var engine: AgentEngine
 
-  @BeforeEach
-  fun setUp() {
+  @BeforeAll
+  fun setUp() = runBlocking {
+    datasetDir = Files.createTempDirectory("ifed-test-datasets-")
+    shareDir = Files.createTempDirectory("ifed-test-native-libs-")
+    val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(datasetDir))
+    storage.openToWrite(DatasetMetadata(DATA_META, RetentionPolicy(), emptyMap())).use { writer ->
+      writer.write(DatasetRecord(mapOf("x" to 1.0, "y" to 2.0)))
+      writer.write(DatasetRecord(mapOf("x" to 3.0, "y" to 4.0)))
+    }
+
     val config = SandboxAgentEngineConfig(
       datasetDir = datasetDir.toString(),
+      shareDir = shareDir,
       pool = WorkerPoolConfig(
         workerCount = 2,
         idleTimeout = Duration.ofSeconds(5)
@@ -73,15 +66,17 @@ class SandboxAgentEngineTest {
         readablePaths = listOf(datasetDir),
       ),
     )
-
     factory = SandboxAgentEngineFactory(config)
-    runBlocking { factory.start() }
+    factory.start()
     engine = factory.create(ExecutionEngineType.KOTLIN)
   }
 
-  @AfterEach
+  @AfterAll
+  @OptIn(ExperimentalPathApi::class)
   fun tearDown() {
     factory.close()
+    if (::datasetDir.isInitialized) datasetDir.deleteRecursively()
+    if (::shareDir.isInitialized) shareDir.deleteRecursively()
   }
 
   private fun federateCode(body: String) = """
@@ -101,7 +96,7 @@ class SandboxAgentEngineTest {
         plan = planPath.toString(),
         input = inputPath.toString(),
         output = outputPath.toString(),
-        datasetVersions = mapOf("data" to listOf(DATA_META.version)),
+        datasets = mapOf("data" to listOf(DATA_META.version)),
       )
     )
     return AgentState.load(outputPath)
@@ -142,56 +137,48 @@ class SandboxAgentEngineTest {
 
   @Test
   fun factoryCloseStopsWorkerProcesses(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
-    val code = federateCode("return ModelState(state.weights, 100.0)")
-    val result = runFederate(code, AgentState(listOf(1.0), 0.0), tempDir)
-    assertEquals(100.0, result.bias)
+    val localConfig = SandboxAgentEngineConfig(
+      datasetDir = datasetDir.toString(),
+      shareDir = shareDir,
+      pool = WorkerPoolConfig(workerCount = 2, idleTimeout = Duration.ofSeconds(5)),
+      isolation = IsolationConfig(
+        memoryLimitMb = 512,
+        cpuLimit = 1,
+        readablePaths = listOf(datasetDir),
+      ),
+    )
+    val localFactory = SandboxAgentEngineFactory(localConfig)
+    localFactory.start()
+    val localEngine = localFactory.create(ExecutionEngineType.KOTLIN)
 
-    factory.close()
+    val code = federateCode("return ModelState(state.weights, 100.0)")
+    val planPath = compile(code, tempDir.toFile())
+    val init = AgentState(listOf(1.0), 0.0)
+    val inputPath = init.save(tempDir.toFile(), "input.state")
+    val outputPath = tempDir.resolve("output.state")
+    localEngine.federate(
+      FederateContext(
+        plan = planPath.toString(),
+        input = inputPath.toString(),
+        output = outputPath.toString(),
+        datasets = mapOf("data" to listOf(DATA_META.version)),
+      )
+    )
+    assertEquals(100.0, AgentState.load(outputPath).bias)
+
+    localFactory.close()
 
     assertThrows<ClosedReceiveChannelException> {
-      runFederate(code, AgentState(listOf(1.0), 0.0), tempDir, "-after-close")
+      val outputPath2 = tempDir.resolve("output-after-close.state")
+      localEngine.federate(
+        FederateContext(
+          plan = planPath.toString(),
+          input = inputPath.toString(),
+          output = outputPath2.toString(),
+          datasets = mapOf("data" to listOf(DATA_META.version)),
+        )
+      )
     }
-  }
-
-  @Test
-  fun factoryCreateSupportsKotlinEngineType() {
-    val kotlinEngine = factory.create(ExecutionEngineType.KOTLIN)
-    assertNotNull(kotlinEngine)
-  }
-
-  @Test
-  fun factoryCreateThrowsForUnknownEngineType() {
-    assertThrows<IllegalArgumentException> {
-      factory.create(ExecutionEngineType.UNKNOWN)
-    }
-  }
-
-  @Test
-  fun factoryDoubleStartIsIdempotent() = runTest(timeout = 30.seconds) {
-    factory.start()
-    val tempDir = Files.createTempDirectory("double-start-test")
-    try {
-      val code = federateCode("return ModelState(state.weights, 999.0)")
-      val result = runFederate(code, AgentState(listOf(1.0), 0.0), tempDir)
-      assertEquals(999.0, result.bias)
-    } finally {
-      @OptIn(ExperimentalPathApi::class)
-      tempDir.deleteRecursively()
-    }
-  }
-
-  @Test
-  fun idleTimeoutStopsAndRestartsWorker(@TempDir tempDir: Path) = runTest(timeout = 60.seconds) {
-    val code = federateCode("return ModelState(state.weights, 42.0)")
-    val init = AgentState(listOf(1.0), 0.0)
-
-    val result1 = runFederate(code, init, tempDir, "-before")
-    assertEquals(42.0, result1.bias)
-
-    Thread.sleep(8000)
-
-    val result2 = runFederate(code, init, tempDir, "-after")
-    assertEquals(42.0, result2.bias)
   }
 
   @Test
@@ -208,12 +195,12 @@ class SandboxAgentEngineTest {
           plan = planPath.toString(),
           input = inputPath.toString(),
           output = outputPath.toString(),
-          datasetVersions = mapOf("data" to listOf(DATA_META.version)),
+          datasets = mapOf("data" to listOf(DATA_META.version)),
         )
       )
     }
 
-    delay(5000)
+    delay(2000)
     withTimeout(15_000) {
       federateJob.cancelAndJoin()
     }

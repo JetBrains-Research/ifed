@@ -4,6 +4,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.job
 import kotlinx.coroutines.selects.select
 import org.jetbrains.ifed.agent.api.AgentApi
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
@@ -13,6 +14,7 @@ import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl
 import org.jetbrains.ifed.common.types.DataAvailabilityPolicy
+import java.util.concurrent.ConcurrentHashMap
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
@@ -60,7 +62,11 @@ class AgentRuntime(
     val log: Logger = getLogger(AgentRuntime::class.java)
   }
 
-  private val bg = CoroutineScope(Dispatchers.Default + SupervisorJob())
+  private val exceptionHandler = CoroutineExceptionHandler { _, e ->
+    log.error("Unhandled exception in agent coroutine", e)
+  }
+  private val bg = CoroutineScope(Dispatchers.Default + SupervisorJob() + exceptionHandler)
+  private val submitStorageCache = ConcurrentHashMap<ArtifactStorageSpec, ArtifactStorage>()
 
   override fun <T : Any> dataset(clazz: KClass<T>) = TypedDatasetWriterImpl(clazz, datasets, ctx.datasetRetention)
 
@@ -97,6 +103,8 @@ class AgentRuntime(
 
   override fun close() {
     runBlocking { stop() }
+    submitStorageCache.values.forEach { it.close() }
+    submitStorageCache.clear()
     history.close()
     executor.close()
     datasets.close()
@@ -106,12 +114,12 @@ class AgentRuntime(
     log.debug("Agent requests tasks")
     val assignment = assigner.assign(AgentTaskRequest(ctx.population, ctx.version))
     log.debug("Agent assigned with tasks: session=${assignment.agentId} count=${assignment.tasks.size}")
-    assignment.tasks
-      .map { task -> resolveDatasets(task.policy.dataAvailability).let { task to it } }
-      .filter { (task, versions) -> filterByPolicy(task, versions) }
-      .map { (task, versions) ->
-        log.info("Executing task ${task.taskId} for agent ${assignment.agentId}")
-        coroutineScope {
+    coroutineScope {
+      assignment.tasks
+        .map { task -> resolveDatasets(task.policy.dataAvailability).let { task to it } }
+        .filter { (task, versions) -> filterByPolicy(task, versions) }
+        .forEach { (task, versions) ->
+          log.info("Executing task ${task.taskId} for agent ${assignment.agentId}")
           launch {
             val executed = try {
               executeTask(task, assignment.agentId, versions)
@@ -137,7 +145,7 @@ class AgentRuntime(
             }
           }
         }
-      }.joinAll()
+    }
 
     log.debug("Waiting for next task assignment in ${assignment.delay.toMillis()}ms")
     delay(assignment.delay.toMillis())
@@ -235,9 +243,9 @@ class AgentRuntime(
     }
 
     log.info("Agent result accepted: task=${reviewedResult.task.taskId}, session=$sessionId")
-    val uploaded = createArtifactStorage(reviewedResult.upload.storage.withOverride(ctx.storageOverride)).use {
-      it.upload(reviewedResult.path, reviewedResult.upload.path)
-    }
+    val storageSpec = reviewedResult.upload.storage.withOverride(ctx.storageOverride)
+    val storage = submitStorageCache.computeIfAbsent(storageSpec) { createArtifactStorage(it) }
+    val uploaded = storage.upload(reviewedResult.path, reviewedResult.upload.path)
     log.info("Agent result uploaded: task=${reviewedResult.task.taskId}, session=$sessionId")
     val submissionOk = assigner.submit(
       AgentSubmission(

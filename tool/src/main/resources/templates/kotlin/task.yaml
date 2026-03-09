@@ -1,0 +1,12 @@
+# population:         # default: /, population uri, example: /jetbrains/nightly/intellij_idea
+# cardinality:        # default: 2
+# version:            # default: *, format: range: "251.0.0..252.99999.0", exact: "251.0.0"
+# iterations:         # default: 2
+# datasets:           # optional, auto-inferred from federate() params
+#   - name: selfTest  # dataset name
+#     alias: st       # optional, federate() parameter name if different from dataset name
+#     minCount: 1     # default: 1, minimum samples required
+#     version: abc123 # optional, pin schema version
+# assignSeparation:   # how frequently a single agent can participate in the task iterations
+#   iterationDelta:   # default: 0, minimum delta between iterations for a single task
+{ }

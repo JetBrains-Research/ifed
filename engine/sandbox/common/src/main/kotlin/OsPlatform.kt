@@ -1,5 +1,8 @@
 package org.jetbrains.ifed.engine.sandbox.common
 
+import org.jetbrains.ifed.common.std.Os
+import org.jetbrains.ifed.common.std.Platform
+
 enum class OsPlatform {
   MAC_OS,
   LINUX,
@@ -7,11 +10,10 @@ enum class OsPlatform {
 
   companion object {
     val current: OsPlatform by lazy {
-      val osName = System.getProperty("os.name").lowercase()
-      when {
-        osName.contains("mac") || osName.contains("darwin") -> MAC_OS
-        osName.contains("linux") -> LINUX
-        else -> UNKNOWN
+      when (Platform.os) {
+        Os.MAC_OS -> MAC_OS
+        Os.LINUX -> LINUX
+        Os.UNKNOWN -> UNKNOWN
       }
     }
   }

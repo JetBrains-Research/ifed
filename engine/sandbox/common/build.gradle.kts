@@ -3,6 +3,7 @@ plugins {
 }
 
 dependencies {
+  api(project(":common:std"))
   implementation(platform(libs.grpcBom))
   implementation(variantOf(libs.nettyKqueueOsxX86) { classifier("osx-x86_64") })
   implementation(variantOf(libs.nettyKqueueOsxAarch64) { classifier("osx-aarch_64") })

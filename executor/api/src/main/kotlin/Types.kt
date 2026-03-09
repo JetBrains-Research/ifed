@@ -59,21 +59,6 @@ data class FinalizationResult(
 )
 
 @NoArg
-data class AgentPlanArgs(
-  val taskId: String,
-  val iterationNumber: Long?,
-  val plan: ArtifactReference,
-  val storage: ArtifactStorageSpec,
-  val clientPlan: String,
-  val engine: ComputationEngine,
-)
-
-@NoArg
-data class AgentPlanResult(
-  val plan: ArtifactReference,
-)
-
-@NoArg
 data class PreparationArgs(
   val taskId: String,
   val storage: ArtifactStorageSpec,

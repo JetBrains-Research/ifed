@@ -9,10 +9,16 @@ import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolationFactory
 import org.jetbrains.ifed.engine.sandbox.isolation.linux.LinuxProcessIsolationFactory
 import org.jetbrains.ifed.engine.sandbox.isolation.macos.MacOsProcessIsolationFactory
-import org.jetbrains.ifed.engine.sandbox.pool.*
+import org.jetbrains.ifed.engine.sandbox.pool.ProcessWorkerRuntimeConfig
+import org.jetbrains.ifed.engine.sandbox.pool.ProcessWorkerRuntimeFactory
+import org.jetbrains.ifed.engine.sandbox.pool.WorkerPool
+import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
+import org.jetbrains.ifed.engine.sandbox.pool.WorkloadPidObserver
+import java.nio.file.Path
 
 data class SandboxAgentEngineConfig(
   val datasetDir: String,
+  val shareDir: Path? = null,
   val pool: WorkerPoolConfig,
   val isolation: IsolationConfig,
 )
@@ -21,9 +27,12 @@ class SandboxAgentEngineFactory(
   config: SandboxAgentEngineConfig,
   pidObserver: WorkloadPidObserver? = null,
 ) : AgentEngineFactory {
+  private val isolationConfig = config.shareDir?.let { share ->
+    config.isolation.copy(readablePaths = config.isolation.readablePaths + listOf(share))
+  } ?: config.isolation
   private val isolationFactory: ProcessIsolationFactory = when (OsPlatform.current) {
-    OsPlatform.MAC_OS -> MacOsProcessIsolationFactory(config.isolation)
-    OsPlatform.LINUX -> LinuxProcessIsolationFactory(config.isolation)
+    OsPlatform.MAC_OS -> MacOsProcessIsolationFactory(isolationConfig)
+    OsPlatform.LINUX -> LinuxProcessIsolationFactory(isolationConfig)
     else -> throw IllegalStateException("Unsupported OS: ${OsPlatform.current}")
   }
   private val runtimes = ProcessWorkerRuntimeFactory(
@@ -37,7 +46,15 @@ class SandboxAgentEngineFactory(
         "--add-opens=java.base/java.io=ALL-UNNAMED",
         "--add-opens=java.base/java.util=ALL-UNNAMED",
       ),
-      extraArgs = listOf("--dataset-dir", config.datasetDir),
+      extraArgs = buildList {
+        add("--dataset-dir"); add(config.datasetDir)
+        config.shareDir?.let { add("--share"); add(it.toString()) }
+      },
+      extraEnv = buildMap {
+        config.shareDir?.let { put("LD_LIBRARY_PATH", it.toString()) }
+        put("OMP_NUM_THREADS", "1")
+        put("CPUINFO_LOG_LEVEL", "0")
+      },
     ),
     isolationFactory = isolationFactory,
     workerJarResourcePath = "/embedded/agent-worker.jar",
@@ -49,9 +66,11 @@ class SandboxAgentEngineFactory(
     workers.start()
   }
 
-  override fun create(type: ExecutionEngineType): AgentEngine = when (type) {
-    ExecutionEngineType.KOTLIN -> AgentEngineProxy(ExecutionEngineType.KOTLIN, workers)
-    else -> throw IllegalArgumentException("Unknown execution engine type: $type")
+  private val supportedTypes = setOf(ExecutionEngineType.KOTLIN, ExecutionEngineType.PYTORCH)
+
+  override fun create(type: ExecutionEngineType): AgentEngine {
+    require(type in supportedTypes) { "Unsupported engine type: $type" }
+    return AgentEngineProxy(type, workers)
   }
 
   override fun close() {

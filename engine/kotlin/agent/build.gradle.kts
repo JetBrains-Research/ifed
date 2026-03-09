@@ -6,6 +6,7 @@ dependencies {
   api(project(":engine:kotlin:common"))
   api(project(":engine:api:agent"))
   implementation(project(":dataset:api"))
+  implementation(project(":dataset:common"))
   implementation(libs.kotlinReflect)
 
   testImplementation(kotlin("test"))

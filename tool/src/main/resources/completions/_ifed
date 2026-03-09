@@ -14,11 +14,12 @@ _ifed() {
   )
 
   task_commands=(
-    'new:Create new federated task directory'
+    'kotlin:Create new Kotlin task'
+    'pytorch:Create new PyTorch task'
     'run:Run federated compute task'
     'wait:Wait for task result'
     'status:Get task status'
-    'test:Run test() function from Plan.kt'
+    'test:Run test() from plan'
     'view:View deserialized state'
   )
 
@@ -42,10 +43,9 @@ _ifed() {
         return
       fi
       case "${words[3]}" in
-        new)
+        kotlin|pytorch)
           _arguments \
-            '1:task-name:_files -/' \
-            '(-t --type)'{-t,--type}'[Task type]:type:(kotlin)' \
+            '1:task-dir:_files -/' \
             '--help[Show help]'
           ;;
         run)

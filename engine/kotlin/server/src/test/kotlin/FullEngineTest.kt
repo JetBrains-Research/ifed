@@ -3,19 +3,18 @@ package org.jetbrains.ifed.engine.kotlin.server
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
-import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetReader
+import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.engine.api.agent.FederateContext
-import org.jetbrains.ifed.engine.kotlin.agent.KotlinAgentEngine
-import org.jetbrains.ifed.engine.kotlin.common.ServerState
 import org.jetbrains.ifed.engine.api.server.AggregateEngineContext
 import org.jetbrains.ifed.engine.api.server.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.server.PrepareEngineContext
+import org.jetbrains.ifed.engine.kotlin.agent.KotlinAgentEngine
+import org.jetbrains.ifed.engine.kotlin.common.ServerState
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
-import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -105,7 +104,7 @@ class FullEngineTest {
         plan = planPath.toString(),
         input = agentStatePath.toString(),
         output = tempDir.resolve("agent-trained-$i.state").toPath().toString(),
-        datasetVersions = mapOf("data" to listOf("v1")),
+        datasets = mapOf("data" to listOf("v1")),
       )
 
       agentEngine.federate(ctx)

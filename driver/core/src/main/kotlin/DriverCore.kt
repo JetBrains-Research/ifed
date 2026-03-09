@@ -28,7 +28,7 @@ class DriverCore(
   private val client: WorkflowClient,
   private val storageSpec: ArtifactStorageSpec,
   private val temporalUiUrl: String? = null,
-  private val accessTtl: Duration = Duration.ofMinutes(15)
+  private val accessTtl: Duration = Duration.ofMinutes(15),
 ) : DriverApi, AutoCloseable {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(DriverCore::class.java)

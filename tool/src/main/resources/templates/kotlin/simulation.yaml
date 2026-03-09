@@ -1,0 +1,33 @@
+- datasets:
+    - name: selfTest
+      schema:
+        count: int32
+      values:
+        - count: 1
+        - count: 2
+  version: "252.892.409"
+  population: jetbrains/nightly/intellij_idea
+- datasets:
+    - name: selfTest
+      schema:
+        count: int32
+      values:
+        - count: 10
+        - count: 20
+#
+#  instances: 3              # spawn 3 agents from this spec
+#  split: true               # partition records across instances
+#  datasets:
+#    - name: myDataset
+#      schema:
+#        feature: float32[128]
+#        label: int64
+#      path: '/data/train.safetensors'  # load from local file
+#      format: safetensors              # required with path/url
+#    - name: remoteData
+#      schema:
+#        x: float32
+#      url: 'https://example.com/data.safetensors'
+#      format: safetensors
+#  version:                   # optional, default: 1.0.0
+#  population:                # optional, default: /

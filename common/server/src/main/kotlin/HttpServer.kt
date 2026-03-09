@@ -6,7 +6,7 @@ import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import io.ktor.http.*
 import io.ktor.serialization.jackson.*
 import io.ktor.server.application.*
-import io.ktor.server.cio.*
+import io.ktor.server.netty.*
 import io.ktor.server.engine.*
 import io.ktor.server.plugins.callid.*
 import io.ktor.server.plugins.calllogging.*
@@ -21,8 +21,23 @@ import org.jetbrains.ifed.common.serialize.durationModule
 import org.slf4j.event.Level
 import java.util.*
 
+private val allowHeadersInLog = System.getenv("ALLOW_HEADERS_IN_LOG")?.toBoolean() ?: false
+
+private fun ApplicationCall.diagnosticContext(): String {
+  val remote = request.local.remoteAddress
+  val ct = request.contentType()
+  val cl = request.headers["Content-Length"]
+  return "remote=$remote, contentType=$ct, contentLength=$cl"
+}
+
 fun createServer(port: Int, host: String = "0.0.0.0", routes: Application.() -> Unit = {}) =
-  embeddedServer(CIO, port = port, host = host) {
+  embeddedServer(Netty, configure = {
+    connectors.add(EngineConnectorBuilder().apply {
+      this.port = port
+      this.host = host
+    })
+    responseWriteTimeoutSeconds = 120
+  }) {
     install(ContentNegotiation) {
       register(ContentType.Application.ProtoBuf, ProtobufConverter())
       jackson {
@@ -44,11 +59,21 @@ fun createServer(port: Int, host: String = "0.0.0.0", routes: Application.() -> 
 
     install(StatusPages) {
       exception<io.ktor.server.plugins.BadRequestException> { call, cause ->
-        call.application.log.warn("Bad request: ${call.request.uri}: ${cause.message}", cause.cause)
-        call.respond(HttpStatusCode.BadRequest)
+        val message = cause.cause?.message ?: cause.message ?: "Bad request"
+        call.application.log.warn(
+          "Bad request: ${call.request.uri}: $message (${call.diagnosticContext()})",
+          cause.cause
+        )
+        try {
+          call.respondText(message, status = HttpStatusCode.BadRequest)
+        } catch (_: Exception) {
+        }
       }
       exception<Throwable> { call, cause ->
-        call.application.log.error("Request failed: ${call.request.uri}", cause)
+        call.application.log.error(
+          "Request failed: ${call.request.uri} (${call.diagnosticContext()})",
+          cause
+        )
         try {
           call.respond(HttpStatusCode.InternalServerError)
         } catch (_: Exception) {
@@ -68,7 +93,6 @@ fun createServer(port: Int, host: String = "0.0.0.0", routes: Application.() -> 
         val status = call.response.status()
         val httpMethod = call.request.httpMethod.value
         val uri = call.request.uri
-        val allowHeadersInLog = System.getenv("ALLOW_HEADERS_IN_LOG")?.toBoolean() ?: false
         val headers = if (allowHeadersInLog) {
           call.request.headers.entries().joinToString("; ") { (name, values) -> "$name: $values" }
         } else {

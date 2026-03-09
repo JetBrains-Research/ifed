@@ -4,6 +4,7 @@ enum class ExecutionEngineType {
   UNKNOWN,
   TFF,
   KOTLIN,
+  PYTORCH,
 }
 
 data class ComputationEngine(

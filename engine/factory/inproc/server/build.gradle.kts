@@ -7,4 +7,5 @@ dependencies {
   api(project(":engine:api:server"))
   implementation(project(":engine:kotlin:server"))
   implementation(project(":engine:tff:server"))
+  implementation(project(":engine:pytorch:server"))
 }

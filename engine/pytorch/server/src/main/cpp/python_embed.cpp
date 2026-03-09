@@ -1,0 +1,189 @@
+#include "python_embed.h"
+#include <Python.h>
+#include <string>
+#include <mutex>
+#include <dlfcn.h>
+#include <glob.h>
+
+static std::once_flag python_init_flag;
+static bool python_ready = false;
+static thread_local std::string last_error;
+
+static std::string capture_python_error() {
+    if (!PyErr_Occurred()) return "";
+    PyObject *type, *value, *traceback;
+    PyErr_Fetch(&type, &value, &traceback);
+    PyErr_NormalizeException(&type, &value, &traceback);
+
+    std::string msg;
+    if (value) {
+        PyObject* str = PyObject_Str(value);
+        if (str) {
+            const char* utf8 = PyUnicode_AsUTF8(str);
+            if (utf8) msg = utf8;
+            Py_DECREF(str);
+        }
+    }
+
+    // Try to get formatted traceback
+    if (traceback) {
+        PyObject* tb_module = PyImport_ImportModule("traceback");
+        if (tb_module) {
+            PyObject* format_func = PyObject_GetAttrString(tb_module, "format_exception");
+            if (format_func) {
+                PyObject* result = PyObject_CallFunctionObjArgs(format_func, type, value, traceback, nullptr);
+                if (result) {
+                    PyObject* sep = PyUnicode_FromString("");
+                    if (sep) {
+                        PyObject* joined = PyUnicode_Join(sep, result);
+                        Py_DECREF(sep);
+                        if (joined) {
+                            const char* utf8 = PyUnicode_AsUTF8(joined);
+                            if (utf8) msg = utf8;
+                            Py_DECREF(joined);
+                        }
+                    }
+                    Py_DECREF(result);
+                }
+                Py_DECREF(format_func);
+            }
+            Py_DECREF(tb_module);
+        }
+    }
+
+    Py_XDECREF(type);
+    Py_XDECREF(value);
+    Py_XDECREF(traceback);
+    return msg;
+}
+
+// Add venv site-packages to sys.path using CPython C API (no string interpolation)
+static int configure_venv_path(const char* venv_path) {
+    PyObject* sys_path = PySys_GetObject("path");  // borrowed ref
+    if (!sys_path) {
+        last_error = "Failed to get sys.path";
+        return -1;
+    }
+
+    // Use glob to find site-packages: venv/lib/python3.*/site-packages
+    PyObject* glob_module = PyImport_ImportModule("glob");
+    if (!glob_module) {
+        last_error = "Failed to import glob module";
+        return -1;
+    }
+
+    PyObject* glob_func = PyObject_GetAttrString(glob_module, "glob");
+    Py_DECREF(glob_module);
+    if (!glob_func) {
+        last_error = "Failed to get glob.glob function";
+        return -1;
+    }
+
+    // Build the pattern: venv_path + "/lib/python3.*/site-packages"
+    std::string pattern = std::string(venv_path) + "/lib/python3.*/site-packages";
+    PyObject* pattern_obj = PyUnicode_FromString(pattern.c_str());
+    PyObject* matches = PyObject_CallFunctionObjArgs(glob_func, pattern_obj, nullptr);
+    Py_DECREF(glob_func);
+    Py_DECREF(pattern_obj);
+
+    if (!matches) {
+        last_error = "Failed to glob for site-packages";
+        return -1;
+    }
+
+    Py_ssize_t n = PyList_Size(matches);
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject* path = PyList_GetItem(matches, i);  // borrowed ref
+        if (!PySequence_Contains(sys_path, path)) {
+            PyList_Insert(sys_path, 0, path);
+        }
+    }
+    Py_DECREF(matches);
+    return 0;
+}
+
+// Pre-load libpython with RTLD_GLOBAL so Python extension modules
+// (e.g. safetensors, torch) can resolve CPython symbols like Py_DecRef.
+static void preload_libpython() {
+    glob_t g;
+    if (glob("/usr/lib/*/libpython3*.so.1.0", 0, nullptr, &g) == 0 && g.gl_pathc > 0) {
+        dlopen(g.gl_pathv[0], RTLD_LAZY | RTLD_GLOBAL);
+    }
+    globfree(&g);
+}
+
+int ensure_python_initialized(const char* venv_path, const char* runner_code) {
+    std::call_once(python_init_flag, [&]() {
+        preload_libpython();
+        Py_Initialize();
+        if (!Py_IsInitialized()) {
+            last_error = "Failed to initialize CPython";
+            return;
+        }
+
+        if (configure_venv_path(venv_path) != 0) {
+            return;
+        }
+
+        if (PyRun_SimpleString(runner_code) != 0) {
+            last_error = "Failed to load Python runner code";
+            return;
+        }
+
+        python_ready = true;
+
+        // Release the GIL so other threads (JNI calls from JUnit/worker threads)
+        // can acquire it via PyGILState_Ensure()
+        PyEval_SaveThread();
+    });
+
+    return python_ready ? 0 : -1;
+}
+
+int run_server_phase(const char* phase, const char* server_py_path, const char* context_json) {
+    if (!python_ready) {
+        last_error = "Python interpreter not initialized";
+        return -1;
+    }
+
+    // Acquire the GIL for this thread — required when calling CPython from
+    // non-Python threads (JNI calls from JUnit worker / sandbox worker threads)
+    PyGILState_STATE gstate = PyGILState_Ensure();
+
+    PyObject* main_module = PyImport_AddModule("__main__");
+    if (!main_module) {
+        last_error = capture_python_error();
+        PyGILState_Release(gstate);
+        return -1;
+    }
+
+    PyObject* main_dict = PyModule_GetDict(main_module);
+    PyObject* run_func = PyDict_GetItemString(main_dict, "run_phase");
+    if (!run_func || !PyCallable_Check(run_func)) {
+        last_error = "run_phase function not found in Python runner";
+        PyGILState_Release(gstate);
+        return -1;
+    }
+
+    PyObject* args = PyTuple_New(3);
+    PyTuple_SetItem(args, 0, PyUnicode_FromString(phase));
+    PyTuple_SetItem(args, 1, PyUnicode_FromString(server_py_path));
+    PyTuple_SetItem(args, 2, PyUnicode_FromString(context_json));
+
+    PyObject* result = PyObject_CallObject(run_func, args);
+    Py_DECREF(args);
+
+    if (!result) {
+        last_error = capture_python_error();
+        PyGILState_Release(gstate);
+        return -1;
+    }
+
+    Py_DECREF(result);
+    PyGILState_Release(gstate);
+    return 0;
+}
+
+const char* get_last_python_error() {
+    return last_error.c_str();
+}

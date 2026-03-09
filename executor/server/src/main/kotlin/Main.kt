@@ -18,6 +18,7 @@ fun main() {
     tmpDir = Path.of(System.getenv("WORK_DIR") ?: System.getProperty("java.io.tmpdir")),
     sandbox = SandboxServerEngineConfig(
       tffBatchSize = System.getenv("ENGINE_BATCH_SIZE")?.toInt() ?: 1,
+      venvDir = System.getenv("PYTORCH_VENV_DIR"),
       pool = WorkerPoolConfig(
         workerCount = System.getenv("SANDBOX_WORKER_COUNT")?.toInt() ?: (cpuCount * 2),
         idleTimeout = Duration.ofMinutes(10),

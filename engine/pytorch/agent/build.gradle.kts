@@ -1,0 +1,248 @@
+import org.gradle.internal.os.OperatingSystem
+import java.security.MessageDigest
+
+plugins {
+  id("buildsrc.convention.kotlin-jvm")
+}
+
+val cppSrc = layout.projectDirectory.dir("src/main/cpp")
+val nativeOutDir = layout.buildDirectory.dir("native-libs")
+val libtorchDir = layout.buildDirectory.dir("libtorch")
+
+val os: OperatingSystem = OperatingSystem.current()
+val arch: String = System.getProperty("os.arch")
+
+// Pre-built libtorch binaries are glibc-only (no musl/Alpine support).
+// Linux aarch64 has no official pre-built CPU distribution — build from source if needed.
+// Platform-specific libtorch URLs (pinned version 2.5.1 CPU)
+val libtorchUrlMacAarch64 = "https://download.pytorch.org/libtorch/cpu/libtorch-macos-arm64-2.5.1.zip"
+val libtorchUrlLinuxX86 = "https://download.pytorch.org/libtorch/cpu/libtorch-shared-with-deps-2.5.1%2Bcpu.zip"
+
+// All platform URLs for version hashing (task sorts them internally for determinism)
+val allLibtorchUrls = listOf(libtorchUrlMacAarch64, libtorchUrlLinuxX86)
+
+val libtorchUrl: String? = when {
+  os.isMacOsX && arch == "aarch64" -> libtorchUrlMacAarch64
+  os.isLinux && (arch == "amd64" || arch == "x86_64") -> libtorchUrlLinuxX86
+  else -> null
+}
+
+@UntrackedTask(because = "Uses marker file for up-to-date check")
+abstract class DownloadLibtorchTask : DefaultTask() {
+  @get:Input
+  abstract val url: Property<String>
+
+  @get:OutputDirectory
+  abstract val outputDir: DirectoryProperty
+
+  @get:Inject
+  abstract val execOps: ExecOperations
+
+  @TaskAction
+  fun download() {
+    val outDir = outputDir.get().asFile
+    val markerFile = File(outDir, ".downloaded")
+    if (markerFile.exists()) return
+    outDir.mkdirs()
+    val zipFile = File(outDir, "libtorch.zip")
+    logger.lifecycle("Downloading libtorch...")
+    execOps.exec {
+      commandLine("curl", "-fSL", "-o", zipFile.absolutePath, url.get())
+    }
+    logger.lifecycle("Extracting libtorch...")
+    execOps.exec {
+      commandLine("unzip", "-q", "-o", zipFile.absolutePath, "-d", outDir.absolutePath)
+    }
+    zipFile.delete()
+    markerFile.writeText("ok")
+  }
+}
+
+@UntrackedTask(because = "CMake manages its own caching")
+abstract class CmakeBuildTask : DefaultTask() {
+  @get:InputDirectory
+  @get:PathSensitive(PathSensitivity.RELATIVE)
+  abstract val sourceDir: DirectoryProperty
+
+  @get:Input
+  abstract val cmakeListsDir: Property<String>
+
+  @get:Input
+  abstract val prefixPath: Property<String>
+
+  @get:Input
+  abstract val cmakeBuildPath: Property<String>
+
+  @get:OutputDirectory
+  abstract val outputDir: DirectoryProperty
+
+  @get:Inject
+  abstract val execOps: ExecOperations
+
+  @TaskAction
+  fun build() {
+    val buildDir = File(cmakeBuildPath.get())
+    val outDir = outputDir.get().asFile
+    buildDir.mkdirs()
+    outDir.mkdirs()
+    execOps.exec {
+      commandLine(
+        "cmake",
+        "-B", buildDir.absolutePath,
+        "-S", cmakeListsDir.get(),
+        "-DCMAKE_PREFIX_PATH=${prefixPath.get()}",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=${outDir.absolutePath}",
+        "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${outDir.absolutePath}",
+      )
+    }
+    execOps.exec {
+      commandLine("cmake", "--build", buildDir.absolutePath, "--config", "Release", "-j")
+    }
+  }
+}
+
+@UntrackedTask(because = "Patches rpaths after copy")
+abstract class CopyAndPatchLibtorchTask : DefaultTask() {
+  @get:InputDirectory
+  abstract val libtorchLibDir: DirectoryProperty
+  @get:OutputDirectory
+  abstract val outputDir: DirectoryProperty
+  @get:Inject
+  abstract val execOps: ExecOperations
+
+  @TaskAction
+  fun copyAndPatch() {
+    val outDir = outputDir.get().asFile
+    val srcDir = libtorchLibDir.get().asFile
+    val isMac = OperatingSystem.current().isMacOsX
+    val ext = if (isMac) "dylib" else "so"
+
+    // Skip libtorch_python (requires Python, not needed for agent training)
+    srcDir.listFiles()
+      ?.filter { it.name.endsWith(".$ext") && !it.name.contains("python") }
+      ?.forEach { src ->
+        val dest = File(outDir, src.name)
+        src.copyTo(dest, overwrite = true)
+        if (isMac) {
+          // Add @loader_path rpath so libs find each other in the same directory
+          execOps.exec {
+            commandLine("install_name_tool", "-add_rpath", "@loader_path", dest.absolutePath)
+            isIgnoreExitValue = true // may already have this rpath
+          }
+          // Re-sign after patching (macOS kills unsigned/invalid-signed dylibs)
+          execOps.exec {
+            commandLine("codesign", "--force", "--sign", "-", dest.absolutePath)
+          }
+        }
+      }
+  }
+}
+
+val downloadLibtorch = if (libtorchUrl != null) {
+  tasks.register<DownloadLibtorchTask>("downloadLibtorch") {
+    url = libtorchUrl
+    outputDir = libtorchDir
+  }
+} else null
+
+val cmakeBuild = if (downloadLibtorch != null) {
+  tasks.register<CmakeBuildTask>("cmakeBuild") {
+    dependsOn(downloadLibtorch)
+    sourceDir = cppSrc
+    cmakeListsDir = layout.projectDirectory.asFile.absolutePath
+    prefixPath = File(libtorchDir.get().asFile, "libtorch").absolutePath
+    cmakeBuildPath = layout.buildDirectory.dir("cmake-build").get().asFile.absolutePath
+    outputDir = nativeOutDir
+  }
+} else null
+
+val copyLibtorchDeps = if (cmakeBuild != null) {
+  tasks.register<CopyAndPatchLibtorchTask>("copyLibtorchDeps") {
+    dependsOn(cmakeBuild)
+    libtorchLibDir = layout.dir(provider { File(libtorchDir.get().asFile, "libtorch/lib") })
+    outputDir = nativeOutDir
+  }
+} else null
+
+abstract class ComputeBridgeVersionTask : DefaultTask() {
+  @get:InputDirectory
+  @get:PathSensitive(PathSensitivity.RELATIVE)
+  abstract val sourceDir: DirectoryProperty
+
+  @get:InputFile
+  @get:PathSensitive(PathSensitivity.RELATIVE)
+  abstract val cmakeListsFile: RegularFileProperty
+
+  @get:Input
+  abstract val libtorchUrls: ListProperty<String>
+
+  @get:OutputFile
+  abstract val outputFile: RegularFileProperty
+
+  @TaskAction
+  fun compute() {
+    val digest = MessageDigest.getInstance("SHA-256")
+    // Hash C++ source files sorted by relative path
+    val srcDir = sourceDir.get().asFile
+    srcDir.walkTopDown()
+      .filter { it.isFile }
+      .sortedBy { it.relativeTo(srcDir).path }
+      .forEach { digest.update(it.readBytes()) }
+    // Hash CMakeLists.txt
+    digest.update(cmakeListsFile.get().asFile.readBytes())
+    // Hash all libtorch URLs (sorted for determinism)
+    libtorchUrls.get().sorted().forEach { digest.update(it.toByteArray()) }
+    val hash = digest.digest().take(4).joinToString("") { b -> "%02x".format(b) }
+    val out = outputFile.get().asFile
+    out.parentFile.mkdirs()
+    out.writeText(hash)
+  }
+}
+
+val computeBridgeVersion = tasks.register<ComputeBridgeVersionTask>("computeBridgeVersion") {
+  sourceDir = cppSrc
+  cmakeListsFile = layout.projectDirectory.file("CMakeLists.txt")
+  libtorchUrls = allLibtorchUrls
+  outputFile = layout.buildDirectory.file("generated-resources/bridge-version.txt")
+}
+
+val bridgeVersionElements: Configuration by configurations.creating {
+  isCanBeConsumed = true
+  isCanBeResolved = false
+}
+
+artifacts {
+  add("bridgeVersionElements", layout.buildDirectory.file("generated-resources/bridge-version.txt")) {
+    builtBy(computeBridgeVersion)
+  }
+}
+
+// Native libs are NOT on the classpath — they're loaded via System.load() from a
+// configured directory (pytorch.agent.bridge.path). Bridge + libtorch deps are
+// co-located in the same dir, so @loader_path / $ORIGIN finds them.
+
+// Test uses the build output dir directly
+val nativeLibDir = nativeOutDir.get().asFile
+tasks.test {
+  if (copyLibtorchDeps != null) dependsOn(copyLibtorchDeps)
+  dependsOn(tasks.named("setupPytorchVenv"))
+  maxHeapSize = "4g"
+  jvmArgs("-Dpytorch.agent.bridge.path=${nativeLibDir.absolutePath}")
+  systemProperty("pytorch.test.venv", rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile.absolutePath)
+}
+
+dependencies {
+  implementation(libs.bundles.kotlinxEcosystem)
+  implementation(libs.bundles.logging)
+  api(project(":engine:api:agent"))
+  implementation(project(":common:std"))
+  implementation(project(":engine:pytorch:common"))
+  implementation(project(":dataset:api"))
+  implementation(project(":dataset:common"))
+
+  testImplementation(kotlin("test"))
+  testImplementation(platform(libs.junitBom))
+  testImplementation(libs.junitJupiter)
+  testImplementation(libs.kotlinCoroutinesTest)
+}

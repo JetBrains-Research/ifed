@@ -14,11 +14,6 @@ fun mockExecutionActivity(): ExecutionActivity {
     AggregationResult(ArtifactReference(task.aggrState, "some"))
   }
 
-  every { mock.extractAgentPlan(any()) } answers {
-    val path = firstArg<AgentPlanArgs>().clientPlan
-    AgentPlanResult(ArtifactReference(path, "some"))
-  }
-
   every { mock.prepare(any()) } answers {
     PreparationResult(
       ArtifactReference(firstArg<PreparationArgs>().agentState, ""),

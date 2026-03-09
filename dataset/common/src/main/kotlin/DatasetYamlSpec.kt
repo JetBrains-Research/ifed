@@ -1,12 +1,20 @@
 package org.jetbrains.ifed.dataset.common
 
+interface DatasetSpec {
+  val name: String
+  val schema: Map<String, String>
+}
+
 data class DatasetYamlSpec(
-  val name: String = "",
-  val schema: Map<String, String> = emptyMap(),
+  override val name: String = "",
+  override val schema: Map<String, String> = emptyMap(),
   val retention: RetentionSpec = RetentionSpec(),
-  val data: List<Map<String, Any>>? = null,
-  val dataRef: String? = null,
-) {
+  val values: List<Map<String, Any>>? = null,
+  val path: String? = null,
+  val url: String? = null,
+  val format: String? = null,
+  val limit: Int? = null,
+) : DatasetSpec {
   data class RetentionSpec(
     val maxSizeBytes: Long? = null,
     val maxAgeHours: Long? = null,
@@ -15,15 +23,15 @@ data class DatasetYamlSpec(
 }
 
 private val SHORT_TYPE_MAP = mapOf(
-  "Int" to "kotlin.Int",
-  "Long" to "kotlin.Long",
-  "Float" to "kotlin.Float",
-  "Double" to "kotlin.Double",
-  "String" to "kotlin.String",
-  "Boolean" to "kotlin.Boolean",
+  "int32" to "kotlin.Int",
+  "int64" to "kotlin.Long",
+  "float32" to "kotlin.Float",
+  "float64" to "kotlin.Double",
+  "string" to "kotlin.String",
+  "bool" to "kotlin.Boolean",
 )
 
-private val ALLOWED_TYPE_PATTERN = Regex("^[a-zA-Z][a-zA-Z0-9.]*$")
+private val ALLOWED_TYPE_PATTERN = Regex("^[a-zA-Z][a-zA-Z0-9.\\[\\],]*$")
 
 fun canonicalTypeName(shortName: String): String {
   SHORT_TYPE_MAP[shortName]?.let { return it }
