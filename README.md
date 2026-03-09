@@ -53,22 +53,22 @@ After installation, the `ifed` command will be available. The IFED tool is your 
 
 The IFED tool provides the following commands:
 
-| Command         | Description                                         |
-|-----------------|-----------------------------------------------------|
-| `server`        | Start a local IFED server (Driver + Assigner + embedded Temporal) |
-| `agent`         | Start an agent that connects to a running server    |
-| `task new`      | Create new federated task directory with templates  |
-| `task run`      | Run federated compute task with optional simulation |
-| `task test`     | Compile and run test() function from Kotlin files   |
-| `task status`   | Get federated compute task status                   |
-| `task wait`     | Wait for federated compute task result              |
-| `task view`     | View deserialized state from a binary protobuf file |
-| `data spec`     | Generate dataset YAML template                      |
-| `data set`      | Create dataset from YAML spec                       |
-| `data list`     | List datasets in a store                            |
-| `data info`     | Show dataset version info                           |
-| `data read`     | Read and print dataset records                      |
-| `upgrade`       | Upgrade the IFED tool to the latest version         |
+| Command       | Description                                                       |
+|---------------|-------------------------------------------------------------------|
+| `server`      | Start a local IFED server (Driver + Assigner + embedded Temporal) |
+| `agent`       | Start an agent that connects to a running server                  |
+| `task new`    | Create new federated task directory with templates                |
+| `task run`    | Run federated compute task with optional simulation               |
+| `task test`   | Compile and run test() function from Kotlin files                 |
+| `task status` | Get federated compute task status                                 |
+| `task wait`   | Wait for federated compute task result                            |
+| `task view`   | View deserialized state from a binary protobuf file               |
+| `data spec`   | Generate dataset YAML template                                    |
+| `data set`    | Create dataset from YAML spec                                     |
+| `data list`   | List datasets in a store                                          |
+| `data info`   | Show dataset version info                                         |
+| `data read`   | Read and print dataset records                                    |
+| `upgrade`     | Upgrade the IFED tool to the latest version                       |
 
 #### Starting a Local Server
 
@@ -90,11 +90,11 @@ ifed server --debug
 
 The server prints its URL on startup. Press Ctrl+C to stop. When no `--work-dir` is specified, a temp directory is used and cleaned up on exit.
 
-| Option       | Default    | Description                              |
-|--------------|------------|------------------------------------------|
-| `--port, -p` | auto       | HTTP server port (0 = auto-select)       |
-| `--work-dir` | temp dir   | Working directory for artifacts and state |
-| `--debug`    | false      | Enable debug logging (stdout)            |
+| Option       | Default  | Description                               |
+|--------------|----------|-------------------------------------------|
+| `--port, -p` | auto     | HTTP server port (0 = auto-select)        |
+| `--work-dir` | temp dir | Working directory for artifacts and state |
+| `--debug`    | false    | Enable debug logging (stdout)             |
 
 #### Starting an Agent
 
@@ -113,13 +113,13 @@ ifed agent http://localhost:8080 ./my-datastore --debug
 
 The agent polls the server for tasks and executes them locally. Press Ctrl+C to stop.
 
-| Argument/Option  | Default | Description                                 |
-|------------------|---------|---------------------------------------------|
-| `server`         | —       | IFED server URL (e.g. `http://localhost:8080`) |
-| `store`          | —       | Path to datastore directory (created via `ifed data set`) |
-| `--population`   | `/`     | Population name                             |
-| `--version`      | `1.0.0` | Agent version                               |
-| `--debug`        | false   | Enable debug logging (stdout)               |
+| Argument/Option | Default | Description                                               |
+|-----------------|---------|-----------------------------------------------------------|
+| `server`        | —       | IFED server URL (e.g. `http://localhost:8080`)            |
+| `store`         | —       | Path to datastore directory (created via `ifed data set`) |
+| `--population`  | `/`     | Population name                                           |
+| `--version`     | `1.0.0` | Agent version                                             |
+| `--debug`       | false   | Enable debug logging (stdout)                             |
 
 #### Running Server + Agent Locally
 
