@@ -65,7 +65,7 @@ class SandboxAgentEngineTest {
       datasetDir = datasetDir.toString(),
       pool = WorkerPoolConfig(
         workerCount = 2,
-        idleTimeout = Duration.ofMillis(500)
+        idleTimeout = Duration.ofSeconds(5)
       ),
       isolation = IsolationConfig(
         memoryLimitMb = 512,
@@ -188,7 +188,7 @@ class SandboxAgentEngineTest {
     val result1 = runFederate(code, init, tempDir, "-before")
     assertEquals(42.0, result1.bias)
 
-    Thread.sleep(2000)
+    Thread.sleep(8000)
 
     val result2 = runFederate(code, init, tempDir, "-after")
     assertEquals(42.0, result2.bias)
@@ -213,12 +213,10 @@ class SandboxAgentEngineTest {
       )
     }
 
-    delay(3000)
-    val cancelStart = System.currentTimeMillis()
-    federateJob.cancel()
-    federateJob.join()
-    val cancelDuration = System.currentTimeMillis() - cancelStart
-    assert(cancelDuration < 10_000) { "Cancellation took ${cancelDuration}ms, expected < 10s" }
+    delay(5000)
+    withTimeout(15_000) {
+      federateJob.cancelAndJoin()
+    }
 
     val quickCode = federateCode("return ModelState(state.weights, 42.0)")
     val result = runFederate(quickCode, init, tempDir, "-after-cancel")

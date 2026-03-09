@@ -111,3 +111,7 @@ dependencies {
   testImplementation(libs.testcontainersJunit)
   testImplementation(testFixtures(project(":engine:sandbox:isolation:api")))
 }
+
+tasks.test {
+  usesService(gradle.sharedServices.registrations.getByName("dockerTestLimit").service)
+}

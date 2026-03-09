@@ -20,6 +20,7 @@ class ExecutorService(private val ctx: ExecutorContext) : WorkerService(
 ) {
 
   private var engines: ServerEngineFactory? = null
+  private var activity: ExecutionActivityImpl? = null
   override fun Application.httpRoutes() {}
 
   override fun temporalJobs(worker: Worker) {
@@ -27,12 +28,13 @@ class ExecutorService(private val ctx: ExecutorContext) : WorkerService(
 
     engines = factory
     runBlocking { factory.start() }
-    worker.registerActivitiesImplementations(
-      ExecutionActivityImpl(engines = factory, tmpDir = ctx.tmpDir)
-    )
+    val impl = ExecutionActivityImpl(engines = factory, tmpDir = ctx.tmpDir)
+    activity = impl
+    worker.registerActivitiesImplementations(impl)
   }
 
   override fun close() {
+    activity?.close()
     engines?.close()
     super.close()
   }

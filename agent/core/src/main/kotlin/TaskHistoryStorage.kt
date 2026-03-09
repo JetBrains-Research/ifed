@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.agent.core
 
+import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
@@ -17,21 +18,41 @@ class TaskHistoryStorage(
   private val writer = TypedDatasetWriterImpl(TaskEvent::class, storage, retention)
   private val reader = storage.openToRead(metadata)
 
-  override suspend fun append(event: TaskEvent): Unit = writer.write(event)
+  // taskId -> last iteration number
+  private val lastIterationByTask = HashMap<String, Long>()
+  // iterationId set of failures
+  private val failedIterations = HashSet<String>()
 
-  override suspend fun findIteration(taskId: String): Long? {
-    var lastIteration: Long? = null
-    for (record in reader.iterate()) {
-      if (record.fields[TaskEvent::taskId.name] == taskId) {
-        lastIteration = (record.fields[TaskEvent::iterationNumber.name] as? Number)?.toLong()
+  init {
+    runBlocking {
+      for (record in reader.iterate()) {
+        val taskId = record.fields[TaskEvent::taskId.name] as? String ?: continue
+        val iterationNumber = (record.fields[TaskEvent::iterationNumber.name] as? Number)?.toLong()
+        if (iterationNumber != null) {
+          lastIterationByTask[taskId] = iterationNumber
+        }
+        val type = record.fields[TaskEvent::type.name] as? String
+        if (type == TaskEventType.FAILURE.name) {
+          val iterId = record.fields[TaskEvent::iterationId.name] as? String
+          if (iterId != null) {
+            failedIterations.add(iterId)
+          }
+        }
       }
     }
-    return lastIteration
   }
 
-  override suspend fun hasFailure(iterId: String) = reader.iterate().any {
-    it.fields[TaskEvent::iterationId.name] == iterId && it.fields[TaskEvent::type.name] == TaskEventType.FAILURE.name
+  override suspend fun append(event: TaskEvent) {
+    writer.write(event)
+    lastIterationByTask[event.taskId] = event.iterationNumber
+    if (event.type == TaskEventType.FAILURE) {
+      failedIterations.add(event.iterationId)
+    }
   }
+
+  override suspend fun findIteration(taskId: String): Long? = lastIterationByTask[taskId]
+
+  override suspend fun hasFailure(iterId: String) = iterId in failedIterations
 
   override fun close() {
     reader.close()

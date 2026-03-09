@@ -19,6 +19,7 @@ data class AssignerCoreContext(
   val agentPollInterval: Duration,
   val contributionSizeLimitMb: Long,
   val accessTtl: Duration,
+  val searchTimeout: Duration = Duration.ofSeconds(20),
 )
 
 class AssignerCore(
@@ -29,7 +30,7 @@ class AssignerCore(
     val log: Logger = getLogger(AssignerCore::class.java)
   }
 
-  private val search = IterationSearch(client)
+  private val search = IterationSearch(client, ctx.searchTimeout)
 
   init {
     GcsStorageProvider.register()
@@ -39,6 +40,7 @@ class AssignerCore(
     val populations = IterationSearch.expandPopulation(request.population)
     val query = IterationSearch.makeQuery(populations)
     val jobId = UUID.randomUUID().toString()
+    // todo: TFF is not supported because there is no (yet) agent-side engine, so skip for now
     val engines = setOf(ExecutionEngineType.KOTLIN)
     val tasks = search.searchAgentTasks(query, request.version, request.population, engines, ctx.accessTtl)
     if (tasks.isEmpty()) {

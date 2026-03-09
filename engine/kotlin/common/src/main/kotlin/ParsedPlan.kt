@@ -3,29 +3,39 @@ package org.jetbrains.ifed.engine.kotlin.common
 import kotlinx.serialization.ExperimentalSerializationApi
 import java.lang.reflect.Modifier
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.reflect.KFunction
 import kotlin.reflect.full.callSuspend
 import kotlin.reflect.full.primaryConstructor
 import kotlin.reflect.jvm.kotlinFunction
 
-class ParsedPlan(plan: Path) {
+class ParsedPlan private constructor(
+  private val classLoader: BytecodeClassLoader,
+  private val classes: Map<String, Class<*>>,
+) {
   companion object {
     private const val PK_BYTE1 = 0x50.toByte()
     private const val PK_BYTE2 = 0x4B.toByte()
-  }
 
-  private val classLoader = BytecodeClassLoader(this::class.java.classLoader)
-  private val classes: Map<String, Class<*>>
-  private val simulationMode = System.getProperty("SIMULATION_MODE")?.toBoolean() ?: false
+    private data class CacheKey(val path: String, val size: Long, val lastModified: Long)
 
-  init {
-    val bytes = plan.toFile().readBytes()
-    if (bytes.size < 2 || bytes[0] != PK_BYTE1 || bytes[1] != PK_BYTE2) {
-      throw IllegalArgumentException("Plan must be a JAR file (detected invalid format)")
+    private val cache = ConcurrentHashMap<CacheKey, ParsedPlan>()
+
+    operator fun invoke(plan: Path): ParsedPlan {
+      val file = plan.toFile()
+      val key = CacheKey(file.canonicalPath, file.length(), file.lastModified())
+      return cache.computeIfAbsent(key) {
+        val bytes = file.readBytes()
+        if (bytes.size < 2 || bytes[0] != PK_BYTE1 || bytes[1] != PK_BYTE2) {
+          throw IllegalArgumentException("Plan must be a JAR file (detected invalid format)")
+        }
+        val loader = BytecodeClassLoader(ParsedPlan::class.java.classLoader)
+        ParsedPlan(loader, loader.loadClassesFromJar(bytes))
+      }
     }
-
-    classes = classLoader.loadClassesFromJar(bytes)
   }
+
+  private val simulationMode = System.getProperty("SIMULATION_MODE")?.toBoolean() ?: false
 
   fun getFunction(name: String): KFunction<*> {
     for ((_, clazz) in classes) {

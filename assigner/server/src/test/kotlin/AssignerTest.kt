@@ -33,8 +33,8 @@ import org.jetbrains.ifed.common.serialize.durationModule
 import org.jetbrains.ifed.common.serialize.fromProto
 import org.jetbrains.ifed.common.serialize.toProto
 import org.jetbrains.ifed.common.worker.TlsContext
-import org.jetbrains.ifed.driver.api.http.AssignSeparationPolicy
-import org.jetbrains.ifed.driver.api.http.ComputationPolicy
+import org.jetbrains.ifed.common.types.AssignSeparationPolicy
+import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs

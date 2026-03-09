@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.agent.core
 
 import kotlinx.coroutines.*
+import kotlinx.coroutines.job
 import kotlinx.coroutines.selects.select
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -11,7 +12,7 @@ import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl
-import org.jetbrains.ifed.driver.api.http.DataAvailabilityPolicy
+import org.jetbrains.ifed.common.types.DataAvailabilityPolicy
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
@@ -91,7 +92,7 @@ class AgentRuntime(
   }
 
   override suspend fun stop() {
-    bg.cancel()
+    bg.coroutineContext.job.cancelAndJoin()
   }
 
   override fun close() {

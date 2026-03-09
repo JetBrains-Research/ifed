@@ -67,9 +67,11 @@ class GcsBucket(private val spec: ArtifactStorageSpec.Gcs) : ArtifactStorage {
     val blobName = resolveAbsolute(ref.path)
     val blobId = BlobId.of(spec.bucketName, blobName)
     try {
-      val blob = storage.get(blobId)
-        ?: throw NoSuchElementException("Artifact not found: gs://${spec.bucketName}/$blobName")
-      return Channels.newInputStream(blob.reader())
+      return withContext(Dispatchers.IO) {
+        val blob = storage.get(blobId)
+          ?: throw NoSuchElementException("Artifact not found: gs://${spec.bucketName}/$blobName")
+        Channels.newInputStream(blob.reader())
+      }
     } catch (e: StorageException) {
       throw RuntimeException("GCS error (code=${e.code}, reason=${e.reason}): gs://${spec.bucketName}/$blobName", e)
     } catch (e: NoSuchElementException) {
