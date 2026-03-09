@@ -63,4 +63,5 @@ tasks.test {
     "--add-opens", "java.base/java.util=ALL-UNNAMED",
     "--add-exports", "java.base/jdk.internal.ref=ALL-UNNAMED"
   )
+  usesService(gradle.sharedServices.registrations.getByName("dockerTestLimit").service)
 }

@@ -48,6 +48,15 @@ noArg {
   annotation("org.jetbrains.ifed.common.std.NoArg")
 }
 
+// Shared service to limit concurrent Docker-heavy test tasks (see DockerTestLimitService).
+// Modules with integration tests that spin up Docker containers should opt in via:
+//   tasks.test { usesService(dockerTestLimit) }
+val dockerTestLimit = gradle.sharedServices.registerIfAbsent(
+  "dockerTestLimit", buildsrc.convention.DockerTestLimitService::class
+) {
+  maxParallelUsages.set(1)
+}
+
 tasks.withType<Test>().configureEach {
   systemProperty("testcontainers.reuse.enable", "true")
   useJUnitPlatform()

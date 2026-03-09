@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.agent.core
 
 import kotlinx.coroutines.*
+import kotlinx.coroutines.job
 import kotlinx.coroutines.selects.select
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -91,7 +92,7 @@ class AgentRuntime(
   }
 
   override suspend fun stop() {
-    bg.cancel()
+    bg.coroutineContext.job.cancelAndJoin()
   }
 
   override fun close() {

@@ -72,8 +72,17 @@ val generateBuildInfo by tasks.registering {
   outputs.file(buildTimeFile)
   outputs.file(versionFile)
 
-  // Force task to always run (never up-to-date)
-  outputs.upToDateWhen { false }
+  // Use git HEAD as input so the task only reruns when the commit changes,
+  // not on every build invocation (which was causing cascading jar rebuilds during tests).
+  val gitHead = rootProject.file(".git/HEAD")
+  if (gitHead.exists()) {
+    inputs.file(gitHead)
+    val ref = gitHead.readText().trim()
+    if (ref.startsWith("ref: ")) {
+      val refFile = rootProject.file(".git/${ref.removePrefix("ref: ")}")
+      if (refFile.exists()) inputs.file(refFile)
+    }
+  }
 
   doLast {
     buildTimeFile.get().asFile.apply {
@@ -81,7 +90,6 @@ val generateBuildInfo by tasks.registering {
       writeText(System.currentTimeMillis().toString())
     }
 
-    // Use placeholder - actual hash will be computed after JAR is built
     versionFile.get().asFile.apply {
       parentFile.mkdirs()
       writeText("PENDING")

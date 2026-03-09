@@ -45,4 +45,5 @@ tasks.shadowJar {
 tasks.test {
   systemProperty("projectDir", rootProject.projectDir.absolutePath)
   useJUnitPlatform()
+  usesService(gradle.sharedServices.registrations.getByName("dockerTestLimit").service)
 }

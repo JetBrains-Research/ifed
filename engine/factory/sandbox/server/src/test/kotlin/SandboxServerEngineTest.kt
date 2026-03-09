@@ -32,7 +32,7 @@ class SandboxServerEngineTest {
     val config = SandboxServerEngineConfig(
       pool = WorkerPoolConfig(
         workerCount = 2,
-        idleTimeout = Duration.ofMillis(500)
+        idleTimeout = Duration.ofSeconds(5)
       ),
       isolation = IsolationConfig(
         memoryLimitMb = 512,
@@ -150,7 +150,7 @@ class SandboxServerEngineTest {
     engine.init(InitEngineContext(planPath.toString(), serverStatePath.toString()))
     assertEquals("42", parseState(planPath, serverStatePath))
 
-    Thread.sleep(2000)
+    Thread.sleep(8000)
 
     val serverStatePath2 = tempDir.resolve("server_state2.bin")
     engine.init(InitEngineContext(planPath.toString(), serverStatePath2.toString()))
