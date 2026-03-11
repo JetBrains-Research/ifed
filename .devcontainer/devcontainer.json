@@ -6,7 +6,7 @@
       "username": "dev"
     },
     "ghcr.io/devcontainers/features/java": {
-      "version": "21",
+      "version": "17",
       "jdkDistro": "open"
     },
     "ghcr.io/devcontainers/features/git": {
