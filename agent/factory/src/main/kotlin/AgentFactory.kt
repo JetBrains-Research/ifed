@@ -123,7 +123,6 @@ object AgentFactory {
     )
     val history = TaskHistoryStorage(datasets, historyRetention)
     val supervisor = config.supervisor?.let { CpuAwareSystemLoadDetector(it, pidCollector) } ?: SystemLoadDetectorNoOp()
-
     val ctx = AgentRuntimeContext(
       population = config.population,
       version = config.version,
