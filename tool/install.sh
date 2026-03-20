@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 
-BASE_URL="https://packages.jetbrains.team/files/p/fed/fedor/ifed"
+BASE_URL="https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/${IFED_CHANNEL:-stable}"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'

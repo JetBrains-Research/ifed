@@ -13,6 +13,22 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(realpath "$SCRIPT_DIR/..")
 DIST_DIR="tool/build/dist"
 
+ensure_gradle_wrapper() {
+  local wrapper_jar="$REPO_ROOT/gradle/wrapper/gradle-wrapper.jar"
+  if [ -f "$wrapper_jar" ]; then
+    return
+  fi
+  echo "Downloading Gradle wrapper jar..."
+  local props="$REPO_ROOT/gradle/wrapper/gradle-wrapper.properties"
+  local dist_url
+  dist_url=$(grep distributionUrl "$props" | cut -d'=' -f2 | sed 's/\\//g')
+  local gradle_version
+  gradle_version=$(echo "$dist_url" | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?')
+  local jar_url="https://raw.githubusercontent.com/gradle/gradle/v${gradle_version}/gradle/wrapper/gradle-wrapper.jar"
+  curl -fsSL -o "$wrapper_jar" "$jar_url" || die "Failed to download Gradle wrapper jar"
+  echo "Gradle wrapper jar downloaded."
+}
+
 publish_artifact() {
   local remote_url=$1
   local artifact_path=$2
@@ -27,7 +43,7 @@ publish_package() {
   echo "Uploading..."
   local remote_url=$1
   local version=$2
-  local base_url=$3
+  local channel_url=$3
   local install_script="$DIST_DIR/install.sh"
 
   cp "$REPO_ROOT/tool/install.sh" "$install_script"
@@ -37,8 +53,8 @@ publish_package() {
   publish_artifact "$remote_url/" "$DIST_DIR/version.txt"
 
   echo "$version" > "$DIST_DIR/latest.txt"
-  publish_artifact "$base_url/" "$DIST_DIR/latest.txt"
-  publish_artifact "$base_url/" "$install_script"
+  publish_artifact "$channel_url/" "$DIST_DIR/latest.txt"
+  publish_artifact "$channel_url/" "$install_script"
 }
 
 find_shadow_jar() {
@@ -53,17 +69,20 @@ find_shadow_jar() {
 
 compute_jar_version() {
   local jar_file=$1
-  local version
-  version=$(shasum -a 256 "$jar_file" | cut -c1-8)
-  if [ -z "$version" ]; then
+  local hash
+  hash=$(shasum -a 256 "$jar_file" | cut -c1-8)
+  if [ -z "$hash" ]; then
     die "Failed to compute hash of JAR file"
   fi
-  echo "$version"
+  local date_part
+  date_part=$(date +%y%m%d)
+  echo "${date_part}.${hash}"
 }
 
 build_package() {
   echo "Building..."
   cd "$REPO_ROOT"
+  ensure_gradle_wrapper
   ./gradlew :tool:shadowJar --no-configuration-cache > /dev/null
   cd - > /dev/null
 
@@ -88,14 +107,17 @@ EOF
   cd "$DIST_DIR"; tar -czf ifed.tar.gz ifed/; cd - > /dev/null
 }
 
-base_url="https://packages.jetbrains.team/files/p/fed/fedor/ifed"
+channel="${1:-stable}"
+base_url="https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool"
+channel_url="$base_url/$channel"
 build_package
 jar_file=$(find_shadow_jar)
 jar_version=$(compute_jar_version "$jar_file")
-remote_url="$base_url/$jar_version"
-publish_package "$remote_url" "$jar_version" "$base_url"
+remote_url="$channel_url/$jar_version"
+publish_package "$remote_url" "$jar_version" "$channel_url"
 
 echo ""
+echo "Channel: $channel"
 echo "Version: $jar_version"
 echo "Installation:"
-echo "  curl -fsSL $base_url/install.sh | sh"
+echo "  curl -fsSL $channel_url/install.sh | sh"

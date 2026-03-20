@@ -26,10 +26,15 @@ The platform follows prepare → federate → aggregate → finalize cycle in ea
 ### Getting the IFED Tool
 
 ```bash
-curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/install.sh | sh
+curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/stable/install.sh | sh
 ```
 
-The installation script automatically fetches and installs the latest version.
+To install from a specific channel:
+```bash
+IFED_CHANNEL=beta curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/beta/install.sh | sh
+```
+
+The installation script automatically fetches and installs the latest version from the given channel.
 
 ### Upgrading the IFED Tool
 
@@ -38,12 +43,35 @@ To upgrade to the latest version:
 ifed upgrade
 ```
 
-To force a reinstalling (even if already on the latest version):
+To upgrade from a specific channel:
+```bash
+ifed upgrade --channel beta
+```
+
+To install a specific version (disables automatic update checks):
+```bash
+ifed upgrade --version 260320.a1b2c3d4
+```
+
+To re-enable automatic update checks, upgrade without `--version`:
+```bash
+ifed upgrade
+```
+
+To force a reinstall (even if already on the target version):
 ```bash
 ifed upgrade --force
 ```
 
-The tool automatically checks for updates on each run and notifies you if a new version is available.
+| Option              | Description                                        |
+|---------------------|----------------------------------------------------|
+| `--version, -V`     | Install a specific version (disables update checks) |
+| `--channel, -c`     | Channel to upgrade from (default: `stable`)         |
+| `--force, -f`       | Force reinstall even if already on target version   |
+
+The tool automatically checks for updates on each run and notifies you if a new version is available. Pinning a specific version via `--version` disables these checks until you run `ifed upgrade` without `--version`.
+
+Version history is recorded at `~/.ifed/version_history`.
 
 ### Using the IFED Tool
 
@@ -68,7 +96,7 @@ The IFED tool provides the following commands:
 | `data list`   | List datasets in a store                                          |
 | `data info`   | Show dataset version info                                         |
 | `data read`   | Read and print dataset records                                    |
-| `upgrade`     | Upgrade the IFED tool to the latest version                       |
+| `upgrade`     | Upgrade the IFED tool (latest or specific version/channel)        |
 
 #### Starting a Local Server
 
@@ -432,16 +460,20 @@ When using `--server` flag, the tool connects to external services and expects t
 
 **Deployment process:**
 ```bash
+# Deploy to the stable channel (default)
 ./tool/deploy.sh
+
+# Deploy to a custom channel
+./tool/deploy.sh beta
 ```
 
 This will:
-1. Check for uncommitted changes and fail if any exist
-2. Build the tool package with the current git SHA as a version
-3. Upload to `https://packages.jetbrains.team/files/p/fed/fedor/ifed/{git-sha}/`
-4. Update `latest.txt` to point to the new version
+1. Download the Gradle wrapper jar if missing
+2. Build the tool package
+3. Upload to `https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/{channel}/{version}/`
+4. Update `latest.txt` in the channel to point to the new version
 
-The deployment uses git SHA (8 characters) as the version identifier, ensuring each build is uniquely identifiable.
+Versions use `YYMMDD.hash` format (e.g., `260320.a1b2c3d4`) — date of build + 8-char SHA256 of the JAR.
 
 ### Publishing Agent SDK to Maven Repository
 
