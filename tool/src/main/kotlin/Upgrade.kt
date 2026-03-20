@@ -15,12 +15,26 @@ import java.nio.file.Files
 import kotlin.system.exitProcess
 
 @OptIn(ExperimentalCli::class)
-class Upgrade : Subcommand("upgrade", "Download and install the latest version of ifed") {
+class Upgrade : Subcommand("upgrade", "Download and install a specific or latest version of ifed") {
   private val force by option(
     ArgType.Boolean,
     fullName = "force",
     shortName = "f",
-    description = "Force upgrade even if already on latest version"
+    description = "Force upgrade even if already on the target version"
+  )
+
+  private val channel by option(
+    ArgType.String,
+    fullName = "channel",
+    shortName = "c",
+    description = "Channel to upgrade from (default: stable)"
+  )
+
+  private val version by option(
+    ArgType.String,
+    fullName = "version",
+    shortName = "V",
+    description = "Version to install (omit for latest)"
   )
 
   private val httpClient = HttpClient(CIO) {
@@ -30,26 +44,38 @@ class Upgrade : Subcommand("upgrade", "Download and install the latest version o
   }
 
   override fun execute() = runBlocking {
-    print("Checking for updates...")
-    val latestVersion = try {
-      httpClient.get(VersionChecker.LATEST_URL).bodyAsText().trim()
-    } catch (e: Exception) {
-      println(" failed!")
-      println("Error: Unable to check for updates: ${e.message}")
-      exitProcess(1)
+    val effectiveChannel = channel ?: VersionChecker.DEFAULT_CHANNEL
+    val targetVersion: String
+    val pinned: Boolean
+
+    val requestedVersion = version
+    if (requestedVersion != null) {
+      targetVersion = requestedVersion
+      pinned = true
+      println("Installing version: $targetVersion (channel: $effectiveChannel)")
+    } else {
+      print("Checking for updates...")
+      targetVersion = try {
+        httpClient.get(VersionChecker.latestUrl(effectiveChannel)).bodyAsText().trim()
+      } catch (e: Exception) {
+        println(" failed!")
+        println("Error: Unable to check for updates: ${e.message}")
+        exitProcess(1)
+      }
+      pinned = false
+      println(" done!")
     }
 
-    println(" done!")
     val currentVersion = VersionChecker.getCurrentVersion()
-    if (currentVersion == latestVersion && force != true) {
-      println("You are already on the latest version: $latestVersion")
+    if (currentVersion == targetVersion && force != true) {
+      println("You are already on version: $targetVersion")
       return@runBlocking
     }
 
-    if (force == true && currentVersion == latestVersion) {
-      println("Forcing reinstall of version: $latestVersion")
-    } else {
-      println("New version available: $latestVersion")
+    if (force == true && currentVersion == targetVersion) {
+      println("Forcing reinstall of version: $targetVersion")
+    } else if (!pinned) {
+      println("New version available: $targetVersion")
     }
 
     val installDir = File(System.getProperty("user.home"), ".local/ifed")
@@ -59,7 +85,7 @@ class Upgrade : Subcommand("upgrade", "Download and install the latest version o
       exitProcess(1)
     }
 
-    val downloadUrl = "${VersionChecker.BASE_URL}/$latestVersion/ifed.tar.gz"
+    val downloadUrl = "${VersionChecker.channelUrl(effectiveChannel)}/$targetVersion/ifed.tar.gz"
     val tempFile = withContext(Dispatchers.IO) {
       Files.createTempFile("ifed-upgrade-", ".tar.gz").toFile()
     }
@@ -98,7 +124,7 @@ class Upgrade : Subcommand("upgrade", "Download and install the latest version o
 
         extractedDir.copyRecursively(installDir)
         File(installDir, "ifed").setExecutable(true)
-        File(installDir, "version.txt").writeText(latestVersion)
+        File(installDir, "version.txt").writeText(targetVersion)
         println(" done!")
 
         backupDir.deleteRecursively()
@@ -108,8 +134,18 @@ class Upgrade : Subcommand("upgrade", "Download and install the latest version o
         } catch (e: Exception) {
           println("Shell completions: skipped (${e.message})")
         }
+
+        if (pinned) {
+          VersionChecker.disableUpdateCheck()
+        } else {
+          VersionChecker.enableUpdateCheck()
+        }
+
+        VersionChecker.appendVersionHistory(targetVersion)
+
         println("Upgrade successful!")
-        println("New version: $latestVersion")
+        println("New version: $targetVersion")
+        println("Version history: ${VersionChecker.versionHistoryFile.absolutePath}")
       } catch (e: Exception) {
         println(" failed!")
         print("Restoring from backup...")

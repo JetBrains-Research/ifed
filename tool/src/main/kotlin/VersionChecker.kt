@@ -11,10 +11,16 @@ import java.time.temporal.ChronoUnit
 
 object VersionChecker {
   private const val UPDATE_CHECK_INTERVAL_HOURS = 1L
-  const val BASE_URL = "https://packages.jetbrains.team/files/p/fed/fedor/ifed"
-  const val LATEST_URL = "$BASE_URL/latest.txt"
+  private const val REPO_URL = "https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool"
+  const val DEFAULT_CHANNEL = "stable"
 
-  private val updateCheckFile = File(System.getProperty("user.home"), ".ifed/update-check")
+  fun channelUrl(channel: String = DEFAULT_CHANNEL): String = "$REPO_URL/$channel"
+  fun latestUrl(channel: String = DEFAULT_CHANNEL): String = "${channelUrl(channel)}/latest.txt"
+
+  private val ifedDir = File(System.getProperty("user.home"), ".ifed")
+  private val updateCheckFile = File(ifedDir, "update-check")
+  private val updateCheckDisabledFile = File(ifedDir, "update-check-disabled")
+  val versionHistoryFile = File(ifedDir, "version_history")
   private val httpClient = HttpClient(CIO) {
     engine {
       requestTimeout = 5000 // 5-second timeout
@@ -37,7 +43,27 @@ object VersionChecker {
     return "dev"
   }
 
+  fun disableUpdateCheck() {
+    ifedDir.mkdirs()
+    updateCheckDisabledFile.writeText("disabled")
+  }
+
+  fun enableUpdateCheck() {
+    updateCheckDisabledFile.delete()
+  }
+
+  fun isUpdateCheckDisabled(): Boolean = updateCheckDisabledFile.exists()
+
+  fun appendVersionHistory(version: String) {
+    ifedDir.mkdirs()
+    val timestamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+    versionHistoryFile.appendText("$timestamp $version\n")
+  }
+
   fun shouldCheckForUpdate(): Boolean {
+    if (isUpdateCheckDisabled()) {
+      return false
+    }
     if (!updateCheckFile.exists()) {
       return true
     }
@@ -54,7 +80,7 @@ object VersionChecker {
   fun checkForUpdate(): UpdateStatus = runBlocking {
     try {
       updateCheckFile.parentFile?.mkdirs()
-      val latestVersion = httpClient.get(LATEST_URL).bodyAsText().trim()
+      val latestVersion = httpClient.get(latestUrl()).bodyAsText().trim()
       val currentVersion = getCurrentVersion()
       updateCheckFile.writeText(Instant.now().toEpochMilli().toString())
       when {
