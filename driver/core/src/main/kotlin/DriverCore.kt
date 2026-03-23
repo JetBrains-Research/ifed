@@ -18,6 +18,7 @@ import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.driver.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.DRIVER_TASK_QUEUE
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
+import org.jetbrains.ifed.driver.api.temporal.IterationProgress
 import org.jetbrains.ifed.driver.api.temporal.WorkflowTask
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -83,7 +84,10 @@ class DriverCore(
     val draft = FederatedTaskStatus(taskId = taskId, result = null, error = null, taskUrl = taskUrl)
     return when (status) {
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CONTINUED_AS_NEW,
-      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING -> draft
+      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING -> {
+        val progress = queryProgress(taskId)
+        draft.copy(progress = progress)
+      }
 
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_FAILED,
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CANCELED,
@@ -126,6 +130,53 @@ class DriverCore(
         val uploadUri = storage.writeAccess(path, accessTtl)
         UploadInfo(path = path, uploadUri = uploadUri)
       }
+    )
+  }
+
+  private fun queryProgress(taskId: String): TaskProgress? {
+    return try {
+      val stub = client.newWorkflowStub(FederatedTaskWorkflow::class.java, taskId)
+      val progress = stub.getProgress()
+      toTaskProgress(progress)
+    } catch (e: Exception) {
+      log.warn("Failed to query progress for task {}: {}", taskId, e.message)
+      null
+    }
+  }
+
+  internal fun toTaskProgress(p: IterationProgress): TaskProgress {
+    val phase = try {
+      IterationPhase.valueOf(p.phase)
+    } catch (_: IllegalArgumentException) {
+      IterationPhase.INIT
+    }
+    val total = p.totalIterations
+    // Total weight: 1 (init) + totalIterations * 4 phases
+    val totalWeight = 1.0 + total * 4.0
+    val completedIterations = if (phase == IterationPhase.INIT) 0L else p.iteration - 1
+    val currentPhaseWeight = when (phase) {
+      IterationPhase.INIT -> 0.0
+      IterationPhase.PREPARE -> 0.0
+      IterationPhase.FEDERATE -> {
+        if (p.submissionsExpected > 0) {
+          1.0 * p.submissionsReceived / p.submissionsExpected
+        } else {
+          0.0
+        }
+      }
+      IterationPhase.AGGREGATE -> 2.0
+      IterationPhase.FINALIZE -> 3.0
+    }
+    val pastInit = if (phase != IterationPhase.INIT) 1.0 else 0.0
+    val currentWeight = pastInit + completedIterations * 4.0 + currentPhaseWeight
+    val percentage = if (totalWeight > 0) (currentWeight / totalWeight * 100).toInt().coerceIn(0, 100) else 0
+    return TaskProgress(
+      currentIteration = p.iteration,
+      totalIterations = p.totalIterations,
+      phase = phase,
+      submissionsReceived = p.submissionsReceived,
+      submissionsExpected = p.submissionsExpected,
+      percentage = percentage,
     )
   }
 

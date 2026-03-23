@@ -11,8 +11,14 @@ private val log = LoggerFactory.getLogger("org.jetbrains.ifed.tool.TaskNewCmd")
 
 private object ResourceAnchor
 
+private val SAFE_NAME_PATTERN = Regex("[a-zA-Z0-9._-]+")
+
 fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
   val taskDir = File(taskName)
+  val projectName = taskDir.name
+  require(SAFE_NAME_PATTERN.matches(projectName)) {
+    "Task name '${projectName}' contains invalid characters. Use only letters, digits, dots, hyphens, and underscores."
+  }
   if (taskDir.exists()) error("Directory '$taskName' already exists")
   taskDir.mkdirs()
   val createdFiles = mutableListOf<Pair<String, String>>()
@@ -36,7 +42,20 @@ fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
 
   TaskPlan.create(taskDir.toPath(), taskType, taskDir.toPath()).template()
   when (taskType) {
-    ExecutionEngineType.KOTLIN -> createdFiles.add("Plan.kt" to "Kotlin DSL plan (server & agent engines)")
+    ExecutionEngineType.KOTLIN -> {
+      // Write Gradle build files
+      val buildGradle = resource(ResourceAnchor, "templates/kotlin/build.gradle.kts")
+      File(taskDir, "build.gradle.kts").writeText(buildGradle)
+      val settingsGradle = resource(ResourceAnchor, "templates/kotlin/settings.gradle.kts")
+        .replace("{{taskName}}", projectName)
+      File(taskDir, "settings.gradle.kts").writeText(settingsGradle)
+      val readme = resource(ResourceAnchor, "templates/kotlin/README.md")
+      File(taskDir, "README.md").writeText(readme)
+      createdFiles.add("src/main/kotlin/Plan.kt" to "Kotlin DSL plan (server & agent engines)")
+      createdFiles.add("build.gradle.kts" to "Gradle build with ifed task shortcuts")
+      createdFiles.add("settings.gradle.kts" to "Gradle project settings")
+      createdFiles.add("README.md" to "Documentation")
+    }
     ExecutionEngineType.PYTORCH -> {
       createdFiles.add("plan.py" to "Federated computation plan (model + server callbacks)")
       createdFiles.add("pyproject.toml" to "Python dependencies (for IDE support)")
@@ -88,9 +107,16 @@ fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
   }
 
   println("\nNext steps:")
-  println("   ifed task test $taskName              # Run test() function from $planFile")
-  println("   ifed task run $taskName               # Run task in simulated environment")
-  println("   ifed task run $taskName --server URL  # Run task in remote environment")
+  if (taskType == ExecutionEngineType.KOTLIN) {
+    println("   cd $taskName")
+    println("   ./gradlew test                         # Run test() function from Plan.kt")
+    println("   ./gradlew simulate                     # Run task in simulated environment")
+    println("   ./gradlew stgn                         # Run task against staging server")
+  } else {
+    println("   ifed task test $taskName              # Run test() function from $planFile")
+    println("   ifed task run $taskName               # Run task in simulated environment")
+    println("   ifed task run $taskName --server URL  # Run task in remote environment")
+  }
   println("   ifed task view $taskName PATH         # View task result")
 
   println("\nDocumentation:")

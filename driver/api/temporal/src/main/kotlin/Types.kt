@@ -58,3 +58,12 @@ data class WorkflowIteration(
   val targetState: String,
   val accessTtl: Duration,
 )
+
+@NoArg
+data class IterationProgress(
+  val iteration: Long,
+  val totalIterations: Long,
+  val phase: String,
+  val submissionsReceived: Int,
+  val submissionsExpected: Int,
+)

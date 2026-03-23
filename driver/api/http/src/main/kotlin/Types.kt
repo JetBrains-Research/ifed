@@ -24,15 +24,35 @@ data class FederatedTask(
   val iterationCount: Long,
 )
 
+enum class IterationPhase {
+  INIT, PREPARE, FEDERATE, AGGREGATE, FINALIZE,
+}
+
+@NoArg
+data class TaskProgress(
+  val currentIteration: Long,
+  val totalIterations: Long,
+  val phase: IterationPhase,
+  val submissionsReceived: Int,
+  val submissionsExpected: Int,
+  val percentage: Int,
+)
+
 @NoArg
 data class FederatedTaskStatus(
   val taskId: String,
   val result: FederatedTaskResult?,
   val error: String?,
   val taskUrl: String? = null,
+  val progress: TaskProgress? = null,
 )
 
 fun FederatedTaskStatus.isFinished() = this.result != null || this.error != null
+
+fun TaskProgress.displayLine(): String {
+  val subs = if (phase == IterationPhase.FEDERATE) " [${submissionsReceived}/${submissionsExpected}]" else ""
+  return "iteration ${currentIteration}/${totalIterations} ${phase}$subs ${percentage}%"
+}
 
 @NoArg
 data class FederatedTaskResult(

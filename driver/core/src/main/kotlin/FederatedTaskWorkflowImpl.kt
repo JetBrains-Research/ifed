@@ -14,15 +14,37 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     private val log = Workflow.getLogger(FederatedTaskWorkflowImpl::class.java)
   }
 
+  private var progress: IterationProgress = IterationProgress(
+    iteration = 0,
+    totalIterations = 0,
+    phase = "INIT",
+    submissionsReceived = 0,
+    submissionsExpected = 0,
+  )
+
+  override fun getProgress(): IterationProgress = progress
+
+  override fun reportIterationProgress(progress: IterationProgress) {
+    this.progress = progress.copy(totalIterations = this.progress.totalIterations)
+  }
+
   override fun execute(task: WorkflowTask): FederatedTaskResult {
     requireNotNull(task.storage) { "Storage must be configured by the server" }
     val taskId = Workflow.getInfo().workflowId
     val taskDir = Path.of(task.workDir, taskId)
     val tmpDir = taskDir.resolve("tmp")
+    progress = IterationProgress(
+      iteration = 0,
+      totalIterations = task.iterationCount,
+      phase = "INIT",
+      submissionsReceived = 0,
+      submissionsExpected = 0,
+    )
     var currentState = getInitState(task, taskId, tmpDir)
     log.info("Task execution: task=$taskId")
     for (i in 1..task.iterationCount) {
       log.info("Iteration start: index=$i, task=$taskId")
+      progress = progress.copy(iteration = i)
       val iterationWorkDir = tmpDir.resolve("iterations").resolve(i.toString())
       val iterationWorkflow = Workflow.newChildWorkflowStub(
         FederatedIterationWorkflow::class.java,
