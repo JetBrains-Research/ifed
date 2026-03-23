@@ -4,6 +4,7 @@ plugins {
 
 dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
+  implementation(libs.bundles.ktorClient)
   implementation(project(":driver:api:temporal"))
   implementation(project(":artifactStorage:gcp:client"))
   implementation(project(":artifactStorage:factory"))

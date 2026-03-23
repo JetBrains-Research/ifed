@@ -42,11 +42,4 @@ class ServerEngineProxy(engineType: ExecutionEngineType, workers: WorkerPool) : 
     )
   }
 
-  override suspend fun createAgentPlan(ctx: CreateAgentPlanContext) = executor.run(CommandType.CT_AGENT_PLAN) {
-    CreateAgentPlanContext(
-      planPath = it.source(ctx.planPath),
-      agentPlanPath = it.target(ctx.agentPlanPath),
-      iterationNumber = ctx.iterationNumber
-    )
-  }
 }

@@ -64,6 +64,15 @@ class EmbeddedTemporalServer : AutoCloseable {
   override fun close() {
     serviceStubs.shutdown()
     testServer.close()
+    managedChannel.shutdownNow()
+    // Temporal test server spawns non-daemon gRPC threads that block on TaskQueue poll.
+    // These don't respond to close/shutdown, so we interrupt them and mark as daemon.
+    Thread.getAllStackTraces().keys
+      .filter { it.name.startsWith("grpc-default-executor") && !it.isDaemon }
+      .forEach {
+        it.isDaemon = true
+        it.interrupt()
+      }
   }
 }
 

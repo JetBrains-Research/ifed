@@ -1,0 +1,56 @@
+syntax = "proto3";
+package ifed.pytorch;
+option java_package = "org.jetbrains.ifed.engine.pytorch.proto";
+
+message FederateConfig {
+  Optimizer optimizer = 1;
+  LossType loss = 2;
+  int32 local_epochs = 3;
+  int32 batch_size = 4;
+  map<string, DatasetConfig> datasets = 5;
+  string model_class = 6;
+}
+
+message Optimizer {
+  double lr = 1;
+  oneof params {
+    SgdParams sgd = 2;
+    AdamParams adam = 3;
+    AdamParams adamw = 4;
+  }
+}
+
+message SgdParams {
+  double momentum = 1;
+  double weight_decay = 2;
+}
+
+message AdamParams {
+  double beta1 = 1;
+  double beta2 = 2;
+  double weight_decay = 3;
+}
+
+enum LossType {
+  CROSS_ENTROPY = 0;
+  MSE = 1;
+  BCE_WITH_LOGITS = 2;
+}
+
+enum DType {
+  FLOAT32 = 0;
+  FLOAT64 = 1;
+  INT32 = 2;
+  INT64 = 3;
+}
+
+message Field {
+  string name = 1;
+  DType dtype = 2;
+  repeated int32 dims = 3;
+}
+
+message DatasetConfig {
+  repeated Field input = 1;
+  Field target = 2;
+}

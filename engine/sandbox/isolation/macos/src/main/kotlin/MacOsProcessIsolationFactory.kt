@@ -13,6 +13,7 @@ class MacOsProcessIsolationFactory(
   private val systemReadablePaths: List<Path> = listOf(
     javaHome,
     Path.of("/System"),
+    Path.of("/usr/lib"),
   )
 
   override fun create(workerId: String): ProcessIsolation {

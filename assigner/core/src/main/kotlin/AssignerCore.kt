@@ -24,10 +24,11 @@ data class AssignerCoreContext(
 
 class AssignerCore(
   private val ctx: AssignerCoreContext,
-  private val client: WorkflowClient
+  private val client: WorkflowClient,
+  private val dependencies: DependencyRegistry,
 ) : AssignerApi {
   companion object {
-    val log: Logger = getLogger(AssignerCore::class.java)
+    private val log: Logger = getLogger(AssignerCore::class.java)
   }
 
   private val search = IterationSearch(client, ctx.searchTimeout)
@@ -40,8 +41,8 @@ class AssignerCore(
     val populations = IterationSearch.expandPopulation(request.population)
     val query = IterationSearch.makeQuery(populations)
     val jobId = UUID.randomUUID().toString()
-    // todo: TFF is not supported because there is no (yet) agent-side engine, so skip for now
-    val engines = setOf(ExecutionEngineType.KOTLIN)
+    // TFF is not supported because there is no agent-side engine
+    val engines = setOf(ExecutionEngineType.KOTLIN, ExecutionEngineType.PYTORCH)
     val tasks = search.searchAgentTasks(query, request.version, request.population, engines, ctx.accessTtl)
     if (tasks.isEmpty()) {
       log.debug("Rejection: no tasks found for {}", request.population)
@@ -90,4 +91,29 @@ class AssignerCore(
       return false
     }
   }
+
+  override suspend fun resolveDependencies(request: DependencyResolveRequest): DependencyResolveResponse {
+    val state = DependencyState(request.platform, request.capabilities, request.requestedVersions)
+    val resolution = dependencies.resolve(state)
+    if (resolution.toInstall.isEmpty()) {
+      return DependencyResolveResponse(storage = resolution.storage, artifacts = emptyMap())
+    }
+
+    val response = withContext(Dispatchers.IO) {
+      createArtifactStorage(resolution.storage).use { storage ->
+        val artifacts = resolution.toInstall.mapValues { (name, ref) ->
+          try {
+            storage.readAccess(ref, ctx.accessTtl)
+          } catch (e: Exception) {
+            log.debug("Failed to generate read access for dependency '{}': {}", name, e.message)
+            ref
+          }
+        }
+        DependencyResolveResponse(storage = storage.accessStorage, artifacts = artifacts)
+      }
+    }
+    log.debug("Resolved {} dependencies for platform={}", response.artifacts.size, request.platform)
+    return response
+  }
+
 }

@@ -14,12 +14,15 @@ import io.ktor.serialization.jackson.*
 import kotlinx.coroutines.delay
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.common.serialize.durationModule
+import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 class AssignerClient(private val endpoint: String) : AssignerApi {
-  private val logger = LoggerFactory.getLogger(AssignerClient::class.java)
+  companion object {
+    private val log: Logger = LoggerFactory.getLogger(AssignerClient::class.java)
+  }
 
   private val client = HttpClient(CIO) {
     install(ContentNegotiation) {
@@ -56,14 +59,16 @@ class AssignerClient(private val endpoint: String) : AssignerApi {
       } catch (e: Exception) {
         lastException = e
         if (attempt < maxRetries - 1) {
-          logger.warn("Connection attempt ${attempt + 1} failed: ${e.message}. Retrying in $currentDelay...")
+          log.warn("Connection attempt ${attempt + 1} failed: ${e.message}. Retrying in $currentDelay...")
           delay(currentDelay)
           currentDelay = minOf(currentDelay * 2, maxDelay)
+        } else {
+          log.error("Connection attempt ${attempt + 1} failed: ${e.message}. Giving up.", e)
         }
       }
     }
 
-    logger.error("All $maxRetries connection attempts failed")
+    log.error("All $maxRetries connection attempts failed")
     throw lastException ?: RuntimeException("Connection failed after $maxRetries attempts")
   }
 
@@ -101,9 +106,23 @@ class AssignerClient(private val endpoint: String) : AssignerApi {
     }
   }
 
+  override suspend fun resolveDependencies(request: DependencyResolveRequest): DependencyResolveResponse {
+    return retryWithBackoff {
+      val response = client.post("$endpoint/v2/assigner/dependency:resolve") {
+        contentType(ContentType.Application.Json)
+        setBody(request)
+      }
+      response.bodyOrThrow()
+    }
+  }
+
   private suspend inline fun <reified T> HttpResponse.bodyOrThrow(): T {
     if (!status.isSuccess()) {
       val errorBody = bodyAsText()
+      val connection = headers["Connection"]
+      val server = headers["Server"]
+      val contentType = headers[HttpHeaders.ContentType]
+      log.warn("Non-success response: status=$status, server=$server, connection=$connection, contentType=$contentType, body='$errorBody'")
       throw AssignerClientException(status, errorBody)
     }
     return body()
@@ -112,5 +131,5 @@ class AssignerClient(private val endpoint: String) : AssignerApi {
 
 class AssignerClientException(
   val status: HttpStatusCode,
-  val errorBody: String
+  errorBody: String
 ) : Exception("Assigner request failed with status $status: $errorBody")

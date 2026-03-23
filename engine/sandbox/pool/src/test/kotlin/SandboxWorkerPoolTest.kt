@@ -99,16 +99,6 @@ class SandboxWorkerPoolTest {
   }
 
   @Test
-  fun close(@TempDir tempDir: Path) = runTest {
-    val factory = TestCoreWorkerRuntimeFactory(tempDir)
-    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(1))
-    val pool = WorkerPool(config, factory)
-    pool.start()
-    pool.post(TestCommand())
-    pool.close()
-  }
-
-  @Test
   fun postAfterClose(@TempDir tempDir: Path) = runTest {
     val factory = TestCoreWorkerRuntimeFactory(tempDir)
     val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(1))
@@ -290,17 +280,6 @@ class SandboxWorkerPoolTest {
       assertTrue(paths.tmpDir.toFile().list().isNullOrEmpty())
       assertTrue(Files.exists(paths.socketDir.resolve("worker.sock")))
       assertTrue(Files.exists(paths.libDir.resolve("worker.jar")))
-    } finally {
-      paths.delete()
-    }
-  }
-
-  @Test
-  fun workerPathsCreatesLibDir() {
-    val paths = WorkerPaths("libdir-test")
-    try {
-      paths.create()
-      assertTrue(Files.isDirectory(paths.libDir))
     } finally {
       paths.delete()
     }

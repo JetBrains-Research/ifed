@@ -2,7 +2,6 @@ package org.jetbrains.ifed.engine.tff.server
 
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.engine.api.server.AggregateEngineContext
-import org.jetbrains.ifed.engine.api.server.CreateAgentPlanContext
 import org.jetbrains.ifed.engine.tff.server.TffServerEngine
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -65,19 +64,4 @@ class TffExecutionEngineTest {
     assert(actual.contentEquals(expected))
   }
 
-  @Test
-  fun testClientPhase(@TempDir tempDir: Path) = runTest {
-    val engine = TffServerEngine(1)
-    val plan = resourcePath("input/plan.bin")
-    val agentPlanPath = tempDir.resolve("clientPhase.bin")
-    val ctx = CreateAgentPlanContext(
-      planPath = plan.toString(),
-      iterationNumber = 4,
-      agentPlanPath = agentPlanPath.toString()
-    )
-
-    engine.createAgentPlan(ctx)
-    val expected = resourceBytes("expected/clientPhase.bin")
-    assert(agentPlanPath.readBytes().contentEquals(expected))
-  }
 }

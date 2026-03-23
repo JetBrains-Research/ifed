@@ -26,6 +26,7 @@ RUN cc -O2 -shared -fPIC -nostdlib \
     -o /libseccomp_lock-aarch64.so /src/seccomp-lock.c
 
 FROM gradle:jdk17 AS build
+RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ && rm -rf /var/lib/apt/lists/*
 WORKDIR /workspace
 COPY . .
 COPY --from=seccomp-x86 /seccomp-exec-x86_64 engine/sandbox/isolation/linux/build/generated-resources/seccomp-exec-x86_64
@@ -38,7 +39,8 @@ FROM eclipse-temurin:21-jre-noble AS runtime
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    tini util-linux socat iproute2 && rm -rf /var/lib/apt/lists/*
+    tini util-linux socat iproute2 libgomp1 && rm -rf /var/lib/apt/lists/* && \
+    ln -s /usr/lib/x86_64-linux-gnu/libgomp.so.1 /usr/lib/x86_64-linux-gnu/libgomp-a34b3233.so.1
 
 COPY --from=build /workspace/agent/hive/build/libs/*-all.jar /app/app.jar
 COPY agent/hive/entrypoint.sh /app/entrypoint.sh

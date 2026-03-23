@@ -1,0 +1,10 @@
+- datasets:
+    - url: 'https://huggingface.co/datasets/hitorilabs/iris/resolve/main/data/train-00000-of-00001-e6f8777399c691a5.parquet'
+      name: iris
+      schema: { sepal_length: float32, sepal_width: float32, petal_length: float32, petal_width: float32, species: int64 }
+      # Additional dataset sources (use one of: values, path, url):
+      #   path: '/data/train.safetensors'
+      #   values: [{sepal_length: 5.1, sepal_width: 3.5, petal_length: 1.4, petal_width: 0.2, species: 0}]
+      #   format: parquet  # auto-detected from extension; explicit if ambiguous
+  split: true
+  instances: 2

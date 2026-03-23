@@ -10,7 +10,7 @@ IFED (Intelligent Federated Execution Driver) is a robust platform that orchestr
 
 - **Iterative Processing**: Tasks run through multiple iterations where agents compute locally and contribute results that get aggregated centrally
 - **Flexible Agent Assignment**: Dynamic matching of agents to tasks based on data availability, version compatibility, and participation policies
-- **Multiple Computation Engines**: Support for different execution backends (currently Kotlin, with TensorFlow Federated in the engine layer)
+- **Multiple Computation Engines**: Support for different execution backends (Kotlin DSL and PyTorch)
 - **Temporal Orchestration**: Built on Temporal workflows for reliable, fault-tolerant distributed execution
 - **Privacy-Preserving Architecture**: Agents process their local data and only share computed results (states), never raw data
 
@@ -81,22 +81,23 @@ After installation, the `ifed` command will be available. The IFED tool is your 
 
 The IFED tool provides the following commands:
 
-| Command       | Description                                                       |
-|---------------|-------------------------------------------------------------------|
-| `server`      | Start a local IFED server (Driver + Assigner + embedded Temporal) |
-| `agent`       | Start an agent that connects to a running server                  |
-| `task new`    | Create new federated task directory with templates                |
-| `task run`    | Run federated compute task with optional simulation               |
-| `task test`   | Compile and run test() function from Kotlin files                 |
-| `task status` | Get federated compute task status                                 |
-| `task wait`   | Wait for federated compute task result                            |
-| `task view`   | View deserialized state from a binary protobuf file               |
-| `data spec`   | Generate dataset YAML template                                    |
-| `data set`    | Create dataset from YAML spec                                     |
-| `data list`   | List datasets in a store                                          |
-| `data info`   | Show dataset version info                                         |
-| `data read`   | Read and print dataset records                                    |
-| `upgrade`     | Upgrade the IFED tool (latest or specific version/channel)        |
+| Command        | Description                                                       |
+|----------------|-------------------------------------------------------------------|
+| `server`       | Start a local IFED server (Driver + Assigner + embedded Temporal) |
+| `agent`        | Start an agent that connects to a running server                  |
+| `task kotlin`  | Create new Kotlin federated task (`kt` alias)                     |
+| `task pytorch` | Create new PyTorch federated task (`pt` alias)                    |
+| `task run`     | Run federated compute task with optional simulation               |
+| `task test`    | Compile and run test() function from Kotlin files                 |
+| `task status`  | Get federated compute task status                                 |
+| `task wait`    | Wait for federated compute task result                            |
+| `task view`    | View deserialized state from a binary protobuf file               |
+| `data spec`    | Generate dataset YAML template                                    |
+| `data set`     | Create dataset from YAML spec                                     |
+| `data list`    | List datasets in a store                                          |
+| `data info`    | Show dataset version info                                         |
+| `data read`    | Read and print dataset records                                    |
+| `upgrade`      | Upgrade the IFED tool (latest or specific version/channel)        |
 
 #### Starting a Local Server
 
@@ -169,14 +170,16 @@ ifed task run my-task --server http://localhost:8080
 
 #### Creating Federated Tasks
 
-The `task new` command initializes a new federated task with the necessary structure and configuration:
+Use `task kotlin` (or `task kt`) for Kotlin tasks, and `task pytorch` (or `task pt`) for PyTorch tasks:
 
 ```bash
-# Create a task with Kotlin DSL engine (currently the only supported engine)
-ifed task new my_task
+# Create a Kotlin DSL task
+ifed task kotlin my_task
+ifed task kt my_task        # alias
 
-# Specify task type explicitly (only 'kotlin' is supported)
-ifed task new my_task --type kotlin
+# Create a PyTorch task
+ifed task pytorch my_task
+ifed task pt my_task         # alias
 ```
 
 #### Running Federated Tasks
@@ -322,16 +325,17 @@ assignSeparation:
   iterationDelta: 2    # Agent can only participate every 3rd iteration
 ```
 
-##### agents.yaml Configuration
+##### simulation.yaml Configuration
 
-| Parameter            | Type   | Required    | Description                                           |
-|----------------------|--------|-------------|-------------------------------------------------------|
-| `datasets`           | list   | yes         | List of dataset configurations for the agent          |
-| `datasets[].name`    | string | yes         | Dataset identifier                                    |
-| `datasets[].data`    | list   | conditional | Inline data samples                                   |
-| `datasets[].dataRef` | path   | conditional | Path to serialized dataset file (not implemented yet) |
-| `version`            | string | no          | Agent version (default: "1.0.0")                      |
-| `population`         | string | no          | Population identifier (default: "/")                  |
+| Parameter            | Type   | Required    | Description                                                    |
+|----------------------|--------|-------------|----------------------------------------------------------------|
+| `datasets`           | list   | yes         | List of dataset configurations for the agent                   |
+| `datasets[].name`    | string | yes         | Dataset identifier                                             |
+| `datasets[].schema`  | map    | yes         | Field name → type mapping (`int32`, `float32`, `string`, etc.) |
+| `datasets[].data`    | list   | conditional | Inline data samples (either `data` or `dataRef` required)      |
+| `datasets[].dataRef` | path   | conditional | Path to serialized dataset file (not implemented yet)          |
+| `version`            | string | no          | Agent version (default: "1.0.0")                               |
+| `population`         | string | no          | Population identifier (default: "/")                           |
 
 **Agent Dataset Examples:**
 ```yaml
@@ -360,29 +364,260 @@ assignSeparation:
   version: "252.892.409"
 ```
 
-#### Task Directory Structure
+#### Kotlin Plan (Plan.kt)
 
-After creating and running a task, the directory structure looks like:
+A Kotlin plan defines the federated computation as a set of pure functions operating on typed data classes. The plan follows the dataflow:
 
 ```
-my_task/
+init() → ServerState → prepare() → (AgentState, InterState)
+                                          │
+                                    federate() on each agent (with local data)
+                                          │
+                                    aggregate() → AggrState
+                                          │
+                              finalize(AggrState, InterState) → ServerState'
+```
+
+##### Required Functions
+
+| Function    | Signature                                         | Description                                                                             |
+|-------------|---------------------------------------------------|-----------------------------------------------------------------------------------------|
+| `init`      | `() → ServerState`                                | Creates the initial server state (skipped if `--in` or `init` in task.yaml is provided) |
+| `prepare`   | `(ServerState) → Pair<AgentState, InterState>`    | Splits server state into per-agent state and intermediate state                         |
+| `federate`  | `(AgentState, Sequence<DataRecord>) → AgentState` | Runs on each agent with local dataset; returns updated agent state                      |
+| `aggregate` | `(Sequence<AgentState>) → AggrState`              | Combines all agent results into a single aggregated state                               |
+| `finalize`  | `(AggrState, InterState) → ServerState`           | Merges aggregated and intermediate states into next iteration's server state            |
+
+##### Optional Functions
+
+| Function | Signature   | Description                               |
+|----------|-------------|-------------------------------------------|
+| `test`   | `() → Unit` | Smoke test executed by `ifed test <task>` |
+
+##### State Types
+
+Define data classes for each stage. Class names can be arbitrary, you can even use the same class for multiple stages:
+
+```kotlin
+data class ServerState(val weights: List<Double>, val round: Int)
+data class AgentState(val gradients: List<Double>)
+data class InterState(val learningRate: Double)
+data class AggrState(val avgGradients: List<Double>)
+```
+
+##### Dataset Parameters
+
+The `federate` function receives local datasets as `Sequence<T>` parameters. Parameter names map to dataset names:
+
+```kotlin
+// Single dataset — parameter name matches agent's dataset name
+fun federate(state: AgentState, userActions: Sequence<UserAction>): AgentState
+
+// Multiple datasets
+fun federate(state: AgentState, training: Sequence<TrainRecord>, validation: Sequence<ValRecord>): AgentState
+```
+
+##### Example
+
+```kotlin
+data class ServerState(val totalCount: Int)
+data class AgentState(val localCount: Int)
+data class InterState(val interCount: Int)
+data class AggrState(val aggCount: Int)
+data class DataRecord(val count: Int)
+
+fun init() = ServerState(0)
+
+fun prepare(serverState: ServerState) =
+  AgentState(serverState.totalCount / 2) to InterState(serverState.totalCount)
+
+fun federate(state: AgentState, data: Sequence<DataRecord>) =
+  AgentState(state.localCount + data.sumOf { it.count })
+
+fun aggregate(agentStates: Sequence<AgentState>) =
+  AggrState(agentStates.sumOf { it.localCount })
+
+fun finalize(aggrState: AggrState, interState: InterState) =
+  ServerState(aggrState.aggCount + interState.interCount)
+
+fun test() {
+  val s = init()
+  val (a, i) = prepare(s)
+  val a1 = federate(a, sequenceOf(DataRecord(1), DataRecord(2)))
+  val a2 = federate(a, sequenceOf(DataRecord(10), DataRecord(20)))
+  val agg = aggregate(sequenceOf(a1, a2))
+  val result = finalize(agg, i)
+  println("Result: $result")  // ServerState(totalCount=33)
+}
+```
+
+> **Tip:** Use `println("#<message>")` in any function to see trace output during simulation.
+
+##### Kotlin Task Directory Structure
+
+```
+my_kotlin_task/
 ├── task.yaml             # Task configuration
-├── agents.yaml           # Agent simulation config
-├── Plan.kt               # Kotlin DSL plan implementation
+├── simulation.yaml       # Simulation agents config
+├── Plan.kt               # Kotlin DSL plan
 ├── type                  # Engine type marker (contains "KOTLIN")
-└── runs/                 # Execution runs (in simulation mode)
+└── runs/
     └── <run-id>/
         ├── plan.jar      # Compiled plan
         └── <task-id>.state  # Result state
 ```
 
+#### PyTorch Plan (plan.py)
+
+A PyTorch plan defines a neural network model and server-side federated callbacks. Agent-side training runs in a C++ libtorch sandbox for performance and isolation.
+
+##### Model Definition
+
+Define exactly one `nn.Module` subclass. It must be [TorchScript-compatible](https://pytorch.org/docs/stable/jit.html):
+
+```python
+import torch
+import torch.nn as nn
+
+class MyModel(nn.Module):
+  def __init__(self):
+    super().__init__()
+    self.fc1 = nn.Linear(28 * 28, 128)
+    self.fc2 = nn.Linear(128, 10)
+
+  def forward(self, x: torch.Tensor) -> torch.Tensor:
+    x = x.view(x.size(0), -1)
+    x = torch.relu(self.fc1(x))
+    return self.fc2(x)
+```
+
+##### Training Configuration
+
+Training configuration is defined in `task.yaml` alongside task parameters:
+
+```yaml
+optimizer:
+  type: SGD
+  lr: 0.01
+  momentum: 0.9
+loss: CrossEntropyLoss
+local_epochs: 1
+batch_size: 32
+datasets:
+  mnist:
+    minCount: 1
+    schema:
+      - image: float32[28,28]
+        tag: input
+      - label: int64
+        tag: target
+```
+
+| Field                         | Type   | Description                                                          |
+|-------------------------------|--------|----------------------------------------------------------------------|
+| `optimizer.type`              | string | Optimizer: `SGD`, `Adam`, `AdamW`                                    |
+| `optimizer.lr`                | float  | Learning rate (default: 0.01)                                        |
+| `optimizer.momentum`          | float  | Momentum, SGD only (default: 0.0)                                    |
+| `optimizer.weight_decay`      | float  | Weight decay (default: 0.0)                                          |
+| `optimizer.beta1`             | float  | Adam/AdamW beta1 (default: 0.9)                                      |
+| `optimizer.beta2`             | float  | Adam/AdamW beta2 (default: 0.999)                                    |
+| `loss`                        | string | Loss function: `CrossEntropyLoss`, `MSELoss`, or `BCEWithLogitsLoss` |
+| `local_epochs`                | int    | Number of local training epochs per federated iteration              |
+| `batch_size`                  | int    | Mini-batch size for local training                                   |
+| `datasets`                    | dict   | Dataset schemas keyed by dataset name                                |
+| `datasets[name].minCount`     | int    | Minimum samples required (default: 1)                                |
+| `datasets[name].schema`       | list   | List of fields with `tag: input` or `tag: target`                    |
+| `schema[].{name}`             | string | Field name mapped to tensor type (e.g., `float32[28,28]`)           |
+| `schema[].tag`                | string | `input` or `target`                                                  |
+
+**Tensor type format:** `{dtype}` or `{dtype}[shape]` — e.g., `float32`, `int64`, `float32[28,28]`
+
+##### Custom Loss Function
+
+For losses that need access to intermediate activations or custom logic, define a `compute_loss` method on your model instead of using the `loss` field in `train_config`. When this method is present, the runtime calls it instead of the standard loss:
+
+```python
+class MyModel(nn.Module):
+  def __init__(self):
+    super().__init__()
+    self.encoder = nn.Linear(784, 128)
+    self.head = nn.Linear(128, 10)
+
+  def forward(self, x: torch.Tensor) -> torch.Tensor:
+    x = x.view(x.size(0), -1)
+    return self.head(torch.relu(self.encoder(x)))
+
+  @torch.jit.export
+  def compute_loss(self, x: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    """Custom loss with L1 regularization on encoder weights."""
+    x = x.view(x.size(0), -1)
+    hidden = torch.relu(self.encoder(x))
+    output = self.head(hidden)
+    ce = torch.nn.functional.cross_entropy(output, target.to(torch.int64))
+    l1 = self.encoder.weight.abs().mean()
+    return ce + 0.001 * l1
+```
+
+The method must be decorated with `@torch.jit.export` to be visible after TorchScript compilation. It receives the raw input tensor and target tensor and must return a scalar loss.
+
+##### Server-Side Callbacks
+
+Server-side logic runs in embedded CPython. All states are flat Python dicts where tensor values are serialized to safetensors and non-tensor values to metadata JSON:
+
+| Function    | Signature                    | Description                                                        |
+|-------------|------------------------------|--------------------------------------------------------------------|
+| `init`      | `() → dict`                  | Return initial server state (model weights + metadata)             |
+| `prepare`   | `(dict) → tuple[dict, dict]` | Split server state into (agent_state, inter_state)                 |
+| `aggregate` | `(list[dict]) → dict`        | Combine agent contributions (e.g., FedAvg: average model weights)  |
+| `finalize`  | `(dict, dict) → dict`        | Merge aggregated state + inter_state into next iteration's state   |
+| `test`      | `() → None`                  | Optional smoke test for `ifed test`                                |
+
+```python
+def init() -> dict:
+  model = MyModel()
+  state = dict(model.state_dict())  # {"fc1.weight": tensor, "fc1.bias": tensor, ...}
+  state["round"] = 0                # non-tensor metadata
+  return state
+
+def prepare(server_state: dict) -> tuple[dict, dict]:
+  agent_state = {k: v for k, v in server_state.items() if isinstance(v, torch.Tensor)}
+  inter_state = {k: v for k, v in server_state.items() if not isinstance(v, torch.Tensor)}
+  return agent_state, inter_state
+
+def aggregate(agent_states: list[dict]) -> dict:
+  avg = {}
+  for key in agent_states[0]:
+    if isinstance(agent_states[0][key], torch.Tensor):
+      avg[key] = torch.stack([s[key] for s in agent_states]).mean(dim=0)
+  return avg
+
+def finalize(aggr_state: dict, inter_state: dict) -> dict:
+  state = dict(aggr_state)
+  state["round"] = inter_state.get("round", 0) + 1
+  return state
+```
+
+##### PyTorch Task Directory Structure
+
+```
+my_pytorch_task/
+├── task.yaml             # Task configuration
+├── simulation.yaml       # Simulation agents config
+├── plan.py               # Model + server callbacks
+├── pyproject.toml        # Python dependencies (for IDE support)
+├── type                  # Engine type marker (contains "PYTORCH")
+└── runs/
+    └── <run-id>/
+        ├── plan.ptplan   # Compiled plan bundle
+        └── <task-id>.state  # Result state
+```
 
 #### Environment Configuration
 
 When running in simulation mode, IFED automatically:
 1. Starts an embedded Temporal server
 2. Launches local services (Driver, Assigner, Executor)
-3. Spawns simulated agents based on `agents.yaml`
+3. Spawns simulated agents based on `simulation.yaml`
 4. Manages artifact storage locally
 
 When using `--server` flag, the tool connects to external services and expects them to be already running.
@@ -430,7 +665,7 @@ When using `--server` flag, the tool connects to external services and expects t
 
 4. Create a task:
    ```bash
-   java -jar tool/build/libs/tool-1.0.0-all.jar task new .tmp/mytask
+   java -jar tool/build/libs/tool-1.0.0-all.jar task kotlin .tmp/mytask
    ```
 
 5. Run the task:
@@ -679,7 +914,7 @@ Used for CLI/API access with JWT tokens:
 **Prerequisites:** Generate TLS certificates first (see Quick Start step 1)
 
 1. Run `Infra [docker]` for external infrastructure services setup
-2. Run `Agents [dev]` – for spawning two agents with [local configuration](agent/hive/src/main/resources/agents.yaml) that will try to connect to Assigner
+2. Run `Agents [dev]` – for spawning two agents with [local configuration](agent/hive/src/main/resources/simulation.yaml) that will try to connect to Assigner
 3. Run `Assigner [dev]` if you want to test a task assigning logic (requires: p. 1)
 4. Run `Executor [dev]` if you want to test aggregation logic (requires: p. 1)
 5. Run `Driver [dev]` if you want to test driver logic (requires: p. 1)
@@ -816,6 +1051,15 @@ By default, all services deploy to the `default` namespace. Override with the `N
 ```bash
 NAMESPACE=staging ./driver/stgn/upgrade.sh
 ```
+
+## Exploitation
+- Connect to Temporal DB:
+```
+cloud-sql-proxy --port=15432 jetbrains-fed-compute:europe-west4:stgn-temporal & \
+PGPASSWORD=$(gcloud secrets versions access latest --secret=stgn-temporal-postgres-password --project=jetbrains-fed-compute) \
+   psql -h 127.0.0.1 -p 15432 -U postgres
+```
+
 ## Tech Debt
 
 - Artifacts encryption
@@ -845,4 +1089,4 @@ NAMESPACE=staging ./driver/stgn/upgrade.sh
 - Add Api Gate to docker compose and Intellij Configurations
 - Work with infra services only from terraform (even for those that are in k8s): place them in infra/...
 - for task generate a Gradle project with tests (prefilled) and build jar and run tests using it (it will allow developing big tasks in IDE), all the description moves to autogenerated README.md in the root; add to Gradle tasks for simulating, local run, stgn run, etc.
-- add write throttling to dataset, skip over the limit
+- add to 'ifed agent' a --instance flag – how many instances of the agent should be spawned (for testing purposes)

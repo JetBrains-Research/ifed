@@ -168,6 +168,7 @@ int main(int argc, char **argv) {
         ALLOW_SYSCALL(__NR_munmap),
         ALLOW_SYSCALL(__NR_mremap),
         ALLOW_SYSCALL(__NR_madvise),
+        ALLOW_SYSCALL(__NR_msync),
 #ifdef __NR_mincore
         ALLOW_SYSCALL(__NR_mincore),
 #endif

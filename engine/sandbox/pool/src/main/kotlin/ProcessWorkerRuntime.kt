@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit
 data class ProcessWorkerRuntimeConfig(
   val jvmArgs: List<String> = emptyList(),
   val extraArgs: List<String> = emptyList(),
+  val extraEnv: Map<String, String> = emptyMap(),
 )
 
 interface WorkloadPidObserver {
@@ -169,6 +170,7 @@ class ProcessWorkerRuntime(
       // Only preserve variables essential for JVM and locale operation.
       val keepVars = setOf("PATH", "HOME", "JAVA_HOME", "LANG", "LC_ALL", "TZ")
       pb.environment().keys.retainAll(keepVars)
+      pb.environment().putAll(config.extraEnv)
       pb.start()
     }
 

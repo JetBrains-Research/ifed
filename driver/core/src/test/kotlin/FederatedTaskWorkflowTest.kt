@@ -143,7 +143,7 @@ class FederatedTaskWorkflowTest {
     engine = ComputationEngine(),
     workDir = "/tmp/federated",
     serverPlan = ArtifactReference(serverPlan, ""),
-    agentPlan = ArtifactReference("", ""),
+    agentPlan = ArtifactReference("agent_plan", "checksum"),
     sourceState = sourceState?.let { ArtifactReference(sourceState, "") },
     policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0)),
     iterationCount = iterationCount,

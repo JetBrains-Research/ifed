@@ -243,7 +243,7 @@ class ChronicleQueueDatasetStorageTest {
     val retentionPolicy = RetentionPolicy(maxAge = 1.seconds)
     val writer = storage.openToWrite(DatasetMetadata(m, retentionPolicy, emptyMap()))
     writer.write(DatasetRecord(mapOf("data" to "first")))
-    Thread.sleep(3000)
+    Thread.sleep(2000)
     writer.write(DatasetRecord(mapOf("data" to "second")))
     writer.close()
 

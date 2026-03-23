@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.engine.factory.sandbox.server
 
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.engine.api.server.ServerEngine
 import org.jetbrains.ifed.engine.api.server.ServerEngineFactory
 import org.jetbrains.ifed.engine.sandbox.common.OsPlatform
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
@@ -12,22 +13,30 @@ import org.jetbrains.ifed.engine.sandbox.pool.ProcessWorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPool
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.engine.sandbox.server.proxy.ServerEngineProxy
+import java.nio.file.Path
 
 data class SandboxServerEngineConfig(
   val tffBatchSize: Int = 1,
+  val venvDir: String? = null,
   val pool: WorkerPoolConfig,
   val isolation: IsolationConfig,
 )
 
 class SandboxServerEngineFactory(config: SandboxServerEngineConfig) : ServerEngineFactory {
+  private val isolationConfig = config.venvDir?.let { venv ->
+    config.isolation.copy(readablePaths = config.isolation.readablePaths + listOf(Path.of(venv)))
+  } ?: config.isolation
   private val isolationFactory: ProcessIsolationFactory = when (OsPlatform.current) {
-    OsPlatform.MAC_OS -> MacOsProcessIsolationFactory(config.isolation)
-    OsPlatform.LINUX -> LinuxProcessIsolationFactory(config.isolation)
+    OsPlatform.MAC_OS -> MacOsProcessIsolationFactory(isolationConfig)
+    OsPlatform.LINUX -> LinuxProcessIsolationFactory(isolationConfig)
     else -> throw IllegalStateException("Unsupported OS: ${OsPlatform.current}")
   }
   private val runtimes = ProcessWorkerRuntimeFactory(
     config = ProcessWorkerRuntimeConfig(
-      extraArgs = listOf("--tff-batch-size", config.tffBatchSize.toString()),
+      extraArgs = buildList {
+        add("--tff-batch-size"); add(config.tffBatchSize.toString())
+        config.venvDir?.let { add("--venv-dir"); add(it) }
+      },
     ),
     isolationFactory = isolationFactory,
     workerJarResourcePath = "/embedded/server-worker.jar",
@@ -38,10 +47,13 @@ class SandboxServerEngineFactory(config: SandboxServerEngineConfig) : ServerEngi
     workers.start()
   }
 
-  override fun create(type: ExecutionEngineType) = when (type) {
-    ExecutionEngineType.TFF -> ServerEngineProxy(ExecutionEngineType.TFF, workers)
-    ExecutionEngineType.KOTLIN -> ServerEngineProxy(ExecutionEngineType.KOTLIN, workers)
-    else -> throw IllegalArgumentException("Unknown execution engine type: $type")
+  private val supportedTypes = setOf(
+    ExecutionEngineType.TFF, ExecutionEngineType.KOTLIN, ExecutionEngineType.PYTORCH,
+  )
+
+  override fun create(type: ExecutionEngineType): ServerEngine {
+    require(type in supportedTypes) { "Unsupported engine type: $type" }
+    return ServerEngineProxy(type, workers)
   }
 
   override fun close() {

@@ -13,6 +13,7 @@ dependencies {
   implementation(project(":engine:sandbox:isolation:macos"))
   implementation(project(":engine:api:agent"))
   implementation(project(":engine:factory:inproc:agent"))
+  implementation(project(":engine:pytorch:agent"))
   implementation(project(":dataset:api"))
   implementation(project(":dataset:chronicleQueue"))
   implementation(platform(libs.grpcBom))

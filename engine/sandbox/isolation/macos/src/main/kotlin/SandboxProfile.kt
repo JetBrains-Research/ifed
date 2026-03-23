@@ -12,23 +12,29 @@ object SandboxProfile {
       ?: error("sandbox-profile.sb.template not found on classpath")
   }
 
+  private fun resolveAll(path: Path): List<String> {
+    val sym = resolvePath(path)
+    val real = resolveRealPath(path)
+    return if (sym == real) listOf(sym) else listOf(sym, real)
+  }
+
   fun generate(config: IsolationConfig): String {
-    val readRules = config.readablePaths.joinToString("\n") { path ->
-      "(allow file-read* (subpath \"${resolvePath(path)}\"))"
-    }
-    val writeRules = config.writablePaths.joinToString("\n") { path ->
-      "(allow file-read* file-write* (subpath \"${resolvePath(path)}\"))"
-    }
-    val execRules = config.executablePaths.joinToString("\n") { path ->
-      "(allow process-exec (literal \"${resolvePath(path)}\"))"
-    }
+    val readRules = config.readablePaths.flatMap(::resolveAll)
+      .distinct().joinToString("\n") { "(allow file-read* (subpath \"$it\"))" }
+    val writeRules = config.writablePaths.flatMap(::resolveAll)
+      .distinct().joinToString("\n") { "(allow file-read* file-write* (subpath \"$it\"))" }
+    val execRules = config.executablePaths.flatMap(::resolveAll)
+      .distinct().joinToString("\n") { "(allow process-exec (literal \"$it\"))" }
     return template
       .replace("{{readRules}}", readRules)
       .replace("{{writeRules}}", writeRules)
       .replace("{{execRules}}", execRules)
   }
 
-  internal fun resolvePath(path: Path): String {
+  internal fun resolvePath(path: Path): String =
+    path.absolute().normalize().toString().replace("\\", "\\\\").replace("\"", "\\\"")
+
+  internal fun resolveRealPath(path: Path): String {
     var current = path.absolute().normalize()
     val missing = mutableListOf<String>()
     while (!current.exists()) {

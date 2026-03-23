@@ -16,11 +16,11 @@ cloudsqlProxySidecar: &cloudsqlProxySidecar
     runAsNonRoot: true
   resources:
     requests:
-      cpu: 5m
-      memory: 32Mi
+      cpu: 50m
+      memory: 64Mi
     limits:
-      cpu: 100m
-      memory: 128Mi
+      cpu: 500m
+      memory: 256Mi
 
 # Wait for GKE Workload Identity metadata server before starting Cloud SQL Proxy.
 # Prevents a race condition where the proxy exits immediately on missing credentials,
@@ -52,6 +52,7 @@ waitForProxy: &waitForProxy
       echo "Proxy is ready!"
 server:
   replicaCount: 1
+  numHistoryShards: 4
   config:
     tls:
       internode:
@@ -114,11 +115,11 @@ server:
 
   resources:
     requests:
-      cpu: 50m
-      memory: 256Mi
+      cpu: 200m
+      memory: 512Mi
     limits:
-      cpu: 500m
-      memory: 1Gi
+      cpu: 2000m
+      memory: 2Gi
   additionalVolumes:
     - name: temporal-tls
       secret:

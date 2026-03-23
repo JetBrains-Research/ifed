@@ -15,5 +15,12 @@ env:
   TEMPORAL_TLS_CA: /etc/temporal/certs/ca.crt
   REQUIRE_TLS: "true"
   AGENT_POLL_INTERVAL_SEC: "30"
+  STORAGE_TYPE: gcs
+  STORAGE_GCS_BUCKET: ifed-stgn-artifacts
+  STORAGE_GCS_PROJECT: jetbrains-fed-compute
+  STORAGE_GCS_ENDPOINT: https://storage.googleapis.com
+  DEPS_STORAGE_TYPE: gcs
+  DEPS_GCS_BUCKET: ifed-stgn-deps
+  DEPS_GCS_PROJECT: jetbrains-fed-compute
 temporalTls:
   secretName: temporal-client-tls

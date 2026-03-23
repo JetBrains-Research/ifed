@@ -31,19 +31,9 @@ data class AggregateEngineContext(
   val aggrStatePath: String,
 )
 
-@Serializable
-data class CreateAgentPlanContext(
-  val planPath: String,
-  val iterationNumber: Long?,
-  val agentPlanPath: String,
-)
-
 interface ServerEngine {
   suspend fun init(ctx: InitEngineContext)
   suspend fun prepare(ctx: PrepareEngineContext)
   suspend fun aggregate(ctx: AggregateEngineContext)
   suspend fun finalize(ctx: FinalizeEngineContext)
-
-  // todo: remove this method, get client phase on sdk side, do not depend on iterationNumber
-  suspend fun createAgentPlan(ctx: CreateAgentPlanContext)
 }

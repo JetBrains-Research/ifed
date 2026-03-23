@@ -2,6 +2,7 @@ package org.jetbrains.ifed.assigner.api.http
 
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.common.std.NativePlatform
 import org.jetbrains.ifed.common.std.NoArg
 import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
@@ -65,8 +66,22 @@ data class AgentSubmission(
   val checksum: String,
 )
 
+@NoArg
+data class DependencyResolveRequest(
+  val platform: NativePlatform,
+  val capabilities: List<String>,
+  val requestedVersions: Map<String, String>,
+)
+
+@NoArg
+data class DependencyResolveResponse(
+  val storage: ArtifactStorageSpec,
+  val artifacts: Map<String, ArtifactReference>,
+)
+
 interface AssignerApi {
   suspend fun assign(request: AgentTaskRequest): AgentAssignment
   suspend fun propose(proposal: AgentProposal): AgentProposalDecision
   suspend fun submit(result: AgentSubmission): Boolean
+  suspend fun resolveDependencies(request: DependencyResolveRequest): DependencyResolveResponse
 }

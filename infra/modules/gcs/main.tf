@@ -18,6 +18,7 @@ variable "bucket_suffix" {
 variable "delete_after_days" {
   description = "Delete objects older than this many days"
   type        = number
+  default     = null
 }
 
 variable "product" {
@@ -62,12 +63,15 @@ resource "google_storage_bucket" "this" {
     environment = var.environment
   }
 
-  lifecycle_rule {
-    action {
-      type = "Delete"
-    }
-    condition {
-      age = var.delete_after_days
+  dynamic "lifecycle_rule" {
+    for_each = var.delete_after_days != null ? [var.delete_after_days] : []
+    content {
+      action {
+        type = "Delete"
+      }
+      condition {
+        age = lifecycle_rule.value
+      }
     }
   }
 }

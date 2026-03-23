@@ -14,9 +14,11 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.gcp.server.StorageEmulator
 import org.jetbrains.ifed.assigner.core.AssignerCoreContext
+import org.jetbrains.ifed.assigner.core.DependencyConfig
 import org.jetbrains.ifed.assigner.service.AssignerContext
 import org.jetbrains.ifed.assigner.service.AssignerService
 import org.jetbrains.ifed.common.serialize.durationModule
+import org.jetbrains.ifed.common.std.Platform
 import org.jetbrains.ifed.common.worker.TlsContext
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.isFinished
@@ -38,6 +40,7 @@ import org.junit.jupiter.api.assertNotNull
 import org.junit.jupiter.api.io.TempDir
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
+import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.time.Duration
@@ -121,7 +124,8 @@ class DriverTest {
           agentPollInterval = Duration.ofSeconds(1),
           contributionSizeLimitMb = 1,
           accessTtl = Duration.ofMinutes(15)
-        )
+        ),
+        dependencies = stubDependencyConfig(tempDir),
       )
     ).also { it.start() }
 
@@ -167,13 +171,13 @@ class DriverTest {
       val upload = response.uploads["plan.pb"]!!
       val ref = uploadStorage.upload(plan, upload.uploadUri).copy(path = upload.path)
       it.copy(
-        computation = it.computation.copy(serverPlan = ref)
+        computation = it.computation.copy(serverPlan = ref, agentPlan = ref)
       )
     }
 
     var status = client.createTask(task)
     while (!status.isFinished()) {
-      delay(1000)
+      delay(200)
       status = client.getTaskStatus(status.taskId)
     }
 
@@ -183,6 +187,37 @@ class DriverTest {
     val resultStorage = createArtifactStorage(status.result!!.storage)
     val actual = ServerState.load(resultStorage.read(status.result!!.targetState).readBytes())
     assertEquals(2 * ((5 + 3 + 7) + (9 + 10 + 11)), actual.totalCount)
+  }
+
+  private fun stubDependencyConfig(tmpDir: Path): DependencyConfig {
+    val np = Platform.native ?: error("Unsupported platform")
+    val depsRoot = tmpDir.resolve("dep-storage")
+    val version = "stub"
+    val name = "pytorch-agent-bridge"
+
+    // Create a stub tarball in filesystem storage
+    val tarDir = depsRoot.resolve("deps/$name/$version")
+    Files.createDirectories(tarDir)
+    val tarPath = tarDir.resolve("${np.id}-cpu.tar.gz")
+    createStubTarGz(tarPath)
+
+    val checksum = computeSha256(tarPath)
+    tarDir.resolve("${np.id}-cpu.tar.gz.sha256").toFile().writeText(checksum)
+
+    return DependencyConfig(
+      ArtifactStorageSpec.Fs(rootDir = depsRoot),
+    )
+  }
+
+  private fun createStubTarGz(dest: Path) {
+    org.jetbrains.ifed.common.std.TarGz.create(dest, mapOf("stub.txt" to "stub".toByteArray()))
+  }
+
+  private fun computeSha256(path: Path): String {
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    val dis = java.security.DigestInputStream(Files.newInputStream(path), digest)
+    dis.use { it.readBytes() }
+    return digest.digest().toHexString()
   }
 
   suspend fun runAgents(): AgentHiveControl {

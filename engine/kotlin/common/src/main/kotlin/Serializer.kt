@@ -7,6 +7,9 @@ import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.encoding.*
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.serializer
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.reflect.KProperty1
+import kotlin.reflect.KType
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.full.primaryConstructor
 
@@ -19,6 +22,8 @@ import kotlin.reflect.full.primaryConstructor
 @OptIn(ExperimentalSerializationApi::class)
 val proto = ProtoBuf { encodeDefaults = true }
 
+private val serializerCache = ConcurrentHashMap<KType, KSerializer<*>>()
+
 private fun isPrimitive(kClass: kotlin.reflect.KClass<*>) =
   kClass.javaPrimitiveType != null || kClass.java.isPrimitive ||
     kClass in listOf(
@@ -28,7 +33,13 @@ private fun isPrimitive(kClass: kotlin.reflect.KClass<*>) =
 
 @OptIn(ExperimentalSerializationApi::class)
 @Suppress("UNCHECKED_CAST")
-fun <T : Any> createSerializer(kType: kotlin.reflect.KType): KSerializer<T> {
+fun <T : Any> createSerializer(kType: KType): KSerializer<T> {
+  return serializerCache.getOrPut(kType) { buildSerializer<T>(kType) } as KSerializer<T>
+}
+
+@OptIn(ExperimentalSerializationApi::class)
+@Suppress("UNCHECKED_CAST")
+private fun <T : Any> buildSerializer(kType: KType): KSerializer<T> {
   val kClass = kType.classifier as? kotlin.reflect.KClass<*>
     ?: throw IllegalArgumentException("Cannot get KClass for type $kType")
 
@@ -43,22 +54,29 @@ fun <T : Any> createSerializer(kType: kotlin.reflect.KType): KSerializer<T> {
   val primaryCtor = kClass.primaryConstructor
     ?: throw IllegalArgumentException("Class ${kClass.qualifiedName ?: kClass.simpleName} has no primary constructor")
 
+  // Pre-compute property accessors for serialization (avoid repeated memberProperties lookup)
+  val propsByName = kClass.memberProperties.associateBy { it.name }
+  val paramProps = primaryCtor.parameters.map { param ->
+    param to (propsByName[param.name] as? KProperty1<T, Any?>)
+  }
+  // Pre-compute field serializers for all parameters
+  val fieldSerializers = primaryCtor.parameters.map { param -> createSerializer<Any>(param.type) }
+
   return object : KSerializer<T> {
     override val descriptor: SerialDescriptor =
       buildClassSerialDescriptor(kClass.qualifiedName ?: kClass.simpleName ?: "anonymous") {
-        primaryCtor.parameters.forEach { param ->
+        primaryCtor.parameters.forEachIndexed { index, param ->
           val paramName = param.name
             ?: throw IllegalArgumentException("Parameter at index ${param.index} in ${kClass.qualifiedName} has no name")
-          element(paramName, createSerializer<Any>(param.type).descriptor)
+          element(paramName, fieldSerializers[index].descriptor)
         }
       }
 
     override fun serialize(encoder: Encoder, value: T) {
       encoder.encodeStructure(descriptor) {
-        primaryCtor.parameters.forEachIndexed { index, param ->
-          val prop = kClass.memberProperties.find { it.name == param.name } as? kotlin.reflect.KProperty1<T, Any?>
+        paramProps.forEachIndexed { index, (param, prop) ->
           val fieldValue = prop?.get(value)
-          val fieldSerializer = createSerializer<Any>(param.type)
+          val fieldSerializer = fieldSerializers[index]
           if (fieldValue != null) {
             encodeSerializableElement(descriptor, index, fieldSerializer, fieldValue)
           } else if (param.type.isMarkedNullable) {
@@ -85,10 +103,9 @@ fun <T : Any> createSerializer(kType: kotlin.reflect.KType): KSerializer<T> {
               "Data contains extra field at index $index not present in ${kClass.qualifiedName}"
             )
 
-          val fieldSerializer = createSerializer<Any>(param.type)
           val paramName = param.name
             ?: throw IllegalArgumentException("Parameter at index ${param.index} in ${kClass.qualifiedName} has no name")
-          values[paramName] = decodeSerializableElement(descriptor, index, fieldSerializer)
+          values[paramName] = decodeSerializableElement(descriptor, index, fieldSerializers[index])
         }
       }
 

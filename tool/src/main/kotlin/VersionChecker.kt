@@ -20,10 +20,13 @@ object VersionChecker {
   private val ifedDir = File(System.getProperty("user.home"), ".ifed")
   private val updateCheckFile = File(ifedDir, "update-check")
   private val updateCheckDisabledFile = File(ifedDir, "update-check-disabled")
+  private val channelFile = File(ifedDir, "channel")
   val versionHistoryFile = File(ifedDir, "version_history")
-  private val httpClient = HttpClient(CIO) {
-    engine {
-      requestTimeout = 5000 // 5-second timeout
+  private val httpClient by lazy {
+    HttpClient(CIO) {
+      engine {
+        requestTimeout = 5000 // 5-second timeout
+      }
     }
   }
 
@@ -41,6 +44,18 @@ object VersionChecker {
     }
 
     return "dev"
+  }
+
+  fun getChannel(): String = try {
+    if (channelFile.exists()) channelFile.readText().trim() else DEFAULT_CHANNEL
+  } catch (_: Exception) {
+    DEFAULT_CHANNEL
+  }
+
+  fun setChannel(channel: String) {
+    ifedDir.mkdirs()
+    if (channel == DEFAULT_CHANNEL) channelFile.delete()
+    else channelFile.writeText(channel)
   }
 
   fun disableUpdateCheck() {
@@ -80,7 +95,7 @@ object VersionChecker {
   fun checkForUpdate(): UpdateStatus = runBlocking {
     try {
       updateCheckFile.parentFile?.mkdirs()
-      val latestVersion = httpClient.get(latestUrl()).bodyAsText().trim()
+      val latestVersion = httpClient.get(latestUrl(getChannel())).bodyAsText().trim()
       val currentVersion = getCurrentVersion()
       updateCheckFile.writeText(Instant.now().toEpochMilli().toString())
       when {
@@ -94,15 +109,8 @@ object VersionChecker {
   }
 
   fun checkSilently(): UpdateStatus? {
-    return if (shouldCheckForUpdate()) {
-      try {
-        checkForUpdate()
-      } catch (_: Exception) {
-        null
-      }
-    } else {
-      null
-    }
+    if (!shouldCheckForUpdate()) return null
+    return checkForUpdate()
   }
 
   sealed class UpdateStatus {

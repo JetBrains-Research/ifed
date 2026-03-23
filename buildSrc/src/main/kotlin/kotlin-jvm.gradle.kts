@@ -52,9 +52,17 @@ noArg {
 // Modules with integration tests that spin up Docker containers should opt in via:
 //   tasks.test { usesService(dockerTestLimit) }
 val dockerTestLimit = gradle.sharedServices.registerIfAbsent(
-  "dockerTestLimit", buildsrc.convention.DockerTestLimitService::class
+  "dockerTestLimit", DockerTestLimitService::class
 ) {
   maxParallelUsages.set(1)
+}
+
+// Shared PyTorch venv setup task. Modules with pytorch tests opt in via:
+//   tasks.test { dependsOn(setupPytorchVenv) }
+// The system property "pytorch.test.venv" is set automatically for all test tasks.
+val pytorchTestVenvDir = rootProject.layout.buildDirectory.dir("pytorch-test-venv")
+tasks.register<SetupPytorchVenv>("setupPytorchVenv") {
+  venvDir = pytorchTestVenvDir
 }
 
 tasks.withType<Test>().configureEach {

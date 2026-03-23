@@ -17,7 +17,9 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
     init {
       System.setProperty("jdk.httpclient.allowRestrictedHeaders", "host")
     }
-    private val httpClient = HttpClient.newBuilder().build()
+    private val httpClient = HttpClient.newBuilder()
+      .followRedirects(HttpClient.Redirect.NORMAL)
+      .build()
 
     private val FORBIDDEN_PATH_PATTERNS = listOf("..", "//", ":", "@", "#", "\u0000")
 

@@ -1,7 +1,10 @@
 package org.jetbrains.ifed.executor.core
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
@@ -23,6 +26,7 @@ class ExecutionActivityImpl(
   }
 
   private val storageCache = ConcurrentHashMap<ArtifactStorageSpec, ArtifactStorage>()
+  private val planCache = ConcurrentHashMap<ArtifactReference, Path>()
 
   private fun getStorage(spec: ArtifactStorageSpec): ArtifactStorage =
     storageCache.computeIfAbsent(spec) { createArtifactStorage(it) }
@@ -38,7 +42,7 @@ class ExecutionActivityImpl(
       val storage = getStorage(args.storage)
       val engine = engines.create(args.engine.type)
       val initState = tmpDir.resolve("init.state")
-      val planPath = storage.download(args.plan, tmpDir.resolve("plan"))
+      val planPath = getCachedPlan(storage, args.plan, tmpDir)
       engine.init(
         InitEngineContext(
           planPath = planPath.toString(),
@@ -62,10 +66,13 @@ class ExecutionActivityImpl(
     try {
       val storage = getStorage(args.storage)
       val engine = engines.create(args.engine.type)
-      val serverState = storage.download(args.serverState, tmpDir.resolve("server.state"))
       val agentState = tmpDir.resolve("agent.state")
       val interState = tmpDir.resolve("inter.state")
-      val planPath = storage.download(args.plan, tmpDir.resolve("plan"))
+      val (serverState, planPath) = coroutineScope {
+        val ss = async { storage.download(args.serverState, tmpDir.resolve("server.state")) }
+        val pp = async { getCachedPlan(storage, args.plan, tmpDir) }
+        ss.await() to pp.await()
+      }
       engine.prepare(
         PrepareEngineContext(
           planPath = planPath.toString(),
@@ -75,9 +82,14 @@ class ExecutionActivityImpl(
         )
       )
 
+      val (interRef, agentRef) = coroutineScope {
+        val i = async { storage.upload(interState, args.interState) }
+        val a = async { storage.upload(agentState, args.agentState) }
+        i.await() to a.await()
+      }
       return@runBlocking PreparationResult(
-        interState = storage.upload(interState, args.interState),
-        agentState = storage.upload(agentState, args.agentState)
+        interState = interRef,
+        agentState = agentRef,
       )
     } catch (e: Exception) {
       log.error("Prepare failed", e)
@@ -93,14 +105,18 @@ class ExecutionActivityImpl(
     try {
       val storage = getStorage(args.storage)
       val engine = engines.create(args.engine.type)
-      // todo: make local caching
       val serverState = tmpDir.resolve("server.state")
-      val planPath = storage.download(args.plan, tmpDir.resolve("plan"))
+      val (aggrState, interState, planPath) = coroutineScope {
+        val aggr = async { storage.download(args.aggrState, tmpDir.resolve("aggr.state")) }
+        val inter = async { storage.download(args.interState, tmpDir.resolve("inter.state")) }
+        val pp = async { getCachedPlan(storage, args.plan, tmpDir) }
+        Triple(aggr.await(), inter.await(), pp.await())
+      }
       engine.finalize(
         FinalizeEngineContext(
           planPath = planPath.toString(),
-          aggrStatePath = storage.download(args.aggrState, tmpDir.resolve("aggr.state")).toString(),
-          interStatePath = storage.download(args.interState, tmpDir.resolve("inter.state")).toString(),
+          aggrStatePath = aggrState.toString(),
+          interStatePath = interState.toString(),
           serverStatePath = serverState.toString(),
         )
       )
@@ -124,10 +140,13 @@ class ExecutionActivityImpl(
       val engine = engines.create(args.engine.type)
       log.debug("Reading plan from storage: {}", args.plan)
       log.debug("Reading states from storage: {}", args.agentStates)
-      val agentStatePaths = args.agentStates.download(storage, tmpDir)
-      log.debug("Executing aggregation with {} agent states", agentStatePaths.size)
       val aggrStatePath = tmpDir.resolve("aggr.state")
-      val planPath = storage.download(args.plan, tmpDir.resolve("plan"))
+      val (agentStatePaths, planPath) = coroutineScope {
+        val states = async { args.agentStates.download(storage, tmpDir) }
+        val pp = async { getCachedPlan(storage, args.plan, tmpDir) }
+        states.await() to pp.await()
+      }
+      log.debug("Executing aggregation with {} agent states", agentStatePaths.size)
       engine.aggregate(
         AggregateEngineContext(
           planPath = planPath.toString(),
@@ -148,39 +167,22 @@ class ExecutionActivityImpl(
     }
   }
 
-  override fun extractAgentPlan(args: AgentPlanArgs): AgentPlanResult = runBlocking(Dispatchers.IO) {
-    log.debug("Executing client plan extraction with args: {}", args)
-    val tmpDir = createTmpDir(if (args.taskId.isEmpty()) "agentPlan" else "${args.taskId}/agentPlan").toPath()
-    try {
-      val storage = getStorage(args.storage)
-      val engine = engines.create(args.engine.type)
-      log.debug("Reading server plan from storage : {}", args.plan)
-      val planPath = storage.download(args.plan, tmpDir.resolve("plan"))
-      val agentPlanPath = tmpDir.resolve("agent.plan")
-      log.debug("Building client plan")
-      engine.createAgentPlan(
-        CreateAgentPlanContext(
-          planPath = planPath.toString(),
-          iterationNumber = args.iterationNumber,
-          agentPlanPath = agentPlanPath.toString(),
-        )
-      )
-      log.debug("Writing client plan to storage")
-      val result = AgentPlanResult(plan = storage.upload(agentPlanPath, args.clientPlan))
-
-      log.debug("Client plan extraction completed successfully: {}", result)
-      result
-    } catch (e: Exception) {
-      log.error("Client plan extraction failed", e)
-      nonRetryableIfPermanent(e)
-    } finally {
-      tmpDir.toFile().deleteRecursively()
+  private suspend fun getCachedPlan(storage: ArtifactStorage, plan: ArtifactReference, targetDir: Path): Path {
+    return planCache.computeIfAbsent(plan) { ref ->
+      val planDir = tmpDir.resolve("plan-cache")
+      planDir.toFile().mkdirs()
+      val planPath = planDir.resolve("plan-${ref.checksum.take(12)}")
+      runBlocking(Dispatchers.IO) {
+        storage.download(ref, planPath)
+      }
     }
   }
 
   override fun close() {
     storageCache.values.forEach { it.close() }
     storageCache.clear()
+    planCache.values.forEach { it.toFile().delete() }
+    planCache.clear()
   }
 
   private fun createTmpDir(prefix: String) = tmpDir.resolve(prefix).toFile().apply {

@@ -4,7 +4,8 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.driver.api.http.DriverApi
 
 data class UploadedArtifacts(
-  val planRef: ArtifactReference,
+  val serverPlanRef: ArtifactReference,
+  val agentPlanRef: ArtifactReference,
   val stateRef: ArtifactReference?,
 )
 

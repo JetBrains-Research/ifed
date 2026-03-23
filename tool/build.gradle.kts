@@ -1,7 +1,18 @@
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+
 plugins {
   id("buildsrc.convention.kotlin-jvm")
   application
   alias(libs.plugins.shadowJar)
+}
+
+val bridgeVersion: Configuration by configurations.creating {
+  isCanBeConsumed = false
+  isCanBeResolved = true
+}
+
+tasks.processResources {
+  from(bridgeVersion)
 }
 
 dependencies {
@@ -36,6 +47,8 @@ dependencies {
   implementation(project(":common:std"))
   implementation(project(":artifactStorage:factory"))
   implementation(project(":engine:kotlin:common"))
+  implementation(project(":engine:pytorch:common"))
+  bridgeVersion(project(path = ":engine:pytorch:agent", configuration = "bridgeVersionElements"))
   implementation(kotlin("compiler-embeddable"))
   implementation(libs.temporal)
   implementation(libs.temporalTesting)
@@ -49,13 +62,30 @@ dependencies {
 }
 
 tasks.withType<Test> {
+  dependsOn(tasks.named("setupPytorchVenv"))
+  dependsOn(":engine:pytorch:agent:copyLibtorchDeps")
+  dependsOn(":engine:pytorch:agent:computeBridgeVersion")
+  systemProperty(
+    "pytorch.test.venv",
+    rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile.absolutePath
+  )
+  systemProperty(
+    "pytorch.native.libs",
+    project(":engine:pytorch:agent").layout.buildDirectory.dir("native-libs").get().asFile.absolutePath
+  )
+  systemProperty(
+    "pytorch.bridge.version",
+    project(":engine:pytorch:agent").layout.buildDirectory.file("generated-resources/bridge-version.txt")
+      .get().asFile.absolutePath
+  )
   jvmArgs(
     "--add-opens", "java.base/java.lang=ALL-UNNAMED",
     "--add-opens", "java.base/java.lang.reflect=ALL-UNNAMED",
     "--add-opens", "java.base/java.io=ALL-UNNAMED",
     "--add-opens", "java.base/java.nio=ALL-UNNAMED",
     "--add-opens", "java.base/sun.nio.ch=ALL-UNNAMED",
-    "--add-opens", "java.base/java.util=ALL-UNNAMED"
+    "--add-opens", "java.base/java.util=ALL-UNNAMED",
+    "--add-exports", "java.base/jdk.internal.ref=ALL-UNNAMED",
   )
 }
 
@@ -136,4 +166,8 @@ val addLogbackToShadowJar by tasks.registering(Exec::class) {
 
 tasks.shadowJar {
   finalizedBy(addLogbackToShadowJar)
+}
+val compileKotlin: KotlinCompile by tasks
+compileKotlin.compilerOptions {
+  freeCompilerArgs.set(listOf("-Xannotation-default-target=param-property"))
 }

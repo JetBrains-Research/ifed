@@ -27,6 +27,7 @@
 build
 bin/
 chatroom.md
+**/__pycache__/
 
 # macOS
 .DS_Store

@@ -7,7 +7,7 @@ dependencies {
   implementation(project(":dataset:api"))
   implementation(libs.kotlinReflect)
   implementation(libs.kotlinxSerializationJson)
-  implementation(libs.byteBuddy)
+implementation(libs.byteBuddy)
   implementation(libs.kotlinxCoroutines)
   implementation(libs.bundles.logging)
 

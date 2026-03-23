@@ -12,6 +12,8 @@ import org.jetbrains.ifed.agent.hive.HiveAgentConfig
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.core.AssignerCore
 import org.jetbrains.ifed.assigner.core.AssignerCoreContext
+import org.jetbrains.ifed.assigner.core.DependencyConfig
+import org.jetbrains.ifed.assigner.core.DependencyRegistryOverStorage
 import org.jetbrains.ifed.assigner.service.assignerRoutes
 import org.jetbrains.ifed.common.server.createServer
 import org.jetbrains.ifed.driver.api.http.DriverApi
@@ -24,6 +26,7 @@ import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl
 import org.jetbrains.ifed.driver.service.driverRoutes
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineFactory
+import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
@@ -36,24 +39,47 @@ import kotlin.io.path.createDirectories
 
 class Simulator(
   private val workDir: Path,
-  private val agentConfigs: List<HiveAgentConfig> = emptyList()
+  private val agentConfigs: List<HiveAgentConfig> = emptyList(),
+  private val depsStorage: ArtifactStorageSpec? = null,
 ) : DriverApi, AutoCloseable {
   companion object {
     private val log = LoggerFactory.getLogger(Simulator::class.java)
     val DEFAULT_POOL_CONFIG = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofMinutes(1))
-    val DEFAULT_ISOLATION_CONFIG = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1)
+
+    private fun serverIsolationConfig(): IsolationConfig {
+      // Server engine needs a Python framework for embedded CPython (PytorchServerBridge)
+      val readablePaths = mutableListOf<Path>()
+      val venvDir = PytorchPaths.VENV_DIR ?: return IsolationConfig(memoryLimitMb = 512, cpuLimit = 1)
+      readablePaths.add(venvDir)
+      try {
+        val process = ProcessBuilder(
+          venvDir.resolve("bin/python3").toString(),
+          "-c", "import sys; print(sys.base_prefix)",
+        ).redirectErrorStream(true).start()
+        val prefix = process.inputStream.bufferedReader().readText().trim()
+        if (process.waitFor() == 0 && prefix.isNotEmpty()) {
+          readablePaths.add(Path.of(prefix))
+        }
+      } catch (_: Exception) {
+      }
+      return IsolationConfig(memoryLimitMb = 512, cpuLimit = 1, readablePaths = readablePaths)
+    }
+
     val DEFAULT_ASSIGNER_CONTEXT = AssignerCoreContext(
       agentPollInterval = Duration.ofSeconds(5),
       contributionSizeLimitMb = 100,
       accessTtl = Duration.ofMinutes(15),
     )
+    private val DEPS_BASE_URL = System.getenv("IFED_DEPS_BASE_URL")
+      ?: "https://packages.jetbrains.team/files/p/fed/fedor/ifed"
   }
 
   private val execDir = workDir.resolve("exec")
   private val engineFactory = SandboxServerEngineFactory(
     SandboxServerEngineConfig(
       pool = DEFAULT_POOL_CONFIG,
-      isolation = DEFAULT_ISOLATION_CONFIG,
+      venvDir = PytorchPaths.VENV_DIR?.toString(),
+      isolation = serverIsolationConfig(),
     )
   )
 
@@ -66,7 +92,12 @@ class Simulator(
   private val agents: MutableList<AgentApi> = mutableListOf()
   private val storageSpec = ArtifactStorageSpec.Fs(workDir)
   private val driver = DriverCore(workflowClient, storageSpec)
-  private val assigner: AssignerCore = AssignerCore(DEFAULT_ASSIGNER_CONTEXT, workflowClient)
+  private val dependencyRegistry = DependencyRegistryOverStorage(
+    DependencyConfig(
+      storageSpec = depsStorage ?: ArtifactStorageSpec.Http(DEPS_BASE_URL),
+    )
+  )
+  private val assigner = AssignerCore(DEFAULT_ASSIGNER_CONTEXT, workflowClient, dependencyRegistry)
   private val hive = AgentHiveControl()
 
   private var httpServer: EmbeddedServer<*, *>? = null
@@ -125,7 +156,6 @@ class Simulator(
     } catch (e: Exception) {
       log.warn("Error during worker shutdown: ${e.message}")
     }
-
     httpServer?.stop(1000, 5000)
     embeddedTemporal.close()
     engineFactory.close()

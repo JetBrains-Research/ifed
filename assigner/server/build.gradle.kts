@@ -15,6 +15,7 @@ dependencies {
   api(project(":assigner:api:temporal"))
   api(project(":assigner:api:http"))
   api(project(":assigner:core"))
+  implementation(project(":artifactStorage:factory"))
 
   testImplementation(libs.bundles.ktorClient)
   testImplementation(libs.bundles.jackson)

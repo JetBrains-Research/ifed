@@ -3,7 +3,7 @@ package org.jetbrains.ifed.agent.hive
 data class HiveDatasetConfig(
   val name: String,
   val schema: Map<String, String>,
-  val records: Sequence<Map<String, Any>>,
+  val records: List<Map<String, Any>>,
 )
 
 data class HiveAgentConfig(

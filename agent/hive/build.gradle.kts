@@ -18,6 +18,41 @@ dependencies {
   implementation(libs.kotlinxCli)
   implementation(libs.kotlinxCoroutines)
   implementation(libs.bundles.logging)
+  implementation(libs.parquetAvro)
+  implementation(libs.hadoopCommon) {
+    exclude(group = "org.apache.curator")
+    exclude(group = "org.apache.zookeeper")
+    exclude(group = "org.apache.kerby")
+    exclude(group = "org.eclipse.jetty")
+    exclude(group = "com.sun.jersey")
+    exclude(group = "javax.servlet")
+  }
+  implementation(libs.hadoopMapreduce) {
+    exclude(group = "org.apache.curator")
+    exclude(group = "org.apache.zookeeper")
+    exclude(group = "org.apache.kerby")
+    exclude(group = "org.eclipse.jetty")
+    exclude(group = "com.sun.jersey")
+    exclude(group = "javax.servlet")
+  }
+
+  testImplementation(platform(libs.junitBom))
+  testImplementation(libs.junitJupiter)
+  testImplementation(libs.kotlinCoroutinesTest)
+  testImplementation(libs.mockk)
+  testImplementation(kotlin("test"))
+  testRuntimeOnly(libs.junitPlatformLauncher)
+}
+
+tasks.withType<Test> {
+  jvmArgs(
+    "--add-opens", "java.base/java.lang=ALL-UNNAMED",
+    "--add-opens", "java.base/java.lang.reflect=ALL-UNNAMED",
+    "--add-opens", "java.base/java.io=ALL-UNNAMED",
+    "--add-opens", "java.base/java.nio=ALL-UNNAMED",
+    "--add-opens", "java.base/sun.nio.ch=ALL-UNNAMED",
+    "--add-opens", "java.base/java.util=ALL-UNNAMED"
+  )
 }
 
 val main = "org.jetbrains.ifed.agent.hive.MainKt"

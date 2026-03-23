@@ -66,11 +66,6 @@ class KotlinServerEngine : ServerEngine {
     Path(ctx.serverStatePath).toFile().writeBytes(serverStateBytes)
   }
 
-  override suspend fun createAgentPlan(ctx: CreateAgentPlanContext) {
-    // For now, just copy the plan as-is
-    Path(ctx.planPath).toFile().copyTo(Path(ctx.agentPlanPath).toFile(), overwrite = true)
-  }
-
   @OptIn(ExperimentalSerializationApi::class)
   private fun encode(field: Any, type: KType): ByteArray {
     val serializer = createSerializer<Any>(type)

@@ -1,0 +1,11 @@
+# Builds pytorch-agent-bridge native libs for Linux x86_64.
+# Used by deploy.sh to cross-build from any host platform.
+#
+# Output: /workspace/engine/pytorch/agent/build/native-libs/
+# syntax=docker/dockerfile:1
+FROM --platform=linux/amd64 gradle:jdk17
+RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ && rm -rf /var/lib/apt/lists/*
+WORKDIR /workspace
+COPY . .
+RUN --mount=type=cache,target=/root/.gradle \
+    gradle :engine:pytorch:agent:copyLibtorchDeps --no-daemon --no-configuration-cache

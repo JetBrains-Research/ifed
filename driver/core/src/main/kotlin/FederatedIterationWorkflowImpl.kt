@@ -39,7 +39,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     this.iteration = iteration
     iterationId = Workflow.getInfo().workflowId
     storage = createArtifactStorage(iteration.storage)
-    agentPlan = extractAgentPlan()
+    agentPlan = iteration.computation.agentPlan
     prepared = prepare()
     val submissions = mutableMapOf<String, AgentSubmission>()
     while (submissions.size < iteration.population.cardinality) {
@@ -68,26 +68,6 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     } else {
       setAssignableIndex(false)
     }
-  }
-
-  private fun extractAgentPlan(): ArtifactReference {
-    if (!iteration.computation.agentPlan.checksum.isEmpty()) return iteration.computation.agentPlan
-
-    // @note: need to patch clientPlan because Google made it dependent on iterationNumber
-    log.info("Agent plan extraction: iteration=$iterationId")
-    val result = executor().extractAgentPlan(
-      AgentPlanArgs(
-        taskId = iteration.taskId,
-        iterationNumber = iteration.iterationNumber,
-        plan = iteration.computation.serverPlan,
-        storage = iteration.storage,
-        engine = iteration.computation.engine,
-        clientPlan = Path.of(iteration.computation.workDir, "agent_plan.pb").toString(),
-      )
-    )
-
-    log.debug("Agent plan extraction phase completed: {}", result)
-    return result.plan
   }
 
   override fun propose(proposal: AgentProposal) {

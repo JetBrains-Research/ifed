@@ -4,4 +4,5 @@ plugins {
 
 dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
+  implementation(libs.apacheCompress)
 }

@@ -26,6 +26,7 @@ class LinuxProcessIsolationFactory(
     Path.of("/etc/ld.so.cache").takeIf { it.exists() },
     Path.of("/etc/localtime").takeIf { it.exists() },
     Path.of("/usr/share/zoneinfo").takeIf { it.exists() },
+    Path.of("/proc/cpuinfo").takeIf { it.exists() },
   )
 
   private var seccompDir: Path? = null

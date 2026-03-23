@@ -1,5 +1,8 @@
 package org.jetbrains.ifed.agent.core
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
@@ -7,12 +10,18 @@ import org.jetbrains.ifed.assigner.api.http.AgentTask
 import org.jetbrains.ifed.engine.api.agent.AgentEngineFactory
 import org.jetbrains.ifed.engine.api.agent.FederateContext
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 
 class TaskExecutor(
   private val workDir: Path,
   private val engines: AgentEngineFactory,
   private val storageOverride: ArtifactStorageSpec? = null,
 ) : AutoCloseable {
+  private val storageCache = ConcurrentHashMap<ArtifactStorageSpec, ArtifactStorage>()
+
+  private fun getStorage(spec: ArtifactStorageSpec): ArtifactStorage =
+    storageCache.computeIfAbsent(spec.withOverride(storageOverride)) { createArtifactStorage(it) }
+
   suspend fun start() {
     engines.start()
   }
@@ -23,16 +32,20 @@ class TaskExecutor(
     val planPath = workDir.resolve("plan")
     try {
       val engine = engines.create(task.engine.type)
-      createArtifactStorage(task.storage.withOverride(storageOverride)).use { storage ->
-        engine.federate(
-          FederateContext(
-            plan = storage.download(task.plan, planPath).toString(),
-            input = storage.download(task.state, inputStatePath).toString(),
-            output = outputPath.toString(),
-            datasetVersions = datasetVersions,
-          )
-        )
+      val storage = getStorage(task.storage)
+      val (plan, input) = coroutineScope {
+        val planDeferred = async { storage.download(task.plan, planPath) }
+        val inputDeferred = async { storage.download(task.state, inputStatePath) }
+        planDeferred.await() to inputDeferred.await()
       }
+      engine.federate(
+        FederateContext(
+          plan = plan.toString(),
+          input = input.toString(),
+          output = outputPath.toString(),
+          datasets = datasetVersions,
+        )
+      )
     } finally {
       inputStatePath.toFile().delete()
       planPath.toFile().delete()
@@ -42,6 +55,8 @@ class TaskExecutor(
   }
 
   override fun close() {
+    storageCache.values.forEach { it.close() }
+    storageCache.clear()
     engines.close()
   }
 }

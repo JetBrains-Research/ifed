@@ -1,0 +1,168 @@
+package org.jetbrains.ifed.tool
+
+import org.jetbrains.ifed.common.std.resource
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
+import org.slf4j.LoggerFactory
+import java.io.File
+import java.nio.file.Files
+
+private val log = LoggerFactory.getLogger("org.jetbrains.ifed.tool.TaskNewCmd")
+
+private object ResourceAnchor
+
+fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
+  val taskDir = File(taskName)
+  if (taskDir.exists()) error("Directory '$taskName' already exists")
+  taskDir.mkdirs()
+  val createdFiles = mutableListOf<Pair<String, String>>()
+  val engineDir = taskType.name.lowercase()
+  for (filename in listOf("task.yaml", "simulation.yaml")) {
+    val file = File(taskDir, filename)
+    // Use engine-specific template if available, fall back to default
+    val template = try {
+      resource(ResourceAnchor, "templates/$engineDir/$filename")
+    } catch (_: Exception) {
+      resource(ResourceAnchor, "templates/$filename")
+    }
+    file.writeText(template)
+    val description = when (filename) {
+      "task.yaml" -> "Task configuration (population, iterations, policies...)"
+      "simulation.yaml" -> "Simulation agents configuration"
+      else -> ""
+    }
+    createdFiles.add(file.name to description)
+  }
+
+  TaskPlan.create(taskDir.toPath(), taskType, taskDir.toPath()).template()
+  when (taskType) {
+    ExecutionEngineType.KOTLIN -> createdFiles.add("Plan.kt" to "Kotlin DSL plan (server & agent engines)")
+    ExecutionEngineType.PYTORCH -> {
+      createdFiles.add("plan.py" to "Federated computation plan (model + server callbacks)")
+      createdFiles.add("pyproject.toml" to "Python dependencies (for IDE support)")
+      createdFiles.add("README.md" to "Documentation")
+    }
+
+    else -> {}
+  }
+
+  // Create .venv symlink for pytorch tasks
+  if (taskType == ExecutionEngineType.PYTORCH) {
+    val venvTarget = PytorchPaths.VENV_DIR
+    if (venvTarget != null) {
+      try {
+        Files.createSymbolicLink(taskDir.toPath().resolve(".venv"), venvTarget)
+        createdFiles.add(".venv -> ~/.ifed/pytorch/venv" to "Python environment (auto-detected by IDEs)")
+      } catch (e: Exception) {
+        log.debug("Failed to create .venv symlink: {}", e.message)
+      }
+    }
+  }
+
+  val typeFile = File(taskDir, "type")
+  typeFile.writeText(taskType.name)
+  println("Task successfully created!")
+  println("$taskName/")
+  val targetColumn = "   ifed task run $taskName               ".length
+  createdFiles.forEachIndexed { index, (fileName, description) ->
+    val isLast = index == createdFiles.size - 1
+    val prefix = if (isLast) "└── " else "├── "
+    val currentLength = prefix.length + fileName.length
+    val padding = " ".repeat(maxOf(1, targetColumn - currentLength))
+    println("$prefix$fileName$padding# $description")
+  }
+
+  // IDE detection and open command
+  val ideCommands = detectIdeCommands(taskType, taskName)
+  if (ideCommands.isNotEmpty()) {
+    println("\nOpen in IDE:")
+    for (command in ideCommands) {
+      println("   $command")
+    }
+  }
+
+  val planFile = when (taskType) {
+    ExecutionEngineType.PYTORCH -> "plan.py"
+    ExecutionEngineType.KOTLIN -> "Plan.kt"
+    else -> error("Unsupported task type: $taskType")
+  }
+
+  println("\nNext steps:")
+  println("   ifed task test $taskName              # Run test() function from $planFile")
+  println("   ifed task run $taskName               # Run task in simulated environment")
+  println("   ifed task run $taskName --server URL  # Run task in remote environment")
+  println("   ifed task view $taskName PATH         # View task result")
+
+  println("\nDocumentation:")
+  println("   https://github.com/JetBrains-Research/ifed/blob/main/README.md#using-the-ifed-tool")
+}
+
+private fun detectIdeCommands(taskType: ExecutionEngineType, taskName: String): List<String> {
+  val commands = mutableListOf<String>()
+  val isMacOs = System.getProperty("os.name").lowercase().contains("mac")
+
+  when (taskType) {
+    ExecutionEngineType.PYTORCH -> {
+      detectPyCharm(isMacOs, taskName)?.let { commands.add(it) }
+      detectCursor(isMacOs, taskName)?.let { commands.add(it) }
+      detectVsCode(taskName)?.let { commands.add(it) }
+    }
+
+    ExecutionEngineType.KOTLIN -> {
+      detectIntelliJ(isMacOs, taskName)?.let { commands.add(it) }
+      detectCursor(isMacOs, taskName)?.let { commands.add(it) }
+      detectVsCode(taskName)?.let { commands.add(it) }
+    }
+
+    else -> {}
+  }
+  return commands
+}
+
+private fun detectPyCharm(isMacOs: Boolean, taskName: String): String? {
+  if (isMacOs) {
+    val apps = findMacApps("PyCharm")
+    if (apps.isNotEmpty()) return "pycharm $taskName"
+  }
+  if (isInPath("pycharm")) return "pycharm $taskName"
+  return null
+}
+
+private fun detectIntelliJ(isMacOs: Boolean, taskName: String): String? {
+  if (isMacOs) {
+    val apps = findMacApps("IntelliJ IDEA")
+    if (apps.isNotEmpty()) return "idea $taskName"
+  }
+  if (isInPath("idea")) return "idea $taskName"
+  return null
+}
+
+private fun detectCursor(isMacOs: Boolean, taskName: String): String? {
+  if (isMacOs && File("/Applications/Cursor.app").exists()) return "cursor $taskName"
+  if (isInPath("cursor")) return "cursor $taskName"
+  return null
+}
+
+private fun detectVsCode(taskName: String): String? {
+  if (isInPath("code")) return "code $taskName"
+  return null
+}
+
+private fun findMacApps(prefix: String): List<File> {
+  val dirs = listOf(File("/Applications"), File(System.getProperty("user.home"), "Applications"))
+  return dirs.flatMap { dir ->
+    dir.listFiles { f -> f.name.startsWith(prefix) && f.name.endsWith(".app") }?.toList() ?: emptyList()
+  }
+}
+
+private fun isInPath(command: String): Boolean {
+  return try {
+    val process = ProcessBuilder("which", command)
+      .redirectErrorStream(true)
+      .start()
+    process.inputStream.bufferedReader().readText()
+    process.waitFor() == 0
+  } catch (_: Exception) {
+    false
+  }
+}

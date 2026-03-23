@@ -10,6 +10,7 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import com.google.protobuf.ByteString as ProtoByteString
 
 interface ContextTransformer {
@@ -56,7 +57,8 @@ class CommandExecutor(
             val srcPath = Path.of(src)
             val dstPath = inputDir.resolve(srcPath.fileName)
             log.debug("Mapping source: {} to {}", src, dstPath)
-            return Files.createLink(dstPath, srcPath).toString()
+            linkOrCopy(srcPath, dstPath)
+            return dstPath.toString()
           }
 
           override fun target(src: String): String {
@@ -75,10 +77,28 @@ class CommandExecutor(
         log.debug("Command {} finished", commandType)
         mapping
           .filter { (dstPath, _) -> Files.exists(dstPath) }
-          .forEach { (dstPath, srcPath) -> Files.createLink(srcPath, dstPath) }
+          .forEach { (dstPath, srcPath) -> linkOrCopy(dstPath, srcPath) }
       }
     }
 
     workers.post(command)
+  }
+}
+
+/** Link or copy a file/directory from [src] to [dst]. Tries hardlink/symlink first (fast, no extra disk). */
+@PublishedApi
+internal fun linkOrCopy(src: Path, dst: Path) {
+  if (Files.isDirectory(src)) {
+    try {
+      Files.createSymbolicLink(dst, src.toAbsolutePath())
+    } catch (_: Exception) {
+      src.toFile().copyRecursively(dst.toFile(), overwrite = true)
+    }
+  } else {
+    try {
+      Files.createLink(dst, src)
+    } catch (_: java.nio.file.FileSystemException) {
+      Files.copy(src, dst, StandardCopyOption.REPLACE_EXISTING)
+    }
   }
 }

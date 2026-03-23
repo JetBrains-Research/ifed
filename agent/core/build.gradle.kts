@@ -11,7 +11,6 @@ dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(libs.bundles.logging)
   implementation(libs.bundles.ktorClient)
-  implementation(libs.apacheCompress)
   implementation(libs.oshi)
   implementation(project(":assigner:client"))
   implementation(project(":artifactStorage:factory"))

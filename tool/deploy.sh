@@ -40,7 +40,7 @@ publish_artifact() {
 }
 
 publish_package() {
-  echo "Uploading..."
+  echo "Publishing..."
   local remote_url=$1
   local version=$2
   local channel_url=$3
@@ -110,6 +110,36 @@ EOF
 channel="${1:-stable}"
 base_url="https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool"
 channel_url="$base_url/$channel"
+
+# Deploy native dependencies first (before building the tool, so bridge-version.txt is up to date)
+deploy_deps() {
+  local target=$1
+  local output
+  local status
+  printf "  %-14s" "$target:"
+  if output=$("$REPO_ROOT/engine/pytorch/agent/deploy.sh" "$target" 2>&1); then
+    if echo "$output" | grep -q "^Already deployed:"; then
+      local ver
+      ver=$(echo "$output" | grep "^Version:" | awk '{print $2}')
+      echo "already deployed ($ver)"
+    else
+      local ver size
+      ver=$(echo "$output" | grep "^Version:" | awk '{print $2}')
+      size=$(echo "$output" | grep "^Tarball:" | awk '{print $2, $3}')
+      echo "deployed ($ver, ${size:-?})"
+    fi
+  else
+    status=$?
+    echo "FAILED (exit $status)"
+    echo "$output" | tail -5 >&2
+    exit $status
+  fi
+}
+
+echo "Deploying deps..."
+deploy_deps macos
+deploy_deps linux-x86_64
+
 build_package
 jar_file=$(find_shadow_jar)
 jar_version=$(compute_jar_version "$jar_file")
@@ -119,5 +149,4 @@ publish_package "$remote_url" "$jar_version" "$channel_url"
 echo ""
 echo "Channel: $channel"
 echo "Version: $jar_version"
-echo "Installation:"
-echo "  curl -fsSL $channel_url/install.sh | sh"
+echo "Install: curl -fsSL $channel_url/install.sh | sh"

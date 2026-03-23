@@ -10,12 +10,15 @@ import org.jetbrains.ifed.engine.factory.inproc.agent.InprocAgentEngineFactory
 import org.jetbrains.ifed.engine.sandbox.worker.AbstractEngineService
 import org.jetbrains.ifed.sandbox.CommandType
 import org.jetbrains.ifed.sandbox.ExecuteRequest
+import java.nio.file.Path
 
-class AgentEngineService(datasets: DatasetStorageView) : AbstractEngineService() {
-  private val engines = InprocAgentEngineFactory(datasets)
+class AgentEngineService(datasets: DatasetStorageView, shareDir: Path) : AbstractEngineService() {
+  private val engines = InprocAgentEngineFactory(datasets, shareDir)
+  private var started = false
 
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun handle(request: ExecuteRequest) {
+    if (!started) { engines.start(); started = true }
     val engine = engines.create(ExecutionEngineType.valueOf(request.engineType))
     val payload = request.payload.toByteArray()
     when (request.commandType) {

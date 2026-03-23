@@ -37,7 +37,9 @@ class ParsedPlan private constructor(
 
   private val simulationMode = System.getProperty("SIMULATION_MODE")?.toBoolean() ?: false
 
-  fun getFunction(name: String): KFunction<*> {
+  private val functionCache = ConcurrentHashMap<String, KFunction<*>>()
+
+  fun getFunction(name: String): KFunction<*> = functionCache.getOrPut(name) {
     for ((_, clazz) in classes) {
       val javaMethod = try {
         clazz.declaredMethods.find { method -> method.name == name && Modifier.isStatic(method.modifiers) }
@@ -45,7 +47,7 @@ class ParsedPlan private constructor(
         null
       }
 
-      javaMethod?.kotlinFunction?.let { return it }
+      javaMethod?.kotlinFunction?.let { return@getOrPut it }
     }
 
     val allFreeFunctions = classes.flatMap { (className, clazz) ->

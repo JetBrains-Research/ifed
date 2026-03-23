@@ -6,12 +6,10 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.temporal.worker.Worker
-import org.jetbrains.ifed.assigner.api.http.AgentProposal
-import org.jetbrains.ifed.assigner.api.http.AgentSubmission
-import org.jetbrains.ifed.assigner.api.http.AgentTaskRequest
-import org.jetbrains.ifed.assigner.api.http.AssignerApi
+import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.assigner.api.temporal.Constants
 import org.jetbrains.ifed.assigner.core.AssignerCore
+import org.jetbrains.ifed.assigner.core.DependencyRegistryOverStorage
 import org.jetbrains.ifed.common.worker.WorkerService
 import org.slf4j.LoggerFactory
 
@@ -35,6 +33,11 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
       val code = if (submitted) HttpStatusCode.OK else HttpStatusCode.Gone
       call.respond(code)
     }
+    post("/dependency:resolve") {
+      val request = call.receive<DependencyResolveRequest>()
+      val response = assigner.resolveDependencies(request)
+      call.respond(response)
+    }
   }
 }
 
@@ -46,7 +49,8 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
   tls = ctx.tls,
   log = LoggerFactory.getLogger(AssignerService::class.java)
 ) {
-  private val protocolV2 = AssignerCore(ctx.coreContext, client)
+  private val dependencies = DependencyRegistryOverStorage(ctx.dependencies)
+  private val protocolV2 = AssignerCore(ctx.coreContext, client, dependencies)
 
   override fun Application.httpRoutes() {
     routing { assignerRoutes(protocolV2) }
@@ -54,4 +58,5 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
 
   override fun temporalJobs(worker: Worker) {
   }
+
 }

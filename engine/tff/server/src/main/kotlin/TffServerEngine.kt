@@ -1,10 +1,10 @@
 package org.jetbrains.ifed.engine.tff.server
 
-import kotlin.io.path.Path
 import org.jetbrains.ifed.engine.api.server.*
 import org.jetbrains.tff.engine.PlanParser
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import kotlin.io.path.Path
 
 class TffServerEngine(private val batchSize: Int) : ServerEngine {
   companion object {
@@ -18,7 +18,6 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
 
   override suspend fun prepare(ctx: PrepareEngineContext) {
     log.info("Starting prepare phase for TFF execution engine")
-
     val planBytes = Path(ctx.planPath).toFile().readBytes()
     val parser = PlanParser(planBytes)
     val session = parser.createPrepareSession()
@@ -57,13 +56,6 @@ class TffServerEngine(private val batchSize: Int) : ServerEngine {
     session.report(ctx.aggrStatePath)
   }
 
-  override suspend fun createAgentPlan(ctx: CreateAgentPlanContext) {
-    log.info("Extracting client phase from plan")
-    val planBytes = Path(ctx.planPath).toFile().readBytes()
-    val parser = PlanParser(planBytes)
-    val clientPhaseBytes = parser.createClientPhase(ctx.iterationNumber ?: -1)
-    Path(ctx.agentPlanPath).toFile().writeBytes(clientPhaseBytes)
-  }
 }
 
 // todo: in agent impl: DatasetRecord should be transformed into kotlin reflection and for tf.example

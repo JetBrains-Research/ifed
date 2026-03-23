@@ -3,8 +3,8 @@ package org.jetbrains.ifed.engine.kotlin.agent
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
-import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetReader
+import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.engine.api.agent.FederateContext
 import org.jetbrains.ifed.engine.kotlin.common.AgentState
@@ -22,7 +22,7 @@ private class MapDatasetStorageView(
   override fun openToRead(id: DatasetIdentity): DatasetReader {
     // Try exact name:version key first, then fall back to name-only
     val data = datasets["${id.name}:${id.version}"] ?: datasets[id.name]
-      ?: throw IllegalArgumentException("Dataset '${id.name}' version '${id.version}' not found")
+    ?: throw IllegalArgumentException("Dataset '${id.name}' version '${id.version}' not found")
     return object : DatasetReader {
       override suspend fun count() = data.count().toLong()
       override suspend fun iterate() = data
@@ -48,7 +48,7 @@ class AgentEngineTest {
       plan = compile(code, tempDir).toString(),
       input = init.save(tempDir).toString(),
       output = tempDir.resolve("out.state").toPath().toString(),
-      datasetVersions = datasetVersions,
+      datasets = datasetVersions,
     )
   }
 
@@ -336,6 +336,39 @@ class AgentEngineTest {
     val result = AgentState.load(Path.of(context.output))
     // v1: 1+2=3, v2: 10+20=30, 100+200=300, total = 333
     assertEquals(333.0, result.bias)
+  }
+
+  @OptIn(ExperimentalSerializationApi::class)
+  @Test
+  fun `composite dataset combines all version records`() = runBlocking {
+    val code = """
+      data class ModelState(val weights: List<Double>, val bias: Double)
+      data class Sample(val value: Double)
+      fun federate(state: ModelState, samples: Sequence<Sample>): ModelState {
+        val all = samples.map { it.value }.toList()
+        return ModelState(all, all.size.toDouble())
+      }
+    """
+
+    val init = AgentState(weights = emptyList(), bias = 0.0)
+    val v1 = sequenceOf(
+      DatasetRecord(mapOf("value" to 1.0)),
+      DatasetRecord(mapOf("value" to 2.0)),
+    )
+    val v2 = sequenceOf(
+      DatasetRecord(mapOf("value" to 3.0)),
+      DatasetRecord(mapOf("value" to 4.0)),
+      DatasetRecord(mapOf("value" to 5.0)),
+    )
+
+    val engine = createEngine(mapOf("samples:v1" to v1, "samples:v2" to v2))
+    val context = createFederateContext(code, init, mapOf("samples" to listOf("v1", "v2")))
+
+    engine.federate(context)
+    val result = AgentState.load(Path.of(context.output))
+    // All 5 records from both versions present, in order
+    assertEquals(listOf(1.0, 2.0, 3.0, 4.0, 5.0), result.weights)
+    assertEquals(5.0, result.bias)
   }
 
   @OptIn(ExperimentalSerializationApi::class)

@@ -6,7 +6,7 @@ plugins {
 dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
   api(project(":executor:api"))
-  implementation(project(":engine:factory:inproc:server"))
+  implementation(project(":engine:api:server"))
   implementation(project(":artifactStorage:factory"))
   implementation(project(":artifactStorage:gcp:client"))
   implementation(project(":common:std"))
@@ -18,5 +18,6 @@ dependencies {
   testImplementation(libs.kotlinCoroutinesTest)
   testImplementation(project(":tool"))
   testImplementation(project(":common:serialize"))
+  testImplementation(project(":engine:factory:inproc:server"))
   testRuntimeOnly(libs.junitPlatformLauncher)
 }

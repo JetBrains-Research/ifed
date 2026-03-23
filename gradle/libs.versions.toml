@@ -32,6 +32,8 @@ chronicleQueue = "5.27ea11"
 apacheCommons = "1.15.0"
 oshi = "6.6.5"
 byteBuddy = "1.17.5"
+parquetAvro = "1.15.1"
+hadoop = "3.4.1"
 
 [libraries]
 apacheCommonsText = { module = "org.apache.commons:commons-text", version.ref = "apacheCommons" }
@@ -45,7 +47,7 @@ kotlinxCoroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", 
 kotlinxIoCore = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref = "kotlinxIoCore" }
 kotlinxCli = { module = "org.jetbrains.kotlinx:kotlinx-cli", version.ref = "kotlinxCli" }
 ktorServerCore = { module = "io.ktor:ktor-server-core-jvm", version.ref = "ktor" }
-ktorServerCio = { module = "io.ktor:ktor-server-cio", version.ref = "ktor" }
+ktorServerNetty = { module = "io.ktor:ktor-server-netty", version.ref = "ktor" }
 ktorServerCompression = { module = "io.ktor:ktor-server-compression-jvm", version.ref = "ktor" }
 ktorServerStatusPages = { module = "io.ktor:ktor-server-status-pages-jvm", version.ref = "ktor" }
 ktorClientCore = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
@@ -87,6 +89,9 @@ chronicleQueue = { module = "net.openhft:chronicle-queue", version.ref = "chroni
 nettyTcnative = { module = "io.netty:netty-tcnative-boringssl-static", version.ref = "nettyTcnative" }
 oshi = { module = "com.github.oshi:oshi-core", version.ref = "oshi" }
 byteBuddy = { module = "net.bytebuddy:byte-buddy", version.ref = "byteBuddy" }
+parquetAvro = { module = "org.apache.parquet:parquet-avro", version.ref = "parquetAvro" }
+hadoopCommon = { module = "org.apache.hadoop:hadoop-common", version.ref = "hadoop" }
+hadoopMapreduce = { module = "org.apache.hadoop:hadoop-mapreduce-client-core", version.ref = "hadoop" }
 
 # Platform-specific dependencies - selected dynamically via PlatformDependencies.kt
 #noinspection UnusedVersionCatalogEntry
@@ -104,7 +109,7 @@ nettyEpollLinuxAarch64 = { module = "io.netty:netty-transport-native-epoll", ver
 
 [bundles]
 kotlinxEcosystem = ["kotlinxDatetime", "kotlinxSerializationJson", "kotlinxSerializationProto", "kotlinxCoroutines", "kotlinxIoCore"]
-ktorServer = ["ktorServerCore", "ktorServerCio", "ktorServerContentNegotiation",
+ktorServer = ["ktorServerCore", "ktorServerNetty", "ktorServerContentNegotiation",
   "ktorServerCallLogging", "ktorServerCallId", "ktorSerializationJackson", "ktorServerCompression",
   "ktorServerStatusPages"]
 

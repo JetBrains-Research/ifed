@@ -21,39 +21,43 @@ private fun printVersion() {
 @OptIn(ExperimentalCli::class)
 private fun createParser(): Pair<ArgParser, Lazy<Boolean?>> {
   val parser = ArgParser("ifed")
-  val showVersion by parser.option(
+  val showInfo by parser.option(
     ArgType.Boolean,
-    shortName = "v",
-    fullName = "version",
-    description = "Show version information"
+    fullName = "info",
+    description = "Show tool information"
   )
-  parser.subcommands(Task(), Upgrade(), Data(), Server(), Agent())
-  return parser to lazy { showVersion }
+  parser.subcommands(TaskCmd(), UpgradeCmd(), DataCmd(), ServerCmd(), AgentCmd())
+  return parser to lazy { showInfo }
 }
 
 private val nestedHelp: List<(List<String>) -> Unit> = listOf(
-  Task::tryHelp,
-  Data::tryHelp,
+  TaskCmd::tryHelp,
+  DataCmd::tryHelp,
 )
 
 private val log = LoggerFactory.getLogger("org.jetbrains.ifed.tool.Main")
 
 @OptIn(ExperimentalCli::class)
+fun run(args: Array<String>) {
+  checkForUpdate()
+  val effectiveArgs = args.ifEmpty { arrayOf("--help") }
+  if (effectiveArgs.firstOrNull() == "completions") {
+    Completions.run(effectiveArgs.drop(1))
+    return
+  }
+  val argsList = effectiveArgs.toList()
+  nestedHelp.forEach { it(argsList) }
+  val (parser, showInfo) = createParser()
+  parser.parse(effectiveArgs)
+  if (showInfo.value == true) {
+    printVersion()
+  }
+}
+
+@OptIn(ExperimentalCli::class)
 fun main(args: Array<String>) {
   try {
-    checkForUpdate()
-    val effectiveArgs = args.ifEmpty { arrayOf("--help") }
-    if (effectiveArgs.firstOrNull() == "completions") {
-      Completions.run(effectiveArgs.drop(1))
-      return
-    }
-    val argsList = effectiveArgs.toList()
-    nestedHelp.forEach { it(argsList) }
-    val (parser, showVersion) = createParser()
-    parser.parse(effectiveArgs)
-    if (showVersion.value == true) {
-      printVersion()
-    }
+    run(args)
   } catch (e: Exception) {
     log.error("Command failed", e)
     val brief = e.message?.lineSequence()?.firstOrNull() ?: e.toString()
@@ -84,15 +88,18 @@ private fun getBuildTime(): String? {
   }
 }
 
+
 private fun checkForUpdate() {
   try {
     val status = VersionChecker.checkSilently()
     if (status is VersionChecker.UpdateStatus.UpdateAvailable) {
       val yellow = "\u001B[33m"
       val reset = "\u001B[0m"
+      val channel = VersionChecker.getChannel()
+      val channelFlag = if (channel != VersionChecker.DEFAULT_CHANNEL) " -c $channel" else ""
       println("\n${yellow}╔════════════════════════════════════════════════════════╗")
       println("║  New version available: ${status.newVersion.padEnd(30)} ║")
-      println("║  Run 'ifed upgrade' to update                          ║")
+      println("║  Run 'ifed upgrade${channelFlag}' to update${" ".repeat(25 - channelFlag.length)} ║")
       println("╚════════════════════════════════════════════════════════╝${reset}\n")
     }
   } catch (_: Exception) {

@@ -173,7 +173,7 @@ class FederatedIterationWorkflowTest {
       engine = ComputationEngine(type = ExecutionEngineType.TFF),
       workDir = workDir,
       serverPlan = ArtifactReference(serverPlan, ""),
-      agentPlan = ArtifactReference("", ""),
+      agentPlan = ArtifactReference("work/agent_plan.pb", "checksum"),
       sourceState = ArtifactReference("", ""),
       policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0)),
     ),
