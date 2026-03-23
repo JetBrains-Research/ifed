@@ -67,7 +67,11 @@ tasks.register<SetupPytorchVenv>("setupPytorchVenv") {
 
 tasks.withType<Test>().configureEach {
   systemProperty("testcontainers.reuse.enable", "true")
-  useJUnitPlatform()
+  useJUnitPlatform {
+    if (!project.hasProperty("include.performance")) {
+      excludeTags("performance")
+    }
+  }
   testLogging {
     events(
       TestLogEvent.FAILED,

@@ -1,0 +1,299 @@
+package org.jetbrains.ifed.engine.pytorch.agent
+
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.ifed.dataset.api.DatasetIdentity
+import org.jetbrains.ifed.dataset.api.DatasetReader
+import org.jetbrains.ifed.dataset.api.DatasetRecord
+import org.jetbrains.ifed.dataset.api.DatasetStorageView
+import org.jetbrains.ifed.engine.api.agent.FederateContext
+import org.jetbrains.ifed.engine.pytorch.common.PytorchAgentPlanBundle
+import org.jetbrains.ifed.engine.pytorch.common.PytorchCompiler
+import org.jetbrains.ifed.engine.pytorch.common.StateZip
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.Test
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.random.Random
+import kotlin.test.assertTrue
+import kotlin.time.measureTime
+
+private class PerfDatasetStorageView(
+  private val datasets: Map<String, List<DatasetRecord>>,
+) : DatasetStorageView {
+  override fun openToRead(id: DatasetIdentity): DatasetReader {
+    val data = datasets["${id.name}:${id.version}"] ?: datasets[id.name]
+    ?: throw IllegalArgumentException("Dataset '${id.name}' version '${id.version}' not found")
+    return object : DatasetReader {
+      override suspend fun count() = data.size.toLong()
+      override suspend fun iterate() = data.asSequence()
+      override fun close() {}
+    }
+  }
+}
+
+@Tag("performance")
+class PytorchAgentPerformanceTest {
+  companion object {
+    val venvDir: Path = Path.of(requireNotNull(System.getProperty("pytorch.test.venv")))
+
+    val bridge: LibtorchBridge by lazy {
+      val bridgePath = Path.of(requireNotNull(System.getProperty("pytorch.agent.bridge.path")))
+      runBlocking { LibtorchBridge.create(bridgePath) }
+        ?: error("Failed to load libtorch bridge")
+    }
+
+    private const val TRIVIAL_PLAN_PY = """
+import torch
+import torch.nn as nn
+
+class TrivialModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.linear = nn.Linear(2, 1)
+    def forward(self, x):
+        return self.linear(x)
+"""
+
+    private const val MEDIUM_PLAN_PY = """
+import torch
+import torch.nn as nn
+
+class MediumModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc1 = nn.Linear(10, 64)
+        self.fc2 = nn.Linear(64, 32)
+        self.fc3 = nn.Linear(32, 1)
+        self.relu = nn.ReLU()
+    def forward(self, x):
+        x = self.relu(self.fc1(x))
+        x = self.relu(self.fc2(x))
+        return self.fc3(x)
+"""
+  }
+
+  @org.junit.jupiter.api.io.TempDir
+  lateinit var tmpDir: Path
+
+  private lateinit var trivialPlanPath: Path
+  private lateinit var trivialInputState: String
+  private lateinit var trivialConfig: Map<String, Any?>
+
+  private lateinit var mediumPlanPath: Path
+  private lateinit var mediumInputState: String
+  private lateinit var mediumConfig: Map<String, Any?>
+
+  @BeforeEach
+  fun setUp() {
+    // Compile trivial model
+    val trivialDir = tmpDir.resolve("trivial")
+    val trivialPlanPy = trivialDir.resolve("plan.py")
+    Files.createDirectories(trivialDir)
+    Files.writeString(trivialPlanPy, TRIVIAL_PLAN_PY)
+    val trivialFixtures = trivialDir.resolve("fixtures")
+    PytorchCompiler.compile(venvDir, trivialPlanPy, trivialFixtures, exportWeights = true)
+
+    trivialConfig = mapOf(
+      "optimizer" to mapOf("lr" to 0.1, "type" to "sgd", "params" to mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
+      "loss" to "mse",
+      "local_epochs" to 1,
+      "batch_size" to 4,
+      "datasets" to mapOf("train" to mapOf(
+        "input" to listOf(mapOf("name" to "x0", "dtype" to "float32"), mapOf("name" to "x1", "dtype" to "float32")),
+        "target" to mapOf("name" to "y", "dtype" to "float32"),
+      )),
+      "model_class" to "TrivialModel",
+    )
+    trivialPlanPath = trivialDir.resolve("plan.ptplan")
+    PytorchAgentPlanBundle(trivialFixtures.resolve("model.pt"), trivialConfig).save(trivialPlanPath)
+
+    val trivialWeights = trivialFixtures.resolve("input_weights.safetensors")
+    val trivialStateDir = trivialDir.resolve("input_state")
+    Files.createDirectories(trivialStateDir)
+    Files.copy(trivialWeights, trivialStateDir.resolve("tensors.safetensors"))
+    trivialInputState = trivialDir.resolve("input.state").toString()
+    StateZip.zipState(trivialStateDir.toString(), trivialInputState)
+
+    // Compile medium model
+    val mediumDir = tmpDir.resolve("medium")
+    val mediumPlanPy = mediumDir.resolve("plan.py")
+    Files.createDirectories(mediumDir)
+    Files.writeString(mediumPlanPy, MEDIUM_PLAN_PY)
+    val mediumFixtures = mediumDir.resolve("fixtures")
+    PytorchCompiler.compile(venvDir, mediumPlanPy, mediumFixtures, exportWeights = true)
+
+    mediumConfig = mapOf(
+      "optimizer" to mapOf("lr" to 0.01, "type" to "sgd", "params" to mapOf("momentum" to 0.9, "weight_decay" to 1e-4)),
+      "loss" to "mse",
+      "local_epochs" to 1,
+      "batch_size" to 16,
+      "datasets" to mapOf("train" to mapOf(
+        "input" to (0 until 10).map { mapOf("name" to "f$it", "dtype" to "float32") },
+        "target" to mapOf("name" to "y", "dtype" to "float32"),
+      )),
+      "model_class" to "MediumModel",
+    )
+    mediumPlanPath = mediumDir.resolve("plan.ptplan")
+    PytorchAgentPlanBundle(mediumFixtures.resolve("model.pt"), mediumConfig).save(mediumPlanPath)
+
+    val mediumWeights = mediumFixtures.resolve("input_weights.safetensors")
+    val mediumStateDir = mediumDir.resolve("input_state")
+    Files.createDirectories(mediumStateDir)
+    Files.copy(mediumWeights, mediumStateDir.resolve("tensors.safetensors"))
+    mediumInputState = mediumDir.resolve("input.state").toString()
+    StateZip.zipState(mediumStateDir.toString(), mediumInputState)
+  }
+
+  private fun generateTrivialDataset(size: Int, rng: Random): List<DatasetRecord> {
+    return (0 until size).map {
+      val x0 = rng.nextFloat()
+      val x1 = rng.nextFloat()
+      DatasetRecord(mapOf("x0" to x0, "x1" to x1, "y" to (x0 + x1)))
+    }
+  }
+
+  private fun generateMediumDataset(size: Int, rng: Random): List<DatasetRecord> {
+    return (0 until size).map {
+      val fields = mutableMapOf<String, Any?>()
+      var target = 0f
+      for (i in 0 until 10) {
+        val v = rng.nextFloat()
+        fields["f$i"] = v
+        target += v * (i + 1)
+      }
+      fields["y"] = target
+      DatasetRecord(fields)
+    }
+  }
+
+  private fun reportTimings(label: String, durationsMs: List<Double>) {
+    val sorted = durationsMs.sorted()
+    val min = sorted.first()
+    val max = sorted.last()
+    val avg = sorted.average()
+    val p50 = sorted[sorted.size / 2]
+    val p95 = sorted[(sorted.size * 0.95).toInt().coerceAtMost(sorted.size - 1)]
+    println("[$label] iterations=${sorted.size}, min=%.1fms, max=%.1fms, avg=%.1fms, p50=%.1fms, p95=%.1fms".format(min, max, avg, p50, p95))
+  }
+
+  private fun runBenchmark(
+    label: String,
+    planPath: Path,
+    inputState: String,
+    datasets: Map<String, List<DatasetRecord>>,
+    datasetVersions: Map<String, List<String>>,
+    warmupIterations: Int = 3,
+    measureIterations: Int = 10,
+  ) = runBlocking {
+    val storage = PerfDatasetStorageView(datasets)
+    val engine = PytorchAgentEngine(storage, bridge)
+
+    repeat(warmupIterations) { i ->
+      val output = tmpDir.resolve("warmup_${label}_$i.state").toString()
+      engine.federate(FederateContext(plan = planPath.toString(), input = inputState, output = output, datasets = datasetVersions))
+      assertTrue(Files.size(Path.of(output)) > 0)
+    }
+
+    val durationsMs = mutableListOf<Double>()
+    repeat(measureIterations) { i ->
+      val output = tmpDir.resolve("measure_${label}_$i.state").toString()
+      val elapsed = measureTime {
+        engine.federate(FederateContext(plan = planPath.toString(), input = inputState, output = output, datasets = datasetVersions))
+      }
+      durationsMs.add(elapsed.inWholeNanoseconds / 1_000_000.0)
+    }
+
+    reportTimings(label, durationsMs)
+  }
+
+  @Test
+  fun testTrivialModelSmallDataset() {
+    val rng = Random(42)
+    val records = generateTrivialDataset(32, rng)
+    runBenchmark(
+      label = "TrivialModel(2→1, 32 records)",
+      planPath = trivialPlanPath,
+      inputState = trivialInputState,
+      datasets = mapOf("train:v1" to records),
+      datasetVersions = mapOf("train" to listOf("v1")),
+    )
+  }
+
+  @Test
+  fun testTrivialModelMediumDataset() {
+    val rng = Random(42)
+    val records = generateTrivialDataset(1_000, rng)
+    runBenchmark(
+      label = "TrivialModel(2→1, 1000 records)",
+      planPath = trivialPlanPath,
+      inputState = trivialInputState,
+      datasets = mapOf("train:v1" to records),
+      datasetVersions = mapOf("train" to listOf("v1")),
+    )
+  }
+
+  @Test
+  fun testTrivialModelLargeDataset() {
+    val rng = Random(42)
+    val records = generateTrivialDataset(10_000, rng)
+    runBenchmark(
+      label = "TrivialModel(2→1, 10000 records)",
+      planPath = trivialPlanPath,
+      inputState = trivialInputState,
+      datasets = mapOf("train:v1" to records),
+      datasetVersions = mapOf("train" to listOf("v1")),
+    )
+  }
+
+  @Test
+  fun testMediumModelSmallDataset() {
+    val rng = Random(42)
+    val records = generateMediumDataset(64, rng)
+    runBenchmark(
+      label = "MediumModel(10→64→32→1, 64 records)",
+      planPath = mediumPlanPath,
+      inputState = mediumInputState,
+      datasets = mapOf("train:v1" to records),
+      datasetVersions = mapOf("train" to listOf("v1")),
+    )
+  }
+
+  @Test
+  fun testMediumModelLargeDataset() {
+    val rng = Random(42)
+    val records = generateMediumDataset(10_000, rng)
+    runBenchmark(
+      label = "MediumModel(10→64→32→1, 10000 records)",
+      planPath = mediumPlanPath,
+      inputState = mediumInputState,
+      datasets = mapOf("train:v1" to records),
+      datasetVersions = mapOf("train" to listOf("v1")),
+    )
+  }
+
+  @Test
+  fun testLocalEpochsScaling() {
+    val rng = Random(42)
+    val records = generateTrivialDataset(200, rng)
+
+    for (epochs in listOf(1, 3, 5)) {
+      val config = trivialConfig.toMutableMap()
+      config["local_epochs"] = epochs
+      val planPath = tmpDir.resolve("plan_epochs_$epochs.ptplan")
+      // Reuse the same model.pt, just change config
+      val modelPt = tmpDir.resolve("trivial/fixtures/model.pt")
+      PytorchAgentPlanBundle(modelPt, config).save(planPath)
+
+      runBenchmark(
+        label = "TrivialModel(epochs=$epochs, 200 records)",
+        planPath = planPath,
+        inputState = trivialInputState,
+        datasets = mapOf("train:v1" to records),
+        datasetVersions = mapOf("train" to listOf("v1")),
+        warmupIterations = 2,
+        measureIterations = 5,
+      )
+    }
+  }
+}
