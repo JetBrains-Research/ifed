@@ -62,6 +62,7 @@ dependencies {
 }
 
 tasks.withType<Test> {
+  maxParallelForks = 2
   dependsOn(tasks.named("setupPytorchVenv"))
   dependsOn(":engine:pytorch:agent:copyLibtorchDeps")
   dependsOn(":engine:pytorch:agent:computeBridgeVersion")

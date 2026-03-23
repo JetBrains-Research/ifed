@@ -54,7 +54,7 @@ noArg {
 val dockerTestLimit = gradle.sharedServices.registerIfAbsent(
   "dockerTestLimit", DockerTestLimitService::class
 ) {
-  maxParallelUsages.set(3)
+  maxParallelUsages.set(1)
 }
 
 // Shared PyTorch venv setup task. Modules with pytorch tests opt in via:
