@@ -1,33 +1,41 @@
 package org.jetbrains.ifed.tool
 
-import kotlinx.coroutines.channels.Channel
 import org.jetbrains.ifed.common.std.fireTermSignal
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.io.PrintStream
 
-private val sharedAsyncOutput = StringBuilder()
-private val originalOut: PrintStream = System.out
+class OutputCapture : AutoCloseable {
+  private val buffer = StringBuilder()
+  private var prevOut: PrintStream? = null
 
-fun resetAsyncOutput() {
-  synchronized(sharedAsyncOutput) { sharedAsyncOutput.clear() }
+  fun install() {
+    prevOut = System.out
+    val passthrough = prevOut!!
+    System.setOut(PrintStream(object : OutputStream() {
+      override fun write(b: Int) {
+        synchronized(buffer) { buffer.append(b.toChar()) }
+        passthrough.write(b)
+      }
+      override fun write(buf: ByteArray, off: Int, len: Int) {
+        synchronized(buffer) { buffer.append(String(buf, off, len)) }
+        passthrough.write(buf, off, len)
+      }
+      override fun flush() = passthrough.flush()
+    }, true))
+  }
+
+  fun output(): String = synchronized(buffer) { buffer.toString() }
+
+  fun clear() = synchronized(buffer) { buffer.clear() }
+
+  override fun close() {
+    prevOut?.let { System.setOut(it) }
+    clear()
+  }
 }
 
-private fun installSharedStream() {
-  System.setOut(PrintStream(object : OutputStream() {
-    override fun write(b: Int) {
-      synchronized(sharedAsyncOutput) { sharedAsyncOutput.append(b.toChar()) }
-      originalOut.write(b)
-    }
-    override fun write(buf: ByteArray, off: Int, len: Int) {
-      synchronized(sharedAsyncOutput) { sharedAsyncOutput.append(String(buf, off, len)) }
-      originalOut.write(buf, off, len)
-    }
-    override fun flush() = originalOut.flush()
-  }, true))
-}
-
-fun ifed(command: String, join: Boolean = true): IFedProcess {
+fun ifed(command: String, join: Boolean = true, capture: OutputCapture? = null): IFedProcess {
   if (join) {
     val baos = ByteArrayOutputStream()
     val old = System.out
@@ -39,33 +47,29 @@ fun ifed(command: String, join: Boolean = true): IFedProcess {
     }
     return IFedProcess.completed(baos.toString())
   }
-  return IFedProcess.async(command)
+  return IFedProcess.async(command, capture ?: error("OutputCapture required for async ifed()"))
 }
 
-class IFedProcess private constructor(private val shared: Boolean) : AutoCloseable {
-  val lines = Channel<String>(Channel.UNLIMITED)
+class IFedProcess private constructor(private val capture: OutputCapture?) : AutoCloseable {
   private val captured = StringBuilder()
   @Volatile var error: Throwable? = null
   private var thread: Thread? = null
 
   companion object {
     fun completed(output: String): IFedProcess {
-      val p = IFedProcess(shared = false)
+      val p = IFedProcess(capture = null)
       p.captured.append(output)
-      p.lines.close()
       return p
     }
 
-    fun async(command: String): IFedProcess {
-      installSharedStream()
-      val p = IFedProcess(shared = true)
+    fun async(command: String, capture: OutputCapture): IFedProcess {
+      capture.install()
+      val p = IFedProcess(capture)
       p.thread = Thread({
         try {
           run(command.split(" ").toTypedArray())
         } catch (e: Throwable) {
           p.error = e
-        } finally {
-          p.lines.close()
         }
       }, "ifed: $command").apply {
         isDaemon = true
@@ -76,12 +80,11 @@ class IFedProcess private constructor(private val shared: Boolean) : AutoCloseab
   }
 
   fun output(): String {
-    if (shared) return synchronized(sharedAsyncOutput) { sharedAsyncOutput.toString() }
+    if (capture != null) return capture.output()
     return synchronized(captured) { captured.toString() }
   }
 
   fun awaitOutput(substring: String, timeoutMs: Long = 30_000) {
-    if (output().contains(substring)) return
     val deadline = System.currentTimeMillis() + timeoutMs
     while (System.currentTimeMillis() < deadline) {
       if (output().contains(substring)) return

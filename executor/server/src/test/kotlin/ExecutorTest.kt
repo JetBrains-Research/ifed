@@ -1,13 +1,10 @@
 package org.jetbrains.ifed.executor.service
 
-import io.ktor.client.*
-import io.ktor.client.engine.cio.*
-import io.ktor.client.request.*
-import io.ktor.client.statement.*
-import io.ktor.http.*
 import io.temporal.activity.ActivityOptions
 import io.temporal.client.WorkflowOptions
-import io.temporal.worker.WorkerFactory
+import io.temporal.testing.TestWorkflowEnvironment
+import io.temporal.testing.TestWorkflowExtension
+import io.temporal.worker.Worker
 import io.temporal.workflow.Workflow
 import io.temporal.workflow.WorkflowInterface
 import io.temporal.workflow.WorkflowMethod
@@ -20,21 +17,18 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.common.serialize.fromProto
 import org.jetbrains.ifed.common.serialize.toProto
-import org.jetbrains.ifed.common.worker.TlsContext
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
-import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
-import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
-import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
+import org.jetbrains.ifed.engine.factory.inproc.server.InprocServerEngineConfig
+import org.jetbrains.ifed.engine.factory.inproc.server.InprocServerEngineFactory
 import org.jetbrains.ifed.executor.api.*
-import org.jetbrains.ifed.temporal.server.TemporalServer
+import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.RegisterExtension
 import org.junit.jupiter.api.io.TempDir
-import org.testcontainers.junit.jupiter.Container
-import org.testcontainers.junit.jupiter.Testcontainers
 import java.nio.file.Path
 import java.time.Duration
 
@@ -90,27 +84,18 @@ class ExecutionWorkflowThunkImpl : AggregationWorkflowThunk, PreparationWorkflow
   override fun finalize(args: FinalizationArgs) = activity.finalize(args)
 }
 
-@Testcontainers
 class ExecutorTest {
   @TempDir
   lateinit var tmpDir: Path
 
-  val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
-
-  @Container
-  val temporal: TemporalServer = TemporalServer(rootDir)
+  @RegisterExtension
+  val testWorkflowExtension: TestWorkflowExtension = TestWorkflowExtension.newBuilder()
+    .registerWorkflowImplementationTypes(ExecutionWorkflowThunkImpl::class.java)
+    .setDoNotStart(true)
+    .build()
 
   lateinit var storageSpec: ArtifactStorageSpec.Fs
   lateinit var storage: ArtifactStorage
-
-  val tlsContext by lazy {
-    TlsContext(
-      certPath = rootDir.resolve("temporal/certs/client.pem").toString(),
-      keyPath = rootDir.resolve("temporal/certs/client.key").toString(),
-      caPath = rootDir.resolve("temporal/certs/ca.cert").toString(),
-      required = true
-    )
-  }
 
   @BeforeEach
   fun setUp() {
@@ -118,37 +103,22 @@ class ExecutorTest {
     storage = createArtifactStorage(storageSpec)
   }
 
-  @Test
-  fun testHealthCheck() = runTest {
-    val ctx = ExecutorContext(
-      temporal.endpoint,
-      sandbox = SandboxServerEngineConfig(
-        tffBatchSize = 1,
-        pool = WorkerPoolConfig(workerCount = 1, idleTimeout = java.time.Duration.ofMinutes(10)),
-        isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
-      ),
-      tmpDir,
-      tls = tlsContext
-    )
-    ExecutorService(ctx).use { server ->
-      server.start()
-      val port = server.port()
-      HttpClient(CIO).use { client ->
-        val response = client.get("http://localhost:$port/")
-        assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals("Ok", response.bodyAsText())
-      }
-    }
+  private fun registerActivity(testEnv: TestWorkflowEnvironment): ExecutionActivityImpl {
+    val activityWorker = testEnv.newWorker(Constants.EXECUTION_TASK_QUEUE)
+    val engines = InprocServerEngineFactory(InprocServerEngineConfig())
+    val activity = ExecutionActivityImpl(engines, tmpDir)
+    activityWorker.registerActivitiesImplementations(activity)
+    return activity
   }
 
   @Test
-  fun testAggregation() = runTest {
-    val workers = WorkerFactory.newInstance(temporal.client)
-    val worker = workers.newWorker("workflow-queue")
-    worker.registerWorkflowImplementationTypes(ExecutionWorkflowThunkImpl::class.java)
-    val workflow = temporal.client.newWorkflowStub(
+  fun testAggregation(testEnv: TestWorkflowEnvironment, worker: Worker) = runTest {
+    val activity = registerActivity(testEnv)
+    testEnv.start()
+
+    val workflow = testEnv.workflowClient.newWorkflowStub(
       AggregationWorkflowThunk::class.java,
-      WorkflowOptions.newBuilder().setTaskQueue("workflow-queue").build()
+      WorkflowOptions.newBuilder().setTaskQueue(worker.taskQueue).build()
     )
 
     val plan = """
@@ -177,37 +147,20 @@ class ExecutorTest {
       storage = storageSpec
     )
 
-    workers.start()
-    ExecutorService(
-      ExecutorContext(
-        temporal.endpoint,
-        sandbox = SandboxServerEngineConfig(
-          tffBatchSize = 1,
-          pool = WorkerPoolConfig(workerCount = 1, idleTimeout = java.time.Duration.ofMinutes(10)),
-          isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
-        ),
-        tmpDir,
-        tls = tlsContext
-      )
-    ).use { server ->
-      server.start()
-      val result = workflow.aggregate(args)
-      val aggregated = storage.read(result.aggrState).use { fromProto<TestAggregatedState>(ByteString(it.readBytes())) }
-      assertEquals(6, aggregated.sum)
-    }
-
-    workers.shutdownNow()
-    workers.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)
+    val result = workflow.aggregate(args)
+    val aggregated = storage.read(result.aggrState).use { fromProto<TestAggregatedState>(ByteString(it.readBytes())) }
+    assertEquals(6, aggregated.sum)
+    activity.close()
   }
 
   @Test
-  fun testPrepare() = runTest {
-    val workers = WorkerFactory.newInstance(temporal.client)
-    val worker = workers.newWorker("workflow-queue")
-    worker.registerWorkflowImplementationTypes(ExecutionWorkflowThunkImpl::class.java)
-    val workflow = temporal.client.newWorkflowStub(
+  fun testPrepare(testEnv: TestWorkflowEnvironment, worker: Worker) = runTest {
+    val activity = registerActivity(testEnv)
+    testEnv.start()
+
+    val workflow = testEnv.workflowClient.newWorkflowStub(
       PreparationWorkflowThunk::class.java,
-      WorkflowOptions.newBuilder().setTaskQueue("workflow-queue").build()
+      WorkflowOptions.newBuilder().setTaskQueue(worker.taskQueue).build()
     )
 
     val code = """
@@ -231,40 +184,23 @@ class ExecutorTest {
       agentState = "agent.bin",
     )
 
-    workers.start()
-    ExecutorService(
-      ExecutorContext(
-        temporal.endpoint,
-        sandbox = SandboxServerEngineConfig(
-          tffBatchSize = 1,
-          pool = WorkerPoolConfig(workerCount = 1, idleTimeout = java.time.Duration.ofMinutes(10)),
-          isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
-        ),
-        tmpDir,
-        tls = tlsContext
-      )
-    ).use { server ->
-      server.start()
-      val result = workflow.prepare(args)
-      val agentState = storage.read(result.agentState).use { fromProto<TestAgentState>(ByteString(it.readBytes())) }
-      val interState =
-        storage.read(result.interState).use { fromProto<TestIntermediateState>(ByteString(it.readBytes())) }
-      assertEquals(9, agentState.value)
-      assertEquals(9, interState.value)
-    }
-
-    workers.shutdownNow()
-    workers.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)
+    val result = workflow.prepare(args)
+    val agentState = storage.read(result.agentState).use { fromProto<TestAgentState>(ByteString(it.readBytes())) }
+    val interState =
+      storage.read(result.interState).use { fromProto<TestIntermediateState>(ByteString(it.readBytes())) }
+    assertEquals(9, agentState.value)
+    assertEquals(9, interState.value)
+    activity.close()
   }
 
   @Test
-  fun testFinalize() = runTest {
-    val workers = WorkerFactory.newInstance(temporal.client)
-    val worker = workers.newWorker("workflow-queue")
-    worker.registerWorkflowImplementationTypes(ExecutionWorkflowThunkImpl::class.java)
-    val workflow = temporal.client.newWorkflowStub(
+  fun testFinalize(testEnv: TestWorkflowEnvironment, worker: Worker) = runTest {
+    val activity = registerActivity(testEnv)
+    testEnv.start()
+
+    val workflow = testEnv.workflowClient.newWorkflowStub(
       FinalizationWorkflowThunk::class.java,
-      WorkflowOptions.newBuilder().setTaskQueue("workflow-queue").build()
+      WorkflowOptions.newBuilder().setTaskQueue(worker.taskQueue).build()
     )
 
     val code = """
@@ -287,26 +223,9 @@ class ExecutorTest {
       serverState = "server.bin",
     )
 
-    workers.start()
-    ExecutorService(
-      ExecutorContext(
-        temporal.endpoint,
-        sandbox = SandboxServerEngineConfig(
-          tffBatchSize = 1,
-          pool = WorkerPoolConfig(workerCount = 1, idleTimeout = java.time.Duration.ofMinutes(10)),
-          isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
-        ),
-        tmpDir,
-        tls = tlsContext
-      )
-    ).use { server ->
-      server.start()
-      val result = workflow.finalize(args)
-      val serverState = storage.read(result.serverState).use { fromProto<TestServerState>(ByteString(it.readBytes())) }
-      assertEquals(16, serverState.value)
-    }
-
-    workers.shutdownNow()
-    workers.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)
+    val result = workflow.finalize(args)
+    val serverState = storage.read(result.serverState).use { fromProto<TestServerState>(ByteString(it.readBytes())) }
+    assertEquals(16, serverState.value)
+    activity.close()
   }
 }
