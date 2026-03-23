@@ -16,7 +16,7 @@ private val SAFE_NAME_PATTERN = Regex("[a-zA-Z0-9._-]+")
 fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
   val taskDir = File(taskName)
   val projectName = taskDir.name
-  require(SAFE_NAME_PATTERN.matches(projectName)) {
+  require(SAFE_NAME_PATTERN.matches(projectName) && projectName != "." && projectName != "..") {
     "Task name '${projectName}' contains invalid characters. Use only letters, digits, dots, hyphens, and underscores."
   }
   if (taskDir.exists()) error("Directory '$taskName' already exists")
@@ -107,16 +107,9 @@ fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
   }
 
   println("\nNext steps:")
-  if (taskType == ExecutionEngineType.KOTLIN) {
-    println("   cd $taskName")
-    println("   ./gradlew test                         # Run test() function from Plan.kt")
-    println("   ./gradlew simulate                     # Run task in simulated environment")
-    println("   ./gradlew stgn                         # Run task against staging server")
-  } else {
-    println("   ifed task test $taskName              # Run test() function from $planFile")
-    println("   ifed task run $taskName               # Run task in simulated environment")
-    println("   ifed task run $taskName --server URL  # Run task in remote environment")
-  }
+  println("   ifed task test $taskName              # Run test() function from $planFile")
+  println("   ifed task run $taskName               # Run task in simulated environment")
+  println("   ifed task run $taskName --server URL  # Run task in remote environment")
   println("   ifed task view $taskName PATH         # View task result")
 
   println("\nDocumentation:")

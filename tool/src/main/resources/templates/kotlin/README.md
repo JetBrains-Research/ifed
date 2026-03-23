@@ -75,13 +75,13 @@ This directory contains a federated learning task using the IFED Kotlin DSL engi
 
 ```bash
 # Run test() function from Plan.kt
-./gradlew test
+./gradlew ifedTest
 
 # Run task in simulated environment
-./gradlew simulate
+./gradlew ifedSimulate
 
 # Run task against staging server
-./gradlew stgn
+./gradlew ifedStgn
 ```
 
 Or using the ifed CLI directly:

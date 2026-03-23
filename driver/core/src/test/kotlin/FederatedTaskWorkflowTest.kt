@@ -212,7 +212,7 @@ class FederatedTaskWorkflowTest {
               IterationProgress(
                 iteration = iteration.iterationNumber,
                 totalIterations = 0,
-                phase = "AGGREGATE",
+                phase = org.jetbrains.ifed.driver.api.http.IterationPhase.AGGREGATE,
                 submissionsReceived = 5,
                 submissionsExpected = 10,
               )

@@ -5,6 +5,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.common.std.NoArg
 import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.driver.api.http.FederatedTask
+import org.jetbrains.ifed.driver.api.http.IterationPhase
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.population.Population
 import java.time.Duration
@@ -63,7 +64,7 @@ data class WorkflowIteration(
 data class IterationProgress(
   val iteration: Long,
   val totalIterations: Long,
-  val phase: String,
+  val phase: IterationPhase,
   val submissionsReceived: Int,
   val submissionsExpected: Int,
 )

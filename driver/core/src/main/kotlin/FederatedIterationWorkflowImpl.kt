@@ -11,6 +11,7 @@ import org.jetbrains.ifed.assigner.api.http.AgentProposalUpload
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.assigner.api.http.AgentTask
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
+import org.jetbrains.ifed.driver.api.http.IterationPhase
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
 import org.jetbrains.ifed.driver.api.temporal.IterationProgress
@@ -44,10 +45,10 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     agentPlan = iteration.computation.agentPlan
 
     val expected = iteration.population.cardinality
-    signalProgress("PREPARE", 0, expected)
+    signalProgress(IterationPhase.PREPARE, 0, expected)
     prepared = prepare()
     val submissions = mutableMapOf<String, AgentSubmission>()
-    signalProgress("FEDERATE", 0, expected)
+    signalProgress(IterationPhase.FEDERATE, 0, expected)
     while (submissions.size < expected) {
       val proposalLimit = expected - submissions.size
       val proposals = collectProposals(proposalLimit)
@@ -58,11 +59,11 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
       )
     }
 
-    signalProgress("AGGREGATE", submissions.size, expected)
+    signalProgress(IterationPhase.AGGREGATE, submissions.size, expected)
     val aggregated = aggregate(submissions)
     log.debug("Aggregation finished, result: ${iteration.targetState}")
 
-    signalProgress("FINALIZE", submissions.size, expected)
+    signalProgress(IterationPhase.FINALIZE, submissions.size, expected)
     val result = FederatedIterationResult(
       targetState = finalize(aggregated.aggrState, prepared.interState)
     )
@@ -70,7 +71,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     return result
   }
 
-  private fun signalProgress(phase: String, submissionsReceived: Int, submissionsExpected: Int) {
+  private fun signalProgress(phase: IterationPhase, submissionsReceived: Int, submissionsExpected: Int) {
     val parentWorkflowId = Workflow.getInfo().parentWorkflowId.orElse(null) ?: return
     val parentStub = Workflow.newExternalWorkflowStub(
       FederatedTaskWorkflow::class.java,

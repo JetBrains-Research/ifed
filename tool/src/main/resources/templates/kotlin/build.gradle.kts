@@ -11,16 +11,28 @@ dependencies {
     implementation(kotlin("stdlib"))
 }
 
-val ifed = providers.gradleProperty("ifed").getOrElse("ifed")
+val ifed = providers.gradleProperty("ifed").orElse(
+    provider {
+        val home = System.getProperty("user.home")
+        listOf("$home/.local/ifed/ifed", "/usr/local/bin/ifed")
+            .map { file(it) }
+            .firstOrNull { it.exists() }
+            ?.absolutePath ?: "ifed"
+    }
+).get()
 
-tasks.register<Exec>("test") {
+tasks.test {
+    enabled = false
+}
+
+tasks.register<Exec>("ifedTest") {
     commandLine(ifed, "task", "test", ".")
 }
 
-tasks.register<Exec>("simulate") {
+tasks.register<Exec>("ifedSimulate") {
     commandLine(ifed, "task", "run", ".")
 }
 
-tasks.register<Exec>("stgn") {
+tasks.register<Exec>("ifedStgn") {
     commandLine(ifed, "task", "run", ".", "--server", "stgn")
 }

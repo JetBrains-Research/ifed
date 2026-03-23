@@ -1,6 +1,3 @@
-// Federated task plan: init -> prepare -> federate -> aggregate -> finalize
-// See README.md for the full dataflow diagram and documentation.
-
 data class ServerState(
   val totalCount: Int
 )
@@ -34,7 +31,7 @@ fun federate(state: AgentState, selfTest: Sequence<DataRecord>): AgentState {
 }
 
 fun aggregate(agentStates: Sequence<AgentState>): AggrState {
-  return AggrState(agentStates.map { it.localCount }.sum())
+  return AggrState(agentStates.sumOf { it.localCount })
 }
 
 fun finalize(aggrState: AggrState, interState: InterState): ServerState {
@@ -42,7 +39,7 @@ fun finalize(aggrState: AggrState, interState: InterState): ServerState {
 }
 
 // Optional functionality
-// test() will be executed on run: ifed test <task-dir>
+@Suppress("unused")
 fun test() {
   val serverState = init().also { println("init() => $it") }
   val (agentState, interState) = prepare(serverState).also { println("prepare() => $it") }
@@ -53,5 +50,6 @@ fun test() {
   val dataset2 = sequenceOf(DataRecord(10), DataRecord(20)).also { println(" dataset = ${it.toList()}") }
   val agentState2 = federate(agentState, dataset2).also { println(" federate() => $it") }
   val aggrState = aggregate(sequenceOf(agentState1, agentState2)).also { println("aggregate() => $it") }
-  val finalState = finalize(aggrState, interState).also { println("finalize() => $it") }
+  val finalState = finalize(aggrState, interState)
+  println("finalize() => $finalState")
 }

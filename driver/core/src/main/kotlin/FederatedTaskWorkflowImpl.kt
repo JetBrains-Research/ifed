@@ -4,6 +4,7 @@ import io.temporal.workflow.ChildWorkflowOptions
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
+import org.jetbrains.ifed.driver.api.http.IterationPhase
 import org.jetbrains.ifed.driver.api.temporal.*
 import org.jetbrains.ifed.executor.api.InitArgs
 import java.nio.file.Path
@@ -17,7 +18,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
   private var progress: IterationProgress = IterationProgress(
     iteration = 0,
     totalIterations = 0,
-    phase = "INIT",
+    phase = IterationPhase.INIT,
     submissionsReceived = 0,
     submissionsExpected = 0,
   )
@@ -25,6 +26,15 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
   override fun getProgress(): IterationProgress = progress
 
   override fun reportIterationProgress(progress: IterationProgress) {
+    if (progress.iteration != this.progress.iteration) {
+      log.debug("Dropping stale progress signal: expected iteration={}, got={}", this.progress.iteration, progress.iteration)
+      return
+    }
+    if (progress.submissionsReceived < 0 || progress.submissionsExpected < 0 ||
+      (progress.submissionsExpected > 0 && progress.submissionsReceived > progress.submissionsExpected)) {
+      log.debug("Dropping invalid progress signal: submissionsReceived={}, submissionsExpected={}", progress.submissionsReceived, progress.submissionsExpected)
+      return
+    }
     this.progress = progress.copy(totalIterations = this.progress.totalIterations)
   }
 
@@ -36,7 +46,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     progress = IterationProgress(
       iteration = 0,
       totalIterations = task.iterationCount,
-      phase = "INIT",
+      phase = IterationPhase.INIT,
       submissionsReceived = 0,
       submissionsExpected = 0,
     )

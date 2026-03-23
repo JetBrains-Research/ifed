@@ -145,11 +145,7 @@ class DriverCore(
   }
 
   internal fun toTaskProgress(p: IterationProgress): TaskProgress {
-    val phase = try {
-      IterationPhase.valueOf(p.phase)
-    } catch (_: IllegalArgumentException) {
-      IterationPhase.INIT
-    }
+    val phase = p.phase
     val total = p.totalIterations
     // Total weight: 1 (init) + totalIterations * 4 phases
     val totalWeight = 1.0 + total * 4.0

@@ -42,42 +42,35 @@ class TaskProgressCalculationTest {
 
   @Test
   fun `INIT phase is mapped to IterationPhase INIT`() {
-    val progress = iterationProgress(phase = "INIT", iteration = 0, total = 5)
-    val result = toTaskProgress(progress)
-    assertEquals(IterationPhase.INIT, result.phase)
-  }
-
-  @Test
-  fun `unknown phase string falls back to INIT`() {
-    val progress = iterationProgress(phase = "UNKNOWN_PHASE", iteration = 1, total = 5)
+    val progress = iterationProgress(phase = IterationPhase.INIT, iteration = 0, total = 5)
     val result = toTaskProgress(progress)
     assertEquals(IterationPhase.INIT, result.phase)
   }
 
   @Test
   fun `PREPARE phase is mapped correctly`() {
-    val progress = iterationProgress(phase = "PREPARE", iteration = 1, total = 5)
+    val progress = iterationProgress(phase = IterationPhase.PREPARE, iteration = 1, total = 5)
     val result = toTaskProgress(progress)
     assertEquals(IterationPhase.PREPARE, result.phase)
   }
 
   @Test
   fun `FEDERATE phase is mapped correctly`() {
-    val progress = iterationProgress(phase = "FEDERATE", iteration = 1, total = 5, submRec = 3, submExp = 10)
+    val progress = iterationProgress(phase = IterationPhase.FEDERATE, iteration = 1, total = 5, submRec = 3, submExp = 10)
     val result = toTaskProgress(progress)
     assertEquals(IterationPhase.FEDERATE, result.phase)
   }
 
   @Test
   fun `AGGREGATE phase is mapped correctly`() {
-    val progress = iterationProgress(phase = "AGGREGATE", iteration = 1, total = 5)
+    val progress = iterationProgress(phase = IterationPhase.AGGREGATE, iteration = 1, total = 5)
     val result = toTaskProgress(progress)
     assertEquals(IterationPhase.AGGREGATE, result.phase)
   }
 
   @Test
   fun `FINALIZE phase is mapped correctly`() {
-    val progress = iterationProgress(phase = "FINALIZE", iteration = 1, total = 5)
+    val progress = iterationProgress(phase = IterationPhase.FINALIZE, iteration = 1, total = 5)
     val result = toTaskProgress(progress)
     assertEquals(IterationPhase.FINALIZE, result.phase)
   }
@@ -86,7 +79,7 @@ class TaskProgressCalculationTest {
 
   @Test
   fun `INIT phase returns 0 percent`() {
-    val progress = iterationProgress(phase = "INIT", iteration = 0, total = 5)
+    val progress = iterationProgress(phase = IterationPhase.INIT, iteration = 0, total = 5)
     val result = toTaskProgress(progress)
     assertEquals(0, result.percentage)
   }
@@ -95,7 +88,7 @@ class TaskProgressCalculationTest {
 
   @Test
   fun `PREPARE on iteration 1 of 5 returns correct percentage`() {
-    val progress = iterationProgress(phase = "PREPARE", iteration = 1, total = 5)
+    val progress = iterationProgress(phase = IterationPhase.PREPARE, iteration = 1, total = 5)
     // totalWeight = 1 + 5*4 = 21
     // currentWeight = 1 (pastInit) + 0 (completed) * 4 + 0 (PREPARE) = 1
     // percentage = (1 / 21 * 100).toInt() = 4
@@ -105,7 +98,7 @@ class TaskProgressCalculationTest {
 
   @Test
   fun `PREPARE on iteration 3 of 5 returns correct percentage`() {
-    val progress = iterationProgress(phase = "PREPARE", iteration = 3, total = 5)
+    val progress = iterationProgress(phase = IterationPhase.PREPARE, iteration = 3, total = 5)
     // totalWeight = 21, completedIterations = 2
     // currentWeight = 1 + 2*4 + 0 = 9
     // percentage = (9/21*100).toInt() = 42
@@ -117,7 +110,7 @@ class TaskProgressCalculationTest {
 
   @Test
   fun `FEDERATE with 3 of 10 submissions on iteration 1 of 5 returns correct percentage`() {
-    val progress = iterationProgress(phase = "FEDERATE", iteration = 1, total = 5, submRec = 3, submExp = 10)
+    val progress = iterationProgress(phase = IterationPhase.FEDERATE, iteration = 1, total = 5, submRec = 3, submExp = 10)
     // totalWeight = 21
     // currentPhaseWeight = 3/10 = 0.3
     // currentWeight = 1 + 0*4 + 0.3 = 1.3
@@ -128,7 +121,7 @@ class TaskProgressCalculationTest {
 
   @Test
   fun `FEDERATE with all submissions received returns same percentage as AGGREGATE`() {
-    val progress = iterationProgress(phase = "FEDERATE", iteration = 1, total = 5, submRec = 10, submExp = 10)
+    val progress = iterationProgress(phase = IterationPhase.FEDERATE, iteration = 1, total = 5, submRec = 10, submExp = 10)
     // currentPhaseWeight = 10/10 = 1.0
     // currentWeight = 1 + 0 + 1.0 = 2.0
     // percentage = (2/21*100).toInt() = 9
@@ -138,7 +131,7 @@ class TaskProgressCalculationTest {
 
   @Test
   fun `FEDERATE with 0 submissions expected returns 0 phase weight`() {
-    val progress = iterationProgress(phase = "FEDERATE", iteration = 1, total = 5, submRec = 0, submExp = 0)
+    val progress = iterationProgress(phase = IterationPhase.FEDERATE, iteration = 1, total = 5, submRec = 0, submExp = 0)
     // currentPhaseWeight = 0 (guard against division by zero)
     // currentWeight = 1 + 0 + 0 = 1
     // percentage = (1/21*100).toInt() = 4
@@ -150,7 +143,7 @@ class TaskProgressCalculationTest {
 
   @Test
   fun `AGGREGATE on iteration 1 of 5 returns correct percentage`() {
-    val progress = iterationProgress(phase = "AGGREGATE", iteration = 1, total = 5)
+    val progress = iterationProgress(phase = IterationPhase.AGGREGATE, iteration = 1, total = 5)
     // currentWeight = 1 + 0*4 + 2 = 3
     // percentage = (3/21*100).toInt() = 14
     val result = toTaskProgress(progress)
@@ -161,7 +154,7 @@ class TaskProgressCalculationTest {
 
   @Test
   fun `FINALIZE on last iteration of 5 returns near 100 percent`() {
-    val progress = iterationProgress(phase = "FINALIZE", iteration = 5, total = 5)
+    val progress = iterationProgress(phase = IterationPhase.FINALIZE, iteration = 5, total = 5)
     // totalWeight = 21, completedIterations = 4
     // currentWeight = 1 + 4*4 + 3 = 20
     // percentage = (20/21*100).toInt() = 95
@@ -171,13 +164,13 @@ class TaskProgressCalculationTest {
 
   @Test
   fun `FINALIZE on last iteration never exceeds 100 percent`() {
-    val result = toTaskProgress(iterationProgress(phase = "FINALIZE", iteration = 1, total = 1))
+    val result = toTaskProgress(iterationProgress(phase = IterationPhase.FINALIZE, iteration = 1, total = 1))
     assertTrue(result.percentage <= 100)
   }
 
   @Test
   fun `FINALIZE on iteration 1 of 1 returns correct percentage`() {
-    val progress = iterationProgress(phase = "FINALIZE", iteration = 1, total = 1)
+    val progress = iterationProgress(phase = IterationPhase.FINALIZE, iteration = 1, total = 1)
     // totalWeight = 1 + 1*4 = 5, completedIterations = 0
     // currentWeight = 1 + 0*4 + 3 = 4
     // percentage = (4/5*100).toInt() = 80
@@ -189,28 +182,28 @@ class TaskProgressCalculationTest {
 
   @Test
   fun `toTaskProgress preserves iteration number`() {
-    val progress = iterationProgress(phase = "PREPARE", iteration = 3, total = 10)
+    val progress = iterationProgress(phase = IterationPhase.PREPARE, iteration = 3, total = 10)
     val result = toTaskProgress(progress)
     assertEquals(3L, result.currentIteration)
   }
 
   @Test
   fun `toTaskProgress preserves total iterations`() {
-    val progress = iterationProgress(phase = "PREPARE", iteration = 3, total = 10)
+    val progress = iterationProgress(phase = IterationPhase.PREPARE, iteration = 3, total = 10)
     val result = toTaskProgress(progress)
     assertEquals(10L, result.totalIterations)
   }
 
   @Test
   fun `toTaskProgress preserves submissions received`() {
-    val progress = iterationProgress(phase = "FEDERATE", iteration = 1, total = 5, submRec = 7, submExp = 10)
+    val progress = iterationProgress(phase = IterationPhase.FEDERATE, iteration = 1, total = 5, submRec = 7, submExp = 10)
     val result = toTaskProgress(progress)
     assertEquals(7, result.submissionsReceived)
   }
 
   @Test
   fun `toTaskProgress preserves submissions expected`() {
-    val progress = iterationProgress(phase = "FEDERATE", iteration = 1, total = 5, submRec = 7, submExp = 10)
+    val progress = iterationProgress(phase = IterationPhase.FEDERATE, iteration = 1, total = 5, submRec = 7, submExp = 10)
     val result = toTaskProgress(progress)
     assertEquals(10, result.submissionsExpected)
   }
@@ -219,13 +212,13 @@ class TaskProgressCalculationTest {
 
   @Test
   fun `single iteration task FINALIZE reaches 80 percent`() {
-    val result = toTaskProgress(iterationProgress(phase = "FINALIZE", iteration = 1, total = 1))
+    val result = toTaskProgress(iterationProgress(phase = IterationPhase.FINALIZE, iteration = 1, total = 1))
     assertEquals(80, result.percentage)
   }
 
   @Test
   fun `percentage is always non-negative`() {
-    val progress = iterationProgress(phase = "INIT", iteration = 0, total = 0)
+    val progress = iterationProgress(phase = IterationPhase.INIT, iteration = 0, total = 0)
     val result = toTaskProgress(progress)
     assertTrue(result.percentage >= 0)
   }
@@ -234,10 +227,10 @@ class TaskProgressCalculationTest {
   fun `percentage increases monotonically across phases in same iteration`() {
     val total = 5L
     val iteration = 2L
-    val phases = listOf("PREPARE", "FEDERATE", "AGGREGATE", "FINALIZE")
+    val phases = listOf(IterationPhase.PREPARE, IterationPhase.FEDERATE, IterationPhase.AGGREGATE, IterationPhase.FINALIZE)
     val percentages = phases.map { phase ->
-      val submRec = if (phase == "FEDERATE") 5 else 0
-      val submExp = if (phase == "FEDERATE") 10 else 0
+      val submRec = if (phase == IterationPhase.FEDERATE) 5 else 0
+      val submExp = if (phase == IterationPhase.FEDERATE) 10 else 0
       toTaskProgress(
         iterationProgress(phase = phase, iteration = iteration, total = total, submRec = submRec, submExp = submExp)
       ).percentage
@@ -249,7 +242,7 @@ class TaskProgressCalculationTest {
   }
 
   private fun iterationProgress(
-    phase: String,
+    phase: IterationPhase,
     iteration: Long,
     total: Long,
     submRec: Int = 0,

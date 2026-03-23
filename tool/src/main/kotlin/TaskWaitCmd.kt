@@ -20,7 +20,7 @@ import kotlin.io.path.absolute
 @OptIn(ExperimentalCli::class)
 class TaskWaitCmd : BaseCommand("wait", "Wait for federated compute task result") {
   companion object {
-    val log: Logger = LoggerFactory.getLogger(TaskWaitCmd::class.java)
+    private val log: Logger = LoggerFactory.getLogger(TaskWaitCmd::class.java)
 
     private const val MAX_POLL_RETRIES = 5
 
