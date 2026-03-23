@@ -57,6 +57,9 @@ tasks.test {
   systemProperty("java.util.logging.config.file", "${projectDir}/src/test/resources/logging.properties")
   useJUnitPlatform {
     excludeTags("pytorch")
+    if (!project.hasProperty("include.performance")) {
+      excludeTags("performance")
+    }
   }
   jvmArgs(
     "--add-opens", "java.base/java.lang=ALL-UNNAMED",

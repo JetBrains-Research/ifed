@@ -921,6 +921,47 @@ Used for CLI/API access with JWT tokens:
 
 - [Temporal UI](https://localhost:50007) (HTTPS with self-signed certificate)
 
+### Performance Testing
+
+Performance tests are excluded from normal test runs. Use `-Pinclude.performance` to enable them.
+
+**In-process server performance** (executor activities, no sandbox — no Docker required):
+```bash
+./gradlew :executor:core:test --tests "ServerPerformanceTest" -Pinclude.performance
+```
+
+**Sandbox server performance** (executor activities through sandbox worker processes — no Docker required):
+```bash
+./gradlew :engine:factory:sandbox:server:test --tests "SandboxServerPerformanceTest" -Pinclude.performance
+```
+
+**In-process Kotlin agent performance** (no Docker required):
+```bash
+./gradlew :engine:kotlin:agent:test --tests "AgentPerformanceTest" -Pinclude.performance
+```
+
+**Sandbox Kotlin agent performance** (through sandbox worker processes — no Docker required):
+```bash
+./gradlew :engine:factory:sandbox:agent:test --tests "SandboxAgentPerformanceTest" -Pinclude.performance
+```
+
+**PyTorch agent performance** (native libs required):
+```bash
+./gradlew :engine:pytorch:agent:copyLibtorchDeps  # build native libs (first time only)
+./gradlew :engine:pytorch:agent:test --tests "PytorchAgentPerformanceTest" -Pinclude.performance
+```
+
+**Full system end-to-end** (requires Docker — Temporal + GCS emulator):
+```bash
+./gradlew :driver:server:test --tests "PerformanceTest" -Pinclude.performance
+```
+
+**All performance tests at once:**
+```bash
+./gradlew :engine:pytorch:agent:copyLibtorchDeps  # ensure native libs
+./gradlew test -Pinclude.performance
+```
+
 ## Tools
 
 ### TFF Tools
