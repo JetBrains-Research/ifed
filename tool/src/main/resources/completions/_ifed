@@ -11,6 +11,7 @@ _ifed() {
     'server:Start IFED server'
     'agent:Start IFED agent'
     'upgrade:Upgrade ifed to latest version'
+    'completions:Manage shell completions'
   )
 
   task_commands=(
@@ -32,6 +33,7 @@ _ifed() {
   )
 
   if (( CURRENT == 2 )); then
+    _arguments '--info[Show tool information]'
     _describe 'command' commands
     return
   fi
@@ -56,6 +58,7 @@ _ifed() {
             '--no-cleanup[Keep temporary files]' \
             '(-i --in)'{-i,--in}'[Init state file]:file:_files' \
             '(-o --out)'{-o,--out}'[Result state file]:file:_files' \
+            '--deps-dir[Local dependencies directory]:dir:_files -/' \
             '--help[Show help]'
           ;;
         wait)
@@ -115,6 +118,7 @@ _ifed() {
         '(-p --port)'{-p,--port}'[HTTP port]:port:' \
         '--work-dir[Working directory]:dir:_files -/' \
         '--debug[Enable debug logging]' \
+        '--deps-dir[Local dependencies directory]:dir:_files -/' \
         '--help[Show help]'
       ;;
     agent)
@@ -123,12 +127,20 @@ _ifed() {
         '2:datastore-path:_files -/' \
         '--population[Population name]:name:' \
         '--debug[Enable debug logging]' \
-        '--version[Agent version]:version:' \
+        '(-v --version)'{-v,--version}'[Agent version]:version:' \
         '--help[Show help]'
       ;;
     upgrade)
       _arguments \
         '(-f --force)'{-f,--force}'[Force reinstall]' \
+        '(-c --channel)'{-c,--channel}'[Upgrade channel]:channel:' \
+        '(-V --version)'{-V,--version}'[Version to install]:version:' \
+        '--help[Show help]'
+      ;;
+    completions)
+      _arguments \
+        '--shell[Shell type]:shell:(bash zsh fish)' \
+        '--print[Print to stdout]' \
         '--help[Show help]'
       ;;
   esac
