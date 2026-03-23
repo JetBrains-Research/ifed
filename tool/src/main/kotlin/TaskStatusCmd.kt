@@ -3,13 +3,17 @@ package org.jetbrains.ifed.tool
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.coroutines.runBlocking
+import org.jetbrains.ifed.driver.api.http.displayLine
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 @OptIn(ExperimentalCli::class)
 class TaskStatusCmd : BaseCommand("status", "Get federated compute task status") {
-  val log: Logger = LoggerFactory.getLogger(TaskStatusCmd::class.java)
+  companion object {
+    private val log: Logger = LoggerFactory.getLogger(TaskStatusCmd::class.java)
+  }
+
   val taskId by argument(ArgType.String, fullName = "task-id")
 
   @OptIn(ExperimentalAtomicApi::class)
@@ -20,7 +24,12 @@ class TaskStatusCmd : BaseCommand("status", "Get federated compute task status")
     } else if (status.result != null) {
       log.info("Task completed successfully: {}", status.result!!.targetState)
     } else {
-      log.info("Task is running")
+      val progress = status.progress
+      if (progress != null) {
+        println(progress.displayLine())
+      } else {
+        log.info("Task is running")
+      }
     }
   }
 }

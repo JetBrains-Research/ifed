@@ -11,7 +11,10 @@ import org.jetbrains.ifed.assigner.api.http.AgentProposalUpload
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.assigner.api.http.AgentTask
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
+import org.jetbrains.ifed.driver.api.http.IterationPhase
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
+import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
+import org.jetbrains.ifed.driver.api.temporal.IterationProgress
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
 import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
 import org.jetbrains.ifed.executor.api.*
@@ -40,25 +43,49 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     iterationId = Workflow.getInfo().workflowId
     storage = createArtifactStorage(iteration.storage)
     agentPlan = iteration.computation.agentPlan
+
+    val expected = iteration.population.cardinality
+    signalProgress(IterationPhase.PREPARE, 0, expected)
     prepared = prepare()
     val submissions = mutableMapOf<String, AgentSubmission>()
-    while (submissions.size < iteration.population.cardinality) {
-      val proposalLimit = iteration.population.cardinality - submissions.size
+    signalProgress(IterationPhase.FEDERATE, 0, expected)
+    while (submissions.size < expected) {
+      val proposalLimit = expected - submissions.size
       val proposals = collectProposals(proposalLimit)
       submissions += collectSubmissions(proposals)
       log.info(
         "Submissions collected: current=${submissions.size}, " +
-          "target=${iteration.population.cardinality}, iteration=$iterationId"
+          "target=$expected, iteration=$iterationId"
       )
     }
 
+    signalProgress(IterationPhase.AGGREGATE, submissions.size, expected)
     val aggregated = aggregate(submissions)
     log.debug("Aggregation finished, result: ${iteration.targetState}")
+
+    signalProgress(IterationPhase.FINALIZE, submissions.size, expected)
     val result = FederatedIterationResult(
       targetState = finalize(aggregated.aggrState, prepared.interState)
     )
     storage.close()
     return result
+  }
+
+  private fun signalProgress(phase: IterationPhase, submissionsReceived: Int, submissionsExpected: Int) {
+    val parentWorkflowId = Workflow.getInfo().parentWorkflowId.orElse(null) ?: return
+    val parentStub = Workflow.newExternalWorkflowStub(
+      FederatedTaskWorkflow::class.java,
+      parentWorkflowId,
+    )
+    parentStub.reportIterationProgress(
+      IterationProgress(
+        iteration = iteration.iterationNumber,
+        totalIterations = 0, // parent knows total
+        phase = phase,
+        submissionsReceived = submissionsReceived,
+        submissionsExpected = submissionsExpected,
+      )
+    )
   }
 
   private fun setReadyForProposals(allow: Boolean) {

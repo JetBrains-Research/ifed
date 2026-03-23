@@ -4,6 +4,7 @@ import io.temporal.workflow.ChildWorkflowOptions
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
+import org.jetbrains.ifed.driver.api.http.IterationPhase
 import org.jetbrains.ifed.driver.api.temporal.*
 import org.jetbrains.ifed.executor.api.InitArgs
 import java.nio.file.Path
@@ -14,15 +15,46 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     private val log = Workflow.getLogger(FederatedTaskWorkflowImpl::class.java)
   }
 
+  private var progress: IterationProgress = IterationProgress(
+    iteration = 0,
+    totalIterations = 0,
+    phase = IterationPhase.INIT,
+    submissionsReceived = 0,
+    submissionsExpected = 0,
+  )
+
+  override fun getProgress(): IterationProgress = progress
+
+  override fun reportIterationProgress(progress: IterationProgress) {
+    if (progress.iteration != this.progress.iteration) {
+      log.debug("Dropping stale progress signal: expected iteration={}, got={}", this.progress.iteration, progress.iteration)
+      return
+    }
+    if (progress.submissionsReceived < 0 || progress.submissionsExpected < 0 ||
+      (progress.submissionsExpected > 0 && progress.submissionsReceived > progress.submissionsExpected)) {
+      log.debug("Dropping invalid progress signal: submissionsReceived={}, submissionsExpected={}", progress.submissionsReceived, progress.submissionsExpected)
+      return
+    }
+    this.progress = progress.copy(totalIterations = this.progress.totalIterations)
+  }
+
   override fun execute(task: WorkflowTask): FederatedTaskResult {
     requireNotNull(task.storage) { "Storage must be configured by the server" }
     val taskId = Workflow.getInfo().workflowId
     val taskDir = Path.of(task.workDir, taskId)
     val tmpDir = taskDir.resolve("tmp")
+    progress = IterationProgress(
+      iteration = 0,
+      totalIterations = task.iterationCount,
+      phase = IterationPhase.INIT,
+      submissionsReceived = 0,
+      submissionsExpected = 0,
+    )
     var currentState = getInitState(task, taskId, tmpDir)
     log.info("Task execution: task=$taskId")
     for (i in 1..task.iterationCount) {
       log.info("Iteration start: index=$i, task=$taskId")
+      progress = progress.copy(iteration = i)
       val iterationWorkDir = tmpDir.resolve("iterations").resolve(i.toString())
       val iterationWorkflow = Workflow.newChildWorkflowStub(
         FederatedIterationWorkflow::class.java,

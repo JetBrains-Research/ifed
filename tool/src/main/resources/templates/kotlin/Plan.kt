@@ -1,79 +1,3 @@
-/*
- * ═══════════════════════════════════════════════════════════════
- *                  Federated Task Dataflow
- * ═══════════════════════════════════════════════════════════════
- *
- *                            init()
- *                               │
- *                               ▼
- *                     ╔═══════════════════╗
- *            ┌───────►║   ServerState     ║
- *            │        ╚═════════╤═════════╝
- *            │                  │
- *            │             prepare()
- *            │                  │
- *            │        ┌─────────┴─────────┐
- *            │        ▼                   ▼
- *            │   ┌──────────┐       ┌──────────┐
- *            │   │AgentState│       │InterState│
- *            │   └─────┬────┘       └─────┬────┘
- *            │         │                  │
- *            │     ┌───┴────┐             │
- *            │     ▼        ▼             │
- *            │ federate() federate()      │
- *            │     │        │             │
- *            │     └───┬────┘             │
- *            │         ▼                  │
- *            │     aggregate()            │
- *            │         │                  │
- *            │         ▼                  │
- *            │   ┌──────────┐             │
- *            │   │AggrState │             │
- *            │   └────┬─────┘             │
- *            │        │                   │
- *            │        └─────────┬─────────┘
- *            │                  ▼
- *            │               finalize()
- *            │                  │
- *            │                  ▼
- *            │       ╔═══════════════════╗
- *            └───────║   ServerState'    ║───┐
- *   (next iteration) ╚═══════════════════╝   │
- *                               │            │
- *                            or done         │
- *                               │            │
- *                               ▼            │
- *                        ╔═══════════╗       │
- *                        ║  Result   ║◄──────┘
- *                        ╚═══════════╝
- *
- * Execution Stages (per iteration):
- *
- *   init()        → Creates initial ServerState if it's not passed explicitly as a file
- *   prepare()     → Splits ServerState → (AgentState, InterState)
- *   federate()    → Executes on each agent with local data → AgentState
- *   aggregate()   → Combines all AgentState results → AggrState
- *   finalize()     → Merges AggrState + InterState → new ServerState
- *
- * Dataset Mapping:
- * - federate() finds datasets using mapping from task.yaml
- * - By default: 'data' arg is mapped to task.yaml/dataset value
- * - For multiple datasets: use task.yaml/datasets with custom arg names
- *   Example in task.yaml:
- *     datasets:
- *       - data1: federatedCompute/dataset1
- *       - data2: federatedCompute/dataset2
- *   Then in federate():
- *     fun federate(state: AgentState, data1: Sequence<Record1>, data2: Sequence<Record2>)
- *
- * Key Concepts:
- * - ServerState: Global state maintained by driver across iterations
- * - AgentState: Local state on each agent device
- * - InterState: Intermediate data passed through iteration
- * - AggrState: Aggregated result from all agents
- * - Data never leaves agent devices, only computed results are shared
- */
-
 data class ServerState(
   val totalCount: Int
 )
@@ -107,7 +31,7 @@ fun federate(state: AgentState, selfTest: Sequence<DataRecord>): AgentState {
 }
 
 fun aggregate(agentStates: Sequence<AgentState>): AggrState {
-  return AggrState(agentStates.map { it.localCount }.sum())
+  return AggrState(agentStates.sumOf { it.localCount })
 }
 
 fun finalize(aggrState: AggrState, interState: InterState): ServerState {
@@ -115,7 +39,7 @@ fun finalize(aggrState: AggrState, interState: InterState): ServerState {
 }
 
 // Optional functionality
-// test() will be executed on run: ifed test <task-dir>
+@Suppress("unused")
 fun test() {
   val serverState = init().also { println("init() => $it") }
   val (agentState, interState) = prepare(serverState).also { println("prepare() => $it") }
@@ -126,5 +50,6 @@ fun test() {
   val dataset2 = sequenceOf(DataRecord(10), DataRecord(20)).also { println(" dataset = ${it.toList()}") }
   val agentState2 = federate(agentState, dataset2).also { println(" federate() => $it") }
   val aggrState = aggregate(sequenceOf(agentState1, agentState2)).also { println("aggregate() => $it") }
-  val finalState = finalize(aggrState, interState).also { println("finalize() => $it") }
+  val finalState = finalize(aggrState, interState)
+  println("finalize() => $finalState")
 }

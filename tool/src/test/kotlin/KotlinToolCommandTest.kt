@@ -32,8 +32,56 @@ class KotlinToolCommandTest {
   }
 
   private fun patchPlan(taskDir: Path, patch: String) {
-    taskDir.resolve("Plan.kt").toFile().also {
-      it.writeText(it.readText().replace("fun init(): ServerState {", "fun init(): ServerState {\n$patch"))
+    val planFile = taskDir.resolve("src/main/kotlin/Plan.kt").toFile().let {
+      if (it.exists()) it else taskDir.resolve("Plan.kt").toFile()
+    }
+    planFile.writeText(planFile.readText().replace("fun init(): ServerState {", "fun init(): ServerState {\n$patch"))
+  }
+
+  @Test
+  fun `kotlin gradle scaffold creates expected project layout`() {
+    val taskDir = tmpDir.resolve("gradle-kotlin-task")
+
+    ifed("task kotlin $taskDir")
+
+    // Gradle project layout must be present
+    assertTrue(Files.exists(taskDir.resolve("build.gradle.kts")), "build.gradle.kts must exist")
+    assertTrue(Files.exists(taskDir.resolve("settings.gradle.kts")), "settings.gradle.kts must exist")
+    assertTrue(Files.exists(taskDir.resolve("README.md")), "README.md must exist")
+    assertTrue(Files.exists(taskDir.resolve("src/main/kotlin/Plan.kt")), "src/main/kotlin/Plan.kt must exist")
+    assertTrue(Files.exists(taskDir.resolve("task.yaml")), "task.yaml must exist")
+    assertTrue(Files.exists(taskDir.resolve("simulation.yaml")), "simulation.yaml must exist")
+    assertTrue(Files.exists(taskDir.resolve("type")), "type marker file must exist")
+
+    // settings.gradle.kts must carry the task directory name as the project name
+    val settingsContent = taskDir.resolve("settings.gradle.kts").toFile().readText()
+    assertTrue(
+      settingsContent.contains("gradle-kotlin-task"),
+      "settings.gradle.kts must contain the task name; content: $settingsContent"
+    )
+
+    // build.gradle.kts must declare the ifed task shortcuts (test, simulate)
+    val buildContent = taskDir.resolve("build.gradle.kts").toFile().readText()
+    assertTrue(buildContent.contains("\"ifedTest\""), "build.gradle.kts must register 'ifedTest' task; content: $buildContent")
+    assertTrue(buildContent.contains("\"ifedSimulate\""), "build.gradle.kts must register 'ifedSimulate' task; content: $buildContent")
+
+    // Plan.kt must contain the required federated plan functions
+    val planContent = taskDir.resolve("src/main/kotlin/Plan.kt").toFile().readText()
+    assertTrue(planContent.contains("fun init()"), "Plan.kt must define init(); content: $planContent")
+    assertTrue(planContent.contains("fun prepare("), "Plan.kt must define prepare(); content: $planContent")
+    assertTrue(planContent.contains("fun federate("), "Plan.kt must define federate(); content: $planContent")
+    assertTrue(planContent.contains("fun aggregate("), "Plan.kt must define aggregate(); content: $planContent")
+    assertTrue(planContent.contains("fun finalize("), "Plan.kt must define finalize(); content: $planContent")
+
+    // The type marker must read KOTLIN
+    val typeContent = taskDir.resolve("type").toFile().readText().trim()
+    assertTrue(typeContent == "KOTLIN", "type file must contain 'KOTLIN', got '$typeContent'")
+
+    // ifed task test must compile src/main/kotlin/ and run the test() function from the Gradle layout
+    ifed("task test $taskDir").also { proc ->
+      val out = proc.output()
+      assertTrue(out.contains("init()"), "task test output must show init() trace; output: $out")
+      assertTrue(out.contains("finalize()"), "task test output must show finalize() trace; output: $out")
     }
   }
 
@@ -42,7 +90,7 @@ class KotlinToolCommandTest {
     val taskDir = tmpDir.resolve("kotlin-task")
 
     ifed("task kotlin $taskDir")
-    assertTrue(Files.exists(taskDir.resolve("Plan.kt")))
+    assertTrue(Files.exists(taskDir.resolve("src/main/kotlin/Plan.kt")))
 
     ifed("task test $taskDir").also {
       val out = it.output()

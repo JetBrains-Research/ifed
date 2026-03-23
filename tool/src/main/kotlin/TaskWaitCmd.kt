@@ -9,6 +9,7 @@ import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.factory.parseStorageFromEnv
 import org.jetbrains.ifed.driver.api.http.DriverApi
+import org.jetbrains.ifed.driver.api.http.displayLine
 import org.jetbrains.ifed.driver.api.http.isFinished
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -19,7 +20,7 @@ import kotlin.io.path.absolute
 @OptIn(ExperimentalCli::class)
 class TaskWaitCmd : BaseCommand("wait", "Wait for federated compute task result") {
   companion object {
-    val log: Logger = LoggerFactory.getLogger(TaskWaitCmd::class.java)
+    private val log: Logger = LoggerFactory.getLogger(TaskWaitCmd::class.java)
 
     private const val MAX_POLL_RETRIES = 5
 
@@ -38,7 +39,12 @@ class TaskWaitCmd : BaseCommand("wait", "Wait for federated compute task result"
           log.warn("Poll failed (attempt $consecutiveErrors/$MAX_POLL_RETRIES): ${e.message}")
           delay(2000L * consecutiveErrors)
         }
+        val progress = status.progress
+        if (progress != null) {
+          print("\r${progress.displayLine()}   ")
+        }
       }
+      println()
 
       if (status.error != null) {
         throw RuntimeException("Task failed: ${status.error}")

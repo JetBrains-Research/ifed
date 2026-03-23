@@ -15,7 +15,9 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
 
   private fun compileJar(): Path {
     val path = taskDir.absolute()
-    val sources = taskDir.toFile()
+    val gradleSourceDir = taskDir.resolve("src/main/kotlin").toFile()
+    val sourceDir = if (gradleSourceDir.isDirectory) gradleSourceDir else taskDir.toFile()
+    val sources = sourceDir
       .listFiles { file -> file.extension == "kt" }
       ?: error("Cannot read directory '$path'")
     if (sources.isEmpty()) error("No .kt files found in directory '$path'")
@@ -29,7 +31,9 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
   }
 
   override fun template(): Path {
-    val planKt = taskDir.resolve("Plan.kt")
+    val kotlinDir = taskDir.resolve("src/main/kotlin")
+    kotlinDir.toFile().mkdirs()
+    val planKt = kotlinDir.resolve("Plan.kt")
     val planKtTemplate = resource(this, "templates/kotlin/Plan.kt")
     planKt.toFile().writeText(planKtTemplate)
     return planKt
