@@ -9,6 +9,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.toKotlinDuration
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.AgentTask
+import org.jetbrains.ifed.common.types.Capabilities
+import org.jetbrains.ifed.common.types.CapabilityMatcher
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.SA_ASSIGNABLE
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.SA_POPULATION
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
@@ -65,6 +67,13 @@ class IterationSearch(private val client: WorkflowClient, private val searchTime
    */
   suspend fun searchRawTasks(
     query: String,
+/*=======
+    version: Version,
+    population: String,
+    engines: Set<ExecutionEngineType>,
+    accessTtl: Duration,
+    capabilities: Capabilities,
+>>>>>>> 9c54e4f0 (capability support)*/
   ): List<AgentTask> = withContext(Dispatchers.IO) {
     log.debug("Searching for raw tasks: ${query.replace("\n", " ")}")
     val result = withTimeoutOrNull(searchTimeout.toKotlinDuration()) {
@@ -88,6 +97,40 @@ class IterationSearch(private val client: WorkflowClient, private val searchTime
           }
         }
       }.awaitAll().filterNotNull()
+/*=======
+      }.awaitAll().filterNotNull().filter { agentTask ->
+        val taskVersion = agentTask.population.version
+        val matched = taskVersion.contains(version)
+        log.debug(
+          "Iteration {} (task {}/[{}]) matched ({}) to agent from '{}' by version: {} <=> {}",
+          agentTask.iterationId,
+          agentTask.taskId,
+          agentTask.iterationNumber,
+          matched,
+          population,
+          version,
+          taskVersion
+        )
+
+        matched
+      }.filter { agentTask ->
+        val matched = agentTask.engine.type in engines
+        log.debug("Iteration {} matched ({}) to engines: {}", agentTask.iterationId, matched, engines)
+        matched
+      }.filter { agentTask ->
+        val matched = CapabilityMatcher.matches(capabilities, agentTask.policy.require)
+        log.debug("Iteration {} matched ({}) to capabilities: {}", agentTask.iterationId, matched, capabilities)
+        matched
+      }.map { task ->
+        createArtifactStorage(task.storage).use { storage ->
+          task.copy(
+            plan = storage.readAccess(task.plan, accessTtl),
+            state = storage.readAccess(task.state, accessTtl),
+            storage = storage.accessStorage,
+          )
+        }
+      }
+>>>>>>> 9c54e4f0 (capability support)*/
     }
 
     if (result == null) {

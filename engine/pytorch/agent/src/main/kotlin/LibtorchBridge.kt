@@ -19,7 +19,7 @@ class LibtorchBridge private constructor() {
         return@withContext null
       }
 
-      // Libtorch's cpuinfo library reads /proc/cpuinfo for CPU feature detection.
+      // Libtorch cpuinfo library reads /proc/cpuinfo for CPU feature detection.
       // In sandboxed environments, /proc/cpuinfo may be empty or missing, causing
       // a SIGSEGV in the native code. Write a minimal cpuinfo if needed.
       ensureCpuinfo()

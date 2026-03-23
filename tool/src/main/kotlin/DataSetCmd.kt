@@ -69,21 +69,21 @@ internal fun createDataset(spec: DatasetYamlSpec, storePath: Path): DatasetMetad
   spec.retention.maxWriteRpm?.let { require(it > 0) { "maxWriteRpm must be positive, got $it" } }
 
   val canonicalFields = spec.schema.mapValues { (_, type) -> canonicalTypeName(type) }
-  val version = DatasetIdentity.computeVersion(canonicalFields)
   val retention = RetentionPolicy(
     maxSizeBytes = spec.retention.maxSizeBytes,
     maxAge = spec.retention.maxAgeHours?.hours,
     maxWriteRpm = spec.retention.maxWriteRpm,
   )
+  val datasetId = DatasetIdentity.of(name = spec.name, fields = canonicalFields)
   val metadata = DatasetMetadata(
-    id = DatasetIdentity(name = spec.name, version = version),
+    id = datasetId,
     retention = retention,
     fields = canonicalFields,
   )
 
   val rows = spec.values
   if (rows.isNullOrEmpty()) {
-    val versionDir = storePath.resolve(spec.name).resolve(version).also { it.createDirectories() }
+    val versionDir = storePath.resolve(spec.name).resolve(datasetId.version).also { it.createDirectories() }
     metadata.save(versionDir.resolve(".meta"))
   } else {
     val ctx = ChronicleQueueDatasetStorageContext(datastoreDir = storePath)

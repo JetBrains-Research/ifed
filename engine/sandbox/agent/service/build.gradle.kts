@@ -5,6 +5,16 @@ plugins {
   alias(libs.plugins.kotlinPluginSerialization)
 }
 
+val kotlinCompilerForDiag: Configuration by configurations.creating {
+  isCanBeConsumed = false
+  isCanBeResolved = true
+}
+
+val kotlinStdlibForDiag: Configuration by configurations.creating {
+  isCanBeConsumed = false
+  isCanBeResolved = true
+}
+
 dependencies {
   implementation(project(":engine:sandbox:api"))
   implementation(project(":engine:sandbox:worker"))
@@ -14,6 +24,7 @@ dependencies {
   implementation(project(":engine:api:agent"))
   implementation(project(":engine:factory:inproc:agent"))
   implementation(project(":engine:pytorch:agent"))
+  implementation(project(":engine:pytorch:common"))
   implementation(project(":dataset:api"))
   implementation(project(":dataset:chronicleQueue"))
   implementation(platform(libs.grpcBom))
@@ -22,6 +33,37 @@ dependencies {
   implementation(libs.bundles.logging)
   implementation(libs.kotlinxCli)
   implementation(libs.kotlinxSerializationProto)
+  kotlinCompilerForDiag(kotlin("compiler-embeddable"))
+  kotlinStdlibForDiag(kotlin("stdlib"))
+}
+
+val compileDiagnosticPlan by tasks.registering(JavaExec::class) {
+  val sourceFile = file("src/main/resources/diagnostic/kotlin-plan.kt")
+  val outputDir = layout.buildDirectory.dir("generated-resources/diagnostic")
+  val outputJar = outputDir.map { it.file("kotlin-diag-plan.jar") }
+
+  inputs.file(sourceFile)
+  outputs.file(outputJar)
+
+  classpath = kotlinCompilerForDiag
+  mainClass.set("org.jetbrains.kotlin.cli.jvm.K2JVMCompiler")
+  args(
+    sourceFile.absolutePath,
+    "-d", outputJar.get().asFile.absolutePath,
+    "-no-reflect",
+    "-no-stdlib",
+    "-classpath", kotlinStdlibForDiag.asPath
+  )
+
+  doFirst {
+    outputDir.get().asFile.mkdirs()
+  }
+}
+
+tasks.processResources {
+  from(compileDiagnosticPlan.map { layout.buildDirectory.dir("generated-resources") }) {
+    into("")
+  }
 }
 
 val main = "org.jetbrains.ifed.engine.sandbox.agent.service.MainKt"

@@ -35,6 +35,9 @@ import org.jetbrains.ifed.common.serialize.fromProto
 import org.jetbrains.ifed.common.serialize.toProto
 import org.jetbrains.ifed.common.worker.TlsContext
 import org.jetbrains.ifed.common.types.AssignSeparationPolicy
+import org.jetbrains.ifed.common.types.Capabilities
+import org.jetbrains.ifed.common.types.HardwareCapabilities
+import org.jetbrains.ifed.common.types.Requirements
 import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
@@ -173,6 +176,7 @@ class AssignerTest {
       AgentTaskRequest(
         population = "test/pop",
         version = Version(1, 0, 0),
+        capabilities = Capabilities(),
       )
     }
 
@@ -206,6 +210,79 @@ class AssignerTest {
     assertEquals(37 * 37 + 3, answer.value)
   }
 
+  @Test
+  fun `task with matching capability requirements is returned to agent`() = runTest {
+    // Start an iteration that requires at least 4096 MB of memory
+    runIteration(
+      task = "cap-task-match",
+      population = "/cap/match",
+      version = "1.0.0",
+      init = 1,
+      require = Requirements(memoryMb = 4096),
+    )
+
+    // Agent declares 8192 MB — satisfies the requirement
+    val session = postHttpBody<AgentAssignment>("/v2/assigner/task:request") {
+      AgentTaskRequest(
+        population = "cap/match",
+        version = Version(1, 0, 0),
+        capabilities = Capabilities(hardware = HardwareCapabilities(memoryMb = 8192)),
+      )
+    }
+
+    assertEquals(1, session.tasks.size)
+    assertEquals(
+      Requirements(memoryMb = 4096),
+      session.tasks.first().policy.require,
+    )
+  }
+
+  @Test
+  fun `task with unmatched capability requirements is filtered out`() = runTest {
+    // Start an iteration that requires a GPU to be present
+    runIteration(
+      task = "cap-task-filtered",
+      population = "/cap/filtered",
+      version = "1.0.0",
+      init = 1,
+      require = Requirements(gpu = true),
+    )
+
+    // Agent does not declare gpu capability — requirement is not satisfied
+    val session = postHttpBody<AgentAssignment>("/v2/assigner/task:request") {
+      AgentTaskRequest(
+        population = "cap/filtered",
+        version = Version(1, 0, 0),
+        capabilities = Capabilities(),
+      )
+    }
+
+    assertEquals(0, session.tasks.size)
+  }
+
+  @Test
+  fun `task with no capability requirements is returned to any agent`() = runTest {
+    // Start an iteration with empty capability requirements
+    runIteration(
+      task = "cap-task-any",
+      population = "/cap/any",
+      version = "1.0.0",
+      init = 1,
+      require = Requirements(),
+    )
+
+    // Agent declares no capabilities at all
+    val session = postHttpBody<AgentAssignment>("/v2/assigner/task:request") {
+      AgentTaskRequest(
+        population = "cap/any",
+        version = Version(1, 0, 0),
+        capabilities = Capabilities(),
+      )
+    }
+
+    assertEquals(1, session.tasks.size)
+  }
+
   suspend fun waitUntilAssignable(workflow: FederatedIterationWorkflow) {
     val stub = WorkflowStub.fromTyped(workflow)
     while (true) {
@@ -223,6 +300,7 @@ class AssignerTest {
     population: String,
     version: String,
     init: Int,
+    require: Requirements = Requirements(),
   ): CompletableFuture<FederatedIterationResult> {
     val iterationWorkflow = temporal.client.newWorkflowStub(
       FederatedIterationWorkflow::class.java,
@@ -277,7 +355,7 @@ class AssignerTest {
             serverPlan = planRef,
             agentPlan = ArtifactReference("", ""),
             sourceState = sourceCp,
-            policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0)),
+            policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0), require),
           ),
           storage = spec,
           targetState = "target/cp",

@@ -19,4 +19,5 @@ data class AssignSeparationPolicy(
 data class ComputationPolicy(
   val dataAvailability: List<DataAvailabilityPolicy>,
   val assignSeparation: AssignSeparationPolicy,
+  val require: Requirements,
 )

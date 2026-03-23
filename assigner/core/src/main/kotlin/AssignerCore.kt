@@ -50,6 +50,19 @@ class AssignerCore(
   fun start() {
     poller.start()
   }
+/*=======
+  override suspend fun assign(request: AgentTaskRequest): AgentAssignment {
+    val populations = IterationSearch.expandPopulation(request.population)
+    val query = IterationSearch.makeQuery(populations)
+    val jobId = UUID.randomUUID().toString()
+    // TFF is not supported because there is no agent-side engine
+    val engines = setOf(ExecutionEngineType.KOTLIN, ExecutionEngineType.PYTORCH)
+    val tasks = search.searchAgentTasks(query, request.version, request.population, engines, ctx.accessTtl, request.capabilities)
+    if (tasks.isEmpty()) {
+      log.debug("Rejection: no tasks found for {}", request.population)
+      return AgentAssignment(agentId = "", tasks = emptyList(), delay = ctx.agentPollInterval)
+    }
+>>>>>>> 9c54e4f0 (capability support)*/
 
   override fun close() {
     poller.close()
@@ -106,7 +119,7 @@ class AssignerCore(
   }
 
   override suspend fun resolveDependencies(request: DependencyResolveRequest): DependencyResolveResponse {
-    val state = DependencyState(request.platform, request.capabilities, request.requestedVersions)
+    val state = DependencyState(request.os, request.arch, request.gpu, request.libc, request.requestedVersions)
     val resolution = dependencies.resolve(state)
     if (resolution.toInstall.isEmpty()) {
       return DependencyResolveResponse(storage = resolution.storage, artifacts = emptyMap())
@@ -125,7 +138,7 @@ class AssignerCore(
         DependencyResolveResponse(storage = storage.accessStorage, artifacts = artifacts)
       }
     }
-    log.debug("Resolved {} dependencies for platform={}", response.artifacts.size, request.platform)
+    log.debug("Resolved {} dependencies for os={} arch={}", response.artifacts.size, request.os, request.arch)
     return response
   }
 

@@ -103,15 +103,13 @@ private fun readFromPath(
     }
 
     "parquet" -> ParquetReader.readAsRecords(path, limit)
-
     "ifed" -> {
       // Read from Chronicle Queue dataset stored at the given path.
       // The path should point to a Chronicle Queue directory (dataset root),
       // with structure: <path>/<dataset-name>/<version>/
-      val version = DatasetIdentity.computeVersion(schema)
       val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(path))
       storage.use {
-        val reader = it.openToRead(DatasetIdentity(datasetName, version))
+        val reader = it.openToRead(DatasetIdentity.of(datasetName, schema))
         reader.use { r ->
           runBlocking {
             r.iterate().map { record ->

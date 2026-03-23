@@ -70,7 +70,7 @@ class WorkerPool(
   }
 
   @OptIn(ExperimentalPathApi::class)
-  suspend fun post(command: WorkerCommand) {
+  suspend fun post(command: WorkerCommand): ByteArray {
     check(started.get()) { "Pool not started" }
     var retries = 0
     while (currentCoroutineContext().isActive) {
@@ -125,7 +125,7 @@ class WorkerPool(
     throw e
   }
 
-  private suspend fun execute(worker: RunningWorker, command: WorkerCommand, paths: WorkerPaths) {
+  private suspend fun execute(worker: RunningWorker, command: WorkerCommand, paths: WorkerPaths): ByteArray {
     val request = makeRequest(command, worker, paths)
     val response = try {
       worker.execute(request, config.executionTimeout)
@@ -152,14 +152,16 @@ class WorkerPool(
 
     log.debug("Worker ${worker.workerId} executed command and goes back to pool")
     running.send(worker)
-    checkResponse(response)
+    val payload = checkResponse(response)
     command.done()
+    return payload
   }
 
-  private fun checkResponse(response: ExecuteResponse) {
+  private fun checkResponse(response: ExecuteResponse): ByteArray {
     if (response.error.isNotEmpty()) {
       throw RuntimeException("Worker execution failed: ${response.error}")
     }
+    return response.payload.toByteArray()
   }
 
   private suspend fun stopIdle() {
