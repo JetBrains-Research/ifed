@@ -16,15 +16,13 @@ dependencies {
   api(project(":executor:core"))
 
   testImplementation(platform(libs.junitBom))
-  testImplementation(platform(libs.gcloudBom))
   testImplementation(libs.junitJupiter)
   testImplementation(libs.kotlinCoroutinesTest)
-  testImplementation(libs.bundles.testcontainers)
-  testImplementation(project(":temporal:server"))
-  testImplementation(libs.bundles.ktorClient)
+  testImplementation(libs.temporalTesting)
   testImplementation(project(":tool"))
   testImplementation(project(":artifactStorage:factory"))
   testImplementation(project(":common:serialize"))
+  testImplementation(project(":engine:factory:inproc:server"))
   testRuntimeOnly(libs.junitPlatformLauncher)
 }
 
@@ -45,5 +43,4 @@ tasks.shadowJar {
 tasks.test {
   systemProperty("projectDir", rootProject.projectDir.absolutePath)
   useJUnitPlatform()
-  usesService(gradle.sharedServices.registrations.getByName("dockerTestLimit").service)
 }
