@@ -1,69 +1,188 @@
 # PyTorch Federated Task
 
-This directory contains a federated learning task using the IFED PyTorch engine.
-
-## File Structure
-
-| File             | Purpose                                                        |
-|------------------|----------------------------------------------------------------|
-| `plan.py`        | Model definition + server-side federated callbacks             |
-| `task.yaml`      | Task configuration (population, iterations, policies)          |
-| `simulation.yaml`    | Simulation agents configuration                                |
-| `pyproject.toml` | Python project metadata and dependencies (for IDE support)     |
-
 ## How It Works
 
-### Server Side (Python)
+A federated task runs for N iterations. Each iteration follows this cycle:
 
-The server-side logic runs in embedded CPython within the IFED executor process.
-You define four callbacks in `plan.py`:
+```
+                          init()
+                             │
+                             ▼
+                   ╔═══════════════════╗
+          ┌───────►║   ServerState     ║
+          │        ╚═════════╤═════════╝
+          │                  │
+          │             prepare()
+          │                  │
+          │        ┌─────────┴─────────┐
+          │        ▼                   ▼
+          │   ┌──────────┐       ┌──────────┐
+          │   │AgentState│       │InterState│
+          │   └─────┬────┘       └─────┬────┘
+          │         │                  │
+          │     ┌───┴────┐             │
+          │     ▼        ▼             │
+          │federate() federate()       │
+          │     │        │             │
+          │     └───┬────┘             │
+          │         ▼                  │
+          │     aggregate()            │
+          │         │                  │
+          │         ▼                  │
+          │   ┌──────────┐             │
+          │   │AggrState │             │
+          │   └────┬─────┘             │
+          │        │                   │
+          │        └─────────┬─────────┘
+          │                  ▼
+          │               finalize()
+          │                  │
+          │                  ▼
+          │       ╔═══════════════════╗
+          └───────║   ServerState'    ║───► or done → Result
+ (next iteration) ╚═══════════════════╝
+```
 
-- **`init()`** — Return the initial global model state (safetensors bytes)
-- **`prepare(server_state, agent_count)`** — Split state into per-agent payloads
-- **`aggregate(server_state, agent_states)`** — Combine agent contributions (FedAvg)
-- **`finalize(server_state, iteration, total_iterations)`** — Post-iteration hook
+- `init` runs once; subsequent iterations start from `prepare`
+- `federate()` is the agent-side training loop — it runs your model's `forward()` with the optimizer and loss from `task.yaml`. You don't write the training loop yourself
+- Data never leaves agent devices, only updated model weights are shared
 
-### Agent Side (C++ libtorch)
+## plan.py — Model and Callbacks
 
-Agent training runs in a sandboxed C++ process using libtorch for maximum
-performance and isolation. Training parameters in `task.yaml` control:
+### Model
 
-- **`optimizer`** — Type and hyperparameters (`SGD`, `Adam`, `AdamW`)
-- **`loss`** — Loss function name (any `torch.nn` loss)
-- **`local_epochs`** — Number of local training epochs per iteration
-- **`batch_size`** — Mini-batch size
-- **`datasets`** — Dataset schema (field names and types)
+Define exactly **one** `nn.Module` subclass. It must be
+**TorchScript-compatible** — use only
+[TorchScript-supported operations](https://pytorch.org/docs/stable/jit.html)
+in `forward()`:
 
-## Quick Start
+```python
+class MyModel(nn.Module):
+  def __init__(self):
+    super().__init__()
+    self.fc1 = nn.Linear(4, 16)
+    self.fc2 = nn.Linear(16, 3)
+
+  def forward(self, x: torch.Tensor) -> torch.Tensor:
+    x = torch.relu(self.fc1(x))
+    return self.fc2(x)
+```
+
+To use a custom loss instead of the built-in one from `task.yaml`, add a
+`compute_loss` method. It receives the raw batch tensors and must return a
+scalar loss. When present, the `loss` field in `task.yaml` is ignored:
+
+```python
+  def compute_loss(self, input: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    output = self.forward(input)
+    return torch.nn.functional.cross_entropy(output, target) + 0.01 * self.fc.weight.norm()
+```
+
+### Callbacks
+
+These functions run on the server and control how state flows through the
+diagram above. Each state is a flat `dict[str, Tensor | int | float | str]`:
+
+| Function | Signature | Purpose |
+|----------|-----------|---------|
+| `init()` | `() -> ServerState` | Initial global model state |
+| `prepare(server_state)` | `ServerState -> (AgentState, InterState)` | Split into per-agent weights + server-side metadata |
+| `aggregate(agent_states)` | `list[AgentState] -> AggrState` | Combine agent results (e.g., FedAvg) |
+| `finalize(aggr_state, inter_state)` | `(AggrState, InterState) -> ServerState` | Produce next iteration's server state |
+
+## task.yaml — Training and Task Configuration
+
+### Task Parameters
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `population` | `/` | Population URI (e.g., `/jetbrains/nightly`) |
+| `cardinality` | `2` | Agents per iteration |
+| `iterations` | `2` | Total federated rounds |
+| `version` | `*` | Agent version: exact `"251.0.0"` or range `"251.0.0..252.0.0"` |
+| `assignSeparation.iterationDelta` | `0` | Min iterations before same agent can participate again |
+
+### Dataset Schema
+
+```yaml
+datasets:
+  - name: iris
+    minCount: 1
+    schema:
+      sepal_length: float32
+      sepal_width: float32
+      petal_length: float32
+      petal_width: float32
+      species: int64
+input: [sepal_length, sepal_width, petal_length, petal_width]
+target: species
+```
+
+Supported types: `float32`, `float64`, `int32`, `int64`. For multidimensional
+fields use a shape suffix: `float32[28,28]`, `int64[10]`.
+
+### Training Parameters
+
+These control the `federate()` step — the automatic training loop on each agent.
+
+| Parameter | Description |
+|-----------|-------------|
+| `optimizer.type` | `SGD`, `Adam`, or `AdamW` |
+| `optimizer.lr` | Learning rate |
+| `optimizer.momentum` | SGD only (default: 0.0) |
+| `optimizer.weight_decay` | All optimizers (default: 0.0, AdamW default: 0.01) |
+| `optimizer.beta1` | Adam/AdamW only (default: 0.9) |
+| `optimizer.beta2` | Adam/AdamW only (default: 0.999) |
+| `loss` | `CrossEntropyLoss`, `MSELoss`, or `BCEWithLogitsLoss` (ignored if model defines `compute_loss`) |
+| `local_epochs` | Local training epochs per federated iteration |
+| `batch_size` | Mini-batch size |
+
+## Running Your Task
+
+Three stages, from fastest feedback to production:
+
+### 1. Local Test
 
 ```bash
-# Test the plan locally
 ifed test <task-name>
+```
 
-# Run in simulated environment
+Runs the `test()` function from `plan.py` — a single-process smoke test with
+synthetic data you define yourself. No infrastructure needed.
+
+### 2. Simulation
+
+```bash
 ifed task run <task-name>
+```
 
-# Run against a remote server
+Launches a full IFED stack locally and runs the task end-to-end with simulated
+agents. This validates the complete pipeline: orchestration, artifact transfer,
+agent assignment, and training.
+
+Agents are configured in `simulation.yaml`:
+
+```yaml
+- datasets:
+    - name: iris
+      schema: { sepal_length: float32, sepal_width: float32, ... }
+
+      # Data source — pick one:
+      url: 'https://example.com/data.parquet'
+      # path: '/local/data.safetensors'
+      # values: [{sepal_length: 5.1, sepal_width: 3.5, ...}]
+  split: true          # partition dataset across agents
+  instances: 2         # number of simulated agents
+```
+
+### 3. Remote Server
+
+```bash
 ifed task run <task-name> --server URL
 ```
 
-## Model Requirements
-
-- Define exactly **one** `nn.Module` subclass in `plan.py`
-- The model must be **TorchScript-compatible** (`torch.jit.script`)
-- Use only TorchScript-supported operations in `forward()`
-
-## Dataset Schema
-
-Define your dataset schema in `task.yaml` under `datasets:`. Each dataset specifies:
-
-- `schema` — Map of field names to types (e.g., `sepal_length: float32`, `species: int64`)
-- `input` — Input field name(s) from schema (string or list)
-- `target` — Target field name from schema
-
-The default template uses the Iris dataset with four float input features and an integer class label.
-
-Supported types: `float32`, `float64`, `int32`, `int64`, with optional shape suffix (e.g., `float32[28,28]`).
+Submits the task to a remote IFED server where real agents (e.g., IDE instances)
+participate with their actual private data.
 
 ## Documentation
 
