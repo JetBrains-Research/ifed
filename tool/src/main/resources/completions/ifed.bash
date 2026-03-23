@@ -3,7 +3,7 @@
 
 _ifed() {
   local cur="${COMP_WORDS[COMP_CWORD]}"
-  local commands="task data server agent upgrade"
+  local commands="task data server agent upgrade completions"
   local task_commands="kotlin pytorch run wait status test view"
   local data_commands="spec set list info read"
 
@@ -20,7 +20,7 @@ _ifed() {
           ;;
         run)
           case "$cur" in
-            -*) COMPREPLY=($(compgen -W "--server --wait --no-cleanup -i --in -o --out --help" -- "$cur")) ;;
+            -*) COMPREPLY=($(compgen -W "--server --wait --no-cleanup -i --in -o --out --deps-dir --help" -- "$cur")) ;;
             *)  COMPREPLY=($(compgen -d -- "$cur")) ;;
           esac
           ;;
@@ -83,22 +83,27 @@ _ifed() {
       ;;
     server)
       case "$cur" in
-        -*) COMPREPLY=($(compgen -W "-p --port --work-dir --debug --help" -- "$cur")) ;;
+        -*) COMPREPLY=($(compgen -W "-p --port --work-dir --debug --deps-dir --help" -- "$cur")) ;;
       esac
       ;;
     agent)
       case "$cur" in
-        -*) COMPREPLY=($(compgen -W "--population --debug --version --help" -- "$cur")) ;;
+        -*) COMPREPLY=($(compgen -W "--population --debug -v --version --help" -- "$cur")) ;;
       esac
       ;;
     upgrade)
       case "$cur" in
-        -*) COMPREPLY=($(compgen -W "-f --force --help" -- "$cur")) ;;
+        -*) COMPREPLY=($(compgen -W "-f --force -c --channel -V --version --help" -- "$cur")) ;;
+      esac
+      ;;
+    completions)
+      case "$cur" in
+        -*) COMPREPLY=($(compgen -W "--shell --print --help" -- "$cur")) ;;
       esac
       ;;
     *)
       case "$cur" in
-        -*) COMPREPLY=($(compgen -W "-v --version --help" -- "$cur")) ;;
+        -*) COMPREPLY=($(compgen -W "--info --help" -- "$cur")) ;;
         *)  COMPREPLY=($(compgen -W "$commands" -- "$cur")) ;;
       esac
       ;;

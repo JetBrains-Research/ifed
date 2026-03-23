@@ -1,7 +1,7 @@
 # ifed fish completion
 # Commands: task data server agent upgrade completions
 
-set -l commands task data server agent upgrade
+set -l commands task data server agent upgrade completions
 set -l task_commands kotlin pytorch run wait status test view
 set -l data_commands spec set list info read
 
@@ -14,7 +14,8 @@ complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a data -d "Data
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a server -d "Start IFED server"
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a agent -d "Start IFED agent"
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a upgrade -d "Upgrade ifed to latest version"
-complete -c ifed -n "not __fish_seen_subcommand_from $commands" -s v -l version -d "Show version"
+complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a completions -d "Manage shell completions"
+complete -c ifed -n "not __fish_seen_subcommand_from $commands" -l info -d "Show tool information"
 
 # task subcommands
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a kotlin -d "Create new Kotlin task"
@@ -34,6 +35,7 @@ complete -c ifed -n "__fish_seen_subcommand_from run" -l wait -d "Wait for compl
 complete -c ifed -n "__fish_seen_subcommand_from run" -l no-cleanup -d "Keep temporary files"
 complete -c ifed -n "__fish_seen_subcommand_from run" -s i -l in -d "Init state file" -F
 complete -c ifed -n "__fish_seen_subcommand_from run" -s o -l out -d "Result state file" -F
+complete -c ifed -n "__fish_seen_subcommand_from run" -l deps-dir -d "Local dependencies directory" -F
 complete -c ifed -n "__fish_seen_subcommand_from run" -F
 
 # task wait
@@ -66,13 +68,20 @@ complete -c ifed -n "__fish_seen_subcommand_from read" -s n -l limit -d "Max rec
 complete -c ifed -n "__fish_seen_subcommand_from server" -s p -l port -d "HTTP port"
 complete -c ifed -n "__fish_seen_subcommand_from server" -l work-dir -d "Working directory" -F
 complete -c ifed -n "__fish_seen_subcommand_from server" -l debug -d "Enable debug logging"
+complete -c ifed -n "__fish_seen_subcommand_from server" -l deps-dir -d "Local dependencies directory" -F
 
 # agent
 complete -c ifed -n "__fish_seen_subcommand_from agent" -l population -d "Population name"
 complete -c ifed -n "__fish_seen_subcommand_from agent" -l debug -d "Enable debug logging"
-complete -c ifed -n "__fish_seen_subcommand_from agent" -l version -d "Agent version"
+complete -c ifed -n "__fish_seen_subcommand_from agent" -s v -l version -d "Agent version"
 complete -c ifed -n "__fish_seen_subcommand_from agent" -F
 
 # upgrade
 complete -c ifed -n "__fish_seen_subcommand_from upgrade" -s f -l force -d "Force reinstall"
+complete -c ifed -n "__fish_seen_subcommand_from upgrade" -s c -l channel -d "Upgrade channel"
+complete -c ifed -n "__fish_seen_subcommand_from upgrade" -s V -l version -d "Version to install"
+
+# completions
+complete -c ifed -n "__fish_seen_subcommand_from completions" -l shell -d "Shell type" -xa "bash zsh fish"
+complete -c ifed -n "__fish_seen_subcommand_from completions" -l print -d "Print to stdout"
 

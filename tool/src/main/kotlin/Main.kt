@@ -14,7 +14,9 @@ import kotlin.system.exitProcess
 private fun printVersion() {
   val version = VersionChecker.getCurrentVersion()
   val buildTime = getBuildTime()
+  val channel = VersionChecker.getChannel()
   println("Version: $version")
+  println("Channel: $channel")
   println("Built: $buildTime")
 }
 
