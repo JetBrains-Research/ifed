@@ -48,6 +48,7 @@ dependencies {
   implementation(project(":artifactStorage:factory"))
   implementation(project(":engine:kotlin:common"))
   implementation(project(":engine:pytorch:common"))
+  implementation(project(":common:safetensors"))
   bridgeVersion(project(path = ":engine:pytorch:agent", configuration = "bridgeVersionElements"))
   implementation(kotlin("compiler-embeddable"))
   implementation(libs.temporal)

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jetbrains.ifed.common.safetensors.SafetensorsInspector
 import org.jetbrains.ifed.common.std.Platform
 import org.jetbrains.ifed.common.std.TarGz
 import org.jetbrains.ifed.common.std.Zip
@@ -14,6 +15,7 @@ import org.jetbrains.ifed.engine.pytorch.common.PytorchAgentPlanBundle
 import org.jetbrains.ifed.engine.pytorch.common.PytorchCompiler
 import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
 import org.jetbrains.ifed.engine.pytorch.common.PytorchServerPlanBundle
+import org.jetbrains.ifed.engine.pytorch.common.StateZip
 import org.slf4j.LoggerFactory
 import java.net.URI
 import java.nio.file.Files
@@ -77,28 +79,21 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
   }
 
   override fun view(stateFile: Path): String {
-    val python = ensurePythonVenv()
-    val script = """
-import sys, json, zipfile, io
-from safetensors.torch import load
-zf = zipfile.ZipFile(sys.argv[1])
-result = {}
-for name in zf.namelist():
-    if name.endswith(".safetensors"):
-        state = load(zf.read(name))
-        for k, v in state.items():
-            result[k] = {"shape": list(v.shape), "dtype": str(v.dtype)}
-    elif name.endswith(".json"):
-        result["_metadata"] = json.loads(zf.read(name))
-print(json.dumps(result, indent=2))
-""".trimIndent()
-    val process = ProcessBuilder(python, "-c", script, stateFile.toString())
-      .redirectErrorStream(true)
-      .start()
-    val output = process.inputStream.bufferedReader().readText()
-    val exitCode = process.waitFor()
-    if (exitCode != 0) error("Failed to view state: $output")
-    return output
+    StateZip.unzipState(stateFile.toString()).use { stateDir ->
+      val tensorsFile = Path.of(stateDir.path, "tensors.safetensors")
+      require(tensorsFile.exists()) { "State ZIP does not contain tensors.safetensors" }
+
+      val stats = SafetensorsInspector.readStats(tensorsFile)
+
+      val metadataFile = Path.of(stateDir.path, "metadata.json")
+      val metadata: Map<String, Any?>? = if (metadataFile.exists()) {
+        val mapper = ObjectMapper()
+        @Suppress("UNCHECKED_CAST")
+        mapper.readValue(metadataFile.toFile(), Map::class.java) as Map<String, Any?>
+      } else null
+
+      return SafetensorsInspector.formatStats(stats, metadata)
+    }
   }
 
   override fun prepareInitState(statePath: Path): Path {

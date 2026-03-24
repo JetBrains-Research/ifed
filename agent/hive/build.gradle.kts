@@ -9,6 +9,7 @@ dependencies {
   implementation(project(":agent:factory"))
   implementation(project(":engine:factory:sandbox:agent"))
   implementation(project(":common:std"))
+  implementation(project(":common:safetensors"))
   implementation(project(":assigner:client"))
   implementation(project(":dataset:common"))
   implementation(project(":dataset:chronicleQueue"))

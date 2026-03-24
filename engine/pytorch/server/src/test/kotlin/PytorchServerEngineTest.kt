@@ -1,18 +1,20 @@
 package org.jetbrains.ifed.engine.pytorch.server
 
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.ifed.common.safetensors.SafetensorsInspector
 import org.jetbrains.ifed.engine.api.server.AggregateEngineContext
 import org.jetbrains.ifed.engine.api.server.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.server.InitEngineContext
 import org.jetbrains.ifed.engine.api.server.PrepareEngineContext
+import org.jetbrains.ifed.engine.pytorch.common.StateZip
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.ZipEntry
-import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class PytorchServerEngineTest {
@@ -39,12 +41,33 @@ class PytorchServerEngineTest {
   }
 
   private fun assertContainsSafeTensors(zipPath: Path) {
-    val entryName = "tensors.safetensors"
-    ZipFile(zipPath.toFile()).use { zip ->
-      assertTrue(
-        zip.getEntry(entryName) != null,
-        "Zip $zipPath should contain '$entryName'",
-      )
+    StateZip.unzipState(zipPath.toString()).use { stateDir ->
+      val tensorsFile = Path.of(stateDir.path, "tensors.safetensors")
+      assertTrue(Files.exists(tensorsFile), "State ZIP should contain tensors.safetensors")
+      val headers = SafetensorsInspector.readHeader(tensorsFile)
+      assertTrue(headers.isNotEmpty(), "Safetensors file should have at least one tensor")
+      for (h in headers) {
+        assertTrue(h.shape.isNotEmpty(), "Tensor '${h.name}' should have non-empty shape")
+        assertTrue(h.dataEnd > h.dataStart, "Tensor '${h.name}' should have positive byte size")
+      }
+    }
+  }
+
+  private fun readTensorNames(zipPath: Path): List<String> {
+    StateZip.unzipState(zipPath.toString()).use { stateDir ->
+      val tensorsFile = Path.of(stateDir.path, "tensors.safetensors")
+      return SafetensorsInspector.readHeader(tensorsFile).map { it.name }
+    }
+  }
+
+  private fun assertNoNanInf(zipPath: Path) {
+    StateZip.unzipState(zipPath.toString()).use { stateDir ->
+      val tensorsFile = Path.of(stateDir.path, "tensors.safetensors")
+      val stats = SafetensorsInspector.readStats(tensorsFile)
+      for (s in stats) {
+        assertEquals(0, s.nanCount, "Tensor '${s.name}' should have no NaN values")
+        assertEquals(0, s.infCount, "Tensor '${s.name}' should have no Inf values")
+      }
     }
   }
 
@@ -99,6 +122,11 @@ def finalize(aggr_state, inter_state):
 
     assertTrue(Files.isRegularFile(serverStatePath), "server state should be a zip file")
     assertContainsSafeTensors(serverStatePath)
+
+    val names = readTensorNames(serverStatePath)
+    assertTrue(names.contains("fc.weight"), "Init state should contain fc.weight")
+    assertTrue(names.contains("fc.bias"), "Init state should contain fc.bias")
+    assertNoNanInf(serverStatePath)
   }
 
   @Test
@@ -115,6 +143,7 @@ def finalize(aggr_state, inter_state):
       )
     )
     assertTrue(Files.isRegularFile(serverStatePath), "server state should exist after init")
+    val initNames = readTensorNames(serverStatePath)
 
     // prepare
     val agentStatePath = tempDir.resolve("agent.state")
@@ -129,6 +158,7 @@ def finalize(aggr_state, inter_state):
     )
     assertTrue(Files.isRegularFile(agentStatePath), "agent state should exist after prepare")
     assertTrue(Files.isRegularFile(interStatePath), "inter state should exist after prepare")
+    assertContainsSafeTensors(agentStatePath)
 
     // aggregate (single agent)
     val aggrStatePath = tempDir.resolve("aggr.state")
@@ -140,6 +170,7 @@ def finalize(aggr_state, inter_state):
       )
     )
     assertTrue(Files.isRegularFile(aggrStatePath), "aggr state should exist after aggregate")
+    assertNoNanInf(aggrStatePath)
 
     // finalize
     val finalStatePath = tempDir.resolve("final.state")
@@ -153,5 +184,10 @@ def finalize(aggr_state, inter_state):
     )
     assertTrue(Files.isRegularFile(finalStatePath), "final state should exist after finalize")
     assertContainsSafeTensors(finalStatePath)
+    assertNoNanInf(finalStatePath)
+
+    // Verify model structure preserved across round-trip
+    val finalNames = readTensorNames(finalStatePath)
+    assertEquals(initNames.sorted(), finalNames.sorted(), "Tensor names should be preserved across init->finalize")
   }
 }
