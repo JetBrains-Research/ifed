@@ -145,6 +145,7 @@ dependencies {
   testImplementation(platform(libs.junitBom))
   testImplementation(libs.junitJupiter)
   testImplementation(libs.kotlinCoroutinesTest)
+  testImplementation(project(":common:safetensors"))
 }
 
 tasks.test {

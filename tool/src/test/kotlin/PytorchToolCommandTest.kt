@@ -97,7 +97,15 @@ class PytorchToolCommandTest {
     assertTrue(stateFile.length() > 0)
 
     ifed("task view $taskDir ${stateFile.absolutePath}").also {
-      assertTrue(it.output().contains("fc1.weight"))
+      val output = it.output()
+      assertTrue(output.contains("fc1.weight"), "View should contain tensor name fc1.weight")
+      assertTrue(output.contains("Tensors:"), "View should contain Tensors section")
+      assertTrue(output.contains("params"), "View should contain parameter counts")
+      assertTrue(output.contains("F32"), "View should contain dtype")
+      assertTrue(output.contains("min="), "View should contain min stat")
+      assertTrue(output.contains("max="), "View should contain max stat")
+      assertTrue(output.contains("mean="), "View should contain mean stat")
+      assertTrue(output.contains("std="), "View should contain std stat")
     }
   }
 }

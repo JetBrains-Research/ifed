@@ -2,6 +2,7 @@ package org.jetbrains.ifed.engine.pytorch.agent
 
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.ifed.common.safetensors.SafetensorsInspector
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetReader
 import org.jetbrains.ifed.dataset.api.DatasetRecord
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -111,9 +113,32 @@ class TrivialModel(nn.Module):
     StateZip.unzipState(outputState).use { outputDir ->
       val outputSafetensors = Path.of(outputDir.path, "tensors.safetensors")
       assertTrue(Files.exists(outputSafetensors), "Output should contain tensors.safetensors")
+
+      // Verify weights changed after training
       val inputBytes = Files.readAllBytes(inputWeightsFile)
       val outputBytes = Files.readAllBytes(outputSafetensors)
       assertFalse(inputBytes.contentEquals(outputBytes), "Weights should change after training")
+
+      // Verify tensor structure preserved
+      val inputHeaders = SafetensorsInspector.readHeader(inputWeightsFile)
+      val outputHeaders = SafetensorsInspector.readHeader(outputSafetensors)
+      assertEquals(
+        inputHeaders.map { it.name to it.shape }.sortedBy { it.first },
+        outputHeaders.map { it.name to it.shape }.sortedBy { it.first },
+        "Output tensors should have same names and shapes as input",
+      )
+      assertEquals(
+        inputHeaders.map { it.name to it.dtype }.sortedBy { it.first },
+        outputHeaders.map { it.name to it.dtype }.sortedBy { it.first },
+        "Output tensors should have same dtypes as input",
+      )
+
+      // Verify no NaN or Inf in output
+      val stats = SafetensorsInspector.readStats(outputSafetensors)
+      for (s in stats) {
+        assertEquals(0, s.nanCount, "Tensor '${s.name}' should have no NaN values after training")
+        assertEquals(0, s.infCount, "Tensor '${s.name}' should have no Inf values after training")
+      }
     }
   }
 }
