@@ -11,40 +11,73 @@ import org.jetbrains.ifed.engine.kotlin.common.*
 import java.nio.file.Path
 import kotlin.reflect.KClass
 import kotlin.reflect.KParameter
+import kotlin.reflect.full.callSuspend
 import kotlin.reflect.full.primaryConstructor
 
 class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine {
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun federate(ctx: FederateContext) {
-    val planLoader = ParsedPlan(Path.of(ctx.plan))
+    val planPath = Path.of(ctx.plan)
+    val planLoader = ParsedPlan(planPath)
     val federateFn = planLoader.getFunction("federate")
     val stateArg = federateFn.parameters.first()
     val stateSerializer = createSerializer<Any>(stateArg.type)
     val state = proto.decodeFromByteArray(stateSerializer, Path.of(ctx.input).toFile().readBytes())
+    val builders = planLoader.getBuilders(planPath)
     val compositeReaders = mutableListOf<CompositeDatasetReader>()
     try {
       val datasetArgs = mutableListOf<Sequence<Any>>()
       for (datasetArg in federateFn.parameters.drop(1)) {
         val datasetName = datasetArg.name ?: throw IllegalArgumentException("Dataset arg has no name")
-        val versions = ctx.datasets[datasetName]
-          ?: error("No versions for dataset '$datasetName' in FederateContext")
         val recordType = datasetArg.type.arguments.first().type
           ?: throw IllegalArgumentException("Cannot determine element type for parameter ${datasetArg.name}")
-
         val recordClass = recordType.classifier as KClass<*>
         val recordTypeName = getTypeName(recordClass)
         val recordCtor =
           recordClass.primaryConstructor ?: throw IllegalArgumentException("$recordTypeName has no constructor")
 
-        val readers = versions.map { datasets.openToRead(DatasetIdentity(datasetName, it)) }
-        val compositeReader = CompositeDatasetReader(readers)
-        compositeReaders.add(compositeReader)
-        datasetArgs.add(compositeReader.iterate().map { record ->
-          val args = recordCtor.parameters.mapNotNull { param ->
-            makeStructField(recordClass, param, record)?.let { param to it }
-          }.toMap()
-          recordCtor.callBy(args)
-        })
+        val builderInfo = builders[datasetName]
+        if (builderInfo != null) {
+          val builderFn = planLoader.getFunction(builderInfo.functionName)
+          val baseDs = builderInfo.baseDataset
+          if (baseDs != null) {
+            // Builder with base: read base dataset, transform via builder
+            val baseVersions = ctx.datasets[baseDs]
+              ?: error("No versions for base dataset '$baseDs' in FederateContext")
+            val readers = baseVersions.map { datasets.openToRead(DatasetIdentity(baseDs, it)) }
+            val compositeReader = CompositeDatasetReader(readers)
+            compositeReaders.add(compositeReader)
+            datasetArgs.add(compositeReader.iterate().map { record ->
+              val transformed = builderFn.call(record) as DatasetRecord
+              val args = recordCtor.parameters.mapNotNull { param ->
+                makeStructField(recordClass, param, transformed)?.let { param to it }
+              }.toMap()
+              recordCtor.callBy(args)
+            })
+          } else {
+            // Generator: call builder with no args to get a sequence
+            @Suppress("UNCHECKED_CAST")
+            val generated = if (builderFn.isSuspend) {
+              builderFn.callSuspend()
+            } else {
+              builderFn.call()
+            } as Sequence<Any>
+            datasetArgs.add(generated)
+          }
+        } else {
+          // Physical dataset
+          val versions = ctx.datasets[datasetName]
+            ?: error("No versions for dataset '$datasetName' in FederateContext")
+          val readers = versions.map { datasets.openToRead(DatasetIdentity(datasetName, it)) }
+          val compositeReader = CompositeDatasetReader(readers)
+          compositeReaders.add(compositeReader)
+          datasetArgs.add(compositeReader.iterate().map { record ->
+            val args = recordCtor.parameters.mapNotNull { param ->
+              makeStructField(recordClass, param, record)?.let { param to it }
+            }.toMap()
+            recordCtor.callBy(args)
+          })
+        }
       }
 
       // todo: make dataset traversal lazy

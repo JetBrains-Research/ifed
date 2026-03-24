@@ -48,13 +48,19 @@ class PytorchServerPlanBundle private constructor(
 class PytorchAgentPlanBundle private constructor(
   val modelPtPath: Path,
   val configJson: Map<String, Any?>,
+  val builderPts: Map<String, Path>,
   private val tmpDir: Path?,
 ) : AutoCloseable {
-  constructor(modelPtPath: Path, configJson: Map<String, Any?>) : this(modelPtPath, configJson, null)
+  constructor(
+    modelPtPath: Path,
+    configJson: Map<String, Any?>,
+    builderPts: Map<String, Path> = emptyMap(),
+  ) : this(modelPtPath, configJson, builderPts, null)
 
   companion object {
     private const val MODEL_PT = "model.pt"
     private const val CONFIG_JSON = "config.json"
+    private const val BUILDERS_DIR = "builders/"
     private val objectMapper = ObjectMapper().registerKotlinModule()
 
     suspend fun load(source: Path): PytorchAgentPlanBundle = withContext(Dispatchers.IO) {
@@ -64,7 +70,13 @@ class PytorchAgentPlanBundle private constructor(
       val configFile = targetDir.resolve(CONFIG_JSON)
       @Suppress("UNCHECKED_CAST")
       val configJson = objectMapper.readValue(configFile.readText(), Map::class.java) as Map<String, Any?>
-      PytorchAgentPlanBundle(modelPt, configJson, targetDir)
+      val buildersDir = targetDir.resolve("builders")
+      val builderPts = if (buildersDir.toFile().isDirectory) {
+        buildersDir.toFile().listFiles { f -> f.extension == "pt" }
+          ?.associate { it.nameWithoutExtension to it.toPath() }
+          ?: emptyMap()
+      } else emptyMap()
+      PytorchAgentPlanBundle(modelPt, configJson, builderPts, targetDir)
     }
   }
 
@@ -79,6 +91,9 @@ class PytorchAgentPlanBundle private constructor(
     Zip.create(target) {
       entry(MODEL_PT, modelPtPath)
       entry(CONFIG_JSON, objectMapper.writeValueAsString(configJson).toByteArray())
+      for ((name, ptPath) in builderPts) {
+        entry("$BUILDERS_DIR$name.pt", ptPath)
+      }
     }
   }
 

@@ -88,7 +88,30 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 # ---------------------------------------------------------------------------
-# 3. Test function — executed by `ifed test <task>`
+# 3. Builder functions (optional) — transform or generate datasets
+# ---------------------------------------------------------------------------
+# Builders must be @torch.jit.script compatible. They receive a DatasetRow
+# and return a new row type. Reference by name in task.yaml: `builder: compute_features`
+#
+# DataRecord = NewType("DataRecord", dict[str, torch.Tensor | int | float])
+# TransformedRecord = NewType("TransformedRecord", dict[str, torch.Tensor | int | float])
+# SyntheticRecord = NewType("SyntheticRecord", dict[str, torch.Tensor | int | float])
+#
+# @torch.jit.script
+# def transform_record(row: DataRecord) -> TransformedRecord:
+#   """Transform a base dataset row into derived features."""
+#   raw = row["raw_input"]
+#   return {"feature": torch.relu(raw), "label": row["label"]}
+#
+# @torch.jit.script
+# def generate_data(row: DataRecord) -> SyntheticRecord:
+#   """Generate synthetic data (no base dataset needed)."""
+#   x = torch.randn(10)
+#   return {"x": x}
+
+
+# ---------------------------------------------------------------------------
+# 4. Test function — executed by `ifed test <task>`
 # ---------------------------------------------------------------------------
 
 def test():

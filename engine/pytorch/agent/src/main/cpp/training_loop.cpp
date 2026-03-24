@@ -144,6 +144,99 @@ extern "C" int pytorch_train(
   }
 }
 
+extern "C" int pytorch_run_builder(
+  const char* builder_path,
+  const char* output_path,
+  int field_count,
+  const char** field_names,
+  const char** field_dtypes,
+  const int** field_shapes,
+  const int* field_shape_dims,
+  const void** field_data,
+  const long* field_data_sizes
+) {
+  try {
+    auto builder = torch::jit::load(builder_path);
+
+    // Build input dict: Dict[str, Tensor]
+    c10::Dict<std::string, torch::Tensor> input_dict;
+    for (int i = 0; i < field_count; i++) {
+      std::string dtype_str(field_dtypes[i]);
+      torch::ScalarType dtype;
+      if (dtype_str == "FLOAT32") dtype = torch::kFloat32;
+      else if (dtype_str == "FLOAT64") dtype = torch::kFloat64;
+      else if (dtype_str == "INT32") dtype = torch::kInt32;
+      else if (dtype_str == "INT64") dtype = torch::kInt64;
+      else throw std::runtime_error("Unsupported dtype in builder input: " + dtype_str);
+
+      std::vector<int64_t> shape;
+      for (int d = 0; d < field_shape_dims[i]; d++) {
+        shape.push_back(field_shapes[i][d]);
+      }
+
+      auto tensor = torch::from_blob(
+        const_cast<void*>(field_data[i]),
+        shape,
+        torch::TensorOptions().dtype(dtype)
+      ).clone();
+
+      input_dict.insert(std::string(field_names[i]), tensor);
+    }
+
+    // Call builder: forward(dict) -> dict
+    auto result = builder.forward({input_dict});
+    auto result_dict = result.toGenericDict();
+
+    // Convert output to tensor map and save
+    std::unordered_map<std::string, torch::Tensor> output_tensors;
+    for (const auto& entry : result_dict) {
+      output_tensors[entry.key().toStringRef()] = entry.value().toTensor();
+    }
+
+    save_safetensors(output_tensors, output_path);
+    return 0;
+  } catch (const std::exception& e) {
+    last_error = e.what();
+    return -1;
+  }
+}
+
+extern "C" int pytorch_run_builder_from_file(
+  const char* builder_path,
+  const char* base_dataset_path,
+  const char* output_path
+) {
+  try {
+    auto builder = torch::jit::load(builder_path);
+
+    // Build input dict from safetensors file (or empty if no base dataset)
+    c10::Dict<std::string, torch::Tensor> input_dict;
+    const std::string base_path(base_dataset_path);
+    if (!base_path.empty()) {
+      const auto tensors = load_safetensors(base_path);
+      for (const auto& [name, tensor] : tensors) {
+        input_dict.insert(name, tensor);
+      }
+    }
+
+    // Call builder: forward(dict) -> dict
+    auto result = builder.forward({input_dict});
+    auto result_dict = result.toGenericDict();
+
+    // Convert output to tensor map and save
+    std::unordered_map<std::string, torch::Tensor> output_tensors;
+    for (const auto& entry : result_dict) {
+      output_tensors[entry.key().toStringRef()] = entry.value().toTensor();
+    }
+
+    save_safetensors(output_tensors, output_path);
+    return 0;
+  } catch (const std::exception& e) {
+    last_error = e.what();
+    return -1;
+  }
+}
+
 extern "C" const char* get_last_training_error() {
   return last_error.c_str();
 }

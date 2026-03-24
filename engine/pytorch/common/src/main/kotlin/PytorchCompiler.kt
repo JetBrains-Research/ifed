@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.engine.pytorch.common
 
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import org.jetbrains.ifed.common.std.resource
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
@@ -12,21 +14,25 @@ import java.nio.file.Path
 object PytorchCompiler {
   private val log = LoggerFactory.getLogger(PytorchCompiler::class.java)
   private val compilerScript: String by lazy { resource(this, "compile_plan.py") }
+  private val objectMapper = ObjectMapper().registerKotlinModule()
 
   data class CompileResult(
     val modelPt: Path,
     val modelClass: String,
+    val builderPts: Map<String, Path>,
   )
 
   /**
    * Compile plan.py into a TorchScript model.pt and extract the model class name.
    * If [exportWeights] is true, also exports initial model weights as safetensors.
+   * If [builders] is non-empty, also compiles builder functions to TorchScript .pt files.
    */
   fun compile(
     venvDir: Path,
     planPy: Path,
     outputDir: Path,
     exportWeights: Boolean = false,
+    builders: Map<String, String> = emptyMap(),
   ): CompileResult {
     Files.createDirectories(outputDir)
     val compilePy = extractCompiler(outputDir)
@@ -42,6 +48,10 @@ object PytorchCompiler {
       command.add("--export-weights")
       command.add(outputDir.resolve("input_weights.safetensors").toString())
     }
+    if (builders.isNotEmpty()) {
+      command.add("--builders")
+      command.add(objectMapper.writeValueAsString(builders))
+    }
 
     log.debug("Running compile_plan.py: {}", command)
     val process = ProcessBuilder(command)
@@ -54,8 +64,17 @@ object PytorchCompiler {
     }
 
     val modelClass = modelClassOutput.toFile().readText().trim()
-    log.debug("Compiled model: class={}, output={}", modelClass, modelPtOutput)
-    return CompileResult(modelPtOutput, modelClass)
+    val builderPts = if (builders.isNotEmpty()) {
+      val buildersDir = outputDir.resolve("builders")
+      builders.keys.associateWith { name ->
+        val pt = buildersDir.resolve("$name.pt")
+        require(pt.toFile().exists()) { "Builder '$name' compilation produced no output at $pt" }
+        pt
+      }
+    } else emptyMap()
+
+    log.debug("Compiled model: class={}, output={}, builders={}", modelClass, modelPtOutput, builderPts.keys)
+    return CompileResult(modelPtOutput, modelClass, builderPts)
   }
 
   private fun extractCompiler(targetDir: Path): Path {

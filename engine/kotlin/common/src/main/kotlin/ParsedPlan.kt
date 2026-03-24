@@ -1,9 +1,12 @@
 package org.jetbrains.ifed.engine.kotlin.common
 
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.lang.reflect.Modifier
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.ZipFile
 import kotlin.reflect.KFunction
 import kotlin.reflect.full.callSuspend
 import kotlin.reflect.full.primaryConstructor
@@ -35,9 +38,15 @@ class ParsedPlan private constructor(
     }
   }
 
-  private val simulationMode = System.getProperty("SIMULATION_MODE")?.toBoolean() ?: false
+  @Serializable
+  data class BuilderInfo(val function_name: String, val base_dataset: String? = null) {
+    val functionName get() = function_name
+    val baseDataset get() = base_dataset
+  }
 
+  private val simulationMode = System.getProperty("SIMULATION_MODE")?.toBoolean() ?: false
   private val functionCache = ConcurrentHashMap<String, KFunction<*>>()
+  private val json = Json { ignoreUnknownKeys = true }
 
   fun getFunction(name: String): KFunction<*> = functionCache.getOrPut(name) {
     for ((_, clazz) in classes) {
@@ -99,6 +108,20 @@ class ParsedPlan private constructor(
         fieldName to typeName
       }
       name to fields
+    }
+  }
+
+  fun getBuilders(planPath: Path): Map<String, BuilderInfo> {
+    val file = planPath.toFile()
+    if (!file.exists()) return emptyMap()
+    return try {
+      ZipFile(file).use { zip ->
+        val entry = zip.getEntry("builders.json") ?: return emptyMap()
+        val text = zip.getInputStream(entry).bufferedReader().readText()
+        json.decodeFromString<Map<String, BuilderInfo>>(text)
+      }
+    } catch (_: Exception) {
+      emptyMap()
     }
   }
 

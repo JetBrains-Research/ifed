@@ -156,10 +156,16 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     log.debug("Extracted dataset fields from federate function: {}", datasetFields)
     val dataAvailabilityPolicies = when {
       taskSpec.datasets != null -> {
-        taskSpec.datasets.map { spec ->
+        taskSpec.datasets.mapNotNull { spec ->
+          if (spec.builder != null && spec.base == null) {
+            // Generator dataset (builder, no base) — no physical data needed
+            return@mapNotNull null
+          }
+          val policyName = spec.base?.name ?: spec.name
+          val policyVersion = spec.base?.version ?: spec.version
           val fieldKey = spec.alias ?: spec.name
           val fields = datasetFields[fieldKey] ?: datasetFields[spec.name] ?: emptyMap()
-          DataAvailabilityPolicy(spec.name, spec.version, spec.minCount, fields)
+          DataAvailabilityPolicy(policyName, policyVersion, spec.minCount, fields)
         }
       }
 

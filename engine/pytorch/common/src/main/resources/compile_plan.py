@@ -32,6 +32,22 @@ def compile_plan(plan_path: str, model_output: str, model_class_output: str):
     from safetensors.torch import save_file
     save_file(dict(model.state_dict()), weights_output)
 
+  # 6. Compile builder functions
+  if "--builders" in sys.argv:
+    import json, os
+    idx = sys.argv.index("--builders")
+    builders_json = json.loads(sys.argv[idx + 1])
+    output_dir = os.path.dirname(model_output)
+    builders_dir = os.path.join(output_dir, "builders")
+    os.makedirs(builders_dir, exist_ok=True)
+    for builder_name, func_name in builders_json.items():
+      func = getattr(plan, func_name, None)
+      if func is None:
+        raise ValueError(f"Builder function '{func_name}' not found in {plan_path}")
+      scripted_fn = torch.jit.script(func)
+      builder_output = os.path.join(builders_dir, f"{builder_name}.pt")
+      torch.jit.save(scripted_fn, builder_output)
+
 
 def find_model_class(module):
   import torch.nn as nn
