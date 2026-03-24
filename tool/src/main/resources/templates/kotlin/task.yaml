@@ -7,6 +7,9 @@
 #     alias: st       # optional, federate() parameter name if different from dataset name
 #     minCount: 1     # default: 1, minimum samples required
 #     version: abc123 # optional, pin schema version
+#     builder: transform  # function name in Plan.kt that transforms base data
+#     base:               # physical dataset to transform (omit for generators)
+#       name: selfTest
 # assignSeparation:   # how frequently a single agent can participate in the task iterations
 #   iterationDelta:   # default: 0, minimum delta between iterations for a single task
 { }

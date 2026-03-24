@@ -55,12 +55,17 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     val agentPlanOutput = tmpDir.resolve("agent_plan.pt")
     val configJson = buildFederateConfigJson()
 
-    val result = PytorchCompiler.compile(VENV_DIR, planPy, tmpDir)
+    val builderSpecs = spec.datasets?.filter { it.builder != null } ?: emptyList()
+    val result = PytorchCompiler.compile(
+      VENV_DIR, planPy, tmpDir,
+      builders = builderSpecs.associate { (it.alias ?: it.name) to it.builder!! },
+    )
     val fullConfig = configJson.toMutableMap()
     fullConfig["model_class"] = result.modelClass
 
+    val builderPts = result.builderPts
     PytorchServerPlanBundle(planPy).save(serverPlanOutput)
-    PytorchAgentPlanBundle(result.modelPt, fullConfig).save(agentPlanOutput)
+    PytorchAgentPlanBundle(result.modelPt, fullConfig, builderPts).save(agentPlanOutput)
 
     return PlanArtifacts(serverPlanOutput, agentPlanOutput)
   }
@@ -112,11 +117,19 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
   override fun datasetFields(): Map<String, Map<String, String>> {
     val datasets = spec.datasets ?: error("Missing 'datasets' in task.yaml")
     val targetField = spec.target
-    return datasets.associate { dsSpec ->
-      dsSpec.name to buildMap {
-        dsSpec.schema.forEach { (name, type) ->
-          if (name != targetField) put(name, type)
+    return buildMap {
+      for (dsSpec in datasets) {
+        if (dsSpec.builder != null && dsSpec.base == null) {
+          // Generator dataset — no physical data needed, omit from fields
+          continue
         }
+        val fieldKey = if (dsSpec.base != null) dsSpec.base.name else dsSpec.name
+        val schema = if (dsSpec.base != null) dsSpec.base.schema ?: dsSpec.schema else dsSpec.schema
+        put(fieldKey, buildMap {
+          schema.forEach { (name, type) ->
+            if (name != targetField) put(name, type)
+          }
+        })
       }
     }
   }
@@ -192,6 +205,13 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
       datasets[dsName] = buildMap {
         put("input", inputFields)
         if (targetField != null) put("target", targetField)
+        if (dsSpec.builder != null) {
+          put("builder", buildMap {
+            put("function_name", dsSpec.builder)
+            if (dsSpec.base != null) put("base_dataset", dsSpec.base.name)
+            put("output_schema", dsSpec.schema.map { (name, type) -> buildFieldJson(name, type) })
+          })
+        }
       }
     }
 

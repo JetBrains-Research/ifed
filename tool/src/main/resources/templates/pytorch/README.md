@@ -122,6 +122,36 @@ target: species
 Supported types: `float32`, `float64`, `int32`, `int64`. For multidimensional
 fields use a shape suffix: `float32[28,28]`, `int64[10]`.
 
+### Virtual (Builder) Datasets
+
+A **builder** transforms or generates datasets at training time. Define a
+`@torch.jit.script` function in `plan.py` with signature
+`def transform(base_row: Dict[str, Tensor]) -> Dict[str, Tensor]`:
+
+```yaml
+datasets:
+  - name: features
+    builder: compute_features    # function in plan.py
+    base:
+      name: raw_data             # physical dataset to transform
+    schema:
+      feature: float32[128]
+      label: int64
+```
+
+A **generator** produces data from scratch (no base dataset):
+
+```yaml
+  - name: synthetic
+    builder: generate_data
+    schema:
+      x: float32[10]
+```
+
+Builders are compiled to TorchScript at plan creation time and run on agent
+devices before the training loop. The training loop receives the builder output
+as a regular safetensors dataset.
+
 ### Training Parameters
 
 These control the `federate()` step — the automatic training loop on each agent.

@@ -31,9 +31,16 @@ data class FieldDescriptor(
   }
 }
 
+data class BuilderDescriptor(
+  val functionName: String,
+  val baseDataset: String?,
+  val outputSchema: Map<String, FieldDescriptor>,
+)
+
 data class PlanConfig(
   val modelClass: String,
   val datasets: Map<String, Map<String, FieldDescriptor>>,
+  val builders: Map<String, BuilderDescriptor> = emptyMap(),
 )
 
 fun parsePlanConfig(configJsonPath: Path): PlanConfig {
@@ -53,7 +60,8 @@ fun jsonToPlanConfig(json: Map<String, Any?>): PlanConfig {
   val modelClass = json["model_class"] as? String ?: ""
   @Suppress("UNCHECKED_CAST")
   val datasetsJson = json["datasets"] as? Map<String, Any?> ?: emptyMap()
-  val datasets = datasetsJson.mapValues { (_, dsAny) ->
+  val builders = mutableMapOf<String, BuilderDescriptor>()
+  val datasets = datasetsJson.mapValues { (dsName, dsAny) ->
     @Suppress("UNCHECKED_CAST")
     val ds = dsAny as Map<String, Any?>
     val fields = mutableMapOf<String, FieldDescriptor>()
@@ -69,9 +77,22 @@ fun jsonToPlanConfig(json: Map<String, Any?>): PlanConfig {
       val name = target["name"] as String
       fields[name] = toFieldDescriptor(target)
     }
+    @Suppress("UNCHECKED_CAST")
+    val builderJson = ds["builder"] as? Map<String, Any?>
+    if (builderJson != null) {
+      val funcName = builderJson["function_name"] as String
+      val baseDataset = builderJson["base_dataset"] as? String
+      @Suppress("UNCHECKED_CAST")
+      val outputSchemaList = builderJson["output_schema"] as? List<Map<String, Any?>> ?: emptyList()
+      val outputSchema = outputSchemaList.associate { f ->
+        val name = f["name"] as String
+        name to toFieldDescriptor(f)
+      }
+      builders[dsName] = BuilderDescriptor(funcName, baseDataset, outputSchema)
+    }
     fields.toMap()
   }
-  return PlanConfig(modelClass, datasets)
+  return PlanConfig(modelClass, datasets, builders)
 }
 
 private fun toFieldDescriptor(field: Map<String, Any?>): FieldDescriptor {

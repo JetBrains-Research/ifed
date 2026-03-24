@@ -56,4 +56,12 @@ data class TaskDatasetSpec(
   val minCount: Int = 1,
   val version: String? = null,
   val alias: String? = null,
+  val builder: String? = null,
+  val base: BaseSpec? = null,
 ) : DatasetSpec
+
+data class BaseSpec(
+  val name: String = "",
+  val version: String? = null,
+  val schema: Map<String, String>? = null,
+)

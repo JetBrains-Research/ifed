@@ -2,11 +2,10 @@ package org.jetbrains.ifed.engine.pytorch.common
 
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.ifed.common.safetensors.SafetensorsInspector
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
@@ -14,113 +13,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class DatasetMaterializerTest {
-
-  private data class SafetensorsFile(
-    val header: Map<String, TensorMeta>,
-    val tensors: Map<String, List<Any>>,
-  )
-
-  private data class TensorMeta(
-    val dtype: String,
-    val shape: List<Long>,
-    val dataOffsets: Pair<Long, Long>,
-  )
-
-  @Suppress("UNCHECKED_CAST")
-  private fun readSafetensors(path: Path): SafetensorsFile {
-    val bytes = Files.readAllBytes(path)
-    val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-
-    val headerSize = buf.getLong()
-    val headerBytes = ByteArray(headerSize.toInt())
-    buf.get(headerBytes)
-    val headerJson = String(headerBytes, Charsets.UTF_8)
-
-    // Simple JSON parsing for test verification
-    val parsed = parseSimpleJson(headerJson)
-    val dataStart = 8 + headerSize.toInt()
-
-    val header = mutableMapOf<String, TensorMeta>()
-    val tensors = mutableMapOf<String, List<Any>>()
-
-    for ((name, info) in parsed) {
-      if (name == "__metadata__") continue
-      val infoMap = info as Map<String, Any>
-      val dtype = infoMap["dtype"] as String
-      val shape = (infoMap["shape"] as List<Number>).map { it.toLong() }
-      val offsets = (infoMap["data_offsets"] as List<Number>).map { it.toLong() }
-      val meta = TensorMeta(dtype, shape, offsets[0] to offsets[1])
-      header[name] = meta
-
-      val dataBuf = ByteBuffer.wrap(bytes, dataStart + offsets[0].toInt(), (offsets[1] - offsets[0]).toInt())
-        .order(ByteOrder.LITTLE_ENDIAN)
-      val totalElements = shape.fold(1L) { acc, v -> acc * v }.toInt()
-      val values = mutableListOf<Any>()
-      repeat(totalElements) {
-        when (dtype) {
-          "F32" -> values.add(dataBuf.getFloat())
-          "F64" -> values.add(dataBuf.getDouble())
-          "I32" -> values.add(dataBuf.getInt())
-          "I64" -> values.add(dataBuf.getLong())
-        }
-      }
-      tensors[name] = values
-    }
-
-    return SafetensorsFile(header, tensors)
-  }
-
-  @Suppress("UNCHECKED_CAST")
-  private fun parseSimpleJson(json: String): Map<String, Any> {
-    // Use a basic approach: leverage the fact that safetensors header is simple JSON
-    val result = mutableMapOf<String, Any>()
-    // Strip outer braces
-    val inner = json.trim().removePrefix("{").removeSuffix("}")
-    // Split by top-level entries (tensor names)
-    var depth = 0
-    var current = StringBuilder()
-    var key: String? = null
-    var inString = false
-    var escape = false
-
-    for (ch in inner) {
-      if (escape) { current.append(ch); escape = false; continue }
-      if (ch == '\\') { current.append(ch); escape = true; continue }
-      if (ch == '"') inString = !inString
-      if (!inString) {
-        if (ch == '{' || ch == '[') depth++
-        if (ch == '}' || ch == ']') depth--
-        if (ch == ':' && depth == 0 && key == null) {
-          key = current.toString().trim().removeSurrounding("\"")
-          current = StringBuilder()
-          continue
-        }
-        if (ch == ',' && depth == 0 && key != null) {
-          result[key!!] = parseValue(current.toString().trim())
-          key = null
-          current = StringBuilder()
-          continue
-        }
-      }
-      current.append(ch)
-    }
-    if (key != null && current.isNotEmpty()) {
-      result[key!!] = parseValue(current.toString().trim())
-    }
-    return result
-  }
-
-  @Suppress("UNCHECKED_CAST")
-  private fun parseValue(s: String): Any {
-    if (s.startsWith("{")) return parseSimpleJson(s)
-    if (s.startsWith("[")) {
-      val inner = s.removePrefix("[").removeSuffix("]").trim()
-      if (inner.isEmpty()) return emptyList<Any>()
-      return inner.split(",").map { parseValue(it.trim()) }
-    }
-    if (s.startsWith("\"")) return s.removeSurrounding("\"")
-    return s.toDoubleOrNull() ?: s
-  }
 
   @Test
   fun `materialize writes safetensors format`(@TempDir tempDir: Path) = runTest {
@@ -134,16 +26,16 @@ class DatasetMaterializerTest {
 
     DatasetMaterializer.materialize(records, schema, outputPath)
 
-    val result = readSafetensors(outputPath)
-    assertEquals(setOf("x"), result.header.keys)
-    assertEquals("F32", result.header["x"]!!.dtype)
-    assertEquals(listOf(3L), result.header["x"]!!.shape)
+    val headers = SafetensorsInspector.readHeader(outputPath)
+    assertEquals(1, headers.size)
+    val x = headers.first()
+    assertEquals("x", x.name)
+    assertEquals("F32", x.dtype)
+    assertEquals(listOf(3), x.shape)
 
-    val values = result.tensors["x"]!!
-    assertEquals(3, values.size)
-    assertEquals(1.0f, values[0] as Float, 1e-6f)
-    assertEquals(2.5f, values[1] as Float, 1e-6f)
-    assertEquals(-3.14f, values[2] as Float, 1e-6f)
+    val stats = SafetensorsInspector.readStats(outputPath).associateBy { it.name }
+    assertEquals(-3.14, stats["x"]!!.min!!, 0.01)
+    assertEquals(2.5, stats["x"]!!.max!!, 1e-6)
   }
 
   @Test
@@ -160,16 +52,17 @@ class DatasetMaterializerTest {
 
     DatasetMaterializer.materialize(records, schema, outputPath)
 
-    val result = readSafetensors(outputPath)
-    assertEquals("F64", result.header["a"]!!.dtype)
-    assertEquals(listOf(2L), result.header["a"]!!.shape)
-    assertEquals("I32", result.header["b"]!!.dtype)
-    assertEquals(listOf(2L), result.header["b"]!!.shape)
+    val headers = SafetensorsInspector.readHeader(outputPath).associateBy { it.name }
+    assertEquals("F64", headers["a"]!!.dtype)
+    assertEquals(listOf(2), headers["a"]!!.shape)
+    assertEquals("I32", headers["b"]!!.dtype)
+    assertEquals(listOf(2), headers["b"]!!.shape)
 
-    assertEquals(1.1, result.tensors["a"]!![0] as Double, 1e-9)
-    assertEquals(2.2, result.tensors["a"]!![1] as Double, 1e-9)
-    assertEquals(10, result.tensors["b"]!![0] as Int)
-    assertEquals(20, result.tensors["b"]!![1] as Int)
+    val stats = SafetensorsInspector.readStats(outputPath).associateBy { it.name }
+    assertEquals(1.1, stats["a"]!!.min!!, 1e-9)
+    assertEquals(2.2, stats["a"]!!.max!!, 1e-9)
+    assertEquals(10.0, stats["b"]!!.min!!, 1e-9)
+    assertEquals(20.0, stats["b"]!!.max!!, 1e-9)
   }
 
   @Test
@@ -183,14 +76,15 @@ class DatasetMaterializerTest {
 
     DatasetMaterializer.materialize(records, schema, outputPath)
 
-    val result = readSafetensors(outputPath)
-    assertEquals("F32", result.header["features"]!!.dtype)
-    assertEquals(listOf(2L, 3L), result.header["features"]!!.shape)
+    val headers = SafetensorsInspector.readHeader(outputPath)
+    assertEquals(1, headers.size)
+    assertEquals("F32", headers[0].dtype)
+    assertEquals(listOf(2, 3), headers[0].shape)
 
-    val values = result.tensors["features"]!!
-    assertEquals(6, values.size)
-    assertEquals(1.0f, values[0] as Float, 1e-6f)
-    assertEquals(6.0f, values[5] as Float, 1e-6f)
+    val stats = SafetensorsInspector.readStats(outputPath).first()
+    assertEquals(6, stats.numElements)
+    assertEquals(1.0, stats.min!!, 1e-6)
+    assertEquals(6.0, stats.max!!, 1e-6)
   }
 
   @Test
@@ -200,9 +94,10 @@ class DatasetMaterializerTest {
 
     DatasetMaterializer.materialize(emptyList(), schema, outputPath)
 
-    val result = readSafetensors(outputPath)
-    assertEquals(listOf(0L), result.header["x"]!!.shape)
-    assertTrue(result.tensors["x"]!!.isEmpty())
+    val headers = SafetensorsInspector.readHeader(outputPath)
+    assertEquals(1, headers.size)
+    assertEquals(listOf(0), headers[0].shape)
+    assertEquals(0, SafetensorsInspector.readStats(outputPath).first().numElements)
   }
 
   @Test

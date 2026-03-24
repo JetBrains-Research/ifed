@@ -38,6 +38,18 @@ fun finalize(aggrState: AggrState, interState: InterState): ServerState {
   return ServerState(aggrState.aggCount + interState.interCount)
 }
 
+// Builder functions (optional) — transform or generate datasets
+// Reference by name in task.yaml: `builder: transformRecord`
+//
+// data class TransformedRecord(val feature: Double, val label: Int)
+// fun transformRecord(record: DataRecord) = TransformedRecord(
+//   feature = record.count * 2.0,
+//   label = record.count
+// )
+//
+// data class SyntheticRecord(val x: Float)
+// fun generateData() = SyntheticRecord(x = kotlin.random.Random.nextFloat())
+
 // Optional functionality
 @Suppress("unused")
 fun test() {

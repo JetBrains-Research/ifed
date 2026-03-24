@@ -22,6 +22,42 @@ int pytorch_train(
 );
 
 /**
+ * Run a TorchScript builder function. Accepts column arrays as input,
+ * produces a safetensors file as output.
+ *
+ * field_count: number of input fields (0 for generator builders)
+ * field_names, field_dtypes: parallel arrays of field metadata
+ * field_shapes, field_shape_dims: shape of each field (shape_dims[i] = number of dims for field i)
+ * field_data, field_data_sizes: raw byte arrays for each field
+ *
+ * Returns 0 on success, -1 on failure.
+ */
+int pytorch_run_builder(
+    const char* builder_path,
+    const char* output_path,
+    int field_count,
+    const char** field_names,
+    const char** field_dtypes,
+    const int** field_shapes,
+    const int* field_shape_dims,
+    const void** field_data,
+    const long* field_data_sizes
+);
+
+/**
+ * Run a TorchScript builder function using file-based I/O.
+ * Loads base dataset from a safetensors file (or empty dict if base_dataset_path is ""),
+ * runs builder.forward({input_dict}), saves output to safetensors.
+ *
+ * Returns 0 on success, -1 on failure.
+ */
+int pytorch_run_builder_from_file(
+    const char* builder_path,
+    const char* base_dataset_path,  // safetensors file, or "" for generators
+    const char* output_path
+);
+
+/**
  * Get the last training error message after a failed call.
  */
 const char* get_last_training_error();
