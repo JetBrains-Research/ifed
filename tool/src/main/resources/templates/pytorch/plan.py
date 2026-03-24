@@ -36,6 +36,17 @@ class SimpleModel(nn.Module):
     x = torch.relu(self.fc1(x))
     return self.fc2(x)
 
+  # Uncomment to use a custom loss instead of the one from task.yaml.
+  # Receives raw batch tensors; must return a scalar torch.Tensor.
+  # When present, the `loss` field in task.yaml is ignored.
+  #
+  # @torch.jit.export
+  # def compute_loss(self, input: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+  #   output = self.forward(input)
+  #   ce = torch.nn.functional.cross_entropy(output, target)
+  #   reg = 0.01 * self.fc1.weight.norm()
+  #   return ce + reg
+
 
 # ---------------------------------------------------------------------------
 # 2. Server-side federated callbacks

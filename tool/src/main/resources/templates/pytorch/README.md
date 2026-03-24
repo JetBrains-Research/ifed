@@ -73,9 +73,10 @@ To use a custom loss instead of the built-in one from `task.yaml`, add a
 scalar loss. When present, the `loss` field in `task.yaml` is ignored:
 
 ```python
+  @torch.jit.export
   def compute_loss(self, input: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
     output = self.forward(input)
-    return torch.nn.functional.cross_entropy(output, target) + 0.01 * self.fc.weight.norm()
+    return torch.nn.functional.cross_entropy(output, target) + 0.01 * self.fc1.weight.norm()
 ```
 
 ### Callbacks
