@@ -8,7 +8,7 @@ This directory contains a federated learning task using the IFED Kotlin DSL engi
                            init()
                               │
                               ▼
-                    ╔═══════════════════╗
+                   ╔═══════════════════╗
            ┌──────►║   ServerState     ║
            │       ╚═════════╤═════════╝
            │                 │
@@ -52,24 +52,24 @@ This directory contains a federated learning task using the IFED Kotlin DSL engi
 
 ## Execution Stages (per iteration)
 
-| Function      | Description                                              |
-|---------------|----------------------------------------------------------|
-| `init()`      | Creates initial ServerState (if not passed as a file)    |
-| `prepare()`   | Splits ServerState into (AgentState, InterState)         |
+| Function      | Description                                                |
+|---------------|------------------------------------------------------------|
+| `init()`      | Creates initial ServerState (if not passed as a file)      |
+| `prepare()`   | Splits ServerState into (AgentState, InterState)           |
 | `federate()`  | Executes on each agent with local data, returns AgentState |
-| `aggregate()` | Combines all AgentState results into AggrState           |
-| `finalize()`  | Merges AggrState + InterState into new ServerState       |
+| `aggregate()` | Combines all AgentState results into AggrState             |
+| `finalize()`  | Merges AggrState + InterState into new ServerState         |
 
 ## File Structure
 
-| File                        | Purpose                                            |
-|-----------------------------|----------------------------------------------------|
-| `src/main/kotlin/Plan.kt`  | Kotlin DSL plan (server & agent engines)           |
-| `task.yaml`                | Task configuration (population, iterations, policies) |
-| `simulation.yaml`          | Simulation agents configuration                    |
-| `build.gradle.kts`         | Gradle build with ifed task shortcuts              |
-| `settings.gradle.kts`      | Gradle project settings                            |
-| `README.md`                | This documentation                                 |
+| File                      | Purpose                                               |
+|---------------------------|-------------------------------------------------------|
+| `src/main/kotlin/Plan.kt` | Kotlin DSL plan (server & agent engines)              |
+| `task.yaml`               | Task configuration (population, iterations, policies) |
+| `simulation.yaml`         | Simulation agents configuration                       |
+| `build.gradle.kts`        | Gradle build with ifed task shortcuts                 |
+| `settings.gradle.kts`     | Gradle project settings                               |
+| `README.md`               | This documentation                                    |
 
 ## Quick Start
 

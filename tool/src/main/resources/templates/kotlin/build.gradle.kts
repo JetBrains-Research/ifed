@@ -26,13 +26,19 @@ tasks.test {
 }
 
 tasks.register<Exec>("ifedTest") {
+    group = "ifed"
+    description = "Run test() function from Plan.kt"
     commandLine(ifed, "task", "test", ".")
 }
 
 tasks.register<Exec>("ifedSimulate") {
+    group = "ifed"
+    description = "Run task in simulated environment"
     commandLine(ifed, "task", "run", ".")
 }
 
 tasks.register<Exec>("ifedStgn") {
+    group = "ifed"
+    description = "Run task against staging server"
     commandLine(ifed, "task", "run", ".", "--server", "stgn")
 }
