@@ -9,6 +9,7 @@ import org.jetbrains.ifed.engine.pytorch.server.PytorchServerBridge
 import org.jetbrains.ifed.engine.pytorch.server.PytorchServerEngine
 import org.jetbrains.ifed.engine.sandbox.worker.AbstractEngineService
 import java.nio.file.Path
+import kotlin.io.path.isDirectory
 import org.jetbrains.ifed.engine.tff.server.TffServerEngine
 import org.jetbrains.ifed.sandbox.CommandType
 import org.jetbrains.ifed.sandbox.ExecuteRequest
@@ -19,7 +20,7 @@ class ServerEngineService(tffBatchSize: Int, private val pytorchVenvPath: Path? 
   private var pytorchEngine: PytorchServerEngine? = null
 
   suspend fun start() {
-    if (pytorchVenvPath != null) {
+    if (pytorchVenvPath != null && pytorchVenvPath.isDirectory()) {
       PytorchServerBridge.setup()
       pytorchEngine = PytorchServerEngine(pytorchVenvPath)
     }
