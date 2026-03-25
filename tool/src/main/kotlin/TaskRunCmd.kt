@@ -113,8 +113,11 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     }
   }
 
-  private fun parseTaskSpec(taskDir: Path) =
-    yaml.readValue(taskDir.resolve("task.yaml").toFile(), TaskSpec::class.java)
+  private fun parseTaskSpec(taskDir: Path): TaskSpec {
+    val taskYaml = taskDir.resolve("task.yaml")
+    if (isAllComments(taskYaml)) return TaskSpec()
+    return yaml.readValue(taskYaml.toFile(), TaskSpec::class.java) ?: TaskSpec()
+  }
 
   private fun makeEnv(taskDir: Path, hint: String): RunEnvironment {
     val serverEndpoint = server?.let { SERVER_ALIASES[it] ?: it }

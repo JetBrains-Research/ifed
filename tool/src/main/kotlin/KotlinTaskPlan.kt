@@ -24,7 +24,9 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
 
   private val taskSpec by lazy {
     val taskYaml = taskDir.resolve("task.yaml")
-    if (taskYaml.toFile().exists()) yamlMapper.readValue(taskYaml.toFile(), TaskSpec::class.java) else null
+    if (!taskYaml.toFile().exists()) return@lazy TaskSpec()
+    if (isAllComments(taskYaml)) return@lazy TaskSpec()
+    yamlMapper.readValue(taskYaml.toFile(), TaskSpec::class.java) ?: TaskSpec()
   }
 
   private fun compileJar(): Path {

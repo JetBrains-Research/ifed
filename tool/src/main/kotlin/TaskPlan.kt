@@ -2,6 +2,7 @@ package org.jetbrains.ifed.tool
 
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import java.nio.file.Path
+import kotlin.io.path.readLines
 
 data class PlanArtifacts(
   val serverPlan: Path,
@@ -30,4 +31,7 @@ interface TaskPlan {
   val engine: ExecutionEngineType
   val filename: String
 }
+
+fun isAllComments(path: Path): Boolean =
+  path.readLines().all { it.isBlank() || it.trimStart().startsWith("#") }
 
