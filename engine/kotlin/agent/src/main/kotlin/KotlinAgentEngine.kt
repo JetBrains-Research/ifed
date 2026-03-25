@@ -10,6 +10,7 @@ import org.jetbrains.ifed.engine.api.agent.FederateContext
 import org.jetbrains.ifed.engine.kotlin.common.*
 import java.nio.file.Path
 import kotlin.reflect.KClass
+import kotlin.reflect.KFunction
 import kotlin.reflect.KParameter
 import kotlin.reflect.full.callSuspend
 import kotlin.reflect.full.primaryConstructor
@@ -24,7 +25,7 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
     val stateSerializer = createSerializer<Any>(stateArg.type)
     val state = proto.decodeFromByteArray(stateSerializer, Path.of(ctx.input).toFile().readBytes())
     val builders = planLoader.getBuilders(planPath)
-    val compositeReaders = mutableListOf<CompositeDatasetReader>()
+    val datasetReaders = mutableListOf<CompositeDatasetReader>()
     try {
       val datasetArgs = mutableListOf<Sequence<Any>>()
       for (datasetArg in federateFn.parameters.drop(1)) {
@@ -33,27 +34,29 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
           ?: throw IllegalArgumentException("Cannot determine element type for parameter ${datasetArg.name}")
         val recordClass = recordType.classifier as KClass<*>
         val recordTypeName = getTypeName(recordClass)
-        val recordCtor =
-          recordClass.primaryConstructor ?: throw IllegalArgumentException("$recordTypeName has no constructor")
+        val recordCtor = recordClass.primaryConstructor
+          ?: throw IllegalArgumentException("$recordTypeName has no constructor")
 
         val builderInfo = builders[datasetName]
         if (builderInfo != null) {
           val builderFn = planLoader.getFunction(builderInfo.functionName)
-          val baseDs = builderInfo.baseDataset
-          if (baseDs != null) {
-            // Builder with base: read base dataset, transform via builder
-            val baseVersions = ctx.datasets[baseDs]
-              ?: error("No versions for base dataset '$baseDs' in FederateContext")
-            val readers = baseVersions.map { datasets.openToRead(DatasetIdentity(baseDs, it)) }
-            val compositeReader = CompositeDatasetReader(readers)
-            compositeReaders.add(compositeReader)
-            datasetArgs.add(compositeReader.iterate().map { record ->
-              val transformed = builderFn.call(record) as DatasetRecord
-              val args = recordCtor.parameters.mapNotNull { param ->
-                makeStructField(recordClass, param, transformed)?.let { param to it }
-              }.toMap()
-              recordCtor.callBy(args)
-            })
+          val baseDataset = builderInfo.baseDataset
+          if (baseDataset != null) {
+            val baseVersions = ctx.datasets[baseDataset] ?: error("No versions for base dataset '$baseDataset'")
+            val versionReaders = baseVersions.map { datasets.openToRead(DatasetIdentity(baseDataset, it)) }
+            val datasetReader = CompositeDatasetReader(versionReaders)
+            datasetReaders.add(datasetReader)
+            val convertedRecords = datasetReader.iterate().map { baseRecord ->
+              val input = castArg(builderFn, baseRecord)
+              val result = builderFn.call(input) ?: error("Builder '${builderInfo.functionName}' returned null")
+              if (recordClass.isInstance(result)) {
+                result
+              } else {
+                castArg(recordCtor, result as DatasetRecord)
+              }
+            }
+
+            datasetArgs.add(convertedRecords)
           } else {
             // Generator: call builder with no args to get a sequence
             @Suppress("UNCHECKED_CAST")
@@ -70,7 +73,7 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
             ?: error("No versions for dataset '$datasetName' in FederateContext")
           val readers = versions.map { datasets.openToRead(DatasetIdentity(datasetName, it)) }
           val compositeReader = CompositeDatasetReader(readers)
-          compositeReaders.add(compositeReader)
+          datasetReaders.add(compositeReader)
           datasetArgs.add(compositeReader.iterate().map { record ->
             val args = recordCtor.parameters.mapNotNull { param ->
               makeStructField(recordClass, param, record)?.let { param to it }
@@ -85,8 +88,17 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
         ?: throw IllegalStateException("federate() returned null")
       Path.of(ctx.output).toFile().writeBytes(proto.encodeToByteArray(stateSerializer, result))
     } finally {
-      compositeReaders.forEach { it.close() }
+      datasetReaders.forEach { it.close() }
     }
+  }
+
+  private fun castArg(fn: KFunction<*>, record: DatasetRecord): Any {
+    val param = fn.parameters.firstOrNull() ?: error("Builder function ${fn.name} has no parameter")
+    val paramClass = param.type.classifier as? KClass<*> ?: error("Cannot determine type of builder parameter")
+    if (paramClass == DatasetRecord::class) return record
+    val ctor = paramClass.primaryConstructor ?: error("${getTypeName(paramClass)} has no primary constructor")
+    val args = ctor.parameters.mapNotNull { p -> makeStructField(paramClass, p, record)?.let { p to it } }.toMap()
+    return ctor.callBy(args)
   }
 
   private fun makeStructField(targetStruct: KClass<*>, targetField: KParameter, source: DatasetRecord): Any? {

@@ -62,8 +62,8 @@ class KotlinToolCommandTest {
 
     // build.gradle.kts must declare the ifed task shortcuts (test, simulate)
     val buildContent = taskDir.resolve("build.gradle.kts").toFile().readText()
-    assertTrue(buildContent.contains("\"ifedTest\""), "build.gradle.kts must register 'ifedTest' task; content: $buildContent")
-    assertTrue(buildContent.contains("\"ifedSimulate\""), "build.gradle.kts must register 'ifedSimulate' task; content: $buildContent")
+    assertTrue(buildContent.contains("\"ifed\""), "build.gradle.kts must register 'ifed' task; content: $buildContent")
+    assertTrue(buildContent.contains("\"simulate\""), "build.gradle.kts must register 'simulate' task; content: $buildContent")
 
     // Plan.kt must contain the required federated plan functions
     val planContent = taskDir.resolve("src/main/kotlin/Plan.kt").toFile().readText()
