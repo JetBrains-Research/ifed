@@ -27,9 +27,13 @@ import kotlin.io.path.readText
 class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : TaskPlan {
   companion object {
     private val log = LoggerFactory.getLogger(PytorchTaskPlan::class.java)
-    private val IFED_PYTORCH_HOME = PytorchPaths.IFED_PYTORCH_HOME!!
-    private val VENV_DIR = PytorchPaths.VENV_DIR!!
-    private val NATIVE_LIBS_DIR = IFED_PYTORCH_HOME.resolve("native-libs")
+    private val IFED_PYTORCH_HOME: Path
+      get() = PytorchPaths.IFED_PYTORCH_HOME ?: error("IFED_PYTORCH_HOME is not set (user.home not available)")
+    private val VENV_DIR: Path
+      get() = PytorchPaths.VENV_DIR ?: PytorchPaths.IFED_PYTORCH_HOME?.resolve("venv")
+        ?: error("PyTorch venv not configured")
+    private val NATIVE_LIBS_DIR: Path
+      get() = IFED_PYTORCH_HOME.resolve("native-libs")
     private val REQUIRED_PACKAGES = listOf("torch>=2.0", "safetensors>=0.4", "pyyaml>=6.0", "packaging", "numpy")
     private val DEPS_BASE_URL = System.getenv("IFED_DEPS_BASE_URL")
       ?: "https://packages.jetbrains.team/files/p/fed/fedor/ifed"
