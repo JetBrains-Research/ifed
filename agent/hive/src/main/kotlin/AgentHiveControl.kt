@@ -202,9 +202,9 @@ class AgentHiveControl {
     }
   }
 
-  val cancelWait = CompletableDeferred<Unit>()
-  val runningJobs = mutableListOf<Job>()
-  val scope = CoroutineScope(Dispatchers.Default)
+  private val cancelWait = CompletableDeferred<Unit>()
+  private val runningJobs = mutableListOf<Job>()
+  private val scope = CoroutineScope(Dispatchers.Default)
 
   suspend fun prepareRuntimes(serverEndpoint: String, tmpDir: Path, storageOverride: ArtifactStorageSpec? = null) =
     withContext(Dispatchers.IO) {
@@ -245,11 +245,8 @@ class AgentHiveControl {
     agents.forEach { agent ->
       runningJobs.add(scope.launch {
         agent.start()
-        while (cancelWait.isActive) {
-          delay(1000)
-        }
-
-        agent.stop()
+        cancelWait.await()
+        agent.close()
       })
     }
   }
@@ -260,6 +257,7 @@ class AgentHiveControl {
 
   suspend fun wait() {
     runningJobs.joinAll()
+    scope.cancel()
   }
 
   suspend fun createAgentRuntime(
