@@ -38,7 +38,7 @@ tasks.register<Exec>("simulate") {
     commandLine(ifed, "task", "run", ".")
 }
 
-tasks.register<Exec>("runStaging") {
+tasks.register<Exec>("stgn") {
     group = "ifed"
     description = "Run task against staging server"
     commandLine(ifed, "task", "run", ".", "--server", "stgn")
