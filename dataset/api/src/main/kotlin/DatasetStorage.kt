@@ -22,11 +22,18 @@ data class DatasetIdentity(
   val version: String,
 ) {
   init {
-    require(SAFE_SEGMENT.matches(name)) { "Invalid dataset name: '$name'" }
+    if (name.startsWith("__")) {
+      require(SAFE_SEGMENT.matches(name)) { "Invalid internal dataset name: '$name'" }
+    } else {
+      require(DATASET_NAME.matches(name)) {
+        "Dataset name '$name' must be PascalCase (start with uppercase, e.g. 'Iris', 'TrainData')"
+      }
+    }
     require(SAFE_SEGMENT.matches(version)) { "Invalid dataset version: '$version'" }
   }
 
   companion object {
+    private val DATASET_NAME = Regex("^[A-Z][a-zA-Z0-9]{0,127}$")
     private val SAFE_SEGMENT = Regex("^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$")
 
     fun of(name: String, fields: Map<String, String>): DatasetIdentity {

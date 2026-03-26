@@ -99,12 +99,12 @@ class FullEngineTest {
       sequenceOf(DatasetRecord(mapOf("x" to 2.0, "y" to 3.0)), DatasetRecord(mapOf("x" to 4.0, "y" to 5.0))),
       sequenceOf(DatasetRecord(mapOf("x" to 1.5, "y" to 2.5)), DatasetRecord(mapOf("x" to 3.5, "y" to 4.5)))
     ).mapIndexed { i, dataset ->
-      val agentEngine = KotlinAgentEngine(MapDatasetStorageView(mapOf("data" to dataset)))
+      val agentEngine = KotlinAgentEngine(MapDatasetStorageView(mapOf("Data" to dataset)))
       val ctx = FederateContext(
         plan = planPath.toString(),
         input = agentStatePath.toString(),
         output = tempDir.resolve("agent-trained-$i.state").toPath().toString(),
-        datasets = mapOf("data" to listOf("v1")),
+        datasets = mapOf("Data" to listOf("v1")),
       )
 
       agentEngine.federate(ctx)

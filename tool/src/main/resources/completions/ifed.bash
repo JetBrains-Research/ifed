@@ -1,9 +1,9 @@
 # ifed bash completion
-# Commands: task data server agent upgrade completions
+# Commands: task data server agent upgrade
 
 _ifed() {
   local cur="${COMP_WORDS[COMP_CWORD]}"
-  local commands="task data server agent upgrade completions"
+  local commands="task data server agent upgrade"
   local task_commands="kotlin pytorch run wait status test view"
   local data_commands="spec set list info read"
 

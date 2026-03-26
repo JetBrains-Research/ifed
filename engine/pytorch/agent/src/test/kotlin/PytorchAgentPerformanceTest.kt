@@ -6,9 +6,7 @@ import org.jetbrains.ifed.dataset.api.DatasetReader
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.engine.api.agent.FederateContext
-import org.jetbrains.ifed.engine.pytorch.common.PytorchAgentPlanBundle
-import org.jetbrains.ifed.engine.pytorch.common.PytorchCompiler
-import org.jetbrains.ifed.engine.pytorch.common.StateZip
+import org.jetbrains.ifed.engine.pytorch.common.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
@@ -78,11 +76,11 @@ class MediumModel(nn.Module):
 
   private lateinit var trivialPlanPath: Path
   private lateinit var trivialInputState: String
-  private lateinit var trivialConfig: Map<String, Any?>
+  private lateinit var trivialConfig: FederateConfigJson
 
   private lateinit var mediumPlanPath: Path
   private lateinit var mediumInputState: String
-  private lateinit var mediumConfig: Map<String, Any?>
+  private lateinit var mediumConfig: FederateConfigJson
 
   @BeforeEach
   fun setUp() {
@@ -94,16 +92,16 @@ class MediumModel(nn.Module):
     val trivialFixtures = trivialDir.resolve("fixtures")
     PytorchCompiler.compile(venvDir, trivialPlanPy, trivialFixtures, exportWeights = true)
 
-    trivialConfig = mapOf(
-      "optimizer" to mapOf("lr" to 0.1, "type" to "sgd", "params" to mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
-      "loss" to "mse",
-      "local_epochs" to 1,
-      "batch_size" to 4,
-      "datasets" to mapOf("train" to mapOf(
-        "input" to listOf(mapOf("name" to "x0", "dtype" to "float32"), mapOf("name" to "x1", "dtype" to "float32")),
-        "target" to mapOf("name" to "y", "dtype" to "float32"),
+    trivialConfig = FederateConfigJson(
+      modelClass = "TrivialModel",
+      optimizer = OptimizerJson(type = "sgd", lr = 0.1, params = mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
+      loss = "mse",
+      localEpochs = 1,
+      batchSize = 4,
+      datasets = mapOf("train" to DatasetJson(
+        input = listOf(FieldJson(name = "x0", dtype = "float32"), FieldJson(name = "x1", dtype = "float32")),
+        target = FieldJson(name = "y", dtype = "float32"),
       )),
-      "model_class" to "TrivialModel",
     )
     trivialPlanPath = trivialDir.resolve("plan.ptplan")
     PytorchAgentPlanBundle(trivialFixtures.resolve("model.pt"), trivialConfig).save(trivialPlanPath)
@@ -123,16 +121,16 @@ class MediumModel(nn.Module):
     val mediumFixtures = mediumDir.resolve("fixtures")
     PytorchCompiler.compile(venvDir, mediumPlanPy, mediumFixtures, exportWeights = true)
 
-    mediumConfig = mapOf(
-      "optimizer" to mapOf("lr" to 0.01, "type" to "sgd", "params" to mapOf("momentum" to 0.9, "weight_decay" to 1e-4)),
-      "loss" to "mse",
-      "local_epochs" to 1,
-      "batch_size" to 16,
-      "datasets" to mapOf("train" to mapOf(
-        "input" to (0 until 10).map { mapOf("name" to "f$it", "dtype" to "float32") },
-        "target" to mapOf("name" to "y", "dtype" to "float32"),
+    mediumConfig = FederateConfigJson(
+      modelClass = "MediumModel",
+      optimizer = OptimizerJson(type = "sgd", lr = 0.01, params = mapOf("momentum" to 0.9, "weight_decay" to 1e-4)),
+      loss = "mse",
+      localEpochs = 1,
+      batchSize = 16,
+      datasets = mapOf("train" to DatasetJson(
+        input = (0 until 10).map { FieldJson(name = "f$it", dtype = "float32") },
+        target = FieldJson(name = "y", dtype = "float32"),
       )),
-      "model_class" to "MediumModel",
     )
     mediumPlanPath = mediumDir.resolve("plan.ptplan")
     PytorchAgentPlanBundle(mediumFixtures.resolve("model.pt"), mediumConfig).save(mediumPlanPath)
@@ -278,10 +276,8 @@ class MediumModel(nn.Module):
     val records = generateTrivialDataset(200, rng)
 
     for (epochs in listOf(1, 3, 5)) {
-      val config = trivialConfig.toMutableMap()
-      config["local_epochs"] = epochs
+      val config = trivialConfig.copy(localEpochs = epochs)
       val planPath = tmpDir.resolve("plan_epochs_$epochs.ptplan")
-      // Reuse the same model.pt, just change config
       val modelPt = tmpDir.resolve("trivial/fixtures/model.pt")
       PytorchAgentPlanBundle(modelPt, config).save(planPath)
 

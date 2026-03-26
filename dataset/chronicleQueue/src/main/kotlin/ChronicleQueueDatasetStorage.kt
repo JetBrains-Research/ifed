@@ -78,7 +78,11 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
       for (versionDir in datasetDir.listDirectoryEntries().filter { it.isDirectory(LinkOption.NOFOLLOW_LINKS) }) {
         val metaPath = versionDir.resolve(META_FILE)
         if (metaPath.exists()) {
-          result.add(DatasetMetadata.load(metaPath))
+          try {
+            result.add(DatasetMetadata.load(metaPath))
+          } catch (e: IllegalArgumentException) {
+            log.warn("Skipping dataset at {}: {}", versionDir, e.message)
+          }
         }
       }
     }

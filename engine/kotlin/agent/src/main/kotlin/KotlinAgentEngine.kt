@@ -12,10 +12,14 @@ import java.nio.file.Path
 import kotlin.reflect.KClass
 import kotlin.reflect.KFunction
 import kotlin.reflect.KParameter
-import kotlin.reflect.full.callSuspend
 import kotlin.reflect.full.primaryConstructor
+import kotlin.reflect.jvm.kotlinFunction
 
 class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine {
+  companion object {
+    val GENERATOR_LIMIT = System.getenv("IFED_GENERATOR_LIMIT")?.toIntOrNull() ?: 10000
+  }
+
   @OptIn(ExperimentalSerializationApi::class)
   override suspend fun federate(ctx: FederateContext) {
     val planPath = Path.of(ctx.plan)
@@ -29,7 +33,9 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
     try {
       val datasetArgs = mutableListOf<Sequence<Any>>()
       for (datasetArg in federateFn.parameters.drop(1)) {
-        val datasetName = datasetArg.name ?: throw IllegalArgumentException("Dataset arg has no name")
+        val datasetParamName = datasetArg.name ?: throw IllegalArgumentException("Dataset arg has no name")
+        val datasetRecordClass = (datasetArg.type.arguments.first().type?.classifier as? KClass<*>)
+        val datasetName = datasetRecordClass?.simpleName?.removeSuffix("Record") ?: datasetParamName
         val recordType = datasetArg.type.arguments.first().type
           ?: throw IllegalArgumentException("Cannot determine element type for parameter ${datasetArg.name}")
         val recordClass = recordType.classifier as KClass<*>
@@ -39,32 +45,24 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
 
         val builderInfo = builders[datasetName]
         if (builderInfo != null) {
-          val builderFn = planLoader.getFunction(builderInfo.functionName)
           val baseDataset = builderInfo.baseDataset
+          val (makeFn, companionInstance) = findMake(recordClass)
+            ?: error("$recordTypeName must have a companion object with make() function")
           if (baseDataset != null) {
             val baseVersions = ctx.datasets[baseDataset] ?: error("No versions for base dataset '$baseDataset'")
             val versionReaders = baseVersions.map { datasets.openToRead(DatasetIdentity(baseDataset, it)) }
             val datasetReader = CompositeDatasetReader(versionReaders)
             datasetReaders.add(datasetReader)
-            val convertedRecords = datasetReader.iterate().map { baseRecord ->
-              val input = castArg(builderFn, baseRecord)
-              val result = builderFn.call(input) ?: error("Builder '${builderInfo.functionName}' returned null")
-              if (recordClass.isInstance(result)) {
-                result
-              } else {
-                castArg(recordCtor, result as DatasetRecord)
-              }
+            val convertedRecords = datasetReader.iterate().mapNotNull { baseRecord ->
+              val input = castArg(makeFn, baseRecord)
+              makeFn.call(companionInstance, input)
             }
-
             datasetArgs.add(convertedRecords)
           } else {
-            // Generator: call builder with no args to get a sequence
-            @Suppress("UNCHECKED_CAST")
-            val generated = if (builderFn.isSuspend) {
-              builderFn.callSuspend()
-            } else {
-              builderFn.call()
-            } as Sequence<Any>
+            val generated = generateSequence { makeFn.call(companionInstance) }
+              .take(GENERATOR_LIMIT)
+              .toList()
+              .asSequence()
             datasetArgs.add(generated)
           }
         } else {
@@ -93,7 +91,9 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
   }
 
   private fun castArg(fn: KFunction<*>, record: DatasetRecord): Any {
-    val param = fn.parameters.firstOrNull() ?: error("Builder function ${fn.name} has no parameter")
+    // Skip INSTANCE/EXTENSION_RECEIVER parameters (e.g. companion object receiver)
+    val param = fn.parameters.firstOrNull { it.kind == KParameter.Kind.VALUE }
+      ?: error("Builder function ${fn.name} has no value parameter")
     val paramClass = param.type.classifier as? KClass<*> ?: error("Cannot determine type of builder parameter")
     if (paramClass == DatasetRecord::class) return record
     val ctor = paramClass.primaryConstructor ?: error("${getTypeName(paramClass)} has no primary constructor")
@@ -126,5 +126,15 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
       return coerceNumber(sourceValue, targetClass)
     }
     return sourceValue
+  }
+
+  private fun findMake(recordClass: KClass<*>): Pair<KFunction<*>, Any>? {
+    val companionField = try {
+      recordClass.java.getField("Companion")
+    } catch (_: NoSuchFieldException) { return null }
+    val companionInstance = companionField.get(null) ?: return null
+    val javaMethod = companionField.type.declaredMethods.firstOrNull { it.name == "make" } ?: return null
+    val makeFn = javaMethod.kotlinFunction ?: return null
+    return makeFn to companionInstance
   }
 }

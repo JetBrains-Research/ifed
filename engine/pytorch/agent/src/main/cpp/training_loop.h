@@ -22,39 +22,23 @@ int pytorch_train(
 );
 
 /**
- * Run a TorchScript builder function. Accepts column arrays as input,
- * produces a safetensors file as output.
+ * Run a TorchScript builder record-by-record.
  *
- * field_count: number of input fields (0 for generator builders)
- * field_names, field_dtypes: parallel arrays of field metadata
- * field_shapes, field_shape_dims: shape of each field (shape_dims[i] = number of dims for field i)
- * field_data, field_data_sizes: raw byte arrays for each field
+ * For transformers (non-empty base_dataset_path): iterates each record in the base
+ * dataset, calls builder.forward(single_record_dict) per record. If the result is
+ * None (Optional), the record is skipped (filtered). Non-None results are collected
+ * and stacked into column tensors.
  *
- * Returns 0 on success, -1 on failure.
- */
-int pytorch_run_builder(
-    const char* builder_path,
-    const char* output_path,
-    int field_count,
-    const char** field_names,
-    const char** field_dtypes,
-    const int** field_shapes,
-    const int* field_shape_dims,
-    const void** field_data,
-    const long* field_data_sizes
-);
-
-/**
- * Run a TorchScript builder function using file-based I/O.
- * Loads base dataset from a safetensors file (or empty dict if base_dataset_path is ""),
- * runs builder.forward({input_dict}), saves output to safetensors.
+ * For generators (empty base_dataset_path): calls builder.forward({}) repeatedly
+ * until the builder returns None or generator_limit is reached.
  *
  * Returns 0 on success, -1 on failure.
  */
-int pytorch_run_builder_from_file(
+int pytorch_run_builder_record_by_record(
     const char* builder_path,
     const char* base_dataset_path,  // safetensors file, or "" for generators
-    const char* output_path
+    const char* output_path,
+    long generator_limit             // max calls for generators (ignored for transformers)
 );
 
 /**

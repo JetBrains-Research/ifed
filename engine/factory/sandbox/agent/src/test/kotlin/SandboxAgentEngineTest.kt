@@ -33,7 +33,7 @@ import kotlin.time.Duration.Companion.seconds
 class SandboxAgentEngineTest {
   companion object {
     val DATA_META = DatasetIdentity(
-      name = "data",
+      name = "Data",
       version = "1"
     )
   }
@@ -97,7 +97,7 @@ class SandboxAgentEngineTest {
         plan = planPath.toString(),
         input = inputPath.toString(),
         output = outputPath.toString(),
-        datasets = mapOf("data" to listOf(DATA_META.version)),
+        datasets = mapOf("Data" to listOf(DATA_META.version)),
       )
     )
     return AgentState.load(outputPath)
@@ -163,7 +163,7 @@ class SandboxAgentEngineTest {
         plan = planPath.toString(),
         input = inputPath.toString(),
         output = outputPath.toString(),
-        datasets = mapOf("data" to listOf(DATA_META.version)),
+        datasets = mapOf("Data" to listOf(DATA_META.version)),
       )
     )
     assertEquals(100.0, AgentState.load(outputPath).bias)
@@ -177,7 +177,7 @@ class SandboxAgentEngineTest {
           plan = planPath.toString(),
           input = inputPath.toString(),
           output = outputPath2.toString(),
-          datasets = mapOf("data" to listOf(DATA_META.version)),
+          datasets = mapOf("Data" to listOf(DATA_META.version)),
         )
       )
     }
@@ -197,7 +197,7 @@ class SandboxAgentEngineTest {
           plan = planPath.toString(),
           input = inputPath.toString(),
           output = outputPath.toString(),
-          datasets = mapOf("data" to listOf(DATA_META.version)),
+          datasets = mapOf("Data" to listOf(DATA_META.version)),
         )
       )
     }

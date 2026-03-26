@@ -10,13 +10,13 @@ import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.hours
 import kotlin.test.assertFailsWith
 
-@Dataset(name = "test-records")
+@Dataset(name = "TestRecords")
 data class TestRecord(
   val count: Int,
   val label: String,
 )
 
-@Dataset(name = "retention-records", maxSizeBytes = 1024, maxAgeHours = 2)
+@Dataset(name = "RetentionRecords", maxSizeBytes = 1024, maxAgeHours = 2)
 data class RetentionRecord(
   val value: Double,
 )

@@ -2,17 +2,287 @@
 AUTO-GENERATED — do not edit.
 """
 
+import json
 import os
-import sys
 import platform
 import subprocess
+import sys
 import tempfile
-from typing import Any
+from dataclasses import fields as dc_fields
+from typing import Any, Generic, TypeVar, get_type_hints
 
 import torch
-import torch.nn as nn
-from torch.utils.data import TensorDataset
-from safetensors.torch import save_file, load_file
+from safetensors.torch import load_file, save_file
+
+T = TypeVar("T")
+
+
+# ---------------------------------------------------------------------------
+# Field descriptor
+# ---------------------------------------------------------------------------
+
+class Field(Generic[T]):
+  """Descriptor for record dataclass fields.
+
+  Use the lowercase ``field()`` factory to create instances::
+
+      @dataclass
+      class IrisRecord:
+        sepal_length: torch.Tensor = field()
+        species: int = field()
+
+  When accessed on the **class**, returns the descriptor itself (carrying
+  ``name``, ``field_type``, and ``owner``).  When accessed on an **instance**,
+  returns the stored value — so normal dataclass construction works.
+  """
+
+  name: str
+  field_type: type
+  owner: type
+
+  def __set_name__(self, owner: type, name: str) -> None:
+    self.name = name
+    self.owner = owner
+    try:
+      hints = get_type_hints(owner)
+    except Exception:
+      hints = {}
+    self.field_type = hints.get(name, Any)
+
+  def __get__(self, obj: Any, objtype: type | None = None) -> Any:
+    if obj is None:
+      return self
+    return obj.__dict__.get(self.name)
+
+  def __set__(self, obj: Any, value: Any) -> None:
+    obj.__dict__[self.name] = value
+
+  def __repr__(self) -> str:
+    return f"field({self.owner.__name__}.{self.name}: {getattr(self.field_type, '__name__', self.field_type)})"
+
+
+def field() -> Any:
+  """Create a record field descriptor.  Lowercase to match ``dataclasses.field()`` convention."""
+  return Field()
+
+
+# ---------------------------------------------------------------------------
+# Loss & Optimizer namespaces — IDE: type ``Loss.`` or ``Optimizer.`` to discover
+# ---------------------------------------------------------------------------
+
+class _LossBase:
+  _key = ""
+
+class _CrossEntropy(_LossBase):
+  _key = "cross_entropy"
+
+class _MSE(_LossBase):
+  _key = "mse"
+
+class _BCEWithLogits(_LossBase):
+  _key = "bce_with_logits"
+
+
+class Loss:
+  """Available loss functions.  Usage: ``Loss.CrossEntropy()``."""
+  CrossEntropy = _CrossEntropy
+  MSE = _MSE
+  BCEWithLogits = _BCEWithLogits
+
+
+class _OptimizerBase:
+  _type = ""
+  def _to_json(self) -> dict: raise NotImplementedError
+
+
+class _Sgd(_OptimizerBase):
+  _type = "sgd"
+
+  def __init__(self, lr: float = 0.01, momentum: float = 0.0, weight_decay: float = 0.0):
+    self.lr = lr
+    self.momentum = momentum
+    self.weight_decay = weight_decay
+
+  def _to_json(self) -> dict:
+    return {
+      "type": self._type,
+      "lr": self.lr,
+      "params": {"momentum": self.momentum, "weight_decay": self.weight_decay},
+    }
+
+
+class _Adam(_OptimizerBase):
+  _type = "adam"
+
+  def __init__(self, lr: float = 0.001, beta1: float = 0.9, beta2: float = 0.999, weight_decay: float = 0.0):
+    self.lr = lr
+    self.beta1 = beta1
+    self.beta2 = beta2
+    self.weight_decay = weight_decay
+
+  def _to_json(self) -> dict:
+    return {
+      "type": self._type,
+      "lr": self.lr,
+      "params": {"beta1": self.beta1, "beta2": self.beta2, "weight_decay": self.weight_decay},
+    }
+
+
+class _AdamW(_OptimizerBase):
+  _type = "adamw"
+
+  def __init__(self, lr: float = 0.001, beta1: float = 0.9, beta2: float = 0.999, weight_decay: float = 0.01):
+    self.lr = lr
+    self.beta1 = beta1
+    self.beta2 = beta2
+    self.weight_decay = weight_decay
+
+  def _to_json(self) -> dict:
+    return {
+      "type": self._type,
+      "lr": self.lr,
+      "params": {"beta1": self.beta1, "beta2": self.beta2, "weight_decay": self.weight_decay},
+    }
+
+
+class Optimizer:
+  """Available optimizers.  Usage: ``Optimizer.Sgd(lr=0.01)``."""
+  Sgd = _Sgd
+  Adam = _Adam
+  AdamW = _AdamW
+
+
+# ---------------------------------------------------------------------------
+# FederateConfig
+# ---------------------------------------------------------------------------
+
+_DTYPE_MAP = {
+  torch.float32: "float32",
+  torch.float64: "float64",
+  torch.int32: "int32",
+  torch.int64: "int64",
+}
+
+_PYTHON_TYPE_TO_DTYPE = {
+  float: "float32",
+  int: "int64",
+}
+
+
+class FederateConfig:
+  """Training configuration for a federated task.
+
+  ``inputs`` is a list of :class:`Field` descriptors (accessed on the class).
+  ``target`` is a single :class:`Field` descriptor.
+  """
+
+  def __init__(
+    self,
+    inputs: list,
+    target: Any,
+    loss: _LossBase,
+    optimizer: _OptimizerBase,
+    local_epochs: int = 1,
+    batch_size: int = 32,
+  ):
+    for i, f in enumerate(inputs):
+      if not isinstance(f, Field):
+        raise TypeError(f"inputs[{i}]: expected a field() descriptor, got {type(f).__name__}. Use RecordClass.field_name")
+    if not isinstance(target, Field):
+      raise TypeError(f"target: expected a field() descriptor, got {type(target).__name__}. Use RecordClass.field_name")
+    # Validate record class names follow <Name>Record convention
+    all_fields = list(inputs) + [target]
+    for f in all_fields:
+      cls_name = f.owner.__name__
+      ds_name = cls_name.removesuffix("Record")
+      if not ds_name:
+        raise ValueError(f"Record class cannot be named just 'Record'. Use <DatasetName>Record (e.g. IrisRecord)")
+    self.inputs = inputs
+    self.target = target
+    self.loss = loss
+    self.optimizer = optimizer
+    self.local_epochs = local_epochs
+    self.batch_size = batch_size
+
+  def _to_json(self) -> dict:
+    """Serialize to the JSON format expected by the native training CLI."""
+    input_fields = []
+    for f in self.inputs:
+      input_fields.append(_field_to_json(f))
+
+    target_field = _field_to_json(self.target)
+
+    # Group fields by dataset (owner class)
+    datasets: dict[str, dict] = {}
+    all_fields = list(self.inputs) + [self.target]
+    for f in all_fields:
+      ds_name = f.owner.__name__.removesuffix("Record")
+      if ds_name not in datasets:
+        datasets[ds_name] = {"input": [], "target": None}
+
+    for f in self.inputs:
+      ds_name = f.owner.__name__.removesuffix("Record")
+      datasets[ds_name]["input"].append(_field_to_json(f))
+
+    ds_name = self.target.owner.__name__.removesuffix("Record")
+    datasets[ds_name]["target"] = target_field
+
+    return {
+      "optimizer": self.optimizer._to_json(),
+      "loss": self.loss._key,
+      "local_epochs": self.local_epochs,
+      "batch_size": self.batch_size,
+      "datasets": datasets,
+    }
+
+
+def _field_to_json(f: Field) -> dict:
+  ft = f.field_type
+  if ft == torch.Tensor:
+    dtype = "float32"
+  elif ft in _PYTHON_TYPE_TO_DTYPE:
+    dtype = _PYTHON_TYPE_TO_DTYPE[ft]
+  elif hasattr(ft, 'dtype'):
+    dtype = _DTYPE_MAP.get(ft.dtype, "float32")
+  else:
+    dtype = "float32"
+  return {"name": f.name, "dtype": dtype}
+
+
+# ---------------------------------------------------------------------------
+# Record → safetensors conversion
+# ---------------------------------------------------------------------------
+
+def _records_to_safetensors(records: list, path: str) -> None:
+  """Convert a list of record dataclass instances to a safetensors file."""
+  if not records:
+    raise ValueError("Dataset must contain at least one record")
+
+  record_cls = type(records[0])
+  columns: dict[str, list] = {}
+  for f in dc_fields(record_cls):
+    columns[f.name] = []
+
+  for rec in records:
+    for f in dc_fields(record_cls):
+      columns[f.name].append(getattr(rec, f.name))
+
+  tensors: dict[str, torch.Tensor] = {}
+  for name, values in columns.items():
+    if isinstance(values[0], torch.Tensor):
+      tensors[name] = torch.stack(values)
+    elif isinstance(values[0], (int, float)):
+      dtype = torch.int64 if isinstance(values[0], int) else torch.float32
+      tensors[name] = torch.tensor(values, dtype=dtype)
+    else:
+      raise ValueError(f"Unsupported field type for '{name}': {type(values[0])}")
+
+  save_file(tensors, path)
+
+
+# ---------------------------------------------------------------------------
+# Native training CLI discovery
+# ---------------------------------------------------------------------------
 
 _train_cli = None
 
@@ -42,7 +312,6 @@ def _find_train_cli() -> str:
   if os.path.isfile(candidate):
     return candidate
 
-  # Dev mode: walk up from cwd to find project build output
   d = os.path.abspath(os.getcwd())
   for _ in range(10):
     candidate = os.path.join(d, "engine", "pytorch", "agent", "build", "native-libs", cli_name)
@@ -69,79 +338,22 @@ def _get_train_cli() -> str:
   return _train_cli
 
 
-_LOSS_MAP = {
-  "CrossEntropyLoss": "CROSS_ENTROPY",
-  "MSELoss": "MSE",
-  "BCEWithLogitsLoss": "BCE_WITH_LOGITS",
-}
+# ---------------------------------------------------------------------------
+# federate() — local training via native CLI
+# ---------------------------------------------------------------------------
 
-_DTYPE_MAP = {
-  torch.float32: "FLOAT32",
-  torch.float64: "FLOAT64",
-  torch.int32: "INT32",
-  torch.int64: "INT64",
-}
+def federate(model_class: type, agent_state: Any, config: FederateConfig, dataset: list) -> Any:
+  """Run one round of local training.
 
+  Args:
+    model_class: an ``nn.Module`` subclass (will be TorchScript-compiled).
+    agent_state: dict of ``str -> Tensor`` (model weights from server).
+    config: a :class:`FederateConfig` describing the training loop.
+    dataset: list of record dataclass instances.
 
-def _write_json_config(config, path, input_dims, target_dtype):
-  import json
-
-  opt = config["optimizer"]
-  opt_type = opt["type"]
-  optimizer = {"lr": opt.get("lr", 0.01)}
-
-  if opt_type == "SGD":
-    optimizer["type"] = "sgd"
-    optimizer["params"] = {
-      "momentum": opt.get("momentum", 0.0),
-      "weight_decay": opt.get("weight_decay", 0.0),
-    }
-  elif opt_type == "Adam":
-    optimizer["type"] = "adam"
-    optimizer["params"] = {
-      "beta1": opt.get("beta1", 0.9),
-      "beta2": opt.get("beta2", 0.999),
-      "weight_decay": opt.get("weight_decay", 0.0),
-    }
-  elif opt_type == "AdamW":
-    optimizer["type"] = "adamw"
-    optimizer["params"] = {
-      "beta1": opt.get("beta1", 0.9),
-      "beta2": opt.get("beta2", 0.999),
-      "weight_decay": opt.get("weight_decay", 0.01),
-    }
-  else:
-    raise ValueError(f"Unsupported optimizer: {opt_type}")
-
-  loss_name = config["loss"]
-  loss_key = _LOSS_MAP.get(loss_name)
-  if loss_key is None:
-    raise ValueError(f"Unsupported loss: {loss_name}. Supported: {list(_LOSS_MAP.keys())}")
-
-  target_dtype_str = _DTYPE_MAP.get(target_dtype, "INT64")
-
-  input_field = {"name": "input", "dtype": "FLOAT32"}
-  if input_dims:
-    input_field["dims"] = input_dims
-
-  cfg = {
-    "optimizer": optimizer,
-    "loss": loss_key.lower(),
-    "local_epochs": config["local_epochs"],
-    "batch_size": config["batch_size"],
-    "datasets": {
-      "default": {
-        "input": [input_field],
-        "target": {"name": "target", "dtype": target_dtype_str},
-      }
-    },
-  }
-
-  with open(path, "w") as f:
-    json.dump(cfg, f, indent=2)
-
-
-def federate(model_class: type, agent_state: Any, dataset: TensorDataset, config: dict) -> Any:
+  Returns:
+    Updated agent state as a ``dict[str, Tensor]``.
+  """
   cli = _get_train_cli()
   with tempfile.TemporaryDirectory() as tmp:
     model_path = os.path.join(tmp, "model.pt")
@@ -150,16 +362,12 @@ def federate(model_class: type, agent_state: Any, dataset: TensorDataset, config
     input_path = os.path.join(tmp, "input.safetensors")
     save_file(agent_state, input_path)
 
-    inputs, targets = dataset.tensors
-    if inputs.dim() > 2:
-      inputs = inputs.flatten(1)
-
     dataset_path = os.path.join(tmp, "dataset.safetensors")
-    save_file({"input": inputs, "target": targets}, dataset_path)
+    _records_to_safetensors(dataset, dataset_path)
 
     config_path = os.path.join(tmp, "config.json")
-    input_dims = list(inputs.shape[1:])
-    _write_json_config(config, config_path, input_dims, targets.dtype)
+    with open(config_path, "w") as f:
+      json.dump(config._to_json(), f, indent=2)
 
     output_path = os.path.join(tmp, "output.safetensors")
     result = subprocess.run(

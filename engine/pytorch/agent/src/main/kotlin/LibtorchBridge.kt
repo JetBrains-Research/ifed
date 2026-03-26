@@ -68,20 +68,11 @@ class LibtorchBridge private constructor() {
     ): Int
 
     @JvmStatic
-    private external fun nativeRunBuilder(
-      builderPath: String,
-      outputPath: String,
-      fieldNames: Array<String>,
-      fieldDtypes: Array<String>,
-      fieldShapes: Array<IntArray>,
-      fieldData: Array<ByteArray>,
-    ): Int
-
-    @JvmStatic
-    private external fun nativeRunBuilderFromFile(
+    private external fun nativeRunBuilderRecordByRecord(
       builderPath: String,
       baseDatasetPath: String,
       outputPath: String,
+      generatorLimit: Long,
     ): Int
   }
 
@@ -89,7 +80,7 @@ class LibtorchBridge private constructor() {
     nativeTrain(modelPath, configPath, inputStatePath, datasetPath, outputStatePath)
   }
 
-  fun runBuilderFromFile(builderPtPath: String, baseDatasetPath: String, outputPath: String) {
-    nativeRunBuilderFromFile(builderPtPath, baseDatasetPath, outputPath)
+  fun runBuilderRecordByRecord(builderPtPath: String, baseDatasetPath: String, outputPath: String, generatorLimit: Long) {
+    nativeRunBuilderRecordByRecord(builderPtPath, baseDatasetPath, outputPath, generatorLimit)
   }
 }

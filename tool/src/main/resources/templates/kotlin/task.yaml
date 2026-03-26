@@ -2,14 +2,11 @@
 # cardinality:        # default: 2
 # version:            # default: *, format: range: "251.0.0..252.99999.0", exact: "251.0.0"
 # iterations:         # default: 2
-# datasets:           # optional, auto-inferred from federate() params
-#   - name: selfTest  # dataset name
-#     alias: st       # optional, federate() parameter name if different from dataset name
+# datasets:           # optional, auto-inferred from record class names (<Name>Record -> Name)
+#   - name: SelfTest  # dataset name, inferred from SelfTestRecord
+#     alias: Alt      # optional, override inferred name: look for AltRecord instead of SelfTestRecord
 #     minCount: 1     # default: 1, minimum samples required
-#     version: abc123 # optional, pin schema version
-#     builder: transform  # function name in Plan.kt that transforms base data
-#     base:               # physical dataset to transform (omit for generators)
-#       name: selfTest
+#     version: abc123
 # assignSeparation:   # how frequently a single agent can participate in the task iterations
 #   iterationDelta:   # default: 0, minimum delta between iterations for a single task
 # require:            # optional, filter agents by hardware/software capabilities

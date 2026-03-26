@@ -11,11 +11,7 @@ import org.jetbrains.ifed.common.std.TarGz
 import org.jetbrains.ifed.common.std.Zip
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
-import org.jetbrains.ifed.engine.pytorch.common.PytorchAgentPlanBundle
-import org.jetbrains.ifed.engine.pytorch.common.PytorchCompiler
-import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
-import org.jetbrains.ifed.engine.pytorch.common.PytorchServerPlanBundle
-import org.jetbrains.ifed.engine.pytorch.common.StateZip
+import org.jetbrains.ifed.engine.pytorch.common.*
 import org.slf4j.LoggerFactory
 import java.net.URI
 import java.nio.file.Files
@@ -31,10 +27,10 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
       get() = PytorchPaths.IFED_PYTORCH_HOME ?: error("IFED_PYTORCH_HOME is not set (user.home not available)")
     private val VENV_DIR: Path
       get() = PytorchPaths.VENV_DIR ?: PytorchPaths.IFED_PYTORCH_HOME?.resolve("venv")
-        ?: error("PyTorch venv not configured")
+      ?: error("PyTorch venv not configured")
     private val NATIVE_LIBS_DIR: Path
       get() = IFED_PYTORCH_HOME.resolve("native-libs")
-    private val REQUIRED_PACKAGES = listOf("torch>=2.0", "safetensors>=0.4", "pyyaml>=6.0", "packaging", "numpy")
+    private val REQUIRED_PACKAGES = listOf("torch>=2.0", "safetensors>=0.4", "pyyaml>=6.0", "packaging", "numpy", "jinja2>=3.0")
     private val DEPS_BASE_URL = System.getenv("IFED_DEPS_BASE_URL")
       ?: "https://packages.jetbrains.team/files/p/fed/fedor/ifed"
     private val yamlMapper = ObjectMapper(YAMLFactory()).registerKotlinModule()
@@ -47,29 +43,26 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
   private val spec by lazy {
     val taskYaml = taskDir.resolve("task.yaml")
     require(taskYaml.exists()) { "task.yaml not found in $taskDir" }
-    yamlMapper.readValue(taskYaml.toFile(), TaskSpec::class.java)
+    if (isAllComments(taskYaml)) TaskSpec()
+    else yamlMapper.readValue(taskYaml.toFile(), TaskSpec::class.java)
+  }
+
+  private val compiled by lazy {
+    val planPy = taskDir.resolve("plan.py")
+    require(planPy.toFile().exists()) { "plan.py not found in $taskDir" }
+    ensurePythonVenv()
+    installIfedModule()
+    PytorchCompiler.compile(VENV_DIR, planPy, tmpDir, extractConfig = true)
   }
 
   override fun serialize(): PlanArtifacts {
-    val planPy = taskDir.resolve("plan.py")
-    require(planPy.toFile().exists()) { "plan.py not found in $taskDir" }
-
-    ensurePythonVenv()
+    val result = compiled
     val serverPlanOutput = tmpDir.resolve("server_plan.pt")
     val agentPlanOutput = tmpDir.resolve("agent_plan.pt")
-    val configJson = buildFederateConfigJson()
 
-    val builderSpecs = spec.datasets?.filter { it.builder != null } ?: emptyList()
-    val result = PytorchCompiler.compile(
-      VENV_DIR, planPy, tmpDir,
-      builders = builderSpecs.associate { (it.alias ?: it.name) to it.builder!! },
-    )
-    val fullConfig = configJson.toMutableMap()
-    fullConfig["model_class"] = result.modelClass
-
-    val builderPts = result.builderPts
-    PytorchServerPlanBundle(planPy).save(serverPlanOutput)
-    PytorchAgentPlanBundle(result.modelPt, fullConfig, builderPts).save(agentPlanOutput)
+    val config = result.federateConfig ?: error("federate_config() extraction failed")
+    PytorchServerPlanBundle(taskDir.resolve("plan.py")).save(serverPlanOutput)
+    PytorchAgentPlanBundle(result.modelPt, config, result.builderPts).save(agentPlanOutput)
 
     return PlanArtifacts(serverPlanOutput, agentPlanOutput)
   }
@@ -119,25 +112,31 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
   }
 
   override fun datasetFields(): Map<String, Map<String, String>> {
-    val datasets = spec.datasets ?: return emptyMap()
-    val targetField = spec.target
+    val config = compiled.federateConfig ?: return emptyMap()
+    val taskDatasets = spec.datasets
     return buildMap {
-      for (dsSpec in datasets) {
-        if (dsSpec.builder != null && dsSpec.base == null) {
-          continue
-        }
-        val fieldKey = if (dsSpec.base != null) {
-          dsSpec.base.name.ifEmpty { dsSpec.name }
-        } else dsSpec.name
-        if (fieldKey.isEmpty()) continue // builder without explicit name — no policy needed
-        val schema = if (dsSpec.base != null) dsSpec.base.schema ?: dsSpec.schema else dsSpec.schema
-        put(fieldKey, buildMap {
-          schema.forEach { (name, type) ->
-            if (name != targetField) put(name, type)
+      for ((dsName, ds) in config.datasets) {
+        val builder = config.builders?.get(dsName)
+        if (builder != null) {
+          if (builder.kind == "generator") continue
+          if (builder.kind == "transformer") {
+            val baseName = builder.baseDataset ?: continue
+            val schema = builder.baseSchema?.associate { it.name to it.dtype }
+              ?: ds.toFieldNameMap()
+            put(baseName, schema)
+            continue
           }
-        })
+        }
+        val taskDs = taskDatasets?.find { it.name == dsName || it.alias == dsName }
+        val finalName = taskDs?.name?.ifEmpty { null } ?: dsName
+        put(finalName, ds.toFieldNameMap())
       }
     }
+  }
+
+  private fun DatasetJson.toFieldNameMap(): Map<String, String> = buildMap {
+    for (f in input) put(f.name, f.dtype)
+    target?.let { put(it.name, it.dtype) }
   }
 
   override suspend fun test() = withContext(Dispatchers.IO) {
@@ -165,100 +164,6 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     val target = sitePackages.resolve("ifed.py")
     val content = resource(this, "templates/pytorch/ifed.py")
     target.toFile().writeText(content)
-  }
-
-  private fun buildFederateConfigJson(): Map<String, Any?> {
-    val optSpec = spec.optimizer ?: TaskSpec.OptimizerSpec()
-
-    val optimizerParams: Map<String, Any> = when (optSpec.type.uppercase()) {
-      "SGD" -> mapOf("momentum" to optSpec.momentum, "weight_decay" to optSpec.weightDecay)
-      "ADAM" -> mapOf("beta1" to optSpec.beta1, "beta2" to optSpec.beta2, "weight_decay" to optSpec.weightDecay)
-      "ADAMW" -> mapOf("beta1" to optSpec.beta1, "beta2" to optSpec.beta2, "weight_decay" to optSpec.weightDecay)
-      else -> error("Unsupported optimizer type: ${optSpec.type}")
-    }
-
-    val optimizer = mapOf(
-      "lr" to optSpec.lr,
-      "type" to optSpec.type.lowercase(),
-      "params" to optimizerParams
-    )
-
-    val loss = when (spec.loss?.uppercase()) {
-      "MSE", "MSELOSS" -> "mse"
-      "BCEWITHLOGITS", "BCEWITHLOGITSLOSS" -> "bce_with_logits"
-      else -> "cross_entropy"
-    }
-
-    val dsSpecs = spec.datasets ?: error("Missing 'datasets' in task.yaml")
-    val datasets = mutableMapOf<String, Any>()
-    for (dsSpec in dsSpecs) {
-      val dsName = dsSpec.name.ifEmpty { dsSpec.builder ?: error("Dataset must have a name or builder") }
-      val schema = dsSpec.schema
-      if (schema.isEmpty()) {
-        if (dsSpec.builder == null) error("Dataset '$dsName' must have a 'schema' field")
-        datasets[dsName] = buildMap {
-          put("input", emptyList<Any>())
-          put("builder", buildMap {
-            put("function_name", dsSpec.builder)
-            if (dsSpec.base != null) put("base_dataset", dsSpec.base.name)
-          })
-        }
-        continue
-      }
-      val targetName = spec.target
-      val inputNames = spec.inputFields
-
-      val inputFieldNames = inputNames ?: schema.keys.filter { it != targetName }
-      val inputFields = inputFieldNames.map { fieldName ->
-        val typeStr = schema[fieldName] ?: error("Input field '$fieldName' not found in schema for '$dsName'")
-        buildFieldJson(fieldName, typeStr)
-      }
-
-      val targetField = if (targetName != null && schema.containsKey(targetName)) {
-        buildFieldJson(targetName, schema[targetName]!!)
-      } else null
-
-      datasets[dsName] = buildMap {
-        put("input", inputFields)
-        if (targetField != null) put("target", targetField)
-        if (dsSpec.builder != null) {
-          put("builder", buildMap {
-            put("function_name", dsSpec.builder)
-            if (dsSpec.base != null) put("base_dataset", dsSpec.base.name)
-            put("output_schema", dsSpec.schema.map { (name, type) -> buildFieldJson(name, type) })
-          })
-        }
-      }
-    }
-
-    return mapOf(
-      "optimizer" to optimizer,
-      "loss" to loss,
-      "local_epochs" to (spec.localEpochs ?: 1),
-      "batch_size" to (spec.batchSize ?: 32),
-      "datasets" to datasets,
-    )
-  }
-
-  private fun buildFieldJson(name: String, typeStr: String): Map<String, Any> {
-    val dtype = parseDTypeName(typeStr)
-    val dims = parseDims(typeStr)
-    return buildMap {
-      put("name", name)
-      put("dtype", dtype)
-      if (dims.isNotEmpty()) put("dims", dims)
-    }
-  }
-
-  private fun parseDTypeName(typeStr: String): String {
-    return typeStr.substringBefore('[').lowercase()
-  }
-
-  private fun parseDims(typeStr: String): List<Int> {
-    val bracket = typeStr.indexOf('[')
-    if (bracket < 0) return emptyList()
-    return typeStr.substring(bracket + 1, typeStr.length - 1)
-      .split(",").map { it.trim().toInt() }
   }
 
   private fun ensureNativeLibs() {

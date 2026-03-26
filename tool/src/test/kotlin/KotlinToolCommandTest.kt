@@ -119,10 +119,10 @@ class KotlinToolCommandTest {
     val store = tmpDir.resolve("store").apply { toFile().mkdirs() }
 
     ifed("task kotlin $taskDir")
-    val specFile = tmpDir.resolve("selfTest.yaml").toFile().also {
+    val specFile = tmpDir.resolve("SelfTest.yaml").toFile().also {
       it.writeText(
         """
-        name: selfTest
+        name: SelfTest
         schema:
           count: int32
         values:
@@ -162,5 +162,140 @@ class KotlinToolCommandTest {
     assertTrue(stateFile.length() > 0)
 
     ifed("task view $taskDir ${stateFile.absolutePath}").also { assertTrue(it.output().contains("totalCount")) }
+  }
+
+  @Test
+  fun `kotlin transformer dataset - test and run`() {
+    val taskDir = tmpDir.resolve("kt-transformer").also { Files.createDirectories(it) }
+    val srcDir = taskDir.resolve("src/main/kotlin").also { Files.createDirectories(it) }
+
+    srcDir.resolve("Plan.kt").toFile().writeText(
+      $$"""
+      data class ServerState(val total: Int)
+      data class AgentState(val count: Int)
+      data class InterState(val inter: Int)
+      data class AggrState(val agg: Int)
+      data class RawRecord(val value: Int)
+      data class TransformedRecord(val doubled: Int) {
+        companion object {
+          fun make(record: RawRecord): TransformedRecord? =
+            TransformedRecord(doubled = record.value * 2)
+        }
+      }
+
+      fun init() = ServerState(0)
+      fun prepare(s: ServerState) = AgentState(0) to InterState(s.total)
+      fun federate(state: AgentState, data: Sequence<TransformedRecord>) =
+        AgentState(state.count + data.sumOf { it.doubled })
+      fun aggregate(states: Sequence<AgentState>) = AggrState(states.sumOf { it.count })
+      fun finalize(a: AggrState, i: InterState) = ServerState(a.agg + i.inter)
+      fun test() {
+        val s = init()
+        val (a, i) = prepare(s)
+        val r = federate(a, sequenceOf(TransformedRecord(doubled = 10)))
+        val agg = aggregate(sequenceOf(r))
+        println("finalize() => ${finalize(agg, i)}")
+      }
+    """.trimIndent()
+    )
+
+    taskDir.resolve("simulation.yaml").toFile().writeText(
+      """
+      - datasets:
+          - name: Raw
+            schema:
+              value: int32
+            values:
+              - value: 1
+              - value: 2
+      - datasets:
+          - name: Raw
+            schema:
+              value: int32
+            values:
+              - value: 10
+              - value: 20
+      """.trimIndent()
+    )
+
+    taskDir.resolve("task.yaml").toFile().writeText("# all inferred from plan")
+    taskDir.resolve("type").toFile().writeText("KOTLIN")
+
+    ifed("task test $taskDir").also {
+      assertTrue(it.output().contains("finalize()"), "test must succeed: ${it.output()}")
+    }
+
+    ifed("task run $taskDir").also {
+      val out = it.output()
+      assertTrue(out.contains("Task completed") || out.contains("finalize"), "run must complete: $out")
+    }
+
+    val runDir = taskDir.resolve("runs").toFile().listFiles()?.first { it.isDirectory }!!
+    val stateFile = runDir.listFiles()?.first { it.name.endsWith(".state") }!!
+    assertTrue(stateFile.length() > 0)
+  }
+
+  @Test
+  fun `kotlin generator dataset - test and run`() {
+    val taskDir = tmpDir.resolve("kt-generator").also { Files.createDirectories(it) }
+    val srcDir = taskDir.resolve("src/main/kotlin").also { Files.createDirectories(it) }
+
+    srcDir.resolve("Plan.kt").toFile().writeText(
+      $$"""
+      data class ServerState(val total: Int)
+      data class AgentState(val count: Int)
+      data class InterState(val inter: Int)
+      data class AggrState(val agg: Int)
+      data class SyntheticRecord(val x: Int) {
+        companion object {
+          fun make(): SyntheticRecord? = SyntheticRecord(x = 42)
+        }
+      }
+
+      fun init() = ServerState(0)
+      fun prepare(s: ServerState) = AgentState(0) to InterState(s.total)
+      fun federate(state: AgentState, data: Sequence<SyntheticRecord>) =
+        AgentState(state.count + data.sumOf { it.x })
+      fun aggregate(states: Sequence<AgentState>) = AggrState(states.sumOf { it.count })
+      fun finalize(a: AggrState, i: InterState) = ServerState(a.agg + i.inter)
+      fun test() {
+        val s = init()
+        val (a, i) = prepare(s)
+        val r = federate(a, sequenceOf(SyntheticRecord.make()!!))
+        val agg = aggregate(sequenceOf(r))
+        println("finalize() => ${finalize(agg, i)}")
+      }
+    """.trimIndent()
+    )
+
+    // No physical datasets needed for generator
+    taskDir.resolve("simulation.yaml").toFile().writeText(
+      """
+      - version: "1.0.0"
+      - version: "1.0.0"
+      """.trimIndent()
+    )
+
+    taskDir.resolve("task.yaml").toFile().writeText("# generator only - no datasets needed")
+    taskDir.resolve("type").toFile().writeText("KOTLIN")
+
+    ifed("task test $taskDir").also {
+      assertTrue(it.output().contains("finalize()"), "test must succeed: ${it.output()}")
+    }
+
+    ifed("task run $taskDir").also {
+      val out = it.output()
+      assertTrue(out.contains("Task completed") || out.contains("finalize"), "run must complete: $out")
+    }
+
+    val runDir = taskDir.resolve("runs").toFile().listFiles()?.first { it.isDirectory }!!
+    val stateFile = runDir.listFiles()?.first { it.name.endsWith(".state") }!!
+    assertTrue(stateFile.length() > 0)
+
+    ifed("task view $taskDir ${stateFile.absolutePath}").also {
+      val out = it.output()
+      // 100 records * 42 = 4200 per agent, 2 agents = 8400 per iteration, 2 iterations
+      assertTrue(out.contains("total="), "view output should contain total: $out")
+    }
   }
 }

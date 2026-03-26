@@ -29,12 +29,12 @@ import kotlin.time.measureTime
 class AgentPerformanceTest {
 
   companion object {
-    val SMALL = DatasetIdentity("data", "small")     // 100 records, 2 fields
-    val MEDIUM = DatasetIdentity("data", "medium")    // 10_000 records, 2 fields
-    val LARGE = DatasetIdentity("data", "large")      // 100_000 records, 2 fields
-    val WIDE = DatasetIdentity("data", "wide")          // 10_000 records, 50 fields
-    val MULTI_TRAIN = DatasetIdentity("training", "v1")  // 5_000 records
-    val MULTI_VAL = DatasetIdentity("validation", "v1")  // 1_000 records
+    val SMALL = DatasetIdentity("Data", "small")     // 100 records, 2 fields
+    val MEDIUM = DatasetIdentity("Data", "medium")    // 10_000 records, 2 fields
+    val LARGE = DatasetIdentity("Data", "large")      // 100_000 records, 2 fields
+    val WIDE = DatasetIdentity("Data", "wide")          // 10_000 records, 50 fields
+    val MULTI_TRAIN = DatasetIdentity("Training", "v1")  // 5_000 records
+    val MULTI_VAL = DatasetIdentity("Validation", "v1")  // 1_000 records
 
     const val WARMUP = 5
     const val MEASURED = 10
@@ -178,32 +178,32 @@ class AgentPerformanceTest {
   @Test
   fun testFederateSmallDataset(@TempDir tempDir: Path) {
     runBenchmark("SmallDataset(100 records, CQ)", simplePlan,
-      AgentState(listOf(0.5, 0.5), 0.0), mapOf("data" to listOf(SMALL.version)), tempDir)
+      AgentState(listOf(0.5, 0.5), 0.0), mapOf("Data" to listOf(SMALL.version)), tempDir)
   }
 
   @Test
   fun testFederateMediumDataset(@TempDir tempDir: Path) {
     runBenchmark("MediumDataset(10,000 records, CQ)", simplePlan,
-      AgentState(listOf(0.5, 0.5), 0.0), mapOf("data" to listOf(MEDIUM.version)), tempDir)
+      AgentState(listOf(0.5, 0.5), 0.0), mapOf("Data" to listOf(MEDIUM.version)), tempDir)
   }
 
   @Test
   fun testFederateLargeDataset(@TempDir tempDir: Path) {
     runBenchmark("LargeDataset(100,000 records, CQ)", simplePlan,
-      AgentState(listOf(0.5, 0.5), 0.0), mapOf("data" to listOf(LARGE.version)), tempDir)
+      AgentState(listOf(0.5, 0.5), 0.0), mapOf("Data" to listOf(LARGE.version)), tempDir)
   }
 
   @Test
   fun testFederateWithMultipleDatasets(@TempDir tempDir: Path) {
     runBenchmark("MultipleDatasets(5,000+1,000 records, CQ)", multiDatasetPlan,
       AgentState(listOf(0.5, 0.5), 0.0),
-      mapOf("training" to listOf(MULTI_TRAIN.version), "validation" to listOf(MULTI_VAL.version)), tempDir)
+      mapOf("Training" to listOf(MULTI_TRAIN.version), "Validation" to listOf(MULTI_VAL.version)), tempDir)
   }
 
   @Test
   fun testFederateComplexComputation(@TempDir tempDir: Path) {
     val init = AgentState((0 until 50).map { Random(42).nextDouble(-1.0, 1.0) }, 0.0)
     runBenchmark("ComplexComputation(10,000 records, 50 features, CQ)", complexPlan,
-      init, mapOf("data" to listOf(WIDE.version)), tempDir)
+      init, mapOf("Data" to listOf(WIDE.version)), tempDir)
   }
 }

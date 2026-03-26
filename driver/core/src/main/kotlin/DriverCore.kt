@@ -94,20 +94,21 @@ class DriverCore(
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TERMINATED,
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TIMED_OUT,
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED -> {
+        val progress = queryProgress(taskId)
         val stub = client.newUntypedWorkflowStub(taskId)
         try {
           val result = FederatedTaskResult(
             targetState = storage.readAccess(stub.getResult(FederatedTaskResult::class.java).targetState, accessTtl),
             storage = storage.accessStorage
           )
-          draft.copy(result = result)
+          draft.copy(result = result, progress = progress)
         } catch (e: WorkflowFailedException) {
           val failureMessage = extractDetailedErrorMessage(e)
           log.error("Workflow failed: $failureMessage", e)
-          draft.copy(error = failureMessage)
+          draft.copy(error = failureMessage, progress = progress)
         } catch (e: Exception) {
           log.error("Failed to get result for task $taskId: ${e.message}", e)
-          draft.copy(error = "Failed to get result for task $taskId: ${e.message}")
+          draft.copy(error = "Failed to get result for task $taskId: ${e.message}", progress = progress)
         }
       }
 
@@ -161,7 +162,7 @@ class DriverCore(
         }
       }
       IterationPhase.AGGREGATE -> 2.0
-      IterationPhase.FINALIZE -> 3.0
+      IterationPhase.FINALIZE -> if (p.iteration == total) 4.0 else 3.0
     }
     val pastInit = if (phase != IterationPhase.INIT) 1.0 else 0.0
     val currentWeight = pastInit + completedIterations * 4.0 + currentPhaseWeight

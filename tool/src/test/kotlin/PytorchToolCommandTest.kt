@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
+import kotlin.test.assertContains
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCli::class)
@@ -55,7 +56,7 @@ class PytorchToolCommandTest {
     val specFile = tmpDir.resolve("iris.yaml").toFile().also {
       it.writeText(
         """
-        name: iris
+        name: Iris
         schema:
           sepal_length: float32
           sepal_width: float32
@@ -109,5 +110,300 @@ class PytorchToolCommandTest {
       assertTrue(output.contains("mean="), "View should contain mean stat")
       assertTrue(output.contains("std="), "View should contain std stat")
     }
+  }
+
+  @Test
+  fun `pytorch transformer dataset with state - test and run`() {
+    val taskDir = tmpDir.resolve("pt-transformer")
+    val depsDir = createLocalDeps(tmpDir.resolve("deps"))
+
+    ifed("task pytorch $taskDir")
+
+    taskDir.resolve("plan.py").toFile().writeText(
+      """
+import torch
+import torch.nn as nn
+from dataclasses import dataclass
+from typing import NewType, Optional
+from ifed import field, FederateConfig, Loss, Optimizer
+
+AgentState = NewType("AgentState", dict[str, torch.Tensor])
+AggrState = NewType("AggrState", dict[str, torch.Tensor])
+
+@dataclass
+class ServerState:
+  model_params: dict[str, torch.Tensor]
+  round: int
+
+@dataclass
+class InterState:
+  round: int
+
+@dataclass
+class RawRecord:
+  x0: torch.Tensor = field()
+  x1: torch.Tensor = field()
+  y: float = field()
+
+@dataclass
+class TransformedRecord:
+  features: torch.Tensor = field()
+  target: float = field()
+
+  accepted: int = 0  # state: counts accepted records
+
+  @classmethod
+  def make(cls, record: RawRecord) -> "Optional[TransformedRecord]":
+    cls.accepted += 1
+    return cls(features=record.x0 + record.x1, target=record.y)
+
+class SimpleModel(nn.Module):
+  def __init__(self):
+    super().__init__()
+    self.fc = nn.Linear(1, 1)
+
+  def forward(self, x: torch.Tensor) -> torch.Tensor:
+    return self.fc(x.unsqueeze(-1)).squeeze(-1)
+
+def init() -> ServerState:
+  return ServerState(model_params=dict(SimpleModel().state_dict()), round=0)
+
+def prepare(server_state: ServerState) -> tuple[AgentState, InterState]:
+  return AgentState(server_state.model_params), InterState(round=server_state.round)
+
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState({k: torch.stack([s[k] for s in agent_states]).mean(0) for k in agent_states[0]})
+
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
+
+def federate_config() -> FederateConfig:
+  return FederateConfig(
+    inputs=[TransformedRecord.features],
+    target=TransformedRecord.target,
+    loss=Loss.MSE(),
+    optimizer=Optimizer.Sgd(lr=0.01),
+    local_epochs=1,
+    batch_size=4,
+  )
+
+def test():
+  from ifed import federate
+  server_state = init()
+  agent_state, inter_state = prepare(server_state)
+  config = federate_config()
+  dataset = [TransformedRecord(features=torch.tensor(1.0), target=2.0) for _ in range(4)]
+  result = federate(SimpleModel, agent_state, config, dataset)
+  aggr = aggregate([result, result])
+  final = finalize(aggr, inter_state)
+  print(f"finalize() => round={final.round}")
+
+if __name__ == "__main__":
+  test()
+      """.trimIndent()
+    )
+
+    taskDir.resolve("simulation.yaml").toFile().writeText(
+      """
+- datasets:
+    - name: Raw
+      schema: { x0: float32, x1: float32, y: float32 }
+      values:
+        - { x0: 1.0, x1: 2.0, y: 3.0 }
+        - { x0: 4.0, x1: 5.0, y: 9.0 }
+  split: true
+  instances: 2
+      """.trimIndent()
+    )
+
+    // task test: runs full Python cycle including make()
+    ifed("task test $taskDir")
+
+    // Verify builder .pt is compiled and included in plan bundle
+    val planBundle = tmpDir.resolve("pt-check")
+    planBundle.toFile().mkdirs()
+    val plan = PytorchTaskPlan(taskDir, planBundle)
+    val artifacts = plan.serialize()
+    val zip = java.util.zip.ZipFile(artifacts.agentPlan.toFile())
+    val builderEntry = zip.getEntry("builders/Transformed.pt")
+    assertTrue(builderEntry != null, "Agent plan must contain builders/Transformed.pt")
+    assertTrue(builderEntry.size > 0, "Builder .pt must not be empty")
+    zip.close()
+  }
+
+  @Test
+  fun `pytorch dimension mismatch - compile fails with clear error`() {
+    val taskDir = tmpDir.resolve("pt-mismatch")
+
+    ifed("task pytorch $taskDir")
+
+    // Model expects 4 inputs but config only provides 1 field
+    taskDir.resolve("plan.py").toFile().writeText(
+      """
+import torch
+import torch.nn as nn
+from dataclasses import dataclass
+from typing import NewType
+from ifed import field, FederateConfig, Loss, Optimizer
+
+AgentState = NewType("AgentState", dict[str, torch.Tensor])
+AggrState = NewType("AggrState", dict[str, torch.Tensor])
+
+@dataclass
+class ServerState:
+  model_params: dict[str, torch.Tensor]
+  round: int
+
+@dataclass
+class InterState:
+  round: int
+
+@dataclass
+class MyRecord:
+  x: torch.Tensor = field()
+  y: int = field()
+
+class BigModel(nn.Module):
+  def __init__(self):
+    super().__init__()
+    self.fc1 = nn.Linear(4, 16)
+    self.fc2 = nn.Linear(16, 3)
+
+  def forward(self, x: torch.Tensor) -> torch.Tensor:
+    return self.fc2(torch.relu(self.fc1(x)))
+
+def init() -> ServerState:
+  return ServerState(model_params=dict(BigModel().state_dict()), round=0)
+
+def prepare(server_state: ServerState) -> tuple[AgentState, InterState]:
+  return AgentState(server_state.model_params), InterState(round=server_state.round)
+
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState({k: torch.stack([s[k] for s in agent_states]).mean(0) for k in agent_states[0]})
+
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
+
+def federate_config() -> FederateConfig:
+  return FederateConfig(
+    inputs=[MyRecord.x],
+    target=MyRecord.y,
+    loss=Loss.CrossEntropy(),
+    optimizer=Optimizer.Sgd(lr=0.01),
+    local_epochs=1,
+    batch_size=4,
+  )
+
+def test():
+  pass
+
+if __name__ == "__main__":
+  test()
+      """.trimIndent()
+    )
+
+    val planBundle = tmpDir.resolve("pt-mismatch-check")
+    planBundle.toFile().mkdirs()
+    val plan = PytorchTaskPlan(taskDir, planBundle)
+    try {
+      plan.serialize()
+      throw AssertionError("Expected compilation to fail due to dimension mismatch")
+    } catch (e: Exception) {
+      val msg = e.message ?: ""
+      assertContains(msg, "dimension mismatch", ignoreCase = true)
+      assertContains(msg, "1 input field")
+    }
+  }
+
+  @Test
+  fun `pytorch generator dataset with state - test`() {
+    val taskDir = tmpDir.resolve("pt-generator")
+
+    ifed("task pytorch $taskDir")
+
+    taskDir.resolve("plan.py").toFile().writeText(
+      """
+import torch
+import torch.nn as nn
+from dataclasses import dataclass
+from typing import NewType, Optional
+from ifed import field, FederateConfig, Loss, Optimizer
+
+AgentState = NewType("AgentState", dict[str, torch.Tensor])
+AggrState = NewType("AggrState", dict[str, torch.Tensor])
+
+@dataclass
+class ServerState:
+  model_params: dict[str, torch.Tensor]
+  round: int
+
+@dataclass
+class InterState:
+  round: int
+
+@dataclass
+class SyntheticRecord:
+  x: torch.Tensor = field()
+  y: float = field()
+
+  counter: int = 0    # state: counts generated records
+  limit: int = 10     # state: stop after this many
+
+  @classmethod
+  def make(cls) -> "Optional[SyntheticRecord]":
+    if cls.counter >= cls.limit:
+      return None
+    cls.counter += 1
+    return cls(x=torch.randn(1).squeeze(), y=float(torch.randint(0, 2, (1,)).item()))
+
+class SimpleModel(nn.Module):
+  def __init__(self):
+    super().__init__()
+    self.fc = nn.Linear(1, 1)
+
+  def forward(self, x: torch.Tensor) -> torch.Tensor:
+    return self.fc(x.unsqueeze(-1)).squeeze(-1)
+
+def init() -> ServerState:
+  return ServerState(model_params=dict(SimpleModel().state_dict()), round=0)
+
+def prepare(server_state: ServerState) -> tuple[AgentState, InterState]:
+  return AgentState(server_state.model_params), InterState(round=server_state.round)
+
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState({k: torch.stack([s[k] for s in agent_states]).mean(0) for k in agent_states[0]})
+
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
+
+def federate_config() -> FederateConfig:
+  return FederateConfig(
+    inputs=[SyntheticRecord.x],
+    target=SyntheticRecord.y,
+    loss=Loss.MSE(),
+    optimizer=Optimizer.Sgd(lr=0.01),
+    local_epochs=1,
+    batch_size=4,
+  )
+
+def test():
+  from ifed import federate
+  server_state = init()
+  agent_state, inter_state = prepare(server_state)
+  config = federate_config()
+  dataset = [SyntheticRecord.make() for _ in range(4)]
+  dataset = [r for r in dataset if r is not None]
+  result = federate(SimpleModel, agent_state, config, dataset)
+  aggr = aggregate([result, result])
+  final = finalize(aggr, inter_state)
+  print(f"finalize() => round={final.round}")
+
+if __name__ == "__main__":
+  test()
+      """.trimIndent()
+    )
+
+    // task test: runs full Python cycle including generator make()
+    ifed("task test $taskDir")
   }
 }

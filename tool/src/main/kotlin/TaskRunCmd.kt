@@ -89,7 +89,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     description = "Local dependencies directory [in simulation mode only]",
   )
 
-  private val yaml: ObjectMapper = ObjectMapper(YAMLFactory()).registerKotlinModule()
+  private val yaml = ObjectMapper(YAMLFactory()).registerKotlinModule()
   private val runId = UUID.randomUUID().toString()
   private val runDir by lazy { Path.of(taskDirPath, "runs", runId) }
   private val storageOverride = parseStorageFromEnv()?.apply {
@@ -100,8 +100,10 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     val taskDir = Path.of(taskDirPath)
     runDir.createDirectories()
     setLogDir(runDir)
+    println("Logs: ${runDir.resolve("ifed.log")}")
     val tmpDir = Files.createTempDirectory("ifed-run-")
     try {
+      println("Compiling plan...")
       val plan = makePlan(taskDir, tmpDir)
       val taskSpec = parseTaskSpec(taskDir)
       makeEnv(taskDir, plan.simulationHint).use { env ->
@@ -161,15 +163,9 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     val dataAvailabilityPolicies = when {
       taskSpec.datasets != null -> {
         taskSpec.datasets.mapNotNull { spec ->
-          if (spec.builder != null && spec.base == null) {
-            // Generator dataset (builder, no base) — no physical data needed
-            return@mapNotNull null
-          }
-          val policyName = spec.base?.name ?: spec.name
-          val policyVersion = spec.base?.version ?: spec.version
           val fieldKey = spec.alias ?: spec.name
-          val fields = datasetFields[fieldKey] ?: datasetFields[spec.name] ?: emptyMap()
-          DataAvailabilityPolicy(policyName, policyVersion, spec.minCount, fields)
+          val fields = datasetFields[fieldKey] ?: datasetFields[spec.name] ?: return@mapNotNull null
+          DataAvailabilityPolicy(spec.name, spec.version, spec.minCount, fields)
         }
       }
 

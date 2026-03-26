@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test
  *     PREPARE -> 0.0
  *     FEDERATE -> submissionsReceived / submissionsExpected   (0 if expected == 0)
  *     AGGREGATE -> 2.0
- *     FINALIZE  -> 3.0
+ *     FINALIZE  -> 4.0 if last iteration, 3.0 otherwise
  *   pastInit = if != INIT then 1.0 else 0.0
  *   currentWeight = pastInit + completedIterations * 4 + currentPhaseWeight
  *   percentage = (currentWeight / totalWeight * 100).toInt().coerceIn(0, 100)
@@ -153,13 +153,13 @@ class TaskProgressCalculationTest {
   // --- Percentage: FINALIZE ---
 
   @Test
-  fun `FINALIZE on last iteration of 5 returns near 100 percent`() {
+  fun `FINALIZE on last iteration of 5 returns 100 percent`() {
     val progress = iterationProgress(phase = IterationPhase.FINALIZE, iteration = 5, total = 5)
     // totalWeight = 21, completedIterations = 4
-    // currentWeight = 1 + 4*4 + 3 = 20
-    // percentage = (20/21*100).toInt() = 95
+    // currentWeight = 1 + 4*4 + 4 = 21 (last iteration FINALIZE = 4.0)
+    // percentage = (21/21*100).toInt() = 100
     val result = toTaskProgress(progress)
-    assertEquals(95, result.percentage)
+    assertEquals(100, result.percentage)
   }
 
   @Test
@@ -169,13 +169,13 @@ class TaskProgressCalculationTest {
   }
 
   @Test
-  fun `FINALIZE on iteration 1 of 1 returns correct percentage`() {
+  fun `FINALIZE on iteration 1 of 1 returns 100 percent`() {
     val progress = iterationProgress(phase = IterationPhase.FINALIZE, iteration = 1, total = 1)
     // totalWeight = 1 + 1*4 = 5, completedIterations = 0
-    // currentWeight = 1 + 0*4 + 3 = 4
-    // percentage = (4/5*100).toInt() = 80
+    // currentWeight = 1 + 0*4 + 4 = 5 (last iteration FINALIZE = 4.0)
+    // percentage = (5/5*100).toInt() = 100
     val result = toTaskProgress(progress)
-    assertEquals(80, result.percentage)
+    assertEquals(100, result.percentage)
   }
 
   // --- Field pass-through ---
@@ -211,9 +211,9 @@ class TaskProgressCalculationTest {
   // --- Edge cases ---
 
   @Test
-  fun `single iteration task FINALIZE reaches 80 percent`() {
+  fun `single iteration task FINALIZE reaches 100 percent`() {
     val result = toTaskProgress(iterationProgress(phase = IterationPhase.FINALIZE, iteration = 1, total = 1))
-    assertEquals(80, result.percentage)
+    assertEquals(100, result.percentage)
   }
 
   @Test

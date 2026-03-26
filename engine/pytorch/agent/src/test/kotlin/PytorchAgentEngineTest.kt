@@ -8,9 +8,7 @@ import org.jetbrains.ifed.dataset.api.DatasetReader
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.engine.api.agent.FederateContext
-import org.jetbrains.ifed.engine.pytorch.common.PytorchAgentPlanBundle
-import org.jetbrains.ifed.engine.pytorch.common.PytorchCompiler
-import org.jetbrains.ifed.engine.pytorch.common.StateZip
+import org.jetbrains.ifed.engine.pytorch.common.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -53,28 +51,21 @@ class TrivialModel(nn.Module):
     val fixtureDir = tmpDir.resolve("fixtures")
     PytorchCompiler.compile(venvDir, planPy, fixtureDir, exportWeights = true)
 
-    val config = mapOf(
-      "optimizer" to mapOf(
-        "lr" to 0.1,
-        "type" to "sgd",
-        "params" to mapOf(
-          "momentum" to 0.0,
-          "weight_decay" to 0.0,
-        )
-      ),
-      "loss" to "mse",
-      "local_epochs" to 1,
-      "batch_size" to 4,
-      "datasets" to mapOf(
-        "train" to mapOf(
-          "input" to listOf(
-            mapOf("name" to "x0", "dtype" to "float32"),
-            mapOf("name" to "x1", "dtype" to "float32"),
+    val config = FederateConfigJson(
+      modelClass = "TrivialModel",
+      optimizer = OptimizerJson(type = "sgd", lr = 0.1, params = mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
+      loss = "mse",
+      localEpochs = 1,
+      batchSize = 4,
+      datasets = mapOf(
+        "Train" to DatasetJson(
+          input = listOf(
+            FieldJson(name = "x0", dtype = "float32"),
+            FieldJson(name = "x1", dtype = "float32"),
           ),
-          "target" to mapOf("name" to "y", "dtype" to "float32"),
+          target = FieldJson(name = "y", dtype = "float32"),
         )
       ),
-      "model_class" to "TrivialModel",
     )
 
     val ptplanPath = tmpDir.resolve("plan.ptplan")
@@ -89,7 +80,7 @@ class TrivialModel(nn.Module):
         )
       )
     }
-    val storage = ListDatasetStorageView(mapOf("train:v1" to records))
+    val storage = ListDatasetStorageView(mapOf("Train:v1" to records))
 
     val inputWeightsFile = fixtureDir.resolve("input_weights.safetensors")
     val inputStateDir = tmpDir.resolve("input_state")
@@ -103,7 +94,7 @@ class TrivialModel(nn.Module):
       plan = ptplanPath.toString(),
       input = inputState,
       output = outputState,
-      datasets = mapOf("train" to listOf("v1")),
+      datasets = mapOf("Train" to listOf("v1")),
     )
 
     PytorchAgentEngine(storage, bridge).federate(ctx)

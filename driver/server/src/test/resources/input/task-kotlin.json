@@ -31,7 +31,7 @@
     "policy": {
       "dataAvailability": [
         {
-          "dataset": "data",
+          "dataset": "Data",
           "version": "caa2f87d5149d9de",
           "minCount": 1,
           "fields": {}
