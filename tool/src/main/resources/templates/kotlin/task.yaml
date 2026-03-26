@@ -12,4 +12,3 @@
 #       name: selfTest
 # assignSeparation:   # how frequently a single agent can participate in the task iterations
 #   iterationDelta:   # default: 0, minimum delta between iterations for a single task
-{ }

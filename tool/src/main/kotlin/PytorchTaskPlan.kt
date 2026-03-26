@@ -119,15 +119,17 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
   }
 
   override fun datasetFields(): Map<String, Map<String, String>> {
-    val datasets = spec.datasets ?: error("Missing 'datasets' in task.yaml")
+    val datasets = spec.datasets ?: return emptyMap()
     val targetField = spec.target
     return buildMap {
       for (dsSpec in datasets) {
         if (dsSpec.builder != null && dsSpec.base == null) {
-          // Generator dataset — no physical data needed, omit from fields
           continue
         }
-        val fieldKey = if (dsSpec.base != null) dsSpec.base.name else dsSpec.name
+        val fieldKey = if (dsSpec.base != null) {
+          dsSpec.base.name.ifEmpty { dsSpec.name }
+        } else dsSpec.name
+        if (fieldKey.isEmpty()) continue // builder without explicit name — no policy needed
         val schema = if (dsSpec.base != null) dsSpec.base.schema ?: dsSpec.schema else dsSpec.schema
         put(fieldKey, buildMap {
           schema.forEach { (name, type) ->
@@ -190,9 +192,19 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     val dsSpecs = spec.datasets ?: error("Missing 'datasets' in task.yaml")
     val datasets = mutableMapOf<String, Any>()
     for (dsSpec in dsSpecs) {
-      val dsName = dsSpec.name
+      val dsName = dsSpec.name.ifEmpty { dsSpec.builder ?: error("Dataset must have a name or builder") }
       val schema = dsSpec.schema
-      require(schema.isNotEmpty()) { "Dataset '$dsName' must have a 'schema' field" }
+      if (schema.isEmpty()) {
+        if (dsSpec.builder == null) error("Dataset '$dsName' must have a 'schema' field")
+        datasets[dsName] = buildMap {
+          put("input", emptyList<Any>())
+          put("builder", buildMap {
+            put("function_name", dsSpec.builder)
+            if (dsSpec.base != null) put("base_dataset", dsSpec.base.name)
+          })
+        }
+        continue
+      }
       val targetName = spec.target
       val inputNames = spec.inputFields
 

@@ -42,13 +42,17 @@ fun finalize(aggrState: AggrState, interState: InterState): ServerState {
 // Reference by name in task.yaml: `builder: transformRecord`
 //
 // data class TransformedRecord(val feature: Double, val label: Int)
-// fun transformRecord(record: DataRecord) = TransformedRecord(
+//
+// @Suppress("unused")
+// fun transform(record: DataRecord) = TransformedRecord(
 //   feature = record.count * 2.0,
 //   label = record.count
 // )
 //
 // data class SyntheticRecord(val x: Float)
-// fun generateData() = SyntheticRecord(x = kotlin.random.Random.nextFloat())
+//
+// @Suppress("unused")
+// fun generate() = SyntheticRecord(x = kotlin.random.Random.nextFloat())
 
 // Optional functionality
 @Suppress("unused")
