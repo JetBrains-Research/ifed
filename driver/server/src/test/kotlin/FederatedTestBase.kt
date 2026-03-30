@@ -98,9 +98,10 @@ abstract class FederatedTestBase {
         temporalEndpoint = temporal.endpoint,
         tls = tlsContext,
         coreContext = AssignerCoreContext(
-          agentPollInterval = Duration.ofSeconds(1),
+          longPollTimeout = Duration.ofSeconds(55),
+          pollerInterval = Duration.ofMillis(500),
           contributionSizeLimitMb = 1,
-          accessTtl = Duration.ofMinutes(15)
+          accessTtl = Duration.ofMinutes(15),
         ),
         dependencies = stubDependencyConfig(tempDir),
       )

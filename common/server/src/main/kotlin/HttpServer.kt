@@ -30,13 +30,18 @@ private fun ApplicationCall.diagnosticContext(): String {
   return "remote=$remote, contentType=$ct, contentLength=$cl"
 }
 
-fun createServer(port: Int, host: String = "0.0.0.0", routes: Application.() -> Unit = {}) =
+fun createServer(
+  port: Int,
+  host: String = "0.0.0.0",
+  responseWriteTimeoutSeconds: Int = 120,
+  routes: Application.() -> Unit = {},
+) =
   embeddedServer(Netty, configure = {
     connectors.add(EngineConnectorBuilder().apply {
       this.port = port
       this.host = host
     })
-    responseWriteTimeoutSeconds = 120
+    this.responseWriteTimeoutSeconds = responseWriteTimeoutSeconds
   }) {
     install(ContentNegotiation) {
       register(ContentType.Application.ProtoBuf, ProtobufConverter())

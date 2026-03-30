@@ -6,13 +6,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.toKotlinDuration
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.AgentTask
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.SA_ASSIGNABLE
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.SA_POPULATION
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
-import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
-import org.jetbrains.ifed.population.Version
 import org.slf4j.LoggerFactory.getLogger
 import java.time.Duration
 
@@ -20,12 +19,15 @@ class IterationSearch(private val client: WorkflowClient, private val searchTime
   companion object {
     private val log = getLogger(IterationSearch::class.java)
     private val SAFE_POPULATION_PATTERN = Regex("^[a-zA-Z0-9/_-]*$")
+    private const val MAX_POPULATION_LENGTH = 256
 
-    private fun sanitizePopulation(population: String): String {
+    fun validatePopulation(population: String) {
+      require(population.length <= MAX_POPULATION_LENGTH) {
+        "Population value too long: ${population.length} > $MAX_POPULATION_LENGTH"
+      }
       require(SAFE_POPULATION_PATTERN.matches(population)) {
         "Invalid population value: contains disallowed characters"
       }
-      return population
     }
 
     fun expandPopulation(population: String): List<String> {
@@ -37,11 +39,15 @@ class IterationSearch(private val client: WorkflowClient, private val searchTime
       }.drop(1)
     }
 
+    val ALL_ASSIGNABLE_QUERY = makeQuery(emptyList())
+
     fun makeQuery(populations: List<String>): String {
       val populationFilter = if (populations.isEmpty()) {
         ""
       } else {
-        val populationExpr = populations.joinToString(", ") { "'${sanitizePopulation(it)}'" }
+        val uniquePopulations = populations.toSet()
+        uniquePopulations.forEach { validatePopulation(it) }
+        val populationExpr = uniquePopulations.joinToString(", ") { "'$it'" }
         "$SA_POPULATION IN ($populationExpr) AND\n            "
       }
 
@@ -53,15 +59,15 @@ class IterationSearch(private val client: WorkflowClient, private val searchTime
     }
   }
 
-  suspend fun searchAgentTasks(
+  /**
+   * Searches for all assignable tasks and returns them WITHOUT signed URLs.
+   * Version/engine filtering happens in the caller (poller).
+   */
+  suspend fun searchRawTasks(
     query: String,
-    version: Version,
-    population: String,
-    engines: Set<ExecutionEngineType>,
-    accessTtl: Duration,
   ): List<AgentTask> = withContext(Dispatchers.IO) {
-    log.debug("Searching for eligible tasks: ${query.replace("\n", " ")}")
-    val result = withTimeoutOrNull(searchTimeout.toMillis()) {
+    log.debug("Searching for raw tasks: ${query.replace("\n", " ")}")
+    val result = withTimeoutOrNull(searchTimeout.toKotlinDuration()) {
       val executions = client.listExecutions(query).toList()
       executions.map { exec ->
         async {
@@ -81,42 +87,28 @@ class IterationSearch(private val client: WorkflowClient, private val searchTime
             null
           }
         }
-      }.awaitAll().filterNotNull().filter { agentTask ->
-        val taskVersion = agentTask.population.version
-        val matched = taskVersion.contains(version)
-        log.debug(
-          "Iteration {} (task {}/[{}]) matched ({}) to agent from '{}' by version: {} <=> {}",
-          agentTask.iterationId,
-          agentTask.taskId,
-          agentTask.iterationNumber,
-          matched,
-          population,
-          version,
-          taskVersion
-        )
-
-        matched
-      }.filter { agentTask ->
-        val matched = agentTask.engine.type in engines
-        log.debug("Iteration {} matched ({}) to engines: {}", agentTask.iterationId, matched, engines)
-        matched
-      }.map { task ->
-        createArtifactStorage(task.storage).use { storage ->
-          task.copy(
-            plan = storage.readAccess(task.plan, accessTtl),
-            state = storage.readAccess(task.state, accessTtl),
-            storage = storage.accessStorage,
-          )
-        }
-      }
+      }.awaitAll().filterNotNull()
     }
 
     if (result == null) {
-      log.warn("Search timed out after {}s for population '{}'", searchTimeout.seconds, population)
+      log.warn("Search timed out after {}s", searchTimeout.seconds)
       return@withContext emptyList()
     }
 
-    log.debug("Found {} tasks with population '{}'", result.size, population)
+    log.debug("Found {} raw tasks", result.size)
     return@withContext result
+  }
+
+  /**
+   * Generates signed URLs for a single task's plan and state artifacts.
+   */
+  suspend fun signTask(task: AgentTask, accessTtl: Duration): AgentTask = withContext(Dispatchers.IO) {
+    createArtifactStorage(task.storage).use { storage ->
+      task.copy(
+        plan = storage.readAccess(task.plan, accessTtl),
+        state = storage.readAccess(task.state, accessTtl),
+        storage = storage.accessStorage,
+      )
+    }
   }
 }

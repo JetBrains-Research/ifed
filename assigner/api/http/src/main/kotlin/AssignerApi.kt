@@ -8,7 +8,6 @@ import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.Version
-import java.time.Duration
 
 data class AgentTaskRequest(
   val population: String,
@@ -31,7 +30,6 @@ data class AgentTask(
 data class AgentAssignment(
   val agentId: String,
   val tasks: List<AgentTask>,
-  val delay: Duration,
 )
 
 @NoArg

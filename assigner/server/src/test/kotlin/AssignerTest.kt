@@ -111,7 +111,12 @@ class AssignerTest {
     val ctx = AssignerContext(
       temporalEndpoint = temporal.endpoint,
       tls = tlsContext,
-      coreContext = AssignerCoreContext(Duration.ofSeconds(1), 100, Duration.ofMinutes(15)),
+      coreContext = AssignerCoreContext(
+        longPollTimeout = Duration.ofSeconds(10),
+        pollerInterval = Duration.ofMillis(500),
+        contributionSizeLimitMb = 100,
+        accessTtl = Duration.ofMinutes(15),
+      ),
       dependencies = DependencyConfig(storageSpec),
     )
     server = AssignerService(ctx)

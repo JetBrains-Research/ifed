@@ -23,6 +23,7 @@ abstract class WorkerService(
   private val taskQueue: String,
   private val tls: TlsContext,
   protected val log: Logger,
+  responseWriteTimeoutSeconds: Int = 120,
 ) : AutoCloseable {
   abstract fun Application.httpRoutes()
   abstract fun temporalJobs(worker: Worker)
@@ -30,11 +31,11 @@ abstract class WorkerService(
   protected val client = createWorkflowClient(temporalEndpoint)
   private lateinit var channel: ManagedChannel
   private val factory = WorkerFactory.newInstance(client)
-  private val httpServer = createServer(port) {
+  private val httpServer = createServer(port, responseWriteTimeoutSeconds = responseWriteTimeoutSeconds) {
     httpRoutes()
   }
 
-  fun start() {
+  open fun start() {
     val worker = factory.newWorker(taskQueue)
     temporalJobs(worker)
     factory.start()

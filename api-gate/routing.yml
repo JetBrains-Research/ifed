@@ -18,6 +18,11 @@ http:
         authResponseHeaders:
           - X-Forwarded-User
 
+  serversTransports:
+    assigner-transport:
+      respondingTimeouts:
+        readTimeout: "660s"
+
   routers:
     assigner-route:
       rule: "PathPrefix(`/assigner/`)"
@@ -51,6 +56,7 @@ http:
   services:
     assigner:
       loadBalancer:
+        serversTransport: assigner-transport
         servers:
           - url: {{env "ASSIGNER_URL"}}
     driver:

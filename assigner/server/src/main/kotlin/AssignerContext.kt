@@ -10,4 +10,5 @@ data class AssignerContext(
   val tls: TlsContext = TlsContext(),
   val coreContext: AssignerCoreContext,
   val dependencies: DependencyConfig,
+  val responseWriteTimeoutSeconds: Int = 660,
 )

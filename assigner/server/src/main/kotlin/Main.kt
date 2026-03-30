@@ -13,18 +13,23 @@ import java.time.temporal.ChronoUnit
 fun main() {
   val storage = parseStorageFromEnv() ?: error("Storage configuration is required")
   val depsStorage = parseDepsStorageFromEnv() ?: storage
+  val longPollTimeout = durationEnv("LONG_POLL_TIMEOUT_SEC", 600)
+  val responseWriteTimeoutSeconds = System.getenv("RESPONSE_WRITE_TIMEOUT_SEC")?.toIntOrNull()
+    ?: (longPollTimeout.seconds + 60).toInt()
   val ctx = AssignerContext(
     temporalEndpoint = requireEnv("TEMPORAL_ENDPOINT"),
     port = requireEnv("PORT").toInt(),
     tls = TlsContext.fromEnv(),
     coreContext = AssignerCoreContext(
-      agentPollInterval = durationEnv("AGENT_POLL_INTERVAL_SEC", 30),
+      longPollTimeout = longPollTimeout,
+      pollerInterval = durationEnv("POLLER_INTERVAL_SEC", 2),
       contributionSizeLimitMb = System.getenv("CONTRIBUTION_SIZE_LIMIT_MB")?.toLong() ?: 100L,
       accessTtl = durationEnv("ACCESS_TTL_MINUTES", 15, ChronoUnit.MINUTES),
     ),
     dependencies = DependencyConfig(
       storageSpec = depsStorage,
     ),
+    responseWriteTimeoutSeconds = responseWriteTimeoutSeconds,
   )
 
   AssignerService(ctx).use {

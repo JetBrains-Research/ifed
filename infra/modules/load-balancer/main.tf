@@ -96,7 +96,7 @@ resource "google_compute_backend_service" "this" {
   name                  = "${local.resource_prefix}-backend"
   protocol              = "HTTP"
   port_name             = "http"
-  timeout_sec           = 30
+  timeout_sec           = 660
   load_balancing_scheme = "EXTERNAL_MANAGED"
   health_checks         = [google_compute_health_check.this.id]
 

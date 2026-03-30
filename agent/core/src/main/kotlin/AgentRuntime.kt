@@ -60,6 +60,7 @@ class AgentRuntime(
 ) : AgentApi {
   companion object {
     val log: Logger = getLogger(AgentRuntime::class.java)
+    private const val EMPTY_RESPONSE_GUARD_MS = 1000L
   }
 
   private val exceptionHandler = CoroutineExceptionHandler { _, e ->
@@ -114,6 +115,10 @@ class AgentRuntime(
     log.debug("Agent requests tasks")
     val assignment = assigner.assign(AgentTaskRequest(ctx.population, ctx.version))
     log.debug("Agent assigned with tasks: session=${assignment.agentId} count=${assignment.tasks.size}")
+    if (assignment.tasks.isEmpty()) {
+      delay(EMPTY_RESPONSE_GUARD_MS)
+      return
+    }
     coroutineScope {
       assignment.tasks
         .map { task -> resolveDatasets(task.policy.dataAvailability).let { task to it } }
@@ -147,8 +152,7 @@ class AgentRuntime(
         }
     }
 
-    log.debug("Waiting for next task assignment in ${assignment.delay.toMillis()}ms")
-    delay(assignment.delay.toMillis())
+    log.debug("Round completed, re-entering long-poll")
   }
 
   private fun resolveDatasets(policies: List<DataAvailabilityPolicy>): Map<String, List<String>> {
