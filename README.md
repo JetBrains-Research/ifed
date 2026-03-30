@@ -331,37 +331,34 @@ assignSeparation:
 |----------------------|--------|-------------|----------------------------------------------------------------|
 | `datasets`           | list   | yes         | List of dataset configurations for the agent                   |
 | `datasets[].name`    | string | yes         | Dataset identifier                                             |
-| `datasets[].schema`  | map    | yes         | Field name → type mapping (`int32`, `float32`, `string`, etc.) |
-| `datasets[].data`    | list   | conditional | Inline data samples (either `data` or `dataRef` required)      |
-| `datasets[].dataRef` | path   | conditional | Path to serialized dataset file (not implemented yet)          |
+| `datasets[].schema`  | map    | yes         | Field name → type mapping (`int32`, `float32`, `int64`, etc.)  |
+| `datasets[].values`  | list   | conditional | Inline data samples (one of: `values`, `path`, `url`)          |
+| `datasets[].path`    | string | conditional | Path to local dataset file (safetensors, parquet)              |
+| `datasets[].url`     | string | conditional | URL to remote dataset file                                     |
+| `datasets[].format`  | string | no          | `safetensors`, `parquet`, or `ifed` (auto-detected from extension) |
+| `instances`          | int    | no          | Number of agents to spawn from this spec (default: 1)          |
+| `split`              | bool   | no          | Partition records across instances (default: false)             |
 | `version`            | string | no          | Agent version (default: "1.0.0")                               |
 | `population`         | string | no          | Population identifier (default: "/")                           |
 
 **Agent Dataset Examples:**
 ```yaml
-# Two agents with inline data
+# Two agents with inline data, split across instances
 - datasets:
-    - name: "UserActions"
-      data:
-        - action: "click"
-          count: 5
-        - action: "scroll"
-          count: 10
-    - name: "ErrorLogs"
-      data:
-        - error_code: 404
-          frequency: 2
-  version: "252.892.409"
-  population: /jetbrains/nightly/intellij_idea
+    - name: Iris
+      schema: { sepal_length: float32, sepal_width: float32, species: int64 }
+      values:
+        - { sepal_length: 5.1, sepal_width: 3.5, species: 0 }
+        - { sepal_length: 7.0, sepal_width: 3.2, species: 1 }
+  split: true
+  instances: 2
 
-# Agent with external dataset file
+# Agent with remote dataset
 - datasets:
-    - name: "TrainingData"
-      dataRef: "./data/agent2_training.bin"
-    - name: "ValidationData"
-      data:
-        - samples: 100
-  version: "252.892.409"
+    - name: Iris
+      schema: { sepal_length: float32, sepal_width: float32, species: int64 }
+      url: 'https://example.com/iris.parquet'
+  instances: 2
 ```
 
 #### Kotlin Plan (Plan.kt)
@@ -422,22 +419,33 @@ Dataset names must be **PascalCase** (start with uppercase letter).
 
 ##### Virtual Datasets
 
-Virtual datasets use secondary constructors to transform or generate data:
+Virtual datasets use `companion object { fun make() }` to transform or generate data. Return `null` to filter (transformers) or stop generating (generators). Use companion state for counters:
 
 ```kotlin
-// Transformer: secondary constructor takes another record type
+// Transformer: make() takes another record type, returns nullable
 data class NormalizedRecord(val feature: Double, val label: Int) {
-  constructor(record: SelfTestRecord) : this(
-    feature = record.count * 2.0,
-    label = record.count
-  )
+  companion object {
+    fun make(record: SelfTestRecord): NormalizedRecord? {
+      if (record.count < 0) return null  // filter
+      return NormalizedRecord(feature = record.count * 2.0, label = record.count)
+    }
+  }
 }
 
-// Generator: no-arg secondary constructor
+// Generator: no-arg make(), returns nullable
 data class SyntheticRecord(val x: Float) {
-  constructor() : this(x = kotlin.random.Random.nextFloat())
+  companion object {
+    var counter = 0
+    fun make(): SyntheticRecord? {
+      if (counter >= 100) return null  // stop
+      counter++
+      return SyntheticRecord(x = kotlin.random.Random.nextFloat())
+    }
+  }
 }
 ```
+
+Generator hard limit: `IFED_GENERATOR_LIMIT` env var (default: 10000).
 
 ##### Example
 
@@ -527,7 +535,7 @@ class MnistRecord:
 
 def federate_config() -> FederateConfig:
   return FederateConfig(
-    input=[MnistRecord.image],
+    inputs=[MnistRecord.image],
     target=MnistRecord.label,
     loss=Loss.CrossEntropy(),
     optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
@@ -553,34 +561,45 @@ Dataset names must be **PascalCase** (start with uppercase letter).
 
 ##### Virtual Datasets
 
-Virtual datasets use `@classmethod constructor` to transform or generate data:
+Virtual datasets use `@classmethod make()` to transform or generate data. Return `None` to filter (transformers) or stop generating (generators). Use `cls.xxx` for state across calls:
 
 ```python
-# Transformer: constructor takes another record type
+# Transformer: make() takes another record type, returns Optional
 @dataclass
 class NormalizedRecord:
   feature: torch.Tensor = field()
   label: int = field()
+  accepted: int = 0  # state: persists across make() calls
 
   @classmethod
-  def constructor(cls, record: IrisRecord) -> "NormalizedRecord":
+  def make(cls, record: IrisRecord) -> "Optional[NormalizedRecord]":
+    if record.sepal_length.item() < 0:
+      return None  # filter out this record
+    cls.accepted += 1
     return cls(feature=torch.relu(record.sepal_length), label=record.species)
 
-# Generator: constructor with no record arg
+# Generator: make() with no record arg, returns Optional
 @dataclass
 class SyntheticRecord:
   x: torch.Tensor = field()
+  counter: int = 0    # state
+  limit: int = 200    # state
 
   @classmethod
-  def constructor(cls) -> "SyntheticRecord":
-    return cls(x=torch.randn(10))
+  def make(cls) -> "Optional[SyntheticRecord]":
+    if cls.counter >= cls.limit:
+      return None  # stop generating
+    cls.counter += 1
+    return cls(x=torch.randn(4))
 ```
+
+Generator hard limit: `IFED_GENERATOR_LIMIT` env var (default: 10000).
 
 ##### FederateConfig Reference
 
 | Field         | Type               | Description                                               |
 |---------------|--------------------|-----------------------------------------------------------|
-| `input`       | `list[Field]`      | Input fields (accessed as `RecordClass.field_name`)       |
+| `inputs`      | `list[Field]`      | Input fields (accessed as `RecordClass.field_name`)       |
 | `target`      | `Field`            | Target field for loss computation                         |
 | `loss`        | `Loss.*`           | `Loss.CrossEntropy()`, `Loss.MSE()`, `Loss.BCEWithLogits()` |
 | `optimizer`   | `Optimizer.*`      | `Optimizer.Sgd(lr, momentum, weight_decay)`, `Optimizer.Adam(lr, beta1, beta2, weight_decay)`, `Optimizer.AdamW(...)` |
@@ -589,7 +608,7 @@ class SyntheticRecord:
 
 ##### Custom Loss Function
 
-For losses that need access to intermediate activations or custom logic, define a `compute_loss` method on your model instead of using the `loss` field in `train_config`. When this method is present, the runtime calls it instead of the standard loss:
+For losses that need access to intermediate activations or custom logic, define a `loss` method on your model. When present, the runtime calls it instead of the standard loss from `federate_config`. No decorator needed — `@torch.jit.export` is added automatically at compile time:
 
 ```python
 class MyModel(nn.Module):
@@ -602,8 +621,7 @@ class MyModel(nn.Module):
     x = x.view(x.size(0), -1)
     return self.head(torch.relu(self.encoder(x)))
 
-  @torch.jit.export
-  def compute_loss(self, x: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+  def loss(self, x: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
     """Custom loss with L1 regularization on encoder weights."""
     x = x.view(x.size(0), -1)
     hidden = torch.relu(self.encoder(x))
@@ -612,8 +630,6 @@ class MyModel(nn.Module):
     l1 = self.encoder.weight.abs().mean()
     return ce + 0.001 * l1
 ```
-
-The method must be decorated with `@torch.jit.export` to be visible after TorchScript compilation. It receives the raw input tensor and target tensor and must return a scalar loss.
 
 ##### Server-Side Callbacks
 

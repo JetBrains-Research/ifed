@@ -115,8 +115,6 @@ class PytorchToolCommandTest {
   @Test
   fun `pytorch transformer dataset with state - test and run`() {
     val taskDir = tmpDir.resolve("pt-transformer")
-    val depsDir = createLocalDeps(tmpDir.resolve("deps"))
-
     ifed("task pytorch $taskDir")
 
     taskDir.resolve("plan.py").toFile().writeText(
@@ -313,6 +311,237 @@ if __name__ == "__main__":
       assertContains(msg, "dimension mismatch", ignoreCase = true)
       assertContains(msg, "1 input field")
     }
+  }
+
+  @Test
+  fun `pytorch shape mismatch - field shape does not match model`() {
+    val taskDir = tmpDir.resolve("pt-shape-mismatch")
+
+    ifed("task pytorch $taskDir")
+
+    // Model expects 4 inputs but field(shape=[2]) gives width 2
+    taskDir.resolve("plan.py").toFile().writeText(
+      """
+import torch
+import torch.nn as nn
+from dataclasses import dataclass
+from typing import NewType
+from ifed import field, FederateConfig, Loss, Optimizer
+
+AgentState = NewType("AgentState", dict[str, torch.Tensor])
+AggrState = NewType("AggrState", dict[str, torch.Tensor])
+
+@dataclass
+class ServerState:
+  model_params: dict[str, torch.Tensor]
+  round: int
+
+@dataclass
+class InterState:
+  round: int
+
+@dataclass
+class MyRecord:
+  features: torch.Tensor = field(shape=[2])
+  label: int = field()
+
+class BigModel(nn.Module):
+  def __init__(self):
+    super().__init__()
+    self.fc1 = nn.Linear(4, 16)
+    self.fc2 = nn.Linear(16, 3)
+
+  def forward(self, x: torch.Tensor) -> torch.Tensor:
+    return self.fc2(torch.relu(self.fc1(x)))
+
+def init() -> ServerState:
+  return ServerState(model_params=dict(BigModel().state_dict()), round=0)
+
+def prepare(server_state: ServerState) -> tuple[AgentState, InterState]:
+  return AgentState(server_state.model_params), InterState(round=server_state.round)
+
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState({k: torch.stack([s[k] for s in agent_states]).mean(0) for k in agent_states[0]})
+
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
+
+def federate_config() -> FederateConfig:
+  return FederateConfig(
+    inputs=[MyRecord.features],
+    target=MyRecord.label,
+    loss=Loss.CrossEntropy(),
+    optimizer=Optimizer.Sgd(lr=0.01),
+    local_epochs=1,
+    batch_size=4,
+  )
+
+def test():
+  pass
+
+if __name__ == "__main__":
+  test()
+      """.trimIndent()
+    )
+
+    val planBundle = tmpDir.resolve("pt-shape-check")
+    planBundle.toFile().mkdirs()
+    val plan = PytorchTaskPlan(taskDir, planBundle)
+    try {
+      plan.serialize()
+      throw AssertionError("Expected compilation to fail due to shape mismatch")
+    } catch (e: Exception) {
+      val msg = e.message ?: ""
+      assertContains(msg, "dimension mismatch", ignoreCase = true)
+      assertContains(msg, "width=2")
+    }
+  }
+
+  @Test
+  fun `pytorch shape - one multidim field matches model`() {
+    val taskDir = tmpDir.resolve("pt-shape-multidim")
+
+    ifed("task pytorch $taskDir")
+
+    // Model expects 4 inputs, one field(shape=[4]) provides width 4
+    taskDir.resolve("plan.py").toFile().writeText(
+      """
+import torch
+import torch.nn as nn
+from dataclasses import dataclass
+from typing import NewType
+from ifed import field, FederateConfig, Loss, Optimizer
+
+AgentState = NewType("AgentState", dict[str, torch.Tensor])
+AggrState = NewType("AggrState", dict[str, torch.Tensor])
+
+@dataclass
+class ServerState:
+  model_params: dict[str, torch.Tensor]
+  round: int
+
+@dataclass
+class InterState:
+  round: int
+
+@dataclass
+class MyRecord:
+  features: torch.Tensor = field(shape=[4])
+  label: int = field()
+
+class Model(nn.Module):
+  def __init__(self):
+    super().__init__()
+    self.fc = nn.Linear(4, 3)
+
+  def forward(self, x: torch.Tensor) -> torch.Tensor:
+    return self.fc(x)
+
+def init() -> ServerState:
+  return ServerState(model_params=dict(Model().state_dict()), round=0)
+
+def prepare(s: ServerState) -> tuple[AgentState, InterState]:
+  return AgentState(s.model_params), InterState(round=s.round)
+
+def aggregate(states: list[AgentState]) -> AggrState:
+  return AggrState({k: torch.stack([s[k] for s in states]).mean(0) for k in states[0]})
+
+def finalize(a: AggrState, i: InterState) -> ServerState:
+  return ServerState(model_params=dict(a), round=i.round + 1)
+
+def federate_config() -> FederateConfig:
+  return FederateConfig(
+    inputs=[MyRecord.features],
+    target=MyRecord.label,
+    loss=Loss.CrossEntropy(),
+    optimizer=Optimizer.Sgd(lr=0.01),
+  )
+
+def test():
+  pass
+      """.trimIndent()
+    )
+
+    // Should compile successfully — width 4 matches nn.Linear(4, 3)
+    val planBundle = tmpDir.resolve("pt-shape-multidim-check")
+    planBundle.toFile().mkdirs()
+    val plan = PytorchTaskPlan(taskDir, planBundle)
+    plan.serialize()  // should not throw
+  }
+
+  @Test
+  fun `pytorch shape - many scalar fields match model`() {
+    val taskDir = tmpDir.resolve("pt-shape-scalars")
+
+    ifed("task pytorch $taskDir")
+
+    // Model expects 4 inputs, four scalar fields provide width 4
+    taskDir.resolve("plan.py").toFile().writeText(
+      """
+import torch
+import torch.nn as nn
+from dataclasses import dataclass
+from typing import NewType
+from ifed import field, FederateConfig, Loss, Optimizer
+
+AgentState = NewType("AgentState", dict[str, torch.Tensor])
+AggrState = NewType("AggrState", dict[str, torch.Tensor])
+
+@dataclass
+class ServerState:
+  model_params: dict[str, torch.Tensor]
+  round: int
+
+@dataclass
+class InterState:
+  round: int
+
+@dataclass
+class MyRecord:
+  x0: torch.Tensor = field()
+  x1: torch.Tensor = field()
+  x2: torch.Tensor = field()
+  x3: torch.Tensor = field()
+  label: int = field()
+
+class Model(nn.Module):
+  def __init__(self):
+    super().__init__()
+    self.fc = nn.Linear(4, 3)
+
+  def forward(self, x: torch.Tensor) -> torch.Tensor:
+    return self.fc(x)
+
+def init() -> ServerState:
+  return ServerState(model_params=dict(Model().state_dict()), round=0)
+
+def prepare(s: ServerState) -> tuple[AgentState, InterState]:
+  return AgentState(s.model_params), InterState(round=s.round)
+
+def aggregate(states: list[AgentState]) -> AggrState:
+  return AggrState({k: torch.stack([s[k] for s in states]).mean(0) for k in states[0]})
+
+def finalize(a: AggrState, i: InterState) -> ServerState:
+  return ServerState(model_params=dict(a), round=i.round + 1)
+
+def federate_config() -> FederateConfig:
+  return FederateConfig(
+    inputs=[MyRecord.x0, MyRecord.x1, MyRecord.x2, MyRecord.x3],
+    target=MyRecord.label,
+    loss=Loss.CrossEntropy(),
+    optimizer=Optimizer.Sgd(lr=0.01),
+  )
+
+def test():
+  pass
+      """.trimIndent()
+    )
+
+    // Should compile successfully — 4 scalars = width 4 matches nn.Linear(4, 3)
+    val planBundle = tmpDir.resolve("pt-shape-scalars-check")
+    planBundle.toFile().mkdirs()
+    val plan = PytorchTaskPlan(taskDir, planBundle)
+    plan.serialize()  // should not throw
   }
 
   @Test

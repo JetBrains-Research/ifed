@@ -62,8 +62,12 @@ object PytorchCompiler {
     val exitCode = process.waitFor()
     if (exitCode != 0) {
       log.error("compile_plan.py failed:\n{}", processOutput)
-      val lastLine = processOutput.lines().lastOrNull { it.isNotBlank() } ?: "unknown error"
-      error("Plan compilation failed: $lastLine")
+      // Extract the Python error line (e.g. "ValueError: ...", "RuntimeError: ...")
+      val errorLine = processOutput.lines()
+        .lastOrNull { it.isNotBlank() && it.contains(": ") && !it.startsWith(" ") && !it.startsWith("\t") }
+        ?: processOutput.lines().lastOrNull { it.isNotBlank() }
+        ?: "unknown error"
+      error("Plan compilation failed: $errorLine")
     }
     if (processOutput.isNotBlank()) {
       log.debug("compile_plan.py output:\n{}", processOutput)

@@ -49,13 +49,13 @@ class IrisRecord:
 #
 # @dataclass
 # class TransformedRecord:
-#   features: torch.Tensor = field()
-#   label: int = field()
+#   features: torch.Tensor = field(shape=[4])  # 4-element vector per record
+#   label: int = field()                       # scalar per record
 #
 #   accepted: int = 0  # state: persists across calls
 #
 #   @classmethod
-#   def make(cls, r: "IrisRecord") -> "Optional[TransformedRecord]":
+#   def make(cls, r: IrisRecord) -> "Optional[TransformedRecord]":
 #     if r.sepal_length.item() < 0:
 #       return None  # filter out this record
 #     cls.accepted += 1
@@ -69,8 +69,8 @@ class IrisRecord:
 #
 # @dataclass
 # class SyntheticRecord:
-#   x: torch.Tensor = field()
-#   label: torch.Tensor = field()
+#   x: torch.Tensor = field(shape=[4])  # 4-element vector per record
+#   label: torch.Tensor = field()      # scalar per record
 #
 #   counter: int = 0   # state
 #   limit: int = 200   # state
@@ -81,8 +81,8 @@ class IrisRecord:
 #       return None  # stop generating
 #     cls.counter += 1
 #     return cls(
-#       x=torch.randn(4),
-#       label=torch.randint(0, 3, (1,)),
+#       x=torch.randn(4),              # must match field(shape=[4])
+#       label=torch.randint(0, 3, ()), # scalar tensor
 #     )
 
 
@@ -100,10 +100,7 @@ class SimpleModel(nn.Module):
     x = torch.relu(self.fc1(x))
     return self.fc2(x)
 
-  # Uncomment to use a custom loss function.
-  # When present, the loss in federate_config() is ignored.
-  # No need for @torch.jit.export — it's added automatically at compile time.
-  #
+  # Uncomment to use a custom loss function. Overrides loss function from federate_config 
   # def loss(self, inputs: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
   #   output = self.forward(inputs)
   #   ce = torch.nn.functional.cross_entropy(output, target)
@@ -112,7 +109,23 @@ class SimpleModel(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# 2. Federated callbacks: init → prepare → [federate] → aggregate → finalize
+# 2. Federated training configuration (agent-side)
+# ---------------------------------------------------------------------------
+
+def federate_config() -> FederateConfig:
+  return FederateConfig(
+    inputs=[IrisRecord.sepal_length, IrisRecord.sepal_width,
+            IrisRecord.petal_length, IrisRecord.petal_width],
+    target=IrisRecord.species,
+    loss=Loss.CrossEntropy(),
+    optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
+    local_epochs=1,
+    batch_size=32,
+  )
+
+
+# ---------------------------------------------------------------------------
+# 3. Federated callbacks: init → prepare → [federate] → aggregate → finalize
 # ---------------------------------------------------------------------------
 
 def init() -> ServerState:
@@ -126,22 +139,6 @@ def prepare(server_state: ServerState) -> tuple[AgentState, InterState]:
   return (
     AgentState(server_state.model_params),
     InterState(round=server_state.round),
-  )
-
-
-# ---------------------------------------------------------------------------
-# 3. Federated training configuration (agent-side)
-# ---------------------------------------------------------------------------
-
-def federate_config() -> FederateConfig:
-  return FederateConfig(
-    inputs=[IrisRecord.sepal_length, IrisRecord.sepal_width,
-            IrisRecord.petal_length, IrisRecord.petal_width],
-    target=IrisRecord.species,
-    loss=Loss.CrossEntropy(),
-    optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
-    local_epochs=1,
-    batch_size=32,
   )
 
 

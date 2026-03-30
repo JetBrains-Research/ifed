@@ -28,17 +28,22 @@ class Field(Generic[T]):
 
       @dataclass
       class IrisRecord:
-        sepal_length: torch.Tensor = field()
-        species: int = field()
+        sepal_length: torch.Tensor = field()        # scalar
+        species: int = field()                       # scalar int
+        embedding: torch.Tensor = field(shape=[128]) # vector
 
   When accessed on the **class**, returns the descriptor itself (carrying
-  ``name``, ``field_type``, and ``owner``).  When accessed on an **instance**,
-  returns the stored value — so normal dataclass construction works.
+  ``name``, ``field_type``, ``owner``, and ``shape``).  When accessed on an
+  **instance**, returns the stored value — so normal dataclass construction works.
   """
 
   name: str
   field_type: type
   owner: type
+  shape: list[int] | None
+
+  def __init__(self, shape: list[int] | None = None):
+    self.shape = shape
 
   def __set_name__(self, owner: type, name: str) -> None:
     self.name = name
@@ -57,13 +62,28 @@ class Field(Generic[T]):
   def __set__(self, obj: Any, value: Any) -> None:
     obj.__dict__[self.name] = value
 
+  @property
+  def width(self) -> int:
+    """Number of elements this field contributes to the input tensor."""
+    if self.shape is None or len(self.shape) == 0:
+      return 1
+    result = 1
+    for d in self.shape:
+      result *= d
+    return result
+
   def __repr__(self) -> str:
-    return f"field({self.owner.__name__}.{self.name}: {getattr(self.field_type, '__name__', self.field_type)})"
+    shape_str = f", shape={self.shape}" if self.shape else ""
+    return f"field({self.owner.__name__}.{self.name}: {getattr(self.field_type, '__name__', self.field_type)}{shape_str})"
 
 
-def field() -> Any:
-  """Create a record field descriptor.  Lowercase to match ``dataclasses.field()`` convention."""
-  return Field()
+def field(shape: list[int] | None = None) -> Any:
+  """Create a record field descriptor.
+
+  Args:
+    shape: Tensor shape per record. None or [] for scalars, [4] for 4-element vectors, etc.
+  """
+  return Field(shape=shape)
 
 
 # ---------------------------------------------------------------------------
@@ -190,6 +210,13 @@ class FederateConfig:
         raise TypeError(f"inputs[{i}]: expected a field() descriptor, got {type(f).__name__}. Use RecordClass.field_name")
     if not isinstance(target, Field):
       raise TypeError(f"target: expected a field() descriptor, got {type(target).__name__}. Use RecordClass.field_name")
+    # Validate no duplicate fields in inputs
+    seen = set()
+    for f in inputs:
+      key = (f.owner.__name__, f.name)
+      if key in seen:
+        raise ValueError(f"Duplicate field in inputs: {f.owner.__name__}.{f.name}")
+      seen.add(key)
     # Validate record class names follow <Name>Record convention
     all_fields = list(inputs) + [target]
     for f in all_fields:
@@ -246,7 +273,10 @@ def _field_to_json(f: Field) -> dict:
     dtype = _DTYPE_MAP.get(ft.dtype, "float32")
   else:
     dtype = "float32"
-  return {"name": f.name, "dtype": dtype}
+  result = {"name": f.name, "dtype": dtype}
+  if f.shape:
+    result["dims"] = f.shape
+  return result
 
 
 # ---------------------------------------------------------------------------

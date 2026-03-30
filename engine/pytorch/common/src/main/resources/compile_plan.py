@@ -47,7 +47,7 @@ def compile_plan(plan_path: str, model_output: str, model_class_output: str):
     # Validate model dimensions against federate config
     federate_config_fn = getattr(plan, "federate_config", None)
     if federate_config_fn is not None:
-      _validate_model_dimensions(model, federate_config_fn())
+      _validate_model_dimensions(model, federate_config_fn(), record_classes)
 
     # Compile builders to TorchScript .pt files
     if builders:
@@ -90,25 +90,19 @@ def _auto_export_custom_loss(model_class):
 # Model dimension validation
 # ---------------------------------------------------------------------------
 
-def _validate_model_dimensions(model: torch.nn.Module, config) -> None:
+def _validate_model_dimensions(model: torch.nn.Module, config, record_classes: dict) -> None:
   """Validate that model input/output dimensions match federate_config fields.
 
-  Runs a trial forward pass with dummy data shaped like the C++ runtime would
-  construct: each input field becomes [N, 1], concatenated to [N, num_fields].
+  Uses field.width (from shape parameter) to compute total input width.
+  Runs a trial forward pass with dummy data shaped like the C++ runtime.
   """
-  from ifed import Field
-
   input_fields = list(config.inputs)
   if not input_fields:
     return
 
-  input_names = [f.name for f in input_fields]
-  num_inputs = len(input_fields)
+  total_width = sum(f.width for f in input_fields)
   batch_size = 2
-
-  # Build dummy input: [batch_size, num_input_fields] (mirrors C++ dataset_reader).
-  # Each scalar field contributes 1 column; vector fields are not yet supported.
-  dummy_input = torch.randn(batch_size, num_inputs)
+  dummy_input = torch.randn(batch_size, total_width)
 
   model.eval()
   try:
@@ -116,14 +110,15 @@ def _validate_model_dimensions(model: torch.nn.Module, config) -> None:
       output = model(dummy_input)
   except RuntimeError as e:
     msg = str(e)
+    field_desc = ", ".join(f"{f.name}(width={f.width})" for f in input_fields)
     raise ValueError(
-      f"Model input dimension mismatch: federate_config provides {num_inputs} "
-      f"input field(s) ({', '.join(input_names)}), so the model receives a "
-      f"tensor of shape [batch_size, {num_inputs}]. "
+      f"Model input dimension mismatch: federate_config provides {len(input_fields)} "
+      f"input field(s) [{field_desc}] with total width {total_width}, "
+      f"so the model receives a tensor of shape [batch_size, {total_width}]. "
       f"PyTorch error: {msg}"
     ) from None
 
-  print(f"  Model dimensions validated: {num_inputs} input field(s) -> output {list(output.shape[1:])}", file=sys.stderr)
+  print(f"  Model dimensions validated: {len(input_fields)} input field(s), width={total_width} -> output {list(output.shape[1:])}", file=sys.stderr)
 
 
 # ---------------------------------------------------------------------------
@@ -155,12 +150,8 @@ def _compile_builders(plan, record_classes: dict[str, type], builders: dict, out
     kind = builder_info.get("kind")
     try:
       if kind == "transformer":
-        sig = inspect.signature(make_fn)
-        params = [p for name, p in sig.parameters.items() if name != "cls"]
-        if not params:
-          continue
-        base_cls = params[0].annotation
-        if base_cls is inspect.Parameter.empty or not dataclasses.is_dataclass(base_cls):
+        base_cls = _resolve_base_class(make_fn)
+        if base_cls is None:
           continue
         scripted = _script_builder(cls, base_cls)
       else:
@@ -172,11 +163,30 @@ def _compile_builders(plan, record_classes: dict[str, type], builders: dict, out
       builder_pts[ds_name] = pt_path
       print(f"  Compiled builder: {cls.__name__}.make -> {pt_path}", file=sys.stderr)
     except Exception as e:
+      # Extract first meaningful line from potentially multi-line TorchScript errors
+      err_msg = str(e).strip().split('\n')[0]
       raise ValueError(
-        f"Failed to compile {cls.__name__}.make to TorchScript: {e}"
+        f"Failed to compile {cls.__name__}.make to TorchScript: {err_msg}"
       ) from e
 
   return builder_pts
+
+
+def _resolve_base_class(make_fn):
+  """Resolve the base record class from make()'s first parameter, handling string annotations."""
+  from typing import get_type_hints
+  try:
+    hints = get_type_hints(make_fn)
+  except Exception:
+    hints = {}
+  sig = inspect.signature(make_fn)
+  params = [p for name, p in sig.parameters.items() if name != "cls"]
+  if not params:
+    return None
+  param_type = hints.get(params[0].name, params[0].annotation)
+  if param_type is inspect.Parameter.empty or not dataclasses.is_dataclass(param_type):
+    return None
+  return param_type
 
 
 def _resolve_make(cls):
@@ -304,10 +314,8 @@ def _extract_config(plan) -> tuple[dict, dict[str, type], dict]:
           if cls:
             make_fn = _resolve_make(cls)
             if make_fn:
-              sig = inspect.signature(make_fn)
-              params = [p for name, p in sig.parameters.items() if name != "cls"]
-              if params and dataclasses.is_dataclass(params[0].annotation):
-                base_cls = params[0].annotation
+              base_cls = _resolve_base_class(make_fn)
+              if base_cls is not None:
                 base_fields = []
                 for f in dataclasses.fields(base_cls):
                   descriptor = getattr(base_cls, f.name, None)
@@ -343,26 +351,15 @@ def _detect_builders(plan, record_classes: dict[str, type]) -> dict:
         )
       continue
 
-    sig = inspect.signature(make_fn)
-    params = [p for name, p in sig.parameters.items() if name != "cls"]
-
-    if not params:
-      # Generator
-      builders[ds_name] = {"kind": "generator"}
+    base_cls = _resolve_base_class(make_fn)
+    if base_cls is not None and base_cls is not cls:
+      base_name = base_cls.__name__.removesuffix("Record")
+      builders[ds_name] = {
+        "kind": "transformer",
+        "base_dataset": base_name,
+      }
     else:
-      # Check if first param is another record dataclass
-      param = params[0]
-      param_type = param.annotation
-      if param_type is inspect.Parameter.empty:
-        continue
-      if dataclasses.is_dataclass(param_type) and param_type is not cls:
-        base_name = param_type.__name__.removesuffix("Record")
-        builders[ds_name] = {
-          "kind": "transformer",
-          "base_dataset": base_name,
-        }
-      else:
-        builders[ds_name] = {"kind": "generator"}
+      builders[ds_name] = {"kind": "generator"}
 
   return builders
 
