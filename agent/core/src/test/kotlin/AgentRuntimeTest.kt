@@ -910,10 +910,10 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCallCount++
       if (assignCallCount == 1) {
-        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+        AgentAssignment("agent-1", listOf(task))
       } else {
         delay(1000)
-        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+        AgentAssignment("agent-1", emptyList())
       }
     }
 
@@ -963,11 +963,11 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCallCount++
       if (assignCallCount == 1) {
-        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+        AgentAssignment("agent-1", listOf(task))
       } else {
         filteringCompleted.complete(Unit)
         delay(1000)
-        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+        AgentAssignment("agent-1", emptyList())
       }
     }
 
@@ -1010,10 +1010,10 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCallCount++
       if (assignCallCount == 1) {
-        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+        AgentAssignment("agent-1", listOf(task))
       } else {
         delay(1000)
-        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+        AgentAssignment("agent-1", emptyList())
       }
     }
 
@@ -1046,7 +1046,7 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCalled.complete(Unit)
       delay(1000)
-      AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+      AgentAssignment("agent-1", emptyList())
     }
 
     val agentCapabilities = Capabilities(
@@ -1089,11 +1089,11 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCallCount++
       if (assignCallCount == 1) {
-        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+        AgentAssignment("agent-1", listOf(task))
       } else {
         filteringCompleted.complete(Unit)
         delay(1000)
-        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+        AgentAssignment("agent-1", emptyList())
       }
     }
 
