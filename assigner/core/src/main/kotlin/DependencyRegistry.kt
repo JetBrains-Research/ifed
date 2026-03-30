@@ -6,14 +6,34 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
-import org.jetbrains.ifed.common.std.NativePlatform
 import org.slf4j.LoggerFactory
 
 data class DependencyState(
-  val platform: NativePlatform,
-  val capabilities: List<String>,
+  val os: String,
+  val arch: String,
+  val gpu: Boolean,
+  val libc: String?,
   val requestedVersions: Map<String, String>,
-)
+) {
+  /** Platform identifier for dependency file paths, e.g. "osx-aarch64" or "linux-x86_64". */
+  val platformId: String
+    get() {
+      val osPrefix = when (os) {
+        "macos" -> "osx"
+        "linux" -> "linux"
+        else -> os.replace(" ", "-")
+      }
+      val archSuffix = when (arch) {
+        "amd64", "x86_64" -> "x86_64"
+        "aarch64", "arm64" -> "aarch64"
+        else -> arch
+      }
+      return "$osPrefix-$archSuffix"
+    }
+
+  /** Variant for dependency selection. Server ignores GPU for now, always picks CPU. */
+  val variant: String get() = "cpu"
+}
 
 data class DependencyResolution(
   val toInstall: Map<String, ArtifactReference>,
@@ -30,11 +50,11 @@ data class DependencyConfig(
 
 data class PackageLayout(val name: String) {
   private val prefix = "deps/$name"
-  fun payload(version: String, platform: NativePlatform, variant: String) =
-    "$prefix/$version/${platform.id}-$variant.tar.gz"
+  fun payload(version: String, platformId: String, variant: String) =
+    "$prefix/$version/$platformId-$variant.tar.gz"
 
-  fun checksum(version: String, platform: NativePlatform, variant: String) =
-    payload(version, platform, variant) + ".sha256"
+  fun checksum(version: String, platformId: String, variant: String) =
+    payload(version, platformId, variant) + ".sha256"
 }
 
 class DependencyRegistryOverStorage(private val config: DependencyConfig) : DependencyRegistry {
@@ -45,11 +65,10 @@ class DependencyRegistryOverStorage(private val config: DependencyConfig) : Depe
   }
 
   override suspend fun resolve(state: DependencyState): DependencyResolution {
-    val variant = state.capabilities.firstOrNull { SAFE_SEGMENT.matches(it) }
-    if (variant == null) {
-      log.warn("No valid variant in capabilities: {}", state.capabilities)
-      return DependencyResolution(toInstall = emptyMap(), storage = config.storageSpec)
-    }
+    val platformId = state.platformId
+    val variant = state.variant
+    require(SAFE_SEGMENT.matches(platformId)) { "Invalid platform id: '$platformId'" }
+    require(SAFE_SEGMENT.matches(variant)) { "Invalid variant: '$variant'" }
 
     val result = mutableMapOf<String, ArtifactReference>()
     for (name in DEPENDENCY_NAMES) {
@@ -61,15 +80,15 @@ class DependencyRegistryOverStorage(private val config: DependencyConfig) : Depe
       val pkg = PackageLayout(name)
       val checksum = withContext(Dispatchers.IO) {
         createArtifactStorage(config.storageSpec).use { storage ->
-          fetchFile(storage, pkg.checksum(version, state.platform, variant))
+          fetchFile(storage, pkg.checksum(version, platformId, variant))
         }
       }
       if (checksum == null) {
-        log.warn("Missing checksum for dependency '{}' version '{}' ({}-{})", name, version, state.platform.id, variant)
+        log.warn("Missing checksum for dependency '{}' version '{}' ({}-{})", name, version, platformId, variant)
         continue
       }
       result[name] = ArtifactReference(
-        path = pkg.payload(version, state.platform, variant),
+        path = pkg.payload(version, platformId, variant),
         checksum = checksum,
       )
     }

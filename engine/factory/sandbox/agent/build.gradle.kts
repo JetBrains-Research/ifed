@@ -1,5 +1,6 @@
 plugins {
   id("buildsrc.convention.kotlin-jvm")
+  alias(libs.plugins.kotlinPluginSerialization)
 }
 
 val workerJar by configurations.creating {
@@ -18,6 +19,8 @@ dependencies {
   implementation(project(":engine:sandbox:api"))
   implementation(project(":engine:sandbox:common"))
   implementation(project(":engine:sandbox:agent:proxy"))
+  implementation(libs.kotlinxSerializationProto)
+  implementation(libs.protobuf)
 
   testImplementation(kotlin("test"))
   testImplementation(libs.kotlinCoroutinesTest)
@@ -26,6 +29,7 @@ dependencies {
   testImplementation(project(":tool"))
   testImplementation(project(":engine:kotlin:common"))
   testImplementation(testFixtures(project(":engine:kotlin:common")))
+  testImplementation(project(":dataset:common"))
   testImplementation(project(":dataset:chronicleQueue"))
 }
 

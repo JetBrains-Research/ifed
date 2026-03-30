@@ -7,15 +7,19 @@ import org.jetbrains.ifed.engine.kotlin.agent.KotlinAgentEngine
 import org.jetbrains.ifed.engine.pytorch.agent.LibtorchBridge
 import org.jetbrains.ifed.engine.pytorch.agent.PytorchAgentEngine
 import java.nio.file.Path
+import kotlin.io.path.exists
 
 class InprocAgentEngineFactory(
   private val datasets: DatasetStorageView,
-  private val shareDir: Path,
+  private val bridgeDir: Path,
 ) : AgentEngineFactory {
-  private var pytorchBridge: LibtorchBridge? = null
+  var pytorchBridge: LibtorchBridge? = null
+    private set
 
   override suspend fun start() {
-    pytorchBridge = LibtorchBridge.create(shareDir)
+    if (bridgeDir.exists()) {
+      pytorchBridge = LibtorchBridge.create(bridgeDir)
+    }
   }
 
   override fun create(type: ExecutionEngineType) = when (type) {

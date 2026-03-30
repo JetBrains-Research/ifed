@@ -4,4 +4,10 @@ plugins {
 
 dependencies {
   api(project(":common:std"))
+  implementation(libs.bundles.logging)
+
+  testImplementation(platform(libs.junitBom))
+  testImplementation(libs.junitJupiter)
+  testRuntimeOnly(libs.junitPlatformLauncher)
+  testImplementation(kotlin("test"))
 }

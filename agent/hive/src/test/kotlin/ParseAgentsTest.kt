@@ -494,8 +494,7 @@ class ParseAgentsTest {
     schema: Map<String, String>,
     records: List<Map<String, Any>>
   ) {
-    val version = DatasetIdentity.computeVersion(schema)
-    val identity = DatasetIdentity(datasetName, version)
+    val identity = DatasetIdentity.of(datasetName, schema)
     val metadata = DatasetMetadata(identity, RetentionPolicy(), schema)
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(baseDir))
     storage.use { s ->

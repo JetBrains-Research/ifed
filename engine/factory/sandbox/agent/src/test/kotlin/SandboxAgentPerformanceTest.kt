@@ -88,7 +88,8 @@ class SandboxAgentPerformanceTest {
     // Start sandbox factory
     val config = SandboxAgentEngineConfig(
       datasetDir = datasetDir.toString(),
-      shareDir = shareDir,
+      dependencyDir = shareDir,
+      libraryDir = shareDir,
       pool = WorkerPoolConfig(workerCount = 2, idleTimeout = Duration.ofSeconds(30)),
       isolation = IsolationConfig(
         memoryLimitMb = 512,

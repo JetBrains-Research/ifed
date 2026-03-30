@@ -12,3 +12,15 @@
 #       name: selfTest
 # assignSeparation:   # how frequently a single agent can participate in the task iterations
 #   iterationDelta:   # default: 0, minimum delta between iterations for a single task
+# require:            # optional, filter agents by hardware/software capabilities
+#   memoryMb: 4096    # require at least 4 GB of memory
+#   gpu: true         # require a GPU
+#   gpuMemoryMb: 8192  # require at least 8 GB of GPU memory
+#   cpuCount: 4       # require at least 4 CPU cores
+#   pytorch: true     # require PyTorch engine support
+#   kotlin: true      # require Kotlin engine support (verified via diagnostic)
+#   sandboxHeapMb: 2048  # require at least 2 GB of sandbox heap
+#   os: linux                     # require Linux OS (single value)
+#   os: [linux, macos]            # require Linux or macOS (any-of)
+#   arch: aarch64                 # require ARM64 architecture
+#   arch: [amd64, aarch64]       # require x86_64 or ARM64 (any-of)

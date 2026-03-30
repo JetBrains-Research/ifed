@@ -39,7 +39,8 @@
       ],
       "assignSeparation": {
         "iterationDelta": 0
-      }
+      },
+      "require": {}
     }
   },
   "iterationCount": 2

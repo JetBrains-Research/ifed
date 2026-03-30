@@ -1,11 +1,18 @@
 package org.jetbrains.ifed.agent.factory
 
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.agent.core.*
+import org.jetbrains.ifed.common.types.EngineCapabilities
+import org.jetbrains.ifed.common.types.HardwareCapabilities
+import org.jetbrains.ifed.dataset.api.DatasetStorage
+import org.jetbrains.ifed.dataset.api.RetentionPolicy
+import org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl
+import org.jetbrains.ifed.engine.api.agent.DiagnosticRecord
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AssignerApi
 import org.jetbrains.ifed.assigner.client.AssignerClient
-import org.jetbrains.ifed.dataset.api.RetentionPolicy
+import org.jetbrains.ifed.common.types.Capabilities
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
 import org.jetbrains.ifed.engine.factory.sandbox.agent.SandboxAgentEngineConfig
@@ -17,6 +24,7 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import java.time.Duration
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.seconds
 
 // todo: remove all optional values from AgentConfig
 data class AgentConfig(
@@ -44,8 +52,17 @@ data class AgentConfig(
 
 object AgentFactory {
   private val log = LoggerFactory.getLogger(AgentFactory::class.java)
+  private val DIAGNOSTIC_TIMEOUT = 120.seconds
 
   suspend fun create(config: AgentConfig): AgentApi {
+    // Stage 1: System capabilities (needed for dependency resolution)
+    val system = CapabilityCollector.collectSystem()
+    log.info("System capabilities: {}", system)
+
+    // Stage 2: Hardware capabilities (from config limits + oshi)
+    val hardware = CapabilityCollector.collectHardware(config.memoryLimitMb, config.cpuLimit, config.datastoreDir)
+    log.info("Hardware capabilities: {}", hardware)
+
     val assigner = config.serverOverride ?: AssignerClient(config.serverEndpoint)
     val datastoreDir = config.datastoreDir
     val datasets = ChronicleQueueDatasetStorage(
@@ -55,20 +72,16 @@ object AgentFactory {
       )
     )
 
-    val resolver = AssignerDependencyResolver(config.cacheDir, assigner)
-    val shareDir = resolver.resolve("pytorch-agent-bridge")
-    if (shareDir != null) {
-      log.info("Resolved share dir at: $shareDir")
-    }
-    val readablePaths = buildList {
-      add(datastoreDir)
-      if (shareDir != null) add(shareDir)
-    }
+    // Resolve dependencies using system capabilities
+    val resolver = DependencyResolver(config.cacheDir, assigner, system)
+    resolver.resolveAll()
+
     val pidCollector = WorkloadPidCollector()
     val engines = SandboxAgentEngineFactory(
       SandboxAgentEngineConfig(
         datasetDir = datastoreDir.toString(),
-        shareDir = shareDir,
+        dependencyDir = resolver.dependencyDir,
+        libraryDir = resolver.libraryDir,
         pool = WorkerPoolConfig(
           workerCount = config.workerCount,
           idleTimeout = config.workerIdleTimeout,
@@ -77,11 +90,20 @@ object AgentFactory {
           memoryLimitMb = config.memoryLimitMb,
           cpuLimit = config.cpuLimit,
           pidsLimit = config.pidsLimit,
-          readablePaths = readablePaths,
+          readablePaths = listOf(datastoreDir, resolver.dependencyDir, resolver.libraryDir),
         ),
       ),
       pidObserver = pidCollector
     )
+
+    // Stage 3: Engine capabilities (from sandbox diagnostics)
+    val diagVersion = writeDiagnosticDataset(datasets)
+    engines.start()
+    val (engine, updatedHardware) = runDiagnostics(engines, hardware, "Diag", diagVersion)
+    log.info("Engine capabilities: {}", engine)
+
+    val capabilities = Capabilities(system, updatedHardware, engine)
+    log.info("Final capabilities: {}", capabilities)
 
     val executor = TaskExecutor(config.cacheDir.resolve("executor"), engines, config.storageOverride)
     val historyRetention = RetentionPolicy(
@@ -97,8 +119,59 @@ object AgentFactory {
       retryDelay = config.retryDelay,
       storageOverride = config.storageOverride,
       datasetRetention = config.datasetRetention,
+      capabilities = capabilities,
     )
 
     return AgentRuntime(ctx, assigner, executor, history, datasets, supervisor)
+  }
+
+  private suspend fun runDiagnostics(
+    engines: SandboxAgentEngineFactory,
+    hardware: HardwareCapabilities,
+    datasetName: String,
+    datasetVersion: String,
+  ): Pair<EngineCapabilities, HardwareCapabilities> {
+    val response = try {
+      withTimeoutOrNull(DIAGNOSTIC_TIMEOUT) {
+        engines.diagnoseAll(datasetName, datasetVersion)
+      }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      log.warn("Engine diagnostics failed: {}", e.message)
+      null
+    }
+
+    if (response == null) {
+      log.warn("Engine diagnostics timed out")
+      return EngineCapabilities() to hardware
+    }
+
+    log.info("Sandbox diagnostics: engines={}, sandboxHeapMb={}", response.engines, response.sandboxHeapMb)
+
+    var updatedHardware = hardware
+    response.sandboxHeapMb?.let { updatedHardware = updatedHardware.copy(sandboxHeapMb = it) }
+
+    var kotlinAvailable = false
+    var pytorchAvailable = false
+    for (engine in response.engines) {
+      if (engine.available) {
+        log.info("Engine {} is available", engine.engineType)
+      } else {
+        log.warn("Engine {} is not available: {}", engine.engineType, engine.error)
+      }
+      when (engine.engineType) {
+        "KOTLIN" -> kotlinAvailable = engine.available
+        "PYTORCH" -> pytorchAvailable = engine.available
+      }
+    }
+
+    return EngineCapabilities(kotlin = kotlinAvailable, pytorch = pytorchAvailable) to updatedHardware
+  }
+
+  private suspend fun writeDiagnosticDataset(datasets: DatasetStorage): String {
+    val writer = TypedDatasetWriterImpl(DiagnosticRecord::class, datasets, RetentionPolicy(maxSizeBytes = 0))
+    writer.use { it.write(DiagnosticRecord(x = 1, y = 2.0f)) }
+    return writer.version
   }
 }

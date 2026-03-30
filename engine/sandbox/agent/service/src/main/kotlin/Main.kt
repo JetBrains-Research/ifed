@@ -40,16 +40,16 @@ suspend fun main(args: Array<String>): Unit = coroutineScope {
     description = "Path to dataset storage directory"
   ).required()
 
-  val shareDir by parser.option(
+  val depsDir by parser.option(
     ArgType.String,
-    fullName = "share",
-    description = "Readonly share directory from host"
-  )
+    fullName = "deps-dir",
+    description = "Path to resolved dependencies directory"
+  ).required()
 
   parser.parse(args)
 
   val datasets = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(Path.of(datasetDir)))
-  val service = AgentEngineService(datasets, Path.of(shareDir ?: "."))
+  val service = AgentEngineService(datasets, Path.of(depsDir))
   val hardening = when (OsPlatform.current) {
     OsPlatform.LINUX -> LinuxWorkerHardening()
     else -> MacOsWorkerHardening()

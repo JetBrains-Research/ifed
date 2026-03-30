@@ -29,7 +29,10 @@ data class DatasetIdentity(
   companion object {
     private val SAFE_SEGMENT = Regex("^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$")
 
-    fun computeVersion(fields: Map<String, String>): String {
+    fun of(name: String, fields: Map<String, String>): DatasetIdentity {
+      return DatasetIdentity(name, computeVersion(fields))
+    }
+    private fun computeVersion(fields: Map<String, String>): String {
       val input = fields.entries.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value}" }
       val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
       return digest.take(8).joinToString("") { "%02x".format(it) }

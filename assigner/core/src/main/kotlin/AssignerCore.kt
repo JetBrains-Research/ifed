@@ -106,7 +106,7 @@ class AssignerCore(
   }
 
   override suspend fun resolveDependencies(request: DependencyResolveRequest): DependencyResolveResponse {
-    val state = DependencyState(request.platform, request.capabilities, request.requestedVersions)
+    val state = DependencyState(request.os, request.arch, request.gpu, request.libc, request.requestedVersions)
     val resolution = dependencies.resolve(state)
     if (resolution.toInstall.isEmpty()) {
       return DependencyResolveResponse(storage = resolution.storage, artifacts = emptyMap())
@@ -125,7 +125,7 @@ class AssignerCore(
         DependencyResolveResponse(storage = storage.accessStorage, artifacts = artifacts)
       }
     }
-    log.debug("Resolved {} dependencies for platform={}", response.artifacts.size, request.platform)
+    log.debug("Resolved {} dependencies for os={} arch={}", response.artifacts.size, request.os, request.arch)
     return response
   }
 

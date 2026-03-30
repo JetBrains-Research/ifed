@@ -1,0 +1,219 @@
+package org.jetbrains.ifed.common.types
+
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+private fun caps(
+  cpuCount: Int = 1,
+  memoryMb: Int = 512,
+  diskAvailableMb: Long? = 1000,
+  gpu: Boolean = false,
+  gpuName: String? = null,
+  gpuMemoryMb: Long? = null,
+  pytorch: Boolean = false,
+  os: String = "linux",
+  arch: String = "amd64",
+  kotlin: Boolean = true,
+  sandboxHeapMb: Int? = null,
+) = Capabilities(
+  system = SystemCapabilities(os, arch),
+  hardware = HardwareCapabilities(cpuCount, memoryMb, diskAvailableMb, gpu, gpuName, gpuMemoryMb, sandboxHeapMb),
+  engine = EngineCapabilities(kotlin, pytorch),
+)
+
+private fun req(
+  cpuCount: Int? = null,
+  memoryMb: Int? = null,
+  diskAvailableMb: Long? = null,
+  gpu: Boolean? = null,
+  gpuName: List<String>? = null,
+  gpuMemoryMb: Long? = null,
+  pytorch: Boolean? = null,
+  os: List<String>? = null,
+  arch: List<String>? = null,
+  kotlin: Boolean? = null,
+  sandboxHeapMb: Int? = null,
+) = Requirements(cpuCount, memoryMb, diskAvailableMb, gpu, gpuMemoryMb, pytorch, kotlin, sandboxHeapMb, os, arch, gpuName)
+
+class CapabilityMatcherTest {
+
+  // ── String (EQ) ───────────────────────────────────────────────────────────
+
+  @Test
+  fun `os matches when equal`() {
+    assertTrue(CapabilityMatcher.matches(caps(os = "linux"), req(os = listOf("linux"))))
+  }
+
+  @Test
+  fun `os does not match when different`() {
+    assertFalse(CapabilityMatcher.matches(caps(os = "windows"), req(os = listOf("linux"))))
+  }
+
+  @Test
+  fun `os match is case-sensitive`() {
+    assertFalse(CapabilityMatcher.matches(caps(os = "Linux"), req(os = listOf("linux"))))
+  }
+
+  @Test
+  fun `arch matches when equal`() {
+    assertTrue(CapabilityMatcher.matches(caps(arch = "aarch64"), req(arch = listOf("aarch64"))))
+  }
+
+  @Test
+  fun `gpuName matches when equal`() {
+    assertTrue(CapabilityMatcher.matches(caps(gpuName = "RTX 3090"), req(gpuName = listOf("RTX 3090"))))
+  }
+
+  @Test
+  fun `gpuName does not match when null`() {
+    assertFalse(CapabilityMatcher.matches(caps(gpuName = null), req(gpuName = listOf("RTX 3090"))))
+  }
+
+  // ── Numeric (GTE) ─────────────────────────────────────────────────────────
+
+  @Test
+  fun `cpuCount matches when equal to threshold`() {
+    assertTrue(CapabilityMatcher.matches(caps(cpuCount = 4), req(cpuCount = 4)))
+  }
+
+  @Test
+  fun `cpuCount matches when exceeds threshold`() {
+    assertTrue(CapabilityMatcher.matches(caps(cpuCount = 8), req(cpuCount = 4)))
+  }
+
+  @Test
+  fun `cpuCount does not match when below threshold`() {
+    assertFalse(CapabilityMatcher.matches(caps(cpuCount = 2), req(cpuCount = 4)))
+  }
+
+  @Test
+  fun `memoryMb matches when sufficient`() {
+    assertTrue(CapabilityMatcher.matches(caps(memoryMb = 8192), req(memoryMb = 4096)))
+  }
+
+  @Test
+  fun `memoryMb does not match when insufficient`() {
+    assertFalse(CapabilityMatcher.matches(caps(memoryMb = 2048), req(memoryMb = 4096)))
+  }
+
+  @Test
+  fun `diskAvailableMb matches when sufficient`() {
+    assertTrue(CapabilityMatcher.matches(caps(diskAvailableMb = 5000), req(diskAvailableMb = 4000)))
+  }
+
+  @Test
+  fun `diskAvailableMb does not match when null`() {
+    assertFalse(CapabilityMatcher.matches(caps(diskAvailableMb = null), req(diskAvailableMb = 4000)))
+  }
+
+  @Test
+  fun `gpuMemoryMb matches when sufficient`() {
+    assertTrue(CapabilityMatcher.matches(caps(gpuMemoryMb = 8192), req(gpuMemoryMb = 4096)))
+  }
+
+  @Test
+  fun `gpuMemoryMb does not match when null`() {
+    assertFalse(CapabilityMatcher.matches(caps(gpuMemoryMb = null), req(gpuMemoryMb = 4096)))
+  }
+
+  // ── Boolean (presence) ────────────────────────────────────────────────────
+
+  @Test
+  fun `gpu requirement satisfied when gpu is true`() {
+    assertTrue(CapabilityMatcher.matches(caps(gpu = true), req(gpu = true)))
+  }
+
+  @Test
+  fun `gpu requirement not satisfied when gpu is false`() {
+    assertFalse(CapabilityMatcher.matches(caps(gpu = false), req(gpu = true)))
+  }
+
+  @Test
+  fun `pytorch requirement satisfied when pytorch is true`() {
+    assertTrue(CapabilityMatcher.matches(caps(pytorch = true), req(pytorch = true)))
+  }
+
+  @Test
+  fun `pytorch requirement not satisfied when pytorch is false`() {
+    assertFalse(CapabilityMatcher.matches(caps(pytorch = false), req(pytorch = true)))
+  }
+
+  // ── Multiple requirements ─────────────────────────────────────────────────
+
+  @Test
+  fun `all requirements satisfied`() {
+    assertTrue(CapabilityMatcher.matches(
+      caps(os = "linux", cpuCount = 8, memoryMb = 16384),
+      req(os = listOf("linux"), cpuCount = 4, memoryMb = 8192),
+    ))
+  }
+
+  @Test
+  fun `one requirement not satisfied fails the match`() {
+    assertFalse(CapabilityMatcher.matches(
+      caps(os = "linux", cpuCount = 2),
+      req(os = listOf("linux"), cpuCount = 4),
+    ))
+  }
+
+  // ── Empty requirements ────────────────────────────────────────────────────
+
+  @Test
+  fun `empty requirements match any capabilities`() {
+    assertTrue(CapabilityMatcher.matches(caps(), req()))
+  }
+
+  // ── Null fields in requirements are ignored ───────────────────────────────
+
+  @Test
+  fun `null requirement fields are not checked`() {
+    assertTrue(CapabilityMatcher.matches(caps(cpuCount = 1, memoryMb = 256), req(os = listOf("linux"))))
+  }
+
+  // ── kotlin (Boolean presence) ─────────────────────────────────────────────
+
+  @Test
+  fun `kotlin requirement satisfied when kotlin capability is true`() {
+    assertTrue(CapabilityMatcher.matches(caps(kotlin = true), req(kotlin = true)))
+  }
+
+  @Test
+  fun `kotlin requirement not satisfied when kotlin capability is false`() {
+    assertFalse(CapabilityMatcher.matches(caps(kotlin = false), req(kotlin = true)))
+  }
+
+  @Test
+  fun `kotlin requirement null is not checked and does not block match`() {
+    assertTrue(CapabilityMatcher.matches(caps(kotlin = false), req(kotlin = null)))
+  }
+
+  @Test
+  fun `kotlin requirement false does not block agent with kotlin=false`() {
+    // requirement kotlin=false means "do NOT require kotlin" — null check semantics
+    // The matcher only blocks when requirement is true and capability is false
+    assertTrue(CapabilityMatcher.matches(caps(kotlin = false), req(kotlin = false)))
+  }
+
+  @Test
+  fun `kotlin requirement false does not block agent with kotlin=true`() {
+    assertTrue(CapabilityMatcher.matches(caps(kotlin = true), req(kotlin = false)))
+  }
+
+  // ── String any-of matching ──────────────────────────────────────────────
+
+  @Test
+  fun `os matches any of the required values`() {
+    assertTrue(CapabilityMatcher.matches(caps(os = "mac os x"), req(os = listOf("linux", "mac os x"))))
+  }
+
+  @Test
+  fun `os does not match when not in the required list`() {
+    assertFalse(CapabilityMatcher.matches(caps(os = "windows"), req(os = listOf("linux", "mac os x"))))
+  }
+
+  @Test
+  fun `arch matches any of the required values`() {
+    assertTrue(CapabilityMatcher.matches(caps(arch = "aarch64"), req(arch = listOf("amd64", "aarch64"))))
+  }
+}

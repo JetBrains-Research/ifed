@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.common.types.AssignSeparationPolicy
+import org.jetbrains.ifed.common.types.Requirements
 import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
@@ -290,7 +291,7 @@ class FederatedTaskWorkflowTest {
     serverPlan = ArtifactReference(serverPlan, ""),
     agentPlan = ArtifactReference("agent_plan", "checksum"),
     sourceState = sourceState?.let { ArtifactReference(sourceState, "") },
-    policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0)),
+    policy = ComputationPolicy(emptyList(), AssignSeparationPolicy(0), Requirements()),
     iterationCount = iterationCount,
     storage = ArtifactStorageSpec.Fs(rootDir = Path.of("")),
     accessTtl = Duration.ofMinutes(10),

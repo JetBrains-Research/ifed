@@ -55,7 +55,8 @@ class SandboxAgentEngineTest {
 
     val config = SandboxAgentEngineConfig(
       datasetDir = datasetDir.toString(),
-      shareDir = shareDir,
+      dependencyDir = shareDir,
+      libraryDir = shareDir,
       pool = WorkerPoolConfig(
         workerCount = 2,
         idleTimeout = Duration.ofSeconds(5)
@@ -139,7 +140,8 @@ class SandboxAgentEngineTest {
   fun factoryCloseStopsWorkerProcesses(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
     val localConfig = SandboxAgentEngineConfig(
       datasetDir = datasetDir.toString(),
-      shareDir = shareDir,
+      dependencyDir = shareDir,
+      libraryDir = shareDir,
       pool = WorkerPoolConfig(workerCount = 2, idleTimeout = Duration.ofSeconds(5)),
       isolation = IsolationConfig(
         memoryLimitMb = 512,

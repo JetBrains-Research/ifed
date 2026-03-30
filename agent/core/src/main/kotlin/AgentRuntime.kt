@@ -13,6 +13,8 @@ import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl
+import org.jetbrains.ifed.common.types.Capabilities
+import org.jetbrains.ifed.common.types.CapabilityMatcher
 import org.jetbrains.ifed.common.types.DataAvailabilityPolicy
 import java.util.concurrent.ConcurrentHashMap
 import org.jetbrains.ifed.population.Version
@@ -31,6 +33,7 @@ data class AgentRuntimeContext(
   val retryDelay: Duration,
   val datasetRetention: RetentionPolicy,
   val storageOverride: ArtifactStorageSpec? = null,
+  val capabilities: Capabilities,
 )
 
 private data class TaskExecutionResult(
@@ -59,8 +62,8 @@ class AgentRuntime(
   private val supervisor: SystemLoadDetector,
 ) : AgentApi {
   companion object {
-    val log: Logger = getLogger(AgentRuntime::class.java)
     private const val EMPTY_RESPONSE_GUARD_MS = 1000L
+    private val log: Logger = getLogger(AgentRuntime::class.java)
   }
 
   private val exceptionHandler = CoroutineExceptionHandler { _, e ->
@@ -113,7 +116,7 @@ class AgentRuntime(
 
   private suspend fun round() {
     log.debug("Agent requests tasks")
-    val assignment = assigner.assign(AgentTaskRequest(ctx.population, ctx.version))
+    val assignment = assigner.assign(AgentTaskRequest(ctx.population, ctx.version, ctx.capabilities))
     log.debug("Agent assigned with tasks: session=${assignment.agentId} count=${assignment.tasks.size}")
     if (assignment.tasks.isEmpty()) {
       delay(EMPTY_RESPONSE_GUARD_MS)
@@ -210,6 +213,17 @@ class AgentRuntime(
           "currentIterationNumber=${task.iterationNumber}"
       )
 
+      return false
+    }
+
+    val require = task.policy.require
+    if (!CapabilityMatcher.matches(ctx.capabilities, require)) {
+      log.debug(
+        "Skipping task {} due to capability requirements: require={}, actual={}",
+        task.taskId,
+        require,
+        ctx.capabilities
+      )
       return false
     }
 

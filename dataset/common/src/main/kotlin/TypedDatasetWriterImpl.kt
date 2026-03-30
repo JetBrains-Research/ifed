@@ -57,8 +57,6 @@ class TypedDatasetWriterImpl<T : Any>(
 
 fun DatasetIdentity.Companion.of(clazz: KClass<*>) = of(getDatasetAnnotation(clazz).name, clazz)
 fun DatasetIdentity.Companion.of(name: String, clazz: KClass<*>) = of(name, extractFields(clazz))
-fun DatasetIdentity.Companion.of(name: String, fields: Map<String, String>) =
-  DatasetIdentity(name, DatasetIdentity.computeVersion(fields))
 
 private fun resolveRetention(ann: Dataset, global: RetentionPolicy) = RetentionPolicy(
   maxSizeBytes = if (ann.maxSizeBytes >= 0) ann.maxSizeBytes else global.maxSizeBytes,

@@ -69,10 +69,12 @@ dependencies {
   api(project(":agent:api"))
   implementation(project(":agent:core"))
   api(project(":dataset:api"))
+  implementation(project(":dataset:common"))
   implementation(project(":dataset:chronicleQueue"))
   implementation(project(":assigner:client"))
   implementation(project(":artifactStorage:factory"))
   implementation(project(":population"))
   implementation(libs.bundles.logging)
+  implementation(libs.kotlinxCoroutines)
   bridgeVersion(project(path = ":engine:pytorch:agent", configuration = "bridgeVersionElements"))
 }

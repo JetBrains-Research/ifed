@@ -59,13 +59,7 @@ class IterationSearch(private val client: WorkflowClient, private val searchTime
     }
   }
 
-  /**
-   * Searches for all assignable tasks and returns them WITHOUT signed URLs.
-   * Version/engine filtering happens in the caller (poller).
-   */
-  suspend fun searchRawTasks(
-    query: String,
-  ): List<AgentTask> = withContext(Dispatchers.IO) {
+  suspend fun searchRawTasks(query: String): List<AgentTask> = withContext(Dispatchers.IO) {
     log.debug("Searching for raw tasks: ${query.replace("\n", " ")}")
     val result = withTimeoutOrNull(searchTimeout.toKotlinDuration()) {
       val executions = client.listExecutions(query).toList()
@@ -76,8 +70,6 @@ class IterationSearch(private val client: WorkflowClient, private val searchTime
             FederatedIterationWorkflow::class.java,
             exec.execution.workflowId
           )
-
-          log.debug("Querying workflow {} for agentTask", exec.execution.workflowId)
           try {
             val task = iteration.agentTask()
             log.debug("Query succeeded for workflow {}", exec.execution.workflowId)
@@ -99,9 +91,6 @@ class IterationSearch(private val client: WorkflowClient, private val searchTime
     return@withContext result
   }
 
-  /**
-   * Generates signed URLs for a single task's plan and state artifacts.
-   */
   suspend fun signTask(task: AgentTask, accessTtl: Duration): AgentTask = withContext(Dispatchers.IO) {
     createArtifactStorage(task.storage).use { storage ->
       task.copy(

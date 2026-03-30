@@ -15,6 +15,7 @@ import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.factory.parseStorageFromEnv
 import org.jetbrains.ifed.common.types.AssignSeparationPolicy
+import org.jetbrains.ifed.common.types.Requirements
 import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.common.types.DataAvailabilityPolicy
 import org.jetbrains.ifed.driver.api.http.Computation
@@ -36,7 +37,7 @@ import kotlin.io.path.isDirectory
 @OptIn(ExperimentalCli::class)
 class TaskRunCmd : Subcommand("run", "Run federated compute task with optional simulation") {
   companion object {
-    val log: Logger = LoggerFactory.getLogger(TaskRunCmd::class.java)
+    private val log: Logger = LoggerFactory.getLogger(TaskRunCmd::class.java)
     const val YELLOW = "\u001B[33m"
     const val RESET = "\u001B[0m"
     private val SERVER_ALIASES = mapOf(
@@ -196,7 +197,8 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
         sourceState = artifacts.stateRef,
         policy = ComputationPolicy(
           dataAvailability = dataAvailabilityPolicies,
-          assignSeparation = AssignSeparationPolicy(taskSpec.assignSeparation?.iterationDelta ?: 0)
+          assignSeparation = AssignSeparationPolicy(taskSpec.assignSeparation?.iterationDelta ?: 0),
+          require = taskSpec.require ?: Requirements(),
         ),
       ),
       iterationCount = taskSpec.iterations.toLong(),

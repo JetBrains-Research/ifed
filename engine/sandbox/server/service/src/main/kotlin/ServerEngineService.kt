@@ -27,7 +27,7 @@ class ServerEngineService(tffBatchSize: Int, private val pytorchVenvPath: Path? 
   }
 
   @OptIn(ExperimentalSerializationApi::class)
-  override suspend fun handle(request: ExecuteRequest) {
+  override suspend fun handle(request: ExecuteRequest): ByteArray {
     val engine = when (ExecutionEngineType.valueOf(request.engineType)) {
       ExecutionEngineType.KOTLIN -> kotlinEngine
       ExecutionEngineType.TFF -> tffEngine
@@ -44,6 +44,7 @@ class ServerEngineService(tffBatchSize: Int, private val pytorchVenvPath: Path? 
       CommandType.CT_FEDERATE -> throw IllegalArgumentException("Federate is not supported on server engine")
       else -> throw IllegalArgumentException("Unknown command type: ${request.commandType}")
     }
+    return byteArrayOf()
   }
 
   @OptIn(ExperimentalSerializationApi::class)

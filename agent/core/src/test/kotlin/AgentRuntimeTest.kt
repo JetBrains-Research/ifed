@@ -17,7 +17,12 @@ import org.jetbrains.ifed.dataset.api.DatasetMetadata
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.common.types.AssignSeparationPolicy
+import org.jetbrains.ifed.common.types.Capabilities
+import org.jetbrains.ifed.common.types.EngineCapabilities
+import org.jetbrains.ifed.common.types.HardwareCapabilities
+import org.jetbrains.ifed.common.types.SystemCapabilities
 import org.jetbrains.ifed.common.types.ComputationPolicy
+import org.jetbrains.ifed.common.types.Requirements
 import org.jetbrains.ifed.common.types.DataAvailabilityPolicy
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.population.Population
@@ -245,7 +250,8 @@ class AgentRuntimeTest {
             fields = emptyMap(),
           )
         ),
-        assignSeparation = AssignSeparationPolicy(0)
+        assignSeparation = AssignSeparationPolicy(0),
+        require = Requirements(),
       )
     )
 
@@ -298,7 +304,8 @@ class AgentRuntimeTest {
             fields = emptyMap(),
           )
         ),
-        assignSeparation = AssignSeparationPolicy(0)
+        assignSeparation = AssignSeparationPolicy(0),
+        require = Requirements(),
       )
     )
 
@@ -349,7 +356,8 @@ class AgentRuntimeTest {
         dataAvailability = emptyList(),
         assignSeparation = AssignSeparationPolicy(
           iterationDelta = 5
-        )
+        ),
+        require = Requirements(),
       )
     )
 
@@ -398,7 +406,8 @@ class AgentRuntimeTest {
           dataAvailability = emptyList(),
           assignSeparation = AssignSeparationPolicy(
             iterationDelta = 5
-          )
+          ),
+          require = Requirements(),
         )
       )
 
@@ -656,7 +665,8 @@ class AgentRuntimeTest {
             fields = mapOf("x" to "kotlin.Double", "y" to "kotlin.Double"),
           )
         ),
-        assignSeparation = AssignSeparationPolicy(0)
+        assignSeparation = AssignSeparationPolicy(0),
+        require = Requirements(),
       )
     )
 
@@ -722,7 +732,8 @@ class AgentRuntimeTest {
             fields = mapOf("x" to "kotlin.Double", "y" to "kotlin.Double", "z" to "kotlin.Double"),
           )
         ),
-        assignSeparation = AssignSeparationPolicy(0)
+        assignSeparation = AssignSeparationPolicy(0),
+        require = Requirements(),
       )
     )
 
@@ -772,7 +783,8 @@ class AgentRuntimeTest {
             fields = mapOf("x" to "kotlin.Double"),
           )
         ),
-        assignSeparation = AssignSeparationPolicy(0)
+        assignSeparation = AssignSeparationPolicy(0),
+        require = Requirements(),
       )
     )
 
@@ -834,7 +846,8 @@ class AgentRuntimeTest {
             fields = mapOf("x" to "kotlin.Double"),
           )
         ),
-        assignSeparation = AssignSeparationPolicy(0)
+        assignSeparation = AssignSeparationPolicy(0),
+        require = Requirements(),
       )
     )
 
@@ -875,13 +888,249 @@ class AgentRuntimeTest {
     coVerify(exactly = 0) { executor.execute(any(), any()) }
   }
 
+  @Test
+  fun `capability requirements matched agent capabilities accepts task`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val history = mockk<TaskHistory>(relaxed = true)
+    val executeCalled = CompletableDeferred<Unit>()
+
+    val task = createTestTask(
+      taskId = "task-cap-match",
+      policy = ComputationPolicy(
+        dataAvailability = emptyList(),
+        assignSeparation = AssignSeparationPolicy(0),
+        require = Requirements(memoryMb = 4096),
+      )
+    )
+
+    val resultPath = java.nio.file.Files.createTempFile("test-result", ".zip")
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment("agent-1", listOf(task))
+      } else {
+        delay(1000)
+        AgentAssignment("agent-1", emptyList())
+      }
+    }
+
+    coEvery { executor.start() } just Runs
+    coEvery { executor.execute(task, any()) } coAnswers {
+      executeCalled.complete(Unit)
+      resultPath
+    }
+    coEvery { assigner.propose(any()) } returns AgentProposalDecision("agent-1", task.iterationId, null)
+
+    // Agent reports 8192 MB of memory — satisfies GTE 4096
+    val (runtime, _) = createRuntime(
+      assigner = assigner,
+      executor = executor,
+      history = history,
+      capabilities = Capabilities(
+        system = SystemCapabilities(os = "linux", arch = "amd64"),
+        hardware = HardwareCapabilities(cpuCount = 2, memoryMb = 8192, gpu = false),
+        engine = EngineCapabilities(pytorch = false),
+      ),
+    )
+    runtime.start()
+
+    executeCalled.await()
+    runtime.stop()
+
+    coVerify { executor.execute(task, any()) }
+  }
+
+  @Test
+  fun `capability requirements unmatched agent capabilities rejects task`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val history = mockk<TaskHistory>(relaxed = true)
+    val filteringCompleted = CompletableDeferred<Unit>()
+
+    val task = createTestTask(
+      taskId = "task-cap-reject",
+      policy = ComputationPolicy(
+        dataAvailability = emptyList(),
+        assignSeparation = AssignSeparationPolicy(0),
+        require = Requirements(gpu = true),
+      )
+    )
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment("agent-1", listOf(task))
+      } else {
+        filteringCompleted.complete(Unit)
+        delay(1000)
+        AgentAssignment("agent-1", emptyList())
+      }
+    }
+
+    coEvery { executor.start() } just Runs
+
+    // Agent does not report gpu capability at all — does not satisfy PRESENT
+    val (runtime, _) = createRuntime(
+      assigner = assigner,
+      executor = executor,
+      history = history,
+    )
+    runtime.start()
+
+    filteringCompleted.await()
+    delay(50)
+    runtime.stop()
+
+    coVerify(exactly = 0) { executor.execute(any(), any()) }
+  }
+
+  @Test
+  fun `no capability requirements task accepted by agent with no capabilities`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val history = mockk<TaskHistory>(relaxed = true)
+    val executeCalled = CompletableDeferred<Unit>()
+
+    val task = createTestTask(
+      taskId = "task-no-cap-reqs",
+      policy = ComputationPolicy(
+        dataAvailability = emptyList(),
+        assignSeparation = AssignSeparationPolicy(0),
+        require = Requirements(),
+      )
+    )
+
+    val resultPath = java.nio.file.Files.createTempFile("test-result", ".zip")
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment("agent-1", listOf(task))
+      } else {
+        delay(1000)
+        AgentAssignment("agent-1", emptyList())
+      }
+    }
+
+    coEvery { executor.start() } just Runs
+    coEvery { executor.execute(task, any()) } coAnswers {
+      executeCalled.complete(Unit)
+      resultPath
+    }
+    coEvery { assigner.propose(any()) } returns AgentProposalDecision("agent-1", task.iterationId, null)
+
+    // Agent reports zero capabilities — task has no requirements so it must still be accepted
+    val (runtime, _) = createRuntime(
+      assigner = assigner,
+      executor = executor,
+      history = history,
+    )
+    runtime.start()
+
+    executeCalled.await()
+    runtime.stop()
+
+    coVerify { executor.execute(task, any()) }
+  }
+
+  @Test
+  fun `capabilities are forwarded in assign request`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val assignCalled = CompletableDeferred<Unit>()
+
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCalled.complete(Unit)
+      delay(1000)
+      AgentAssignment("agent-1", emptyList())
+    }
+
+    val agentCapabilities = Capabilities(
+      system = SystemCapabilities(os = "linux", arch = "amd64"),
+      hardware = HardwareCapabilities(cpuCount = 8, memoryMb = 16384, gpu = false),
+      engine = EngineCapabilities(pytorch = false),
+    )
+    val (runtime, _) = createRuntime(assigner = assigner, capabilities = agentCapabilities)
+    runtime.start()
+
+    assignCalled.await()
+    runtime.stop()
+
+    coVerify {
+      assigner.assign(
+        match { req ->
+          req.capabilities == agentCapabilities
+        }
+      )
+    }
+  }
+
+  @Test
+  fun `multiple capability requirements all must match for task acceptance`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val history = mockk<TaskHistory>(relaxed = true)
+    val filteringCompleted = CompletableDeferred<Unit>()
+
+    val task = createTestTask(
+      taskId = "task-multi-cap-reject",
+      policy = ComputationPolicy(
+        dataAvailability = emptyList(),
+        assignSeparation = AssignSeparationPolicy(0),
+        require = Requirements(memoryMb = 4096, gpu = true),
+      )
+    )
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment("agent-1", listOf(task))
+      } else {
+        filteringCompleted.complete(Unit)
+        delay(1000)
+        AgentAssignment("agent-1", emptyList())
+      }
+    }
+
+    coEvery { executor.start() } just Runs
+
+    // Agent satisfies the memory requirement but not gpu — both must match, so task is rejected
+    val (runtime, _) = createRuntime(
+      assigner = assigner,
+      executor = executor,
+      history = history,
+      capabilities = Capabilities(
+        system = SystemCapabilities(os = "linux", arch = "amd64"),
+        hardware = HardwareCapabilities(cpuCount = 2, memoryMb = 8192, gpu = false),
+        engine = EngineCapabilities(pytorch = false),
+      ),
+    )
+    runtime.start()
+
+    filteringCompleted.await()
+    delay(50)
+    runtime.stop()
+
+    coVerify(exactly = 0) { executor.execute(any(), any()) }
+  }
+
   private fun createRuntime(
     assigner: AssignerClient = mockk(relaxed = true),
     executor: TaskExecutor = mockk(relaxed = true),
     history: TaskHistory = mockk(relaxed = true),
     datasets: DatasetStorage = mockk(relaxed = true),
     supervisor: SystemLoadDetector = SystemLoadDetectorNoOp(),
-    retryDelay: Duration = Duration.ofMillis(100)
+    retryDelay: Duration = Duration.ofMillis(100),
+    capabilities: Capabilities = Capabilities(
+      system = SystemCapabilities(os = "linux", arch = "amd64"),
+      hardware = HardwareCapabilities(cpuCount = 2, memoryMb = 512, gpu = false),
+      engine = EngineCapabilities(pytorch = false),
+    ),
   ): Pair<AgentRuntime, AgentRuntimeContext> {
     every { datasets.list() } returns emptyList<DatasetMetadata>()
     val ctx = AgentRuntimeContext(
@@ -889,6 +1138,7 @@ class AgentRuntimeTest {
       version = Version(major = 1, minor = 0, patch = 0),
       retryDelay = retryDelay,
       datasetRetention = RetentionPolicy(),
+      capabilities = capabilities,
     )
     val runtime = AgentRuntime(ctx, assigner, executor, history, datasets, supervisor)
     return runtime to ctx
@@ -899,7 +1149,8 @@ class AgentRuntimeTest {
     iterationNumber: Long = 1L,
     policy: ComputationPolicy = ComputationPolicy(
       dataAvailability = emptyList(),
-      assignSeparation = AssignSeparationPolicy(0)
+      assignSeparation = AssignSeparationPolicy(0),
+      require = Requirements(),
     )
   ): AgentTask {
     return AgentTask(

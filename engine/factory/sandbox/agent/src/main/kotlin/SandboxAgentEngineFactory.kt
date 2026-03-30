@@ -1,24 +1,31 @@
 package org.jetbrains.ifed.engine.factory.sandbox.agent
 
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.protobuf.ProtoBuf
+import kotlinx.serialization.serializer
 import org.jetbrains.ifed.engine.api.agent.AgentEngine
 import org.jetbrains.ifed.engine.api.agent.AgentEngineFactory
+import org.jetbrains.ifed.engine.api.agent.DiagnoseRequest
+import org.jetbrains.ifed.engine.api.agent.DiagnoseResponse
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.sandbox.agent.proxy.AgentEngineProxy
 import org.jetbrains.ifed.engine.sandbox.common.OsPlatform
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
-import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolationFactory
 import org.jetbrains.ifed.engine.sandbox.isolation.linux.LinuxProcessIsolationFactory
 import org.jetbrains.ifed.engine.sandbox.isolation.macos.MacOsProcessIsolationFactory
+import org.jetbrains.ifed.engine.sandbox.pool.CommandExecutor
 import org.jetbrains.ifed.engine.sandbox.pool.ProcessWorkerRuntimeConfig
 import org.jetbrains.ifed.engine.sandbox.pool.ProcessWorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPool
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkloadPidObserver
+import org.jetbrains.ifed.sandbox.CommandType
 import java.nio.file.Path
 
 data class SandboxAgentEngineConfig(
   val datasetDir: String,
-  val shareDir: Path? = null,
+  val dependencyDir: Path,
+  val libraryDir: Path,
   val pool: WorkerPoolConfig,
   val isolation: IsolationConfig,
 )
@@ -27,12 +34,9 @@ class SandboxAgentEngineFactory(
   config: SandboxAgentEngineConfig,
   pidObserver: WorkloadPidObserver? = null,
 ) : AgentEngineFactory {
-  private val isolationConfig = config.shareDir?.let { share ->
-    config.isolation.copy(readablePaths = config.isolation.readablePaths + listOf(share))
-  } ?: config.isolation
-  private val isolationFactory: ProcessIsolationFactory = when (OsPlatform.current) {
-    OsPlatform.MAC_OS -> MacOsProcessIsolationFactory(isolationConfig)
-    OsPlatform.LINUX -> LinuxProcessIsolationFactory(isolationConfig)
+  private val isolationFactory = when (OsPlatform.current) {
+    OsPlatform.MAC_OS -> MacOsProcessIsolationFactory(config.isolation)
+    OsPlatform.LINUX -> LinuxProcessIsolationFactory(config.isolation)
     else -> throw IllegalStateException("Unsupported OS: ${OsPlatform.current}")
   }
   private val runtimes = ProcessWorkerRuntimeFactory(
@@ -46,12 +50,12 @@ class SandboxAgentEngineFactory(
         "--add-opens=java.base/java.io=ALL-UNNAMED",
         "--add-opens=java.base/java.util=ALL-UNNAMED",
       ),
-      extraArgs = buildList {
-        add("--dataset-dir"); add(config.datasetDir)
-        config.shareDir?.let { add("--share"); add(it.toString()) }
-      },
+      extraArgs = listOf(
+        "--dataset-dir", config.datasetDir,
+        "--deps-dir", config.dependencyDir.toString(),
+      ),
       extraEnv = buildMap {
-        config.shareDir?.let { put("LD_LIBRARY_PATH", it.toString()) }
+        put("LD_LIBRARY_PATH", config.libraryDir.toString())
         put("OMP_NUM_THREADS", "1")
         put("CPUINFO_LOG_LEVEL", "0")
       },
@@ -71,6 +75,19 @@ class SandboxAgentEngineFactory(
   override fun create(type: ExecutionEngineType): AgentEngine {
     require(type in supportedTypes) { "Unsupported engine type: $type" }
     return AgentEngineProxy(type, workers)
+  }
+
+  @OptIn(ExperimentalSerializationApi::class)
+  suspend fun diagnoseAll(datasetName: String, datasetVersion: String): DiagnoseResponse {
+    val executor = CommandExecutor(workers, ExecutionEngineType.KOTLIN)
+    val responseBytes = executor.runWithResponse(CommandType.CT_DIAGNOSE) {
+      DiagnoseRequest(datasetName = datasetName, datasetVersion = datasetVersion)
+    }
+    return if (responseBytes.isEmpty()) {
+      DiagnoseResponse()
+    } else {
+      ProtoBuf.decodeFromByteArray(serializer<DiagnoseResponse>(), responseBytes)
+    }
   }
 
   override fun close() {

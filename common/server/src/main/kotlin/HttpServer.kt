@@ -16,6 +16,7 @@ import io.ktor.server.plugins.statuspages.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import io.ktor.utils.io.*
 import org.jetbrains.ifed.common.serialize.ProtobufConverter
 import org.jetbrains.ifed.common.serialize.durationModule
 import org.slf4j.event.Level
@@ -30,19 +31,46 @@ private fun ApplicationCall.diagnosticContext(): String {
   return "remote=$remote, contentType=$ct, contentLength=$cl"
 }
 
+private const val MAX_BODY_SIZE_BYTES = 1L * 1024 * 1024 // 1 MB
+
 fun createServer(
   port: Int,
   host: String = "0.0.0.0",
   responseWriteTimeoutSeconds: Int = 120,
   routes: Application.() -> Unit = {},
-) =
-  embeddedServer(Netty, configure = {
+) = embeddedServer(Netty, configure = {
     connectors.add(EngineConnectorBuilder().apply {
       this.port = port
       this.host = host
     })
     this.responseWriteTimeoutSeconds = responseWriteTimeoutSeconds
   }) {
+    intercept(ApplicationCallPipeline.Plugins) {
+      val contentLength = call.request.headers["Content-Length"]?.toLongOrNull()
+      if (contentLength != null && contentLength > MAX_BODY_SIZE_BYTES) {
+        call.respond(HttpStatusCode.PayloadTooLarge, "Request body too large (max 1 MB)")
+        finish()
+        return@intercept
+      }
+    }
+
+    receivePipeline.intercept(ApplicationReceivePipeline.Before) { value ->
+      if (value !is ByteReadChannel) return@intercept
+      val chunkSize = 8192
+      val buffer = ByteArray(chunkSize)
+      val accumulated = java.io.ByteArrayOutputStream()
+      while (!value.isClosedForRead) {
+        val read = value.readAvailable(buffer, 0, buffer.size)
+        if (read <= 0) break
+        accumulated.write(buffer, 0, read)
+        if (accumulated.size() > MAX_BODY_SIZE_BYTES) {
+          value.cancel()
+          throw io.ktor.server.plugins.BadRequestException("Request body too large (max 1 MB)")
+        }
+      }
+      proceedWith(ByteReadChannel(accumulated.toByteArray()))
+    }
+
     install(ContentNegotiation) {
       register(ContentType.Application.ProtoBuf, ProtobufConverter())
       jackson {

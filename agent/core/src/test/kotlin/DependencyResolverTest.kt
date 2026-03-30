@@ -11,6 +11,7 @@ import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.AssignerApi
 import org.jetbrains.ifed.assigner.api.http.DependencyResolveRequest
 import org.jetbrains.ifed.assigner.api.http.DependencyResolveResponse
+import org.jetbrains.ifed.common.types.SystemCapabilities
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -49,7 +50,7 @@ class DependencyResolverTest {
       storage = storageSpec, artifacts = mapOf("mylib" to ref),
     )
 
-    val resolver = AssignerDependencyResolver(tmpDir.resolve("cache"), assigner)
+    val resolver = DependencyResolver(tmpDir.resolve("cache"), assigner, SystemCapabilities(os = "linux", arch = "x86_64"))
     val path = resolver.resolve("mylib")
 
     assertNotNull(path)
@@ -71,7 +72,7 @@ class DependencyResolverTest {
     )
 
     val cacheDir = tmpDir.resolve("cache")
-    val resolver = AssignerDependencyResolver(cacheDir, assigner)
+    val resolver = DependencyResolver(cacheDir, assigner, SystemCapabilities(os = "linux", arch = "x86_64"))
     resolver.resolve("mylib")
 
     val checksumFile = cacheDir.resolve("deps/mylib/.checksum")
@@ -93,7 +94,7 @@ class DependencyResolverTest {
       storage = storageSpec, artifacts = emptyMap(),
     )
 
-    val resolver = AssignerDependencyResolver(cacheDir, assigner)
+    val resolver = DependencyResolver(cacheDir, assigner, SystemCapabilities(os = "linux", arch = "x86_64"))
     val path = resolver.resolve("mylib")
 
     // Returns cached path, artifact not in response but cached locally
@@ -109,7 +110,7 @@ class DependencyResolverTest {
       storage = storageSpec, artifacts = emptyMap(),
     )
 
-    val resolver = AssignerDependencyResolver(tmpDir.resolve("cache"), assigner)
+    val resolver = DependencyResolver(tmpDir.resolve("cache"), assigner, SystemCapabilities(os = "linux", arch = "x86_64"))
     val path = resolver.resolve("nonexistent")
 
     assertNull(path)
@@ -132,7 +133,7 @@ class DependencyResolverTest {
       storage = storageSpec, artifacts = mapOf("libA" to refA, "libB" to refB),
     )
 
-    val resolver = AssignerDependencyResolver(tmpDir.resolve("cache"), assigner)
+    val resolver = DependencyResolver(tmpDir.resolve("cache"), assigner, SystemCapabilities(os = "linux", arch = "x86_64"))
 
     // First call triggers the assigner query
     val pathA = resolver.resolve("libA")
@@ -160,11 +161,12 @@ class DependencyResolverTest {
       DependencyResolveResponse(storage = storageSpec, artifacts = emptyMap())
     }
 
-    val resolver = AssignerDependencyResolver(cacheDir, assigner)
+    val resolver = DependencyResolver(cacheDir, assigner, SystemCapabilities(os = "linux", arch = "x86_64"))
     resolver.resolve("anything")
 
     assertNotNull(captured)
-    assertTrue(captured!!.capabilities.contains("cpu"))
+    assertNotNull(captured!!.os)
+    assertNotNull(captured!!.arch)
     assertNotNull(captured!!.requestedVersions)
   }
 
@@ -173,7 +175,7 @@ class DependencyResolverTest {
     val assigner = mockk<AssignerApi>(relaxed = true)
     coEvery { assigner.resolveDependencies(any()) } throws RuntimeException("unreachable")
 
-    val resolver = AssignerDependencyResolver(tmpDir.resolve("cache"), assigner)
+    val resolver = DependencyResolver(tmpDir.resolve("cache"), assigner, SystemCapabilities(os = "linux", arch = "x86_64"))
     assertFailsWith<RuntimeException> { resolver.resolve("mylib") }
   }
 
@@ -191,7 +193,7 @@ class DependencyResolverTest {
     )
 
     val cacheDir = tmpDir.resolve("cache")
-    val resolver = AssignerDependencyResolver(cacheDir, assigner)
+    val resolver = DependencyResolver(cacheDir, assigner, SystemCapabilities(os = "linux", arch = "x86_64"))
     resolver.resolve("mylib")
 
     assertFalse(cacheDir.resolve("deps/mylib/download.tar.gz").exists())
@@ -211,7 +213,7 @@ class DependencyResolverTest {
     )
 
     val cacheDir = tmpDir.resolve("cache")
-    val resolver = AssignerDependencyResolver(cacheDir, assigner)
+    val resolver = DependencyResolver(cacheDir, assigner, SystemCapabilities(os = "linux", arch = "x86_64"))
     resolver.resolve("mylib")
 
     assertTrue(cacheDir.resolve("deps/mylib/include/mylib.h").exists())

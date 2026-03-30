@@ -9,8 +9,8 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.AssignerApi
 import org.jetbrains.ifed.assigner.api.http.DependencyResolveRequest
-import org.jetbrains.ifed.common.std.Platform
 import org.jetbrains.ifed.common.std.TarGz
+import org.jetbrains.ifed.common.types.SystemCapabilities
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
@@ -19,19 +19,20 @@ import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
-class AssignerDependencyResolver(
+class DependencyResolver(
   cacheDir: Path,
   private val assigner: AssignerApi,
+  private val system: SystemCapabilities,
 ) {
   companion object {
-    private val log = LoggerFactory.getLogger(AssignerDependencyResolver::class.java)
+    private val log = LoggerFactory.getLogger(DependencyResolver::class.java)
     private val SAFE_NAME = Regex("^[A-Za-z0-9._-]+$")
-    private val VERSION_RESOURCES = mapOf(
-      "pytorch-agent-bridge" to "/bridge-version.txt",
-    )
+    private val VERSION_RESOURCES = mapOf("pytorch-agent-bridge" to "/bridge-version.txt")
+    private val LIB_EXTENSIONS = setOf("so", "dylib", "dll")
   }
 
-  private val depsDir = cacheDir.resolve("deps")
+  val dependencyDir: Path = cacheDir.resolve("deps").also { it.createDirectories() }
+  val libraryDir: Path = cacheDir.resolve("lib").also { it.createDirectories() }
 
   private data class ResolvedManifest(
     val storageSpec: ArtifactStorageSpec,
@@ -42,6 +43,14 @@ class AssignerDependencyResolver(
 
   @Volatile
   private var cachedManifest: ResolvedManifest? = null
+
+  suspend fun resolveAll() {
+    val manifest = getManifest()
+    for (name in manifest.artifacts.keys) {
+      resolve(name)
+    }
+    linkLibraries()
+  }
 
   suspend fun resolve(name: String): Path? {
     val manifest = getManifest()
@@ -57,17 +66,14 @@ class AssignerDependencyResolver(
 
   private suspend fun getManifest(): ResolvedManifest {
     cachedManifest?.let { return it }
-
     return manifestMutex.withLock {
       cachedManifest?.let { return it }
-
-      val platform = Platform.native
-        ?: error("Unsupported platform: ${Platform.os}-${Platform.arch}")
-
-      depsDir.createDirectories()
+      dependencyDir.createDirectories()
       val request = DependencyResolveRequest(
-        platform = platform,
-        capabilities = detectCapabilities(),
+        os = system.os ?: error("OS not detected"),
+        arch = system.arch ?: error("Architecture not detected"),
+        gpu = false, // TODO: pass real GPU state from HardwareCapabilities when GPU variants are supported
+        libc = system.libc,
         requestedVersions = detectRequestedVersions(),
       )
 
@@ -81,16 +87,14 @@ class AssignerDependencyResolver(
 
   private suspend fun download(name: String, ref: ArtifactReference, storageSpec: ArtifactStorageSpec): Path? {
     require(SAFE_NAME.matches(name)) { "Invalid dependency name: '$name'" }
-
     return withContext(Dispatchers.IO) {
-      val artifactDir = depsDir.resolve(name)
-      val tarball = depsDir.resolve("$name.download.tar.gz")
+      val artifactDir = dependencyDir.resolve(name)
+      val tarball = dependencyDir.resolve("$name.download.tar.gz")
       try {
         log.info("Downloading dependency: $name (${ref.path})")
         createArtifactStorage(storageSpec).use { storage ->
           storage.download(ref, tarball)
         }
-        // Clean the old version before extracting the new one
         if (artifactDir.exists()) {
           artifactDir.toFile().deleteRecursively()
         }
@@ -109,17 +113,32 @@ class AssignerDependencyResolver(
   }
 
   private fun cachedPath(name: String): Path? {
-    val dir = depsDir.resolve(name)
+    val dir = dependencyDir.resolve(name)
     return if (dir.resolve(".checksum").exists()) dir else null
   }
 
   private fun readChecksum(name: String): String? {
-    val file = depsDir.resolve(name).resolve(".checksum")
+    val file = dependencyDir.resolve(name).resolve(".checksum")
     return if (file.exists()) file.readText().trim() else null
   }
 
   private fun writeChecksum(name: String, checksum: String) {
-    depsDir.resolve(name).resolve(".checksum").writeText(checksum)
+    dependencyDir.resolve(name).resolve(".checksum").writeText(checksum)
+  }
+
+  private fun linkLibraries() {
+    libraryDir.toFile().listFiles()?.forEach { it.delete() }
+    dependencyDir.toFile().listFiles()?.filter { it.isDirectory }?.forEach { depDir ->
+      depDir.walkTopDown().onEnter { !Files.isSymbolicLink(it.toPath()) }
+        .filter { it.isFile && !Files.isSymbolicLink(it.toPath()) && it.extension in LIB_EXTENSIONS }
+        .forEach { libFile ->
+          val link = libraryDir.resolve(libFile.name)
+          if (!link.toFile().exists()) {
+            Files.createSymbolicLink(link, libFile.toPath())
+            log.debug("Linked library: {} -> {}", link, libFile)
+          }
+        }
+    }
   }
 
   private fun detectRequestedVersions(): Map<String, String> = buildMap {
@@ -128,10 +147,5 @@ class AssignerDependencyResolver(
         ?.bufferedReader()?.readText()?.trim()?.ifBlank { null }
       if (version != null) put(name, version)
     }
-  }
-
-  private fun detectCapabilities(): List<String> {
-    // TODO: GPU detection (Stage 7)
-    return listOf("cpu")
   }
 }

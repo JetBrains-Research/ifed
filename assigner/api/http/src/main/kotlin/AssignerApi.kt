@@ -2,8 +2,8 @@ package org.jetbrains.ifed.assigner.api.http
 
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
-import org.jetbrains.ifed.common.std.NativePlatform
 import org.jetbrains.ifed.common.std.NoArg
+import org.jetbrains.ifed.common.types.Capabilities
 import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.population.Population
@@ -12,6 +12,7 @@ import org.jetbrains.ifed.population.Version
 data class AgentTaskRequest(
   val population: String,
   val version: Version,
+  val capabilities: Capabilities,
 )
 
 @NoArg
@@ -66,8 +67,10 @@ data class AgentSubmission(
 
 @NoArg
 data class DependencyResolveRequest(
-  val platform: NativePlatform,
-  val capabilities: List<String>,
+  val os: String,
+  val arch: String,
+  val gpu: Boolean,
+  val libc: String?,
   val requestedVersions: Map<String, String>,
 )
 

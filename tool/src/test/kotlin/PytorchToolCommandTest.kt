@@ -76,13 +76,15 @@ class PytorchToolCommandTest {
       it.awaitOutput("Server running at")
     }
     val port = Regex("http://localhost:(\\d+)").find(server.output())!!.groupValues[1]
-    ifed("agent http://localhost:$port $store", join = false, capture = capture).also {
+    val agent1Capture = OutputCapture()
+    val agent2Capture = OutputCapture()
+    ifed("agent http://localhost:$port $store", join = false, capture = agent1Capture).also {
       tracked(it)
-      it.awaitOutput("Agent started")
+      it.awaitOutput("Agent started", timeoutMs = 60_000)
     }
-    ifed("agent http://localhost:$port $store", join = false, capture = capture).also {
+    ifed("agent http://localhost:$port $store", join = false, capture = agent2Capture).also {
       tracked(it)
-      it.awaitOutput("Agent started")
+      it.awaitOutput("Agent started", timeoutMs = 60_000)
     }
 
     ifed("task run --server http://localhost:$port $taskDir", join = false, capture = capture).also {

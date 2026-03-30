@@ -3,7 +3,7 @@ package org.jetbrains.ifed.assigner.core
 import kotlinx.coroutines.*
 import org.jetbrains.ifed.assigner.api.http.AgentAssignment
 import org.jetbrains.ifed.assigner.api.http.AgentTask
-import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.common.types.CapabilityMatcher
 import org.slf4j.LoggerFactory
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicBoolean
@@ -17,8 +17,6 @@ class AssignmentPoller(
 ) : AutoCloseable {
   companion object {
     private val log = LoggerFactory.getLogger(AssignmentPoller::class.java)
-    // todo: remove when agent capabilities will be implemented
-    private val SUPPORTED_ENGINES = setOf(ExecutionEngineType.KOTLIN, ExecutionEngineType.PYTORCH)
   }
 
   private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -57,15 +55,14 @@ class AssignmentPoller(
 
     log.debug("Poller: {} raw tasks for {} waiting agents", rawTasks.size, waiting.size)
 
-    // Cache signed URLs per iteration within this poll cycle
     val signedTasksThisRound = mutableMapOf<String, AgentTask>()
     for (agent in waiting) {
       val matchedTasks = rawTasks.filter { task ->
         val taskPopulation = task.population.name.let { if (it.startsWith("/")) it else "/$it" }
         val populationMatch = taskPopulation in agent.populations
         val versionMatch = task.population.version.contains(agent.version)
-        val engineMatch = task.engine.type in SUPPORTED_ENGINES
-        populationMatch && versionMatch && engineMatch
+        val capabilityMatch = CapabilityMatcher.matches(agent.capabilities, task.policy.require)
+        populationMatch && versionMatch && capabilityMatch
       }
 
       if (matchedTasks.isEmpty()) continue

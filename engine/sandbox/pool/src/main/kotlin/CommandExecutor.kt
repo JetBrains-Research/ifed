@@ -31,6 +31,13 @@ class CommandExecutor(
     commandType: CommandType,
     crossinline block: (ContextTransformer) -> T
   ) {
+    runWithResponse(commandType, block)
+  }
+
+  suspend inline fun <reified T> runWithResponse(
+    commandType: CommandType,
+    crossinline block: (ContextTransformer) -> T
+  ): ByteArray {
     log.debug("Scheduling command {}", commandType)
     val command = object : WorkerCommand {
       private val mapping: MutableMap<Path, Path> = mutableMapOf()
@@ -81,7 +88,7 @@ class CommandExecutor(
       }
     }
 
-    workers.post(command)
+    return workers.post(command)
   }
 }
 
