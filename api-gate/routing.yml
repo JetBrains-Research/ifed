@@ -20,8 +20,9 @@ http:
 
   serversTransports:
     assigner-transport:
-      respondingTimeouts:
-        readTimeout: "660s"
+      forwardingTimeouts:
+        responseHeaderTimeout: "660s"
+        idleConnTimeout: "660s"
 
   routers:
     assigner-route:
