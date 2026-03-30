@@ -48,7 +48,7 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCalled.complete(Unit)
       delay(1000)
-      AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+      AgentAssignment("agent-1", emptyList())
     }
 
     val (runtime, _) = createRuntime(assigner = assigner)
@@ -64,7 +64,7 @@ class AgentRuntimeTest {
   fun `close stops runtime and closes history`() = runTest {
     val history = mockk<TaskHistory>(relaxed = true)
     val assigner = mockk<AssignerClient>()
-    coEvery { assigner.assign(any()) } returns AgentAssignment("agent-1", emptyList(), Duration.ofMillis(100))
+    coEvery { assigner.assign(any()) } returns AgentAssignment("agent-1", emptyList())
 
     val (runtime, _) = createRuntime(assigner = assigner, history = history)
     runtime.start()
@@ -82,7 +82,7 @@ class AgentRuntimeTest {
 
     coEvery { assigner.assign(any()) } coAnswers {
       assignCalled.complete(Unit)
-      AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+      AgentAssignment("agent-1", emptyList())
     }
 
     val (runtime, _) = createRuntime(assigner = assigner)
@@ -106,7 +106,7 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       roundStarted.complete(Unit)
       delay(500) // Long-running round
-      AgentAssignment("agent-1", emptyList(), Duration.ofMillis(100))
+      AgentAssignment("agent-1", emptyList())
     }
 
     coEvery { supervisor.waitForHighLoad() } coAnswers {
@@ -143,11 +143,11 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCallCount++
       if (assignCallCount == 1) {
-        AgentAssignment(agentId = "agent-1", tasks = listOf(task), delay = Duration.ofMillis(10))
+        AgentAssignment(agentId = "agent-1", tasks = listOf(task))
       } else {
         // After the first task completes, return an empty assignment to keep runtime alive until we stop it
         delay(1000)
-        AgentAssignment(agentId = "agent-1", tasks = emptyList(), delay = Duration.ofMillis(10))
+        AgentAssignment(agentId = "agent-1", tasks = emptyList())
       }
     }
 
@@ -195,10 +195,10 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCallCount++
       if (assignCallCount == 1) {
-        AgentAssignment(agentId = "agent-1", tasks = listOf(task), delay = Duration.ofMillis(10))
+        AgentAssignment(agentId = "agent-1", tasks = listOf(task))
       } else {
         delay(1000)
-        AgentAssignment(agentId = "agent-1", tasks = emptyList(), delay = Duration.ofMillis(10))
+        AgentAssignment(agentId = "agent-1", tasks = emptyList())
       }
     }
 
@@ -253,10 +253,10 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCallCount++
       if (assignCallCount == 1) {
-        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+        AgentAssignment("agent-1", listOf(task))
       } else {
         delay(1000)
-        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+        AgentAssignment("agent-1", emptyList())
       }
     }
 
@@ -308,10 +308,10 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCallCount++
       if (assignCallCount == 1) {
-        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+        AgentAssignment("agent-1", listOf(task))
       } else {
         delay(1000)
-        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+        AgentAssignment("agent-1", emptyList())
       }
     }
 
@@ -357,10 +357,10 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCallCount++
       if (assignCallCount == 1) {
-        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+        AgentAssignment("agent-1", listOf(task))
       } else {
         delay(1000)
-        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+        AgentAssignment("agent-1", emptyList())
       }
     }
 
@@ -408,10 +408,10 @@ class AgentRuntimeTest {
       coEvery { assigner.assign(any()) } coAnswers {
         assignCallCount++
         if (assignCallCount == 1) {
-          AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+          AgentAssignment("agent-1", listOf(task))
         } else {
           delay(1000)
-          AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+          AgentAssignment("agent-1", emptyList())
         }
       }
 
@@ -451,10 +451,10 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCallCount++
       if (assignCallCount == 1) {
-        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+        AgentAssignment("agent-1", listOf(task))
       } else {
         delay(10000)
-        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+        AgentAssignment("agent-1", emptyList())
       }
     }
 
@@ -491,10 +491,10 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCallCount++
       if (assignCallCount == 1) {
-        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+        AgentAssignment("agent-1", listOf(task))
       } else {
         delay(1000)
-        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+        AgentAssignment("agent-1", emptyList())
       }
     }
 
@@ -529,10 +529,10 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCallCount++
       if (assignCallCount == 1) {
-        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+        AgentAssignment("agent-1", listOf(task))
       } else {
         delay(1000)
-        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+        AgentAssignment("agent-1", emptyList())
       }
     }
 
@@ -566,10 +566,10 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCallCount++
       if (assignCallCount == 1) {
-        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+        AgentAssignment("agent-1", listOf(task))
       } else {
         delay(1000)
-        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+        AgentAssignment("agent-1", emptyList())
       }
     }
 
@@ -612,10 +612,10 @@ class AgentRuntimeTest {
       coEvery { assigner.assign(any()) } coAnswers {
         assignCallCount++
         if (assignCallCount == 1) {
-          AgentAssignment("agent-1", listOf(failedTask, newTask), Duration.ofMillis(10))
+          AgentAssignment("agent-1", listOf(failedTask, newTask))
         } else {
           delay(1000)
-          AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+          AgentAssignment("agent-1", emptyList())
         }
       }
 
@@ -666,10 +666,10 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCallCount++
       if (assignCallCount == 1) {
-        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+        AgentAssignment("agent-1", listOf(task))
       } else {
         delay(1000)
-        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+        AgentAssignment("agent-1", emptyList())
       }
     }
 
@@ -730,11 +730,11 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCallCount++
       if (assignCallCount == 1) {
-        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+        AgentAssignment("agent-1", listOf(task))
       } else {
         roundDone.complete(Unit)
         delay(1000)
-        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+        AgentAssignment("agent-1", emptyList())
       }
     }
 
@@ -782,10 +782,10 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCallCount++
       if (assignCallCount == 1) {
-        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+        AgentAssignment("agent-1", listOf(task))
       } else {
         delay(1000)
-        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+        AgentAssignment("agent-1", emptyList())
       }
     }
 
@@ -842,10 +842,10 @@ class AgentRuntimeTest {
     coEvery { assigner.assign(any()) } coAnswers {
       assignCallCount++
       if (assignCallCount == 1) {
-        AgentAssignment("agent-1", listOf(task), Duration.ofMillis(10))
+        AgentAssignment("agent-1", listOf(task))
       } else {
         delay(1000)
-        AgentAssignment("agent-1", emptyList(), Duration.ofMillis(10))
+        AgentAssignment("agent-1", emptyList())
       }
     }
 

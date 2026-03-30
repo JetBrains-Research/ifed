@@ -66,7 +66,8 @@ class Simulator(
     }
 
     val DEFAULT_ASSIGNER_CONTEXT = AssignerCoreContext(
-      agentPollInterval = Duration.ofSeconds(5),
+      longPollTimeout = Duration.ofSeconds(10),
+      pollerInterval = Duration.ofMillis(500),
       contributionSizeLimitMb = 100,
       accessTtl = Duration.ofMinutes(15),
     )
@@ -113,6 +114,7 @@ class Simulator(
 
     executorWorker.registerActivitiesImplementations(ExecutionActivityImpl(engineFactory, execDir))
     workerFactory.start()
+    assigner.start()
     log.info("Start agents: ${agentConfigs.size}")
     agentConfigs.forEachIndexed { index, config -> agents.add(createAgent(config, index)) }
     agents.forEach { it.start() }
@@ -149,6 +151,7 @@ class Simulator(
       }
     }
 
+    assigner.close()
     driver.close()
     try {
       workerFactory.shutdownNow()

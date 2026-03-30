@@ -1,6 +1,7 @@
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
@@ -27,7 +28,7 @@ data class ServerState(val totalCount: Int) {
 class DriverTest : FederatedTestBase() {
 
   @Test
-  fun testEndToEnd() = runTest {
+  fun testEndToEnd() = runTest(timeout = 3.minutes) {
     val code = """
       data class ServerState(val totalCount: Int)
       data class AgentState(val localCount: Int)
@@ -69,7 +70,7 @@ class DriverTest : FederatedTestBase() {
   }
 
   @Test
-  fun `task status reports progress during execution`() = runTest {
+  fun `task status reports progress during execution`() = runTest(timeout = 3.minutes) {
     val code = """
       data class ServerState(val totalCount: Int)
       data class AgentState(val localCount: Int)

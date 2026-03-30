@@ -4,53 +4,66 @@ import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowStub
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.toKotlinDuration
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
-import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
 import java.time.Duration
 import java.util.*
 
 data class AssignerCoreContext(
-  val agentPollInterval: Duration,
+  val longPollTimeout: Duration,
+  val pollerInterval: Duration,
   val contributionSizeLimitMb: Long,
   val accessTtl: Duration,
   val searchTimeout: Duration = Duration.ofSeconds(20),
+  val maxWaitingAgents: Int = 10000,
 )
 
 class AssignerCore(
   private val ctx: AssignerCoreContext,
   private val client: WorkflowClient,
   private val dependencies: DependencyRegistry,
-) : AssignerApi {
+) : AssignerApi, AutoCloseable {
   companion object {
     private val log: Logger = getLogger(AssignerCore::class.java)
   }
 
   private val search = IterationSearch(client, ctx.searchTimeout)
+  private val registry = AgentRegistry(ctx.maxWaitingAgents)
+  private val poller = AssignmentPoller(
+    registry = registry,
+    search = search,
+    pollerInterval = ctx.pollerInterval,
+    accessTtl = ctx.accessTtl,
+  )
 
   init {
     GcsStorageProvider.register()
   }
 
-  override suspend fun assign(request: AgentTaskRequest): AgentAssignment {
-    val populations = IterationSearch.expandPopulation(request.population)
-    val query = IterationSearch.makeQuery(populations)
-    val jobId = UUID.randomUUID().toString()
-    // TFF is not supported because there is no agent-side engine
-    val engines = setOf(ExecutionEngineType.KOTLIN, ExecutionEngineType.PYTORCH)
-    val tasks = search.searchAgentTasks(query, request.version, request.population, engines, ctx.accessTtl)
-    if (tasks.isEmpty()) {
-      log.debug("Rejection: no tasks found for {}", request.population)
-      return AgentAssignment(agentId = "", tasks = emptyList(), delay = ctx.agentPollInterval)
-    }
+  fun start() {
+    poller.start()
+  }
 
-    log.debug("Give ${tasks.size} tasks for agent $jobId in population ${request.population}")
-    return AgentAssignment(agentId = jobId, tasks = tasks, delay = ctx.agentPollInterval)
+  override fun close() {
+    poller.close()
+  }
+
+  override suspend fun assign(request: AgentTaskRequest): AgentAssignment {
+    val waiting = registry.register(request)
+    try {
+      return withTimeoutOrNull(ctx.longPollTimeout.toKotlinDuration()) {
+        waiting.deferred.await()
+      } ?: AgentAssignment(agentId = "", tasks = emptyList())
+    } finally {
+      registry.unregister(waiting.id)
+    }
   }
 
   override suspend fun propose(proposal: AgentProposal): AgentProposalDecision {

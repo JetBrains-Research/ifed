@@ -14,7 +14,9 @@ env:
   TEMPORAL_TLS_KEY: /etc/temporal/certs/tls.key
   TEMPORAL_TLS_CA: /etc/temporal/certs/ca.crt
   REQUIRE_TLS: "true"
-  AGENT_POLL_INTERVAL_SEC: "30"
+  LONG_POLL_TIMEOUT_SEC: "600"
+  POLLER_INTERVAL_SEC: "2"
+  RESPONSE_WRITE_TIMEOUT_SEC: "660"
   STORAGE_TYPE: gcs
   STORAGE_GCS_BUCKET: ifed-stgn-artifacts
   STORAGE_GCS_PROJECT: jetbrains-fed-compute

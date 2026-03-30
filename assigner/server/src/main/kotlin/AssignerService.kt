@@ -10,6 +10,7 @@ import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.assigner.api.temporal.Constants
 import org.jetbrains.ifed.assigner.core.AssignerCore
 import org.jetbrains.ifed.assigner.core.DependencyRegistryOverStorage
+import org.jetbrains.ifed.assigner.core.TooManyAgentsException
 import org.jetbrains.ifed.common.worker.WorkerService
 import org.slf4j.LoggerFactory
 
@@ -17,8 +18,12 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
   route("/v2/assigner") {
     post("/task:request") {
       val request = call.receive<AgentTaskRequest>()
-      val response = assigner.assign(request)
-      call.respond(response)
+      try {
+        val response = assigner.assign(request)
+        call.respond(response)
+      } catch (_: TooManyAgentsException) {
+        call.respond(HttpStatusCode.TooManyRequests, "Too many waiting agents")
+      }
     }
 
     post("/task:propose") {
@@ -47,7 +52,8 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
   temporalEndpoint = ctx.temporalEndpoint,
   taskQueue = Constants.ASSIGNMENT_TASK_QUEUE,
   tls = ctx.tls,
-  log = LoggerFactory.getLogger(AssignerService::class.java)
+  log = LoggerFactory.getLogger(AssignerService::class.java),
+  responseWriteTimeoutSeconds = ctx.responseWriteTimeoutSeconds,
 ) {
   private val dependencies = DependencyRegistryOverStorage(ctx.dependencies)
   private val protocolV2 = AssignerCore(ctx.coreContext, client, dependencies)
@@ -57,6 +63,20 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
   }
 
   override fun temporalJobs(worker: Worker) {
+  }
+
+  override fun start() {
+    protocolV2.start()
+    super.start()
+  }
+
+  override fun close() {
+    try {
+      protocolV2.close()
+    } catch (e: Exception) {
+      log.error("Error closing AssignerCore", e)
+    }
+    super.close()
   }
 
 }
