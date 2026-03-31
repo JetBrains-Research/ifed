@@ -16,6 +16,7 @@ class AgentEngineProxy(engineType: ExecutionEngineType, workers: WorkerPool) : A
       input = it.source(ctx.input),
       output = it.target(ctx.output),
       datasets = ctx.datasets,
+      device = ctx.device,
     )
   }
 }

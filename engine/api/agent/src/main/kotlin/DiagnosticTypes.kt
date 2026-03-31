@@ -23,4 +23,6 @@ data class DiagnoseResult(
 data class DiagnoseResponse(
   val engines: List<DiagnoseResult> = emptyList(),
   val sandboxHeapMb: Int? = null,
+  val gpuAvailable: Boolean? = null,
+  val gpuName: String? = null,
 )

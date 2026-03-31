@@ -12,7 +12,8 @@
 #   linux-x86_64  — cross-build for Linux x86_64 via Docker
 #
 # Flags:
-#   --force       — redeploy even if the artifact already exists
+#   --force         — redeploy even if the artifact already exists
+#   --variant VAL   — "cpu" (default) or "cuda"
 #
 # Environment:
 #   FEDOR_PUBLISH_TOKEN    — required (passed to deploy-dep.sh)
@@ -30,9 +31,16 @@ NAME="pytorch-agent-bridge"
 VARIANT="cpu"
 FORCE=false
 TARGET="macos"
+NEXT_IS_VARIANT=false
 for arg in "$@"; do
+  if $NEXT_IS_VARIANT; then
+    VARIANT="$arg"
+    NEXT_IS_VARIANT=false
+    continue
+  fi
   case "$arg" in
     --force) FORCE=true ;;
+    --variant) NEXT_IS_VARIANT=true ;;
     *) TARGET="$arg" ;;
   esac
 done
@@ -91,11 +99,17 @@ case "$TARGET" in
     ;;
 
   linux-x86_64)
-    IMAGE_TAG="ifed-pytorch-linux-build"
-    echo "Building native libs for $PLATFORM in Docker ..."
+    if [[ "$VARIANT" == "cuda" ]]; then
+      DOCKERFILE="$SCRIPT_DIR/Dockerfile.linux-cuda-build"
+      IMAGE_TAG="ifed-pytorch-linux-cuda-build"
+    else
+      DOCKERFILE="$SCRIPT_DIR/Dockerfile.linux-build"
+      IMAGE_TAG="ifed-pytorch-linux-build"
+    fi
+    echo "Building native libs for $PLATFORM ($VARIANT) in Docker ..."
     docker build \
       --platform linux/amd64 \
-      -f "$SCRIPT_DIR/Dockerfile.linux-build" \
+      -f "$DOCKERFILE" \
       -t "$IMAGE_TAG" \
       "$REPO_ROOT"
     BUILD_DIR=$(mktemp -d /tmp/pytorch-linux-build-XXXXXX)

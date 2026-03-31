@@ -22,6 +22,20 @@ object SandboxScript {
       .replace("\$", "\\$")
   }
 
+  /** NVIDIA device nodes required for GPU access inside the sandbox. */
+  private val NVIDIA_DEVICES = listOf(
+    "/dev/nvidia0",
+    "/dev/nvidiactl",
+    "/dev/nvidia-uvm",
+    "/dev/nvidia-uvm-tools",
+  )
+
+  /** Host paths containing NVIDIA driver libraries. */
+  private val NVIDIA_LIB_PATHS = listOf(
+    Path.of("/usr/lib/x86_64-linux-gnu"),
+    Path.of("/usr/lib64"),
+  )
+
   fun generate(
     config: IsolationConfig,
     rootDir: Path,
@@ -69,6 +83,8 @@ object SandboxScript {
 
     val cgroup = cgroupPath?.let { escapeForShell(it) } ?: ""
 
+    val gpuMounts = if (config.gpuEnabled) generateGpuMounts(newRoot) else ""
+
     val replacements = mapOf(
       "NEWROOT" to newRoot,
       "JAVA_PATH" to java,
@@ -77,10 +93,33 @@ object SandboxScript {
       "MOUNT_POINTS" to mountPoints,
       "RO_MOUNTS" to roMounts,
       "RW_MOUNTS" to rwMounts,
+      "GPU_MOUNTS" to gpuMounts,
     )
     return PLACEHOLDER_REGEX.replace(template) { match ->
       replacements[match.groupValues[1]] ?: error("Unknown placeholder: ${match.value}")
     }
+  }
+
+  private fun generateGpuMounts(newRoot: String): String {
+    val lines = mutableListOf<String>()
+    // Bind-mount NVIDIA device nodes into the sandbox /dev
+    for (dev in NVIDIA_DEVICES) {
+      val escaped = escapeForShell(dev)
+      lines += "if [ -e \"$escaped\" ]; then"
+      lines += "  touch \"$newRoot$escaped\""
+      lines += "  mount --bind \"$escaped\" \"$newRoot$escaped\""
+      lines += "fi"
+    }
+    // Bind-mount NVIDIA driver libraries (read-only)
+    for (libPath in NVIDIA_LIB_PATHS) {
+      val escaped = escapeForShell(libPath.toString())
+      lines += "if [ -d \"$escaped\" ]; then"
+      lines += "  mkdir -p \"$newRoot$escaped\""
+      lines += "  mount --bind \"$escaped\" \"$newRoot$escaped\""
+      lines += "  mount -o remount,ro,bind \"$newRoot$escaped\""
+      lines += "fi"
+    }
+    return lines.joinToString("\n")
   }
 
   internal fun deduplicatePaths(paths: List<Path>): List<Path> {

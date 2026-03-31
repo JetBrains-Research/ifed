@@ -38,12 +38,14 @@ class TaskExecutor(
         val inputDeferred = async { storage.download(task.state, inputStatePath) }
         planDeferred.await() to inputDeferred.await()
       }
+      val device = if (task.policy.require.gpu == false) "cpu" else null
       engine.federate(
         FederateContext(
           plan = plan.toString(),
           input = input.toString(),
           output = outputPath.toString(),
           datasets = datasetVersions,
+          device = device,
         )
       )
     } finally {

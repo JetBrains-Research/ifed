@@ -18,11 +18,14 @@ class PytorchAgentEngine(
 ) : AgentEngine {
   companion object {
     private val log = LoggerFactory.getLogger(PytorchAgentEngine::class.java)
+    private val VALID_DEVICES = setOf("cpu", "cuda", "mps")
     val GENERATOR_LIMIT = System.getenv("IFED_GENERATOR_LIMIT")?.toLongOrNull() ?: 10000L
   }
 
   override suspend fun federate(ctx: FederateContext) {
-    log.info("PyTorch federate phase")
+    val device = ctx.device ?: bridge.detectDevice()
+    require(device in VALID_DEVICES) { "Invalid device: '$device'. Must be one of: $VALID_DEVICES" }
+    log.info("PyTorch federate phase (device={}, requested={})", device, ctx.device)
     PytorchAgentPlanBundle.load(Path.of(ctx.plan)).use { plan ->
       val config = plan.config.toPlanConfig()
       require(ctx.datasets.isNotEmpty() || config.builders.isNotEmpty()) { "No datasets or builders provided" }
@@ -45,14 +48,14 @@ class PytorchAgentEngine(
               try {
                 CompositeDatasetReader(baseReaders).use { base ->
                   DatasetMaterializer.materialize(base, baseSchema, basePath)
-                  bridge.runBuilderRecordByRecord(builderPt.toString(), basePath.toString(), datasetOutputPath.toString(), 0)
+                  bridge.runBuilderRecordByRecord(builderPt.toString(), basePath.toString(), datasetOutputPath.toString(), 0, device)
                 }
               } finally {
                 basePath.toFile().delete()
               }
             } else {
               // Generator: run builder record-by-record up to limit
-              bridge.runBuilderRecordByRecord(builderPt.toString(), "", datasetOutputPath.toString(), GENERATOR_LIMIT)
+              bridge.runBuilderRecordByRecord(builderPt.toString(), "", datasetOutputPath.toString(), GENERATOR_LIMIT, device)
             }
           } else {
             // Physical dataset: materialize to file
@@ -71,6 +74,7 @@ class PytorchAgentEngine(
               inputStatePath = "${inputStateDir.path}/tensors.safetensors",
               datasetDir = datasetsDir.toString(),
               outputStatePath = "${outputStateDir.path}/tensors.safetensors",
+              device = device,
             )
             StateZip.zipState(outputStateDir.path, ctx.output)
           }

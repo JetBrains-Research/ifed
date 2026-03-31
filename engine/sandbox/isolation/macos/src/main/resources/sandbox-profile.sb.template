@@ -18,6 +18,11 @@
 (allow dynamic-code-generation)
 (allow mach*)
 
+;; Metal/MPS GPU access: IOKit for GPU enumeration, system frameworks for Metal runtime
+(allow iokit-open)
+(allow file-read* (subpath "/System/Library/Frameworks"))
+(allow file-read* (subpath "/System/Library/PrivateFrameworks"))
+
 (allow network-bind (local unix))
 (allow network-outbound (local unix))
 (allow network-inbound (local unix))

@@ -259,6 +259,7 @@ The view command deserializes the binary protobuf state file and displays it in 
 | `init`             | path   | from plan | Initial state file path                                   |
 | `dataAvailability` | list   | from plan | Dataset requirements (version optional, see below)        |
 | `assignSeparation` | object | -         | Controls agent re-assignment frequency                    |
+| `require.gpu`      | bool   | null      | Device selection: `true` = force GPU, `false` = force CPU, omit = auto-detect |
 
 **Version Examples:**
 ```yaml
@@ -606,6 +607,49 @@ Generator hard limit: `IFED_GENERATOR_LIMIT` env var (default: 10000).
 | `local_epochs`| `int`              | Local training epochs per iteration (default: 1)         |
 | `batch_size`  | `int`              | Mini-batch size (default: 32)                            |
 
+##### GPU Support
+
+PyTorch tasks support GPU execution via **CUDA** (Linux) and **MPS/Metal** (macOS Apple Silicon). GPU availability is detected automatically at agent startup by running a real forward+backward pass on the GPU device during diagnostics.
+
+| Platform | Backend | Setup required |
+|----------|---------|----------------|
+| Linux x86_64 | CUDA 12.4 | `IFED_ALLOW_PYTORCH_CUDA=true` (downloads CUDA libtorch) |
+| macOS arm64 | MPS (Metal) | None (standard libtorch includes MPS) |
+
+**Device selection** is controlled via `require.gpu` in `task.yaml`:
+
+```yaml
+# Force GPU execution (CUDA on Linux, MPS on macOS; fails if unavailable)
+require:
+  gpu: true
+
+# Force CPU execution (even on GPU-capable agents)
+require:
+  gpu: false
+
+# Auto-detect: use GPU if available, fallback to CPU (default)
+# Just omit require.gpu
+```
+
+**Linux agent setup:** Set `IFED_ALLOW_PYTORCH_CUDA=true` to download the CUDA-enabled libtorch variant. Without this, Linux agents always use CPU-only libtorch.
+
+```bash
+# Start Linux agent with GPU support enabled
+IFED_ALLOW_PYTORCH_CUDA=true ifed agent http://localhost:8080 ./my-datastore
+```
+
+macOS agents detect and use MPS automatically — no environment variable needed.
+
+**Build variants** for the native bridge:
+
+```bash
+# CPU build (default)
+./engine/pytorch/agent/deploy.sh linux-x86_64
+
+# CUDA 12.4 build
+./engine/pytorch/agent/deploy.sh linux-x86_64 --variant cuda
+```
+
 ##### Custom Loss Function
 
 For losses that need access to intermediate activations or custom logic, define a `loss` method on your model. When present, the runtime calls it instead of the standard loss from `federate_config`. No decorator needed — `@torch.jit.export` is added automatically at compile time:
@@ -691,6 +735,14 @@ my_pytorch_task/
         ├── plan.ptplan   # Compiled plan bundle
         └── <task-id>.state  # Result state
 ```
+
+#### Environment Variables
+
+| Variable                   | Default | Description                                              |
+|----------------------------|---------|----------------------------------------------------------|
+| `IFED_ALLOW_PYTORCH_CUDA`   | `false` | Enable CUDA libtorch variant download on Linux (not needed on macOS) |
+| `IFED_GENERATOR_LIMIT`     | `10000` | Maximum records a virtual dataset generator can produce  |
+| `LIBTORCH_VARIANT`         | `cpu`   | Build-time: `cpu` or `cuda` (CUDA 12.4) libtorch variant |
 
 #### Environment Configuration
 

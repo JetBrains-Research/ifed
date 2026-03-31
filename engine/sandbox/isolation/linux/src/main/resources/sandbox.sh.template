@@ -48,6 +48,9 @@ mount --bind /dev/null "{{NEWROOT}}/dev/null"
 mount --bind /dev/zero "{{NEWROOT}}/dev/zero"
 mount --bind /dev/urandom "{{NEWROOT}}/dev/urandom"
 
+# GPU device mounts (NVIDIA)
+{{GPU_MOUNTS}}
+
 # Read-only bind mounts
 {{RO_MOUNTS}}
 

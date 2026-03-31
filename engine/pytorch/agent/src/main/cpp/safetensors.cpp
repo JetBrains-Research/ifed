@@ -134,7 +134,7 @@ void save_safetensors(
 
   for (const auto& name : names) {
     const auto& tensor = tensors.at(name);
-    const auto contiguous = tensor.contiguous();
+    const auto contiguous = tensor.cpu().contiguous();
     const size_t nbytes = static_cast<size_t>(contiguous.nbytes());
 
     json tensor_info;

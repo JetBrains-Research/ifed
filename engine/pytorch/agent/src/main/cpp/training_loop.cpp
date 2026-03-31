@@ -5,6 +5,13 @@
 
 #include <torch/script.h>
 #include <torch/optim.h>
+#include <torch/cuda.h>
+#ifdef USE_CUDA
+#include <ATen/cuda/CUDAContext.h>
+#endif
+#ifdef __APPLE__
+#include <torch/mps.h>
+#endif
 #include <string>
 #include <memory>
 #include <filesystem>
@@ -15,6 +22,8 @@ namespace {
   using namespace ifed::pytorch;
 
   thread_local std::string last_error;
+  thread_local std::string gpu_device_cache;
+  thread_local std::string gpu_device_name_cache;
 
   std::unique_ptr<torch::optim::Optimizer> create_optimizer(const OptimizerConfig& opt, std::vector<torch::Tensor> params) {
     switch (opt.type) {
@@ -66,10 +75,13 @@ extern "C" int pytorch_train(
   const char* config_path,
   const char* input_state_path,
   const char* dataset_dir,
-  const char* output_state_path
+  const char* output_state_path,
+  const char* device_str
 ) {
   try {
+    const torch::Device dev(device_str);
     auto model = torch::jit::load(model_path);
+    model.to(dev);
     model.train();
     const std::string input_path(input_state_path);
     if (!input_path.empty()) {
@@ -78,7 +90,7 @@ extern "C" int pytorch_train(
         const auto it = tensors.find(param.name);
         if (it != tensors.end()) {
           torch::NoGradGuard no_grad;
-          param.value.data().copy_(it->second);
+          param.value.data().copy_(it->second.to(dev));
         }
       }
     }
@@ -144,9 +156,11 @@ extern "C" int pytorch_train(
         for (int epoch = 0; epoch < config.local_epochs; epoch++) {
           for (auto& batch : batches) {
             optimizer->zero_grad();
+            const auto input = batch.input.to(dev);
+            const auto target = batch.target.to(dev);
             const auto loss = has_custom_loss
-              ? model.run_method("loss", batch.input, batch.target).toTensor()
-              : loss_fn(model.forward({batch.input}).toTensor(), batch.target);
+              ? model.run_method("loss", input, target).toTensor()
+              : loss_fn(model.forward({input}).toTensor(), target);
             loss.backward();
             optimizer->step();
           }
@@ -171,10 +185,13 @@ extern "C" int pytorch_run_builder_record_by_record(
   const char* builder_path,
   const char* base_dataset_path,
   const char* output_path,
-  long generator_limit
+  long generator_limit,
+  const char* device_str
 ) {
   try {
+    const torch::Device dev(device_str);
     auto builder = torch::jit::load(builder_path);
+    builder.to(dev);
 
     // Accumulate output tensors per field: name -> list of per-record tensors
     std::unordered_map<std::string, std::vector<torch::Tensor>> columns;
@@ -183,10 +200,15 @@ extern "C" int pytorch_run_builder_record_by_record(
     const std::string base_path(base_dataset_path);
     if (!base_path.empty()) {
       // Transformer: iterate base dataset records, call builder per record
-      const auto tensors = load_safetensors(base_path);
-      if (tensors.empty()) {
+      const auto cpu_tensors = load_safetensors(base_path);
+      if (cpu_tensors.empty()) {
         save_safetensors({}, output_path);
         return 0;
+      }
+      // Bulk-transfer columns to device once, then slice on-device per record
+      std::unordered_map<std::string, torch::Tensor> tensors;
+      for (const auto& [name, tensor] : cpu_tensors) {
+        tensors[name] = tensor.to(dev);
       }
       const long num_records = tensors.begin()->second.size(0);
 
@@ -244,4 +266,45 @@ extern "C" int pytorch_run_builder_record_by_record(
 
 extern "C" const char* get_last_training_error() {
   return last_error.c_str();
+}
+
+extern "C" const char* pytorch_gpu_device() {
+  try {
+    if (torch::cuda::is_available()) {
+      gpu_device_cache = "cuda";
+      return gpu_device_cache.c_str();
+    }
+  } catch (...) {}
+#ifdef __APPLE__
+  try {
+    if (torch::mps::is_available()) {
+      gpu_device_cache = "mps";
+      return gpu_device_cache.c_str();
+    }
+  } catch (...) {}
+#endif
+  gpu_device_cache = "cpu";
+  return gpu_device_cache.c_str();
+}
+
+extern "C" const char* pytorch_gpu_device_name() {
+#ifdef USE_CUDA
+  try {
+    if (torch::cuda::is_available() && torch::cuda::device_count() > 0) {
+      const auto* prop = at::cuda::getDeviceProperties(0);
+      gpu_device_name_cache = prop->name;
+      return gpu_device_name_cache.c_str();
+    }
+  } catch (...) {}
+#endif
+#ifdef __APPLE__
+  try {
+    if (torch::mps::is_available()) {
+      gpu_device_name_cache = "Apple Metal GPU";
+      return gpu_device_name_cache.c_str();
+    }
+  } catch (...) {}
+#endif
+  gpu_device_name_cache.clear();
+  return gpu_device_name_cache.c_str();
 }

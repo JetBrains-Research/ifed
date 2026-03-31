@@ -126,6 +126,40 @@ Builder compilation: `cls.` → `self.`, `cls(` → `RecordName(` substitution, 
 
 Generator hard limit: `IFED_GENERATOR_LIMIT` env var (default 10000).
 
+#### GPU Support
+
+The PyTorch engine supports GPU execution via CUDA (Linux) and MPS/Metal (macOS). GPU availability is detected at agent startup via the libtorch bridge, not via oshi display adapter enumeration. The diagnostic smoke test runs a real forward+backward pass on the GPU device to prove it works.
+
+**Supported backends:**
+- **CUDA** (Linux x86_64) — requires `IFED_ALLOW_PYTORCH_CUDA=true` to download the CUDA-enabled libtorch variant
+- **MPS** (macOS arm64) — works out of the box with the standard macOS libtorch (no special variant needed)
+
+**Device selection** is controlled by `Requirements.gpu` in the task spec:
+- `gpu: true` — force GPU execution (CUDA on Linux, MPS on macOS; fails if unavailable)
+- `gpu: false` — force CPU execution
+- `gpu: null` (default) — auto-detect: use GPU if available, fallback to CPU
+
+**Detection:** C++ functions `pytorch_gpu_device()` and `pytorch_gpu_device_name()` check CUDA first, then MPS, returning `"cuda"`, `"mps"`, or `"cpu"`. Kotlin `LibtorchBridge.detectDevice()` delegates to this.
+
+**Environment variables:**
+- `IFED_ALLOW_PYTORCH_CUDA` — set to `true` to download the CUDA-enabled libtorch variant on Linux (default: `false`). Not needed on macOS (MPS comes with standard libtorch). Read once at agent startup in `AgentConfig`.
+- `LIBTORCH_VARIANT` — Gradle property or env var for build system: `"cpu"` (default) or `"cuda"` (CUDA 12.4)
+
+**Data flow:** Model and batch tensors are moved to the target device in the C++ training loop. Datasets are materialized as CPU safetensors on disk; batches are transferred to device per-batch during training. `save_safetensors()` calls `.cpu()` before serialization.
+
+**Sandbox GPU access:**
+- **Linux:** When `IFED_ALLOW_PYTORCH_CUDA=true`, the sandbox mounts `/dev/nvidia*` devices and NVIDIA driver library paths (`IsolationConfig.gpuEnabled`).
+- **macOS:** The sandbox profile allows IOKit and Metal framework access for MPS.
+
+**Build variants:**
+```bash
+# CPU build (default)
+./deploy.sh linux-x86_64
+
+# CUDA build
+./deploy.sh linux-x86_64 --variant cuda
+```
+
 ### Artifact Storage
 
 Three backends behind `ArtifactStorageSpec` sealed class: `Gcs` (Google Cloud Storage), `Fs` (local filesystem), `Http` (HTTP API with signed URLs). Artifacts are referenced via `ArtifactReference(path, checksum)`.

@@ -45,6 +45,8 @@ data class AgentConfig(
   val datasetRetention: RetentionPolicy = RetentionPolicy(),
   val datastoreDir: Path = cacheDir.resolve("datastore"),
 
+  val allowPytorchGpu: Boolean = System.getenv("IFED_ALLOW_PYTORCH_CUDA")?.lowercase() == "true",
+
   // for testing and tool purposes
   val storageOverride: ArtifactStorageSpec? = null,
   val serverOverride: AssignerApi? = null,
@@ -73,7 +75,7 @@ object AgentFactory {
     )
 
     // Resolve dependencies using system capabilities
-    val resolver = DependencyResolver(config.cacheDir, assigner, system)
+    val resolver = DependencyResolver(config.cacheDir, assigner, system, allowGpu = config.allowPytorchGpu)
     resolver.resolveAll()
 
     val pidCollector = WorkloadPidCollector()
@@ -92,6 +94,7 @@ object AgentFactory {
           pidsLimit = config.pidsLimit,
           readablePaths = listOf(datastoreDir, resolver.dependencyDir, resolver.libraryDir),
         ),
+        gpuEnabled = config.allowPytorchGpu,
       ),
       pidObserver = pidCollector
     )
@@ -147,10 +150,17 @@ object AgentFactory {
       return EngineCapabilities() to hardware
     }
 
-    log.info("Sandbox diagnostics: engines={}, sandboxHeapMb={}", response.engines, response.sandboxHeapMb)
+    log.info("Sandbox diagnostics: engines={}, sandboxHeapMb={}, gpu={}, gpuName={}", response.engines, response.sandboxHeapMb, response.gpuAvailable, response.gpuName)
 
     var updatedHardware = hardware
     response.sandboxHeapMb?.let { updatedHardware = updatedHardware.copy(sandboxHeapMb = it) }
+    // Override oshi-based GPU detection with real CUDA availability from sandbox diagnostics
+    response.gpuAvailable?.let { gpuAvail ->
+      updatedHardware = updatedHardware.copy(
+        gpu = gpuAvail,
+        gpuName = if (gpuAvail) response.gpuName ?: updatedHardware.gpuName else null,
+      )
+    }
 
     var kotlinAvailable = false
     var pytorchAvailable = false
