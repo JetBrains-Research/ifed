@@ -113,6 +113,7 @@ tasks.processResources {
     into("")
   }
   exclude("diagnostic/*.py", "diagnostic/__pycache__/**")
+  duplicatesStrategy = DuplicatesStrategy.INCLUDE
 }
 
 val main = "org.jetbrains.ifed.engine.sandbox.agent.service.MainKt"
