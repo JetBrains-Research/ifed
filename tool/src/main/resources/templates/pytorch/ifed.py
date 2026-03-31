@@ -231,6 +231,14 @@ class FederateConfig:
       ds_name = cls_name.removesuffix("Record")
       if not ds_name:
         raise ValueError(f"Record class cannot be named just 'Record'. Use <DatasetName>Record (e.g. IrisRecord)")
+    # Validate all fields come from the same record class (multi-dataset not yet supported)
+    owner_names = {f.owner.__name__ for f in all_fields}
+    if len(owner_names) > 1:
+      raise ValueError(
+        f"All inputs and target must come from the same record class, "
+        f"but found fields from: {', '.join(sorted(owner_names))}. "
+        f"Multi-dataset training is not yet supported."
+      )
     self.inputs = inputs
     self.target = target
     self.loss = loss
