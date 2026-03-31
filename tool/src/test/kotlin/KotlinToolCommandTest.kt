@@ -132,7 +132,7 @@ class KotlinToolCommandTest {
       )
     }
 
-    ifed("data set ${specFile.absolutePath} $store")
+    ifed("data store ${specFile.absolutePath} -s $store --force")
     capture.clear()
     val server = ifed("server --work-dir $workDir", join = false, capture = capture).also {
       tracked(it)

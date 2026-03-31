@@ -80,9 +80,27 @@ data class DependencyResolveResponse(
   val artifacts: Map<String, ArtifactReference>,
 )
 
+@NoArg
+data class AgentLogEntry(
+  val level: String,
+  val message: String,
+  val loggerName: String?,
+  val timestamp: Long?,
+)
+
+@NoArg
+data class AgentLogBatch(
+  val agentId: String,
+  val taskId: String,
+  val population: String,
+  val iterationId: String?,
+  val entries: List<AgentLogEntry>,
+)
+
 interface AssignerApi {
   suspend fun assign(request: AgentTaskRequest): AgentAssignment
   suspend fun propose(proposal: AgentProposal): AgentProposalDecision
   suspend fun submit(result: AgentSubmission): Boolean
   suspend fun resolveDependencies(request: DependencyResolveRequest): DependencyResolveResponse
+  suspend fun ingestLogs(batch: AgentLogBatch) { /* no-op by default for agents that don't use log reporting */ }
 }

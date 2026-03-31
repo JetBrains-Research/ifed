@@ -18,8 +18,10 @@ import org.jetbrains.ifed.common.types.CapabilityMatcher
 import org.jetbrains.ifed.common.types.DataAvailabilityPolicy
 import java.util.concurrent.ConcurrentHashMap
 import org.jetbrains.ifed.population.Version
+import kotlinx.coroutines.slf4j.MDCContext
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
+import org.slf4j.MDC
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -129,27 +131,29 @@ class AgentRuntime(
         .forEach { (task, versions) ->
           log.info("Executing task ${task.taskId} for agent ${assignment.agentId}")
           launch {
-            val executed = try {
-              executeTask(task, assignment.agentId, versions)
-            } catch (e: CancellationException) {
-              throw e
-            } catch (e: Exception) {
-              log.warn("Failed to execute task ${task.taskId}: ", e)
-              recordFailure(task)
-              return@launch
-            }
+            withTaskMdc(assignment.agentId, task) {
+              val executed = try {
+                executeTask(task, assignment.agentId, versions)
+              } catch (e: CancellationException) {
+                throw e
+              } catch (e: Exception) {
+                log.warn("Failed to execute task ${task.taskId}: ", e)
+                recordFailure(task)
+                return@withTaskMdc
+              }
 
-            try {
-              val reviewed = proposeResult(executed, assignment.agentId)
-              val submitted = submitResult(reviewed, assignment.agentId)
-              submitted?.let { updateHistory(submitted) }
-            } catch (e: CancellationException) {
-              throw e
-            } catch (e: Exception) {
-              log.warn("Failed to submit task ${executed.task.taskId}: ", e)
-              recordFailure(executed.task)
-            } finally {
-              executed.path.deleteIfExists()
+              try {
+                val reviewed = proposeResult(executed, assignment.agentId)
+                val submitted = submitResult(reviewed, assignment.agentId)
+                submitted?.let { updateHistory(submitted) }
+              } catch (e: CancellationException) {
+                throw e
+              } catch (e: Exception) {
+                log.warn("Failed to submit task ${executed.task.taskId}: ", e)
+                recordFailure(executed.task)
+              } finally {
+                executed.path.deleteIfExists()
+              }
             }
           }
         }
@@ -297,5 +301,20 @@ class AgentRuntime(
         type = TaskEventType.FAILURE,
       )
     )
+  }
+
+  private suspend fun <T> withTaskMdc(agentId: String, task: AgentTask, block: suspend () -> T): T {
+    MDC.put(RemoteLogAppender.MDC_AGENT_ID, agentId)
+    MDC.put(RemoteLogAppender.MDC_TASK_ID, task.taskId)
+    MDC.put(RemoteLogAppender.MDC_POPULATION, task.population.name)
+    MDC.put(RemoteLogAppender.MDC_ITERATION_ID, task.iterationId)
+    try {
+      return withContext(MDCContext()) { block() }
+    } finally {
+      MDC.remove(RemoteLogAppender.MDC_AGENT_ID)
+      MDC.remove(RemoteLogAppender.MDC_TASK_ID)
+      MDC.remove(RemoteLogAppender.MDC_POPULATION)
+      MDC.remove(RemoteLogAppender.MDC_ITERATION_ID)
+    }
   }
 }

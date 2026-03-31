@@ -10,6 +10,7 @@ import org.jetbrains.ifed.agent.factory.AgentConfig
 import org.jetbrains.ifed.agent.factory.AgentFactory
 import org.jetbrains.ifed.common.std.awaitTermSignal
 import org.jetbrains.ifed.population.Version
+import java.io.File
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
@@ -26,7 +27,7 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
   private val store by argument(
     ArgType.String,
     fullName = "store",
-    description = "Path to datastore directory (created via 'ifed data set')",
+    description = "Path to datastore directory or datasets YAML file",
   )
 
   private val population by option(
@@ -48,28 +49,57 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
     description = "Agent version",
   ).default("1.0.0")
 
+  private val logKey by option(
+    ArgType.String,
+    fullName = "log-key",
+    description = "API key for log ingestion (enables log reporting)",
+  )
+
+  private val logLevel by option(
+    ArgType.String,
+    fullName = "log-level",
+    description = "Minimum log level to forward (TRACE/DEBUG/INFO/WARN/ERROR)",
+  ).default("INFO")
+
   override fun execute() {
     configureStdoutLogging(debug)
 
-    val uri = URI.create(server)
+    val serverEndpoint = resolveServer(server)
+    val uri = URI.create(serverEndpoint)
     require(uri.scheme in listOf("http", "https")) {
-      "Server URL must use http or https scheme: $server"
+      "Server URL must use http or https scheme: $serverEndpoint"
     }
 
-    val datastore = Path.of(store).toRealPath()
-    require(datastore.isDirectory()) {
-      "Datastore path does not exist or is not a directory: $store"
+    val storeFile = File(store)
+    val isYaml = storeFile.isFile && (storeFile.extension == "yaml" || storeFile.extension == "yml")
+    var tmpDatastore: Path? = null
+
+    val datastore: Path = if (isYaml) {
+      val specs = parseDatasetYaml(storeFile)
+      val tmpDir = Files.createTempDirectory("ifed-datastore-")
+      tmpDatastore = tmpDir
+      createDatastoreFromSpecs(specs, tmpDir)
+      tmpDir
+    } else {
+      val path = Path.of(store).toRealPath()
+      require(path.isDirectory()) {
+        "Datastore path does not exist or is not a directory: $store"
+      }
+      path
     }
 
     val cacheDir = Files.createTempDirectory("ifed-agent-")
     val agent = runBlocking(Dispatchers.IO) {
       AgentFactory.create(
         AgentConfig(
-          serverEndpoint = server,
+          serverEndpoint = serverEndpoint,
           population = population,
           version = Version.parse(version),
           cacheDir = cacheDir,
           datastoreDir = datastore,
+          logReporting = logKey != null,
+          logLevel = logLevel,
+          logApiKey = logKey,
         )
       )
     }
@@ -77,14 +107,17 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
     try {
       agent.start()
       println("Agent started")
-      println("  Server: $server")
+      println("  Server: $serverEndpoint")
       println("  Datastore: $datastore")
+      if (isYaml) println("  (created from YAML: ${storeFile.absolutePath})")
       println("  Population: $population")
+      if (logKey != null) println("  Log reporting: enabled (level=$logLevel)")
       println("Press Ctrl+C to stop")
       awaitTermSignal()
     } finally {
       agent.close()
       cacheDir.toFile().deleteRecursively()
+      tmpDatastore?.toFile()?.deleteRecursively()
     }
   }
 }

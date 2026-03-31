@@ -319,21 +319,10 @@ def _find_train_cli() -> str:
   if os.path.isfile(candidate):
     return candidate
 
-  d = os.path.abspath(os.getcwd())
-  for _ in range(10):
-    candidate = os.path.join(d, "engine", "pytorch", "agent", "build", "native-libs", cli_name)
-    if os.path.isfile(candidate):
-      return candidate
-    parent = os.path.dirname(d)
-    if parent == d:
-      break
-    d = parent
-
   raise RuntimeError(
     f"Training CLI {cli_name} not found. Searched:\n"
     f"  - $IFED_BRIDGE_PATH\n"
     f"  - {ifed_home}\n"
-    f"  - <project>/engine/pytorch/agent/build/native-libs/\n"
     f"Set IFED_BRIDGE_PATH to the directory containing the binary."
   )
 

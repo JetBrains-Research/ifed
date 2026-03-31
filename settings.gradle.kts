@@ -79,5 +79,6 @@ include("temporal")
 include("temporal:database")
 include("temporal:server")
 include("tool")
+include("auth:apikey")
 
 include("dataset:common")

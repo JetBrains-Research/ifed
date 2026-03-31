@@ -84,16 +84,17 @@ The IFED tool provides the following commands:
 | Command        | Description                                                       |
 |----------------|-------------------------------------------------------------------|
 | `server`       | Start a local IFED server (Driver + Assigner + embedded Temporal) |
-| `agent`        | Start an agent that connects to a running server                  |
+| `agent`        | Start an agent (store can be a directory or datasets YAML file)   |
 | `task kotlin`  | Create new Kotlin federated task (`kt` alias)                     |
 | `task pytorch` | Create new PyTorch federated task (`pt` alias)                    |
 | `task run`     | Run federated compute task with optional simulation               |
 | `task test`    | Compile and run test() function from Kotlin files                 |
 | `task status`  | Get federated compute task status                                 |
+| `task logs`    | View agent logs for a task from Cloud Logging                     |
 | `task wait`    | Wait for federated compute task result                            |
 | `task view`    | View deserialized state from a binary protobuf file               |
-| `data spec`    | Generate dataset YAML template                                    |
-| `data set`     | Create dataset from YAML spec                                     |
+| `data new`     | Generate dataset YAML template (Iris + SelfTest)                  |
+| `data store`   | Create datastore from dataset YAML                                |
 | `data list`    | List datasets in a store                                          |
 | `data info`    | Show dataset version info                                         |
 | `data read`    | Read and print dataset records                                    |
@@ -133,6 +134,9 @@ The `agent` command starts an agent that connects to a running server and execut
 # Start agent with default settings
 ifed agent http://localhost:8080 ./my-datastore
 
+# Start agent using a datasets YAML file (creates a temporary datastore)
+ifed agent http://localhost:8080 ./datasets.yaml
+
 # Specify population and version
 ifed agent http://localhost:8080 ./my-datastore --population /my/population --version 252.0.0
 
@@ -140,15 +144,50 @@ ifed agent http://localhost:8080 ./my-datastore --population /my/population --ve
 ifed agent http://localhost:8080 ./my-datastore --debug
 ```
 
-The agent polls the server for tasks and executes them locally. Press Ctrl+C to stop.
+The agent polls the server for tasks and executes them locally. Press Ctrl+C to stop. When a YAML file is provided as the store, a temporary datastore is created and cleaned up on shutdown.
 
-| Argument/Option | Default | Description                                               |
-|-----------------|---------|-----------------------------------------------------------|
-| `server`        | —       | IFED server URL (e.g. `http://localhost:8080`)            |
-| `store`         | —       | Path to datastore directory (created via `ifed data set`) |
+| Argument/Option | Default | Description                                                           |
+|-----------------|---------|-----------------------------------------------------------------------|
+| `server`        | —       | IFED server URL (e.g. `http://localhost:8080`)                        |
+| `store`         | —       | Path to datastore directory or datasets YAML file (`.yaml`/`.yml`)    |
 | `--population`  | `/`     | Population name                                           |
 | `--version`     | `1.0.0` | Agent version                                             |
 | `--debug`       | false   | Enable debug logging (stdout)                             |
+
+##### Agent Log Reporting
+
+Agents can forward their task-scoped logs to the server for remote debugging. When enabled, log events emitted during task execution are batched and sent to the assigner, which re-emits them as structured JSON. In GCP deployments, these logs flow into Cloud Logging and can be queried with `ifed task logs`.
+
+**Setup:**
+
+1. Create a GCP API key in the [Google Cloud Console](https://console.cloud.google.com/apis/credentials) or via `gcloud`:
+   ```bash
+   gcloud services enable apikeys.googleapis.com --project <project-id>
+   gcloud beta services api-keys create --display-name="ifed-agent-logs" --project <project-id>
+   ```
+   Copy the key string from the output.
+
+2. Start the agent with the key (pointing to a deployed server):
+   ```bash
+   ifed agent stgn ./my-store --log-key <gcp-api-key>
+
+   # Optionally set the forwarding level
+   ifed agent stgn ./my-store --log-key <gcp-api-key> --log-level DEBUG
+   ```
+
+   Or via environment variables (for Docker/hive agents):
+   ```bash
+   AGENT_LOG_SHARE=true IFED_LOG_SHARE_KEY=<gcp-api-key> ifed agent ...
+   ```
+
+| Environment Variable / Flag  | Where    | Default | Description                                      |
+|------------------------------|----------|---------|--------------------------------------------------|
+| `--log-key` / `IFED_LOG_SHARE_KEY` | Agent | —   | GCP API key (enables log reporting when set)      |
+| `--log-level` / `AGENT_LOG_SHARE_LEVEL` | Agent | `INFO` | Minimum log level to forward (TRACE/DEBUG/INFO/WARN/ERROR) |
+
+**Authentication:** The API gateway (Traefik) intercepts log ingestion requests and forwards the `X-Api-Key` header to a dedicated `auth-apikey` service. This service validates the key against GCP's API key lookup endpoint (`apikeys.googleapis.com`). Valid keys are cached for 5 minutes. Requests with an invalid or missing key are rejected with 401 before reaching the assigner.
+
+Log reporting is fire-and-forget — if the server is unreachable or rejects logs (including 401), the agent continues operating normally. Only logs emitted during task execution are forwarded (idle polling logs are not). The agent's local log output is unaffected by these settings.
 
 #### Running Server + Agent Locally
 
@@ -156,7 +195,7 @@ A typical local workflow:
 
 ```bash
 # 1. Create a datastore
-ifed data set MyDataset.yaml ./my-store
+ifed data store datastore.yaml
 
 # 2. Start the server (in one terminal)
 ifed server --port 8080
@@ -227,6 +266,29 @@ Track the status of running tasks:
 # Get task status by ID
 ifed task status <task-id> --server http://localhost:50004
 ```
+
+View agent logs from Cloud Logging (requires agents with `AGENT_LOG_SHARE=true`):
+
+```bash
+# View logs for a task
+ifed task logs <task-id> --project my-gcp-project
+
+# Follow logs in real time (polls every 5s)
+ifed task logs <task-id> --project my-gcp-project --follow
+
+# View logs from the last 30 minutes, limit to 50 entries
+ifed task logs <task-id> --project my-gcp-project --since 30m --limit 50
+```
+
+| Option       | Default                                    | Description                         |
+|--------------|--------------------------------------------|-------------------------------------|
+| `task-id`    | —                                          | Task ID to query logs for           |
+| `--project`  | `GOOGLE_CLOUD_PROJECT` or `GCLOUD_PROJECT` | GCP project ID                      |
+| `--follow`   | false                                      | Continuously poll for new logs      |
+| `--since`    | `1h`                                       | How far back to look (e.g. 30m, 2d) |
+| `--limit`    | 200                                        | Maximum number of entries to show   |
+
+The command requires `roles/logging.viewer` on the GCP project. If access is denied, the tool prints the `gcloud` command to grant the required role.
 
 Wait for task completion and download results:
 
@@ -974,7 +1036,7 @@ Service logs: [staging](https://cloudlogging.app.goo.gl/3yDX9AhbQQpWXDPG8)
 
 1. **Local development (Docker):** Services use `config.docker.env` files in their directory.
 2. **Staging/Production:** Services use Helm values in `{service}/stgn/values.yaml` under the `env:` key.
-3. **Infrastructure (Terraform):** Variables are in `infra/stgn/config.tfvars`. Sensitive values are stored in `infra/stgn/.private/secrets.tfvars` (gitignored) and provisioned to GCP Secret Manager.
+3. **Infrastructure (Terraform):** Variables are in `infra/stgn/config.tfvars`. Sensitive values (OAuth credentials) are managed via `gcloud secrets` — see the [Infrastructure](#infrastructure-terraform) section.
 
 #### Module Structure
 
@@ -1189,6 +1251,19 @@ Infrastructure is managed via Terraform in the `infra/` directory.
 ./infra/stgn/apply.sh
 ```
 
+Terraform manages the infrastructure shell (GCP service accounts, secrets, networking, cluster) but **not secret values**. Sensitive data is set once via `gcloud` and persists across Terraform applies.
+
+**Setting OAuth credentials** (one-time, or when rotating):
+```bash
+echo '{"client_id":"<id>","client_secret":"<secret>","allowed_email_domain":"jetbrains.com","cookie_secret":"<cookie-secret>"}' | \
+  gcloud secrets versions add ifed-stgn-oauth-credentials --data-file=- --project=jetbrains-fed-compute
+```
+
+After setting the secret, sync it to Kubernetes by redeploying `auth/forward`:
+```bash
+./auth/forward/stgn/upgrade.sh
+```
+
 ## Services
 
 Each service has deployment scripts in its `stgn/` directory:
@@ -1202,6 +1277,7 @@ Each service has deployment scripts in its `stgn/` directory:
 | API Gateway   | `./api-gate/stgn/upgrade.sh`     | `./api-gate/stgn/uninstall.sh`   |
 | OAuth Forward | `./auth/forward/stgn/upgrade.sh` | -                                |
 | OAuth Bearer  | `./auth/bearer/stgn/upgrade.sh`  | -                                |
+| OAuth API Key | `./auth/apikey/stgn/upgrade.sh`  | `./auth/apikey/stgn/uninstall.sh`|
 | Agent Hive    | `./agent/hive/stgn/upgrade.sh`   | `./agent/hive/stgn/uninstall.sh` |
 
 ### Deploying a Service
@@ -1248,7 +1324,7 @@ For a fresh cluster, deploy services in this order:
 1. Infrastructure (`./infra/stgn/apply.sh`)
 2. Temporal (`./temporal/stgn/upgrade.sh`)
 3. Core services: Driver, Assigner, Executor (can be deployed in parallel)
-4. Auth services: OAuth Forward, OAuth Bearer (can be deployed in parallel)
+4. Auth services: OAuth Forward, OAuth Bearer, OAuth API Key (can be deployed in parallel)
 5. API Gateway (`./api-gate/stgn/upgrade.sh`)
 6. Agent Hive (optional, `./agent/hive/stgn/upgrade.sh`)
 

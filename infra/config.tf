@@ -35,25 +35,3 @@ variable "temporal_db_tier" {
   type        = string
 }
 
-variable "oauth_client_id" {
-  description = "Google OAuth client ID"
-  type        = string
-  sensitive   = true
-}
-
-variable "oauth_client_secret" {
-  description = "Google OAuth client secret"
-  type        = string
-  sensitive   = true
-}
-
-variable "oauth_allowed_email_domain" {
-  description = "Email domain allowed to authenticate via OAuth"
-  type        = string
-}
-
-variable "oauth_cookie_secret" {
-  description = "Cookie secret for OAuth forward auth"
-  type        = string
-  sensitive   = true
-}

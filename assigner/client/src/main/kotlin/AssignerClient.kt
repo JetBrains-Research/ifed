@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.assigner.client
 
 import com.fasterxml.jackson.databind.DeserializationFeature
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import io.ktor.client.*
 import io.ktor.client.call.*
@@ -19,9 +20,10 @@ import org.slf4j.LoggerFactory
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-class AssignerClient(private val endpoint: String) : AssignerApi {
+class AssignerClient(private val endpoint: String, private val logApiKey: String? = null) : AssignerApi {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(AssignerClient::class.java)
+    private val mapper = ObjectMapper().registerKotlinModule()
   }
 
   private val client = HttpClient(CIO) {
@@ -74,7 +76,7 @@ class AssignerClient(private val endpoint: String) : AssignerApi {
 
   override suspend fun assign(request: AgentTaskRequest): AgentAssignment {
     return retryWithBackoff {
-      val response = client.post("$endpoint/v2/assigner/task:request") {
+      val response = client.post("$endpoint/assigner/v2/task:request") {
         contentType(ContentType.Application.Json)
         setBody(request)
       }
@@ -84,7 +86,7 @@ class AssignerClient(private val endpoint: String) : AssignerApi {
 
   override suspend fun propose(proposal: AgentProposal): AgentProposalDecision {
     return retryWithBackoff {
-      val response = client.post("$endpoint/v2/assigner/task:propose") {
+      val response = client.post("$endpoint/assigner/v2/task:propose") {
         contentType(ContentType.Application.Json)
         setBody(proposal)
       }
@@ -94,7 +96,7 @@ class AssignerClient(private val endpoint: String) : AssignerApi {
 
   override suspend fun submit(result: AgentSubmission): Boolean {
     return retryWithBackoff {
-      val response = client.post("$endpoint/v2/assigner/task:submit") {
+      val response = client.post("$endpoint/assigner/v2/task:submit") {
         contentType(ContentType.Application.Json)
         setBody(result)
       }
@@ -108,11 +110,33 @@ class AssignerClient(private val endpoint: String) : AssignerApi {
 
   override suspend fun resolveDependencies(request: DependencyResolveRequest): DependencyResolveResponse {
     return retryWithBackoff {
-      val response = client.post("$endpoint/v2/assigner/dependency:resolve") {
+      val response = client.post("$endpoint/assigner/v2/dependency:resolve") {
         contentType(ContentType.Application.Json)
         setBody(request)
       }
       response.bodyOrThrow()
+    }
+  }
+
+  override suspend fun ingestLogs(batch: AgentLogBatch) {
+    try {
+      val json = mapper.writeValueAsBytes(batch)
+      val compressed = java.io.ByteArrayOutputStream().use { baos ->
+        java.util.zip.GZIPOutputStream(baos).use { it.write(json) }
+        baos.toByteArray()
+      }
+      client.post("$endpoint/assigner/v2/log:ingest") {
+        header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+        header(HttpHeaders.ContentEncoding, "gzip")
+        logApiKey?.let { header("X-Api-Key", it) }
+        setBody(compressed)
+        timeout {
+          requestTimeoutMillis = 5000
+          socketTimeoutMillis = 5000
+        }
+      }
+    } catch (e: Exception) {
+      log.debug("Failed to ingest logs: {}", e.message)
     }
   }
 

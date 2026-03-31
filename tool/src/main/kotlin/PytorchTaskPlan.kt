@@ -10,7 +10,6 @@ import org.jetbrains.ifed.common.std.Zip
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.pytorch.common.DatasetJson
-import org.jetbrains.ifed.engine.pytorch.common.FederateConfigJson
 import org.jetbrains.ifed.engine.pytorch.common.PytorchAgentPlanBundle
 import org.jetbrains.ifed.engine.pytorch.common.PytorchCompiler
 import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths

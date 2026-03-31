@@ -172,7 +172,7 @@ class AssignerTest {
       init = 37,
     )
 
-    val session = postHttpBody<AgentAssignment>("/v2/assigner/task:request") {
+    val session = postHttpBody<AgentAssignment>("/assigner/v2/task:request") {
       AgentTaskRequest(
         population = "test/pop",
         version = Version(1, 0, 0),
@@ -182,7 +182,7 @@ class AssignerTest {
 
     assertEquals(1, session.tasks.size)
     val task = session.tasks.first()
-    val decision = postHttpBody<AgentProposalDecision>("/v2/assigner/task:propose") {
+    val decision = postHttpBody<AgentProposalDecision>("/assigner/v2/task:propose") {
       AgentProposal(
         agentId = session.agentId,
         iterationId = task.iterationId,
@@ -197,7 +197,7 @@ class AssignerTest {
       upload.path,
       AgentState(3).toProto().toByteArray().inputStream()
     )
-    val response = postHttp("/v2/assigner/task:submit") {
+    val response = postHttp("/assigner/v2/task:submit") {
       AgentSubmission(
         agentId = session.agentId,
         iterationId = task.iterationId,
@@ -222,7 +222,7 @@ class AssignerTest {
     )
 
     // Agent declares 8192 MB — satisfies the requirement
-    val session = postHttpBody<AgentAssignment>("/v2/assigner/task:request") {
+    val session = postHttpBody<AgentAssignment>("/assigner/v2/task:request") {
       AgentTaskRequest(
         population = "cap/match",
         version = Version(1, 0, 0),
@@ -249,7 +249,7 @@ class AssignerTest {
     )
 
     // Agent does not declare gpu capability — requirement is not satisfied
-    val session = postHttpBody<AgentAssignment>("/v2/assigner/task:request") {
+    val session = postHttpBody<AgentAssignment>("/assigner/v2/task:request") {
       AgentTaskRequest(
         population = "cap/filtered",
         version = Version(1, 0, 0),
@@ -272,7 +272,7 @@ class AssignerTest {
     )
 
     // Agent declares no capabilities at all
-    val session = postHttpBody<AgentAssignment>("/v2/assigner/task:request") {
+    val session = postHttpBody<AgentAssignment>("/assigner/v2/task:request") {
       AgentTaskRequest(
         population = "cap/any",
         version = Version(1, 0, 0),

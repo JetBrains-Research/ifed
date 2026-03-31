@@ -24,7 +24,7 @@ locals {
   kube_services_range_name    = "services"
   kube_master_ipv4_cidr_block = "172.16.0.0/28"
 
-  services = ["assigner", "driver", "executor", "api-gate", "temporal", "agent-hive", "oauth-forward", "oauth-bearer"]
+  services = ["assigner", "driver", "executor", "api-gate", "temporal", "agent-hive", "oauth-forward", "oauth-bearer", "oauth-apikey"]
 }
 
 provider "google" {
@@ -251,10 +251,6 @@ module "oauth_secret" {
   project               = local.project
   environment           = var.environment
   product               = local.product
-  oauth_client_id       = var.oauth_client_id
-  oauth_client_secret   = var.oauth_client_secret
-  allowed_email_domain  = var.oauth_allowed_email_domain
-  cookie_secret         = var.oauth_cookie_secret
   service_account_email = module.service_identity["oauth-forward"].service_account_email
 }
 

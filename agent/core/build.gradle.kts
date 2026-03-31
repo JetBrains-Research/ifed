@@ -9,6 +9,7 @@ dependencies {
   api(project(":engine:factory:sandbox:agent"))
   implementation(project(":dataset:common"))
   implementation(libs.bundles.kotlinxEcosystem)
+  implementation(libs.kotlinCoroutinesSlf4j)
   implementation(libs.bundles.logging)
   implementation(libs.bundles.ktorClient)
   implementation(libs.oshi)

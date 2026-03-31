@@ -25,7 +25,7 @@ fun trySubcommandHelp(args: List<String>, commandName: String, index: Map<String
 @OptIn(ExperimentalCli::class)
 class DataCmd : Subcommand("data", "Dataset management commands") {
   companion object {
-    fun children() = listOf(DataSpecCmd(), DataSetCmd(), DataListCmd(), DataInfoCmd(), DataReadCmd())
+    fun children() = listOf(DataNewCmd(), DataStoreCmd(), DataListCmd(), DataInfoCmd(), DataReadCmd())
 
     fun tryHelp(args: List<String>) {
       trySubcommandHelp(args, "data", children().associateBy { it.name })

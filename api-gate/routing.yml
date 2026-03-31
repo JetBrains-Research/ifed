@@ -17,6 +17,9 @@ http:
         trustForwardHeader: true
         authResponseHeaders:
           - X-Forwarded-User
+    auth-apikey:
+      forwardAuth:
+        address: {{env "AUTH_APIKEY_URL"}}
 
   serversTransports:
     assigner-transport:
@@ -25,6 +28,14 @@ http:
         idleConnTimeout: "660s"
 
   routers:
+    assigner-log-ingest-route:
+      rule: "Path(`/assigner/v2/log:ingest`)"
+      service: assigner
+      entryPoints: [ web ]
+      priority: 100
+      middlewares:
+        - auth-apikey
+
     assigner-route:
       rule: "PathPrefix(`/assigner/`)"
       service: assigner

@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: oauth-apikey
+spec:
+  selector:
+    app: oauth-apikey
+  ports:
+    - port: 4183
+      targetPort: 4183
+      name: http
