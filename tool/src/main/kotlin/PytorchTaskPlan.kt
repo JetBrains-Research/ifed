@@ -59,7 +59,10 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     val agentPlanOutput = tmpDir.resolve("agent_plan.pt")
 
     val config = result.federateConfig ?: error("federate_config() extraction failed")
-    PytorchServerPlanBundle(taskDir.resolve("plan.py")).save(serverPlanOutput)
+    val ifedPy = tmpDir.resolve("ifed.py").also {
+      it.toFile().writeText(resource(this, "templates/pytorch/ifed.py"))
+    }
+    PytorchServerPlanBundle(taskDir.resolve("plan.py"), ifedPy).save(serverPlanOutput)
     PytorchAgentPlanBundle(result.modelPt, config, result.builderPts).save(agentPlanOutput)
 
     return PlanArtifacts(serverPlanOutput, agentPlanOutput)

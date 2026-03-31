@@ -9,30 +9,39 @@ import java.util.zip.ZipFile
 
 class PytorchServerPlanBundle private constructor(
   val serverPyPath: Path,
+  val ifedPyPath: Path,
   private val tmpDir: Path?,
 ) : AutoCloseable {
-  constructor(serverPyPath: Path) : this(serverPyPath, null)
+  constructor(serverPyPath: Path, ifedPyPath: Path) : this(serverPyPath, ifedPyPath, null)
 
   companion object {
     private const val SERVER_PY = "server.py"
+    private const val IFED_PY = "ifed.py"
 
     suspend fun load(source: Path): PytorchServerPlanBundle = withContext(Dispatchers.IO) {
       val targetDir = Files.createTempDirectory("server-plan").toRealPath()
       val serverPy = targetDir.resolve(SERVER_PY)
+      val ifedPy = targetDir.resolve(IFED_PY)
       ZipFile(source.toFile()).use { zip ->
         val entry = zip.getEntry(SERVER_PY)
           ?: throw IllegalStateException("$SERVER_PY not found in server plan: $source")
         zip.getInputStream(entry).use { input ->
           serverPy.toFile().writeBytes(input.readBytes())
         }
+        val ifedEntry = zip.getEntry(IFED_PY)
+          ?: throw IllegalStateException("$IFED_PY not found in server plan: $source")
+        zip.getInputStream(ifedEntry).use { input ->
+          ifedPy.toFile().writeBytes(input.readBytes())
+        }
       }
-      PytorchServerPlanBundle(serverPy, targetDir)
+      PytorchServerPlanBundle(serverPy, ifedPy, targetDir)
     }
   }
 
   fun save(target: Path) {
     Zip.create(target) {
       entry(SERVER_PY, serverPyPath)
+      entry(IFED_PY, ifedPyPath)
     }
   }
 

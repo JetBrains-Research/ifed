@@ -1,3 +1,5 @@
+import java.io.ByteArrayOutputStream
+
 plugins {
   id("buildsrc.convention.kotlin-jvm")
   application
@@ -101,7 +103,19 @@ val compilePytorchDiagnosticPlan by tasks.registering(Exec::class) {
   // compile_plan.py needs ifed.py on PYTHONPATH (same dir as plan.py)
   environment("PYTHONPATH", diagDir.absolutePath)
 
+  // Suppress diagnostic compilation output (compile_plan.py prints progress to stderr)
+  val capturedErr = ByteArrayOutputStream()
+  standardOutput = ByteArrayOutputStream()
+  errorOutput = capturedErr
+  isIgnoreExitValue = true
+
   doLast {
+    val exitCode = executionResult.get().exitValue
+    if (exitCode != 0) {
+      throw org.gradle.api.GradleException(
+        "compilePytorchDiagnosticPlan failed (exit $exitCode):\n${capturedErr.toString(Charsets.UTF_8)}"
+      )
+    }
     // Clean up temporary ifed.py copy
     diagDir.resolve("ifed.py").delete()
   }
