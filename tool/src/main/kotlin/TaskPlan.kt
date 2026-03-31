@@ -1,8 +1,14 @@
 package org.jetbrains.ifed.tool
 
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import java.nio.file.Path
+import kotlin.io.path.exists
 import kotlin.io.path.readLines
+
+private val sharedYamlMapper = ObjectMapper(YAMLFactory()).registerKotlinModule()
 
 data class PlanArtifacts(
   val serverPlan: Path,
@@ -16,6 +22,17 @@ interface TaskPlan {
         ExecutionEngineType.KOTLIN -> KotlinTaskPlan(taskDir, tmpDir)
         ExecutionEngineType.PYTORCH -> PytorchTaskPlan(taskDir, tmpDir)
         else -> error("Unsupported task type: $engine")
+      }
+    }
+
+    fun parseEngineType(taskDir: Path): ExecutionEngineType {
+      val typeFile = taskDir.resolve("type")
+      if (!typeFile.exists()) {
+        error("File 'type' not found in '$taskDir'. Run 'ifed task kotlin' or 'ifed task pytorch' to create a task directory.")
+      }
+      val raw = typeFile.toFile().readText().trim()
+      return runCatching { ExecutionEngineType.valueOf(raw) }.getOrElse {
+        error("Unknown engine type '$raw' in $taskDir/type. Valid types: ${ExecutionEngineType.entries.joinToString { it.name }}")
       }
     }
   }
@@ -34,4 +51,10 @@ interface TaskPlan {
 
 fun isAllComments(path: Path): Boolean =
   path.readLines().all { it.isBlank() || it.trimStart().startsWith("#") }
+
+fun parseTaskSpec(taskDir: Path): TaskSpec {
+  val taskYaml = taskDir.resolve("task.yaml")
+  if (!taskYaml.exists() || isAllComments(taskYaml)) return TaskSpec()
+  return sharedYamlMapper.readValue(taskYaml.toFile(), TaskSpec::class.java) ?: TaskSpec()
+}
 

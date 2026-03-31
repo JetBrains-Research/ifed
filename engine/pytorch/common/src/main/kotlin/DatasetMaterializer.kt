@@ -30,7 +30,6 @@ data class FieldDescriptor(
 }
 
 data class BuilderDescriptor(
-  val functionName: String,
   val baseDataset: String?,
   val outputSchema: Map<String, FieldDescriptor>,
   val baseSchema: Map<String, FieldDescriptor> = emptyMap(),
@@ -72,7 +71,9 @@ object DatasetMaterializer {
     outputPath: Path,
   ): Long = withContext(Dispatchers.IO) {
     require(schema.isNotEmpty()) { "schema must not be empty" }
-    val estimatedRecords = reader.count().toInt()
+    val count = reader.count()
+    require(count <= Int.MAX_VALUE) { "Dataset too large: $count records exceeds Int.MAX_VALUE" }
+    val estimatedRecords = count.toInt()
     val sortedFields = schema.entries.sortedBy { it.key }
     Files.createDirectories(outputPath.parent)
 
@@ -123,30 +124,13 @@ object DatasetMaterializer {
     records: List<DatasetRecord>,
     schema: Map<String, FieldDescriptor>,
     outputPath: Path,
-  ): Long = withContext(Dispatchers.IO) {
-    require(schema.isNotEmpty()) { "schema must not be empty" }
-    val numRecords = records.size.toLong()
-    val sortedFields = schema.entries.sortedBy { it.key }
-    Files.createDirectories(outputPath.parent)
-
-    val columns = sortedFields.map { (_, desc) ->
-      val totalElements = records.size * desc.elementsPerRecord
-      allocateColumn(desc.dtype, totalElements)
+  ): Long {
+    val reader = object : DatasetReader {
+      override suspend fun count(): Long = records.size.toLong()
+      override suspend fun iterate(): Sequence<DatasetRecord> = records.asSequence()
+      override fun close() {}
     }
-
-    val indices = IntArray(sortedFields.size)
-    for (record in records) {
-      for ((colIdx, entry) in sortedFields.withIndex()) {
-        val (name, desc) = entry
-        for (v in fieldValues(record, name, desc)) {
-          writeToColumn(columns[colIdx], indices[colIdx], desc.dtype, toNumber(v, name), name)
-          indices[colIdx]++
-        }
-      }
-    }
-
-    writeSafetensors(outputPath, numRecords, sortedFields, columns)
-    numRecords
+    return materialize(reader, schema, outputPath)
   }
 
   private fun allocateColumn(dtype: DataType, totalElements: Int): Any = when (dtype) {

@@ -1,7 +1,6 @@
 package org.jetbrains.ifed.tool
 
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
@@ -19,15 +18,9 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
   override val engine = ExecutionEngineType.KOTLIN
   override val filename = "plan.jar"
 
-  private val yamlMapper = ObjectMapper(YAMLFactory()).registerKotlinModule()
   private val jsonMapper = ObjectMapper().registerKotlinModule()
 
-  private val taskSpec by lazy {
-    val taskYaml = taskDir.resolve("task.yaml")
-    if (!taskYaml.toFile().exists()) return@lazy TaskSpec()
-    if (isAllComments(taskYaml)) return@lazy TaskSpec()
-    yamlMapper.readValue(taskYaml.toFile(), TaskSpec::class.java) ?: TaskSpec()
-  }
+  private val taskSpec by lazy { parseTaskSpec(taskDir) }
 
   private fun compileJar(): Path {
     val path = taskDir.absolute()

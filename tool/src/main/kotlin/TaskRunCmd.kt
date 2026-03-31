@@ -2,9 +2,6 @@ package org.jetbrains.ifed.tool
 
 import ch.qos.logback.classic.LoggerContext
 import ch.qos.logback.core.FileAppender
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
@@ -22,7 +19,6 @@ import org.jetbrains.ifed.driver.api.http.Computation
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
-import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.Logger
@@ -89,7 +85,6 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     description = "Local dependencies directory [in simulation mode only]",
   )
 
-  private val yaml = ObjectMapper(YAMLFactory()).registerKotlinModule()
   private val runId = UUID.randomUUID().toString()
   private val runDir by lazy { Path.of(taskDirPath, "runs", runId) }
   private val storageOverride = parseStorageFromEnv()?.apply {
@@ -116,11 +111,6 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     }
   }
 
-  private fun parseTaskSpec(taskDir: Path): TaskSpec {
-    val taskYaml = taskDir.resolve("task.yaml")
-    if (isAllComments(taskYaml)) return TaskSpec()
-    return yaml.readValue(taskYaml.toFile(), TaskSpec::class.java) ?: TaskSpec()
-  }
 
   private fun makeEnv(taskDir: Path, hint: String): RunEnvironment {
     val serverEndpoint = server?.let { SERVER_ALIASES[it] ?: it }
@@ -137,14 +127,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     if (!taskDir.exists() || !taskDir.isDirectory()) {
       error("Directory '$taskDirPath' does not exist or is not a directory")
     }
-
-    val typeFile = taskDir.resolve("type")
-    if (!typeFile.exists()) {
-      error("File 'type' not found in directory '$taskDirPath'")
-    }
-
-    val engineType = ExecutionEngineType.valueOf(typeFile.toFile().readText().trim())
-    return TaskPlan.create(taskDir, engineType, tmpDir)
+    return TaskPlan.create(taskDir, TaskPlan.parseEngineType(taskDir), tmpDir)
   }
 
   private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean) {

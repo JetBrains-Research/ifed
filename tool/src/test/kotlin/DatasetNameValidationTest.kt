@@ -1,5 +1,9 @@
 package org.jetbrains.ifed.tool
 
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import org.jetbrains.ifed.dataset.common.DatasetYamlSpec
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -7,6 +11,9 @@ import kotlin.test.assertContains
 import kotlin.test.assertFailsWith
 
 class DatasetNameValidationTest {
+  companion object {
+    private val yamlMapper = ObjectMapper(YAMLFactory()).registerKotlinModule()
+  }
 
   @TempDir
   lateinit var tmpDir: Path
@@ -26,9 +33,7 @@ class DatasetNameValidationTest {
 
     val error = assertFailsWith<IllegalArgumentException> {
       createDataset(
-        com.fasterxml.jackson.databind.ObjectMapper(com.fasterxml.jackson.dataformat.yaml.YAMLFactory())
-          .registerModule(com.fasterxml.jackson.module.kotlin.KotlinModule.Builder().build())
-          .readValue(spec, org.jetbrains.ifed.dataset.common.DatasetYamlSpec::class.java),
+        yamlMapper.readValue(spec, DatasetYamlSpec::class.java),
         store,
       )
     }
@@ -72,9 +77,7 @@ class DatasetNameValidationTest {
 
     val error = assertFailsWith<IllegalArgumentException> {
       createDataset(
-        com.fasterxml.jackson.databind.ObjectMapper(com.fasterxml.jackson.dataformat.yaml.YAMLFactory())
-          .registerModule(com.fasterxml.jackson.module.kotlin.KotlinModule.Builder().build())
-          .readValue(spec, org.jetbrains.ifed.dataset.common.DatasetYamlSpec::class.java),
+        yamlMapper.readValue(spec, DatasetYamlSpec::class.java),
         store,
       )
     }
@@ -96,9 +99,7 @@ class DatasetNameValidationTest {
 
     val error = assertFailsWith<IllegalArgumentException> {
       createDataset(
-        com.fasterxml.jackson.databind.ObjectMapper(com.fasterxml.jackson.dataformat.yaml.YAMLFactory())
-          .registerModule(com.fasterxml.jackson.module.kotlin.KotlinModule.Builder().build())
-          .readValue(spec, org.jetbrains.ifed.dataset.common.DatasetYamlSpec::class.java),
+        yamlMapper.readValue(spec, DatasetYamlSpec::class.java),
         store,
       )
     }

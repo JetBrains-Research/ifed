@@ -6,7 +6,6 @@ import org.jetbrains.ifed.common.std.Zip
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.ZipFile
-import kotlin.io.path.writeText
 
 class PytorchServerPlanBundle private constructor(
   val serverPyPath: Path,
@@ -75,11 +74,8 @@ class PytorchAgentPlanBundle private constructor(
   }
 
   val configJsonPath: Path
-    get() = tmpDir?.resolve(CONFIG_JSON) ?: run {
-      val tmp = Files.createTempFile("config", ".json")
-      tmp.writeText(config.toJsonString())
-      tmp
-    }
+    get() = tmpDir?.resolve(CONFIG_JSON)
+      ?: error("configJsonPath is only available after load(), not on a freshly constructed bundle")
 
   fun save(target: Path) {
     Zip.create(target) {

@@ -48,7 +48,6 @@ class ParsedPlan private constructor(private val classes: Map<String, Class<*>>)
   enum class BuilderKind { CONVERTER, GENERATOR }
 
   data class DiscoveredBuilder(
-    val jvmMethodName: String,
     val kind: BuilderKind,
     val baseDatasetName: String?,
     val baseSchema: Map<String, String>,
@@ -133,14 +132,14 @@ class ParsedPlan private constructor(private val classes: Map<String, Class<*>>)
       if (makeFn != null) {
         val makeParams = makeFn.parameters.filter { it.kind == kotlin.reflect.KParameter.Kind.VALUE }
         when (makeParams.size) {
-          0 -> result[dsName] = DiscoveredBuilder(dsName, BuilderKind.GENERATOR, null, emptyMap())
+          0 -> result[dsName] = DiscoveredBuilder(BuilderKind.GENERATOR, null, emptyMap())
           1 -> {
             val baseClass = makeParams.first().type.classifier as? KClass<*>
               ?: error("Cannot resolve parameter type in ${recordClass.simpleName}.make()")
             val baseDsName = baseClass.simpleName?.removeSuffix("Record")
               ?: error("Base record class has no name")
             val baseSchema = extractSchema(baseClass)
-            result[dsName] = DiscoveredBuilder(dsName, BuilderKind.CONVERTER, baseDsName, baseSchema)
+            result[dsName] = DiscoveredBuilder(BuilderKind.CONVERTER, baseDsName, baseSchema)
           }
           else -> error(
             "${recordClass.simpleName}.make() must take 0 (generator) or 1 (converter) parameter, " +

@@ -17,7 +17,7 @@ import kotlin.reflect.jvm.kotlinFunction
 
 class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine {
   companion object {
-    val GENERATOR_LIMIT = System.getenv("IFED_GENERATOR_LIMIT")?.toIntOrNull() ?: 10000
+    val GENERATOR_LIMIT = System.getenv("IFED_GENERATOR_LIMIT")?.toLongOrNull() ?: 10000L
   }
 
   @OptIn(ExperimentalSerializationApi::class)
@@ -60,7 +60,7 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
             datasetArgs.add(convertedRecords)
           } else {
             val generated = generateSequence { makeFn.call(companionInstance) }
-              .take(GENERATOR_LIMIT)
+              .take(GENERATOR_LIMIT.toInt())
               .toList()
               .asSequence()
             datasetArgs.add(generated)

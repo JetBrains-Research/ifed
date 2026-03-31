@@ -1,8 +1,6 @@
 package org.jetbrains.ifed.tool
 
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.common.safetensors.SafetensorsInspector
@@ -11,7 +9,13 @@ import org.jetbrains.ifed.common.std.TarGz
 import org.jetbrains.ifed.common.std.Zip
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
-import org.jetbrains.ifed.engine.pytorch.common.*
+import org.jetbrains.ifed.engine.pytorch.common.DatasetJson
+import org.jetbrains.ifed.engine.pytorch.common.FederateConfigJson
+import org.jetbrains.ifed.engine.pytorch.common.PytorchAgentPlanBundle
+import org.jetbrains.ifed.engine.pytorch.common.PytorchCompiler
+import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
+import org.jetbrains.ifed.engine.pytorch.common.PytorchServerPlanBundle
+import org.jetbrains.ifed.engine.pytorch.common.StateZip
 import org.slf4j.LoggerFactory
 import java.net.URI
 import java.nio.file.Files
@@ -33,19 +37,13 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     private val REQUIRED_PACKAGES = listOf("torch>=2.0", "safetensors>=0.4", "pyyaml>=6.0", "packaging", "numpy", "jinja2>=3.0")
     private val DEPS_BASE_URL = System.getenv("IFED_DEPS_BASE_URL")
       ?: "https://packages.jetbrains.team/files/p/fed/fedor/ifed"
-    private val yamlMapper = ObjectMapper(YAMLFactory()).registerKotlinModule()
   }
 
   override val engine = ExecutionEngineType.PYTORCH
   override val filename = "plan.pt"
   override val simulationHint = ""
 
-  private val spec by lazy {
-    val taskYaml = taskDir.resolve("task.yaml")
-    require(taskYaml.exists()) { "task.yaml not found in $taskDir" }
-    if (isAllComments(taskYaml)) TaskSpec()
-    else yamlMapper.readValue(taskYaml.toFile(), TaskSpec::class.java)
-  }
+  private val spec by lazy { parseTaskSpec(taskDir) }
 
   private val compiled by lazy {
     val planPy = taskDir.resolve("plan.py")

@@ -1,8 +1,6 @@
 package org.jetbrains.ifed.tool
 
-import com.fasterxml.jackson.annotation.JsonProperty
 import org.jetbrains.ifed.common.types.Requirements
-import org.jetbrains.ifed.dataset.common.DatasetSpec
 import java.nio.file.Path
 
 data class TaskSpec(

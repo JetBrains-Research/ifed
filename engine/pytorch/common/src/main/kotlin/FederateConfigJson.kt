@@ -40,7 +40,7 @@ data class FederateConfigJson(
       val builder = builders?.get(dsName)
       if (builder != null && (builder.kind == "transformer" || builder.kind == "generator")) {
         val baseSchema = builder.baseSchema?.associate { it.name to it.toFieldDescriptor() } ?: emptyMap()
-        parsedBuilders[dsName] = BuilderDescriptor(dsName, builder.baseDataset, fields.toMap(), baseSchema)
+        parsedBuilders[dsName] = BuilderDescriptor(builder.baseDataset, fields.toMap(), baseSchema)
       }
       fields.toMap()
     }
