@@ -1,5 +1,3 @@
-import java.io.ByteArrayOutputStream
-
 plugins {
   id("buildsrc.convention.kotlin-jvm")
   application
@@ -103,17 +101,23 @@ val compilePytorchDiagnosticPlan by tasks.registering(Exec::class) {
   // compile_plan.py needs ifed.py on PYTHONPATH (same dir as plan.py)
   environment("PYTHONPATH", diagDir.absolutePath)
 
-  // Suppress diagnostic compilation output (compile_plan.py prints progress to stderr)
-  val capturedErr = ByteArrayOutputStream()
-  standardOutput = ByteArrayOutputStream()
-  errorOutput = capturedErr
+  // Suppress diagnostic compilation output; use temp files to stay configuration-cache safe
+  val stderrFile = layout.buildDirectory.file("tmp/pytorch-diag-stderr.txt")
+  val stdoutFile = layout.buildDirectory.file("tmp/pytorch-diag-stdout.txt")
   isIgnoreExitValue = true
+
+  doFirst {
+    stderrFile.get().asFile.parentFile.mkdirs()
+    standardOutput = stderrFile.get().asFile.outputStream()
+    errorOutput = stdoutFile.get().asFile.outputStream()
+  }
 
   doLast {
     val exitCode = executionResult.get().exitValue
     if (exitCode != 0) {
+      val errText = stderrFile.get().asFile.takeIf { it.exists() }?.readText().orEmpty()
       throw org.gradle.api.GradleException(
-        "compilePytorchDiagnosticPlan failed (exit $exitCode):\n${capturedErr.toString(Charsets.UTF_8)}"
+        "compilePytorchDiagnosticPlan failed (exit $exitCode):\n$errText"
       )
     }
     // Clean up temporary ifed.py copy
