@@ -172,6 +172,16 @@ These control the `federate()` step — the automatic training loop on each agen
 
 Three stages, from fastest feedback to production:
 
+### Quick Start
+
+```bash
+make test       # Run test() — single-process smoke test
+make simulate   # Full local simulation with agents
+make stgn       # Run against staging server
+```
+
+These are shortcuts for the `ifed` CLI commands below.
+
 ### 1. Local Test
 
 ```bash
