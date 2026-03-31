@@ -14,9 +14,9 @@ val arch: String = System.getProperty("os.arch")
 
 // Pre-built libtorch binaries are glibc-only (no musl/Alpine support).
 // Linux aarch64 has no official pre-built CPU distribution — build from source if needed.
-// Platform-specific libtorch URLs (pinned version 2.5.1 CPU)
-val libtorchUrlMacAarch64 = "https://download.pytorch.org/libtorch/cpu/libtorch-macos-arm64-2.5.1.zip"
-val libtorchUrlLinuxX86 = "https://download.pytorch.org/libtorch/cpu/libtorch-shared-with-deps-2.5.1%2Bcpu.zip"
+// Platform-specific libtorch URLs (pinned version 2.11.0 CPU)
+val libtorchUrlMacAarch64 = "https://download.pytorch.org/libtorch/cpu/libtorch-macos-arm64-2.11.0.zip"
+val libtorchUrlLinuxX86 = "https://download.pytorch.org/libtorch/cpu/libtorch-shared-with-deps-2.11.0%2Bcpu.zip"
 
 // All platform URLs for version hashing (task sorts them internally for determinism)
 val allLibtorchUrls = listOf(libtorchUrlMacAarch64, libtorchUrlLinuxX86)
@@ -129,6 +129,15 @@ abstract class CopyAndPatchLibtorchTask : DefaultTask() {
           execOps.exec {
             commandLine("install_name_tool", "-add_rpath", "@loader_path", dest.absolutePath)
             isIgnoreExitValue = true // may already have this rpath
+          }
+          // Rewrite absolute libomp path to @loader_path so it resolves from the same directory
+          execOps.exec {
+            commandLine(
+              "install_name_tool", "-change",
+              "/opt/llvm-openmp/lib/libomp.dylib", "@loader_path/libomp.dylib",
+              dest.absolutePath,
+            )
+            isIgnoreExitValue = true
           }
           // Re-sign after patching (macOS kills unsigned/invalid-signed dylibs)
           execOps.exec {

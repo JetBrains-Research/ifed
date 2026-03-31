@@ -28,7 +28,7 @@ class LibtorchBridge private constructor() {
       try {
         // Load transitive dependencies first — the dynamic linker won't find them
         // unless LD_LIBRARY_PATH is set, which may not survive sandbox isolation.
-        val deps = listOf("libtorch_global_deps", "libc10", "libtorch_cpu", "libtorch")
+        val deps = listOf("libomp", "libtorch_global_deps", "libc10", "libtorch_cpu", "libtorch")
         for (dep in deps) {
           val depFile = nativeLibDir.resolve("$dep.${np.libExt}")
           if (depFile.toFile().exists()) {
