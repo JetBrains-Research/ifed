@@ -47,7 +47,7 @@ def compile_plan(plan_path: str, model_output: str, model_class_output: str):
     # Validate model dimensions against federate config
     federate_config_fn = getattr(plan, "federate_config", None)
     if federate_config_fn is not None:
-      _validate_model_dimensions(model, federate_config_fn(), record_classes)
+      _validate_model_dimensions(model, federate_config_fn())
 
     # Compile builders to TorchScript .pt files
     if builders:
@@ -90,7 +90,36 @@ def _auto_export_custom_loss(model_class):
 # Model dimension validation
 # ---------------------------------------------------------------------------
 
-def _validate_model_dimensions(model: torch.nn.Module, config, record_classes: dict) -> None:
+def _make_dummy_target(target_field, batch_size: int) -> torch.Tensor:
+  """Generate a dummy target tensor shaped like the C++ runtime would produce.
+
+  Uses zeros to ensure valid values for all loss types (e.g. cross_entropy
+  requires non-negative class indices).
+  """
+  if target_field.width == 1:
+    return torch.zeros(batch_size)
+  return torch.zeros(batch_size, target_field.width)
+
+
+def _trial_loss(model, loss, dummy_input, output, dummy_target, target_field) -> None:
+  """Run a trial loss computation to validate target shape against model output."""
+  has_custom_loss = hasattr(model, 'loss') and callable(getattr(model, 'loss'))
+  try:
+    with torch.no_grad():
+      if has_custom_loss:
+        model.loss(dummy_input, dummy_target)
+      else:
+        loss._compute(output, dummy_target)
+  except RuntimeError as e:
+    raise ValueError(
+      f"Loss validation failed: {loss._key} loss cannot compute with model output "
+      f"{list(output.shape)} and target field {target_field.owner.__name__}.{target_field.name} "
+      f"(width={target_field.width}, shape={target_field.shape}). "
+      f"PyTorch error: {e}"
+    ) from None
+
+
+def _validate_model_dimensions(model: torch.nn.Module, config) -> None:
   """Validate that model input/output dimensions match federate_config fields.
 
   Uses field.width (from shape parameter) to compute total input width.
@@ -118,7 +147,13 @@ def _validate_model_dimensions(model: torch.nn.Module, config, record_classes: d
       f"PyTorch error: {msg}"
     ) from None
 
-  print(f"  Model dimensions validated: {len(input_fields)} input field(s), width={total_width} -> output {list(output.shape[1:])}", file=sys.stderr)
+  # Validate target + loss by running a trial loss computation.
+  # Generate dummy target shaped like the C++ runtime would, then call the loss.
+  target = config.target
+  dummy_target = _make_dummy_target(target, batch_size)
+  _trial_loss(model, config.loss, dummy_input, output, dummy_target, target)
+
+  print(f"  Model dimensions validated: {len(input_fields)} input field(s), width={total_width} -> output {list(output.shape[1:])}, target={target.name}(width={target.width})", file=sys.stderr)
 
 
 # ---------------------------------------------------------------------------

@@ -4,6 +4,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import org.slf4j.LoggerFactory
 import java.lang.reflect.Modifier
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
@@ -16,6 +17,7 @@ import kotlin.reflect.jvm.kotlinFunction
 
 class ParsedPlan private constructor(private val classes: Map<String, Class<*>>) {
   companion object {
+    private val log = LoggerFactory.getLogger(ParsedPlan::class.java)
     private const val PK_BYTE1 = 0x50.toByte()
     private const val PK_BYTE2 = 0x4B.toByte()
 
@@ -200,8 +202,7 @@ class ParsedPlan private constructor(private val classes: Map<String, Class<*>>)
 
   private suspend fun call(functionName: String, vararg args: Any?): Any? {
     val function = getFunction(functionName)
-    val tid = Thread.currentThread().id % 10000
-    tryPrint(functionName, tid) {
+    tryPrint(functionName) {
       val argsHr = args.map { if (it is Sequence<*>) it.toList() else it }.joinToString(", ")
       "($argsHr)..."
     }
@@ -212,13 +213,14 @@ class ParsedPlan private constructor(private val classes: Map<String, Class<*>>)
       function.call(*args)
     }
 
-    tryPrint(functionName, tid) { " => $result" }
+    tryPrint(functionName) { " => $result" }
     return result
   }
 
-  private fun tryPrint(functionName: String, threadId: Long, message: () -> String) {
+  private fun tryPrint(functionName: String, message: () -> String) {
     if (simulationMode) {
-      println("\r\u001B[K#$threadId $functionName${message()}")
+      val tid = Thread.currentThread().id % 10000
+      log.debug("#$tid $functionName${message()}")
     }
   }
 }

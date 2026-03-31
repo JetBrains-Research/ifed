@@ -1,22 +1,20 @@
-# population:                     # default: /, population uri, example: /jetbrains/nightly/intellij_idea
-# cardinality:                    # default: 2
-# version:                        # default: *, format: range: "251.0.0..252.99999.0", exact: "251.0.0"
-# iterations:                     # default: 2
-# require:                        # optional, filter agents by hardware/software capabilities
-#   memoryMb: 4096                # require at least 4 GB of memory
-#   gpu: true                     # require a GPU
-#   gpuMemoryMb: 8192             # require at least 8 GB of GPU memory
-#   cpuCount: 4                   # require at least 4 CPU cores
-#   pytorch: true                 # require PyTorch engine support
-#   kotlin: true                  # require Kotlin engine support
-#   sandboxHeapMb: 2048           # require at least 2 GB of sandbox heap
-#   os: linux                     # require Linux OS (single value)
-#   os: [linux, macos]            # require Linux or macOS (any-of)
-#   arch: aarch64                 # require ARM64 architecture
-#   arch: [amd64, aarch64]        # require x86_64 or ARM64 (any-of)
-# datasets:                       # optional, auto-inferred from plan.py
+# population: /                   # population uri, example: /jetbrains/nightly/intellij_idea
+# cardinality: 2                  # how many agents have to participate in task
+# version: *                      # agent version, format: range: "251.0.0..252.99999.0", exact: "251.0.0"
+# iterations: 2                   # how many iterations to do within a single task
+# datasets:                       # agent datasets, if not set -- auto-inferred from plan.py
 #   - name: Iris                  # maps to IrisRecord in plan.py
-#     minCount: 1
-#     version: abc123
+#     minCount: 1                 # minimum samples required
+#     version: null               # use only given version of dataset, otherwise use combined schema
 # assignSeparation:               # how frequently a single agent can participate in the task iterations
-#   iterationDelta:               # default: 0, minimum delta between iterations for a single task
+#   iterationDelta: 0             # minimum delta between iterations for a single task
+# require:                        # filter agents by hardware/software capabilities (all are optional)
+#   memoryMb: 4096                # agent RAM size
+#   gpu: true                     # agent must have GPU
+#   gpuMemoryMb: 8192             # agent GPU VRAM size
+#   cpuCount: 4                   # agent CPU cores
+#   pytorch: true                 # agent must have PyTorch engine
+#   kotlin: true                  # agent must have Kotlin engine
+#   sandboxHeapMb: 2048           # agent sandbox heap size
+#   os: [linux, macos]            # agent OS (any of)
+#   arch: [amd64, aarch64]        # agent architecture (any of)

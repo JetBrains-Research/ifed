@@ -92,15 +92,22 @@ def field(shape: list[int] | None = None) -> Any:
 
 class _LossBase:
   _key = ""
+  def _compute(self, output, target): raise NotImplementedError
 
 class _CrossEntropy(_LossBase):
   _key = "cross_entropy"
+  def _compute(self, output, target):
+    return torch.nn.functional.cross_entropy(output, target.long())
 
 class _MSE(_LossBase):
   _key = "mse"
+  def _compute(self, output, target):
+    return torch.nn.functional.mse_loss(output.squeeze(), target.float())
 
 class _BCEWithLogits(_LossBase):
   _key = "bce_with_logits"
+  def _compute(self, output, target):
+    return torch.nn.functional.binary_cross_entropy_with_logits(output.squeeze(), target.float())
 
 
 class Loss:
