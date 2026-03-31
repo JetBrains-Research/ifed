@@ -57,8 +57,11 @@ fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
       createdFiles.add("README.md" to "Documentation")
     }
     ExecutionEngineType.PYTORCH -> {
+      val makefile = resource(ResourceAnchor, "templates/pytorch/Makefile")
+      File(taskDir, "Makefile").writeText(makefile)
       createdFiles.add("plan.py" to "Federated computation plan (model + server callbacks)")
       createdFiles.add("pyproject.toml" to "Python dependencies (for IDE support)")
+      createdFiles.add("Makefile" to "Run shortcuts: make test | simulate | stgn")
       createdFiles.add("README.md" to "Documentation")
     }
 
@@ -106,11 +109,25 @@ fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
     else -> error("Unsupported task type: $taskType")
   }
 
+  val steps = mutableListOf(
+    "ifed task test $taskName" to "Run test() function from $planFile",
+    "ifed task run $taskName" to "Run task in simulated environment",
+    "ifed task run $taskName --server URL" to "Run task in remote environment",
+    "ifed task view $taskName PATH" to "View task result",
+  )
+  if (taskType == ExecutionEngineType.PYTORCH) {
+    steps.add("" to "")
+    steps.add("make test" to "Run test() function from plan.py")
+    steps.add("make simulate" to "Run task in simulated environment")
+    steps.add("make stgn" to "Run task against staging server")
+  }
+  val padTo = steps.maxOf { it.first.length } + 2
   println("\nNext steps:")
-  println("   ifed task test $taskName              # Run test() function from $planFile")
-  println("   ifed task run $taskName               # Run task in simulated environment")
-  println("   ifed task run $taskName --server URL  # Run task in remote environment")
-  println("   ifed task view $taskName PATH         # View task result")
+  for ((cmd, desc) in steps) {
+    if (cmd.isEmpty()) { println(); continue }
+    val padding = " ".repeat(padTo - cmd.length)
+    println("   $cmd$padding# $desc")
+  }
 
   println("\nDocumentation:")
   println("   https://github.com/JetBrains-Research/ifed/blob/main/README.md#using-the-ifed-tool")

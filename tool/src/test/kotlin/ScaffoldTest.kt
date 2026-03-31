@@ -1,6 +1,8 @@
 package org.jetbrains.ifed.tool
 
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
@@ -158,5 +160,95 @@ class ScaffoldTest {
     taskDir.toFile().mkdirs()
     val result = runCatching { silently { scaffoldTask(taskDir.toString(), ExecutionEngineType.KOTLIN) } }
     assertTrue(result.isFailure, "scaffoldTask should throw when directory already exists")
+  }
+
+  // --- PyTorch: Makefile template content (pure unit tests, no Python venv required) ---
+
+  private fun pytorchMakefileTemplate(): String {
+    return checkNotNull(
+      ScaffoldTest::class.java.classLoader.getResourceAsStream("templates/pytorch/Makefile")
+    ) { "templates/pytorch/Makefile not found on classpath" }
+      .bufferedReader().readText()
+  }
+
+  @Test
+  fun `pytorch Makefile template contains test target`() {
+    val content = pytorchMakefileTemplate()
+    assertTrue(content.contains("test:"), "Makefile template should declare a 'test' target")
+  }
+
+  @Test
+  fun `pytorch Makefile template contains simulate target`() {
+    val content = pytorchMakefileTemplate()
+    assertTrue(content.contains("simulate:"), "Makefile template should declare a 'simulate' target")
+  }
+
+  @Test
+  fun `pytorch Makefile template contains stgn target`() {
+    val content = pytorchMakefileTemplate()
+    assertTrue(content.contains("stgn:"), "Makefile template should declare a 'stgn' target")
+  }
+
+  @Test
+  fun `pytorch Makefile template contains ifed binary resolution line`() {
+    val content = pytorchMakefileTemplate()
+    // The line detects whether ~/.local/ifed/ifed exists; if so uses it, otherwise falls back to 'ifed' on PATH
+    assertTrue(content.contains("IFED :="), "Makefile template should assign the IFED variable")
+    assertTrue(content.contains("~/.local/ifed/ifed"), "Makefile template should reference the local ifed binary path")
+  }
+
+  // --- PyTorch: end-to-end scaffoldTask (requires ~/.ifed/pytorch/venv; skipped otherwise) ---
+
+  private fun scaffoldPytorch(taskName: String): Path {
+    val taskDir = tmpDir.resolve(taskName)
+    silently { scaffoldTask(taskDir.toString(), ExecutionEngineType.PYTORCH) }
+    return taskDir
+  }
+
+  @Test
+  fun `scaffold pytorch task creates Makefile`() {
+    assumeTrue(PytorchPaths.VENV_DIR != null, "Skipping: ~/.ifed/pytorch/venv not available")
+    val taskDir = scaffoldPytorch("my-pytorch-task")
+    assertTrue(
+      Files.exists(taskDir.resolve("Makefile")),
+      "Makefile should exist after scaffolding a PyTorch task"
+    )
+  }
+
+  @Test
+  fun `scaffold pytorch task creates type file with PYTORCH content`() {
+    assumeTrue(PytorchPaths.VENV_DIR != null, "Skipping: ~/.ifed/pytorch/venv not available")
+    val taskDir = scaffoldPytorch("my-pytorch-task")
+    val typeFile = taskDir.resolve("type").toFile()
+    assertTrue(typeFile.exists(), "type file should exist after scaffolding a PyTorch task")
+    assertEquals("PYTORCH", typeFile.readText())
+  }
+
+  @Test
+  fun `scaffold pytorch task creates task yaml`() {
+    assumeTrue(PytorchPaths.VENV_DIR != null, "Skipping: ~/.ifed/pytorch/venv not available")
+    val taskDir = scaffoldPytorch("my-pytorch-task")
+    assertTrue(
+      Files.exists(taskDir.resolve("task.yaml")),
+      "task.yaml should exist after scaffolding a PyTorch task"
+    )
+  }
+
+  @Test
+  fun `scaffold pytorch task creates simulation yaml`() {
+    assumeTrue(PytorchPaths.VENV_DIR != null, "Skipping: ~/.ifed/pytorch/venv not available")
+    val taskDir = scaffoldPytorch("my-pytorch-task")
+    assertTrue(
+      Files.exists(taskDir.resolve("simulation.yaml")),
+      "simulation.yaml should exist after scaffolding a PyTorch task"
+    )
+  }
+
+  @Test
+  fun `scaffold pytorch fails if target directory already exists`() {
+    val taskDir = tmpDir.resolve("existing-pytorch-task")
+    taskDir.toFile().mkdirs()
+    val result = runCatching { silently { scaffoldTask(taskDir.toString(), ExecutionEngineType.PYTORCH) } }
+    assertTrue(result.isFailure, "scaffoldTask should throw when directory already exists for PyTorch")
   }
 }
