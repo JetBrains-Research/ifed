@@ -26,13 +26,14 @@ RUN cc -O2 -shared -fPIC -nostdlib \
     -o /libseccomp_lock-aarch64.so /src/seccomp-lock.c
 
 FROM gradle:jdk17 AS build
-RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ python3-pip && rm -rf /var/lib/apt/lists/*
 WORKDIR /workspace
 COPY . .
 COPY --from=seccomp-x86 /seccomp-exec-x86_64 engine/sandbox/isolation/linux/build/generated-resources/seccomp-exec-x86_64
 COPY --from=seccomp-arm /seccomp-exec-aarch64 engine/sandbox/isolation/linux/build/generated-resources/seccomp-exec-aarch64
 COPY --from=seccomp-lock-x86 /libseccomp_lock-x86_64.so engine/sandbox/isolation/linux/build/generated-resources/libseccomp_lock-x86_64.so
 COPY --from=seccomp-lock-arm /libseccomp_lock-aarch64.so engine/sandbox/isolation/linux/build/generated-resources/libseccomp_lock-aarch64.so
+RUN pip install --no-cache-dir --break-system-packages --extra-index-url https://download.pytorch.org/whl/cpu torch safetensors numpy packaging
 RUN gradle :agent:hive:shadowJar --no-daemon -x compileSeccomp_x86_64 -x compileSeccomp_aarch64 -x compileSeccompLock_x86_64 -x compileSeccompLock_aarch64
 
 FROM eclipse-temurin:21-jre-noble AS runtime
@@ -40,7 +41,8 @@ WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tini util-linux socat iproute2 libgomp1 && rm -rf /var/lib/apt/lists/* && \
-    ln -s /usr/lib/x86_64-linux-gnu/libgomp.so.1 /usr/lib/x86_64-linux-gnu/libgomp-a34b3233.so.1
+    GOMP_DIR=$(dirname $(find /usr/lib -name 'libgomp.so.1' -print -quit)) && \
+    ln -sf "${GOMP_DIR}/libgomp.so.1" "${GOMP_DIR}/libgomp-a34b3233.so.1"
 
 COPY --from=build /workspace/agent/hive/build/libs/*-all.jar /app/app.jar
 COPY agent/hive/entrypoint.sh /app/entrypoint.sh
