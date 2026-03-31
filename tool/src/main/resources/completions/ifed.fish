@@ -1,7 +1,7 @@
 # ifed fish completion
-# Commands: task data server agent upgrade completions
+# Commands: task data server agent upgrade
 
-set -l commands task data server agent upgrade completions
+set -l commands task data server agent upgrade
 set -l task_commands kotlin pytorch run wait status test view
 set -l data_commands spec set list info read
 
@@ -14,7 +14,6 @@ complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a data -d "Data
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a server -d "Start IFED server"
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a agent -d "Start IFED agent"
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a upgrade -d "Upgrade ifed to latest version"
-complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a completions -d "Manage shell completions"
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -l info -d "Show tool information"
 
 # task subcommands

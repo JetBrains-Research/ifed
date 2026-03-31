@@ -170,7 +170,7 @@ object AgentFactory {
   }
 
   private suspend fun writeDiagnosticDataset(datasets: DatasetStorage): String {
-    val writer = TypedDatasetWriterImpl(DiagnosticRecord::class, datasets, RetentionPolicy(maxSizeBytes = 0))
+    val writer = TypedDatasetWriterImpl(DiagnosticRecord::class, datasets, RetentionPolicy())
     writer.use { it.write(DiagnosticRecord(x = 1, y = 2.0f)) }
     return writer.version
   }

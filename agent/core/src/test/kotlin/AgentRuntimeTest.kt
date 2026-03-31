@@ -238,7 +238,7 @@ class AgentRuntimeTest {
     val datasetReader = mockk<org.jetbrains.ifed.dataset.api.DatasetReader>(relaxed = true)
     val filteringCompleted = CompletableDeferred<Unit>()
 
-    val datasetRef = "dataset-1"
+    val datasetRef = "Dataset1"
     val task = createTestTask(
       taskId = "task-3",
       policy = ComputationPolicy(
@@ -292,7 +292,7 @@ class AgentRuntimeTest {
     val datasetReader = mockk<org.jetbrains.ifed.dataset.api.DatasetReader>(relaxed = true)
     val executeCalled = CompletableDeferred<Unit>()
 
-    val datasetRef = "dataset-1"
+    val datasetRef = "Dataset1"
     val task = createTestTask(
       taskId = "task-4",
       policy = ComputationPolicy(
@@ -659,7 +659,7 @@ class AgentRuntimeTest {
       policy = ComputationPolicy(
         dataAvailability = listOf(
           DataAvailabilityPolicy(
-            dataset = "train",
+            dataset = "Train",
             version = null,
             minCount = 1,
             fields = mapOf("x" to "kotlin.Double", "y" to "kotlin.Double"),
@@ -696,9 +696,9 @@ class AgentRuntimeTest {
     val (runtime, _) = createRuntime(assigner = assigner, executor = executor, datasets = datasets)
     // Override list() after createRuntime (which sets it to emptyList)
     every { datasets.list() } returns listOf(
-      DatasetMetadata(DatasetIdentity("train", "v1"), RetentionPolicy(), mapOf("x" to "kotlin.Double", "y" to "kotlin.Double", "z" to "kotlin.Double")),
-      DatasetMetadata(DatasetIdentity("train", "v2"), RetentionPolicy(), mapOf("x" to "kotlin.Double", "y" to "kotlin.Double")),
-      DatasetMetadata(DatasetIdentity("train", "v3"), RetentionPolicy(), mapOf("x" to "kotlin.Double")), // missing "y"
+      DatasetMetadata(DatasetIdentity("Train", "v1"), RetentionPolicy(), mapOf("x" to "kotlin.Double", "y" to "kotlin.Double", "z" to "kotlin.Double")),
+      DatasetMetadata(DatasetIdentity("Train", "v2"), RetentionPolicy(), mapOf("x" to "kotlin.Double", "y" to "kotlin.Double")),
+      DatasetMetadata(DatasetIdentity("Train", "v3"), RetentionPolicy(), mapOf("x" to "kotlin.Double")), // missing "y"
     )
     runtime.start()
 
@@ -708,7 +708,7 @@ class AgentRuntimeTest {
     // Should resolve to v1 and v2 (both have x + y), not v3
     coVerify {
       executor.execute(task, match {
-        val versions = it["train"] ?: return@match false
+        val versions = it["Train"] ?: return@match false
         versions.containsAll(listOf("v1", "v2")) && !versions.contains("v3")
       })
     }
@@ -726,7 +726,7 @@ class AgentRuntimeTest {
       policy = ComputationPolicy(
         dataAvailability = listOf(
           DataAvailabilityPolicy(
-            dataset = "train",
+            dataset = "Train",
             version = null,
             minCount = 1,
             fields = mapOf("x" to "kotlin.Double", "y" to "kotlin.Double", "z" to "kotlin.Double"),
@@ -753,8 +753,8 @@ class AgentRuntimeTest {
     val (runtime, _) = createRuntime(assigner = assigner, executor = executor, datasets = datasets)
     // No version has all three fields
     every { datasets.list() } returns listOf(
-      DatasetMetadata(DatasetIdentity("train", "v1"), RetentionPolicy(), mapOf("x" to "kotlin.Double", "y" to "kotlin.Double")),
-      DatasetMetadata(DatasetIdentity("train", "v2"), RetentionPolicy(), mapOf("x" to "kotlin.Double")),
+      DatasetMetadata(DatasetIdentity("Train", "v1"), RetentionPolicy(), mapOf("x" to "kotlin.Double", "y" to "kotlin.Double")),
+      DatasetMetadata(DatasetIdentity("Train", "v2"), RetentionPolicy(), mapOf("x" to "kotlin.Double")),
     )
     runtime.start()
 
@@ -777,7 +777,7 @@ class AgentRuntimeTest {
       policy = ComputationPolicy(
         dataAvailability = listOf(
           DataAvailabilityPolicy(
-            dataset = "train",
+            dataset = "Train",
             version = null,
             minCount = 10,
             fields = mapOf("x" to "kotlin.Double"),
@@ -806,8 +806,8 @@ class AgentRuntimeTest {
     coEvery { readerV1.count() } returns 6
     val readerV2 = mockk<org.jetbrains.ifed.dataset.api.DatasetReader>(relaxed = true)
     coEvery { readerV2.count() } returns 6
-    every { datasets.openToRead(DatasetIdentity("train", "v1")) } returns readerV1
-    every { datasets.openToRead(DatasetIdentity("train", "v2")) } returns readerV2
+    every { datasets.openToRead(DatasetIdentity("Train", "v1")) } returns readerV1
+    every { datasets.openToRead(DatasetIdentity("Train", "v2")) } returns readerV2
 
     coEvery { executor.execute(any(), any()) } coAnswers {
       executeCalled.complete(Unit)
@@ -817,8 +817,8 @@ class AgentRuntimeTest {
 
     val (runtime, _) = createRuntime(assigner = assigner, executor = executor, datasets = datasets)
     every { datasets.list() } returns listOf(
-      DatasetMetadata(DatasetIdentity("train", "v1"), RetentionPolicy(), mapOf("x" to "kotlin.Double", "y" to "kotlin.Double")),
-      DatasetMetadata(DatasetIdentity("train", "v2"), RetentionPolicy(), mapOf("x" to "kotlin.Double")),
+      DatasetMetadata(DatasetIdentity("Train", "v1"), RetentionPolicy(), mapOf("x" to "kotlin.Double", "y" to "kotlin.Double")),
+      DatasetMetadata(DatasetIdentity("Train", "v2"), RetentionPolicy(), mapOf("x" to "kotlin.Double")),
     )
     runtime.start()
 
@@ -840,7 +840,7 @@ class AgentRuntimeTest {
       policy = ComputationPolicy(
         dataAvailability = listOf(
           DataAvailabilityPolicy(
-            dataset = "train",
+            dataset = "Train",
             version = null,
             minCount = 20,
             fields = mapOf("x" to "kotlin.Double"),
@@ -870,14 +870,14 @@ class AgentRuntimeTest {
       filteringCompleted.complete(Unit)
       6
     }
-    every { datasets.openToRead(DatasetIdentity("train", "v1")) } returns readerV1
-    every { datasets.openToRead(DatasetIdentity("train", "v2")) } returns readerV2
+    every { datasets.openToRead(DatasetIdentity("Train", "v1")) } returns readerV1
+    every { datasets.openToRead(DatasetIdentity("Train", "v2")) } returns readerV2
 
     coEvery { executor.start() } just Runs
     val (runtime, _) = createRuntime(assigner = assigner, executor = executor, datasets = datasets)
     every { datasets.list() } returns listOf(
-      DatasetMetadata(DatasetIdentity("train", "v1"), RetentionPolicy(), mapOf("x" to "kotlin.Double", "y" to "kotlin.Double")),
-      DatasetMetadata(DatasetIdentity("train", "v2"), RetentionPolicy(), mapOf("x" to "kotlin.Double")),
+      DatasetMetadata(DatasetIdentity("Train", "v1"), RetentionPolicy(), mapOf("x" to "kotlin.Double", "y" to "kotlin.Double")),
+      DatasetMetadata(DatasetIdentity("Train", "v2"), RetentionPolicy(), mapOf("x" to "kotlin.Double")),
     )
     runtime.start()
 

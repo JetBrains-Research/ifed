@@ -49,7 +49,6 @@ class SimulationEnvironment(
       println("Temporary files preserved: $workDir")
     }
 
-    println("Logs: ${runDir.resolve("ifed.log")}")
     output?.let { println("Result: $it") }
   }
 }

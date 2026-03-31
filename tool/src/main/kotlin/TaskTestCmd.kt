@@ -4,7 +4,6 @@ import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Paths
@@ -25,15 +24,8 @@ class TaskTestCmd : Subcommand("test", "Compile and run test() function from Kot
 
     val tempDir = Files.createTempDirectory("ifed-test-")
     try {
-      val typeFile = File(taskDir, "type")
-      if (!typeFile.exists()) {
-        error("File 'type' not found in '$taskDir'. Run 'ifed task kotlin' or 'ifed task pytorch' to create a task directory.")
-      }
-      val raw = typeFile.readText().trim()
-      val engineType = runCatching { ExecutionEngineType.valueOf(raw) }.getOrElse {
-        error("Unknown engine type '$raw' in $taskDir/type. Valid types: ${ExecutionEngineType.entries.joinToString { it.name }}")
-      }
-      val plan = TaskPlan.create(Paths.get(taskDir), engineType, tempDir)
+      val taskPath = Paths.get(taskDir)
+      val plan = TaskPlan.create(taskPath, TaskPlan.parseEngineType(taskPath), tempDir)
       runBlocking { plan.test() }
     } catch (e: Exception) {
       System.err.println("Error during execution:")

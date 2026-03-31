@@ -156,7 +156,7 @@ A typical local workflow:
 
 ```bash
 # 1. Create a datastore
-ifed data set my-dataset.yaml ./my-store
+ifed data set MyDataset.yaml ./my-store
 
 # 2. Start the server (in one terminal)
 ifed server --port 8080
@@ -279,22 +279,22 @@ version: "252.892.409"
 ```yaml
 # Multiple datasets with different requirements
 dataAvailability:
-  - dataset: "training_data"
+  - dataset: "TrainingData"
     minCount: 10          # Need at least 10 samples
-  - dataset: "validation_data"
+  - dataset: "ValidationData"
     minCount: 5           # Need at least 5 samples
-  - dataset: "test_data"
+  - dataset: "TestData"
     minCount: 3           # Need at least 3 samples
 
 # Explicit version pinning
 dataAvailability:
-  - dataset: "user_actions"
+  - dataset: "UserActions"
     version: "abc123"
     minCount: 20
 
 # Omit version to auto-match by field schema (see below)
 dataAvailability:
-  - dataset: "user_actions"
+  - dataset: "UserActions"
     minCount: 20
 ```
 
@@ -317,9 +317,9 @@ cardinality: 10
 iterations: 5
 version: "252.0.0..253.0.0"
 dataAvailability:
-  - dataset: "user_actions"
+  - dataset: "UserActions"
     minCount: 20
-  - dataset: "error_logs"
+  - dataset: "ErrorLogs"
     minCount: 10
 assignSeparation:
   iterationDelta: 2    # Agent can only participate every 3rd iteration
@@ -331,37 +331,34 @@ assignSeparation:
 |----------------------|--------|-------------|----------------------------------------------------------------|
 | `datasets`           | list   | yes         | List of dataset configurations for the agent                   |
 | `datasets[].name`    | string | yes         | Dataset identifier                                             |
-| `datasets[].schema`  | map    | yes         | Field name → type mapping (`int32`, `float32`, `string`, etc.) |
-| `datasets[].data`    | list   | conditional | Inline data samples (either `data` or `dataRef` required)      |
-| `datasets[].dataRef` | path   | conditional | Path to serialized dataset file (not implemented yet)          |
+| `datasets[].schema`  | map    | yes         | Field name → type mapping (`int32`, `float32`, `int64`, etc.)  |
+| `datasets[].values`  | list   | conditional | Inline data samples (one of: `values`, `path`, `url`)          |
+| `datasets[].path`    | string | conditional | Path to local dataset file (safetensors, parquet)              |
+| `datasets[].url`     | string | conditional | URL to remote dataset file                                     |
+| `datasets[].format`  | string | no          | `safetensors`, `parquet`, or `ifed` (auto-detected from extension) |
+| `instances`          | int    | no          | Number of agents to spawn from this spec (default: 1)          |
+| `split`              | bool   | no          | Partition records across instances (default: false)             |
 | `version`            | string | no          | Agent version (default: "1.0.0")                               |
 | `population`         | string | no          | Population identifier (default: "/")                           |
 
 **Agent Dataset Examples:**
 ```yaml
-# Two agents with inline data
+# Two agents with inline data, split across instances
 - datasets:
-    - name: "user_actions"
-      data:
-        - action: "click"
-          count: 5
-        - action: "scroll"
-          count: 10
-    - name: "error_logs"
-      data:
-        - error_code: 404
-          frequency: 2
-  version: "252.892.409"
-  population: /jetbrains/nightly/intellij_idea
+    - name: Iris
+      schema: { sepal_length: float32, sepal_width: float32, species: int64 }
+      values:
+        - { sepal_length: 5.1, sepal_width: 3.5, species: 0 }
+        - { sepal_length: 7.0, sepal_width: 3.2, species: 1 }
+  split: true
+  instances: 2
 
-# Agent with external dataset file
+# Agent with remote dataset
 - datasets:
-    - name: "training_data"
-      dataRef: "./data/agent2_training.bin"
-    - name: "validation_data"
-      data:
-        - samples: 100
-  version: "252.892.409"
+    - name: Iris
+      schema: { sepal_length: float32, sepal_width: float32, species: int64 }
+      url: 'https://example.com/iris.parquet'
+  instances: 2
 ```
 
 #### Kotlin Plan (Plan.kt)
@@ -405,17 +402,50 @@ data class InterState(val learningRate: Double)
 data class AggrState(val avgGradients: List<Double>)
 ```
 
-##### Dataset Parameters
+##### Dataset Records
 
-The `federate` function receives local datasets as `Sequence<T>` parameters. Parameter names map to dataset names:
+Dataset records are data classes following the `<Name>Record` naming convention. The dataset name is inferred by stripping the `Record` suffix:
 
 ```kotlin
-// Single dataset — parameter name matches agent's dataset name
-fun federate(state: AgentState, userActions: Sequence<UserAction>): AgentState
+// SelfTestRecord → dataset "SelfTest"
+data class SelfTestRecord(val count: Int)
 
-// Multiple datasets
-fun federate(state: AgentState, training: Sequence<TrainRecord>, validation: Sequence<ValRecord>): AgentState
+// TrainRecord → dataset "Train", ValRecord → dataset "Val"
+data class TrainRecord(val features: List<Double>)
+data class ValRecord(val score: Double)
 ```
+
+Dataset names must be **PascalCase** (start with uppercase letter).
+
+##### Virtual Datasets
+
+Virtual datasets use `companion object { fun make() }` to transform or generate data. Return `null` to filter (transformers) or stop generating (generators). Use companion state for counters:
+
+```kotlin
+// Transformer: make() takes another record type, returns nullable
+data class NormalizedRecord(val feature: Double, val label: Int) {
+  companion object {
+    fun make(record: SelfTestRecord): NormalizedRecord? {
+      if (record.count < 0) return null  // filter
+      return NormalizedRecord(feature = record.count * 2.0, label = record.count)
+    }
+  }
+}
+
+// Generator: no-arg make(), returns nullable
+data class SyntheticRecord(val x: Float) {
+  companion object {
+    var counter = 0
+    fun make(): SyntheticRecord? {
+      if (counter >= 100) return null  // stop
+      counter++
+      return SyntheticRecord(x = kotlin.random.Random.nextFloat())
+    }
+  }
+}
+```
+
+Generator hard limit: `IFED_GENERATOR_LIMIT` env var (default: 10000).
 
 ##### Example
 
@@ -424,14 +454,14 @@ data class ServerState(val totalCount: Int)
 data class AgentState(val localCount: Int)
 data class InterState(val interCount: Int)
 data class AggrState(val aggCount: Int)
-data class DataRecord(val count: Int)
+data class SelfTestRecord(val count: Int)
 
 fun init() = ServerState(0)
 
 fun prepare(serverState: ServerState) =
   AgentState(serverState.totalCount / 2) to InterState(serverState.totalCount)
 
-fun federate(state: AgentState, data: Sequence<DataRecord>) =
+fun federate(state: AgentState, data: Sequence<SelfTestRecord>) =
   AgentState(state.localCount + data.sumOf { it.count })
 
 fun aggregate(agentStates: Sequence<AgentState>) =
@@ -443,8 +473,8 @@ fun finalize(aggrState: AggrState, interState: InterState) =
 fun test() {
   val s = init()
   val (a, i) = prepare(s)
-  val a1 = federate(a, sequenceOf(DataRecord(1), DataRecord(2)))
-  val a2 = federate(a, sequenceOf(DataRecord(10), DataRecord(20)))
+  val a1 = federate(a, sequenceOf(SelfTestRecord(1), SelfTestRecord(2)))
+  val a2 = federate(a, sequenceOf(SelfTestRecord(10), SelfTestRecord(20)))
   val agg = aggregate(sequenceOf(a1, a2))
   val result = finalize(agg, i)
   println("Result: $result")  // ServerState(totalCount=33)
@@ -493,48 +523,92 @@ class MyModel(nn.Module):
 
 ##### Training Configuration
 
-Training configuration is defined in `task.yaml` alongside task parameters:
+Training configuration is defined in `plan.py` via the `federate_config()` function, co-located with the model:
 
-```yaml
-optimizer:
-  type: SGD
-  lr: 0.01
-  momentum: 0.9
-loss: CrossEntropyLoss
-local_epochs: 1
-batch_size: 32
-datasets:
-  mnist:
-    minCount: 1
-    schema:
-      - image: float32[28,28]
-        tag: input
-      - label: int64
-        tag: target
+```python
+from ifed import field, FederateConfig, Loss, Optimizer
+
+@dataclass
+class MnistRecord:
+  image: torch.Tensor = field()
+  label: int = field()
+
+def federate_config() -> FederateConfig:
+  return FederateConfig(
+    inputs=[MnistRecord.image],
+    target=MnistRecord.label,
+    loss=Loss.CrossEntropy(),
+    optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
+    local_epochs=1,
+    batch_size=32,
+  )
 ```
 
-| Field                         | Type   | Description                                                          |
-|-------------------------------|--------|----------------------------------------------------------------------|
-| `optimizer.type`              | string | Optimizer: `SGD`, `Adam`, `AdamW`                                    |
-| `optimizer.lr`                | float  | Learning rate (default: 0.01)                                        |
-| `optimizer.momentum`          | float  | Momentum, SGD only (default: 0.0)                                    |
-| `optimizer.weight_decay`      | float  | Weight decay (default: 0.0)                                          |
-| `optimizer.beta1`             | float  | Adam/AdamW beta1 (default: 0.9)                                      |
-| `optimizer.beta2`             | float  | Adam/AdamW beta2 (default: 0.999)                                    |
-| `loss`                        | string | Loss function: `CrossEntropyLoss`, `MSELoss`, or `BCEWithLogitsLoss` |
-| `local_epochs`                | int    | Number of local training epochs per federated iteration              |
-| `batch_size`                  | int    | Mini-batch size for local training                                   |
-| `datasets`                    | dict   | Dataset schemas keyed by dataset name                                |
-| `datasets[name].minCount`     | int    | Minimum samples required (default: 1)                                |
-| `datasets[name].schema`       | list   | List of fields with `tag: input` or `tag: target`                    |
-| `schema[].{name}`             | string | Field name mapped to tensor type (e.g., `float32[28,28]`)           |
-| `schema[].tag`                | string | `input` or `target`                                                  |
+##### Dataset Records
 
-**Tensor type format:** `{dtype}` or `{dtype}[shape]` — e.g., `float32`, `int64`, `float32[28,28]`
+Dataset records are `@dataclass` classes using the `<Name>Record` naming convention with `field()` descriptors. The dataset name is inferred by stripping the `Record` suffix:
+
+```python
+from ifed import field
+
+@dataclass
+class IrisRecord:           # → dataset "Iris"
+  sepal_length: torch.Tensor = field()
+  species: int = field()
+```
+
+Dataset names must be **PascalCase** (start with uppercase letter).
+
+##### Virtual Datasets
+
+Virtual datasets use `@classmethod make()` to transform or generate data. Return `None` to filter (transformers) or stop generating (generators). Use `cls.xxx` for state across calls:
+
+```python
+# Transformer: make() takes another record type, returns Optional
+@dataclass
+class NormalizedRecord:
+  feature: torch.Tensor = field()
+  label: int = field()
+  accepted: int = 0  # state: persists across make() calls
+
+  @classmethod
+  def make(cls, record: IrisRecord) -> "Optional[NormalizedRecord]":
+    if record.sepal_length.item() < 0:
+      return None  # filter out this record
+    cls.accepted += 1
+    return cls(feature=torch.relu(record.sepal_length), label=record.species)
+
+# Generator: make() with no record arg, returns Optional
+@dataclass
+class SyntheticRecord:
+  x: torch.Tensor = field()
+  counter: int = 0    # state
+  limit: int = 200    # state
+
+  @classmethod
+  def make(cls) -> "Optional[SyntheticRecord]":
+    if cls.counter >= cls.limit:
+      return None  # stop generating
+    cls.counter += 1
+    return cls(x=torch.randn(4))
+```
+
+Generator hard limit: `IFED_GENERATOR_LIMIT` env var (default: 10000).
+
+##### FederateConfig Reference
+
+| Field         | Type               | Description                                               |
+|---------------|--------------------|-----------------------------------------------------------|
+| `inputs`      | `list[Field]`      | Input fields (accessed as `RecordClass.field_name`)       |
+| `target`      | `Field`            | Target field for loss computation                         |
+| `loss`        | `Loss.*`           | `Loss.CrossEntropy()`, `Loss.MSE()`, `Loss.BCEWithLogits()` |
+| `optimizer`   | `Optimizer.*`      | `Optimizer.Sgd(lr, momentum, weight_decay)`, `Optimizer.Adam(lr, beta1, beta2, weight_decay)`, `Optimizer.AdamW(...)` |
+| `local_epochs`| `int`              | Local training epochs per iteration (default: 1)         |
+| `batch_size`  | `int`              | Mini-batch size (default: 32)                            |
 
 ##### Custom Loss Function
 
-For losses that need access to intermediate activations or custom logic, define a `compute_loss` method on your model instead of using the `loss` field in `train_config`. When this method is present, the runtime calls it instead of the standard loss:
+For losses that need access to intermediate activations or custom logic, define a `loss` method on your model. When present, the runtime calls it instead of the standard loss from `federate_config`. No decorator needed — `@torch.jit.export` is added automatically at compile time:
 
 ```python
 class MyModel(nn.Module):
@@ -547,8 +621,7 @@ class MyModel(nn.Module):
     x = x.view(x.size(0), -1)
     return self.head(torch.relu(self.encoder(x)))
 
-  @torch.jit.export
-  def compute_loss(self, x: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+  def loss(self, x: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
     """Custom loss with L1 regularization on encoder weights."""
     x = x.view(x.size(0), -1)
     hidden = torch.relu(self.encoder(x))
@@ -558,43 +631,50 @@ class MyModel(nn.Module):
     return ce + 0.001 * l1
 ```
 
-The method must be decorated with `@torch.jit.export` to be visible after TorchScript compilation. It receives the raw input tensor and target tensor and must return a scalar loss.
-
 ##### Server-Side Callbacks
 
-Server-side logic runs in embedded CPython. All states are flat Python dicts where tensor values are serialized to safetensors and non-tensor values to metadata JSON:
+Server-side logic runs in embedded CPython. States use `@dataclass` for `ServerState` and `InterState`, and `NewType` over `dict[str, Tensor]` for `AgentState` and `AggrState`:
 
-| Function    | Signature                    | Description                                                        |
-|-------------|------------------------------|--------------------------------------------------------------------|
-| `init`      | `() → dict`                  | Return initial server state (model weights + metadata)             |
-| `prepare`   | `(dict) → tuple[dict, dict]` | Split server state into (agent_state, inter_state)                 |
-| `aggregate` | `(list[dict]) → dict`        | Combine agent contributions (e.g., FedAvg: average model weights)  |
-| `finalize`  | `(dict, dict) → dict`        | Merge aggregated state + inter_state into next iteration's state   |
-| `test`      | `() → None`                  | Optional smoke test for `ifed test`                                |
+| Function    | Signature                                           | Description                                               |
+|-------------|-----------------------------------------------------|-----------------------------------------------------------|
+| `init`      | `() → ServerState`                                  | Return initial server state                               |
+| `prepare`   | `(ServerState) → tuple[AgentState, InterState]`     | Split server state into agent and inter states            |
+| `aggregate` | `(list[AgentState]) → AggrState`                    | Combine agent contributions (e.g., FedAvg)                |
+| `finalize`  | `(AggrState, InterState) → ServerState`             | Merge into next iteration's server state                  |
+| `federate_config` | `() → FederateConfig`                         | Declare training configuration                            |
+| `test`      | `() → None`                                         | Optional smoke test for `ifed test`                       |
 
 ```python
-def init() -> dict:
+from dataclasses import dataclass
+from typing import NewType
+
+AgentState = NewType("AgentState", dict[str, torch.Tensor])
+AggrState = NewType("AggrState", dict[str, torch.Tensor])
+
+@dataclass
+class ServerState:
+  model_params: dict[str, torch.Tensor]
+  round: int
+
+@dataclass
+class InterState:
+  round: int
+
+def init() -> ServerState:
   model = MyModel()
-  state = dict(model.state_dict())  # {"fc1.weight": tensor, "fc1.bias": tensor, ...}
-  state["round"] = 0                # non-tensor metadata
-  return state
+  return ServerState(model_params=dict(model.state_dict()), round=0)
 
-def prepare(server_state: dict) -> tuple[dict, dict]:
-  agent_state = {k: v for k, v in server_state.items() if isinstance(v, torch.Tensor)}
-  inter_state = {k: v for k, v in server_state.items() if not isinstance(v, torch.Tensor)}
-  return agent_state, inter_state
+def prepare(server_state: ServerState) -> tuple[AgentState, InterState]:
+  return AgentState(server_state.model_params), InterState(round=server_state.round)
 
-def aggregate(agent_states: list[dict]) -> dict:
-  avg = {}
-  for key in agent_states[0]:
-    if isinstance(agent_states[0][key], torch.Tensor):
-      avg[key] = torch.stack([s[key] for s in agent_states]).mean(dim=0)
-  return avg
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState({
+    key: torch.stack([s[key] for s in agent_states]).mean(dim=0)
+    for key in agent_states[0]
+  })
 
-def finalize(aggr_state: dict, inter_state: dict) -> dict:
-  state = dict(aggr_state)
-  state["round"] = inter_state.get("round", 0) + 1
-  return state
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
 ```
 
 ##### PyTorch Task Directory Structure
@@ -748,7 +828,7 @@ Annotate a data class with `@Dataset`. The `name` identifies the dataset on disk
 ```kotlin
 import org.jetbrains.ifed.dataset.api.Dataset
 
-@Dataset(name = "userActions")
+@Dataset(name = "UserActions")
 data class UserAction(
   val action: String,
   val count: Int,
@@ -779,19 +859,19 @@ The dataset is reusable — call `write()` as many times as needed. Retention po
 
 #### 3. Reference the dataset in a federated plan
 
-In your `Plan.kt`, declare a matching data class and use it as a parameter in the `federate` function:
+In your `Plan.kt`, declare a matching record class following the `<Name>Record` convention and use it as a parameter in the `federate` function. The dataset name is inferred from the record class name (strip `Record` suffix):
 
 ```kotlin
 data class ServerState(val weights: List<Double>)
-data class UserAction(val action: String, val count: Int, val timestamp: Long)
+data class UserActionsRecord(val action: String, val count: Int, val timestamp: Long)
 
-fun federate(state: ServerState, userActions: Sequence<UserAction>): ServerState {
-  val totalClicks = userActions.filter { it.action == "click" }.sumOf { it.count }
+fun federate(state: ServerState, data: Sequence<UserActionsRecord>): ServerState {
+  val totalClicks = data.filter { it.action == "click" }.sumOf { it.count }
   return ServerState(state.weights.map { it + totalClicks })
 }
 ```
 
-The parameter name (`userActions`) must match the dataset name. Field names and types are validated at runtime — missing required fields produce a suggestion; type mismatches produce a clear error. Extra fields in the dataset are ignored, and fields with default values are optional.
+`UserActionsRecord` → dataset name `UserActions`, matching the `@Dataset(name = "UserActions")` annotation. Field names and types are validated at runtime — missing required fields produce a suggestion; type mismatches produce a clear error. Extra fields in the dataset are ignored, and fields with default values are optional.
 
 ### Metrics
 Service logs: [staging](https://cloudlogging.app.goo.gl/3yDX9AhbQQpWXDPG8)

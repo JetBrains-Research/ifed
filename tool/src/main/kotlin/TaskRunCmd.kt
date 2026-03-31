@@ -2,9 +2,6 @@ package org.jetbrains.ifed.tool
 
 import ch.qos.logback.classic.LoggerContext
 import ch.qos.logback.core.FileAppender
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
@@ -22,7 +19,6 @@ import org.jetbrains.ifed.driver.api.http.Computation
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
-import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.Logger
@@ -89,7 +85,6 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     description = "Local dependencies directory [in simulation mode only]",
   )
 
-  private val yaml: ObjectMapper = ObjectMapper(YAMLFactory()).registerKotlinModule()
   private val runId = UUID.randomUUID().toString()
   private val runDir by lazy { Path.of(taskDirPath, "runs", runId) }
   private val storageOverride = parseStorageFromEnv()?.apply {
@@ -100,8 +95,10 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     val taskDir = Path.of(taskDirPath)
     runDir.createDirectories()
     setLogDir(runDir)
+    println("Logs: ${runDir.resolve("ifed.log")}")
     val tmpDir = Files.createTempDirectory("ifed-run-")
     try {
+      println("Compiling plan...")
       val plan = makePlan(taskDir, tmpDir)
       val taskSpec = parseTaskSpec(taskDir)
       makeEnv(taskDir, plan.simulationHint).use { env ->
@@ -114,11 +111,6 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     }
   }
 
-  private fun parseTaskSpec(taskDir: Path): TaskSpec {
-    val taskYaml = taskDir.resolve("task.yaml")
-    if (isAllComments(taskYaml)) return TaskSpec()
-    return yaml.readValue(taskYaml.toFile(), TaskSpec::class.java) ?: TaskSpec()
-  }
 
   private fun makeEnv(taskDir: Path, hint: String): RunEnvironment {
     val serverEndpoint = server?.let { SERVER_ALIASES[it] ?: it }
@@ -135,14 +127,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     if (!taskDir.exists() || !taskDir.isDirectory()) {
       error("Directory '$taskDirPath' does not exist or is not a directory")
     }
-
-    val typeFile = taskDir.resolve("type")
-    if (!typeFile.exists()) {
-      error("File 'type' not found in directory '$taskDirPath'")
-    }
-
-    val engineType = ExecutionEngineType.valueOf(typeFile.toFile().readText().trim())
-    return TaskPlan.create(taskDir, engineType, tmpDir)
+    return TaskPlan.create(taskDir, TaskPlan.parseEngineType(taskDir), tmpDir)
   }
 
   private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean) {
@@ -161,15 +146,9 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     val dataAvailabilityPolicies = when {
       taskSpec.datasets != null -> {
         taskSpec.datasets.mapNotNull { spec ->
-          if (spec.builder != null && spec.base == null) {
-            // Generator dataset (builder, no base) — no physical data needed
-            return@mapNotNull null
-          }
-          val policyName = spec.base?.name ?: spec.name
-          val policyVersion = spec.base?.version ?: spec.version
           val fieldKey = spec.alias ?: spec.name
-          val fields = datasetFields[fieldKey] ?: datasetFields[spec.name] ?: emptyMap()
-          DataAvailabilityPolicy(policyName, policyVersion, spec.minCount, fields)
+          val fields = datasetFields[fieldKey] ?: datasetFields[spec.name] ?: return@mapNotNull null
+          DataAvailabilityPolicy(spec.name, spec.version, spec.minCount, fields)
         }
       }
 

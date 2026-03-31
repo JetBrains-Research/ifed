@@ -1,6 +1,8 @@
+import dataclasses
 import json
 import os
 import importlib.util
+import inspect
 
 from safetensors.torch import save_file, load_file
 import torch
@@ -9,7 +11,11 @@ SEP = "/"
 _plan_cache = {}
 
 def _flatten(obj, prefix, tensors, metadata):
-    if isinstance(obj, dict):
+    if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
+        for f in dataclasses.fields(obj):
+            key = f"{prefix}{SEP}{f.name}" if prefix else f.name
+            _flatten(getattr(obj, f.name), key, tensors, metadata)
+    elif isinstance(obj, dict):
         for k, v in obj.items():
             key = f"{prefix}{SEP}{k}" if prefix else k
             _flatten(v, key, tensors, metadata)
@@ -29,6 +35,30 @@ def _unflatten(flat):
             node = node[part]
         node[parts[-1]] = value
     return result
+
+def _reconstruct(flat_dict, target_type):
+    """Reconstruct a dataclass from a flat dict, or return the dict as-is."""
+    if target_type is None or not dataclasses.is_dataclass(target_type):
+        return flat_dict
+    kwargs = {}
+    for f in dataclasses.fields(target_type):
+        if f.name not in flat_dict:
+            raise ValueError(
+                f"Field '{f.name}' missing from persisted state when reconstructing "
+                f"{target_type.__name__}. Available keys: {list(flat_dict.keys())}")
+        kwargs[f.name] = flat_dict[f.name]
+    return target_type(**kwargs)
+
+def _get_param_type(plan, func_name, param_index=0):
+    """Get the type annotation for a function parameter."""
+    func = getattr(plan, func_name, None)
+    if func is None:
+        return None
+    hints = getattr(func, '__annotations__', {})
+    params = list(inspect.signature(func).parameters.values())
+    if param_index < len(params):
+        return hints.get(params[param_index].name)
+    return None
 
 def load_plan_module(server_py_path):
     mtime = os.path.getmtime(server_py_path)
@@ -71,7 +101,8 @@ def run_phase(phase, server_py_path, context_json_str):
         state = plan.init()
         save_state(state, context["server_state_path"])
     elif phase == "prepare":
-        server_state = load_state(context["server_state_path"])
+        server_state_type = _get_param_type(plan, "prepare", 0)
+        server_state = _reconstruct(load_state(context["server_state_path"]), server_state_type)
         agent_state, inter_state = plan.prepare(server_state)
         save_state(agent_state, context["agent_state_path"])
         save_state(inter_state, context["inter_state_path"])
@@ -80,8 +111,10 @@ def run_phase(phase, server_py_path, context_json_str):
         aggr_state = plan.aggregate(agent_states)
         save_state(aggr_state, context["aggr_state_path"])
     elif phase == "finalize":
-        aggr_state = load_state(context["aggr_state_path"])
-        inter_state = load_state(context["inter_state_path"])
+        aggr_type = _get_param_type(plan, "finalize", 0)
+        inter_type = _get_param_type(plan, "finalize", 1)
+        aggr_state = _reconstruct(load_state(context["aggr_state_path"]), aggr_type)
+        inter_state = _reconstruct(load_state(context["inter_state_path"]), inter_type)
         server_state = plan.finalize(aggr_state, inter_state)
         save_state(server_state, context["server_state_path"])
     else:

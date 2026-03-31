@@ -21,7 +21,7 @@ import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.time.Duration.Companion.hours
 
-private val DATASET_NAME_PATTERN = Regex("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
+private val DATASET_NAME_PATTERN = Regex("^[A-Z][a-zA-Z0-9]{0,127}$")
 private val FIELD_NAME_PATTERN = Regex("^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
 
 @OptIn(ExperimentalCli::class)

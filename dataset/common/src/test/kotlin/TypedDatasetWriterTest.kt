@@ -10,13 +10,13 @@ import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.hours
 import kotlin.test.assertFailsWith
 
-@Dataset(name = "test-records")
+@Dataset(name = "TestRecords")
 data class TestRecord(
   val count: Int,
   val label: String,
 )
 
-@Dataset(name = "retention-records", maxSizeBytes = 1024, maxAgeHours = 2)
+@Dataset(name = "RetentionRecords", maxSizeBytes = 1024, maxAgeHours = 2)
 data class RetentionRecord(
   val value: Double,
 )
@@ -103,5 +103,28 @@ class TypedDatasetWriterTest {
 
     assertEquals(999L, metadataSlot.captured.retention.maxSizeBytes)
     assertEquals(10.hours, metadataSlot.captured.retention.maxAge)
+  }
+
+  @Test
+  fun `default RetentionPolicy produces null limits when annotation has sentinel values`() {
+    val storage = mockk<DatasetStorage>(relaxed = true)
+    val metadataSlot = slot<DatasetMetadata>()
+    every { storage.openToWrite(capture(metadataSlot)) } returns mockk(relaxed = true)
+
+    TypedDatasetWriterImpl(TestRecord::class, storage, RetentionPolicy())
+
+    assertEquals(null, metadataSlot.captured.retention.maxSizeBytes)
+    assertEquals(null, metadataSlot.captured.retention.maxAge)
+  }
+
+  @Test
+  fun `zero maxSizeBytes in global policy is used as size cap overriding sentinel annotation`() {
+    val storage = mockk<DatasetStorage>(relaxed = true)
+    val metadataSlot = slot<DatasetMetadata>()
+    every { storage.openToWrite(capture(metadataSlot)) } returns mockk(relaxed = true)
+
+    TypedDatasetWriterImpl(TestRecord::class, storage, RetentionPolicy(maxSizeBytes = 0))
+
+    assertEquals(0L, metadataSlot.captured.retention.maxSizeBytes)
   }
 }

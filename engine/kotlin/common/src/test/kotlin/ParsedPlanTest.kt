@@ -25,14 +25,16 @@ class ParsedPlanTest {
     val parsedPlanSingle = ParsedPlan(planBytesSingle)
     val fieldsSingle = parsedPlanSingle.getDatasetFields()
 
-    assertEquals(setOf("myDataset"), fieldsSingle.keys)
-    assertEquals(mapOf("value" to "kotlin.Int"), fieldsSingle["myDataset"])
+    // Dataset name inferred from DataRecord -> "Data"
+    assertEquals(setOf("Data"), fieldsSingle.keys)
+    assertEquals(mapOf("value" to "kotlin.Int"), fieldsSingle["Data"])
 
     val codeMultiple = """
       data class AgentState(val count: Int)
-      data class DataRecord(val value: Int)
+      data class TrainRecord(val value: Int)
+      data class TestRecord(val score: Float)
 
-      fun federate(state: AgentState, trainData: Sequence<DataRecord>, testData: Sequence<DataRecord>): AgentState {
+      fun federate(state: AgentState, trainData: Sequence<TrainRecord>, testData: Sequence<TestRecord>): AgentState {
         return AgentState(state.count + trainData.count() + testData.count())
       }
     """
@@ -41,9 +43,10 @@ class ParsedPlanTest {
     val parsedPlanMultiple = ParsedPlan(planBytesMultiple)
     val fieldsMultiple = parsedPlanMultiple.getDatasetFields()
 
-    assertEquals(setOf("trainData", "testData"), fieldsMultiple.keys)
-    assertEquals(mapOf("value" to "kotlin.Int"), fieldsMultiple["trainData"])
-    assertEquals(mapOf("value" to "kotlin.Int"), fieldsMultiple["testData"])
+    // Dataset names from record classes: TrainRecord -> "Train", TestRecord -> "Test"
+    assertEquals(setOf("Train", "Test"), fieldsMultiple.keys)
+    assertEquals(mapOf("value" to "kotlin.Int"), fieldsMultiple["Train"])
+    assertEquals(mapOf("score" to "kotlin.Float"), fieldsMultiple["Test"])
   }
 
   @Test

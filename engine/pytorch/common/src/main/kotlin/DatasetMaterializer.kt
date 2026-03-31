@@ -1,7 +1,5 @@
 package org.jetbrains.ifed.engine.pytorch.common
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.dataset.api.DatasetReader
@@ -32,9 +30,9 @@ data class FieldDescriptor(
 }
 
 data class BuilderDescriptor(
-  val functionName: String,
   val baseDataset: String?,
   val outputSchema: Map<String, FieldDescriptor>,
+  val baseSchema: Map<String, FieldDescriptor> = emptyMap(),
 )
 
 data class PlanConfig(
@@ -45,70 +43,11 @@ data class PlanConfig(
 
 fun parsePlanConfig(configJsonPath: Path): PlanConfig {
   require(configJsonPath.exists()) { "config.json not found: $configJsonPath" }
-  return parsePlanConfigFromJson(configJsonPath.readText())
+  return FederateConfigJson.parse(configJsonPath).toPlanConfig()
 }
 
-private val objectMapper = ObjectMapper().registerKotlinModule()
-
-fun parsePlanConfigFromJson(jsonText: String): PlanConfig {
-  @Suppress("UNCHECKED_CAST")
-  val json = objectMapper.readValue(jsonText, Map::class.java) as Map<String, Any?>
-  return jsonToPlanConfig(json)
-}
-
-fun jsonToPlanConfig(json: Map<String, Any?>): PlanConfig {
-  val modelClass = json["model_class"] as? String ?: ""
-  @Suppress("UNCHECKED_CAST")
-  val datasetsJson = json["datasets"] as? Map<String, Any?> ?: emptyMap()
-  val builders = mutableMapOf<String, BuilderDescriptor>()
-  val datasets = datasetsJson.mapValues { (dsName, dsAny) ->
-    @Suppress("UNCHECKED_CAST")
-    val ds = dsAny as Map<String, Any?>
-    val fields = mutableMapOf<String, FieldDescriptor>()
-    @Suppress("UNCHECKED_CAST")
-    val inputList = ds["input"] as? List<Map<String, Any?>> ?: emptyList()
-    for (field in inputList) {
-      val name = field["name"] as String
-      fields[name] = toFieldDescriptor(field)
-    }
-    @Suppress("UNCHECKED_CAST")
-    val target = ds["target"] as? Map<String, Any?>
-    if (target != null) {
-      val name = target["name"] as String
-      fields[name] = toFieldDescriptor(target)
-    }
-    @Suppress("UNCHECKED_CAST")
-    val builderJson = ds["builder"] as? Map<String, Any?>
-    if (builderJson != null) {
-      val funcName = builderJson["function_name"] as String
-      val baseDataset = builderJson["base_dataset"] as? String
-      @Suppress("UNCHECKED_CAST")
-      val outputSchemaList = builderJson["output_schema"] as? List<Map<String, Any?>> ?: emptyList()
-      val outputSchema = outputSchemaList.associate { f ->
-        val name = f["name"] as String
-        name to toFieldDescriptor(f)
-      }
-      builders[dsName] = BuilderDescriptor(funcName, baseDataset, outputSchema)
-    }
-    fields.toMap()
-  }
-  return PlanConfig(modelClass, datasets, builders)
-}
-
-private fun toFieldDescriptor(field: Map<String, Any?>): FieldDescriptor {
-  val dtypeStr = field["dtype"] as? String ?: "FLOAT32"
-  val dtype = when (dtypeStr.uppercase()) {
-    "FLOAT32" -> DataType.FLOAT32
-    "FLOAT64" -> DataType.FLOAT64
-    "INT32" -> DataType.INT32
-    "INT64" -> DataType.INT64
-    else -> error("Unsupported DType: $dtypeStr")
-  }
-  @Suppress("UNCHECKED_CAST")
-  val dims = field["dims"] as? List<Number> ?: emptyList()
-  val totalElements = if (dims.isEmpty()) 1 else dims.map { it.toInt() }.reduce { a, b -> a * b }
-  return FieldDescriptor(dtype, totalElements)
-}
+fun parsePlanConfigFromJson(jsonText: String): PlanConfig =
+  FederateConfigJson.parse(jsonText).toPlanConfig()
 
 /**
  * Materializes a DatasetReader into safetensors format.
@@ -116,8 +55,9 @@ private fun toFieldDescriptor(field: Map<String, Any?>): FieldDescriptor {
  * [numRecords, elementsPerRecord] for vectors.
  *
  * Uses [DatasetReader.count] to pre-allocate column arrays, then streams
- * records via [DatasetReader.iterate] in a single pass — no List<DatasetRecord>
- * held in memory.
+ * records via [DatasetReader.iterate]. The actual record count from iterate()
+ * is used for the safetensors header — count() and iterate() may disagree
+ * if the underlying storage is modified concurrently (e.g. retention or appends).
  */
 object DatasetMaterializer {
 
@@ -131,19 +71,30 @@ object DatasetMaterializer {
     outputPath: Path,
   ): Long = withContext(Dispatchers.IO) {
     require(schema.isNotEmpty()) { "schema must not be empty" }
-    val numRecords = reader.count()
+    val count = reader.count()
+    require(count <= Int.MAX_VALUE) { "Dataset too large: $count records exceeds Int.MAX_VALUE" }
+    val estimatedRecords = count.toInt()
     val sortedFields = schema.entries.sortedBy { it.key }
     Files.createDirectories(outputPath.parent)
 
     // Pre-allocate column arrays
-    val columns = sortedFields.map { (_, desc) ->
-      val totalElements = numRecords.toInt() * desc.elementsPerRecord
+    var columns = sortedFields.map { (_, desc) ->
+      val totalElements = estimatedRecords * desc.elementsPerRecord
       allocateColumn(desc.dtype, totalElements)
     }
+    var capacity = estimatedRecords
 
     // Single-pass: stream records into column arrays
     val indices = IntArray(sortedFields.size)
+    var numRecords = 0L
     for (record in reader.iterate()) {
+      // Grow if iterate() yields more records than count() estimated
+      if (numRecords.toInt() >= capacity) {
+        capacity = maxOf(capacity * 2, 16)
+        columns = columns.mapIndexed { colIdx, col ->
+          resizeColumn(col, sortedFields[colIdx].value, capacity)
+        }
+      }
       for ((colIdx, entry) in sortedFields.withIndex()) {
         val (name, desc) = entry
         for (v in fieldValues(record, name, desc)) {
@@ -151,9 +102,17 @@ object DatasetMaterializer {
           indices[colIdx]++
         }
       }
+      numRecords++
     }
 
-    // Write a safetensors file
+    // Trim if iterate() yielded fewer records than allocated
+    if (numRecords.toInt() != capacity) {
+      columns = columns.mapIndexed { colIdx, col ->
+        resizeColumn(col, sortedFields[colIdx].value, numRecords.toInt())
+      }
+    }
+
+    // Write safetensors using actual record count
     writeSafetensors(outputPath, numRecords, sortedFields, columns)
     numRecords
   }
@@ -165,30 +124,13 @@ object DatasetMaterializer {
     records: List<DatasetRecord>,
     schema: Map<String, FieldDescriptor>,
     outputPath: Path,
-  ): Long = withContext(Dispatchers.IO) {
-    require(schema.isNotEmpty()) { "schema must not be empty" }
-    val numRecords = records.size.toLong()
-    val sortedFields = schema.entries.sortedBy { it.key }
-    Files.createDirectories(outputPath.parent)
-
-    val columns = sortedFields.map { (_, desc) ->
-      val totalElements = records.size * desc.elementsPerRecord
-      allocateColumn(desc.dtype, totalElements)
+  ): Long {
+    val reader = object : DatasetReader {
+      override suspend fun count(): Long = records.size.toLong()
+      override suspend fun iterate(): Sequence<DatasetRecord> = records.asSequence()
+      override fun close() {}
     }
-
-    val indices = IntArray(sortedFields.size)
-    for (record in records) {
-      for ((colIdx, entry) in sortedFields.withIndex()) {
-        val (name, desc) = entry
-        for (v in fieldValues(record, name, desc)) {
-          writeToColumn(columns[colIdx], indices[colIdx], desc.dtype, toNumber(v, name), name)
-          indices[colIdx]++
-        }
-      }
-    }
-
-    writeSafetensors(outputPath, numRecords, sortedFields, columns)
-    numRecords
+    return materialize(reader, schema, outputPath)
   }
 
   private fun allocateColumn(dtype: DataType, totalElements: Int): Any = when (dtype) {
@@ -196,6 +138,17 @@ object DatasetMaterializer {
     DataType.FLOAT64 -> DoubleArray(totalElements)
     DataType.INT32 -> IntArray(totalElements)
     DataType.INT64 -> LongArray(totalElements)
+  }
+
+  private fun resizeColumn(column: Any, desc: FieldDescriptor, newCapacity: Int): Any {
+    val newSize = newCapacity * desc.elementsPerRecord
+    return when (column) {
+      is FloatArray -> column.copyOf(newSize)
+      is DoubleArray -> column.copyOf(newSize)
+      is IntArray -> column.copyOf(newSize)
+      is LongArray -> column.copyOf(newSize)
+      else -> error("Unknown column type: ${column::class}")
+    }
   }
 
   private fun writeToColumn(column: Any, index: Int, dtype: DataType, value: Number, fieldName: String) {

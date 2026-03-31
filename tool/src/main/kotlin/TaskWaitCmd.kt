@@ -41,8 +41,12 @@ class TaskWaitCmd : BaseCommand("wait", "Wait for federated compute task result"
         }
         val progress = status.progress
         if (progress != null) {
-          print("\r${progress.displayLine()}   ")
+          print("\r\u001B[K${progress.displayLine()}")
         }
+      }
+      val finalProgress = status.progress
+      if (finalProgress != null) {
+        print("\r\u001B[K${finalProgress.displayLine()}")
       }
       println()
 

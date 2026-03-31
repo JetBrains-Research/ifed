@@ -33,6 +33,9 @@ dependencies {
   testImplementation(project(":dataset:chronicleQueue"))
 }
 
+val pytorchNativeDir = project(":engine:pytorch:agent")
+  .layout.buildDirectory.dir("native-libs").get().asFile
+
 tasks.test {
   jvmArgs(
     "--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED",
@@ -43,6 +46,7 @@ tasks.test {
     "--add-opens=java.base/java.io=ALL-UNNAMED",
     "--add-opens=java.base/java.util=ALL-UNNAMED"
   )
+  systemProperty("pytorch.agent.bridge.path", pytorchNativeDir.absolutePath)
 }
 
 tasks.processResources {

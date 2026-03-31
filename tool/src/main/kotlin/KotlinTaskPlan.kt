@@ -1,7 +1,6 @@
 package org.jetbrains.ifed.tool
 
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
@@ -19,15 +18,9 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
   override val engine = ExecutionEngineType.KOTLIN
   override val filename = "plan.jar"
 
-  private val yamlMapper = ObjectMapper(YAMLFactory()).registerKotlinModule()
   private val jsonMapper = ObjectMapper().registerKotlinModule()
 
-  private val taskSpec by lazy {
-    val taskYaml = taskDir.resolve("task.yaml")
-    if (!taskYaml.toFile().exists()) return@lazy TaskSpec()
-    if (isAllComments(taskYaml)) return@lazy TaskSpec()
-    yamlMapper.readValue(taskYaml.toFile(), TaskSpec::class.java) ?: TaskSpec()
-  }
+  private val taskSpec by lazy { parseTaskSpec(taskDir) }
 
   private fun compileJar(): Path {
     val path = taskDir.absolute()
@@ -44,14 +37,11 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
   override fun serialize(): PlanArtifacts {
     val jar = compileJar()
     val discovered = parsed.discoverBuilders()
-    val explicitBuilders = taskSpec?.datasets?.filter { it.builder != null } ?: emptyList()
+    if (discovered.isEmpty()) return PlanArtifacts(jar, jar)
 
-    if (discovered.isEmpty() && explicitBuilders.isEmpty()) return PlanArtifacts(jar, jar)
-
-    val resolved = resolveBuilders(discovered)
-    val buildersJson = resolved.entries.associate { (paramName, builder) ->
-      paramName to mapOf(
-        "function_name" to builder.jvmMethodName,
+    val buildersJson = discovered.entries.associate { (dsName, builder) ->
+      dsName to mapOf(
+        "function_name" to dsName,
         "base_dataset" to builder.baseDatasetName,
       )
     }
@@ -85,27 +75,24 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
 
   override fun datasetFields(): Map<String, Map<String, String>> {
     val inferredFields = parsed.getDatasetFields()
-    val resolved = resolveBuilders(parsed.discoverBuilders())
-    val datasets = taskSpec?.datasets
+    val builders = parsed.discoverBuilders()
+    val datasets = taskSpec.datasets
 
     return buildMap {
-      for ((paramName, fields) in inferredFields) {
-        val builder = resolved[paramName]
-        val dsSpec = datasets?.find { (it.alias ?: it.name) == paramName }
+      for ((dsName, fields) in inferredFields) {
+        val builder = builders[dsName]
+        val dsSpec = datasets?.find { it.name == dsName || it.alias == dsName }
 
         if (builder != null) {
           when (builder.kind) {
             ParsedPlan.BuilderKind.GENERATOR -> continue
             ParsedPlan.BuilderKind.CONVERTER -> {
-              val baseName = dsSpec?.base?.name?.ifEmpty { null }
-                ?: builder.baseDatasetName
-                ?: paramName
+              val baseName = builder.baseDatasetName ?: dsName
               put(baseName, builder.baseSchema)
             }
           }
         } else {
-          // Physical dataset
-          val name = dsSpec?.name?.ifEmpty { null } ?: paramName
+          val name = dsSpec?.name?.ifEmpty { null } ?: dsName
           put(name, fields)
         }
       }
@@ -118,44 +105,4 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
   }
 
   override val simulationHint = "To debug trace: write 'println(\"#<your message>\")' in any place in Plan.kt"
-
-  /**
-   * Merge auto-discovered builders with explicit task.yaml overrides.
-   * task.yaml values override inferred ones; contradictions are errors.
-   */
-  private fun resolveBuilders(
-    discovered: Map<String, ParsedPlan.DiscoveredBuilder>,
-  ): Map<String, ParsedPlan.DiscoveredBuilder> {
-    val datasets = taskSpec?.datasets ?: return discovered
-    val result = discovered.toMutableMap()
-
-    for (ds in datasets) {
-      if (ds.builder == null) continue
-      val paramName = ds.alias ?: ds.name
-      val disc = discovered[paramName]
-
-      if (disc != null) {
-        // Merge: task.yaml base.name overrides inferred
-        val baseName = ds.base?.name?.ifEmpty { null } ?: disc.baseDatasetName
-        result[paramName] = disc.copy(baseDatasetName = baseName)
-      } else {
-        // Explicit builder not auto-discovered — resolve via getFunction
-        val fn = parsed.getFunction(ds.builder!!)
-        val jvmName = ds.builder!! // getFunction found it, so the name works
-        val isGenerator = ds.base == null
-        if (isGenerator) {
-          result[paramName] = ParsedPlan.DiscoveredBuilder(
-            jvmName, ParsedPlan.BuilderKind.GENERATOR, null, emptyMap(),
-          )
-        } else {
-          result[paramName] = ParsedPlan.DiscoveredBuilder(
-            jvmName, ParsedPlan.BuilderKind.CONVERTER,
-            ds.base?.name?.ifEmpty { null },
-            emptyMap(),
-          )
-        }
-      }
-    }
-    return result
-  }
 }

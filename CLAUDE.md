@@ -90,9 +90,41 @@ Two factory strategies control how engines execute:
 - **InprocServerEngineFactory** — Runs engines in the same JVM process (no isolation)
 - **SandboxServerEngineFactory** — Spawns isolated worker processes from embedded JAR, communicates via protobuf RPC (`SandboxEngine` gRPC service)
 
-Engine types: `KOTLIN` (Kotlin DSL via reflection + dynamic protobuf serialization), `TFF` (TensorFlow Federated via JNI).
+Engine types: `KOTLIN` (Kotlin DSL via reflection + dynamic protobuf serialization), `PYTORCH` (PyTorch via TorchScript + libtorch C++ bridge), `TFF` (TensorFlow Federated via JNI).
 
 The sandbox system has several layers: `engine/sandbox/api/` (protobuf definitions), `engine/sandbox/pool/` (worker pool), `engine/sandbox/isolation/` (OS-level isolation with macOS implementation), `engine/sandbox/server/proxy/` and `engine/sandbox/agent/proxy/` (engine proxies).
+
+### PyTorch Engine
+
+The PyTorch engine (`engine/pytorch/`) compiles Python `plan.py` files into TorchScript artifacts:
+
+- **Plan compilation** (`compile_plan.py`): Finds `nn.Module` subclass → `torch.jit.script` → `.pt` model. Extracts `federate_config()` for dataset/training config. Compiles virtual dataset builders via `torch.jit.script`.
+- **Config types** (`FederateConfigJson.kt`): Typed Jackson data classes for the config JSON (replaces `Map<String, Any?>`). Used by both tool and agent.
+- **C++ bridge** (`training_loop.cpp`): libtorch-based training loop and builder execution. Builders run record-by-record with `Optional` return (`IValue::isNone()` for filtering/stopping).
+- **Agent engine** (`PytorchAgentEngine.kt`): Materializes datasets, runs builders, calls C++ training.
+
+**Virtual datasets** use `@classmethod make()` on record dataclasses:
+
+```python
+@dataclass
+class TransformedRecord:
+    features: torch.Tensor = field()
+    label: int = field()
+    counter: int = 0  # state persists across calls
+
+    @classmethod
+    def make(cls, r: "IrisRecord") -> "Optional[TransformedRecord]":
+        if r.sepal_length.item() < 0:
+            return None  # filter
+        cls.counter += 1
+        return cls(features=torch.relu(r.sepal_length), label=r.species)
+```
+
+Builder compilation: `cls.` → `self.`, `cls(` → `RecordName(` substitution, NamedTuples with same class names as dataclasses, `torch.jit.script` on generated `Builder(nn.Module)`.
+
+**Kotlin engine** uses `companion object { fun make() }` with nullable return for the same pattern.
+
+Generator hard limit: `IFED_GENERATOR_LIMIT` env var (default 10000).
 
 ### Artifact Storage
 

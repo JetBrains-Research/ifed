@@ -41,7 +41,7 @@ class ParseAgentsTest {
       - version: "1.0.0"
         population: "test/pop"
         datasets:
-          - name: train
+          - name: Train
             schema:
               count: int32
             values:
@@ -55,7 +55,7 @@ class ParseAgentsTest {
     assertEquals("1.0.0", configs[0].version)
     assertEquals("test/pop", configs[0].population)
     assertEquals(1, configs[0].datasets.size)
-    assertEquals("train", configs[0].datasets[0].name)
+    assertEquals("Train", configs[0].datasets[0].name)
     assertEquals(2, configs[0].datasets[0].records.size)
   }
 
@@ -64,7 +64,7 @@ class ParseAgentsTest {
     val yaml = """
       - population: "test/pop"
         datasets:
-          - name: ds
+          - name: Ds
             schema:
               x: int32
             values:
@@ -81,7 +81,7 @@ class ParseAgentsTest {
     val yaml = """
       - version: "2.0.0"
         datasets:
-          - name: ds
+          - name: Ds
             schema:
               x: int32
             values:
@@ -99,7 +99,7 @@ class ParseAgentsTest {
       - version: "1.0.0"
         population: "pop/a"
         datasets:
-          - name: ds
+          - name: Ds
             schema:
               x: int32
             values:
@@ -107,7 +107,7 @@ class ParseAgentsTest {
       - version: "2.0.0"
         population: "pop/b"
         datasets:
-          - name: ds2
+          - name: Ds2
             schema:
               y: int32
             values:
@@ -143,7 +143,7 @@ class ParseAgentsTest {
         population: "test/pop"
         instances: 1
         datasets:
-          - name: ds
+          - name: Ds
             schema:
               x: int32
             values:
@@ -163,7 +163,7 @@ class ParseAgentsTest {
         population: "test/pop"
         instances: 3
         datasets:
-          - name: ds
+          - name: Ds
             schema:
               x: int32
             values:
@@ -189,7 +189,7 @@ class ParseAgentsTest {
         instances: 3
         split: false
         datasets:
-          - name: ds
+          - name: Ds
             schema:
               x: int32
             values:
@@ -217,7 +217,7 @@ class ParseAgentsTest {
         instances: 3
         split: true
         datasets:
-          - name: ds
+          - name: Ds
             schema:
               x: int32
             values:
@@ -245,7 +245,7 @@ class ParseAgentsTest {
         instances: 3
         split: true
         datasets:
-          - name: ds
+          - name: Ds
             schema:
               x: int32
             values:
@@ -272,7 +272,7 @@ class ParseAgentsTest {
         instances: 3
         split: true
         datasets:
-          - name: ds
+          - name: Ds
             schema:
               x: int32
             values:
@@ -298,7 +298,7 @@ class ParseAgentsTest {
         instances: 2
         split: true
         datasets:
-          - name: ds
+          - name: Ds
             schema:
               x: int32
             values:
@@ -324,7 +324,7 @@ class ParseAgentsTest {
       - version: "1.0.0"
         population: "test/pop"
         datasets:
-          - name: ds
+          - name: Ds
             schema:
               x: int32
     """
@@ -332,7 +332,7 @@ class ParseAgentsTest {
     val ex = assertThrows<IllegalStateException> {
       parseYaml(yaml)
     }
-    assertTrue(ex.message.orEmpty().contains("ds"))
+    assertTrue(ex.message.orEmpty().contains("Ds"))
   }
 
   @Test
@@ -341,7 +341,7 @@ class ParseAgentsTest {
       - version: "1.0.0"
         population: "test/pop"
         datasets:
-          - name: ds
+          - name: Ds
             schema:
               x: int32
             values:
@@ -352,7 +352,7 @@ class ParseAgentsTest {
     val ex = assertThrows<IllegalStateException> {
       parseYaml(yaml)
     }
-    assertTrue(ex.message.orEmpty().contains("ds"))
+    assertTrue(ex.message.orEmpty().contains("Ds"))
   }
 
   @Test
@@ -361,7 +361,7 @@ class ParseAgentsTest {
       - version: "1.0.0"
         population: "test/pop"
         datasets:
-          - name: ds
+          - name: Ds
             schema:
               x: int32
             values:
@@ -372,7 +372,7 @@ class ParseAgentsTest {
     val ex = assertThrows<IllegalStateException> {
       parseYaml(yaml)
     }
-    assertTrue(ex.message.orEmpty().contains("ds"))
+    assertTrue(ex.message.orEmpty().contains("Ds"))
   }
 
   @Test
@@ -382,7 +382,7 @@ class ParseAgentsTest {
         population: "test/pop"
         instances: 0
         datasets:
-          - name: ds
+          - name: Ds
             schema:
               x: int32
             values:
@@ -400,7 +400,7 @@ class ParseAgentsTest {
       - version: "1.0.0"
         population: "test/pop"
         datasets:
-          - name: ds
+          - name: Ds
             schema: {}
             values:
               - x: 1
@@ -426,7 +426,7 @@ class ParseAgentsTest {
       - version: "1.0.0"
         population: "test/pop"
         datasets:
-          - name: ds
+          - name: Ds
             schema:
               label: int32
             path: "${safetensorsPath.toAbsolutePath()}"
@@ -454,7 +454,7 @@ class ParseAgentsTest {
       - version: "1.0.0"
         population: "test/pop"
         datasets:
-          - name: ds
+          - name: Ds
             schema:
               x: int32
             path: "${safetensorsPath.toAbsolutePath()}"
@@ -475,7 +475,7 @@ class ParseAgentsTest {
       - version: "1.0.0"
         population: "test/pop"
         datasets:
-          - name: ds
+          - name: Ds
             schema:
               x: int32
             path: "${csvPath.toAbsolutePath()}"
@@ -511,7 +511,7 @@ class ParseAgentsTest {
   fun `reads ifed format dataset from chronicle queue directory`(@TempDir tempDir: Path) {
     val schema = mapOf("count" to "kotlin.Int", "value" to "kotlin.Float")
     createChronicleQueueDataset(
-      tempDir, "train", schema,
+      tempDir, "Train", schema,
       listOf(
         mapOf("count" to 1, "value" to 1.5f),
         mapOf("count" to 2, "value" to 2.5f),
@@ -523,7 +523,7 @@ class ParseAgentsTest {
       - version: "1.0.0"
         population: "test/pop"
         datasets:
-          - name: train
+          - name: Train
             schema:
               count: kotlin.Int
               value: kotlin.Float
@@ -544,7 +544,7 @@ class ParseAgentsTest {
   fun `infers ifed format for directory path without extension`(@TempDir tempDir: Path) {
     val schema = mapOf("x" to "kotlin.Int")
     createChronicleQueueDataset(
-      tempDir, "ds", schema,
+      tempDir, "Ds", schema,
       listOf(mapOf("x" to 42))
     )
 
@@ -552,7 +552,7 @@ class ParseAgentsTest {
       - version: "1.0.0"
         population: "test/pop"
         datasets:
-          - name: ds
+          - name: Ds
             schema:
               x: kotlin.Int
             path: "${tempDir.toAbsolutePath()}"
@@ -568,7 +568,7 @@ class ParseAgentsTest {
   fun `reads ifed format with instances and split`(@TempDir tempDir: Path) {
     val schema = mapOf("id" to "kotlin.Int")
     createChronicleQueueDataset(
-      tempDir, "ds", schema,
+      tempDir, "Ds", schema,
       listOf(
         mapOf("id" to 1),
         mapOf("id" to 2),
@@ -585,7 +585,7 @@ class ParseAgentsTest {
         instances: 3
         split: true
         datasets:
-          - name: ds
+          - name: Ds
             schema:
               id: kotlin.Int
             path: "${tempDir.toAbsolutePath()}"

@@ -4,7 +4,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import org.jetbrains.ifed.dataset.api.DatasetRecord
+import org.slf4j.LoggerFactory
 import java.lang.reflect.Modifier
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
@@ -17,14 +17,13 @@ import kotlin.reflect.jvm.kotlinFunction
 
 class ParsedPlan private constructor(private val classes: Map<String, Class<*>>) {
   companion object {
+    private val log = LoggerFactory.getLogger(ParsedPlan::class.java)
     private const val PK_BYTE1 = 0x50.toByte()
     private const val PK_BYTE2 = 0x4B.toByte()
 
     private data class CacheKey(val path: String, val size: Long, val lastModified: Long)
 
     private val cache = ConcurrentHashMap<CacheKey, ParsedPlan>()
-
-    private val lifecycleFunctions = setOf("init", "prepare", "federate", "aggregate", "finalize", "test")
 
     operator fun invoke(plan: Path): ParsedPlan {
       val file = plan.toFile()
@@ -49,7 +48,6 @@ class ParsedPlan private constructor(private val classes: Map<String, Class<*>>)
   enum class BuilderKind { CONVERTER, GENERATOR }
 
   data class DiscoveredBuilder(
-    val jvmMethodName: String,
     val kind: BuilderKind,
     val baseDatasetName: String?,
     val baseSchema: Map<String, String>,
@@ -107,11 +105,12 @@ class ParsedPlan private constructor(private val classes: Map<String, Class<*>>)
   fun getDatasetFields(): Map<String, Map<String, String>> {
     val federateFn = getFunction("federate")
     return federateFn.parameters.drop(1).associate { param ->
-      val name = param.name ?: error("federate() parameter has no name")
-      val recordType = param.type.arguments.first().type
-      val recordClass = recordType?.classifier as? KClass<*>
-        ?: error("Cannot resolve record class for dataset '$name'")
-      name to extractSchema(recordClass)
+      val paramName = param.name ?: error("federate() parameter has no name")
+      val recordClass = param.type.arguments.first().type?.classifier as? KClass<*>
+        ?: error("Cannot resolve record class for dataset '$paramName'")
+      val dsName = recordClass.simpleName?.removeSuffix("Record")
+        ?: error("Record class has no name for dataset '$paramName'")
+      dsName to extractSchema(recordClass)
     }
   }
 
@@ -120,66 +119,48 @@ class ParsedPlan private constructor(private val classes: Map<String, Class<*>>)
     val datasetParams = federateFn.parameters.drop(1)
     if (datasetParams.isEmpty()) return emptyMap()
 
-    // Map each federate param name → its record type T (from Sequence<T>)
-    val paramRecordTypes = datasetParams.associate { param ->
-      val name = param.name ?: error("federate() parameter has no name")
-      val recordClass = param.type.arguments.first().type?.classifier as? KClass<*>
-        ?: error("Cannot resolve record class for dataset '$name'")
-      name to recordClass
-    }
-
-    // Collect candidate functions (non-lifecycle, non-compiler-generated)
-    val candidates = classes.flatMap { (_, clazz) ->
-      try {
-        clazz.declaredMethods
-          .filter { Modifier.isStatic(it.modifiers) }
-          .mapNotNull { method ->
-            val baseName = method.name.substringBefore('-')
-            if (baseName in lifecycleFunctions) return@mapNotNull null
-            if (baseName.contains('$')) return@mapNotNull null
-            val kfn = method.kotlinFunction ?: return@mapNotNull null
-            Triple(method.name, baseName, kfn)
-          }
-      } catch (_: SecurityException) {
-        emptyList()
-      }
-    }
-
-    // Match candidates to federate params by return type
     val result = mutableMapOf<String, DiscoveredBuilder>()
-    for ((paramName, recordClass) in paramRecordTypes) {
-      val matches = candidates.filter { (_, _, kfn) ->
-        val rc = kfn.returnType.classifier
-        rc == recordClass ||
-          (rc == Sequence::class && kfn.returnType.arguments.firstOrNull()?.type?.classifier == recordClass)
+    for (param in datasetParams) {
+      val paramName = param.name ?: error("federate() parameter has no name")
+      val recordClass = param.type.arguments.first().type?.classifier as? KClass<*>
+        ?: error("Cannot resolve record class for dataset '$paramName'")
+      val dsName = recordClass.simpleName?.removeSuffix("Record")
+        ?: error("Record class has no name for dataset '$paramName'")
+
+      // Look for make() companion function first, fall back to secondary constructors
+      val makeFn = findMakeFunction(recordClass)
+      if (makeFn != null) {
+        val makeParams = makeFn.parameters.filter { it.kind == kotlin.reflect.KParameter.Kind.VALUE }
+        when (makeParams.size) {
+          0 -> result[dsName] = DiscoveredBuilder(BuilderKind.GENERATOR, null, emptyMap())
+          1 -> {
+            val baseClass = makeParams.first().type.classifier as? KClass<*>
+              ?: error("Cannot resolve parameter type in ${recordClass.simpleName}.make()")
+            val baseDsName = baseClass.simpleName?.removeSuffix("Record")
+              ?: error("Base record class has no name")
+            val baseSchema = extractSchema(baseClass)
+            result[dsName] = DiscoveredBuilder(BuilderKind.CONVERTER, baseDsName, baseSchema)
+          }
+          else -> error(
+            "${recordClass.simpleName}.make() must take 0 (generator) or 1 (converter) parameter, " +
+              "found ${makeParams.size}"
+          )
+        }
+        continue
       }
 
-      if (matches.isEmpty()) continue
-      if (matches.size > 1) {
-        val names = matches.map { it.second }.joinToString(", ")
-        error("Ambiguous builders for dataset '$paramName': found [$names]. Specify 'builder:' in task.yaml to disambiguate")
-      }
-
-      val (jvmName, _, kfn) = matches.single()
-      val params = kfn.parameters
-
-      if (params.isEmpty()) {
-        // No args → generator
-        result[paramName] = DiscoveredBuilder(jvmName, BuilderKind.GENERATOR, null, emptyMap())
-      } else {
-        // Has args → converter
-        val inputParam = params.first()
-        val inputName = inputParam.name
-        val inputClass = inputParam.type.classifier as? KClass<*>
-
-        val baseSchema = if (inputClass != null && inputClass != DatasetRecord::class) {
-          extractSchema(inputClass)
-        } else emptyMap()
-
-        result[paramName] = DiscoveredBuilder(jvmName, BuilderKind.CONVERTER, inputName, baseSchema)
-      }
+      // No make() found — physical dataset (no builder)
     }
     return result
+  }
+
+  private fun findMakeFunction(recordClass: KClass<*>): KFunction<*>? {
+    val companionField = try {
+      recordClass.java.getField("Companion")
+    } catch (_: NoSuchFieldException) { return null }
+    return companionField.type.declaredMethods
+      .firstOrNull { it.name == "make" }
+      ?.kotlinFunction
   }
 
   fun getBuilders(planPath: Path): Map<String, BuilderInfo> {
@@ -220,8 +201,7 @@ class ParsedPlan private constructor(private val classes: Map<String, Class<*>>)
 
   private suspend fun call(functionName: String, vararg args: Any?): Any? {
     val function = getFunction(functionName)
-    val tid = Thread.currentThread().id % 10000
-    tryPrint(functionName, tid) {
+    tryPrint(functionName) {
       val argsHr = args.map { if (it is Sequence<*>) it.toList() else it }.joinToString(", ")
       "($argsHr)..."
     }
@@ -232,13 +212,14 @@ class ParsedPlan private constructor(private val classes: Map<String, Class<*>>)
       function.call(*args)
     }
 
-    tryPrint(functionName, tid) { " => $result" }
+    tryPrint(functionName) { " => $result" }
     return result
   }
 
-  private fun tryPrint(functionName: String, threadId: Long, message: () -> String) {
+  private fun tryPrint(functionName: String, message: () -> String) {
     if (simulationMode) {
-      println("#$threadId $functionName${message()}")
+      val tid = Thread.currentThread().id % 10000
+      log.debug("#$tid $functionName${message()}")
     }
   }
 }

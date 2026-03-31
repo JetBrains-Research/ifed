@@ -1,7 +1,5 @@
 package org.jetbrains.ifed.engine.pytorch.common
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import org.jetbrains.ifed.common.std.resource
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
@@ -14,31 +12,34 @@ import java.nio.file.Path
 object PytorchCompiler {
   private val log = LoggerFactory.getLogger(PytorchCompiler::class.java)
   private val compilerScript: String by lazy { resource(this, "compile_plan.py") }
-  private val objectMapper = ObjectMapper().registerKotlinModule()
+  private val builderTemplate: String by lazy { resource(this, "builder_template.py.tmpl") }
 
   data class CompileResult(
     val modelPt: Path,
     val modelClass: String,
     val builderPts: Map<String, Path>,
+    val federateConfig: FederateConfigJson?,
   )
 
   /**
    * Compile plan.py into a TorchScript model.pt and extract the model class name.
    * If [exportWeights] is true, also exports initial model weights as safetensors.
    * If [builders] is non-empty, also compiles builder functions to TorchScript .pt files.
+   * If [extractConfig] is true, also extracts federate config from plan.py.
    */
   fun compile(
     venvDir: Path,
     planPy: Path,
     outputDir: Path,
     exportWeights: Boolean = false,
-    builders: Map<String, String> = emptyMap(),
+    extractConfig: Boolean = false,
   ): CompileResult {
     Files.createDirectories(outputDir)
     val compilePy = extractCompiler(outputDir)
     val python = venvDir.resolve("bin/python").toString()
     val modelPtOutput = outputDir.resolve("model.pt")
     val modelClassOutput = outputDir.resolve("model_class.txt")
+    val configOutput = outputDir.resolve("federate_config.json")
 
     val command = mutableListOf(
       python, compilePy.toString(), planPy.toString(),
@@ -48,9 +49,9 @@ object PytorchCompiler {
       command.add("--export-weights")
       command.add(outputDir.resolve("input_weights.safetensors").toString())
     }
-    if (builders.isNotEmpty()) {
-      command.add("--builders")
-      command.add(objectMapper.writeValueAsString(builders))
+    if (extractConfig) {
+      command.add("--extract-config")
+      command.add(configOutput.toString())
     }
 
     log.debug("Running compile_plan.py: {}", command)
@@ -60,26 +61,43 @@ object PytorchCompiler {
     val processOutput = process.inputStream.bufferedReader().readText()
     val exitCode = process.waitFor()
     if (exitCode != 0) {
-      error("Plan compilation failed:\n$processOutput")
+      log.error("compile_plan.py failed:\n{}", processOutput)
+      // Extract the Python error line (e.g. "ValueError: ...", "RuntimeError: ...")
+      val errorLine = processOutput.lines()
+        .lastOrNull { it.isNotBlank() && it.contains(": ") && !it.startsWith(" ") && !it.startsWith("\t") }
+        ?: processOutput.lines().lastOrNull { it.isNotBlank() }
+        ?: "unknown error"
+      error("Plan compilation failed: $errorLine")
+    }
+    if (processOutput.isNotBlank()) {
+      log.debug("compile_plan.py output:\n{}", processOutput)
     }
 
     val modelClass = modelClassOutput.toFile().readText().trim()
-    val builderPts = if (builders.isNotEmpty()) {
-      val buildersDir = outputDir.resolve("builders")
-      builders.keys.associateWith { name ->
-        val pt = buildersDir.resolve("$name.pt")
-        require(pt.toFile().exists()) { "Builder '$name' compilation produced no output at $pt" }
-        pt
-      }
+    val buildersDir = outputDir.resolve("builders")
+    val builderPts = if (buildersDir.toFile().isDirectory) {
+      buildersDir.toFile().listFiles { f -> f.extension == "pt" }
+        ?.associate { it.nameWithoutExtension to it.toPath() } ?: emptyMap()
     } else emptyMap()
 
-    log.debug("Compiled model: class={}, output={}, builders={}", modelClass, modelPtOutput, builderPts.keys)
-    return CompileResult(modelPtOutput, modelClass, builderPts)
+    val federateConfig = if (extractConfig && configOutput.toFile().exists()) {
+      FederateConfigJson.parse(configOutput)
+    } else null
+
+    log.debug(
+      "Compiled model: class={}, output={}, builders={}, config={}",
+      modelClass,
+      modelPtOutput,
+      builderPts.keys,
+      federateConfig != null
+    )
+    return CompileResult(modelPtOutput, modelClass, builderPts, federateConfig)
   }
 
   private fun extractCompiler(targetDir: Path): Path {
     val target = targetDir.resolve("compile_plan.py")
     target.toFile().writeText(compilerScript)
+    targetDir.resolve("builder_template.py.tmpl").toFile().writeText(builderTemplate)
     return target
   }
 }

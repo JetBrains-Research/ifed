@@ -1,6 +1,6 @@
 #compdef ifed
 # ifed zsh completion
-# Commands: task data server agent upgrade completions
+# Commands: task data server agent upgrade
 
 _ifed() {
   local -a commands task_commands data_commands
@@ -11,7 +11,6 @@ _ifed() {
     'server:Start IFED server'
     'agent:Start IFED agent'
     'upgrade:Upgrade ifed to latest version'
-    'completions:Manage shell completions'
   )
 
   task_commands=(

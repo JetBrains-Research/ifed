@@ -31,7 +31,7 @@
     "policy": {
       "dataAvailability": [
         {
-          "dataset": "mnist",
+          "dataset": "Mnist",
           "minCount": 1,
           "fields": {
             "image": "float32[28,28]",

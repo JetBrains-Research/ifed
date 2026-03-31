@@ -34,10 +34,10 @@ import kotlin.time.measureTime
 class SandboxAgentPerformanceTest {
 
   companion object {
-    val SMALL = DatasetIdentity("data", "small")     // 100 records
-    val MEDIUM = DatasetIdentity("data", "medium")    // 5_000 records
-    val LARGE = DatasetIdentity("data", "large")      // 50_000 records
-    val WIDE = DatasetIdentity("data", "wide")          // 10_000 records, 50 fields
+    val SMALL = DatasetIdentity("Data", "small")     // 100 records
+    val MEDIUM = DatasetIdentity("Data", "medium")    // 5_000 records
+    val LARGE = DatasetIdentity("Data", "large")      // 50_000 records
+    val WIDE = DatasetIdentity("Data", "wide")          // 10_000 records, 50 fields
 
     const val WARMUP = 5
     const val MEASURED = 10
