@@ -15,7 +15,7 @@ class DiagRecord:
 class DiagModel(nn.Module):
   def __init__(self):
     super().__init__()
-    self.fc = nn.Linear(1, 1)
+    self.fc = nn.Linear(1, 2)
 
   def forward(self, x: torch.Tensor) -> torch.Tensor:
     return self.fc(x)
@@ -24,8 +24,8 @@ class DiagModel(nn.Module):
 def federate_config() -> FederateConfig:
   return FederateConfig(
     inputs=[DiagRecord.y],
-    target=DiagRecord.y,
-    loss=Loss.MSE(),
+    target=DiagRecord.x,
+    loss=Loss.CrossEntropy(),
     optimizer=Optimizer.Sgd(lr=0.01),
     local_epochs=1,
     batch_size=2,
