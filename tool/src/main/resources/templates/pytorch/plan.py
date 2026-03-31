@@ -85,6 +85,25 @@ class IrisRecord:
 #       label=torch.randint(0, 3, ()), # scalar tensor
 #     )
 
+# Multi-dataset — inputs and target can come from different record classes.
+# Datasets are truncated to the smallest size and horizontally concatenated.
+#
+# @dataclass
+# class FeaturesRecord:
+#   x: torch.Tensor = field(shape=[4])
+#
+# @dataclass
+# class LabelsRecord:
+#   label: int = field()
+#
+# def federate_config() -> FederateConfig:
+#   return FederateConfig(
+#     inputs=[FeaturesRecord.x],
+#     target=LabelsRecord.label,
+#     loss=Loss.CrossEntropy(),
+#     optimizer=Optimizer.Sgd(lr=0.01),
+#   )
+
 
 # ---------------------------------------------------------------------------
 # 1. Model definition — must be a single nn.Module subclass
@@ -187,7 +206,7 @@ def test():
       for _ in range(n)
     ]
     print(f"{name}: dataset = {n} samples")
-    result = federate(SimpleModel, agent_state, config, dataset)
+    result = federate(SimpleModel, agent_state, config, Iris=dataset)
     print(f"{name}: federate() => {list(result.keys())}")
     return result
 

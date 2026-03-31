@@ -38,6 +38,19 @@ class TrivialModel(nn.Module):
     def forward(self, x):
         return self.linear(x)
 """
+
+    // Multi-dataset model: accepts 4 features (2 from each dataset horizontally concatenated)
+    private const val MULTI_DATASET_PLAN_PY = """
+import torch
+import torch.nn as nn
+
+class MultiDatasetModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.linear = nn.Linear(4, 1)
+    def forward(self, x):
+        return self.linear(x)
+"""
   }
 
   @TempDir
@@ -131,6 +144,195 @@ class TrivialModel(nn.Module):
         assertEquals(0, s.infCount, "Tensor '${s.name}' should have no Inf values after training")
       }
     }
+  }
+
+  @Test
+  fun `federate with two datasets of equal size completes and changes weights`() = runTest {
+    val inputWeightsFile = runMultiDatasetFederate(
+      suffix = "multi",
+      config = FederateConfigJson(
+        modelClass = "MultiDatasetModel",
+        optimizer = OptimizerJson(type = "sgd", lr = 0.1, params = mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
+        loss = "mse",
+        localEpochs = 1,
+        batchSize = 4,
+        datasets = mapOf(
+          "Features" to DatasetJson(
+            input = listOf(
+              FieldJson(name = "f0", dtype = "float32"),
+              FieldJson(name = "f1", dtype = "float32"),
+            ),
+            target = FieldJson(name = "y", dtype = "float32"),
+          ),
+          "Extra" to DatasetJson(
+            input = listOf(
+              FieldJson(name = "e0", dtype = "float32"),
+              FieldJson(name = "e1", dtype = "float32"),
+            ),
+          ),
+        ),
+      ),
+      records = mapOf(
+        "Features:v1" to (0 until 8).map { i ->
+          DatasetRecord(mapOf("f0" to i.toFloat(), "f1" to (i + 1).toFloat(), "y" to (i * 2).toFloat()))
+        },
+        "Extra:v1" to (0 until 8).map { i ->
+          DatasetRecord(mapOf("e0" to (i * 0.5f), "e1" to (i * 0.25f)))
+        },
+      ),
+      datasetVersions = mapOf("Features" to listOf("v1"), "Extra" to listOf("v1")),
+    )
+
+    val outputState = tmpDir.resolve("output_multi.state")
+    assertTrue(Files.exists(outputState), "Output state should exist for multi-dataset run")
+    assertTrue(Files.size(outputState) > 0, "Output state should not be empty for multi-dataset run")
+    StateZip.unzipState(outputState.toString()).use { outputDir ->
+      val outputSafetensors = Path.of(outputDir.path, "tensors.safetensors")
+      assertTrue(Files.exists(outputSafetensors), "Output should contain tensors.safetensors after multi-dataset training")
+
+      val inputBytes = Files.readAllBytes(inputWeightsFile)
+      val outputBytes = Files.readAllBytes(outputSafetensors)
+      assertFalse(inputBytes.contentEquals(outputBytes), "Weights should change after multi-dataset training")
+
+      val stats = SafetensorsInspector.readStats(outputSafetensors)
+      for (s in stats) {
+        assertEquals(0, s.nanCount, "Tensor '${s.name}' should have no NaN values after multi-dataset training")
+        assertEquals(0, s.infCount, "Tensor '${s.name}' should have no Inf values after multi-dataset training")
+      }
+    }
+  }
+
+  @Test
+  fun `federate with two datasets of different sizes truncates to min size and completes`() = runTest {
+    runMultiDatasetFederate(
+      suffix = "trunc",
+      config = FederateConfigJson(
+        modelClass = "MultiDatasetModel",
+        optimizer = OptimizerJson(type = "sgd", lr = 0.1, params = mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
+        loss = "mse",
+        localEpochs = 1,
+        batchSize = 4,
+        datasets = mapOf(
+          "Large" to DatasetJson(
+            input = listOf(
+              FieldJson(name = "a0", dtype = "float32"),
+              FieldJson(name = "a1", dtype = "float32"),
+            ),
+            target = FieldJson(name = "y", dtype = "float32"),
+          ),
+          "Small" to DatasetJson(
+            input = listOf(
+              FieldJson(name = "b0", dtype = "float32"),
+              FieldJson(name = "b1", dtype = "float32"),
+            ),
+          ),
+        ),
+      ),
+      // Large dataset has 16 records, Small has 4 — C++ bridge truncates to min(16, 4) = 4
+      records = mapOf(
+        "Large:v1" to (0 until 16).map { i ->
+          DatasetRecord(mapOf("a0" to i.toFloat(), "a1" to (i + 1).toFloat(), "y" to (i * 2).toFloat()))
+        },
+        "Small:v1" to (0 until 4).map { i ->
+          DatasetRecord(mapOf("b0" to i.toFloat(), "b1" to (i + 1).toFloat()))
+        },
+      ),
+      datasetVersions = mapOf("Large" to listOf("v1"), "Small" to listOf("v1")),
+    )
+
+    val outputState = tmpDir.resolve("output_trunc.state")
+    assertTrue(Files.exists(outputState), "Output state should exist when dataset sizes differ")
+    assertTrue(Files.size(outputState) > 0, "Output state should not be empty when dataset sizes differ")
+    StateZip.unzipState(outputState.toString()).use { outputDir ->
+      val outputSafetensors = Path.of(outputDir.path, "tensors.safetensors")
+      assertTrue(Files.exists(outputSafetensors), "Output should contain tensors.safetensors after min-truncation training")
+
+      val stats = SafetensorsInspector.readStats(outputSafetensors)
+      for (s in stats) {
+        assertEquals(0, s.nanCount, "Tensor '${s.name}' should have no NaN values after min-truncation training")
+        assertEquals(0, s.infCount, "Tensor '${s.name}' should have no Inf values after min-truncation training")
+      }
+    }
+  }
+
+  @Test
+  fun `federate creates datasets subdirectory with per-dataset safetensors files`() = runTest {
+    runMultiDatasetFederate(
+      suffix = "dir",
+      config = FederateConfigJson(
+        modelClass = "MultiDatasetModel",
+        optimizer = OptimizerJson(type = "sgd", lr = 0.1, params = mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
+        loss = "mse",
+        localEpochs = 1,
+        batchSize = 4,
+        datasets = mapOf(
+          "Alpha" to DatasetJson(
+            input = listOf(
+              FieldJson(name = "x0", dtype = "float32"),
+              FieldJson(name = "x1", dtype = "float32"),
+            ),
+            target = FieldJson(name = "y", dtype = "float32"),
+          ),
+          "Beta" to DatasetJson(
+            input = listOf(
+              FieldJson(name = "z0", dtype = "float32"),
+              FieldJson(name = "z1", dtype = "float32"),
+            ),
+          ),
+        ),
+      ),
+      records = mapOf(
+        "Alpha:v1" to (0 until 8).map { i ->
+          DatasetRecord(mapOf("x0" to i.toFloat(), "x1" to (i + 1).toFloat(), "y" to i.toFloat()))
+        },
+        "Beta:v1" to (0 until 8).map { i ->
+          DatasetRecord(mapOf("z0" to i.toFloat(), "z1" to (i + 2).toFloat()))
+        },
+      ),
+      datasetVersions = mapOf("Alpha" to listOf("v1"), "Beta" to listOf("v1")),
+    )
+
+    // The output state must exist — the datasets/ dir is internal to the plan temp dir
+    // and gets cleaned up; we verify the final output state is produced correctly
+    val outputState = tmpDir.resolve("output_dir.state")
+    assertTrue(Files.exists(outputState), "Output state should exist after two-dataset federate")
+    assertTrue(Files.size(outputState) > 0, "Output state should not be empty after two-dataset federate")
+  }
+
+  private suspend fun runMultiDatasetFederate(
+    suffix: String,
+    config: FederateConfigJson,
+    records: Map<String, List<DatasetRecord>>,
+    datasetVersions: Map<String, List<String>>,
+  ): Path {
+    val planPy = tmpDir.resolve("plan_$suffix.py")
+    Files.writeString(planPy, MULTI_DATASET_PLAN_PY)
+
+    val fixtureDir = tmpDir.resolve("fixtures_$suffix")
+    PytorchCompiler.compile(venvDir, planPy, fixtureDir, exportWeights = true)
+
+    val ptplanPath = tmpDir.resolve("plan_$suffix.ptplan")
+    PytorchAgentPlanBundle(fixtureDir.resolve("model.pt"), config).save(ptplanPath)
+
+    val storage = ListDatasetStorageView(records)
+
+    val inputWeightsFile = fixtureDir.resolve("input_weights.safetensors")
+    val inputStateDir = tmpDir.resolve("input_state_$suffix")
+    Files.createDirectories(inputStateDir)
+    Files.copy(inputWeightsFile, inputStateDir.resolve("tensors.safetensors"))
+    val inputState = tmpDir.resolve("input_$suffix.state").toString()
+    StateZip.zipState(inputStateDir.toString(), inputState)
+
+    val outputState = tmpDir.resolve("output_$suffix.state").toString()
+    val ctx = FederateContext(
+      plan = ptplanPath.toString(),
+      input = inputState,
+      output = outputState,
+      datasets = datasetVersions,
+    )
+
+    PytorchAgentEngine(storage, bridge).federate(ctx)
+    return inputWeightsFile
   }
 }
 

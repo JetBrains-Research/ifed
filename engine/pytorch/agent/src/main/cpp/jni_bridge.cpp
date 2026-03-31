@@ -17,18 +17,18 @@ JNIEXPORT jint JNICALL
 Java_org_jetbrains_ifed_engine_pytorch_agent_LibtorchBridge_nativeTrain(
     JNIEnv* env, jclass cls,
     jstring modelPath, jstring configPath,
-    jstring inputStatePath, jstring datasetPath,
+    jstring inputStatePath, jstring datasetDir,
     jstring outputStatePath
 ) {
     const auto model = jstring_to_string(env, modelPath);
     const auto config = jstring_to_string(env, configPath);
     const auto input = jstring_to_string(env, inputStatePath);
-    const auto dataset = jstring_to_string(env, datasetPath);
+    const auto dataset_dir = jstring_to_string(env, datasetDir);
     const auto output = jstring_to_string(env, outputStatePath);
 
     const int result = pytorch_train(
         model.c_str(), config.c_str(), input.c_str(),
-        dataset.c_str(), output.c_str()
+        dataset_dir.c_str(), output.c_str()
     );
 
     if (result != 0) {

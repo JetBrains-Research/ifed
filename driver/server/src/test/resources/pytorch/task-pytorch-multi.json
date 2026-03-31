@@ -1,0 +1,57 @@
+{
+  "population": {
+    "name": "test/pytorch/multi",
+    "cardinality": 2,
+    "version": {
+      "min": {
+        "major": 0,
+        "minor": 0,
+        "patch": 0
+      },
+      "max": {
+        "major": 99999,
+        "minor": 99999,
+        "patch": 0
+      }
+    }
+  },
+  "computation": {
+    "engine": {
+      "type": "PYTORCH"
+    },
+    "workDir": "tmp",
+    "serverPlan": {
+      "path": "source/plan.pt",
+      "checksum": ""
+    },
+    "agentPlan": {
+      "path": "source/plan.pt",
+      "checksum": ""
+    },
+    "policy": {
+      "dataAvailability": [
+        {
+          "dataset": "Features",
+          "minCount": 1,
+          "fields": {
+            "x0": "float32",
+            "x1": "float32",
+            "y": "float32"
+          }
+        },
+        {
+          "dataset": "Extra",
+          "minCount": 1,
+          "fields": {
+            "e0": "float32",
+            "e1": "float32"
+          }
+        }
+      ],
+      "assignSeparation": {
+        "iterationDelta": 0
+      }
+    }
+  },
+  "iterationCount": 1
+}

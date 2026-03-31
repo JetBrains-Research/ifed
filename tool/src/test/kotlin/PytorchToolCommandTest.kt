@@ -191,7 +191,7 @@ def test():
   agent_state, inter_state = prepare(server_state)
   config = federate_config()
   dataset = [TransformedRecord(features=torch.tensor(1.0), target=2.0) for _ in range(4)]
-  result = federate(SimpleModel, agent_state, config, dataset)
+  result = federate(SimpleModel, agent_state, config, Transformed=dataset)
   aggr = aggregate([result, result])
   final = finalize(aggr, inter_state)
   print(f"finalize() => round={final.round}")
@@ -622,7 +622,7 @@ def test():
   config = federate_config()
   dataset = [SyntheticRecord.make() for _ in range(4)]
   dataset = [r for r in dataset if r is not None]
-  result = federate(SimpleModel, agent_state, config, dataset)
+  result = federate(SimpleModel, agent_state, config, Synthetic=dataset)
   aggr = aggregate([result, result])
   final = finalize(aggr, inter_state)
   print(f"finalize() => round={final.round}")

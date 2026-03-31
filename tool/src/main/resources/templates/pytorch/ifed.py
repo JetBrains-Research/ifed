@@ -231,14 +231,6 @@ class FederateConfig:
       ds_name = cls_name.removesuffix("Record")
       if not ds_name:
         raise ValueError(f"Record class cannot be named just 'Record'. Use <DatasetName>Record (e.g. IrisRecord)")
-    # Validate all fields come from the same record class (multi-dataset not yet supported)
-    owner_names = {f.owner.__name__ for f in all_fields}
-    if len(owner_names) > 1:
-      raise ValueError(
-        f"All inputs and target must come from the same record class, "
-        f"but found fields from: {', '.join(sorted(owner_names))}. "
-        f"Multi-dataset training is not yet supported."
-      )
     self.inputs = inputs
     self.target = target
     self.loss = loss
@@ -387,18 +379,23 @@ def _get_train_cli() -> str:
 # federate() — local training via native CLI
 # ---------------------------------------------------------------------------
 
-def federate(model_class: type, agent_state: Any, config: FederateConfig, dataset: list) -> Any:
+def federate(model_class: type, agent_state: Any, config: FederateConfig, **datasets: list) -> Any:
   """Run one round of local training.
 
   Args:
     model_class: an ``nn.Module`` subclass (will be TorchScript-compiled).
     agent_state: dict of ``str -> Tensor`` (model weights from server).
     config: a :class:`FederateConfig` describing the training loop.
-    dataset: list of record dataclass instances.
+    **datasets: keyword arguments mapping dataset names to record lists,
+                e.g. ``federate(..., Iris=iris_data)`` or
+                ``federate(..., Features=feat_data, Extra=extra_data)``.
 
   Returns:
     Updated agent state as a ``dict[str, Tensor]``.
   """
+  if not datasets:
+    raise ValueError("At least one dataset must be provided as a keyword argument")
+
   cli = _get_train_cli()
   with tempfile.TemporaryDirectory() as tmp:
     model_path = os.path.join(tmp, "model.pt")
@@ -407,8 +404,11 @@ def federate(model_class: type, agent_state: Any, config: FederateConfig, datase
     input_path = os.path.join(tmp, "input.safetensors")
     save_file(agent_state, input_path)
 
-    dataset_path = os.path.join(tmp, "dataset.safetensors")
-    _records_to_safetensors(dataset, dataset_path)
+    dataset_dir = os.path.join(tmp, "datasets")
+    os.makedirs(dataset_dir)
+    for ds_name, ds_records in datasets.items():
+      ds_path = os.path.join(dataset_dir, f"{ds_name}.safetensors")
+      _records_to_safetensors(ds_records, ds_path)
 
     config_path = os.path.join(tmp, "config.json")
     with open(config_path, "w") as f:
@@ -416,7 +416,7 @@ def federate(model_class: type, agent_state: Any, config: FederateConfig, datase
 
     output_path = os.path.join(tmp, "output.safetensors")
     result = subprocess.run(
-      [cli, model_path, config_path, input_path, dataset_path, output_path],
+      [cli, model_path, config_path, input_path, dataset_dir, output_path],
       capture_output=True, text=True,
     )
     if result.returncode != 0:

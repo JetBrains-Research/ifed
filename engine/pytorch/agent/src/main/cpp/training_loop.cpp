@@ -7,6 +7,9 @@
 #include <torch/optim.h>
 #include <string>
 #include <memory>
+#include <filesystem>
+#include <iostream>
+
 
 namespace {
   using namespace ifed::pytorch;
@@ -62,7 +65,7 @@ extern "C" int pytorch_train(
   const char* model_path,
   const char* config_path,
   const char* input_state_path,
-  const char* dataset_path,
+  const char* dataset_dir,
   const char* output_state_path
 ) {
   try {
@@ -89,44 +92,64 @@ extern "C" int pytorch_train(
     auto optimizer = create_optimizer(config.optimizer, params);
     const auto loss_fn = create_loss(config.loss);
     const bool has_custom_loss = model.find_method("loss").has_value();
-    const std::string ds_path(dataset_path);
-    if (!ds_path.empty()) {
-      const auto dataset = BinaryDataset::load(ds_path);
-      if (config.datasets.empty()) {
-        throw std::runtime_error("No datasets configured in config");
-      }
-      if (config.datasets.size() > 1) {
-        throw std::runtime_error("Multiple datasets not yet supported, got " + std::to_string(config.datasets.size()));
-      }
-
-      const auto& [ds_name, ds_config] = *config.datasets.begin();
-      std::vector<std::string> input_fields;
-      torch::ScalarType input_dtype = torch::kFloat32;
-      for (const auto& field : ds_config.input) {
-        input_fields.push_back(field.name);
-        auto dtype = to_scalar_type(field.dtype);
-        if (input_fields.size() == 1) {
-          input_dtype = dtype;
-        } else if (dtype != input_dtype) {
-          throw std::runtime_error("Mixed input dtypes: " + field.name + " has different dtype than previous fields");
+    const std::string ds_dir(dataset_dir);
+    if (!ds_dir.empty() && !config.datasets.empty()) {
+      // Load each dataset from {dataset_dir}/{name}.safetensors
+      std::unordered_map<std::string, BinaryDataset> loaded_datasets;
+      int64_t min_records = std::numeric_limits<int64_t>::max();
+      for (const auto& [ds_name, ds_config] : config.datasets) {
+        const auto ds_path = (std::filesystem::path(ds_dir) / (ds_name + ".safetensors")).string();
+        auto ds = BinaryDataset::load(ds_path);
+        if (ds.num_records() < min_records) {
+          min_records = ds.num_records();
         }
-      }
-      std::string target_field;
-      torch::ScalarType target_dtype = torch::kInt64;
-      if (ds_config.has_target) {
-        target_field = ds_config.target.name;
-        target_dtype = to_scalar_type(ds_config.target.dtype);
+        loaded_datasets.emplace(ds_name, std::move(ds));
       }
 
-      const auto batches = dataset.batches(input_fields, input_dtype, target_field, target_dtype, config.batch_size);
-      for (int epoch = 0; epoch < config.local_epochs; epoch++) {
-        for (auto& batch : batches) {
-          optimizer->zero_grad();
-          const auto loss = has_custom_loss
-            ? model.run_method("loss", batch.input, batch.target).toTensor()
-            : loss_fn(model.forward({batch.input}).toTensor(), batch.target);
-          loss.backward();
-          optimizer->step();
+      if (min_records == 0) {
+        // Empty dataset: skip training (no-op)
+      } else {
+        // Warn on truncation
+        for (const auto& [ds_name, ds] : loaded_datasets) {
+          if (ds.num_records() > min_records) {
+            std::cerr << "Warning: dataset '" << ds_name << "' has " << ds.num_records()
+                      << " records, truncating to " << min_records << " (min across datasets)" << std::endl;
+          }
+        }
+
+        // Collect inputs from all datasets, find target
+        std::vector<torch::Tensor> all_input_parts;
+        torch::Tensor target_tensor;
+        bool target_found = false;
+        for (const auto& [ds_name, ds_config] : config.datasets) {
+          const auto& ds = loaded_datasets.at(ds_name);
+          if (!ds_config.input.empty()) {
+            std::vector<std::string> input_fields;
+            for (const auto& field : ds_config.input) {
+              input_fields.push_back(field.name);
+            }
+            all_input_parts.push_back(ds.extract_inputs(input_fields, torch::kFloat32, min_records));
+          }
+          if (ds_config.has_target) {
+            target_tensor = ds.extract_target(ds_config.target.name, to_scalar_type(ds_config.target.dtype), min_records);
+            target_found = true;
+          }
+        }
+
+        if (!target_found) {
+          throw std::runtime_error("No target field found in any dataset config");
+        }
+
+        const auto batches = combine_and_batch(all_input_parts, target_tensor, config.batch_size);
+        for (int epoch = 0; epoch < config.local_epochs; epoch++) {
+          for (auto& batch : batches) {
+            optimizer->zero_grad();
+            const auto loss = has_custom_loss
+              ? model.run_method("loss", batch.input, batch.target).toTensor()
+              : loss_fn(model.forward({batch.input}).toTensor(), batch.target);
+            loss.backward();
+            optimizer->step();
+          }
         }
       }
     }
