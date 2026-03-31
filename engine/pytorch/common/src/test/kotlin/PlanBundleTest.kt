@@ -5,11 +5,9 @@ import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.writeText
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -150,6 +148,23 @@ class PlanBundleTest {
     PytorchAgentPlanBundle.load(zipPath).use { loaded ->
       assertTrue(loaded.builderPts.isEmpty())
       assertEquals("Test", loaded.config.modelClass)
+    }
+  }
+
+  @Test
+  fun `server plan bundle round-trips`(@TempDir tempDir: Path) = runTest {
+    val serverPy = tempDir.resolve("server.py").also { it.writeText("# server code") }
+    val ifedPy = tempDir.resolve("ifed.py").also { it.writeText("# ifed helpers") }
+
+    val bundle = PytorchServerPlanBundle(serverPy, ifedPy)
+    val zipPath = tempDir.resolve("server_plan.zip")
+    bundle.save(zipPath)
+
+    PytorchServerPlanBundle.load(zipPath).use { loaded ->
+      assertTrue(loaded.serverPyPath.toFile().exists())
+      assertEquals("# server code", loaded.serverPyPath.toFile().readText())
+      assertTrue(loaded.ifedPyPath.toFile().exists())
+      assertEquals("# ifed helpers", loaded.ifedPyPath.toFile().readText())
     }
   }
 

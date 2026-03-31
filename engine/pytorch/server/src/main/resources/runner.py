@@ -1,6 +1,7 @@
 import dataclasses
 import json
 import os
+import sys
 import importlib.util
 import inspect
 
@@ -65,6 +66,11 @@ def load_plan_module(server_py_path):
     cached = _plan_cache.get(server_py_path)
     if cached and cached[0] == mtime:
         return cached[1]
+    # Ensure the directory containing server.py is on sys.path so that
+    # sibling modules (e.g. ifed.py bundled alongside) can be imported.
+    plan_dir = os.path.dirname(os.path.abspath(server_py_path))
+    if plan_dir not in sys.path:
+        sys.path.insert(0, plan_dir)
     spec = importlib.util.spec_from_file_location("plan", server_py_path)
     plan = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(plan)

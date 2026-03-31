@@ -1,7 +1,7 @@
 - version: "252.23892.409"
   population: hive/bees
   datasets:
-    - name: selfTest
+    - name: SelfTest
       schema:
         count: int32
       values:
@@ -9,13 +9,13 @@
         - count: 3
         - count: 7
     - url: 'https://huggingface.co/datasets/hitorilabs/iris/resolve/main/data/train-00000-of-00001-e6f8777399c691a5.parquet'
-      name: iris
+      name: Iris
       schema: { sepal_length: float32, sepal_width: float32, petal_length: float32, petal_width: float32, species: int64 }
 
 - version: "251.23774.207"
   population: hive/wasps
   datasets:
-    - name: selfTest
+    - name: SelfTest
       schema:
         count: int32
       values:
@@ -23,5 +23,5 @@
         - count: 10
         - count: 11
     - url: 'https://huggingface.co/datasets/hitorilabs/iris/resolve/main/data/train-00000-of-00001-e6f8777399c691a5.parquet'
-      name: iris
+      name: Iris
       schema: { sepal_length: float32, sepal_width: float32, petal_length: float32, petal_width: float32, species: int64 }
