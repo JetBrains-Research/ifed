@@ -145,9 +145,15 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     ensureNativeLibs()
     installIfedModule()
     val planPy = taskDir.resolve("plan.py")
+    val bridgePath = System.getenv("IFED_BRIDGE_PATH")
+      ?: System.getProperty("IFED_BRIDGE_PATH")
+      ?: NATIVE_LIBS_DIR.takeIf { it.toFile().isDirectory }?.toAbsolutePath()?.toString()
     val process = ProcessBuilder(python, planPy.toString())
       .inheritIO()
-      .apply { environment()["PYTHONPATH"] = taskDir.toAbsolutePath().toString() }
+      .apply {
+        environment()["PYTHONPATH"] = taskDir.toAbsolutePath().toString()
+        if (bridgePath != null) environment()["IFED_BRIDGE_PATH"] = bridgePath
+      }
       .start()
 
     val exitCode = process.waitFor()

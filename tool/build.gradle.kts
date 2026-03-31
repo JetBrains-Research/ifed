@@ -76,6 +76,10 @@ tasks.withType<Test> {
     project(":engine:pytorch:agent").layout.buildDirectory.dir("native-libs").get().asFile.absolutePath
   )
   systemProperty(
+    "IFED_BRIDGE_PATH",
+    project(":engine:pytorch:agent").layout.buildDirectory.dir("native-libs").get().asFile.absolutePath
+  )
+  systemProperty(
     "pytorch.bridge.version",
     project(":engine:pytorch:agent").layout.buildDirectory.file("generated-resources/bridge-version.txt")
       .get().asFile.absolutePath

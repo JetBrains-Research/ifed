@@ -36,6 +36,9 @@ class PytorchServerEngineTest {
       zos.putNextEntry(ZipEntry("server.py"))
       zos.write(serverPyContent.toByteArray())
       zos.closeEntry()
+      zos.putNextEntry(ZipEntry("ifed.py"))
+      zos.write("# stub\n".toByteArray())
+      zos.closeEntry()
     }
     return planPath
   }
