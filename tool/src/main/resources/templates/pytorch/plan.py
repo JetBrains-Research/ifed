@@ -44,67 +44,6 @@ class IrisRecord:
   species: int = field()
 
 
-# Virtual dataset (transformer) — @classmethod make() with a base record arg.
-# Return None to filter out a record. Use cls.xxx for state across calls.
-#
-# @dataclass
-# class TransformedRecord:
-#   features: torch.Tensor = field(shape=[4])  # 4-element vector per record
-#   label: int = field()                       # scalar per record
-#
-#   accepted: int = 0  # state: persists across calls
-#
-#   @classmethod
-#   def make(cls, r: IrisRecord) -> "Optional[TransformedRecord]":
-#     if r.sepal_length.item() < 0:
-#       return None  # filter out this record
-#     cls.accepted += 1
-#     return cls(
-#       features=torch.stack([r.sepal_length, r.sepal_width, r.petal_length, r.petal_width]),
-#       label=r.species,
-#     )
-#
-# Virtual dataset (generator) — @classmethod make() with no args.
-# Return None to stop generating. Use cls.xxx for state (counter, limit).
-#
-# @dataclass
-# class SyntheticRecord:
-#   x: torch.Tensor = field(shape=[4])  # 4-element vector per record
-#   label: torch.Tensor = field()      # scalar per record
-#
-#   counter: int = 0   # state
-#   limit: int = 200   # state
-#
-#   @classmethod
-#   def make(cls) -> "Optional[SyntheticRecord]":
-#     if cls.counter >= cls.limit:
-#       return None  # stop generating
-#     cls.counter += 1
-#     return cls(
-#       x=torch.randn(4),              # must match field(shape=[4])
-#       label=torch.randint(0, 3, ()), # scalar tensor
-#     )
-
-# Multi-dataset — inputs and target can come from different record classes.
-# Datasets are truncated to the smallest size and horizontally concatenated.
-#
-# @dataclass
-# class FeaturesRecord:
-#   x: torch.Tensor = field(shape=[4])
-#
-# @dataclass
-# class LabelsRecord:
-#   label: int = field()
-#
-# def federate_config() -> FederateConfig:
-#   return FederateConfig(
-#     inputs=[FeaturesRecord.x],
-#     target=LabelsRecord.label,
-#     loss=Loss.CrossEntropy(),
-#     optimizer=Optimizer.Sgd(lr=0.01),
-#   )
-
-
 # ---------------------------------------------------------------------------
 # 1. Model definition — must be a single nn.Module subclass
 # ---------------------------------------------------------------------------
@@ -118,13 +57,6 @@ class SimpleModel(nn.Module):
   def forward(self, x: torch.Tensor) -> torch.Tensor:
     x = torch.relu(self.fc1(x))
     return self.fc2(x)
-
-  # Uncomment to use a custom loss function. Overrides loss function from federate_config 
-  # def loss(self, inputs: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-  #   output = self.forward(inputs)
-  #   ce = torch.nn.functional.cross_entropy(output, target)
-  #   reg = 0.01 * self.fc1.weight.norm()
-  #   return ce + reg
 
 
 # ---------------------------------------------------------------------------

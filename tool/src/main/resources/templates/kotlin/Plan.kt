@@ -38,35 +38,6 @@ fun finalize(aggrState: AggrState, interState: InterState): ServerState {
   return ServerState(aggrState.aggCount + interState.interCount)
 }
 
-// Virtual datasets (optional) — use companion object make().
-// Return null to filter (transformer) or stop (generator).
-// Use companion state for counters.
-//
-// Transformer (takes a base record):
-//data class TransformedRecord(val feature: Double, val label: Int) {
-//  companion object {
-//    var accepted = 0
-//    fun make(record: SelfTestRecord): TransformedRecord? {
-//      if (record.count < 0) return null  // filter
-//      accepted++
-//      return TransformedRecord(feature = record.count * 2.0, label = record.count)
-//    }
-//  }
-//}
-//
-// Generator (no base record):
-//data class SyntheticRecord(val x: Float) {
-//  companion object {
-//    var counter = 0
-//    fun make(): SyntheticRecord? {
-//      if (counter >= 100) return null  // stop
-//      counter++
-//      return SyntheticRecord(x = kotlin.random.Random.nextFloat())
-//    }
-//  }
-//}
-
-// Optional functionality
 @Suppress("unused")
 fun test() {
   val serverState = init().also { println("init() => $it") }
