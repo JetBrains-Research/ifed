@@ -63,7 +63,7 @@ class LibtorchBridge private constructor() {
       modelPath: String,
       configPath: String,
       inputStatePath: String,
-      datasetPath: String,
+      datasetDir: String,
       outputStatePath: String,
     ): Int
 
@@ -76,8 +76,8 @@ class LibtorchBridge private constructor() {
     ): Int
   }
 
-  fun train(modelPath: String, configPath: String, inputStatePath: String, datasetPath: String, outputStatePath: String) {
-    nativeTrain(modelPath, configPath, inputStatePath, datasetPath, outputStatePath)
+  fun train(modelPath: String, configPath: String, inputStatePath: String, datasetDir: String, outputStatePath: String) {
+    nativeTrain(modelPath, configPath, inputStatePath, datasetDir, outputStatePath)
   }
 
   fun runBuilderRecordByRecord(builderPtPath: String, baseDatasetPath: String, outputPath: String, generatorLimit: Long) {

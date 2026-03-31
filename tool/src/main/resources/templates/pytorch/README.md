@@ -47,7 +47,97 @@ A federated task runs for N iterations. Each iteration follows this cycle:
 - `federate()` is the agent-side training loop — it runs your model's `forward()` with the optimizer and loss from `task.yaml`. You don't write the training loop yourself
 - Data never leaves agent devices, only updated model weights are shared
 
-## plan.py — Model and Callbacks
+## plan.py — Model, Callbacks, and Datasets
+
+### Dataset Records
+
+Define dataset records as `@dataclass` classes. Class name convention: `<DatasetName>Record`.
+Fields marked with `field()` are dataset columns; use `field(shape=[...])` for multidimensional tensors:
+
+```python
+@dataclass
+class IrisRecord:
+  sepal_length: torch.Tensor = field()
+  sepal_width: torch.Tensor = field()
+  species: int = field()
+```
+
+### Virtual Datasets (Transformers)
+
+A transformer builds a new dataset from an existing one, record by record.
+Define a `@classmethod make(cls, r: BaseRecord)` on a new record class.
+Return `None` to filter out a record. Non-`field()` class attributes persist as state across calls:
+
+```python
+@dataclass
+class TransformedRecord:
+  features: torch.Tensor = field(shape=[4])
+  label: int = field()
+
+  accepted: int = 0  # state: persists across calls
+
+  @classmethod
+  def make(cls, r: IrisRecord) -> "Optional[TransformedRecord]":
+    if r.sepal_length.item() < 0:
+      return None  # filter out this record
+    cls.accepted += 1
+    return cls(
+      features=torch.stack([r.sepal_length, r.sepal_width, r.petal_length, r.petal_width]),
+      label=r.species,
+    )
+```
+
+### Virtual Datasets (Generators)
+
+A generator produces synthetic data from scratch — no base dataset required.
+Return `None` to stop generating:
+
+```python
+@dataclass
+class SyntheticRecord:
+  x: torch.Tensor = field(shape=[4])
+  label: torch.Tensor = field()
+
+  counter: int = 0
+  limit: int = 200
+
+  @classmethod
+  def make(cls) -> "Optional[SyntheticRecord]":
+    if cls.counter >= cls.limit:
+      return None  # stop generating
+    cls.counter += 1
+    return cls(x=torch.randn(4), label=torch.randint(0, 3, ()))
+```
+
+### Multi-Dataset
+
+`federate_config()` can reference fields from multiple record classes.
+Datasets are truncated to the smallest size and input tensors are horizontally
+concatenated:
+
+```python
+@dataclass
+class FeaturesRecord:
+  x: torch.Tensor = field(shape=[4])
+
+@dataclass
+class LabelsRecord:
+  label: int = field()
+
+def federate_config() -> FederateConfig:
+  return FederateConfig(
+    inputs=[FeaturesRecord.x],
+    target=LabelsRecord.label,
+    loss=Loss.CrossEntropy(),
+    optimizer=Optimizer.Sgd(lr=0.01),
+  )
+```
+
+In `test()`, pass each dataset as a keyword argument:
+
+```python
+result = federate(Model, state, config, Features=feat_data, Labels=label_data)
+```
 
 ### Model
 
@@ -68,15 +158,18 @@ class MyModel(nn.Module):
     return self.fc2(x)
 ```
 
-To use a custom loss instead of the built-in one from `task.yaml`, add a
-`compute_loss` method. It receives the raw batch tensors and must return a
-scalar loss. When present, the `loss` field in `task.yaml` is ignored:
+### Custom Loss
+
+To use a custom loss instead of the built-in one from `federate_config()`, add a
+`loss` method to your model. It receives the raw batch tensors and must return a
+scalar loss. When present, the `loss` setting in `federate_config()` is ignored:
 
 ```python
-  @torch.jit.export
-  def compute_loss(self, input: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-    output = self.forward(input)
-    return torch.nn.functional.cross_entropy(output, target) + 0.01 * self.fc1.weight.norm()
+  def loss(self, inputs: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    output = self.forward(inputs)
+    ce = torch.nn.functional.cross_entropy(output, target)
+    reg = 0.01 * self.fc1.weight.norm()
+    return ce + reg
 ```
 
 ### Callbacks

@@ -9,6 +9,7 @@ import org.jetbrains.ifed.engine.pytorch.common.DatasetMaterializer
 import org.jetbrains.ifed.engine.pytorch.common.PytorchAgentPlanBundle
 import org.jetbrains.ifed.engine.pytorch.common.StateZip
 import org.slf4j.LoggerFactory
+import java.nio.file.Files
 import java.nio.file.Path
 
 class PytorchAgentEngine(
@@ -25,54 +26,57 @@ class PytorchAgentEngine(
     PytorchAgentPlanBundle.load(Path.of(ctx.plan)).use { plan ->
       val config = plan.config.toPlanConfig()
       require(ctx.datasets.isNotEmpty() || config.builders.isNotEmpty()) { "No datasets or builders provided" }
-      val datasetPaths = mutableMapOf<String, Path>()
-      for ((datasetName, schema) in config.datasets) {
-        val datasetOutputPath = plan.modelPtPath.parent.resolve("dataset_$datasetName.safetensors")
-        val builderDesc = config.builders[datasetName]
-        if (builderDesc != null) {
-          val builderPt = plan.builderPts[datasetName] ?: error("Builder .pt not found for dataset '$datasetName'")
-          val baseDataset = builderDesc.baseDataset
-          if (baseDataset != null) {
-            // Transformer: materialize base, run builder record-by-record
-            val baseVersions = ctx.datasets[baseDataset] ?: error("Dataset '$baseDataset' not found in FederateContext")
-            val baseReaders = baseVersions.map { datasets.openToRead(DatasetIdentity(baseDataset, it)) }
-            val baseSchema = builderDesc.baseSchema.ifEmpty { schema }
-            val basePath = plan.modelPtPath.parent.resolve("base_$datasetName.safetensors")
-            try {
-              CompositeDatasetReader(baseReaders).use { base ->
-                DatasetMaterializer.materialize(base, baseSchema, basePath)
-                bridge.runBuilderRecordByRecord(builderPt.toString(), basePath.toString(), datasetOutputPath.toString(), 0)
+
+      val datasetsDir = plan.modelPtPath.parent.resolve("datasets")
+      Files.createDirectories(datasetsDir)
+      try {
+        for ((datasetName, schema) in config.datasets) {
+          val datasetOutputPath = datasetsDir.resolve("$datasetName.safetensors")
+          val builderDesc = config.builders[datasetName]
+          if (builderDesc != null) {
+            val builderPt = plan.builderPts[datasetName] ?: error("Builder .pt not found for dataset '$datasetName'")
+            val baseDataset = builderDesc.baseDataset
+            if (baseDataset != null) {
+              // Transformer: materialize base, run builder record-by-record
+              val baseVersions = ctx.datasets[baseDataset] ?: error("Dataset '$baseDataset' not found in FederateContext")
+              val baseReaders = baseVersions.map { datasets.openToRead(DatasetIdentity(baseDataset, it)) }
+              val baseSchema = builderDesc.baseSchema.ifEmpty { schema }
+              val basePath = plan.modelPtPath.parent.resolve("base_$datasetName.safetensors")
+              try {
+                CompositeDatasetReader(baseReaders).use { base ->
+                  DatasetMaterializer.materialize(base, baseSchema, basePath)
+                  bridge.runBuilderRecordByRecord(builderPt.toString(), basePath.toString(), datasetOutputPath.toString(), 0)
+                }
+              } finally {
+                basePath.toFile().delete()
               }
-            } finally {
-              basePath.toFile().delete()
+            } else {
+              // Generator: run builder record-by-record up to limit
+              bridge.runBuilderRecordByRecord(builderPt.toString(), "", datasetOutputPath.toString(), GENERATOR_LIMIT)
             }
           } else {
-            // Generator: run builder record-by-record up to limit
-            bridge.runBuilderRecordByRecord(builderPt.toString(), "", datasetOutputPath.toString(), GENERATOR_LIMIT)
+            // Physical dataset: materialize to file
+            val versions = ctx.datasets[datasetName]
+              ?: error("Dataset '$datasetName' not found in FederateContext")
+            val readers = versions.map { datasets.openToRead(DatasetIdentity(datasetName, it)) }
+            CompositeDatasetReader(readers).use { DatasetMaterializer.materialize(it, schema, datasetOutputPath) }
           }
-        } else {
-          // Physical dataset: materialize to file
-          val versions = ctx.datasets[datasetName]
-            ?: error("Dataset '$datasetName' not found in FederateContext")
-          val readers = versions.map { datasets.openToRead(DatasetIdentity(datasetName, it)) }
-          CompositeDatasetReader(readers).use { DatasetMaterializer.materialize(it, schema, datasetOutputPath) }
         }
-        datasetPaths[datasetName] = datasetOutputPath
-      }
 
-      require(datasetPaths.size == 1) { "Expected exactly 1 dataset, got ${datasetPaths.size}: ${datasetPaths.keys}" }
-      val datasetPath = datasetPaths.values.first().toString()
-      StateZip.unzipState(ctx.input).use { inputStateDir ->
-        StateZip.tmpDir().use { outputStateDir ->
-          bridge.train(
-            modelPath = plan.modelPtPath.toString(),
-            configPath = plan.configJsonPath.toString(),
-            inputStatePath = "${inputStateDir.path}/tensors.safetensors",
-            datasetPath = datasetPath,
-            outputStatePath = "${outputStateDir.path}/tensors.safetensors",
-          )
-          StateZip.zipState(outputStateDir.path, ctx.output)
+        StateZip.unzipState(ctx.input).use { inputStateDir ->
+          StateZip.tmpDir().use { outputStateDir ->
+            bridge.train(
+              modelPath = plan.modelPtPath.toString(),
+              configPath = plan.configJsonPath.toString(),
+              inputStatePath = "${inputStateDir.path}/tensors.safetensors",
+              datasetDir = datasetsDir.toString(),
+              outputStatePath = "${outputStateDir.path}/tensors.safetensors",
+            )
+            StateZip.zipState(outputStateDir.path, ctx.output)
+          }
         }
+      } finally {
+        datasetsDir.toFile().deleteRecursively()
       }
     }
   }

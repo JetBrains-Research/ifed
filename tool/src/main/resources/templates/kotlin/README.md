@@ -95,20 +95,52 @@ ifed task view <task-name> PATH
 
 ## Dataset Mapping
 
-- `federate()` finds datasets using mapping from `task.yaml`
-- By default: `data` arg is mapped to `task.yaml/dataset` value
-- For multiple datasets: use `task.yaml/datasets` with custom arg names
+`federate()` receives datasets as `Sequence<Record>` parameters. Parameter names
+map to dataset names in `task.yaml`. A single dataset parameter is auto-matched;
+for multiple datasets use explicit names:
 
-Example in `task.yaml`:
-```yaml
-datasets:
-  - data1: federatedCompute/dataset1
-  - data2: federatedCompute/dataset2
+```kotlin
+fun federate(state: AgentState, data1: Sequence<Record1>, data2: Sequence<Record2>): AgentState
 ```
 
-Then in `federate()`:
+## Virtual Datasets
+
+Virtual datasets transform or generate data at training time using a
+`companion object` with a `make()` function. Return `null` to filter (transformer)
+or stop (generator).
+
+### Transformer
+
+Takes a base record and returns a transformed record. Use companion state for counters:
+
 ```kotlin
-fun federate(state: AgentState, data1: Sequence<Record1>, data2: Sequence<Record2>)
+data class TransformedRecord(val feature: Double, val label: Int) {
+  companion object {
+    var accepted = 0
+    fun make(record: SelfTestRecord): TransformedRecord? {
+      if (record.count < 0) return null  // filter
+      accepted++
+      return TransformedRecord(feature = record.count * 2.0, label = record.count)
+    }
+  }
+}
+```
+
+### Generator
+
+Produces synthetic data with no base dataset. Return `null` to stop:
+
+```kotlin
+data class SyntheticRecord(val x: Float) {
+  companion object {
+    var counter = 0
+    fun make(): SyntheticRecord? {
+      if (counter >= 100) return null  // stop
+      counter++
+      return SyntheticRecord(x = kotlin.random.Random.nextFloat())
+    }
+  }
+}
 ```
 
 ## Documentation

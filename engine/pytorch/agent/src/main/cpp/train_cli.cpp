@@ -4,7 +4,7 @@
 
 int main(int argc, char* argv[]) {
     if (argc != 6) {
-        fprintf(stderr, "Usage: %s <model.pt> <config.json> <input.safetensors> <dataset.safetensors> <output.safetensors>\n", argv[0]);
+        fprintf(stderr, "Usage: %s <model.pt> <config.json> <input.safetensors> <dataset_dir> <output.safetensors>\n", argv[0]);
         return 1;
     }
 

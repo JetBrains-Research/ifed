@@ -23,19 +23,25 @@ public:
 
   torch::Tensor field(const std::string& name) const;
 
-  /**
-   * Generate batches combining specified input fields (cast to input_dtype)
-   * and the target field (cast to target_dtype).
-   */
-  std::vector<DatasetBatch> batches(
+  torch::Tensor extract_inputs(
       const std::vector<std::string>& input_fields,
-      torch::ScalarType input_dtype,
+      torch::ScalarType dtype,
+      int64_t max_records
+  ) const;
+
+  torch::Tensor extract_target(
       const std::string& target_field,
-      torch::ScalarType target_dtype,
-      int batch_size
+      torch::ScalarType dtype,
+      int64_t max_records
   ) const;
 
 private:
   int64_t num_records_ = 0;
   std::unordered_map<std::string, torch::Tensor> fields_;
 };
+
+std::vector<DatasetBatch> combine_and_batch(
+    const std::vector<torch::Tensor>& input_parts,
+    const torch::Tensor& target,
+    int batch_size
+);

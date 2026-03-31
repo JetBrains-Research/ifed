@@ -17,7 +17,7 @@ int pytorch_train(
     const char* model_path,         // TorchScript model (.pt)
     const char* config_path,        // training config (.json)
     const char* input_state_path,   // input weights (safetensors)
-    const char* dataset_path,       // dataset file (safetensors), "" for none
+    const char* dataset_dir,        // directory with per-dataset safetensors files, "" for none
     const char* output_state_path   // output weights (safetensors)
 );
 
