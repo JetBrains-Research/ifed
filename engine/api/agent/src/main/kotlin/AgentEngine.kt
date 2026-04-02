@@ -8,6 +8,7 @@ data class FederateContext(
   val input: String,
   val output: String,
   val datasets: Map<String, List<String>>,
+  val device: String? = null,
 )
 
 interface AgentEngine {

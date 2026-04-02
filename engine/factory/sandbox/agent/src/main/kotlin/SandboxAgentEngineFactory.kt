@@ -28,15 +28,21 @@ data class SandboxAgentEngineConfig(
   val libraryDir: Path,
   val pool: WorkerPoolConfig,
   val isolation: IsolationConfig,
+  val gpuEnabled: Boolean = false,
 )
 
 class SandboxAgentEngineFactory(
   config: SandboxAgentEngineConfig,
   pidObserver: WorkloadPidObserver? = null,
 ) : AgentEngineFactory {
+  private val effectiveIsolation = if (config.gpuEnabled) {
+    config.isolation.copy(gpuEnabled = true)
+  } else {
+    config.isolation
+  }
   private val isolationFactory = when (OsPlatform.current) {
-    OsPlatform.MAC_OS -> MacOsProcessIsolationFactory(config.isolation)
-    OsPlatform.LINUX -> LinuxProcessIsolationFactory(config.isolation)
+    OsPlatform.MAC_OS -> MacOsProcessIsolationFactory(effectiveIsolation)
+    OsPlatform.LINUX -> LinuxProcessIsolationFactory(effectiveIsolation)
     else -> throw IllegalStateException("Unsupported OS: ${OsPlatform.current}")
   }
   private val runtimes = ProcessWorkerRuntimeFactory(

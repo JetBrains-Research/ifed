@@ -28,8 +28,10 @@ class LibtorchBridge private constructor() {
       try {
         // Load transitive dependencies first — the dynamic linker won't find them
         // unless LD_LIBRARY_PATH is set, which may not survive sandbox isolation.
-        val deps = listOf("libomp", "libtorch_global_deps", "libc10", "libtorch_cpu", "libtorch")
-        for (dep in deps) {
+        // CUDA libraries are loaded first when present (CUDA variant).
+        val cudaDeps = listOf("libc10_cuda", "libtorch_cuda")
+        val cpuDeps = listOf("libomp", "libtorch_global_deps", "libc10", "libtorch_cpu", "libtorch")
+        for (dep in cudaDeps + cpuDeps) {
           val depFile = nativeLibDir.resolve("$dep.${np.libExt}")
           if (depFile.toFile().exists()) {
             System.load(depFile.toString())
@@ -65,6 +67,7 @@ class LibtorchBridge private constructor() {
       inputStatePath: String,
       datasetDir: String,
       outputStatePath: String,
+      device: String,
     ): Int
 
     @JvmStatic
@@ -73,14 +76,28 @@ class LibtorchBridge private constructor() {
       baseDatasetPath: String,
       outputPath: String,
       generatorLimit: Long,
+      device: String,
     ): Int
+
+    @JvmStatic
+    private external fun nativeGpuDevice(): String
+
+    @JvmStatic
+    private external fun nativeGpuDeviceName(): String
   }
 
-  fun train(modelPath: String, configPath: String, inputStatePath: String, datasetDir: String, outputStatePath: String) {
-    nativeTrain(modelPath, configPath, inputStatePath, datasetDir, outputStatePath)
+  fun isGpuAvailable(): Boolean = detectDevice() != "cpu"
+
+  fun gpuDeviceName(): String = nativeGpuDeviceName()
+
+  /** Returns "cuda" if CUDA is available, "mps" if MPS is available, "cpu" otherwise. */
+  fun detectDevice(): String = nativeGpuDevice()
+
+  fun train(modelPath: String, configPath: String, inputStatePath: String, datasetDir: String, outputStatePath: String, device: String = "cpu") {
+    nativeTrain(modelPath, configPath, inputStatePath, datasetDir, outputStatePath, device)
   }
 
-  fun runBuilderRecordByRecord(builderPtPath: String, baseDatasetPath: String, outputPath: String, generatorLimit: Long) {
-    nativeRunBuilderRecordByRecord(builderPtPath, baseDatasetPath, outputPath, generatorLimit)
+  fun runBuilderRecordByRecord(builderPtPath: String, baseDatasetPath: String, outputPath: String, generatorLimit: Long, device: String = "cpu") {
+    nativeRunBuilderRecordByRecord(builderPtPath, baseDatasetPath, outputPath, generatorLimit, device)
   }
 }

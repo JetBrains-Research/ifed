@@ -1,0 +1,213 @@
+package org.jetbrains.ifed.engine.pytorch.agent
+
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import org.jetbrains.ifed.common.safetensors.SafetensorsInspector
+import org.jetbrains.ifed.dataset.api.DatasetIdentity
+import org.jetbrains.ifed.dataset.api.DatasetReader
+import org.jetbrains.ifed.dataset.api.DatasetRecord
+import org.jetbrains.ifed.dataset.api.DatasetStorageView
+import org.jetbrains.ifed.engine.api.agent.FederateContext
+import org.jetbrains.ifed.engine.pytorch.common.*
+import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import org.slf4j.LoggerFactory
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class PytorchGpuTest {
+  companion object {
+    val venvDir: Path = Path.of(requireNotNull(System.getProperty("pytorch.test.venv")))
+
+    val bridge: LibtorchBridge by lazy {
+      val bridgePath = Path.of(requireNotNull(System.getProperty("pytorch.agent.bridge.path")))
+      runBlocking { LibtorchBridge.create(bridgePath) }
+        ?: error("Failed to load libtorch bridge from $bridgePath")
+    }
+
+    private const val PLAN_PY = """
+import torch
+import torch.nn as nn
+
+class TrivialModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.linear = nn.Linear(2, 1)
+    def forward(self, x):
+        return self.linear(x)
+"""
+  }
+
+  @TempDir
+  lateinit var tmpDir: Path
+
+  @Test
+  fun `detectDevice returns cpu, cuda, or mps`() {
+    val device = bridge.detectDevice()
+    assertTrue(device in listOf("cpu", "cuda", "mps"), "detectDevice should return 'cpu', 'cuda', or 'mps', got: $device")
+
+    if (bridge.isGpuAvailable()) {
+      assertTrue(device == "cuda" || device == "mps", "detectDevice should return a GPU device when GPU is available")
+      val gpuName = bridge.gpuDeviceName()
+      assertTrue(gpuName.isNotBlank(), "gpuDeviceName should not be blank when GPU is available")
+      println("GPU detected: $device ($gpuName)")
+    } else {
+      assertEquals("cpu", device, "detectDevice should return 'cpu' when no GPU is available")
+      println("No GPU detected")
+    }
+
+    assertEquals(device != "cpu", bridge.isGpuAvailable(), "isGpuAvailable should match detectDevice")
+  }
+
+  @Test
+  fun `federate on gpu produces valid output and logs device usage`() = runTest {
+    assumeTrue(bridge.isGpuAvailable(), "No GPU available, skipping GPU training test")
+    val expectedDevice = bridge.detectDevice()
+    val (ctx, inputWeightsFile) = prepareFederateContext(device = expectedDevice)
+
+    val logMessages = captureEngineLog {
+      PytorchAgentEngine(ctx.storage, bridge).federate(ctx.context)
+    }
+
+    val deviceLog = logMessages.find { it.contains("PyTorch federate phase") }
+    assertNotNull(deviceLog, "Expected log message about federate phase, got: $logMessages")
+    assertTrue(deviceLog.contains("device=$expectedDevice"), "Expected device=$expectedDevice in log, got: $deviceLog")
+    assertTrue(deviceLog.contains("requested=$expectedDevice"), "Expected requested=$expectedDevice in log, got: $deviceLog")
+
+    verifyOutputState(ctx.context.output, inputWeightsFile)
+  }
+
+  @Test
+  fun `federate with device=cpu ignores available gpu`() = runTest {
+    assumeTrue(bridge.isGpuAvailable(), "No GPU available, skipping CPU-force test")
+    val (ctx, _) = prepareFederateContext(device = "cpu")
+
+    val logMessages = captureEngineLog {
+      PytorchAgentEngine(ctx.storage, bridge).federate(ctx.context)
+    }
+
+    val deviceLog = logMessages.find { it.contains("PyTorch federate phase") }
+    assertNotNull(deviceLog, "Expected log message about federate phase")
+    assertTrue(deviceLog.contains("device=cpu"), "Expected device=cpu in log, got: $deviceLog")
+    assertTrue(deviceLog.contains("requested=cpu"), "Expected requested=cpu in log, got: $deviceLog")
+
+    assertTrue(Files.exists(Path.of(ctx.context.output)), "Output state should exist")
+  }
+
+  private data class FederateFixture(
+    val context: FederateContext,
+    val storage: DatasetStorageView,
+  )
+
+  private fun prepareFederateContext(device: String): Pair<FederateFixture, Path> {
+    val planPy = tmpDir.resolve("plan.py")
+    Files.writeString(planPy, PLAN_PY)
+
+    val fixtureDir = tmpDir.resolve("fixtures")
+    PytorchCompiler.compile(venvDir, planPy, fixtureDir, exportWeights = true)
+
+    val config = FederateConfigJson(
+      modelClass = "TrivialModel",
+      optimizer = OptimizerJson(type = "sgd", lr = 0.1, params = mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
+      loss = "mse",
+      localEpochs = 1,
+      batchSize = 4,
+      datasets = mapOf(
+        "Train" to DatasetJson(
+          input = listOf(
+            FieldJson(name = "x0", dtype = "float32"),
+            FieldJson(name = "x1", dtype = "float32"),
+          ),
+          target = FieldJson(name = "y", dtype = "float32"),
+        )
+      ),
+    )
+
+    val ptplanPath = tmpDir.resolve("plan.ptplan")
+    PytorchAgentPlanBundle(fixtureDir.resolve("model.pt"), config).save(ptplanPath)
+
+    val records = (0 until 8).map { i ->
+      DatasetRecord(
+        mapOf(
+          "x0" to i.toFloat(),
+          "x1" to (i + 1).toFloat(),
+          "y" to (i + (i + 1)).toFloat(),
+        )
+      )
+    }
+    val storage = GpuTestDatasetStorage(mapOf("Train:v1" to records))
+
+    val inputWeightsFile = fixtureDir.resolve("input_weights.safetensors")
+    val inputStateDir = tmpDir.resolve("input_state_$device")
+    Files.createDirectories(inputStateDir)
+    Files.copy(inputWeightsFile, inputStateDir.resolve("tensors.safetensors"))
+    val inputState = tmpDir.resolve("input_$device.state").toString()
+    StateZip.zipState(inputStateDir.toString(), inputState)
+
+    val outputState = tmpDir.resolve("output_$device.state").toString()
+    val ctx = FederateContext(
+      plan = ptplanPath.toString(),
+      input = inputState,
+      output = outputState,
+      datasets = mapOf("Train" to listOf("v1")),
+      device = device,
+    )
+
+    return FederateFixture(ctx, storage) to inputWeightsFile
+  }
+
+  private suspend fun captureEngineLog(block: suspend () -> Unit): List<String> {
+    val logAppender = ListAppender<ILoggingEvent>()
+    logAppender.start()
+    val engineLogger = LoggerFactory.getLogger(PytorchAgentEngine::class.java) as Logger
+    engineLogger.addAppender(logAppender)
+    try {
+      block()
+      return logAppender.list.map { it.formattedMessage }
+    } finally {
+      engineLogger.detachAppender(logAppender)
+      logAppender.stop()
+    }
+  }
+
+  private fun verifyOutputState(outputStatePath: String, inputWeightsFile: Path) {
+    assertTrue(Files.exists(Path.of(outputStatePath)), "Output state should exist")
+    assertTrue(Files.size(Path.of(outputStatePath)) > 0, "Output state should not be empty")
+    StateZip.unzipState(outputStatePath).use { outputDir ->
+      val outputSafetensors = Path.of(outputDir.path, "tensors.safetensors")
+      assertTrue(Files.exists(outputSafetensors), "Output should contain tensors.safetensors")
+
+      val inputBytes = Files.readAllBytes(inputWeightsFile)
+      val outputBytes = Files.readAllBytes(outputSafetensors)
+      assertFalse(inputBytes.contentEquals(outputBytes), "Weights should change after training")
+
+      val stats = SafetensorsInspector.readStats(outputSafetensors)
+      for (s in stats) {
+        assertEquals(0, s.nanCount, "Tensor '${s.name}' should have no NaN values after training")
+        assertEquals(0, s.infCount, "Tensor '${s.name}' should have no Inf values after training")
+      }
+    }
+  }
+}
+
+private class GpuTestDatasetStorage(
+  private val datasets: Map<String, List<DatasetRecord>>,
+) : DatasetStorageView {
+  override fun openToRead(id: DatasetIdentity): DatasetReader {
+    val data = datasets["${id.name}:${id.version}"] ?: datasets[id.name]
+      ?: throw IllegalArgumentException("Dataset '${id.name}' version '${id.version}' not found")
+    return object : DatasetReader {
+      override suspend fun count() = data.size.toLong()
+      override suspend fun iterate() = data.asSequence()
+      override fun close() {}
+    }
+  }
+}

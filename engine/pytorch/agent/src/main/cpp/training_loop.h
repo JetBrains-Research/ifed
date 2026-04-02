@@ -18,7 +18,8 @@ int pytorch_train(
     const char* config_path,        // training config (.json)
     const char* input_state_path,   // input weights (safetensors)
     const char* dataset_dir,        // directory with per-dataset safetensors files, "" for none
-    const char* output_state_path   // output weights (safetensors)
+    const char* output_state_path,  // output weights (safetensors)
+    const char* device              // "cpu", "cuda", or "mps"
 );
 
 /**
@@ -38,13 +39,26 @@ int pytorch_run_builder_record_by_record(
     const char* builder_path,
     const char* base_dataset_path,  // safetensors file, or "" for generators
     const char* output_path,
-    long generator_limit             // max calls for generators (ignored for transformers)
+    long generator_limit,            // max calls for generators (ignored for transformers)
+    const char* device               // "cpu", "cuda", or "mps"
 );
 
 /**
  * Get the last training error message after a failed call.
  */
 const char* get_last_training_error();
+
+/**
+ * Detect the best available GPU device.
+ * Returns "cuda" if CUDA is available, "mps" if MPS is available, "cpu" otherwise.
+ */
+const char* pytorch_gpu_device();
+
+/**
+ * Get the name of the available GPU device.
+ * Returns CUDA device name, "Apple Metal GPU", or empty string.
+ */
+const char* pytorch_gpu_device_name();
 
 #ifdef __cplusplus
 }

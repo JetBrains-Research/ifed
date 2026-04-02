@@ -31,8 +31,8 @@ data class DependencyState(
       return "$osPrefix-$archSuffix"
     }
 
-  /** Variant for dependency selection. Server ignores GPU for now, always picks CPU. */
-  val variant: String get() = "cpu"
+  /** Variant for dependency selection: "cuda" when GPU is requested, "cpu" otherwise. */
+  val variant: String get() = if (gpu) "cuda" else "cpu"
 }
 
 data class DependencyResolution(

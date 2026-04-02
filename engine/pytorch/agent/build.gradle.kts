@@ -14,12 +14,20 @@ val arch: String = System.getProperty("os.arch")
 
 // Pre-built libtorch binaries are glibc-only (no musl/Alpine support).
 // Linux aarch64 has no official pre-built CPU distribution — build from source if needed.
+// LIBTORCH_VARIANT: "cpu" (default) or "cuda" (CUDA 12.4, Linux x86_64 only)
+val libtorchVariant: String = (findProperty("libtorchVariant") as? String)
+  ?: System.getenv("LIBTORCH_VARIANT")
+  ?: "cpu"
+
 val libtorchVersion = "2.11.0"
 val libtorchUrlMacAarch64 = "https://download.pytorch.org/libtorch/cpu/libtorch-macos-arm64-$libtorchVersion.zip"
-val libtorchUrlLinuxX86 = "https://download.pytorch.org/libtorch/cpu/libtorch-shared-with-deps-$libtorchVersion%2Bcpu.zip"
+val libtorchUrlLinuxX86Cpu = "https://download.pytorch.org/libtorch/cpu/libtorch-shared-with-deps-$libtorchVersion%2Bcpu.zip"
+val libtorchUrlLinuxX86Cuda = "https://download.pytorch.org/libtorch/cu124/libtorch-shared-with-deps-$libtorchVersion%2Bcu124.zip"
+
+val libtorchUrlLinuxX86 = if (libtorchVariant == "cuda") libtorchUrlLinuxX86Cuda else libtorchUrlLinuxX86Cpu
 
 // All platform URLs for version hashing (task sorts them internally for determinism)
-val allLibtorchUrls = listOf(libtorchUrlMacAarch64, libtorchUrlLinuxX86)
+val allLibtorchUrls = listOf(libtorchUrlMacAarch64, libtorchUrlLinuxX86Cpu, libtorchUrlLinuxX86Cuda)
 
 val libtorchUrl: String? = when {
   os.isMacOsX && arch == "aarch64" -> libtorchUrlMacAarch64

@@ -9,6 +9,7 @@ data class IsolationConfig(
   val writablePaths: List<Path> = emptyList(),
   val executablePaths: List<Path> = emptyList(),
   val pidsLimit: Int = 128,
+  val gpuEnabled: Boolean = false,
 ) {
   init {
     require(memoryLimitMb > 0) { "memoryLimitMb must be positive: $memoryLimitMb" }

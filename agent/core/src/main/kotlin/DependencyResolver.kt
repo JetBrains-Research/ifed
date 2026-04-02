@@ -23,6 +23,7 @@ class DependencyResolver(
   cacheDir: Path,
   private val assigner: AssignerApi,
   private val system: SystemCapabilities,
+  private val allowGpu: Boolean = false,
 ) {
   companion object {
     private val log = LoggerFactory.getLogger(DependencyResolver::class.java)
@@ -72,7 +73,7 @@ class DependencyResolver(
       val request = DependencyResolveRequest(
         os = system.os ?: error("OS not detected"),
         arch = system.arch ?: error("Architecture not detected"),
-        gpu = false, // TODO: pass real GPU state from HardwareCapabilities when GPU variants are supported
+        gpu = allowGpu,
         libc = system.libc,
         requestedVersions = detectRequestedVersions(),
       )
