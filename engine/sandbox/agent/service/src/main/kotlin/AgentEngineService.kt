@@ -68,22 +68,25 @@ class AgentEngineService(datasets: DatasetStorageView, depsDir: Path) : Abstract
     log.info("Engine diagnostics: {}", results.joinToString { "${it.engineType}=${it.available}" })
 
     // Detect GPU availability via libtorch bridge
-    val (gpuAvailable, gpuName) = detectGpu(diagDataset)
+    val gpuResult = detectGpu(diagDataset)
 
     val sandboxHeapMb = (Runtime.getRuntime().maxMemory() / (1024 * 1024)).toInt()
     return DiagnoseResponse(
       engines = results,
       sandboxHeapMb = sandboxHeapMb,
-      gpuAvailable = gpuAvailable,
-      gpuName = gpuName,
+      gpuAvailable = gpuResult.available,
+      gpuName = gpuResult.name,
+      gpuDevice = gpuResult.device,
     )
   }
 
-  private suspend fun detectGpu(datasets: Map<String, List<String>>): Pair<Boolean, String?> {
+  private data class GpuDetectionResult(val available: Boolean, val name: String?, val device: String?)
+
+  private suspend fun detectGpu(datasets: Map<String, List<String>>): GpuDetectionResult {
     val bridge = engines.pytorchBridge
     if (bridge == null) {
       log.debug("PyTorch bridge not available, skipping GPU detection")
-      return false to null
+      return GpuDetectionResult(false, null, null)
     }
     val gpuAvail = bridge.isGpuAvailable()
     val deviceName = if (gpuAvail) bridge.gpuDeviceName().ifBlank { null } else null
@@ -98,11 +101,11 @@ class AgentEngineService(datasets: DatasetStorageView, depsDir: Path) : Abstract
         log.info("GPU smoke test passed: PyTorch training on {} works", device)
       } catch (e: Exception) {
         log.warn("GPU smoke test failed on {}, marking GPU as unavailable: {}", device, e.message)
-        return false to null
+        return GpuDetectionResult(false, null, null)
       }
     }
 
-    return gpuAvail to deviceName
+    return GpuDetectionResult(gpuAvail, deviceName, if (gpuAvail) device else null)
   }
 
   private suspend fun smokeTest(engine: AgentEngine, type: ExecutionEngineType, datasets: Map<String, List<String>>) {

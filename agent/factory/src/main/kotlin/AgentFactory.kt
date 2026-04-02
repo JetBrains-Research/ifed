@@ -108,7 +108,7 @@ object AgentFactory {
     val capabilities = Capabilities(system, updatedHardware, engine)
     log.info("Final capabilities: {}", capabilities)
 
-    val executor = TaskExecutor(config.cacheDir.resolve("executor"), engines, config.storageOverride)
+    val executor = TaskExecutor(config.cacheDir.resolve("executor"), engines, config.storageOverride, updatedHardware.gpuDevice)
     val historyRetention = RetentionPolicy(
       maxSizeBytes = config.historyMaxSizeBytes,
       maxAge = config.historyMaxAgeDays.days,
@@ -154,11 +154,12 @@ object AgentFactory {
 
     var updatedHardware = hardware
     response.sandboxHeapMb?.let { updatedHardware = updatedHardware.copy(sandboxHeapMb = it) }
-    // Override oshi-based GPU detection with real CUDA availability from sandbox diagnostics
+    // Override oshi-based GPU detection with real GPU availability from sandbox diagnostics
     response.gpuAvailable?.let { gpuAvail ->
       updatedHardware = updatedHardware.copy(
         gpu = gpuAvail,
         gpuName = if (gpuAvail) response.gpuName ?: updatedHardware.gpuName else null,
+        gpuDevice = if (gpuAvail) response.gpuDevice else null,
       )
     }
 

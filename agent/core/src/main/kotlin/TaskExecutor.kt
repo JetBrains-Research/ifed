@@ -16,6 +16,7 @@ class TaskExecutor(
   private val workDir: Path,
   private val engines: AgentEngineFactory,
   private val storageOverride: ArtifactStorageSpec? = null,
+  private val gpuDevice: String? = null,
 ) : AutoCloseable {
   private val storageCache = ConcurrentHashMap<ArtifactStorageSpec, ArtifactStorage>()
 
@@ -38,7 +39,7 @@ class TaskExecutor(
         val inputDeferred = async { storage.download(task.state, inputStatePath) }
         planDeferred.await() to inputDeferred.await()
       }
-      val device = if (task.policy.require.gpu == false) "cpu" else null
+      val device = if (task.policy.require.gpu == false) "cpu" else gpuDevice ?: "cpu"
       engine.federate(
         FederateContext(
           plan = plan.toString(),

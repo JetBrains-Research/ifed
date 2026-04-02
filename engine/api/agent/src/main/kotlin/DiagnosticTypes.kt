@@ -25,4 +25,5 @@ data class DiagnoseResponse(
   val sandboxHeapMb: Int? = null,
   val gpuAvailable: Boolean? = null,
   val gpuName: String? = null,
+  val gpuDevice: String? = null,
 )

@@ -17,6 +17,7 @@ data class HardwareCapabilities(
   val diskAvailableMb: Long? = null,
   val gpu: Boolean? = null,
   val gpuName: String? = null,
+  val gpuDevice: String? = null,
   val gpuMemoryMb: Long? = null,
   val sandboxHeapMb: Int? = null,
 )
