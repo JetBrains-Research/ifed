@@ -49,16 +49,22 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
     description = "Agent version",
   ).default("1.0.0")
 
-  private val logKey by option(
+  private val shareLog by option(
+    ArgType.Boolean,
+    fullName = "share-log",
+    description = "Enable sharing agent logs with the server",
+  ).default(false)
+
+  private val shareLogKey by option(
     ArgType.String,
-    fullName = "log-key",
-    description = "API key for log ingestion (enables log reporting)",
+    fullName = "share-log-key",
+    description = "API key for log sharing authentication",
   )
 
-  private val logLevel by option(
+  private val shareLogLevel by option(
     ArgType.String,
-    fullName = "log-level",
-    description = "Minimum log level to forward (TRACE/DEBUG/INFO/WARN/ERROR)",
+    fullName = "share-log-level",
+    description = "Minimum log level to share (TRACE/DEBUG/INFO/WARN/ERROR)",
   ).default("INFO")
 
   override fun execute() {
@@ -88,6 +94,11 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
       path
     }
 
+    val effectiveLogKey = shareLogKey ?: System.getenv("IFED_LOG_TOKEN")
+    val logSharingEnabled = shareLog
+    if (!logSharingEnabled && (shareLogKey != null || shareLogLevel != "INFO")) {
+      System.err.println("\u001B[33mWarning: --share-log-key/--share-log-level set but --share-log is not enabled. Add --share-log to enable log sharing.\u001B[0m")
+    }
     val cacheDir = Files.createTempDirectory("ifed-agent-")
     val agent = runBlocking(Dispatchers.IO) {
       AgentFactory.create(
@@ -97,22 +108,24 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
           version = Version.parse(version),
           cacheDir = cacheDir,
           datastoreDir = datastore,
-          logReporting = logKey != null,
-          logLevel = logLevel,
-          logApiKey = logKey,
+          logReporting = logSharingEnabled,
+          logLevel = shareLogLevel,
+          logApiKey = effectiveLogKey,
         )
       )
     }
 
+    val gray = "\u001B[90m"
+    val reset = "\u001B[0m"
     try {
-      agent.start()
-      println("Agent started")
+      println("${gray}Agent started")
       println("  Server: $serverEndpoint")
       println("  Datastore: $datastore")
       if (isYaml) println("  (created from YAML: ${storeFile.absolutePath})")
       println("  Population: $population")
-      if (logKey != null) println("  Log reporting: enabled (level=$logLevel)")
-      println("Press Ctrl+C to stop")
+      if (logSharingEnabled) println("  Log sharing: enabled (level=$shareLogLevel${if (effectiveLogKey != null) ", auth=yes" else ""})")
+      println("Press Ctrl+C to stop$reset")
+      agent.start()
       awaitTermSignal()
     } finally {
       agent.close()

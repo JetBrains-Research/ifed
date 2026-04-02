@@ -154,9 +154,9 @@ The agent polls the server for tasks and executes them locally. Press Ctrl+C to 
 | `--version`     | `1.0.0` | Agent version                                             |
 | `--debug`       | false   | Enable debug logging (stdout)                             |
 
-##### Agent Log Reporting
+##### Agent Log Sharing
 
-Agents can forward their task-scoped logs to the server for remote debugging. When enabled, log events emitted during task execution are batched and sent to the assigner, which re-emits them as structured JSON. In GCP deployments, these logs flow into Cloud Logging and can be queried with `ifed task logs`.
+Agents can share their task-scoped logs with the server for remote debugging. When enabled, log events emitted during task execution are batched and sent to the assigner, which re-emits them as structured JSON. In GCP deployments, these logs flow into Cloud Logging and can be queried with `ifed task logs`.
 
 **Setup:**
 
@@ -167,27 +167,52 @@ Agents can forward their task-scoped logs to the server for remote debugging. Wh
    ```
    Copy the key string from the output.
 
-2. Start the agent with the key (pointing to a deployed server):
+2. Start the agent with log sharing enabled:
    ```bash
-   ifed agent stgn ./my-store --log-key <gcp-api-key>
+   # With API key authentication (required for deployed servers)
+   ifed agent stgn ./my-store --share-log --share-log-key <gcp-api-key>
 
-   # Optionally set the forwarding level
-   ifed agent stgn ./my-store --log-key <gcp-api-key> --log-level DEBUG
+   # With DEBUG level forwarding (local console stays at INFO)
+   ifed agent stgn ./my-store --share-log --share-log-key <gcp-api-key> --share-log-level DEBUG
    ```
 
-   Or via environment variables (for Docker/hive agents):
+   The key can also be set via `IFED_LOG_TOKEN` environment variable:
    ```bash
-   AGENT_LOG_SHARE=true IFED_LOG_SHARE_KEY=<gcp-api-key> ifed agent ...
+   export IFED_LOG_TOKEN=<gcp-api-key>
+   ifed agent stgn ./my-store --share-log
    ```
 
-| Environment Variable / Flag  | Where    | Default | Description                                      |
-|------------------------------|----------|---------|--------------------------------------------------|
-| `--log-key` / `IFED_LOG_SHARE_KEY` | Agent | —   | GCP API key (enables log reporting when set)      |
-| `--log-level` / `AGENT_LOG_SHARE_LEVEL` | Agent | `INFO` | Minimum log level to forward (TRACE/DEBUG/INFO/WARN/ERROR) |
+| Flag                | Default | Description                                      |
+|---------------------|---------|--------------------------------------------------|
+| `--share-log`       | `false` | Enable sharing agent logs with the server        |
+| `--share-log-key`   | —       | GCP API key for authentication                   |
+| `--share-log-level` | `INFO`  | Minimum log level to share (TRACE/DEBUG/INFO/WARN/ERROR) |
 
-**Authentication:** The API gateway (Traefik) intercepts log ingestion requests and forwards the `X-Api-Key` header to a dedicated `auth-apikey` service. This service validates the key against GCP's API key lookup endpoint (`apikeys.googleapis.com`). Valid keys are cached for 5 minutes. Requests with an invalid or missing key are rejected with 401 before reaching the assigner.
+`IFED_LOG_TOKEN` env var is used as the key when `--share-log-key` is not specified.
 
-Log reporting is fire-and-forget — if the server is unreachable or rejects logs (including 401), the agent continues operating normally. Only logs emitted during task execution are forwarded (idle polling logs are not). The agent's local log output is unaffected by these settings.
+**Viewing logs:**
+
+```bash
+# View agent logs for a specific task
+ifed task logs <task-id>
+
+# Follow logs in real time
+ifed task logs <task-id> --follow
+
+# View last 30 minutes, limit to 50 entries
+ifed task logs <task-id> --since 30m --limit 50
+```
+
+GCP project is auto-detected from `gcloud config`. Override with `--project <id>` or `GOOGLE_CLOUD_PROJECT` env var.
+
+Logs can also be viewed in the [GCP Console](https://console.cloud.google.com/logs/query) with filter:
+```
+jsonPayload.logger_name="agent.logs" AND jsonPayload.taskId="<task-id>"
+```
+
+**How it works:** The agent attaches a Logback appender that captures log events during task execution (via MDC context). Events are buffered and sent as JSON batches to the assigner's `/assigner/v2/log:ingest` endpoint. The API gateway validates the GCP API key via a dedicated `oauth-apikey` forwardAuth service before forwarding to the assigner. The assigner re-emits each entry as structured JSON to its stdout, which flows into GCP Cloud Logging.
+
+Log sharing is fire-and-forget — if the server is unreachable or rejects logs, the agent continues operating normally. Only logs emitted during task execution are forwarded (idle/polling logs are not). The agent's local console output is unaffected — when `--share-log-level` is lower than the console level, the console appender keeps its original level while the remote appender captures at the lower level.
 
 #### Running Server + Agent Locally
 
@@ -266,29 +291,6 @@ Track the status of running tasks:
 # Get task status by ID
 ifed task status <task-id> --server http://localhost:50004
 ```
-
-View agent logs from Cloud Logging (requires agents with `AGENT_LOG_SHARE=true`):
-
-```bash
-# View logs for a task
-ifed task logs <task-id> --project my-gcp-project
-
-# Follow logs in real time (polls every 5s)
-ifed task logs <task-id> --project my-gcp-project --follow
-
-# View logs from the last 30 minutes, limit to 50 entries
-ifed task logs <task-id> --project my-gcp-project --since 30m --limit 50
-```
-
-| Option       | Default                                    | Description                         |
-|--------------|--------------------------------------------|-------------------------------------|
-| `task-id`    | —                                          | Task ID to query logs for           |
-| `--project`  | `GOOGLE_CLOUD_PROJECT` or `GCLOUD_PROJECT` | GCP project ID                      |
-| `--follow`   | false                                      | Continuously poll for new logs      |
-| `--since`    | `1h`                                       | How far back to look (e.g. 30m, 2d) |
-| `--limit`    | 200                                        | Maximum number of entries to show   |
-
-The command requires `roles/logging.viewer` on the GCP project. If access is denied, the tool prints the `gcloud` command to grant the required role.
 
 Wait for task completion and download results:
 

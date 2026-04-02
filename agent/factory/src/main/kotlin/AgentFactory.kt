@@ -191,16 +191,25 @@ object AgentFactory {
 
   private fun installRemoteLogAppender(assigner: AssignerApi, level: String) {
     val rootLogger = LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME) as ch.qos.logback.classic.Logger
+    val logbackLevel = ch.qos.logback.classic.Level.toLevel(level, ch.qos.logback.classic.Level.INFO)
+
+    // Lower org.jetbrains.ifed logger to match forwarding level, cap its console appenders
+    val context = rootLogger.loggerContext
+    val ifedLogger = context.getLogger("org.jetbrains.ifed")
+    val currentLevel = ifedLogger.level ?: ifedLogger.effectiveLevel
+    if (!logbackLevel.isGreaterOrEqual(currentLevel)) {
+      ifedLogger.iteratorForAppenders().forEach { existingAppender ->
+        val consoleFilter = ch.qos.logback.classic.filter.ThresholdFilter()
+        consoleFilter.setLevel(currentLevel.toString())
+        consoleFilter.context = context
+        consoleFilter.start()
+        existingAppender.addFilter(consoleFilter)
+      }
+      ifedLogger.level = logbackLevel
+    }
+
     val appender = RemoteLogAppender(assigner)
     appender.context = rootLogger.loggerContext
-
-    val logbackLevel = when (level.uppercase()) {
-      "TRACE" -> ch.qos.logback.classic.Level.TRACE
-      "DEBUG" -> ch.qos.logback.classic.Level.DEBUG
-      "WARN" -> ch.qos.logback.classic.Level.WARN
-      "ERROR" -> ch.qos.logback.classic.Level.ERROR
-      else -> ch.qos.logback.classic.Level.INFO
-    }
     val filter = ch.qos.logback.classic.filter.ThresholdFilter()
     filter.setLevel(logbackLevel.toString())
     filter.start()

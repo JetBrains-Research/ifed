@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.auth.apikey
 
+import com.google.auth.oauth2.GoogleCredentials
 import io.ktor.client.*
 import io.ktor.client.engine.cio.*
 import io.ktor.client.request.*
@@ -40,6 +41,9 @@ fun main() {
   val cacheTtlSec = System.getenv("CACHE_TTL_SEC")?.toLongOrNull() ?: 300L
   val cache = KeyCache(cacheTtlSec * 1000)
 
+  val credentials = GoogleCredentials.getApplicationDefault()
+    .createScoped("https://www.googleapis.com/auth/cloud-platform")
+
   val httpClient = HttpClient(CIO) {
     engine { requestTimeout = 5000 }
   }
@@ -54,9 +58,13 @@ fun main() {
 
       route("{...}") {
         handle {
-          val apiKey = call.request.header("X-Api-Key")
+          val headers = call.request.headers.entries().joinToString(", ") { "${it.key}=${it.value}" }
+          log.info("Auth request: headers=[{}]", headers)
+          val authHeader = call.request.header("Authorization")
+          val apiKey = authHeader?.removePrefix("Bearer ")?.takeIf { it != authHeader || authHeader.startsWith("Bearer ") }
+            ?: authHeader?.removePrefix("ApiKey ")?.takeIf { it != authHeader || authHeader.startsWith("ApiKey ") }
           if (apiKey.isNullOrBlank()) {
-            call.respond(HttpStatusCode.Unauthorized, "Missing X-Api-Key header")
+            call.respond(HttpStatusCode.Unauthorized, "Missing or invalid Authorization header")
             return@handle
           }
 
@@ -67,8 +75,15 @@ fun main() {
           }
 
           val valid = try {
+            credentials.refreshIfExpired()
+            val token = credentials.accessToken.tokenValue
             val resp = httpClient.get(GCP_LOOKUP_URL) {
-              parameter("key", apiKey)
+              parameter("keyString", apiKey)
+              header(HttpHeaders.Authorization, "Bearer $token")
+            }
+            if (resp.status != HttpStatusCode.OK) {
+              val body = resp.bodyAsText()
+              log.warn("GCP API key lookup returned {}: {}", resp.status, body)
             }
             resp.status == HttpStatusCode.OK
           } catch (e: Exception) {

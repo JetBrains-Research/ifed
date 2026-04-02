@@ -8,6 +8,8 @@ dependencies {
   implementation(libs.bundles.ktorServer)
   implementation(libs.bundles.ktorClient)
   implementation(libs.bundles.logging)
+  implementation(platform(libs.gcloudBom))
+  implementation("com.google.auth:google-auth-library-oauth2-http")
 }
 
 val main = "org.jetbrains.ifed.auth.apikey.MainKt"

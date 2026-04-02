@@ -49,12 +49,12 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
       call.respond(response)
     }
     post("/log:ingest") {
-      val batch = if (call.request.header(HttpHeaders.ContentEncoding) == "gzip") {
-        val bytes = call.receive<ByteArray>()
+      val bytes = call.receive<ByteArray>()
+      val batch: AgentLogBatch = try {
         val decompressed = java.util.zip.GZIPInputStream(bytes.inputStream()).readBytes()
-        logMapper.readValue<AgentLogBatch>(decompressed)
-      } else {
-        call.receive<AgentLogBatch>()
+        logMapper.readValue(decompressed)
+      } catch (_: java.util.zip.ZipException) {
+        logMapper.readValue(bytes)
       }
       val maxFieldLen = 256
       if (batch.agentId.length > maxFieldLen || batch.taskId.length > maxFieldLen ||

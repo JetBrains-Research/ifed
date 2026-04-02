@@ -125,18 +125,21 @@ class AssignerClient(private val endpoint: String, private val logApiKey: String
         java.util.zip.GZIPOutputStream(baos).use { it.write(json) }
         baos.toByteArray()
       }
-      client.post("$endpoint/assigner/v2/log:ingest") {
+      val resp = client.post("$endpoint/assigner/v2/log:ingest") {
         header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
         header(HttpHeaders.ContentEncoding, "gzip")
-        logApiKey?.let { header("X-Api-Key", it) }
+        logApiKey?.let { header(HttpHeaders.Authorization, "Bearer $it") }
         setBody(compressed)
         timeout {
           requestTimeoutMillis = 5000
           socketTimeoutMillis = 5000
         }
       }
+      if (!resp.status.isSuccess()) {
+        log.warn("Log ingest failed: {} {}", resp.status, resp.bodyAsText().take(200))
+      }
     } catch (e: Exception) {
-      log.debug("Failed to ingest logs: {}", e.message)
+      log.warn("Failed to ingest logs: {}", e.message)
     }
   }
 

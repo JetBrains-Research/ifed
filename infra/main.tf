@@ -110,6 +110,12 @@ module "service_identity" {
   service_name = each.key
 }
 
+resource "google_project_iam_member" "oauth_apikey_keys_viewer" {
+  project = local.project
+  role    = "roles/serviceusage.apiKeysViewer"
+  member  = "serviceAccount:${module.service_identity["oauth-apikey"].service_account_email}"
+}
+
 output "service_identity" {
   description = "Service identity"
   value = {

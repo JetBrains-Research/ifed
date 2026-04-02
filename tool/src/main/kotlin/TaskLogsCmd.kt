@@ -49,9 +49,12 @@ class TaskLogsCmd : Subcommand("logs", "View agent logs for a federated task fro
       return
     }
 
-    val gcpProject = project ?: System.getenv("GOOGLE_CLOUD_PROJECT") ?: System.getenv("GCLOUD_PROJECT")
+    val gcpProject = project
+      ?: System.getenv("GOOGLE_CLOUD_PROJECT")
+      ?: System.getenv("GCLOUD_PROJECT")
+      ?: gcloudConfigProject()
     if (gcpProject == null) {
-      System.err.println("GCP project is required. Use --project or set GOOGLE_CLOUD_PROJECT env var.")
+      System.err.println("GCP project is required. Use --project, set GOOGLE_CLOUD_PROJECT, or configure gcloud.")
       return
     }
 
@@ -118,7 +121,7 @@ class TaskLogsCmd : Subcommand("logs", "View agent logs for a federated task fro
   private fun buildFilter(gcpProject: String, sinceTimestamp: Long): String {
     val sinceRfc = Instant.ofEpochMilli(sinceTimestamp).toString()
     val sanitizedTaskId = taskId.replace("\\", "\\\\").replace("\"", "\\\"")
-    return """jsonPayload.taskId = "$sanitizedTaskId" AND logName : "agent.logs" AND timestamp >= "$sinceRfc""""
+    return """jsonPayload.taskId = "$sanitizedTaskId" AND jsonPayload.logger_name = "agent.logs" AND timestamp >= "$sinceRfc""""
   }
 
   private fun fetchEntries(logging: Logging, filter: String): List<LogEntryView> {
@@ -178,6 +181,17 @@ class TaskLogsCmd : Subcommand("logs", "View agent logs for a federated task fro
     System.err.println("  gcloud projects add-iam-policy-binding $gcpProject \\")
     System.err.println("    --member=\"user:\$(gcloud auth list --filter=status:ACTIVE --format='value(account)')\" \\")
     System.err.println("    --role=\"roles/logging.viewer\"")
+  }
+
+  private fun gcloudConfigProject(): String? = try {
+    val process = ProcessBuilder("gcloud", "config", "get-value", "project")
+      .redirectErrorStream(true)
+      .start()
+    val output = process.inputStream.bufferedReader().readText().trim()
+    process.waitFor()
+    output.takeIf { it.isNotBlank() && process.exitValue() == 0 }
+  } catch (_: Exception) {
+    null
   }
 
   private data class LogEntryView(

@@ -20,6 +20,8 @@ http:
     auth-apikey:
       forwardAuth:
         address: {{env "AUTH_APIKEY_URL"}}
+        authRequestHeaders:
+          - Authorization
 
   serversTransports:
     assigner-transport:

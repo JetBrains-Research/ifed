@@ -276,9 +276,6 @@ class AgentHiveControl {
         workerCount = 1,
         workerIdleTimeout = Duration.ofMinutes(10),
         datasetRetentionFrequency = 100,
-        logReporting = System.getenv("AGENT_LOG_SHARE")?.toBoolean() ?: false,
-        logLevel = System.getenv("AGENT_LOG_SHARE_LEVEL") ?: "INFO",
-        logApiKey = System.getenv("IFED_LOG_SHARE_KEY"),
       )
     )
 

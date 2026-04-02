@@ -240,13 +240,17 @@ class AgentRuntime(
     datasets: Map<String, List<String>>,
   ): TaskExecutionResult {
     log.info("Agent executes task: task=${task.taskId}, session=$sessionId")
+    log.debug("Task details: engine=${task.engine.type}, iteration=${task.iterationNumber}, population=${task.population.name}")
+    log.debug("Datasets: ${datasets.map { (name, versions) -> "$name[${versions.size} versions]" }}")
     val resultPath = executor.execute(task, datasets)
+    log.debug("Execution complete, result: ${resultPath.fileName} (${java.nio.file.Files.size(resultPath)} bytes)")
     return TaskExecutionResult(task, sessionId, resultPath)
   }
 
   private suspend fun proposeResult(proposedResult: TaskExecutionResult, sessionId: String): TaskReviewedResult {
     log.info("Agent proposes result: task=${proposedResult.task.taskId}, session=$sessionId")
     val resultSize = withContext(Dispatchers.IO) { Files.size(proposedResult.path) }
+    log.debug("Proposal: sizeMb=${resultSize / 1024 / 1024}, iteration=${proposedResult.task.iterationId}")
     val decision = assigner.propose(
       AgentProposal(
         agentId = proposedResult.agentId,
@@ -254,6 +258,7 @@ class AgentRuntime(
         sizeMb = resultSize / 1024 / 1024
       )
     )
+    log.debug("Proposal decision: upload=${decision.upload != null}")
 
     return TaskReviewedResult(proposedResult.task, proposedResult.agentId, decision.upload, proposedResult.path)
   }
@@ -267,8 +272,10 @@ class AgentRuntime(
     log.info("Agent result accepted: task=${reviewedResult.task.taskId}, session=$sessionId")
     val storageSpec = reviewedResult.upload.storage.withOverride(ctx.storageOverride)
     val storage = submitStorageCache.computeIfAbsent(storageSpec) { createArtifactStorage(it) }
+    log.debug("Uploading to: ${reviewedResult.upload.path}")
     val uploaded = storage.upload(reviewedResult.path, reviewedResult.upload.path)
     log.info("Agent result uploaded: task=${reviewedResult.task.taskId}, session=$sessionId")
+    log.debug("Upload checksum: ${uploaded.checksum}")
     val submissionOk = assigner.submit(
       AgentSubmission(
         agentId = reviewedResult.agentId,
