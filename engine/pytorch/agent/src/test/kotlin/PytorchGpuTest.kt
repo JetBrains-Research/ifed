@@ -43,6 +43,8 @@ class TrivialModel(nn.Module):
         self.linear = nn.Linear(2, 1)
     def forward(self, x):
         return self.linear(x)
+    def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        return torch.nn.functional.mse_loss(output.squeeze(), target.float())
 """
   }
 
@@ -117,7 +119,6 @@ class TrivialModel(nn.Module):
     val config = FederateConfigJson(
       modelClass = "TrivialModel",
       optimizer = OptimizerJson(type = "sgd", lr = 0.1, params = mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
-      loss = "mse",
       localEpochs = 1,
       batchSize = 4,
       datasets = mapOf(

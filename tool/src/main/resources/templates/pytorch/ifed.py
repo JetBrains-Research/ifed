@@ -87,35 +87,8 @@ def field(shape: list[int] | None = None) -> Any:
 
 
 # ---------------------------------------------------------------------------
-# Loss & Optimizer namespaces — IDE: type ``Loss.`` or ``Optimizer.`` to discover
+# Optimizer namespace — IDE: type ``Optimizer.`` to discover
 # ---------------------------------------------------------------------------
-
-class _LossBase:
-  _key = ""
-  def _compute(self, output, target): raise NotImplementedError
-
-class _CrossEntropy(_LossBase):
-  _key = "cross_entropy"
-  def _compute(self, output, target):
-    return torch.nn.functional.cross_entropy(output, target.long())
-
-class _MSE(_LossBase):
-  _key = "mse"
-  def _compute(self, output, target):
-    return torch.nn.functional.mse_loss(output.squeeze(), target.float())
-
-class _BCEWithLogits(_LossBase):
-  _key = "bce_with_logits"
-  def _compute(self, output, target):
-    return torch.nn.functional.binary_cross_entropy_with_logits(output.squeeze(), target.float())
-
-
-class Loss:
-  """Available loss functions.  Usage: ``Loss.CrossEntropy()``."""
-  CrossEntropy = _CrossEntropy
-  MSE = _MSE
-  BCEWithLogits = _BCEWithLogits
-
 
 class _OptimizerBase:
   _type = ""
@@ -207,7 +180,6 @@ class FederateConfig:
     self,
     inputs: list,
     target: Any,
-    loss: _LossBase,
     optimizer: _OptimizerBase,
     local_epochs: int = 1,
     batch_size: int = 32,
@@ -233,7 +205,6 @@ class FederateConfig:
         raise ValueError(f"Record class cannot be named just 'Record'. Use <DatasetName>Record (e.g. IrisRecord)")
     self.inputs = inputs
     self.target = target
-    self.loss = loss
     self.optimizer = optimizer
     self.local_epochs = local_epochs
     self.batch_size = batch_size
@@ -263,7 +234,6 @@ class FederateConfig:
 
     return {
       "optimizer": self.optimizer._to_json(),
-      "loss": self.loss._key,
       "local_epochs": self.local_epochs,
       "batch_size": self.batch_size,
       "datasets": datasets,
@@ -395,6 +365,11 @@ def federate(model_class: type, agent_state: Any, config: FederateConfig, **data
   """
   if not datasets:
     raise ValueError("At least one dataset must be provided as a keyword argument")
+  if not hasattr(model_class, 'loss'):
+    raise TypeError(f"Model class '{model_class.__name__}' must define a loss() method")
+  method = getattr(model_class, 'loss')
+  if callable(method) and not getattr(method, '_torchscript_modifier', None):
+    setattr(model_class, 'loss', torch.jit.export(method))
 
   cli = _get_train_cli()
   with tempfile.TemporaryDirectory() as tmp:

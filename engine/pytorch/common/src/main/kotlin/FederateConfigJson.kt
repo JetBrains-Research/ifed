@@ -1,17 +1,14 @@
 package org.jetbrains.ifed.engine.pytorch.common
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import java.nio.file.Path
 import kotlin.io.path.readText
 
-@JsonIgnoreProperties(ignoreUnknown = true)
 data class FederateConfigJson(
   @JsonProperty("model_class") val modelClass: String = "",
   val optimizer: OptimizerJson? = null,
-  val loss: String? = null,
   @JsonProperty("local_epochs") val localEpochs: Int = 1,
   @JsonProperty("batch_size") val batchSize: Int = 32,
   val datasets: Map<String, DatasetJson> = emptyMap(),
@@ -48,20 +45,17 @@ data class FederateConfigJson(
   }
 }
 
-@JsonIgnoreProperties(ignoreUnknown = true)
 data class OptimizerJson(
   val type: String = "",
   val lr: Double = 0.01,
   val params: Map<String, Double>? = null,
 )
 
-@JsonIgnoreProperties(ignoreUnknown = true)
 data class DatasetJson(
   val input: List<FieldJson> = emptyList(),
   val target: FieldJson? = null,
 )
 
-@JsonIgnoreProperties(ignoreUnknown = true)
 data class FieldJson(
   val name: String = "",
   val dtype: String = "float32",
@@ -80,7 +74,6 @@ data class FieldJson(
   }
 }
 
-@JsonIgnoreProperties(ignoreUnknown = true)
 data class BuilderJson(
   val kind: String = "",
   @JsonProperty("base_dataset") val baseDataset: String? = null,

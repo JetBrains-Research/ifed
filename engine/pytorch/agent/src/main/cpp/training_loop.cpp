@@ -50,24 +50,6 @@ namespace {
     }
   }
 
-  std::function<torch::Tensor(torch::Tensor, torch::Tensor)> create_loss(LossType loss) {
-    switch (loss) {
-      case LossType::CROSS_ENTROPY:
-        return [](torch::Tensor output, torch::Tensor target) {
-          return torch::nn::functional::cross_entropy(output, target.to(torch::kLong));
-        };
-      case LossType::MSE:
-        return [](torch::Tensor output, torch::Tensor target) {
-          return torch::mse_loss(output.squeeze(), target.to(torch::kFloat32));
-        };
-      case LossType::BCE_WITH_LOGITS:
-        return [](torch::Tensor output, torch::Tensor target) {
-          return torch::binary_cross_entropy_with_logits(output.squeeze(), target.to(torch::kFloat32));
-        };
-      default:
-        throw std::runtime_error("Unsupported loss type");
-    }
-  }
 }
 
 extern "C" int pytorch_train(
@@ -102,8 +84,9 @@ extern "C" int pytorch_train(
     }
 
     auto optimizer = create_optimizer(config.optimizer, params);
-    const auto loss_fn = create_loss(config.loss);
-    const bool has_custom_loss = model.find_method("loss").has_value();
+    if (!model.find_method("loss").has_value()) {
+      throw std::runtime_error("Model must define a loss() method");
+    }
     const std::string ds_dir(dataset_dir);
     if (!ds_dir.empty() && !config.datasets.empty()) {
       // Load each dataset from {dataset_dir}/{name}.safetensors
@@ -158,9 +141,8 @@ extern "C" int pytorch_train(
             optimizer->zero_grad();
             const auto input = batch.input.to(dev);
             const auto target = batch.target.to(dev);
-            const auto loss = has_custom_loss
-              ? model.run_method("loss", input, target).toTensor()
-              : loss_fn(model.forward({input}).toTensor(), target);
+            const auto output = model.forward({input}).toTensor();
+            const auto loss = model.run_method("loss", output, target).toTensor();
             loss.backward();
             optimizer->step();
           }
