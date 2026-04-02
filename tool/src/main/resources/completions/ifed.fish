@@ -2,8 +2,8 @@
 # Commands: task data server agent upgrade
 
 set -l commands task data server agent upgrade
-set -l task_commands kotlin pytorch run wait status test view
-set -l data_commands spec set list info read
+set -l task_commands kotlin pytorch run wait status test view logs
+set -l data_commands new store list info read
 
 # Disable file completions by default
 complete -c ifed -f
@@ -24,6 +24,7 @@ complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subco
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a status -d "Get task status"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a test -d "Run test() from plan"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a view -d "View deserialized state"
+complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a logs -d "View agent logs for a task"
 
 # task kotlin/pytorch
 complete -c ifed -n "__fish_seen_subcommand_from kotlin pytorch" -F
@@ -50,15 +51,29 @@ complete -c ifed -n "__fish_seen_subcommand_from test" -F
 # task view
 complete -c ifed -n "__fish_seen_subcommand_from view" -F
 
+# task logs
+complete -c ifed -n "__fish_seen_subcommand_from logs" -l project -d "GCP project ID"
+complete -c ifed -n "__fish_seen_subcommand_from logs" -s f -l follow -d "Follow logs (poll every 5s)"
+complete -c ifed -n "__fish_seen_subcommand_from logs" -l since -d "How far back (e.g. 1h, 30m)"
+complete -c ifed -n "__fish_seen_subcommand_from logs" -l limit -d "Max entries to show"
+
 # data subcommands
-complete -c ifed -n "__fish_seen_subcommand_from data; and not __fish_seen_subcommand_from $data_commands" -a spec -d "Generate dataset YAML template"
-complete -c ifed -n "__fish_seen_subcommand_from data; and not __fish_seen_subcommand_from $data_commands" -a set -d "Create dataset from YAML spec"
+complete -c ifed -n "__fish_seen_subcommand_from data; and not __fish_seen_subcommand_from $data_commands" -a new -d "Generate dataset YAML template"
+complete -c ifed -n "__fish_seen_subcommand_from data; and not __fish_seen_subcommand_from $data_commands" -a store -d "Create datastore from YAML"
 complete -c ifed -n "__fish_seen_subcommand_from data; and not __fish_seen_subcommand_from $data_commands" -a list -d "List datasets"
 complete -c ifed -n "__fish_seen_subcommand_from data; and not __fish_seen_subcommand_from $data_commands" -a info -d "Show dataset info"
 complete -c ifed -n "__fish_seen_subcommand_from data; and not __fish_seen_subcommand_from $data_commands" -a read -d "Read dataset records"
 
-# data set/list/info/read (file args)
-complete -c ifed -n "__fish_seen_subcommand_from set list info read" -F
+# data new
+complete -c ifed -n "__fish_seen_subcommand_from new" -s n -l name -d "Output filename"
+
+# data store
+complete -c ifed -n "__fish_seen_subcommand_from store" -s s -l store -d "Store directory" -F
+complete -c ifed -n "__fish_seen_subcommand_from store" -l force -d "Overwrite existing store"
+complete -c ifed -n "__fish_seen_subcommand_from store" -F
+
+# data list/info/read (file args)
+complete -c ifed -n "__fish_seen_subcommand_from list info read" -F
 
 # data read
 complete -c ifed -n "__fish_seen_subcommand_from read" -s n -l limit -d "Max records"
@@ -73,6 +88,9 @@ complete -c ifed -n "__fish_seen_subcommand_from server" -l deps-dir -d "Local d
 complete -c ifed -n "__fish_seen_subcommand_from agent" -l population -d "Population name"
 complete -c ifed -n "__fish_seen_subcommand_from agent" -l debug -d "Enable debug logging"
 complete -c ifed -n "__fish_seen_subcommand_from agent" -s v -l version -d "Agent version"
+complete -c ifed -n "__fish_seen_subcommand_from agent" -l share-log -d "Enable log sharing with server"
+complete -c ifed -n "__fish_seen_subcommand_from agent" -l share-log-key -d "API key for log sharing"
+complete -c ifed -n "__fish_seen_subcommand_from agent" -l share-log-level -d "Min log level to share" -xa "TRACE DEBUG INFO WARN ERROR"
 complete -c ifed -n "__fish_seen_subcommand_from agent" -F
 
 # upgrade
@@ -83,4 +101,3 @@ complete -c ifed -n "__fish_seen_subcommand_from upgrade" -s V -l version -d "Ve
 # completions
 complete -c ifed -n "__fish_seen_subcommand_from completions" -l shell -d "Shell type" -xa "bash zsh fish"
 complete -c ifed -n "__fish_seen_subcommand_from completions" -l print -d "Print to stdout"
-

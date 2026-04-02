@@ -21,11 +21,12 @@ _ifed() {
     'status:Get task status'
     'test:Run test() from plan'
     'view:View deserialized state'
+    'logs:View agent logs for a task'
   )
 
   data_commands=(
-    'spec:Generate dataset YAML template'
-    'set:Create dataset from YAML spec'
+    'new:Generate dataset YAML template'
+    'store:Create datastore from YAML'
     'list:List datasets in a store'
     'info:Show dataset version info'
     'read:Read and print dataset records'
@@ -84,6 +85,15 @@ _ifed() {
             '2:state-file:_files' \
             '--help[Show help]'
           ;;
+        logs)
+          _arguments \
+            '1:task-id:' \
+            '--project[GCP project ID]:project:' \
+            '(-f --follow)'{-f,--follow}'[Follow logs]' \
+            '--since[How far back (e.g. 1h, 30m)]:duration:' \
+            '--limit[Max entries to show]:count:' \
+            '--help[Show help]'
+          ;;
       esac
       ;;
     data)
@@ -92,11 +102,17 @@ _ifed() {
         return
       fi
       case "${words[3]}" in
-        spec)
-          _arguments '1:dataset-name:' '--help[Show help]'
+        new)
+          _arguments \
+            '(-n --name)'{-n,--name}'[Output filename]:name:' \
+            '--help[Show help]'
           ;;
-        set)
-          _arguments '1:spec-file:_files' '2:store-dir:_files -/' '--help[Show help]'
+        store)
+          _arguments \
+            '1:yaml-file:_files -g "*.yaml *.yml"' \
+            '(-s --store)'{-s,--store}'[Store directory]:dir:_files -/' \
+            '--force[Overwrite existing store]' \
+            '--help[Show help]'
           ;;
         list)
           _arguments '1:store-dir:_files -/' '--help[Show help]'
@@ -123,10 +139,13 @@ _ifed() {
     agent)
       _arguments \
         '1:server-url:' \
-        '2:datastore-path:_files -/' \
+        '2:datastore-path:_files' \
         '--population[Population name]:name:' \
         '--debug[Enable debug logging]' \
         '(-v --version)'{-v,--version}'[Agent version]:version:' \
+        '--share-log[Enable log sharing with server]' \
+        '--share-log-key[API key for log sharing]:key:' \
+        '--share-log-level[Min log level to share]:level:(TRACE DEBUG INFO WARN ERROR)' \
         '--help[Show help]'
       ;;
     upgrade)
