@@ -63,11 +63,13 @@ logstashLogbackEncoder = { module = "net.logstash.logback:logstash-logback-encod
 protobuf = { module = "com.google.protobuf:protobuf-kotlin", version.ref = "protobuf" }
 gcloudBom = { module = "com.google.cloud:libraries-bom", version.ref = "gcloudBom" }
 gcloudStorage = { module = "com.google.cloud:google-cloud-storage" }
+gcloudLogging = { module = "com.google.cloud:google-cloud-logging" }
 grpcKotlinStub = { module = "io.grpc:grpc-kotlin-stub", version.ref = "grpcKotlin" }
 grpcBom = { module = "io.grpc:grpc-bom", version.ref = "grpcBom" }
 grpcNetty = { module = "io.grpc:grpc-netty" }
 grpcStub = { module = "io.grpc:grpc-stub" }
 grpcProtobuf = { module = "io.grpc:grpc-protobuf" }
+kotlinCoroutinesSlf4j = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-slf4j", version.ref = "kotlinxCoroutines" }
 kotlinCoroutinesTest = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
 testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
 testcontainersGCloud = { module = "org.testcontainers:testcontainers-gcloud", version.ref = "testcontainers" }

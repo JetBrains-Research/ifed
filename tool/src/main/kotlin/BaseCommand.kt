@@ -15,7 +15,7 @@ abstract class BaseCommand(name: String, description: String) : Subcommand(name,
   )
 
   protected val endpoint: String by lazy {
-    requireNotNull(serverEndpoint) { "Server endpoint is required (--server)" }
+    resolveServer(requireNotNull(serverEndpoint) { "Server endpoint is required (--server)" })
   }
 
   val driver: DriverApi by lazy {

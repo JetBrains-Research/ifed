@@ -36,9 +36,6 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     private val log: Logger = LoggerFactory.getLogger(TaskRunCmd::class.java)
     const val YELLOW = "\u001B[33m"
     const val RESET = "\u001B[0m"
-    private val SERVER_ALIASES = mapOf(
-      "stgn" to "https://stgn.ifed.jbf.app",
-    )
   }
 
   private val taskDirPath by argument(
@@ -113,7 +110,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
 
 
   private fun makeEnv(taskDir: Path, hint: String): RunEnvironment {
-    val serverEndpoint = server?.let { SERVER_ALIASES[it] ?: it }
+    val serverEndpoint = server?.let { resolveServer(it) }
     if (serverEndpoint != null) {
       return ExternalEnvironment(serverEndpoint, wait)
     }

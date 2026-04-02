@@ -44,7 +44,7 @@ private val log: Logger = LoggerFactory.getLogger(AgentHiveControl::class.java)
  * Resolves dataset records from the appropriate source (values, path, or url).
  * Returns a list of record maps.
  */
-private fun resolveDatasetRecords(dataset: DatasetYamlSpec): List<Map<String, Any>> {
+fun resolveDatasetRecords(dataset: DatasetYamlSpec): List<Map<String, Any>> {
   val hasValues = dataset.values != null
   val hasPath = dataset.path != null
   val hasUrl = dataset.url != null
@@ -78,7 +78,7 @@ private fun resolveDatasetRecords(dataset: DatasetYamlSpec): List<Map<String, An
   }
 }
 
-private fun inferFormat(pathOrUrl: String): String? {
+fun inferFormat(pathOrUrl: String): String? {
   val cleaned = pathOrUrl.substringBefore('?').substringBefore('#')
   return when {
     cleaned.endsWith(".safetensors") -> "safetensors"
@@ -90,7 +90,7 @@ private fun inferFormat(pathOrUrl: String): String? {
   }
 }
 
-private fun readFromPath(
+fun readFromPath(
   datasetName: String,
   path: Path,
   format: String,
@@ -140,14 +140,10 @@ fun parseAgents(yamlStream: InputStream): List<HiveAgentConfig> {
     val population = agentSpec.population ?: "/"
     val instanceCount = agentSpec.instances ?: 1
     val shouldSplit = agentSpec.split ?: false
-
     require(instanceCount >= 1) { "instances must be >= 1, got: $instanceCount" }
-
     val datasets = agentSpec.datasets?.map { dataset ->
       require(dataset.schema.isNotEmpty()) { "Dataset '${dataset.name}': schema required" }
-
       val records = resolveDatasetRecords(dataset)
-
       HiveDatasetConfig(
         name = dataset.name,
         schema = dataset.schema,

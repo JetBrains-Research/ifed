@@ -47,6 +47,11 @@ data class AgentConfig(
 
   val allowPytorchGpu: Boolean = System.getenv("IFED_ALLOW_PYTORCH_CUDA")?.lowercase() == "true",
 
+  // log reporting
+  val logReporting: Boolean = false,
+  val logLevel: String = "INFO",
+  val logApiKey: String? = null,
+
   // for testing and tool purposes
   val storageOverride: ArtifactStorageSpec? = null,
   val serverOverride: AssignerApi? = null,
@@ -65,7 +70,7 @@ object AgentFactory {
     val hardware = CapabilityCollector.collectHardware(config.memoryLimitMb, config.cpuLimit, config.datastoreDir)
     log.info("Hardware capabilities: {}", hardware)
 
-    val assigner = config.serverOverride ?: AssignerClient(config.serverEndpoint)
+    val assigner = config.serverOverride ?: AssignerClient(config.serverEndpoint, config.logApiKey)
     val datastoreDir = config.datastoreDir
     val datasets = ChronicleQueueDatasetStorage(
       ChronicleQueueDatasetStorageContext(
@@ -125,6 +130,10 @@ object AgentFactory {
       capabilities = capabilities,
     )
 
+    if (config.logReporting) {
+      installRemoteLogAppender(assigner, config.logLevel)
+    }
+
     return AgentRuntime(ctx, assigner, executor, history, datasets, supervisor)
   }
 
@@ -178,6 +187,37 @@ object AgentFactory {
     }
 
     return EngineCapabilities(kotlin = kotlinAvailable, pytorch = pytorchAvailable) to updatedHardware
+  }
+
+  private fun installRemoteLogAppender(assigner: AssignerApi, level: String) {
+    val rootLogger = LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME) as ch.qos.logback.classic.Logger
+    val logbackLevel = ch.qos.logback.classic.Level.toLevel(level, ch.qos.logback.classic.Level.INFO)
+
+    // Lower org.jetbrains.ifed logger to match forwarding level, cap its console appenders
+    val context = rootLogger.loggerContext
+    val ifedLogger = context.getLogger("org.jetbrains.ifed")
+    val currentLevel = ifedLogger.level ?: ifedLogger.effectiveLevel
+    if (!logbackLevel.isGreaterOrEqual(currentLevel)) {
+      ifedLogger.iteratorForAppenders().forEach { existingAppender ->
+        val consoleFilter = ch.qos.logback.classic.filter.ThresholdFilter()
+        consoleFilter.setLevel(currentLevel.toString())
+        consoleFilter.context = context
+        consoleFilter.start()
+        existingAppender.addFilter(consoleFilter)
+      }
+      ifedLogger.level = logbackLevel
+    }
+
+    val appender = RemoteLogAppender(assigner)
+    appender.context = rootLogger.loggerContext
+    val filter = ch.qos.logback.classic.filter.ThresholdFilter()
+    filter.setLevel(logbackLevel.toString())
+    filter.start()
+    appender.addFilter(filter)
+
+    appender.start()
+    rootLogger.addAppender(appender)
+    log.info("Remote log appender installed at level {}", logbackLevel)
   }
 
   private suspend fun writeDiagnosticDataset(datasets: DatasetStorage): String {

@@ -15,4 +15,5 @@
   <logger name="io.grpc.netty.shaded" level="WARN"/>
   <logger name="io.temporal.internal.worker" level="WARN"/>
   <logger name="org.jetbrains.ifed" level="DEBUG"/>
+  <logger name="agent.logs" level="TRACE"/>
 </configuration>

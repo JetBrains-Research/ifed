@@ -37,7 +37,7 @@ class DatasetNameValidationTest {
         store,
       )
     }
-    assertContains(error.message!!, "must match")
+    assertContains(error.message!!, "PascalCase")
   }
 
   @Test
@@ -81,7 +81,7 @@ class DatasetNameValidationTest {
         store,
       )
     }
-    assertContains(error.message!!, "must match")
+    assertContains(error.message!!, "PascalCase")
   }
 
   @Test
@@ -103,6 +103,6 @@ class DatasetNameValidationTest {
         store,
       )
     }
-    assertContains(error.message!!, "must match")
+    assertContains(error.message!!, "PascalCase")
   }
 }

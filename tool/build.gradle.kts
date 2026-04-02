@@ -51,6 +51,8 @@ dependencies {
   implementation(project(":common:safetensors"))
   bridgeVersion(project(path = ":engine:pytorch:agent", configuration = "bridgeVersionElements"))
   implementation(kotlin("compiler-embeddable"))
+  implementation(platform(libs.gcloudBom))
+  implementation(libs.gcloudLogging)
   implementation(libs.temporal)
   implementation(libs.temporalTesting)
   implementation(libs.temporalTestServer)

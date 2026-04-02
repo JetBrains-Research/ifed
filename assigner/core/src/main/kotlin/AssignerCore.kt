@@ -11,6 +11,7 @@ import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
+import net.logstash.logback.marker.Markers
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
 import java.time.Duration
@@ -32,6 +33,7 @@ class AssignerCore(
 ) : AssignerApi, AutoCloseable {
   companion object {
     private val log: Logger = getLogger(AssignerCore::class.java)
+    private val agentLog: Logger = getLogger("agent.logs")
   }
 
   private val search = IterationSearch(client, ctx.searchTimeout)
@@ -127,6 +129,27 @@ class AssignerCore(
     }
     log.debug("Resolved {} dependencies for os={} arch={}", response.artifacts.size, request.os, request.arch)
     return response
+  }
+
+  override suspend fun ingestLogs(batch: AgentLogBatch) {
+    for (entry in batch.entries) {
+      val fields = mapOf(
+        "agentId" to batch.agentId,
+        "taskId" to batch.taskId,
+        "population" to batch.population,
+        "iterationId" to (batch.iterationId ?: ""),
+        "agentLogger" to (entry.loggerName ?: ""),
+        "agentTimestamp" to (entry.timestamp ?: 0L),
+      )
+      val marker = Markers.appendEntries(fields)
+      when (entry.level.uppercase()) {
+        "ERROR" -> agentLog.error(marker, "{}", entry.message)
+        "WARN" -> agentLog.warn(marker, "{}", entry.message)
+        "DEBUG" -> agentLog.debug(marker, "{}", entry.message)
+        "TRACE" -> agentLog.trace(marker, "{}", entry.message)
+        else -> agentLog.info(marker, "{}", entry.message)
+      }
+    }
   }
 
 }
