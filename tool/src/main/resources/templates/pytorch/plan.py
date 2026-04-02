@@ -61,13 +61,6 @@ class SimpleModel(nn.Module):
   def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
     return torch.nn.functional.cross_entropy(output, target.long())
 
-# To customize loss, modify the loss() method above.
-# Example with L1 regularization:
-#   def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-#     ce = torch.nn.functional.cross_entropy(output, target.long())
-#     reg = 0.01 * self.fc1.weight.norm()
-#     return ce + reg
-
 
 # ---------------------------------------------------------------------------
 # 2. Federated training configuration (agent-side)
