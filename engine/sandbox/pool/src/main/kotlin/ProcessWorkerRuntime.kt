@@ -171,6 +171,7 @@ class ProcessWorkerRuntime(
       val keepVars = setOf("PATH", "HOME", "JAVA_HOME", "LANG", "LC_ALL", "TZ")
       pb.environment().keys.retainAll(keepVars)
       pb.environment().putAll(config.extraEnv)
+      pb.environment()["TMPDIR"] = paths.tmpDir.toString()
       pb.start()
     }
 

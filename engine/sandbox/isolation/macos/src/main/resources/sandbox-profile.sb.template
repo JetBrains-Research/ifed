@@ -22,6 +22,8 @@
 (allow iokit-open)
 (allow file-read* (subpath "/System/Library/Frameworks"))
 (allow file-read* (subpath "/System/Library/PrivateFrameworks"))
+;; MPS graph cache: allow writes to the per-user MetalPerformanceShadersGraph cache dir
+(allow file* (regex #"/com\.apple\.MetalPerformanceShadersGraph/"))
 
 (allow network-bind (local unix))
 (allow network-outbound (local unix))
