@@ -84,7 +84,7 @@ class TinyModel(nn.Module):
         self.fc = nn.Linear(2, 1)
     def forward(self, x): return self.fc(x)
 
-train_config = {"optimizer": {"type": "SGD", "lr": 0.01}, "loss": "MSELoss", "local_epochs": 1, "batch_size": 1, "datasets": {}}
+train_config = {"optimizer": {"type": "SGD", "lr": 0.01}, "local_epochs": 1, "batch_size": 1, "datasets": {}}
 
 def init():
     state = dict(TinyModel().state_dict())

@@ -11,37 +11,31 @@ import torch
 
 
 def compile_plan(plan_path: str, model_output: str, model_class_output: str):
-  # 1. Load plan.py as module
   plan = _load_plan(plan_path)
 
-  # 2. Find nn.Module subclass, TorchScript-compile it
   model_class = find_model_class(plan)
-  _auto_export_custom_loss(model_class)
+  _prepare_loss_method(model_class)
   model = model_class()
   scripted = torch.jit.script(model)
 
-  # 3. Save TorchScript model
   buf = io.BytesIO()
   torch.jit.save(scripted, buf)
   with open(model_output, 'wb') as f:
     f.write(buf.getvalue())
 
-  # 4. Write model class name
   with open(model_class_output, 'w') as f:
     f.write(model_class.__name__)
 
-  # 5. Optionally export initial weights as safetensors
   if "--export-weights" in sys.argv:
     idx = sys.argv.index("--export-weights")
     weights_output = sys.argv[idx + 1]
     from safetensors.torch import save_file
     save_file(dict(model.state_dict()), weights_output)
 
-  # 6. Extract federate config and compile builders
   if "--extract-config" in sys.argv:
     idx = sys.argv.index("--extract-config")
     config_output = sys.argv[idx + 1]
-    config, record_classes, builders = _extract_config(plan)
+    config, record_classes, builders = _extract_config(plan, model_class)
     config["model_class"] = model_class.__name__
 
     # Validate model dimensions against federate config
@@ -65,6 +59,15 @@ def _load_plan(plan_path: str):
   return plan
 
 
+def _prepare_loss_method(model_class):
+  """Validate that the model defines a loss() method and mark it for TorchScript export."""
+  if not hasattr(model_class, 'loss') or not callable(getattr(model_class, 'loss')):
+    raise ValueError(f"Model '{model_class.__name__}' must define a loss(self, output, target) method")
+  method = getattr(model_class, 'loss')
+  if not getattr(method, '_torchscript_modifier', None):
+    setattr(model_class, 'loss', torch.jit.export(method))
+
+
 def find_model_class(module):
   import torch.nn as nn
   for name in dir(module):
@@ -75,18 +78,6 @@ def find_model_class(module):
 
 
 # ---------------------------------------------------------------------------
-# Auto-decoration
-# ---------------------------------------------------------------------------
-
-def _auto_export_custom_loss(model_class):
-  """Add @torch.jit.export to 'loss' method if present (user doesn't need the decorator)."""
-  if hasattr(model_class, 'loss'):
-    method = getattr(model_class, 'loss')
-    if callable(method) and not getattr(method, '_torchscript_modifier', None):
-      setattr(model_class, 'loss', torch.jit.export(method))
-
-
-# ---------------------------------------------------------------------------
 # Model dimension validation
 # ---------------------------------------------------------------------------
 
@@ -94,25 +85,27 @@ def _make_dummy_target(target_field, batch_size: int) -> torch.Tensor:
   """Generate a dummy target tensor shaped like the C++ runtime would produce.
 
   Uses zeros to ensure valid values for all loss types (e.g. cross_entropy
-  requires non-negative class indices).
+  requires non-negative class indices).  Respects field dtype so that integer
+  target fields produce long tensors (required by cross_entropy).
   """
+  ft = target_field.field_type
+  if ft == int or (hasattr(ft, 'dtype') and ft.dtype in (torch.int32, torch.int64)):
+    dtype = torch.long
+  else:
+    dtype = torch.float32
   if target_field.width == 1:
-    return torch.zeros(batch_size)
-  return torch.zeros(batch_size, target_field.width)
+    return torch.zeros(batch_size, dtype=dtype)
+  return torch.zeros(batch_size, target_field.width, dtype=dtype)
 
 
-def _trial_loss(model, loss, dummy_input, output, dummy_target, target_field) -> None:
+def _trial_loss(model, output, dummy_target, target_field) -> None:
   """Run a trial loss computation to validate target shape against model output."""
-  has_custom_loss = hasattr(model, 'loss') and callable(getattr(model, 'loss'))
   try:
     with torch.no_grad():
-      if has_custom_loss:
-        model.loss(dummy_input, dummy_target)
-      else:
-        loss._compute(output, dummy_target)
+      model.loss(output, dummy_target)
   except RuntimeError as e:
     raise ValueError(
-      f"Loss validation failed: {loss._key} loss cannot compute with model output "
+      f"Loss validation failed: model.loss() cannot compute with model output "
       f"{list(output.shape)} and target field {target_field.owner.__name__}.{target_field.name} "
       f"(width={target_field.width}, shape={target_field.shape}). "
       f"PyTorch error: {e}"
@@ -151,7 +144,7 @@ def _validate_model_dimensions(model: torch.nn.Module, config) -> None:
   # Generate dummy target shaped like the C++ runtime would, then call the loss.
   target = config.target
   dummy_target = _make_dummy_target(target, batch_size)
-  _trial_loss(model, config.loss, dummy_input, output, dummy_target, target)
+  _trial_loss(model, output, dummy_target, target)
 
   print(f"  Model dimensions validated: {len(input_fields)} input field(s), width={total_width} -> output {list(output.shape[1:])}, target={target.name}(width={target.width})", file=sys.stderr)
 
@@ -312,7 +305,7 @@ def _script_builder(record_cls, base_cls):
 # Config extraction
 # ---------------------------------------------------------------------------
 
-def _extract_config(plan) -> tuple[dict, dict[str, type], dict]:
+def _extract_config(plan, model_class) -> tuple[dict, dict[str, type], dict]:
   """Call federate_config() and extract training config + dataset info.
 
   Returns (config_json, record_classes, builders).

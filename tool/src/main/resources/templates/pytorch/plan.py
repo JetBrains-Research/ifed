@@ -14,7 +14,7 @@ import torch.nn as nn
 from dataclasses import dataclass
 from typing import NewType, Optional
 
-from ifed import field, FederateConfig, Loss, Optimizer
+from ifed import field, FederateConfig, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
@@ -58,6 +58,16 @@ class SimpleModel(nn.Module):
     x = torch.relu(self.fc1(x))
     return self.fc2(x)
 
+  def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    return torch.nn.functional.cross_entropy(output, target.long())
+
+# To customize loss, modify the loss() method above.
+# Example with L1 regularization:
+#   def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+#     ce = torch.nn.functional.cross_entropy(output, target.long())
+#     reg = 0.01 * self.fc1.weight.norm()
+#     return ce + reg
+
 
 # ---------------------------------------------------------------------------
 # 2. Federated training configuration (agent-side)
@@ -68,7 +78,6 @@ def federate_config() -> FederateConfig:
     inputs=[IrisRecord.sepal_length, IrisRecord.sepal_width,
             IrisRecord.petal_length, IrisRecord.petal_width],
     target=IrisRecord.species,
-    loss=Loss.CrossEntropy(),
     optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
     local_epochs=1,
     batch_size=32,

@@ -520,6 +520,9 @@ class MyModel(nn.Module):
     x = x.view(x.size(0), -1)
     x = torch.relu(self.fc1(x))
     return self.fc2(x)
+
+  def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    return torch.nn.functional.cross_entropy(output, target)
 ```
 
 ##### Training Configuration
@@ -527,7 +530,7 @@ class MyModel(nn.Module):
 Training configuration is defined in `plan.py` via the `federate_config()` function, co-located with the model:
 
 ```python
-from ifed import field, FederateConfig, Loss, Optimizer
+from ifed import field, FederateConfig, Optimizer
 
 @dataclass
 class MnistRecord:
@@ -538,12 +541,13 @@ def federate_config() -> FederateConfig:
   return FederateConfig(
     inputs=[MnistRecord.image],
     target=MnistRecord.label,
-    loss=Loss.CrossEntropy(),
     optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
     local_epochs=1,
     batch_size=32,
   )
 ```
+
+The loss function is defined as a method on the model class (see [Loss Function](#loss-function) below).
 
 ##### Dataset Records
 
@@ -602,7 +606,6 @@ Generator hard limit: `IFED_GENERATOR_LIMIT` env var (default: 10000).
 |---------------|--------------------|-----------------------------------------------------------|
 | `inputs`      | `list[Field]`      | Input fields (accessed as `RecordClass.field_name`)       |
 | `target`      | `Field`            | Target field for loss computation                         |
-| `loss`        | `Loss.*`           | `Loss.CrossEntropy()`, `Loss.MSE()`, `Loss.BCEWithLogits()` |
 | `optimizer`   | `Optimizer.*`      | `Optimizer.Sgd(lr, momentum, weight_decay)`, `Optimizer.Adam(lr, beta1, beta2, weight_decay)`, `Optimizer.AdamW(...)` |
 | `local_epochs`| `int`              | Local training epochs per iteration (default: 1)         |
 | `batch_size`  | `int`              | Mini-batch size (default: 32)                            |
@@ -650,9 +653,40 @@ macOS agents detect and use MPS automatically — no environment variable needed
 ./engine/pytorch/agent/deploy.sh linux-x86_64 --variant cuda
 ```
 
-##### Custom Loss Function
+##### Loss Function
 
-For losses that need access to intermediate activations or custom logic, define a `loss` method on your model. When present, the runtime calls it instead of the standard loss from `federate_config`. No decorator needed — `@torch.jit.export` is added automatically at compile time:
+The loss function is defined as a `loss` method on your model class. The method receives the model's forward output and the target tensor, and must return a scalar loss tensor. No decorator needed — `@torch.jit.export` is added automatically at compile time.
+
+Common patterns:
+
+```python
+class MyModel(nn.Module):
+  def __init__(self):
+    super().__init__()
+    self.fc1 = nn.Linear(4, 16)
+    self.fc2 = nn.Linear(16, 3)
+
+  def forward(self, x: torch.Tensor) -> torch.Tensor:
+    return self.fc2(torch.relu(self.fc1(x)))
+
+  # Classification loss
+  def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    return torch.nn.functional.cross_entropy(output, target)
+```
+
+```python
+  # Regression loss (MSE)
+  def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    return torch.nn.functional.mse_loss(output.squeeze(), target.float())
+```
+
+```python
+  # Binary classification loss
+  def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    return torch.nn.functional.binary_cross_entropy_with_logits(output.squeeze(), target.float())
+```
+
+The `loss` method can also access model internals for custom logic (e.g., regularization):
 
 ```python
 class MyModel(nn.Module):

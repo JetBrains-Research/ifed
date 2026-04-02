@@ -9,7 +9,6 @@
 namespace ifed::pytorch {
 
 enum class OptimizerType { SGD, ADAM, ADAMW };
-enum class LossType { CROSS_ENTROPY, MSE, BCE_WITH_LOGITS };
 enum class DType { FLOAT32, FLOAT64, INT32, INT64 };
 
 struct SgdParams {
@@ -45,7 +44,6 @@ struct DatasetConfig {
 
 struct FederateConfig {
   OptimizerConfig optimizer;
-  LossType loss = LossType::CROSS_ENTROPY;
   int local_epochs = 1;
   int batch_size = 32;
   std::unordered_map<std::string, DatasetConfig> datasets;

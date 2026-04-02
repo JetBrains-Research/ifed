@@ -12,13 +12,6 @@ static DType parse_dtype(const std::string& s) {
   throw std::runtime_error("Unknown dtype: " + s);
 }
 
-static LossType parse_loss(const std::string& s) {
-  if (s == "cross_entropy" || s == "CROSS_ENTROPY") return LossType::CROSS_ENTROPY;
-  if (s == "mse" || s == "MSE") return LossType::MSE;
-  if (s == "bce_with_logits" || s == "BCE_WITH_LOGITS") return LossType::BCE_WITH_LOGITS;
-  throw std::runtime_error("Unknown loss type: " + s);
-}
-
 static OptimizerType parse_optimizer_type(const std::string& s) {
   if (s == "sgd" || s == "SGD") return OptimizerType::SGD;
   if (s == "adam" || s == "ADAM") return OptimizerType::ADAM;
@@ -72,10 +65,6 @@ FederateConfig load_config(const std::string& path) {
           break;
       }
     }
-  }
-
-  if (j.contains("loss")) {
-    config.loss = parse_loss(j["loss"].get<std::string>());
   }
 
   config.local_epochs = j.value("local_epochs", 1);

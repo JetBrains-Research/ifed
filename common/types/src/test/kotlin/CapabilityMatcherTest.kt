@@ -18,7 +18,7 @@ private fun caps(
   sandboxHeapMb: Int? = null,
 ) = Capabilities(
   system = SystemCapabilities(os, arch),
-  hardware = HardwareCapabilities(cpuCount, memoryMb, diskAvailableMb, gpu, gpuName, gpuMemoryMb, sandboxHeapMb),
+  hardware = HardwareCapabilities(cpuCount, memoryMb, diskAvailableMb, gpu, gpuName, null, gpuMemoryMb, sandboxHeapMb),
   engine = EngineCapabilities(kotlin, pytorch),
 )
 

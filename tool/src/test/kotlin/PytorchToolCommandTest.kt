@@ -123,7 +123,7 @@ import torch
 import torch.nn as nn
 from dataclasses import dataclass
 from typing import NewType, Optional
-from ifed import field, FederateConfig, Loss, Optimizer
+from ifed import field, FederateConfig, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
@@ -163,6 +163,9 @@ class SimpleModel(nn.Module):
   def forward(self, x: torch.Tensor) -> torch.Tensor:
     return self.fc(x.unsqueeze(-1)).squeeze(-1)
 
+  def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    return torch.nn.functional.mse_loss(output.squeeze(), target.float())
+
 def init() -> ServerState:
   return ServerState(model_params=dict(SimpleModel().state_dict()), round=0)
 
@@ -179,7 +182,6 @@ def federate_config() -> FederateConfig:
   return FederateConfig(
     inputs=[TransformedRecord.features],
     target=TransformedRecord.target,
-    loss=Loss.MSE(),
     optimizer=Optimizer.Sgd(lr=0.01),
     local_epochs=1,
     batch_size=4,
@@ -242,7 +244,7 @@ import torch
 import torch.nn as nn
 from dataclasses import dataclass
 from typing import NewType
-from ifed import field, FederateConfig, Loss, Optimizer
+from ifed import field, FederateConfig, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
@@ -270,6 +272,9 @@ class BigModel(nn.Module):
   def forward(self, x: torch.Tensor) -> torch.Tensor:
     return self.fc2(torch.relu(self.fc1(x)))
 
+  def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    return torch.nn.functional.cross_entropy(output, target)
+
 def init() -> ServerState:
   return ServerState(model_params=dict(BigModel().state_dict()), round=0)
 
@@ -286,7 +291,6 @@ def federate_config() -> FederateConfig:
   return FederateConfig(
     inputs=[MyRecord.x],
     target=MyRecord.y,
-    loss=Loss.CrossEntropy(),
     optimizer=Optimizer.Sgd(lr=0.01),
     local_epochs=1,
     batch_size=4,
@@ -326,7 +330,7 @@ import torch
 import torch.nn as nn
 from dataclasses import dataclass
 from typing import NewType
-from ifed import field, FederateConfig, Loss, Optimizer
+from ifed import field, FederateConfig, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
@@ -354,6 +358,9 @@ class BigModel(nn.Module):
   def forward(self, x: torch.Tensor) -> torch.Tensor:
     return self.fc2(torch.relu(self.fc1(x)))
 
+  def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    return torch.nn.functional.cross_entropy(output, target)
+
 def init() -> ServerState:
   return ServerState(model_params=dict(BigModel().state_dict()), round=0)
 
@@ -370,7 +377,6 @@ def federate_config() -> FederateConfig:
   return FederateConfig(
     inputs=[MyRecord.features],
     target=MyRecord.label,
-    loss=Loss.CrossEntropy(),
     optimizer=Optimizer.Sgd(lr=0.01),
     local_epochs=1,
     batch_size=4,
@@ -410,7 +416,7 @@ import torch
 import torch.nn as nn
 from dataclasses import dataclass
 from typing import NewType
-from ifed import field, FederateConfig, Loss, Optimizer
+from ifed import field, FederateConfig, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
@@ -437,6 +443,9 @@ class Model(nn.Module):
   def forward(self, x: torch.Tensor) -> torch.Tensor:
     return self.fc(x)
 
+  def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    return torch.nn.functional.cross_entropy(output, target)
+
 def init() -> ServerState:
   return ServerState(model_params=dict(Model().state_dict()), round=0)
 
@@ -453,7 +462,6 @@ def federate_config() -> FederateConfig:
   return FederateConfig(
     inputs=[MyRecord.features],
     target=MyRecord.label,
-    loss=Loss.CrossEntropy(),
     optimizer=Optimizer.Sgd(lr=0.01),
   )
 
@@ -482,7 +490,7 @@ import torch
 import torch.nn as nn
 from dataclasses import dataclass
 from typing import NewType
-from ifed import field, FederateConfig, Loss, Optimizer
+from ifed import field, FederateConfig, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
@@ -512,6 +520,9 @@ class Model(nn.Module):
   def forward(self, x: torch.Tensor) -> torch.Tensor:
     return self.fc(x)
 
+  def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    return torch.nn.functional.cross_entropy(output, target)
+
 def init() -> ServerState:
   return ServerState(model_params=dict(Model().state_dict()), round=0)
 
@@ -528,7 +539,6 @@ def federate_config() -> FederateConfig:
   return FederateConfig(
     inputs=[MyRecord.x0, MyRecord.x1, MyRecord.x2, MyRecord.x3],
     target=MyRecord.label,
-    loss=Loss.CrossEntropy(),
     optimizer=Optimizer.Sgd(lr=0.01),
   )
 
@@ -556,7 +566,7 @@ import torch
 import torch.nn as nn
 from dataclasses import dataclass
 from typing import NewType, Optional
-from ifed import field, FederateConfig, Loss, Optimizer
+from ifed import field, FederateConfig, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
@@ -593,6 +603,9 @@ class SimpleModel(nn.Module):
   def forward(self, x: torch.Tensor) -> torch.Tensor:
     return self.fc(x.unsqueeze(-1)).squeeze(-1)
 
+  def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    return torch.nn.functional.mse_loss(output.squeeze(), target.float())
+
 def init() -> ServerState:
   return ServerState(model_params=dict(SimpleModel().state_dict()), round=0)
 
@@ -609,7 +622,6 @@ def federate_config() -> FederateConfig:
   return FederateConfig(
     inputs=[SyntheticRecord.x],
     target=SyntheticRecord.y,
-    loss=Loss.MSE(),
     optimizer=Optimizer.Sgd(lr=0.01),
     local_epochs=1,
     batch_size=4,

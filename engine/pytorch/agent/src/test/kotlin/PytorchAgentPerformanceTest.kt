@@ -51,6 +51,8 @@ class TrivialModel(nn.Module):
         self.linear = nn.Linear(2, 1)
     def forward(self, x):
         return self.linear(x)
+    def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        return torch.nn.functional.mse_loss(output.squeeze(), target.float())
 """
 
     private const val MEDIUM_PLAN_PY = """
@@ -68,6 +70,8 @@ class MediumModel(nn.Module):
         x = self.relu(self.fc1(x))
         x = self.relu(self.fc2(x))
         return self.fc3(x)
+    def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        return torch.nn.functional.mse_loss(output.squeeze(), target.float())
 """
   }
 
@@ -95,7 +99,6 @@ class MediumModel(nn.Module):
     trivialConfig = FederateConfigJson(
       modelClass = "TrivialModel",
       optimizer = OptimizerJson(type = "sgd", lr = 0.1, params = mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
-      loss = "mse",
       localEpochs = 1,
       batchSize = 4,
       datasets = mapOf("train" to DatasetJson(
@@ -124,7 +127,6 @@ class MediumModel(nn.Module):
     mediumConfig = FederateConfigJson(
       modelClass = "MediumModel",
       optimizer = OptimizerJson(type = "sgd", lr = 0.01, params = mapOf("momentum" to 0.9, "weight_decay" to 1e-4)),
-      loss = "mse",
       localEpochs = 1,
       batchSize = 16,
       datasets = mapOf("train" to DatasetJson(
