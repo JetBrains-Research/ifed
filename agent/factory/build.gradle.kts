@@ -41,10 +41,16 @@ tasks.shadowJar {
   exclude("org/slf4j/**")
 }
 
+val sourcesJar by tasks.registering(Jar::class) {
+  archiveClassifier.set("sources")
+  from(sourceSets.main.map { it.allSource })
+}
+
 publishing {
   publications {
     create<MavenPublication>("ifed") {
       artifact(tasks.shadowJar)
+      artifact(sourcesJar)
       val uniqueName = path.substring(1).replace(":", "-")
       artifactId = uniqueName.ifEmpty { rootProject.name }
     }
