@@ -44,6 +44,21 @@ tasks.shadowJar {
   dependencies {
     exclude { it.moduleGroup in platformProvidedGroups }
   }
+  // Shadow's mergeServiceFiles() misses grpc-core's PickFirstLoadBalancerProvider.
+  // Create a resource that will be included in the jar with all required providers.
+  from(project.provider {
+    val tmpDir = temporaryDir.resolve("grpc-fix/META-INF/services")
+    tmpDir.mkdirs()
+    tmpDir.resolve("io.grpc.LoadBalancerProvider").writeText(
+      listOf(
+        "io.grpc.internal.PickFirstLoadBalancerProvider",
+        "io.grpc.util.SecretRoundRobinLoadBalancerProvider\$Provider",
+        "io.grpc.util.OutlierDetectionLoadBalancerProvider",
+        "io.grpc.util.RandomSubsettingLoadBalancerProvider",
+      ).joinToString("\n") + "\n"
+    )
+    temporaryDir.resolve("grpc-fix")
+  })
 }
 
 val sourcesJar by tasks.registering(Jar::class) {
