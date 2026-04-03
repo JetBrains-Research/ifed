@@ -33,7 +33,7 @@ check_credentials() {
 build_modules() {
   echo "Building agent modules..."
   cd "$REPO_ROOT"
-  ./gradlew :agent:factory:build || die "Build failed"
+  ./gradlew :agent:factory:shadowJar || die "Build failed"
   cd - > /dev/null
 }
 

@@ -1,60 +1,10 @@
 plugins {
   id("buildsrc.convention.kotlin-jvm")
+  alias(libs.plugins.shadowJar)
   `maven-publish`
 }
 
-// Collect all transitive project dependencies
-fun collectDependencies(projectPath: String, visited: MutableSet<String> = mutableSetOf()): Set<String> {
-  if (projectPath in visited) return emptySet()
-  visited.add(projectPath)
-
-  val targetProject = rootProject.findProject(projectPath) ?: return emptySet()
-
-  // Collect from both implementation and api configurations
-  listOf("implementation", "api").forEach { configName ->
-    targetProject.configurations.findByName(configName)?.allDependencies?.forEach { dep ->
-      if (dep is ProjectDependency) {
-        collectDependencies(dep.path, visited)
-      }
-    }
-  }
-
-  return visited
-}
-
-// Apply publishing to agent:factory and all its dependencies
-val publishModules = collectDependencies(project.path)
-
-publishModules.forEach { modulePath ->
-  rootProject.findProject(modulePath)?.let { targetProject ->
-    targetProject.plugins.apply("maven-publish")
-
-    targetProject.afterEvaluate {
-      extensions.configure<PublishingExtension>("publishing") {
-        publications {
-          create<MavenPublication>("ifed") {
-            from(components["java"])
-            val uniqueName = path.substring(1).replace(":", "-")
-            artifactId = uniqueName.ifEmpty { rootProject.name }
-          }
-        }
-
-        repositories {
-          maven {
-            name = "space-intellij-dependencies"
-            url = uri("https://packages.jetbrains.team/maven/p/ij/intellij-dependencies")
-            credentials {
-              username =
-                System.getenv("SPACE_MAVEN_USERNAME") ?: project.findProperty("space.maven.username") as String? ?: ""
-              password =
-                System.getenv("SPACE_MAVEN_PASSWORD") ?: project.findProperty("space.maven.password") as String? ?: ""
-            }
-          }
-        }
-      }
-    }
-  }
-}
+version = file("$projectDir/../VERSION").readText().trim()
 
 val bridgeVersion: Configuration by configurations.creating {
   isCanBeConsumed = false
@@ -77,4 +27,38 @@ dependencies {
   implementation(libs.bundles.logging)
   implementation(libs.kotlinxCoroutines)
   bridgeVersion(project(path = ":engine:pytorch:agent", configuration = "bridgeVersionElements"))
+}
+
+tasks.shadowJar {
+  mergeServiceFiles()
+  // Exclude SLF4J binding and Logback so the host application provides its own
+  exclude("ch/qos/logback/**")
+  exclude("net/logstash/logback/**")
+  exclude("META-INF/services/org.slf4j.spi.SLF4JServiceProvider")
+  exclude("META-INF/maven/ch.qos.logback/**")
+  exclude("META-INF/maven/net.logstash.logback/**")
+  exclude("org/slf4j/**")
+}
+
+publishing {
+  publications {
+    create<MavenPublication>("ifed") {
+      artifact(tasks.shadowJar)
+      val uniqueName = path.substring(1).replace(":", "-")
+      artifactId = uniqueName.ifEmpty { rootProject.name }
+    }
+  }
+
+  repositories {
+    maven {
+      name = "space-intellij-dependencies"
+      url = uri("https://packages.jetbrains.team/maven/p/ij/intellij-dependencies")
+      credentials {
+        username =
+          System.getenv("SPACE_MAVEN_USERNAME") ?: project.findProperty("space.maven.username") as String? ?: ""
+        password =
+          System.getenv("SPACE_MAVEN_PASSWORD") ?: project.findProperty("space.maven.password") as String? ?: ""
+      }
+    }
+  }
 }
