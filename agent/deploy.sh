@@ -29,31 +29,21 @@ check_credentials() {
   die "Maven credentials not found. Set SPACE_MAVEN_USERNAME and SPACE_MAVEN_PASSWORD environment variables or add them to ~/.gradle/gradle.properties"
 }
 
-# Build and test
-build_modules() {
-  echo "Building agent modules..."
-  cd "$REPO_ROOT"
-  ./gradlew clean :agent:factory:shadowJar --no-configuration-cache || die "Build failed"
-  cd - > /dev/null
-}
-
-# Get version from agent:factory module
+# Get version from VERSION file
 get_version() {
-  cd "$REPO_ROOT"
   local version
-  version=$(./gradlew :agent:factory:properties -q | grep "^version:" | awk '{print $2}')
+  version=$(cat "$SCRIPT_DIR/VERSION" | tr -d '[:space:]')
   if [[ -z "$version" ]]; then
-    die "Failed to determine version"
+    die "Failed to determine version from agent/VERSION"
   fi
   echo "$version"
-  cd - > /dev/null
 }
 
-# Publish to Maven repository
-publish_modules() {
-  echo "Publishing agent modules to Maven repository..."
+# Build and publish in a single Gradle invocation to avoid stale artifacts
+build_and_publish() {
+  echo "Building and publishing agent modules..."
   cd "$REPO_ROOT"
-  ./gradlew :agent:factory:publish --no-configuration-cache || die "Publish failed"
+  ./gradlew clean :agent:factory:publish --no-configuration-cache || die "Build/publish failed"
   cd - > /dev/null
 }
 
@@ -62,8 +52,7 @@ echo ""
 
 check_credentials
 version=$(get_version)
-build_modules
-publish_modules
+build_and_publish
 
 jar_path="$REPO_ROOT/agent/factory/build/libs/agent-factory-${version}.jar"
 if [[ -f "$jar_path" ]]; then

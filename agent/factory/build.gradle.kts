@@ -35,7 +35,6 @@ val platformProvidedGroups = setOf(
   "org.jetbrains.kotlinx",
   "org.slf4j",
   "ch.qos.logback",
-  "net.logstash.logback",
 )
 
 tasks.shadowJar {

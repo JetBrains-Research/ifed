@@ -49,6 +49,12 @@ data class AgentConfig(
   val shareLogLevel: String = "INFO",
   val shareLogToken: String? = null,
 
+  // Classloader for loading bundled resources (e.g. bridge-version.txt).
+  // In environments with isolated classloaders (e.g. IntelliJ plugins), the default
+  // classloader may not see resources in the agent jar. Pass the classloader that
+  // loaded the calling code to ensure resources are found.
+  val resourceClassLoader: ClassLoader = AgentConfig::class.java.classLoader,
+
   // for testing and tool purposes
   val storageOverride: ArtifactStorageSpec? = null,
   val serverOverride: AssignerApi? = null,
@@ -77,7 +83,7 @@ object AgentFactory {
     )
 
     // Resolve dependencies using system capabilities
-    val resolver = DependencyResolver(config.cacheDir, assigner, system, allowGpu = config.allowPytorchCuda)
+    val resolver = DependencyResolver(config.cacheDir, assigner, system, allowGpu = config.allowPytorchCuda, resourceClassLoader = config.resourceClassLoader)
     resolver.resolveAll()
 
     val pidCollector = WorkloadPidCollector()
@@ -102,7 +108,7 @@ object AgentFactory {
     )
 
     // Stage 3: Engine capabilities (from sandbox diagnostics)
-    val diagVersion = writeDiagnosticDataset(datasets)
+    val diagVersion = writeDiagnosticDataset(datastoreDir, datasets)
     engines.start()
     val (engine, updatedHardware) = runDiagnostics(engines, hardware, "Diag", diagVersion)
     log.info("Engine capabilities: {}", engine)
@@ -217,9 +223,16 @@ object AgentFactory {
     log.info("Remote log appender installed at level {}", logbackLevel)
   }
 
-  private suspend fun writeDiagnosticDataset(datasets: DatasetStorage): String {
+  private suspend fun writeDiagnosticDataset(datastoreDir: Path, datasets: DatasetStorage): String {
     val writer = TypedDatasetWriterImpl(DiagnosticRecord::class, datasets, RetentionPolicy())
+    // Delete stale diagnostic data from previous runs to ensure exactly 1 record.
+    // The Kotlin diagnostic expects diag.count()==1; leftover ChronicleQueue records cause mismatches.
+    val diagDir = datastoreDir.resolve("Diag").resolve(writer.version)
+    if (diagDir.toFile().exists()) {
+      diagDir.toFile().deleteRecursively()
+    }
     writer.use { it.write(DiagnosticRecord(x = 1, y = 2.0f)) }
     return writer.version
   }
+
 }
