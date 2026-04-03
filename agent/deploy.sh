@@ -65,6 +65,13 @@ version=$(get_version)
 build_modules
 publish_modules
 
+jar_path="$REPO_ROOT/agent/factory/build/libs/agent-factory-${version}.jar"
+if [[ -f "$jar_path" ]]; then
+  sha256=$(shasum -a 256 "$jar_path" | awk '{print $1}')
+else
+  sha256="(jar not found at $jar_path)"
+fi
+
 echo ""
 echo "===== Deployment Successful ====="
 echo "Published modules:"
@@ -73,3 +80,4 @@ echo ""
 echo "Repository: https://packages.jetbrains.team/maven/p/ij/intellij-dependencies"
 echo "Group ID: org.jetbrains.ifed.*"
 echo "Version: $version"
+echo "SHA-256: $sha256"
