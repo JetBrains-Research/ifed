@@ -30,6 +30,7 @@ dependencies {
 }
 
 tasks.shadowJar {
+  archiveClassifier.set("")
   mergeServiceFiles()
   // Exclude SLF4J binding and Logback so the host application provides its own
   exclude("ch/qos/logback/**")
