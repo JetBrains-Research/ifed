@@ -67,6 +67,12 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
     description = "Minimum log level to share (TRACE/DEBUG/INFO/WARN/ERROR)",
   ).default("INFO")
 
+  private val withCuda by option(
+    ArgType.Boolean,
+    fullName = "with-cuda",
+    description = "Enable support for CUDA (e.g. pytorch) in the agent (default: false)",
+  ).default(false)
+
   override fun execute() {
     configureStdoutLogging(debug)
 
@@ -108,9 +114,10 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
           version = Version.parse(version),
           cacheDir = cacheDir,
           datastoreDir = datastore,
-          logReporting = logSharingEnabled,
-          logLevel = shareLogLevel,
-          logApiKey = effectiveLogKey,
+          shareLog = logSharingEnabled,
+          shareLogLevel = shareLogLevel,
+          shareLogToken = effectiveLogKey,
+          allowPytorchCuda = withCuda
         )
       )
     }

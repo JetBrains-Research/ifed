@@ -44,13 +44,10 @@ data class AgentConfig(
   val supervisor: CpuAwareSystemLoadDetectorConfig? = null,
   val datasetRetention: RetentionPolicy = RetentionPolicy(),
   val datastoreDir: Path = cacheDir.resolve("datastore"),
-
-  val allowPytorchGpu: Boolean = System.getenv("IFED_ALLOW_PYTORCH_CUDA")?.lowercase() == "true",
-
-  // log reporting
-  val logReporting: Boolean = false,
-  val logLevel: String = "INFO",
-  val logApiKey: String? = null,
+  val allowPytorchCuda: Boolean = false,
+  val shareLog: Boolean = false,
+  val shareLogLevel: String = "INFO",
+  val shareLogToken: String? = null,
 
   // for testing and tool purposes
   val storageOverride: ArtifactStorageSpec? = null,
@@ -70,7 +67,7 @@ object AgentFactory {
     val hardware = CapabilityCollector.collectHardware(config.memoryLimitMb, config.cpuLimit, config.datastoreDir)
     log.info("Hardware capabilities: {}", hardware)
 
-    val assigner = config.serverOverride ?: AssignerClient(config.serverEndpoint, config.logApiKey)
+    val assigner = config.serverOverride ?: AssignerClient(config.serverEndpoint, config.shareLogToken)
     val datastoreDir = config.datastoreDir
     val datasets = ChronicleQueueDatasetStorage(
       ChronicleQueueDatasetStorageContext(
@@ -80,7 +77,7 @@ object AgentFactory {
     )
 
     // Resolve dependencies using system capabilities
-    val resolver = DependencyResolver(config.cacheDir, assigner, system, allowGpu = config.allowPytorchGpu)
+    val resolver = DependencyResolver(config.cacheDir, assigner, system, allowGpu = config.allowPytorchCuda)
     resolver.resolveAll()
 
     val pidCollector = WorkloadPidCollector()
@@ -99,7 +96,7 @@ object AgentFactory {
           pidsLimit = config.pidsLimit,
           readablePaths = listOf(datastoreDir, resolver.dependencyDir, resolver.libraryDir),
         ),
-        gpuEnabled = config.allowPytorchGpu,
+        gpuEnabled = config.allowPytorchCuda,
       ),
       pidObserver = pidCollector
     )
@@ -130,8 +127,8 @@ object AgentFactory {
       capabilities = capabilities,
     )
 
-    if (config.logReporting) {
-      installRemoteLogAppender(assigner, config.logLevel)
+    if (config.shareLog) {
+      installRemoteLogAppender(assigner, config.shareLogLevel)
     }
 
     return AgentRuntime(ctx, assigner, executor, history, datasets, supervisor)

@@ -33,7 +33,6 @@ dependencies {
 val platformProvidedGroups = setOf(
   "org.jetbrains.kotlin",
   "org.jetbrains.kotlinx",
-  "io.ktor",
   "org.slf4j",
   "ch.qos.logback",
   "net.logstash.logback",

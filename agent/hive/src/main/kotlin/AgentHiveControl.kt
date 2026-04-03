@@ -276,6 +276,7 @@ class AgentHiveControl {
         workerCount = 1,
         workerIdleTimeout = Duration.ofMinutes(10),
         datasetRetentionFrequency = 100,
+        allowPytorchCuda = System.getenv("IFED_ALLOW_PYTORCH_CUDA")?.lowercase() == "true"
       )
     )
 

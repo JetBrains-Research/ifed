@@ -33,7 +33,7 @@ check_credentials() {
 build_modules() {
   echo "Building agent modules..."
   cd "$REPO_ROOT"
-  ./gradlew :agent:factory:shadowJar || die "Build failed"
+  ./gradlew clean :agent:factory:shadowJar --no-configuration-cache || die "Build failed"
   cd - > /dev/null
 }
 
@@ -53,7 +53,7 @@ get_version() {
 publish_modules() {
   echo "Publishing agent modules to Maven repository..."
   cd "$REPO_ROOT"
-  ./gradlew :agent:factory:publish || die "Publish failed"
+  ./gradlew :agent:factory:publish --no-configuration-cache || die "Publish failed"
   cd - > /dev/null
 }
 
