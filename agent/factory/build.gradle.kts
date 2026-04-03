@@ -29,16 +29,22 @@ dependencies {
   bridgeVersion(project(path = ":engine:pytorch:agent", configuration = "bridgeVersionElements"))
 }
 
+// Dependencies provided by the IntelliJ platform — exclude from shadow jar to avoid classloader conflicts
+val platformProvidedGroups = setOf(
+  "org.jetbrains.kotlin",
+  "org.jetbrains.kotlinx",
+  "io.ktor",
+  "org.slf4j",
+  "ch.qos.logback",
+  "net.logstash.logback",
+)
+
 tasks.shadowJar {
   archiveClassifier.set("")
   mergeServiceFiles()
-  // Exclude SLF4J binding and Logback so the host application provides its own
-  exclude("ch/qos/logback/**")
-  exclude("net/logstash/logback/**")
-  exclude("META-INF/services/org.slf4j.spi.SLF4JServiceProvider")
-  exclude("META-INF/maven/ch.qos.logback/**")
-  exclude("META-INF/maven/net.logstash.logback/**")
-  exclude("org/slf4j/**")
+  dependencies {
+    exclude { it.moduleGroup in platformProvidedGroups }
+  }
 }
 
 val sourcesJar by tasks.registering(Jar::class) {
