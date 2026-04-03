@@ -44,13 +44,16 @@ data class AgentConfig(
   val supervisor: CpuAwareSystemLoadDetectorConfig? = null,
   val datasetRetention: RetentionPolicy = RetentionPolicy(),
   val datastoreDir: Path = cacheDir.resolve("datastore"),
+  val allowPytorchCuda: Boolean = false,
+  val shareLog: Boolean = false,
+  val shareLogLevel: String = "INFO",
+  val shareLogToken: String? = null,
 
-  val allowPytorchGpu: Boolean = System.getenv("IFED_ALLOW_PYTORCH_CUDA")?.lowercase() == "true",
-
-  // log reporting
-  val logReporting: Boolean = false,
-  val logLevel: String = "INFO",
-  val logApiKey: String? = null,
+  // Classloader for loading bundled resources (e.g. bridge-version.txt).
+  // In environments with isolated classloaders (e.g. IntelliJ plugins), the default
+  // classloader may not see resources in the agent jar. Pass the classloader that
+  // loaded the calling code to ensure resources are found.
+  val resourceClassLoader: ClassLoader = AgentConfig::class.java.classLoader,
 
   // for testing and tool purposes
   val storageOverride: ArtifactStorageSpec? = null,
@@ -70,7 +73,7 @@ object AgentFactory {
     val hardware = CapabilityCollector.collectHardware(config.memoryLimitMb, config.cpuLimit, config.datastoreDir)
     log.info("Hardware capabilities: {}", hardware)
 
-    val assigner = config.serverOverride ?: AssignerClient(config.serverEndpoint, config.logApiKey)
+    val assigner = config.serverOverride ?: AssignerClient(config.serverEndpoint, config.shareLogToken)
     val datastoreDir = config.datastoreDir
     val datasets = ChronicleQueueDatasetStorage(
       ChronicleQueueDatasetStorageContext(
@@ -80,7 +83,7 @@ object AgentFactory {
     )
 
     // Resolve dependencies using system capabilities
-    val resolver = DependencyResolver(config.cacheDir, assigner, system, allowGpu = config.allowPytorchGpu)
+    val resolver = DependencyResolver(config.cacheDir, assigner, system, allowGpu = config.allowPytorchCuda, resourceClassLoader = config.resourceClassLoader)
     resolver.resolveAll()
 
     val pidCollector = WorkloadPidCollector()
@@ -99,13 +102,13 @@ object AgentFactory {
           pidsLimit = config.pidsLimit,
           readablePaths = listOf(datastoreDir, resolver.dependencyDir, resolver.libraryDir),
         ),
-        gpuEnabled = config.allowPytorchGpu,
+        gpuEnabled = config.allowPytorchCuda,
       ),
       pidObserver = pidCollector
     )
 
     // Stage 3: Engine capabilities (from sandbox diagnostics)
-    val diagVersion = writeDiagnosticDataset(datasets)
+    val diagVersion = writeDiagnosticDataset(datastoreDir, datasets)
     engines.start()
     val (engine, updatedHardware) = runDiagnostics(engines, hardware, "Diag", diagVersion)
     log.info("Engine capabilities: {}", engine)
@@ -130,8 +133,8 @@ object AgentFactory {
       capabilities = capabilities,
     )
 
-    if (config.logReporting) {
-      installRemoteLogAppender(assigner, config.logLevel)
+    if (config.shareLog) {
+      installRemoteLogAppender(assigner, config.shareLogLevel)
     }
 
     return AgentRuntime(ctx, assigner, executor, history, datasets, supervisor)
@@ -220,9 +223,16 @@ object AgentFactory {
     log.info("Remote log appender installed at level {}", logbackLevel)
   }
 
-  private suspend fun writeDiagnosticDataset(datasets: DatasetStorage): String {
+  private suspend fun writeDiagnosticDataset(datastoreDir: Path, datasets: DatasetStorage): String {
     val writer = TypedDatasetWriterImpl(DiagnosticRecord::class, datasets, RetentionPolicy())
+    // Delete stale diagnostic data from previous runs to ensure exactly 1 record.
+    // The Kotlin diagnostic expects diag.count()==1; leftover ChronicleQueue records cause mismatches.
+    val diagDir = datastoreDir.resolve("Diag").resolve(writer.version)
+    if (diagDir.toFile().exists()) {
+      diagDir.toFile().deleteRecursively()
+    }
     writer.use { it.write(DiagnosticRecord(x = 1, y = 2.0f)) }
     return writer.version
   }
+
 }

@@ -24,11 +24,12 @@ class DependencyResolver(
   private val assigner: AssignerApi,
   private val system: SystemCapabilities,
   private val allowGpu: Boolean = false,
+  private val resourceClassLoader: ClassLoader = DependencyResolver::class.java.classLoader,
 ) {
   companion object {
     private val log = LoggerFactory.getLogger(DependencyResolver::class.java)
     private val SAFE_NAME = Regex("^[A-Za-z0-9._-]+$")
-    private val VERSION_RESOURCES = mapOf("pytorch-agent-bridge" to "/bridge-version.txt")
+    private val VERSION_RESOURCES = mapOf("pytorch-agent-bridge" to "bridge-version.txt")
     private val LIB_EXTENSIONS = setOf("so", "dylib", "dll")
   }
 
@@ -144,9 +145,12 @@ class DependencyResolver(
 
   private fun detectRequestedVersions(): Map<String, String> = buildMap {
     for ((name, resource) in VERSION_RESOURCES) {
-      val version = javaClass.getResourceAsStream(resource)
+      val version = resourceClassLoader.getResourceAsStream(resource)
         ?.bufferedReader()?.readText()?.trim()?.ifBlank { null }
-      if (version != null) put(name, version)
+      if (version != null) {
+        log.debug("Detected dependency version: {}={}", name, version)
+        put(name, version)
+      }
     }
   }
 }

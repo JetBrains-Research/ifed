@@ -65,38 +65,44 @@ class AssignerClient(private val endpoint: String, private val logApiKey: String
           delay(currentDelay)
           currentDelay = minOf(currentDelay * 2, maxDelay)
         } else {
-          log.error("Connection attempt ${attempt + 1} failed: ${e.message}. Giving up.", e)
+          log.warn("Connection attempt ${attempt + 1} failed: ${e.message}. Giving up.", e)
         }
       }
     }
 
-    log.error("All $maxRetries connection attempts failed")
+    log.warn("All $maxRetries connection attempts failed")
     throw lastException ?: RuntimeException("Connection failed after $maxRetries attempts")
   }
 
   override suspend fun assign(request: AgentTaskRequest): AgentAssignment {
     return retryWithBackoff {
-      val response = client.post("$endpoint/assigner/v2/task:request") {
+      val url = "$endpoint/assigner/v2/task:request"
+      log.debug("POST {} body={}", url, mapper.writeValueAsString(request))
+      val response = client.post(url) {
         contentType(ContentType.Application.Json)
         setBody(request)
       }
-      response.bodyOrThrow()
+      response.bodyOrThrow<AgentAssignment>("assign")
     }
   }
 
   override suspend fun propose(proposal: AgentProposal): AgentProposalDecision {
     return retryWithBackoff {
-      val response = client.post("$endpoint/assigner/v2/task:propose") {
+      val url = "$endpoint/assigner/v2/task:propose"
+      log.debug("POST {} body={}", url, mapper.writeValueAsString(proposal))
+      val response = client.post(url) {
         contentType(ContentType.Application.Json)
         setBody(proposal)
       }
-      response.bodyOrThrow()
+      response.bodyOrThrow<AgentProposalDecision>("propose")
     }
   }
 
   override suspend fun submit(result: AgentSubmission): Boolean {
     return retryWithBackoff {
-      val response = client.post("$endpoint/assigner/v2/task:submit") {
+      val url = "$endpoint/assigner/v2/task:submit"
+      log.debug("POST {} body={}", url, mapper.writeValueAsString(result))
+      val response = client.post(url) {
         contentType(ContentType.Application.Json)
         setBody(result)
       }
@@ -104,17 +110,20 @@ class AssignerClient(private val endpoint: String, private val logApiKey: String
         val errorBody = response.bodyAsText()
         throw AssignerClientException(response.status, errorBody)
       }
+      log.debug("submit response: {}", response.status)
       true
     }
   }
 
   override suspend fun resolveDependencies(request: DependencyResolveRequest): DependencyResolveResponse {
     return retryWithBackoff {
-      val response = client.post("$endpoint/assigner/v2/dependency:resolve") {
+      val url = "$endpoint/assigner/v2/dependency:resolve"
+      log.debug("POST {} body={}", url, mapper.writeValueAsString(request))
+      val response = client.post(url) {
         contentType(ContentType.Application.Json)
         setBody(request)
       }
-      response.bodyOrThrow()
+      response.bodyOrThrow<DependencyResolveResponse>("resolveDependencies")
     }
   }
 
@@ -143,7 +152,7 @@ class AssignerClient(private val endpoint: String, private val logApiKey: String
     }
   }
 
-  private suspend inline fun <reified T> HttpResponse.bodyOrThrow(): T {
+  private suspend inline fun <reified T> HttpResponse.bodyOrThrow(operation: String = ""): T {
     if (!status.isSuccess()) {
       val errorBody = bodyAsText()
       val connection = headers["Connection"]
@@ -152,7 +161,9 @@ class AssignerClient(private val endpoint: String, private val logApiKey: String
       log.warn("Non-success response: status=$status, server=$server, connection=$connection, contentType=$contentType, body='$errorBody'")
       throw AssignerClientException(status, errorBody)
     }
-    return body()
+    val result: T = body()
+    log.debug("{} response: {}", operation, mapper.writeValueAsString(result))
+    return result
   }
 }
 

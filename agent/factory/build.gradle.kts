@@ -1,60 +1,10 @@
 plugins {
   id("buildsrc.convention.kotlin-jvm")
+  alias(libs.plugins.shadowJar)
   `maven-publish`
 }
 
-// Collect all transitive project dependencies
-fun collectDependencies(projectPath: String, visited: MutableSet<String> = mutableSetOf()): Set<String> {
-  if (projectPath in visited) return emptySet()
-  visited.add(projectPath)
-
-  val targetProject = rootProject.findProject(projectPath) ?: return emptySet()
-
-  // Collect from both implementation and api configurations
-  listOf("implementation", "api").forEach { configName ->
-    targetProject.configurations.findByName(configName)?.allDependencies?.forEach { dep ->
-      if (dep is ProjectDependency) {
-        collectDependencies(dep.path, visited)
-      }
-    }
-  }
-
-  return visited
-}
-
-// Apply publishing to agent:factory and all its dependencies
-val publishModules = collectDependencies(project.path)
-
-publishModules.forEach { modulePath ->
-  rootProject.findProject(modulePath)?.let { targetProject ->
-    targetProject.plugins.apply("maven-publish")
-
-    targetProject.afterEvaluate {
-      extensions.configure<PublishingExtension>("publishing") {
-        publications {
-          create<MavenPublication>("ifed") {
-            from(components["java"])
-            val uniqueName = path.substring(1).replace(":", "-")
-            artifactId = uniqueName.ifEmpty { rootProject.name }
-          }
-        }
-
-        repositories {
-          maven {
-            name = "space-intellij-dependencies"
-            url = uri("https://packages.jetbrains.team/maven/p/ij/intellij-dependencies")
-            credentials {
-              username =
-                System.getenv("SPACE_MAVEN_USERNAME") ?: project.findProperty("space.maven.username") as String? ?: ""
-              password =
-                System.getenv("SPACE_MAVEN_PASSWORD") ?: project.findProperty("space.maven.password") as String? ?: ""
-            }
-          }
-        }
-      }
-    }
-  }
-}
+version = file("$projectDir/../VERSION").readText().trim()
 
 val bridgeVersion: Configuration by configurations.creating {
   isCanBeConsumed = false
@@ -77,4 +27,64 @@ dependencies {
   implementation(libs.bundles.logging)
   implementation(libs.kotlinxCoroutines)
   bridgeVersion(project(path = ":engine:pytorch:agent", configuration = "bridgeVersionElements"))
+}
+
+// Dependencies provided by the IntelliJ platform — exclude from shadow jar to avoid classloader conflicts
+val platformProvidedGroups = setOf(
+  "org.jetbrains.kotlin",
+  "org.jetbrains.kotlinx",
+  "org.slf4j",
+  "ch.qos.logback",
+)
+
+tasks.shadowJar {
+  archiveClassifier.set("")
+  mergeServiceFiles()
+  dependencies {
+    exclude { it.moduleGroup in platformProvidedGroups }
+  }
+  // Shadow's mergeServiceFiles() misses grpc-core's PickFirstLoadBalancerProvider.
+  // Create a resource that will be included in the jar with all required providers.
+  from(project.provider {
+    val tmpDir = temporaryDir.resolve("grpc-fix/META-INF/services")
+    tmpDir.mkdirs()
+    tmpDir.resolve("io.grpc.LoadBalancerProvider").writeText(
+      listOf(
+        "io.grpc.internal.PickFirstLoadBalancerProvider",
+        "io.grpc.util.SecretRoundRobinLoadBalancerProvider\$Provider",
+        "io.grpc.util.OutlierDetectionLoadBalancerProvider",
+        "io.grpc.util.RandomSubsettingLoadBalancerProvider",
+      ).joinToString("\n") + "\n"
+    )
+    temporaryDir.resolve("grpc-fix")
+  })
+}
+
+val sourcesJar by tasks.registering(Jar::class) {
+  archiveClassifier.set("sources")
+  from(sourceSets.main.map { it.allSource })
+}
+
+publishing {
+  publications {
+    create<MavenPublication>("ifed") {
+      artifact(tasks.shadowJar)
+      artifact(sourcesJar)
+      val uniqueName = path.substring(1).replace(":", "-")
+      artifactId = uniqueName.ifEmpty { rootProject.name }
+    }
+  }
+
+  repositories {
+    maven {
+      name = "space-intellij-dependencies"
+      url = uri("https://packages.jetbrains.team/maven/p/ij/intellij-dependencies")
+      credentials {
+        username =
+          System.getenv("SPACE_MAVEN_USERNAME") ?: project.findProperty("space.maven.username") as String? ?: ""
+        password =
+          System.getenv("SPACE_MAVEN_PASSWORD") ?: project.findProperty("space.maven.password") as String? ?: ""
+      }
+    }
+  }
 }
