@@ -63,6 +63,7 @@ application {
 
 tasks.shadowJar {
   archiveClassifier.set("all")
+  isZip64 = true
   duplicatesStrategy = DuplicatesStrategy.INCLUDE
   mergeServiceFiles()
   manifest {

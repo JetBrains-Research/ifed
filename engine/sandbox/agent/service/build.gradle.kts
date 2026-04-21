@@ -65,7 +65,7 @@ val compilePytorchDiagnosticPlan by tasks.registering(Exec::class) {
   val planFile = diagDir.resolve("pytorch-diag-plan.py")
   val compileScript = diagDir.resolve("compile_diagnostic.py")
   val compilePlanPy = project(":engine:pytorch:common").file("src/main/resources/compile_plan.py")
-  val ifedPy = project(":tool").file("src/main/resources/templates/pytorch/ifed.py")
+  val ifedPy = project(":engine:pytorch:common").file("src/main/resources/ifed.py")
   val outputDir = layout.buildDirectory.dir("generated-resources/diagnostic")
   val planZip = outputDir.map { it.file("pytorch-diag-plan.zip") }
   val stateZip = outputDir.map { it.file("input-state.zip") }

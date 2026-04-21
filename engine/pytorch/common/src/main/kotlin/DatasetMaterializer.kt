@@ -39,6 +39,8 @@ data class PlanConfig(
   val modelClass: String,
   val datasets: Map<String, Map<String, FieldDescriptor>>,
   val builders: Map<String, BuilderDescriptor> = emptyMap(),
+  val forwardParams: List<String> = emptyList(),
+  val lossParams: List<String> = emptyList(),
 )
 
 fun parsePlanConfig(configJsonPath: Path): PlanConfig {

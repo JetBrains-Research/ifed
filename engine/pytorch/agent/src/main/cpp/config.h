@@ -37,9 +37,7 @@ struct Field {
 };
 
 struct DatasetConfig {
-  std::vector<Field> input;
-  Field target;
-  bool has_target = false;
+  std::vector<Field> fields;
 };
 
 struct FederateConfig {
@@ -47,6 +45,8 @@ struct FederateConfig {
   int local_epochs = 1;
   int batch_size = 32;
   std::unordered_map<std::string, DatasetConfig> datasets;
+  std::vector<std::string> forward_params;
+  std::vector<std::string> loss_params;
   std::string model_class;
 };
 

@@ -98,29 +98,46 @@ The sandbox system has several layers: `engine/sandbox/api/` (protobuf definitio
 
 The PyTorch engine (`engine/pytorch/`) compiles Python `plan.py` files into TorchScript artifacts:
 
-- **Plan compilation** (`compile_plan.py`): Finds `nn.Module` subclass → `torch.jit.script` → `.pt` model. Extracts `federate_config()` for dataset/training config. Compiles virtual dataset builders via `torch.jit.script`.
+- **Plan compilation** (`compile_plan.py`): Finds `nn.Module` subclass → `torch.jit.script` → `.pt` model. Extracts config from `model.federate()`. Compiles virtual dataset builders via `torch.jit.script`.
 - **Config types** (`FederateConfigJson.kt`): Typed Jackson data classes for the config JSON (replaces `Map<String, Any?>`). Used by both tool and agent.
 - **C++ bridge** (`training_loop.cpp`): libtorch-based training loop and builder execution. Builders run record-by-record with `Optional` return (`IValue::isNone()` for filtering/stopping).
 - **Agent engine** (`PytorchAgentEngine.kt`): Materializes datasets, runs builders, calls C++ training.
 
-**Virtual datasets** use `@classmethod make()` on record dataclasses:
+**Dataset definitions** use `ifed.Dataset` base class with typed field descriptors:
 
 ```python
-@dataclass
-class TransformedRecord:
-    features: torch.Tensor = field()
-    label: int = field()
-    counter: int = 0  # state persists across calls
-
-    @classmethod
-    def make(cls, r: "IrisRecord") -> "Optional[TransformedRecord]":
-        if r.sepal_length.item() < 0:
-            return None  # filter
-        cls.counter += 1
-        return cls(features=torch.relu(r.sepal_length), label=r.species)
+class Iris(ifed.Dataset):
+    sepal_length = field(float)
+    sepal_width = field(float)
+    petal_length = field(float)
+    petal_width = field(float)
+    species = field(int)
 ```
 
-Builder compilation: `cls.` → `self.`, `cls(` → `RecordName(` substitution, NamedTuples with same class names as dataclasses, `torch.jit.script` on generated `Builder(nn.Module)`.
+The `_DatasetMeta` metaclass auto-generates `Iris.Record` as a NamedTuple with the same field names. Field descriptors support `field(dtype)` for scalars, `field(dtype, size=N)` for N-element vectors, and `state(dtype)` for builder state variables.
+
+**Signature-driven data binding**: Model methods declare which datasets they consume via type annotations — `forward(self, data: Iris)` instead of the old `FederateConfig(inputs=[...], target=...)`. The compiler inspects `forward()` and `loss()` signatures to auto-derive `forward_params` and `loss_params`.
+
+**Loss method**: Models must define a `loss(self, output, ...)` method (the only way to define loss). It receives the forward output plus any additional dataset parameters.
+
+**Config**: Models define training hyperparameters via a `@staticmethod federate()` method returning `FederateConfig`.
+
+**Virtual datasets** use `make()` builders on Dataset subclasses:
+
+```python
+class Transformed(ifed.Dataset):
+    features = field(float)
+    label = field(int)
+    counter = state(int)  # state persists across calls
+
+    def make(self, r: Iris.Record) -> Optional[Transformed.Record]:
+        if r.sepal_length.item() < 0:
+            return None  # filter
+        self.counter += 1
+        return Transformed.Record(features=torch.relu(r.sepal_length), label=r.species)
+```
+
+Builder compilation: `cls.`/`self.` → `self.`, constructor calls → NamedTuple calls, `torch.jit.script` on generated `Builder(nn.Module)`. Builders can be transformers (take a source record) or generators (no input, produce records until returning `None`).
 
 **Kotlin engine** uses `companion object { fun make() }` with nullable return for the same pattern.
 

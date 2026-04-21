@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.engine.pytorch.common
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
@@ -13,6 +14,8 @@ data class FederateConfigJson(
   @JsonProperty("batch_size") val batchSize: Int = 32,
   val datasets: Map<String, DatasetJson> = emptyMap(),
   val builders: Map<String, BuilderJson>? = null,
+  @JsonProperty("forward_params") val forwardParams: List<String> = emptyList(),
+  @JsonProperty("loss_params") val lossParams: List<String> = emptyList(),
 ) {
   companion object {
     private val objectMapper = ObjectMapper().registerKotlinModule()
@@ -29,10 +32,9 @@ data class FederateConfigJson(
     val parsedBuilders = mutableMapOf<String, BuilderDescriptor>()
     val parsedDatasets = datasets.mapValues { (dsName, ds) ->
       val fields = mutableMapOf<String, FieldDescriptor>()
-      for (field in ds.input) {
+      for (field in ds.fields) {
         fields[field.name] = field.toFieldDescriptor()
       }
-      ds.target?.let { fields[it.name] = it.toFieldDescriptor() }
 
       val builder = builders?.get(dsName)
       if (builder != null && (builder.kind == "transformer" || builder.kind == "generator")) {
@@ -41,7 +43,7 @@ data class FederateConfigJson(
       }
       fields.toMap()
     }
-    return PlanConfig(modelClass, parsedDatasets, parsedBuilders)
+    return PlanConfig(modelClass, parsedDatasets, parsedBuilders, forwardParams, lossParams)
   }
 }
 
@@ -51,9 +53,9 @@ data class OptimizerJson(
   val params: Map<String, Double>? = null,
 )
 
+@JsonInclude(JsonInclude.Include.NON_EMPTY)
 data class DatasetJson(
-  val input: List<FieldJson> = emptyList(),
-  val target: FieldJson? = null,
+  val fields: List<FieldJson> = emptyList(),
 )
 
 data class FieldJson(

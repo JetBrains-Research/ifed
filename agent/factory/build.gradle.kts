@@ -38,7 +38,9 @@ val platformProvidedGroups = setOf(
 )
 
 tasks.shadowJar {
-  archiveClassifier.set("")
+  // shadowJar is only for publishing (Maven artifact for IntelliJ plugin).
+  // Internal modules depend on the standard jar with transitive dependencies.
+  archiveClassifier.set("all")
   mergeServiceFiles()
   dependencies {
     exclude { it.moduleGroup in platformProvidedGroups }
@@ -68,7 +70,9 @@ val sourcesJar by tasks.registering(Jar::class) {
 publishing {
   publications {
     create<MavenPublication>("ifed") {
-      artifact(tasks.shadowJar)
+      artifact(tasks.shadowJar) {
+        classifier = ""  // publish the fat jar without classifier
+      }
       artifact(sourcesJar)
       val uniqueName = path.substring(1).replace(":", "-")
       artifactId = uniqueName.ifEmpty { rootProject.name }

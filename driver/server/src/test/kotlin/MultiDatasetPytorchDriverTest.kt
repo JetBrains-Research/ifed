@@ -49,39 +49,46 @@ class MultiDatasetPytorchDriverTest {
   companion object {
     private val log = LoggerFactory.getLogger(MultiDatasetPytorchDriverTest::class.java)
 
+    // Updated to new Dataset API: class Features(Dataset) + class Extra(Dataset)
+    // with signature-driven data binding via forward(features: Features, extra: Extra) and
+    // loss(output, features: Features). Removes old @dataclass records, FederateConfig(inputs=...),
+    // and Loss.MSE() which are no longer part of the ifed API.
     private val MULTI_DATASET_PLAN_PY = """
 import torch
 import torch.nn as nn
-from dataclasses import dataclass
-from typing import NewType, Optional
-from ifed import field, FederateConfig, Loss, Optimizer
+import torch.nn.functional as F
+from typing import NewType
+from ifed import Dataset, field, FederateConfig, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
 
 
-@dataclass
 class ServerState:
   model_params: dict[str, torch.Tensor]
   round: int
 
+  def __init__(self, model_params=None, round: int = 0):
+    self.model_params = model_params or {}
+    self.round = round
 
-@dataclass
+
 class InterState:
   round: int
 
-
-@dataclass
-class FeaturesRecord:
-  x0: torch.Tensor = field()
-  x1: torch.Tensor = field()
-  y: float = field()
+  def __init__(self, round: int = 0):
+    self.round = round
 
 
-@dataclass
-class ExtraRecord:
-  e0: torch.Tensor = field()
-  e1: torch.Tensor = field()
+class Features(Dataset):
+  x0 = field(float)
+  x1 = field(float)
+  y = field(float)
+
+
+class Extra(Dataset):
+  e0 = field(float)
+  e1 = field(float)
 
 
 class MultiDatasetModel(nn.Module):
@@ -89,15 +96,30 @@ class MultiDatasetModel(nn.Module):
     super().__init__()
     self.linear = nn.Linear(4, 1)
 
-  def forward(self, x: torch.Tensor) -> torch.Tensor:
+  def forward(self, features: Features, extra: Extra) -> torch.Tensor:
+    x = torch.stack([
+      features.x0, features.x1,
+      extra.e0, extra.e1,
+    ], dim=1)
     return self.linear(x)
+
+  def loss(self, output: torch.Tensor, features: Features) -> torch.Tensor:
+    return F.mse_loss(output.squeeze(), features.y.float())
+
+  @staticmethod
+  def federate() -> FederateConfig:
+    return FederateConfig(
+      optimizer=Optimizer.Sgd(lr=0.01),
+      local_epochs=1,
+      batch_size=4,
+    )
 
 
 def init() -> ServerState:
   return ServerState(model_params=dict(MultiDatasetModel().state_dict()), round=0)
 
 
-def prepare(server_state: ServerState) -> tuple[AgentState, InterState]:
+def prepare(server_state: ServerState):
   return AgentState(server_state.model_params), InterState(round=server_state.round)
 
 
@@ -109,35 +131,31 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
 
 
-def federate_config() -> FederateConfig:
-  return FederateConfig(
-    inputs=[FeaturesRecord.x0, FeaturesRecord.x1, ExtraRecord.e0, ExtraRecord.e1],
-    target=FeaturesRecord.y,
-    loss=Loss.MSE(),
-    optimizer=Optimizer.Sgd(lr=0.01),
-    local_epochs=1,
-    batch_size=4,
-  )
-
-
 def test():
   from ifed import federate
   server_state = init()
   agent_state, inter_state = prepare(server_state)
-  config = federate_config()
   features_data = [
-    FeaturesRecord(x0=torch.tensor(1.0), x1=torch.tensor(2.0), y=3.0),
-    FeaturesRecord(x0=torch.tensor(4.0), x1=torch.tensor(5.0), y=9.0),
-    FeaturesRecord(x0=torch.tensor(0.5), x1=torch.tensor(1.5), y=2.0),
-    FeaturesRecord(x0=torch.tensor(2.0), x1=torch.tensor(3.0), y=5.0),
+    Features.Record(
+      x0=torch.tensor(1.0), x1=torch.tensor(2.0), y=torch.tensor(3.0)
+    ),
+    Features.Record(
+      x0=torch.tensor(4.0), x1=torch.tensor(5.0), y=torch.tensor(9.0)
+    ),
+    Features.Record(
+      x0=torch.tensor(0.5), x1=torch.tensor(1.5), y=torch.tensor(2.0)
+    ),
+    Features.Record(
+      x0=torch.tensor(2.0), x1=torch.tensor(3.0), y=torch.tensor(5.0)
+    ),
   ]
   extra_data = [
-    ExtraRecord(e0=torch.tensor(0.1), e1=torch.tensor(0.2)),
-    ExtraRecord(e0=torch.tensor(0.3), e1=torch.tensor(0.4)),
-    ExtraRecord(e0=torch.tensor(0.5), e1=torch.tensor(0.6)),
-    ExtraRecord(e0=torch.tensor(0.7), e1=torch.tensor(0.8)),
+    Extra.Record(e0=torch.tensor(0.1), e1=torch.tensor(0.2)),
+    Extra.Record(e0=torch.tensor(0.3), e1=torch.tensor(0.4)),
+    Extra.Record(e0=torch.tensor(0.5), e1=torch.tensor(0.6)),
+    Extra.Record(e0=torch.tensor(0.7), e1=torch.tensor(0.8)),
   ]
-  result = federate(MultiDatasetModel, agent_state, config, Features=features_data, Extra=extra_data)
+  result = federate(MultiDatasetModel, agent_state, Features=features_data, Extra=extra_data)
   aggr = aggregate([result, result])
   final = finalize(aggr, inter_state)
   print(f"finalize() => round={final.round}")
