@@ -13,6 +13,7 @@ object PytorchCompiler {
   private val log = LoggerFactory.getLogger(PytorchCompiler::class.java)
   private val compilerScript: String by lazy { resource(this, "compile_plan.py") }
   private val builderTemplate: String by lazy { resource(this, "builder_template.py.tmpl") }
+  private val ifedModule: String by lazy { resource(this, "ifed.py") }
 
   data class CompileResult(
     val modelPt: Path,
@@ -98,6 +99,7 @@ object PytorchCompiler {
     val target = targetDir.resolve("compile_plan.py")
     target.toFile().writeText(compilerScript)
     targetDir.resolve("builder_template.py.tmpl").toFile().writeText(builderTemplate)
+    targetDir.resolve("ifed.py").toFile().writeText(ifedModule)
     return target
   }
 }

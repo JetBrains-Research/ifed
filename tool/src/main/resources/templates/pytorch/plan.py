@@ -2,7 +2,7 @@
 Federated PyTorch Plan
 ======================
 This file defines model architecture, server-side federated callbacks
-(init / prepare / aggregate / finalize), dataset records, and federated
+(init / prepare / aggregate / finalize), dataset definitions, and federated
 configuration.
 
 The model class (a standard nn.Module) is TorchScript-compiled at
@@ -11,10 +11,10 @@ build time.
 
 import torch
 import torch.nn as nn
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dc_field
 from typing import NewType, Optional
 
-from ifed import field, FederateConfig, Optimizer
+from ifed import Dataset, field, FederateConfig, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
@@ -22,26 +22,25 @@ AggrState = NewType("AggrState", dict[str, torch.Tensor])
 
 @dataclass
 class ServerState:
-  model_params: dict[str, torch.Tensor]
-  round: int
+  model_params: dict[str, torch.Tensor] = dc_field(default_factory=dict)
+  round: int = 0
 
 
 @dataclass
 class InterState:
-  round: int
+  round: int = 0
 
 
 # ---------------------------------------------------------------------------
-# Dataset record — class name convention: <DatasetName>Record
+# Dataset definition
 # ---------------------------------------------------------------------------
 
-@dataclass
-class IrisRecord:
-  sepal_length: torch.Tensor = field()
-  sepal_width: torch.Tensor = field()
-  petal_length: torch.Tensor = field()
-  petal_width: torch.Tensor = field()
-  species: int = field()
+class Iris(Dataset):
+  sepal_length = field(float)
+  sepal_width = field(float)
+  petal_length = field(float)
+  petal_width = field(float)
+  species = field(int)
 
 
 # ---------------------------------------------------------------------------
@@ -54,31 +53,30 @@ class SimpleModel(nn.Module):
     self.fc1 = nn.Linear(4, 16)
     self.fc2 = nn.Linear(16, 3)
 
-  def forward(self, x: torch.Tensor) -> torch.Tensor:
+  def forward(self, data: Iris) -> torch.Tensor:
+    x = torch.cat([
+      data.sepal_length.unsqueeze(1),
+      data.sepal_width.unsqueeze(1),
+      data.petal_length.unsqueeze(1),
+      data.petal_width.unsqueeze(1),
+    ], dim=1)
     x = torch.relu(self.fc1(x))
     return self.fc2(x)
 
-  def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-    return torch.nn.functional.cross_entropy(output, target.long())
+  def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
+    return torch.nn.functional.cross_entropy(output, data.species.long())
+
+  @staticmethod
+  def federate() -> FederateConfig:
+    return FederateConfig(
+      optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
+      local_epochs=1,
+      batch_size=32,
+    )
 
 
 # ---------------------------------------------------------------------------
-# 2. Federated training configuration (agent-side)
-# ---------------------------------------------------------------------------
-
-def federate_config() -> FederateConfig:
-  return FederateConfig(
-    inputs=[IrisRecord.sepal_length, IrisRecord.sepal_width,
-            IrisRecord.petal_length, IrisRecord.petal_width],
-    target=IrisRecord.species,
-    optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
-    local_epochs=1,
-    batch_size=32,
-  )
-
-
-# ---------------------------------------------------------------------------
-# 3. Federated callbacks: init → prepare → [federate] → aggregate → finalize
+# 2. Federated callbacks: init -> prepare -> [federate] -> aggregate -> finalize
 # ---------------------------------------------------------------------------
 
 def init() -> ServerState:
@@ -112,7 +110,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 # ---------------------------------------------------------------------------
-# 4. Test function — executed by `ifed test <task>`
+# 3. Test function — executed by `ifed test <task>`
 # ---------------------------------------------------------------------------
 
 def test():
@@ -125,22 +123,20 @@ def test():
   agent_state, inter_state = prepare(server_state)
   print(f"prepare() => (agent: {list(agent_state.keys())}, inter: round={inter_state.round})")
 
-  config = federate_config()
-
   def run_agent(name: str) -> AgentState:
     n = 5
     dataset = [
-      IrisRecord(
+      Iris.Record(
         sepal_length=torch.randn(1).squeeze(),
         sepal_width=torch.randn(1).squeeze(),
         petal_length=torch.randn(1).squeeze(),
         petal_width=torch.randn(1).squeeze(),
-        species=int(torch.randint(0, 3, (1,)).item()),
+        species=torch.randint(0, 3, (1,)).squeeze(),
       )
       for _ in range(n)
     ]
     print(f"{name}: dataset = {n} samples")
-    result = federate(SimpleModel, agent_state, config, Iris=dataset)
+    result = federate(SimpleModel, agent_state, Iris=dataset)
     print(f"{name}: federate() => {list(result.keys())}")
     return result
 

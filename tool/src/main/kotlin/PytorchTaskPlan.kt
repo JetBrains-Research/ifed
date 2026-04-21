@@ -59,7 +59,7 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
 
     val config = result.federateConfig ?: error("federate_config() extraction failed")
     val ifedPy = tmpDir.resolve("ifed.py").also {
-      it.toFile().writeText(resource(this, "templates/pytorch/ifed.py"))
+      it.toFile().writeText(resource(this, "ifed.py"))
     }
     PytorchServerPlanBundle(taskDir.resolve("plan.py"), ifedPy).save(serverPlanOutput)
     PytorchAgentPlanBundle(result.modelPt, config, result.builderPts).save(agentPlanOutput)
@@ -135,8 +135,7 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
   }
 
   private fun DatasetJson.toFieldNameMap(): Map<String, String> = buildMap {
-    for (f in input) put(f.name, f.dtype)
-    target?.let { put(it.name, it.dtype) }
+    for (f in fields) put(f.name, f.dtype)
   }
 
   override suspend fun test() = withContext(Dispatchers.IO) {
@@ -168,7 +167,7 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
         Path.of(out)
       }
     val target = sitePackages.resolve("ifed.py")
-    val content = resource(this, "templates/pytorch/ifed.py")
+    val content = resource(this, "ifed.py")
     target.toFile().writeText(content)
   }
 

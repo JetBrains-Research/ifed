@@ -1,5 +1,6 @@
 #include "config.h"
 #include <fstream>
+#include <regex>
 #include <stdexcept>
 
 namespace ifed::pytorch {
@@ -74,17 +75,29 @@ FederateConfig load_config(const std::string& path) {
     config.model_class = j["model_class"].get<std::string>();
   }
 
+  if (j.contains("forward_params")) {
+    for (const auto& p : j["forward_params"]) {
+      config.forward_params.push_back(p.get<std::string>());
+    }
+  }
+
+  if (j.contains("loss_params")) {
+    for (const auto& p : j["loss_params"]) {
+      config.loss_params.push_back(p.get<std::string>());
+    }
+  }
+
+  static const std::regex dataset_name_re("^[A-Za-z][A-Za-z0-9_]*$");
   if (j.contains("datasets")) {
     for (const auto& [name, ds_json] : j["datasets"].items()) {
-      DatasetConfig ds;
-      if (ds_json.contains("input")) {
-        for (const auto& field_json : ds_json["input"]) {
-          ds.input.push_back(parse_field(field_json));
-        }
+      if (!std::regex_match(name, dataset_name_re)) {
+        throw std::runtime_error("Invalid dataset name '" + name + "': must match [A-Za-z][A-Za-z0-9_]*");
       }
-      if (ds_json.contains("target") && !ds_json["target"].is_null()) {
-        ds.target = parse_field(ds_json["target"]);
-        ds.has_target = true;
+      DatasetConfig ds;
+      if (ds_json.contains("fields")) {
+        for (const auto& field_json : ds_json["fields"]) {
+          ds.fields.push_back(parse_field(field_json));
+        }
       }
       config.datasets[name] = std::move(ds);
     }

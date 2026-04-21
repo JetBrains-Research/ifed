@@ -35,15 +35,33 @@ class PytorchGpuTest {
     private const val PLAN_PY = """
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
+from ifed import Dataset, field, FederateConfig, Optimizer
+
+class Train(Dataset):
+    x0 = field(float)
+    x1 = field(float)
+    y = field(float)
 
 class TrivialModel(nn.Module):
     def __init__(self):
         super().__init__()
         self.linear = nn.Linear(2, 1)
-    def forward(self, x):
+
+    def forward(self, data: Train) -> torch.Tensor:
+        x = torch.stack([data["x0"], data["x1"]], dim=1)
         return self.linear(x)
-    def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-        return torch.nn.functional.mse_loss(output.squeeze(), target.float())
+
+    def loss(self, output: torch.Tensor, data: Train) -> torch.Tensor:
+        return F.mse_loss(output.squeeze(), data["y"].float())
+
+    @staticmethod
+    def federate() -> FederateConfig:
+        return FederateConfig(
+            optimizer=Optimizer.Sgd(lr=0.1),
+            local_epochs=1,
+            batch_size=4,
+        )
 """
   }
 
@@ -113,23 +131,8 @@ class TrivialModel(nn.Module):
     Files.writeString(planPy, PLAN_PY)
 
     val fixtureDir = tmpDir.resolve("fixtures")
-    PytorchCompiler.compile(venvDir, planPy, fixtureDir, exportWeights = true)
-
-    val config = FederateConfigJson(
-      modelClass = "TrivialModel",
-      optimizer = OptimizerJson(type = "sgd", lr = 0.1, params = mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
-      localEpochs = 1,
-      batchSize = 4,
-      datasets = mapOf(
-        "Train" to DatasetJson(
-          input = listOf(
-            FieldJson(name = "x0", dtype = "float32"),
-            FieldJson(name = "x1", dtype = "float32"),
-          ),
-          target = FieldJson(name = "y", dtype = "float32"),
-        )
-      ),
-    )
+    val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir, exportWeights = true, extractConfig = true)
+    val config = requireNotNull(compileResult.federateConfig) { "extractConfig=true must produce federateConfig" }
 
     val ptplanPath = tmpDir.resolve("plan.ptplan")
     PytorchAgentPlanBundle(fixtureDir.resolve("model.pt"), config).save(ptplanPath)

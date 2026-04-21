@@ -78,6 +78,7 @@ extern "C" int pytorch_train(
     }
 
     const auto config = load_config(config_path);
+    if (config.batch_size <= 0) throw std::runtime_error("batch_size must be positive");
     std::vector<torch::Tensor> params;
     for (const auto& p : model.parameters()) {
       if (p.requires_grad()) params.push_back(p);
@@ -112,37 +113,64 @@ extern "C" int pytorch_train(
           }
         }
 
-        // Collect inputs from all datasets, find target
-        std::vector<torch::Tensor> all_input_parts;
-        torch::Tensor target_tensor;
-        bool target_found = false;
+        // Extract dict tensors for each dataset referenced by forward/loss
+        std::unordered_map<std::string, DictTensor> ds_dicts;
         for (const auto& [ds_name, ds_config] : config.datasets) {
           const auto& ds = loaded_datasets.at(ds_name);
-          if (!ds_config.input.empty()) {
-            std::vector<std::string> input_fields;
-            for (const auto& field : ds_config.input) {
-              input_fields.push_back(field.name);
-            }
-            all_input_parts.push_back(ds.extract_inputs(input_fields, torch::kFloat32, min_records));
+          std::vector<std::string> field_names;
+          for (const auto& f : ds_config.fields) {
+            field_names.push_back(f.name);
           }
-          if (ds_config.has_target) {
-            target_tensor = ds.extract_target(ds_config.target.name, to_scalar_type(ds_config.target.dtype), min_records);
-            target_found = true;
+          if (!field_names.empty()) {
+            ds_dicts.emplace(ds_name, ds.extract_dict(field_names, min_records));
           }
         }
 
-        if (!target_found) {
-          throw std::runtime_error("No target field found in any dataset config");
+        // Build forward arg dicts and loss arg dicts
+        std::vector<DictTensor> forward_dicts;
+        for (const auto& ds_name : config.forward_params) {
+          forward_dicts.push_back(ds_dicts.at(ds_name));
+        }
+        std::vector<DictTensor> loss_dicts;
+        for (const auto& ds_name : config.loss_params) {
+          loss_dicts.push_back(ds_dicts.at(ds_name));
         }
 
-        const auto batches = combine_and_batch(all_input_parts, target_tensor, config.batch_size);
+        // Batch all dicts together (same batch boundaries)
+        // Combine forward + loss dicts for batching
+        std::vector<DictTensor> all_dicts;
+        all_dicts.insert(all_dicts.end(), forward_dicts.begin(), forward_dicts.end());
+        all_dicts.insert(all_dicts.end(), loss_dicts.begin(), loss_dicts.end());
+        const auto batched = batch_dicts(all_dicts, config.batch_size, min_records);
+
+        const size_t n_forward = forward_dicts.size();
+
         for (int epoch = 0; epoch < config.local_epochs; epoch++) {
-          for (auto& batch : batches) {
+          for (const auto& batch : batched) {
             optimizer->zero_grad();
-            const auto input = batch.input.to(dev);
-            const auto target = batch.target.to(dev);
-            const auto output = model.forward({input}).toTensor();
-            const auto loss = model.run_method("loss", output, target).toTensor();
+
+            // Build forward IValues — move tensors to device
+            std::vector<torch::jit::IValue> forward_args;
+            for (size_t i = 0; i < n_forward; i++) {
+              DictTensor dev_dict;
+              for (const auto& entry : batch[i]) {
+                dev_dict.insert(entry.key(), entry.value().to(dev));
+              }
+              forward_args.emplace_back(dev_dict);
+            }
+            const auto output = model.forward(forward_args).toTensor();
+
+            // Build loss IValues — output + loss dataset dicts
+            std::vector<torch::jit::IValue> loss_args;
+            loss_args.emplace_back(output);
+            for (size_t i = n_forward; i < batch.size(); i++) {
+              DictTensor dev_dict;
+              for (const auto& entry : batch[i]) {
+                dev_dict.insert(entry.key(), entry.value().to(dev));
+              }
+              loss_args.emplace_back(dev_dict);
+            }
+            const auto loss = model.get_method("loss")(loss_args).toTensor();
             loss.backward();
             optimizer->step();
           }

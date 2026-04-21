@@ -43,20 +43,53 @@ class PytorchAgentPerformanceTest {
     private const val TRIVIAL_PLAN_PY = """
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
+from ifed import Dataset, field, FederateConfig, Optimizer
+
+class Train(Dataset):
+    x0 = field(float)
+    x1 = field(float)
+    y = field(float)
 
 class TrivialModel(nn.Module):
     def __init__(self):
         super().__init__()
         self.linear = nn.Linear(2, 1)
-    def forward(self, x):
+
+    def forward(self, data: Train) -> torch.Tensor:
+        x = torch.stack([data["x0"], data["x1"]], dim=1)
         return self.linear(x)
-    def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-        return torch.nn.functional.mse_loss(output.squeeze(), target.float())
+
+    def loss(self, output: torch.Tensor, data: Train) -> torch.Tensor:
+        return F.mse_loss(output.squeeze(), data["y"].float())
+
+    @staticmethod
+    def federate() -> FederateConfig:
+        return FederateConfig(
+            optimizer=Optimizer.Sgd(lr=0.1),
+            local_epochs=1,
+            batch_size=4,
+        )
 """
 
     private const val MEDIUM_PLAN_PY = """
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
+from ifed import Dataset, field, FederateConfig, Optimizer
+
+class Train(Dataset):
+    f0 = field(float)
+    f1 = field(float)
+    f2 = field(float)
+    f3 = field(float)
+    f4 = field(float)
+    f5 = field(float)
+    f6 = field(float)
+    f7 = field(float)
+    f8 = field(float)
+    f9 = field(float)
+    y = field(float)
 
 class MediumModel(nn.Module):
     def __init__(self):
@@ -65,12 +98,23 @@ class MediumModel(nn.Module):
         self.fc2 = nn.Linear(64, 32)
         self.fc3 = nn.Linear(32, 1)
         self.relu = nn.ReLU()
-    def forward(self, x):
+
+    def forward(self, data: Train) -> torch.Tensor:
+        x = torch.stack([data["f0"], data["f1"], data["f2"], data["f3"], data["f4"], data["f5"], data["f6"], data["f7"], data["f8"], data["f9"]], dim=1)
         x = self.relu(self.fc1(x))
         x = self.relu(self.fc2(x))
         return self.fc3(x)
-    def loss(self, output: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-        return torch.nn.functional.mse_loss(output.squeeze(), target.float())
+
+    def loss(self, output: torch.Tensor, data: Train) -> torch.Tensor:
+        return F.mse_loss(output.squeeze(), data["y"].float())
+
+    @staticmethod
+    def federate() -> FederateConfig:
+        return FederateConfig(
+            optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9, weight_decay=1e-4),
+            local_epochs=1,
+            batch_size=16,
+        )
 """
   }
 
@@ -93,18 +137,9 @@ class MediumModel(nn.Module):
     Files.createDirectories(trivialDir)
     Files.writeString(trivialPlanPy, TRIVIAL_PLAN_PY)
     val trivialFixtures = trivialDir.resolve("fixtures")
-    PytorchCompiler.compile(venvDir, trivialPlanPy, trivialFixtures, exportWeights = true)
+    val trivialResult = PytorchCompiler.compile(venvDir, trivialPlanPy, trivialFixtures, exportWeights = true, extractConfig = true)
+    trivialConfig = requireNotNull(trivialResult.federateConfig)
 
-    trivialConfig = FederateConfigJson(
-      modelClass = "TrivialModel",
-      optimizer = OptimizerJson(type = "sgd", lr = 0.1, params = mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
-      localEpochs = 1,
-      batchSize = 4,
-      datasets = mapOf("train" to DatasetJson(
-        input = listOf(FieldJson(name = "x0", dtype = "float32"), FieldJson(name = "x1", dtype = "float32")),
-        target = FieldJson(name = "y", dtype = "float32"),
-      )),
-    )
     trivialPlanPath = trivialDir.resolve("plan.ptplan")
     PytorchAgentPlanBundle(trivialFixtures.resolve("model.pt"), trivialConfig).save(trivialPlanPath)
 
@@ -121,18 +156,9 @@ class MediumModel(nn.Module):
     Files.createDirectories(mediumDir)
     Files.writeString(mediumPlanPy, MEDIUM_PLAN_PY)
     val mediumFixtures = mediumDir.resolve("fixtures")
-    PytorchCompiler.compile(venvDir, mediumPlanPy, mediumFixtures, exportWeights = true)
+    val mediumResult = PytorchCompiler.compile(venvDir, mediumPlanPy, mediumFixtures, exportWeights = true, extractConfig = true)
+    mediumConfig = requireNotNull(mediumResult.federateConfig)
 
-    mediumConfig = FederateConfigJson(
-      modelClass = "MediumModel",
-      optimizer = OptimizerJson(type = "sgd", lr = 0.01, params = mapOf("momentum" to 0.9, "weight_decay" to 1e-4)),
-      localEpochs = 1,
-      batchSize = 16,
-      datasets = mapOf("train" to DatasetJson(
-        input = (0 until 10).map { FieldJson(name = "f$it", dtype = "float32") },
-        target = FieldJson(name = "y", dtype = "float32"),
-      )),
-    )
     mediumPlanPath = mediumDir.resolve("plan.ptplan")
     PytorchAgentPlanBundle(mediumFixtures.resolve("model.pt"), mediumConfig).save(mediumPlanPath)
 
@@ -214,8 +240,8 @@ class MediumModel(nn.Module):
       label = "TrivialModel(2→1, 32 records)",
       planPath = trivialPlanPath,
       inputState = trivialInputState,
-      datasets = mapOf("train:v1" to records),
-      datasetVersions = mapOf("train" to listOf("v1")),
+      datasets = mapOf("Train:v1" to records),
+      datasetVersions = mapOf("Train" to listOf("v1")),
     )
   }
 
@@ -227,8 +253,8 @@ class MediumModel(nn.Module):
       label = "TrivialModel(2→1, 1000 records)",
       planPath = trivialPlanPath,
       inputState = trivialInputState,
-      datasets = mapOf("train:v1" to records),
-      datasetVersions = mapOf("train" to listOf("v1")),
+      datasets = mapOf("Train:v1" to records),
+      datasetVersions = mapOf("Train" to listOf("v1")),
     )
   }
 
@@ -240,8 +266,8 @@ class MediumModel(nn.Module):
       label = "TrivialModel(2→1, 10000 records)",
       planPath = trivialPlanPath,
       inputState = trivialInputState,
-      datasets = mapOf("train:v1" to records),
-      datasetVersions = mapOf("train" to listOf("v1")),
+      datasets = mapOf("Train:v1" to records),
+      datasetVersions = mapOf("Train" to listOf("v1")),
     )
   }
 
@@ -253,8 +279,8 @@ class MediumModel(nn.Module):
       label = "MediumModel(10→64→32→1, 64 records)",
       planPath = mediumPlanPath,
       inputState = mediumInputState,
-      datasets = mapOf("train:v1" to records),
-      datasetVersions = mapOf("train" to listOf("v1")),
+      datasets = mapOf("Train:v1" to records),
+      datasetVersions = mapOf("Train" to listOf("v1")),
     )
   }
 
@@ -266,8 +292,8 @@ class MediumModel(nn.Module):
       label = "MediumModel(10→64→32→1, 10000 records)",
       planPath = mediumPlanPath,
       inputState = mediumInputState,
-      datasets = mapOf("train:v1" to records),
-      datasetVersions = mapOf("train" to listOf("v1")),
+      datasets = mapOf("Train:v1" to records),
+      datasetVersions = mapOf("Train" to listOf("v1")),
     )
   }
 
@@ -286,8 +312,8 @@ class MediumModel(nn.Module):
         label = "TrivialModel(epochs=$epochs, 200 records)",
         planPath = planPath,
         inputState = trivialInputState,
-        datasets = mapOf("train:v1" to records),
-        datasetVersions = mapOf("train" to listOf("v1")),
+        datasets = mapOf("Train:v1" to records),
+        datasetVersions = mapOf("Train" to listOf("v1")),
         warmupIterations = 2,
         measureIterations = 5,
       )

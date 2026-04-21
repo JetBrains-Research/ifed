@@ -93,13 +93,16 @@ std::unordered_map<std::string, torch::Tensor> load_safetensors(const std::strin
     }
     const size_t nbytes = end - start;
 
-    // Create tensor and validate size consistency
-    auto tensor = torch::empty(shape_vec, torch::TensorOptions().dtype(dtype));
-    if (nbytes != static_cast<size_t>(tensor.nbytes())) {
-      throw std::runtime_error("Tensor '" + name + "': data size (" +
-          std::to_string(nbytes) + ") != expected (" +
-          std::to_string(tensor.nbytes()) + ")");
+    // Compute expected bytes from shape and dtype
+    int64_t expected_elements = 1;
+    for (auto d : shape_vec) expected_elements *= d;
+    size_t expected_bytes = expected_elements * torch::elementSize(dtype);
+    if (expected_bytes != nbytes) {
+        throw std::runtime_error("Tensor '" + name + "': shape/dtype imply " +
+            std::to_string(expected_bytes) + " bytes but data has " +
+            std::to_string(nbytes));
     }
+    auto tensor = torch::empty(shape_vec, torch::TensorOptions().dtype(dtype));
 
     // Seek to tensor data and read directly (no intermediate buffer)
     if (nbytes > 0) {
