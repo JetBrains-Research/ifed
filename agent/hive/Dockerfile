@@ -40,9 +40,7 @@ FROM eclipse-temurin:21-jre-noble AS runtime
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    tini util-linux socat iproute2 libgomp1 && rm -rf /var/lib/apt/lists/* && \
-    GOMP_DIR=$(dirname $(find /usr/lib -name 'libgomp.so.1' -print -quit)) && \
-    ln -sf "${GOMP_DIR}/libgomp.so.1" "${GOMP_DIR}/libgomp-a34b3233.so.1"
+    tini util-linux socat iproute2 libgomp1 && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /workspace/agent/hive/build/libs/*-all.jar /app/app.jar
 COPY agent/hive/entrypoint.sh /app/entrypoint.sh

@@ -27,7 +27,6 @@ class PytorchAgentEngineTest {
     val bridge: LibtorchBridge by lazy {
       val bridgePath = Path.of(requireNotNull(System.getProperty("pytorch.agent.bridge.path")))
       runBlocking { LibtorchBridge.create(bridgePath) }
-        ?: error("Failed to load libtorch bridge from $bridgePath")
     }
 
     private const val PLAN_PY = """

@@ -30,7 +30,7 @@ class DependencyResolver(
     private val log = LoggerFactory.getLogger(DependencyResolver::class.java)
     private val SAFE_NAME = Regex("^[A-Za-z0-9._-]+$")
     private val VERSION_RESOURCES = mapOf("pytorch-agent-bridge" to "bridge-version.txt")
-    private val LIB_EXTENSIONS = setOf("so", "dylib", "dll")
+    private val LIB_NAME_PATTERN = Regex(".*\\.(so|dylib|dll)(\\.[0-9]+)*$")
   }
 
   val dependencyDir: Path = cacheDir.resolve("deps").also { it.createDirectories() }
@@ -132,7 +132,7 @@ class DependencyResolver(
     libraryDir.toFile().listFiles()?.forEach { it.delete() }
     dependencyDir.toFile().listFiles()?.filter { it.isDirectory }?.forEach { depDir ->
       depDir.walkTopDown().onEnter { !Files.isSymbolicLink(it.toPath()) }
-        .filter { it.isFile && !Files.isSymbolicLink(it.toPath()) && it.extension in LIB_EXTENSIONS }
+        .filter { it.isFile && !Files.isSymbolicLink(it.toPath()) && it.name.matches(LIB_NAME_PATTERN) }
         .forEach { libFile ->
           val link = libraryDir.resolve(libFile.name)
           if (!link.toFile().exists()) {

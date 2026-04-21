@@ -9,17 +9,20 @@ http:
       forwardAuth:
         address: {{env "AUTH_FORWARD_URL"}}
         trustForwardHeader: true
+        maxResponseBodySize: 4096
         authResponseHeaders:
           - X-Forwarded-User
     auth-bearer:
       forwardAuth:
         address: {{env "AUTH_BEARER_URL"}}
         trustForwardHeader: true
+        maxResponseBodySize: 4096
         authResponseHeaders:
           - X-Forwarded-User
     auth-apikey:
       forwardAuth:
         address: {{env "AUTH_APIKEY_URL"}}
+        maxResponseBodySize: 4096
         authRequestHeaders:
           - Authorization
 
