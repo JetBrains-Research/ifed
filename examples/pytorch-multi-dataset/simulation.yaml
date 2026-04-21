@@ -1,0 +1,24 @@
+- datasets:
+    - name: Features
+      schema:
+        x0: float32
+        x1: float32
+      values:
+        - { x0: 1.0, x1: 2.0 }
+        - { x0: 3.0, x1: 1.0 }
+        - { x0: 2.0, x1: 3.0 }
+        - { x0: 0.5, x1: 0.5 }
+        - { x0: 4.0, x1: 2.0 }
+        - { x0: 1.0, x1: 4.0 }
+    - name: Labels
+      schema:
+        label: int32
+      values:
+        - { label: 0 }
+        - { label: 1 }
+        - { label: 2 }
+        - { label: 0 }
+        - { label: 1 }
+        - { label: 2 }
+  split: true
+  instances: 2

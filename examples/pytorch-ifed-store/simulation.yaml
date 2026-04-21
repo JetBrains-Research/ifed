@@ -1,0 +1,14 @@
+# Reference the IFED datastore created by `ifed data store datasets.yaml`.
+# The path points to the dataset directory inside the store.
+# Format is auto-detected as "ifed" (directory without file extension).
+- datasets:
+    - path: './datasets/Iris'
+      name: Iris
+      schema:
+        sepal_length: float32
+        sepal_width: float32
+        petal_length: float32
+        petal_width: float32
+        species: int64
+  split: true
+  instances: 2

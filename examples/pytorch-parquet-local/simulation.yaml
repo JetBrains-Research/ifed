@@ -1,0 +1,18 @@
+# Load Iris dataset from a local Parquet file.
+# Replace the path below with the actual location of your .parquet file.
+#
+# To obtain the Iris parquet file:
+#   curl -L -o iris.parquet 'https://huggingface.co/datasets/hitorilabs/iris/resolve/main/data/train-00000-of-00001-e6f8777399c691a5.parquet'
+#
+- datasets:
+    - path: './iris.parquet'
+      name: Iris
+      schema:
+        sepal_length: float32
+        sepal_width: float32
+        petal_length: float32
+        petal_width: float32
+        species: int64
+      # format: parquet   # optional — auto-detected from .parquet extension
+  split: true
+  instances: 2

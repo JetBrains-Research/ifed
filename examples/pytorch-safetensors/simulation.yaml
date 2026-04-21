@@ -1,0 +1,12 @@
+# Load dataset from a local Safetensors file.
+# See README.md for instructions on creating train.safetensors.
+- datasets:
+    - path: './train.safetensors'
+      name: Train
+      schema:
+        x0: float32
+        x1: float32
+        label: int64
+      format: safetensors
+  split: true
+  instances: 2

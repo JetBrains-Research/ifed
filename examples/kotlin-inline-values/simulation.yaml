@@ -1,0 +1,20 @@
+# Dataset records defined directly in YAML — no external files needed.
+# Two agents with different data, defined as separate specs.
+- datasets:
+    - name: Metric
+      schema:
+        value: float64
+        weight: int32
+      values:
+        - { value: 10.0, weight: 1 }
+        - { value: 20.0, weight: 2 }
+        - { value: 30.0, weight: 3 }
+
+- datasets:
+    - name: Metric
+      schema:
+        value: float64
+        weight: int32
+      values:
+        - { value: 5.0, weight: 1 }
+        - { value: 15.0, weight: 1 }

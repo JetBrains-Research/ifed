@@ -1,0 +1,19 @@
+# Asymmetric data: agent 1 has 2 records, agent 2 has 5 records
+- datasets:
+    - name: SelfTest
+      schema:
+        count: int32
+      values:
+        - count: 10
+        - count: 20
+
+- datasets:
+    - name: SelfTest
+      schema:
+        count: int32
+      values:
+        - count: 100
+        - count: 200
+        - count: 300
+        - count: 400
+        - count: 500

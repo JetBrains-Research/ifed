@@ -1,0 +1,151 @@
+# Data: IFED Datastore
+
+Creates and uses a **pre-built IFED datastore** via the `ifed data` CLI. This is
+the native storage format backed by Chronicle Queue — useful for managing
+datasets independently of tasks.
+
+## What This Demonstrates
+
+- **`ifed data store`** command to create a datastore from a YAML spec
+- **`ifed data list`** and **`ifed data info`** for inspecting stored datasets
+- **IFED native format**: referencing a datastore directory in `simulation.yaml`
+- **Dataset management workflow**: define → store → inspect → use
+
+## Setup
+
+### Step 1: Create the Datastore
+
+```bash
+ifed data store datasets.yaml
+```
+
+This downloads the Iris parquet file and stores it in IFED's native format
+under `./datasets/Iris/<version>/`.
+
+### Step 2: Inspect the Store
+
+```bash
+# List all datasets in the store
+ifed data list datasets
+
+# Show detailed info for the Iris dataset
+ifed data info datasets/Iris
+
+# Read the first 5 records
+ifed data read datasets/Iris --rows 5
+```
+
+### Step 3: Run the Task
+
+```bash
+ifed task test .
+ifed task run .
+```
+
+## How It Works
+
+### Dataset YAML Specification (`datasets.yaml`)
+
+The `datasets.yaml` file defines what to import:
+
+```yaml
+- name: Iris
+  schema:
+    sepal_length: float32
+    sepal_width: float32
+    petal_length: float32
+    petal_width: float32
+    species: int64
+  url: 'https://huggingface.co/...'
+```
+
+Data sources in the spec support all three options:
+- `url:` — download from remote
+- `path:` — read from local file (parquet or safetensors)
+- `values:` — inline records
+
+### Datastore Directory Structure
+
+After running `ifed data store datasets.yaml`:
+
+```
+datasets/
+└── Iris/
+    └── <version-hash>/
+        ├── .meta                # Metadata JSON (name, version, fields)
+        └── <queue-files>        # Chronicle Queue binary data
+```
+
+The version is a deterministic SHA-256 hash of the sorted schema fields.
+
+### Referencing in simulation.yaml
+
+Point `path:` to the dataset directory (not the version subdirectory):
+
+```yaml
+- datasets:
+    - path: './datasets/Iris'
+      name: Iris
+      schema: { ... }
+```
+
+The format is auto-detected as `"ifed"` because the path is a directory
+(no file extension).
+
+## `ifed data` CLI Reference
+
+| Command | Description |
+|---------|-------------|
+| `ifed data new` | Generate a template `datasets.yaml` with Iris + SelfTest |
+| `ifed data store <yaml>` | Create a datastore from a YAML specification |
+| `ifed data list <store>` | List datasets with metadata (name, version, fields, count) |
+| `ifed data info <path>` | Show detailed version info for a specific dataset |
+| `ifed data read <path>` | Read and print dataset records as a formatted table |
+
+### Options
+
+```bash
+# Generate a template
+ifed data new --name my-datasets
+
+# Create store in custom directory
+ifed data store datasets.yaml --store ./my-store
+
+# Overwrite existing store
+ifed data store datasets.yaml --force
+
+# Read first N records
+ifed data read datasets/Iris --rows 10
+```
+
+## When to Use IFED Stores
+
+| Scenario | Recommended Format |
+|----------|-------------------|
+| Quick prototyping | Inline `values:` |
+| Using public datasets | `url:` to parquet/safetensors |
+| Private local data | `path:` to parquet/safetensors |
+| Managed dataset pipeline | IFED datastore (`ifed data store`) |
+| Multiple tasks sharing data | IFED datastore (single store, multiple task refs) |
+| Dataset versioning | IFED datastore (automatic version hashing) |
+
+The IFED datastore is best when you need:
+- **Consistent dataset management** across multiple tasks
+- **Fast reads** via Chronicle Queue
+- **CLI inspection** of stored data
+- **Automatic versioning** based on schema
+
+## Running
+
+```bash
+# Create the datastore
+ifed data store datasets.yaml
+
+# Inspect
+ifed data list datasets
+ifed data read datasets/Iris --rows 5
+
+# Run the task
+ifed task test .
+ifed task run .
+```

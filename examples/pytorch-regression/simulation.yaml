@@ -1,0 +1,20 @@
+# Inline data for y = 2*x0 + 3*x1 + 1
+- datasets:
+    - name: Regression
+      schema:
+        x0: float32
+        x1: float32
+        y: float32
+      values:
+        - { x0: 0.0, x1: 1.0, y: 4.0 }
+        - { x0: 1.0, x1: 0.0, y: 3.0 }
+        - { x0: 1.0, x1: 1.0, y: 6.0 }
+        - { x0: 2.0, x1: 1.0, y: 8.0 }
+        - { x0: 0.5, x1: 2.0, y: 8.0 }
+        - { x0: 3.0, x1: 0.5, y: 8.5 }
+        - { x0: 1.5, x1: 1.5, y: 8.5 }
+        - { x0: 2.0, x1: 2.0, y: 11.0 }
+        - { x0: 0.0, x1: 3.0, y: 10.0 }
+        - { x0: 3.0, x1: 3.0, y: 16.0 }
+  split: true
+  instances: 2

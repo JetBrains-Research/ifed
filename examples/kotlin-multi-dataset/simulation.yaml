@@ -1,0 +1,20 @@
+# Two separate datasets — both provided to federate() as Sequence parameters
+- datasets:
+    - name: Train
+      schema:
+        value: int32
+      values:
+        - value: 10
+        - value: 20
+        - value: 30
+        - value: 40
+    - name: Valid
+      schema:
+        score: float64
+      values:
+        - score: 0.8
+        - score: 0.9
+        - score: 0.75
+        - score: 0.85
+  split: true
+  instances: 2
