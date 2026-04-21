@@ -175,6 +175,7 @@ val addLogbackToShadowJar by tasks.registering(Exec::class) {
 tasks.shadowJar {
   finalizedBy(addLogbackToShadowJar)
 }
+
 val compileKotlin: KotlinCompile by tasks
 compileKotlin.compilerOptions {
   freeCompilerArgs.set(listOf("-Xannotation-default-target=param-property"))
