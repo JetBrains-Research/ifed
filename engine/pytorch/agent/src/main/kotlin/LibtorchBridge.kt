@@ -11,13 +11,10 @@ class LibtorchBridge private constructor() {
   companion object {
     private val log = LoggerFactory.getLogger(LibtorchBridge::class.java)
 
-    suspend fun create(nativeLibDir: Path): LibtorchBridge? = withContext(Dispatchers.IO) {
+    suspend fun create(nativeLibDir: Path): LibtorchBridge = withContext(Dispatchers.IO) {
       val np = Platform.native
       log.info("Platform detection: os=${Platform.os}, arch=${Platform.arch}, native=$np, nativeLibDir=$nativeLibDir")
-      if (np == null) {
-        log.warn("Unsupported platform for libtorch bridge: ${Platform.os}-${Platform.arch}")
-        return@withContext null
-      }
+      requireNotNull(np) { "Unsupported platform: ${Platform.os}-${Platform.arch}" }
 
       // Libtorch cpuinfo library reads /proc/cpuinfo for CPU feature detection.
       // In sandboxed environments, /proc/cpuinfo may be empty or missing, causing
@@ -25,23 +22,9 @@ class LibtorchBridge private constructor() {
       ensureCpuinfo()
 
       val libFile = nativeLibDir.resolve("libpytorch_agent_bridge-${np.id}.${np.libExt}")
-      try {
-        // Load transitive dependencies first — the dynamic linker won't find them
-        // unless LD_LIBRARY_PATH is set, which may not survive sandbox isolation.
-        // CUDA libraries are loaded first when present (CUDA variant).
-        val cudaDeps = listOf("libc10_cuda", "libtorch_cuda")
-        val cpuDeps = listOf("libomp", "libtorch_global_deps", "libc10", "libtorch_cpu", "libtorch")
-        for (dep in cudaDeps + cpuDeps) {
-          val depFile = nativeLibDir.resolve("$dep.${np.libExt}")
-          if (depFile.toFile().exists()) {
-            System.load(depFile.toString())
-          }
-        }
-        System.load(libFile.toString())
-      } catch (e: Throwable) {
-        log.warn("Failed to load libtorch bridge: $libFile — ${e.message}")
-        return@withContext null
-      }
+      // The bridge and libtorch .so files all have $ORIGIN (Linux) / @loader_path (macOS)
+      // in RPATH, so dlopen resolves transitive deps from the same directory automatically.
+      System.load(libFile.toString())
 
       log.info("Loaded libtorch bridge from: $libFile")
       LibtorchBridge()
