@@ -17,6 +17,7 @@ import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
 import org.jetbrains.ifed.dataset.common.DatasetYamlSpec
 import org.jetbrains.ifed.dataset.common.ParsedDatasetRecordBuilder
+import org.jetbrains.ifed.dataset.common.canonicalTypeName
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -107,9 +108,10 @@ fun readFromPath(
       // Read from Chronicle Queue dataset stored at the given path.
       // The path should point to a Chronicle Queue directory (dataset root),
       // with structure: <path>/<dataset-name>/<version>/
+      val canonicalSchema = schema.mapValues { (_, v) -> canonicalTypeName(v) }
       val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(path))
       storage.use {
-        val reader = it.openToRead(DatasetIdentity.of(datasetName, schema))
+        val reader = it.openToRead(DatasetIdentity.of(datasetName, canonicalSchema))
         reader.use { r ->
           runBlocking {
             r.iterate().map { record ->

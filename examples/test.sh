@@ -6,11 +6,6 @@ STGN_SERVER="https://stgn.ifed.jbf.app"
 WARMUP_TIMEOUT=120
 NORMAL_TIMEOUT=30
 
-# Examples that need pre-setup
-SAFETENSORS_DIR="$SCRIPT_DIR/pytorch-safetensors"
-PARQUET_LOCAL_DIR="$SCRIPT_DIR/pytorch-parquet-local"
-IFED_STORE_DIR="$SCRIPT_DIR/pytorch-ifed-store"
-
 # Colors
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -59,36 +54,16 @@ fi
 # Results storage: results[example:mode]="status:seconds"
 declare -A RESULTS
 
-# Setup helpers
+# Run setup.sh if present in example directory
 setup_example() {
   local name="$1"
-  case "$name" in
-    pytorch-safetensors)
-      if [[ ! -f "$SAFETENSORS_DIR/iris.safetensors" ]]; then
-        local venv_python="$HOME/.ifed/pytorch/venv/bin/python3"
-        if [[ -x "$venv_python" ]]; then
-          (cd "$SAFETENSORS_DIR" && "$venv_python" create_data.py >/dev/null 2>&1)
-        else
-          echo "SKIP (no venv python for create_data.py)"
-          return 1
-        fi
-      fi ;;
-    pytorch-parquet-local)
-      if [[ ! -f "$PARQUET_LOCAL_DIR/iris.parquet" ]]; then
-        curl -sL -o "$PARQUET_LOCAL_DIR/iris.parquet" \
-          'https://huggingface.co/datasets/hitorilabs/iris/resolve/main/data/train-00000-of-00001-e6f8777399c691a5.parquet' 2>/dev/null || {
-            echo "SKIP (curl failed)"
-            return 1
-          }
-      fi ;;
-    pytorch-ifed-store)
-      if [[ ! -d "$IFED_STORE_DIR/datasets" ]]; then
-        (cd "$IFED_STORE_DIR" && ifed data store datasets.yaml >/dev/null 2>&1) || {
-          echo "SKIP (ifed data store failed)"
-          return 1
-        }
-      fi ;;
-  esac
+  local setup="$SCRIPT_DIR/$name/setup.sh"
+  if [[ -x "$setup" ]]; then
+    if ! (cd "$SCRIPT_DIR/$name" && ./setup.sh >/dev/null 2>&1); then
+      echo "setup.sh failed"
+      return 1
+    fi
+  fi
   return 0
 }
 

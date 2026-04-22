@@ -13,16 +13,16 @@ datasets independently of tasks.
 
 ## Setup
 
-### Step 1: Create the Datastore
+Run the setup script to create the IFED datastore:
 
 ```bash
-ifed data store datasets.yaml
+./setup.sh
 ```
 
-This downloads the Iris parquet file and stores it in IFED's native format
-under `./datasets/Iris/<version>/`.
+This runs `ifed data store datasets.yaml`, which downloads the Iris parquet
+file and stores it in IFED's native format under `./datasets/Iris/<version>/`.
 
-### Step 2: Inspect the Store
+### Inspect the Store
 
 ```bash
 # List all datasets in the store
@@ -35,7 +35,7 @@ ifed data info datasets/Iris
 ifed data read datasets/Iris --rows 5
 ```
 
-### Step 3: Run the Task
+### Run the Task
 
 ```bash
 ifed task test .
@@ -80,17 +80,23 @@ The version is a deterministic SHA-256 hash of the sorted schema fields.
 
 ### Referencing in simulation.yaml
 
-Point `path:` to the dataset directory (not the version subdirectory):
+Point `path:` to the datastore root directory and set `format: ifed`:
 
 ```yaml
 - datasets:
-    - path: './datasets/Iris'
+    - path: './datasets'
       name: Iris
-      schema: { ... }
+      schema:
+        sepal_length: float32
+        sepal_width: float32
+        petal_length: float32
+        petal_width: float32
+        species: int64
+      format: ifed
 ```
 
-The format is auto-detected as `"ifed"` because the path is a directory
-(no file extension).
+The schema uses standard short type names (`float32`, `int64`) — they are
+automatically mapped to canonical Kotlin types when resolving the store version.
 
 ## `ifed data` CLI Reference
 
@@ -138,7 +144,7 @@ The IFED datastore is best when you need:
 ## Running
 
 ```bash
-# Create the datastore
+# Create the datastore (or run ./setup.sh)
 ifed data store datasets.yaml
 
 # Inspect
