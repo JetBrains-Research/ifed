@@ -31,6 +31,8 @@ private val SHORT_TYPE_MAP = mapOf(
   "bool" to "kotlin.Boolean",
 )
 
+private val CANONICAL_TO_SHORT = SHORT_TYPE_MAP.entries.associate { (k, v) -> v to k }
+
 private val ALLOWED_TYPE_PATTERN = Regex("^[a-zA-Z][a-zA-Z0-9.\\[\\],]*$")
 
 fun canonicalTypeName(shortName: String): String {
@@ -39,4 +41,9 @@ fun canonicalTypeName(shortName: String): String {
     "Invalid type name: '$shortName'. Use one of: ${SHORT_TYPE_MAP.keys.joinToString()}"
   }
   return shortName
+}
+
+fun shortTypeName(canonical: String): String {
+  CANONICAL_TO_SHORT[canonical]?.let { return it }
+  return canonical
 }

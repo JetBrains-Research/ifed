@@ -1,14 +1,9 @@
 # Load dataset from a local Safetensors file.
+# Schema is auto-inferred from the safetensors file.
 # See README.md for instructions on creating iris.safetensors.
 - datasets:
     - path: './iris.safetensors'
       name: Iris
-      schema:
-        sepal_length: float32
-        sepal_width: float32
-        petal_length: float32
-        petal_width: float32
-        species: int64
       format: safetensors
   split: true
   instances: 2

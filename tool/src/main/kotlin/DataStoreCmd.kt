@@ -100,7 +100,7 @@ internal fun resolveRecords(spec: DatasetYamlSpec): List<Map<String, Any>> {
   val hasUrl = spec.url != null
   val sourceCount = listOf(hasValues, hasPath, hasUrl).count { it }
   if (sourceCount == 0) return emptyList()
-  return resolveDatasetRecords(spec)
+  return resolveDatasetRecords(spec).records
 }
 
 internal fun createDataset(spec: DatasetYamlSpec, storePath: Path): DatasetMetadata {

@@ -1,15 +1,10 @@
 # Load Iris dataset from a remote Parquet file hosted on HuggingFace.
 # The file is downloaded once and cached in ~/.ifed/cache/.
+# Schema is auto-inferred from the parquet file.
 # Format is auto-detected from the .parquet file extension.
 - datasets:
     - url: 'https://huggingface.co/datasets/hitorilabs/iris/resolve/main/data/train-00000-of-00001-e6f8777399c691a5.parquet'
       name: Iris
-      schema:
-        sepal_length: float32
-        sepal_width: float32
-        petal_length: float32
-        petal_width: float32
-        species: int64
       # format: parquet   # optional — auto-detected from .parquet extension
       # limit: 100        # optional — cap records to import
   split: true

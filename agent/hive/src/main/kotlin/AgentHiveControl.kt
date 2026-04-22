@@ -12,12 +12,15 @@ import org.jetbrains.ifed.agent.factory.AgentFactory
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AssignerApi
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
+import org.jetbrains.ifed.dataset.api.DatasetMetadata
 import org.jetbrains.ifed.dataset.api.TypedDatasetWriter
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorageContext
+import org.jetbrains.ifed.dataset.chronicleQueue.load
 import org.jetbrains.ifed.dataset.common.DatasetYamlSpec
 import org.jetbrains.ifed.dataset.common.ParsedDatasetRecordBuilder
 import org.jetbrains.ifed.dataset.common.canonicalTypeName
+import org.jetbrains.ifed.dataset.common.shortTypeName
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -41,11 +44,16 @@ data class AgentYamlSpec(
 
 private val log: Logger = LoggerFactory.getLogger(AgentHiveControl::class.java)
 
+data class ResolvedDataset(
+  val schema: Map<String, String>,
+  val records: List<Map<String, Any>>,
+)
+
 /**
  * Resolves dataset records from the appropriate source (values, path, or url).
- * Returns a list of record maps.
+ * Returns a [ResolvedDataset] with schema (explicit or inferred) and record maps.
  */
-fun resolveDatasetRecords(dataset: DatasetYamlSpec): List<Map<String, Any>> {
+fun resolveDatasetRecords(dataset: DatasetYamlSpec): ResolvedDataset {
   val hasValues = dataset.values != null
   val hasPath = dataset.path != null
   val hasUrl = dataset.url != null
@@ -59,24 +67,52 @@ fun resolveDatasetRecords(dataset: DatasetYamlSpec): List<Map<String, Any>> {
   }
 
   return when {
-    hasValues -> dataset.values!!
+    hasValues -> {
+      require(dataset.schema.isNotEmpty()) { "Dataset '${dataset.name}': schema required when using 'values'" }
+      ResolvedDataset(dataset.schema, dataset.values!!)
+    }
 
     hasPath -> {
       val path = Path.of(dataset.path!!)
       val format = dataset.format ?: inferFormat(dataset.path!!)
       ?: error("Dataset '${dataset.name}': 'format' is required when using 'path' (supported: safetensors, parquet, ifed)")
-      readFromPath(dataset.name, path, format, dataset.schema, dataset.limit)
+      val schema = dataset.schema.ifEmpty { inferSchemaFromPath(dataset.name, path, format) }
+      val records = readFromPath(dataset.name, path, format, schema, dataset.limit)
+      ResolvedDataset(schema, records)
     }
 
     hasUrl -> {
       val cachedPath = DatasetDownloader.downloadDataset(dataset.url!!)
       val format = dataset.format ?: inferFormat(dataset.url!!)
       ?: error("Dataset '${dataset.name}': 'format' is required when using 'url' (supported: safetensors, parquet, ifed)")
-      readFromPath(dataset.name, cachedPath, format, dataset.schema, dataset.limit)
+      val schema = dataset.schema.ifEmpty { inferSchemaFromPath(dataset.name, cachedPath, format) }
+      val records = readFromPath(dataset.name, cachedPath, format, schema, dataset.limit)
+      ResolvedDataset(schema, records)
     }
 
     else -> error("Unreachable")
   }
+}
+
+fun inferSchemaFromPath(datasetName: String, path: Path, format: String): Map<String, String> {
+  return when (format) {
+    "parquet" -> ParquetReader.inferSchema(path)
+    "safetensors" -> SafetensorsReader.inferSchema(path)
+    "ifed" -> inferIfedSchema(path, datasetName)
+    else -> error("Dataset '$datasetName': cannot infer schema for format '$format'")
+  }
+}
+
+fun inferIfedSchema(path: Path, datasetName: String): Map<String, String> {
+  val datasetDir = path.resolve(datasetName)
+  require(Files.isDirectory(datasetDir)) { "Dataset directory not found: $datasetDir" }
+  val versionDir = Files.list(datasetDir).use { stream ->
+    stream.filter { Files.isDirectory(it) }.findFirst().orElse(null)
+  } ?: error("No version directory found in $datasetDir")
+  val metaPath = versionDir.resolve(".meta")
+  require(Files.exists(metaPath)) { "Metadata file not found: $metaPath" }
+  val metadata = DatasetMetadata.load(metaPath)
+  return metadata.fields.mapValues { (_, v) -> shortTypeName(v) }
 }
 
 fun inferFormat(pathOrUrl: String): String? {
@@ -144,12 +180,11 @@ fun parseAgents(yamlStream: InputStream): List<HiveAgentConfig> {
     val shouldSplit = agentSpec.split ?: false
     require(instanceCount >= 1) { "instances must be >= 1, got: $instanceCount" }
     val datasets = agentSpec.datasets?.map { dataset ->
-      require(dataset.schema.isNotEmpty()) { "Dataset '${dataset.name}': schema required" }
-      val records = resolveDatasetRecords(dataset)
+      val resolved = resolveDatasetRecords(dataset)
       HiveDatasetConfig(
         name = dataset.name,
-        schema = dataset.schema,
-        records = records,
+        schema = resolved.schema,
+        records = resolved.records,
       )
     } ?: emptyList()
 

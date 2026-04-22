@@ -1,7 +1,6 @@
 # Uses Iris dataset for regression: predict sepal_width from sepal_length
 - datasets:
-    - url: 'https://huggingface.co/datasets/hitorilabs/iris/resolve/main/data/train-00000-of-00001-e6f8777399c691a5.parquet'
+    - path: './iris.parquet'
       name: Iris
-      schema: { sepal_length: float32, sepal_width: float32, petal_length: float32, petal_width: float32, species: int64 }
   split: true
   instances: 2
