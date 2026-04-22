@@ -1,20 +1,24 @@
 # Two separate datasets — both provided to federate() as Sequence parameters
 - datasets:
-    - name: Train
+    - name: Iris
       schema:
-        value: int32
+        sepal_length: float64
+        sepal_width: float64
+        petal_length: float64
+        petal_width: float64
+        species: int32
       values:
-        - value: 10
-        - value: 20
-        - value: 30
-        - value: 40
-    - name: Valid
+        - { sepal_length: 5.1, sepal_width: 3.5, petal_length: 1.4, petal_width: 0.2, species: 0 }
+        - { sepal_length: 7.0, sepal_width: 3.2, petal_length: 4.7, petal_width: 1.4, species: 1 }
+        - { sepal_length: 6.3, sepal_width: 3.3, petal_length: 6.0, petal_width: 2.5, species: 2 }
+        - { sepal_length: 4.9, sepal_width: 3.0, petal_length: 1.4, petal_width: 0.2, species: 0 }
+    - name: SelfTest
       schema:
-        score: float64
+        count: int32
       values:
-        - score: 0.8
-        - score: 0.9
-        - score: 0.75
-        - score: 0.85
+        - { count: 10 }
+        - { count: 20 }
+        - { count: 30 }
+        - { count: 40 }
   split: true
   instances: 2

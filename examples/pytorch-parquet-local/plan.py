@@ -6,6 +6,7 @@ Minimal Iris classifier demonstrating Parquet dataset loading from a local file.
 
 import torch
 import torch.nn as nn
+from dataclasses import dataclass, field as dc_field
 from typing import NewType, Optional
 
 from ifed import Dataset, field, FederateConfig, Optimizer
@@ -14,15 +15,15 @@ AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
 
 
+@dataclass
 class ServerState:
-  def __init__(self, model_params=None, round=0):
-    self.model_params = model_params or {}
-    self.round = round
+  model_params: dict[str, torch.Tensor] = dc_field(default_factory=dict)
+  round: int = 0
 
 
+@dataclass
 class InterState:
-  def __init__(self, round=0):
-    self.round = round
+  round: int = 0
 
 
 class Iris(Dataset):

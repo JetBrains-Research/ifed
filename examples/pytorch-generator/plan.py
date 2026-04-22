@@ -7,6 +7,7 @@ data on-the-fly without needing any physical dataset.
 
 import torch
 import torch.nn as nn
+from dataclasses import dataclass, field as dc_field
 from typing import NewType, Optional
 
 from ifed import Dataset, field, state, FederateConfig, Optimizer
@@ -15,15 +16,15 @@ AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
 
 
+@dataclass
 class ServerState:
-  def __init__(self, model_params=None, round=0):
-    self.model_params = model_params or {}
-    self.round = round
+  model_params: dict[str, torch.Tensor] = dc_field(default_factory=dict)
+  round: int = 0
 
 
+@dataclass
 class InterState:
-  def __init__(self, round=0):
-    self.round = round
+  round: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -38,16 +39,15 @@ class Synthetic(Dataset):
   counter = state(int)
   limit = state(int)
 
-  @classmethod
-  def make(cls) -> "Optional[Synthetic.Record]":
-    if cls.counter >= 50:
+  def make(self) -> "Optional[Synthetic.Record]":
+    if self.counter >= 50:
       return None  # stop generating
 
-    cls.counter += 1
+    self.counter += 1
     # Generate random features and a binary label based on feature sum
     x = torch.randn(4)
     label = torch.tensor(1 if x.sum().item() > 0 else 0)
-    return cls.Record(x=x, label=label)
+    return Synthetic.Record(x=x, label=label)
 
 
 class BinaryClassifier(nn.Module):
@@ -99,10 +99,10 @@ def test():
 
   def run_agent(name: str):
     # Simulate the generator: produce records until make() returns None
-    Synthetic.counter = 0
+    builder = Synthetic()
     dataset = []
     while True:
-      r = Synthetic.make()
+      r = builder.make()
       if r is None:
         break
       dataset.append(r)

@@ -1,5 +1,5 @@
 """
-Helper script to create the train.safetensors file for this example.
+Helper script to create the iris.safetensors file for this example.
 
 Run: python create_data.py
 """
@@ -7,10 +7,18 @@ Run: python create_data.py
 from safetensors.torch import save_file
 import torch
 
-n = 20
-x0 = torch.randn(n)
-x1 = torch.randn(n)
-label = ((x0 + x1) > 0).long()
+n = 30
+sepal_length = torch.randn(n) * 0.8 + 5.8
+sepal_width = torch.randn(n) * 0.4 + 3.0
+petal_length = torch.randn(n) * 1.8 + 3.8
+petal_width = torch.randn(n) * 0.8 + 1.2
+species = torch.randint(0, 3, (n,)).long()
 
-save_file({"x0": x0, "x1": x1, "label": label}, "train.safetensors")
-print(f"Created train.safetensors with {n} records")
+save_file({
+  "sepal_length": sepal_length,
+  "sepal_width": sepal_width,
+  "petal_length": petal_length,
+  "petal_width": petal_width,
+  "species": species,
+}, "iris.safetensors")
+print(f"Created iris.safetensors with {n} records")

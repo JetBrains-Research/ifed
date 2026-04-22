@@ -6,7 +6,7 @@ persistent state across builder calls.
 
 ## What This Demonstrates
 
-- **Virtual dataset transformer**: `FeaturesRecord.make(r: IrisRecord)` builds a new dataset from an existing one
+- **Virtual dataset transformer**: `Features.make(self, r: Iris.Record)` builds a new dataset from an existing one
 - **Record filtering**: returning `None` from `make()` excludes the record
 - **State persistence**: the `accepted` counter persists across `make()` calls, tracking how many records pass the filter
 - **Sized field**: `field(float, size=4)` declares a 4-element tensor input
@@ -15,7 +15,7 @@ persistent state across builder calls.
 
 ## How Transformers Work
 
-A transformer is a `Dataset` subclass with a `@classmethod make(cls, r: Base.Record)` method.
+A transformer is a `Dataset` subclass with a `make(self, r: Base.Record)` method.
 At training time, the IFED agent engine iterates over the base dataset (Iris)
 and calls `make()` for each record to produce the derived dataset (Features):
 
@@ -25,12 +25,11 @@ class Features(Dataset):
   label = field(int)                   # data field
   accepted = state(int)                # builder state (not a data field)
 
-  @classmethod
-  def make(cls, r: "Iris.Record") -> "Optional[Features.Record]":
+  def make(self, r: "Iris.Record") -> "Optional[Features.Record]":
     if r.sepal_length.item() < 4.5:    # filter small sepals
       return None
-    cls.accepted += 1                   # count accepted records
-    return cls.Record(
+    self.accepted += 1                  # count accepted records
+    return Features.Record(
       features=torch.stack([r.sepal_length, r.sepal_width,
                             r.petal_length, r.petal_width]),
       label=r.species,
@@ -40,15 +39,15 @@ class Features(Dataset):
 Key rules:
 - `field(dtype)` declares **data fields** — used by the model's `forward()`/`loss()`
 - `state(dtype)` declares **builder state** — persists across `make()` calls, not part of schema
-- Use `cls.xxx` to access state, `cls.Record(...)` to construct records
+- Use `self.xxx` to access state, `DatasetName.Record(...)` to construct records
 - Return `None` to filter out a record
 - Return `Optional[Features.Record]` type hint is required
 
 ## Under the Hood
 
 The IFED build system compiles `make()` into TorchScript:
-1. A `NamedTuple` is generated from the dataclass fields
-2. `cls.` is rewritten to `self.`, `cls(` to `FeaturesRecord(`
+1. A `NamedTuple` is generated from the Dataset fields
+2. `Dataset.Record(...)` is rewritten to `Dataset(...)` (NamedTuple constructor)
 3. The method is wrapped in a `Builder(nn.Module)` with state as module attributes
 4. `torch.jit.script(Builder())` produces a `.pt` file
 5. The C++ bridge calls the builder record-by-record, checking `isNone()` for filtering

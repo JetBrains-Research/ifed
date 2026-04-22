@@ -1,12 +1,14 @@
 # Load dataset from a local Safetensors file.
-# See README.md for instructions on creating train.safetensors.
+# See README.md for instructions on creating iris.safetensors.
 - datasets:
-    - path: './train.safetensors'
-      name: Train
+    - path: './iris.safetensors'
+      name: Iris
       schema:
-        x0: float32
-        x1: float32
-        label: int64
+        sepal_length: float32
+        sepal_width: float32
+        petal_length: float32
+        petal_width: float32
+        species: int64
       format: safetensors
   split: true
   instances: 2

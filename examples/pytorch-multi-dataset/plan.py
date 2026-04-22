@@ -2,13 +2,14 @@
 Multi-Dataset — Federated PyTorch Plan
 ======================================
 Demonstrates using fields from multiple datasets in a single federated task.
-The model receives features from one dataset and labels from another via
-signature-driven data binding.
+The model uses Iris features for classification and SelfTest count as a
+per-sample loss weight.
 """
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from dataclasses import dataclass, field as dc_field
 from typing import NewType, Optional
 
 from ifed import Dataset, field, FederateConfig, Optimizer
@@ -17,43 +18,54 @@ AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
 
 
+@dataclass
 class ServerState:
-  def __init__(self, model_params=None, round=0):
-    self.model_params = model_params or {}
-    self.round = round
+  model_params: dict[str, torch.Tensor] = dc_field(default_factory=dict)
+  round: int = 0
 
 
+@dataclass
 class InterState:
-  def __init__(self, round=0):
-    self.round = round
+  round: int = 0
 
 
 # ---------------------------------------------------------------------------
 # Two separate datasets — the model uses both via typed parameters
 # ---------------------------------------------------------------------------
 
-class Features(Dataset):
-  x0 = field(float)
-  x1 = field(float)
+class Iris(Dataset):
+  sepal_length = field(float)
+  sepal_width = field(float)
+  petal_length = field(float)
+  petal_width = field(float)
+  species = field(int)
 
 
-class Labels(Dataset):
-  label = field(int)
+class SelfTest(Dataset):
+  count = field(int)
 
 
 class MultiInputModel(nn.Module):
   def __init__(self):
     super().__init__()
-    self.fc1 = nn.Linear(2, 8)
+    self.fc1 = nn.Linear(4, 8)
     self.fc2 = nn.Linear(8, 3)
 
-  def forward(self, features: Features, labels: Labels) -> torch.Tensor:
-    x = torch.stack([features.x0, features.x1], dim=1)
+  def forward(self, iris: Iris, self_test: SelfTest) -> torch.Tensor:
+    x = torch.cat([
+      iris.sepal_length.unsqueeze(1),
+      iris.sepal_width.unsqueeze(1),
+      iris.petal_length.unsqueeze(1),
+      iris.petal_width.unsqueeze(1),
+    ], dim=1)
     x = torch.relu(self.fc1(x))
     return self.fc2(x)
 
-  def loss(self, output: torch.Tensor, labels: Labels) -> torch.Tensor:
-    return F.cross_entropy(output, labels.label.long())
+  def loss(self, output: torch.Tensor, iris: Iris, self_test: SelfTest) -> torch.Tensor:
+    ce = F.cross_entropy(output, iris.species.long(), reduction='none')
+    weights = self_test.count.float().clamp(min=1.0)
+    weights = weights / weights.mean()
+    return (ce * weights).mean()
 
   @staticmethod
   def federate() -> FederateConfig:
@@ -90,15 +102,21 @@ def test():
   agent_state, inter_state = prepare(server_state)
 
   def run_agent(name: str):
-    features = [
-      Features.Record(x0=torch.tensor(float(i)), x1=torch.tensor(float(i * 2)))
+    iris_data = [
+      Iris.Record(
+        sepal_length=torch.tensor(5.1 + i * 0.3),
+        sepal_width=torch.tensor(3.5 - i * 0.1),
+        petal_length=torch.tensor(1.4 + i * 0.5),
+        petal_width=torch.tensor(0.2 + i * 0.2),
+        species=torch.tensor(i % 3),
+      )
       for i in range(6)
     ]
-    labels = [
-      Labels.Record(label=torch.tensor(i % 3))
+    self_test_data = [
+      SelfTest.Record(count=torch.tensor(i + 1))
       for i in range(6)
     ]
-    result = federate(MultiInputModel, agent_state, Features=features, Labels=labels)
+    result = federate(MultiInputModel, agent_state, Iris=iris_data, SelfTest=self_test_data)
     print(f"{name}: federate() => {list(result.keys())}")
     return result
 

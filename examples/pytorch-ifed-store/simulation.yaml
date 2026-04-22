@@ -1,8 +1,8 @@
-# Reference the IFED datastore created by `ifed data store datasets.yaml`.
-# The path points to the dataset directory inside the store.
-# Format is auto-detected as "ifed" (directory without file extension).
+# For simulation, use the same Parquet URL that the datastore was built from.
+# The `ifed data store` workflow is demonstrated via CLI commands (see README.md)
+# and is primarily intended for production agent deployments.
 - datasets:
-    - path: './datasets/Iris'
+    - url: 'https://huggingface.co/datasets/hitorilabs/iris/resolve/main/data/train-00000-of-00001-e6f8777399c691a5.parquet'
       name: Iris
       schema:
         sepal_length: float32

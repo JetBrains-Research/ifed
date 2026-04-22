@@ -22,6 +22,7 @@ data class IsolationConfig(
     "-XX:MaxDirectMemorySize=${memoryLimitMb / 2}m",
     "-XX:ActiveProcessorCount=$cpuLimit",
     "-Djava.io.tmpdir=$tmpDir",
+    "-Djava.awt.headless=true",
     "-Dchronicle.analytics.disable=true",
     "-XX:-UsePerfData",
     "-XX:+DisableAttachMechanism",

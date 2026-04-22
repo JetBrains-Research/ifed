@@ -1,8 +1,9 @@
 /**
  * Inline Values — Federated Kotlin Plan
  * ======================================
- * A simple averaging task with dataset records defined directly in
- * simulation.yaml using the values: field.
+ * A simple averaging task with SelfTest dataset records defined directly in
+ * simulation.yaml using the values: field. Different values per agent
+ * demonstrate asymmetric data distribution.
  */
 
 data class ServerState(
@@ -22,9 +23,8 @@ data class AggrState(
   val combinedMean: Double
 )
 
-data class MetricRecord(
-  val value: Double,
-  val weight: Int
+data class SelfTestRecord(
+  val count: Int
 )
 
 fun init(): ServerState {
@@ -35,12 +35,11 @@ fun prepare(serverState: ServerState): Pair<AgentState, InterState> {
   return AgentState(localMean = 0.0) to InterState(round = serverState.round)
 }
 
-fun federate(state: AgentState, metric: Sequence<MetricRecord>): AgentState {
-  val records = metric.toList()
+fun federate(state: AgentState, selfTest: Sequence<SelfTestRecord>): AgentState {
+  val records = selfTest.toList()
   if (records.isEmpty()) return AgentState(localMean = 0.0)
-  val weightedSum = records.sumOf { it.value * it.weight }
-  val totalWeight = records.sumOf { it.weight }
-  return AgentState(localMean = weightedSum / totalWeight)
+  val sum = records.sumOf { it.count }.toDouble()
+  return AgentState(localMean = sum / records.size)
 }
 
 fun aggregate(agentStates: Sequence<AgentState>): AggrState {
@@ -60,17 +59,13 @@ fun test() {
   val serverState = init().also { println("init() => $it") }
   val (agentState, interState) = prepare(serverState).also { println("prepare() => $it") }
 
-  println("agent 1:")
-  val data1 = sequenceOf(MetricRecord(10.0, 1), MetricRecord(20.0, 2), MetricRecord(30.0, 3))
-    .also { println("  dataset = ${it.toList()}") }
-  val data1Again = sequenceOf(MetricRecord(10.0, 1), MetricRecord(20.0, 2), MetricRecord(30.0, 3))
-  val agentState1 = federate(agentState, data1Again).also { println("  federate() => $it") }
+  println("agent 1 (small counts):")
+  val data1 = sequenceOf(SelfTestRecord(1), SelfTestRecord(2), SelfTestRecord(3))
+  val agentState1 = federate(agentState, data1).also { println("  federate() => $it") }
 
-  println("agent 2:")
-  val data2 = sequenceOf(MetricRecord(5.0, 1), MetricRecord(15.0, 1))
-    .also { println("  dataset = ${it.toList()}") }
-  val data2Again = sequenceOf(MetricRecord(5.0, 1), MetricRecord(15.0, 1))
-  val agentState2 = federate(agentState, data2Again).also { println("  federate() => $it") }
+  println("agent 2 (large counts):")
+  val data2 = sequenceOf(SelfTestRecord(100), SelfTestRecord(200))
+  val agentState2 = federate(agentState, data2).also { println("  federate() => $it") }
 
   val aggrState = aggregate(sequenceOf(agentState1, agentState2))
     .also { println("aggregate() => $it") }

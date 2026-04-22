@@ -3,17 +3,18 @@
  * ======================================
  * Demonstrates using multiple datasets in a single Kotlin federated task.
  * The federate() function receives multiple Sequence parameters, one per dataset.
+ * Uses Iris for feature statistics and SelfTest for weighting.
  */
 
 data class ServerState(
-  val trainingScore: Double,
-  val validationScore: Double,
+  val irisAvg: Double,
+  val selfTestSum: Double,
   val round: Int
 )
 
 data class AgentState(
-  val trainSum: Double,
-  val validSum: Double
+  val localIrisAvg: Double,
+  val localSelfTestSum: Double
 )
 
 data class InterState(
@@ -21,58 +22,66 @@ data class InterState(
 )
 
 data class AggrState(
-  val avgTrainSum: Double,
-  val avgValidSum: Double
+  val avgIris: Double,
+  val avgSelfTest: Double
 )
 
-// First dataset — training data
-data class TrainRecord(
-  val value: Int
+// First dataset — Iris flower measurements
+// Field names must match the dataset schema exactly (snake_case)
+data class IrisRecord(
+  val sepal_length: Double,
+  val sepal_width: Double,
+  val petal_length: Double,
+  val petal_width: Double,
+  val species: Int
 )
 
-// Second dataset — validation data
-data class ValidRecord(
-  val score: Double
+// Second dataset — simple counter
+data class SelfTestRecord(
+  val count: Int
 )
 
 fun init(): ServerState {
-  return ServerState(trainingScore = 0.0, validationScore = 0.0, round = 0)
+  return ServerState(irisAvg = 0.0, selfTestSum = 0.0, round = 0)
 }
 
 fun prepare(serverState: ServerState): Pair<AgentState, InterState> {
-  return AgentState(trainSum = 0.0, validSum = 0.0) to
+  return AgentState(localIrisAvg = 0.0, localSelfTestSum = 0.0) to
     InterState(round = serverState.round)
 }
 
 // Multiple Sequence parameters — one per dataset.
 // Dataset names are inferred from the record class:
-//   Sequence<TrainRecord> → dataset "Train"
-//   Sequence<ValidRecord> → dataset "Valid"
+//   Sequence<IrisRecord> → dataset "Iris"
+//   Sequence<SelfTestRecord> → dataset "SelfTest"
 fun federate(
   state: AgentState,
-  train: Sequence<TrainRecord>,
-  valid: Sequence<ValidRecord>,
+  iris: Sequence<IrisRecord>,
+  selfTest: Sequence<SelfTestRecord>,
 ): AgentState {
-  val trainSum = train.sumOf { it.value.toDouble() }
-  val validSum = valid.sumOf { it.score }
+  val irisRecords = iris.toList()
+  val irisAvg = if (irisRecords.isNotEmpty())
+    irisRecords.sumOf { it.sepal_length + it.petal_length } / irisRecords.size
+  else 0.0
+  val selfTestSum = selfTest.sumOf { it.count }.toDouble()
   return AgentState(
-    trainSum = state.trainSum + trainSum,
-    validSum = state.validSum + validSum,
+    localIrisAvg = irisAvg,
+    localSelfTestSum = selfTestSum,
   )
 }
 
 fun aggregate(agentStates: Sequence<AgentState>): AggrState {
   val states = agentStates.toList()
   return AggrState(
-    avgTrainSum = states.sumOf { it.trainSum } / states.size,
-    avgValidSum = states.sumOf { it.validSum } / states.size,
+    avgIris = states.sumOf { it.localIrisAvg } / states.size,
+    avgSelfTest = states.sumOf { it.localSelfTestSum } / states.size,
   )
 }
 
 fun finalize(aggrState: AggrState, interState: InterState): ServerState {
   return ServerState(
-    trainingScore = aggrState.avgTrainSum,
-    validationScore = aggrState.avgValidSum,
+    irisAvg = aggrState.avgIris,
+    selfTestSum = aggrState.avgSelfTest,
     round = interState.round + 1,
   )
 }
@@ -83,15 +92,22 @@ fun test() {
   val (agentState, interState) = prepare(serverState).also { println("prepare() => $it") }
 
   println("agent 1:")
-  val trainData1 = sequenceOf(TrainRecord(10), TrainRecord(20), TrainRecord(30))
-  val validData1 = sequenceOf(ValidRecord(0.8), ValidRecord(0.9))
-  val agentState1 = federate(agentState, trainData1, validData1)
+  val irisData1 = sequenceOf(
+    IrisRecord(5.1, 3.5, 1.4, 0.2, 0),
+    IrisRecord(7.0, 3.2, 4.7, 1.4, 1),
+    IrisRecord(6.3, 3.3, 6.0, 2.5, 2),
+  )
+  val selfTestData1 = sequenceOf(SelfTestRecord(10), SelfTestRecord(20))
+  val agentState1 = federate(agentState, irisData1, selfTestData1)
     .also { println("  federate() => $it") }
 
   println("agent 2:")
-  val trainData2 = sequenceOf(TrainRecord(100), TrainRecord(200))
-  val validData2 = sequenceOf(ValidRecord(0.7), ValidRecord(0.6), ValidRecord(0.85))
-  val agentState2 = federate(agentState, trainData2, validData2)
+  val irisData2 = sequenceOf(
+    IrisRecord(4.9, 3.0, 1.4, 0.2, 0),
+    IrisRecord(6.4, 3.2, 4.5, 1.5, 1),
+  )
+  val selfTestData2 = sequenceOf(SelfTestRecord(100), SelfTestRecord(200), SelfTestRecord(300))
+  val agentState2 = federate(agentState, irisData2, selfTestData2)
     .also { println("  federate() => $it") }
 
   val aggrState = aggregate(sequenceOf(agentState1, agentState2))

@@ -7,6 +7,7 @@ records into a derived dataset, with filtering and persistent state.
 
 import torch
 import torch.nn as nn
+from dataclasses import dataclass, field as dc_field
 from typing import NewType, Optional
 
 from ifed import Dataset, field, state, FederateConfig, Optimizer
@@ -15,15 +16,15 @@ AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
 
 
+@dataclass
 class ServerState:
-  def __init__(self, model_params=None, round=0):
-    self.model_params = model_params or {}
-    self.round = round
+  model_params: dict[str, torch.Tensor] = dc_field(default_factory=dict)
+  round: int = 0
 
 
+@dataclass
 class InterState:
-  def __init__(self, round=0):
-    self.round = round
+  round: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -49,14 +50,13 @@ class Features(Dataset):
   # State fields persist across make() calls but are not data fields
   accepted = state(int)
 
-  @classmethod
-  def make(cls, r: "Iris.Record") -> "Optional[Features.Record]":
+  def make(self, r: "Iris.Record") -> "Optional[Features.Record]":
     # Filter out records with small sepals
     if r.sepal_length.item() < 4.5:
       return None
 
-    cls.accepted += 1
-    return cls.Record(
+    self.accepted += 1
+    return Features.Record(
       features=torch.stack([r.sepal_length, r.sepal_width, r.petal_length, r.petal_width]),
       label=r.species,
     )
@@ -122,10 +122,10 @@ def test():
       for i in range(10)
     ]
     # Transform: Iris.Record -> Features.Record (with filtering)
-    Features.accepted = 0
+    builder = Features()
     transformed = []
     for r in raw:
-      t = Features.make(r)
+      t = builder.make(r)
       if t is not None:
         transformed.append(t)
     print(f"{name}: {len(raw)} raw -> {len(transformed)} after transform")

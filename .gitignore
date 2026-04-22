@@ -48,3 +48,8 @@ override.tf.json
 # Secrets
 **/.private/*
 !**/.private/.gitkeep
+
+# Examples
+/examples/pytorch-ifed-store/datasets/
+*.safetensors
+*.parquet

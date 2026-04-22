@@ -5,7 +5,7 @@ input features come from one dataset while the training labels come from another
 
 ## What This Demonstrates
 
-- **Multiple datasets**: `federate_config()` references fields from both `FeaturesRecord` and `LabelsRecord`
+- **Multiple datasets**: model `forward()` and `loss()` receive multiple `Dataset`-typed parameters
 - **Signature-driven data binding**: model receives datasets as typed parameters in `forward()`/`loss()`
 - **Dataset alignment**: records are matched by index across datasets
 - **Inline data**: both datasets defined with `values` in `simulation.yaml`

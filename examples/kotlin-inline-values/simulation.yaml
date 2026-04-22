@@ -1,20 +1,18 @@
 # Dataset records defined directly in YAML — no external files needed.
-# Two agents with different data, defined as separate specs.
+# Two agents with different data (asymmetric), defined as separate specs.
 - datasets:
-    - name: Metric
+    - name: SelfTest
       schema:
-        value: float64
-        weight: int32
+        count: int32
       values:
-        - { value: 10.0, weight: 1 }
-        - { value: 20.0, weight: 2 }
-        - { value: 30.0, weight: 3 }
+        - { count: 1 }
+        - { count: 2 }
+        - { count: 3 }
 
 - datasets:
-    - name: Metric
+    - name: SelfTest
       schema:
-        value: float64
-        weight: int32
+        count: int32
       values:
-        - { value: 5.0, weight: 1 }
-        - { value: 15.0, weight: 1 }
+        - { count: 100 }
+        - { count: 200 }
