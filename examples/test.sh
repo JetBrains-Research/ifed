@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -uo pipefail
+
+trap 'exit 130' INT TERM
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 STGN_SERVER="https://stgn.ifed.jbf.app"
@@ -92,30 +94,27 @@ get_timeout() {
 }
 
 # ---------------------------------------------------------------------------
-# Sequential: test / simulation
+# Run a single example (test / simulation)
 # ---------------------------------------------------------------------------
 run_one() {
   local name="$1" mode="$2"
   local t
   t=$(get_timeout "$mode")
-  local start end elapsed status output
+  local start end elapsed status
+  local outfile
+  outfile=$(mktemp)
 
   cd "$SCRIPT_DIR/$name"
   start=$(date +%s)
 
   case "$mode" in
-    test)
-      output=$(timeout "$t" ifed task test . 2>&1) && status="PASS" || {
-        [[ $? -eq 124 ]] && status="TIMEOUT" || status="FAIL"
-      } ;;
-    simulation)
-      output=$(timeout "$t" ifed task run . 2>&1)
-      if echo "$output" | grep -q "Task completed"; then status="PASS"
-      elif [[ $? -eq 124 ]]; then status="TIMEOUT"
-      else status="FAIL"
-      fi ;;
+    test)  timeout --foreground "$t" ifed task test . >"$outfile" 2>&1 && status="PASS" || status="FAIL" ;;
+    simulation) timeout --foreground "$t" ifed task run . >"$outfile" 2>&1 || true
+      if grep -q "Task completed" "$outfile" 2>/dev/null; then status="PASS"
+      else status="FAIL"; fi ;;
   esac
 
+  rm -f "$outfile"
   end=$(date +%s)
   elapsed=$((end - start))
   cleanup_example "$name"

@@ -98,10 +98,20 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       println("Compiling plan...")
       val plan = makePlan(taskDir, tmpDir)
       val taskSpec = parseTaskSpec(taskDir)
-      makeEnv(taskDir, plan.simulationHint).use { env ->
+      val env = makeEnv(taskDir, plan.simulationHint)
+      val shutdownHook = Thread {
+        runCatching { env.close() }
+        // Kill any surviving worker processes
+        ProcessHandle.current().descendants().forEach { it.destroyForcibly() }
+      }
+      Runtime.getRuntime().addShutdownHook(shutdownHook)
+      try {
         env.start()
         val task = makeTask(taskSpec, plan, env)
         runTask(env.driver, task, wait = env.wait)
+      } finally {
+        env.close()
+        Runtime.getRuntime().removeShutdownHook(shutdownHook)
       }
     } finally {
       tmpDir.toFile().deleteRecursively()
