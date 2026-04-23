@@ -2,6 +2,7 @@ package org.jetbrains.ifed.driver.api.http
 
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
 import org.jetbrains.ifed.common.std.NoArg
 import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
@@ -45,6 +46,7 @@ data class FederatedTaskStatus(
   val error: String?,
   val taskUrl: String? = null,
   val progress: TaskProgress? = null,
+  val errors: TaskErrorStats? = null,
 )
 
 fun FederatedTaskStatus.isFinished() = this.result != null || this.error != null

@@ -10,4 +10,5 @@ dependencies {
   api(project(":dataset:api"))
   api(project(":artifactStorage:api"))
   api(project(":population"))
+  api(project(":assigner:api:http"))
 }

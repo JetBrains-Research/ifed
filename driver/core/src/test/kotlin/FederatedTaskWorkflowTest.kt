@@ -157,6 +157,7 @@ class FederatedTaskWorkflowTest {
         }
         override fun propose(proposal: org.jetbrains.ifed.assigner.api.http.AgentProposal) {}
         override fun submit(submission: org.jetbrains.ifed.assigner.api.http.AgentSubmission) {}
+        override fun reportError(signal: org.jetbrains.ifed.driver.api.temporal.IterationErrorSignal) {}
         override fun agentTask(): org.jetbrains.ifed.assigner.api.http.AgentTask =
           error("not used in this mock")
         override fun getApproval(agentId: String): org.jetbrains.ifed.assigner.api.http.AgentProposalUpload =
@@ -223,6 +224,7 @@ class FederatedTaskWorkflowTest {
         }
         override fun propose(proposal: org.jetbrains.ifed.assigner.api.http.AgentProposal) {}
         override fun submit(submission: org.jetbrains.ifed.assigner.api.http.AgentSubmission) {}
+        override fun reportError(signal: org.jetbrains.ifed.driver.api.temporal.IterationErrorSignal) {}
         override fun agentTask(): org.jetbrains.ifed.assigner.api.http.AgentTask =
           error("not used in this mock")
         override fun getApproval(agentId: String): org.jetbrains.ifed.assigner.api.http.AgentProposalUpload =
@@ -259,6 +261,7 @@ class FederatedTaskWorkflowTest {
         }
         override fun propose(proposal: org.jetbrains.ifed.assigner.api.http.AgentProposal) {}
         override fun submit(submission: org.jetbrains.ifed.assigner.api.http.AgentSubmission) {}
+        override fun reportError(signal: org.jetbrains.ifed.driver.api.temporal.IterationErrorSignal) {}
         override fun agentTask(): org.jetbrains.ifed.assigner.api.http.AgentTask =
           error("not used in this mock")
         override fun getApproval(agentId: String): org.jetbrains.ifed.assigner.api.http.AgentProposalUpload =

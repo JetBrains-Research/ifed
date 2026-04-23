@@ -6,14 +6,19 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
+import org.jetbrains.ifed.assigner.api.http.AgentErrorReport
 import org.jetbrains.ifed.assigner.api.http.AgentProposal
 import org.jetbrains.ifed.assigner.api.http.AgentProposalUpload
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.assigner.api.http.AgentTask
+import org.jetbrains.ifed.assigner.api.http.ErrorPhase
+import org.jetbrains.ifed.assigner.api.http.IterationErrorStats
+import org.jetbrains.ifed.assigner.api.http.MessageCount
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.http.IterationPhase
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
+import org.jetbrains.ifed.driver.api.temporal.IterationErrorSignal
 import org.jetbrains.ifed.driver.api.temporal.IterationProgress
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
 import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
@@ -26,6 +31,8 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     private val log = Workflow.getLogger(FederatedIterationWorkflowImpl::class.java)
     const val AVG_UPLOAD_SPEED_MPS = 3
     const val BASE_TIMEOUT_SECS: Long = 10
+    const val ERROR_REPORTS_CAP = 1000
+    const val TOP_MESSAGES_LIMIT = 20
   }
 
   private val proposalQueue = Workflow.newWorkflowQueue<AgentProposal>(Int.MAX_VALUE)
@@ -37,10 +44,15 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   private lateinit var iterationId: String
   private lateinit var storage: ArtifactStorage
 
+  private val errorReports = mutableListOf<AgentErrorReport>()
+  private val failedAgents = mutableSetOf<String>()
+  private var parentTaskId: String? = null
+
   override fun execute(iteration: WorkflowIteration): FederatedIterationResult {
     log.debug("Executing federated iteration workflow: {}", iteration)
     this.iteration = iteration
     iterationId = Workflow.getInfo().workflowId
+    parentTaskId = Workflow.getInfo().parentWorkflowId.orElse(null)
     storage = createArtifactStorage(iteration.storage)
     agentPlan = iteration.computation.agentPlan
 
@@ -72,10 +84,10 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   }
 
   private fun signalProgress(phase: IterationPhase, submissionsReceived: Int, submissionsExpected: Int) {
-    val parentWorkflowId = Workflow.getInfo().parentWorkflowId.orElse(null) ?: return
+    val parentId = parentTaskId ?: return
     val parentStub = Workflow.newExternalWorkflowStub(
       FederatedTaskWorkflow::class.java,
-      parentWorkflowId,
+      parentId,
     )
     parentStub.reportIterationProgress(
       IterationProgress(
@@ -103,6 +115,49 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
 
   override fun submit(submission: AgentSubmission) {
     submissionQueue.put(submission)
+  }
+
+  override fun reportError(signal: IterationErrorSignal) {
+    if (signal.entries.isEmpty()) return
+    val remaining = ERROR_REPORTS_CAP - errorReports.size
+    if (remaining <= 0) return // cap hit; stats unchanged, no parent signal
+    val toAdd = signal.entries.take(remaining)
+    if (toAdd.isEmpty()) return
+    for (entry in toAdd) {
+      errorReports.add(entry)
+      failedAgents.add(entry.agentId)
+    }
+    val stats = computeStats()
+    signalParentErrorStats(stats)
+  }
+
+  private fun computeStats(): IterationErrorStats {
+    val countsByPhase: Map<ErrorPhase, Int> = errorReports.groupingBy { it.phase }.eachCount()
+    val topMessages: List<MessageCount> = errorReports
+      .groupingBy { it.message to it.phase }
+      .eachCount()
+      .entries
+      .sortedWith(compareByDescending<Map.Entry<Pair<String, ErrorPhase>, Int>> { it.value }.thenBy { it.key.first })
+      .take(TOP_MESSAGES_LIMIT)
+      .map { (key, count) -> MessageCount(message = key.first, phase = key.second, count = count) }
+    val distinctAgentIds = failedAgents.sorted()
+    return IterationErrorStats(
+      iteration = iteration.iterationNumber,
+      totalReports = errorReports.size,
+      distinctFailedAgents = failedAgents.size,
+      countsByPhase = countsByPhase,
+      topMessages = topMessages,
+      distinctAgentIds = distinctAgentIds,
+    )
+  }
+
+  private fun signalParentErrorStats(stats: IterationErrorStats) {
+    val parentId = parentTaskId ?: return
+    val parentStub = Workflow.newExternalWorkflowStub(
+      FederatedTaskWorkflow::class.java,
+      parentId,
+    )
+    parentStub.reportIterationErrors(stats)
   }
 
   override fun agentTask() = AgentTask(

@@ -138,7 +138,8 @@ object AgentFactory {
       installRemoteLogAppender(assigner, config.shareLogLevel)
     }
 
-    return AgentRuntime(ctx, assigner, executor, history, datasets, supervisor)
+    val errorReporter = ErrorReporter.create(assigner)
+    return AgentRuntime(ctx, assigner, executor, history, datasets, supervisor, errorReporter)
   }
 
   private suspend fun runDiagnostics(

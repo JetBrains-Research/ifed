@@ -82,6 +82,12 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     description = "Local dependencies directory [in simulation mode only]",
   )
 
+  private val plain by option(
+    ArgType.Boolean,
+    fullName = "plain",
+    description = "plain (non-TUI) output while waiting for task completion",
+  ).default(false)
+
   private val runId = UUID.randomUUID().toString()
   private val runDir by lazy { Path.of(taskDirPath, "runs", runId) }
   private val storageOverride = parseStorageFromEnv()?.apply {
@@ -143,7 +149,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     status.taskUrl?.let { println("Task URL: $it") }
     if (!noWait) {
       val outPath = output ?: runDir.resolve("${status.taskId}.state").toString()
-      TaskWaitCmd.waitForTask(status.taskId, driver, outPath, storageOverride)
+      TaskWaitCmd.waitForTask(status.taskId, driver, outPath, storageOverride, plain)
     }
   }
 

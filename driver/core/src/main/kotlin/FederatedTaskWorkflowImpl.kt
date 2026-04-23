@@ -3,6 +3,10 @@ package org.jetbrains.ifed.driver.core
 import io.temporal.workflow.ChildWorkflowOptions
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.assigner.api.http.ErrorPhase
+import org.jetbrains.ifed.assigner.api.http.IterationErrorStats
+import org.jetbrains.ifed.assigner.api.http.MessageCount
+import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
 import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
 import org.jetbrains.ifed.driver.api.http.IterationPhase
 import org.jetbrains.ifed.driver.api.temporal.*
@@ -13,6 +17,7 @@ import java.time.Duration
 class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
   companion object {
     private val log = Workflow.getLogger(FederatedTaskWorkflowImpl::class.java)
+    const val TASK_TOP_MESSAGES_LIMIT = 20
   }
 
   private var progress: IterationProgress = IterationProgress(
@@ -22,6 +27,8 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     submissionsReceived = 0,
     submissionsExpected = 0,
   )
+
+  private val iterationErrorStats = mutableMapOf<Long, IterationErrorStats>()
 
   override fun getProgress(): IterationProgress = progress
 
@@ -36,6 +43,34 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       return
     }
     this.progress = progress.copy(totalIterations = this.progress.totalIterations)
+  }
+
+  override fun reportIterationErrors(stats: IterationErrorStats) {
+    iterationErrorStats[stats.iteration] = stats
+  }
+
+  override fun getErrorStats(): TaskErrorStats {
+    val perIteration = iterationErrorStats.values.sortedBy { it.iteration }
+    val totalReports = perIteration.sumOf { it.totalReports }
+    val failedAgents: Set<String> = perIteration.flatMap { it.distinctAgentIds }.toSet()
+    val countsByPhase: Map<ErrorPhase, Int> = ErrorPhase.entries.associateWith { phase ->
+      perIteration.sumOf { it.countsByPhase[phase] ?: 0 }
+    }.filterValues { it > 0 }
+    val topMessages = perIteration
+      .flatMap { it.topMessages }
+      .groupBy { it.message to it.phase }
+      .map { (key, entries) ->
+        MessageCount(message = key.first, phase = key.second, count = entries.sumOf { it.count })
+      }
+      .sortedWith(compareByDescending<MessageCount> { it.count }.thenBy { it.message })
+      .take(TASK_TOP_MESSAGES_LIMIT)
+    return TaskErrorStats(
+      totalReports = totalReports,
+      totalFailedAgents = failedAgents.size,
+      countsByPhase = countsByPhase,
+      perIteration = perIteration,
+      topMessages = topMessages,
+    )
   }
 
   override fun execute(task: WorkflowTask): FederatedTaskResult {

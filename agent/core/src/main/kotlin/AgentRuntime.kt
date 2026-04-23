@@ -63,6 +63,7 @@ class AgentRuntime(
   private val history: TaskHistory,
   private val datasets: DatasetStorage,
   private val supervisor: SystemLoadDetector,
+  private val errorReporter: ErrorReporter = NoopErrorReporter,
 ) : AgentApi {
   companion object {
     private const val EMPTY_RESPONSE_GUARD_MS = 1000L
@@ -112,6 +113,11 @@ class AgentRuntime(
     runBlocking { stop() }
     submitStorageCache.values.forEach { it.close() }
     submitStorageCache.clear()
+    try {
+      errorReporter.close()
+    } catch (e: Exception) {
+      log.debug("ErrorReporter close failed: {}", e.message)
+    }
     history.close()
     executor.close()
     datasets.close()
@@ -139,19 +145,37 @@ class AgentRuntime(
                 throw e
               } catch (e: Exception) {
                 log.warn("Failed to execute task ${task.taskId}: ", e)
-                recordFailure(task)
+                recordFailure(task, assignment.agentId, ErrorPhase.FEDERATE, e)
+                return@withTaskMdc
+              }
+
+              val reviewed = try {
+                proposeResult(executed, assignment.agentId)
+              } catch (e: CancellationException) {
+                executed.path.deleteIfExists()
+                throw e
+              } catch (e: Exception) {
+                log.warn("Failed to propose task ${executed.task.taskId}: ", e)
+                recordFailure(executed.task, assignment.agentId, ErrorPhase.PROPOSE, e)
+                executed.path.deleteIfExists()
                 return@withTaskMdc
               }
 
               try {
-                val reviewed = proposeResult(executed, assignment.agentId)
-                val submitted = submitResult(reviewed, assignment.agentId)
+                val submitted = try {
+                  submitResult(reviewed, assignment.agentId)
+                } catch (e: CancellationException) {
+                  throw e
+                } catch (e: UploadFailedException) {
+                  log.warn("Failed to upload task ${reviewed.task.taskId}: ", e)
+                  recordFailure(reviewed.task, assignment.agentId, ErrorPhase.UPLOAD, e.cause ?: e)
+                  return@withTaskMdc
+                } catch (e: Exception) {
+                  log.warn("Failed to submit task ${reviewed.task.taskId}: ", e)
+                  recordFailure(reviewed.task, assignment.agentId, ErrorPhase.SUBMIT, e)
+                  return@withTaskMdc
+                }
                 submitted?.let { updateHistory(submitted) }
-              } catch (e: CancellationException) {
-                throw e
-              } catch (e: Exception) {
-                log.warn("Failed to submit task ${executed.task.taskId}: ", e)
-                recordFailure(executed.task)
               } finally {
                 executed.path.deleteIfExists()
                 executed.path.parent?.toFile()?.delete()
@@ -281,7 +305,13 @@ class AgentRuntime(
     val storageSpec = reviewedResult.upload.storage.withOverride(ctx.storageOverride)
     val storage = submitStorageCache.computeIfAbsent(storageSpec) { createArtifactStorage(it) }
     log.debug("Uploading to: ${reviewedResult.upload.path}")
-    val uploaded = storage.upload(reviewedResult.path, reviewedResult.upload.path)
+    val uploaded = try {
+      storage.upload(reviewedResult.path, reviewedResult.upload.path)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      throw UploadFailedException(e)
+    }
     log.info("Agent result uploaded: task=${reviewedResult.task.taskId}, session=$sessionId")
     log.debug("Upload checksum: ${uploaded.checksum}")
     val submissionOk = assigner.submit(
@@ -296,6 +326,8 @@ class AgentRuntime(
     return if (submissionOk) TaskSubmittedResult(reviewedResult.task) else null
   }
 
+  private class UploadFailedException(cause: Throwable) : RuntimeException(cause.message, cause)
+
   private suspend fun updateHistory(result: TaskSubmittedResult) {
     history.append(
       TaskEvent(
@@ -307,7 +339,7 @@ class AgentRuntime(
     )
   }
 
-  private suspend fun recordFailure(task: AgentTask) {
+  private suspend fun recordFailure(task: AgentTask, agentId: String, phase: ErrorPhase, cause: Throwable) {
     history.append(
       TaskEvent(
         taskId = task.taskId,
@@ -316,6 +348,22 @@ class AgentRuntime(
         type = TaskEventType.FAILURE,
       )
     )
+    try {
+      errorReporter.enqueue(
+        AgentErrorReport(
+          agentId = agentId,
+          taskId = task.taskId,
+          iterationId = task.iterationId,
+          iterationNumber = task.iterationNumber,
+          population = task.population.name,
+          phase = phase,
+          message = ErrorSanitizer.sanitize(cause),
+          timestamp = System.currentTimeMillis(),
+        )
+      )
+    } catch (e: Exception) {
+      log.debug("ErrorReporter enqueue failed: {}", e.message)
+    }
   }
 
   private suspend fun <T> withTaskMdc(agentId: String, task: AgentTask, block: suspend () -> T): T {

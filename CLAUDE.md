@@ -181,6 +181,24 @@ The PyTorch engine supports GPU execution via CUDA (Linux) and MPS/Metal (macOS)
 
 Three backends behind `ArtifactStorageSpec` sealed class: `Gcs` (Google Cloud Storage), `Fs` (local filesystem), `Http` (HTTP API with signed URLs). Artifacts are referenced via `ArtifactReference(path, checksum)`.
 
+### Error reporting
+
+Agents ship sanitized failure reports (no stack traces) to the server for aggregation; the driver exposes per-task and per-iteration statistics through the task-status HTTP endpoint.
+
+Flow:
+1. Agent catches exceptions at known lifecycle boundaries (`FEDERATE`, `PROPOSE`, `UPLOAD`, `SUBMIT`) inside `AgentRuntime.round()`. Round-level errors without an iteration context are dropped locally.
+2. `ErrorSanitizer.sanitize(e)` turns the throwable into a short (<=200 char) redacted string. Paths, IPv4 addresses, and hex hashes >=16 chars are replaced with placeholders. Only `e.message` and `e::class.simpleName` are used; `e.stackTrace`/`e.cause` are never transmitted.
+3. `ErrorReporter` buffers reports and flushes every 2s to `POST /assigner/v2/task:report-error` (gzip-compressed JSON body; same reliability model as log ingest — fire-and-forget).
+4. `AssignerCore.reportErrors` groups the batch by `iterationId` and signals `FederatedIterationWorkflow.reportError` for each group. Stale-iteration signal failures are swallowed.
+5. The iteration workflow caps raw reports at 1000, aggregates into `IterationErrorStats` (counts-by-phase, top-20 distinct `(message, phase)` tuples, distinct agent id list), and eagerly forwards the fresh stats to the parent task workflow via `reportIterationErrors`.
+6. The task workflow maintains a `Map<iteration, IterationErrorStats>` and exposes the merged `TaskErrorStats` via `getErrorStats` query.
+7. `DriverCore.getTaskStatus` queries both `getProgress` and `getErrorStats`, attaching the result to `FederatedTaskStatus.errors`. Errors surface even for completed tasks.
+8. `ifed` CLI displays the stats: running — in the `TaskRunningScreen` panel; finished — as a summary table from `ifed task status`.
+
+### CLI TUI
+
+`ifed task wait` and `ifed task run` (when `--wait=true`) render a Mordant-framed live-updating panel via `TaskRunningScreen`. When `--plain` is set OR the terminal is not interactive, the renderer falls back to single-line carriage-return output (historical behaviour) plus a compact error summary. The `--plain` flag is available on `task run`, `task wait`, and `task status`.
+
 ## Module Conventions
 
 ### Structure

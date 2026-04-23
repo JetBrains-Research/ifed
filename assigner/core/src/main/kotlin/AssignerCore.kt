@@ -10,6 +10,7 @@ import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
+import org.jetbrains.ifed.driver.api.temporal.IterationErrorSignal
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
@@ -128,6 +129,23 @@ class AssignerCore(
     }
     log.debug("Resolved {} dependencies for os={} arch={}", response.artifacts.size, request.os, request.arch)
     return response
+  }
+
+  override suspend fun reportErrors(batch: AgentErrorReportBatch) {
+    // SECURITY: trusts client-supplied agentId and iterationId, matching the trust model
+    // of /task:propose and /task:submit. Session-stamped identity is a system-wide follow-up
+    // tracked separately (not specific to this endpoint).
+    if (batch.entries.isEmpty()) return
+    val grouped = batch.entries.groupBy { it.iterationId }
+    for ((iterationId, entries) in grouped) {
+      try {
+        val iteration = client.newWorkflowStub(FederatedIterationWorkflow::class.java, iterationId)
+        iteration.reportError(IterationErrorSignal(entries))
+      } catch (e: Exception) {
+        // iteration workflow may have already completed; drop silently so the agent is shielded
+        log.debug("Failed to forward error batch to iteration {}: {}", iterationId, e.message)
+      }
+    }
   }
 
   override suspend fun ingestLogs(batch: AgentLogBatch) {

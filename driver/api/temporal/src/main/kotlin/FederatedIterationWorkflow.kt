@@ -21,6 +21,9 @@ interface FederatedIterationWorkflow {
   @SignalMethod
   fun propose(proposal: AgentProposal)
 
+  @SignalMethod
+  fun reportError(signal: IterationErrorSignal)
+
   @QueryMethod
   fun agentTask(): AgentTask
 
