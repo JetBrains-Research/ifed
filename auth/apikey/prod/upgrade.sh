@@ -6,8 +6,8 @@ export IFED_ENV=prod
 prod_preflight
 RELEASE_NAME=oauth-apikey
 POD_SELECTOR="app=oauth-apikey"
-generate_image_tag "$1"
-ensure_image "auth/apikey/Dockerfile"
+resolve_promotion_tag "$1"
+require_image
 trap 'show_debug_info' ERR
 helm_deploy
 show_success

@@ -6,8 +6,8 @@ export IFED_ENV=prod
 prod_preflight
 export RELEASE_NAME=driver
 export POD_SELECTOR="app=driver"
-generate_image_tag "$1"
-ensure_image "driver/server/Dockerfile"
+resolve_promotion_tag "$1"
+require_image
 trap 'show_debug_info' ERR
 helm_deploy
 show_success

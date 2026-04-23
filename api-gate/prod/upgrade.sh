@@ -6,8 +6,8 @@ export IFED_ENV=prod
 prod_preflight
 RELEASE_NAME=api-gate
 POD_SELECTOR="app=api-gate"
-generate_image_tag "$1"
-ensure_image "api-gate/Dockerfile"
+resolve_promotion_tag "$1"
+require_image
 trap 'show_debug_info' ERR
 helm_deploy
 show_success

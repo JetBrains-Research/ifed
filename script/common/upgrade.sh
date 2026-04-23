@@ -44,6 +44,65 @@ ensure_image() {
   fi
 }
 
+# Fail if the image is not already in the registry. Used by prod deploys,
+# which promote existing stgn images rather than building new ones.
+require_image() {
+  _require_var IMAGE_URL
+  echo "Verifying image exists in registry: $IMAGE_URL"
+  if ! gcloud container images describe "$IMAGE_URL" >/dev/null 2>&1; then
+    echo "Error: image not found in registry: $IMAGE_URL" >&2
+    echo "Prod deploys do not build images. Deploy to stgn first to publish the image," >&2
+    echo "then re-run this script (optionally pass an explicit tag as the first argument)." >&2
+    exit 1
+  fi
+  echo "Image verified."
+}
+
+: "${IFED_STGN_CLUSTER_NAME:=ifed-stgn}"
+: "${IFED_STGN_CLUSTER_ZONE:=europe-west4-a}"
+: "${IFED_STGN_CLUSTER_PROJECT:=jetbrains-fed-compute}"
+
+# Determine which image tag to promote to prod. Precedence:
+#   1. Explicit tag passed as $1 to the script (caller forwards to resolve_promotion_tag).
+#   2. The tag currently running in stgn for the same release (discovered via a
+#      temporary KUBECONFIG so the active prod kubectl context is not disturbed).
+# Sets IMAGE_TAG and IMAGE_URL on success.
+# Requires POD_SELECTOR (used as a label selector against the stgn cluster).
+resolve_promotion_tag() {
+  _require_var POD_SELECTOR
+  local override="${1:-}"
+  if [ -n "$override" ]; then
+    IMAGE_TAG="$override"
+    echo "Using override image tag: $IMAGE_TAG"
+  else
+    echo "Discovering image currently deployed in stgn (cluster: $IFED_STGN_CLUSTER_NAME)..."
+    local tmp_kubeconfig
+    tmp_kubeconfig=$(mktemp)
+    local stgn_image=""
+    if KUBECONFIG="$tmp_kubeconfig" gcloud container clusters get-credentials \
+         "$IFED_STGN_CLUSTER_NAME" \
+         --zone "$IFED_STGN_CLUSTER_ZONE" \
+         --project "$IFED_STGN_CLUSTER_PROJECT" \
+         --quiet >/dev/null 2>&1; then
+      stgn_image=$(KUBECONFIG="$tmp_kubeconfig" kubectl get deploy \
+        -l "$POD_SELECTOR" -n "$NAMESPACE" \
+        -o jsonpath='{.items[0].spec.template.spec.containers[0].image}' 2>/dev/null || true)
+    fi
+    rm -f "$tmp_kubeconfig"
+    if [ -z "$stgn_image" ]; then
+      echo "Error: could not discover image in stgn (selector=$POD_SELECTOR, namespace=$NAMESPACE)." >&2
+      echo "Is the service deployed in stgn, and do you have credentials for the stgn cluster?" >&2
+      echo "Or pass an explicit tag: ./<service>/prod/upgrade.sh <image-tag>" >&2
+      exit 1
+    fi
+    IMAGE_TAG="${stgn_image##*:}"
+    echo "Promoting stgn image: $stgn_image"
+  fi
+
+  IMAGE_REPO=$(grep -A2 '^image:' "${HELM_DIR}/defaults.yaml" | grep 'repository:' | awk '{print $2}')
+  IMAGE_URL="${IMAGE_REPO}:${IMAGE_TAG}"
+}
+
 helm_deploy() {
   _require_var RELEASE_NAME IMAGE_TAG
   echo "Deploying $RELEASE_NAME to ${IFED_ENV:-unknown} with image tag: $IMAGE_TAG"

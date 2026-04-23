@@ -6,8 +6,8 @@ export IFED_ENV=prod
 prod_preflight
 RELEASE_NAME=assigner
 POD_SELECTOR="app=assigner"
-generate_image_tag "$1"
-ensure_image "assigner/server/Dockerfile"
+resolve_promotion_tag "$1"
+require_image
 trap 'show_debug_info' ERR
 helm_deploy
 show_success

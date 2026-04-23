@@ -17,8 +17,8 @@ K8S_SECRET_MAPPINGS=(
 )
 sync_gcp_secret_json
 
-generate_image_tag "$1"
-ensure_image "auth/forward/Dockerfile"
+resolve_promotion_tag "$1"
+require_image
 trap 'show_debug_info' ERR
 helm_deploy
 show_success
