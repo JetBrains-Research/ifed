@@ -99,7 +99,7 @@ if ! command -v java &> /dev/null; then
     echo "Please install Java 17 or later"
     exit 1
 fi
-exec java -jar "$JAR" "$@"
+exec java -Djava.awt.headless=true -jar "$JAR" "$@"
 EOF
 
   chmod +x "$DIST_DIR/ifed/ifed"
