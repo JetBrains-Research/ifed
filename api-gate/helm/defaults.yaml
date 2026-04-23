@@ -1,3 +1,8 @@
 image:
   repository: europe-west4-docker.pkg.dev/jetbrains-fed-compute/ifed/api-gate
   tag: ""
+
+# NEG name used for the GKE load-balancer integration. Must match what the
+# terraform load-balancer module expects (infra/main.tf), and must be unique
+# per cluster within a zone.
+negName: api-gate-neg

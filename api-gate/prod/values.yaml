@@ -1,5 +1,6 @@
 replicas: 2
 gcpServiceAccountEmail: api-gate-prod@jetbrains-fed-compute.iam.gserviceaccount.com
+negName: api-gate-neg-prod
 resources:
   requests:
     cpu: 100m

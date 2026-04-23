@@ -59,17 +59,59 @@ require_image() {
 }
 
 : "${IFED_STGN_CLUSTER_NAME:=ifed-stgn}"
-: "${IFED_STGN_CLUSTER_ZONE:=europe-west4-a}"
-: "${IFED_STGN_CLUSTER_PROJECT:=jetbrains-fed-compute}"
+: "${IFED_PROD_CLUSTER_NAME:=ifed-prod}"
+: "${IFED_CLUSTER_ZONE:=europe-west4-a}"
+: "${IFED_CLUSTER_PROJECT:=jetbrains-fed-compute}"
+
+# Point kubectl at the cluster matching $IFED_ENV using a per-invocation
+# KUBECONFIG tempfile, so the operator's default kubectl context outside this
+# script is never altered. Call this once at the top of every
+# {stgn,prod}/{upgrade,uninstall}.sh after sourcing this file and setting
+# IFED_ENV. The tempfile is deleted on script exit via an EXIT trap.
+#
+# Note: sourcing scripts must not install their own EXIT trap, as that would
+# overwrite the cleanup registered here. Use ERR traps (as the existing scripts
+# do) or add explicit `rm -f "$KUBECONFIG"` before setting a custom EXIT trap.
+ensure_kube_context() {
+  _require_var IFED_ENV
+  local cluster_name
+  case "$IFED_ENV" in
+    stgn) cluster_name="$IFED_STGN_CLUSTER_NAME" ;;
+    prod) cluster_name="$IFED_PROD_CLUSTER_NAME" ;;
+    *) echo "Error: IFED_ENV='$IFED_ENV' is not 'stgn' or 'prod'" >&2; exit 1 ;;
+  esac
+  local expected="gke_${IFED_CLUSTER_PROJECT}_${IFED_CLUSTER_ZONE}_${cluster_name}"
+
+  local tmp_kubeconfig
+  tmp_kubeconfig=$(mktemp)
+  # Seed with the user's existing kubeconfig so any already-cached contexts
+  # (including $expected, if previously fetched) are reusable without a re-auth.
+  if [ -f "${HOME}/.kube/config" ]; then
+    cp "${HOME}/.kube/config" "$tmp_kubeconfig"
+  fi
+  export KUBECONFIG="$tmp_kubeconfig"
+  trap "rm -f '$tmp_kubeconfig'" EXIT
+
+  if kubectl config get-contexts -o name 2>/dev/null | grep -qx "$expected"; then
+    echo "Using kubectl context: $expected (isolated KUBECONFIG; your shell is not affected)"
+    kubectl config use-context "$expected" >/dev/null
+  else
+    echo "Fetching credentials for cluster '$cluster_name' (zone $IFED_CLUSTER_ZONE) into isolated KUBECONFIG..."
+    gcloud container clusters get-credentials "$cluster_name" \
+      --zone "$IFED_CLUSTER_ZONE" \
+      --project "$IFED_CLUSTER_PROJECT" \
+      --quiet
+  fi
+}
 
 # Determine which image tag to promote to prod. Precedence:
 #   1. Explicit tag passed as $1 to the script (caller forwards to resolve_promotion_tag).
-#   2. The tag currently running in stgn for the same release (discovered via a
-#      temporary KUBECONFIG so the active prod kubectl context is not disturbed).
+#   2. The tag currently running in stgn for the deployment named $RELEASE_NAME,
+#      discovered via a temporary KUBECONFIG so the active prod kubectl context
+#      is not disturbed.
 # Sets IMAGE_TAG and IMAGE_URL on success.
-# Requires POD_SELECTOR (used as a label selector against the stgn cluster).
 resolve_promotion_tag() {
-  _require_var POD_SELECTOR
+  _require_var RELEASE_NAME
   local override="${1:-}"
   if [ -n "$override" ]; then
     IMAGE_TAG="$override"
@@ -78,23 +120,30 @@ resolve_promotion_tag() {
     echo "Discovering image currently deployed in stgn (cluster: $IFED_STGN_CLUSTER_NAME)..."
     local tmp_kubeconfig
     tmp_kubeconfig=$(mktemp)
-    local stgn_image=""
-    if KUBECONFIG="$tmp_kubeconfig" gcloud container clusters get-credentials \
+    if ! KUBECONFIG="$tmp_kubeconfig" gcloud container clusters get-credentials \
          "$IFED_STGN_CLUSTER_NAME" \
-         --zone "$IFED_STGN_CLUSTER_ZONE" \
-         --project "$IFED_STGN_CLUSTER_PROJECT" \
-         --quiet >/dev/null 2>&1; then
-      stgn_image=$(KUBECONFIG="$tmp_kubeconfig" kubectl get deploy \
-        -l "$POD_SELECTOR" -n "$NAMESPACE" \
-        -o jsonpath='{.items[0].spec.template.spec.containers[0].image}' 2>/dev/null || true)
-    fi
-    rm -f "$tmp_kubeconfig"
-    if [ -z "$stgn_image" ]; then
-      echo "Error: could not discover image in stgn (selector=$POD_SELECTOR, namespace=$NAMESPACE)." >&2
-      echo "Is the service deployed in stgn, and do you have credentials for the stgn cluster?" >&2
-      echo "Or pass an explicit tag: ./<service>/prod/upgrade.sh <image-tag>" >&2
+         --zone "$IFED_CLUSTER_ZONE" \
+         --project "$IFED_CLUSTER_PROJECT" \
+         --quiet; then
+      rm -f "$tmp_kubeconfig"
+      echo "Error: failed to get credentials for stgn cluster '$IFED_STGN_CLUSTER_NAME'." >&2
       exit 1
     fi
+    local stgn_image
+    stgn_image=$(KUBECONFIG="$tmp_kubeconfig" kubectl get deploy "$RELEASE_NAME" \
+      -n "$NAMESPACE" \
+      -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
+    if [ -z "$stgn_image" ]; then
+      echo "Error: deployment '$RELEASE_NAME' not found in stgn namespace '$NAMESPACE'." >&2
+      echo "Deployments currently in stgn/$NAMESPACE:" >&2
+      KUBECONFIG="$tmp_kubeconfig" kubectl get deploy -n "$NAMESPACE" -o name >&2 || true
+      echo "" >&2
+      echo "Either deploy '$RELEASE_NAME' to stgn first, or pass an explicit tag:" >&2
+      echo "  ./<service>/prod/upgrade.sh <image-tag>" >&2
+      rm -f "$tmp_kubeconfig"
+      exit 1
+    fi
+    rm -f "$tmp_kubeconfig"
     IMAGE_TAG="${stgn_image##*:}"
     echo "Promoting stgn image: $stgn_image"
   fi
@@ -128,32 +177,14 @@ helm_uninstall() {
   echo "=== Uninstall complete ==="
 }
 
-# Guardrail for prod deploys. Aborts unless:
-#   - current branch is main
-#   - working tree is clean (no staged, unstaged, or untracked changes)
-#   - kubectl current-context refers to the ifed-prod cluster
+# Guardrail for prod deploys. Prod never builds images locally — it promotes a
+# tag already in the registry (see resolve_promotion_tag/require_image) — so the
+# only thing we need to verify is that the operator is actually pointed at prod.
 # Bypass for emergencies only: IFED_PROD_SKIP_PREFLIGHT=1
 prod_preflight() {
   if [ "${IFED_PROD_SKIP_PREFLIGHT:-0}" = "1" ]; then
     echo "WARNING: prod preflight skipped (IFED_PROD_SKIP_PREFLIGHT=1)." >&2
     return 0
-  fi
-
-  local branch
-  branch=$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null) || {
-    echo "prod preflight: not a git repository at $REPO_ROOT" >&2
-    exit 1
-  }
-  if [ "$branch" != "main" ]; then
-    echo "prod preflight: refusing to deploy from branch '$branch' — prod deploys only from 'main'." >&2
-    exit 1
-  fi
-
-  if ! git -C "$REPO_ROOT" diff --quiet HEAD 2>/dev/null \
-      || [ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null)" ]; then
-    echo "prod preflight: refusing to deploy with a dirty working tree. Commit or stash local changes first." >&2
-    git -C "$REPO_ROOT" status --short >&2
-    exit 1
   fi
 
   local ctx
@@ -166,7 +197,7 @@ prod_preflight() {
     exit 1
   fi
 
-  echo "prod preflight OK: branch=main, clean tree, kubectl context=$ctx"
+  echo "prod preflight OK: kubectl context=$ctx"
 }
 
 show_success() {

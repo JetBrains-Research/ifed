@@ -197,7 +197,11 @@ module "load_balancer" {
   region      = local.region
   environment = var.environment
   name        = "load-balancer"
-  neg_name    = "api-gate-neg"
+  # NEG name must match the cloud.google.com/neg annotation set by the api-gate
+  # Helm chart (api-gate/helm/defaults.yaml + {stgn,prod}/values.yaml). Stgn is
+  # grandfathered in on "api-gate-neg"; prod uses an env-scoped name so the two
+  # clusters can coexist in the same zone.
+  neg_name    = var.environment == "prod" ? "api-gate-neg-prod" : "api-gate-neg"
   port        = 8000
   domain      = var.domain_suffix
   network     = module.vpc.vpc_name

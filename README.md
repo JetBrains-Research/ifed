@@ -1251,12 +1251,20 @@ The cluster has two environments with identical service topology:
 | stgn | `ifed-stgn` | `stgn.ifed.jbf.app` | `infra/stgn/`       | `*/stgn/`    |
 | prod | `ifed-prod` | `ifed.jbf.app`      | `infra/prod/`       | `*/prod/`    |
 
-Every prod-targeted `upgrade.sh`/`uninstall.sh` runs a **preflight check** that refuses to deploy unless:
-1. The current git branch is `main`,
-2. The working tree is clean (no uncommitted or untracked changes),
-3. The current kubectl context refers to the `ifed-prod` cluster.
+Every prod-targeted `upgrade.sh`/`uninstall.sh` runs a **preflight check** that refuses to proceed unless the current kubectl context refers to the `ifed-prod` cluster. Prod deploys do not build images locally — they promote a tag already pushed by a stgn deploy (see below) — so the operator's branch and working tree are not checked.
 
 To bypass the preflight in an emergency, set `IFED_PROD_SKIP_PREFLIGHT=1` (noisy warning, use sparingly).
+
+### Prod deploy model: promote from stgn
+
+`*/prod/upgrade.sh` never builds a container image. It reads an image tag and verifies that tag exists in the artifact registry, then `helm upgrade`s prod to that tag:
+
+- **Auto-discover (no arg):** the script queries the stgn cluster (via a tempfile `KUBECONFIG`, so your prod context is not disturbed) and promotes whatever image is currently running in stgn for that service.
+- **Explicit tag:** `./driver/prod/upgrade.sh main-a1b2c3d4` — use when you need to pin a specific build.
+
+If the requested image isn't in the registry, the script aborts before touching prod — deploy to stgn first.
+
+For `agent/hive/prod/upgrade.sh`, the pytorch native-deps bundle is promoted the same way, via `gsutil -m rsync -r gs://ifed-stgn-deps/ gs://ifed-prod-deps/` (no local rebuild).
 
 ## Infrastructure (Terraform)
 
