@@ -50,16 +50,10 @@ The `datasets.yaml` file defines what to import:
 
 ```yaml
 - name: Iris
-  schema:
-    sepal_length: float32
-    sepal_width: float32
-    petal_length: float32
-    petal_width: float32
-    species: int64
   url: 'https://huggingface.co/...'
 ```
 
-Data sources in the spec support all three options:
+Schema is inferred from the data source. Data sources support all three options:
 - `url:` — download from remote
 - `path:` — read from local file (parquet or safetensors)
 - `values:` — inline records

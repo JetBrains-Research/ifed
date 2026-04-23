@@ -53,3 +53,4 @@ override.tf.json
 /examples/pytorch-ifed-store/datasets/
 *.safetensors
 *.parquet
+**/runs/*

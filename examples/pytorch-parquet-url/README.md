@@ -62,7 +62,6 @@ are automatically flattened.
 - datasets:
     - url: 'https://...'
       name: MyDataset
-      schema: { ... }
       format: parquet      # explicit format (overrides auto-detection)
       limit: 1000          # import at most 1000 records
 ```
