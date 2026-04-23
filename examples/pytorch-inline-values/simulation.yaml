@@ -1,0 +1,26 @@
+# Dataset records defined directly in YAML — no external files needed.
+# Ideal for small test datasets and quick prototyping.
+- datasets:
+    - name: Iris
+      schema:
+        sepal_length: float32
+        sepal_width: float32
+        petal_length: float32
+        petal_width: float32
+        species: int64
+      values:
+        # Setosa (species 0)
+        - { sepal_length: 5.1, sepal_width: 3.5, petal_length: 1.4, petal_width: 0.2, species: 0 }
+        - { sepal_length: 4.9, sepal_width: 3.0, petal_length: 1.4, petal_width: 0.2, species: 0 }
+        - { sepal_length: 4.7, sepal_width: 3.2, petal_length: 1.3, petal_width: 0.2, species: 0 }
+        - { sepal_length: 5.0, sepal_width: 3.6, petal_length: 1.4, petal_width: 0.2, species: 0 }
+        # Versicolor (species 1)
+        - { sepal_length: 7.0, sepal_width: 3.2, petal_length: 4.7, petal_width: 1.4, species: 1 }
+        - { sepal_length: 6.4, sepal_width: 3.2, petal_length: 4.5, petal_width: 1.5, species: 1 }
+        - { sepal_length: 6.9, sepal_width: 3.1, petal_length: 4.9, petal_width: 1.5, species: 1 }
+        # Virginica (species 2)
+        - { sepal_length: 6.3, sepal_width: 3.3, petal_length: 6.0, petal_width: 2.5, species: 2 }
+        - { sepal_length: 5.8, sepal_width: 2.7, petal_length: 5.1, petal_width: 1.9, species: 2 }
+        - { sepal_length: 7.1, sepal_width: 3.0, petal_length: 5.9, petal_width: 2.1, species: 2 }
+  split: true
+  instances: 2

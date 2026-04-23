@@ -8,6 +8,7 @@ import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.cli.default
 import kotlinx.coroutines.runBlocking
+import org.jetbrains.ifed.agent.hive.ResolvedDataset
 import org.jetbrains.ifed.agent.hive.resolveDatasetRecords
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetMetadata
@@ -66,8 +67,8 @@ class DataStoreCmd : Subcommand("store", "Create datastore from dataset YAML") {
 
     val specs = parseDatasetYaml(yamlFile)
     specs.forEach { spec ->
-      val records = resolveRecords(spec)
-      val metadata = createDataset(spec, records, storePath)
+      val resolved = resolveDataset(spec)
+      val metadata = createDataset(spec, resolved.schema, resolved.records, storePath)
       println("Dataset created:")
       println("  name:    ${metadata.id.name}")
       println("  version: ${metadata.id.version}")
@@ -94,24 +95,28 @@ internal fun parseDatasetYaml(yamlFile: File): List<DatasetYamlSpec> {
  * Resolves records for a dataset spec from values, path, or url sources.
  * Falls back to an empty list if no source is specified (metadata-only dataset).
  */
-internal fun resolveRecords(spec: DatasetYamlSpec): List<Map<String, Any>> {
+internal fun resolveDataset(spec: DatasetYamlSpec): ResolvedDataset {
   val hasValues = spec.values != null
   val hasPath = spec.path != null
   val hasUrl = spec.url != null
   val sourceCount = listOf(hasValues, hasPath, hasUrl).count { it }
-  if (sourceCount == 0) return emptyList()
+  if (sourceCount == 0) return ResolvedDataset(spec.schema, emptyList())
   return resolveDatasetRecords(spec)
 }
 
 internal fun createDataset(spec: DatasetYamlSpec, storePath: Path): DatasetMetadata {
-  val records = resolveRecords(spec)
-  return createDataset(spec, records, storePath)
+  val resolved = resolveDataset(spec)
+  return createDataset(spec, resolved.schema, resolved.records, storePath)
 }
 
 internal fun createDataset(spec: DatasetYamlSpec, records: List<Map<String, Any>>, storePath: Path): DatasetMetadata {
+  return createDataset(spec, spec.schema, records, storePath)
+}
+
+internal fun createDataset(spec: DatasetYamlSpec, schema: Map<String, String>, records: List<Map<String, Any>>, storePath: Path): DatasetMetadata {
   require(spec.name.isNotBlank()) { "Dataset name must not be blank" }
-  require(spec.schema.isNotEmpty()) { "Dataset must have at least one field" }
-  spec.schema.keys.forEach { fieldName ->
+  require(schema.isNotEmpty()) { "Dataset must have at least one field" }
+  schema.keys.forEach { fieldName ->
     require(FIELD_NAME_PATTERN.matches(fieldName)) {
       "Field name must be a valid identifier matching ${FIELD_NAME_PATTERN.pattern}, got '$fieldName'"
     }
@@ -120,7 +125,7 @@ internal fun createDataset(spec: DatasetYamlSpec, records: List<Map<String, Any>
   spec.retention.maxAgeHours?.let { require(it > 0) { "maxAgeHours must be positive, got $it" } }
   spec.retention.maxWriteRpm?.let { require(it > 0) { "maxWriteRpm must be positive, got $it" } }
 
-  val canonicalFields = spec.schema.mapValues { (_, type) -> canonicalTypeName(type) }
+  val canonicalFields = schema.mapValues { (_, type) -> canonicalTypeName(type) }
   val retention = RetentionPolicy(
     maxSizeBytes = spec.retention.maxSizeBytes,
     maxAge = spec.retention.maxAgeHours?.hours,
@@ -155,8 +160,8 @@ internal fun createDataset(spec: DatasetYamlSpec, records: List<Map<String, Any>
  */
 internal fun createDatastoreFromSpecs(specs: List<DatasetYamlSpec>, storePath: Path): Path {
   specs.forEach { spec ->
-    val records = resolveRecords(spec)
-    createDataset(spec, records, storePath)
+    val resolved = resolveDataset(spec)
+    createDataset(spec, resolved.schema, resolved.records, storePath)
   }
   return storePath
 }

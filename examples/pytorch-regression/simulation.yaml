@@ -1,0 +1,6 @@
+# Uses Iris dataset for regression: predict sepal_width from sepal_length
+- datasets:
+    - path: './iris.parquet'
+      name: Iris
+  split: true
+  instances: 2

@@ -50,11 +50,11 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     description = "IFED server endpoint",
   )
 
-  private val wait by option(
+  private val noWait by option(
     ArgType.Boolean,
-    fullName = "wait",
-    description = "Wait for task completion",
-  ).default(true)
+    fullName = "no-wait",
+    description = "Do not wait for task completion (fire-and-forget)",
+  ).default(false)
 
   private val input by option(
     ArgType.String,
@@ -98,10 +98,20 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       println("Compiling plan...")
       val plan = makePlan(taskDir, tmpDir)
       val taskSpec = parseTaskSpec(taskDir)
-      makeEnv(taskDir, plan.simulationHint).use { env ->
+      val env = makeEnv(taskDir, plan.simulationHint)
+      val shutdownHook = Thread {
+        runCatching { env.close() }
+        // Kill any surviving worker processes
+        ProcessHandle.current().descendants().forEach { it.destroyForcibly() }
+      }
+      Runtime.getRuntime().addShutdownHook(shutdownHook)
+      try {
         env.start()
         val task = makeTask(taskSpec, plan, env)
         runTask(env.driver, task, wait = env.wait)
+      } finally {
+        env.close()
+        Runtime.getRuntime().removeShutdownHook(shutdownHook)
       }
     } finally {
       tmpDir.toFile().deleteRecursively()
@@ -112,7 +122,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
   private fun makeEnv(taskDir: Path, hint: String): RunEnvironment {
     val serverEndpoint = server?.let { resolveServer(it) }
     if (serverEndpoint != null) {
-      return ExternalEnvironment(serverEndpoint, wait)
+      return ExternalEnvironment(serverEndpoint, !noWait)
     }
 
     if (hint.isNotEmpty()) println("${YELLOW}$hint${RESET}")
@@ -131,7 +141,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     val status = driver.createTask(task)
     println("Task created: ${status.taskId}")
     status.taskUrl?.let { println("Task URL: $it") }
-    if (wait) {
+    if (!noWait) {
       val outPath = output ?: runDir.resolve("${status.taskId}.state").toString()
       TaskWaitCmd.waitForTask(status.taskId, driver, outPath, storageOverride)
     }

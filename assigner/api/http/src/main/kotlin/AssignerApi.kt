@@ -13,6 +13,7 @@ data class AgentTaskRequest(
   val population: String,
   val version: Version,
   val capabilities: Capabilities,
+  val capacity: Int = Int.MAX_VALUE,
 )
 
 @NoArg

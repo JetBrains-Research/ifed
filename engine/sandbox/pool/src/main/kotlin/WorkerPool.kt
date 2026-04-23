@@ -150,10 +150,10 @@ class WorkerPool(
       throw e
     }
 
-    log.debug("Worker ${worker.workerId} executed command and goes back to pool")
-    running.send(worker)
     val payload = checkResponse(response)
     command.done()
+    log.debug("Worker ${worker.workerId} executed command and goes back to pool")
+    running.send(worker)
     return payload
   }
 

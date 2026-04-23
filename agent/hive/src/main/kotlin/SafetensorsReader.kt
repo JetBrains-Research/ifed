@@ -19,6 +19,34 @@ import java.nio.file.StandardOpenOption
  */
 object SafetensorsReader {
 
+  fun inferSchema(path: Path): Map<String, String> {
+    val tensors = SafetensorsInspector.readHeader(path)
+    require(tensors.isNotEmpty()) { "Safetensors file has no tensors: $path" }
+    val result = linkedMapOf<String, String>()
+    for (tensor in tensors) {
+      require(tensor.shape.isNotEmpty()) { "Tensor '${tensor.name}' has empty shape" }
+      val elementType = mapSafetensorsDtype(tensor.dtype)
+      result[tensor.name] = if (tensor.shape.size == 1) {
+        elementType
+      } else {
+        val dims = tensor.shape.drop(1).joinToString(",")
+        "${elementType}[$dims]"
+      }
+    }
+    return result
+  }
+
+  private fun mapSafetensorsDtype(dtype: String): String = when (dtype) {
+    "F32" -> "float32"
+    "F64" -> "float64"
+    "I32" -> "int32"
+    "I64" -> "int64"
+    "BOOL" -> "bool"
+    "F16", "BF16" -> "float64"
+    "I16", "I8", "U8" -> "int32"
+    else -> error("Unsupported safetensors dtype: $dtype")
+  }
+
   /**
    * Returns the number of records (rows) in the safetensors file.
    * Inferred from the first dimension of the first tensor's shape.

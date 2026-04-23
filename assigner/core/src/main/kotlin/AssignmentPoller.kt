@@ -68,7 +68,7 @@ class AssignmentPoller(
       if (matchedTasks.isEmpty()) continue
 
       val resolved = withContext(Dispatchers.IO) {
-        matchedTasks.map { task ->
+        matchedTasks.take(agent.capacity).map { task ->
           signedTasksThisRound.getOrPut(task.iterationId) {
             search.signTask(task, accessTtl)
           }

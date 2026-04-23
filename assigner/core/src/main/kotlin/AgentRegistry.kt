@@ -15,6 +15,7 @@ data class WaitingAgent(
   val populations: Set<String>,
   val version: Version,
   val capabilities: Capabilities,
+  val capacity: Int,
   val deferred: CompletableDeferred<AgentAssignment>,
 )
 
@@ -39,6 +40,7 @@ class AgentRegistry(private val maxCapacity: Int) {
       populations = populations,
       version = request.version,
       capabilities = request.capabilities,
+      capacity = request.capacity,
       deferred = CompletableDeferred(),
     )
     agents[agentId] = waiting

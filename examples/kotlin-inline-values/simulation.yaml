@@ -1,0 +1,18 @@
+# Dataset records defined directly in YAML — no external files needed.
+# Two agents with different data (asymmetric), defined as separate specs.
+- datasets:
+    - name: SelfTest
+      schema:
+        count: int32
+      values:
+        - { count: 1 }
+        - { count: 2 }
+        - { count: 3 }
+
+- datasets:
+    - name: SelfTest
+      schema:
+        count: int32
+      values:
+        - { count: 100 }
+        - { count: 200 }

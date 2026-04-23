@@ -1,0 +1,13 @@
+# The base SelfTest dataset — the transformer converts these into ScaledRecord
+- datasets:
+    - name: SelfTest
+      schema:
+        count: int32
+      values:
+        - count: 5
+        - count: -1
+        - count: 3
+        - count: 0
+        - count: 7
+        - count: 10
+  instances: 2

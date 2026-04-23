@@ -5,17 +5,16 @@ import io.temporal.client.WorkflowStub
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.time.toKotlinDuration
+import net.logstash.logback.marker.Markers
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
-import net.logstash.logback.marker.Markers
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
 import java.time.Duration
-import java.util.*
+import kotlin.time.toKotlinDuration
 
 data class AssignerCoreContext(
   val longPollTimeout: Duration,

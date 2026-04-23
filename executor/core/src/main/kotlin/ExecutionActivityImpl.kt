@@ -50,6 +50,7 @@ class ExecutionActivityImpl(
         )
       )
 
+      warnIfEmpty(initState, "init", args.taskId)
       val serverState = storage.upload(initState, args.serverState)
       InitResult(serverState)
     } catch (e: Exception) {
@@ -82,6 +83,8 @@ class ExecutionActivityImpl(
         )
       )
 
+      warnIfEmpty(agentState, "prepare/agentState", args.taskId)
+      warnIfEmpty(interState, "prepare/interState", args.taskId)
       val (interRef, agentRef) = coroutineScope {
         val i = async { storage.upload(interState, args.interState) }
         val a = async { storage.upload(agentState, args.agentState) }
@@ -121,6 +124,7 @@ class ExecutionActivityImpl(
         )
       )
 
+      warnIfEmpty(serverState, "finalize", args.taskId)
       return@runBlocking FinalizationResult(
         serverState = storage.upload(serverState, args.serverState),
       )
@@ -155,6 +159,7 @@ class ExecutionActivityImpl(
         )
       )
 
+      warnIfEmpty(aggrStatePath, "aggregate", args.taskId)
       log.debug("Writing aggregation result to storage")
       AggregationResult(aggrState = storage.upload(aggrStatePath, args.aggrState)).also {
         log.debug("Aggregation completed successfully: {}", it)
@@ -183,6 +188,13 @@ class ExecutionActivityImpl(
     storageCache.clear()
     planCache.values.forEach { it.toFile().delete() }
     planCache.clear()
+  }
+
+  private fun warnIfEmpty(path: Path, phase: String, taskId: String) {
+    val size = path.toFile().length()
+    if (size == 0L) {
+      log.warn("Empty state file after {}: task={}, path={}", phase, taskId, path)
+    }
   }
 
   private fun createTmpDir(prefix: String) = tmpDir.resolve(prefix).toFile().apply {

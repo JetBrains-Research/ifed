@@ -1,0 +1,280 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+trap 'exit 130' INT TERM
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+STGN_SERVER="https://stgn.ifed.jbf.app"
+WARMUP_TIMEOUT=120
+NORMAL_TIMEOUT=30
+STGN_POLL_INTERVAL=5
+STGN_PER_TASK_TIMEOUT=60
+
+# Colors
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[0;33m'
+CYAN='\033[0;36m'
+BOLD='\033[1m'
+NC='\033[0m'
+
+# Parse args
+MODES=()
+FILTER=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    test|simulation|stgn) MODES+=("$1"); shift ;;
+    --filter) FILTER="$2"; shift 2 ;;
+    -h|--help)
+      echo "Usage: $0 [test] [simulation] [stgn] [--filter <pattern>]"
+      echo ""
+      echo "Modes (default: all three):"
+      echo "  test         Run ifed task test for each example"
+      echo "  simulation   Run ifed task run (local simulation)"
+      echo "  stgn         Run ifed task run on staging (parallel, polled)"
+      echo ""
+      echo "Options:"
+      echo "  --filter <pattern>  Only run examples matching pattern (e.g. 'kotlin' or 'pytorch-iris')"
+      exit 0 ;;
+    *) echo "Unknown arg: $1"; exit 1 ;;
+  esac
+done
+[[ ${#MODES[@]} -eq 0 ]] && MODES=(test simulation stgn)
+
+# Collect examples
+EXAMPLES=()
+for d in "$SCRIPT_DIR"/*/; do
+  name="$(basename "$d")"
+  [[ -f "$d/type" ]] || continue
+  [[ -n "$FILTER" ]] && [[ "$name" != *"$FILTER"* ]] && continue
+  EXAMPLES+=("$name")
+done
+
+if [[ ${#EXAMPLES[@]} -eq 0 ]]; then
+  echo "No examples found${FILTER:+ matching '$FILTER'}"
+  exit 1
+fi
+
+declare -A RESULTS
+
+setup_example() {
+  local name="$1"
+  local setup="$SCRIPT_DIR/$name/setup.sh"
+  if [[ -x "$setup" ]]; then
+    if ! (cd "$SCRIPT_DIR/$name" && ./setup.sh >/dev/null 2>&1); then
+      echo "setup.sh failed"
+      return 1
+    fi
+  fi
+  return 0
+}
+
+cleanup_example() {
+  local name="$1"
+  rm -rf "$SCRIPT_DIR/$name/runs"
+}
+
+should_skip() {
+  local name="$1" mode="$2"
+  [[ "$name" == "pytorch-gpu" && "$mode" == "stgn" ]] && return 0
+  return 1
+}
+
+declare -A MODE_FIRST
+for mode in "${MODES[@]}"; do MODE_FIRST[$mode]=true; done
+
+get_timeout() {
+  local mode="$1"
+  if [[ "${MODE_FIRST[$mode]}" == "true" ]]; then
+    MODE_FIRST[$mode]=false
+    echo "$WARMUP_TIMEOUT"
+  else
+    echo "$NORMAL_TIMEOUT"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Run a single example (test / simulation)
+# ---------------------------------------------------------------------------
+run_one() {
+  local name="$1" mode="$2"
+  local t
+  t=$(get_timeout "$mode")
+  local start end elapsed status
+  local outfile
+  outfile=$(mktemp)
+
+  cd "$SCRIPT_DIR/$name"
+  start=$(date +%s)
+
+  case "$mode" in
+    test)  timeout --foreground "$t" ifed task test . >"$outfile" 2>&1 && status="PASS" || status="FAIL" ;;
+    simulation) timeout --foreground "$t" ifed task run . >"$outfile" 2>&1 || true
+      if grep -q "Task completed" "$outfile" 2>/dev/null; then status="PASS"
+      else status="FAIL"; fi ;;
+  esac
+
+  rm -f "$outfile"
+  end=$(date +%s)
+  elapsed=$((end - start))
+  cleanup_example "$name"
+  RESULTS["$name:$mode"]="$status:$elapsed"
+
+  case "$status" in
+    PASS)    printf "  ${GREEN}PASS${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed" ;;
+    FAIL)    printf "  ${RED}FAIL${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed" ;;
+    TIMEOUT) printf "  ${YELLOW}TIME${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed" ;;
+  esac
+}
+
+# ---------------------------------------------------------------------------
+# Staging: submit all with --no-wait, poll with `ifed task status`
+# ---------------------------------------------------------------------------
+run_stgn() {
+  declare -A TASK_IDS=()
+  declare -A TASK_STARTS=()
+  local stgn_examples=()
+
+  printf "  Submitting tasks...\n"
+  for name in "${EXAMPLES[@]}"; do
+    if should_skip "$name" "stgn"; then
+      RESULTS["$name:stgn"]="SKIP:0"
+      printf "    ${CYAN}SKIP${NC}  %s\n" "$name"
+      continue
+    fi
+    if ! setup_output=$(setup_example "$name"); then
+      RESULTS["$name:stgn"]="SKIP:0"
+      printf "    ${CYAN}SKIP${NC}  %s  (%s)\n" "$name" "$setup_output"
+      continue
+    fi
+
+    cd "$SCRIPT_DIR/$name"
+    TASK_STARTS[$name]=$(date +%s)
+    local output
+    output=$(ifed task run . --server "$STGN_SERVER" --no-wait 2>&1)
+    local tid
+    tid=$(echo "$output" | grep -o 'Task created: [a-f0-9-]*' | head -1 | cut -d' ' -f3)
+
+    if [[ -n "$tid" ]]; then
+      TASK_IDS[$name]="$tid"
+      stgn_examples+=("$name")
+      printf "    %-40s %s\n" "$name" "$tid"
+    else
+      RESULTS["$name:stgn"]="FAIL:0"
+      printf "    ${RED}FAIL${NC}  %s  (submit failed)\n" "$name"
+    fi
+    cleanup_example "$name"
+  done
+
+  if [[ ${#stgn_examples[@]} -eq 0 ]]; then return; fi
+
+  local stgn_timeout=$((STGN_PER_TASK_TIMEOUT * ${#stgn_examples[@]}))
+  printf "\n  Polling %d tasks (timeout %ds)...\n" "${#stgn_examples[@]}" "$stgn_timeout"
+  local poll_deadline=$(($(date +%s) + stgn_timeout))
+  declare -A FINISHED=()
+  local finished_count=0
+
+  while [[ $finished_count -lt ${#stgn_examples[@]} && $(date +%s) -lt $poll_deadline ]]; do
+    sleep "$STGN_POLL_INTERVAL"
+    for name in "${stgn_examples[@]}"; do
+      [[ -n "${FINISHED[$name]:-}" ]] && continue
+      local tid="${TASK_IDS[$name]}"
+      local status_out
+      status_out=$(timeout 10 ifed task status "$tid" --server "$STGN_SERVER" 2>&1 || true)
+      local elapsed=$(($(date +%s) - ${TASK_STARTS[$name]}))
+
+      if echo "$status_out" | grep -q "^COMPLETED$"; then
+        FINISHED[$name]=1
+        finished_count=$((finished_count + 1))
+        RESULTS["$name:stgn"]="PASS:$elapsed"
+        printf "  ${GREEN}PASS${NC}  %-40s stgn  %3ds\n" "$name" "$elapsed"
+      elif echo "$status_out" | grep -q "^FAILED"; then
+        FINISHED[$name]=1
+        finished_count=$((finished_count + 1))
+        RESULTS["$name:stgn"]="FAIL:$elapsed"
+        printf "  ${RED}FAIL${NC}  %-40s stgn  %3ds\n" "$name" "$elapsed"
+      fi
+    done
+  done
+
+  for name in "${stgn_examples[@]}"; do
+    if [[ -z "${FINISHED[$name]:-}" ]]; then
+      local elapsed=$(($(date +%s) - ${TASK_STARTS[$name]}))
+      RESULTS["$name:stgn"]="TIMEOUT:$elapsed"
+      printf "  ${YELLOW}TIME${NC}  %-40s stgn  %3ds\n" "$name" "$elapsed"
+    fi
+  done
+}
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+echo ""
+printf "${BOLD}IFED Examples Test Suite${NC}\n"
+printf "Modes: %s\n" "${MODES[*]}"
+printf "Examples: %d\n" "${#EXAMPLES[@]}"
+printf "Timeouts: warmup=%ds, normal=%ds, stgn=%ds/task\n\n" \
+  "$WARMUP_TIMEOUT" "$NORMAL_TIMEOUT" "$STGN_PER_TASK_TIMEOUT"
+
+for mode in "${MODES[@]}"; do
+  printf "${BOLD}── %s ──${NC}\n" "$mode"
+  if [[ "$mode" == "stgn" ]]; then
+    run_stgn
+  else
+    for name in "${EXAMPLES[@]}"; do
+      if should_skip "$name" "$mode"; then
+        RESULTS["$name:$mode"]="SKIP:0"
+        printf "  ${CYAN}SKIP${NC}  %-40s %s\n" "$name" "$mode"
+        continue
+      fi
+      if ! setup_output=$(setup_example "$name"); then
+        RESULTS["$name:$mode"]="SKIP:0"
+        printf "  ${CYAN}SKIP${NC}  %-40s %s  (%s)\n" "$name" "$mode" "$setup_output"
+        continue
+      fi
+      run_one "$name" "$mode"
+    done
+  fi
+  echo ""
+done
+
+# ---------------------------------------------------------------------------
+# Summary
+# ---------------------------------------------------------------------------
+echo ""
+printf "${BOLD}═══ Summary ═══${NC}\n\n"
+
+printf "%-40s" "Example"
+for mode in "${MODES[@]}"; do
+  printf "  %-14s" "$mode"
+done
+echo ""
+printf "%-40s" "$(printf '%0.s─' {1..39})"
+for mode in "${MODES[@]}"; do
+  printf "  %-14s" "──────────────"
+done
+echo ""
+
+pass=0 fail=0 timed=0 skip=0
+for name in "${EXAMPLES[@]}"; do
+  printf "%-40s" "$name"
+  for mode in "${MODES[@]}"; do
+    entry="${RESULTS[$name:$mode]:-SKIP:0}"
+    status="${entry%%:*}"
+    secs="${entry##*:}"
+    case "$status" in
+      PASS)    printf "  ${GREEN}%-6s${NC} %4ds  " "PASS" "$secs"; pass=$((pass + 1)) ;;
+      FAIL)    printf "  ${RED}%-6s${NC} %4ds  " "FAIL" "$secs"; fail=$((fail + 1)) ;;
+      TIMEOUT) printf "  ${YELLOW}%-6s${NC} %4ds  " "TIME" "$secs"; timed=$((timed + 1)) ;;
+      SKIP)    printf "  ${CYAN}%-6s${NC}        " "SKIP"; skip=$((skip + 1)) ;;
+    esac
+  done
+  echo ""
+done
+
+echo ""
+total=$((pass + fail + timed))
+printf "${BOLD}Total: %d passed, %d failed, %d timeout, %d skipped (out of %d)${NC}\n" \
+  "$pass" "$fail" "$timed" "$skip" "$((total + skip))"
+
+[[ $fail -eq 0 && $timed -eq 0 ]] && exit 0 || exit 1

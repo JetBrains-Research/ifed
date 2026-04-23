@@ -1,0 +1,24 @@
+# Two separate datasets — both provided to federate() as Sequence parameters
+- datasets:
+    - name: Iris
+      schema:
+        sepal_length: float64
+        sepal_width: float64
+        petal_length: float64
+        petal_width: float64
+        species: int32
+      values:
+        - { sepal_length: 5.1, sepal_width: 3.5, petal_length: 1.4, petal_width: 0.2, species: 0 }
+        - { sepal_length: 7.0, sepal_width: 3.2, petal_length: 4.7, petal_width: 1.4, species: 1 }
+        - { sepal_length: 6.3, sepal_width: 3.3, petal_length: 6.0, petal_width: 2.5, species: 2 }
+        - { sepal_length: 4.9, sepal_width: 3.0, petal_length: 1.4, petal_width: 0.2, species: 0 }
+    - name: SelfTest
+      schema:
+        count: int32
+      values:
+        - { count: 10 }
+        - { count: 20 }
+        - { count: 30 }
+        - { count: 40 }
+  split: true
+  instances: 2

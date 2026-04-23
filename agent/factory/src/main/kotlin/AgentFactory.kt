@@ -131,6 +131,7 @@ object AgentFactory {
       storageOverride = config.storageOverride,
       datasetRetention = config.datasetRetention,
       capabilities = capabilities,
+      workerCount = config.workerCount,
     )
 
     if (config.shareLog) {

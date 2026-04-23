@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.agent.hive
 
+import org.apache.avro.Schema
 import org.apache.avro.generic.GenericData
 import org.apache.avro.generic.GenericRecord
 import org.apache.parquet.avro.AvroParquetReader
@@ -15,6 +16,37 @@ import java.nio.file.Path
  * - Arrays are flattened to List<Any>
  */
 object ParquetReader {
+
+  fun inferSchema(path: Path): Map<String, String> {
+    val inputFile = LocalInputFile(path)
+    AvroParquetReader.builder<GenericRecord>(inputFile).build().use { reader ->
+      val record = reader.read() ?: error("Parquet file is empty: $path")
+      val result = linkedMapOf<String, String>()
+      for (field in record.schema.fields) {
+        val mapped = mapAvroType(field.schema()) ?: continue
+        result[field.name()] = mapped
+      }
+      return result
+    }
+  }
+
+  private fun mapAvroType(schema: Schema): String? = when (schema.type) {
+    Schema.Type.INT -> "int32"
+    Schema.Type.LONG -> "int64"
+    Schema.Type.FLOAT -> "float32"
+    Schema.Type.DOUBLE -> "float64"
+    Schema.Type.BOOLEAN -> "bool"
+    Schema.Type.STRING, Schema.Type.ENUM -> "string"
+    Schema.Type.UNION -> {
+      val nonNull = schema.types.firstOrNull { it.type != Schema.Type.NULL }
+      if (nonNull != null) mapAvroType(nonNull) else null
+    }
+    Schema.Type.RECORD -> {
+      val bytesField = schema.getField("bytes")
+      if (bytesField != null) null else null
+    }
+    else -> null
+  }
 
   fun readAsRecords(path: Path, limit: Int? = null): List<Map<String, Any>> {
     val inputFile = LocalInputFile(path)

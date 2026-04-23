@@ -1,0 +1,7 @@
+# References the IFED datastore created by setup.sh via `ifed data store`.
+- datasets:
+    - path: './datasets'
+      name: Iris
+      format: ifed
+  split: true
+  instances: 2
