@@ -18,7 +18,7 @@
 # Environment:
 #   FEDOR_PUBLISH_TOKEN    — required (passed to deploy-dep.sh)
 #   IFED_DEPS_BASE_URL     — optional (passed to deploy-dep.sh)
-#   IFED_DEPS_GCS_BUCKET   — optional (passed to deploy-dep.sh)
+#   IFED_DEPS_GCS_BUCKET   — required (passed to deploy-dep.sh)
 #   IFED_DEPS_GCS_PREFIX   — optional (passed to deploy-dep.sh)
 #
 

@@ -44,9 +44,117 @@ ensure_image() {
   fi
 }
 
+# Fail if the image is not already in the registry. Used by prod deploys,
+# which promote existing stgn images rather than building new ones.
+require_image() {
+  _require_var IMAGE_URL
+  echo "Verifying image exists in registry: $IMAGE_URL"
+  if ! gcloud container images describe "$IMAGE_URL" >/dev/null 2>&1; then
+    echo "Error: image not found in registry: $IMAGE_URL" >&2
+    echo "Prod deploys do not build images. Deploy to stgn first to publish the image," >&2
+    echo "then re-run this script (optionally pass an explicit tag as the first argument)." >&2
+    exit 1
+  fi
+  echo "Image verified."
+}
+
+: "${IFED_STGN_CLUSTER_NAME:=ifed-stgn}"
+: "${IFED_PROD_CLUSTER_NAME:=ifed-prod}"
+: "${IFED_CLUSTER_ZONE:=europe-west4-a}"
+: "${IFED_CLUSTER_PROJECT:=jetbrains-fed-compute}"
+
+# Point kubectl at the cluster matching $IFED_ENV using a per-invocation
+# KUBECONFIG tempfile, so the operator's default kubectl context outside this
+# script is never altered. Call this once at the top of every
+# {stgn,prod}/{upgrade,uninstall}.sh after sourcing this file and setting
+# IFED_ENV. The tempfile is deleted on script exit via an EXIT trap.
+#
+# Note: sourcing scripts must not install their own EXIT trap, as that would
+# overwrite the cleanup registered here. Use ERR traps (as the existing scripts
+# do) or add explicit `rm -f "$KUBECONFIG"` before setting a custom EXIT trap.
+ensure_kube_context() {
+  _require_var IFED_ENV
+  local cluster_name
+  case "$IFED_ENV" in
+    stgn) cluster_name="$IFED_STGN_CLUSTER_NAME" ;;
+    prod) cluster_name="$IFED_PROD_CLUSTER_NAME" ;;
+    *) echo "Error: IFED_ENV='$IFED_ENV' is not 'stgn' or 'prod'" >&2; exit 1 ;;
+  esac
+  local expected="gke_${IFED_CLUSTER_PROJECT}_${IFED_CLUSTER_ZONE}_${cluster_name}"
+
+  local tmp_kubeconfig
+  tmp_kubeconfig=$(mktemp)
+  # Seed with the user's existing kubeconfig so any already-cached contexts
+  # (including $expected, if previously fetched) are reusable without a re-auth.
+  if [ -f "${HOME}/.kube/config" ]; then
+    cp "${HOME}/.kube/config" "$tmp_kubeconfig"
+  fi
+  export KUBECONFIG="$tmp_kubeconfig"
+  trap "rm -f '$tmp_kubeconfig'" EXIT
+
+  if kubectl config get-contexts -o name 2>/dev/null | grep -qx "$expected"; then
+    echo "Using kubectl context: $expected (isolated KUBECONFIG; your shell is not affected)"
+    kubectl config use-context "$expected" >/dev/null
+  else
+    echo "Fetching credentials for cluster '$cluster_name' (zone $IFED_CLUSTER_ZONE) into isolated KUBECONFIG..."
+    gcloud container clusters get-credentials "$cluster_name" \
+      --zone "$IFED_CLUSTER_ZONE" \
+      --project "$IFED_CLUSTER_PROJECT" \
+      --quiet
+  fi
+}
+
+# Determine which image tag to promote to prod. Precedence:
+#   1. Explicit tag passed as $1 to the script (caller forwards to resolve_promotion_tag).
+#   2. The tag currently running in stgn for the deployment named $RELEASE_NAME,
+#      discovered via a temporary KUBECONFIG so the active prod kubectl context
+#      is not disturbed.
+# Sets IMAGE_TAG and IMAGE_URL on success.
+resolve_promotion_tag() {
+  _require_var RELEASE_NAME
+  local override="${1:-}"
+  if [ -n "$override" ]; then
+    IMAGE_TAG="$override"
+    echo "Using override image tag: $IMAGE_TAG"
+  else
+    echo "Discovering image currently deployed in stgn (cluster: $IFED_STGN_CLUSTER_NAME)..."
+    local tmp_kubeconfig
+    tmp_kubeconfig=$(mktemp)
+    if ! KUBECONFIG="$tmp_kubeconfig" gcloud container clusters get-credentials \
+         "$IFED_STGN_CLUSTER_NAME" \
+         --zone "$IFED_CLUSTER_ZONE" \
+         --project "$IFED_CLUSTER_PROJECT" \
+         --quiet; then
+      rm -f "$tmp_kubeconfig"
+      echo "Error: failed to get credentials for stgn cluster '$IFED_STGN_CLUSTER_NAME'." >&2
+      exit 1
+    fi
+    local stgn_image
+    stgn_image=$(KUBECONFIG="$tmp_kubeconfig" kubectl get deploy "$RELEASE_NAME" \
+      -n "$NAMESPACE" \
+      -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
+    if [ -z "$stgn_image" ]; then
+      echo "Error: deployment '$RELEASE_NAME' not found in stgn namespace '$NAMESPACE'." >&2
+      echo "Deployments currently in stgn/$NAMESPACE:" >&2
+      KUBECONFIG="$tmp_kubeconfig" kubectl get deploy -n "$NAMESPACE" -o name >&2 || true
+      echo "" >&2
+      echo "Either deploy '$RELEASE_NAME' to stgn first, or pass an explicit tag:" >&2
+      echo "  ./<service>/prod/upgrade.sh <image-tag>" >&2
+      rm -f "$tmp_kubeconfig"
+      exit 1
+    fi
+    rm -f "$tmp_kubeconfig"
+    IMAGE_TAG="${stgn_image##*:}"
+    echo "Promoting stgn image: $stgn_image"
+  fi
+
+  IMAGE_REPO=$(grep -A2 '^image:' "${HELM_DIR}/defaults.yaml" | grep 'repository:' | awk '{print $2}')
+  IMAGE_URL="${IMAGE_REPO}:${IMAGE_TAG}"
+}
+
 helm_deploy() {
   _require_var RELEASE_NAME IMAGE_TAG
-  echo "Deploying $RELEASE_NAME to staging with image tag: $IMAGE_TAG"
+  echo "Deploying $RELEASE_NAME to ${IFED_ENV:-unknown} with image tag: $IMAGE_TAG"
   helm upgrade --install "$RELEASE_NAME" "$HELM_DIR" \
     --namespace "$NAMESPACE" \
     --values "$HELM_DIR/defaults.yaml" \
@@ -59,7 +167,7 @@ helm_deploy() {
 
 helm_uninstall() {
   _require_var RELEASE_NAME
-  echo "=== ${RELEASE_NAME} Staging Uninstall ==="
+  echo "=== ${RELEASE_NAME} ${IFED_ENV:-unknown} Uninstall ==="
   echo ""
   echo "Uninstalling ${RELEASE_NAME}..."
   helm uninstall "$RELEASE_NAME" -n "$NAMESPACE" 2>/dev/null \
@@ -67,6 +175,29 @@ helm_uninstall() {
     || echo "${RELEASE_NAME} not found, skipping."
   echo ""
   echo "=== Uninstall complete ==="
+}
+
+# Guardrail for prod deploys. Prod never builds images locally — it promotes a
+# tag already in the registry (see resolve_promotion_tag/require_image) — so the
+# only thing we need to verify is that the operator is actually pointed at prod.
+# Bypass for emergencies only: IFED_PROD_SKIP_PREFLIGHT=1
+prod_preflight() {
+  if [ "${IFED_PROD_SKIP_PREFLIGHT:-0}" = "1" ]; then
+    echo "WARNING: prod preflight skipped (IFED_PROD_SKIP_PREFLIGHT=1)." >&2
+    return 0
+  fi
+
+  local ctx
+  ctx=$(kubectl config current-context 2>/dev/null) || {
+    echo "prod preflight: no current kubectl context. Run 'gcloud container clusters get-credentials ifed-prod --zone ...'." >&2
+    exit 1
+  }
+  if ! echo "$ctx" | grep -q "ifed-prod"; then
+    echo "prod preflight: current kubectl context '$ctx' does not look like prod (expected to contain 'ifed-prod')." >&2
+    exit 1
+  fi
+
+  echo "prod preflight OK: kubectl context=$ctx"
 }
 
 show_success() {

@@ -1232,12 +1232,39 @@ For command-line:
    gcloud auth application-default set-quota-project jetbrains-fed-compute
    ```
 
-2. Configure kubectl to connect to the staging cluster:
+2. Configure kubectl to connect to the target cluster:
    ```bash
+   # Staging
    gcloud container clusters get-credentials ifed-stgn --zone europe-west4-a --project jetbrains-fed-compute
+   # Production
+   gcloud container clusters get-credentials ifed-prod --zone europe-west4-a --project jetbrains-fed-compute
    ```
 
 3. Ensure Helm is installed.
+
+## Environments
+
+The cluster has two environments with identical service topology:
+
+| Env  | Cluster     | Domain              | Terraform           | Helm dir     |
+|------|-------------|---------------------|---------------------|--------------|
+| stgn | `ifed-stgn` | `stgn.ifed.jbf.app` | `infra/stgn/`       | `*/stgn/`    |
+| prod | `ifed-prod` | `ifed.jbf.app`      | `infra/prod/`       | `*/prod/`    |
+
+Every prod-targeted `upgrade.sh`/`uninstall.sh` runs a **preflight check** that refuses to proceed unless the current kubectl context refers to the `ifed-prod` cluster. Prod deploys do not build images locally — they promote a tag already pushed by a stgn deploy (see below) — so the operator's branch and working tree are not checked.
+
+To bypass the preflight in an emergency, set `IFED_PROD_SKIP_PREFLIGHT=1` (noisy warning, use sparingly).
+
+### Prod deploy model: promote from stgn
+
+`*/prod/upgrade.sh` never builds a container image. It reads an image tag and verifies that tag exists in the artifact registry, then `helm upgrade`s prod to that tag:
+
+- **Auto-discover (no arg):** the script queries the stgn cluster (via a tempfile `KUBECONFIG`, so your prod context is not disturbed) and promotes whatever image is currently running in stgn for that service.
+- **Explicit tag:** `./driver/prod/upgrade.sh main-a1b2c3d4` — use when you need to pin a specific build.
+
+If the requested image isn't in the registry, the script aborts before touching prod — deploy to stgn first.
+
+For `agent/hive/prod/upgrade.sh`, the pytorch native-deps bundle is promoted the same way, via `gsutil -m rsync -r gs://ifed-stgn-deps/ gs://ifed-prod-deps/` (no local rebuild).
 
 ## Infrastructure (Terraform)
 
@@ -1245,30 +1272,34 @@ Infrastructure is managed via Terraform in the `infra/` directory.
 
 **Initialize Terraform backend:**
 ```bash
-./infra/stgn/init.sh
+./infra/stgn/init.sh   # or ./infra/prod/init.sh
 ```
 
 **Apply infrastructure changes:**
 ```bash
-./infra/stgn/apply.sh
+./infra/stgn/apply.sh  # or ./infra/prod/apply.sh
 ```
 
 Terraform manages the infrastructure shell (GCP service accounts, secrets, networking, cluster) but **not secret values**. Sensitive data is set once via `gcloud` and persists across Terraform applies.
 
 **Setting OAuth credentials** (one-time, or when rotating):
 ```bash
+# Staging
 echo '{"client_id":"<id>","client_secret":"<secret>","allowed_email_domain":"jetbrains.com","cookie_secret":"<cookie-secret>"}' | \
   gcloud secrets versions add ifed-stgn-oauth-credentials --data-file=- --project=jetbrains-fed-compute
+# Production
+echo '{"client_id":"<id>","client_secret":"<secret>","allowed_email_domain":"jetbrains.com","cookie_secret":"<cookie-secret>"}' | \
+  gcloud secrets versions add ifed-prod-oauth-credentials --data-file=- --project=jetbrains-fed-compute
 ```
 
 After setting the secret, sync it to Kubernetes by redeploying `auth/forward`:
 ```bash
-./auth/forward/stgn/upgrade.sh
+./auth/forward/stgn/upgrade.sh   # or ./auth/forward/prod/upgrade.sh
 ```
 
 ## Services
 
-Each service has deployment scripts in its `stgn/` directory:
+Each service has deployment scripts in its `stgn/` and `prod/` directories. Staging:
 
 | Service       | Deploy                           | Uninstall                        |
 |---------------|----------------------------------|----------------------------------|
@@ -1281,6 +1312,20 @@ Each service has deployment scripts in its `stgn/` directory:
 | OAuth Bearer  | `./auth/bearer/stgn/upgrade.sh`  | -                                |
 | OAuth API Key | `./auth/apikey/stgn/upgrade.sh`  | `./auth/apikey/stgn/uninstall.sh`|
 | Agent Hive    | `./agent/hive/stgn/upgrade.sh`   | `./agent/hive/stgn/uninstall.sh` |
+
+Production (same commands, `prod/` instead of `stgn/`):
+
+| Service       | Deploy                           | Uninstall                        |
+|---------------|----------------------------------|----------------------------------|
+| Temporal      | `./temporal/prod/upgrade.sh`     | `./temporal/prod/uninstall.sh`   |
+| Driver        | `./driver/prod/upgrade.sh`       | `./driver/prod/uninstall.sh`     |
+| Assigner      | `./assigner/prod/upgrade.sh`     | `./assigner/prod/uninstall.sh`   |
+| Executor      | `./executor/prod/upgrade.sh`     | `./executor/prod/uninstall.sh`   |
+| API Gateway   | `./api-gate/prod/upgrade.sh`     | `./api-gate/prod/uninstall.sh`   |
+| OAuth Forward | `./auth/forward/prod/upgrade.sh` | -                                |
+| OAuth Bearer  | `./auth/bearer/prod/upgrade.sh`  | -                                |
+| OAuth API Key | `./auth/apikey/prod/upgrade.sh`  | `./auth/apikey/prod/uninstall.sh`|
+| Agent Hive    | `./agent/hive/prod/upgrade.sh`   | `./agent/hive/prod/uninstall.sh` |
 
 ### Deploying a Service
 
@@ -1318,17 +1363,19 @@ helm rollback <service-name> <revision> --wait --timeout 5m
 
 ### Environment Variables
 
-Each service has a `stgn/values.yaml` file containing environment-specific configuration (replicas, resources, environment variables). Modify these files to change service configuration.
+Each service has `stgn/values.yaml` and `prod/values.yaml` files containing environment-specific configuration (replicas, resources, environment variables). Modify these files to change service configuration. Keep the two in sync unless the divergence is intentional.
 
 ### Deployment Order
 
-For a fresh cluster, deploy services in this order:
+For a fresh cluster (substitute `prod` for `stgn` when bringing up production), deploy services in this order:
 1. Infrastructure (`./infra/stgn/apply.sh`)
 2. Temporal (`./temporal/stgn/upgrade.sh`)
 3. Core services: Driver, Assigner, Executor (can be deployed in parallel)
 4. Auth services: OAuth Forward, OAuth Bearer, OAuth API Key (can be deployed in parallel)
 5. API Gateway (`./api-gate/stgn/upgrade.sh`)
 6. Agent Hive (optional, `./agent/hive/stgn/upgrade.sh`)
+
+For **prod**, managed SSL certificates will stay in `PROVISIONING` until `ifed.jbf.app` resolves to the load balancer IP printed by `terraform output load_balancer`. Register that A record with the DNS provider before expecting HTTPS traffic to work.
 
 ### Namespace
 
@@ -1338,10 +1385,16 @@ NAMESPACE=staging ./driver/stgn/upgrade.sh
 ```
 
 ## Exploitation
-- Connect to Temporal DB:
+- Connect to Temporal DB (staging):
 ```
 cloud-sql-proxy --port=15432 jetbrains-fed-compute:europe-west4:stgn-temporal & \
 PGPASSWORD=$(gcloud secrets versions access latest --secret=stgn-temporal-postgres-password --project=jetbrains-fed-compute) \
+   psql -h 127.0.0.1 -p 15432 -U postgres
+```
+- Connect to Temporal DB (production):
+```
+cloud-sql-proxy --port=15432 jetbrains-fed-compute:europe-west4:prod-temporal & \
+PGPASSWORD=$(gcloud secrets versions access latest --secret=prod-temporal-postgres-password --project=jetbrains-fed-compute) \
    psql -h 127.0.0.1 -p 15432 -U postgres
 ```
 

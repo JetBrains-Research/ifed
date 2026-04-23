@@ -13,6 +13,7 @@ class TaskCmd : Subcommand("task", "Federated task commands") {
 
     private fun printServerEndpoints() {
       println("Well-known server endpoints:")
+      println("  production:      https://ifed.jbf.app")
       println("  staging:         https://stgn.ifed.jbf.app")
       println("  development:")
       println("    env:           STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:50003")

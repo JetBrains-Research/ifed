@@ -1,0 +1,14 @@
+replicas: 2
+gcpServiceAccountEmail: ifed-prod-agent-hive@jetbrains-fed-compute.iam.gserviceaccount.com
+resources:
+  requests:
+    cpu: 500m
+    memory: 3Gi
+  limits:
+    cpu: 4000m
+    memory: 8Gi
+env:
+  SERVER_ENDPOINT: http://assigner:8000
+  SANDBOX_MEMORY_LIMIT_MB: "2000"
+  SANDBOX_WORKER_COUNT: "2"
+  SANDBOX_PIDS_LIMIT: "512"

@@ -22,7 +22,6 @@ locals {
   kube_services_cidr          = "10.8.0.0/20"
   kube_pods_range_name        = "pods"
   kube_services_range_name    = "services"
-  kube_master_ipv4_cidr_block = "172.16.0.0/28"
 
   services = ["assigner", "driver", "executor", "api-gate", "temporal", "agent-hive", "oauth-forward", "oauth-bearer", "oauth-apikey"]
 }
@@ -89,7 +88,8 @@ module "kube_cluster" {
   pods_range_name            = module.vpc.pods_range_name
   services_range_name        = module.vpc.services_range_name
   master_authorized_networks = var.master_authorized_networks
-  master_ipv4_cidr_block     = local.kube_master_ipv4_cidr_block
+  master_ipv4_cidr_block     = var.kube_master_ipv4_cidr_block
+  enable_binary_auth         = var.enable_binary_auth
 }
 
 output "kube_cluster" {
@@ -197,7 +197,11 @@ module "load_balancer" {
   region      = local.region
   environment = var.environment
   name        = "load-balancer"
-  neg_name    = "api-gate-neg"
+  # NEG name must match the cloud.google.com/neg annotation set by the api-gate
+  # Helm chart (api-gate/helm/defaults.yaml + {stgn,prod}/values.yaml). Stgn is
+  # grandfathered in on "api-gate-neg"; prod uses an env-scoped name so the two
+  # clusters can coexist in the same zone.
+  neg_name    = var.environment == "prod" ? "api-gate-neg-prod" : "api-gate-neg"
   port        = 8000
   domain      = var.domain_suffix
   network     = module.vpc.vpc_name

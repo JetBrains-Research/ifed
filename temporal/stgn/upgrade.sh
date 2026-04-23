@@ -2,6 +2,8 @@
 set -e
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../script/common/upgrade.sh"
+export IFED_ENV=stgn
+ensure_kube_context
 
 RELEASE_NAME=temporal
 
@@ -64,6 +66,7 @@ trap 'show_debug_info' ERR
 echo ""
 echo "Phase 1: Setting up database schema..."
 helm upgrade --install $RELEASE_NAME temporal/temporal \
+  --version 0.73.2 \
   --namespace "$NAMESPACE" \
   --values "$SCRIPT_DIR/values.yaml" \
   --wait \
@@ -85,21 +88,48 @@ done
 
 echo "Schema setup complete."
 echo ""
+
+# Creating a search attribute causes the Temporal frontend to briefly reload and
+# reject the next request with "Frontend is not healthy yet". Retry with backoff
+# and tolerate "already exists" so re-runs are idempotent.
+temporal_retry() {
+  local label="$1"; shift
+  local already_ok_pattern="$1"; shift
+  local attempts=8 sleep_sec=5 out status
+  for ((i=1; i<=attempts; i++)); do
+    out=$(kubectl exec deploy/temporal-admintools -n "$NAMESPACE" -- "$@" 2>&1)
+    status=$?
+    if [ $status -eq 0 ]; then
+      echo "$label: OK"
+      return 0
+    fi
+    if [ -n "$already_ok_pattern" ] && echo "$out" | grep -qiE "$already_ok_pattern"; then
+      echo "$label: already applied, OK"
+      return 0
+    fi
+    echo "$label: attempt $i/$attempts failed, retrying in ${sleep_sec}s..."
+    echo "$out" | tail -3 >&2
+    sleep "$sleep_sec"
+  done
+  echo "$label: failed after $attempts attempts" >&2
+  return 1
+}
+
 echo "Phase 3: Registering search attributes..."
-kubectl exec deploy/temporal-admintools -n "$NAMESPACE" -- \
+temporal_retry "search-attribute Population" "already.exists" \
   temporal operator search-attribute create --namespace default --name Population --type Keyword \
-  || { echo "Failed to register search attribute 'Population'" >&2; exit 1; }
-kubectl exec deploy/temporal-admintools -n "$NAMESPACE" -- \
+  || exit 1
+temporal_retry "search-attribute Assignable" "already.exists" \
   temporal operator search-attribute create --namespace default --name Assignable --type Bool \
-  || { echo "Failed to register search attribute 'Assignable'" >&2; exit 1; }
+  || exit 1
 
 echo "Phase 4: Enabling archival visibility"
-kubectl exec deploy/temporal-admintools -n "$NAMESPACE" -- \
+temporal_retry "history archival" "" \
   temporal operator namespace update --history-archival-state enabled -n default \
-  || { echo "Failed to enable history archival" >&2; exit 1; }
-kubectl exec deploy/temporal-admintools -n "$NAMESPACE" -- \
+  || exit 1
+temporal_retry "visibility archival" "" \
   temporal operator namespace update --visibility-archival-state enabled -n default \
-  || { echo "Failed to enable visibility archival" >&2; exit 1; }
+  || exit 1
 
 export SHOW_SERVICES=true
 show_success

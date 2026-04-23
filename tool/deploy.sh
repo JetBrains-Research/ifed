@@ -107,9 +107,20 @@ EOF
   cd "$DIST_DIR"; tar -czf ifed.tar.gz ifed/; cd - > /dev/null
 }
 
-channel="${1:-stable}"
+# ifed upgrade uses 'stable' channel by default
+channel="${1:-stgn}"
 base_url="https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool"
 channel_url="$base_url/$channel"
+
+# Deps get mirrored to the GCS bucket tied to this channel's env.
+# Caller can override via IFED_DEPS_GCS_BUCKET.
+if [[ -z "${IFED_DEPS_GCS_BUCKET:-}" ]]; then
+  case "$channel" in
+    stgn) export IFED_DEPS_GCS_BUCKET=ifed-stgn-deps ;;
+    prod) export IFED_DEPS_GCS_BUCKET=ifed-prod-deps ;;
+    *)    die "IFED_DEPS_GCS_BUCKET must be set for channel '$channel' (no default mapping)" ;;
+  esac
+fi
 
 # Deploy native dependencies first (before building the tool, so bridge-version.txt is up to date)
 deploy_deps() {
