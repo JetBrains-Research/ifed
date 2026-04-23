@@ -116,9 +116,8 @@ channel_url="$base_url/$channel"
 # Caller can override via IFED_DEPS_GCS_BUCKET.
 if [[ -z "${IFED_DEPS_GCS_BUCKET:-}" ]]; then
   case "$channel" in
-    stgn) export IFED_DEPS_GCS_BUCKET=ifed-stgn-deps ;;
-    prod) export IFED_DEPS_GCS_BUCKET=ifed-prod-deps ;;
-    *)    die "IFED_DEPS_GCS_BUCKET must be set for channel '$channel' (no default mapping)" ;;
+    stable) export IFED_DEPS_GCS_BUCKET=ifed-prod-deps ;;
+    *)      export IFED_DEPS_GCS_BUCKET=ifed-stgn-deps ;;
   esac
 fi
 
