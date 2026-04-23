@@ -20,15 +20,15 @@ class TaskStatusCmd : BaseCommand("status", "Get federated compute task status")
   override fun execute() = runBlocking {
     val status = driver.getTaskStatus(taskId)
     if (status.error != null) {
-      log.error("Task failed: {}", status.error)
+      println("FAILED: ${status.error}")
     } else if (status.result != null) {
-      log.info("Task completed successfully: {}", status.result!!.targetState)
+      println("COMPLETED")
     } else {
       val progress = status.progress
       if (progress != null) {
         println(progress.displayLine())
       } else {
-        log.info("Task is running")
+        println("RUNNING")
       }
     }
   }

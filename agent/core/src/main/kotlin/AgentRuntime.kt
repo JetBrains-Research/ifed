@@ -1,33 +1,33 @@
 package org.jetbrains.ifed.agent.core
 
 import kotlinx.coroutines.*
-import kotlinx.coroutines.job
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.slf4j.MDCContext
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.*
+import org.jetbrains.ifed.common.types.Capabilities
+import org.jetbrains.ifed.common.types.CapabilityMatcher
+import org.jetbrains.ifed.common.types.DataAvailabilityPolicy
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl
-import org.jetbrains.ifed.common.types.Capabilities
-import org.jetbrains.ifed.common.types.CapabilityMatcher
-import org.jetbrains.ifed.common.types.DataAvailabilityPolicy
-import java.util.concurrent.ConcurrentHashMap
 import org.jetbrains.ifed.population.Version
-import kotlinx.coroutines.slf4j.MDCContext
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
 import org.slf4j.MDC
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.path.deleteIfExists
 import kotlin.reflect.KClass
+import kotlin.time.Duration.Companion.milliseconds
 
 data class AgentRuntimeContext(
   val population: String,
@@ -36,6 +36,7 @@ data class AgentRuntimeContext(
   val datasetRetention: RetentionPolicy,
   val storageOverride: ArtifactStorageSpec? = null,
   val capabilities: Capabilities,
+  val workerCount: Int = 1,
 )
 
 private data class TaskExecutionResult(
@@ -97,7 +98,7 @@ class AgentRuntime(
           throw e
         } catch (e: Exception) {
           log.warn("Round failed: ", e)
-          delay(ctx.retryDelay.toMillis())
+          delay(ctx.retryDelay.toMillis().milliseconds)
         }
       }
     }
@@ -118,10 +119,10 @@ class AgentRuntime(
 
   private suspend fun round() {
     log.debug("Agent requests tasks")
-    val assignment = assigner.assign(AgentTaskRequest(ctx.population, ctx.version, ctx.capabilities))
+    val assignment = assigner.assign(AgentTaskRequest(ctx.population, ctx.version, ctx.capabilities, ctx.workerCount))
     log.debug("Agent assigned with tasks: session=${assignment.agentId} count=${assignment.tasks.size}")
     if (assignment.tasks.isEmpty()) {
-      delay(EMPTY_RESPONSE_GUARD_MS)
+      delay(EMPTY_RESPONSE_GUARD_MS.milliseconds)
       return
     }
     coroutineScope {
@@ -153,6 +154,7 @@ class AgentRuntime(
                 recordFailure(executed.task)
               } finally {
                 executed.path.deleteIfExists()
+                executed.path.parent?.toFile()?.delete()
               }
             }
           }
@@ -240,10 +242,16 @@ class AgentRuntime(
     datasets: Map<String, List<String>>,
   ): TaskExecutionResult {
     log.info("Agent executes task: task=${task.taskId}, session=$sessionId")
-    log.debug("Task details: engine=${task.engine.type}, iteration=${task.iterationNumber}, population=${task.population.name}")
-    log.debug("Datasets: ${datasets.map { (name, versions) -> "$name[${versions.size} versions]" }}")
+    log.debug(
+      "Task details: engine={}, iteration={}, population={}",
+      task.engine.type,
+      task.iterationNumber,
+      task.population.name
+    )
+    log.debug("Datasets: {}", datasets.map { (name, versions) -> "$name[${versions.size} versions]" })
     val resultPath = executor.execute(task, datasets)
-    log.debug("Execution complete, result: ${resultPath.fileName} (${java.nio.file.Files.size(resultPath)} bytes)")
+    val resultSize = withContext(Dispatchers.IO) { Files.size(resultPath) }
+    log.debug("Execution complete, result: {} ({} bytes)", resultPath.fileName, resultSize)
     return TaskExecutionResult(task, sessionId, resultPath)
   }
 

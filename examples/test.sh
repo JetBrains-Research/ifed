@@ -5,6 +5,8 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 STGN_SERVER="https://stgn.ifed.jbf.app"
 WARMUP_TIMEOUT=120
 NORMAL_TIMEOUT=30
+STGN_POLL_INTERVAL=5
+STGN_PER_TASK_TIMEOUT=60
 
 # Colors
 RED='\033[0;31m'
@@ -27,7 +29,7 @@ while [[ $# -gt 0 ]]; do
       echo "Modes (default: all three):"
       echo "  test         Run ifed task test for each example"
       echo "  simulation   Run ifed task run (local simulation)"
-      echo "  stgn         Run ifed task run --server $STGN_SERVER"
+      echo "  stgn         Run ifed task run on staging (parallel, polled)"
       echo ""
       echo "Options:"
       echo "  --filter <pattern>  Only run examples matching pattern (e.g. 'kotlin' or 'pytorch-iris')"
@@ -51,10 +53,8 @@ if [[ ${#EXAMPLES[@]} -eq 0 ]]; then
   exit 1
 fi
 
-# Results storage: results[example:mode]="status:seconds"
 declare -A RESULTS
 
-# Run setup.sh if present in example directory
 setup_example() {
   local name="$1"
   local setup="$SCRIPT_DIR/$name/setup.sh"
@@ -72,7 +72,12 @@ cleanup_example() {
   rm -rf "$SCRIPT_DIR/$name/runs"
 }
 
-# Determine timeout: first run in each mode gets warmup
+should_skip() {
+  local name="$1" mode="$2"
+  [[ "$name" == "pytorch-gpu" && "$mode" == "stgn" ]] && return 0
+  return 1
+}
+
 declare -A MODE_FIRST
 for mode in "${MODES[@]}"; do MODE_FIRST[$mode]=true; done
 
@@ -86,7 +91,9 @@ get_timeout() {
   fi
 }
 
-# Run a single example in a mode
+# ---------------------------------------------------------------------------
+# Sequential: test / simulation
+# ---------------------------------------------------------------------------
 run_one() {
   local name="$1" mode="$2"
   local t
@@ -94,8 +101,8 @@ run_one() {
   local start end elapsed status output
 
   cd "$SCRIPT_DIR/$name"
-
   start=$(date +%s)
+
   case "$mode" in
     test)
       output=$(timeout "$t" ifed task test . 2>&1) && status="PASS" || {
@@ -104,69 +111,140 @@ run_one() {
     simulation)
       output=$(timeout "$t" ifed task run . 2>&1)
       if echo "$output" | grep -q "Task completed"; then status="PASS"
-      elif [[ $? -eq 124 ]] || echo "$output" | grep -q "^$"; then status="TIMEOUT"
-      else status="FAIL"
-      fi ;;
-    stgn)
-      output=$(timeout "$t" ifed task run --server "$STGN_SERVER" . 2>&1)
-      if echo "$output" | grep -q "Task completed"; then status="PASS"
-      elif [[ $? -eq 124 ]] || echo "$output" | grep -q "^$"; then status="TIMEOUT"
+      elif [[ $? -eq 124 ]]; then status="TIMEOUT"
       else status="FAIL"
       fi ;;
   esac
+
   end=$(date +%s)
   elapsed=$((end - start))
-
   cleanup_example "$name"
   RESULTS["$name:$mode"]="$status:$elapsed"
 
-  # Print live
   case "$status" in
     PASS)    printf "  ${GREEN}PASS${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed" ;;
     FAIL)    printf "  ${RED}FAIL${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed" ;;
     TIMEOUT) printf "  ${YELLOW}TIME${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed" ;;
-    SKIP)    printf "  ${CYAN}SKIP${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed" ;;
   esac
 }
 
-# Skip rules
-should_skip() {
-  local name="$1" mode="$2"
-  # pytorch-gpu: skip on staging (no GPU on staging infra)
-  [[ "$name" == "pytorch-gpu" && "$mode" == "stgn" ]] && return 0
-  return 1
+# ---------------------------------------------------------------------------
+# Staging: submit all with --no-wait, poll with `ifed task status`
+# ---------------------------------------------------------------------------
+run_stgn() {
+  declare -A TASK_IDS=()
+  declare -A TASK_STARTS=()
+  local stgn_examples=()
+
+  printf "  Submitting tasks...\n"
+  for name in "${EXAMPLES[@]}"; do
+    if should_skip "$name" "stgn"; then
+      RESULTS["$name:stgn"]="SKIP:0"
+      printf "    ${CYAN}SKIP${NC}  %s\n" "$name"
+      continue
+    fi
+    if ! setup_output=$(setup_example "$name"); then
+      RESULTS["$name:stgn"]="SKIP:0"
+      printf "    ${CYAN}SKIP${NC}  %s  (%s)\n" "$name" "$setup_output"
+      continue
+    fi
+
+    cd "$SCRIPT_DIR/$name"
+    TASK_STARTS[$name]=$(date +%s)
+    local output
+    output=$(ifed task run . --server "$STGN_SERVER" --no-wait 2>&1)
+    local tid
+    tid=$(echo "$output" | grep -o 'Task created: [a-f0-9-]*' | head -1 | cut -d' ' -f3)
+
+    if [[ -n "$tid" ]]; then
+      TASK_IDS[$name]="$tid"
+      stgn_examples+=("$name")
+      printf "    %-40s %s\n" "$name" "$tid"
+    else
+      RESULTS["$name:stgn"]="FAIL:0"
+      printf "    ${RED}FAIL${NC}  %s  (submit failed)\n" "$name"
+    fi
+    cleanup_example "$name"
+  done
+
+  if [[ ${#stgn_examples[@]} -eq 0 ]]; then return; fi
+
+  local stgn_timeout=$((STGN_PER_TASK_TIMEOUT * ${#stgn_examples[@]}))
+  printf "\n  Polling %d tasks (timeout %ds)...\n" "${#stgn_examples[@]}" "$stgn_timeout"
+  local poll_deadline=$(($(date +%s) + stgn_timeout))
+  declare -A FINISHED=()
+  local finished_count=0
+
+  while [[ $finished_count -lt ${#stgn_examples[@]} && $(date +%s) -lt $poll_deadline ]]; do
+    sleep "$STGN_POLL_INTERVAL"
+    for name in "${stgn_examples[@]}"; do
+      [[ -n "${FINISHED[$name]:-}" ]] && continue
+      local tid="${TASK_IDS[$name]}"
+      local status_out
+      status_out=$(timeout 10 ifed task status "$tid" --server "$STGN_SERVER" 2>&1 || true)
+      local elapsed=$(($(date +%s) - ${TASK_STARTS[$name]}))
+
+      if echo "$status_out" | grep -q "^COMPLETED$"; then
+        FINISHED[$name]=1
+        finished_count=$((finished_count + 1))
+        RESULTS["$name:stgn"]="PASS:$elapsed"
+        printf "  ${GREEN}PASS${NC}  %-40s stgn  %3ds\n" "$name" "$elapsed"
+      elif echo "$status_out" | grep -q "^FAILED"; then
+        FINISHED[$name]=1
+        finished_count=$((finished_count + 1))
+        RESULTS["$name:stgn"]="FAIL:$elapsed"
+        printf "  ${RED}FAIL${NC}  %-40s stgn  %3ds\n" "$name" "$elapsed"
+      fi
+    done
+  done
+
+  for name in "${stgn_examples[@]}"; do
+    if [[ -z "${FINISHED[$name]:-}" ]]; then
+      local elapsed=$(($(date +%s) - ${TASK_STARTS[$name]}))
+      RESULTS["$name:stgn"]="TIMEOUT:$elapsed"
+      printf "  ${YELLOW}TIME${NC}  %-40s stgn  %3ds\n" "$name" "$elapsed"
+    fi
+  done
 }
 
+# ---------------------------------------------------------------------------
 # Main
+# ---------------------------------------------------------------------------
 echo ""
 printf "${BOLD}IFED Examples Test Suite${NC}\n"
 printf "Modes: %s\n" "${MODES[*]}"
 printf "Examples: %d\n" "${#EXAMPLES[@]}"
-printf "Warmup timeout: %ds, normal: %ds\n\n" "$WARMUP_TIMEOUT" "$NORMAL_TIMEOUT"
+printf "Timeouts: warmup=%ds, normal=%ds, stgn=%ds/task\n\n" \
+  "$WARMUP_TIMEOUT" "$NORMAL_TIMEOUT" "$STGN_PER_TASK_TIMEOUT"
 
 for mode in "${MODES[@]}"; do
   printf "${BOLD}── %s ──${NC}\n" "$mode"
-  for name in "${EXAMPLES[@]}"; do
-    if should_skip "$name" "$mode"; then
-      RESULTS["$name:$mode"]="SKIP:0"
-      printf "  ${CYAN}SKIP${NC}  %-40s %s\n" "$name" "$mode"
-      continue
-    fi
-    if ! setup_output=$(setup_example "$name"); then
-      RESULTS["$name:$mode"]="SKIP:0"
-      printf "  ${CYAN}SKIP${NC}  %-40s %s  (%s)\n" "$name" "$mode" "$setup_output"
-      continue
-    fi
-    run_one "$name" "$mode"
-  done
+  if [[ "$mode" == "stgn" ]]; then
+    run_stgn
+  else
+    for name in "${EXAMPLES[@]}"; do
+      if should_skip "$name" "$mode"; then
+        RESULTS["$name:$mode"]="SKIP:0"
+        printf "  ${CYAN}SKIP${NC}  %-40s %s\n" "$name" "$mode"
+        continue
+      fi
+      if ! setup_output=$(setup_example "$name"); then
+        RESULTS["$name:$mode"]="SKIP:0"
+        printf "  ${CYAN}SKIP${NC}  %-40s %s  (%s)\n" "$name" "$mode" "$setup_output"
+        continue
+      fi
+      run_one "$name" "$mode"
+    done
+  fi
   echo ""
 done
 
+# ---------------------------------------------------------------------------
 # Summary
+# ---------------------------------------------------------------------------
 echo ""
 printf "${BOLD}═══ Summary ═══${NC}\n\n"
 
-# Header
 printf "%-40s" "Example"
 for mode in "${MODES[@]}"; do
   printf "  %-14s" "$mode"
@@ -200,5 +278,4 @@ total=$((pass + fail + timed))
 printf "${BOLD}Total: %d passed, %d failed, %d timeout, %d skipped (out of %d)${NC}\n" \
   "$pass" "$fail" "$timed" "$skip" "$((total + skip))"
 
-# Exit code
 [[ $fail -eq 0 && $timed -eq 0 ]] && exit 0 || exit 1

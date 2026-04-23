@@ -28,9 +28,11 @@ class TaskExecutor(
   }
 
   suspend fun execute(task: AgentTask, datasetVersions: Map<String, List<String>> = emptyMap()): Path {
-    val outputPath = workDir.resolve("output.state")
-    val inputStatePath = workDir.resolve("input.state")
-    val planPath = workDir.resolve("plan")
+    val taskDir = workDir.resolve(task.iterationId)
+    taskDir.toFile().mkdirs()
+    val outputPath = taskDir.resolve("output.state")
+    val inputStatePath = taskDir.resolve("input.state")
+    val planPath = taskDir.resolve("plan")
     try {
       val engine = engines.create(task.engine.type)
       val storage = getStorage(task.storage)

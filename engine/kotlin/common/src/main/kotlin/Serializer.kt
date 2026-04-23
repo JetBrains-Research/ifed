@@ -13,12 +13,6 @@ import kotlin.reflect.KType
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.full.primaryConstructor
 
-/**
- * Shared ProtoBuf instance with [encodeDefaults] = true.
- * Protobuf3 omits fields with default values (0, false, empty list, etc.),
- * which breaks the reflection-based [createSerializer] deserializer.
- * This instance ensures all fields are always written to the wire.
- */
 @OptIn(ExperimentalSerializationApi::class)
 val proto = ProtoBuf { encodeDefaults = true }
 
@@ -126,3 +120,4 @@ private fun <T : Any> buildSerializer(kType: KType): KSerializer<T> {
     }
   }
 }
+
