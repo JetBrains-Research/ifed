@@ -31,12 +31,59 @@ private fun ApplicationCall.diagnosticContext(): String {
   return "remote=$remote, contentType=$ct, contentLength=$cl"
 }
 
-private const val MAX_BODY_SIZE_BYTES = 1L * 1024 * 1024 // 1 MB
+// Defense against CRLF injection into log lines via a crafted request URI.
+private fun sanitizeForLog(raw: String): String = buildString(raw.length) {
+  for (c in raw) {
+    when {
+      c == '\r' -> append("\\r")
+      c == '\n' -> append("\\n")
+      c == '\t' -> append("\\t")
+      c.code < 0x20 || c.code == 0x7f -> append(String.format("\\x%02x", c.code))
+      else -> append(c)
+    }
+  }
+}
+
+private val ApplicationCall.safeUri: String get() = sanitizeForLog(request.uri)
+
+class PayloadTooLargeException(message: String) : RuntimeException(message)
+
+private const val DEFAULT_MAX_BODY_SIZE_BYTES = 1L * 1024 * 1024 // 1 MB
+
+private const val MAX_CAUSE_CHAIN_DEPTH = 32
+
+private fun Throwable.findPayloadTooLarge(): PayloadTooLargeException? {
+  val seen = java.util.IdentityHashMap<Throwable, Unit>()
+  var current: Throwable? = this
+  var depth = 0
+  while (current != null && depth < MAX_CAUSE_CHAIN_DEPTH) {
+    if (seen.put(current, Unit) != null) return null
+    if (current is PayloadTooLargeException) return current
+    current = current.cause
+    depth++
+  }
+  return null
+}
+
+private suspend fun ApplicationCall.respondPayloadTooLarge(message: String?) {
+  application.log.warn("Payload too large: $safeUri: $message (${diagnosticContext()})")
+  try {
+    respondText(message ?: "Payload too large", status = HttpStatusCode.PayloadTooLarge)
+  } catch (_: Exception) {
+    // response already committed (e.g. Netty closed the channel after RST)
+  }
+}
 
 fun createServer(
   port: Int,
   host: String = "0.0.0.0",
   responseWriteTimeoutSeconds: Int = 120,
+  // `0` disables Netty's ReadTimeoutHandler. Setting > 0 closes any connection
+  // that receives no bytes for the given window — including a long-poll waiting
+  // for a server-side event (the assigner holds requests for up to 600 s).
+  // Only opt in for services that do not long-poll.
+  requestReadTimeoutSeconds: Int = 0,
+  maxBodySizeBytes: Long = DEFAULT_MAX_BODY_SIZE_BYTES,
   routes: Application.() -> Unit = {},
 ) = embeddedServer(Netty, configure = {
     connectors.add(EngineConnectorBuilder().apply {
@@ -44,11 +91,12 @@ fun createServer(
       this.host = host
     })
     this.responseWriteTimeoutSeconds = responseWriteTimeoutSeconds
+    this.requestReadTimeoutSeconds = requestReadTimeoutSeconds
   }) {
     intercept(ApplicationCallPipeline.Plugins) {
       val contentLength = call.request.headers["Content-Length"]?.toLongOrNull()
-      if (contentLength != null && contentLength > MAX_BODY_SIZE_BYTES) {
-        call.respond(HttpStatusCode.PayloadTooLarge, "Request body too large (max 1 MB)")
+      if (contentLength != null && contentLength > maxBodySizeBytes) {
+        call.respond(HttpStatusCode.PayloadTooLarge, "Request body too large (max $maxBodySizeBytes bytes)")
         finish()
         return@intercept
       }
@@ -56,19 +104,21 @@ fun createServer(
 
     receivePipeline.intercept(ApplicationReceivePipeline.Before) { value ->
       if (value !is ByteReadChannel) return@intercept
-      val chunkSize = 8192
-      val buffer = ByteArray(chunkSize)
-      val accumulated = java.io.ByteArrayOutputStream()
-      while (!value.isClosedForRead) {
-        val read = value.readAvailable(buffer, 0, buffer.size)
-        if (read <= 0) break
-        accumulated.write(buffer, 0, read)
-        if (accumulated.size() > MAX_BODY_SIZE_BYTES) {
-          value.cancel()
-          throw io.ktor.server.plugins.BadRequestException("Request body too large (max 1 MB)")
+      val app = call.application
+      val limited = app.writer(coroutineContext) {
+        val buf = ByteArray(8192)
+        var total = 0L
+        while (!value.isClosedForRead) {
+          val n = value.readAvailable(buf, 0, buf.size)
+          if (n <= 0) break
+          total += n
+          if (total > maxBodySizeBytes) {
+            throw PayloadTooLargeException("Request body too large (max $maxBodySizeBytes bytes)")
+          }
+          channel.writeFully(buf, 0, n)
         }
-      }
-      proceedWith(ByteReadChannel(accumulated.toByteArray()))
+      }.channel
+      proceedWith(limited)
     }
 
     install(ContentNegotiation) {
@@ -91,10 +141,18 @@ fun createServer(
     }
 
     install(StatusPages) {
+      exception<PayloadTooLargeException> { call, cause ->
+        call.respondPayloadTooLarge(cause.message)
+      }
       exception<io.ktor.server.plugins.BadRequestException> { call, cause ->
+        val payloadTooLarge = cause.findPayloadTooLarge()
+        if (payloadTooLarge != null) {
+          call.respondPayloadTooLarge(payloadTooLarge.message)
+          return@exception
+        }
         val message = cause.cause?.message ?: cause.message ?: "Bad request"
         call.application.log.warn(
-          "Bad request: ${call.request.uri}: $message (${call.diagnosticContext()})",
+          "Bad request: ${call.safeUri}: $message (${call.diagnosticContext()})",
           cause.cause
         )
         try {
@@ -103,8 +161,13 @@ fun createServer(
         }
       }
       exception<Throwable> { call, cause ->
+        val payloadTooLarge = cause.findPayloadTooLarge()
+        if (payloadTooLarge != null) {
+          call.respondPayloadTooLarge(payloadTooLarge.message)
+          return@exception
+        }
         call.application.log.error(
-          "Request failed: ${call.request.uri} (${call.diagnosticContext()})",
+          "Request failed: ${call.safeUri} (${call.diagnosticContext()})",
           cause
         )
         try {
@@ -125,7 +188,7 @@ fun createServer(
       format { call ->
         val status = call.response.status()
         val httpMethod = call.request.httpMethod.value
-        val uri = call.request.uri
+        val uri = call.safeUri
         val headers = if (allowHeadersInLog) {
           call.request.headers.entries().joinToString("; ") { (name, values) -> "$name: $values" }
         } else {
