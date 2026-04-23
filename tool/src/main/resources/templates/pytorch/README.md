@@ -271,6 +271,7 @@ Three stages, from fastest feedback to production:
 make test       # Run test() — single-process smoke test
 make simulate   # Full local simulation with agents
 make stgn       # Run against staging server
+make prod       # Run against production server
 ```
 
 These are shortcuts for the `ifed` CLI commands below.

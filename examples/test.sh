@@ -5,10 +5,11 @@ trap 'exit 130' INT TERM
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 STGN_SERVER="https://stgn.ifed.jbf.app"
+PROD_SERVER="https://ifed.jbf.app"
 WARMUP_TIMEOUT=120
 NORMAL_TIMEOUT=30
-STGN_POLL_INTERVAL=5
-STGN_PER_TASK_TIMEOUT=60
+REMOTE_POLL_INTERVAL=5
+REMOTE_PER_TASK_TIMEOUT=60
 
 # Colors
 RED='\033[0;31m'
@@ -23,15 +24,16 @@ MODES=()
 FILTER=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    test|simulation|stgn) MODES+=("$1"); shift ;;
+    test|simulation|stgn|prod) MODES+=("$1"); shift ;;
     --filter) FILTER="$2"; shift 2 ;;
     -h|--help)
-      echo "Usage: $0 [test] [simulation] [stgn] [--filter <pattern>]"
+      echo "Usage: $0 [test] [simulation] [stgn] [prod] [--filter <pattern>]"
       echo ""
-      echo "Modes (default: all three):"
+      echo "Modes (default: test, simulation, stgn — 'prod' must be opted in explicitly):"
       echo "  test         Run ifed task test for each example"
       echo "  simulation   Run ifed task run (local simulation)"
       echo "  stgn         Run ifed task run on staging (parallel, polled)"
+      echo "  prod         Run ifed task run on production (parallel, polled) — opt-in only"
       echo ""
       echo "Options:"
       echo "  --filter <pattern>  Only run examples matching pattern (e.g. 'kotlin' or 'pytorch-iris')"
@@ -76,7 +78,7 @@ cleanup_example() {
 
 should_skip() {
   local name="$1" mode="$2"
-  [[ "$name" == "pytorch-gpu" && "$mode" == "stgn" ]] && return 0
+  [[ "$name" == "pytorch-gpu" && ( "$mode" == "stgn" || "$mode" == "prod" ) ]] && return 0
   return 1
 }
 
@@ -128,22 +130,23 @@ run_one() {
 }
 
 # ---------------------------------------------------------------------------
-# Staging: submit all with --no-wait, poll with `ifed task status`
+# Remote env: submit all with --no-wait, poll with `ifed task status`
 # ---------------------------------------------------------------------------
-run_stgn() {
+run_remote() {
+  local mode="$1" server="$2"
   declare -A TASK_IDS=()
   declare -A TASK_STARTS=()
-  local stgn_examples=()
+  local remote_examples=()
 
   printf "  Submitting tasks...\n"
   for name in "${EXAMPLES[@]}"; do
-    if should_skip "$name" "stgn"; then
-      RESULTS["$name:stgn"]="SKIP:0"
+    if should_skip "$name" "$mode"; then
+      RESULTS["$name:$mode"]="SKIP:0"
       printf "    ${CYAN}SKIP${NC}  %s\n" "$name"
       continue
     fi
     if ! setup_output=$(setup_example "$name"); then
-      RESULTS["$name:stgn"]="SKIP:0"
+      RESULTS["$name:$mode"]="SKIP:0"
       printf "    ${CYAN}SKIP${NC}  %s  (%s)\n" "$name" "$setup_output"
       continue
     fi
@@ -151,57 +154,57 @@ run_stgn() {
     cd "$SCRIPT_DIR/$name"
     TASK_STARTS[$name]=$(date +%s)
     local output
-    output=$(ifed task run . --server "$STGN_SERVER" --no-wait 2>&1)
+    output=$(ifed task run . --server "$server" --no-wait 2>&1)
     local tid
     tid=$(echo "$output" | grep -o 'Task created: [a-f0-9-]*' | head -1 | cut -d' ' -f3)
 
     if [[ -n "$tid" ]]; then
       TASK_IDS[$name]="$tid"
-      stgn_examples+=("$name")
+      remote_examples+=("$name")
       printf "    %-40s %s\n" "$name" "$tid"
     else
-      RESULTS["$name:stgn"]="FAIL:0"
+      RESULTS["$name:$mode"]="FAIL:0"
       printf "    ${RED}FAIL${NC}  %s  (submit failed)\n" "$name"
     fi
     cleanup_example "$name"
   done
 
-  if [[ ${#stgn_examples[@]} -eq 0 ]]; then return; fi
+  if [[ ${#remote_examples[@]} -eq 0 ]]; then return; fi
 
-  local stgn_timeout=$((STGN_PER_TASK_TIMEOUT * ${#stgn_examples[@]}))
-  printf "\n  Polling %d tasks (timeout %ds)...\n" "${#stgn_examples[@]}" "$stgn_timeout"
-  local poll_deadline=$(($(date +%s) + stgn_timeout))
+  local remote_timeout=$((REMOTE_PER_TASK_TIMEOUT * ${#remote_examples[@]}))
+  printf "\n  Polling %d tasks (timeout %ds)...\n" "${#remote_examples[@]}" "$remote_timeout"
+  local poll_deadline=$(($(date +%s) + remote_timeout))
   declare -A FINISHED=()
   local finished_count=0
 
-  while [[ $finished_count -lt ${#stgn_examples[@]} && $(date +%s) -lt $poll_deadline ]]; do
-    sleep "$STGN_POLL_INTERVAL"
-    for name in "${stgn_examples[@]}"; do
+  while [[ $finished_count -lt ${#remote_examples[@]} && $(date +%s) -lt $poll_deadline ]]; do
+    sleep "$REMOTE_POLL_INTERVAL"
+    for name in "${remote_examples[@]}"; do
       [[ -n "${FINISHED[$name]:-}" ]] && continue
       local tid="${TASK_IDS[$name]}"
       local status_out
-      status_out=$(timeout 10 ifed task status "$tid" --server "$STGN_SERVER" 2>&1 || true)
+      status_out=$(timeout 10 ifed task status "$tid" --server "$server" 2>&1 || true)
       local elapsed=$(($(date +%s) - ${TASK_STARTS[$name]}))
 
       if echo "$status_out" | grep -q "^COMPLETED$"; then
         FINISHED[$name]=1
         finished_count=$((finished_count + 1))
-        RESULTS["$name:stgn"]="PASS:$elapsed"
-        printf "  ${GREEN}PASS${NC}  %-40s stgn  %3ds\n" "$name" "$elapsed"
+        RESULTS["$name:$mode"]="PASS:$elapsed"
+        printf "  ${GREEN}PASS${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed"
       elif echo "$status_out" | grep -q "^FAILED"; then
         FINISHED[$name]=1
         finished_count=$((finished_count + 1))
-        RESULTS["$name:stgn"]="FAIL:$elapsed"
-        printf "  ${RED}FAIL${NC}  %-40s stgn  %3ds\n" "$name" "$elapsed"
+        RESULTS["$name:$mode"]="FAIL:$elapsed"
+        printf "  ${RED}FAIL${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed"
       fi
     done
   done
 
-  for name in "${stgn_examples[@]}"; do
+  for name in "${remote_examples[@]}"; do
     if [[ -z "${FINISHED[$name]:-}" ]]; then
       local elapsed=$(($(date +%s) - ${TASK_STARTS[$name]}))
-      RESULTS["$name:stgn"]="TIMEOUT:$elapsed"
-      printf "  ${YELLOW}TIME${NC}  %-40s stgn  %3ds\n" "$name" "$elapsed"
+      RESULTS["$name:$mode"]="TIMEOUT:$elapsed"
+      printf "  ${YELLOW}TIME${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed"
     fi
   done
 }
@@ -213,13 +216,15 @@ echo ""
 printf "${BOLD}IFED Examples Test Suite${NC}\n"
 printf "Modes: %s\n" "${MODES[*]}"
 printf "Examples: %d\n" "${#EXAMPLES[@]}"
-printf "Timeouts: warmup=%ds, normal=%ds, stgn=%ds/task\n\n" \
-  "$WARMUP_TIMEOUT" "$NORMAL_TIMEOUT" "$STGN_PER_TASK_TIMEOUT"
+printf "Timeouts: warmup=%ds, normal=%ds, remote=%ds/task\n\n" \
+  "$WARMUP_TIMEOUT" "$NORMAL_TIMEOUT" "$REMOTE_PER_TASK_TIMEOUT"
 
 for mode in "${MODES[@]}"; do
   printf "${BOLD}── %s ──${NC}\n" "$mode"
   if [[ "$mode" == "stgn" ]]; then
-    run_stgn
+    run_remote stgn "$STGN_SERVER"
+  elif [[ "$mode" == "prod" ]]; then
+    run_remote prod "$PROD_SERVER"
   else
     for name in "${EXAMPLES[@]}"; do
       if should_skip "$name" "$mode"; then

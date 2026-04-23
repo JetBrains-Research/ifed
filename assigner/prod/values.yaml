@@ -1,0 +1,28 @@
+replicas: 2
+gcpServiceAccountEmail: ifed-prod-assigner@jetbrains-fed-compute.iam.gserviceaccount.com
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+  limits:
+    cpu: 1000m
+    memory: 2Gi
+env:
+  PORT: "8000"
+  TEMPORAL_ENDPOINT: temporal-frontend:7233
+  TEMPORAL_TLS_CERT: /etc/temporal/certs/tls.crt
+  TEMPORAL_TLS_KEY: /etc/temporal/certs/tls.key
+  TEMPORAL_TLS_CA: /etc/temporal/certs/ca.crt
+  REQUIRE_TLS: "true"
+  LONG_POLL_TIMEOUT_SEC: "600"
+  POLLER_INTERVAL_SEC: "2"
+  RESPONSE_WRITE_TIMEOUT_SEC: "660"
+  STORAGE_TYPE: gcs
+  STORAGE_GCS_BUCKET: ifed-prod-artifacts
+  STORAGE_GCS_PROJECT: jetbrains-fed-compute
+  STORAGE_GCS_ENDPOINT: https://storage.googleapis.com
+  DEPS_STORAGE_TYPE: gcs
+  DEPS_GCS_BUCKET: ifed-prod-deps
+  DEPS_GCS_PROJECT: jetbrains-fed-compute
+temporalTls:
+  secretName: temporal-client-tls

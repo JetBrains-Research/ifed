@@ -66,6 +66,12 @@ variable "master_ipv4_cidr_block" {
   type        = string
 }
 
+variable "enable_binary_auth" {
+  description = "Enable Binary Authorization with REQUIRE_ATTESTATION (requires an attestor to be configured)"
+  type        = bool
+  default     = false
+}
+
 resource "google_container_cluster" "this" {
   name                     = var.name
   location                 = var.location
@@ -101,7 +107,7 @@ resource "google_container_cluster" "this" {
   }
 
   binary_authorization {
-    evaluation_mode = var.environment == "prod" ? "REQUIRE_ATTESTATION" : "PROJECT_SINGLETON_POLICY_ENFORCE"
+    evaluation_mode = var.enable_binary_auth ? "REQUIRE_ATTESTATION" : "PROJECT_SINGLETON_POLICY_ENFORCE"
   }
 
   datapath_provider = "ADVANCED_DATAPATH"

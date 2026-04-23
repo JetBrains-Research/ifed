@@ -190,6 +190,21 @@ class ScaffoldTest {
   }
 
   @Test
+  fun `pytorch Makefile template contains prod target`() {
+    val content = pytorchMakefileTemplate()
+    assertTrue(content.contains("prod:"), "Makefile template should declare a 'prod' target")
+  }
+
+  @Test
+  fun `kotlin build gradle template contains prod task`() {
+    val content = checkNotNull(
+      ScaffoldTest::class.java.classLoader.getResourceAsStream("templates/kotlin/build.gradle.kts")
+    ) { "templates/kotlin/build.gradle.kts not found on classpath" }
+      .bufferedReader().readText()
+    assertTrue(content.contains("\"prod\""), "build.gradle.kts template should register a 'prod' task")
+  }
+
+  @Test
   fun `pytorch Makefile template contains ifed binary resolution line`() {
     val content = pytorchMakefileTemplate()
     // The line detects whether ~/.local/ifed/ifed exists; if so uses it, otherwise falls back to 'ifed' on PATH

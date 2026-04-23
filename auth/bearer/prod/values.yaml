@@ -1,0 +1,23 @@
+replicas: 2
+gcpServiceAccountEmail: ifed-prod-oauth-bearer@jetbrains-fed-compute.iam.gserviceaccount.com
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    cpu: 100m
+    memory: 128Mi
+env:
+  OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4182
+  OAUTH2_PROXY_REVERSE_PROXY: "true"
+  OAUTH2_PROXY_PROVIDER: oidc
+  OAUTH2_PROXY_OIDC_ISSUER_URL: https://accounts.google.com
+  OAUTH2_PROXY_OIDC_JWKS_URL: https://www.googleapis.com/oauth2/v3/certs
+  OAUTH2_PROXY_CLIENT_ID: 291466669625-n7tsou4n40g5leqri9krc8av2d6oqhg3.apps.googleusercontent.com
+  OAUTH2_PROXY_CLIENT_SECRET: unused-but-required
+  OAUTH2_PROXY_COOKIE_SECRET: unused-but-requi
+  OAUTH2_PROXY_EMAIL_DOMAINS: "jetbrains.com"
+  OAUTH2_PROXY_SET_XAUTHREQUEST: "true"
+  OAUTH2_PROXY_API_ROUTES: ".*"
+  OAUTH2_PROXY_SKIP_JWT_BEARER_TOKENS: "true"
+  OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256

@@ -38,3 +38,9 @@ tasks.register<Exec>("stgn") {
     description = "Run task against staging server"
     commandLine(ifed, "task", "run", ".", "--server", "stgn")
 }
+
+tasks.register<Exec>("prod") {
+    group = "ifed"
+    description = "Run task against production server"
+    commandLine(ifed, "task", "run", ".", "--server", "prod")
+}

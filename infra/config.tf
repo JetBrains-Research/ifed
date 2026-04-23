@@ -35,3 +35,14 @@ variable "temporal_db_tier" {
   type        = string
 }
 
+variable "kube_master_ipv4_cidr_block" {
+  description = "CIDR block for the GKE master nodes (must be unique per cluster in the project)"
+  type        = string
+}
+
+variable "enable_binary_auth" {
+  description = "Enable Binary Authorization with REQUIRE_ATTESTATION. Requires a configured attestor; otherwise pods will fail to schedule."
+  type        = bool
+  default     = false
+}
+

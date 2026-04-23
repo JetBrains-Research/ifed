@@ -1,0 +1,8 @@
+#!/bin/bash
+set -e
+
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../script/common/upgrade.sh"
+export IFED_ENV=prod
+prod_preflight
+RELEASE_NAME=driver
+helm_uninstall

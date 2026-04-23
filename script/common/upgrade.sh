@@ -46,7 +46,7 @@ ensure_image() {
 
 helm_deploy() {
   _require_var RELEASE_NAME IMAGE_TAG
-  echo "Deploying $RELEASE_NAME to staging with image tag: $IMAGE_TAG"
+  echo "Deploying $RELEASE_NAME to ${IFED_ENV:-unknown} with image tag: $IMAGE_TAG"
   helm upgrade --install "$RELEASE_NAME" "$HELM_DIR" \
     --namespace "$NAMESPACE" \
     --values "$HELM_DIR/defaults.yaml" \
@@ -59,7 +59,7 @@ helm_deploy() {
 
 helm_uninstall() {
   _require_var RELEASE_NAME
-  echo "=== ${RELEASE_NAME} Staging Uninstall ==="
+  echo "=== ${RELEASE_NAME} ${IFED_ENV:-unknown} Uninstall ==="
   echo ""
   echo "Uninstalling ${RELEASE_NAME}..."
   helm uninstall "$RELEASE_NAME" -n "$NAMESPACE" 2>/dev/null \
@@ -67,6 +67,47 @@ helm_uninstall() {
     || echo "${RELEASE_NAME} not found, skipping."
   echo ""
   echo "=== Uninstall complete ==="
+}
+
+# Guardrail for prod deploys. Aborts unless:
+#   - current branch is main
+#   - working tree is clean (no staged, unstaged, or untracked changes)
+#   - kubectl current-context refers to the ifed-prod cluster
+# Bypass for emergencies only: IFED_PROD_SKIP_PREFLIGHT=1
+prod_preflight() {
+  if [ "${IFED_PROD_SKIP_PREFLIGHT:-0}" = "1" ]; then
+    echo "WARNING: prod preflight skipped (IFED_PROD_SKIP_PREFLIGHT=1)." >&2
+    return 0
+  fi
+
+  local branch
+  branch=$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null) || {
+    echo "prod preflight: not a git repository at $REPO_ROOT" >&2
+    exit 1
+  }
+  if [ "$branch" != "main" ]; then
+    echo "prod preflight: refusing to deploy from branch '$branch' — prod deploys only from 'main'." >&2
+    exit 1
+  fi
+
+  if ! git -C "$REPO_ROOT" diff --quiet HEAD 2>/dev/null \
+      || [ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null)" ]; then
+    echo "prod preflight: refusing to deploy with a dirty working tree. Commit or stash local changes first." >&2
+    git -C "$REPO_ROOT" status --short >&2
+    exit 1
+  fi
+
+  local ctx
+  ctx=$(kubectl config current-context 2>/dev/null) || {
+    echo "prod preflight: no current kubectl context. Run 'gcloud container clusters get-credentials ifed-prod --zone ...'." >&2
+    exit 1
+  }
+  if ! echo "$ctx" | grep -q "ifed-prod"; then
+    echo "prod preflight: current kubectl context '$ctx' does not look like prod (expected to contain 'ifed-prod')." >&2
+    exit 1
+  fi
+
+  echo "prod preflight OK: branch=main, clean tree, kubectl context=$ctx"
 }
 
 show_success() {
