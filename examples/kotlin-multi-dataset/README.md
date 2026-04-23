@@ -6,27 +6,39 @@ dataset.
 
 ## What This Demonstrates
 
-- **Multiple Sequence parameters**: `federate(state, train: Sequence<TrainRecord>, valid: Sequence<ValidRecord>)`
+- **Multiple Sequence parameters**: `federate(state, iris: Sequence<IrisRecord>, selfTest: Sequence<SelfTestRecord>)`
 - **Automatic dataset mapping**: dataset names inferred from record class names
 - **Separate schemas**: each dataset has its own field types
-- **Independent processing**: training and validation data handled separately
+- **Independent processing**: Iris features and SelfTest counts handled separately
 
 ## How Multi-Dataset Works in Kotlin
 
 Add multiple `Sequence<XxxRecord>` parameters to the `federate()` function:
 
 ```kotlin
-data class TrainRecord(val value: Int)
-data class ValidRecord(val score: Double)
+data class IrisRecord(
+  val sepal_length: Double,
+  val sepal_width: Double,
+  val petal_length: Double,
+  val petal_width: Double,
+  val species: Int
+)
+
+data class SelfTestRecord(
+  val count: Int
+)
 
 fun federate(
   state: AgentState,
-  train: Sequence<TrainRecord>,
-  valid: Sequence<ValidRecord>,
+  iris: Sequence<IrisRecord>,
+  selfTest: Sequence<SelfTestRecord>,
 ): AgentState {
-  val trainSum = train.sumOf { it.value.toDouble() }
-  val validSum = valid.sumOf { it.score }
-  return AgentState(trainSum = trainSum, validSum = validSum)
+  val irisRecords = iris.toList()
+  val irisAvg = if (irisRecords.isNotEmpty())
+    irisRecords.sumOf { it.sepal_length + it.petal_length } / irisRecords.size
+  else 0.0
+  val selfTestSum = selfTest.sumOf { it.count }.toDouble()
+  return AgentState(localIrisAvg = irisAvg, localSelfTestSum = selfTestSum)
 }
 ```
 
@@ -36,8 +48,7 @@ IFED infers dataset names from the record class, removing the "Record" suffix:
 
 | Parameter Type | Dataset Name |
 |---------------|-------------|
-| `Sequence<TrainRecord>` | **Train** |
-| `Sequence<ValidRecord>` | **Valid** |
+| `Sequence<IrisRecord>` | **Iris** |
 | `Sequence<SelfTestRecord>` | **SelfTest** |
 | `Sequence<MyDataRecord>` | **MyData** |
 
@@ -53,15 +64,19 @@ These names must match the `name:` field in `simulation.yaml`.
 
 ## Datasets
 
-**Train** (4 records):
+**Iris** (4 records):
 | Field | Type | Description |
 |-------|------|-------------|
-| `value` | int32 | Training metric |
+| `sepal_length` | float64 | Sepal length measurement |
+| `sepal_width` | float64 | Sepal width measurement |
+| `petal_length` | float64 | Petal length measurement |
+| `petal_width` | float64 | Petal width measurement |
+| `species` | int32 | Class label (0, 1, or 2) |
 
-**Valid** (4 records):
+**SelfTest** (4 records):
 | Field | Type | Description |
 |-------|------|-------------|
-| `score` | float64 | Validation score |
+| `count` | int32 | Counter value |
 
 Both are split across 2 agents (2 records each).
 

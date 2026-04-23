@@ -42,13 +42,11 @@ In `simulation.yaml`, use `path:` instead of `url:`:
 - datasets:
     - path: './iris.parquet'
       name: Iris
-      schema:
-        sepal_length: float32
-        sepal_width: float32
-        petal_length: float32
-        petal_width: float32
-        species: int64
+      # format: parquet   # optional — auto-detected from .parquet extension
 ```
+
+> **Note**: Schema is auto-inferred from the Parquet file. You only need to
+> specify `schema:` if you want to select a subset of columns or override types.
 
 ### Path Resolution
 

@@ -86,17 +86,10 @@ Point `path:` to the datastore root directory and set `format: ifed`:
 - datasets:
     - path: './datasets'
       name: Iris
-      schema:
-        sepal_length: float32
-        sepal_width: float32
-        petal_length: float32
-        petal_width: float32
-        species: int64
       format: ifed
 ```
 
-The schema uses standard short type names (`float32`, `int64`) — they are
-automatically mapped to canonical Kotlin types when resolving the store version.
+> **Note**: Schema is not needed here — it is read from the datastore metadata.
 
 ## `ifed data` CLI Reference
 

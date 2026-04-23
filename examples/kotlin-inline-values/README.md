@@ -7,9 +7,8 @@ with inline data and asymmetric agent datasets.
 ## What This Demonstrates
 
 - **Inline data for Kotlin**: records written directly in `simulation.yaml`
-- **Multiple field types**: `float64` and `int32` fields in one record
 - **Asymmetric agents**: each agent gets different data via separate specs
-- **Weighted computation**: agents compute weighted means
+- **Simple averaging**: agents compute the mean of their local `count` values
 
 ## How Inline Values Work
 
@@ -19,24 +18,22 @@ simulation spec (top-level list item) creates an agent:
 ```yaml
 # Agent 1: 3 records
 - datasets:
-    - name: Metric
+    - name: SelfTest
       schema:
-        value: float64
-        weight: int32
+        count: int32
       values:
-        - { value: 10.0, weight: 1 }
-        - { value: 20.0, weight: 2 }
-        - { value: 30.0, weight: 3 }
+        - { count: 1 }
+        - { count: 2 }
+        - { count: 3 }
 
 # Agent 2: 2 records (different data)
 - datasets:
-    - name: Metric
+    - name: SelfTest
       schema:
-        value: float64
-        weight: int32
+        count: int32
       values:
-        - { value: 5.0, weight: 1 }
-        - { value: 15.0, weight: 1 }
+        - { count: 100 }
+        - { count: 200 }
 ```
 
 ### Kotlin Schema Types

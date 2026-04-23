@@ -20,8 +20,9 @@ pip install safetensors torch
 python create_data.py
 ```
 
-This generates `train.safetensors` with 20 records containing `x0`, `x1`
-(float32) and `label` (int64).
+This generates `iris.safetensors` with 30 records containing Iris flower
+measurements (`sepal_length`, `sepal_width`, `petal_length`, `petal_width` as
+float32) and `species` (int64).
 
 ## How It Works
 
@@ -31,9 +32,11 @@ Safetensors stores data as named tensors in a flat binary format:
 
 ```
 {
-  "x0":    tensor([0.12, -0.45, 1.23, ...]),   # shape [N]
-  "x1":    tensor([0.87, 0.02, -0.56, ...]),    # shape [N]
-  "label": tensor([1, 0, 1, ...]),               # shape [N]
+  "sepal_length": tensor([5.8, 6.1, 5.3, ...]),   # shape [N]
+  "sepal_width":  tensor([3.0, 2.9, 3.2, ...]),    # shape [N]
+  "petal_length": tensor([3.8, 4.1, 2.5, ...]),    # shape [N]
+  "petal_width":  tensor([1.2, 1.4, 0.8, ...]),    # shape [N]
+  "species":      tensor([1, 1, 0, ...]),           # shape [N]
 }
 ```
 
@@ -45,17 +48,14 @@ layout into row-oriented records.
 
 ```yaml
 - datasets:
-    - path: './train.safetensors'
-      name: Train
-      schema:
-        x0: float32
-        x1: float32
-        label: int64
+    - path: './iris.safetensors'
+      name: Iris
       format: safetensors    # required — no auto-detection for .safetensors
 ```
 
-> **Note**: Unlike `.parquet`, the `.safetensors` extension is auto-detected,
-> but specifying `format: safetensors` explicitly is recommended for clarity.
+> **Note**: Schema is auto-inferred from the safetensors file. Unlike
+> `.parquet`, the `.safetensors` extension is not auto-detected, so specifying
+> `format: safetensors` explicitly is required.
 
 ### Supported Tensor Types
 
@@ -123,7 +123,7 @@ ds.save_to_disk("my_dataset", storage_options={"format": "safetensors"})
 
 ```bash
 # Create the data file first
-python create_data.py
+./setup.sh
 
 # Then run
 ifed task test .

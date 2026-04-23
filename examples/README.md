@@ -67,7 +67,8 @@ ifed task run <example-dir>
 | local_epochs > 1 | pytorch-adamw |
 | Batch size tuning | pytorch-adamw |
 | Weighted aggregation | kotlin-weighted-average |
-| Inline data (values) | pytorch-regression, pytorch-multi-dataset, kotlin-counter, kotlin-weighted-average, kotlin-inline-values |
+| Inline data (values) | pytorch-multi-dataset, pytorch-inline-values, kotlin-counter, kotlin-weighted-average, kotlin-inline-values |
+| Local data (path) | pytorch-regression |
 | Remote data (URL) | pytorch-iris-classification, pytorch-transformer, pytorch-adamw, pytorch-gpu |
 | Parquet from URL | pytorch-parquet-url |
 | Parquet from local file | pytorch-parquet-local |

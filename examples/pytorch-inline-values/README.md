@@ -16,15 +16,17 @@ Use the `values:` field in `simulation.yaml` to define records inline:
 
 ```yaml
 - datasets:
-    - name: Train
+    - name: Iris
       schema:
-        x0: float32
-        x1: float32
-        label: int32
+        sepal_length: float32
+        sepal_width: float32
+        petal_length: float32
+        petal_width: float32
+        species: int64
       values:
-        - { x0: 1.0, x1: 2.0, label: 0 }
-        - { x0: 3.0, x1: 1.0, label: 1 }
-        - { x0: 2.0, x1: 3.0, label: 2 }
+        - { sepal_length: 5.1, sepal_width: 3.5, petal_length: 1.4, petal_width: 0.2, species: 0 }
+        - { sepal_length: 7.0, sepal_width: 3.2, petal_length: 4.7, petal_width: 1.4, species: 1 }
+        - { sepal_length: 6.3, sepal_width: 3.3, petal_length: 6.0, petal_width: 2.5, species: 2 }
 ```
 
 ### YAML Syntax Options

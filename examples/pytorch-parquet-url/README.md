@@ -18,13 +18,12 @@ In `simulation.yaml`, specify `url:` pointing to a `.parquet` file:
 - datasets:
     - url: 'https://huggingface.co/datasets/.../train.parquet'
       name: Iris
-      schema:
-        sepal_length: float32
-        sepal_width: float32
-        petal_length: float32
-        petal_width: float32
-        species: int64
+      # format: parquet   # optional — auto-detected from .parquet extension
+      # limit: 100        # optional — cap records to import
 ```
+
+> **Note**: Schema is auto-inferred from the Parquet file. You only need to
+> specify `schema:` if you want to select a subset of columns or override types.
 
 ### Format Detection
 

@@ -1,7 +1,8 @@
 # Multi-Dataset
 
-Demonstrates using **multiple datasets** in a single federated task. The model's
-input features come from one dataset while the training labels come from another.
+Demonstrates using **multiple datasets** in a single federated task. The model
+uses Iris features for classification and SelfTest count as a per-sample loss
+weight.
 
 ## What This Demonstrates
 
@@ -16,56 +17,72 @@ Define multiple `Dataset` subclasses and reference them as typed parameters in
 the model's `forward()` and `loss()` methods:
 
 ```python
-class Features(Dataset):
-  x0 = field(float)
-  x1 = field(float)
+class Iris(Dataset):
+  sepal_length = field(float)
+  sepal_width = field(float)
+  petal_length = field(float)
+  petal_width = field(float)
+  species = field(int)
 
-class Labels(Dataset):
-  label = field(int)
+class SelfTest(Dataset):
+  count = field(int)
 
 class MultiInputModel(nn.Module):
-  def forward(self, features: Features, labels: Labels) -> torch.Tensor:
-    x = torch.stack([features.x0, features.x1], dim=1)
-    return self.fc(x)
+  def forward(self, iris: Iris, self_test: SelfTest) -> torch.Tensor:
+    x = torch.cat([
+      iris.sepal_length.unsqueeze(1),
+      iris.sepal_width.unsqueeze(1),
+      iris.petal_length.unsqueeze(1),
+      iris.petal_width.unsqueeze(1),
+    ], dim=1)
+    x = torch.relu(self.fc1(x))
+    return self.fc2(x)
 
-  def loss(self, output: torch.Tensor, labels: Labels) -> torch.Tensor:
-    return F.cross_entropy(output, labels.label.long())
+  def loss(self, output: torch.Tensor, iris: Iris, self_test: SelfTest) -> torch.Tensor:
+    ce = F.cross_entropy(output, iris.species.long(), reduction='none')
+    weights = self_test.count.float().clamp(min=1.0)
+    weights = weights / weights.mean()
+    return (ce * weights).mean()
 ```
 
 Datasets are bound to model parameters by type annotations. At training time,
-records are aligned by index: the i-th Features record is paired with the i-th
-Labels record. If the datasets have different sizes, they are truncated to the
+records are aligned by index: the i-th Iris record is paired with the i-th
+SelfTest record. If the datasets have different sizes, they are truncated to the
 smallest.
 
 In the `test()` function, pass datasets as keyword arguments matching the
 dataset class names:
 ```python
-federate(MultiInputModel, agent_state, Features=features, Labels=labels)
+federate(MultiInputModel, agent_state, Iris=iris_data, SelfTest=self_test_data)
 ```
 
 ## Architecture
 
-**Model** — A 2-layer classifier taking 2 features from the Features dataset:
+**Model** — A 2-layer classifier taking 4 Iris features, with SelfTest-weighted loss:
 ```
-Input (x0, x1 from Features) → Linear(2, 8) → ReLU → Linear(8, 3) → Output (3 classes)
+Input (4 Iris features) → Linear(4, 8) → ReLU → Linear(8, 3) → Output (3 classes)
 ```
 
-The target label comes from the separate Labels dataset.
+The target label (`species`) comes from the Iris dataset. The SelfTest `count`
+field is used as a per-sample weight in the cross-entropy loss.
 
 ## Datasets
 
 Two separate datasets, both using inline values:
 
-**Features** (6 records):
+**Iris** (6 records):
 | Field | Type | Description |
 |-------|------|-------------|
-| `x0` | float32 | First feature |
-| `x1` | float32 | Second feature |
+| `sepal_length` | float32 | Sepal length measurement |
+| `sepal_width` | float32 | Sepal width measurement |
+| `petal_length` | float32 | Petal length measurement |
+| `petal_width` | float32 | Petal width measurement |
+| `species` | int64 | Class label (0, 1, or 2) |
 
-**Labels** (6 records):
+**SelfTest** (6 records):
 | Field | Type | Description |
 |-------|------|-------------|
-| `label` | int32 | Class label (0, 1, or 2) |
+| `count` | int32 | Per-sample loss weight |
 
 Both are split across 2 agents (3 records each).
 
