@@ -107,6 +107,7 @@ EOF
   cd "$DIST_DIR"; tar -czf ifed.tar.gz ifed/; cd - > /dev/null
 }
 
+# ifed upgrade uses 'stable' channel by default
 channel="${1:-stgn}"
 base_url="https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool"
 channel_url="$base_url/$channel"
