@@ -36,7 +36,7 @@ class ErrorReporterTest {
     iterationNumber = n.toLong(),
     population = "pop",
     phase = ErrorPhase.FEDERATE,
-    message = "test error $n",
+    category = ErrorCategory.NETWORK,
     timestamp = System.currentTimeMillis(),
   )
 
@@ -141,16 +141,16 @@ class ErrorReporterTest {
     capturedBatches.clear()
     val reporter = createReporter()
 
-    val r1 = sampleReport(1).copy(agentId = "agent-A", message = "msg-A")
-    val r2 = sampleReport(2).copy(agentId = "agent-B", message = "msg-B")
+    val r1 = sampleReport(1).copy(agentId = "agent-A", category = ErrorCategory.TIMEOUT)
+    val r2 = sampleReport(2).copy(agentId = "agent-B", category = ErrorCategory.OUT_OF_MEMORY)
     reporter.enqueue(r1)
     reporter.enqueue(r2)
     reporter.close()
 
     val allEntries = capturedBatches.flatMap { it.entries }
     assertEquals(2, allEntries.size)
-    assertTrue(allEntries.any { it.agentId == "agent-A" && it.message == "msg-A" })
-    assertTrue(allEntries.any { it.agentId == "agent-B" && it.message == "msg-B" })
+    assertTrue(allEntries.any { it.agentId == "agent-A" && it.category == ErrorCategory.TIMEOUT })
+    assertTrue(allEntries.any { it.agentId == "agent-B" && it.category == ErrorCategory.OUT_OF_MEMORY })
   }
 
   @Test
@@ -177,7 +177,7 @@ class ErrorReporterTest {
       iterationNumber = 42L,
       population = "pop1",
       phase = ErrorPhase.SUBMIT,
-      message = "boom",
+      category = ErrorCategory.CHECKSUM_FAILED,
       timestamp = ts,
     )
     reporter.enqueue(report)
@@ -190,7 +190,7 @@ class ErrorReporterTest {
     assertEquals(42L, received.iterationNumber)
     assertEquals("pop1", received.population)
     assertEquals(ErrorPhase.SUBMIT, received.phase)
-    assertEquals("boom", received.message)
+    assertEquals(ErrorCategory.CHECKSUM_FAILED, received.category)
     assertEquals(ts, received.timestamp)
   }
 

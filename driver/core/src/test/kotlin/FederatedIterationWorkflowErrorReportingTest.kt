@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.AgentErrorReport
+import org.jetbrains.ifed.assigner.api.http.ErrorCategory
 import org.jetbrains.ifed.assigner.api.http.ErrorPhase
 import org.jetbrains.ifed.common.types.AssignSeparationPolicy
 import org.jetbrains.ifed.common.types.ComputationPolicy
@@ -34,7 +35,7 @@ import java.time.Duration
 /**
  * Integration tests for [FederatedIterationWorkflowImpl] error-reporting:
  *   - reportError signal → computeStats() → signalParentErrorStats()
- *   - top-20 message aggregation and stable tie-break
+ *   - category-bucket aggregation
  *   - 1000-report cap
  *   - Multiple-agent batch aggregation
  *
@@ -86,7 +87,7 @@ class FederatedIterationWorkflowErrorReportingTest {
     private fun makeReport(
         agentId: String = "agent-01",
         phase: ErrorPhase = ErrorPhase.FEDERATE,
-        message: String = "connection refused",
+        category: ErrorCategory = ErrorCategory.NETWORK,
         taskId: String = "task-err",
         iterationId: String = "iter-01",
     ) = AgentErrorReport(
@@ -96,7 +97,7 @@ class FederatedIterationWorkflowErrorReportingTest {
         iterationNumber = 1L,
         population = "test/pop",
         phase = phase,
-        message = message,
+        category = category,
         timestamp = System.currentTimeMillis(),
     )
 
@@ -138,6 +139,7 @@ class FederatedIterationWorkflowErrorReportingTest {
         assertEquals(1, stats.totalReports)
         assertEquals(1, stats.totalFailedAgents)
         assertTrue(stats.countsByPhase.containsKey(ErrorPhase.FEDERATE))
+        assertTrue(stats.countsByCategory.containsKey(ErrorCategory.NETWORK))
     }
 
     // ---- Test 2: batch aggregated correctly --------------------------------
@@ -163,11 +165,11 @@ class FederatedIterationWorkflowErrorReportingTest {
 
         val childStub = findIterationWorkflow(testEnv)
         val entries = listOf(
-            makeReport(agentId = "agent-a", phase = ErrorPhase.PROPOSE, message = "proposal failed"),
-            makeReport(agentId = "agent-b", phase = ErrorPhase.PROPOSE, message = "proposal failed"),
-            makeReport(agentId = "agent-c", phase = ErrorPhase.PROPOSE, message = "proposal failed"),
-            makeReport(agentId = "agent-a", phase = ErrorPhase.SUBMIT, message = "submit error"),
-            makeReport(agentId = "agent-b", phase = ErrorPhase.SUBMIT, message = "submit error"),
+            makeReport(agentId = "agent-a", phase = ErrorPhase.PROPOSE, category = ErrorCategory.NETWORK),
+            makeReport(agentId = "agent-b", phase = ErrorPhase.PROPOSE, category = ErrorCategory.NETWORK),
+            makeReport(agentId = "agent-c", phase = ErrorPhase.PROPOSE, category = ErrorCategory.NETWORK),
+            makeReport(agentId = "agent-a", phase = ErrorPhase.SUBMIT, category = ErrorCategory.TIMEOUT),
+            makeReport(agentId = "agent-b", phase = ErrorPhase.SUBMIT, category = ErrorCategory.TIMEOUT),
         )
         childStub.reportError(IterationErrorSignal(entries))
         testEnv.sleep(Duration.ofSeconds(1))
@@ -181,19 +183,19 @@ class FederatedIterationWorkflowErrorReportingTest {
         checkNotNull(iterStats) { "Expected perIteration to be non-empty" }
         assertEquals(3, iterStats.countsByPhase[ErrorPhase.PROPOSE])
         assertEquals(2, iterStats.countsByPhase[ErrorPhase.SUBMIT])
+        assertEquals(3, iterStats.countsByCategory[ErrorCategory.NETWORK])
+        assertEquals(2, iterStats.countsByCategory[ErrorCategory.TIMEOUT])
         assertEquals(listOf("agent-a", "agent-b", "agent-c"), iterStats.distinctAgentIds)
     }
 
-    // ---- Test 3: top-20 truncation + stable tie-break ----------------------
+    // ---- Test 3: category aggregation across distinct categories -----------
 
     /**
-     * Enqueue 30 distinct messages with equal occurrence count (1 each). The top-20
-     * list must contain exactly 20 entries. Because counts are tied, the secondary
-     * sort key (message ascending) is used — so the alphabetically first 20 messages
-     * must appear.
+     * Enqueue reports across all categories and verify that countsByCategory
+     * contains the exact per-category occurrence count.
      */
     @Test
-    fun `top-20 truncation with stable alphabetical tie-break`(
+    fun `countsByCategory aggregates reports by category`(
         testEnv: TestWorkflowEnvironment,
         worker: io.temporal.worker.Worker,
         workflow: FederatedTaskWorkflow,
@@ -207,11 +209,15 @@ class FederatedIterationWorkflowErrorReportingTest {
         testEnv.sleep(Duration.ofSeconds(2))
 
         val childStub = findIterationWorkflow(testEnv)
-        // 30 distinct messages from distinct agents; all count=1
-        val entries = (1..30).map { i ->
-            // Pad with leading zeros so lexicographic order == numeric order
-            makeReport(agentId = "agent-${i.toString().padStart(3, '0')}", message = "message-${i.toString().padStart(3, '0')}")
-        }
+        val entries = listOf(
+            makeReport(agentId = "agent-1", category = ErrorCategory.NETWORK),
+            makeReport(agentId = "agent-2", category = ErrorCategory.NETWORK),
+            makeReport(agentId = "agent-3", category = ErrorCategory.NETWORK),
+            makeReport(agentId = "agent-4", category = ErrorCategory.ENGINE_CRASH),
+            makeReport(agentId = "agent-5", category = ErrorCategory.TIMEOUT),
+            makeReport(agentId = "agent-6", category = ErrorCategory.TIMEOUT),
+            makeReport(agentId = "agent-7", category = ErrorCategory.OUT_OF_MEMORY),
+        )
         childStub.reportError(IterationErrorSignal(entries))
         testEnv.sleep(Duration.ofSeconds(1))
 
@@ -219,21 +225,12 @@ class FederatedIterationWorkflowErrorReportingTest {
         val iterStats = stats.perIteration.firstOrNull()
         checkNotNull(iterStats) { "Expected perIteration entry" }
 
-        assertEquals(20, iterStats.topMessages.size)
-        // The 20 messages with lowest message string come first (all count=1 → alphabetical)
-        val topMsgs = iterStats.topMessages.map { it.message }
-        assertEquals("message-001", topMsgs.first())
-        assertEquals("message-020", topMsgs.last())
-        // message-021 through message-030 must NOT appear
-        assertTrue(topMsgs.none { it >= "message-021" }) {
-            "Expected only the first 20 alphabetically but got: $topMsgs"
-        }
-        // Verify stable across a second run: ordering must be deterministic
-        val statsAgain = workflow.getErrorStats()
-        assertEquals(
-            iterStats.topMessages.map { it.message },
-            statsAgain.perIteration.first().topMessages.map { it.message }
-        )
+        assertEquals(3, iterStats.countsByCategory[ErrorCategory.NETWORK])
+        assertEquals(1, iterStats.countsByCategory[ErrorCategory.ENGINE_CRASH])
+        assertEquals(2, iterStats.countsByCategory[ErrorCategory.TIMEOUT])
+        assertEquals(1, iterStats.countsByCategory[ErrorCategory.OUT_OF_MEMORY])
+        // Categories with zero reports must not be present
+        assertTrue(ErrorCategory.CHECKSUM_FAILED !in iterStats.countsByCategory)
     }
 
     // ---- Test 4: cap at 1000 raw reports -----------------------------------
@@ -264,7 +261,6 @@ class FederatedIterationWorkflowErrorReportingTest {
             val entries = (1..100).map { i ->
                 makeReport(
                     agentId = "agent-${batch}-${i}",
-                    message = "error-${batch}-${i}",
                 )
             }
             childStub.reportError(IterationErrorSignal(entries))

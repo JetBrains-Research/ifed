@@ -11,9 +11,9 @@ import org.jetbrains.ifed.assigner.api.http.AgentProposal
 import org.jetbrains.ifed.assigner.api.http.AgentProposalUpload
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.assigner.api.http.AgentTask
+import org.jetbrains.ifed.assigner.api.http.ErrorCategory
 import org.jetbrains.ifed.assigner.api.http.ErrorPhase
 import org.jetbrains.ifed.assigner.api.http.IterationErrorStats
-import org.jetbrains.ifed.assigner.api.http.MessageCount
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.http.IterationPhase
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
@@ -32,7 +32,6 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     const val AVG_UPLOAD_SPEED_MPS = 3
     const val BASE_TIMEOUT_SECS: Long = 10
     const val ERROR_REPORTS_CAP = 1000
-    const val TOP_MESSAGES_LIMIT = 20
   }
 
   private val proposalQueue = Workflow.newWorkflowQueue<AgentProposal>(Int.MAX_VALUE)
@@ -133,20 +132,14 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
 
   private fun computeStats(): IterationErrorStats {
     val countsByPhase: Map<ErrorPhase, Int> = errorReports.groupingBy { it.phase }.eachCount()
-    val topMessages: List<MessageCount> = errorReports
-      .groupingBy { it.message to it.phase }
-      .eachCount()
-      .entries
-      .sortedWith(compareByDescending<Map.Entry<Pair<String, ErrorPhase>, Int>> { it.value }.thenBy { it.key.first })
-      .take(TOP_MESSAGES_LIMIT)
-      .map { (key, count) -> MessageCount(message = key.first, phase = key.second, count = count) }
+    val countsByCategory: Map<ErrorCategory, Int> = errorReports.groupingBy { it.category }.eachCount()
     val distinctAgentIds = failedAgents.sorted()
     return IterationErrorStats(
       iteration = iteration.iterationNumber,
       totalReports = errorReports.size,
       distinctFailedAgents = failedAgents.size,
       countsByPhase = countsByPhase,
-      topMessages = topMessages,
+      countsByCategory = countsByCategory,
       distinctAgentIds = distinctAgentIds,
     )
   }

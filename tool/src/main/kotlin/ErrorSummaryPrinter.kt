@@ -1,26 +1,24 @@
 package org.jetbrains.ifed.tool
 
+import org.jetbrains.ifed.assigner.api.http.ErrorCategory
 import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
 
 /**
  * Writes a plain-text error summary for a finished or running task using [out] for every line.
  *
  * Shared between `TaskRunningScreen.printPlainErrorSummary` (non-TUI running screen) and
- * `TaskStatusCmd.printErrorSummary` (`ifed task status` CLI). Callers pass their own
- * [topN] (how many top messages to print) and [messageMax] (per-message truncation
- * width) so each caller keeps its historical limits.
+ * `TaskStatusCmd.printErrorSummary` (`ifed task status` CLI). Prints every category with
+ * a positive count, sorted by count desc and `category.name` asc as a stable tie-break.
  *
  * Output format (one line per row):
  * ```
  * Errors: total=<N> agents=<M>
- *   <PHASE>  <count>
- *   [<PHASE>] <truncated message>  (x<count>)
+ *   <PHASE>     <count>
+ *   <CATEGORY>  <count>
  * ```
  */
 fun renderPlainErrorSummary(
   errors: TaskErrorStats,
-  topN: Int,
-  messageMax: Int,
   out: (String) -> Unit,
 ) {
   if (errors.totalReports == 0) return
@@ -28,8 +26,10 @@ fun renderPlainErrorSummary(
   errors.countsByPhase.forEach { (phase, count) ->
     out("  ${phase.name.padEnd(9)} $count")
   }
-  errors.topMessages.take(topN).forEach { mc ->
-    val msg = if (mc.message.length <= messageMax) mc.message else mc.message.take(messageMax - 3) + "..."
-    out("  [${mc.phase.name}] $msg  (x${mc.count})")
-  }
+  errors.countsByCategory.entries
+    .filter { it.value > 0 }
+    .sortedWith(compareByDescending<Map.Entry<ErrorCategory, Int>> { it.value }.thenBy { it.key.name })
+    .forEach { (cat, count) ->
+      out("  ${cat.name.padEnd(20)} $count")
+    }
 }

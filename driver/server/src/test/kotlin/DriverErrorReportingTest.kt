@@ -97,7 +97,7 @@ class DriverErrorReportingTest : FederatedTestBase() {
 
     /**
      * A plan whose `federate` function throws causes the agent's FEDERATE phase to
-     * fail. The agent's [ErrorReporter] enqueues the sanitized message and eventually
+     * fail. The agent's [ErrorReporter] enqueues the classified error and eventually
      * POSTs it to the assigner's `/task:report-error` endpoint. The assigner forwards
      * it to the iteration workflow via `reportError` signal. The task workflow
      * accumulates the stats via `reportIterationErrors` signal, and [DriverCore]

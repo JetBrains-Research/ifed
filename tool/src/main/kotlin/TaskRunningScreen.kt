@@ -5,8 +5,8 @@ import com.github.ajalt.mordant.rendering.TextStyles
 import com.github.ajalt.mordant.table.table
 import com.github.ajalt.mordant.terminal.Terminal
 import com.github.ajalt.mordant.widgets.Panel
+import org.jetbrains.ifed.assigner.api.http.ErrorCategory
 import org.jetbrains.ifed.assigner.api.http.ErrorPhase
-import org.jetbrains.ifed.assigner.api.http.MessageCount
 import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
 import org.jetbrains.ifed.driver.api.http.IterationPhase
@@ -150,16 +150,16 @@ class TaskRunningScreen(
       "total=${errors.totalReports}  agents=${errors.totalFailedAgents}"
     )
     val phaseBar = buildPhaseBarChart(errors.countsByPhase)
-    val topMessagesTable = buildTopMessagesTable(errors.topMessages)
+    val categoryTable = buildCategoryTable(errors.countsByCategory)
     val content = buildString {
       append(head)
       if (phaseBar.isNotEmpty()) {
         append('\n')
         append(phaseBar)
       }
-      if (topMessagesTable != null) {
+      if (categoryTable != null) {
         append('\n')
-        append(topMessagesTable)
+        append(categoryTable)
       }
     }
     return terminal.render(Panel(content, expand = false))
@@ -195,14 +195,16 @@ class TaskRunningScreen(
     }
   }
 
-  private fun buildTopMessagesTable(top: List<MessageCount>): String? {
-    if (top.isEmpty()) return null
-    val limited = top.take(5)
+  private fun buildCategoryTable(counts: Map<ErrorCategory, Int>): String? {
+    if (counts.isEmpty()) return null
+    val limited = counts.entries
+      .sortedWith(compareByDescending<Map.Entry<ErrorCategory, Int>> { it.value }.thenBy { it.key.name })
+      .take(5)
     return terminal.render(table {
-      header { row("phase", "message", "count") }
+      header { row("category", "count") }
       body {
-        limited.forEach { mc ->
-          row(mc.phase.name, truncate(mc.message, 60), mc.count)
+        limited.forEach { (cat, count) ->
+          row(cat.name, count)
         }
       }
     })
@@ -236,12 +238,7 @@ class TaskRunningScreen(
     else "%ds".format(s)
   }
 
-  private fun truncate(s: String, max: Int): String {
-    if (s.length <= max) return s
-    return s.take(max - 1) + "..."
-  }
-
   private fun printPlainErrorSummary(errors: TaskErrorStats) {
-    renderPlainErrorSummary(errors, topN = 5, messageMax = 80) { println(it) }
+    renderPlainErrorSummary(errors) { println(it) }
   }
 }

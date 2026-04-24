@@ -141,7 +141,8 @@ class AgentRuntimeErrorReportingTest {
       assertEquals("pop-fed", report.population)
       assertEquals("agent-fed", report.agentId)
       assertTrue(report.timestamp > 0L, "Timestamp must be positive")
-      assertTrue(report.message.isNotBlank(), "Message must not be blank")
+      // An unclassified RuntimeException thrown during FEDERATE phase becomes ENGINE_CRASH.
+      assertEquals(ErrorCategory.ENGINE_CRASH, report.category)
     }
 
   // ---- PROPOSE phase ----------------------------------------------------
@@ -347,10 +348,10 @@ class AgentRuntimeErrorReportingTest {
       }
     }
 
-  // ---- message is sanitized -------------------------------------------
+  // ---- category classification (no free-form message is transmitted) ------
 
   @Test
-  fun `report message is the sanitized exception message`() =
+  fun `report carries only a closed ErrorCategory and no message field`() =
     runTest(timeout = 5000.milliseconds) {
       val capturedReports = mutableListOf<AgentErrorReport>()
       val fakeReporter = object : ErrorReporter {
@@ -364,6 +365,7 @@ class AgentRuntimeErrorReportingTest {
       val done = CompletableDeferred<Unit>()
 
       val task = createTestTask(taskId = "task-sanit")
+      // Use a sensitive message to prove it is never embedded in the report.
       val rawMessage = "cannot read file /home/alice/secret.txt"
 
       var assignCallCount = 0
@@ -387,12 +389,11 @@ class AgentRuntimeErrorReportingTest {
 
       assertTrue(capturedReports.isNotEmpty())
       val report = capturedReports.first()
-      // Path should have been redacted
-      assertTrue(
-        !report.message.contains("/home/alice/secret.txt"),
-        "Raw path must not appear in message, got: ${report.message}"
-      )
-      assertTrue(report.message.isNotBlank())
+      // FEDERATE phase + unclassified RuntimeException → ENGINE_CRASH.
+      assertEquals(ErrorCategory.ENGINE_CRASH, report.category)
+      // The data class has no `message` field — compile-time guarantee via signature below.
+      val fieldNames = AgentErrorReport::class.java.declaredFields.map { it.name }.toSet()
+      assertTrue("message" !in fieldNames, "AgentErrorReport must not contain a `message` field")
     }
 
   // ---- error reporter is closed when runtime is closed -----------------

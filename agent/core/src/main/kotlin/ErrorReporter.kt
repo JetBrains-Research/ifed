@@ -8,7 +8,7 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
 /**
- * Buffers sanitized [AgentErrorReport] instances and periodically flushes them to the
+ * Buffers classified [AgentErrorReport] instances and periodically flushes them to the
  * assigner via [AssignerApi.reportErrors]. Exceptions thrown by the assigner call are
  * swallowed — error reporting is fire-and-forget and must never destabilize the agent.
  */

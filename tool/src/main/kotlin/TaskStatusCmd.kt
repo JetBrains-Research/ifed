@@ -28,20 +28,14 @@ class TaskStatusCmd : BaseCommand("status", "Get federated compute task status")
     val status = driver.getTaskStatus(taskId)
     if (status.error != null) {
       println("FAILED: ${status.error}")
-    } else if (status.result != null) {
-      println("COMPLETED")
-      log.error("Task failed: {}", status.error)
       printErrorSummary(status.errors)
     } else if (status.result != null) {
+      println("COMPLETED")
       log.info("Task completed successfully: {}", status.result!!.targetState)
       printErrorSummary(status.errors)
     } else {
       val progress = status.progress
-      if (progress != null) {
-        println(progress.displayLine())
-      } else {
-        println("RUNNING")
-      }
+      println(progress?.displayLine() ?: "RUNNING")
       val errors = status.errors
       if (errors != null && errors.totalReports > 0) {
         println("errors: total=${errors.totalReports} agents=${errors.totalFailedAgents}")
@@ -51,6 +45,6 @@ class TaskStatusCmd : BaseCommand("status", "Get federated compute task status")
 
   private fun printErrorSummary(errors: TaskErrorStats?) {
     if (errors == null) return
-    renderPlainErrorSummary(errors, topN = 10, messageMax = 120) { println(it) }
+    renderPlainErrorSummary(errors) { println(it) }
   }
 }

@@ -146,7 +146,7 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
         call.respond(HttpStatusCode.BadRequest, e.message ?: "bad request")
         return@post
       }
-      val maxEntries = 500
+      val maxEntries = AgentErrorReport.MAX_ENTRIES_PER_BATCH
       if (batch.entries.size > maxEntries) {
         call.respond(HttpStatusCode.BadRequest, "Too many entries (max $maxEntries)")
         return@post
@@ -158,10 +158,6 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
             it.population.length > AgentErrorReport.POPULATION_MAX
       }) {
         call.respond(HttpStatusCode.BadRequest, "Metadata field too long (max ${AgentErrorReport.AGENT_ID_MAX} chars)")
-        return@post
-      }
-      if (batch.entries.any { it.message.length > AgentErrorReport.MAX_MESSAGE_LENGTH }) {
-        call.respond(HttpStatusCode.BadRequest, "Message too long (max ${AgentErrorReport.MAX_MESSAGE_LENGTH} chars)")
         return@post
       }
       // Cap distinct iterationIds per HTTP request — bounds Temporal signal amplification:

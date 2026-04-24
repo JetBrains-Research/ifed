@@ -3,9 +3,9 @@ package org.jetbrains.ifed.driver.core
 import io.temporal.workflow.ChildWorkflowOptions
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.assigner.api.http.ErrorCategory
 import org.jetbrains.ifed.assigner.api.http.ErrorPhase
 import org.jetbrains.ifed.assigner.api.http.IterationErrorStats
-import org.jetbrains.ifed.assigner.api.http.MessageCount
 import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
 import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
 import org.jetbrains.ifed.driver.api.http.IterationPhase
@@ -17,7 +17,6 @@ import java.time.Duration
 class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
   companion object {
     private val log = Workflow.getLogger(FederatedTaskWorkflowImpl::class.java)
-    const val TASK_TOP_MESSAGES_LIMIT = 20
   }
 
   private var progress: IterationProgress = IterationProgress(
@@ -56,20 +55,15 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     val countsByPhase: Map<ErrorPhase, Int> = ErrorPhase.entries.associateWith { phase ->
       perIteration.sumOf { it.countsByPhase[phase] ?: 0 }
     }.filterValues { it > 0 }
-    val topMessages = perIteration
-      .flatMap { it.topMessages }
-      .groupBy { it.message to it.phase }
-      .map { (key, entries) ->
-        MessageCount(message = key.first, phase = key.second, count = entries.sumOf { it.count })
-      }
-      .sortedWith(compareByDescending<MessageCount> { it.count }.thenBy { it.message })
-      .take(TASK_TOP_MESSAGES_LIMIT)
+    val countsByCategory: Map<ErrorCategory, Int> = ErrorCategory.entries.associateWith { cat ->
+      perIteration.sumOf { it.countsByCategory[cat] ?: 0 }
+    }.filterValues { it > 0 }
     return TaskErrorStats(
       totalReports = totalReports,
       totalFailedAgents = failedAgents.size,
       countsByPhase = countsByPhase,
+      countsByCategory = countsByCategory,
       perIteration = perIteration,
-      topMessages = topMessages,
     )
   }
 

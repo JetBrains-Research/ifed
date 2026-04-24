@@ -13,6 +13,7 @@ import io.ktor.serialization.jackson.*
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.assigner.api.http.AgentErrorReport
 import org.jetbrains.ifed.assigner.api.http.AgentErrorReportBatch
+import org.jetbrains.ifed.assigner.api.http.ErrorCategory
 import org.jetbrains.ifed.assigner.api.http.ErrorPhase
 import org.jetbrains.ifed.assigner.core.AssignerCoreContext
 import org.jetbrains.ifed.assigner.core.DependencyConfig
@@ -122,7 +123,7 @@ class ReportErrorEndpointTest {
         iterationNumber: Long = 0L,
         population: String = "test/pop",
         phase: ErrorPhase = ErrorPhase.FEDERATE,
-        message: String = "connection refused",
+        category: ErrorCategory = ErrorCategory.NETWORK,
         timestamp: Long = System.currentTimeMillis(),
     ) = AgentErrorReport(
         agentId = agentId,
@@ -131,7 +132,7 @@ class ReportErrorEndpointTest {
         iterationNumber = iterationNumber,
         population = population,
         phase = phase,
-        message = message,
+        category = category,
         timestamp = timestamp,
     )
 
@@ -196,7 +197,7 @@ class ReportErrorEndpointTest {
     @Test
     fun `batch with exactly 500 entries is accepted`() = runTest {
         val entries = (1..500).map { i ->
-            makeReport(agentId = "agent-$i", message = "error $i")
+            makeReport(agentId = "agent-$i")
         }
         val response = postGzipBatch(AgentErrorReportBatch(entries))
         assertEquals(HttpStatusCode.NoContent, response.status)
@@ -237,41 +238,6 @@ class ReportErrorEndpointTest {
         val body = response.bodyAsText()
         assertTrue(body.contains("500", ignoreCase = true)) {
             "Expected error body to mention limit 500, got: $body"
-        }
-    }
-
-    // ---- validation: oversized message ------------------------------------
-
-    /**
-     * A message with exactly 200 characters (the boundary) must be accepted.
-     */
-    @Test
-    fun `message of exactly 200 chars is accepted`() = runTest {
-        val batch = AgentErrorReportBatch(listOf(makeReport(message = "m".repeat(200))))
-        val response = postGzipBatch(batch)
-        assertEquals(HttpStatusCode.NoContent, response.status)
-    }
-
-    /**
-     * A message exceeding 200 characters must be rejected with 400.
-     */
-    @Test
-    fun `message exceeding 200 chars returns 400`() = runTest {
-        val batch = AgentErrorReportBatch(listOf(makeReport(message = "x".repeat(201))))
-        val response = postGzipBatch(batch)
-        assertEquals(HttpStatusCode.BadRequest, response.status)
-    }
-
-    /**
-     * The 400 body for an oversized message must mention the limit (200).
-     */
-    @Test
-    fun `400 body mentions message length limit`() = runTest {
-        val batch = AgentErrorReportBatch(listOf(makeReport(message = "x".repeat(201))))
-        val response = postGzipBatch(batch)
-        val body = response.bodyAsText()
-        assertTrue(body.contains("200", ignoreCase = true)) {
-            "Expected error body to mention message length limit 200, got: $body"
         }
     }
 

@@ -1,7 +1,7 @@
 package org.jetbrains.ifed.tool
 
+import org.jetbrains.ifed.assigner.api.http.ErrorCategory
 import org.jetbrains.ifed.assigner.api.http.ErrorPhase
-import org.jetbrains.ifed.assigner.api.http.MessageCount
 import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
 import org.jetbrains.ifed.driver.api.http.IterationPhase
@@ -76,16 +76,17 @@ class TaskRunningScreenTest {
     totalReports: Int = 7,
     totalFailedAgents: Int = 3,
     phases: Map<ErrorPhase, Int> = mapOf(ErrorPhase.FEDERATE to 5, ErrorPhase.PROPOSE to 2),
-    topMessages: List<MessageCount> = listOf(
-      MessageCount("connection refused", ErrorPhase.FEDERATE, 4),
-      MessageCount("timeout", ErrorPhase.PROPOSE, 2),
+    categories: Map<ErrorCategory, Int> = mapOf(
+      ErrorCategory.NETWORK to 4,
+      ErrorCategory.TIMEOUT to 2,
+      ErrorCategory.ENGINE_CRASH to 1,
     ),
   ) = TaskErrorStats(
     totalReports = totalReports,
     totalFailedAgents = totalFailedAgents,
     countsByPhase = phases,
+    countsByCategory = categories,
     perIteration = emptyList(),
-    topMessages = topMessages,
   )
 
   // ---- render() in plain mode: basic content ----------------------------
@@ -136,7 +137,11 @@ class TaskRunningScreenTest {
   @Test
   fun `render in plain mode shows no error section when totalReports is zero`() {
     val screen = TaskRunningScreen("t-123", plain = true)
-    val emptyErrors = makeErrors(totalReports = 0, totalFailedAgents = 0)
+    val emptyErrors = makeErrors(
+      totalReports = 0,
+      totalFailedAgents = 0,
+      categories = emptyMap(),
+    )
     screen.render(makeStatus(errors = emptyErrors))
     val out = stripAnsi(captured())
     assertFalse(out.contains("errors="), "No error section when totalReports=0, got: $out")
@@ -181,33 +186,25 @@ class TaskRunningScreenTest {
   }
 
   @Test
-  fun `finalize in plain mode prints top message text`() {
+  fun `finalize in plain mode prints category names from countsByCategory`() {
     val screen = TaskRunningScreen("t-finalize", plain = true)
     screen.finalize(makeStatus(errors = makeErrors(
-      topMessages = listOf(MessageCount("connection refused", ErrorPhase.FEDERATE, 4))
+      categories = mapOf(ErrorCategory.NETWORK to 4, ErrorCategory.TIMEOUT to 1)
     )))
     val out = captured()
-    assertContains(out, "connection refused")
+    assertContains(out, "NETWORK")
+    assertContains(out, "TIMEOUT")
   }
 
   @Test
-  fun `finalize in plain mode includes phase in top messages`() {
+  fun `finalize in plain mode includes category count`() {
     val screen = TaskRunningScreen("t-finalize", plain = true)
     screen.finalize(makeStatus(errors = makeErrors(
-      topMessages = listOf(MessageCount("timeout", ErrorPhase.PROPOSE, 2))
+      categories = mapOf(ErrorCategory.OUT_OF_MEMORY to 99)
     )))
     val out = captured()
-    assertContains(out, "PROPOSE")
-  }
-
-  @Test
-  fun `finalize in plain mode includes count multiplier`() {
-    val screen = TaskRunningScreen("t-finalize", plain = true)
-    screen.finalize(makeStatus(errors = makeErrors(
-      topMessages = listOf(MessageCount("timeout", ErrorPhase.PROPOSE, 99))
-    )))
-    val out = captured()
-    assertContains(out, "x99")
+    assertContains(out, "OUT_OF_MEMORY")
+    assertContains(out, "99")
   }
 
   @Test
@@ -222,7 +219,7 @@ class TaskRunningScreenTest {
   fun `finalize in plain mode shows no error section when totalReports is zero`() {
     val screen = TaskRunningScreen("t-no-err", plain = true)
     screen.finalize(makeStatus(errors = makeErrors(
-      totalReports = 0, totalFailedAgents = 0, topMessages = emptyList()
+      totalReports = 0, totalFailedAgents = 0, categories = emptyMap()
     )))
     val out = captured()
     assertFalse(out.contains("Errors:"), "No error section for zero reports, got: $out")
@@ -248,18 +245,49 @@ class TaskRunningScreenTest {
     }
   }
 
-  // ---- top messages limit -----------------------------------------------
+  // ---- categories: show all with count > 0 ------------------------------
 
   @Test
-  fun `finalize plain mode shows at most 5 top messages`() {
-    val many = (1..10).map { MessageCount("msg $it", ErrorPhase.FEDERATE, it) }
-    val screen = TaskRunningScreen("t-top5", plain = true)
-    screen.finalize(makeStatus(errors = makeErrors(topMessages = many)))
+  fun `finalize plain mode shows all categories with count greater than zero`() {
+    // Supply all 9 categories with distinct positive counts; every one must render.
+    val many = mapOf(
+      ErrorCategory.NETWORK to 9,
+      ErrorCategory.TIMEOUT to 8,
+      ErrorCategory.ENGINE_CRASH to 7,
+      ErrorCategory.OUT_OF_MEMORY to 6,
+      ErrorCategory.CHECKSUM_FAILED to 5,
+      ErrorCategory.DATASET_UNAVAILABLE to 4,
+      ErrorCategory.SANDBOX_FAILURE to 3,
+      ErrorCategory.INVALID_CONFIG to 2,
+      ErrorCategory.UNKNOWN to 1,
+    )
+    val screen = TaskRunningScreen("t-all", plain = true)
+    screen.finalize(makeStatus(errors = makeErrors(categories = many)))
     val out = captured()
-    // Only messages 1..5 should appear (take(5) in printPlainErrorSummary)
-    assertContains(out, "msg 1")
-    assertContains(out, "msg 5")
-    // message 6 should NOT appear
-    assertFalse(out.contains("msg 6"), "More than 5 messages shown, got: $out")
+    // Every category with count > 0 must appear (no top-K truncation).
+    for (cat in many.keys) {
+      assertContains(out, cat.name)
+    }
+  }
+
+  @Test
+  fun `finalize plain mode omits categories with zero count`() {
+    val categories = mapOf(
+      ErrorCategory.NETWORK to 3,
+      ErrorCategory.TIMEOUT to 0,
+      ErrorCategory.ENGINE_CRASH to 2,
+    )
+    val screen = TaskRunningScreen("t-zero", plain = true)
+    screen.finalize(makeStatus(errors = makeErrors(categories = categories)))
+    val out = captured()
+    assertContains(out, "NETWORK")
+    assertContains(out, "ENGINE_CRASH")
+    // Zero-count TIMEOUT must not appear as a category line.
+    val lines = out.split("\n")
+    val timeoutCategoryLine = lines.any { it.trimStart().startsWith("TIMEOUT") }
+    assertFalse(
+      timeoutCategoryLine,
+      "Expected zero-count TIMEOUT to be omitted from category block, got: $out"
+    )
   }
 }

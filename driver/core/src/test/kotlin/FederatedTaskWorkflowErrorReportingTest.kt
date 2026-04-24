@@ -10,9 +10,9 @@ import org.jetbrains.ifed.assigner.api.http.AgentProposal
 import org.jetbrains.ifed.assigner.api.http.AgentProposalUpload
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
 import org.jetbrains.ifed.assigner.api.http.AgentTask
+import org.jetbrains.ifed.assigner.api.http.ErrorCategory
 import org.jetbrains.ifed.assigner.api.http.ErrorPhase
 import org.jetbrains.ifed.assigner.api.http.IterationErrorStats
-import org.jetbrains.ifed.assigner.api.http.MessageCount
 import org.jetbrains.ifed.common.types.AssignSeparationPolicy
 import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.common.types.Requirements
@@ -77,15 +77,13 @@ class FederatedTaskWorkflowErrorReportingTest {
         totalReports: Int = 3,
         distinctAgentIds: List<String> = listOf("agent-a", "agent-b"),
         countsByPhase: Map<ErrorPhase, Int> = mapOf(ErrorPhase.FEDERATE to totalReports),
-        topMessages: List<MessageCount> = listOf(
-            MessageCount("connection refused", ErrorPhase.FEDERATE, totalReports)
-        ),
+        countsByCategory: Map<ErrorCategory, Int> = mapOf(ErrorCategory.NETWORK to totalReports),
     ) = IterationErrorStats(
         iteration = iteration,
         totalReports = totalReports,
         distinctFailedAgents = distinctAgentIds.size,
         countsByPhase = countsByPhase,
-        topMessages = topMessages,
+        countsByCategory = countsByCategory,
         distinctAgentIds = distinctAgentIds,
     )
 
@@ -143,10 +141,7 @@ class FederatedTaskWorkflowErrorReportingTest {
             totalReports = 5,
             distinctAgentIds = listOf("agent-a", "agent-b", "agent-c"),
             countsByPhase = mapOf(ErrorPhase.FEDERATE to 3, ErrorPhase.PROPOSE to 2),
-            topMessages = listOf(
-                MessageCount("connection refused", ErrorPhase.FEDERATE, 3),
-                MessageCount("proposal timeout", ErrorPhase.PROPOSE, 2),
-            ),
+            countsByCategory = mapOf(ErrorCategory.NETWORK to 3, ErrorCategory.TIMEOUT to 2),
         )
         registerIterationSender(worker, mapOf(1L to iterationStats))
         testEnv.start()
@@ -158,7 +153,8 @@ class FederatedTaskWorkflowErrorReportingTest {
         assertEquals(3, stats.totalFailedAgents)
         assertEquals(3, stats.countsByPhase[ErrorPhase.FEDERATE])
         assertEquals(2, stats.countsByPhase[ErrorPhase.PROPOSE])
-        assertEquals(2, stats.topMessages.size)
+        assertEquals(3, stats.countsByCategory[ErrorCategory.NETWORK])
+        assertEquals(2, stats.countsByCategory[ErrorCategory.TIMEOUT])
     }
 
     // ---- Test 2: multiple iterations union agent-ids -----------------------
@@ -199,16 +195,14 @@ class FederatedTaskWorkflowErrorReportingTest {
         }
     }
 
-    // ---- Test 3: top messages merge across iterations ----------------------
+    // ---- Test 3: categories merge across iterations ------------------------
 
     /**
-     * Two iterations each with their own top-message lists; the task-level
-     * [TaskErrorStats.topMessages] must sum per-(message, phase) counts across
-     * iterations and return the top 20 overall (sorted by descending count, then
-     * message asc).
+     * Two iterations each with their own category counts; the task-level
+     * [TaskErrorStats.countsByCategory] must sum per-category counts across iterations.
      */
     @Test
-    fun `top messages are merged and summed across iterations`(
+    fun `countsByCategory are merged and summed across iterations`(
         testEnv: TestWorkflowEnvironment,
         worker: io.temporal.worker.Worker,
         workflow: FederatedTaskWorkflow,
@@ -217,19 +211,15 @@ class FederatedTaskWorkflowErrorReportingTest {
             iteration = 1L,
             totalReports = 5,
             distinctAgentIds = listOf("agent-a"),
-            topMessages = listOf(
-                MessageCount("connection refused", ErrorPhase.FEDERATE, 3),
-                MessageCount("timeout", ErrorPhase.PROPOSE, 2),
-            ),
+            countsByPhase = mapOf(ErrorPhase.FEDERATE to 5),
+            countsByCategory = mapOf(ErrorCategory.NETWORK to 3, ErrorCategory.TIMEOUT to 2),
         )
         val stats2 = makeIterationStats(
             iteration = 2L,
             totalReports = 4,
             distinctAgentIds = listOf("agent-b"),
-            topMessages = listOf(
-                MessageCount("connection refused", ErrorPhase.FEDERATE, 4), // same message
-                MessageCount("out of memory", ErrorPhase.SUBMIT, 1),
-            ),
+            countsByPhase = mapOf(ErrorPhase.FEDERATE to 4),
+            countsByCategory = mapOf(ErrorCategory.NETWORK to 4, ErrorCategory.OUT_OF_MEMORY to 1),
         )
         registerIterationSender(worker, mapOf(1L to stats1, 2L to stats2))
         testEnv.start()
@@ -237,14 +227,12 @@ class FederatedTaskWorkflowErrorReportingTest {
         workflow.execute(makeTask(iterationCount = 2L))
 
         val stats = workflow.getErrorStats()
-        // "connection refused / FEDERATE" appears in both iterations: 3 + 4 = 7
-        val top = stats.topMessages
-        val connEntry = top.find { it.message == "connection refused" && it.phase == ErrorPhase.FEDERATE }
-        checkNotNull(connEntry) { "Expected 'connection refused' in topMessages" }
-        assertEquals(7, connEntry.count)
-
-        // Sorted by count desc → "connection refused" must be first
-        assertEquals("connection refused", top.first().message)
+        // NETWORK should sum across iterations: 3 + 4 = 7
+        assertEquals(7, stats.countsByCategory[ErrorCategory.NETWORK])
+        assertEquals(2, stats.countsByCategory[ErrorCategory.TIMEOUT])
+        assertEquals(1, stats.countsByCategory[ErrorCategory.OUT_OF_MEMORY])
+        // CHECKSUM_FAILED never appeared → absent
+        assertTrue(ErrorCategory.CHECKSUM_FAILED !in stats.countsByCategory)
     }
 
     // ---- Test 4: counts by phase aggregate across iterations ---------------
@@ -263,14 +251,14 @@ class FederatedTaskWorkflowErrorReportingTest {
             totalReports = 5,
             distinctAgentIds = listOf("agent-a"),
             countsByPhase = mapOf(ErrorPhase.FEDERATE to 3, ErrorPhase.PROPOSE to 2),
-            topMessages = listOf(MessageCount("err", ErrorPhase.FEDERATE, 3)),
+            countsByCategory = mapOf(ErrorCategory.NETWORK to 5),
         )
         val stats2 = makeIterationStats(
             iteration = 2L,
             totalReports = 4,
             distinctAgentIds = listOf("agent-b"),
             countsByPhase = mapOf(ErrorPhase.FEDERATE to 2, ErrorPhase.SUBMIT to 2),
-            topMessages = listOf(MessageCount("err", ErrorPhase.FEDERATE, 2)),
+            countsByCategory = mapOf(ErrorCategory.NETWORK to 4),
         )
         registerIterationSender(worker, mapOf(1L to stats1, 2L to stats2))
         testEnv.start()
@@ -339,7 +327,7 @@ class FederatedTaskWorkflowErrorReportingTest {
         assertEquals(0, stats.totalReports)
         assertEquals(0, stats.totalFailedAgents)
         assertTrue(stats.countsByPhase.isEmpty() || stats.countsByPhase.values.all { it == 0 })
-        assertTrue(stats.topMessages.isEmpty())
+        assertTrue(stats.countsByCategory.isEmpty() || stats.countsByCategory.values.all { it == 0 })
     }
 
     // ---- Test 7: perIteration list sorted by iteration number --------------
@@ -366,48 +354,5 @@ class FederatedTaskWorkflowErrorReportingTest {
         assertEquals(2, perIteration.size)
         assertEquals(1L, perIteration[0].iteration)
         assertEquals(2L, perIteration[1].iteration)
-    }
-
-    // ---- Test 8: task-level top-20 cap -------------------------------------
-
-    /**
-     * Even when the union of per-iteration topMessages lists exceeds 20 entries,
-     * [TaskErrorStats.topMessages] must be capped at 20.
-     */
-    @Test
-    fun `task-level topMessages capped at 20`(
-        testEnv: TestWorkflowEnvironment,
-        worker: io.temporal.worker.Worker,
-        workflow: FederatedTaskWorkflow,
-    ) = runTest {
-        // Create two iterations each contributing 15 distinct messages → 30 entries after merge
-        val messages1 = (1..15).map { MessageCount("msg-A-$it", ErrorPhase.FEDERATE, it) }
-        val messages2 = (1..15).map { MessageCount("msg-B-$it", ErrorPhase.FEDERATE, it) }
-
-        val stats1 = IterationErrorStats(
-            iteration = 1L,
-            totalReports = 15,
-            distinctFailedAgents = 1,
-            countsByPhase = mapOf(ErrorPhase.FEDERATE to 15),
-            topMessages = messages1,
-            distinctAgentIds = listOf("agent-a"),
-        )
-        val stats2 = IterationErrorStats(
-            iteration = 2L,
-            totalReports = 15,
-            distinctFailedAgents = 1,
-            countsByPhase = mapOf(ErrorPhase.FEDERATE to 15),
-            topMessages = messages2,
-            distinctAgentIds = listOf("agent-b"),
-        )
-        registerIterationSender(worker, mapOf(1L to stats1, 2L to stats2))
-        testEnv.start()
-
-        workflow.execute(makeTask(iterationCount = 2L))
-
-        val stats = workflow.getErrorStats()
-        assertTrue(stats.topMessages.size <= 20) {
-            "Expected at most 20 task-level top messages but got ${stats.topMessages.size}"
-        }
     }
 }

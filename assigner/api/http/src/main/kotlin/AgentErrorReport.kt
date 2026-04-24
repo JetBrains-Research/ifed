@@ -7,7 +7,7 @@ import org.jetbrains.ifed.common.std.NoArg
  * can group failures by the stage of the agent lifecycle where they occurred.
  *
  * This is inherent context (the agent always knows which stage it is in) — it is
- * NOT a taxonomy of error kinds, which stays encoded in the free-form [message].
+ * orthogonal to the [ErrorCategory] taxonomy of error kinds.
  */
 enum class ErrorPhase {
   FEDERATE,
@@ -17,12 +17,31 @@ enum class ErrorPhase {
 }
 
 /**
- * A single sanitized failure reported by an agent.
+ * Closed taxonomy of agent failure kinds. Populated by the agent's `ErrorClassifier`
+ * which inspects the thrown `Throwable` and returns the single best-matching category.
  *
- * The [message] has already been redacted (paths, IPs, hex hashes) and capped at
- * 200 chars by [org.jetbrains.ifed.agent.core.ErrorSanitizer]; stack traces are
- * never included. [iterationId] is always present — round-level failures without
- * an iteration context are dropped locally by the agent.
+ * The agent only ever transmits [ErrorCategory] (plus [ErrorPhase] + identifiers);
+ * free-form exception messages are NEVER serialized or shipped to the server to avoid
+ * leaking paths, hostnames, credentials or other PII.
+ */
+enum class ErrorCategory {
+  DATASET_UNAVAILABLE,
+  ENGINE_CRASH,
+  NETWORK,
+  TIMEOUT,
+  OUT_OF_MEMORY,
+  SANDBOX_FAILURE,
+  CHECKSUM_FAILED,
+  INVALID_CONFIG,
+  UNKNOWN,
+}
+
+/**
+ * A single failure reported by an agent.
+ *
+ * Only a closed [category] enum is transmitted — no free-form message, no stack trace.
+ * [iterationId] is always present — round-level failures without an iteration context
+ * are dropped locally by the agent.
  */
 @NoArg
 data class AgentErrorReport(
@@ -32,12 +51,10 @@ data class AgentErrorReport(
   val iterationNumber: Long,
   val population: String,
   val phase: ErrorPhase,
-  val message: String,
+  val category: ErrorCategory,
   val timestamp: Long,
 ) {
   companion object {
-    /** Maximum length of a sanitized [message] — shared by sanitizer and server validation. */
-    const val MAX_MESSAGE_LENGTH: Int = 200
     /** Maximum length of the [agentId] field — enforced by the server. */
     const val AGENT_ID_MAX: Int = 128
     /** Maximum length of the [taskId] field — enforced by the server. */
@@ -53,23 +70,14 @@ data class AgentErrorReport(
      * Temporal signals to distinct iteration workflows, regardless of batch size.
      */
     const val MAX_DISTINCT_ITERATIONS_PER_BATCH: Int = 20
+    /** Maximum number of entries in a single HTTP batch — enforced by the server. */
+    const val MAX_ENTRIES_PER_BATCH: Int = 500
   }
 }
 
 @NoArg
 data class AgentErrorReportBatch(
   val entries: List<AgentErrorReport>,
-)
-
-/**
- * Count of reports sharing a `(message, phase)` tuple. Used for top-K
- * distinct-message roll-ups in [IterationErrorStats] and [TaskErrorStats].
- */
-@NoArg
-data class MessageCount(
-  val message: String,
-  val phase: ErrorPhase,
-  val count: Int,
 )
 
 /**
@@ -85,21 +93,18 @@ data class IterationErrorStats(
   val totalReports: Int,
   val distinctFailedAgents: Int,
   val countsByPhase: Map<ErrorPhase, Int>,
-  val topMessages: List<MessageCount>,
+  val countsByCategory: Map<ErrorCategory, Int>,
   val distinctAgentIds: List<String>,
 )
 
 /**
  * Task-level aggregation: union of all [perIteration] stats.
- *
- * [topMessages] is an approximate roll-up — messages that never made it into any
- * per-iteration top list will not appear here. That's acceptable for a stats view.
  */
 @NoArg
 data class TaskErrorStats(
   val totalReports: Int,
   val totalFailedAgents: Int,
   val countsByPhase: Map<ErrorPhase, Int>,
+  val countsByCategory: Map<ErrorCategory, Int>,
   val perIteration: List<IterationErrorStats>,
-  val topMessages: List<MessageCount>,
 )

@@ -27,7 +27,7 @@ class AgentErrorReportTest {
       iterationNumber = 7L,
       population = "/jetbrains/ij",
       phase = ErrorPhase.FEDERATE,
-      message = "connection refused",
+      category = ErrorCategory.NETWORK,
       timestamp = 1_700_000_000_000L,
     )
 
@@ -46,7 +46,7 @@ class AgentErrorReportTest {
       iterationNumber = 1L,
       population = "pop",
       phase = ErrorPhase.PROPOSE,
-      message = "boom",
+      category = ErrorCategory.ENGINE_CRASH,
       timestamp = 12345L,
     )
 
@@ -58,15 +58,16 @@ class AgentErrorReportTest {
     assert(json.contains("\"iterationNumber\"")) { "Missing iterationNumber field, json=$json" }
     assert(json.contains("\"population\"")) { "Missing population field, json=$json" }
     assert(json.contains("\"phase\"")) { "Missing phase field, json=$json" }
-    assert(json.contains("\"message\"")) { "Missing message field, json=$json" }
+    assert(json.contains("\"category\"")) { "Missing category field, json=$json" }
     assert(json.contains("\"timestamp\"")) { "Missing timestamp field, json=$json" }
+    assert(!json.contains("\"message\"")) { "Unexpected message field present, json=$json" }
   }
 
   @Test
   fun `AgentErrorReport phase serialized as string enum name`() {
     val report = AgentErrorReport(
       agentId = "a", taskId = "t", iterationId = "i", iterationNumber = 1L,
-      population = "pop", phase = ErrorPhase.UPLOAD, message = "err", timestamp = 0L,
+      population = "pop", phase = ErrorPhase.UPLOAD, category = ErrorCategory.UNKNOWN, timestamp = 0L,
     )
     val json = mapper.writeValueAsString(report)
     assert(json.contains("\"UPLOAD\"")) { "Expected enum name UPLOAD in json, got: $json" }
@@ -77,11 +78,24 @@ class AgentErrorReportTest {
     for (phase in ErrorPhase.entries) {
       val report = AgentErrorReport(
         agentId = "a", taskId = "t", iterationId = "i", iterationNumber = 1L,
-        population = "pop", phase = phase, message = "err", timestamp = 0L,
+        population = "pop", phase = phase, category = ErrorCategory.UNKNOWN, timestamp = 0L,
       )
       val json = mapper.writeValueAsString(report)
       val roundTripped: AgentErrorReport = mapper.readValue(json)
       assertEquals(phase, roundTripped.phase, "Phase $phase did not survive round-trip")
+    }
+  }
+
+  @Test
+  fun `all ErrorCategory enum values survive round-trip`() {
+    for (cat in ErrorCategory.entries) {
+      val report = AgentErrorReport(
+        agentId = "a", taskId = "t", iterationId = "i", iterationNumber = 1L,
+        population = "pop", phase = ErrorPhase.FEDERATE, category = cat, timestamp = 0L,
+      )
+      val json = mapper.writeValueAsString(report)
+      val roundTripped: AgentErrorReport = mapper.readValue(json)
+      assertEquals(cat, roundTripped.category, "Category $cat did not survive round-trip")
     }
   }
 
@@ -97,7 +111,7 @@ class AgentErrorReportTest {
         iterationNumber = n.toLong(),
         population = "pop",
         phase = ErrorPhase.FEDERATE,
-        message = "error $n",
+        category = ErrorCategory.NETWORK,
         timestamp = n * 1000L,
       )
     }
@@ -128,7 +142,7 @@ class AgentErrorReportTest {
   // ---- Back-compat: missing phase field ---------------------------------
 
   @Test
-  fun `deserializing JSON without phase field throws MismatchedInputException`() {
+  fun `deserializing JSON without phase field tolerates missing enum via @NoArg`() {
     // When phase is required (no default) Jackson should fail with a mapping error.
     val jsonWithoutPhase = """
       {
@@ -137,7 +151,7 @@ class AgentErrorReportTest {
         "iterationId": "i",
         "iterationNumber": 1,
         "population": "pop",
-        "message": "boom",
+        "category": "UNKNOWN",
         "timestamp": 0
       }
     """.trimIndent()
@@ -151,31 +165,11 @@ class AgentErrorReportTest {
     if (result.isSuccess) {
       // @NoArg + Jackson: missing enum field deserializes to null / throws NullPointerException
       // when accessed on a non-null Kotlin field — document that the phase is null.
-      // This is the "default" behavior for @NoArg data classes with Jackson without
-      // additional null-safety configuration.
-      val report = result.getOrThrow()
-      // phase will be null here due to @NoArg zero-arg constructor bypass of Kotlin null checks
-      // We just document that no exception was thrown at deserialization time.
+      result.getOrThrow()
     } else {
-      // If Jackson is configured to fail on missing required fields or a mapping error occurs,
-      // that is also acceptable. Document the exception type.
       assertNotNull(result.exceptionOrNull())
     }
     // Either behavior is acceptable — this test documents it rather than enforcing one.
-  }
-
-  // ---- MessageCount round-trip -----------------------------------------
-
-  @Test
-  fun `MessageCount round-trip preserves all fields`() {
-    val mc = MessageCount(
-      message = "connection refused",
-      phase = ErrorPhase.SUBMIT,
-      count = 42,
-    )
-    val json = mapper.writeValueAsString(mc)
-    val roundTripped: MessageCount = mapper.readValue(json)
-    assertEquals(mc, roundTripped)
   }
 
   // ---- TaskErrorStats round-trip ---------------------------------------
@@ -186,11 +180,8 @@ class AgentErrorReportTest {
       totalReports = 15,
       totalFailedAgents = 5,
       countsByPhase = mapOf(ErrorPhase.FEDERATE to 10, ErrorPhase.PROPOSE to 5),
+      countsByCategory = mapOf(ErrorCategory.NETWORK to 8, ErrorCategory.ENGINE_CRASH to 7),
       perIteration = emptyList(),
-      topMessages = listOf(
-        MessageCount("timeout", ErrorPhase.FEDERATE, 8),
-        MessageCount("OOM", ErrorPhase.FEDERATE, 2),
-      ),
     )
     val json = mapper.writeValueAsString(stats)
     val roundTripped: TaskErrorStats = mapper.readValue(json)
