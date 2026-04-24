@@ -128,14 +128,14 @@ class AssignerClient(private val endpoint: String, private val logApiKey: String
   }
 
   override suspend fun ingestLogs(batch: AgentLogBatch) {
-    postGzip("/assigner/v2/log:ingest", batch, "Log ingest")
+    postGzip("/assigner/v2/log:ingest", batch, "Log ingest", requireAuth = true)
   }
 
   override suspend fun reportErrors(batch: AgentErrorReportBatch) {
-    postGzip("/assigner/v2/task:report-error", batch, "Error report ingest")
+    postGzip("/assigner/v2/task:report-error", batch, "Error report ingest", requireAuth = false)
   }
 
-  private suspend inline fun <reified T : Any> postGzip(path: String, body: T, label: String) {
+  private suspend inline fun <reified T : Any> postGzip(path: String, body: T, label: String, requireAuth: Boolean) {
     try {
       val json = mapper.writeValueAsBytes(body)
       val compressed = java.io.ByteArrayOutputStream().use { baos ->
@@ -145,7 +145,7 @@ class AssignerClient(private val endpoint: String, private val logApiKey: String
       val resp = client.post("$endpoint$path") {
         header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
         header(HttpHeaders.ContentEncoding, "gzip")
-        logApiKey?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+        if (requireAuth) logApiKey?.let { header(HttpHeaders.Authorization, "Bearer $it") }
         setBody(compressed)
         timeout {
           requestTimeoutMillis = 5000
