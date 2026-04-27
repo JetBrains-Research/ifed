@@ -32,6 +32,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     const val BASE_TIMEOUT_SECS: Long = 10
     const val ERROR_REPORTS_CAP = 1000
     const val PARENT_ERROR_SIGNAL_INTERVAL_MS: Long = 1000
+    const val EAGER_NEW_AGENT_SIGNAL_LIMIT = 50
   }
 
   private val proposalQueue = Workflow.newWorkflowQueue<AgentProposal>(Int.MAX_VALUE)
@@ -124,10 +125,14 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
 
   override fun abort(abort: AgentAbort) {
     if (errorReports.size >= ERROR_REPORTS_CAP) return
+    val isNewAgent = abort.agentId !in failedAgents
     errorReports.add(abort)
     failedAgents.add(abort.agentId)
     val now = Workflow.currentTimeMillis()
-    if (errorReports.size == 1 || now - lastParentSignalAtMs >= PARENT_ERROR_SIGNAL_INTERVAL_MS) {
+    val firstAbort = errorReports.size == 1
+    val newAgentEarly = isNewAgent && failedAgents.size <= EAGER_NEW_AGENT_SIGNAL_LIMIT
+    val intervalElapsed = now - lastParentSignalAtMs >= PARENT_ERROR_SIGNAL_INTERVAL_MS
+    if (firstAbort || newAgentEarly || intervalElapsed) {
       lastParentSignalAtMs = now
       pendingParentSignal = false
       signalParentErrorStats(computeStats())
