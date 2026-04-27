@@ -31,6 +31,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     const val AVG_UPLOAD_SPEED_MPS = 3
     const val BASE_TIMEOUT_SECS: Long = 10
     const val ERROR_REPORTS_CAP = 1000
+    const val PARENT_ERROR_SIGNAL_INTERVAL_MS: Long = 1000
   }
 
   private val proposalQueue = Workflow.newWorkflowQueue<AgentProposal>(Int.MAX_VALUE)
@@ -45,6 +46,8 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   private val errorReports = mutableListOf<AgentAbort>()
   private val failedAgents = mutableSetOf<String>()
   private var parentTaskId: String? = null
+  private var lastParentSignalAtMs: Long = 0
+  private var pendingParentSignal: Boolean = false
 
   override fun execute(iteration: WorkflowIteration): FederatedIterationResult {
     log.debug("Executing federated iteration workflow: {}", iteration)
@@ -77,8 +80,9 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     val result = FederatedIterationResult(
       targetState = finalize(aggregated.aggrState, prepared.interState)
     )
-    if (errorReports.isNotEmpty()) {
+    if (pendingParentSignal) {
       signalParentErrorStats(computeStats())
+      pendingParentSignal = false
     }
     storage.close()
     return result
@@ -122,6 +126,14 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     if (errorReports.size >= ERROR_REPORTS_CAP) return
     errorReports.add(abort)
     failedAgents.add(abort.agentId)
+    val now = Workflow.currentTimeMillis()
+    if (errorReports.size == 1 || now - lastParentSignalAtMs >= PARENT_ERROR_SIGNAL_INTERVAL_MS) {
+      lastParentSignalAtMs = now
+      pendingParentSignal = false
+      signalParentErrorStats(computeStats())
+    } else {
+      pendingParentSignal = true
+    }
   }
 
   override fun getAbortStats(): IterationErrorStats = computeStats()
