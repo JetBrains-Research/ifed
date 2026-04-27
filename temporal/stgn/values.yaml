@@ -128,7 +128,24 @@ server:
     - name: temporal-tls
       mountPath: /etc/temporal/certs
       readOnly: true
+  # Reloader: roll temporal-server-tls consumers when cert-manager rotates the secret.
+  # Without this, the new cert is on disk but the in-memory TLS context keeps serving
+  # the previous cert until pod restart. (Hit on 2026-04-26: 24h outage.)
+  frontend:
+    deploymentAnnotations:
+      secret.reloader.stakater.com/reload: "temporal-server-tls"
+  history:
+    deploymentAnnotations:
+      secret.reloader.stakater.com/reload: "temporal-server-tls"
+  matching:
+    deploymentAnnotations:
+      secret.reloader.stakater.com/reload: "temporal-server-tls"
+  worker:
+    deploymentAnnotations:
+      secret.reloader.stakater.com/reload: "temporal-server-tls"
 admintools:
+  deploymentAnnotations:
+    secret.reloader.stakater.com/reload: "temporal-client-tls"
   additionalEnv:
     - name: TEMPORAL_TLS_CA
       value: /etc/temporal/certs/ca.crt
@@ -204,6 +221,8 @@ elasticsearch:
 web:
   enabled: true
   replicaCount: 1
+  deploymentAnnotations:
+    secret.reloader.stakater.com/reload: "temporal-client-tls"
   additionalEnv:
     - name: TEMPORAL_UI_PUBLIC_PATH
       value: /temporal
