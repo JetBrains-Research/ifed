@@ -20,7 +20,6 @@ import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
-import org.jetbrains.ifed.driver.api.temporal.IterationErrorSignal
 import org.jetbrains.ifed.driver.api.temporal.WorkflowComputation
 import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
 import org.jetbrains.ifed.driver.api.temporal.WorkflowTask
@@ -37,7 +36,7 @@ import java.time.Duration
 
 /**
  * Integration tests for [FederatedTaskWorkflowImpl] error-aggregation logic
- * exercised through the [FederatedTaskWorkflow.reportIterationErrors] signal and
+ * exercised through the [FederatedTaskWorkflow.reportIterationAborts] signal and
  * [FederatedTaskWorkflow.getErrorStats] query.
  *
  * The child [FederatedIterationWorkflow] is replaced by a controllable anonymous-object
@@ -109,7 +108,7 @@ class FederatedTaskWorkflowErrorReportingTest {
                             val parent = io.temporal.workflow.Workflow.newExternalWorkflowStub(
                                 FederatedTaskWorkflow::class.java, parentId
                             )
-                            parent.reportIterationErrors(stats)
+                            parent.reportIterationAborts(stats)
                         }
                     }
                     return FederatedIterationResult(ArtifactReference(iteration.targetState, "chk"))
@@ -117,9 +116,10 @@ class FederatedTaskWorkflowErrorReportingTest {
 
                 override fun propose(proposal: AgentProposal) {}
                 override fun submit(submission: AgentSubmission) {}
-                override fun reportError(signal: IterationErrorSignal) {}
+                override fun abort(abort: org.jetbrains.ifed.assigner.api.http.AgentAbort) {}
                 override fun agentTask(): AgentTask = error("not used")
                 override fun getApproval(agentId: String): AgentProposalUpload = error("not used")
+                override fun getAbortStats(): IterationErrorStats = error("not used")
             }
         }
     }
@@ -127,7 +127,7 @@ class FederatedTaskWorkflowErrorReportingTest {
     // ---- Test 1: single iteration errors surface via getErrorStats ---------
 
     /**
-     * A single [reportIterationErrors] signal for iteration 1 must be visible
+     * A single [reportIterationAborts] signal for iteration 1 must be visible
      * via [FederatedTaskWorkflow.getErrorStats] with correct rollup values.
      */
     @Test
@@ -160,7 +160,7 @@ class FederatedTaskWorkflowErrorReportingTest {
     // ---- Test 2: multiple iterations union agent-ids -----------------------
 
     /**
-     * Two [reportIterationErrors] signals from different iterations with overlapping
+     * Two [reportIterationAborts] signals from different iterations with overlapping
      * [distinctAgentIds] must yield [TaskErrorStats.totalFailedAgents] equal to the
      * union size, not the sum.
      */
@@ -309,7 +309,7 @@ class FederatedTaskWorkflowErrorReportingTest {
     // ---- Test 6: no errors returns zeroed stats ----------------------------
 
     /**
-     * When no [reportIterationErrors] signals are sent the [getErrorStats] query must
+     * When no [reportIterationAborts] signals are sent the [getErrorStats] query must
      * return a [TaskErrorStats] with all-zero / empty collections.
      */
     @Test

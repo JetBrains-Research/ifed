@@ -34,8 +34,6 @@ import kotlin.time.Duration.Companion.milliseconds
 /**
  * Tests that [AgentRuntime.recordFailure] correctly tags the [ErrorPhase],
  * populates fields from the task, and still writes a [TaskEvent] of type FAILURE.
- *
- * These tests do NOT modify existing [AgentRuntimeTest] — they are a separate file.
  */
 class AgentRuntimeErrorReportingTest {
 
@@ -77,7 +75,6 @@ class AgentRuntimeErrorReportingTest {
     assigner: AssignerClient = mockk(relaxed = true),
     executor: TaskExecutor = mockk(relaxed = true),
     history: TaskHistory = mockk(relaxed = true),
-    errorReporter: ErrorReporter = NoopErrorReporter,
     datasets: DatasetStorage = mockk(relaxed = true),
   ): AgentRuntime {
     val ctx = AgentRuntimeContext(
@@ -92,20 +89,26 @@ class AgentRuntimeErrorReportingTest {
       ),
     )
     every { datasets.list() } returns emptyList()
-    return AgentRuntime(ctx, assigner, executor, history, datasets, SystemLoadDetectorNoOp(), errorReporter)
+    return AgentRuntime(ctx, assigner, executor, history, datasets, SystemLoadDetectorNoOp())
+  }
+
+  /**
+   * Wires `assigner.abort(...)` to append into the returned list, so tests can
+   * inspect what the runtime sent after `recordFailure` fires.
+   */
+  private fun captureReports(assigner: AssignerClient): MutableList<AgentAbort> {
+    val captured = mutableListOf<AgentAbort>()
+    coEvery { assigner.abort(any()) } coAnswers {
+      captured.addAll(firstArg<AgentAbortBatch>().entries)
+    }
+    return captured
   }
 
   // ---- FEDERATE phase ---------------------------------------------------
 
   @Test
-  fun `recordFailure on FEDERATE phase enqueues report with phase=FEDERATE`() =
+  fun `recordFailure on FEDERATE phase reports with phase=FEDERATE`() =
     runTest(timeout = 5000.milliseconds) {
-      val capturedReports = mutableListOf<AgentErrorReport>()
-      val fakeReporter = object : ErrorReporter {
-        override fun enqueue(report: AgentErrorReport) { capturedReports.add(report) }
-        override fun close() {}
-      }
-
       val assigner = mockk<AssignerClient>()
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>(relaxed = true)
@@ -119,14 +122,14 @@ class AgentRuntimeErrorReportingTest {
         if (assignCallCount == 1) AgentAssignment("agent-fed", listOf(task))
         else { delay(1000); AgentAssignment("agent-fed", emptyList()) }
       }
+      val capturedReports = captureReports(assigner)
       coEvery { executor.start() } just Runs
       coEvery { executor.execute(task, any()) } throws RuntimeException("federate error")
       coEvery { history.append(match { it.type == TaskEventType.FAILURE }) } coAnswers {
         federateDone.complete(Unit)
       }
 
-      val runtime = createRuntime(assigner = assigner, executor = executor, history = history,
-        errorReporter = fakeReporter)
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
       runtime.start()
 
       federateDone.await()
@@ -141,21 +144,15 @@ class AgentRuntimeErrorReportingTest {
       assertEquals("pop-fed", report.population)
       assertEquals("agent-fed", report.agentId)
       assertTrue(report.timestamp > 0L, "Timestamp must be positive")
-      // An unclassified RuntimeException thrown during FEDERATE phase becomes ENGINE_CRASH.
-      assertEquals(ErrorCategory.ENGINE_CRASH, report.category)
+      // An unclassified RuntimeException stays UNKNOWN — phase does not promote it.
+      assertEquals(ErrorCategory.UNKNOWN, report.category)
     }
 
   // ---- PROPOSE phase ----------------------------------------------------
 
   @Test
-  fun `recordFailure on PROPOSE phase enqueues report with phase=PROPOSE`() =
+  fun `recordFailure on PROPOSE phase reports with phase=PROPOSE`() =
     runTest(timeout = 5000.milliseconds) {
-      val capturedReports = mutableListOf<AgentErrorReport>()
-      val fakeReporter = object : ErrorReporter {
-        override fun enqueue(report: AgentErrorReport) { capturedReports.add(report) }
-        override fun close() {}
-      }
-
       val assigner = mockk<AssignerClient>()
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>(relaxed = true)
@@ -171,6 +168,7 @@ class AgentRuntimeErrorReportingTest {
         if (assignCallCount == 1) AgentAssignment("agent-pro", listOf(task))
         else { delay(1000); AgentAssignment("agent-pro", emptyList()) }
       }
+      val capturedReports = captureReports(assigner)
       coEvery { executor.start() } just Runs
       coEvery { executor.execute(task, any()) } returns resultPath
       coEvery { assigner.propose(any()) } throws RuntimeException("propose error")
@@ -178,8 +176,7 @@ class AgentRuntimeErrorReportingTest {
         proposeDone.complete(Unit)
       }
 
-      val runtime = createRuntime(assigner = assigner, executor = executor, history = history,
-        errorReporter = fakeReporter)
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
       runtime.start()
 
       proposeDone.await()
@@ -195,14 +192,8 @@ class AgentRuntimeErrorReportingTest {
   // ---- UPLOAD phase -----------------------------------------------------
 
   @Test
-  fun `recordFailure on UPLOAD phase enqueues report with phase=UPLOAD`() =
+  fun `recordFailure on UPLOAD phase reports with phase=UPLOAD`() =
     runTest(timeout = 5000.milliseconds) {
-      val capturedReports = mutableListOf<AgentErrorReport>()
-      val fakeReporter = object : ErrorReporter {
-        override fun enqueue(report: AgentErrorReport) { capturedReports.add(report) }
-        override fun close() {}
-      }
-
       val assigner = mockk<AssignerClient>()
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>(relaxed = true)
@@ -213,9 +204,6 @@ class AgentRuntimeErrorReportingTest {
       resultPath.toFile().writeText("data")
 
       // Use a FILE (not a directory) as rootDir to make the Fs storage fail during write.
-      // FileStorage.write() resolves paths under rootDir; when rootDir is a file,
-      // mkdirs() on the parent (which is a file path treated as dir) will fail or the
-      // path resolution will produce an IOException.
       val fileAsRootDir = java.nio.file.Files.createTempFile(tempDir, "broken-root", ".bin")
       val brokenStorage = ArtifactStorageSpec.Fs(rootDir = fileAsRootDir)
       val uploadTask = task.copy(storage = brokenStorage)
@@ -226,6 +214,7 @@ class AgentRuntimeErrorReportingTest {
         if (assignCallCount == 1) AgentAssignment("agent-upl", listOf(uploadTask))
         else { delay(1000); AgentAssignment("agent-upl", emptyList()) }
       }
+      val capturedReports = captureReports(assigner)
       coEvery { executor.start() } just Runs
       coEvery { executor.execute(uploadTask, any()) } returns resultPath
       coEvery { assigner.propose(any()) } returns AgentProposalDecision(
@@ -237,8 +226,7 @@ class AgentRuntimeErrorReportingTest {
         uploadDone.complete(Unit)
       }
 
-      val runtime = createRuntime(assigner = assigner, executor = executor, history = history,
-        errorReporter = fakeReporter)
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
       runtime.start()
 
       uploadDone.await()
@@ -253,14 +241,8 @@ class AgentRuntimeErrorReportingTest {
   // ---- SUBMIT phase -----------------------------------------------------
 
   @Test
-  fun `recordFailure on SUBMIT phase enqueues report with phase=SUBMIT`() =
+  fun `recordFailure on SUBMIT phase reports with phase=SUBMIT`() =
     runTest(timeout = 5000.milliseconds) {
-      val capturedReports = mutableListOf<AgentErrorReport>()
-      val fakeReporter = object : ErrorReporter {
-        override fun enqueue(report: AgentErrorReport) { capturedReports.add(report) }
-        override fun close() {}
-      }
-
       val assigner = mockk<AssignerClient>()
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>(relaxed = true)
@@ -276,6 +258,7 @@ class AgentRuntimeErrorReportingTest {
         if (assignCallCount == 1) AgentAssignment("agent-sub", listOf(task))
         else { delay(1000); AgentAssignment("agent-sub", emptyList()) }
       }
+      val capturedReports = captureReports(assigner)
       coEvery { executor.start() } just Runs
       coEvery { executor.execute(task, any()) } returns resultPath
       coEvery { assigner.propose(any()) } returns AgentProposalDecision(
@@ -283,14 +266,12 @@ class AgentRuntimeErrorReportingTest {
         iterationId = task.iterationId,
         upload = AgentProposalUpload(path = "state-1", storage = task.storage)
       )
-      // Upload succeeds (file already at tempDir), but submit throws -> SUBMIT phase
       coEvery { assigner.submit(any()) } throws RuntimeException("submit error")
       coEvery { history.append(match { it.type == TaskEventType.FAILURE }) } coAnswers {
         submitDone.complete(Unit)
       }
 
-      val runtime = createRuntime(assigner = assigner, executor = executor, history = history,
-        errorReporter = fakeReporter)
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
       runtime.start()
 
       submitDone.await()
@@ -307,12 +288,7 @@ class AgentRuntimeErrorReportingTest {
   @Test
   fun `recordFailure on FEDERATE still writes TaskEvent of type FAILURE`() =
     runTest(timeout = 5000.milliseconds) {
-      val fakeReporter = object : ErrorReporter {
-        override fun enqueue(report: AgentErrorReport) {}
-        override fun close() {}
-      }
-
-      val assigner = mockk<AssignerClient>()
+      val assigner = mockk<AssignerClient>(relaxed = true)
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>(relaxed = true)
       val failureRecorded = CompletableDeferred<Unit>()
@@ -331,8 +307,7 @@ class AgentRuntimeErrorReportingTest {
         failureRecorded.complete(Unit)
       }
 
-      val runtime = createRuntime(assigner = assigner, executor = executor, history = history,
-        errorReporter = fakeReporter)
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
       runtime.start()
 
       failureRecorded.await()
@@ -353,12 +328,6 @@ class AgentRuntimeErrorReportingTest {
   @Test
   fun `report carries only a closed ErrorCategory and no message field`() =
     runTest(timeout = 5000.milliseconds) {
-      val capturedReports = mutableListOf<AgentErrorReport>()
-      val fakeReporter = object : ErrorReporter {
-        override fun enqueue(report: AgentErrorReport) { capturedReports.add(report) }
-        override fun close() {}
-      }
-
       val assigner = mockk<AssignerClient>()
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>(relaxed = true)
@@ -374,14 +343,14 @@ class AgentRuntimeErrorReportingTest {
         if (assignCallCount == 1) AgentAssignment("agent-san", listOf(task))
         else { delay(1000); AgentAssignment("agent-san", emptyList()) }
       }
+      val capturedReports = captureReports(assigner)
       coEvery { executor.start() } just Runs
       coEvery { executor.execute(task, any()) } throws RuntimeException(rawMessage)
       coEvery { history.append(match { it.type == TaskEventType.FAILURE }) } coAnswers {
         done.complete(Unit)
       }
 
-      val runtime = createRuntime(assigner = assigner, executor = executor, history = history,
-        errorReporter = fakeReporter)
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
       runtime.start()
 
       done.await()
@@ -389,33 +358,10 @@ class AgentRuntimeErrorReportingTest {
 
       assertTrue(capturedReports.isNotEmpty())
       val report = capturedReports.first()
-      // FEDERATE phase + unclassified RuntimeException → ENGINE_CRASH.
-      assertEquals(ErrorCategory.ENGINE_CRASH, report.category)
+      // Unclassified RuntimeException stays UNKNOWN regardless of phase.
+      assertEquals(ErrorCategory.UNKNOWN, report.category)
       // The data class has no `message` field — compile-time guarantee via signature below.
-      val fieldNames = AgentErrorReport::class.java.declaredFields.map { it.name }.toSet()
-      assertTrue("message" !in fieldNames, "AgentErrorReport must not contain a `message` field")
+      val fieldNames = AgentAbort::class.java.declaredFields.map { it.name }.toSet()
+      assertTrue("message" !in fieldNames, "AgentAbort must not contain a `message` field")
     }
-
-  // ---- error reporter is closed when runtime is closed -----------------
-
-  @Test
-  fun `close of runtime closes the error reporter`() = runTest(timeout = 5000.milliseconds) {
-    var closeCalled = false
-    val fakeReporter = object : ErrorReporter {
-      override fun enqueue(report: AgentErrorReport) {}
-      override fun close() { closeCalled = true }
-    }
-
-    val assigner = mockk<AssignerClient>()
-    coEvery { assigner.assign(any()) } coAnswers {
-      delay(1000); AgentAssignment("agent-cl", emptyList())
-    }
-
-    val runtime = createRuntime(assigner = assigner, errorReporter = fakeReporter)
-    runtime.start()
-    delay(50)
-    runtime.close()
-
-    assertTrue(closeCalled, "ErrorReporter.close() must be called when runtime is closed")
-  }
 }

@@ -11,8 +11,8 @@ import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.serialization.jackson.*
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.ifed.assigner.api.http.AgentErrorReport
-import org.jetbrains.ifed.assigner.api.http.AgentErrorReportBatch
+import org.jetbrains.ifed.assigner.api.http.AgentAbort
+import org.jetbrains.ifed.assigner.api.http.AgentAbortBatch
 import org.jetbrains.ifed.assigner.api.http.ErrorCategory
 import org.jetbrains.ifed.assigner.api.http.ErrorPhase
 import org.jetbrains.ifed.assigner.core.AssignerCoreContext
@@ -35,16 +35,16 @@ import java.time.Duration
 import java.util.zip.GZIPOutputStream
 
 /**
- * Integration tests for the POST /assigner/v2/task:report-error endpoint.
+ * Integration tests for the POST /assigner/v2/task:abort endpoint.
  *
  * These tests exercise the HTTP route, validation logic, and deserialization (including
- * gzip + plain JSON content-encoding). The downstream [AssignerCore.reportErrors] is
+ * gzip + plain JSON content-encoding). The downstream [AssignerCore.abort] is
  * invoked in-process; for happy-path calls the signal will be forwarded to a Temporal
  * workflow that does not exist, which [AssignerCore] swallows silently — so the HTTP
  * response is still 204 No Content.
  */
 @Testcontainers
-class ReportErrorEndpointTest {
+class AbortEndpointTest {
 
     val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
 
@@ -125,7 +125,7 @@ class ReportErrorEndpointTest {
         phase: ErrorPhase = ErrorPhase.FEDERATE,
         category: ErrorCategory = ErrorCategory.NETWORK,
         timestamp: Long = System.currentTimeMillis(),
-    ) = AgentErrorReport(
+    ) = AgentAbort(
         agentId = agentId,
         taskId = taskId,
         iterationId = iterationId,
@@ -136,19 +136,19 @@ class ReportErrorEndpointTest {
         timestamp = timestamp,
     )
 
-    private suspend fun postGzipBatch(batch: AgentErrorReportBatch): HttpResponse {
+    private suspend fun postGzipBatch(batch: AgentAbortBatch): HttpResponse {
         val json = mapper.writeValueAsBytes(batch)
         val compressed = gzip(json)
-        return client.post("${baseUrl()}/assigner/v2/task:report-error") {
+        return client.post("${baseUrl()}/assigner/v2/task:abort") {
             header(HttpHeaders.ContentEncoding, "gzip")
             contentType(ContentType.Application.Json)
             setBody(compressed)
         }
     }
 
-    private suspend fun postRawJsonBatch(batch: AgentErrorReportBatch): HttpResponse {
+    private suspend fun postRawJsonBatch(batch: AgentAbortBatch): HttpResponse {
         val json = mapper.writeValueAsBytes(batch)
-        return client.post("${baseUrl()}/assigner/v2/task:report-error") {
+        return client.post("${baseUrl()}/assigner/v2/task:abort") {
             contentType(ContentType.Application.Json)
             setBody(json)
         }
@@ -157,13 +157,13 @@ class ReportErrorEndpointTest {
     // ---- happy path --------------------------------------------------------
 
     /**
-     * A valid gzip-encoded [AgentErrorReportBatch] with one entry must return 204.
-     * [AssignerCore.reportErrors] will attempt to signal a non-existent Temporal
+     * A valid gzip-encoded [AgentAbortBatch] with one entry must return 204.
+     * [AssignerCore.abort] will attempt to signal a non-existent Temporal
      * workflow, which it swallows — the HTTP response must still be 204.
      */
     @Test
     fun `valid gzip batch returns 204`() = runTest {
-        val batch = AgentErrorReportBatch(listOf(makeReport()))
+        val batch = AgentAbortBatch(listOf(makeReport()))
         val response = postGzipBatch(batch)
         assertEquals(HttpStatusCode.NoContent, response.status)
     }
@@ -174,19 +174,19 @@ class ReportErrorEndpointTest {
      */
     @Test
     fun `valid plain JSON batch returns 204`() = runTest {
-        val batch = AgentErrorReportBatch(listOf(makeReport(agentId = "agent-plain")))
+        val batch = AgentAbortBatch(listOf(makeReport(agentId = "agent-plain")))
         val response = postRawJsonBatch(batch)
         assertEquals(HttpStatusCode.NoContent, response.status)
     }
 
     /**
      * An empty entries list is a valid batch and must be accepted (204).
-     * [AssignerCore.reportErrors] short-circuits on empty input, so no Temporal call
+     * [AssignerCore.abort] short-circuits on empty input, so no Temporal call
      * is made.
      */
     @Test
     fun `empty batch returns 204`() = runTest {
-        val batch = AgentErrorReportBatch(emptyList())
+        val batch = AgentAbortBatch(emptyList())
         val response = postGzipBatch(batch)
         assertEquals(HttpStatusCode.NoContent, response.status)
     }
@@ -199,7 +199,7 @@ class ReportErrorEndpointTest {
         val entries = (1..500).map { i ->
             makeReport(agentId = "agent-$i")
         }
-        val response = postGzipBatch(AgentErrorReportBatch(entries))
+        val response = postGzipBatch(AgentAbortBatch(entries))
         assertEquals(HttpStatusCode.NoContent, response.status)
     }
 
@@ -211,7 +211,7 @@ class ReportErrorEndpointTest {
         val entries = ErrorPhase.entries.map { phase ->
             makeReport(agentId = "agent-${phase.name}", phase = phase)
         }
-        val response = postGzipBatch(AgentErrorReportBatch(entries))
+        val response = postGzipBatch(AgentAbortBatch(entries))
         assertEquals(HttpStatusCode.NoContent, response.status)
     }
 
@@ -223,7 +223,7 @@ class ReportErrorEndpointTest {
     @Test
     fun `batch with 501 entries returns 400`() = runTest {
         val entries = (1..501).map { i -> makeReport(agentId = "agent-$i") }
-        val response = postGzipBatch(AgentErrorReportBatch(entries))
+        val response = postGzipBatch(AgentAbortBatch(entries))
         assertEquals(HttpStatusCode.BadRequest, response.status)
     }
 
@@ -233,7 +233,7 @@ class ReportErrorEndpointTest {
     @Test
     fun `400 body mentions entry limit for oversized batch`() = runTest {
         val entries = (1..501).map { i -> makeReport(agentId = "agent-$i") }
-        val response = postGzipBatch(AgentErrorReportBatch(entries))
+        val response = postGzipBatch(AgentAbortBatch(entries))
         assertEquals(HttpStatusCode.BadRequest, response.status)
         val body = response.bodyAsText()
         assertTrue(body.contains("500", ignoreCase = true)) {
@@ -248,7 +248,7 @@ class ReportErrorEndpointTest {
      */
     @Test
     fun `agentId of exactly 128 chars is accepted`() = runTest {
-        val batch = AgentErrorReportBatch(listOf(makeReport(agentId = "a".repeat(128))))
+        val batch = AgentAbortBatch(listOf(makeReport(agentId = "a".repeat(128))))
         val response = postGzipBatch(batch)
         assertEquals(HttpStatusCode.NoContent, response.status)
     }
@@ -258,7 +258,7 @@ class ReportErrorEndpointTest {
      */
     @Test
     fun `agentId exceeding 128 chars returns 400`() = runTest {
-        val batch = AgentErrorReportBatch(listOf(makeReport(agentId = "a".repeat(129))))
+        val batch = AgentAbortBatch(listOf(makeReport(agentId = "a".repeat(129))))
         val response = postGzipBatch(batch)
         assertEquals(HttpStatusCode.BadRequest, response.status)
     }
@@ -268,7 +268,7 @@ class ReportErrorEndpointTest {
      */
     @Test
     fun `taskId exceeding 128 chars returns 400`() = runTest {
-        val batch = AgentErrorReportBatch(listOf(makeReport(taskId = "t".repeat(129))))
+        val batch = AgentAbortBatch(listOf(makeReport(taskId = "t".repeat(129))))
         val response = postGzipBatch(batch)
         assertEquals(HttpStatusCode.BadRequest, response.status)
     }
@@ -278,7 +278,7 @@ class ReportErrorEndpointTest {
      */
     @Test
     fun `iterationId exceeding 128 chars returns 400`() = runTest {
-        val batch = AgentErrorReportBatch(listOf(makeReport(iterationId = "i".repeat(129))))
+        val batch = AgentAbortBatch(listOf(makeReport(iterationId = "i".repeat(129))))
         val response = postGzipBatch(batch)
         assertEquals(HttpStatusCode.BadRequest, response.status)
     }
@@ -293,7 +293,7 @@ class ReportErrorEndpointTest {
     @Test
     fun `malformed JSON body returns 400 or 500`() = runTest {
         val garbage = "{ not valid json !!".toByteArray()
-        val response = client.post("${baseUrl()}/assigner/v2/task:report-error") {
+        val response = client.post("${baseUrl()}/assigner/v2/task:abort") {
             contentType(ContentType.Application.Json)
             setBody(garbage)
         }
@@ -310,7 +310,7 @@ class ReportErrorEndpointTest {
      */
     @Test
     fun `empty body returns 400 or 500`() = runTest {
-        val response = client.post("${baseUrl()}/assigner/v2/task:report-error") {
+        val response = client.post("${baseUrl()}/assigner/v2/task:abort") {
             contentType(ContentType.Application.Json)
             setBody(ByteArray(0))
         }

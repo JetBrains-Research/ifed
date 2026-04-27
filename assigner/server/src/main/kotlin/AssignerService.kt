@@ -138,39 +138,39 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
       assigner.ingestLogs(batch)
       call.respond(HttpStatusCode.NoContent)
     }
-    post("/task:report-error") {
+    post("/task:abort") {
       val bytes = call.receive<ByteArray>()
-      val batch: AgentErrorReportBatch = try {
+      val batch: AgentAbortBatch = try {
         readMaybeGzip(bytes, REPORT_ERROR_MAX_DECOMPRESSED_BYTES)
       } catch (e: BadRequestException) {
         call.respond(HttpStatusCode.BadRequest, e.message ?: "bad request")
         return@post
       }
-      val maxEntries = AgentErrorReport.MAX_ENTRIES_PER_BATCH
+      val maxEntries = AgentAbort.MAX_ENTRIES_PER_BATCH
       if (batch.entries.size > maxEntries) {
         call.respond(HttpStatusCode.BadRequest, "Too many entries (max $maxEntries)")
         return@post
       }
       if (batch.entries.any {
-          it.agentId.length > AgentErrorReport.AGENT_ID_MAX ||
-            it.taskId.length > AgentErrorReport.TASK_ID_MAX ||
-            it.iterationId.length > AgentErrorReport.ITERATION_ID_MAX ||
-            it.population.length > AgentErrorReport.POPULATION_MAX
+          it.agentId.length > AgentAbort.AGENT_ID_MAX ||
+            it.taskId.length > AgentAbort.TASK_ID_MAX ||
+            it.iterationId.length > AgentAbort.ITERATION_ID_MAX ||
+            it.population.length > AgentAbort.POPULATION_MAX
       }) {
-        call.respond(HttpStatusCode.BadRequest, "Metadata field too long (max ${AgentErrorReport.AGENT_ID_MAX} chars)")
+        call.respond(HttpStatusCode.BadRequest, "Metadata field too long (max ${AgentAbort.AGENT_ID_MAX} chars)")
         return@post
       }
       // Cap distinct iterationIds per HTTP request — bounds Temporal signal amplification:
       // one POST fans out to at most MAX_DISTINCT_ITERATIONS_PER_BATCH child-workflow signals.
       val distinctIterations = batch.entries.mapTo(mutableSetOf()) { it.iterationId }
-      if (distinctIterations.size > AgentErrorReport.MAX_DISTINCT_ITERATIONS_PER_BATCH) {
+      if (distinctIterations.size > AgentAbort.MAX_DISTINCT_ITERATIONS_PER_BATCH) {
         call.respond(
           HttpStatusCode.BadRequest,
-          "Too many distinct iterationIds in one batch (max ${AgentErrorReport.MAX_DISTINCT_ITERATIONS_PER_BATCH})"
+          "Too many distinct iterationIds in one batch (max ${AgentAbort.MAX_DISTINCT_ITERATIONS_PER_BATCH})"
         )
         return@post
       }
-      assigner.reportErrors(batch)
+      assigner.abort(batch)
       call.respond(HttpStatusCode.NoContent)
     }
   }

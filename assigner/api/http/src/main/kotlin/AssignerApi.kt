@@ -103,6 +103,6 @@ interface AssignerApi {
   suspend fun propose(proposal: AgentProposal): AgentProposalDecision
   suspend fun submit(result: AgentSubmission): Boolean
   suspend fun resolveDependencies(request: DependencyResolveRequest): DependencyResolveResponse
-  suspend fun ingestLogs(batch: AgentLogBatch) { /* no-op by default for agents that don't use log reporting */ }
-  suspend fun reportErrors(batch: AgentErrorReportBatch) { /* no-op by default for back-compat */ }
+  suspend fun ingestLogs(batch: AgentLogBatch)
+  suspend fun abort(batch: AgentAbortBatch)
 }

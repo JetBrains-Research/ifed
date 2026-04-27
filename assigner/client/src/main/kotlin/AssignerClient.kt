@@ -131,8 +131,8 @@ class AssignerClient(private val endpoint: String, private val logApiKey: String
     postGzip("/assigner/v2/log:ingest", batch, "Log ingest", requireAuth = true)
   }
 
-  override suspend fun reportErrors(batch: AgentErrorReportBatch) {
-    postGzip("/assigner/v2/task:report-error", batch, "Error report ingest", requireAuth = false)
+  override suspend fun abort(batch: AgentAbortBatch) {
+    postGzip("/assigner/v2/task:abort", batch, "Abort ingest", requireAuth = false)
   }
 
   private suspend inline fun <reified T : Any> postGzip(path: String, body: T, label: String, requireAuth: Boolean) {

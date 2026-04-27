@@ -44,7 +44,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     this.progress = progress.copy(totalIterations = this.progress.totalIterations)
   }
 
-  override fun reportIterationErrors(stats: IterationErrorStats) {
+  override fun reportIterationAborts(stats: IterationErrorStats) {
     iterationErrorStats[stats.iteration] = stats
   }
 

@@ -10,7 +10,6 @@ import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
-import org.jetbrains.ifed.driver.api.temporal.IterationErrorSignal
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
@@ -131,22 +130,21 @@ class AssignerCore(
     return response
   }
 
-  override suspend fun reportErrors(batch: AgentErrorReportBatch) {
-    // SECURITY: /task:report-error is intentionally unauthenticated at the gateway so agents
+  override suspend fun abort(batch: AgentAbortBatch) {
+    // SECURITY: /task:abort is intentionally unauthenticated at the gateway so agents
     // can report failures even before full provisioning. Defense is entirely in the server-side
     // caps (batch=500, distinctIterations=20, idLen=128, gzip=2MB, per-iteration=1000) and the
     // content schema — a 9-variant ErrorCategory enum with no free-form text. Client-supplied
     // agentId/iterationId are therefore trusted only to the extent that report stats are
     // advisory (operators should not treat them as audit-grade).
     if (batch.entries.isEmpty()) return
-    val grouped = batch.entries.groupBy { it.iterationId }
-    for ((iterationId, entries) in grouped) {
+    for (entry in batch.entries) {
       try {
-        val iteration = client.newWorkflowStub(FederatedIterationWorkflow::class.java, iterationId)
-        iteration.reportError(IterationErrorSignal(entries))
+        val iteration = client.newWorkflowStub(FederatedIterationWorkflow::class.java, entry.iterationId)
+        iteration.abort(entry)
       } catch (e: Exception) {
         // iteration workflow may have already completed; drop silently so the agent is shielded
-        log.debug("Failed to forward error batch to iteration {}: {}", iterationId, e.message)
+        log.debug("Failed to forward abort to iteration {}: {}", entry.iterationId, e.message)
       }
     }
   }

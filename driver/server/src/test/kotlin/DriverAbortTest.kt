@@ -24,11 +24,12 @@ import org.testcontainers.junit.jupiter.Testcontainers
  *
  * NOTE: The "broken-plan" test (Test 1) requires a plan that makes every agent throw
  * during the FEDERATE phase. In the Kotlin engine, `federate` throwing an exception
- * fails the iteration activity; the agent catches this, reports it via [ErrorReporter],
- * and the error eventually surfaces in the task's error stats. However, because a
- * failing federate activity causes the iteration workflow to fail rather than continue,
- * the driver HTTP response ends up with `error != null`. The errors field is still
- * populated if any report was flushed before the failure.
+ * fails the iteration activity; the agent catches this, posts the classified error
+ * directly to the assigner via `AssignerApi.abort`, and the error eventually
+ * surfaces in the task's error stats. However, because a failing federate activity
+ * causes the iteration workflow to fail rather than continue, the driver HTTP response
+ * ends up with `error != null`. The errors field is still populated if the POST
+ * reached a still-open iteration workflow before the failure.
  *
  * A reliable injected failure requires a plan whose `federate` throws but whose agent
  * catches it, enqueues a report, and then the round loop retries. The current harness
@@ -36,7 +37,7 @@ import org.testcontainers.junit.jupiter.Testcontainers
  * Kotlin source at test time, which gives us full control.
  */
 @Testcontainers
-class DriverErrorReportingTest : FederatedTestBase() {
+class DriverAbortTest : FederatedTestBase() {
 
     // ---- Test 1: healthy task has null or empty errors ---------------------
 
@@ -45,7 +46,7 @@ class DriverErrorReportingTest : FederatedTestBase() {
      * `errors.totalReports == 0`.
      *
      * This exercises the happy path of [DriverCore.queryErrorStats]: no
-     * [FederatedTaskWorkflow.reportIterationErrors] signals were sent, so
+     * [FederatedTaskWorkflow.reportIterationAborts] signals were sent, so
      * [FederatedTaskWorkflowImpl.getErrorStats] returns a zeroed [TaskErrorStats],
      * and [DriverCore] exposes it (or null) in the HTTP response.
      */
@@ -97,33 +98,31 @@ class DriverErrorReportingTest : FederatedTestBase() {
 
     /**
      * A plan whose `federate` function throws causes the agent's FEDERATE phase to
-     * fail. The agent's [ErrorReporter] enqueues the classified error and eventually
-     * POSTs it to the assigner's `/task:report-error` endpoint. The assigner forwards
-     * it to the iteration workflow via `reportError` signal. The task workflow
-     * accumulates the stats via `reportIterationErrors` signal, and [DriverCore]
-     * exposes them in [FederatedTaskStatus.errors].
+     * fail. The agent POSTs the classified error directly to the assigner's
+     * `/task:abort` endpoint via `AssignerApi.abort`. The assigner
+     * forwards it to the iteration workflow via `abort` signal. The task
+     * workflow accumulates the stats via `reportIterationAborts` signal, and
+     * [DriverCore] exposes them in [FederatedTaskStatus.errors].
      *
      * IMPLEMENTATION NOTES:
      *   - A throwing `federate` causes the Executor's `aggregate` activity to see
      *     zero submissions and the iteration eventually times out or fails. The
      *     exact failure mode depends on the configured proposal timeout.
-     *   - The ErrorReporter has a 2-second flush interval; we poll for up to the
-     *     test timeout waiting for `errors.totalReports > 0`.
-     *   - If the error flush does not happen before the iteration workflow concludes,
-     *     the `reportError` signal is dropped by [AssignerCore] (stale workflow). In
-     *     that case this test may see `errors.totalReports == 0` even though agents
-     *     did fail. This is a known timing sensitivity documented in Phase 1.
+     *   - If the report POST does not reach the assigner before the iteration
+     *     workflow concludes, the `abort` signal is dropped by [AssignerCore]
+     *     (stale workflow). In that case this test may see
+     *     `errors.totalReports == 0` even though agents did fail.
      *
      * Because of this timing uncertainty the test is marked @Disabled and annotated
      * with detailed notes. The happy-path test (Test 1) is the primary E2E coverage.
      */
     @Test
     @Disabled(
-        "Timing-sensitive: the ErrorReporter's 2s flush interval may not fire before " +
-            "the iteration workflow completes and the signal is dropped. " +
+        "Timing-sensitive: the agent's error POST may not reach the assigner before " +
+            "the iteration workflow completes, causing the signal to be dropped. " +
             "The error-reporting pipeline is fully covered by unit tests " +
-            "(ErrorReporterTest, AgentRuntimeErrorReportingTest) and the workflow-level " +
-            "integration tests in FederatedIterationWorkflowErrorReportingTest / " +
+            "(AgentRuntimeErrorReportingTest) and the workflow-level integration " +
+            "tests in FederatedIterationWorkflowErrorReportingTest / " +
             "FederatedTaskWorkflowErrorReportingTest. " +
             "Re-enable when a fault-injection hook is available that lets the plan " +
             "defer the error report until after the iteration is still open."

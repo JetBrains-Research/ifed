@@ -9,8 +9,8 @@ import java.util.concurrent.TimeoutException
  *
  * Phase-agnostic and deterministic: exception messages are inspected only in-memory
  * to disambiguate a few shapes, and the decision is reduced to a single enum value.
- * Any phase-dependent re-mapping (e.g., UNKNOWN→ENGINE_CRASH for FEDERATE) happens
- * at the call site in `AgentRuntime.recordFailure`, not here.
+ * If no rule fires, the result is [ErrorCategory.UNKNOWN] — callers must not
+ * second-guess that verdict based on phase.
  */
 object ErrorClassifier {
 

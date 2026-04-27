@@ -6,7 +6,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
-import org.jetbrains.ifed.assigner.api.http.AgentErrorReport
+import org.jetbrains.ifed.assigner.api.http.AgentAbort
 import org.jetbrains.ifed.assigner.api.http.AgentProposal
 import org.jetbrains.ifed.assigner.api.http.AgentProposalUpload
 import org.jetbrains.ifed.assigner.api.http.AgentSubmission
@@ -18,7 +18,6 @@ import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.http.IterationPhase
 import org.jetbrains.ifed.driver.api.temporal.FederatedIterationWorkflow
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
-import org.jetbrains.ifed.driver.api.temporal.IterationErrorSignal
 import org.jetbrains.ifed.driver.api.temporal.IterationProgress
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
 import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
@@ -43,7 +42,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   private lateinit var iterationId: String
   private lateinit var storage: ArtifactStorage
 
-  private val errorReports = mutableListOf<AgentErrorReport>()
+  private val errorReports = mutableListOf<AgentAbort>()
   private val failedAgents = mutableSetOf<String>()
   private var parentTaskId: String? = null
 
@@ -78,6 +77,9 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     val result = FederatedIterationResult(
       targetState = finalize(aggregated.aggrState, prepared.interState)
     )
+    if (errorReports.isNotEmpty()) {
+      signalParentErrorStats(computeStats())
+    }
     storage.close()
     return result
   }
@@ -116,19 +118,13 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     submissionQueue.put(submission)
   }
 
-  override fun reportError(signal: IterationErrorSignal) {
-    if (signal.entries.isEmpty()) return
-    val remaining = ERROR_REPORTS_CAP - errorReports.size
-    if (remaining <= 0) return // cap hit; stats unchanged, no parent signal
-    val toAdd = signal.entries.take(remaining)
-    if (toAdd.isEmpty()) return
-    for (entry in toAdd) {
-      errorReports.add(entry)
-      failedAgents.add(entry.agentId)
-    }
-    val stats = computeStats()
-    signalParentErrorStats(stats)
+  override fun abort(abort: AgentAbort) {
+    if (errorReports.size >= ERROR_REPORTS_CAP) return
+    errorReports.add(abort)
+    failedAgents.add(abort.agentId)
   }
+
+  override fun getAbortStats(): IterationErrorStats = computeStats()
 
   private fun computeStats(): IterationErrorStats {
     val countsByPhase: Map<ErrorPhase, Int> = errorReports.groupingBy { it.phase }.eachCount()
@@ -150,7 +146,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
       FederatedTaskWorkflow::class.java,
       parentId,
     )
-    parentStub.reportIterationErrors(stats)
+    parentStub.reportIterationAborts(stats)
   }
 
   override fun agentTask() = AgentTask(

@@ -23,5 +23,5 @@ interface FederatedTaskWorkflow {
   fun getErrorStats(): TaskErrorStats
 
   @SignalMethod
-  fun reportIterationErrors(stats: IterationErrorStats)
+  fun reportIterationAborts(stats: IterationErrorStats)
 }

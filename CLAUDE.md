@@ -187,10 +187,16 @@ When an agent fails to execute a task phase (FEDERATE, PROPOSE, UPLOAD, SUBMIT),
 the exception via `ErrorClassifier` into a closed `ErrorCategory` enum (DATASET_UNAVAILABLE,
 ENGINE_CRASH, NETWORK, TIMEOUT, OUT_OF_MEMORY, SANDBOX_FAILURE, CHECKSUM_FAILED, INVALID_CONFIG,
 UNKNOWN). Reports contain only category + phase + identifiers — no free-form messages, no
-stack traces. `ErrorReporter` buffers and flushes every 2s to `POST /assigner/v2/task:report-error`.
-The assigner fans out to the `FederatedIterationWorkflow.reportError` signal; the iteration
-workflow aggregates into `IterationErrorStats` (countsByPhase + countsByCategory + distinctAgentIds)
-and forwards to the parent `FederatedTaskWorkflow` on every change. The task workflow merges
+stack traces. `AgentRuntime.recordFailure` posts a single-entry `AgentAbortBatch` directly
+to `POST /assigner/v2/task:abort` via `AssignerApi.abort`; failures in the call
+are swallowed so error reporting never destabilizes the agent. `TaskHistory.hasFailure` gates
+retries, so an agent emits at most one report per iteration.
+The assigner fans out one `FederatedIterationWorkflow.abort(AgentAbort)` signal per entry;
+the iteration workflow accumulates each abort into its own state (capped at 1000) and exposes
+the current aggregate via the `getAbortStats` query (`IterationErrorStats` with countsByPhase +
+countsByCategory + distinctAgentIds). The iteration signals its parent
+`FederatedTaskWorkflow.reportIterationAborts` exactly once, at the end of `execute` — mid-iteration
+stats must be read off the iteration workflow directly, not the parent. The task workflow merges
 per-iteration stats into `TaskErrorStats`, exposed via the `getErrorStats` query and surfaced
 in `FederatedTaskStatus.errors`. The CLI renders category counts in both TUI and `--plain` modes.
 

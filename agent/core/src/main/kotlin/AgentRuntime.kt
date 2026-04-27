@@ -63,7 +63,6 @@ class AgentRuntime(
   private val history: TaskHistory,
   private val datasets: DatasetStorage,
   private val supervisor: SystemLoadDetector,
-  private val errorReporter: ErrorReporter = NoopErrorReporter,
 ) : AgentApi {
   companion object {
     private const val EMPTY_RESPONSE_GUARD_MS = 1000L
@@ -113,11 +112,6 @@ class AgentRuntime(
     runBlocking { stop() }
     submitStorageCache.values.forEach { it.close() }
     submitStorageCache.clear()
-    try {
-      errorReporter.close()
-    } catch (e: Exception) {
-      log.debug("ErrorReporter close failed: {}", e.message)
-    }
     history.close()
     executor.close()
     datasets.close()
@@ -348,29 +342,22 @@ class AgentRuntime(
         type = TaskEventType.FAILURE,
       )
     )
+    val report = AgentAbort(
+      agentId = agentId,
+      taskId = task.taskId,
+      iterationId = task.iterationId,
+      iterationNumber = task.iterationNumber,
+      population = task.population.name,
+      phase = phase,
+      category = ErrorClassifier.classify(cause),
+      timestamp = System.currentTimeMillis(),
+    )
     try {
-      val classified = ErrorClassifier.classify(cause)
-      // ENGINE_CRASH is the phase-dependent default for FEDERATE: if the classifier
-      // could not place the exception into a more specific bucket, treat an
-      // unlabeled FEDERATE failure as an engine crash (the federation runs user code
-      // so a RuntimeException leaking out of the engine is by far the most common cause).
-      val category = if (classified == ErrorCategory.UNKNOWN && phase == ErrorPhase.FEDERATE) {
-        ErrorCategory.ENGINE_CRASH
-      } else classified
-      errorReporter.enqueue(
-        AgentErrorReport(
-          agentId = agentId,
-          taskId = task.taskId,
-          iterationId = task.iterationId,
-          iterationNumber = task.iterationNumber,
-          population = task.population.name,
-          phase = phase,
-          category = category,
-          timestamp = System.currentTimeMillis(),
-        )
-      )
+      assigner.abort(AgentAbortBatch(listOf(report)))
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
-      log.debug("ErrorReporter enqueue failed: {}", e.message)
+      log.debug("Failed to report error: {}", e.message)
     }
   }
 

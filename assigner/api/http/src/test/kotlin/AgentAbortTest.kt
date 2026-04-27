@@ -7,20 +7,20 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
 /**
- * JSON serialisation / round-trip tests for [AgentErrorReport] and related types.
+ * JSON serialisation / round-trip tests for [AgentAbort] and related types.
  *
  * Uses the same Jackson Kotlin module that the rest of the project uses
  * (registered via [jacksonObjectMapper] which calls [registerKotlinModule] internally).
  */
-class AgentErrorReportTest {
+class AgentAbortTest {
 
   private val mapper = jacksonObjectMapper()
 
-  // ---- AgentErrorReport round-trip -------------------------------------
+  // ---- AgentAbort round-trip -------------------------------------
 
   @Test
-  fun `AgentErrorReport fully-populated round-trip preserves all fields`() {
-    val original = AgentErrorReport(
+  fun `AgentAbort fully-populated round-trip preserves all fields`() {
+    val original = AgentAbort(
       agentId = "agent-42",
       taskId = "task-99",
       iterationId = "iter-7",
@@ -32,14 +32,14 @@ class AgentErrorReportTest {
     )
 
     val json = mapper.writeValueAsString(original)
-    val roundTripped: AgentErrorReport = mapper.readValue(json)
+    val roundTripped: AgentAbort = mapper.readValue(json)
 
     assertEquals(original, roundTripped)
   }
 
   @Test
-  fun `AgentErrorReport JSON contains expected field names`() {
-    val report = AgentErrorReport(
+  fun `AgentAbort JSON contains expected field names`() {
+    val report = AgentAbort(
       agentId = "a",
       taskId = "t",
       iterationId = "i",
@@ -64,8 +64,8 @@ class AgentErrorReportTest {
   }
 
   @Test
-  fun `AgentErrorReport phase serialized as string enum name`() {
-    val report = AgentErrorReport(
+  fun `AgentAbort phase serialized as string enum name`() {
+    val report = AgentAbort(
       agentId = "a", taskId = "t", iterationId = "i", iterationNumber = 1L,
       population = "pop", phase = ErrorPhase.UPLOAD, category = ErrorCategory.UNKNOWN, timestamp = 0L,
     )
@@ -76,12 +76,12 @@ class AgentErrorReportTest {
   @Test
   fun `all ErrorPhase enum values survive round-trip`() {
     for (phase in ErrorPhase.entries) {
-      val report = AgentErrorReport(
+      val report = AgentAbort(
         agentId = "a", taskId = "t", iterationId = "i", iterationNumber = 1L,
         population = "pop", phase = phase, category = ErrorCategory.UNKNOWN, timestamp = 0L,
       )
       val json = mapper.writeValueAsString(report)
-      val roundTripped: AgentErrorReport = mapper.readValue(json)
+      val roundTripped: AgentAbort = mapper.readValue(json)
       assertEquals(phase, roundTripped.phase, "Phase $phase did not survive round-trip")
     }
   }
@@ -89,22 +89,22 @@ class AgentErrorReportTest {
   @Test
   fun `all ErrorCategory enum values survive round-trip`() {
     for (cat in ErrorCategory.entries) {
-      val report = AgentErrorReport(
+      val report = AgentAbort(
         agentId = "a", taskId = "t", iterationId = "i", iterationNumber = 1L,
         population = "pop", phase = ErrorPhase.FEDERATE, category = cat, timestamp = 0L,
       )
       val json = mapper.writeValueAsString(report)
-      val roundTripped: AgentErrorReport = mapper.readValue(json)
+      val roundTripped: AgentAbort = mapper.readValue(json)
       assertEquals(cat, roundTripped.category, "Category $cat did not survive round-trip")
     }
   }
 
-  // ---- AgentErrorReportBatch round-trip ---------------------------------
+  // ---- AgentAbortBatch round-trip ---------------------------------
 
   @Test
-  fun `AgentErrorReportBatch with 3 entries round-trips correctly`() {
+  fun `AgentAbortBatch with 3 entries round-trips correctly`() {
     val entries = (1..3).map { n ->
-      AgentErrorReport(
+      AgentAbort(
         agentId = "agent-$n",
         taskId = "task-$n",
         iterationId = "iter-$n",
@@ -115,26 +115,26 @@ class AgentErrorReportTest {
         timestamp = n * 1000L,
       )
     }
-    val batch = AgentErrorReportBatch(entries)
+    val batch = AgentAbortBatch(entries)
 
     val json = mapper.writeValueAsString(batch)
-    val roundTripped: AgentErrorReportBatch = mapper.readValue(json)
+    val roundTripped: AgentAbortBatch = mapper.readValue(json)
 
     assertEquals(3, roundTripped.entries.size)
     assertEquals(batch, roundTripped)
   }
 
   @Test
-  fun `AgentErrorReportBatch with empty list round-trips correctly`() {
-    val batch = AgentErrorReportBatch(emptyList())
+  fun `AgentAbortBatch with empty list round-trips correctly`() {
+    val batch = AgentAbortBatch(emptyList())
     val json = mapper.writeValueAsString(batch)
-    val roundTripped: AgentErrorReportBatch = mapper.readValue(json)
+    val roundTripped: AgentAbortBatch = mapper.readValue(json)
     assertEquals(0, roundTripped.entries.size)
   }
 
   @Test
-  fun `AgentErrorReportBatch JSON has entries array`() {
-    val batch = AgentErrorReportBatch(emptyList())
+  fun `AgentAbortBatch JSON has entries array`() {
+    val batch = AgentAbortBatch(emptyList())
     val json = mapper.writeValueAsString(batch)
     assert(json.contains("\"entries\"")) { "Missing entries field, json=$json" }
   }
@@ -161,7 +161,7 @@ class AgentErrorReportTest {
     // sets each field. With FAIL_ON_UNKNOWN_PROPERTIES=false (not set here) and no
     // required annotation, Jackson may accept missing fields rather than throwing.
     // We assert on the observed behavior so this test remains stable.
-    val result = runCatching { mapper.readValue<AgentErrorReport>(jsonWithoutPhase) }
+    val result = runCatching { mapper.readValue<AgentAbort>(jsonWithoutPhase) }
     if (result.isSuccess) {
       // @NoArg + Jackson: missing enum field deserializes to null / throws NullPointerException
       // when accessed on a non-null Kotlin field — document that the phase is null.

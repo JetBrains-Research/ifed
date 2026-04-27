@@ -44,7 +44,7 @@ enum class ErrorCategory {
  * are dropped locally by the agent.
  */
 @NoArg
-data class AgentErrorReport(
+data class AgentAbort(
   val agentId: String,
   val taskId: String,
   val iterationId: String,
@@ -76,8 +76,8 @@ data class AgentErrorReport(
 }
 
 @NoArg
-data class AgentErrorReportBatch(
-  val entries: List<AgentErrorReport>,
+data class AgentAbortBatch(
+  val entries: List<AgentAbort>,
 )
 
 /**
