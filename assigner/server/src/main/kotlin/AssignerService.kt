@@ -5,6 +5,7 @@ import com.fasterxml.jackson.module.kotlin.readValue
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import io.ktor.http.*
 import io.ktor.server.application.*
+import io.ktor.server.plugins.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
@@ -16,8 +17,68 @@ import org.jetbrains.ifed.assigner.core.DependencyRegistryOverStorage
 import org.jetbrains.ifed.assigner.core.TooManyAgentsException
 import org.jetbrains.ifed.common.worker.WorkerService
 import org.slf4j.LoggerFactory
+import java.io.InputStream
 
 private val logMapper = ObjectMapper().registerKotlinModule()
+
+private const val LOG_INGEST_MAX_DECOMPRESSED_BYTES: Long = 8L * 1024 * 1024
+private const val REPORT_ERROR_MAX_DECOMPRESSED_BYTES: Long = 2L * 1024 * 1024
+
+/**
+ * Wraps an [InputStream] and enforces a hard byte-count ceiling on reads.
+ *
+ * Guards against gzip bombs: a small compressed payload can expand by 1000x+ when
+ * decompressed. Routes pass the maximum expected plaintext size and this wrapper
+ * throws [BadRequestException] as soon as the underlying stream reports more bytes.
+ */
+private class LimitingInputStream(
+  private val delegate: InputStream,
+  private val max: Long,
+) : InputStream() {
+  private var count: Long = 0
+
+  override fun read(): Int {
+    val b = delegate.read()
+    if (b == -1) return -1
+    bump(1)
+    return b
+  }
+
+  override fun read(b: ByteArray, off: Int, len: Int): Int {
+    val n = delegate.read(b, off, len)
+    if (n > 0) bump(n.toLong())
+    return n
+  }
+
+  override fun close() { delegate.close() }
+
+  private fun bump(n: Long) {
+    count += n
+    if (count > max) {
+      throw BadRequestException("decompressed body exceeds limit")
+    }
+  }
+}
+
+/**
+ * Read a request body that may be either gzip-compressed JSON or plain JSON into a [T].
+ *
+ * The helper:
+ *   - Attempts gzip first (the hot path — the agent client always sends gzipped bodies).
+ *   - Falls back to plain JSON on [java.util.zip.ZipException] (also the behaviour
+ *     expected by existing clients that predate the gzip upgrade).
+ *   - Caps decompressed size at [maxBytes] to prevent gzip-bomb OOM — see
+ *     [LimitingInputStream]. Plain JSON is not size-checked here; Ktor's upstream
+ *     request-size limits apply to the wire bytes.
+ */
+private inline fun <reified T> readMaybeGzip(bytes: ByteArray, maxBytes: Long): T =
+  try {
+    val gz = java.util.zip.GZIPInputStream(bytes.inputStream())
+    val limited = LimitingInputStream(gz, maxBytes)
+    limited.use { logMapper.readValue(it) }
+  } catch (_: java.util.zip.ZipException) {
+    logMapper.readValue(bytes)
+  }
 
 fun Routing.assignerRoutes(assigner: AssignerApi) {
   route("/assigner/v2") {
@@ -51,10 +112,10 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
     post("/log:ingest") {
       val bytes = call.receive<ByteArray>()
       val batch: AgentLogBatch = try {
-        val decompressed = java.util.zip.GZIPInputStream(bytes.inputStream()).readBytes()
-        logMapper.readValue(decompressed)
-      } catch (_: java.util.zip.ZipException) {
-        logMapper.readValue(bytes)
+        readMaybeGzip(bytes, LOG_INGEST_MAX_DECOMPRESSED_BYTES)
+      } catch (e: BadRequestException) {
+        call.respond(HttpStatusCode.BadRequest, e.message ?: "bad request")
+        return@post
       }
       val maxFieldLen = 256
       if (batch.agentId.length > maxFieldLen || batch.taskId.length > maxFieldLen ||
@@ -75,6 +136,41 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
         return@post
       }
       assigner.ingestLogs(batch)
+      call.respond(HttpStatusCode.NoContent)
+    }
+    post("/task:abort") {
+      val bytes = call.receive<ByteArray>()
+      val batch: AgentAbortBatch = try {
+        readMaybeGzip(bytes, REPORT_ERROR_MAX_DECOMPRESSED_BYTES)
+      } catch (e: BadRequestException) {
+        call.respond(HttpStatusCode.BadRequest, e.message ?: "bad request")
+        return@post
+      }
+      val maxEntries = AgentAbort.MAX_ENTRIES_PER_BATCH
+      if (batch.entries.size > maxEntries) {
+        call.respond(HttpStatusCode.BadRequest, "Too many entries (max $maxEntries)")
+        return@post
+      }
+      if (batch.entries.any {
+          it.agentId.length > AgentAbort.AGENT_ID_MAX ||
+            it.taskId.length > AgentAbort.TASK_ID_MAX ||
+            it.iterationId.length > AgentAbort.ITERATION_ID_MAX ||
+            it.population.length > AgentAbort.POPULATION_MAX
+      }) {
+        call.respond(HttpStatusCode.BadRequest, "Metadata field too long (max ${AgentAbort.AGENT_ID_MAX} chars)")
+        return@post
+      }
+      // Cap distinct iterationIds per HTTP request — bounds Temporal signal amplification:
+      // one POST fans out to at most MAX_DISTINCT_ITERATIONS_PER_BATCH child-workflow signals.
+      val distinctIterations = batch.entries.mapTo(mutableSetOf()) { it.iterationId }
+      if (distinctIterations.size > AgentAbort.MAX_DISTINCT_ITERATIONS_PER_BATCH) {
+        call.respond(
+          HttpStatusCode.BadRequest,
+          "Too many distinct iterationIds in one batch (max ${AgentAbort.MAX_DISTINCT_ITERATIONS_PER_BATCH})"
+        )
+        return@post
+      }
+      assigner.abort(batch)
       call.respond(HttpStatusCode.NoContent)
     }
   }

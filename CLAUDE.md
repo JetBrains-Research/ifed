@@ -181,6 +181,29 @@ The PyTorch engine supports GPU execution via CUDA (Linux) and MPS/Metal (macOS)
 
 Three backends behind `ArtifactStorageSpec` sealed class: `Gcs` (Google Cloud Storage), `Fs` (local filesystem), `Http` (HTTP API with signed URLs). Artifacts are referenced via `ArtifactReference(path, checksum)`.
 
+### Error reporting
+
+When an agent fails to execute a task phase (FEDERATE, PROPOSE, UPLOAD, SUBMIT), it classifies
+the exception via `ErrorClassifier` into a closed `ErrorCategory` enum (DATASET_UNAVAILABLE,
+ENGINE_CRASH, NETWORK, TIMEOUT, OUT_OF_MEMORY, SANDBOX_FAILURE, CHECKSUM_FAILED, INVALID_CONFIG,
+UNKNOWN). Reports contain only category + phase + identifiers — no free-form messages, no
+stack traces. `AgentRuntime.recordFailure` posts a single-entry `AgentAbortBatch` directly
+to `POST /assigner/v2/task:abort` via `AssignerApi.abort`; failures in the call
+are swallowed so error reporting never destabilizes the agent. `TaskHistory.hasFailure` gates
+retries, so an agent emits at most one report per iteration.
+The assigner fans out one `FederatedIterationWorkflow.abort(AgentAbort)` signal per entry;
+the iteration workflow accumulates each abort into its own state (capped at 1000) and exposes
+the current aggregate via the `getAbortStats` query (`IterationErrorStats` with countsByPhase +
+countsByCategory + distinctAgentIds). The iteration signals its parent
+`FederatedTaskWorkflow.reportIterationAborts` exactly once, at the end of `execute` — mid-iteration
+stats must be read off the iteration workflow directly, not the parent. The task workflow merges
+per-iteration stats into `TaskErrorStats`, exposed via the `getErrorStats` query and surfaced
+in `FederatedTaskStatus.errors`. The CLI renders category counts in both TUI and `--plain` modes.
+
+### CLI TUI
+
+`ifed task wait` and `ifed task run` (when `--wait=true`) render a Mordant-framed live-updating panel via `TaskRunningScreen`. When `--plain` is set OR the terminal is not interactive, the renderer falls back to single-line carriage-return output (historical behaviour) plus a compact error summary. The `--plain` flag is available on `task run`, `task wait`, and `task status`.
+
 ## Module Conventions
 
 ### Structure

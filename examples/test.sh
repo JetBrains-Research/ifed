@@ -111,7 +111,7 @@ run_one() {
 
   case "$mode" in
     test)  timeout --foreground "$t" ifed task test . >"$outfile" 2>&1 && status="PASS" || status="FAIL" ;;
-    simulation) timeout --foreground "$t" ifed task run . >"$outfile" 2>&1 || true
+    simulation) timeout --foreground "$t" ifed task run . --plain >"$outfile" 2>&1 || true
       if grep -q "Task completed" "$outfile" 2>/dev/null; then status="PASS"
       else status="FAIL"; fi ;;
   esac

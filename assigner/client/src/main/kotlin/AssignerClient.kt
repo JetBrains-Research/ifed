@@ -128,16 +128,24 @@ class AssignerClient(private val endpoint: String, private val logApiKey: String
   }
 
   override suspend fun ingestLogs(batch: AgentLogBatch) {
+    postGzip("/assigner/v2/log:ingest", batch, "Log ingest", requireAuth = true)
+  }
+
+  override suspend fun abort(batch: AgentAbortBatch) {
+    postGzip("/assigner/v2/task:abort", batch, "Abort ingest", requireAuth = false)
+  }
+
+  private suspend inline fun <reified T : Any> postGzip(path: String, body: T, label: String, requireAuth: Boolean) {
     try {
-      val json = mapper.writeValueAsBytes(batch)
+      val json = mapper.writeValueAsBytes(body)
       val compressed = java.io.ByteArrayOutputStream().use { baos ->
         java.util.zip.GZIPOutputStream(baos).use { it.write(json) }
         baos.toByteArray()
       }
-      val resp = client.post("$endpoint/assigner/v2/log:ingest") {
+      val resp = client.post("$endpoint$path") {
         header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
         header(HttpHeaders.ContentEncoding, "gzip")
-        logApiKey?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+        if (requireAuth) logApiKey?.let { header(HttpHeaders.Authorization, "Bearer $it") }
         setBody(compressed)
         timeout {
           requestTimeoutMillis = 5000
@@ -145,10 +153,10 @@ class AssignerClient(private val endpoint: String, private val logApiKey: String
         }
       }
       if (!resp.status.isSuccess()) {
-        log.warn("Log ingest failed: {} {}", resp.status, resp.bodyAsText().take(200))
+        log.warn("{} failed: {} {}", label, resp.status, resp.bodyAsText().take(200))
       }
     } catch (e: Exception) {
-      log.warn("Failed to ingest logs: {}", e.message)
+      log.warn("{} request failed: {}", label, e.message)
     }
   }
 

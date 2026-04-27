@@ -130,6 +130,25 @@ class AssignerCore(
     return response
   }
 
+  override suspend fun abort(batch: AgentAbortBatch) {
+    // SECURITY: /task:abort is intentionally unauthenticated at the gateway so agents
+    // can report failures even before full provisioning. Defense is entirely in the server-side
+    // caps (batch=500, distinctIterations=20, idLen=128, gzip=2MB, per-iteration=1000) and the
+    // content schema — a 9-variant ErrorCategory enum with no free-form text. Client-supplied
+    // agentId/iterationId are therefore trusted only to the extent that report stats are
+    // advisory (operators should not treat them as audit-grade).
+    if (batch.entries.isEmpty()) return
+    for (entry in batch.entries) {
+      try {
+        val iteration = client.newWorkflowStub(FederatedIterationWorkflow::class.java, entry.iterationId)
+        iteration.abort(entry)
+      } catch (e: Exception) {
+        // iteration workflow may have already completed; drop silently so the agent is shielded
+        log.debug("Failed to forward abort to iteration {}: {}", entry.iterationId, e.message)
+      }
+    }
+  }
+
   override suspend fun ingestLogs(batch: AgentLogBatch) {
     for (entry in batch.entries) {
       val fields = mapOf(

@@ -9,4 +9,10 @@ dependencies {
   api(project(":common:types"))
   api(project(":engine:api:common"))
   api(project(":population"))
+
+  testImplementation(platform(libs.junitBom))
+  testImplementation(libs.junitJupiter)
+  testImplementation(libs.jacksonModule)
+  testImplementation(kotlin("test"))
+  testRuntimeOnly(libs.junitPlatformLauncher)
 }

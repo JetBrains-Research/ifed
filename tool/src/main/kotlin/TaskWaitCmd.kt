@@ -2,6 +2,7 @@ package org.jetbrains.ifed.tool
 
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
+import kotlinx.cli.default
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -9,7 +10,6 @@ import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.factory.parseStorageFromEnv
 import org.jetbrains.ifed.driver.api.http.DriverApi
-import org.jetbrains.ifed.driver.api.http.displayLine
 import org.jetbrains.ifed.driver.api.http.isFinished
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -24,31 +24,33 @@ class TaskWaitCmd : BaseCommand("wait", "Wait for federated compute task result"
 
     private const val MAX_POLL_RETRIES = 5
 
-    suspend fun waitForTask(taskId: String, driver: DriverApi, output: String, storageOverride: ArtifactStorageSpec?) {
+    suspend fun waitForTask(
+      taskId: String,
+      driver: DriverApi,
+      output: String,
+      storageOverride: ArtifactStorageSpec?,
+      plain: Boolean = false,
+    ) {
       println("Waiting for task completion...")
       var status = driver.getTaskStatus(taskId)
-      var consecutiveErrors = 0
-      while (!status.isFinished()) {
-        delay(1000)
-        try {
-          status = driver.getTaskStatus(taskId)
-          consecutiveErrors = 0
-        } catch (e: Exception) {
-          consecutiveErrors++
-          if (consecutiveErrors >= MAX_POLL_RETRIES) throw e
-          log.warn("Poll failed (attempt $consecutiveErrors/$MAX_POLL_RETRIES): ${e.message}")
-          delay(2000L * consecutiveErrors)
+      TaskRunningScreen(taskId, plain).use { screen ->
+        screen.render(status)
+        var consecutiveErrors = 0
+        while (!status.isFinished()) {
+          delay(1000)
+          try {
+            status = driver.getTaskStatus(taskId)
+            consecutiveErrors = 0
+          } catch (e: Exception) {
+            consecutiveErrors++
+            if (consecutiveErrors >= MAX_POLL_RETRIES) throw e
+            log.warn("Poll failed (attempt $consecutiveErrors/$MAX_POLL_RETRIES): ${e.message}")
+            delay(2000L * consecutiveErrors)
+          }
+          screen.render(status)
         }
-        val progress = status.progress
-        if (progress != null) {
-          print("\r\u001B[K${progress.displayLine()}")
-        }
+        screen.finalize(status)
       }
-      val finalProgress = status.progress
-      if (finalProgress != null) {
-        print("\r\u001B[K${finalProgress.displayLine()}")
-      }
-      println()
 
       if (status.error != null) {
         throw RuntimeException("Task failed: ${status.error}")
@@ -70,11 +72,16 @@ class TaskWaitCmd : BaseCommand("wait", "Wait for federated compute task result"
     fullName = "out",
     description = "path to result file",
   )
+  private val plain by option(
+    ArgType.Boolean,
+    fullName = "plain",
+    description = "plain (non-TUI) output",
+  ).default(false)
 
   @OptIn(ExperimentalAtomicApi::class)
   override fun execute(): Unit = runBlocking {
     val outPath = output ?: "${taskId}.state"
     val storageOverride = parseStorageFromEnv()
-    waitForTask(taskId, driver, outPath, storageOverride)
+    waitForTask(taskId, driver, outPath, storageOverride, plain)
   }
 }

@@ -3,6 +3,10 @@ package org.jetbrains.ifed.driver.core
 import io.temporal.workflow.ChildWorkflowOptions
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
+import org.jetbrains.ifed.assigner.api.http.ErrorCategory
+import org.jetbrains.ifed.assigner.api.http.ErrorPhase
+import org.jetbrains.ifed.assigner.api.http.IterationErrorStats
+import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
 import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
 import org.jetbrains.ifed.driver.api.http.IterationPhase
 import org.jetbrains.ifed.driver.api.temporal.*
@@ -23,6 +27,8 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     submissionsExpected = 0,
   )
 
+  private val iterationErrorStats = mutableMapOf<Long, IterationErrorStats>()
+
   override fun getProgress(): IterationProgress = progress
 
   override fun reportIterationProgress(progress: IterationProgress) {
@@ -36,6 +42,29 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       return
     }
     this.progress = progress.copy(totalIterations = this.progress.totalIterations)
+  }
+
+  override fun reportIterationAborts(stats: IterationErrorStats) {
+    iterationErrorStats[stats.iteration] = stats
+  }
+
+  override fun getErrorStats(): TaskErrorStats {
+    val perIteration = iterationErrorStats.values.sortedBy { it.iteration }
+    val totalReports = perIteration.sumOf { it.totalReports }
+    val failedAgents: Set<String> = perIteration.flatMap { it.distinctAgentIds }.toSet()
+    val countsByPhase: Map<ErrorPhase, Int> = ErrorPhase.entries.associateWith { phase ->
+      perIteration.sumOf { it.countsByPhase[phase] ?: 0 }
+    }.filterValues { it > 0 }
+    val countsByCategory: Map<ErrorCategory, Int> = ErrorCategory.entries.associateWith { cat ->
+      perIteration.sumOf { it.countsByCategory[cat] ?: 0 }
+    }.filterValues { it > 0 }
+    return TaskErrorStats(
+      totalReports = totalReports,
+      totalFailedAgents = failedAgents.size,
+      countsByPhase = countsByPhase,
+      countsByCategory = countsByCategory,
+      perIteration = perIteration,
+    )
   }
 
   override fun execute(task: WorkflowTask): FederatedTaskResult {

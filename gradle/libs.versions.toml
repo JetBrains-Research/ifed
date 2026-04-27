@@ -34,6 +34,7 @@ oshi = "6.6.5"
 byteBuddy = "1.17.5"
 parquetAvro = "1.15.1"
 hadoop = "3.4.1"
+mordant = "3.0.2"
 
 [libraries]
 apacheCommonsText = { module = "org.apache.commons:commons-text", version.ref = "apacheCommons" }
@@ -94,6 +95,7 @@ byteBuddy = { module = "net.bytebuddy:byte-buddy", version.ref = "byteBuddy" }
 parquetAvro = { module = "org.apache.parquet:parquet-avro", version.ref = "parquetAvro" }
 hadoopCommon = { module = "org.apache.hadoop:hadoop-common", version.ref = "hadoop" }
 hadoopMapreduce = { module = "org.apache.hadoop:hadoop-mapreduce-client-core", version.ref = "hadoop" }
+mordant = { module = "com.github.ajalt.mordant:mordant", version.ref = "mordant" }
 
 # Platform-specific dependencies - selected dynamically via PlatformDependencies.kt
 #noinspection UnusedVersionCatalogEntry

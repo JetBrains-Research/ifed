@@ -15,6 +15,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
+import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
 import org.jetbrains.ifed.driver.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.DRIVER_TASK_QUEUE
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
@@ -82,11 +83,15 @@ class DriverCore(
     val runId = description.workflowExecutionInfo.execution.runId
     val taskUrl = constructTaskUrl(taskId, runId)
     val draft = FederatedTaskStatus(taskId = taskId, result = null, error = null, taskUrl = taskUrl)
+    // One stub reused for both progress and error-stats queries (two separate Temporal
+    // RPCs underneath, but the stub itself is a lightweight client-side handle).
+    val workflowStub = client.newWorkflowStub(FederatedTaskWorkflow::class.java, taskId)
     return when (status) {
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CONTINUED_AS_NEW,
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING -> {
-        val progress = queryProgress(taskId)
-        draft.copy(progress = progress)
+        val progress = queryProgress(workflowStub, taskId)
+        val errors = queryErrorStats(workflowStub, taskId)
+        draft.copy(progress = progress, errors = errors)
       }
 
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_FAILED,
@@ -94,21 +99,22 @@ class DriverCore(
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TERMINATED,
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TIMED_OUT,
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED -> {
-        val progress = queryProgress(taskId)
+        val progress = queryProgress(workflowStub, taskId)
+        val errors = queryErrorStats(workflowStub, taskId)
         val stub = client.newUntypedWorkflowStub(taskId)
         try {
           val result = FederatedTaskResult(
             targetState = storage.readAccess(stub.getResult(FederatedTaskResult::class.java).targetState, accessTtl),
             storage = storage.accessStorage
           )
-          draft.copy(result = result, progress = progress)
+          draft.copy(result = result, progress = progress, errors = errors)
         } catch (e: WorkflowFailedException) {
           val failureMessage = extractDetailedErrorMessage(e)
           log.error("Workflow failed: $failureMessage", e)
-          draft.copy(error = failureMessage, progress = progress)
+          draft.copy(error = failureMessage, progress = progress, errors = errors)
         } catch (e: Exception) {
           log.error("Failed to get result for task $taskId: ${e.message}", e)
-          draft.copy(error = "Failed to get result for task $taskId: ${e.message}", progress = progress)
+          draft.copy(error = "Failed to get result for task $taskId: ${e.message}", progress = progress, errors = errors)
         }
       }
 
@@ -134,13 +140,21 @@ class DriverCore(
     )
   }
 
-  private fun queryProgress(taskId: String): TaskProgress? {
+  private fun queryProgress(stub: FederatedTaskWorkflow, taskId: String): TaskProgress? {
     return try {
-      val stub = client.newWorkflowStub(FederatedTaskWorkflow::class.java, taskId)
       val progress = stub.getProgress()
       toTaskProgress(progress)
     } catch (e: Exception) {
       log.warn("Failed to query progress for task {}: {}", taskId, e.message)
+      null
+    }
+  }
+
+  private fun queryErrorStats(stub: FederatedTaskWorkflow, taskId: String): TaskErrorStats? {
+    return try {
+      stub.getErrorStats()
+    } catch (e: Exception) {
+      log.debug("Failed to query error stats for task {}: {}", taskId, e.message)
       null
     }
   }

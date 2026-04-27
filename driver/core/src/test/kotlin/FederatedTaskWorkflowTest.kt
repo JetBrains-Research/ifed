@@ -157,9 +157,12 @@ class FederatedTaskWorkflowTest {
         }
         override fun propose(proposal: org.jetbrains.ifed.assigner.api.http.AgentProposal) {}
         override fun submit(submission: org.jetbrains.ifed.assigner.api.http.AgentSubmission) {}
+        override fun abort(abort: org.jetbrains.ifed.assigner.api.http.AgentAbort) {}
         override fun agentTask(): org.jetbrains.ifed.assigner.api.http.AgentTask =
           error("not used in this mock")
         override fun getApproval(agentId: String): org.jetbrains.ifed.assigner.api.http.AgentProposalUpload =
+          error("not used in this mock")
+        override fun getAbortStats(): org.jetbrains.ifed.assigner.api.http.IterationErrorStats =
           error("not used in this mock")
       }
     }
@@ -223,9 +226,12 @@ class FederatedTaskWorkflowTest {
         }
         override fun propose(proposal: org.jetbrains.ifed.assigner.api.http.AgentProposal) {}
         override fun submit(submission: org.jetbrains.ifed.assigner.api.http.AgentSubmission) {}
+        override fun abort(abort: org.jetbrains.ifed.assigner.api.http.AgentAbort) {}
         override fun agentTask(): org.jetbrains.ifed.assigner.api.http.AgentTask =
           error("not used in this mock")
         override fun getApproval(agentId: String): org.jetbrains.ifed.assigner.api.http.AgentProposalUpload =
+          error("not used in this mock")
+        override fun getAbortStats(): org.jetbrains.ifed.assigner.api.http.IterationErrorStats =
           error("not used in this mock")
       }
     }
@@ -259,9 +265,12 @@ class FederatedTaskWorkflowTest {
         }
         override fun propose(proposal: org.jetbrains.ifed.assigner.api.http.AgentProposal) {}
         override fun submit(submission: org.jetbrains.ifed.assigner.api.http.AgentSubmission) {}
+        override fun abort(abort: org.jetbrains.ifed.assigner.api.http.AgentAbort) {}
         override fun agentTask(): org.jetbrains.ifed.assigner.api.http.AgentTask =
           error("not used in this mock")
         override fun getApproval(agentId: String): org.jetbrains.ifed.assigner.api.http.AgentProposalUpload =
+          error("not used in this mock")
+        override fun getAbortStats(): org.jetbrains.ifed.assigner.api.http.IterationErrorStats =
           error("not used in this mock")
       }
     }

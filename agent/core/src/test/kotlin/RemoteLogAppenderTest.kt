@@ -24,6 +24,7 @@ class RemoteLogAppenderTest {
     override suspend fun submit(result: AgentSubmission) = true
     override suspend fun resolveDependencies(request: DependencyResolveRequest) = throw UnsupportedOperationException()
     override suspend fun ingestLogs(batch: AgentLogBatch) { capturedBatches.add(batch) }
+    override suspend fun abort(batch: AgentAbortBatch) {}
   }
 
   private lateinit var appender: RemoteLogAppender
@@ -192,6 +193,7 @@ class RemoteLogAppenderTest {
       override suspend fun submit(result: AgentSubmission) = true
       override suspend fun resolveDependencies(request: DependencyResolveRequest) = throw UnsupportedOperationException()
       override suspend fun ingestLogs(batch: AgentLogBatch) { throw RuntimeException("boom") }
+      override suspend fun abort(batch: AgentAbortBatch) {}
     }
     val throwAppender = RemoteLogAppender(throwingAssigner)
     throwAppender.context = LoggerFactory.getILoggerFactory() as LoggerContext

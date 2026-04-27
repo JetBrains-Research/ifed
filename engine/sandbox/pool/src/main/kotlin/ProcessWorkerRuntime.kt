@@ -134,10 +134,27 @@ class ProcessWorkerRuntime(
 
     log.info("Stopping worker $workerId")
     try {
+      // Snapshot descendants before killing the wrapper. Once it dies we can no longer
+      // walk down from it; on Linux the JVM child runs in its own PID namespace as a
+      // direct fork-child of `unshare`, so killing the wrapper alone does NOT terminate
+      // it on every kernel — `unshare --kill-child` is best-effort but PR_SET_PDEATHSIG
+      // can be cleared by exec chains involving capability changes (seccomp-exec) or
+      // pivot_root in the sandbox script. We capture PIDs now and force-kill them after.
+      val descendants = running.descendants().toList()
+
       running.destroy()
       val waitResult = running.waitFor(5, TimeUnit.SECONDS)
       if (!waitResult) {
         running.destroyForcibly()
+      }
+      running.waitFor(2, TimeUnit.SECONDS)
+
+      // Belt-and-suspenders: SIGKILL any captured descendants that survived the wrapper.
+      for (handle in descendants) {
+        if (handle.isAlive) {
+          log.warn("Worker $workerId: descendant pid={} survived wrapper kill, sending SIGKILL", handle.pid())
+          handle.destroyForcibly()
+        }
       }
     } catch (e: Exception) {
       log.warn("Error stopping process for worker $workerId: ${e.message}")
