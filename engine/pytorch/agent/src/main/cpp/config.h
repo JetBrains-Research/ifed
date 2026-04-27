@@ -48,6 +48,24 @@ struct FederateConfig {
   std::vector<std::string> forward_params;
   std::vector<std::string> loss_params;
   std::string model_class;
+  bool has_context = false;
+  // Dotted submodule prefixes ending with '.' — matched via startswith in the
+  // save filter. Validated at load time; an empty or un-terminated entry is
+  // rejected because it would collapse into a match-everything rule (CRIT-1
+  // / CRIT-3 from the Phase-5 pentest).
+  std::vector<std::string> exclude_param_prefixes;
+  // Exact parameter names matched via EQUALITY in the save filter. Used for
+  // flat frozen leaves (e.g. "w") that could otherwise accidentally prefix-
+  // match a longer trainable param ("weight") — see CRIT-2.
+  std::vector<std::string> exclude_param_exact;
+  std::vector<std::string> preprocess_params;
+  bool preprocess_cache = false;
+  // Hard cap on the cumulative byte size of preprocess() context tensors
+  // accumulated in CPU RAM during the chunked preprocess pass. The C++
+  // training loop checks the running total after each chunk and throws a
+  // clear error before allocating beyond the cap, replacing the silent OOM.
+  // Default 4 GiB; configurable per plan via FederateConfig.
+  int64_t preprocess_context_size_limit_bytes = 4'000'000'000;
 };
 
 FederateConfig load_config(const std::string& path);

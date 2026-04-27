@@ -15,6 +15,13 @@ import java.nio.file.Path
 class PytorchAgentEngine(
   private val datasets: DatasetStorageView,
   private val bridge: LibtorchBridge,
+  /**
+   * Optional stable, agent-local directory used to persist the preprocess()
+   * context across iterations when `config.preprocess_cache == true` (DPO/DRPO
+   * with a frozen reference model). When null, cross-iteration caching is
+   * disabled — preprocess is recomputed every federate() call.
+   */
+  private val cacheDir: Path? = null,
 ) : AgentEngine {
   companion object {
     private val log = LoggerFactory.getLogger(PytorchAgentEngine::class.java)
@@ -66,6 +73,21 @@ class PytorchAgentEngine(
           }
         }
 
+        // preprocess_cache is an opt-in agent promise that the preprocess output
+        // is stable across iterations. If the plan requests caching but no
+        // cacheDir is wired in, we previously logged a warn and silently
+        // recomputed every iteration — masking the misconfiguration until
+        // HIGH-1/HIGH-2 became exploitable. Fail loudly instead (Fix 7 / MED-5).
+        val cacheDirArg = if (plan.config.preprocessCache) {
+          checkNotNull(cacheDir) {
+            "preprocess_cache=true requires cacheDir to be configured on PytorchAgentEngine"
+          }
+          Files.createDirectories(cacheDir)
+          cacheDir.toString()
+        } else {
+          ""
+        }
+
         StateZip.unzipState(ctx.input).use { inputStateDir ->
           StateZip.tmpDir().use { outputStateDir ->
             bridge.train(
@@ -75,6 +97,7 @@ class PytorchAgentEngine(
               datasetDir = datasetsDir.toString(),
               outputStatePath = "${outputStateDir.path}/tensors.safetensors",
               device = device,
+              cacheDir = cacheDirArg,
             )
             StateZip.zipState(outputStateDir.path, ctx.output)
           }

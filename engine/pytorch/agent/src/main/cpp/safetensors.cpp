@@ -1,13 +1,32 @@
 #include "safetensors.h"
+#include <algorithm>
+#include <cstdint>
+#include <filesystem>
 #include <fstream>
+#include <limits>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <vector>
-#include <algorithm>
 
 using json = nlohmann::json;
 
 static constexpr size_t MAX_HEADER_SIZE = 100 * 1024 * 1024; // 100 MB
+
+// Refuse to write through a symlink. Blind fstream creation would follow
+// the link and could clobber any file the agent happens to have write access
+// to (e.g. ~/.ssh/authorized_keys). See HIGH-1.
+static void check_not_symlink(const std::string& path) {
+  const std::filesystem::path p(path);
+  std::error_code ec;
+  const auto st = std::filesystem::symlink_status(p, ec);
+  if (ec) return;  // Doesn't exist yet — fresh create is safe.
+  if (std::filesystem::is_symlink(st)) {
+    throw std::runtime_error(
+        "Refusing to write through symlink at '" + path +
+        "' (safetensors.cpp). Delete the symlink if the location is intentional."
+    );
+  }
+}
 
 static torch::ScalarType dtype_from_string(const std::string& dtype) {
   if (dtype == "F32") return torch::kFloat32;
@@ -39,7 +58,8 @@ static std::string dtype_to_string(const torch::ScalarType dtype) {
   }
 }
 
-std::unordered_map<std::string, torch::Tensor> load_safetensors(const std::string& path) {
+std::pair<std::unordered_map<std::string, torch::Tensor>, std::unordered_map<std::string, std::string>>
+load_safetensors_with_metadata(const std::string& path) {
   std::ifstream file(path, std::ios::binary);
   if (!file) throw std::runtime_error("Cannot open safetensors file: " + path);
 
@@ -71,8 +91,16 @@ std::unordered_map<std::string, torch::Tensor> load_safetensors(const std::strin
   const size_t data_size = file_size - data_offset;
 
   std::unordered_map<std::string, torch::Tensor> result;
+  std::unordered_map<std::string, std::string> metadata;
   for (const auto& [name, info] : header.items()) {
-    if (name == "__metadata__") continue;
+    if (name == "__metadata__") {
+      if (info.is_object()) {
+        for (const auto& [k, v] : info.items()) {
+          if (v.is_string()) metadata[k] = v.get<std::string>();
+        }
+      }
+      continue;
+    }
 
     const auto dtype = dtype_from_string(info["dtype"].get<std::string>());
     const auto shape_vec = info["shape"].get<std::vector<int64_t>>();
@@ -93,10 +121,44 @@ std::unordered_map<std::string, torch::Tensor> load_safetensors(const std::strin
     }
     const size_t nbytes = end - start;
 
-    // Compute expected bytes from shape and dtype
+    // Compute expected bytes from shape and dtype with overflow-safe checks.
+    // A malicious header with shape [2^33, 2^31] would overflow int64 silently
+    // before the consistency check below; torch::empty() would then allocate a
+    // small tensor while the loader writes an attacker-chosen number of bytes.
+    // We reject:
+    //   - negative dimensions (JSON ints can be negative)
+    //   - any single dimension > 2^40 elements (1 TiB per axis is far beyond
+    //     any legitimate tensor; this both bounds the per-axis blowup and
+    //     keeps the running product safely below INT64_MAX after a sane
+    //     handful of multiplies)
+    //   - product overflow when multiplying the next dimension
+    //   - overflow on the elements * elementSize multiplication
+    constexpr int64_t MAX_DIM = 1LL << 40;
     int64_t expected_elements = 1;
-    for (auto d : shape_vec) expected_elements *= d;
-    size_t expected_bytes = expected_elements * torch::elementSize(dtype);
+    for (auto d : shape_vec) {
+      if (d < 0) {
+        throw std::runtime_error(
+            "Tensor '" + name + "': negative dimension size " + std::to_string(d));
+      }
+      if (d > MAX_DIM) {
+        throw std::runtime_error(
+            "Tensor '" + name + "': dimension size " + std::to_string(d) +
+            " exceeds MAX_DIM (" + std::to_string(MAX_DIM) + ")");
+      }
+      if (d != 0 && expected_elements > std::numeric_limits<int64_t>::max() / d) {
+        throw std::runtime_error(
+            "Tensor '" + name + "': shape product overflows int64");
+      }
+      expected_elements *= d;
+    }
+    const int64_t elem_size = static_cast<int64_t>(torch::elementSize(dtype));
+    if (expected_elements > 0 &&
+        elem_size > std::numeric_limits<int64_t>::max() / expected_elements) {
+      throw std::runtime_error(
+          "Tensor '" + name + "': byte count overflows int64");
+    }
+    const int64_t expected_bytes_signed = expected_elements * elem_size;
+    const size_t expected_bytes = static_cast<size_t>(expected_bytes_signed);
     if (expected_bytes != nbytes) {
         throw std::runtime_error("Tensor '" + name + "': shape/dtype imply " +
             std::to_string(expected_bytes) + " bytes but data has " +
@@ -115,13 +177,22 @@ std::unordered_map<std::string, torch::Tensor> load_safetensors(const std::strin
     result[name] = tensor;
   }
 
-  return result;
+  return {std::move(result), std::move(metadata)};
 }
 
-void save_safetensors(
+std::unordered_map<std::string, torch::Tensor> load_safetensors(const std::string& path) {
+  return load_safetensors_with_metadata(path).first;
+}
+
+void save_safetensors_with_metadata(
     const std::unordered_map<std::string, torch::Tensor>& tensors,
+    const std::unordered_map<std::string, std::string>& metadata,
     const std::string& path
 ) {
+  // Refuse symlinked targets BEFORE opening the stream — std::ofstream
+  // would follow the link.
+  check_not_symlink(path);
+
   // Sort tensor names for deterministic output
   std::vector<std::string> names;
   names.reserve(tensors.size());
@@ -132,6 +203,14 @@ void save_safetensors(
 
   // Build header and compute data offsets
   json header;
+  if (!metadata.empty()) {
+    json meta_obj = json::object();
+    for (const auto& [k, v] : metadata) {
+      meta_obj[k] = v;
+    }
+    header["__metadata__"] = meta_obj;
+  }
+
   size_t current_offset = 0;
   std::vector<std::pair<std::string, torch::Tensor>> ordered;
 
@@ -166,4 +245,11 @@ void save_safetensors(
         static_cast<std::streamsize>(tensor.nbytes())
     );
   }
+}
+
+void save_safetensors(
+    const std::unordered_map<std::string, torch::Tensor>& tensors,
+    const std::string& path
+) {
+  save_safetensors_with_metadata(tensors, {}, path);
 }

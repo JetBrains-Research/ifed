@@ -41,6 +41,19 @@ data class PlanConfig(
   val builders: Map<String, BuilderDescriptor> = emptyMap(),
   val forwardParams: List<String> = emptyList(),
   val lossParams: List<String> = emptyList(),
+  val hasContext: Boolean = false,
+  /** Dotted prefixes (e.g. "ref_model.") matched via startswith in C++. */
+  val excludeParamPrefixes: List<String> = emptyList(),
+  /** Exact parameter names matched via equality in C++. */
+  val excludeParamExact: List<String> = emptyList(),
+  val preprocessParams: List<String> = emptyList(),
+  val preprocessCache: Boolean = false,
+  /**
+   * Hard cap on the cumulative byte size of preprocess() context tensors
+   * held in CPU RAM. Both the C++ training loop and the eager `federate()`
+   * abort with a clear error before exceeding this limit. Default: 4 GiB.
+   */
+  val preprocessContextSizeLimitBytes: Long = 4_000_000_000L,
 )
 
 fun parsePlanConfig(configJsonPath: Path): PlanConfig {

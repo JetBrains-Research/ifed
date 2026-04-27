@@ -1,4 +1,5 @@
 #include "config.h"
+#include <cctype>
 #include <fstream>
 #include <regex>
 #include <stdexcept>
@@ -87,7 +88,85 @@ FederateConfig load_config(const std::string& path) {
     }
   }
 
+  config.has_context = j.value("has_context", false);
+  config.preprocess_cache = j.value("preprocess_cache", false);
+  config.preprocess_context_size_limit_bytes =
+      j.value("preprocess_context_size_limit_bytes",
+              static_cast<int64_t>(4'000'000'000));
+  if (config.preprocess_context_size_limit_bytes <= 0) {
+    throw std::runtime_error(
+        "preprocess_context_size_limit_bytes must be > 0 (got " +
+        std::to_string(config.preprocess_context_size_limit_bytes) + ")"
+    );
+  }
+
+  // Dotted prefixes. Reject entries that are empty, whitespace-only, or
+  // that don't end with '.'. A lone '' would match every param; a name
+  // without '.' is meant for the exact list. See CRIT-1, CRIT-3.
+  if (j.contains("exclude_param_prefixes")) {
+    for (const auto& p : j["exclude_param_prefixes"]) {
+      const auto s = p.get<std::string>();
+      if (s.empty()) {
+        throw std::runtime_error(
+            "exclude_param_prefixes: empty string is not allowed (it would match every param)"
+        );
+      }
+      bool all_ws = true;
+      for (const char c : s) {
+        if (!std::isspace(static_cast<unsigned char>(c))) { all_ws = false; break; }
+      }
+      if (all_ws) {
+        throw std::runtime_error(
+            "exclude_param_prefixes: whitespace-only entry is not allowed"
+        );
+      }
+      if (s.back() != '.') {
+        throw std::runtime_error(
+            "exclude_param_prefixes entry '" + s + "' must end with '.'; "
+            "use exclude_param_exact for full parameter names"
+        );
+      }
+      config.exclude_param_prefixes.push_back(s);
+    }
+  }
+
+  // Exact names. Must match the same identifier shape we accept for dataset
+  // names (leading letter, [A-Za-z0-9_], and optional dotted path). The
+  // regex accepts dotted nested names (e.g. "ref_model.w") as well as flat
+  // ones ("w") so an exact-match rule can still target a leaf deep in a
+  // module tree. See CRIT-2.
+  static const std::regex exact_name_re("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$");
+  if (j.contains("exclude_param_exact")) {
+    for (const auto& p : j["exclude_param_exact"]) {
+      const auto s = p.get<std::string>();
+      if (s.empty()) {
+        throw std::runtime_error("exclude_param_exact: empty string is not allowed");
+      }
+      if (!std::regex_match(s, exact_name_re)) {
+        throw std::runtime_error(
+            "exclude_param_exact entry '" + s +
+            "' must be a valid identifier path (letters, digits, underscore, optional dots)"
+        );
+      }
+      config.exclude_param_exact.push_back(s);
+    }
+  }
+
+  // preprocess_params names must match the dataset-name shape — see W2.
   static const std::regex dataset_name_re("^[A-Za-z][A-Za-z0-9_]*$");
+  if (j.contains("preprocess_params")) {
+    for (const auto& p : j["preprocess_params"]) {
+      const auto s = p.get<std::string>();
+      if (!std::regex_match(s, dataset_name_re)) {
+        throw std::runtime_error(
+            "preprocess_params entry '" + s +
+            "' must match [A-Za-z][A-Za-z0-9_]* (same shape as a dataset name)"
+        );
+      }
+      config.preprocess_params.push_back(s);
+    }
+  }
+
   if (j.contains("datasets")) {
     for (const auto& [name, ds_json] : j["datasets"].items()) {
       if (!std::regex_match(name, dataset_name_re)) {
