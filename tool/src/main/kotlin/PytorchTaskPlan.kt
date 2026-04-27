@@ -71,9 +71,11 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     ensurePythonVenv()
     ensureNativeLibs()
     println("Python venv: $VENV_DIR")
+    val projectName = taskDir.fileName.toString()
     for (filename in listOf("plan.py", "pyproject.toml", "README.md")) {
       val file = taskDir.resolve(filename)
-      val content = resource(this, "templates/pytorch/$filename")
+      val raw = resource(this, "templates/pytorch/$filename")
+      val content = if (filename == "pyproject.toml") raw.replace("{{taskName}}", projectName) else raw
       file.toFile().writeText(content)
     }
     installIfedModule()

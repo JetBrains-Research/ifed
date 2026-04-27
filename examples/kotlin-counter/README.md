@@ -86,6 +86,8 @@ kotlin-counter/
 ├── type                         # Contains "KOTLIN"
 ├── task.yaml                    # Task configuration
 ├── simulation.yaml              # Dataset and agent setup
+├── build.gradle.kts             # Gradle build with ifed task shortcuts
+├── settings.gradle.kts          # Gradle project settings
 ├── README.md
 └── src/main/kotlin/Plan.kt      # The plan (required path for Kotlin engine)
 ```

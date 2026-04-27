@@ -104,8 +104,9 @@ class ScaffoldTest {
   fun `scaffold uses the last segment of a path as taskName in settings gradle kts`() {
     val taskDir = scaffoldKotlin("nested-task")
     val content = taskDir.resolve("settings.gradle.kts").toFile().readText()
-    // The taskName passed is the full path string; the template is replaced with that same string.
-    // What matters is the placeholder is gone and replaced with the passed value.
+    // Scaffold.kt computes projectName as taskDir.name (the leaf segment), not the full path,
+    // so the substituted value must be exactly the leaf "nested-task".
+    assertTrue(content.contains("nested-task"))
     assertFalse(content.contains("{{taskName}}"))
   }
 
@@ -210,6 +211,100 @@ class ScaffoldTest {
     // The line detects whether ~/.local/ifed/ifed exists; if so uses it, otherwise falls back to 'ifed' on PATH
     assertTrue(content.contains("IFED :="), "Makefile template should assign the IFED variable")
     assertTrue(content.contains("~/.local/ifed/ifed"), "Makefile template should reference the local ifed binary path")
+  }
+
+  // --- PyTorch: pyproject.toml template content (pure unit tests, no Python venv required) ---
+
+  private fun pytorchPyprojectTemplate(): String {
+    return checkNotNull(
+      ScaffoldTest::class.java.classLoader.getResourceAsStream("templates/pytorch/pyproject.toml")
+    ) { "templates/pytorch/pyproject.toml not found on classpath" }
+      .bufferedReader().readText()
+  }
+
+  @Test
+  fun `pytorch pyproject toml template contains taskName placeholder`() {
+    val content = pytorchPyprojectTemplate()
+    assertTrue(
+      content.contains("{{taskName}}"),
+      "pyproject.toml template must contain '{{taskName}}' placeholder so it gets substituted at scaffold time"
+    )
+  }
+
+  @Test
+  fun `pytorch pyproject toml template does not contain hardcoded my_task`() {
+    val content = pytorchPyprojectTemplate()
+    assertFalse(
+      content.contains("my_task"),
+      "pyproject.toml template must not contain hardcoded 'my_task'; use '{{taskName}}' placeholder instead"
+    )
+  }
+
+  @Test
+  fun `pytorch pyproject toml template substitution produces correct project name`() {
+    val content = pytorchPyprojectTemplate()
+    val taskName = "pytorch-iris-classification"
+    val substituted = content.replace("{{taskName}}", taskName)
+    assertTrue(
+      substituted.contains("name = \"$taskName\""),
+      "After substituting '{{taskName}}' with '$taskName', pyproject.toml should contain name = \"$taskName\""
+    )
+  }
+
+  @Test
+  fun `pytorch pyproject toml template substitution removes placeholder`() {
+    val content = pytorchPyprojectTemplate()
+    val substituted = content.replace("{{taskName}}", "some-task")
+    assertFalse(
+      substituted.contains("{{taskName}}"),
+      "After substitution the '{{taskName}}' placeholder must not appear in the result"
+    )
+  }
+
+  // --- PyTorch: pyproject.toml end-to-end (requires ~/.ifed/pytorch/venv; skipped otherwise) ---
+
+  @Test
+  fun `scaffold pytorch task creates pyproject toml`() {
+    assumeTrue(PytorchPaths.VENV_DIR != null, "Skipping: ~/.ifed/pytorch/venv not available")
+    val taskDir = scaffoldPytorch("my-pytorch-task")
+    assertTrue(
+      Files.exists(taskDir.resolve("pyproject.toml")),
+      "pyproject.toml should exist after scaffolding a PyTorch task"
+    )
+  }
+
+  @Test
+  fun `scaffold pytorch task pyproject toml contains actual task name`() {
+    assumeTrue(PytorchPaths.VENV_DIR != null, "Skipping: ~/.ifed/pytorch/venv not available")
+    val taskName = "awesome-pytorch-task"
+    val taskDir = scaffoldPytorch(taskName)
+    val content = taskDir.resolve("pyproject.toml").toFile().readText()
+    assertTrue(
+      content.contains("name = \"$taskName\""),
+      "pyproject.toml should contain name = \"$taskName\" matching the scaffolded directory name"
+    )
+  }
+
+  @Test
+  fun `scaffold pytorch task pyproject toml does not contain placeholder`() {
+    assumeTrue(PytorchPaths.VENV_DIR != null, "Skipping: ~/.ifed/pytorch/venv not available")
+    val taskDir = scaffoldPytorch("my-pytorch-task")
+    val content = taskDir.resolve("pyproject.toml").toFile().readText()
+    assertFalse(
+      content.contains("{{taskName}}"),
+      "pyproject.toml must not contain the raw '{{taskName}}' placeholder after scaffold"
+    )
+  }
+
+  @Test
+  fun `scaffold pytorch task pyproject toml does not contain hardcoded my_task`() {
+    assumeTrue(PytorchPaths.VENV_DIR != null, "Skipping: ~/.ifed/pytorch/venv not available")
+    val taskDir = scaffoldPytorch("real-task-name")
+    val content = taskDir.resolve("pyproject.toml").toFile().readText()
+    assertFalse(
+      content.contains("my_task"),
+      "pyproject.toml must not contain hardcoded 'my_task' literal; it should reflect the actual task name"
+    )
   }
 
   // --- PyTorch: end-to-end scaffoldTask (requires ~/.ifed/pytorch/venv; skipped otherwise) ---

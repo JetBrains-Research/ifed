@@ -87,6 +87,8 @@ kotlin-weighted-average/
 ├── type                         # Contains "KOTLIN"
 ├── task.yaml                    # 3 iterations, 2 agents
 ├── simulation.yaml              # Asymmetric data (2 vs 5 records)
+├── build.gradle.kts             # Gradle build with ifed task shortcuts
+├── settings.gradle.kts          # Gradle project settings
 ├── README.md
 └── src/main/kotlin/Plan.kt
 ```
