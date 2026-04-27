@@ -52,6 +52,19 @@ std::unordered_map<std::string, torch::Tensor> concat_dicts(
     keys.push_back(entry.key());
   }
 
+  // Reject chunks with mismatched keysets — guards against silently dropping
+  // extra keys that chunks[1..] have but chunks[0] does not.
+  const size_t expected_size = chunks.front().size();
+  for (size_t i = 1; i < chunks.size(); ++i) {
+    if (chunks[i].size() != expected_size) {
+      throw std::runtime_error(
+          "concat_dicts: chunk " + std::to_string(i) + " has " +
+          std::to_string(chunks[i].size()) + " keys, expected " +
+          std::to_string(expected_size)
+      );
+    }
+  }
+
   for (const auto& key : keys) {
     std::vector<torch::Tensor> parts;
     parts.reserve(chunks.size());

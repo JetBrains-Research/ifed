@@ -644,4 +644,92 @@ ds_names = [ds.__name__ for _, ds in info["dataset_params"]]
 assert ds_names == ["Train"], f"Expected ['Train'], got {ds_names!r}"
 """.trimIndent())
   }
+
+  @Test
+  fun `inspect_preprocess collects multiple Dataset-typed parameters in order`() {
+    // Multi-dataset preprocess: a model declaring `preprocess(self, traj, aux)`
+    // with two distinct Dataset types must yield BOTH datasets in dataset_params,
+    // in declaration order. This is what compile_plan emits as preprocess_params
+    // in config.json and what the C++ training loop iterates per batch.
+    installPythonModules(tmpDir)
+    assertExits0(tmpDir, """
+import sys, torch, torch.nn as nn
+sys.path.insert(0, ".")
+from ifed import Dataset, field, context, FederateConfig, Optimizer
+
+class Trajectory(Dataset):
+    obs = field(float)
+
+class Baseline(Dataset):
+    state_value = field(float)
+
+@context
+class Ctx:
+    advantage: torch.Tensor
+
+class MultiDsModel(nn.Module):
+    def preprocess(self, traj: Trajectory, aux: Baseline) -> Ctx:
+        return Ctx(advantage=traj.obs - aux.state_value)
+    def forward(self, data: Trajectory) -> torch.Tensor:
+        return data.obs
+    def loss(self, output: torch.Tensor, ctx: Ctx, data: Trajectory) -> torch.Tensor:
+        return output.mean()
+
+from compile_plan import _inspect_preprocess
+info = _inspect_preprocess(MultiDsModel)
+assert info is not None, "Expected preprocess info, got None"
+ds_names = [ds.__name__ for _, ds in info["dataset_params"]]
+assert ds_names == ["Trajectory", "Baseline"], f"Expected ['Trajectory', 'Baseline'], got {ds_names!r}"
+param_names = [pname for pname, _ in info["dataset_params"]]
+assert param_names == ["traj", "aux"], f"Expected ['traj', 'aux'], got {param_names!r}"
+""".trimIndent())
+  }
+
+  @Test
+  fun `eager build_config_json accepts dataset only referenced by preprocess`() {
+    // Regression test for a bug where _build_config_json (the eager-mode helper
+    // backing federate()) only consulted forward/loss signatures when
+    // validating dataset kwargs. A dataset referenced ONLY by preprocess() was
+    // wrongly rejected as 'not referenced by forward()/loss()'. After the fix,
+    // such datasets are accepted and registered in the config under their
+    // class name.
+    installPythonModules(tmpDir)
+    assertExits0(tmpDir, """
+import sys, torch, torch.nn as nn
+sys.path.insert(0, ".")
+from ifed import Dataset, field, context, FederateConfig, Optimizer, _build_config_json
+
+class Trajectory(Dataset):
+    obs = field(float)
+
+class Baseline(Dataset):
+    state_value = field(float)
+
+@context
+class Ctx:
+    advantage: torch.Tensor
+
+class MultiDsModel(nn.Module):
+    def preprocess(self, traj: Trajectory, aux: Baseline) -> Ctx:
+        return Ctx(advantage=traj.obs - aux.state_value)
+    def forward(self, data: Trajectory) -> torch.Tensor:
+        return data.obs
+    def loss(self, output: torch.Tensor, ctx: Ctx, data: Trajectory) -> torch.Tensor:
+        return output.mean()
+    @staticmethod
+    def federate() -> FederateConfig:
+        return FederateConfig(optimizer=Optimizer.Adam(lr=1e-3))
+
+cfg_json = _build_config_json(
+    MultiDsModel,
+    MultiDsModel.federate(),
+    {"Trajectory": [], "Baseline": []},
+)
+assert "datasets" in cfg_json, f"Missing datasets section: {cfg_json!r}"
+ds_keys = sorted(cfg_json["datasets"].keys())
+assert ds_keys == ["Baseline", "Trajectory"], f"Expected both datasets registered, got {ds_keys!r}"
+# forward_params should still only list datasets used by forward(), not Baseline.
+assert cfg_json["forward_params"] == ["Trajectory"], f"forward_params should not include Baseline: {cfg_json['forward_params']!r}"
+""".trimIndent())
+  }
 }

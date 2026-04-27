@@ -527,6 +527,32 @@ def _inspect_context_param(method) -> tuple[str, type] | None:
   return None
 
 
+def _validate_context_class_eager(cls: type) -> None:
+  """Validate a @context class — all fields must be torch.Tensor-typed.
+
+  Mirrors the strict check in compile_plan.py::_validate_context_class so
+  eager-mode plans fail with the same diagnostic as compiled plans, instead
+  of crashing later with a confusing TypeError or producing silently wrong
+  results.
+  """
+  if not getattr(cls, "__ifed_context__", False):
+    raise ValueError(
+      f"Class '{cls.__name__}' is not decorated with @context."
+    )
+  if not dataclasses.is_dataclass(cls):
+    raise ValueError(
+      f"@context class '{cls.__name__}' must also be a dataclass."
+    )
+  hints = get_type_hints(cls)
+  for fld in dataclasses.fields(cls):
+    hint = hints.get(fld.name)
+    if hint is not torch.Tensor:
+      raise ValueError(
+        f"@context class '{cls.__name__}' field '{fld.name}' has type "
+        f"{hint!r}; @context fields must be typed torch.Tensor."
+      )
+
+
 def _build_config_json(model_class, config: FederateConfig, datasets: dict) -> dict:
   """Build the full config JSON by inspecting model forward/loss signatures."""
   # Inspect forward() and loss() for Dataset-typed params
@@ -536,18 +562,24 @@ def _build_config_json(model_class, config: FederateConfig, datasets: dict) -> d
   forward_params = [ds_cls.__name__ for _, ds_cls in forward_bindings]
   loss_params = [ds_cls.__name__ for _, ds_cls in loss_bindings]
 
-  # Collect all referenced Dataset classes
+  # Collect all referenced Dataset classes — including any datasets only
+  # referenced by preprocess() so plans whose auxiliary datasets feed
+  # ONLY into preprocess() are accepted as valid kwargs.
+  preprocess_bindings: list[tuple[str, type]] = []
+  if hasattr(model_class, "preprocess") and callable(getattr(model_class, "preprocess")):
+    preprocess_bindings = _inspect_dataset_params(model_class.preprocess)
+
   all_ds_classes = {}
-  for _, ds_cls in forward_bindings + loss_bindings:
+  for _, ds_cls in forward_bindings + loss_bindings + preprocess_bindings:
     all_ds_classes[ds_cls.__name__] = ds_cls
 
   # Verify that all dataset kwargs correspond to a Dataset class referenced
-  # in the model's forward/loss signatures.
+  # in the model's forward/loss/preprocess signatures.
   for ds_name in datasets:
     if ds_name not in all_ds_classes:
       raise ValueError(
         f"Dataset keyword argument '{ds_name}' is not referenced in "
-        f"forward() or loss() signatures of the model class. "
+        f"forward(), loss(), or preprocess() signatures of the model class. "
         f"Expected one of: {list(all_ds_classes.keys())}"
       )
 
@@ -632,7 +664,18 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
         f"@context-typed parameter. Add a '<ctx>: <ContextClass>' parameter "
         f"to loss()."
       )
-    loss_ctx_param, _ = ctx_info
+    loss_ctx_param, loss_ctx_cls = ctx_info
+
+    # Parity with compile_plan.py: validate @context class structure and
+    # cross-check preprocess return type matches the loss context class.
+    _validate_context_class_eager(loss_ctx_cls)
+    pre_hints = get_type_hints(model_class.preprocess)
+    pre_return = pre_hints.get("return")
+    if pre_return is not loss_ctx_cls:
+      raise TypeError(
+        f"{model_class.__name__}.preprocess() return type {pre_return!r} "
+        f"does not match loss() context type '{loss_ctx_cls.__name__}'."
+      )
 
   # Materialize record lists into namespace objects (data.field_name access)
   with tempfile.TemporaryDirectory() as tmp:

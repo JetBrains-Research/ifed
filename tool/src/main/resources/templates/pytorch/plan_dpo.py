@@ -103,16 +103,16 @@ class DPOModel(nn.Module):
     h = torch.relu(self.ref_fc1(x))
     return self.ref_fc2(h).squeeze(-1)
 
-  def forward(self, data: Preference) -> torch.Tensor:
-    """Return policy log-prob score for the CHOSEN response."""
-    return self._policy_score(data.prompt, data.chosen)
-
   def preprocess(self, data: Preference) -> DPOContext:
     """Capture ref log-probs for both chosen and rejected (no_grad)."""
     return DPOContext(
       ref_chosen_logprob=self._ref_score(data.prompt, data.chosen),
       ref_rejected_logprob=self._ref_score(data.prompt, data.rejected),
     )
+
+  def forward(self, data: Preference) -> torch.Tensor:
+    """Return policy log-prob score for the CHOSEN response."""
+    return self._policy_score(data.prompt, data.chosen)
 
   def loss(self, output: torch.Tensor, ctx: DPOContext, data: Preference) -> torch.Tensor:
     """DPO preference loss:

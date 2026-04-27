@@ -92,17 +92,17 @@ class PPOModel(nn.Module):
     self.actor = nn.Linear(32, 2)
     self.critic = nn.Linear(32, 1)
 
-  def forward(self, data: Experience) -> torch.Tensor:
-    """Return [batch, 3] tensor: columns 0..1 = action logits, column 2 = value."""
-    h = torch.relu(self.shared(data.obs))
-    return torch.cat([self.actor(h), self.critic(h)], dim=-1)
-
   def preprocess(self, data: Experience) -> PPOContext:
     """Compute advantage + old_value under pre-update weights (no_grad)."""
     h = torch.relu(self.shared(data.obs))
     old_value = self.critic(h).squeeze(-1)
     advantage = data.reward - old_value
     return PPOContext(advantage=advantage, old_value=old_value)
+
+  def forward(self, data: Experience) -> torch.Tensor:
+    """Return [batch, 3] tensor: columns 0..1 = action logits, column 2 = value."""
+    h = torch.relu(self.shared(data.obs))
+    return torch.cat([self.actor(h), self.critic(h)], dim=-1)
 
   def loss(self, output: torch.Tensor, ctx: PPOContext, data: Experience) -> torch.Tensor:
     action_logits = output[:, :2]

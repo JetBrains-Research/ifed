@@ -1,0 +1,6 @@
+# Both Trajectory and Baseline are produced by generator builders
+# (Dataset.make() in plan.py), so no physical datasets are configured.
+# The simulator just spawns 2 agent instances; each agent's PyTorch
+# engine invokes the generators to materialize per-record safetensors
+# into its dataset directory before training.
+- instances: 2

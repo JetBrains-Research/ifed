@@ -80,13 +80,6 @@ class PPOModel(nn.Module):
     self.actor = nn.Linear(64, 2)
     self.critic = nn.Linear(64, 1)
 
-  def forward(self, data: Experience) -> torch.Tensor:
-    """Return a single [batch, 3] tensor: [action_logits (2) | value (1)]."""
-    h = torch.relu(self.shared(data.state))
-    logits = self.actor(h)              # [B, 2]
-    value = self.critic(h)              # [B, 1]
-    return torch.cat([logits, value], dim=-1)
-
   def preprocess(self, data: Experience) -> PPOContext:
     """Compute advantage & old-value from pre-update weights (no_grad)."""
     h = torch.relu(self.shared(data.state))
@@ -94,6 +87,13 @@ class PPOModel(nn.Module):
     # Simplified advantage: reward minus value baseline (no GAE bootstrap).
     advantage = data.reward - old_value
     return PPOContext(advantage=advantage, old_value=old_value)
+
+  def forward(self, data: Experience) -> torch.Tensor:
+    """Return a single [batch, 3] tensor: [action_logits (2) | value (1)]."""
+    h = torch.relu(self.shared(data.state))
+    logits = self.actor(h)              # [B, 2]
+    value = self.critic(h)              # [B, 1]
+    return torch.cat([logits, value], dim=-1)
 
   def loss(self, output: torch.Tensor, ctx: PPOContext, data: Experience) -> torch.Tensor:
     # Unpack packed forward output.

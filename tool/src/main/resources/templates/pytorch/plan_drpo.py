@@ -74,16 +74,16 @@ class DRPOModel(nn.Module):
     for p in self.ref_model.parameters():
       p.requires_grad_(False)
 
-  def forward(self, data: RLExperience) -> torch.Tensor:
-    """Policy logits over the 2 actions."""
-    return self.policy(data.state)
-
   def preprocess(self, data: RLExperience) -> DRPOContext:
     """Capture ref_model log-probs for the taken actions (no_grad)."""
     ref_logits = self.ref_model(data.state)
     ref_log_probs = F.log_softmax(ref_logits, dim=-1)
     ref_log_prob = ref_log_probs.gather(1, data.action.long().unsqueeze(1)).squeeze(1)
     return DRPOContext(ref_log_prob=ref_log_prob)
+
+  def forward(self, data: RLExperience) -> torch.Tensor:
+    """Policy logits over the 2 actions."""
+    return self.policy(data.state)
 
   def loss(self, output: torch.Tensor, ctx: DRPOContext, data: RLExperience) -> torch.Tensor:
     """Reward-weighted gradient + KL penalty against ref_model."""
