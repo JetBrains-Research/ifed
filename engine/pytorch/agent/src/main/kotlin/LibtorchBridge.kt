@@ -51,6 +51,7 @@ class LibtorchBridge private constructor() {
       datasetDir: String,
       outputStatePath: String,
       device: String,
+      cacheDir: String,
     ): Int
 
     @JvmStatic
@@ -76,8 +77,16 @@ class LibtorchBridge private constructor() {
   /** Returns "cuda" if CUDA is available, "mps" if MPS is available, "cpu" otherwise. */
   fun detectDevice(): String = nativeGpuDevice()
 
-  fun train(modelPath: String, configPath: String, inputStatePath: String, datasetDir: String, outputStatePath: String, device: String = "cpu") {
-    nativeTrain(modelPath, configPath, inputStatePath, datasetDir, outputStatePath, device)
+  fun train(
+    modelPath: String,
+    configPath: String,
+    inputStatePath: String,
+    datasetDir: String,
+    outputStatePath: String,
+    device: String = "cpu",
+    cacheDir: String = "",
+  ) {
+    nativeTrain(modelPath, configPath, inputStatePath, datasetDir, outputStatePath, device, cacheDir)
   }
 
   fun runBuilderRecordByRecord(builderPtPath: String, baseDatasetPath: String, outputPath: String, generatorLimit: Long, device: String = "cpu") {

@@ -2,14 +2,17 @@
 AUTO-GENERATED — do not edit.
 """
 
+import dataclasses
 import json
 import inspect
 import os
 import tempfile
 import types
+from dataclasses import dataclass
 from typing import Any, Generic, NamedTuple, Optional, TypeVar, get_type_hints
 
 import torch
+import torch.nn as nn
 from safetensors.torch import load_file, save_file
 
 T = TypeVar("T")
@@ -232,6 +235,151 @@ class Optimizer:
 
 
 # ---------------------------------------------------------------------------
+# Frozen parameter detection
+# ---------------------------------------------------------------------------
+
+def _coalesce_prefixes(
+  frozen_names: list[str], all_names: list[str]
+) -> tuple[list[str], list[str]]:
+  """Group frozen param names into the smallest set of submodule prefixes.
+
+  Returns a pair ``(prefixes, exacts)`` where:
+
+  - ``prefixes`` holds dotted top-level prefixes ending with ``.`` (e.g.
+    ``"ref_model."``). A prefix is emitted when every parameter whose name
+    starts with ``top.`` is frozen — so the C++ side can drop them all
+    with a single prefix check.
+  - ``exacts`` holds full, dot-free parameter names that were frozen and
+    could NOT be coalesced into a prefix. These are matched by EXACT
+    equality on the C++ side to avoid prefix-collision attacks (a
+    top-level frozen param named ``w`` must NOT shadow a trainable param
+    named ``weight``).
+
+  All emitted entries are validated — empty, whitespace-only or structurally
+  ambiguous names raise ``ValueError`` so a malicious plan cannot smuggle a
+  universal match through (see security review W1 / CRIT-1 / CRIT-3).
+
+  Example::
+
+      frozen_names = ["ref_model.fc.weight", "ref_model.fc.bias"]
+      all_names    = ["policy.fc.weight", "policy.fc.bias",
+                      "ref_model.fc.weight", "ref_model.fc.bias"]
+      -> (["ref_model."], [])
+  """
+  # Validate inputs up front: empty / blank names would collapse into a
+  # match-everything rule downstream (see CRIT-1).
+  for n in frozen_names:
+    if not isinstance(n, str) or n == "" or n.strip() == "":
+      raise ValueError(
+        f"Frozen parameter name must be a non-empty, non-blank string; got {n!r}."
+      )
+  for n in all_names:
+    if not isinstance(n, str) or n == "" or n.strip() == "":
+      raise ValueError(
+        f"Model parameter name must be a non-empty, non-blank string; got {n!r}."
+      )
+
+  if not frozen_names:
+    return [], []
+
+  frozen_set = set(frozen_names)
+
+  # Group all param names by top-level prefix (the first dot-separated token).
+  # Names without a dot live at the root — they are candidates for the exact
+  # list only, never a prefix.
+  top_to_all: dict[str, list[str]] = {}
+  for name in all_names:
+    if "." in name:
+      top = name.split(".", 1)[0]
+      top_to_all.setdefault(top, []).append(name)
+
+  coalesced_tops: set[str] = set()
+  for top, names in top_to_all.items():
+    # Coalesce this top-level prefix if every param under it is frozen.
+    if all(n in frozen_set for n in names):
+      coalesced_tops.add(top)
+
+  prefixes: list[str] = []
+  for top in sorted(coalesced_tops):
+    if top == "" or top.strip() == "":
+      # Defensive: top-level key should never be empty because names with an
+      # empty top were explicitly skipped above, but guard anyway.
+      raise ValueError(
+        "Refusing to emit an empty prefix — this would match every parameter."
+      )
+    prefixes.append(f"{top}.")
+
+  # For frozen names NOT covered by any coalesced top-level prefix, emit as
+  # exact-match entries. Note we emit the FULL path (with dots) — matching is
+  # by equality on the C++ side, so "w" cannot shadow "weight".
+  exacts: list[str] = []
+  for name in frozen_names:
+    if "." in name:
+      top = name.split(".", 1)[0]
+      if top in coalesced_tops:
+        continue
+      # Frozen leaf under a non-fully-frozen top: emit exact full path.
+      exacts.append(name)
+    else:
+      # Root-level frozen param (no dot): emit exact.
+      exacts.append(name)
+
+  # Deduplicate while preserving order.
+  prefixes = _dedup(prefixes)
+  exacts = _dedup(exacts)
+  return prefixes, exacts
+
+
+def _dedup(items: list[str]) -> list[str]:
+  seen: set[str] = set()
+  out: list[str] = []
+  for x in items:
+    if x not in seen:
+      seen.add(x)
+      out.append(x)
+  return out
+
+
+def _detect_frozen_param_prefixes(
+  model: "nn.Module",
+) -> tuple[list[str], list[str]]:
+  """Return ``(prefixes, exacts)`` describing frozen parameters.
+
+  See :func:`_coalesce_prefixes` for the exact contract. Empty lists mean
+  no frozen submodules or leaves.
+  """
+  all_names: list[str] = []
+  frozen_names: list[str] = []
+  for name, param in model.named_parameters():
+    all_names.append(name)
+    if not param.requires_grad:
+      frozen_names.append(name)
+  return _coalesce_prefixes(frozen_names, all_names)
+
+
+# ---------------------------------------------------------------------------
+# @context decorator — marks a dataclass as a preprocess-produced context type
+# ---------------------------------------------------------------------------
+
+def context(cls):
+  """Marks a dataclass as a preprocess-produced context type.
+
+  Usage::
+
+      @context
+      class PPOContext:
+        advantage: torch.Tensor
+        old_value: torch.Tensor
+
+  The compiler treats ``@context`` classes specially — their fields are
+  passed as ``Dict[str, Tensor]`` across the TorchScript boundary, and
+  ``ctx.<field>`` access in ``loss()`` is rewritten to ``ctx["<field>"]``.
+  """
+  cls.__ifed_context__ = True
+  return dataclass(cls)
+
+
+# ---------------------------------------------------------------------------
 # FederateConfig
 # ---------------------------------------------------------------------------
 
@@ -251,15 +399,25 @@ _PYTHON_TYPE_TO_DTYPE = {
 class FederateConfig:
   """Training configuration for a federated task."""
 
+  # Default 4 GiB. Big enough for legitimate workloads (N=100k, W=1024
+  # is ~400 MiB) but small enough that pathological wide contexts at
+  # N=1M raise a clear error long before the agent OOMs. Configurable
+  # per plan via the constructor argument below.
+  DEFAULT_PREPROCESS_CONTEXT_SIZE_LIMIT_BYTES = 4_000_000_000
+
   def __init__(
     self,
     optimizer: _OptimizerBase,
     local_epochs: int = 1,
     batch_size: int = 32,
+    preprocess_cache: bool = False,
+    preprocess_context_size_limit_bytes: int = DEFAULT_PREPROCESS_CONTEXT_SIZE_LIMIT_BYTES,
   ):
     self.optimizer = optimizer
     self.local_epochs = local_epochs
     self.batch_size = batch_size
+    self.preprocess_cache = preprocess_cache
+    self.preprocess_context_size_limit_bytes = preprocess_context_size_limit_bytes
 
   def _to_json(self, datasets: dict = None, forward_params: list = None, loss_params: list = None) -> dict:
     """Serialize to the JSON format expected by the native training CLI."""
@@ -348,6 +506,53 @@ def _inspect_dataset_params(method) -> list[tuple[str, type]]:
   return result
 
 
+def _inspect_context_param(method) -> tuple[str, type] | None:
+  """Return (param_name, context_class) for the first @context-typed parameter,
+  or None if the method has no such parameter.
+
+  Used by eager ``federate()`` to detect 3-arg RL loss signatures, and to
+  detect preprocess() return types.
+  """
+  try:
+    hints = get_type_hints(method)
+  except Exception:
+    return None
+  sig = inspect.signature(method)
+  for name, _ in sig.parameters.items():
+    if name == "self":
+      continue
+    hint = hints.get(name)
+    if hint is not None and isinstance(hint, type) and getattr(hint, "__ifed_context__", False) is True:
+      return (name, hint)
+  return None
+
+
+def _validate_context_class_eager(cls: type) -> None:
+  """Validate a @context class — all fields must be torch.Tensor-typed.
+
+  Mirrors the strict check in compile_plan.py::_validate_context_class so
+  eager-mode plans fail with the same diagnostic as compiled plans, instead
+  of crashing later with a confusing TypeError or producing silently wrong
+  results.
+  """
+  if not getattr(cls, "__ifed_context__", False):
+    raise ValueError(
+      f"Class '{cls.__name__}' is not decorated with @context."
+    )
+  if not dataclasses.is_dataclass(cls):
+    raise ValueError(
+      f"@context class '{cls.__name__}' must also be a dataclass."
+    )
+  hints = get_type_hints(cls)
+  for fld in dataclasses.fields(cls):
+    hint = hints.get(fld.name)
+    if hint is not torch.Tensor:
+      raise ValueError(
+        f"@context class '{cls.__name__}' field '{fld.name}' has type "
+        f"{hint!r}; @context fields must be typed torch.Tensor."
+      )
+
+
 def _build_config_json(model_class, config: FederateConfig, datasets: dict) -> dict:
   """Build the full config JSON by inspecting model forward/loss signatures."""
   # Inspect forward() and loss() for Dataset-typed params
@@ -357,18 +562,24 @@ def _build_config_json(model_class, config: FederateConfig, datasets: dict) -> d
   forward_params = [ds_cls.__name__ for _, ds_cls in forward_bindings]
   loss_params = [ds_cls.__name__ for _, ds_cls in loss_bindings]
 
-  # Collect all referenced Dataset classes
+  # Collect all referenced Dataset classes — including any datasets only
+  # referenced by preprocess() so plans whose auxiliary datasets feed
+  # ONLY into preprocess() are accepted as valid kwargs.
+  preprocess_bindings: list[tuple[str, type]] = []
+  if hasattr(model_class, "preprocess") and callable(getattr(model_class, "preprocess")):
+    preprocess_bindings = _inspect_dataset_params(model_class.preprocess)
+
   all_ds_classes = {}
-  for _, ds_cls in forward_bindings + loss_bindings:
+  for _, ds_cls in forward_bindings + loss_bindings + preprocess_bindings:
     all_ds_classes[ds_cls.__name__] = ds_cls
 
   # Verify that all dataset kwargs correspond to a Dataset class referenced
-  # in the model's forward/loss signatures.
+  # in the model's forward/loss/preprocess signatures.
   for ds_name in datasets:
     if ds_name not in all_ds_classes:
       raise ValueError(
         f"Dataset keyword argument '{ds_name}' is not referenced in "
-        f"forward() or loss() signatures of the model class. "
+        f"forward(), loss(), or preprocess() signatures of the model class. "
         f"Expected one of: {list(all_ds_classes.keys())}"
       )
 
@@ -399,6 +610,18 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
 
   Returns:
     Updated agent state as a ``dict[str, Tensor]``.
+
+  RL / preprocess path
+  --------------------
+  If ``model_class`` defines a ``preprocess(self, data)`` method returning an
+  ``@context``-decorated dataclass, ``federate()`` runs preprocess once over
+  the full dataset under ``torch.no_grad()``, then passes a per-batch context
+  instance as an extra keyword argument to ``loss()``. Data and context stay
+  row-synchronous via a shared per-epoch permutation.
+
+  Note on ``preprocess_cache``: this flag is a no-op in eager mode. Each
+  ``federate()`` call is self-contained — there is no "across iterations"
+  scope in local testing, so preprocess always runs fresh.
   """
   if not datasets:
     raise ValueError("At least one dataset must be provided as a keyword argument")
@@ -425,6 +648,35 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
   forward_bindings = _inspect_dataset_params(model_class.forward)
   loss_bindings = _inspect_dataset_params(model_class.loss)
 
+  # Detect optional preprocess() + loss context param (RL path).
+  has_preprocess = (
+    hasattr(model_class, 'preprocess')
+    and callable(getattr(model_class, 'preprocess'))
+  )
+  preprocess_bindings: list[tuple[str, type]] = []
+  loss_ctx_param: str | None = None
+  if has_preprocess:
+    preprocess_bindings = _inspect_dataset_params(model_class.preprocess)
+    ctx_info = _inspect_context_param(model_class.loss)
+    if ctx_info is None:
+      raise TypeError(
+        f"{model_class.__name__} defines preprocess() but loss() has no "
+        f"@context-typed parameter. Add a '<ctx>: <ContextClass>' parameter "
+        f"to loss()."
+      )
+    loss_ctx_param, loss_ctx_cls = ctx_info
+
+    # Parity with compile_plan.py: validate @context class structure and
+    # cross-check preprocess return type matches the loss context class.
+    _validate_context_class_eager(loss_ctx_cls)
+    pre_hints = get_type_hints(model_class.preprocess)
+    pre_return = pre_hints.get("return")
+    if pre_return is not loss_ctx_cls:
+      raise TypeError(
+        f"{model_class.__name__}.preprocess() return type {pre_return!r} "
+        f"does not match loss() context type '{loss_ctx_cls.__name__}'."
+      )
+
   # Materialize record lists into namespace objects (data.field_name access)
   with tempfile.TemporaryDirectory() as tmp:
     ds_namespaces = {}
@@ -444,8 +696,70 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
   optimizer_cfg = config.optimizer
   opt = _create_optimizer(model, optimizer_cfg)
 
+  # --- Preprocess (RL path) ---
+  # Run preprocess once over the FULL dataset under no_grad, capture the
+  # returned @context dataclass. Each of its fields is a [N, ...] tensor
+  # that we slice per batch alongside the data.
+  context_columns: dict[str, torch.Tensor] | None = None
+  context_cls: type | None = None
+  if has_preprocess:
+    preprocess_kwargs = {}
+    for param_name, ds_cls in preprocess_bindings:
+      ns = ds_namespaces[ds_cls.__name__]
+      preprocess_kwargs[param_name] = types.SimpleNamespace(**ns.__dict__)
+
+    was_training = model.training
+    model.eval()
+    try:
+      with torch.no_grad():
+        ctx_full = model.preprocess(**preprocess_kwargs)
+    finally:
+      if was_training:
+        model.train()
+
+    context_cls = type(ctx_full)
+    # Expose each field of the returned context as a column tensor we can
+    # slice by batch index later. Use dataclasses.fields() so we reliably
+    # iterate the declared @context fields in declaration order.
+    context_columns = {}
+    if dataclasses.is_dataclass(ctx_full):
+      ctx_field_names = [f.name for f in dataclasses.fields(ctx_full)]
+    else:
+      # Not a dataclass (shouldn't happen for @context classes, but be lenient) —
+      # fall back to instance __dict__ inspection.
+      ctx_field_names = list(ctx_full.__dict__.keys())
+    # Track total tensor bytes accumulated so far. Mirrors the chunked check
+    # in the C++ training loop: fail fast when the in-memory context blows
+    # past the configurable byte limit, before peak memory grows further.
+    ctx_size_limit = getattr(
+      config, "preprocess_context_size_limit_bytes",
+      FederateConfig.DEFAULT_PREPROCESS_CONTEXT_SIZE_LIMIT_BYTES,
+    )
+    accumulated_bytes = 0
+    for f_name in ctx_field_names:
+      val = getattr(ctx_full, f_name)
+      if isinstance(val, torch.Tensor):
+        accumulated_bytes += val.numel() * val.element_size()
+        if accumulated_bytes > ctx_size_limit:
+          raise RuntimeError(
+            f"preprocess context size exceeded limit: {accumulated_bytes} bytes "
+            f"> {ctx_size_limit} bytes (configurable via "
+            f"FederateConfig.preprocess_context_size_limit_bytes)"
+          )
+        context_columns[f_name] = val.detach()
+      else:
+        # Scalar / non-tensor fields are copied verbatim into each batch ctx.
+        # Not typical for RL contexts (advantage/old_value are tensors), but
+        # we preserve whatever the user returned.
+        context_columns[f_name] = val
+
   for _ in range(local_epochs):
-    indices = torch.randperm(num_records)
+    # Shuffle only when preprocess/context is in play. Supervised eager mode
+    # keeps fixed-order batches to match the C++ Phase D training loop.
+    if has_preprocess:
+      indices = torch.randperm(num_records)
+    else:
+      indices = torch.arange(num_records)
     for start in range(0, num_records, batch_size):
       batch_idx = indices[start:start + batch_size]
 
@@ -464,6 +778,19 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
         ns = ds_namespaces[ds_cls.__name__]
         batch_dict = {k: v[batch_idx] for k, v in ns.__dict__.items()}
         loss_kwargs[param_name] = types.SimpleNamespace(**batch_dict)
+
+      # RL path: slice the preprocess-produced context synchronously with
+      # data (same batch_idx) and pass it to loss by keyword. The context
+      # stays as a typed dataclass instance in eager mode — NO dict rewriting
+      # happens here (unlike the compiled TorchScript path).
+      if has_preprocess:
+        batch_ctx_fields = {}
+        for f_name, col in context_columns.items():
+          if isinstance(col, torch.Tensor):
+            batch_ctx_fields[f_name] = col[batch_idx]
+          else:
+            batch_ctx_fields[f_name] = col
+        loss_kwargs[loss_ctx_param] = context_cls(**batch_ctx_fields)
 
       loss = model.loss(output, **loss_kwargs)
 

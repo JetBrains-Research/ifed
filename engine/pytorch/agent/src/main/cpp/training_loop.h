@@ -19,7 +19,8 @@ int pytorch_train(
     const char* input_state_path,   // input weights (safetensors)
     const char* dataset_dir,        // directory with per-dataset safetensors files, "" for none
     const char* output_state_path,  // output weights (safetensors)
-    const char* device              // "cpu", "cuda", or "mps"
+    const char* device,             // "cpu", "cuda", or "mps"
+    const char* cache_dir           // stable dir for cross-iteration preprocess cache ("" = off)
 );
 
 /**
