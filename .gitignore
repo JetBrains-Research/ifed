@@ -28,6 +28,7 @@ build
 bin/
 chatroom.md
 **/__pycache__/
+**/.venv
 
 # macOS
 .DS_Store
