@@ -15,6 +15,7 @@ import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertContains
+import kotlin.test.assertTrue
 
 @EnabledOnOs(OS.LINUX)
 class LinuxProcessIsolationTest : AbstractProcessIsolationTest() {
@@ -114,6 +115,67 @@ class LinuxProcessIsolationTest : AbstractProcessIsolationTest() {
         "NAMESPACE_BLOCKED",
         message = "Expected clone(CLONE_NEWUSER) to be blocked by seccomp. Output: ${result.output}"
       )
+    }
+  }
+
+  /**
+   * Regression for the worker-leak observed in stgn 2026-04-27: the sandbox launches
+   * the JVM via `unshare --pid --fork`, which means Process.destroy() (SIGTERM) on the
+   * outer wrapper kills only `unshare`. The JVM child in the new PID namespace gets
+   * reparented to PID 1 of the host (tini in our containers) and survives. Each pool
+   * restart leaks one JVM, accumulating ~430 MB RSS each.
+   *
+   * The fix is `unshare --kill-child`, which sets PR_SET_PDEATHSIG=SIGKILL on the
+   * forked child so the kernel terminates it as soon as the wrapper dies.
+   */
+  @Test
+  fun stoppingWrapperKillsInnerJvm() {
+    val isolation = createIsolation()
+    isolation.setup()
+    isolation.use {
+      val command = it.java(listOf(
+        "-cp", System.getProperty("java.class.path"),
+        "org.jetbrains.ifed.engine.sandbox.isolation.test.TestSleepForever",
+      ))
+      val process = ProcessBuilder(command)
+        .directory(paths.tmpDir.toFile())
+        .redirectErrorStream(true)
+        .start()
+
+      // Wait for the inner JVM to print its host-namespace PID, so we can probe it later.
+      val reader = process.inputStream.bufferedReader()
+      val deadlineMs = System.currentTimeMillis() + 30_000
+      var innerPid: Long? = null
+      while (System.currentTimeMillis() < deadlineMs && innerPid == null) {
+        if (!reader.ready()) { Thread.sleep(50); continue }
+        val line = reader.readLine() ?: break
+        val match = Regex("STARTED pid=(\\d+)").find(line)
+        if (match != null) innerPid = match.groupValues[1].toLong()
+      }
+      requireNotNull(innerPid) { "TestSleepForever never reported its PID; output was unreadable" }
+
+      // The inner JVM reports the PID it sees inside its own namespace (typically 1).
+      // To check liveness from the host we need its host-side PID — find via descendants().
+      val hostJvmPid = process.descendants()
+        .filter { ph -> ph.info().command().orElse("").endsWith("/java") }
+        .findFirst()
+        .orElseThrow { AssertionError("Could not find host-side JVM PID under wrapper ${process.pid()}") }
+        .pid()
+
+      // SIGTERM the wrapper. With --kill-child, the kernel SIGKILLs the forked JVM child too.
+      process.destroy()
+      assertTrue(
+        process.waitFor(10, TimeUnit.SECONDS),
+        "wrapper PID ${process.pid()} did not terminate within 10s of SIGTERM",
+      )
+
+      // Allow up to 5s for the kernel to deliver PR_SET_PDEATHSIG and the JVM to die.
+      val killDeadline = System.currentTimeMillis() + 5_000
+      while (System.currentTimeMillis() < killDeadline) {
+        if (ProcessHandle.of(hostJvmPid).map { p -> p.isAlive }.orElse(false).not()) return
+        Thread.sleep(50)
+      }
+      throw AssertionError("Inner JVM (host pid=$hostJvmPid) is still alive 5s after wrapper terminated — process tree was leaked")
     }
   }
 }

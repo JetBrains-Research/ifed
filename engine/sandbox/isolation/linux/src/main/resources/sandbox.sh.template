@@ -12,11 +12,16 @@ if [ -z "${_IFED_SANDBOX:-}" ]; then
   # exec replaces the shell, so "exec A || exec B" is broken: if A's binary
   # starts but the unshare() syscall fails, the shell is already gone and B
   # never runs.  Test with a lightweight no-op first, then exec the real one.
+  #
+  # --kill-child: forwards parent death to the worker JVM via prctl(PR_SET_PDEATHSIG=SIGKILL).
+  # Without it, Process.destroy() in Kotlin SIGTERMs only the outer unshare wrapper; the
+  # inner JVM (running in the new PID namespace) is reparented to PID 1 (tini) and keeps
+  # running — observed in stgn 2026-04-27 as 5 leaked worker JVMs accumulating ~430MB RSS each.
   if unshare --mount --pid --fork true 2>/dev/null; then
-    exec unshare --mount --propagation unchanged --pid --net --ipc --fork /bin/sh "$0" "$@"
+    exec unshare --kill-child --mount --propagation unchanged --pid --net --ipc --fork /bin/sh "$0" "$@"
   fi
   # Fall back to user namespace (Docker Desktop without CAP_SYS_ADMIN).
-  exec unshare --user --map-root-user --mount --propagation unchanged --pid --net --ipc --fork /bin/sh "$0" "$@"
+  exec unshare --kill-child --user --map-root-user --mount --propagation unchanged --pid --net --ipc --fork /bin/sh "$0" "$@"
 fi
 
 # Phase 2: inside namespaces — set up filesystem isolation
