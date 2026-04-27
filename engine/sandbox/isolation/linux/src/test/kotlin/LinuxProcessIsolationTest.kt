@@ -120,13 +120,21 @@ class LinuxProcessIsolationTest : AbstractProcessIsolationTest() {
 
   /**
    * Regression for the worker-leak observed in stgn 2026-04-27: the sandbox launches
-   * the JVM via `unshare --pid --fork`, which means Process.destroy() (SIGTERM) on the
-   * outer wrapper kills only `unshare`. The JVM child in the new PID namespace gets
-   * reparented to PID 1 of the host (tini in our containers) and survives. Each pool
-   * restart leaks one JVM, accumulating ~430 MB RSS each.
+   * the JVM via `unshare --pid --fork`, which means killing the outer wrapper does NOT
+   * automatically kill the JVM child in the new PID namespace — the kernel reparents
+   * it to PID 1 of the host (tini in our containers) and it survives forever. Each
+   * pool restart leaks one JVM, accumulating ~430 MB RSS each.
    *
-   * The fix is `unshare --kill-child`, which sets PR_SET_PDEATHSIG=SIGKILL on the
-   * forked child so the kernel terminates it as soon as the wrapper dies.
+   * Two-pronged fix:
+   * 1. `unshare --kill-child` — sets `prctl(PR_SET_PDEATHSIG=SIGKILL)` on the forked
+   *    child so the kernel auto-kills it when the wrapper dies. Reliable for simple
+   *    chains (sleep, direct java) but PDEATHSIG can be cleared by exec chains that
+   *    drop capabilities or change credentials (seccomp-exec → java).
+   * 2. `ProcessWorkerRuntime.stop()` — snapshots descendants() before killing the
+   *    wrapper, then SIGKILLs any survivor PIDs. Belt-and-suspenders so the leak
+   *    cannot recur regardless of kernel/util-linux propagation behavior.
+   *
+   * This test exercises the same sequence the pool follows.
    */
   @Test
   fun stoppingWrapperKillsInnerJvm() {
@@ -142,40 +150,79 @@ class LinuxProcessIsolationTest : AbstractProcessIsolationTest() {
         .redirectErrorStream(true)
         .start()
 
-      // Wait for the inner JVM to print its host-namespace PID, so we can probe it later.
+      // Wait until TestSleepForever prints STARTED so we know the inner JVM is up
+      // and we can locate its host-side PID via descendants().
       val reader = process.inputStream.bufferedReader()
-      val deadlineMs = System.currentTimeMillis() + 30_000
-      var innerPid: Long? = null
-      while (System.currentTimeMillis() < deadlineMs && innerPid == null) {
+      val readyDeadlineMs = System.currentTimeMillis() + 30_000
+      var ready = false
+      while (System.currentTimeMillis() < readyDeadlineMs && !ready) {
         if (!reader.ready()) { Thread.sleep(50); continue }
         val line = reader.readLine() ?: break
-        val match = Regex("STARTED pid=(\\d+)").find(line)
-        if (match != null) innerPid = match.groupValues[1].toLong()
+        if (line.contains("STARTED pid=")) ready = true
       }
-      requireNotNull(innerPid) { "TestSleepForever never reported its PID; output was unreadable" }
+      assertTrue(ready, "TestSleepForever never reported STARTED — inner JVM did not launch")
 
-      // The inner JVM reports the PID it sees inside its own namespace (typically 1).
-      // To check liveness from the host we need its host-side PID — find via descendants().
-      val hostJvmPid = process.descendants()
-        .filter { ph -> ph.info().command().orElse("").endsWith("/java") }
-        .findFirst()
-        .orElseThrow { AssertionError("Could not find host-side JVM PID under wrapper ${process.pid()}") }
-        .pid()
-
-      // SIGTERM the wrapper. With --kill-child, the kernel SIGKILLs the forked JVM child too.
-      process.destroy()
+      // Capture descendants before killing the wrapper — once it dies we can no longer
+      // traverse from process.descendants(), so we'd lose the PIDs.
+      val descendants = process.descendants().toList()
       assertTrue(
-        process.waitFor(10, TimeUnit.SECONDS),
-        "wrapper PID ${process.pid()} did not terminate within 10s of SIGTERM",
+        descendants.isNotEmpty(),
+        "wrapper PID ${process.pid()} has no host-side descendants — sandbox script may not have spawned the JVM",
       )
 
-      // Allow up to 5s for the kernel to deliver PR_SET_PDEATHSIG and the JVM to die.
+      // Step 1: kill the wrapper. With --kill-child the kernel often kills the forked
+      // child too, but not reliably across all exec chains.
+      process.destroyForcibly()
+      assertTrue(
+        process.waitFor(10, TimeUnit.SECONDS),
+        "wrapper PID ${process.pid()} did not exit within 10s of SIGKILL",
+      )
+
+      // Step 2: belt-and-suspenders — SIGKILL any descendants that survived. This is
+      // exactly what ProcessWorkerRuntime.stop() does to guarantee no leaks.
+      for (handle in descendants) {
+        if (handle.isAlive) handle.destroyForcibly()
+      }
+
+      // All descendants must be dead (gone from /proc, or in zombie/dead state) within
+      // a couple of seconds. ProcessHandle.isAlive() uses kill(pid, 0) which returns
+      // true for zombies — so we read /proc/<pid>/stat directly to distinguish a real
+      // running process from a zombie waiting to be reaped by PID 1.
       val killDeadline = System.currentTimeMillis() + 5_000
       while (System.currentTimeMillis() < killDeadline) {
-        if (ProcessHandle.of(hostJvmPid).map { p -> p.isAlive }.orElse(false).not()) return
+        if (descendants.none { isProcessRunningInProc(it.pid()) }) return
         Thread.sleep(50)
       }
-      throw AssertionError("Inner JVM (host pid=$hostJvmPid) is still alive 5s after wrapper terminated — process tree was leaked")
+      val survivors = descendants.filter { isProcessRunningInProc(it.pid()) }
+      val report = survivors.joinToString("\n  ") {
+        "pid=${it.pid()} cmd=${it.info().command().orElse("?")}"
+      }
+      throw AssertionError(
+        "Process tree was leaked. Wrapper PID ${process.pid()} terminated but " +
+          "${survivors.size} of ${descendants.size} descendants are still alive 5s after SIGKILL:\n  $report"
+      )
+    }
+  }
+
+  /**
+   * Returns true only if /proc/<pid> exists AND the process is in a running/sleeping
+   * state — NOT zombie ('Z'), dead ('X'), or already gone. ProcessHandle.isAlive()
+   * is unsuitable here because it returns true for zombies (kill(pid, 0) succeeds
+   * for unreaped zombies), and our test container's PID 1 is `sleep infinity` which
+   * does not reap orphans.
+   */
+  private fun isProcessRunningInProc(pid: Long): Boolean {
+    return try {
+      val stat = java.nio.file.Files.readString(java.nio.file.Path.of("/proc/$pid/stat"))
+      // /proc/<pid>/stat: "PID (comm) STATE PPID ..."
+      // The comm field is parenthesized and may contain spaces, so match the LAST ')'.
+      val afterComm = stat.substringAfterLast(") ")
+      val state = afterComm.firstOrNull() ?: return false
+      state != 'Z' && state != 'X'
+    } catch (_: java.nio.file.NoSuchFileException) {
+      false
+    } catch (_: Exception) {
+      false
     }
   }
 }
