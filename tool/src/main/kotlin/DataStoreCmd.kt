@@ -1,8 +1,6 @@
 package org.jetbrains.ifed.tool
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import org.jetbrains.ifed.common.serialize.yamlMapper
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
@@ -79,7 +77,7 @@ class DataStoreCmd : Subcommand("store", "Create datastore from dataset YAML") {
 }
 
 internal fun parseDatasetYaml(yamlFile: File): List<DatasetYamlSpec> {
-  val yaml = ObjectMapper(YAMLFactory()).registerKotlinModule()
+  val yaml = yamlMapper()
   val tree = yaml.readTree(yamlFile)
   return if (tree.isArray) {
     yaml.readValue(

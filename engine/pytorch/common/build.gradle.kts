@@ -4,6 +4,7 @@ plugins {
 
 dependencies {
   implementation(project(":common:std"))
+  implementation(project(":common:serialize"))
   implementation(project(":dataset:api"))
   implementation(libs.jacksonModule)
   implementation(libs.kotlinxCoroutines)

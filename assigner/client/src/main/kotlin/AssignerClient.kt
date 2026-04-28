@@ -1,8 +1,8 @@
 package org.jetbrains.ifed.assigner.client
 
 import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import org.jetbrains.ifed.common.serialize.jsonMapper
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.engine.cio.*
@@ -23,7 +23,7 @@ import kotlin.time.Duration.Companion.seconds
 class AssignerClient(private val endpoint: String, private val logApiKey: String? = null) : AssignerApi {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(AssignerClient::class.java)
-    private val mapper = ObjectMapper().registerKotlinModule()
+    private val mapper = jsonMapper()
   }
 
   private val client = HttpClient(CIO) {

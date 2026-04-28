@@ -1,7 +1,6 @@
 package org.jetbrains.ifed.tool
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import org.jetbrains.ifed.common.serialize.jsonMapper
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.kotlin.common.ParsedPlan
@@ -18,7 +17,7 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
   override val engine = ExecutionEngineType.KOTLIN
   override val filename = "plan.jar"
 
-  private val jsonMapper = ObjectMapper().registerKotlinModule()
+  private val jsonMapper = jsonMapper()
 
   private val taskSpec by lazy { parseTaskSpec(taskDir) }
 

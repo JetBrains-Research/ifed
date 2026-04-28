@@ -150,8 +150,8 @@ class KotlinToolCommandTest {
       it.awaitOutput("Agent started", timeoutMs = 60_000)
     }
 
-    ifed("task run --server http://localhost:$port $taskDir", join = false, capture = capture).also {
-      it.awaitOutput("[ok]", timeoutMs = 90_000)
+    ifed("task run --server http://localhost:$port $taskDir --plain", join = false, capture = capture).also {
+      it.awaitOutput("Result:", timeoutMs = 90_000)
       it.join()
     }
 

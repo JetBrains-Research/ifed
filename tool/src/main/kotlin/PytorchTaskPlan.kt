@@ -1,6 +1,6 @@
 package org.jetbrains.ifed.tool
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import org.jetbrains.ifed.common.serialize.jsonMapper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.common.safetensors.SafetensorsInspector
@@ -91,9 +91,8 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
 
       val metadataFile = Path.of(stateDir.path, "metadata.json")
       val metadata: Map<String, Any?>? = if (metadataFile.exists()) {
-        val mapper = ObjectMapper()
         @Suppress("UNCHECKED_CAST")
-        mapper.readValue(metadataFile.toFile(), Map::class.java) as Map<String, Any?>
+        jsonMapper().readValue(metadataFile.toFile(), Map::class.java) as Map<String, Any?>
       } else null
 
       return SafetensorsInspector.formatStats(stats, metadata)
