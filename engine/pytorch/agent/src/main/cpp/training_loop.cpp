@@ -16,7 +16,6 @@
 #include <memory>
 #include <filesystem>
 #include <iostream>
-#include <deque>
 #include <vector>
 #include <unordered_map>
 
@@ -199,7 +198,6 @@ extern "C" int pytorch_run_builder_record_by_record(
   const char* base_dataset_path,
   const char* output_path,
   long generator_limit,
-  long tail_size,
   const char* device_str
 ) {
   try {
@@ -207,14 +205,11 @@ extern "C" int pytorch_run_builder_record_by_record(
     auto builder = torch::jit::load(builder_path);
     builder.to(dev);
 
-    // Each row is a vector of tensors aligned with field_order.
-    // When tail_size > 0 we keep at most tail_size rows; older rows are evicted
-    // from the front of the deque so peak memory is O(tail_size).
+    // Each row is a vector of tensors aligned with field_order. All non-None
+    // builder outputs are retained.
     std::vector<std::string> field_order;
     std::unordered_map<std::string, size_t> field_index;
-    std::deque<std::vector<torch::Tensor>> rows;
-    const bool bounded = tail_size > 0;
-    const size_t cap = bounded ? static_cast<size_t>(tail_size) : 0;
+    std::vector<std::vector<torch::Tensor>> rows;
 
     auto append_row = [&](const c10::Dict<c10::IValue, c10::IValue>& out_dict) {
       // First, register any new fields in field_order. We keep insertion order.
@@ -233,9 +228,6 @@ extern "C" int pytorch_run_builder_record_by_record(
       for (const auto& entry : out_dict) {
         const auto& key = entry.key().toStringRef();
         row[field_index[key]] = entry.value().toTensor();
-      }
-      if (bounded && rows.size() == cap) {
-        rows.pop_front();
       }
       rows.push_back(std::move(row));
     };

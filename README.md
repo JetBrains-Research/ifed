@@ -370,10 +370,11 @@ dataAvailability:
 ```
 
 `slice` is validated at task creation: it must be a positive integer and `>= minCount`.
-For builders that map base records to outputs, `slice` is applied to the **output**
-records (i.e., after filtering / `mapNotNull`). For generators (no base dataset),
-the number of records produced is the minimum of `slice` and `IFED_GENERATOR_LIMIT`
-(both are independent upper bounds).
+**`slice` applies to physical datasets only.** Builders see whatever their source
+(physical) dataset provides — to limit a builder's input, slice the source dataset.
+Generators (no base dataset) stop based on their own `make()` returning `None` and
+the `IFED_GENERATOR_LIMIT` env var (default 10000). Specifying `slice` on a builder
+or generator dataset is rejected by the tool.
 
 **Automatic Version Resolution:**
 

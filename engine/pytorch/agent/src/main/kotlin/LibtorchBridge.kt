@@ -59,7 +59,6 @@ class LibtorchBridge private constructor() {
       baseDatasetPath: String,
       outputPath: String,
       generatorLimit: Long,
-      tailSize: Long,
       device: String,
     ): Int
 
@@ -86,9 +85,8 @@ class LibtorchBridge private constructor() {
     baseDatasetPath: String,
     outputPath: String,
     generatorLimit: Long,
-    tailSize: Long = 0L,
     device: String = "cpu",
   ) {
-    nativeRunBuilderRecordByRecord(builderPtPath, baseDatasetPath, outputPath, generatorLimit, tailSize, device)
+    nativeRunBuilderRecordByRecord(builderPtPath, baseDatasetPath, outputPath, generatorLimit, device)
   }
 }

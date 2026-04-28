@@ -7,16 +7,7 @@ import org.junit.jupiter.api.assertThrows
 import java.nio.file.Files
 
 /**
- * Integration tests for the slice field on the tool side.
- *
- * Covers:
- *   1. The YAML -> TaskSpec -> TaskDatasetSpec.slice parsing boundary (parseTaskSpec).
- *   2. The validation contract enforced by TaskRunCmd.validateSlice (mirrored here
- *      to test the contract, not the implementation; unit tests for the implementation
- *      live in TaskSliceValidationTest.kt).
- *
- * These tests do not start any services (no Temporal, no GCS); they only exercise
- * the tool's local parsing and validation logic.
+ * Tests the slice validation contract enforced by `TaskRunCmd.validateSlice`.
  */
 class SliceValidationTest {
 
@@ -126,35 +117,29 @@ class SliceValidationTest {
     }
 
     // ---------------------------------------------------------------------------
-    // Scenario D: validateSlice contract — error conditions and boundary
-    //
-    // The actual validateSlice is private in TaskRunCmd. The contract tests below
-    // mirror the production logic to verify the exact guard semantics and error
-    // message format that downstream integrators depend on.
+    // validateSlice contract — error conditions and boundary
     // ---------------------------------------------------------------------------
 
-    private fun validateSlice(spec: TaskDatasetSpec) {
-        val slice = spec.slice ?: return
-        require(slice > 0) { "slice must be positive: dataset=${spec.name}, slice=$slice" }
-        require(slice >= spec.minCount) {
-            "slice must be >= minCount: dataset=${spec.name}, slice=$slice, minCount=${spec.minCount}"
-        }
-    }
+    private val physicalFields: Map<String, Map<String, String>> = mapOf(
+        "Iris" to mapOf("v" to "float"),
+        "Data" to mapOf("v" to "float"),
+        "Features" to mapOf("v" to "float"),
+    )
 
     @Test
     fun `validateSlice accepts null slice`() {
-        validateSlice(TaskDatasetSpec(name = "Iris", minCount = 5, slice = null))
+        validateSlice(TaskDatasetSpec(name = "Iris", minCount = 5, slice = null), physicalFields)
     }
 
     @Test
     fun `validateSlice accepts slice equal to minCount`() {
-        validateSlice(TaskDatasetSpec(name = "Data", minCount = 3, slice = 3))
+        validateSlice(TaskDatasetSpec(name = "Data", minCount = 3, slice = 3), physicalFields)
     }
 
     @Test
     fun `validateSlice rejects slice=0 with descriptive message`() {
         val ex = assertThrows<IllegalArgumentException> {
-            validateSlice(TaskDatasetSpec(name = "Iris", minCount = 1, slice = 0))
+            validateSlice(TaskDatasetSpec(name = "Iris", minCount = 1, slice = 0), physicalFields)
         }
         assert("slice must be positive" in ex.message!!) {
             "Expected 'slice must be positive' in: ${ex.message}"
@@ -167,7 +152,7 @@ class SliceValidationTest {
     @Test
     fun `validateSlice rejects negative slice with descriptive message`() {
         val ex = assertThrows<IllegalArgumentException> {
-            validateSlice(TaskDatasetSpec(name = "Features", minCount = 1, slice = -1))
+            validateSlice(TaskDatasetSpec(name = "Features", minCount = 1, slice = -1), physicalFields)
         }
         assert("slice must be positive" in ex.message!!) {
             "Expected 'slice must be positive' in: ${ex.message}"
@@ -177,7 +162,7 @@ class SliceValidationTest {
     @Test
     fun `validateSlice rejects slice less than minCount with descriptive message`() {
         val ex = assertThrows<IllegalArgumentException> {
-            validateSlice(TaskDatasetSpec(name = "Data", minCount = 5, slice = 2))
+            validateSlice(TaskDatasetSpec(name = "Data", minCount = 5, slice = 2), physicalFields)
         }
         assert("slice must be >= minCount" in ex.message!!) {
             "Expected 'slice must be >= minCount' in: ${ex.message}"

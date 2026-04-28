@@ -1,9 +1,11 @@
 package org.jetbrains.ifed.engine.pytorch.agent
 
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
+import org.jetbrains.ifed.dataset.api.DatasetReader
+import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetStorageView
-import org.jetbrains.ifed.dataset.common.CappedDatasetReader
 import org.jetbrains.ifed.dataset.common.CompositeDatasetReader
+import org.jetbrains.ifed.dataset.common.tail
 import org.jetbrains.ifed.engine.api.agent.AgentEngine
 import org.jetbrains.ifed.engine.api.agent.FederateContext
 import org.jetbrains.ifed.engine.pytorch.common.DatasetMaterializer
@@ -37,29 +39,26 @@ class PytorchAgentEngine(
       try {
         for ((datasetName, schema) in config.datasets) {
           val datasetOutputPath = datasetsDir.resolve("$datasetName.safetensors")
-          val slice = ctx.datasetSlice[datasetName]
           val builderDesc = config.builders[datasetName]
           if (builderDesc != null) {
             val builderPt = plan.builderPts[datasetName] ?: error("Builder .pt not found for dataset '$datasetName'")
             val baseDataset = builderDesc.baseDataset
             if (baseDataset != null) {
               // Transformer: materialize base, run builder record-by-record.
-              // Slice is applied as a tail-cap inside the native loop via a
-              // bounded ring buffer (peak memory O(slice)); no post-trim needed.
+              // Slice is applied to the base (physical) source — the builder consumes the last N base records.
               val baseVersions = ctx.datasets[baseDataset] ?: error("Dataset '$baseDataset' not found in FederateContext")
               val baseReaders = baseVersions.map { datasets.openToRead(DatasetIdentity(baseDataset, it)) }
               val baseSchema = builderDesc.baseSchema.ifEmpty { schema }
               val basePath = plan.modelPtPath.parent.resolve("base_$datasetName.safetensors")
-              val tailSize = slice?.toLong() ?: 0L
+              val baseSlice = ctx.datasetSlice[baseDataset]
               try {
-                CompositeDatasetReader(baseReaders).use { base ->
+                tailWrap(CompositeDatasetReader(baseReaders), baseSlice).use { base ->
                   DatasetMaterializer.materialize(base, baseSchema, basePath)
                   bridge.runBuilderRecordByRecord(
                     builderPtPath = builderPt.toString(),
                     baseDatasetPath = basePath.toString(),
                     outputPath = datasetOutputPath.toString(),
                     generatorLimit = 0,
-                    tailSize = tailSize,
                     device = device,
                   )
                 }
@@ -67,26 +66,24 @@ class PytorchAgentEngine(
                 basePath.toFile().delete()
               }
             } else {
-              // Generator: run builder record-by-record up to limit (slice acts
-              // as a head-cap, applied natively).
-              val limit = if (slice != null) min(GENERATOR_LIMIT, slice.toLong()) else GENERATOR_LIMIT
+              // Generator: run builder until None or generator limit.
               bridge.runBuilderRecordByRecord(
                 builderPtPath = builderPt.toString(),
                 baseDatasetPath = "",
                 outputPath = datasetOutputPath.toString(),
-                generatorLimit = limit,
-                tailSize = 0L,
+                generatorLimit = GENERATOR_LIMIT,
                 device = device,
               )
             }
           } else {
-            // Physical dataset: materialize to file
+            // Physical dataset: materialize to file (apply slice if set).
+            val slice = ctx.datasetSlice[datasetName]
             val versions = ctx.datasets[datasetName]
               ?: error("Dataset '$datasetName' not found in FederateContext")
             val readers = versions.map { datasets.openToRead(DatasetIdentity(datasetName, it)) }
-            val composite = CompositeDatasetReader(readers)
-            val capped = if (slice != null) CappedDatasetReader(composite, slice) else composite
-            capped.use { DatasetMaterializer.materialize(it, schema, datasetOutputPath) }
+            tailWrap(CompositeDatasetReader(readers), slice).use {
+              DatasetMaterializer.materialize(it, schema, datasetOutputPath)
+            }
           }
         }
 
@@ -107,5 +104,20 @@ class PytorchAgentEngine(
         datasetsDir.toFile().deleteRecursively()
       }
     }
+  }
+}
+
+/**
+ * If [slice] is non-null, wraps [underlying] so it yields the last [slice] records
+ * (Unix `tail` semantics) and reports a clamped [DatasetReader.count]. Otherwise
+ * returns [underlying] unchanged. The wrapper delegates [DatasetReader.close] to
+ * [underlying].
+ */
+private fun tailWrap(underlying: DatasetReader, slice: Int?): DatasetReader {
+  if (slice == null) return underlying
+  return object : DatasetReader {
+    override suspend fun count(): Long = min(underlying.count(), slice.toLong())
+    override suspend fun iterate(): Sequence<DatasetRecord> = underlying.iterate().tail(slice)
+    override fun close() = underlying.close()
   }
 }

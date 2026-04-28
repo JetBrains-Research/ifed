@@ -62,6 +62,7 @@ private suspend fun RoutingContext.validateTask(task: FederatedTask): Unit? {
     validateGt("population.cardinality.min", cardinality, 0) ?: return null
   }
   for (policy in task.computation.policy.dataAvailability) {
+    validateGe("policy.dataAvailability[${policy.dataset}].minCount", policy.minCount, 0) ?: return null
     val slice = policy.slice ?: continue
     val field = "policy.dataAvailability[${policy.dataset}].slice"
     validateGt(field, slice, 0) ?: return null

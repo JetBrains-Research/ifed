@@ -42,14 +42,13 @@ datasets:
 The two are independent and can be combined. `slice >= minCount` is required
 (otherwise the task would silently violate its own minimum-data contract).
 
-## Behavior Across Engines
+## Scope
 
-- **Physical datasets**: the last N records of the underlying dataset.
-- **Transformer builders** (`make()` returning `Optional`): tail is applied
-  to the **output** stream, after filtering. So `slice: 3` keeps the last 3
-  *non-filtered* outputs.
-- **Generators** (no base dataset): tail acts as a **head-cap** — the first
-  N records produced (capped further by `IFED_GENERATOR_LIMIT`).
+`slice` applies to **physical datasets only** (the last N records of the
+underlying dataset). To control a builder's input, slice its source dataset.
+Generators ignore `slice` entirely; they stop when `make()` returns `null` or
+when `IFED_GENERATOR_LIMIT` (default 10000) is reached. The CLI rejects
+`slice` on a builder or generator dataset with a clear error message.
 
 ## File Structure
 
