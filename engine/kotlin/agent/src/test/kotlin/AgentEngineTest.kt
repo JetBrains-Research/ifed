@@ -8,10 +8,12 @@ import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.engine.api.agent.FederateContext
 import org.jetbrains.ifed.engine.kotlin.common.AgentState
+import org.jetbrains.ifed.tool.KotlinTaskPlan
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -50,6 +52,21 @@ class AgentEngineTest {
       output = tempDir.resolve("out.state").toPath().toString(),
       datasets = datasetVersions,
     )
+  }
+
+  /**
+   * Compiles [code] into a JAR that includes `builders.json`, so the engine recognizes
+   * builder datasets (transformer/generator) discovered via `make()` companion functions.
+   * Plain `compile()` produces a JAR without `builders.json`, which causes the engine
+   * to fall through to the physical-dataset path. Mirrors what `KotlinTaskPlan.serialize()`
+   * does in the production tool path.
+   */
+  private fun compileWithBuilders(code: String, suffix: String): Path {
+    val taskDir = Files.createDirectories(tempDir.toPath().resolve("task-$suffix"))
+    val ktSrcDir = Files.createDirectories(taskDir.resolve("src/main/kotlin"))
+    ktSrcDir.resolve("Plan.kt").toFile().writeText(code)
+    val compileTmpDir = Files.createDirectories(tempDir.toPath().resolve("compile-$suffix"))
+    return KotlinTaskPlan(taskDir, compileTmpDir).serialize().agentPlan
   }
 
   @OptIn(ExperimentalSerializationApi::class)
@@ -408,5 +425,170 @@ class AgentEngineTest {
     engine.federate(context)
     val result = AgentState.load(Path.of(context.output))
     assertEquals(5.0, result.bias)
+  }
+
+  // ---------------------------------------------------------------------------
+  // slice behavior
+  // ---------------------------------------------------------------------------
+
+  @OptIn(ExperimentalSerializationApi::class)
+  @Test
+  fun `physical dataset with slice truncates to last N records`() = runBlocking {
+    val code = """
+      data class ModelState(val weights: List<Double>, val bias: Double)
+      data class TrainingData(val x: Double)
+      fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
+        val count = data.count()
+        return ModelState(state.weights, count.toDouble())
+      }
+    """
+
+    val init = AgentState(weights = emptyList(), bias = 0.0)
+    // 100 records, slice = 7 -> federate function should see exactly 7
+    val dataset = (1..100).asSequence().map { i -> DatasetRecord(mapOf("x" to i.toDouble())) }
+
+    val engine = createEngine(mapOf("TrainingData" to dataset))
+    val context = FederateContext(
+      plan = compile(code, tempDir).toString(),
+      input = init.save(tempDir).toString(),
+      output = tempDir.resolve("out_slice_phys.state").toPath().toString(),
+      datasets = mapOf("TrainingData" to listOf("v1")),
+      datasetSlice = mapOf("TrainingData" to 7),
+    )
+
+    engine.federate(context)
+    val result = AgentState.load(Path.of(context.output))
+    assertEquals(7.0, result.bias, "federate should see exactly 7 records when slice=7")
+  }
+
+  @OptIn(ExperimentalSerializationApi::class)
+  @Test
+  fun `physical dataset with no slice in context sees all records`() = runBlocking {
+    val code = """
+      data class ModelState(val weights: List<Double>, val bias: Double)
+      data class TrainingData(val x: Double)
+      fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
+        val count = data.count()
+        return ModelState(state.weights, count.toDouble())
+      }
+    """
+
+    val init = AgentState(weights = emptyList(), bias = 0.0)
+    val dataset = (1..100).asSequence().map { i -> DatasetRecord(mapOf("x" to i.toDouble())) }
+
+    val engine = createEngine(mapOf("TrainingData" to dataset))
+    // datasetSlice is empty map (default) - no slicing applied
+    val context = FederateContext(
+      plan = compile(code, tempDir).toString(),
+      input = init.save(tempDir).toString(),
+      output = tempDir.resolve("out_no_slice.state").toPath().toString(),
+      datasets = mapOf("TrainingData" to listOf("v1")),
+    )
+
+    engine.federate(context)
+    val result = AgentState.load(Path.of(context.output))
+    assertEquals(100.0, result.bias, "all 100 records should be visible when no slice is set")
+  }
+
+  @OptIn(ExperimentalSerializationApi::class)
+  @Test
+  fun `slice returns the last N records not the first N`() = runBlocking {
+    val code = """
+      data class ModelState(val weights: List<Double>, val bias: Double)
+      data class TrainingData(val x: Double)
+      fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
+        val sum = data.sumOf { it.x }
+        return ModelState(state.weights, sum)
+      }
+    """
+
+    val init = AgentState(weights = emptyList(), bias = 0.0)
+    // Records with values 1..10; last 3 are 8,9,10 → sum = 27
+    val dataset = (1..10).asSequence().map { i -> DatasetRecord(mapOf("x" to i.toDouble())) }
+
+    val engine = createEngine(mapOf("TrainingData" to dataset))
+    val context = FederateContext(
+      plan = compile(code, tempDir).toString(),
+      input = init.save(tempDir).toString(),
+      output = tempDir.resolve("out_last_n.state").toPath().toString(),
+      datasets = mapOf("TrainingData" to listOf("v1")),
+      datasetSlice = mapOf("TrainingData" to 3),
+    )
+
+    engine.federate(context)
+    val result = AgentState.load(Path.of(context.output))
+    // Last 3 of [1..10] are [8, 9, 10], sum = 27
+    assertEquals(27.0, result.bias, "slice should return last 3 records (8, 9, 10)")
+  }
+
+  @OptIn(ExperimentalSerializationApi::class)
+  @Test
+  fun `transformer builder with slice applies tail to output records`() = runBlocking {
+    val code = """
+      data class ModelState(val weights: List<Double>, val bias: Double)
+      data class Source(val x: Double)
+      data class Filtered(val x: Double) {
+        companion object {
+          // keep only even-valued records (filters out half)
+          fun make(s: Source): Filtered? = if (s.x.toInt() % 2 == 0) Filtered(s.x) else null
+        }
+      }
+      fun federate(state: ModelState, data: Sequence<Filtered>): ModelState {
+        val count = data.count()
+        return ModelState(state.weights, count.toDouble())
+      }
+    """
+
+    val init = AgentState(weights = emptyList(), bias = 0.0)
+    // 10 source records: 1..10; even ones (2,4,6,8,10) pass the filter → 5 output records
+    // slice = 3 on output → last 3 output records → count = 3
+    val dataset = (1..10).asSequence().map { i -> DatasetRecord(mapOf("x" to i.toDouble())) }
+
+    val engine = createEngine(mapOf("Source" to dataset))
+    val context = FederateContext(
+      plan = compileWithBuilders(code, "builder-slice").toString(),
+      input = init.save(tempDir).toString(),
+      output = tempDir.resolve("out_builder_slice.state").toPath().toString(),
+      datasets = mapOf("Source" to listOf("v1")),
+      datasetSlice = mapOf("Filtered" to 3),
+    )
+
+    engine.federate(context)
+    val result = AgentState.load(Path.of(context.output))
+    assertEquals(3.0, result.bias, "slice=3 on transformer output should yield 3 records")
+  }
+
+  @OptIn(ExperimentalSerializationApi::class)
+  @Test
+  fun `generator with slice acts as head-cap producing exactly slice records`() = runBlocking {
+    val code = """
+      data class ModelState(val weights: List<Double>, val bias: Double)
+      data class Generated(val x: Double) {
+        companion object {
+          // Stateless generator: always returns a fixed record; never returns null.
+          // The engine caps it via take(min(GENERATOR_LIMIT, slice)).
+          fun make(): Generated? = Generated(1.0)
+        }
+      }
+      fun federate(state: ModelState, data: Sequence<Generated>): ModelState {
+        val count = data.count()
+        return ModelState(state.weights, count.toDouble())
+      }
+    """
+
+    val init = AgentState(weights = emptyList(), bias = 0.0)
+
+    val engine = createEngine(emptyMap())
+    val context = FederateContext(
+      plan = compileWithBuilders(code, "gen-slice").toString(),
+      input = init.save(tempDir).toString(),
+      output = tempDir.resolve("out_gen_slice.state").toPath().toString(),
+      datasets = emptyMap(),
+      datasetSlice = mapOf("Generated" to 4),
+    )
+
+    engine.federate(context)
+    val result = AgentState.load(Path.of(context.output))
+    assertEquals(4.0, result.bias, "generator with slice=4 should produce exactly 4 records")
   }
 }

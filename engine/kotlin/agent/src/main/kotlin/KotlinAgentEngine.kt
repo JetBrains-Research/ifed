@@ -5,10 +5,12 @@ import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.dataset.common.CompositeDatasetReader
+import org.jetbrains.ifed.dataset.common.tail
 import org.jetbrains.ifed.engine.api.agent.AgentEngine
 import org.jetbrains.ifed.engine.api.agent.FederateContext
 import org.jetbrains.ifed.engine.kotlin.common.*
 import java.nio.file.Path
+import kotlin.math.min
 import kotlin.reflect.KClass
 import kotlin.reflect.KFunction
 import kotlin.reflect.KParameter
@@ -43,6 +45,7 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
         val recordCtor = recordClass.primaryConstructor
           ?: throw IllegalArgumentException("$recordTypeName has no constructor")
 
+        val slice = ctx.datasetSlice[datasetName]
         val builderInfo = builders[datasetName]
         if (builderInfo != null) {
           val baseDataset = builderInfo.baseDataset
@@ -53,14 +56,20 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
             val versionReaders = baseVersions.map { datasets.openToRead(DatasetIdentity(baseDataset, it)) }
             val datasetReader = CompositeDatasetReader(versionReaders)
             datasetReaders.add(datasetReader)
-            val convertedRecords = datasetReader.iterate().mapNotNull { baseRecord ->
+            val builtRecords = datasetReader.iterate().mapNotNull { baseRecord ->
               val input = castArg(makeFn, baseRecord)
               makeFn.call(companionInstance, input)
             }
+            val convertedRecords = if (slice != null) builtRecords.tail(slice) else builtRecords
             datasetArgs.add(convertedRecords)
           } else {
+            // Compute limit in Long to avoid silent truncation if GENERATOR_LIMIT
+            // is configured above Int.MAX_VALUE; clamp the result back to Int
+            // (Sequence.take takes Int).
+            val limitLong = if (slice != null) min(GENERATOR_LIMIT, slice.toLong()) else GENERATOR_LIMIT
+            val limit = limitLong.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             val generated = generateSequence { makeFn.call(companionInstance) }
-              .take(GENERATOR_LIMIT.toInt())
+              .take(limit)
               .toList()
               .asSequence()
             datasetArgs.add(generated)
@@ -72,7 +81,9 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
           val readers = versions.map { datasets.openToRead(DatasetIdentity(datasetName, it)) }
           val compositeReader = CompositeDatasetReader(readers)
           datasetReaders.add(compositeReader)
-          datasetArgs.add(compositeReader.iterate().map { record ->
+          val baseSeq = compositeReader.iterate()
+          val sliced = if (slice != null) baseSeq.tail(slice) else baseSeq
+          datasetArgs.add(sliced.map { record ->
             val args = recordCtor.parameters.mapNotNull { param ->
               makeStructField(recordClass, param, record)?.let { param to it }
             }.toMap()

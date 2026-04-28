@@ -45,7 +45,7 @@ JNIEXPORT jint JNICALL
 Java_org_jetbrains_ifed_engine_pytorch_agent_LibtorchBridge_nativeRunBuilderRecordByRecord(
     JNIEnv* env, jclass cls,
     jstring builderPath, jstring baseDatasetPath, jstring outputPath,
-    jlong generatorLimit, jstring device
+    jlong generatorLimit, jlong tailSize, jstring device
 ) {
     const auto builder = jstring_to_string(env, builderPath);
     const auto baseDataset = jstring_to_string(env, baseDatasetPath);
@@ -53,7 +53,8 @@ Java_org_jetbrains_ifed_engine_pytorch_agent_LibtorchBridge_nativeRunBuilderReco
     const auto dev = jstring_to_string(env, device);
 
     const int result = pytorch_run_builder_record_by_record(
-        builder.c_str(), baseDataset.c_str(), output.c_str(), (long)generatorLimit, dev.c_str()
+        builder.c_str(), baseDataset.c_str(), output.c_str(),
+        (long)generatorLimit, (long)tailSize, dev.c_str()
     );
 
     if (result != 0) {

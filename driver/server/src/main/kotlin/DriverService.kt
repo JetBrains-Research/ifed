@@ -8,7 +8,9 @@ import io.ktor.server.routing.*
 import io.temporal.client.WorkflowNotFoundException
 import io.temporal.worker.Worker
 import org.jetbrains.ifed.common.server.notFound
+import org.jetbrains.ifed.common.server.validateGe
 import org.jetbrains.ifed.common.server.validateGt
+import org.jetbrains.ifed.common.server.validateLe
 import org.jetbrains.ifed.common.server.validateNe
 import org.jetbrains.ifed.common.worker.WorkerService
 import org.jetbrains.ifed.driver.api.http.DriverApi
@@ -51,11 +53,20 @@ fun Routing.driverRoutes(driver: DriverApi) {
   }
 }
 
+private const val MAX_SLICE = 10_000_000
+
 private suspend fun RoutingContext.validateTask(task: FederatedTask): Unit? {
   validateGt("iterationCount", task.iterationCount, 0) ?: return null
   task.population.apply {
     validateNe("population.name", name, "") ?: return null
     validateGt("population.cardinality.min", cardinality, 0) ?: return null
+  }
+  for (policy in task.computation.policy.dataAvailability) {
+    val slice = policy.slice ?: continue
+    val field = "policy.dataAvailability[${policy.dataset}].slice"
+    validateGt(field, slice, 0) ?: return null
+    validateGe("$field (vs minCount=${policy.minCount})", slice, policy.minCount) ?: return null
+    validateLe("$field (max $MAX_SLICE)", slice, MAX_SLICE) ?: return null
   }
   return Unit
 }

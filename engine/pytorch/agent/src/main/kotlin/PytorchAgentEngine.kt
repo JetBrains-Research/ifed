@@ -2,6 +2,7 @@ package org.jetbrains.ifed.engine.pytorch.agent
 
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetStorageView
+import org.jetbrains.ifed.dataset.common.CappedDatasetReader
 import org.jetbrains.ifed.dataset.common.CompositeDatasetReader
 import org.jetbrains.ifed.engine.api.agent.AgentEngine
 import org.jetbrains.ifed.engine.api.agent.FederateContext
@@ -11,6 +12,7 @@ import org.jetbrains.ifed.engine.pytorch.common.StateZip
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.math.min
 
 class PytorchAgentEngine(
   private val datasets: DatasetStorageView,
@@ -35,34 +37,56 @@ class PytorchAgentEngine(
       try {
         for ((datasetName, schema) in config.datasets) {
           val datasetOutputPath = datasetsDir.resolve("$datasetName.safetensors")
+          val slice = ctx.datasetSlice[datasetName]
           val builderDesc = config.builders[datasetName]
           if (builderDesc != null) {
             val builderPt = plan.builderPts[datasetName] ?: error("Builder .pt not found for dataset '$datasetName'")
             val baseDataset = builderDesc.baseDataset
             if (baseDataset != null) {
-              // Transformer: materialize base, run builder record-by-record
+              // Transformer: materialize base, run builder record-by-record.
+              // Slice is applied as a tail-cap inside the native loop via a
+              // bounded ring buffer (peak memory O(slice)); no post-trim needed.
               val baseVersions = ctx.datasets[baseDataset] ?: error("Dataset '$baseDataset' not found in FederateContext")
               val baseReaders = baseVersions.map { datasets.openToRead(DatasetIdentity(baseDataset, it)) }
               val baseSchema = builderDesc.baseSchema.ifEmpty { schema }
               val basePath = plan.modelPtPath.parent.resolve("base_$datasetName.safetensors")
+              val tailSize = slice?.toLong() ?: 0L
               try {
                 CompositeDatasetReader(baseReaders).use { base ->
                   DatasetMaterializer.materialize(base, baseSchema, basePath)
-                  bridge.runBuilderRecordByRecord(builderPt.toString(), basePath.toString(), datasetOutputPath.toString(), 0, device)
+                  bridge.runBuilderRecordByRecord(
+                    builderPtPath = builderPt.toString(),
+                    baseDatasetPath = basePath.toString(),
+                    outputPath = datasetOutputPath.toString(),
+                    generatorLimit = 0,
+                    tailSize = tailSize,
+                    device = device,
+                  )
                 }
               } finally {
                 basePath.toFile().delete()
               }
             } else {
-              // Generator: run builder record-by-record up to limit
-              bridge.runBuilderRecordByRecord(builderPt.toString(), "", datasetOutputPath.toString(), GENERATOR_LIMIT, device)
+              // Generator: run builder record-by-record up to limit (slice acts
+              // as a head-cap, applied natively).
+              val limit = if (slice != null) min(GENERATOR_LIMIT, slice.toLong()) else GENERATOR_LIMIT
+              bridge.runBuilderRecordByRecord(
+                builderPtPath = builderPt.toString(),
+                baseDatasetPath = "",
+                outputPath = datasetOutputPath.toString(),
+                generatorLimit = limit,
+                tailSize = 0L,
+                device = device,
+              )
             }
           } else {
             // Physical dataset: materialize to file
             val versions = ctx.datasets[datasetName]
               ?: error("Dataset '$datasetName' not found in FederateContext")
             val readers = versions.map { datasets.openToRead(DatasetIdentity(datasetName, it)) }
-            CompositeDatasetReader(readers).use { DatasetMaterializer.materialize(it, schema, datasetOutputPath) }
+            val composite = CompositeDatasetReader(readers)
+            val capped = if (slice != null) CappedDatasetReader(composite, slice) else composite
+            capped.use { DatasetMaterializer.materialize(it, schema, datasetOutputPath) }
           }
         }
 

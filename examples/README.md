@@ -38,6 +38,7 @@ ifed task run <example-dir>
 | [kotlin-generator](kotlin-generator/) | Generator virtual dataset — no physical dataset needed |
 | [kotlin-multi-dataset](kotlin-multi-dataset/) | Multiple Sequence parameters in federate() |
 | [kotlin-inline-values](kotlin-inline-values/) | Inline dataset values with asymmetric agent data |
+| [kotlin-slice](kotlin-slice/) | Truncate each agent's dataset to its last N records (`slice` field) |
 
 ### Dataset Formats (PyTorch)
 
@@ -63,6 +64,7 @@ ifed task run <example-dir>
 | Dataset transformer | pytorch-transformer, kotlin-transformer |
 | Dataset generator | pytorch-generator, kotlin-generator |
 | Multiple datasets | pytorch-multi-dataset, kotlin-multi-dataset |
+| Dataset tail truncation (`slice`) | kotlin-slice |
 | GPU requirement | pytorch-gpu |
 | local_epochs > 1 | pytorch-adamw |
 | Batch size tuning | pytorch-adamw |

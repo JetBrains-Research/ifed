@@ -351,6 +351,12 @@ dataAvailability:
   - dataset: "TestData"
     minCount: 3           # Need at least 3 samples
 
+# Truncate to last N records (Unix `tail` semantics)
+dataAvailability:
+  - dataset: "UserActions"
+    minCount: 20
+    slice: 100            # use only the last 100 records, even if more exist
+
 # Explicit version pinning
 dataAvailability:
   - dataset: "UserActions"
@@ -362,6 +368,12 @@ dataAvailability:
   - dataset: "UserActions"
     minCount: 20
 ```
+
+`slice` is validated at task creation: it must be a positive integer and `>= minCount`.
+For builders that map base records to outputs, `slice` is applied to the **output**
+records (i.e., after filtering / `mapNotNull`). For generators (no base dataset),
+the number of records produced is the minimum of `slice` and `IFED_GENERATOR_LIMIT`
+(both are independent upper bounds).
 
 **Automatic Version Resolution:**
 

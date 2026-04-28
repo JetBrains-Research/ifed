@@ -1,0 +1,7 @@
+population: /
+cardinality: 2
+iterations: 1
+datasets:
+  - name: SelfTest
+    minCount: 1
+    slice: 3                       # use only the last 3 records per agent (tail)

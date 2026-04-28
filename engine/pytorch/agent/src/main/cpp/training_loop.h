@@ -33,6 +33,10 @@ int pytorch_train(
  * For generators (empty base_dataset_path): calls builder.forward({}) repeatedly
  * until the builder returns None or generator_limit is reached.
  *
+ * tail_size: when > 0, only the last tail_size non-None outputs are retained
+ * (Unix `tail` semantics). Implemented as a bounded ring buffer so peak memory
+ * is O(tail_size) regardless of source length. When <= 0, all outputs are kept.
+ *
  * Returns 0 on success, -1 on failure.
  */
 int pytorch_run_builder_record_by_record(
@@ -40,6 +44,7 @@ int pytorch_run_builder_record_by_record(
     const char* base_dataset_path,  // safetensors file, or "" for generators
     const char* output_path,
     long generator_limit,            // max calls for generators (ignored for transformers)
+    long tail_size,                  // keep only last N outputs; 0 or negative = keep all
     const char* device               // "cpu", "cuda", or "mps"
 );
 
