@@ -44,8 +44,9 @@ class RLCompilationTest {
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from dataclasses import dataclass
 from typing import NewType, Optional
-from ifed import Dataset, field, context, FederateConfig, Optimizer
+from ifed import Dataset, field, FederateConfig, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
@@ -59,7 +60,7 @@ class InterState:
   def __init__(self, round=0):
     self.round = round
 
-@context
+@dataclass
 class PPOContext:
   advantage: torch.Tensor
   old_value: torch.Tensor
@@ -159,8 +160,9 @@ if __name__ == "__main__":
       """
 import torch
 import torch.nn as nn
+from dataclasses import dataclass
 from typing import NewType, Optional
-from ifed import Dataset, field, context, FederateConfig, Optimizer
+from ifed import Dataset, field, FederateConfig, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
@@ -174,7 +176,7 @@ class InterState:
   def __init__(self, round=0):
     self.round = round
 
-@context
+@dataclass
 class SomeCtx:
   val: torch.Tensor
 
@@ -228,8 +230,8 @@ if __name__ == "__main__":
       val msg = e.message ?: ""
       assertContains(msg, "preprocess", ignoreCase = true,
         message = "Error should mention 'preprocess', but got: $msg")
-      assertContains(msg, "context", ignoreCase = true,
-        message = "Error should mention 'context', but got: $msg")
+      assertContains(msg, "Dataset", ignoreCase = true,
+        message = "Error should mention 'Dataset subclass' contract, but got: $msg")
     }
   }
 
@@ -246,8 +248,9 @@ if __name__ == "__main__":
       """
 import torch
 import torch.nn as nn
+from dataclasses import dataclass
 from typing import NewType, Optional
-from ifed import Dataset, field, context, FederateConfig, Optimizer
+from ifed import Dataset, field, FederateConfig, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
@@ -261,11 +264,11 @@ class InterState:
   def __init__(self, round=0):
     self.round = round
 
-@context
+@dataclass
 class PPOContext:
   advantage: torch.Tensor
 
-@context
+@dataclass
 class OtherContext:
   other: torch.Tensor
 
@@ -344,8 +347,9 @@ if __name__ == "__main__":
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from dataclasses import dataclass
 from typing import NewType, Optional
-from ifed import Dataset, field, context, FederateConfig, Optimizer
+from ifed import Dataset, field, FederateConfig, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
@@ -359,7 +363,7 @@ class InterState:
   def __init__(self, round=0):
     self.round = round
 
-@context
+@dataclass
 class PolicyCtx:
   logp_ref: torch.Tensor
 
@@ -449,8 +453,9 @@ if __name__ == "__main__":
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from dataclasses import dataclass
 from typing import NewType, Optional
-from ifed import Dataset, field, context, FederateConfig, Optimizer
+from ifed import Dataset, field, FederateConfig, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
@@ -464,7 +469,7 @@ class InterState:
   def __init__(self, round=0):
     self.round = round
 
-@context
+@dataclass
 class PPOContext:
   advantage: torch.Tensor
 
@@ -558,6 +563,7 @@ if __name__ == "__main__":
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from dataclasses import dataclass
 from typing import NewType, Optional
 from ifed import Dataset, field, FederateConfig, Optimizer
 

@@ -33,7 +33,7 @@ import torch.nn.functional as F
 from dataclasses import dataclass, field as dc_field
 from typing import NewType, Optional
 
-from ifed import Dataset, field, state, context, FederateConfig, Optimizer
+from ifed import Dataset, field, state, FederateConfig, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
@@ -84,7 +84,7 @@ class RLExperience(Dataset):
     return RLExperience.Record(obs=s, action=a, reward=r)
 
 
-@context
+@dataclass
 class DRPOContext:
   ref_log_prob: torch.Tensor
 

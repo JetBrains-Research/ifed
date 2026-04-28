@@ -33,7 +33,7 @@ import torch.nn.functional as F
 from dataclasses import dataclass, field as dc_field
 from typing import NewType
 
-from ifed import Dataset, field, context, FederateConfig, Optimizer
+from ifed import Dataset, field, FederateConfig, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
@@ -62,7 +62,7 @@ class Preference(Dataset):
   rejected = field(float, size=32)
 
 
-@context
+@dataclass
 class DPOContext:
   ref_chosen_logprob: torch.Tensor
   ref_rejected_logprob: torch.Tensor
