@@ -36,7 +36,16 @@ class TaskRunningScreen(
   private val terminal: Terminal = Terminal()
   private val startedAtMs = System.currentTimeMillis()
   private val isPretty: Boolean = !plain && terminal.terminalInfo.interactive
-  private val spinnerFrames = listOf("|", "/", "-", "\\")
+  // Knight Rider — a single bright cell sliding back and forth in a 4-cell track.
+  // 6 frames covering →→→ then ←← (the endpoints aren't repeated).
+  private val spinnerFrames = listOf(
+    TextColors.cyan("▰") + TextColors.gray("▱▱▱"),
+    TextColors.gray("▱") + TextColors.cyan("▰") + TextColors.gray("▱▱"),
+    TextColors.gray("▱▱") + TextColors.cyan("▰") + TextColors.gray("▱"),
+    TextColors.gray("▱▱▱") + TextColors.cyan("▰"),
+    TextColors.gray("▱▱") + TextColors.cyan("▰") + TextColors.gray("▱"),
+    TextColors.gray("▱") + TextColors.cyan("▰") + TextColors.gray("▱▱"),
+  )
   private var spinnerIndex = 0
   private var lastRenderedLines = 0
 
