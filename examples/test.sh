@@ -112,7 +112,9 @@ run_one() {
   case "$mode" in
     test)  timeout --foreground "$t" ifed task test . >"$outfile" 2>&1 && status="PASS" || status="FAIL" ;;
     simulation) timeout --foreground "$t" ifed task run . --plain >"$outfile" 2>&1 || true
-      if grep -q "Task completed" "$outfile" 2>/dev/null; then status="PASS"
+      # Success marker in plain mode is the `Result: <path>` line printed after the
+      # task finishes and the result state is downloaded. Only emitted on success.
+      if grep -q "^Result: " "$outfile" 2>/dev/null; then status="PASS"
       else status="FAIL"; fi ;;
   esac
 
@@ -154,7 +156,9 @@ run_remote() {
     cd "$SCRIPT_DIR/$name"
     TASK_STARTS[$name]=$(date +%s)
     local output
-    output=$(ifed task run . --server "$server" --no-wait 2>&1)
+    # `--plain` forces line-based output (Mordant otherwise stays in pretty mode
+    # under shell capture, which buries the task id in the panel title).
+    output=$(ifed task run . --server "$server" --no-wait --plain 2>&1)
     local tid
     tid=$(echo "$output" | grep -o 'Task created: [a-f0-9-]*' | head -1 | cut -d' ' -f3)
 
