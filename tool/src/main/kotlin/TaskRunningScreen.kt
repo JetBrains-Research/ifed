@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.tool
 
+import com.github.ajalt.mordant.rendering.TextAlign
 import com.github.ajalt.mordant.rendering.TextColors
 import com.github.ajalt.mordant.rendering.TextStyles
 import com.github.ajalt.mordant.terminal.Terminal
@@ -43,7 +44,6 @@ class TaskRunningScreen(
   // All access guarded by [lock] because the ticker thread also calls refresh().
   private val lock = Any()
   private var taskId: String? = null
-  private var taskUrl: String? = null
   private var toolPhaseLabel: String? = null
   private var status: FederatedTaskStatus? = null
   private var done: Boolean = false
@@ -62,11 +62,14 @@ class TaskRunningScreen(
   )
 
   // Pre-computed content width, so the panel doesn't jiggle as activity text changes.
-  // Sized to fit the worst-case task line and submissions line — `Logs:` and `Result:`
-  // are now printed outside the frame, so they don't influence the frame width.
+  // Sized to fit the worst-case combined activity line (spinner + iteration + phase +
+  // submissions + percentage + elapsed) and to leave room for the task-id title that
+  // now sits in the top border.
   private val targetWidth: Int = listOf(
-    "Task 00000000-0000-0000-0000-000000000000  elapsed=00h00m00s".length,
-    "submissions: 999/999   ETA: 00h00m00s".length,
+    // "[fail]  Iteration 99/99  AGGREGATE  999/999  100%   00h00m00s"
+    "[fail]  Iteration 99/99  AGGREGATE  999/999  100%   00h00m00s".length,
+    // "Task <UUID>" title with a couple of cells of border padding.
+    "Task 00000000-0000-0000-0000-000000000000  ".length,
   ).max()
 
   companion object {
@@ -111,19 +114,23 @@ class TaskRunningScreen(
     if (done) return@synchronized
     if (plain) {
       println("Task created: $taskId")
-      taskUrl?.let { println("Task URL: $it") }
+      taskUrl?.let { println("Status: $it") }
       this.taskId = taskId
-      this.taskUrl = taskUrl
       this.toolPhaseLabel = null
       return@synchronized
     }
+    // Clear the frame, print any completed-phase marker and the (often very long)
+    // task URL above the frame so the URL doesn't blow out the panel width, then
+    // redraw the frame fresh.
     val previous = toolPhaseLabel
+    if (previous != null || taskUrl != null) clearPrevious()
     if (previous != null) {
-      clearPrevious()
       println("${TextColors.green("✓")} $previous")
     }
+    if (taskUrl != null) {
+      println("Status: $taskUrl")
+    }
     this.taskId = taskId
-    this.taskUrl = taskUrl
     this.toolPhaseLabel = null
     refresh(final = false)
   }
@@ -217,24 +224,18 @@ class TaskRunningScreen(
   private fun buildBody(final: Boolean): String {
     val errors = status?.errors
     val hasErrors = errors != null && errors.totalReports > 0
-    val elapsedSec = (System.currentTimeMillis() - startedAtMs) / 1000
-    val elapsed = formatDuration(elapsedSec)
-    val title = taskId ?: "<pending>"
-    val titlePart = "Task $title"
-    // Right-align elapsed at the panel's right border by padding between title and time.
-    val gap = (targetWidth - titlePart.length - elapsed.length).coerceAtLeast(2)
-    val header = TextStyles.bold(titlePart) + " ".repeat(gap) + TextColors.gray(elapsed)
+    val title = "Task ${taskId ?: "<pending>"}"
 
     val rawLines = buildList {
-      add(header)
-      taskUrl?.let { add(TextColors.gray("URL: $it")) }
       addAll(buildActivityBlock(final).split('\n'))
       if (hasErrors) {
         addAll(buildCategoryLines(errors!!.countsByCategory).split('\n'))
       }
     }
     val padded = rawLines.joinToString("\n") { padToWidth(it) }
-    return terminal.render(Panel(padded, expand = false))
+    return terminal.render(
+      Panel(padded, title = title, expand = false, titleAlign = TextAlign.LEFT)
+    )
   }
 
   private fun padToWidth(line: String): String {
@@ -252,8 +253,10 @@ class TaskRunningScreen(
       else -> spinnerFrames[spinnerIndex]
     }
     val overallPct = computeOverallPercentage()
+    val elapsedSec = (System.currentTimeMillis() - startedAtMs) / 1000
+    val elapsed = formatDuration(elapsedSec)
 
-    return buildString {
+    val activityLeft = buildString {
       if (progress == null) {
         val label = toolPhaseLabel ?: if (taskId != null) "Waiting for first status update" else "Initializing"
         append(spinner).append("  ").append(label)
@@ -264,19 +267,20 @@ class TaskRunningScreen(
         append(TextStyles.bold("${progress.currentIteration}/${progress.totalIterations}"))
         append("  ")
         append(phaseLabel)
-        append("  ")
-        append("$overallPct%")
-      }
-      append('\n')
-      // Bar fills the full content width (panel-sized) and is shown from the start
-      // — tool phases (compile/start-env/upload) advance it discretely before the
-      // workflow's iteration progress takes over.
-      append(renderProgressBar(overallPct, targetWidth))
-      if (progress != null && progress.phase == IterationPhase.FEDERATE) {
-        append('\n')
-        append("submissions: ${progress.submissionsReceived}/${progress.submissionsExpected}")
+        if (progress.phase == IterationPhase.FEDERATE) {
+          append("  ").append("${progress.submissionsReceived}/${progress.submissionsExpected}")
+        }
+        append("  ").append("$overallPct%")
       }
     }
+    // Right-align elapsed at the panel's right border by padding the gap.
+    val visibleLeft = ANSI_REGEX.replace(activityLeft, "").length
+    val gap = (targetWidth - visibleLeft - elapsed.length).coerceAtLeast(2)
+    val activityLine = activityLeft + " ".repeat(gap) + TextColors.gray(elapsed)
+
+    // Bar fills the full content width and is shown from the start — tool phases
+    // (compile/start-env/upload) advance it discretely before workflow progress arrives.
+    return activityLine + "\n" + renderProgressBar(overallPct, targetWidth)
   }
 
   /**
@@ -291,8 +295,14 @@ class TaskRunningScreen(
     if (progress != null) {
       return TOOL_PHASE_BUDGET + (progress.percentage * (100 - TOOL_PHASE_BUDGET) / 100)
     }
-    val label = toolPhaseLabel ?: return 0
-    return TOOL_PHASE_BASES.entries.firstOrNull { label.startsWith(it.key) }?.value ?: 0
+    val label = toolPhaseLabel
+    if (label != null) {
+      return TOOL_PHASE_BASES.entries.firstOrNull { label.startsWith(it.key) }?.value ?: 0
+    }
+    // Task created, waiting for first status — pin the bar at the tool-phase
+    // budget so it doesn't briefly drop to 0% between upload and INIT.
+    if (taskId != null) return TOOL_PHASE_BUDGET
+    return 0
   }
 
   private fun buildCategoryLines(counts: Map<ErrorCategory, Int>): String {
@@ -303,15 +313,13 @@ class TaskRunningScreen(
   }
 
   private fun renderProgressBar(percentage: Int, width: Int): String {
-    // Render in half-cell resolution: each cell is either empty, left-half (╸), or full (━).
-    // Pip/rich-style heavy horizontal — thin and smooth at 2x the cell count.
-    val halves = (percentage.coerceIn(0, 100).toDouble() / 100 * width * 2).toInt()
-    val full = halves / 2
-    val hasHalf = halves % 2 == 1
-    val empty = width - full - (if (hasHalf) 1 else 0)
-    val filledPart = "━".repeat(full) + (if (hasHalf) "╸" else "")
-    val emptyPart = "━".repeat(empty)
-    return TextColors.green(filledPart) + TextColors.gray(emptyPart)
+    // Full-cell resolution with `━` for both filled (green) and empty (gray) cells.
+    // The half-cell `╸` (HEAVY LEFT) variant left the right half of its cell as
+    // terminal background, which some fonts render as a visible gap between green
+    // and gray segments — drop it for a continuous line.
+    val filled = (percentage.coerceIn(0, 100).toDouble() / 100 * width).toInt().coerceAtMost(width)
+    val empty = width - filled
+    return TextColors.green("━".repeat(filled)) + TextColors.gray("━".repeat(empty))
   }
 
   private fun colorizePhase(phase: IterationPhase): String {

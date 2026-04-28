@@ -83,7 +83,15 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     log.info("Task execution: task=$taskId")
     for (i in 1..task.iterationCount) {
       log.info("Iteration start: index=$i, task=$taskId")
-      progress = progress.copy(iteration = i)
+      // Reset phase + submission counters so percentage doesn't briefly spike to
+      // the previous iteration's FINALIZE weight before the new iteration's
+      // PREPARE signal arrives (which would make the bar jump up then back down).
+      progress = progress.copy(
+        iteration = i,
+        phase = IterationPhase.PREPARE,
+        submissionsReceived = 0,
+        submissionsExpected = 0,
+      )
       val iterationWorkDir = tmpDir.resolve("iterations").resolve(i.toString())
       val iterationWorkflow = Workflow.newChildWorkflowStub(
         FederatedIterationWorkflow::class.java,

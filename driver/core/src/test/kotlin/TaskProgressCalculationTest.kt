@@ -14,16 +14,16 @@ import org.junit.jupiter.api.Test
  * Unit tests for the progress-to-percentage conversion logic in DriverCore.toTaskProgress().
  *
  * The percentage formula:
- *   totalWeight = 1 (init) + totalIterations * 4 (phases per iteration)
+ *   totalWeight = 1 (init) + totalIterations * 5 (phases per iteration, cumulative)
  *   completedIterations = if INIT then 0 else (iteration - 1)
- *   currentPhaseWeight:
+ *   currentPhaseWeight (cumulative within iter):
  *     INIT    -> 0.0
  *     PREPARE -> 0.0
- *     FEDERATE -> submissionsReceived / submissionsExpected   (0 if expected == 0)
- *     AGGREGATE -> 2.0
- *     FINALIZE  -> 4.0 if last iteration, 3.0 otherwise
+ *     FEDERATE -> 1.0 + 2.0 * (submissionsReceived / submissionsExpected)   (1.0 if expected == 0)
+ *     AGGREGATE -> 3.5
+ *     FINALIZE  -> 5.0 if last iteration, 4.0 otherwise
  *   pastInit = if != INIT then 1.0 else 0.0
- *   currentWeight = pastInit + completedIterations * 4 + currentPhaseWeight
+ *   currentWeight = pastInit + completedIterations * 5 + currentPhaseWeight
  *   percentage = (currentWeight / totalWeight * 100).toInt().coerceIn(0, 100)
  */
 class TaskProgressCalculationTest {
@@ -89,19 +89,19 @@ class TaskProgressCalculationTest {
   @Test
   fun `PREPARE on iteration 1 of 5 returns correct percentage`() {
     val progress = iterationProgress(phase = IterationPhase.PREPARE, iteration = 1, total = 5)
-    // totalWeight = 1 + 5*4 = 21
-    // currentWeight = 1 (pastInit) + 0 (completed) * 4 + 0 (PREPARE) = 1
-    // percentage = (1 / 21 * 100).toInt() = 4
+    // totalWeight = 1 + 5*5 = 26
+    // currentWeight = 1 (pastInit) + 0 (completed) * 5 + 0 (PREPARE) = 1
+    // percentage = (1 / 26 * 100).toInt() = 3
     val result = toTaskProgress(progress)
-    assertEquals(4, result.percentage)
+    assertEquals(3, result.percentage)
   }
 
   @Test
   fun `PREPARE on iteration 3 of 5 returns correct percentage`() {
     val progress = iterationProgress(phase = IterationPhase.PREPARE, iteration = 3, total = 5)
-    // totalWeight = 21, completedIterations = 2
-    // currentWeight = 1 + 2*4 + 0 = 9
-    // percentage = (9/21*100).toInt() = 42
+    // totalWeight = 26, completedIterations = 2
+    // currentWeight = 1 + 2*5 + 0 = 11
+    // percentage = (11/26*100).toInt() = 42
     val result = toTaskProgress(progress)
     assertEquals(42, result.percentage)
   }
@@ -111,32 +111,48 @@ class TaskProgressCalculationTest {
   @Test
   fun `FEDERATE with 3 of 10 submissions on iteration 1 of 5 returns correct percentage`() {
     val progress = iterationProgress(phase = IterationPhase.FEDERATE, iteration = 1, total = 5, submRec = 3, submExp = 10)
-    // totalWeight = 21
-    // currentPhaseWeight = 3/10 = 0.3
-    // currentWeight = 1 + 0*4 + 0.3 = 1.3
-    // percentage = (1.3/21*100).toInt() = 6
+    // totalWeight = 26
+    // currentPhaseWeight = 1.0 + 2.0 * 3/10 = 1.6
+    // currentWeight = 1 + 0*5 + 1.6 = 2.6
+    // percentage = (2.6/26*100).toInt() = 10
     val result = toTaskProgress(progress)
-    assertEquals(6, result.percentage)
+    assertEquals(10, result.percentage)
   }
 
   @Test
-  fun `FEDERATE with all submissions received returns same percentage as AGGREGATE`() {
-    val progress = iterationProgress(phase = IterationPhase.FEDERATE, iteration = 1, total = 5, submRec = 10, submExp = 10)
-    // currentPhaseWeight = 10/10 = 1.0
-    // currentWeight = 1 + 0 + 1.0 = 2.0
-    // percentage = (2/21*100).toInt() = 9
-    val result = toTaskProgress(progress)
-    assertEquals(9, result.percentage)
+  fun `FEDERATE start advances bar past PREPARE`() {
+    val prepare = toTaskProgress(iterationProgress(phase = IterationPhase.PREPARE, iteration = 1, total = 5))
+    val federateStart = toTaskProgress(
+      iterationProgress(phase = IterationPhase.FEDERATE, iteration = 1, total = 5, submRec = 0, submExp = 10)
+    )
+    // FEDERATE start is at base 1.0 cumulative; PREPARE is at 0. Bar must visibly advance.
+    assertTrue(
+      federateStart.percentage > prepare.percentage,
+      "FEDERATE start (${federateStart.percentage}%) must exceed PREPARE (${prepare.percentage}%)"
+    )
   }
 
   @Test
-  fun `FEDERATE with 0 submissions expected returns 0 phase weight`() {
+  fun `FEDERATE with all submissions received is below AGGREGATE`() {
+    val federateDone = toTaskProgress(
+      iterationProgress(phase = IterationPhase.FEDERATE, iteration = 1, total = 5, submRec = 10, submExp = 10)
+    )
+    val aggregate = toTaskProgress(iterationProgress(phase = IterationPhase.AGGREGATE, iteration = 1, total = 5))
+    // FEDERATE complete = 3.0, AGGREGATE = 3.5 — bar still advances on phase transition.
+    assertTrue(
+      aggregate.percentage > federateDone.percentage,
+      "AGGREGATE (${aggregate.percentage}%) must exceed FEDERATE-complete (${federateDone.percentage}%)"
+    )
+  }
+
+  @Test
+  fun `FEDERATE with 0 submissions expected returns base FEDERATE weight`() {
     val progress = iterationProgress(phase = IterationPhase.FEDERATE, iteration = 1, total = 5, submRec = 0, submExp = 0)
-    // currentPhaseWeight = 0 (guard against division by zero)
-    // currentWeight = 1 + 0 + 0 = 1
-    // percentage = (1/21*100).toInt() = 4
+    // currentPhaseWeight = 1.0 (base, guard against division by zero)
+    // currentWeight = 1 + 0 + 1.0 = 2.0
+    // percentage = (2/26*100).toInt() = 7
     val result = toTaskProgress(progress)
-    assertEquals(4, result.percentage)
+    assertEquals(7, result.percentage)
   }
 
   // --- Percentage: AGGREGATE ---
@@ -144,10 +160,10 @@ class TaskProgressCalculationTest {
   @Test
   fun `AGGREGATE on iteration 1 of 5 returns correct percentage`() {
     val progress = iterationProgress(phase = IterationPhase.AGGREGATE, iteration = 1, total = 5)
-    // currentWeight = 1 + 0*4 + 2 = 3
-    // percentage = (3/21*100).toInt() = 14
+    // currentWeight = 1 + 0*5 + 3.5 = 4.5
+    // percentage = (4.5/26*100).toInt() = 17
     val result = toTaskProgress(progress)
-    assertEquals(14, result.percentage)
+    assertEquals(17, result.percentage)
   }
 
   // --- Percentage: FINALIZE ---
@@ -155,9 +171,9 @@ class TaskProgressCalculationTest {
   @Test
   fun `FINALIZE on last iteration of 5 returns 100 percent`() {
     val progress = iterationProgress(phase = IterationPhase.FINALIZE, iteration = 5, total = 5)
-    // totalWeight = 21, completedIterations = 4
-    // currentWeight = 1 + 4*4 + 4 = 21 (last iteration FINALIZE = 4.0)
-    // percentage = (21/21*100).toInt() = 100
+    // totalWeight = 26, completedIterations = 4
+    // currentWeight = 1 + 4*5 + 5 = 26 (last iteration FINALIZE = 5.0)
+    // percentage = (26/26*100).toInt() = 100
     val result = toTaskProgress(progress)
     assertEquals(100, result.percentage)
   }
@@ -171,9 +187,9 @@ class TaskProgressCalculationTest {
   @Test
   fun `FINALIZE on iteration 1 of 1 returns 100 percent`() {
     val progress = iterationProgress(phase = IterationPhase.FINALIZE, iteration = 1, total = 1)
-    // totalWeight = 1 + 1*4 = 5, completedIterations = 0
-    // currentWeight = 1 + 0*4 + 4 = 5 (last iteration FINALIZE = 4.0)
-    // percentage = (5/5*100).toInt() = 100
+    // totalWeight = 1 + 1*5 = 6, completedIterations = 0
+    // currentWeight = 1 + 0*5 + 5 = 6 (last iteration FINALIZE = 5.0)
+    // percentage = (6/6*100).toInt() = 100
     val result = toTaskProgress(progress)
     assertEquals(100, result.percentage)
   }
