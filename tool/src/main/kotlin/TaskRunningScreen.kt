@@ -6,6 +6,7 @@ import com.github.ajalt.mordant.rendering.TextStyles
 import com.github.ajalt.mordant.terminal.Terminal
 import com.github.ajalt.mordant.widgets.Panel
 import org.jetbrains.ifed.assigner.api.http.ErrorCategory
+import org.jetbrains.ifed.engine.sandbox.pool.TraceSink
 import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
 import org.jetbrains.ifed.driver.api.http.IterationPhase
@@ -69,6 +70,13 @@ class TaskRunningScreen(
     { synchronized(lock) { if (!done) refresh(final = false) } },
     200L, 200L, TimeUnit.MILLISECONDS
   )
+
+  init {
+    // Route worker `println("#...")` trace lines through the screen so they land
+    // above the live frame in yellow instead of corrupting cursor position via bare
+    // System.out.println.
+    TraceSink.setConsumer(::traceLine)
+  }
 
   // Pre-computed content width, so the panel doesn't jiggle as activity text changes.
   // Sized to fit the worst-case combined activity line (spinner + iteration + phase +
@@ -193,7 +201,27 @@ class TaskRunningScreen(
     tickerHandle?.cancel(false)
   }
 
+  /**
+   * Renders one trace line above the live frame in yellow. Mirrors the `✓ <phase>`
+   * marker pattern: erase the current frame, print the static line, redraw the
+   * frame below. Called from any thread via [TraceSink].
+   */
+  private fun traceLine(line: String) = synchronized(lock) {
+    if (done) {
+      println(TextColors.yellow(line))
+      return@synchronized
+    }
+    if (plain) {
+      println(line)
+      return@synchronized
+    }
+    clearPrevious()
+    println(TextColors.yellow(line))
+    refresh(final = false)
+  }
+
   override fun close() {
+    TraceSink.setConsumer(null)
     tickerHandle?.cancel(false)
     tickerExecutor?.shutdown()
   }

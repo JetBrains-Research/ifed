@@ -30,10 +30,12 @@ fun init(): ServerState {
 }
 
 fun prepare(serverState: ServerState): Pair<AgentState, InterState> {
+  println("#hello prepare")
   return AgentState(runningTotal = 0) to InterState(previousTotal = serverState.totalCount)
 }
 
 fun federate(state: AgentState, selfTest: Sequence<SelfTestRecord>): AgentState {
+  println("#hello federate")
   val localSum = selfTest.sumOf { it.count }
   return AgentState(runningTotal = state.runningTotal + localSum)
 }
