@@ -57,10 +57,11 @@ class TaskRunningScreenTest {
     submissionsExpected: Int = 10,
     percentage: Int = 40,
     errors: TaskErrorStats? = null,
+    error: String? = null,
   ): FederatedTaskStatus = FederatedTaskStatus(
     taskId = taskId,
     result = null,
-    error = null,
+    error = error,
     progress = TaskProgress(
       currentIteration = currentIteration,
       totalIterations = totalIterations,

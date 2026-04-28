@@ -89,7 +89,7 @@ class PytorchToolCommandTest {
     }
 
     ifed("task run --server http://localhost:$port $taskDir", join = false, capture = capture).also {
-      it.awaitOutput("Task completed", timeoutMs = 120_000)
+      it.awaitOutput("[ok]", timeoutMs = 120_000)
       it.join()
     }
 

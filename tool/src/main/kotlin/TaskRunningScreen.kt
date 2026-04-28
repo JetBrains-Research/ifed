@@ -9,6 +9,10 @@ import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
 import org.jetbrains.ifed.driver.api.http.IterationPhase
 import org.jetbrains.ifed.driver.api.http.displayLine
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 /**
  * Renders a running-task status screen for `ifed task wait`/`ifed task run`.
@@ -36,11 +40,26 @@ class TaskRunningScreen(
   private var lastRenderedLines = 0
 
   // Mutable state — drives what the panel shows.
+  // All access guarded by [lock] because the ticker thread also calls refresh().
+  private val lock = Any()
   private var taskId: String? = null
   private var taskUrl: String? = null
   private var toolPhaseLabel: String? = null
   private var status: FederatedTaskStatus? = null
   private var done: Boolean = false
+
+  // Periodic ticker that re-renders the panel every 200 ms so spinner and `elapsed=`
+  // keep moving during slow phases (env.start, large uploads). Daemon thread, so it
+  // never blocks JVM exit. Inactive in plain mode (no spinner there to animate).
+  private val tickerExecutor: ScheduledExecutorService? = if (isPretty) {
+    Executors.newSingleThreadScheduledExecutor { r ->
+      Thread(r, "ifed-ui-ticker").apply { isDaemon = true }
+    }
+  } else null
+  private val tickerHandle: ScheduledFuture<*>? = tickerExecutor?.scheduleAtFixedRate(
+    { synchronized(lock) { if (!done) refresh(final = false) } },
+    200L, 200L, TimeUnit.MILLISECONDS
+  )
 
   // Pre-computed content width, so the panel doesn't jiggle as activity text changes.
   // Sized to fit the worst-case task line and submissions line — `Logs:` and `Result:`
@@ -68,26 +87,45 @@ class TaskRunningScreen(
   )
 
   /** Updates the current tool phase (e.g. "Compiling plan", "Uploading server_plan.pt"). */
-  fun toolPhase(label: String) {
-    toolPhaseLabel = label
+  fun toolPhase(label: String) = synchronized(lock) {
+    if (done) return@synchronized
     if (plain) {
       println("$label...")
-    } else {
-      refresh(final = false)
+      toolPhaseLabel = label
+      return@synchronized
     }
+    // On phase transition, leave a `✓ <previous>` marker above the frame so the user
+    // sees confirmation of completed phases — fast phases (compile, upload) would
+    // otherwise flash by before the next refresh overwrites them.
+    val previous = toolPhaseLabel
+    if (previous != null && previous != label) {
+      clearPrevious()
+      println("${TextColors.green("✓")} $previous")
+    }
+    toolPhaseLabel = label
+    refresh(final = false)
   }
 
   /** Records the task ID (and optional task URL) once the driver has accepted the task. */
-  fun taskCreated(taskId: String, taskUrl: String?) {
-    this.taskId = taskId
-    this.taskUrl = taskUrl
-    this.toolPhaseLabel = null
+  fun taskCreated(taskId: String, taskUrl: String?) = synchronized(lock) {
+    if (done) return@synchronized
     if (plain) {
       println("Task created: $taskId")
       taskUrl?.let { println("Task URL: $it") }
-    } else {
-      refresh(final = false)
+      this.taskId = taskId
+      this.taskUrl = taskUrl
+      this.toolPhaseLabel = null
+      return@synchronized
     }
+    val previous = toolPhaseLabel
+    if (previous != null) {
+      clearPrevious()
+      println("${TextColors.green("✓")} $previous")
+    }
+    this.taskId = taskId
+    this.taskUrl = taskUrl
+    this.toolPhaseLabel = null
+    refresh(final = false)
   }
 
   /** Records the local result path after the task finishes and result is downloaded. */
@@ -97,7 +135,8 @@ class TaskRunningScreen(
     println("Result: $path")
   }
 
-  fun render(status: FederatedTaskStatus) {
+  fun render(status: FederatedTaskStatus) = synchronized(lock) {
+    if (done) return@synchronized
     this.status = status
     if (isPretty) {
       refresh(final = false)
@@ -107,7 +146,8 @@ class TaskRunningScreen(
   }
 
   /** Called after the task finishes. Emits a final summary including error stats. */
-  fun finalize(status: FederatedTaskStatus) {
+  fun finalize(status: FederatedTaskStatus) = synchronized(lock) {
+    if (done) return@synchronized
     this.status = status
     done = true
     if (isPretty) {
@@ -125,8 +165,21 @@ class TaskRunningScreen(
     }
   }
 
+  /**
+   * Stops further panel updates and freezes the current frame in place.
+   *
+   * Called from the JVM shutdown hook so the live ticker doesn't keep redrawing
+   * (with a now-misaligned cursor) after the terminal echoes the user's `^C`.
+   * Idempotent and thread-safe.
+   */
+  fun cancelUpdates() = synchronized(lock) {
+    done = true
+    tickerHandle?.cancel(false)
+  }
+
   override fun close() {
-    // nothing to release; Mordant's Terminal is stateless
+    tickerHandle?.cancel(false)
+    tickerExecutor?.shutdown()
   }
 
   private fun renderPlain(status: FederatedTaskStatus) {
@@ -164,11 +217,13 @@ class TaskRunningScreen(
   private fun buildBody(final: Boolean): String {
     val errors = status?.errors
     val hasErrors = errors != null && errors.totalReports > 0
-    val accent: (String) -> String = if (hasErrors) TextColors.red::invoke else TextColors.white::invoke
     val elapsedSec = (System.currentTimeMillis() - startedAtMs) / 1000
     val elapsed = formatDuration(elapsedSec)
     val title = taskId ?: "<pending>"
-    val header = "${TextStyles.bold(accent("Task $title"))}  ${TextColors.gray("elapsed=$elapsed")}"
+    val titlePart = "Task $title"
+    // Right-align elapsed at the panel's right border by padding between title and time.
+    val gap = (targetWidth - titlePart.length - elapsed.length).coerceAtLeast(2)
+    val header = TextStyles.bold(titlePart) + " ".repeat(gap) + TextColors.gray(elapsed)
 
     val rawLines = buildList {
       add(header)
@@ -179,8 +234,7 @@ class TaskRunningScreen(
       }
     }
     val padded = rawLines.joinToString("\n") { padToWidth(it) }
-    val borderStyle = if (hasErrors) TextColors.red else null
-    return terminal.render(Panel(padded, expand = false, borderStyle = borderStyle))
+    return terminal.render(Panel(padded, expand = false))
   }
 
   private fun padToWidth(line: String): String {

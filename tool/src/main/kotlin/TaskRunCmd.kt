@@ -111,6 +111,11 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
         val planArtifacts = plan.serialize()
         val env = makeEnv(taskDir)
         val shutdownHook = Thread {
+          // Stop the live ticker before printing anything, otherwise the next tick
+          // races with the terminal's `^C` echo and re-paints the panel on a
+          // misaligned cursor (the panel appears to "move down").
+          runCatching { screen.cancelUpdates() }
+          runCatching { println("\nShutting down...") }
           runCatching { env.close() }
           // Kill any surviving worker processes
           ProcessHandle.current().descendants().forEach { it.destroyForcibly() }
