@@ -5,7 +5,6 @@ import org.jetbrains.ifed.dataset.api.DatasetReader
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.dataset.common.CompositeDatasetReader
-import org.jetbrains.ifed.dataset.common.tail
 import org.jetbrains.ifed.engine.api.agent.AgentEngine
 import org.jetbrains.ifed.engine.api.agent.FederateContext
 import org.jetbrains.ifed.engine.pytorch.common.DatasetMaterializer
@@ -52,7 +51,7 @@ class PytorchAgentEngine(
               val basePath = plan.modelPtPath.parent.resolve("base_$datasetName.safetensors")
               val baseSlice = ctx.datasetSlice[baseDataset]
               try {
-                tailWrap(CompositeDatasetReader(baseReaders), baseSlice).use { base ->
+                sliceWrap(CompositeDatasetReader(baseReaders), baseSlice).use { base ->
                   DatasetMaterializer.materialize(base, baseSchema, basePath)
                   bridge.runBuilderRecordByRecord(
                     builderPtPath = builderPt.toString(),
@@ -81,7 +80,7 @@ class PytorchAgentEngine(
             val versions = ctx.datasets[datasetName]
               ?: error("Dataset '$datasetName' not found in FederateContext")
             val readers = versions.map { datasets.openToRead(DatasetIdentity(datasetName, it)) }
-            tailWrap(CompositeDatasetReader(readers), slice).use {
+            sliceWrap(CompositeDatasetReader(readers), slice).use {
               DatasetMaterializer.materialize(it, schema, datasetOutputPath)
             }
           }
@@ -108,16 +107,15 @@ class PytorchAgentEngine(
 }
 
 /**
- * If [slice] is non-null, wraps [underlying] so it yields the last [slice] records
- * (Unix `tail` semantics) and reports a clamped [DatasetReader.count]. Otherwise
- * returns [underlying] unchanged. The wrapper delegates [DatasetReader.close] to
- * [underlying].
+ * If [slice] is non-null, wraps [underlying] so it yields the first [slice] records
+ * and reports a clamped [DatasetReader.count]. Otherwise returns [underlying]
+ * unchanged. The wrapper delegates [DatasetReader.close] to [underlying].
  */
-private fun tailWrap(underlying: DatasetReader, slice: Int?): DatasetReader {
+private fun sliceWrap(underlying: DatasetReader, slice: Int?): DatasetReader {
   if (slice == null) return underlying
   return object : DatasetReader {
     override suspend fun count(): Long = min(underlying.count(), slice.toLong())
-    override suspend fun iterate(): Sequence<DatasetRecord> = underlying.iterate().tail(slice)
+    override suspend fun iterate(): Sequence<DatasetRecord> = underlying.iterate().take(slice)
     override fun close() = underlying.close()
   }
 }

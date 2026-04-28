@@ -416,7 +416,7 @@ class AgentEngineTest {
 
   @OptIn(ExperimentalSerializationApi::class)
   @Test
-  fun `physical dataset with slice truncates to last N records`() = runBlocking {
+  fun `physical dataset with slice truncates to first N records`() = runBlocking {
     val code = """
       data class ModelState(val weights: List<Double>, val bias: Double)
       data class TrainingData(val x: Double)
@@ -475,7 +475,7 @@ class AgentEngineTest {
 
   @OptIn(ExperimentalSerializationApi::class)
   @Test
-  fun `slice returns the last N records not the first N`() = runBlocking {
+  fun `slice returns the first N records`() = runBlocking {
     val code = """
       data class ModelState(val weights: List<Double>, val bias: Double)
       data class TrainingData(val x: Double)
@@ -486,22 +486,22 @@ class AgentEngineTest {
     """
 
     val init = AgentState(weights = emptyList(), bias = 0.0)
-    // Records with values 1..10; last 3 are 8,9,10 → sum = 27
+    // Records with values 1..10; first 3 are 1,2,3 → sum = 6
     val dataset = (1..10).asSequence().map { i -> DatasetRecord(mapOf("x" to i.toDouble())) }
 
     val engine = createEngine(mapOf("TrainingData" to dataset))
     val context = FederateContext(
       plan = compile(code, tempDir).toString(),
       input = init.save(tempDir).toString(),
-      output = tempDir.resolve("out_last_n.state").toPath().toString(),
+      output = tempDir.resolve("out_first_n.state").toPath().toString(),
       datasets = mapOf("TrainingData" to listOf("v1")),
       datasetSlice = mapOf("TrainingData" to 3),
     )
 
     engine.federate(context)
     val result = AgentState.load(Path.of(context.output))
-    // Last 3 of [1..10] are [8, 9, 10], sum = 27
-    assertEquals(27.0, result.bias, "slice should return last 3 records (8, 9, 10)")
+    // First 3 of [1..10] are [1, 2, 3], sum = 6
+    assertEquals(6.0, result.bias, "slice should return first 3 records (1, 2, 3)")
   }
 
 }

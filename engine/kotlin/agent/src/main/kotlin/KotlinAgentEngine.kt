@@ -5,7 +5,6 @@ import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.dataset.common.CompositeDatasetReader
-import org.jetbrains.ifed.dataset.common.tail
 import org.jetbrains.ifed.engine.api.agent.AgentEngine
 import org.jetbrains.ifed.engine.api.agent.FederateContext
 import org.jetbrains.ifed.engine.kotlin.common.*
@@ -54,10 +53,10 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
             val versionReaders = baseVersions.map { datasets.openToRead(DatasetIdentity(baseDataset, it)) }
             val datasetReader = CompositeDatasetReader(versionReaders)
             datasetReaders.add(datasetReader)
-            // Slice is applied to the base (physical) source — the builder consumes the last N base records.
+            // Slice is applied to the base (physical) source — the builder consumes the first N base records.
             val baseSlice = ctx.datasetSlice[baseDataset]
             val baseSeq = datasetReader.iterate()
-            val slicedBase = if (baseSlice != null) baseSeq.tail(baseSlice) else baseSeq
+            val slicedBase = if (baseSlice != null) baseSeq.take(baseSlice) else baseSeq
             val builtRecords = slicedBase.mapNotNull { baseRecord ->
               val input = castArg(makeFn, baseRecord)
               makeFn.call(companionInstance, input)
@@ -81,7 +80,7 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
           val compositeReader = CompositeDatasetReader(readers)
           datasetReaders.add(compositeReader)
           val baseSeq = compositeReader.iterate()
-          val sliced = if (slice != null) baseSeq.tail(slice) else baseSeq
+          val sliced = if (slice != null) baseSeq.take(slice) else baseSeq
           datasetArgs.add(sliced.map { record ->
             val args = recordCtor.parameters.mapNotNull { param ->
               makeStructField(recordClass, param, record)?.let { param to it }

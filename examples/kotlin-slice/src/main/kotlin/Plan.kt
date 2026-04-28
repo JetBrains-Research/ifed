@@ -3,7 +3,7 @@
  * =========================================================
  * A distributed counter that demonstrates the `slice` dataset field. Each
  * agent has 10 records (counts 1..10), but `slice: 3` in task.yaml caps
- * each agent's view to the last 3 records, so federate() sees only [8, 9, 10].
+ * each agent's view to the first 3 records, so federate() sees only [1, 2, 3].
  */
 
 data class ServerState(
@@ -54,12 +54,12 @@ fun test() {
   val serverState = init().also { println("init() => $it") }
   val (agentState, interState) = prepare(serverState).also { println("prepare() => $it") }
 
-  // In production, slice=3 would trim each agent's data to its last 3 records.
+  // In production, slice=3 would trim each agent's data to its first 3 records.
   // Here we simulate that manually for clarity.
   val fullDataset = (1..10).map { SelfTestRecord(it) }
   println("full dataset = $fullDataset")
-  val sliced = fullDataset.takeLast(3)
-  println("sliced (last 3) = $sliced")
+  val sliced = fullDataset.take(3)
+  println("sliced (first 3) = $sliced")
 
   val agentState1 = federate(agentState, sliced.asSequence()).also { println("agent 1 federate() => $it") }
   val agentState2 = federate(agentState, sliced.asSequence()).also { println("agent 2 federate() => $it") }

@@ -351,11 +351,11 @@ dataAvailability:
   - dataset: "TestData"
     minCount: 3           # Need at least 3 samples
 
-# Truncate to last N records (Unix `tail` semantics)
+# Truncate to first N records
 dataAvailability:
   - dataset: "UserActions"
     minCount: 20
-    slice: 100            # use only the last 100 records, even if more exist
+    slice: 100            # use only the first 100 records, even if more exist
 
 # Explicit version pinning
 dataAvailability:

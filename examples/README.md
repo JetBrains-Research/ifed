@@ -64,7 +64,7 @@ ifed task run <example-dir>
 | Dataset transformer | pytorch-transformer, kotlin-transformer |
 | Dataset generator | pytorch-generator, kotlin-generator |
 | Multiple datasets | pytorch-multi-dataset, kotlin-multi-dataset |
-| Dataset tail truncation (`slice`) | kotlin-slice |
+| Dataset truncation (`slice`) | kotlin-slice |
 | GPU requirement | pytorch-gpu |
 | local_epochs > 1 | pytorch-adamw |
 | Batch size tuning | pytorch-adamw |
