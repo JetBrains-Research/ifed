@@ -93,7 +93,7 @@ class TaskRunningScreenTest {
 
   @Test
   fun `render in plain mode includes iteration info`() {
-    val screen = TaskRunningScreen("t-123", plain = true)
+    val screen = TaskRunningScreen(plain = true)
     screen.render(makeStatus(currentIteration = 2L, totalIterations = 5L))
     val out = stripAnsi(captured())
     assertContains(out, "2")
@@ -102,7 +102,7 @@ class TaskRunningScreenTest {
 
   @Test
   fun `render in plain mode includes phase name`() {
-    val screen = TaskRunningScreen("t-123", plain = true)
+    val screen = TaskRunningScreen(plain = true)
     screen.render(makeStatus(phase = IterationPhase.AGGREGATE))
     val out = stripAnsi(captured())
     assertContains(out, "AGGREGATE")
@@ -110,7 +110,7 @@ class TaskRunningScreenTest {
 
   @Test
   fun `render in plain mode includes percentage`() {
-    val screen = TaskRunningScreen("t-123", plain = true)
+    val screen = TaskRunningScreen(plain = true)
     screen.render(makeStatus(percentage = 60))
     val out = stripAnsi(captured())
     assertContains(out, "60%")
@@ -118,7 +118,7 @@ class TaskRunningScreenTest {
 
   @Test
   fun `render in plain mode includes error counts when errors present`() {
-    val screen = TaskRunningScreen("t-123", plain = true)
+    val screen = TaskRunningScreen(plain = true)
     val status = makeStatus(errors = makeErrors(totalReports = 7, totalFailedAgents = 3))
     screen.render(status)
     val out = stripAnsi(captured())
@@ -128,7 +128,7 @@ class TaskRunningScreenTest {
 
   @Test
   fun `render in plain mode shows no error section when errors null`() {
-    val screen = TaskRunningScreen("t-123", plain = true)
+    val screen = TaskRunningScreen(plain = true)
     screen.render(makeStatus(errors = null))
     val out = stripAnsi(captured())
     assertFalse(out.contains("errors="), "No error section when errors is null, got: $out")
@@ -136,7 +136,7 @@ class TaskRunningScreenTest {
 
   @Test
   fun `render in plain mode shows no error section when totalReports is zero`() {
-    val screen = TaskRunningScreen("t-123", plain = true)
+    val screen = TaskRunningScreen(plain = true)
     val emptyErrors = makeErrors(
       totalReports = 0,
       totalFailedAgents = 0,
@@ -151,7 +151,7 @@ class TaskRunningScreenTest {
 
   @Test
   fun `finalize in plain mode prints Errors header when errors present`() {
-    val screen = TaskRunningScreen("t-finalize", plain = true)
+    val screen = TaskRunningScreen(plain = true)
     val status = makeStatus(errors = makeErrors())
     screen.finalize(status)
     val out = captured()
@@ -160,7 +160,7 @@ class TaskRunningScreenTest {
 
   @Test
   fun `finalize in plain mode prints totalReports`() {
-    val screen = TaskRunningScreen("t-finalize", plain = true)
+    val screen = TaskRunningScreen(plain = true)
     screen.finalize(makeStatus(errors = makeErrors(totalReports = 7)))
     val out = captured()
     assertContains(out, "total=7")
@@ -168,7 +168,7 @@ class TaskRunningScreenTest {
 
   @Test
   fun `finalize in plain mode prints totalFailedAgents`() {
-    val screen = TaskRunningScreen("t-finalize", plain = true)
+    val screen = TaskRunningScreen(plain = true)
     screen.finalize(makeStatus(errors = makeErrors(totalFailedAgents = 3)))
     val out = captured()
     assertContains(out, "agents=3")
@@ -176,7 +176,7 @@ class TaskRunningScreenTest {
 
   @Test
   fun `finalize in plain mode prints phase names from countsByPhase`() {
-    val screen = TaskRunningScreen("t-finalize", plain = true)
+    val screen = TaskRunningScreen(plain = true)
     screen.finalize(makeStatus(errors = makeErrors(
       phases = mapOf(ErrorPhase.FEDERATE to 5, ErrorPhase.PROPOSE to 2)
     )))
@@ -187,7 +187,7 @@ class TaskRunningScreenTest {
 
   @Test
   fun `finalize in plain mode prints category names from countsByCategory`() {
-    val screen = TaskRunningScreen("t-finalize", plain = true)
+    val screen = TaskRunningScreen(plain = true)
     screen.finalize(makeStatus(errors = makeErrors(
       categories = mapOf(ErrorCategory.NETWORK to 4, ErrorCategory.TIMEOUT to 1)
     )))
@@ -198,7 +198,7 @@ class TaskRunningScreenTest {
 
   @Test
   fun `finalize in plain mode includes category count`() {
-    val screen = TaskRunningScreen("t-finalize", plain = true)
+    val screen = TaskRunningScreen(plain = true)
     screen.finalize(makeStatus(errors = makeErrors(
       categories = mapOf(ErrorCategory.OUT_OF_MEMORY to 99)
     )))
@@ -209,7 +209,7 @@ class TaskRunningScreenTest {
 
   @Test
   fun `finalize in plain mode shows no error section when errors is null`() {
-    val screen = TaskRunningScreen("t-no-err", plain = true)
+    val screen = TaskRunningScreen(plain = true)
     screen.finalize(makeStatus(errors = null))
     val out = captured()
     assertFalse(out.contains("Errors:"), "No error section when errors is null, got: $out")
@@ -217,7 +217,7 @@ class TaskRunningScreenTest {
 
   @Test
   fun `finalize in plain mode shows no error section when totalReports is zero`() {
-    val screen = TaskRunningScreen("t-no-err", plain = true)
+    val screen = TaskRunningScreen(plain = true)
     screen.finalize(makeStatus(errors = makeErrors(
       totalReports = 0, totalFailedAgents = 0, categories = emptyMap()
     )))
@@ -229,7 +229,7 @@ class TaskRunningScreenTest {
 
   @Test
   fun `finalize error summary lines contain no ANSI escape sequences`() {
-    val screen = TaskRunningScreen("t-ansi", plain = true)
+    val screen = TaskRunningScreen(plain = true)
     screen.finalize(makeStatus(errors = makeErrors()))
     val out = captured()
     // printPlainErrorSummary uses println() -- these lines must be pure text.
@@ -261,7 +261,7 @@ class TaskRunningScreenTest {
       ErrorCategory.INVALID_CONFIG to 2,
       ErrorCategory.UNKNOWN to 1,
     )
-    val screen = TaskRunningScreen("t-all", plain = true)
+    val screen = TaskRunningScreen(plain = true)
     screen.finalize(makeStatus(errors = makeErrors(categories = many)))
     val out = captured()
     // Every category with count > 0 must appear (no top-K truncation).
@@ -277,7 +277,7 @@ class TaskRunningScreenTest {
       ErrorCategory.TIMEOUT to 0,
       ErrorCategory.ENGINE_CRASH to 2,
     )
-    val screen = TaskRunningScreen("t-zero", plain = true)
+    val screen = TaskRunningScreen(plain = true)
     screen.finalize(makeStatus(errors = makeErrors(categories = categories)))
     val out = captured()
     assertContains(out, "NETWORK")
