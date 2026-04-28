@@ -27,7 +27,11 @@ class TaskExecutor(
     engines.start()
   }
 
-  suspend fun execute(task: AgentTask, datasetVersions: Map<String, List<String>> = emptyMap()): Path {
+  suspend fun execute(
+    task: AgentTask,
+    datasetVersions: Map<String, List<String>> = emptyMap(),
+    datasetSlice: Map<String, Int> = emptyMap(),
+  ): Path {
     val taskDir = workDir.resolve(task.iterationId)
     taskDir.toFile().mkdirs()
     val outputPath = taskDir.resolve("output.state")
@@ -49,6 +53,7 @@ class TaskExecutor(
           output = outputPath.toString(),
           datasets = datasetVersions,
           device = device,
+          datasetSlice = datasetSlice,
         )
       )
     } finally {

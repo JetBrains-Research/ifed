@@ -19,6 +19,8 @@
 #include <memory>
 #include <filesystem>
 #include <iostream>
+#include <vector>
+#include <unordered_map>
 
 
 namespace {
@@ -501,9 +503,32 @@ extern "C" int pytorch_run_builder_record_by_record(
     auto builder = torch::jit::load(builder_path);
     builder.to(dev);
 
-    // Accumulate output tensors per field: name -> list of per-record tensors
-    std::unordered_map<std::string, std::vector<torch::Tensor>> columns;
+    // Each row is a vector of tensors aligned with field_order. All non-None
+    // builder outputs are retained.
     std::vector<std::string> field_order;
+    std::unordered_map<std::string, size_t> field_index;
+    std::vector<std::vector<torch::Tensor>> rows;
+
+    auto append_row = [&](const c10::Dict<c10::IValue, c10::IValue>& out_dict) {
+      // First, register any new fields in field_order. We keep insertion order.
+      for (const auto& entry : out_dict) {
+        const auto& key = entry.key().toStringRef();
+        if (field_index.find(key) == field_index.end()) {
+          field_index[key] = field_order.size();
+          field_order.push_back(key);
+          // Backfill prior rows with empty placeholders for the new field.
+          // (In practice all builder outputs have a stable schema, but this
+          // keeps the code robust.)
+          for (auto& row : rows) row.emplace_back();
+        }
+      }
+      std::vector<torch::Tensor> row(field_order.size());
+      for (const auto& entry : out_dict) {
+        const auto& key = entry.key().toStringRef();
+        row[field_index[key]] = entry.value().toTensor();
+      }
+      rows.push_back(std::move(row));
+    };
 
     const std::string base_path(base_dataset_path);
     if (!base_path.empty()) {
@@ -528,15 +553,7 @@ extern "C" int pytorch_run_builder_record_by_record(
 
         auto result = builder.forward({record_dict});
         if (result.isNone()) continue;  // filtered
-
-        auto out_dict = result.toGenericDict();
-        for (const auto& entry : out_dict) {
-          const auto& key = entry.key().toStringRef();
-          if (columns.find(key) == columns.end()) {
-            field_order.push_back(key);
-          }
-          columns[key].push_back(entry.value().toTensor());
-        }
+        append_row(result.toGenericDict());
       }
     } else {
       // Generator: call builder repeatedly until None or limit
@@ -544,24 +561,22 @@ extern "C" int pytorch_run_builder_record_by_record(
         c10::Dict<std::string, torch::Tensor> empty_dict;
         auto result = builder.forward({empty_dict});
         if (result.isNone()) break;  // stop
-
-        auto out_dict = result.toGenericDict();
-        for (const auto& entry : out_dict) {
-          const auto& key = entry.key().toStringRef();
-          if (columns.find(key) == columns.end()) {
-            field_order.push_back(key);
-          }
-          columns[key].push_back(entry.value().toTensor());
-        }
+        append_row(result.toGenericDict());
       }
     }
 
-    // Stack per-record tensors into column tensors
+    // Stack per-row tensors into column tensors. Skip fields that are entirely
+    // empty (e.g. a placeholder column produced by backfilling but never filled
+    // by a later row).
     std::unordered_map<std::string, torch::Tensor> output_tensors;
-    for (const auto& name : field_order) {
-      const auto& col = columns[name];
+    for (size_t f = 0; f < field_order.size(); f++) {
+      std::vector<torch::Tensor> col;
+      col.reserve(rows.size());
+      for (const auto& row : rows) {
+        if (row.size() > f && row[f].defined()) col.push_back(row[f]);
+      }
       if (col.empty()) continue;
-      output_tensors[name] = torch::stack(col);
+      output_tensors[field_order[f]] = torch::stack(col);
     }
 
     save_safetensors(output_tensors, output_path);

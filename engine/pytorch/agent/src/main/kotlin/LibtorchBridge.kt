@@ -89,7 +89,13 @@ class LibtorchBridge private constructor() {
     nativeTrain(modelPath, configPath, inputStatePath, datasetDir, outputStatePath, device, cacheDir)
   }
 
-  fun runBuilderRecordByRecord(builderPtPath: String, baseDatasetPath: String, outputPath: String, generatorLimit: Long, device: String = "cpu") {
+  fun runBuilderRecordByRecord(
+    builderPtPath: String,
+    baseDatasetPath: String,
+    outputPath: String,
+    generatorLimit: Long,
+    device: String = "cpu",
+  ) {
     nativeRunBuilderRecordByRecord(builderPtPath, baseDatasetPath, outputPath, generatorLimit, device)
   }
 }

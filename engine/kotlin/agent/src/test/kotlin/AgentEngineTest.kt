@@ -409,4 +409,99 @@ class AgentEngineTest {
     val result = AgentState.load(Path.of(context.output))
     assertEquals(5.0, result.bias)
   }
+
+  // ---------------------------------------------------------------------------
+  // slice behavior
+  // ---------------------------------------------------------------------------
+
+  @OptIn(ExperimentalSerializationApi::class)
+  @Test
+  fun `physical dataset with slice truncates to first N records`() = runBlocking {
+    val code = """
+      data class ModelState(val weights: List<Double>, val bias: Double)
+      data class TrainingData(val x: Double)
+      fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
+        val count = data.count()
+        return ModelState(state.weights, count.toDouble())
+      }
+    """
+
+    val init = AgentState(weights = emptyList(), bias = 0.0)
+    // 100 records, slice = 7 -> federate function should see exactly 7
+    val dataset = (1..100).asSequence().map { i -> DatasetRecord(mapOf("x" to i.toDouble())) }
+
+    val engine = createEngine(mapOf("TrainingData" to dataset))
+    val context = FederateContext(
+      plan = compile(code, tempDir).toString(),
+      input = init.save(tempDir).toString(),
+      output = tempDir.resolve("out_slice_phys.state").toPath().toString(),
+      datasets = mapOf("TrainingData" to listOf("v1")),
+      datasetSlice = mapOf("TrainingData" to 7),
+    )
+
+    engine.federate(context)
+    val result = AgentState.load(Path.of(context.output))
+    assertEquals(7.0, result.bias, "federate should see exactly 7 records when slice=7")
+  }
+
+  @OptIn(ExperimentalSerializationApi::class)
+  @Test
+  fun `physical dataset with no slice in context sees all records`() = runBlocking {
+    val code = """
+      data class ModelState(val weights: List<Double>, val bias: Double)
+      data class TrainingData(val x: Double)
+      fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
+        val count = data.count()
+        return ModelState(state.weights, count.toDouble())
+      }
+    """
+
+    val init = AgentState(weights = emptyList(), bias = 0.0)
+    val dataset = (1..100).asSequence().map { i -> DatasetRecord(mapOf("x" to i.toDouble())) }
+
+    val engine = createEngine(mapOf("TrainingData" to dataset))
+    // datasetSlice is empty map (default) - no slicing applied
+    val context = FederateContext(
+      plan = compile(code, tempDir).toString(),
+      input = init.save(tempDir).toString(),
+      output = tempDir.resolve("out_no_slice.state").toPath().toString(),
+      datasets = mapOf("TrainingData" to listOf("v1")),
+    )
+
+    engine.federate(context)
+    val result = AgentState.load(Path.of(context.output))
+    assertEquals(100.0, result.bias, "all 100 records should be visible when no slice is set")
+  }
+
+  @OptIn(ExperimentalSerializationApi::class)
+  @Test
+  fun `slice returns the first N records`() = runBlocking {
+    val code = """
+      data class ModelState(val weights: List<Double>, val bias: Double)
+      data class TrainingData(val x: Double)
+      fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
+        val sum = data.sumOf { it.x }
+        return ModelState(state.weights, sum)
+      }
+    """
+
+    val init = AgentState(weights = emptyList(), bias = 0.0)
+    // Records with values 1..10; first 3 are 1,2,3 → sum = 6
+    val dataset = (1..10).asSequence().map { i -> DatasetRecord(mapOf("x" to i.toDouble())) }
+
+    val engine = createEngine(mapOf("TrainingData" to dataset))
+    val context = FederateContext(
+      plan = compile(code, tempDir).toString(),
+      input = init.save(tempDir).toString(),
+      output = tempDir.resolve("out_first_n.state").toPath().toString(),
+      datasets = mapOf("TrainingData" to listOf("v1")),
+      datasetSlice = mapOf("TrainingData" to 3),
+    )
+
+    engine.federate(context)
+    val result = AgentState.load(Path.of(context.output))
+    // First 3 of [1..10] are [1, 2, 3], sum = 6
+    assertEquals(6.0, result.bias, "slice should return first 3 records (1, 2, 3)")
+  }
+
 }

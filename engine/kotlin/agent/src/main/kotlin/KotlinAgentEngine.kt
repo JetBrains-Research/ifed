@@ -53,26 +53,35 @@ class KotlinAgentEngine(private val datasets: DatasetStorageView) : AgentEngine 
             val versionReaders = baseVersions.map { datasets.openToRead(DatasetIdentity(baseDataset, it)) }
             val datasetReader = CompositeDatasetReader(versionReaders)
             datasetReaders.add(datasetReader)
-            val convertedRecords = datasetReader.iterate().mapNotNull { baseRecord ->
+            // Slice is applied to the base (physical) source — the builder consumes the first N base records.
+            val baseSlice = ctx.datasetSlice[baseDataset]
+            val baseSeq = datasetReader.iterate()
+            val slicedBase = if (baseSlice != null) baseSeq.take(baseSlice) else baseSeq
+            val builtRecords = slicedBase.mapNotNull { baseRecord ->
               val input = castArg(makeFn, baseRecord)
               makeFn.call(companionInstance, input)
             }
-            datasetArgs.add(convertedRecords)
+            datasetArgs.add(builtRecords)
           } else {
+            // Generator: run until make() returns null or GENERATOR_LIMIT is reached.
+            val limit = GENERATOR_LIMIT.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             val generated = generateSequence { makeFn.call(companionInstance) }
-              .take(GENERATOR_LIMIT.toInt())
+              .take(limit)
               .toList()
               .asSequence()
             datasetArgs.add(generated)
           }
         } else {
-          // Physical dataset
+          // Physical dataset (apply slice if set).
+          val slice = ctx.datasetSlice[datasetName]
           val versions = ctx.datasets[datasetName]
             ?: error("No versions for dataset '$datasetName' in FederateContext")
           val readers = versions.map { datasets.openToRead(DatasetIdentity(datasetName, it)) }
           val compositeReader = CompositeDatasetReader(readers)
           datasetReaders.add(compositeReader)
-          datasetArgs.add(compositeReader.iterate().map { record ->
+          val baseSeq = compositeReader.iterate()
+          val sliced = if (slice != null) baseSeq.take(slice) else baseSeq
+          datasetArgs.add(sliced.map { record ->
             val args = recordCtor.parameters.mapNotNull { param ->
               makeStructField(recordClass, param, record)?.let { param to it }
             }.toMap()

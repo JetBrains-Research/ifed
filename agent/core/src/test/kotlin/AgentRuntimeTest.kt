@@ -157,7 +157,7 @@ class AgentRuntimeTest {
     }
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task, any()) } returns resultPath
+    coEvery { executor.execute(task, any(), any()) } returns resultPath
 
     coEvery { assigner.propose(any()) } returns AgentProposalDecision(
       agentId = "agent-1",
@@ -179,7 +179,7 @@ class AgentRuntimeTest {
     taskCompleted.await()
     runtime.stop()
 
-    coVerify { executor.execute(task, any()) }
+    coVerify { executor.execute(task, any(), any()) }
     coVerify { assigner.propose(match { it.iterationId == task.iterationId }) }
     coVerify { assigner.submit(match { it.iterationId == task.iterationId }) }
     coVerify { history.append(match { it.taskId == "task-1" && it.iterationNumber == 1L && it.type == TaskEventType.SUCCESS }) }
@@ -208,7 +208,7 @@ class AgentRuntimeTest {
     }
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task, any()) } returns resultPath
+    coEvery { executor.execute(task, any(), any()) } returns resultPath
 
     coEvery { assigner.propose(any()) } coAnswers {
       proposalDeclined.complete(Unit)
@@ -225,7 +225,7 @@ class AgentRuntimeTest {
     proposalDeclined.await()
     runtime.stop()
 
-    coVerify { executor.execute(task, any()) }
+    coVerify { executor.execute(task, any(), any()) }
     coVerify { assigner.propose(match { it.iterationId == task.iterationId }) }
     coVerify(exactly = 0) { assigner.submit(any()) }
     coVerify(exactly = 0) { history.append(any()) }
@@ -248,6 +248,7 @@ class AgentRuntimeTest {
             version = "v1",
             minCount = 10,
             fields = emptyMap(),
+            slice = null,
           )
         ),
         assignSeparation = AssignSeparationPolicy(0),
@@ -281,7 +282,7 @@ class AgentRuntimeTest {
     delay(50) // Give time for filtering to complete
     runtime.stop()
 
-    coVerify(exactly = 0) { executor.execute(any(), any()) }
+    coVerify(exactly = 0) { executor.execute(any(), any(), any()) }
   }
 
   @Test
@@ -302,6 +303,7 @@ class AgentRuntimeTest {
             version = "v1",
             minCount = 10,
             fields = emptyMap(),
+            slice = null,
           )
         ),
         assignSeparation = AssignSeparationPolicy(0),
@@ -326,7 +328,7 @@ class AgentRuntimeTest {
     every { datasets.openToRead(match { it.name == datasetRef }) } returns datasetReader
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task, any()) } coAnswers {
+    coEvery { executor.execute(task, any(), any()) } coAnswers {
       executeCalled.complete(Unit)
       resultPath
     }
@@ -339,7 +341,7 @@ class AgentRuntimeTest {
     executeCalled.await()
     runtime.stop()
 
-    coVerify { executor.execute(task, any()) }
+    coVerify { executor.execute(task, any(), any()) }
   }
 
   @Test
@@ -388,7 +390,7 @@ class AgentRuntimeTest {
     delay(50) // Give time for filtering to complete
     runtime.stop()
 
-    coVerify(exactly = 0) { executor.execute(any(), any()) }
+    coVerify(exactly = 0) { executor.execute(any(), any(), any()) }
   }
 
   @Test
@@ -430,7 +432,7 @@ class AgentRuntimeTest {
       every { history.close() } returns Unit
 
       coEvery { executor.start() } just Runs
-      coEvery { executor.execute(task, any()) } coAnswers {
+      coEvery { executor.execute(task, any(), any()) } coAnswers {
         executeCalled.complete(Unit)
         resultPath
       }
@@ -443,7 +445,7 @@ class AgentRuntimeTest {
       executeCalled.await()
       runtime.stop()
 
-      coVerify { executor.execute(task, any()) }
+      coVerify { executor.execute(task, any(), any()) }
     }
 
   @Test
@@ -468,7 +470,7 @@ class AgentRuntimeTest {
     }
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task, any()) } coAnswers {
+    coEvery { executor.execute(task, any(), any()) } coAnswers {
       executionStarted.complete(Unit)
       suspendCancellableCoroutine { it.invokeOnCancellation { executionCancelled.complete(Unit) } }
     }
@@ -508,7 +510,7 @@ class AgentRuntimeTest {
     }
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task, any()) } throws RuntimeException("execution failed")
+    coEvery { executor.execute(task, any(), any()) } throws RuntimeException("execution failed")
 
     coEvery { history.append(match { it.type == TaskEventType.FAILURE }) } coAnswers {
       failureRecorded.complete(Unit)
@@ -546,7 +548,7 @@ class AgentRuntimeTest {
     }
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task, any()) } returns resultPath
+    coEvery { executor.execute(task, any(), any()) } returns resultPath
     coEvery { assigner.propose(any()) } throws RuntimeException("propose failed")
 
     coEvery { history.append(match { it.type == TaskEventType.FAILURE }) } coAnswers {
@@ -597,7 +599,7 @@ class AgentRuntimeTest {
     delay(50)
     runtime.stop()
 
-    coVerify(exactly = 0) { executor.execute(any(), any()) }
+    coVerify(exactly = 0) { executor.execute(any(), any(), any()) }
   }
 
   @Test
@@ -629,7 +631,7 @@ class AgentRuntimeTest {
       }
 
       coEvery { executor.start() } just Runs
-      coEvery { executor.execute(newTask, any()) } coAnswers {
+      coEvery { executor.execute(newTask, any(), any()) } coAnswers {
         executeCalled.complete(Unit)
         resultPath
       }
@@ -642,8 +644,8 @@ class AgentRuntimeTest {
       runtime.stop()
 
       // newTask was executed, failedTask was not
-      coVerify { executor.execute(newTask, any()) }
-      coVerify(exactly = 0) { executor.execute(failedTask, any()) }
+      coVerify { executor.execute(newTask, any(), any()) }
+      coVerify(exactly = 0) { executor.execute(failedTask, any(), any()) }
     }
 
   @Test
@@ -663,6 +665,7 @@ class AgentRuntimeTest {
             version = null,
             minCount = 1,
             fields = mapOf("x" to "kotlin.Double", "y" to "kotlin.Double"),
+            slice = null,
           )
         ),
         assignSeparation = AssignSeparationPolicy(0),
@@ -687,7 +690,7 @@ class AgentRuntimeTest {
     every { datasets.openToRead(any()) } returns datasetReader
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task, any()) } coAnswers {
+    coEvery { executor.execute(task, any(), any()) } coAnswers {
       executeCalled.complete(Unit)
       resultPath
     }
@@ -710,7 +713,7 @@ class AgentRuntimeTest {
       executor.execute(task, match {
         val versions = it["Train"] ?: return@match false
         versions.containsAll(listOf("v1", "v2")) && !versions.contains("v3")
-      })
+      }, any())
     }
   }
 
@@ -730,6 +733,7 @@ class AgentRuntimeTest {
             version = null,
             minCount = 1,
             fields = mapOf("x" to "kotlin.Double", "y" to "kotlin.Double", "z" to "kotlin.Double"),
+            slice = null,
           )
         ),
         assignSeparation = AssignSeparationPolicy(0),
@@ -762,7 +766,7 @@ class AgentRuntimeTest {
     delay(50)
     runtime.stop()
 
-    coVerify(exactly = 0) { executor.execute(any(), any()) }
+    coVerify(exactly = 0) { executor.execute(any(), any(), any()) }
   }
 
   @Test
@@ -781,6 +785,7 @@ class AgentRuntimeTest {
             version = null,
             minCount = 10,
             fields = mapOf("x" to "kotlin.Double"),
+            slice = null,
           )
         ),
         assignSeparation = AssignSeparationPolicy(0),
@@ -809,7 +814,7 @@ class AgentRuntimeTest {
     every { datasets.openToRead(DatasetIdentity("Train", "v1")) } returns readerV1
     every { datasets.openToRead(DatasetIdentity("Train", "v2")) } returns readerV2
 
-    coEvery { executor.execute(any(), any()) } coAnswers {
+    coEvery { executor.execute(any(), any(), any()) } coAnswers {
       executeCalled.complete(Unit)
       resultPath
     }
@@ -825,7 +830,7 @@ class AgentRuntimeTest {
     executeCalled.await()
     runtime.stop()
 
-    coVerify { executor.execute(task, any()) }
+    coVerify { executor.execute(task, any(), any()) }
   }
 
   @Test
@@ -844,6 +849,7 @@ class AgentRuntimeTest {
             version = null,
             minCount = 20,
             fields = mapOf("x" to "kotlin.Double"),
+            slice = null,
           )
         ),
         assignSeparation = AssignSeparationPolicy(0),
@@ -885,7 +891,7 @@ class AgentRuntimeTest {
     delay(50)
     runtime.stop()
 
-    coVerify(exactly = 0) { executor.execute(any(), any()) }
+    coVerify(exactly = 0) { executor.execute(any(), any(), any()) }
   }
 
   @Test
@@ -918,7 +924,7 @@ class AgentRuntimeTest {
     }
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task, any()) } coAnswers {
+    coEvery { executor.execute(task, any(), any()) } coAnswers {
       executeCalled.complete(Unit)
       resultPath
     }
@@ -940,7 +946,7 @@ class AgentRuntimeTest {
     executeCalled.await()
     runtime.stop()
 
-    coVerify { executor.execute(task, any()) }
+    coVerify { executor.execute(task, any(), any()) }
   }
 
   @Test
@@ -985,7 +991,7 @@ class AgentRuntimeTest {
     delay(50)
     runtime.stop()
 
-    coVerify(exactly = 0) { executor.execute(any(), any()) }
+    coVerify(exactly = 0) { executor.execute(any(), any(), any()) }
   }
 
   @Test
@@ -1018,7 +1024,7 @@ class AgentRuntimeTest {
     }
 
     coEvery { executor.start() } just Runs
-    coEvery { executor.execute(task, any()) } coAnswers {
+    coEvery { executor.execute(task, any(), any()) } coAnswers {
       executeCalled.complete(Unit)
       resultPath
     }
@@ -1035,7 +1041,7 @@ class AgentRuntimeTest {
     executeCalled.await()
     runtime.stop()
 
-    coVerify { executor.execute(task, any()) }
+    coVerify { executor.execute(task, any(), any()) }
   }
 
   @Test
@@ -1116,7 +1122,7 @@ class AgentRuntimeTest {
     delay(50)
     runtime.stop()
 
-    coVerify(exactly = 0) { executor.execute(any(), any()) }
+    coVerify(exactly = 0) { executor.execute(any(), any(), any()) }
   }
 
   private fun createRuntime(

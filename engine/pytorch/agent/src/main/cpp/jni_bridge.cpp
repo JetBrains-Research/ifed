@@ -56,7 +56,8 @@ Java_org_jetbrains_ifed_engine_pytorch_agent_LibtorchBridge_nativeRunBuilderReco
     const auto dev = jstring_to_string(env, device);
 
     const int result = pytorch_run_builder_record_by_record(
-        builder.c_str(), baseDataset.c_str(), output.c_str(), (long)generatorLimit, dev.c_str()
+        builder.c_str(), baseDataset.c_str(), output.c_str(),
+        (long)generatorLimit, dev.c_str()
     );
 
     if (result != 0) {

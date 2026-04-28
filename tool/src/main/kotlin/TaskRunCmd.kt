@@ -158,15 +158,16 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     log.debug("Extracted dataset fields from federate function: {}", datasetFields)
     val dataAvailabilityPolicies = when {
       taskSpec.datasets != null -> {
+        taskSpec.datasets.forEach { spec -> validateSlice(spec, datasetFields) }
         taskSpec.datasets.mapNotNull { spec ->
           val fieldKey = spec.alias ?: spec.name
           val fields = datasetFields[fieldKey] ?: datasetFields[spec.name] ?: return@mapNotNull null
-          DataAvailabilityPolicy(spec.name, spec.version, spec.minCount, fields)
+          DataAvailabilityPolicy(spec.name, spec.version, spec.minCount, fields, spec.slice)
         }
       }
 
       datasetFields.isNotEmpty() -> datasetFields.map { (name, fields) ->
-        DataAvailabilityPolicy(name, null, 1, fields)
+        DataAvailabilityPolicy(name, null, 1, fields, null)
       }
 
       else -> emptyList()
@@ -233,5 +234,19 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       agentPlanRef = refs[agentPlanName] ?: throw IllegalStateException("Upload failed for '$agentPlanName'"),
       stateRef = stateName?.let { refs[stateName] ?: throw IllegalStateException("Upload failed for '$stateName'") }
     )
+  }
+}
+
+internal fun validateSlice(spec: TaskDatasetSpec, datasetFields: Map<String, Map<String, String>>) {
+  val slice = spec.slice ?: return
+  require(slice > 0) { "slice must be positive: dataset=${spec.name}, slice=$slice" }
+  require(slice >= spec.minCount) {
+    "slice must be >= minCount: dataset=${spec.name}, slice=$slice, minCount=${spec.minCount}"
+  }
+  val fieldKey = spec.alias ?: spec.name
+  require(datasetFields[fieldKey] != null || datasetFields[spec.name] != null) {
+    "slice is only supported on physical datasets: dataset=${spec.name}. " +
+      "Builders inherit slicing from their source dataset; generators use their own " +
+      "stopping logic and IFED_GENERATOR_LIMIT."
   }
 }

@@ -8,6 +8,7 @@ data class DataAvailabilityPolicy(
   val version: String?,
   val minCount: Int,
   val fields: Map<String, String>,
+  val slice: Int?,
 )
 
 @NoArg

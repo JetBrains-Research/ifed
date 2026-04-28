@@ -321,7 +321,7 @@ The view command deserializes the binary protobuf state file and displays it in 
 | `iterations`       | int    | 2         | Number of iterations to run                               |
 | `version`          | string | "*"       | Agent version requirement (see examples below)            |
 | `init`             | path   | from plan | Initial state file path                                   |
-| `dataAvailability` | list   | from plan | Dataset requirements (version optional, see below)        |
+| `datasets`         | list   | from plan | Dataset requirements (version optional, see below)        |
 | `assignSeparation` | object | -         | Controls agent re-assignment frequency                    |
 | `require.gpu`      | bool   | null      | Device selection: `true` = force GPU, `false` = force CPU, omit = auto-detect |
 
@@ -340,32 +340,45 @@ version: "251.0.0..252.99999.0"
 version: "252.892.409"
 ```
 
-**Data Availability Examples:**
+**Datasets Examples:**
 ```yaml
 # Multiple datasets with different requirements
-dataAvailability:
-  - dataset: "TrainingData"
+datasets:
+  - name: "TrainingData"
     minCount: 10          # Need at least 10 samples
-  - dataset: "ValidationData"
+  - name: "ValidationData"
     minCount: 5           # Need at least 5 samples
-  - dataset: "TestData"
+  - name: "TestData"
     minCount: 3           # Need at least 3 samples
 
+# Truncate to first N records
+datasets:
+  - name: "UserActions"
+    minCount: 20
+    slice: 100            # use only the first 100 records, even if more exist
+
 # Explicit version pinning
-dataAvailability:
-  - dataset: "UserActions"
+datasets:
+  - name: "UserActions"
     version: "abc123"
     minCount: 20
 
 # Omit version to auto-match by field schema (see below)
-dataAvailability:
-  - dataset: "UserActions"
+datasets:
+  - name: "UserActions"
     minCount: 20
 ```
 
+`slice` is validated at task creation: it must be a positive integer and `>= minCount`.
+**`slice` applies to physical datasets only.** Builders see whatever their source
+(physical) dataset provides — to limit a builder's input, slice the source dataset.
+Generators (no base dataset) stop based on their own `make()` returning `None` and
+the `IFED_GENERATOR_LIMIT` env var (default 10000). Specifying `slice` on a builder
+or generator dataset is rejected by the tool.
+
 **Automatic Version Resolution:**
 
-When `version` is omitted from a `dataAvailability` entry (or when `dataAvailability` is omitted entirely), the system automatically resolves compatible dataset versions using field-set matching:
+When `version` is omitted from a `datasets` entry (or when `datasets` is omitted entirely), the system automatically resolves compatible dataset versions using field-set matching:
 
 1. The plan's `federate` function declares typed data classes as parameters (e.g., `userActions: Sequence<UserAction>`). The field names and types are extracted from these data classes.
 2. Each dataset version stores its field schema (name → type mapping) in metadata when written via the Typed Dataset API.
@@ -373,7 +386,7 @@ When `version` is omitted from a `dataAvailability` entry (or when `dataAvailabi
 4. Data from all matching versions is **concatenated** into a single sequence passed to `federate`.
 5. The `minCount` threshold is checked against the **total** record count across all matching versions.
 
-If no `dataAvailability` is specified in `task.yaml`, it is inferred from the plan: each dataset parameter becomes a policy with `version: null` and `minCount: 1`.
+If no `datasets` is specified in `task.yaml`, it is inferred from the plan: each dataset parameter becomes a policy with `version: null` and `minCount: 1`.
 
 **Complete task.yaml Example:**
 ```yaml
@@ -381,10 +394,10 @@ population: /jetbrains/nightly/intellij_idea
 cardinality: 10
 iterations: 5
 version: "252.0.0..253.0.0"
-dataAvailability:
-  - dataset: "UserActions"
+datasets:
+  - name: "UserActions"
     minCount: 20
-  - dataset: "ErrorLogs"
+  - name: "ErrorLogs"
     minCount: 10
 assignSeparation:
   iterationDelta: 2    # Agent can only participate every 3rd iteration

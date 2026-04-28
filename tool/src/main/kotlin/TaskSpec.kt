@@ -22,6 +22,7 @@ data class TaskSpec(
 data class TaskDatasetSpec(
   val name: String = "",
   val minCount: Int = 1,
+  val slice: Int? = null,
   val version: String? = null,
   val alias: String? = null,
 )

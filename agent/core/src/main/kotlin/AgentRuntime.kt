@@ -131,10 +131,13 @@ class AgentRuntime(
         .filter { (task, versions) -> filterByPolicy(task, versions) }
         .forEach { (task, versions) ->
           log.info("Executing task ${task.taskId} for agent ${assignment.agentId}")
+          val datasetSlice = task.policy.dataAvailability
+            .mapNotNull { policy -> policy.slice?.let { policy.dataset to it } }
+            .toMap()
           launch {
             withTaskMdc(assignment.agentId, task) {
               val executed = try {
-                executeTask(task, assignment.agentId, versions)
+                executeTask(task, assignment.agentId, versions, datasetSlice)
               } catch (e: CancellationException) {
                 throw e
               } catch (e: Exception) {
@@ -258,6 +261,7 @@ class AgentRuntime(
     task: AgentTask,
     sessionId: String,
     datasets: Map<String, List<String>>,
+    datasetSlice: Map<String, Int>,
   ): TaskExecutionResult {
     log.info("Agent executes task: task=${task.taskId}, session=$sessionId")
     log.debug(
@@ -267,7 +271,7 @@ class AgentRuntime(
       task.population.name
     )
     log.debug("Datasets: {}", datasets.map { (name, versions) -> "$name[${versions.size} versions]" })
-    val resultPath = executor.execute(task, datasets)
+    val resultPath = executor.execute(task, datasets, datasetSlice)
     val resultSize = withContext(Dispatchers.IO) { Files.size(resultPath) }
     log.debug("Execution complete, result: {} ({} bytes)", resultPath.fileName, resultSize)
     return TaskExecutionResult(task, sessionId, resultPath)
