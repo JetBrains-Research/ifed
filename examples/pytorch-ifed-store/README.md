@@ -142,3 +142,9 @@ ifed data read datasets/Iris --rows 5
 ifed task test .
 ifed task run .
 ```
+
+## See also
+
+- [Data sources](../../docs/tasks/data-sources.md) — IFED datastore use case.
+- [CLI: data](../../docs/cli/data.md) — `ifed data store`/`list`/`info`.
+- [Agent SDK](../../docs/dev/agent-sdk.md) — production data ingestion.

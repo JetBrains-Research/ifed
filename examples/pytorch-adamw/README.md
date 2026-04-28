@@ -77,3 +77,9 @@ across 2 agents.
 ifed task test .
 ifed task run .
 ```
+
+## See also
+
+- [Federate config](../../docs/tasks/pytorch/federate-config.md) — AdamW, weight decay, `local_epochs`.
+- [PyTorch model](../../docs/tasks/pytorch/model.md) — custom `loss()` method.
+- [pytorch-iris-classification](../pytorch-iris-classification/) — simpler counterpart.

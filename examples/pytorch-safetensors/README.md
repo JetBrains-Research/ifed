@@ -129,3 +129,9 @@ ds.save_to_disk("my_dataset", storage_options={"format": "safetensors"})
 ifed task test .
 ifed task run .
 ```
+
+## See also
+
+- [Data sources](../../docs/tasks/data-sources.md) — when to use safetensors.
+- [simulation.yaml](../../docs/tasks/simulation-yaml.md) — `path:` and `format:` fields.
+- [pytorch-parquet-local](../pytorch-parquet-local/) — parquet alternative.

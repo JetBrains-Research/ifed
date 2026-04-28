@@ -92,3 +92,9 @@ Both are split across 2 agents (3 records each).
 ifed task test .
 ifed task run .
 ```
+
+## See also
+
+- [PyTorch model](../../docs/tasks/pytorch/model.md) — multiple `Dataset`-typed parameters.
+- [Pitfalls](../../docs/tasks/pytorch/pitfalls.md#multi-dataset-batch-alignment) — alignment caveats.
+- [pytorch-ppo-multi-ds](../pytorch-ppo-multi-ds/) — multi-dataset `preprocess()`.

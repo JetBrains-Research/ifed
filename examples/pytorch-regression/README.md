@@ -48,3 +48,9 @@ The model uses `sepal_length` as input and `sepal_width` as target.
 ifed task test .
 ifed task run .
 ```
+
+## See also
+
+- [PyTorch model](../../docs/tasks/pytorch/model.md) — `loss()` method (MSE here).
+- [Federate config](../../docs/tasks/pytorch/federate-config.md) — Adam optimizer.
+- [pytorch-iris-classification](../pytorch-iris-classification/) — classification counterpart.

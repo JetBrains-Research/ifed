@@ -1,0 +1,89 @@
+# simulation.yaml
+
+[IFED](../../README.md) / [Docs](../README.md) / [Tasks](README.md) / simulation.yaml
+
+`simulation.yaml` configures the agents that `ifed task run` spawns when running a task locally (no `--server`). It is a YAML list — each top-level entry creates one or more agents with shared config.
+
+## Parameters
+
+| Parameter            | Type   | Required    | Description                                                            |
+|----------------------|--------|-------------|------------------------------------------------------------------------|
+| `datasets`           | list   | yes         | Dataset definitions for this agent group.                              |
+| `datasets[].name`    | string | yes         | Dataset identifier (matches plan record class).                        |
+| `datasets[].schema`  | map    | conditional | Field name → type. Required for `values:`; auto-inferred for parquet.  |
+| `datasets[].values`  | list   | conditional | Inline records. Pick one of `values`/`path`/`url`.                     |
+| `datasets[].path`    | string | conditional | Local file path (safetensors, parquet).                                |
+| `datasets[].url`     | string | conditional | Remote URL.                                                            |
+| `datasets[].format`  | string | no          | `safetensors`, `parquet`, or `ifed`. Auto-detected from extension.     |
+| `instances`          | int    | no          | Number of agents to spawn from this entry (default `1`).               |
+| `split`              | bool   | no          | Partition records across instances instead of duplicating (default `false`). |
+| `version`            | string | no          | Agent version (default `1.0.0`).                                       |
+| `population`         | string | no          | Population (default `/`).                                              |
+
+## Examples
+
+### Inline values, split across two agents
+
+```yaml
+- datasets:
+    - name: Iris
+      schema: { sepal_length: float32, sepal_width: float32, species: int64 }
+      values:
+        - { sepal_length: 5.1, sepal_width: 3.5, species: 0 }
+        - { sepal_length: 7.0, sepal_width: 3.2, species: 1 }
+  split: true
+  instances: 2
+```
+
+### Remote parquet, two agents (each gets the full file)
+
+```yaml
+- datasets:
+    - name: Iris
+      url: 'https://huggingface.co/datasets/.../iris.parquet'
+  instances: 2
+```
+
+### Two heterogeneous agent groups
+
+```yaml
+# Group 1: 3 records
+- datasets:
+    - name: SelfTest
+      schema: { count: int32 }
+      values:
+        - { count: 1 }
+        - { count: 2 }
+        - { count: 3 }
+
+# Group 2: 5 records
+- datasets:
+    - name: SelfTest
+      schema: { count: int32 }
+      values:
+        - { count: 10 }
+        - { count: 20 }
+        - { count: 30 }
+        - { count: 40 }
+        - { count: 50 }
+```
+
+## Schema types
+
+Supported scalars: `float32`, `float64`, `int32`, `int64`, `string`. For multidimensional fields use a shape suffix:
+
+```yaml
+schema:
+  embedding: float32[128]
+  matrix: float32[28,28]
+  tags: int64[10]
+```
+
+When loading from parquet, the schema is **auto-inferred** — you only need to declare it when supplying `values:` inline.
+
+## See also
+
+- [task.yaml](task-yaml.md) — task-level config (what data shape the plan needs).
+- [Data sources](data-sources.md) — comparison of `values` / `path` / `url` / `ifed`.
+- [Running tasks](running.md) — `ifed task run`.
+- Examples for each format: [`pytorch-inline-values/`](../../examples/pytorch-inline-values/README.md), [`pytorch-parquet-url/`](../../examples/pytorch-parquet-url/README.md), [`pytorch-parquet-local/`](../../examples/pytorch-parquet-local/README.md), [`pytorch-safetensors/`](../../examples/pytorch-safetensors/README.md), [`pytorch-ifed-store/`](../../examples/pytorch-ifed-store/README.md).

@@ -1,0 +1,60 @@
+# Running tasks
+
+[IFED](../../README.md) / [Docs](../README.md) / [Tasks](README.md) / Running tasks
+
+Three modes, fastest feedback first.
+
+## Smoke test (no infrastructure)
+
+```bash
+ifed task test <task>
+```
+
+Compiles the plan and runs `test()` in a single process. PyTorch's `test()` runs an eager-mode `federate()` that mirrors the C++ training loop closely enough to catch logic bugs. Kotlin's `test()` invokes your callbacks directly.
+
+## Local simulation
+
+```bash
+ifed task run <task>
+```
+
+Spins up an embedded Temporal server, the IFED services (driver, assigner, executor, artifact storage), and the agents from `simulation.yaml`. The full pipeline runs locally — orchestration, artifact transfer, agent assignment, training. Useful for end-to-end validation.
+
+Common flags:
+
+```bash
+ifed task run my_task --no-wait        # don't block until completion
+ifed task run my_task --no-cleanup     # keep temp files for debugging
+ifed task run my_task --out result.state
+ifed task run my_task --plain          # disable TUI, single-line carriage-return output
+```
+
+For the full flag list see [CLI: task](../cli/task.md).
+
+## Remote server
+
+```bash
+ifed task run <task> --server https://stgn.ifed.jbf.app
+```
+
+Submits the task to a remote IFED server where real (non-simulated) agents participate with their actual private data.
+
+For a local driver endpoint, set storage env vars:
+
+```bash
+STORAGE_TYPE=http \
+STORAGE_HTTP_ENDPOINT=http://localhost:50003 \
+ifed task run my_task --server http://localhost:50004
+```
+
+## TUI vs `--plain`
+
+`ifed task run --wait` (default) and `ifed task wait` render a Mordant-framed live-updating panel showing iteration progress and aggregated error categories. When `--plain` is set, or the terminal is non-interactive, it falls back to single-line carriage-return output plus a compact error summary at the end.
+
+## See also
+
+- [Viewing results](viewing-results.md) — `ifed task view`, `wait`, `status`.
+- [CLI: task](../cli/task.md) — every flag in detail.
+- [Troubleshooting](troubleshooting.md) — error categories and remediation.
+- [task.yaml](task-yaml.md) — `iterations`, `cardinality`, etc.
+- [simulation.yaml](simulation-yaml.md) — agents that get spawned in simulation.

@@ -77,3 +77,9 @@ SelfTest records              ScaledRecord (transformed)
 ifed task test .
 ifed task run .
 ```
+
+## See also
+
+- [Kotlin virtual datasets](../../docs/tasks/kotlin/virtual-datasets.md) — `companion object { fun make() }`.
+- [Kotlin pitfalls](../../docs/tasks/kotlin/pitfalls.md) — companion-state lifetime.
+- [kotlin-generator](../kotlin-generator/) — generator counterpart.

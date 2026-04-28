@@ -65,3 +65,9 @@ IFED discovers the generator by inspecting the companion object:
 ifed task test .
 ifed task run .
 ```
+
+## See also
+
+- [Kotlin virtual datasets](../../docs/tasks/kotlin/virtual-datasets.md) — generators.
+- [Kotlin pitfalls](../../docs/tasks/kotlin/pitfalls.md) — shared companion state in simulation.
+- [kotlin-transformer](../kotlin-transformer/) — transformer counterpart.

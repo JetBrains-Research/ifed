@@ -76,3 +76,9 @@ Raw Iris data from HuggingFace is transformed at training time:
 ifed task test .
 ifed task run .
 ```
+
+## See also
+
+- [Virtual datasets](../../docs/tasks/pytorch/virtual-datasets.md) — transformers and generators.
+- [PyTorch datasets](../../docs/tasks/pytorch/datasets.md) — `field()` and `state()`.
+- [pytorch-generator](../pytorch-generator/) — generator counterpart.

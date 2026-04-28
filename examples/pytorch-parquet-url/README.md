@@ -72,3 +72,9 @@ are automatically flattened.
 ifed task test .
 ifed task run .
 ```
+
+## See also
+
+- [Data sources](../../docs/tasks/data-sources.md) — comparison of inline / parquet / safetensors / IFED.
+- [simulation.yaml](../../docs/tasks/simulation-yaml.md) — `url:` field.
+- [pytorch-parquet-local](../pytorch-parquet-local/) — local file counterpart.
