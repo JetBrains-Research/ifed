@@ -88,8 +88,8 @@ class PytorchToolCommandTest {
       it.awaitOutput("Agent started", timeoutMs = 60_000)
     }
 
-    ifed("task run --server http://localhost:$port $taskDir", join = false, capture = capture).also {
-      it.awaitOutput("Task completed", timeoutMs = 120_000)
+    ifed("task run --server http://localhost:$port $taskDir --plain", join = false, capture = capture).also {
+      it.awaitOutput("Result:", timeoutMs = 120_000)
       it.join()
     }
 

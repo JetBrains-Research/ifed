@@ -29,40 +29,36 @@ class TaskWaitCmd : BaseCommand("wait", "Wait for federated compute task result"
       driver: DriverApi,
       output: String,
       storageOverride: ArtifactStorageSpec?,
-      plain: Boolean = false,
+      screen: TaskRunningScreen,
     ) {
-      println("Waiting for task completion...")
       var status = driver.getTaskStatus(taskId)
-      TaskRunningScreen(taskId, plain).use { screen ->
-        screen.render(status)
-        var consecutiveErrors = 0
-        while (!status.isFinished()) {
-          delay(1000)
-          try {
-            status = driver.getTaskStatus(taskId)
-            consecutiveErrors = 0
-          } catch (e: Exception) {
-            consecutiveErrors++
-            if (consecutiveErrors >= MAX_POLL_RETRIES) throw e
-            log.warn("Poll failed (attempt $consecutiveErrors/$MAX_POLL_RETRIES): ${e.message}")
-            delay(2000L * consecutiveErrors)
-          }
-          screen.render(status)
+      screen.render(status)
+      var consecutiveErrors = 0
+      while (!status.isFinished()) {
+        delay(1000)
+        try {
+          status = driver.getTaskStatus(taskId)
+          consecutiveErrors = 0
+        } catch (e: Exception) {
+          consecutiveErrors++
+          if (consecutiveErrors >= MAX_POLL_RETRIES) throw e
+          log.warn("Poll failed (attempt $consecutiveErrors/$MAX_POLL_RETRIES): ${e.message}")
+          delay(2000L * consecutiveErrors)
         }
-        screen.finalize(status)
+        screen.render(status)
       }
+      screen.finalize(status)
 
       if (status.error != null) {
         throw RuntimeException("Task failed: ${status.error}")
       }
 
       val result = status.result ?: throw RuntimeException("Task result is missing")
-      println("Task completed")
       log.info("Fetching result to {}", output)
       createArtifactStorage(result.storage.withOverride(storageOverride)).use { storage ->
         storage.download(result.targetState, Path.of(output).absolute())
       }
-      println("Result: $output")
+      screen.setResultPath(output)
     }
   }
 
@@ -82,6 +78,9 @@ class TaskWaitCmd : BaseCommand("wait", "Wait for federated compute task result"
   override fun execute(): Unit = runBlocking {
     val outPath = output ?: "${taskId}.state"
     val storageOverride = parseStorageFromEnv()
-    waitForTask(taskId, driver, outPath, storageOverride, plain)
+    TaskRunningScreen(plain = plain).use { screen ->
+      screen.taskCreated(taskId, taskUrl = null)
+      waitForTask(taskId, driver, outPath, storageOverride, screen)
+    }
   }
 }

@@ -1,14 +1,12 @@
 package org.jetbrains.ifed.tool
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import org.jetbrains.ifed.common.serialize.yamlMapper
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.io.path.readLines
 
-private val sharedYamlMapper = ObjectMapper(YAMLFactory()).registerKotlinModule()
+private val sharedYamlMapper = yamlMapper()
 
 data class PlanArtifacts(
   val serverPlan: Path,

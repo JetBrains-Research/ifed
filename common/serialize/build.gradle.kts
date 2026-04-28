@@ -9,4 +9,5 @@ dependencies {
   implementation(libs.kotlinxSerializationJson)
   implementation(libs.ktorSerializationJackson)
   implementation(libs.ktorSerializationKotlinxProtobuf)
+  api(libs.jacksonYaml)
 }

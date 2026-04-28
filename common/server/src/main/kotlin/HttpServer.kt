@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.common.server
 
 import com.fasterxml.jackson.annotation.JsonInclude
+import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.SerializationFeature
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import io.ktor.http.*
@@ -128,6 +129,10 @@ fun createServer(
         registerModule(durationModule)
         enable(SerializationFeature.INDENT_OUTPUT)
         setSerializationInclusion(JsonInclude.Include.NON_NULL)
+        // Forward-compat: ignore unknown JSON fields so an older deployed service
+        // doesn't crash deserialising payloads from a newer peer that added an
+        // optional field.
+        configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
       }
     }
 

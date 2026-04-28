@@ -1,13 +1,11 @@
 package org.jetbrains.ifed.tool
 
 import com.fasterxml.jackson.annotation.JsonInclude
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.cli.default
+import org.jetbrains.ifed.common.serialize.yamlMapper
 import org.jetbrains.ifed.dataset.common.DatasetYamlSpec
 import java.io.File
 
@@ -20,8 +18,7 @@ class DataNewCmd : Subcommand("new", "Generate dataset YAML template (Iris + Sel
     description = "Output filename (without extension). Default: datasets",
   ).default("datasets")
 
-  private val yaml = ObjectMapper(YAMLFactory())
-    .registerKotlinModule()
+  private val yaml = yamlMapper()
     .setDefaultPropertyInclusion(JsonInclude.Include.NON_NULL)
 
   override fun execute() {

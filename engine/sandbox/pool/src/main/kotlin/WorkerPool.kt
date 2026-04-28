@@ -81,10 +81,20 @@ class WorkerPool(
       }
 
       val paths = WorkerPaths(worker.workerId).apply { cleanup() }
+      // Tracks whether `execute()` stopped the worker (e.g., on timeout/cancel).
+      // If false, the worker is still alive and must be returned to the pool —
+      // but only AFTER paths.cleanup() runs, otherwise a concurrent post() can
+      // populate inputDir while a still-pending cleanup wipes its files.
+      var workerStopped = false
       try {
-        return execute(worker, command, paths)
-      } finally {
+        val payload = execute(worker, command, paths) { workerStopped = true }
         paths.cleanup()
+        running.send(worker)
+        return payload
+      } catch (e: Throwable) {
+        paths.cleanup()
+        if (!workerStopped) running.send(worker)
+        throw e
       }
     }
 
@@ -117,43 +127,46 @@ class WorkerPool(
     true
   }
 
-  private suspend fun makeRequest(command: WorkerCommand, worker: RunningWorker, paths: WorkerPaths) = try {
-    command.makeRequest(paths.inputDir, paths.outputDir)
-  } catch (e: Exception) {
-    log.warn("Command for worker ${worker.workerId} failed to make request", e)
-    running.send(worker)
-    throw e
-  }
-
-  private suspend fun execute(worker: RunningWorker, command: WorkerCommand, paths: WorkerPaths): ByteArray {
-    val request = makeRequest(command, worker, paths)
+  private suspend fun execute(
+    worker: RunningWorker,
+    command: WorkerCommand,
+    paths: WorkerPaths,
+    onWorkerStopped: () -> Unit,
+  ): ByteArray {
+    val request = try {
+      command.makeRequest(paths.inputDir, paths.outputDir)
+    } catch (e: Exception) {
+      log.warn("Command for worker ${worker.workerId} failed to make request", e)
+      throw e
+    }
     val response = try {
       worker.execute(request, config.executionTimeout)
     } catch (e: CancellationException) {
       withContext(NonCancellable) {
         log.info("Worker ${worker.workerId} execution cancelled, stopping process")
         stopped.send(worker.stop())
+        onWorkerStopped()
       }
       throw e
     } catch (e: StatusException) {
+      stopped.send(worker.stop())
+      onWorkerStopped()
       if (e.status.code == Status.Code.DEADLINE_EXCEEDED) {
         log.warn("Worker ${worker.workerId} timed out after ${config.executionTimeout}")
-        stopped.send(worker.stop())
         throw RuntimeException("Worker execution timed out after ${config.executionTimeout}", e)
       }
       log.warn("Worker ${worker.workerId} failed to execute", e)
-      stopped.send(worker.stop())
       throw e
     } catch (e: Exception) {
       log.warn("Worker ${worker.workerId} failed to execute", e)
       stopped.send(worker.stop())
+      onWorkerStopped()
       throw e
     }
 
     val payload = checkResponse(response)
     command.done()
-    log.debug("Worker ${worker.workerId} executed command and goes back to pool")
-    running.send(worker)
+    log.debug("Worker ${worker.workerId} executed command")
     return payload
   }
 

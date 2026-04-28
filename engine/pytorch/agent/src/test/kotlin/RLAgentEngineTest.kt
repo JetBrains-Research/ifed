@@ -40,6 +40,7 @@ class RLAgentEngineTest {
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from dataclasses import dataclass
 from ifed import Dataset, field, FederateConfig, Optimizer
 
 class Train(Dataset):
@@ -85,13 +86,14 @@ class FrozenRefModel(nn.Module):
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from ifed import Dataset, field, context, FederateConfig, Optimizer
+from dataclasses import dataclass
+from ifed import Dataset, field, FederateConfig, Optimizer
 
 class Experience(Dataset):
     x = field(float)
     r = field(float)
 
-@context
+@dataclass
 class Ctx:
     adv: torch.Tensor
 
@@ -132,12 +134,13 @@ class PPOModel(nn.Module):
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from ifed import Dataset, field, context, FederateConfig, Optimizer
+from dataclasses import dataclass
+from ifed import Dataset, field, FederateConfig, Optimizer
 
 class Pair(Dataset):
     x = field(float)
 
-@context
+@dataclass
 class Ctx:
     x_target: torch.Tensor
 
@@ -170,6 +173,7 @@ class SyncModel(nn.Module):
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from dataclasses import dataclass
 from ifed import Dataset, field, FederateConfig, Optimizer
 
 class Train(Dataset):
@@ -489,13 +493,14 @@ class SupModel(nn.Module):
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from ifed import Dataset, field, context, FederateConfig, Optimizer
+from dataclasses import dataclass
+from ifed import Dataset, field, FederateConfig, Optimizer
 
 class RLExperience(Dataset):
     x = field(float)
     r = field(float)
 
-@context
+@dataclass
 class DRPOCtx:
     ref_logit: torch.Tensor
 

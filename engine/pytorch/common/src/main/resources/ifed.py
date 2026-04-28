@@ -358,28 +358,6 @@ def _detect_frozen_param_prefixes(
 
 
 # ---------------------------------------------------------------------------
-# @context decorator — marks a dataclass as a preprocess-produced context type
-# ---------------------------------------------------------------------------
-
-def context(cls):
-  """Marks a dataclass as a preprocess-produced context type.
-
-  Usage::
-
-      @context
-      class PPOContext:
-        advantage: torch.Tensor
-        old_value: torch.Tensor
-
-  The compiler treats ``@context`` classes specially — their fields are
-  passed as ``Dict[str, Tensor]`` across the TorchScript boundary, and
-  ``ctx.<field>`` access in ``loss()`` is rewritten to ``ctx["<field>"]``.
-  """
-  cls.__ifed_context__ = True
-  return dataclass(cls)
-
-
-# ---------------------------------------------------------------------------
 # FederateConfig
 # ---------------------------------------------------------------------------
 
@@ -506,50 +484,49 @@ def _inspect_dataset_params(method) -> list[tuple[str, type]]:
   return result
 
 
-def _inspect_context_param(method) -> tuple[str, type] | None:
-  """Return (param_name, context_class) for the first @context-typed parameter,
-  or None if the method has no such parameter.
+def _get_preprocess_return_class(model_class) -> type | None:
+  """Return the class declared as ``preprocess(self, ...) -> X``'s return
+  annotation, or None if the model has no preprocess method.
 
-  Used by eager ``federate()`` to detect 3-arg RL loss signatures, and to
-  detect preprocess() return types.
+  Single source of truth for the context type: there is no marker decorator
+  to look up — whatever ``preprocess`` returns IS the context class.
   """
+  if not hasattr(model_class, "preprocess"):
+    return None
+  method = getattr(model_class, "preprocess")
+  if not callable(method):
+    return None
   try:
     hints = get_type_hints(method)
   except Exception:
     return None
-  sig = inspect.signature(method)
-  for name, _ in sig.parameters.items():
-    if name == "self":
-      continue
-    hint = hints.get(name)
-    if hint is not None and isinstance(hint, type) and getattr(hint, "__ifed_context__", False) is True:
-      return (name, hint)
+  return_hint = hints.get("return")
+  if isinstance(return_hint, type):
+    return return_hint
   return None
 
 
-def _validate_context_class_eager(cls: type) -> None:
-  """Validate a @context class — all fields must be torch.Tensor-typed.
+def _validate_preprocess_return_class_eager(cls: type) -> None:
+  """Validate the preprocess return class — must be a @dataclass with all
+  fields typed ``torch.Tensor``.
 
-  Mirrors the strict check in compile_plan.py::_validate_context_class so
-  eager-mode plans fail with the same diagnostic as compiled plans, instead
+  Mirrors the strict check in compile_plan.py::_validate_preprocess_return_class
+  so eager-mode plans fail with the same diagnostic as compiled plans, instead
   of crashing later with a confusing TypeError or producing silently wrong
   results.
   """
-  if not getattr(cls, "__ifed_context__", False):
-    raise ValueError(
-      f"Class '{cls.__name__}' is not decorated with @context."
-    )
   if not dataclasses.is_dataclass(cls):
     raise ValueError(
-      f"@context class '{cls.__name__}' must also be a dataclass."
+      f"preprocess() return class '{cls.__name__}' must be a @dataclass "
+      f"with all fields typed torch.Tensor."
     )
   hints = get_type_hints(cls)
   for fld in dataclasses.fields(cls):
     hint = hints.get(fld.name)
     if hint is not torch.Tensor:
       raise ValueError(
-        f"@context class '{cls.__name__}' field '{fld.name}' has type "
-        f"{hint!r}; @context fields must be typed torch.Tensor."
+        f"preprocess() return class '{cls.__name__}' field '{fld.name}' "
+        f"has type {hint!r}; all fields must be typed torch.Tensor."
       )
 
 
@@ -613,11 +590,12 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
 
   RL / preprocess path
   --------------------
-  If ``model_class`` defines a ``preprocess(self, data)`` method returning an
-  ``@context``-decorated dataclass, ``federate()`` runs preprocess once over
-  the full dataset under ``torch.no_grad()``, then passes a per-batch context
-  instance as an extra keyword argument to ``loss()``. Data and context stay
-  row-synchronous via a shared per-epoch permutation.
+  If ``model_class`` defines a ``preprocess(self, data) -> Ctx`` method whose
+  return annotation is a ``@dataclass`` with ``torch.Tensor`` fields,
+  ``federate()`` runs preprocess once over the full dataset under
+  ``torch.no_grad()``, then passes a per-batch context instance as an extra
+  keyword argument to ``loss()``. Data and context stay row-synchronous via
+  a shared per-epoch permutation.
 
   Note on ``preprocess_cache``: this flag is a no-op in eager mode. Each
   ``federate()`` call is self-contained — there is no "across iterations"
@@ -648,33 +626,46 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
   forward_bindings = _inspect_dataset_params(model_class.forward)
   loss_bindings = _inspect_dataset_params(model_class.loss)
 
-  # Detect optional preprocess() + loss context param (RL path).
-  has_preprocess = (
-    hasattr(model_class, 'preprocess')
-    and callable(getattr(model_class, 'preprocess'))
-  )
+  # Detect optional preprocess() + loss context param (RL path). The context
+  # class is whatever preprocess() returns — single source of truth.
+  preprocess_return_cls = _get_preprocess_return_class(model_class)
+  has_preprocess = preprocess_return_cls is not None
   preprocess_bindings: list[tuple[str, type]] = []
   loss_ctx_param: str | None = None
   if has_preprocess:
     preprocess_bindings = _inspect_dataset_params(model_class.preprocess)
-    ctx_info = _inspect_context_param(model_class.loss)
-    if ctx_info is None:
-      raise TypeError(
-        f"{model_class.__name__} defines preprocess() but loss() has no "
-        f"@context-typed parameter. Add a '<ctx>: <ContextClass>' parameter "
-        f"to loss()."
-      )
-    loss_ctx_param, loss_ctx_cls = ctx_info
+    _validate_preprocess_return_class_eager(preprocess_return_cls)
 
-    # Parity with compile_plan.py: validate @context class structure and
-    # cross-check preprocess return type matches the loss context class.
-    _validate_context_class_eager(loss_ctx_cls)
-    pre_hints = get_type_hints(model_class.preprocess)
-    pre_return = pre_hints.get("return")
-    if pre_return is not loss_ctx_cls:
+    # Find the loss parameter annotated with the exact preprocess return class.
+    # Position 2 (i.e. the param right after `output`) must match by identity;
+    # any other shape is a mismatch / out-of-order / missing-context.
+    loss_hints = get_type_hints(model_class.loss)
+    loss_sig = inspect.signature(model_class.loss)
+    loss_params = [
+      (name, loss_hints.get(name))
+      for name in loss_sig.parameters
+      if name != "self"
+    ]
+    if len(loss_params) >= 2:
+      ctx_name, ctx_hint = loss_params[1]
+      is_dataset_at_pos1 = (
+        isinstance(ctx_hint, _DatasetMeta) and issubclass(ctx_hint, Dataset)
+      )
+      if ctx_hint is preprocess_return_cls:
+        loss_ctx_param = ctx_name
+      elif not is_dataset_at_pos1:
+        raise ValueError(
+          f"Context type mismatch: {model_class.__name__}.loss parameter "
+          f"'{ctx_name}' is annotated with "
+          f"'{getattr(ctx_hint, '__name__', ctx_hint)}' but preprocess() "
+          f"returns '{preprocess_return_cls.__name__}' — these must match."
+        )
+    if loss_ctx_param is None:
       raise TypeError(
-        f"{model_class.__name__}.preprocess() return type {pre_return!r} "
-        f"does not match loss() context type '{loss_ctx_cls.__name__}'."
+        f"{model_class.__name__} defines preprocess() returning "
+        f"'{preprocess_return_cls.__name__}', but loss() has no parameter "
+        f"annotated with that class. Add a '<ctx>: {preprocess_return_cls.__name__}' "
+        f"parameter immediately after 'output'."
       )
 
   # Materialize record lists into namespace objects (data.field_name access)
@@ -698,7 +689,7 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
 
   # --- Preprocess (RL path) ---
   # Run preprocess once over the FULL dataset under no_grad, capture the
-  # returned @context dataclass. Each of its fields is a [N, ...] tensor
+  # returned context dataclass. Each of its fields is a [N, ...] tensor
   # that we slice per batch alongside the data.
   context_columns: dict[str, torch.Tensor] | None = None
   context_cls: type | None = None
@@ -720,12 +711,12 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
     context_cls = type(ctx_full)
     # Expose each field of the returned context as a column tensor we can
     # slice by batch index later. Use dataclasses.fields() so we reliably
-    # iterate the declared @context fields in declaration order.
+    # iterate the declared context fields in declaration order.
     context_columns = {}
     if dataclasses.is_dataclass(ctx_full):
       ctx_field_names = [f.name for f in dataclasses.fields(ctx_full)]
     else:
-      # Not a dataclass (shouldn't happen for @context classes, but be lenient) —
+      # Not a dataclass (validation rejects this earlier, but be lenient) —
       # fall back to instance __dict__ inspection.
       ctx_field_names = list(ctx_full.__dict__.keys())
     # Track total tensor bytes accumulated so far. Mirrors the chunked check

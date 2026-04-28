@@ -12,6 +12,7 @@ dependencies {
   implementation(libs.temporal)
   api(project(":common:worker"))
   implementation(project(":common:std"))
+  implementation(project(":common:serialize"))
   api(project(":assigner:api:temporal"))
   api(project(":assigner:api:http"))
   api(project(":assigner:core"))

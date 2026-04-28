@@ -39,8 +39,8 @@ import java.time.Duration
  *
  * Parent-level aggregation (iteration → task workflow rollup) is covered by
  * [FederatedTaskWorkflowErrorReportingTest], which exercises `reportIterationAborts`
- * directly. The iteration workflow signals the parent exactly once at the end of
- * `execute`, so mid-iteration stats are queried on the child, not the parent.
+ * directly. The iteration workflow signals the parent eagerly on every `abort`,
+ * so mid-iteration stats are visible on both the child and the parent.
  */
 class FederatedIterationWorkflowErrorReportingTest {
 

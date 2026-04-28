@@ -162,24 +162,24 @@ class DriverCore(
   internal fun toTaskProgress(p: IterationProgress): TaskProgress {
     val phase = p.phase
     val total = p.totalIterations
-    // Total weight: 1 (init) + totalIterations * 4 phases
-    val totalWeight = 1.0 + total * 4.0
+    // Per-iteration weight budget = 5: PREPARE start at 0, FEDERATE start at 1 (after
+    // PREPARE), FEDERATE complete at 3 (1 + 2 for federate work), AGGREGATE start at 3.5,
+    // FINALIZE start at 4, iteration end at 5. Plus 1 for INIT. Cumulative within phase
+    // means each phase boundary advances the bar — fixes the dead PREPARE→FEDERATE jump.
+    val totalWeight = 1.0 + total * 5.0
     val completedIterations = if (phase == IterationPhase.INIT) 0L else p.iteration - 1
     val currentPhaseWeight = when (phase) {
       IterationPhase.INIT -> 0.0
       IterationPhase.PREPARE -> 0.0
       IterationPhase.FEDERATE -> {
-        if (p.submissionsExpected > 0) {
-          1.0 * p.submissionsReceived / p.submissionsExpected
-        } else {
-          0.0
-        }
+        // 1.0 cumulative for entering FEDERATE (PREPARE done) + up to 2.0 for submissions.
+        1.0 + (if (p.submissionsExpected > 0) 2.0 * p.submissionsReceived / p.submissionsExpected else 0.0)
       }
-      IterationPhase.AGGREGATE -> 2.0
-      IterationPhase.FINALIZE -> if (p.iteration == total) 4.0 else 3.0
+      IterationPhase.AGGREGATE -> 3.5
+      IterationPhase.FINALIZE -> if (p.iteration == total) 5.0 else 4.0
     }
     val pastInit = if (phase != IterationPhase.INIT) 1.0 else 0.0
-    val currentWeight = pastInit + completedIterations * 4.0 + currentPhaseWeight
+    val currentWeight = pastInit + completedIterations * 5.0 + currentPhaseWeight
     val percentage = if (totalWeight > 0) (currentWeight / totalWeight * 100).toInt().coerceIn(0, 100) else 0
     return TaskProgress(
       currentIteration = p.iteration,

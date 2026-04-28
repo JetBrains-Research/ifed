@@ -141,8 +141,9 @@ class AgentRuntime(
               } catch (e: CancellationException) {
                 throw e
               } catch (e: Exception) {
-                log.warn("Failed to execute task ${task.taskId}: ", e)
-                recordFailure(task, assignment.agentId, ErrorPhase.FEDERATE, e)
+                val category = ErrorClassifier.classify(e)
+                log.warn("Failed to execute task ${task.taskId} [category=$category]: ", e)
+                recordFailure(task, assignment.agentId, ErrorPhase.FEDERATE, category)
                 return@withTaskMdc
               }
 
@@ -152,8 +153,9 @@ class AgentRuntime(
                 executed.path.deleteIfExists()
                 throw e
               } catch (e: Exception) {
-                log.warn("Failed to propose task ${executed.task.taskId}: ", e)
-                recordFailure(executed.task, assignment.agentId, ErrorPhase.PROPOSE, e)
+                val category = ErrorClassifier.classify(e)
+                log.warn("Failed to propose task ${executed.task.taskId} [category=$category]: ", e)
+                recordFailure(executed.task, assignment.agentId, ErrorPhase.PROPOSE, category)
                 executed.path.deleteIfExists()
                 return@withTaskMdc
               }
@@ -164,12 +166,14 @@ class AgentRuntime(
                 } catch (e: CancellationException) {
                   throw e
                 } catch (e: UploadFailedException) {
-                  log.warn("Failed to upload task ${reviewed.task.taskId}: ", e)
-                  recordFailure(reviewed.task, assignment.agentId, ErrorPhase.UPLOAD, e.cause ?: e)
+                  val category = ErrorClassifier.classify(e.cause ?: e)
+                  log.warn("Failed to upload task ${reviewed.task.taskId} [category=$category]: ", e)
+                  recordFailure(reviewed.task, assignment.agentId, ErrorPhase.UPLOAD, category)
                   return@withTaskMdc
                 } catch (e: Exception) {
-                  log.warn("Failed to submit task ${reviewed.task.taskId}: ", e)
-                  recordFailure(reviewed.task, assignment.agentId, ErrorPhase.SUBMIT, e)
+                  val category = ErrorClassifier.classify(e)
+                  log.warn("Failed to submit task ${reviewed.task.taskId} [category=$category]: ", e)
+                  recordFailure(reviewed.task, assignment.agentId, ErrorPhase.SUBMIT, category)
                   return@withTaskMdc
                 }
                 submitted?.let { updateHistory(submitted) }
@@ -337,7 +341,7 @@ class AgentRuntime(
     )
   }
 
-  private suspend fun recordFailure(task: AgentTask, agentId: String, phase: ErrorPhase, cause: Throwable) {
+  private suspend fun recordFailure(task: AgentTask, agentId: String, phase: ErrorPhase, category: ErrorCategory) {
     history.append(
       TaskEvent(
         taskId = task.taskId,
@@ -353,7 +357,7 @@ class AgentRuntime(
       iterationNumber = task.iterationNumber,
       population = task.population.name,
       phase = phase,
-      category = ErrorClassifier.classify(cause),
+      category = category,
       timestamp = System.currentTimeMillis(),
     )
     try {

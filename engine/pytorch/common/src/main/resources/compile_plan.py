@@ -107,42 +107,42 @@ def _inspect_dataset_params(method) -> list[tuple[str, type]]:
 
 
 # ---------------------------------------------------------------------------
-# Preprocess / @context introspection
+# Preprocess / context introspection
+#
+# The context type is whatever ``preprocess(self, ...) -> X`` returns — single
+# source of truth. There is no marker decorator; an explicit ``@dataclass`` on
+# the return class is required, and every field must be ``torch.Tensor``-typed.
 # ---------------------------------------------------------------------------
 
-def _is_context_class(tp) -> bool:
-  """Return True if tp is a class decorated with @context."""
-  return isinstance(tp, type) and getattr(tp, "__ifed_context__", False) is True
+def _validate_preprocess_return_class(cls) -> None:
+  """Validate the preprocess return class.
 
-
-def _context_field_names(cls) -> list[str]:
-  """Return list of field names declared on an @context dataclass."""
-  if not _is_context_class(cls):
-    return []
-  if not dataclasses.is_dataclass(cls):
-    return []
-  return [f.name for f in dataclasses.fields(cls)]
-
-
-def _validate_context_class(cls) -> None:
-  """Validate that an @context class has only torch.Tensor-typed fields."""
+  Must be a @dataclass with all fields typed torch.Tensor. Raises ValueError
+  with a user-actionable message naming preprocess() as the producer.
+  """
+  if not isinstance(cls, type):
+    raise ValueError(
+      f"preprocess() return annotation '{cls!r}' is not a class."
+    )
   if not dataclasses.is_dataclass(cls):
     raise ValueError(
-      f"@context class '{cls.__name__}' must be a dataclass (the @context "
-      f"decorator applies @dataclass automatically — do not redecorate)."
+      f"preprocess() return class '{cls.__name__}' must be a @dataclass "
+      f"with all fields typed torch.Tensor."
     )
   try:
     hints = get_type_hints(cls)
   except Exception as e:
     raise ValueError(
-      f"Could not resolve type hints for @context class '{cls.__name__}': {e}"
+      f"Could not resolve type hints for preprocess() return class "
+      f"'{cls.__name__}': {e}"
     ) from e
   for f in dataclasses.fields(cls):
     hint = hints.get(f.name)
     if hint is not torch.Tensor:
       raise ValueError(
-        f"@context class '{cls.__name__}' field '{f.name}' has type "
-        f"{getattr(hint, '__name__', hint)}, but only torch.Tensor is supported."
+        f"preprocess() return class '{cls.__name__}' field '{f.name}' has "
+        f"type {getattr(hint, '__name__', hint)}; all fields must be typed "
+        f"torch.Tensor."
       )
 
 
@@ -154,12 +154,12 @@ def _inspect_preprocess(model_class):
       {
         "method": <preprocess_method>,
         "dataset_params": [(param_name, ds_class), ...],
-        "context_class": <context_class>,
+        "context_class": <return_class>,
         "context_fields": [<field_name>, ...],
       }
 
-  Raises ValueError on structural problems (preprocess return type not a
-  @context class, context class with non-Tensor fields, etc.).
+  Raises ValueError on structural problems (return class not a dataclass,
+  fields not torch.Tensor, etc.).
   """
   from ifed import Dataset, _DatasetMeta
 
@@ -203,47 +203,42 @@ def _inspect_preprocess(model_class):
       f"Dataset-typed parameter."
     )
 
-  # Return type must be a @context class
+  # The return annotation IS the context class.
   return_hint = hints.get("return")
   if return_hint is None:
     raise ValueError(
       f"{model_class.__name__}.preprocess must declare a return type "
-      f"annotation pointing to an @context-decorated class."
+      f"annotation (the returned class is the context type)."
     )
-  if not _is_context_class(return_hint):
-    raise ValueError(
-      f"{model_class.__name__}.preprocess return type is "
-      f"{getattr(return_hint, '__name__', return_hint)}, which is not an "
-      f"@context-decorated class. Mark the return class with @context."
-    )
-
-  _validate_context_class(return_hint)
+  _validate_preprocess_return_class(return_hint)
 
   return {
     "method": method,
     "dataset_params": dataset_params,
     "context_class": return_hint,
-    "context_fields": _context_field_names(return_hint),
+    "context_fields": [f.name for f in dataclasses.fields(return_hint)],
   }
 
 
-def _detect_loss_context_param(model_class):
-  """Detect a non-dataset context parameter in loss signature.
+def _detect_loss_context_param(model_class, preprocess_return_cls):
+  """Match the loss signature against the preprocess return class.
 
-  Returns ``(ctx_param_name, ctx_class)`` if loss has a parameter annotated
-  with an @context class, else ``(None, None)``.
+  Returns ``(ctx_param_name, ctx_class)`` if loss has a parameter whose
+  annotation IS (identity) ``preprocess_return_cls``, else ``(None, None)``.
 
-  The context parameter, when present, **must** be at position 2 in the
-  signature — i.e. immediately after ``output``. The canonical shape is::
+  The context parameter, when present, **must** be at position 2 (immediately
+  after ``output``). The canonical shape is::
 
       def loss(self, output, ctx: Ctx, data: DS) -> Tensor: ...
 
-  The C++ training loop wires loss args as
-  ``[output, ctx_dict, *[ds_dict for ds in loss_params]]`` — so a signature
-  that reorders ctx AFTER a dataset would read ctx_dict where it expects a
-  dataset dict and crash with a confusing ``KeyError`` inside TorchScript.
-  Enforce the order here at compile time with a clear error instead (Code
-  Review #8 / MED-4).
+  Rules:
+  - If ``preprocess_return_cls is None`` (no preprocess), any non-Dataset,
+    non-output parameter on loss is rejected — supervised plans only take
+    ``output`` plus ``Dataset``-subclass parameters.
+  - If ``preprocess_return_cls`` is set, exactly one loss parameter must be
+    annotated with that class; any other class at position 2 (a non-Dataset
+    that doesn't match the return class) is rejected as a producer mismatch;
+    a match at position >2 is rejected as out of order.
   """
   from ifed import Dataset, _DatasetMeta
   method = getattr(model_class, "loss", None)
@@ -256,74 +251,88 @@ def _detect_loss_context_param(model_class):
   sig = inspect.signature(method)
 
   # Build an ordered list of (name, hint) skipping self.
-  params = []
-  for name, _ in sig.parameters.items():
-    if name == "self":
-      continue
-    params.append((name, hints.get(name)))
+  params = [
+    (name, hints.get(name))
+    for name in sig.parameters
+    if name != "self"
+  ]
 
-  # Need at least [output, X] to have any non-self param beyond output; if
-  # the signature has fewer, there can be no ctx.
+  # output is at position 0; everything after that is either a Dataset param
+  # or the context (which must match preprocess_return_cls).
   if len(params) < 2:
     return None, None
 
-  # params[0] is output; ctx — if present — must be params[1]. Scan the rest
-  # for any LATE context annotation and reject it so the user surfaces the
-  # mistake at compile time rather than as a confusing runtime failure.
-  output_name, _ = params[0]
-  ctx_name, ctx_hint = params[1]
-  rest = params[2:]
+  rest = params[1:]
 
-  for name, hint in rest:
-    if hint is not None and _is_context_class(hint):
-      raise ValueError(
-        f"{model_class.__name__}.loss parameter '{name}' is annotated with "
-        f"the context class '{hint.__name__}' but it appears after dataset "
-        f"parameters. The context parameter must be at position 2 (immediately "
-        f"after 'output'). Rewrite the signature as "
-        f"`def loss(self, output, {name}: {hint.__name__}, <dataset params...>)`."
-      )
+  def _is_dataset(hint):
+    return isinstance(hint, _DatasetMeta) and issubclass(hint, Dataset)
 
-  if ctx_hint is not None and _is_context_class(ctx_hint):
+  if preprocess_return_cls is None:
+    # Supervised: every non-output param must be a Dataset subclass.
+    for name, hint in rest:
+      if not _is_dataset(hint):
+        raise ValueError(
+          f"{model_class.__name__}.loss parameter '{name}' is annotated "
+          f"with {getattr(hint, '__name__', hint)!r} which is not a Dataset "
+          f"subclass, but the model has no preprocess() method. Either "
+          f"remove '{name}' (supervised plans only take output + Dataset "
+          f"parameters) or define preprocess(self, ...) -> "
+          f"{getattr(hint, '__name__', 'Ctx')} so '{name}' has a producer."
+        )
+    return None, None
+
+  # RL: position 2 (rest[0]) must be the context, annotated with the exact
+  # preprocess return class. Any other shape is a producer mismatch / order
+  # violation / missing context — surface each with a specific message.
+  ctx_name, ctx_hint = rest[0]
+
+  if ctx_hint is preprocess_return_cls:
+    # Match at position 2. Reject any LATE occurrence at position >2.
+    for idx, (name, hint) in enumerate(rest[1:], start=1):
+      if hint is preprocess_return_cls:
+        raise ValueError(
+          f"{model_class.__name__}.loss context parameter '{name}' must "
+          f"appear at position 2, immediately after 'output' (got it at "
+          f"position {idx + 2}, after dataset parameters)."
+        )
     return ctx_name, ctx_hint
-  # Second position is not a context — either a dataset (supervised training)
-  # or something else handled elsewhere.
-  return None, None
+
+  if _is_dataset(ctx_hint):
+    # Position 2 is a Dataset — no context at position 2. Either it's missing
+    # or buried after a dataset param (out of order).
+    for idx, (name, hint) in enumerate(rest[1:], start=1):
+      if hint is preprocess_return_cls:
+        raise ValueError(
+          f"{model_class.__name__}.loss context parameter '{name}' must "
+          f"appear at position 2, immediately after 'output' (got it at "
+          f"position {idx + 2}, after dataset parameters)."
+        )
+    raise ValueError(
+      f"{model_class.__name__} defines preprocess() returning "
+      f"'{preprocess_return_cls.__name__}', but loss() has no parameter "
+      f"annotated with that class; add a parameter "
+      f"`<ctx>: {preprocess_return_cls.__name__}` immediately after 'output'."
+    )
+
+  # Position 2 is a non-Dataset class but it's not the preprocess return —
+  # producer mismatch. Most common cause: user wrote the wrong context class.
+  raise ValueError(
+    f"Context type mismatch: {model_class.__name__}.loss parameter "
+    f"'{ctx_name}' is annotated with "
+    f"'{getattr(ctx_hint, '__name__', ctx_hint)}' but preprocess() returns "
+    f"'{preprocess_return_cls.__name__}' — these must match (the loss "
+    f"context parameter and the preprocess return class are the same type)."
+  )
 
 
 def _validate_context_and_loss(model_class, preprocess_info) -> None:
   """Cross-check loss signature and preprocess presence.
 
-  Fails LOUDLY if:
-  - loss has a context parameter but no preprocess method is defined
-  - preprocess exists but its context class does not match the loss ctx param
+  Single source of truth: the preprocess return class. ``_detect_loss_context_param``
+  raises with a clear message on every mismatch path; this is now a thin wrapper.
   """
-  ctx_param_name, ctx_cls = _detect_loss_context_param(model_class)
-
-  if ctx_cls is not None and preprocess_info is None:
-    raise ValueError(
-      f"{model_class.__name__}.loss declares a context parameter "
-      f"'{ctx_param_name}: {ctx_cls.__name__}', but no preprocess() "
-      f"method is defined on the model. Either remove the context "
-      f"parameter from loss() or add a preprocess() method that "
-      f"returns {ctx_cls.__name__}."
-    )
-
-  if preprocess_info is not None and ctx_cls is None:
-    raise ValueError(
-      f"{model_class.__name__} defines preprocess() returning "
-      f"{preprocess_info['context_class'].__name__}, but loss() does "
-      f"not accept a context parameter of that type. Add a '<ctx>: "
-      f"{preprocess_info['context_class'].__name__}' parameter to loss()."
-    )
-
-  if preprocess_info is not None and ctx_cls is not preprocess_info["context_class"]:
-    raise ValueError(
-      f"Context type mismatch: preprocess() returns "
-      f"{preprocess_info['context_class'].__name__}, but loss() context "
-      f"parameter is annotated with {ctx_cls.__name__}. They must be the "
-      f"same @context class."
-    )
+  ctx_cls = preprocess_info["context_class"] if preprocess_info else None
+  _detect_loss_context_param(model_class, ctx_cls)
 
 
 def find_model_class(module):
@@ -345,11 +354,12 @@ def _get_class_source(cls):
 
 
 class _DatasetRewriter(ast.NodeTransformer):
-  """AST transformer that rewrites Dataset- and @context-typed params to Dict[str, Tensor].
+  """AST transformer that rewrites Dataset- and context-typed params to Dict[str, Tensor].
 
   Rewrites:
   - Dataset-typed parameter annotations in forward/loss/preprocess -> Dict[str, torch.Tensor]
-  - @context-typed parameter annotations in loss -> Dict[str, torch.Tensor]
+  - Context-typed parameter annotations in loss -> Dict[str, torch.Tensor]
+    (the context class is whatever preprocess() returns)
   - param.field access -> param["field"] for both datasets and context
   - preprocess return annotation: <ContextClass> -> Dict[str, torch.Tensor]
   - preprocess return statement: `return ContextCls(a=x, b=y)` -> `return {"a": x, "b": y}`
@@ -385,7 +395,7 @@ class _DatasetRewriter(ast.NodeTransformer):
     # top-level preprocess only (MED-1 / Fix 14).
     self._method_depth: int = 0
 
-    # The @context class returned by preprocess (if any) — used to rewrite
+    # The context class returned by preprocess (if any) — used to rewrite
     # `return PPOContext(field=x, ...)` into a dict literal.
     self._preprocess_return_cls_name: str | None = (
       preprocess_return_cls.__name__ if preprocess_return_cls is not None else None
@@ -465,7 +475,7 @@ class _DatasetRewriter(ast.NodeTransformer):
         slice=ast.Constant(value=node.attr),
         ctx=node.ctx,
       )
-    # Replace ctx.field_name -> ctx["field_name"] for @context-typed params
+    # Replace ctx.field_name -> ctx["field_name"] for context-typed params
     # (scoped to the method that declared this ctx param)
     if self._current_method is not None:
       ctx_entry = self._context_params.get(self._current_method)
@@ -501,12 +511,12 @@ class _DatasetRewriter(ast.NodeTransformer):
           return node
         keys.append(ast.Constant(value=kw.arg))
         values.append(kw.value)
-      # Positional args are not supported for @context construction since we
-      # cannot map positional arg -> field name without more context. Users
-      # must use keyword arguments, which is idiomatic for dataclasses anyway.
+      # Positional args are not supported for context construction since we
+      # cannot map positional arg -> field name without more info. Users must
+      # use keyword arguments, which is idiomatic for dataclasses anyway.
       if call.args:
         raise ValueError(
-          "preprocess() must construct its @context return value with keyword "
+          "preprocess() must construct its context return value with keyword "
           "arguments only (e.g., return PPOContext(advantage=adv, old_value=v))."
         )
       new_node = ast.Return(value=ast.Dict(keys=keys, values=values))
@@ -520,7 +530,7 @@ def _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_i
   Uses ast.NodeTransformer to:
   - Replace Dataset-typed parameter annotations with Dict[str, torch.Tensor]
   - Rewrite param.field access to param["field"] subscript
-  - Replace @context-typed parameter annotations (in loss) with Dict[str, torch.Tensor]
+  - Replace context-typed parameter annotations (in loss) with Dict[str, torch.Tensor]
   - Rewrite ctx.field access to ctx["field"] subscript
   - For preprocess(): rewrite return annotation to Dict[str, torch.Tensor] and
     rewrite `return CtxCls(a=x, b=y)` to `return {"a": x, "b": y}`
@@ -547,7 +557,7 @@ def _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_i
       rewrites.setdefault("preprocess", []).append((param_name, ds_cls))
     preprocess_return_cls = preprocess_info["context_class"]
     # Context param on loss: locate the ctx param name from the loss signature.
-    ctx_param_name, _ = _detect_loss_context_param(model_class)
+    ctx_param_name, _ = _detect_loss_context_param(model_class, preprocess_return_cls)
     if ctx_param_name is not None:
       context_params["loss"] = (ctx_param_name, preprocess_info["context_fields"])
 

@@ -46,10 +46,16 @@ suspend fun main(args: Array<String>): Unit = coroutineScope {
     description = "Path to resolved dependencies directory"
   ).required()
 
+  val preprocCacheDir by parser.option(
+    ArgType.String,
+    fullName = "preproc-cache-dir",
+    description = "Path to preprocess() output cache directory (used by PyTorch engine when plan has preprocess_cache=true)"
+  ).required()
+
   parser.parse(args)
 
   val datasets = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(Path.of(datasetDir)))
-  val service = AgentEngineService(datasets, Path.of(depsDir))
+  val service = AgentEngineService(datasets, Path.of(depsDir), Path.of(preprocCacheDir))
   val hardening = when (OsPlatform.current) {
     OsPlatform.LINUX -> LinuxWorkerHardening()
     else -> MacOsWorkerHardening()

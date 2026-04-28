@@ -6,7 +6,7 @@ Experiences are generated on-the-fly by each agent via the `make()`
 generator (no physical dataset file needed).
 
 Demonstrates:
-- RL-style plan with `preprocess()` + `@context` class + 3-arg `loss()`
+- RL-style plan with `preprocess(...) -> Ctx` + 3-arg `loss()`
 - Generator dataset (`Experience.make`) for procedural experience synthesis
 - FedAvg over all policy + critic params
 - Full init -> prepare -> federate -> aggregate -> finalize cycle
@@ -18,7 +18,7 @@ import torch.nn.functional as F
 from dataclasses import dataclass, field as dc_field
 from typing import NewType, Optional
 
-from ifed import Dataset, field, state, context, FederateConfig, Optimizer
+from ifed import Dataset, field, state, FederateConfig, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
@@ -72,7 +72,7 @@ class Experience(Dataset):
     return Experience.Record(obs=s, action=a, reward=r, old_log_prob=olp)
 
 
-@context
+@dataclass
 class PPOContext:
   advantage: torch.Tensor
   old_value: torch.Tensor

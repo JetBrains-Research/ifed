@@ -31,6 +31,8 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     const val AVG_UPLOAD_SPEED_MPS = 3
     const val BASE_TIMEOUT_SECS: Long = 10
     const val ERROR_REPORTS_CAP = 1000
+    const val PARENT_ERROR_SIGNAL_INTERVAL_MS: Long = 1000
+    const val EAGER_NEW_AGENT_SIGNAL_LIMIT = 50
   }
 
   private val proposalQueue = Workflow.newWorkflowQueue<AgentProposal>(Int.MAX_VALUE)
@@ -45,6 +47,8 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   private val errorReports = mutableListOf<AgentAbort>()
   private val failedAgents = mutableSetOf<String>()
   private var parentTaskId: String? = null
+  private var lastParentSignalAtMs: Long = 0
+  private var pendingParentSignal: Boolean = false
 
   override fun execute(iteration: WorkflowIteration): FederatedIterationResult {
     log.debug("Executing federated iteration workflow: {}", iteration)
@@ -77,8 +81,9 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     val result = FederatedIterationResult(
       targetState = finalize(aggregated.aggrState, prepared.interState)
     )
-    if (errorReports.isNotEmpty()) {
+    if (pendingParentSignal) {
       signalParentErrorStats(computeStats())
+      pendingParentSignal = false
     }
     storage.close()
     return result
@@ -120,8 +125,20 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
 
   override fun abort(abort: AgentAbort) {
     if (errorReports.size >= ERROR_REPORTS_CAP) return
+    val isNewAgent = abort.agentId !in failedAgents
     errorReports.add(abort)
     failedAgents.add(abort.agentId)
+    val now = Workflow.currentTimeMillis()
+    val firstAbort = errorReports.size == 1
+    val newAgentEarly = isNewAgent && failedAgents.size <= EAGER_NEW_AGENT_SIGNAL_LIMIT
+    val intervalElapsed = now - lastParentSignalAtMs >= PARENT_ERROR_SIGNAL_INTERVAL_MS
+    if (firstAbort || newAgentEarly || intervalElapsed) {
+      lastParentSignalAtMs = now
+      pendingParentSignal = false
+      signalParentErrorStats(computeStats())
+    } else {
+      pendingParentSignal = true
+    }
   }
 
   override fun getAbortStats(): IterationErrorStats = computeStats()

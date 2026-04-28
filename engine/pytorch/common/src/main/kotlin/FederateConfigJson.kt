@@ -2,8 +2,7 @@ package org.jetbrains.ifed.engine.pytorch.common
 
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import org.jetbrains.ifed.common.serialize.jsonMapper
 import java.nio.file.Path
 import kotlin.io.path.readText
 
@@ -68,7 +67,7 @@ data class FederateConfigJson(
   }
 
   companion object {
-    private val objectMapper = ObjectMapper().registerKotlinModule()
+    private val objectMapper = jsonMapper()
 
     fun parse(jsonText: String): FederateConfigJson =
       objectMapper.readValue(jsonText, FederateConfigJson::class.java)

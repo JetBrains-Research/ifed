@@ -12,6 +12,12 @@ import kotlin.io.path.exists
 class InprocAgentEngineFactory(
   private val datasets: DatasetStorageView,
   private val bridgeDir: Path,
+  /**
+   * Optional agent-local directory used by [PytorchAgentEngine] to persist
+   * `preprocess()` output across iterations when a plan opts in via
+   * `preprocess_cache=true`. When `null`, plans with caching enabled fail loudly.
+   */
+  private val preprocCacheDir: Path? = null,
 ) : AgentEngineFactory {
   var pytorchBridge: LibtorchBridge? = null
     private set
@@ -31,7 +37,7 @@ class InprocAgentEngineFactory(
 
   override fun create(type: ExecutionEngineType) = when (type) {
     ExecutionEngineType.KOTLIN -> KotlinAgentEngine(datasets)
-    ExecutionEngineType.PYTORCH -> pytorchBridge?.let { PytorchAgentEngine(datasets, it) }
+    ExecutionEngineType.PYTORCH -> pytorchBridge?.let { PytorchAgentEngine(datasets, it, preprocCacheDir) }
       ?: throw IllegalStateException("PyTorch engine not available: ${pytorchInitError ?: "bridge not initialized"}")
 
     else -> throw IllegalArgumentException("Unknown execution engine type: $type")

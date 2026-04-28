@@ -40,6 +40,7 @@ class SandboxAgentEngineTest {
 
   private lateinit var datasetDir: Path
   private lateinit var shareDir: Path
+  private lateinit var preprocCacheDir: Path
   private lateinit var factory: SandboxAgentEngineFactory
   private lateinit var engine: AgentEngine
 
@@ -47,6 +48,7 @@ class SandboxAgentEngineTest {
   fun setUp() = runBlocking {
     datasetDir = Files.createTempDirectory("ifed-test-datasets-")
     shareDir = Files.createTempDirectory("ifed-test-native-libs-")
+    preprocCacheDir = Files.createTempDirectory("ifed-test-preproc-cache-")
     val storage = ChronicleQueueDatasetStorage(ChronicleQueueDatasetStorageContext(datasetDir))
     storage.openToWrite(DatasetMetadata(DATA_META, RetentionPolicy(), emptyMap())).use { writer ->
       writer.write(DatasetRecord(mapOf("x" to 1.0, "y" to 2.0)))
@@ -65,7 +67,9 @@ class SandboxAgentEngineTest {
         memoryLimitMb = 512,
         cpuLimit = 1,
         readablePaths = listOf(datasetDir),
+        writablePaths = listOf(preprocCacheDir),
       ),
+      preprocessCacheDir = preprocCacheDir,
     )
     factory = SandboxAgentEngineFactory(config)
     factory.start()
@@ -78,6 +82,7 @@ class SandboxAgentEngineTest {
     factory.close()
     if (::datasetDir.isInitialized) datasetDir.deleteRecursively()
     if (::shareDir.isInitialized) shareDir.deleteRecursively()
+    if (::preprocCacheDir.isInitialized) preprocCacheDir.deleteRecursively()
   }
 
   private fun federateCode(body: String) = """
@@ -142,11 +147,13 @@ class SandboxAgentEngineTest {
       datasetDir = datasetDir.toString(),
       dependencyDir = shareDir,
       libraryDir = shareDir,
+      preprocessCacheDir = preprocCacheDir,
       pool = WorkerPoolConfig(workerCount = 2, idleTimeout = Duration.ofSeconds(5)),
       isolation = IsolationConfig(
         memoryLimitMb = 512,
         cpuLimit = 1,
         readablePaths = listOf(datasetDir),
+        writablePaths = listOf(preprocCacheDir),
       ),
     )
     val localFactory = SandboxAgentEngineFactory(localConfig)

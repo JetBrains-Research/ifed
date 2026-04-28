@@ -14,6 +14,8 @@ import java.util.concurrent.TimeoutException
  */
 object ErrorClassifier {
 
+  private const val WORKER_EXEC_PREFIX = "Worker execution failed: "
+
   /**
    * Unwraps known marker wrappers (e.g. `AgentRuntime.UploadFailedException`) by
    * following [Throwable.cause] when the outer frame carries no classification
@@ -28,8 +30,33 @@ object ErrorClassifier {
     return e
   }
 
+  /**
+   * The sandbox WorkerPool wraps sandbox-side errors as
+   * `RuntimeException("Worker execution failed: <SimpleName>: <message> at <file>:<line>")`
+   * because the original Throwable can't cross the worker process boundary.
+   * Recover the inner SimpleName + message so classification rules can match.
+   */
+  private data class SandboxInner(val typeName: String, val message: String)
+
+  private fun unwrapSandbox(e: Throwable): SandboxInner? {
+    if (e::class.java != RuntimeException::class.java) return null
+    val msg = e.message ?: return null
+    if (!msg.startsWith(WORKER_EXEC_PREFIX)) return null
+    val rest = msg.removePrefix(WORKER_EXEC_PREFIX)
+    val sep = rest.indexOf(": ")
+    if (sep <= 0) return null
+    val typeName = rest.substring(0, sep)
+    // Strip " at <file>:<line>" location suffix added by ErrorExtractor.
+    val cleaned = rest.substring(sep + 2).replace(Regex(" at [^\\s]+:\\d+$"), "")
+    return SandboxInner(typeName, cleaned)
+  }
+
   fun classify(e: Throwable): ErrorCategory {
     val cause = unwrap(e)
+
+    // 0. Sandbox-wrapped errors: parse the inner type+message before applying rules.
+    unwrapSandbox(cause)?.let { return classifyByName(it.typeName, it.message) }
+
     // 1. OOM — unambiguous.
     if (cause is OutOfMemoryError) return ErrorCategory.OUT_OF_MEMORY
 
@@ -57,6 +84,35 @@ object ErrorClassifier {
 
     // 8. Fallback.
     return ErrorCategory.UNKNOWN
+  }
+
+  /**
+   * Classifies based on a SimpleName + message — used for errors that crossed the
+   * sandbox boundary as strings. Matches the same taxonomy as [classify].
+   */
+  private fun classifyByName(typeName: String, message: String): ErrorCategory {
+    if (typeName == "OutOfMemoryError") return ErrorCategory.OUT_OF_MEMORY
+    if (typeName == "TimeoutException" || typeName == "TimeoutCancellationException") return ErrorCategory.TIMEOUT
+    if ((typeName == "StatusException" || typeName == "StatusRuntimeException")) {
+      return if (message.contains("DEADLINE_EXCEEDED")) ErrorCategory.TIMEOUT
+      else ErrorCategory.SANDBOX_FAILURE
+    }
+    if (typeName == "ChecksumMismatchException") return ErrorCategory.CHECKSUM_FAILED
+    if (typeName == "IllegalStateException") {
+      if (message.startsWith("No versions for")) return ErrorCategory.DATASET_UNAVAILABLE
+      if (message.contains("All workers are dead") ||
+        (message.contains("Worker") && (message.contains("not started") || message.contains("failed to become ready"))) ||
+        message.contains("Unsupported OS")
+      ) return ErrorCategory.SANDBOX_FAILURE
+      // require()/check() inside engine code typically guard configuration invariants.
+      return ErrorCategory.INVALID_CONFIG
+    }
+    if (typeName == "IllegalArgumentException") return ErrorCategory.INVALID_CONFIG
+    if (typeName == "IOException" || typeName == "SecurityException" || typeName == "AssignerClientException") {
+      return ErrorCategory.NETWORK
+    }
+    // Engine/sandbox produced an error of an unknown kind — at least it's not a generic UNKNOWN.
+    return ErrorCategory.ENGINE_CRASH
   }
 
   private fun isTimeout(e: Throwable): Boolean {

@@ -1,8 +1,7 @@
 package org.jetbrains.ifed.assigner.service
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import org.jetbrains.ifed.common.serialize.jsonMapper
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.plugins.*
@@ -19,7 +18,7 @@ import org.jetbrains.ifed.common.worker.WorkerService
 import org.slf4j.LoggerFactory
 import java.io.InputStream
 
-private val logMapper = ObjectMapper().registerKotlinModule()
+private val logMapper = jsonMapper()
 
 private const val LOG_INGEST_MAX_DECOMPRESSED_BYTES: Long = 8L * 1024 * 1024
 private const val REPORT_ERROR_MAX_DECOMPRESSED_BYTES: Long = 2L * 1024 * 1024

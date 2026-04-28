@@ -53,7 +53,10 @@ class FederateConfigJsonTest {
   // ---------------------------------------------------------------------------
 
   @Test
-  fun `parse JSON with unknown field throws`() {
+  fun `parse JSON with unknown field is silently ignored (forward-compat)`() {
+    // Forward-compat: an older agent reading a newer plan config must not crash on
+    // fields it doesn't recognise. Here `loss` was a real field in an earlier
+    // schema; current code should ignore it cleanly and parse the rest.
     val json = """
       {
         "model_class": "OldModel",
@@ -69,7 +72,10 @@ class FederateConfigJsonTest {
       }
     """.trimIndent()
 
-    assertThrows<Exception> { FederateConfigJson.parse(json) }
+    val parsed = FederateConfigJson.parse(json)
+    assertEquals("OldModel", parsed.modelClass)
+    assertEquals(2, parsed.localEpochs)
+    assertEquals(8, parsed.batchSize)
   }
 
   // ---------------------------------------------------------------------------

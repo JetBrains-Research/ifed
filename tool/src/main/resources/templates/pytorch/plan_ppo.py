@@ -31,7 +31,7 @@ import torch.nn.functional as F
 from dataclasses import dataclass, field as dc_field
 from typing import NewType
 
-from ifed import Dataset, field, context, FederateConfig, Optimizer
+from ifed import Dataset, field, FederateConfig, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
@@ -59,7 +59,7 @@ class Experience(Dataset):
   old_log_prob = field(float)
 
 
-@context
+@dataclass
 class PPOContext:
   advantage: torch.Tensor
   old_value: torch.Tensor

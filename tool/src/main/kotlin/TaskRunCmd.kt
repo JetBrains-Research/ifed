@@ -88,7 +88,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     description = "plain (non-TUI) output while waiting for task completion",
   ).default(false)
 
-  private val runId = UUID.randomUUID().toString()
+  private val runId = UUID.randomUUID().toString().take(7)
   private val runDir by lazy { Path.of(taskDirPath, "runs", runId) }
   private val storageOverride = parseStorageFromEnv()?.apply {
     println("${YELLOW}Artifact storage will be overridden: $this${RESET}")
@@ -98,40 +98,50 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     val taskDir = Path.of(taskDirPath)
     runDir.createDirectories()
     setLogDir(runDir)
-    println("Logs: ${runDir.resolve("ifed.log")}")
     val tmpDir = Files.createTempDirectory("ifed-run-")
-    try {
-      println("Compiling plan...")
-      val plan = makePlan(taskDir, tmpDir)
-      val taskSpec = parseTaskSpec(taskDir)
-      val env = makeEnv(taskDir, plan.simulationHint)
-      val shutdownHook = Thread {
-        runCatching { env.close() }
-        // Kill any surviving worker processes
-        ProcessHandle.current().descendants().forEach { it.destroyForcibly() }
-      }
-      Runtime.getRuntime().addShutdownHook(shutdownHook)
+    val plan = makePlan(taskDir, tmpDir)
+    val taskSpec = parseTaskSpec(taskDir)
+    // Print log path and plan-specific hint *before* the screen takes over, so they
+    // stay above the frame and don't dictate the panel width.
+    println("Logs: ${runDir.resolve("ifed.log")}")
+    if (plan.simulationHint.isNotEmpty()) println("$YELLOW${plan.simulationHint}$RESET")
+    TaskRunningScreen(plain = plain).use { screen ->
       try {
-        env.start()
-        val task = makeTask(taskSpec, plan, env)
-        runTask(env.driver, task, wait = env.wait)
+        screen.toolPhase("Compiling plan")
+        val planArtifacts = plan.serialize()
+        val env = makeEnv(taskDir)
+        val shutdownHook = Thread {
+          // Stop the live ticker before printing anything, otherwise the next tick
+          // races with the terminal's `^C` echo and re-paints the panel on a
+          // misaligned cursor (the panel appears to "move down").
+          runCatching { screen.cancelUpdates() }
+          runCatching { println("\nShutting down...") }
+          runCatching { env.close() }
+          // Kill any surviving worker processes
+          ProcessHandle.current().descendants().forEach { it.destroyForcibly() }
+        }
+        Runtime.getRuntime().addShutdownHook(shutdownHook)
+        try {
+          screen.toolPhase("Starting environment")
+          env.start()
+          val task = makeTask(taskSpec, plan, planArtifacts, env, screen)
+          runTask(env.driver, task, env.wait, screen)
+        } finally {
+          env.close()
+          Runtime.getRuntime().removeShutdownHook(shutdownHook)
+        }
       } finally {
-        env.close()
-        Runtime.getRuntime().removeShutdownHook(shutdownHook)
+        tmpDir.toFile().deleteRecursively()
       }
-    } finally {
-      tmpDir.toFile().deleteRecursively()
     }
   }
 
 
-  private fun makeEnv(taskDir: Path, hint: String): RunEnvironment {
+  private fun makeEnv(taskDir: Path): RunEnvironment {
     val serverEndpoint = server?.let { resolveServer(it) }
     if (serverEndpoint != null) {
       return ExternalEnvironment(serverEndpoint, !noWait)
     }
-
-    if (hint.isNotEmpty()) println("${YELLOW}$hint${RESET}")
     val depsStorage = depsDir?.let { ArtifactStorageSpec.Fs(rootDir = Path.of(it)) }
     return SimulationEnvironment(taskDir.resolve("simulation.yaml"), runDir, !noCleanup, output, depsStorage)
   }
@@ -143,17 +153,22 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     return TaskPlan.create(taskDir, TaskPlan.parseEngineType(taskDir), tmpDir)
   }
 
-  private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean) {
+  private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean, screen: TaskRunningScreen) {
     val status = driver.createTask(task)
-    println("Task created: ${status.taskId}")
-    status.taskUrl?.let { println("Task URL: $it") }
+    screen.taskCreated(status.taskId, status.taskUrl)
     if (!noWait) {
-      val outPath = output ?: runDir.resolve("${status.taskId}.state").toString()
-      TaskWaitCmd.waitForTask(status.taskId, driver, outPath, storageOverride, plain)
+      val outPath = output ?: runDir.resolve("result.state").toString()
+      TaskWaitCmd.waitForTask(status.taskId, driver, outPath, storageOverride, screen)
     }
   }
 
-  private suspend fun makeTask(taskSpec: TaskSpec, plan: TaskPlan, env: RunEnvironment): FederatedTask {
+  private suspend fun makeTask(
+    taskSpec: TaskSpec,
+    plan: TaskPlan,
+    planArtifacts: PlanArtifacts,
+    env: RunEnvironment,
+    screen: TaskRunningScreen,
+  ): FederatedTask {
     val datasetFields = plan.datasetFields()
     log.debug("Extracted dataset fields from federate function: {}", datasetFields)
     val dataAvailabilityPolicies = when {
@@ -175,7 +190,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
 
     val rawInitPath = input?.let { Path.of(it) } ?: taskSpec.init
     val initPath = rawInitPath?.let { plan.prepareInitState(it) }
-    val artifacts = uploadArtifacts(env.driver, plan, initPath)
+    val artifacts = uploadArtifacts(env.driver, planArtifacts, plan.filename, initPath, screen)
     return FederatedTask(
       population = Population(
         name = taskSpec.population,
@@ -206,10 +221,15 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     appender.start()
   }
 
-  private suspend fun uploadArtifacts(driverApi: DriverApi, plan: TaskPlan, statePath: Path?): UploadedArtifacts {
-    val planArtifacts = plan.serialize()
-    val serverPlanName = "server_${plan.filename}"
-    val agentPlanName = "agent_${plan.filename}"
+  private suspend fun uploadArtifacts(
+    driverApi: DriverApi,
+    planArtifacts: PlanArtifacts,
+    planFilename: String,
+    statePath: Path?,
+    screen: TaskRunningScreen,
+  ): UploadedArtifacts {
+    val serverPlanName = "server_$planFilename"
+    val agentPlanName = "agent_$planFilename"
     val artifacts = mutableMapOf(
       serverPlanName to planArtifacts.serverPlan,
       agentPlanName to planArtifacts.agentPlan,
@@ -220,10 +240,10 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       artifacts[stateName] = statePath
     }
 
+    screen.toolPhase("Uploading artifacts: ${artifacts.keys.joinToString(", ")}")
     val response = driverApi.getUploads(artifacts.keys.toList())
     val refs = createArtifactStorage(response.storage.withOverride(storageOverride)).use { storage ->
       response.uploads.mapValues { (name, upload) ->
-        println("Uploading $name...")
         val path = artifacts[name] ?: throw IllegalStateException("Artifact path not found: $name")
         storage.upload(path, upload.uploadUri).copy(path = upload.path)
       }

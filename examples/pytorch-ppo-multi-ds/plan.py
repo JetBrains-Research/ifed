@@ -40,7 +40,7 @@ import torch.nn.functional as F
 from dataclasses import dataclass, field as dc_field
 from typing import NewType, Optional
 
-from ifed import Dataset, field, state, context, FederateConfig, Optimizer
+from ifed import Dataset, field, state, FederateConfig, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
@@ -110,7 +110,7 @@ class Baseline(Dataset):
     return Baseline.Record(state_value=sv, return_estimate=re)
 
 
-@context
+@dataclass
 class PPOContext:
   """Context produced by preprocess() — survives the TorchScript boundary
   as Dict[str, Tensor] and is sliced row-by-row inside the training loop.

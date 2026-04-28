@@ -13,8 +13,8 @@ import kotlin.test.assertTrue
 /**
  * Unit tests for the Python helper functions defined in `ifed.py`:
  * - `_coalesce_prefixes`
- * - `_detect_loss_context_param`
- * - `@context` decorator stacking behaviour
+ * - `_get_preprocess_return_class` — context type comes from `preprocess()` return
+ * - `_detect_loss_context_param` — matches loss param to preprocess return class
  * - `_inspect_preprocess` validation edge cases
  *
  * Each test runs a focused inline Python script via ProcessBuilder, importing
@@ -276,9 +276,10 @@ assert exacts == ["w"], f"Expected ['w'] exact, got {exacts!r}"
     assertExits0(tmpDir, """
 import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
-from ifed import context, Dataset, field
+from dataclasses import dataclass
+from ifed import Dataset, field
 
-@context
+@dataclass
 class Ctx:
     adv: torch.Tensor
 
@@ -292,7 +293,7 @@ class StdOrderModel(nn.Module):
         return output.mean()
 
 from compile_plan import _detect_loss_context_param
-param_name, cls = _detect_loss_context_param(StdOrderModel)
+param_name, cls = _detect_loss_context_param(StdOrderModel, Ctx)
 assert param_name == "ctx", f"Expected param 'ctx', got {param_name!r}"
 assert cls is Ctx, f"Expected Ctx class, got {cls!r}"
 """.trimIndent())
@@ -311,9 +312,10 @@ assert cls is Ctx, f"Expected Ctx class, got {cls!r}"
       """
 import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
-from ifed import context, Dataset, field
+from dataclasses import dataclass
+from ifed import Dataset, field
 
-@context
+@dataclass
 class Ctx:
     adv: torch.Tensor
 
@@ -327,7 +329,7 @@ class ReorderedModel(nn.Module):
         return output.mean()
 
 from compile_plan import _detect_loss_context_param
-_detect_loss_context_param(ReorderedModel)
+_detect_loss_context_param(ReorderedModel, Ctx)
 """.trimIndent(),
       messageContains = "ValueError",
     )
@@ -352,78 +354,108 @@ class SupervisedModel(nn.Module):
         return output.mean()
 
 from compile_plan import _detect_loss_context_param
-param_name, cls = _detect_loss_context_param(SupervisedModel)
+param_name, cls = _detect_loss_context_param(SupervisedModel, None)
 assert param_name is None, f"Expected None for supervised loss, got {param_name!r}"
 assert cls is None, f"Expected None class, got {cls!r}"
 """.trimIndent())
   }
 
   // ---------------------------------------------------------------------------
-  // @context decorator stacking with @dataclass
+  // _get_preprocess_return_class — single source of truth for context type
   // ---------------------------------------------------------------------------
 
   @Test
-  fun `context decorator alone applies dataclass and stamps __ifed_context__`() {
-    // The normal usage: @context is applied without @dataclass — it applies both.
+  fun `get_preprocess_return_class returns None when model lacks preprocess`() {
     installPythonModules(tmpDir)
     assertExits0(tmpDir, """
-import sys, torch, dataclasses
+import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
-from ifed import context
+from ifed import Dataset, field, _get_preprocess_return_class
 
-@context
-class PPOCtx:
-    advantage: torch.Tensor
-    old_value: torch.Tensor
+class DS(Dataset):
+    x = field(float)
 
-assert getattr(PPOCtx, "__ifed_context__", False) is True, "__ifed_context__ must be True"
-assert dataclasses.is_dataclass(PPOCtx), "PPOCtx must be a dataclass"
-fields = [f.name for f in dataclasses.fields(PPOCtx)]
-assert fields == ["advantage", "old_value"], f"Unexpected fields: {fields!r}"
+class SupervisedModel(nn.Module):
+    def forward(self, data: DS) -> torch.Tensor:
+        return data.x
+    def loss(self, output: torch.Tensor, data: DS) -> torch.Tensor:
+        return output.mean()
+
+result = _get_preprocess_return_class(SupervisedModel)
+assert result is None, f"Expected None for model without preprocess(), got {result!r}"
 """.trimIndent())
   }
 
   @Test
-  fun `context applied over dataclass is idempotent and preserves ifed_context flag`() {
-    // Edge case: user writes @context on a class that is already a @dataclass.
-    // Python's dataclass() is idempotent when re-applied — the result must still
-    // have __ifed_context__=True and be a valid dataclass.
+  fun `get_preprocess_return_class returns the annotated class when preprocess is present`() {
     installPythonModules(tmpDir)
     assertExits0(tmpDir, """
-import sys, torch, dataclasses
+import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
-from ifed import context
 from dataclasses import dataclass
+from ifed import Dataset, field, _get_preprocess_return_class
 
-@context
+class DS(Dataset):
+    x = field(float)
+
 @dataclass
-class MyCtx:
-    val: torch.Tensor
+class Ctx:
+    adv: torch.Tensor
 
-# @dataclass applied first, then @context re-applies dataclass (idempotent) + stamps flag.
-assert getattr(MyCtx, "__ifed_context__", False) is True, "__ifed_context__ must be True"
-assert dataclasses.is_dataclass(MyCtx), "MyCtx must be a dataclass after @context @dataclass"
+class RLModel(nn.Module):
+    def preprocess(self, data: DS) -> Ctx:
+        return Ctx(adv=data.x)
+    def forward(self, data: DS) -> torch.Tensor:
+        return data.x
+    def loss(self, output: torch.Tensor, ctx: Ctx, data: DS) -> torch.Tensor:
+        return output.mean()
+
+result = _get_preprocess_return_class(RLModel)
+assert result is Ctx, f"Expected Ctx class, got {result!r}"
 """.trimIndent())
   }
 
   @Test
-  fun `context class without ifed_context stamp is not treated as context by is_context_class`() {
-    // A plain @dataclass without @context must NOT pass _is_context_class.
+  fun `inspect_preprocess fails when preprocess return class is not a dataclass`() {
+    // Forgotten @dataclass — common mistake under the new rule (no decorator
+    // auto-applies @dataclass anymore). Must surface a clear, actionable error.
     installPythonModules(tmpDir)
-    assertExits0(tmpDir, """
-import sys, torch, dataclasses
+    val (code, output) = runPython(tmpDir, """
+import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
-from dataclasses import dataclass
-from compile_plan import _is_context_class
+from ifed import Dataset, field
 
-@dataclass
-class PlainCtx:
-    val: torch.Tensor
+class DS(Dataset):
+    x = field(float)
 
-assert not _is_context_class(PlainCtx), (
-    "@dataclass without @context must not be treated as a context class"
-)
+class NotADataclassCtx:
+    adv: torch.Tensor
+
+class BadModel(nn.Module):
+    def preprocess(self, data: DS) -> NotADataclassCtx:
+        c = NotADataclassCtx()
+        c.adv = data.x
+        return c
+    def forward(self, data: DS) -> torch.Tensor:
+        return data.x
+    def loss(self, output: torch.Tensor, ctx: NotADataclassCtx, data: DS) -> torch.Tensor:
+        return output.mean()
+
+from compile_plan import _inspect_preprocess
+try:
+    _inspect_preprocess(BadModel)
+    print("ERROR: expected ValueError but no exception raised")
+    exit(1)
+except ValueError as e:
+    msg = str(e)
+    if "@dataclass" not in msg:
+        print(f"ERROR: error message does not mention @dataclass: {e!r}")
+        exit(1)
+    print("OK: got expected ValueError about missing @dataclass")
+    exit(0)
 """.trimIndent())
+    assertEquals(0, code, "Script failed unexpectedly:\n$output")
+    assertContains(output, "OK")
   }
 
   // ---------------------------------------------------------------------------
@@ -460,9 +492,10 @@ assert result is None, f"Expected None for model without preprocess(), got {resu
     val (code, output) = runPython(tmpDir, """
 import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
-from ifed import Dataset, field, context, FederateConfig, Optimizer
+from dataclasses import dataclass
+from ifed import Dataset, field, FederateConfig, Optimizer
 
-@context
+@dataclass
 class Ctx:
     adv: torch.Tensor
 
@@ -492,8 +525,8 @@ except ValueError as e:
   }
 
   @Test
-  fun `inspect_preprocess fails when preprocess return type is not a context class`() {
-    // preprocess() returns a plain int — not an @context class.
+  fun `inspect_preprocess fails when preprocess return type is not a dataclass`() {
+    // preprocess() returns a plain int — not a @dataclass.
     installPythonModules(tmpDir)
     val (code, output) = runPython(tmpDir, """
 import sys, torch, torch.nn as nn
@@ -517,11 +550,11 @@ try:
     print("ERROR: expected ValueError but no exception raised")
     exit(1)
 except ValueError as e:
-    msg = str(e).lower()
-    if "context" not in msg and "@context" not in msg.replace("@context", "context"):
-        print(f"ERROR: error message does not mention context: {e!r}")
+    msg = str(e)
+    if "@dataclass" not in msg:
+        print(f"ERROR: error message does not mention @dataclass: {e!r}")
         exit(1)
-    print("OK: got expected ValueError about non-context return type")
+    print("OK: got expected ValueError about non-dataclass return type")
     exit(0)
 """.trimIndent())
     assertEquals(0, code, "Script failed unexpectedly:\n$output")
@@ -535,9 +568,10 @@ except ValueError as e:
     val (code, output) = runPython(tmpDir, """
 import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
-from ifed import Dataset, field, context, FederateConfig, Optimizer
+from dataclasses import dataclass
+from ifed import Dataset, field, FederateConfig, Optimizer
 
-@context
+@dataclass
 class Ctx:
     adv: torch.Tensor
 
@@ -608,19 +642,20 @@ except ValueError as e:
 
   @Test
   fun `inspect_preprocess correctly identifies dataset params from multiple context-annotated classes`() {
-    // When multiple @context classes exist, the one matching the return annotation is used.
+    // When multiple @dataclass classes exist, the one matching the return annotation is used.
     // The dataset params must be detected correctly regardless of the other context class.
     installPythonModules(tmpDir)
     assertExits0(tmpDir, """
 import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
-from ifed import Dataset, field, context, FederateConfig, Optimizer
+from dataclasses import dataclass
+from ifed import Dataset, field, FederateConfig, Optimizer
 
-@context
+@dataclass
 class CtxA:
     a: torch.Tensor
 
-@context
+@dataclass
 class CtxB:
     b: torch.Tensor
 
@@ -655,7 +690,8 @@ assert ds_names == ["Train"], f"Expected ['Train'], got {ds_names!r}"
     assertExits0(tmpDir, """
 import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
-from ifed import Dataset, field, context, FederateConfig, Optimizer
+from dataclasses import dataclass
+from ifed import Dataset, field, FederateConfig, Optimizer
 
 class Trajectory(Dataset):
     obs = field(float)
@@ -663,7 +699,7 @@ class Trajectory(Dataset):
 class Baseline(Dataset):
     state_value = field(float)
 
-@context
+@dataclass
 class Ctx:
     advantage: torch.Tensor
 
@@ -697,7 +733,8 @@ assert param_names == ["traj", "aux"], f"Expected ['traj', 'aux'], got {param_na
     assertExits0(tmpDir, """
 import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
-from ifed import Dataset, field, context, FederateConfig, Optimizer, _build_config_json
+from dataclasses import dataclass
+from ifed import Dataset, field, FederateConfig, Optimizer, _build_config_json
 
 class Trajectory(Dataset):
     obs = field(float)
@@ -705,7 +742,7 @@ class Trajectory(Dataset):
 class Baseline(Dataset):
     state_value = field(float)
 
-@context
+@dataclass
 class Ctx:
     advantage: torch.Tensor
 

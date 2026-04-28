@@ -196,7 +196,7 @@ class ProcessWorkerRuntime(
       running.inputStream.bufferedReader().useLines { lines ->
         lines.forEach { line ->
           if (simulationMode && line.startsWith("#")) {
-            println(line)
+            TraceSink.emit(line)
           }
           forwardWorkerLog(workerId, line)
         }

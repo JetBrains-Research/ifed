@@ -68,12 +68,14 @@ class SandboxAgentEngineDiagnosticTest {
     diagDatasetName = "Diag"
     diagDatasetVersion = writer.version
 
+    val preprocCacheDir = tmpDir.resolve("preproc-cache").also { Files.createDirectories(it) }
     val config = SandboxAgentEngineConfig(
       datasetDir = datasetDir.toString(),
       dependencyDir = depsDir,
       libraryDir = libDir,
       pool = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(10)),
-      isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1, readablePaths = readablePaths),
+      isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1, readablePaths = readablePaths, writablePaths = listOf(preprocCacheDir)),
+      preprocessCacheDir = preprocCacheDir,
     )
     factory = SandboxAgentEngineFactory(config)
     factory.start()
