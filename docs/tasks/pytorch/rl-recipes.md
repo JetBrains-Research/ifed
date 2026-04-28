@@ -2,25 +2,26 @@
 
 [IFED](../../../README.md) / [Docs](../../README.md) / [Tasks](../README.md) / [PyTorch](README.md) / RL recipes
 
-Reinforcement-learning plans need a per-record auxiliary tensor — advantages, reference log-probs — that depends on the **current** model state but is consumed by `loss()` on every batch. IFED provides this via `preprocess()` + `@context`.
+Reinforcement-learning plans need a per-record auxiliary tensor — advantages, reference log-probs — that depends on the **current** model state but is consumed by `loss()` on every batch. IFED provides this via a `preprocess(...) -> Ctx` method whose return type IS the context class.
 
-## The `preprocess()` / `@context` pattern
+## The `preprocess()` pattern
 
-Add a `preprocess(self, data: ...) -> SomeContext` method to your model and decorate `SomeContext` with `@context`. At training time:
+Add a `preprocess(self, data: ...) -> SomeContext` method to your model and declare `SomeContext` as a plain `@dataclass` with all fields typed `torch.Tensor`. The compiler reads the return annotation and treats that class as the context type — there is no marker decorator. At training time:
 
 1. `preprocess()` runs **once** per round under `torch.no_grad()` over the **full** local dataset.
-2. The returned `@context` object's tensor fields (each `[N, ...]` rows) are sliced batch-by-batch, in sync with the data, and passed to `loss()` as a third argument.
+2. The returned context object's tensor fields (each `[N, ...]` rows) are sliced batch-by-batch, in sync with the data, and passed to `loss()`.
 
 ```python
-from ifed import Dataset, field, state, context, FederateConfig, Optimizer
+from dataclasses import dataclass
+from ifed import Dataset, field, state, FederateConfig, Optimizer
 
-@context
+@dataclass
 class PPOContext:
   advantage: torch.Tensor
   old_value: torch.Tensor
 ```
 
-`@context` requires a dataclass-shaped class with all fields typed `torch.Tensor`. The compiler validates this and rejects any other shape.
+The compiler validates that the `preprocess()` return class is a `@dataclass` with all fields typed `torch.Tensor` and rejects any other shape.
 
 ## PPO recipe
 

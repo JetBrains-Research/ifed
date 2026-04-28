@@ -25,7 +25,7 @@ ifed task run <example-dir>
 | [pytorch-multi-dataset](../../examples/pytorch-multi-dataset/README.md) | Training on fields from multiple datasets |
 | [pytorch-adamw](../../examples/pytorch-adamw/README.md) | AdamW with weight decay, deeper model, tuned hyperparameters |
 | [pytorch-gpu](../../examples/pytorch-gpu/README.md) | GPU-accelerated training (CUDA or MPS) |
-| [pytorch-ppo](../../examples/pytorch-ppo/README.md) | Proximal Policy Optimization (`preprocess()` + `@context`, `preprocess_cache=False`) |
+| [pytorch-ppo](../../examples/pytorch-ppo/README.md) | Proximal Policy Optimization (`preprocess()` + typed context dataclass, `preprocess_cache=False`) |
 | [pytorch-ppo-multi-ds](../../examples/pytorch-ppo-multi-ds/README.md) | PPO with `preprocess()` over multiple datasets |
 | [pytorch-dpo](../../examples/pytorch-dpo/README.md) | Direct Preference Optimization (frozen reference, `preprocess_cache=True`) |
 | [pytorch-drpo](../../examples/pytorch-drpo/README.md) | Direct Reward Policy Optimization (KL penalty against frozen ref) |
@@ -71,7 +71,7 @@ ifed task run <example-dir>
 | `local_epochs > 1` | pytorch-adamw, pytorch-ppo, pytorch-dpo |
 | Batch size tuning | pytorch-adamw |
 | Weighted aggregation | kotlin-weighted-average |
-| `preprocess()` + `@context` (RL) | pytorch-ppo, pytorch-ppo-multi-ds, pytorch-dpo, pytorch-drpo |
+| `preprocess()` + context dataclass (RL) | pytorch-ppo, pytorch-ppo-multi-ds, pytorch-dpo, pytorch-drpo |
 | Frozen reference + `exclude_param_prefixes` | pytorch-dpo, pytorch-drpo |
 | `preprocess_cache=True` | pytorch-dpo, pytorch-drpo |
 | Inline values (`values`) | pytorch-multi-dataset, pytorch-inline-values, kotlin-counter, kotlin-weighted-average, kotlin-inline-values |

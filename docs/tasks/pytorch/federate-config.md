@@ -29,7 +29,7 @@ The `federate` staticmethod is mandatory.
 | `local_epochs`                       | `int`            | `1`     | Training passes per agent per round.                              |
 | `batch_size`                         | `int`            | `32`    | Mini-batch size.                                                  |
 | `preprocess_cache`                   | `bool`           | `False` | RL only: cache `preprocess()` output across iterations on agent disk. Safe only when the cached values depend on **frozen** weights. |
-| `preprocess_context_size_limit_bytes`| `int`            | 4 GiB   | Hard limit on the in-memory size of a `@context` produced by `preprocess()`. Raises before the agent OOMs. |
+| `preprocess_context_size_limit_bytes`| `int`            | 4 GiB   | Hard limit on the in-memory size of the context dataclass produced by `preprocess()`. Raises before the agent OOMs. |
 
 ## Optimizers
 

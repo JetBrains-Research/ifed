@@ -28,7 +28,7 @@ The PyTorch engine ([`engine/pytorch/`](../../engine/pytorch/)) compiles user `p
 - Loads the scripted model (`torch::jit::load`).
 - Iterates the configured `local_epochs` × `num_batches`.
 - For each batch: slices the safetensors columns by index, builds a flat `Dict[str, Tensor]` per dataset, calls `model.run_method("forward", ...)`, then `model.run_method("loss", ...)`, backward, optimizer step.
-- For RL: invokes `preprocess()` once per round under `torch::NoGradGuard`, materializes the `@context` dataclass output as columns, slices them per batch alongside the data.
+- For RL: invokes `preprocess()` once per round under `torch::NoGradGuard`, materializes the context dataclass output (the `preprocess()` return type) as columns, slices them per batch alongside the data.
 - Builders run record-by-record via `model.run_method("make", ...)` with `Optional` return — `IValue::isNone()` signals filter (transformer) or stop (generator).
 - At save time, drops keys matching `exclude_param_prefixes` or in `exact_params`.
 

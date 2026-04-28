@@ -20,7 +20,7 @@ Capability-by-capability index. Use this page when you know the outcome but not 
 
 ## Reinforcement learning
 
-- [Reinforcement learning](reinforcement-learning.md) — `@context` + `preprocess()` + `preprocess_cache` + frozen reference auto-detection (PPO, DPO, DRPO). Showcase: [pytorch-ppo](../../examples/pytorch-ppo/README.md), [pytorch-dpo](../../examples/pytorch-dpo/README.md).
+- [Reinforcement learning](reinforcement-learning.md) — `preprocess()` returning a typed context dataclass + `preprocess_cache` + frozen reference auto-detection (PPO, DPO, DRPO). Showcase: [pytorch-ppo](../../examples/pytorch-ppo/README.md), [pytorch-dpo](../../examples/pytorch-dpo/README.md).
 
 ## Hardware
 

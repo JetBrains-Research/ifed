@@ -2,14 +2,16 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Features](README.md) / Reinforcement learning
 
-RL plans need a per-record auxiliary tensor — advantages, reference log-probs — that depends on model state but is consumed by `loss()` on every batch. IFED provides this via `preprocess()` + `@context`. For DPO/DRPO, freezing reference layers with `requires_grad_(False)` is auto-detected: the agent excludes those params from its upload, and `preprocess_cache=True` caches the reference output across iterations.
+RL plans need a per-record auxiliary tensor — advantages, reference log-probs — that depends on model state but is consumed by `loss()` on every batch. IFED provides this via a `preprocess(...) -> Ctx` method whose return type IS the context class. For DPO/DRPO, freezing reference layers with `requires_grad_(False)` is auto-detected: the agent excludes those params from its upload, and `preprocess_cache=True` caches the reference output across iterations.
 
 ## How to use
 
-Add a `preprocess(self, data: ...)` method returning a `@context`-decorated dataclass, and accept it as a parameter on `loss()`:
+Add a `preprocess(self, data: ...) -> SomeContext` method whose return annotation is a plain `@dataclass` with `torch.Tensor` fields, and accept that context as a parameter on `loss()`:
 
 ```python
-@context
+from dataclasses import dataclass
+
+@dataclass
 class DPOContext:
   ref_chosen_logprob: torch.Tensor
   ref_rejected_logprob: torch.Tensor
@@ -48,7 +50,7 @@ class DPOModel(nn.Module):
 
 ## Reference
 
-- [RL recipes](../tasks/pytorch/rl-recipes.md) — full `preprocess()` / `@context` / frozen-reference reference.
+- [RL recipes](../tasks/pytorch/rl-recipes.md) — full `preprocess()` / context-dataclass / frozen-reference reference.
 - [Federate config](../tasks/pytorch/federate-config.md) — `preprocess_cache`, `preprocess_context_size_limit_bytes`.
 - [Server callbacks: threading frozen weights through `InterState`](../tasks/pytorch/server-callbacks.md#threading-frozen-weights-through-interstate).
 

@@ -74,7 +74,7 @@ If a method body fails to script, the `ifed task new` workflow surfaces the erro
 
 ## The `loss()` method
 
-The model **must** define a `loss(self, output, ...)` method. It is the only way to declare a loss — there is no config-level loss field. The first positional parameter after `self` is the model output (your `forward()` return value); subsequent parameters are dataset bindings (typed) and optionally a `@context` (RL only — see [RL recipes](rl-recipes.md)).
+The model **must** define a `loss(self, output, ...)` method. It is the only way to declare a loss — there is no config-level loss field. The first positional parameter after `self` is the model output (your `forward()` return value); subsequent parameters are dataset bindings (typed) and optionally a context object whose type is the return type of `preprocess()` (RL only — see [RL recipes](rl-recipes.md)).
 
 Common shapes:
 
@@ -100,9 +100,9 @@ def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
 
 A `@staticmethod federate() -> FederateConfig` declares optimizer and training hyperparameters. See [federate config](federate-config.md) for all fields.
 
-## RL: `preprocess()` and `@context`
+## RL: `preprocess()`
 
-For reinforcement learning, the model can additionally define `preprocess(self, data: Foo) -> SomeContext` where `SomeContext` is a `@context`-decorated dataclass. `preprocess()` runs once per round under `torch.no_grad()` and produces per-record auxiliary tensors (advantages, frozen-ref log-probs, …) that are sliced batch-by-batch and passed to `loss()` as a third argument.
+For reinforcement learning, the model can additionally define `preprocess(self, data: Foo) -> SomeContext`. `SomeContext` is a plain `@dataclass` with all fields typed `torch.Tensor`; the compiler reads the return annotation to know which class is the context. `preprocess()` runs once per round under `torch.no_grad()` and produces per-record auxiliary tensors (advantages, frozen-ref log-probs, …) that are sliced batch-by-batch and passed to `loss()`.
 
 See [RL recipes](rl-recipes.md) for the PPO / DPO / DRPO patterns.
 
