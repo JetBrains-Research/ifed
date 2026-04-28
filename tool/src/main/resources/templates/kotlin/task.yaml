@@ -5,7 +5,7 @@
 # datasets:                       # agent datasets, if not set -- auto-inferred from plan.py
 #   - name: Iris                  # maps to IrisRecord in plan.py
 #     minCount: 1                 # minimum samples required
-#     slice: 100                  # truncate to last N records (tail); must satisfy slice >= minCount
+#     slice: 100                  # use only the first N records; must satisfy slice >= minCount
 #     version: null               # use only given version of dataset, otherwise use combined schema
 # assignSeparation:               # how frequently a single agent can participate in the task iterations
 #   iterationDelta: 0             # minimum delta between iterations for a single task
