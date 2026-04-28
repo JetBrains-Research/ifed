@@ -8,6 +8,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
+import kotlin.test.assertContains
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCli::class)
@@ -98,9 +99,11 @@ class KotlinToolCommandTest {
       assertTrue(out.contains("finalize()"), "task test output: $out")
     }
 
-    patchPlan(taskDir, "  println(\"#user-trace-init\")")
+    patchPlan(taskDir, "  println(\"#user-trace-init\")\n  println(\"plain-kotlin-trace\")")
     ifed("task run $taskDir").also {
-      assertTrue(it.output().contains("#user-trace-init"))
+      val out = it.output()
+      assertContains(out, "#user-trace-init", message = "#-prefixed trace must appear; output: $out")
+      assertContains(out, "plain-kotlin-trace", message = "plain (no prefix) trace must appear; output: $out")
     }
 
     val runDir = taskDir.resolve("runs").toFile().listFiles()?.first { it.isDirectory }!!

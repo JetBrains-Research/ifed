@@ -8,6 +8,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertContains
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCli::class)
@@ -44,6 +45,44 @@ class PytorchToolCommandTest {
     val runDir = taskDir.resolve("runs").toFile().listFiles()?.first { it.isDirectory }!!
     val stateFile = runDir.listFiles()?.first { it.name.endsWith(".state") }!!
     assertTrue(stateFile.length() > 0)
+  }
+
+  @Test
+  fun `pytorch print trace works in forward (TorchScript via C++ subprocess)`() {
+    val taskDir = tmpDir.resolve("pytorch-task")
+    val depsDir = createLocalDeps(tmpDir.resolve("deps"))
+    ifed("task pytorch $taskDir")
+
+    // forward() compiles to TorchScript and runs from C++ (training_loop.cpp) inside a
+    // sandboxed worker subprocess. Its libtorch prim::Print writes to the worker's stdout,
+    // which ProcessWorkerRuntime reads back and re-emits via Java println — that path is
+    // observable through this test's System.setOut capture.
+    //
+    // Two prints below cover both conventions: a plain string (validates the new
+    // !startsWith("{") filter forwards arbitrary non-JSON output) and a '#'-prefixed string
+    // (validates backward compat with the historic prefix convention).
+    //
+    // Note: server-side callbacks (init/prepare/aggregate/finalize) run as embedded CPython
+    // in-process; their print() calls write to OS FD 1 directly, reaching the user's real
+    // terminal in production but bypassing the test harness's Java-level System.setOut. We
+    // therefore do NOT assert on init() prints here — KotlinToolCommandTest covers the
+    // analogous in-process path via Kotlin's println, which routes through System.out and
+    // is captured.
+    val planFile = taskDir.resolve("plan.py").toFile()
+    planFile.writeText(
+      planFile.readText()
+        .replace(
+          "def forward(self, data: Iris) -> torch.Tensor:",
+          "def forward(self, data: Iris) -> torch.Tensor:\n" +
+            "    print(\"user-trace-forward-plain\")\n" +
+            "    print(\"#user-trace-forward-hash\")"
+        )
+    )
+
+    val out = ifed("task run --deps-dir $depsDir $taskDir").output()
+    assertContains(out, "user-trace-forward-plain", message = "plain forward() trace must appear; output: $out")
+    assertContains(out, "#user-trace-forward-hash", message = "#-prefixed forward() trace must appear; output: $out")
+    assertFalse(out.contains("\"severity\""), "logback JSON must not leak to user terminal; output: $out")
   }
 
   @Test
