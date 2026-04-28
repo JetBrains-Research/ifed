@@ -81,3 +81,10 @@ For real RL use:
   computation (see `preprocess()` in `plan.py`).
 - Increase `local_epochs` to ~4-10 and `batch_size` to at least 64 for
   more stable updates.
+
+## See also
+
+- [RL recipes](../../docs/tasks/pytorch/rl-recipes.md) — `preprocess()` + `@context` pattern.
+- [Federate config](../../docs/tasks/pytorch/federate-config.md) — `preprocess_cache=False`.
+- [pytorch-ppo-multi-ds](../pytorch-ppo-multi-ds/) — PPO with multi-dataset preprocess.
+- [Pitfalls](../../docs/tasks/pytorch/pitfalls.md) — flat layers, `state()` shadowing.

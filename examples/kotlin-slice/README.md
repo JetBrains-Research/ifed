@@ -69,3 +69,9 @@ kotlin-slice/
 ifed task test .   # local smoke test (test() in Plan.kt)
 ifed task run .    # simulated 2-agent run; final totalCount = 12
 ```
+
+## See also
+
+- [task.yaml](../../docs/tasks/task-yaml.md#slice) — `slice:` field semantics and validation.
+- [Kotlin pitfalls](../../docs/tasks/kotlin/pitfalls.md) — version-pinning interaction.
+- [kotlin-counter](../kotlin-counter/) — same dataset, no slice.

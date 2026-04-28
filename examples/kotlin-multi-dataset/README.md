@@ -86,3 +86,9 @@ Both are split across 2 agents (2 records each).
 ifed task test .
 ifed task run .
 ```
+
+## See also
+
+- [Kotlin plan](../../docs/tasks/kotlin/plan.md#multiple-datasets-in-federate) — multi-dataset signature.
+- [Kotlin datasets](../../docs/tasks/kotlin/datasets.md) — `<Name>Record` naming.
+- [pytorch-multi-dataset](../pytorch-multi-dataset/) — PyTorch counterpart.

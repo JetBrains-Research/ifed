@@ -1,148 +1,41 @@
-# Kotlin Federated Task
+# Kotlin federated task
 
-This directory contains a federated learning task using the IFED Kotlin DSL engine.
+A federated learning task using the IFED Kotlin DSL engine.
 
-## Dataflow
-
-```
-                           init()
-                              │
-                              ▼
-                   ╔═══════════════════╗
-           ┌──────►║   ServerState     ║
-           │       ╚═════════╤═════════╝
-           │                 │
-           │            prepare()
-           │                 │
-           │       ┌─────────┴─────────┐
-           │       ▼                   ▼
-           │  ┌──────────┐       ┌──────────┐
-           │  │AgentState│       │InterState│
-           │  └─────┬────┘       └─────┬────┘
-           │        │                  │
-           │    ┌───┴────┐             │
-           │    ▼        ▼             │
-           │ federate() federate()     │
-           │    │        │             │
-           │    └───┬────┘             │
-           │        ▼                  │
-           │    aggregate()            │
-           │        │                  │
-           │        ▼                  │
-           │  ┌──────────┐             │
-           │  │AggrState │             │
-           │  └────┬─────┘             │
-           │       │                   │
-           │       └─────────┬─────────┘
-           │                 ▼
-           │              finalize()
-           │                 │
-           │                 ▼
-           │      ╔═══════════════════╗
-           └──────║   ServerState'    ║───┐
-(next iteration)  ╚═══════════════════╝   │
-                              │           │
-                           or done        │
-                              │           │
-                              ▼           │
-                       ╔═══════════╗      │
-                       ║  Result   ║◄─────┘
-                       ╚═══════════╝
-```
-
-## Execution Stages (per iteration)
-
-| Function      | Description                                                |
-|---------------|------------------------------------------------------------|
-| `init()`      | Creates initial ServerState (if not passed as a file)      |
-| `prepare()`   | Splits ServerState into (AgentState, InterState)           |
-| `federate()`  | Executes on each agent with local data, returns AgentState |
-| `aggregate()` | Combines all AgentState results into AggrState             |
-| `finalize()`  | Merges AggrState + InterState into new ServerState         |
-
-## File Structure
+## File structure
 
 | File                      | Purpose                                               |
 |---------------------------|-------------------------------------------------------|
-| `src/main/kotlin/Plan.kt` | Kotlin DSL plan (server & agent engines)              |
-| `task.yaml`               | Task configuration (population, iterations, policies) |
-| `simulation.yaml`         | Simulation agents configuration                       |
-| `build.gradle.kts`        | Gradle build with ifed task shortcuts                 |
-| `settings.gradle.kts`     | Gradle project settings                               |
-| `README.md`               | This documentation                                    |
+| `src/main/kotlin/Plan.kt` | Kotlin DSL plan (server & agent callbacks).           |
+| `task.yaml`               | Task configuration (population, iterations, datasets).|
+| `simulation.yaml`         | Simulation agents config.                             |
+| `build.gradle.kts`        | Gradle build with `ifed*` task shortcuts.             |
+| `settings.gradle.kts`     | Gradle project settings.                              |
 
-## Quick Start
+## Quick start
 
 ```bash
-# Run test() function from Plan.kt
+# Run the Plan.kt test() function (smoke test, no infra)
 ./gradlew ifedTest
 
-# Run task in simulated environment
+# Run end-to-end in a local simulation
 ./gradlew ifedSimulate
 
-# Run task against staging server
+# Run against staging
 ./gradlew ifedStgn
 ```
 
-Or using the ifed CLI directly:
+Equivalent CLI commands:
 
 ```bash
-ifed task test <task-name>
-ifed task run <task-name>
-ifed task run <task-name> --server URL
-ifed task view <task-name> PATH
-```
-
-## Dataset Mapping
-
-`federate()` receives datasets as `Sequence<Record>` parameters. Parameter names
-map to dataset names in `task.yaml`. A single dataset parameter is auto-matched;
-for multiple datasets use explicit names:
-
-```kotlin
-fun federate(state: AgentState, data1: Sequence<Record1>, data2: Sequence<Record2>): AgentState
-```
-
-## Virtual Datasets
-
-Virtual datasets transform or generate data at training time using a
-`companion object` with a `make()` function. Return `null` to filter (transformer)
-or stop (generator).
-
-### Transformer
-
-Takes a base record and returns a transformed record. Use companion state for counters:
-
-```kotlin
-data class TransformedRecord(val feature: Double, val label: Int) {
-  companion object {
-    var accepted = 0
-    fun make(record: SelfTestRecord): TransformedRecord? {
-      if (record.count < 0) return null  // filter
-      accepted++
-      return TransformedRecord(feature = record.count * 2.0, label = record.count)
-    }
-  }
-}
-```
-
-### Generator
-
-Produces synthetic data with no base dataset. Return `null` to stop:
-
-```kotlin
-data class SyntheticRecord(val x: Float) {
-  companion object {
-    var counter = 0
-    fun make(): SyntheticRecord? {
-      if (counter >= 100) return null  // stop
-      counter++
-      return SyntheticRecord(x = kotlin.random.Random.nextFloat())
-    }
-  }
-}
+ifed task test .
+ifed task run .
+ifed task run . --server URL
+ifed task view . PATH
 ```
 
 ## Documentation
 
-- [IFED README](https://github.com/JetBrains-Research/ifed/blob/main/README.md)
+For the full Kotlin engine guide — plan signatures, dataset records, virtual datasets, pitfalls — see `docs/tasks/kotlin/` in the IFED repository:
+
+https://github.com/JetBrains-Research/ifed/tree/main/docs/tasks/kotlin

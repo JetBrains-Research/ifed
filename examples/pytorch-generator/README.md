@@ -77,3 +77,9 @@ This gives the model a learnable decision boundary.
 ifed task test .
 ifed task run .
 ```
+
+## See also
+
+- [Virtual datasets](../../docs/tasks/pytorch/virtual-datasets.md) — transformers and generators.
+- [pytorch-transformer](../pytorch-transformer/) — transformer counterpart.
+- [Pitfalls](../../docs/tasks/pytorch/pitfalls.md) — `state()` shadowing.

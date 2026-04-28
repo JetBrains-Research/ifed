@@ -103,3 +103,9 @@ curl -L -o iris.parquet 'https://huggingface.co/datasets/hitorilabs/iris/resolve
 ifed task test .
 ifed task run .
 ```
+
+## See also
+
+- [Data sources](../../docs/tasks/data-sources.md) — when to use local files.
+- [simulation.yaml](../../docs/tasks/simulation-yaml.md) — `path:` field.
+- [pytorch-parquet-url](../pytorch-parquet-url/) — remote file counterpart.

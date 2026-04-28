@@ -99,3 +99,9 @@ kotlin-weighted-average/
 ifed task test .
 ifed task run .
 ```
+
+## See also
+
+- [Kotlin plan](../../docs/tasks/kotlin/plan.md) — custom `aggregate()`.
+- [Concepts](../../docs/concepts.md) — `aggregate` step in the lifecycle.
+- [kotlin-counter](../kotlin-counter/) — simpler aggregation.

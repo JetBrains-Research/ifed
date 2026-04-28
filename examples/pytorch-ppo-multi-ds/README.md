@@ -138,3 +138,9 @@ For a production-grade multi-dataset setup:
   pass all three to `preprocess()`.
 - Add a clipped value-loss term inside `loss()` using `ctx.old_value`
   for stability.
+
+## See also
+
+- [RL recipes](../../docs/tasks/pytorch/rl-recipes.md) — multi-dataset `preprocess()`.
+- [pytorch-ppo](../pytorch-ppo/) — single-dataset PPO.
+- [pytorch-multi-dataset](../pytorch-multi-dataset/) — supervised multi-dataset.

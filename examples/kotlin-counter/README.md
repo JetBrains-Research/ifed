@@ -98,3 +98,9 @@ kotlin-counter/
 ifed task test .
 ifed task run .
 ```
+
+## See also
+
+- [Kotlin plan](../../docs/tasks/kotlin/plan.md) — function signatures, state types.
+- [Kotlin datasets](../../docs/tasks/kotlin/datasets.md) — `<Name>Record` convention.
+- [Concepts](../../docs/concepts.md) — federated lifecycle.

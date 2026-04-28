@@ -108,3 +108,10 @@ For a real DPO workflow:
 - Swap the linear scorer for a transformer-style policy/ref pair (still
   flat at the top level — see `plan_dpo.py` template docstring on
   TorchScript limitations).
+
+## See also
+
+- [RL recipes](../../docs/tasks/pytorch/rl-recipes.md) — frozen reference + `preprocess_cache=True`.
+- [Server callbacks](../../docs/tasks/pytorch/server-callbacks.md#threading-frozen-weights-through-interstate) — threading frozen weights through `InterState`.
+- [pytorch-drpo](../pytorch-drpo/) — DRPO counterpart.
+- [Pitfalls](../../docs/tasks/pytorch/pitfalls.md) — flat-layers requirement.

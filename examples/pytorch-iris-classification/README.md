@@ -80,3 +80,10 @@ ifed task test .
 # Simulation with hive agents
 ifed task run .
 ```
+
+## See also
+
+- [PyTorch model](../../docs/tasks/pytorch/model.md) — signature-driven binding, `loss()` method.
+- [PyTorch datasets](../../docs/tasks/pytorch/datasets.md) — `Dataset` subclasses with `field()`.
+- [Federate config](../../docs/tasks/pytorch/federate-config.md) — optimizer choices.
+- [Concepts](../../docs/concepts.md) — federated lifecycle.

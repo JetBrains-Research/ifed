@@ -115,3 +115,10 @@ For a real DRPO workflow:
   layers flat at the top level (no nested submodules) to satisfy the
   TorchScript compiler. See `plan_drpo.py` template docstring on
   TorchScript limitations.
+
+## See also
+
+- [RL recipes](../../docs/tasks/pytorch/rl-recipes.md) — frozen reference + `preprocess_cache=True`.
+- [Server callbacks](../../docs/tasks/pytorch/server-callbacks.md#threading-frozen-weights-through-interstate) — threading frozen weights through `InterState`.
+- [pytorch-dpo](../pytorch-dpo/) — DPO counterpart.
+- [Pitfalls](../../docs/tasks/pytorch/pitfalls.md) — flat-layers requirement.

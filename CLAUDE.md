@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+> **Human readers:** this file is Claude-targeted. For human-facing documentation start at [`docs/`](docs/README.md) — the docs tree is split into [task writers](docs/tasks/README.md) (data scientists writing plans) and [platform developers](docs/dev/README.md) (engineers extending IFED).
+
 ## Build Commands
 
 ```bash

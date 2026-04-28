@@ -81,3 +81,9 @@ ifed task run .
 > **Note**: `ifed task test` runs the `test()` function directly in Python,
 > which does not enforce the `require.gpu` constraint. The GPU requirement
 > is only enforced when running with real or simulated agents.
+
+## See also
+
+- [GPU support](../../docs/tasks/pytorch/gpu.md) — CUDA / MPS, `IFED_ALLOW_PYTORCH_CUDA`.
+- [task.yaml](../../docs/tasks/task-yaml.md) — `require.gpu` field.
+- [pytorch-iris-classification](../pytorch-iris-classification/) — same plan, no GPU.

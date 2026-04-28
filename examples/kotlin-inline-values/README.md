@@ -76,3 +76,9 @@ This example uses Option B (separate specs) for asymmetric distribution.
 ifed task test .
 ifed task run .
 ```
+
+## See also
+
+- [Data sources](../../docs/tasks/data-sources.md) — inline `values:` use case.
+- [simulation.yaml](../../docs/tasks/simulation-yaml.md) — full schema.
+- [kotlin-counter](../kotlin-counter/) — same engine, simpler.
