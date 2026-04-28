@@ -86,6 +86,7 @@ class SandboxAgentPerformanceTest {
     cq.close()
 
     // Start sandbox factory
+    val preprocCacheDir = Files.createTempDirectory("ifed-perf-preproc-cache-")
     val config = SandboxAgentEngineConfig(
       datasetDir = datasetDir.toString(),
       dependencyDir = shareDir,
@@ -95,7 +96,9 @@ class SandboxAgentPerformanceTest {
         memoryLimitMb = 512,
         cpuLimit = 1,
         readablePaths = listOf(datasetDir),
+        writablePaths = listOf(preprocCacheDir),
       ),
+      preprocessCacheDir = preprocCacheDir,
     )
     factory = SandboxAgentEngineFactory(config)
     factory.start()

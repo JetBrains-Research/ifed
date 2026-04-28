@@ -18,14 +18,18 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 
-class AgentEngineService(datasets: DatasetStorageView, depsDir: Path) : AbstractEngineService() {
+class AgentEngineService(
+  datasets: DatasetStorageView,
+  depsDir: Path,
+  preprocCacheDir: Path,
+) : AbstractEngineService() {
   companion object {
     private val log = LoggerFactory.getLogger(AgentEngineService::class.java)
     private val DIAGNOSE_ENGINES = listOf(ExecutionEngineType.KOTLIN, ExecutionEngineType.PYTORCH)
   }
 
   private val bridgeDir = depsDir.resolve("pytorch-agent-bridge")
-  private val engines = InprocAgentEngineFactory(datasets, bridgeDir)
+  private val engines = InprocAgentEngineFactory(datasets, bridgeDir, preprocCacheDir)
   private val startMutex = Mutex()
   private var started = false
 
