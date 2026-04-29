@@ -7,12 +7,9 @@ that is otherwise hidden behind dynamic Python.
 Implementation lives in ifed.py — keep both files in sync.
 """
 
-from typing import Any, ClassVar, Generic, NamedTuple, Optional, Type, TypeVar
+from typing import Any, ClassVar, Optional, Type
 
 import torch
-import torch.nn as nn
-
-T = TypeVar("T")
 
 
 # ---------------------------------------------------------------------------
@@ -58,11 +55,19 @@ class Dataset:
 
     Subclasses declare fields via :func:`field` / :func:`state`. The metaclass
     auto-generates ``<Subclass>.Record`` as a NamedTuple whose attributes
-    match the declared fields. The stub declares ``Record`` as a class-level
-    NamedTuple type so static analyzers can resolve ``Iris.Record`` etc.
+    match the declared fields.
+
+    The stub models ``Record`` as a nested class with an open kwargs
+    constructor and open attribute access — this is technically loose, but
+    it lets static analyzers accept ``Iris.Record(field_a=..., field_b=...)``
+    and ``record.field_a`` without false positives. The runtime metaclass
+    generates a NamedTuple with the actual field names; the stub cannot
+    express that (per-subclass field sets) without code generation.
     """
 
-    Record: ClassVar[Type[NamedTuple]]
+    class Record:
+        def __init__(self, **kwargs: Any) -> None: ...
+        def __getattr__(self, name: str) -> Any: ...
 
     @classmethod
     def _get_fields(cls) -> list[Field]: ...
@@ -155,7 +160,7 @@ def federate(
     """Run one round of local training in eager mode.
 
     Args:
-      model_class: an ``nn.Module`` subclass with ``federate()``, ``forward()``,
+      model_class: a ``torch.nn.Module`` subclass with ``federate()``, ``forward()``,
         ``loss()`` (and optionally ``preprocess()``) methods.
       agent_state: mapping of parameter name to tensor (model weights from server).
       **datasets: keyword arguments mapping dataset names (matching Dataset

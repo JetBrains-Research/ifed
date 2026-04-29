@@ -129,6 +129,7 @@ class DPOModel(nn.Module):
     """Return policy log-prob score for the CHOSEN response."""
     return self._policy_score(data.prompt, data.chosen)
 
+  # noinspection PyMethodMayBeStatic
   def loss(self, output: torch.Tensor, ctx: DPOContext, data: Preference) -> torch.Tensor:
     """DPO preference loss:
 

@@ -117,6 +117,7 @@ class DRPOModel(nn.Module):
     """Policy logits over the 2 actions."""
     return self.policy(data.obs)
 
+  # noinspection PyMethodMayBeStatic
   def loss(self, output: torch.Tensor, ctx: DRPOContext, data: RLExperience) -> torch.Tensor:
     """Reward-weighted gradient + KL penalty against ref_model."""
     # log pi_theta(a | s)

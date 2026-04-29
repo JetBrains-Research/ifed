@@ -12,7 +12,7 @@ build time.
 import torch
 import torch.nn as nn
 from dataclasses import dataclass, field as dc_field
-from typing import NewType, Optional
+from typing import NewType
 
 from ifed import Dataset, field, FederateConfig, Optimizer
 
@@ -63,6 +63,7 @@ class SimpleModel(nn.Module):
     x = torch.relu(self.fc1(x))
     return self.fc2(x)
 
+  # noinspection PyMethodMayBeStatic
   def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
     return torch.nn.functional.cross_entropy(output, data.species.long())
 
@@ -138,7 +139,7 @@ def test():
     print(f"{name}: dataset = {n} samples")
     result = federate(SimpleModel, agent_state, Iris=dataset)
     print(f"{name}: federate() => {list(result.keys())}")
-    return result
+    return AgentState(result)
 
   agent_state1 = run_agent("agent 1")
   agent_state2 = run_agent("agent 2")

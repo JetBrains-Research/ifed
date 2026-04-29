@@ -104,6 +104,7 @@ class PPOModel(nn.Module):
     h = torch.relu(self.shared(data.obs))
     return torch.cat([self.actor(h), self.critic(h)], dim=-1)
 
+  # noinspection PyMethodMayBeStatic
   def loss(self, output: torch.Tensor, ctx: PPOContext, data: Experience) -> torch.Tensor:
     action_logits = output[:, :2]
     value = output[:, 2]
@@ -147,14 +148,14 @@ def prepare(server_state: ServerState):
   )
 
 
-def aggregate(agent_states):
-  return {
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState({
     key: torch.stack([s[key] for s in agent_states]).mean(dim=0)
     for key in agent_states[0]
-  }
+  })
 
 
-def finalize(aggr_state, inter_state: InterState) -> ServerState:
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   return ServerState(
     model_params=dict(aggr_state),
     round=inter_state.round + 1,
@@ -173,7 +174,7 @@ def test():
 
   agent_state, inter_state = prepare(server_state)
 
-  def run_agent(name: str):
+  def run_agent(name: str) -> AgentState:
     # Simulate the generator: produce records until make() returns None.
     builder = Experience()
     dataset = []
@@ -185,7 +186,7 @@ def test():
     print(f"{name}: generated {len(dataset)} experiences")
     result = federate(PPOModel, agent_state, Experience=dataset)
     print(f"{name}: federate() => {len(result)} tensors")
-    return result
+    return AgentState(result)
 
   s1 = run_agent("agent 1")
   s2 = run_agent("agent 2")

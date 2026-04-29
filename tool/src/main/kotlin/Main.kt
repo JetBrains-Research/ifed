@@ -41,7 +41,9 @@ private val log = LoggerFactory.getLogger("org.jetbrains.ifed.tool.Main")
 
 @OptIn(ExperimentalCli::class)
 fun run(args: Array<String>) {
-  checkForUpdate()
+  // Skip the "new version available" banner when the user is already running
+  // upgrade — printing it there is noise.
+  if (args.firstOrNull() != "upgrade") checkForUpdate()
   val effectiveArgs = args.ifEmpty { arrayOf("--help") }
   if (effectiveArgs.firstOrNull() == "completions") {
     Completions.run(effectiveArgs.drop(1))

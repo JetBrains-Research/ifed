@@ -36,7 +36,28 @@ class TaskRunningScreen(
 ) : AutoCloseable {
   private val terminal: Terminal = Terminal()
   private val startedAtMs = System.currentTimeMillis()
-  private val isPretty: Boolean = !plain && terminal.terminalInfo.interactive
+  // Mordant's `terminalInfo.interactive` returns true in PyCharm/IntelliJ Run
+  // tool windows because the IDE wires the process through pty4j (real PTY) —
+  // but the run console's renderer drops cursor-move escapes Mordant uses to
+  // redraw the panel in place, leaving fragmented box chars. Detect IDE-spawned
+  // contexts and force plain mode there.
+  private val isPretty: Boolean = !plain &&
+    terminal.terminalInfo.interactive &&
+    !isJetBrainsRunConsole() &&
+    System.getenv("TERM") != "dumb"
+
+  private fun isJetBrainsRunConsole(): Boolean {
+    // macOS launchd sets __CFBundleIdentifier on every process to the bundle ID
+    // of the parent app. JetBrains IDEs (PyCharm, IDEA, RubyMine, GoLand, …)
+    // all share the `com.jetbrains.` prefix.
+    val bundleId = System.getenv("__CFBundleIdentifier")
+    if (bundleId != null && bundleId.startsWith("com.jetbrains.")) return true
+    // Linux/Windows fallbacks — IDE-side env vars present in some launch configs.
+    if (System.getenv("PYCHARM_HOSTED") != null) return true
+    if (System.getenv("IDEA_INITIAL_DIRECTORY") != null) return true
+    if (System.getenv("INTELLIJ_ENVIRONMENT_READER") != null) return true
+    return false
+  }
   // Knight Rider — a single bright cell sliding back and forth in a 4-cell track.
   // 6 frames covering →→→ then ←← (the endpoints aren't repeated).
   private val spinnerFrames = listOf(

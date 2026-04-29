@@ -2,15 +2,18 @@ package org.jetbrains.ifed.tool
 
 import io.ktor.client.*
 import io.ktor.client.engine.cio.*
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.net.SocketTimeoutException
 import java.nio.file.Files
 import kotlin.system.exitProcess
 
@@ -40,13 +43,57 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
   private val httpClient by lazy {
     HttpClient(CIO) {
       engine {
-        requestTimeout = 60000
+        // Per-attempt cap. The download is retried indefinitely on timeout
+        // by [downloadWithRetry], so this is the budget per try, not overall.
+        requestTimeout = 300_000  // 5 minutes
       }
     }
   }
 
+  private suspend fun downloadWithRetry(url: String): ByteArray {
+    var attempt = 0
+    while (true) {
+      try {
+        val response = httpClient.get(url)
+        return response.readRawBytes()
+      } catch (e: Exception) {
+        if (!isTimeout(e)) throw e
+        attempt++
+        println()
+        println("Warning: download timed out (attempt $attempt). Retrying in ${RETRY_DELAY_MS / 1000}s...")
+        delay(RETRY_DELAY_MS)
+        print("Downloading new version...")
+      }
+    }
+  }
+
+  private fun isTimeout(e: Throwable): Boolean {
+    var cur: Throwable? = e
+    while (cur != null) {
+      if (cur is HttpRequestTimeoutException || cur is SocketTimeoutException) return true
+      val msg = cur.message ?: ""
+      if ("timeout" in msg.lowercase()) return true
+      cur = cur.cause
+    }
+    return false
+  }
+
+  companion object {
+    private const val RETRY_DELAY_MS = 3_000L
+  }
+
   override fun execute() = runBlocking {
-    val effectiveChannel = channel ?: VersionChecker.DEFAULT_CHANNEL
+    // -c sticks: if the user passes -c <chan>, remember it for future `ifed upgrade`
+    // invocations. If -c is omitted, fall back to the previously pinned channel
+    // (or the default if nothing is pinned yet).
+    val pinnedChannel = VersionChecker.getChannel()
+    val effectiveChannel = channel ?: pinnedChannel
+    val channelChanged = channel != null && channel != pinnedChannel
+    if (channelChanged) {
+      VersionChecker.setChannel(effectiveChannel)
+      println("Switched channel: $pinnedChannel → $effectiveChannel")
+    }
+
     val targetVersion: String
     val pinned: Boolean
 
@@ -56,7 +103,7 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
       pinned = true
       println("Installing version: $targetVersion (channel: $effectiveChannel)")
     } else {
-      print("Checking for updates...")
+      print("Checking for updates on channel '$effectiveChannel'...")
       targetVersion = try {
         httpClient.get(VersionChecker.latestUrl(effectiveChannel)).bodyAsText().trim()
       } catch (e: Exception) {
@@ -94,8 +141,7 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
 
     try {
       print("Downloading new version...")
-      val response = httpClient.get(downloadUrl)
-      val bytes = response.readRawBytes()
+      val bytes = downloadWithRetry(downloadUrl)
       tempFile.writeBytes(bytes)
       println(" done! (${bytes.size / 1024} KB)")
       val tempDir = withContext(Dispatchers.IO) {

@@ -9,7 +9,7 @@ hyperparameters.
 import torch
 import torch.nn as nn
 from dataclasses import dataclass, field as dc_field
-from typing import NewType, Optional
+from typing import NewType
 
 from ifed import Dataset, field, FederateConfig, Optimizer
 
@@ -54,6 +54,7 @@ class DeeperClassifier(nn.Module):
     x = torch.relu(self.fc2(x))
     return self.fc3(x)
 
+  # noinspection PyMethodMayBeStatic
   def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
     return torch.nn.functional.cross_entropy(output, data.species.long())
 
@@ -74,14 +75,14 @@ def prepare(server_state: ServerState):
   return dict(server_state.model_params), InterState(round=server_state.round)
 
 
-def aggregate(agent_states):
-  return {
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState({
     key: torch.stack([s[key] for s in agent_states]).mean(dim=0)
     for key in agent_states[0]
-  }
+  })
 
 
-def finalize(aggr_state, inter_state: InterState) -> ServerState:
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
 
 
@@ -93,7 +94,7 @@ def test():
 
   agent_state, inter_state = prepare(server_state)
 
-  def run_agent(name: str):
+  def run_agent(name: str) -> AgentState:
     dataset = [
       Iris.Record(
         sepal_length=torch.randn(1).squeeze(),
@@ -106,7 +107,7 @@ def test():
     ]
     result = federate(DeeperClassifier, agent_state, Iris=dataset)
     print(f"{name}: federate() => {list(result.keys())}")
-    return result
+    return AgentState(result)
 
   agent_state1 = run_agent("agent 1")
   agent_state2 = run_agent("agent 2")
