@@ -2,7 +2,7 @@
 # Commands: task data server agent upgrade
 
 set -l commands task data server agent upgrade
-set -l task_commands kotlin pytorch run wait status test view logs
+set -l task_commands kotlin pytorch init run wait status test view logs
 set -l data_commands new store list info read
 
 # Disable file completions by default
@@ -19,6 +19,7 @@ complete -c ifed -n "not __fish_seen_subcommand_from $commands" -l info -d "Show
 # task subcommands
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a kotlin -d "Create new Kotlin task"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a pytorch -d "Create new PyTorch task"
+complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a init -d "Set up Python venv from pyproject.toml"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a run -d "Run federated compute task"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a wait -d "Wait for task result"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a status -d "Get task status"
@@ -28,6 +29,10 @@ complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subco
 
 # task kotlin/pytorch
 complete -c ifed -n "__fish_seen_subcommand_from kotlin pytorch" -F
+
+# task init
+complete -c ifed -n "__fish_seen_subcommand_from init" -F
+complete -c ifed -n "__fish_seen_subcommand_from init" -l global -d "Use shared ~/.ifed/pytorch/venv"
 
 # task run
 complete -c ifed -n "__fish_seen_subcommand_from run" -l server -d "IFED server endpoint"

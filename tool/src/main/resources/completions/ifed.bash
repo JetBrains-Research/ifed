@@ -4,7 +4,7 @@
 _ifed() {
   local cur="${COMP_WORDS[COMP_CWORD]}"
   local commands="task data server agent upgrade"
-  local task_commands="kotlin pytorch run wait status test view logs"
+  local task_commands="kotlin pytorch init run wait status test view logs"
   local data_commands="new store list info read"
 
   COMPREPLY=()
@@ -15,6 +15,12 @@ _ifed() {
         kotlin|pytorch)
           case "$cur" in
             -*) COMPREPLY=($(compgen -W "--help" -- "$cur")) ;;
+            *)  COMPREPLY=($(compgen -d -- "$cur")) ;;
+          esac
+          ;;
+        init)
+          case "$cur" in
+            -*) COMPREPLY=($(compgen -W "--global --help" -- "$cur")) ;;
             *)  COMPREPLY=($(compgen -d -- "$cur")) ;;
           esac
           ;;

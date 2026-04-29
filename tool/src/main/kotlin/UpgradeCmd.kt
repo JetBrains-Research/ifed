@@ -177,7 +177,10 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
 
         backupDir.deleteRecursively()
         try {
-          val result = ShellCompletions().install()
+          // Read the completion file from the newly-installed JAR, NOT the
+          // running JVM's classpath (which still has the old JAR loaded).
+          val newJar = File(installDir, "ifed.jar")
+          val result = ShellCompletions().install(sourceJar = newJar)
           println("Shell completions: $result")
         } catch (e: Exception) {
           println("Shell completions: skipped (${e.message})")

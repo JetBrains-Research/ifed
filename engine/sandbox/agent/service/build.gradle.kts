@@ -113,6 +113,9 @@ val compilePytorchDiagnosticPlan by tasks.registering(Exec::class) {
   }
 
   doLast {
+    // Clean up temporary ifed.py copy regardless of exit code so a failed
+    // build doesn't leave the file lingering in the source tree.
+    diagDir.resolve("ifed.py").delete()
     val exitCode = executionResult.get().exitValue
     if (exitCode != 0) {
       val errText = stderrFile.get().asFile.takeIf { it.exists() }?.readText().orEmpty()
@@ -120,8 +123,6 @@ val compilePytorchDiagnosticPlan by tasks.registering(Exec::class) {
         "compilePytorchDiagnosticPlan failed (exit $exitCode):\n$errText"
       )
     }
-    // Clean up temporary ifed.py copy
-    diagDir.resolve("ifed.py").delete()
   }
 }
 
