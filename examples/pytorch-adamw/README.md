@@ -4,6 +4,12 @@ A deeper Iris classifier using the **AdamW optimizer** with weight decay,
 multiple local epochs, and a tuned batch size. Shows how to configure training
 hyperparameters for better convergence.
 
+## Setup
+
+Run `ifed task init .` to create a `.venv` populated from `pyproject.toml`
+(deps + the bundled `ifed` Python module). Re-run after upgrading the `ifed`
+CLI to refresh `ifed.py` / `ifed.pyi`.
+
 ## What This Demonstrates
 
 - **AdamW optimizer** with decoupled weight decay regularization

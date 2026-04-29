@@ -72,6 +72,7 @@ class FeatureModel(nn.Module):
     x = torch.relu(self.fc1(data.features))
     return self.fc2(x)
 
+  # noinspection PyMethodMayBeStatic
   def loss(self, output: torch.Tensor, data: Features) -> torch.Tensor:
     return torch.nn.functional.cross_entropy(output, data.label.long())
 
@@ -92,14 +93,14 @@ def prepare(server_state: ServerState):
   return dict(server_state.model_params), InterState(round=server_state.round)
 
 
-def aggregate(agent_states):
-  return {
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState({
     key: torch.stack([s[key] for s in agent_states]).mean(dim=0)
     for key in agent_states[0]
-  }
+  })
 
 
-def finalize(aggr_state, inter_state: InterState) -> ServerState:
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
 
 
@@ -109,7 +110,7 @@ def test():
   server_state = init()
   agent_state, inter_state = prepare(server_state)
 
-  def run_agent(name: str):
+  def run_agent(name: str) -> AgentState:
     # Simulate raw Iris records — some will be filtered by the transformer
     raw = [
       Iris.Record(
@@ -131,7 +132,7 @@ def test():
     print(f"{name}: {len(raw)} raw -> {len(transformed)} after transform")
     result = federate(FeatureModel, agent_state, Features=transformed)
     print(f"{name}: federate() => {list(result.keys())}")
-    return result
+    return AgentState(result)
 
   agent_state1 = run_agent("agent 1")
   agent_state2 = run_agent("agent 2")

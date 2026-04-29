@@ -5,6 +5,12 @@ data on-the-fly without needing any physical dataset. This is useful when
 training data can be algorithmically generated (e.g., synthetic augmentation,
 mathematical functions, procedural data).
 
+## Setup
+
+Run `ifed task init .` to create a `.venv` populated from `pyproject.toml`
+(deps + the bundled `ifed` Python module). Re-run after upgrading the `ifed`
+CLI to refresh `ifed.py` / `ifed.pyi`.
+
 ## What This Demonstrates
 
 - **Generator virtual dataset**: `Synthetic.make(self)` produces records from scratch (no base dataset)

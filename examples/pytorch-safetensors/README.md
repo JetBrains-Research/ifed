@@ -4,6 +4,12 @@ Loads a dataset from a **Safetensors file** — a fast, safe tensor serializatio
 format commonly used in the ML ecosystem (HuggingFace models, diffusion
 pipelines, etc.).
 
+## Setup
+
+Run `ifed task init .` to create a `.venv` populated from `pyproject.toml`
+(deps + the bundled `ifed` Python module). Re-run after upgrading the `ifed`
+CLI to refresh `ifed.py` / `ifed.pyi`.
+
 ## What This Demonstrates
 
 - **Safetensors import**: dataset loaded from a `.safetensors` file
@@ -11,7 +17,7 @@ pipelines, etc.).
 - **Explicit format**: `format: safetensors` in simulation config
 - **Helper script**: `create_data.py` generates the data file
 
-## Setup
+## Prepare the dataset
 
 Create the dataset file using the included helper script:
 

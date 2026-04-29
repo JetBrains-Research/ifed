@@ -156,6 +156,7 @@ class PPOModel(nn.Module):
     h = torch.relu(self.shared(data.obs))
     return torch.cat([self.actor(h), self.critic(h)], dim=-1)
 
+  # noinspection PyMethodMayBeStatic
   def loss(self, output: torch.Tensor, ctx: PPOContext, data: Trajectory) -> torch.Tensor:
     action_logits = output[:, :2]
     value = output[:, 2]
@@ -205,14 +206,14 @@ def prepare(server_state: ServerState):
   )
 
 
-def aggregate(agent_states):
-  return {
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState({
     key: torch.stack([s[key] for s in agent_states]).mean(dim=0)
     for key in agent_states[0]
-  }
+  })
 
 
-def finalize(aggr_state, inter_state: InterState) -> ServerState:
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   return ServerState(
     model_params=dict(aggr_state),
     round=inter_state.round + 1,
@@ -231,7 +232,7 @@ def test():
 
   agent_state, inter_state = prepare(server_state)
 
-  def run_agent(name: str):
+  def run_agent(name: str) -> AgentState:
     # Materialize BOTH datasets via their generators. The `counter` state
     # on each Dataset class persists across make() calls and stops the
     # stream after 64 records — so traj_data and aux_data have the same N.
@@ -263,7 +264,7 @@ def test():
       Baseline=aux_data,
     )
     print(f"{name}: federate() => {len(result)} tensors")
-    return result
+    return AgentState(result)
 
   s1 = run_agent("agent 1")
   s2 = run_agent("agent 2")

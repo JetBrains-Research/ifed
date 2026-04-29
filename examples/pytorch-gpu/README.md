@@ -4,6 +4,12 @@ Runs the Iris classifier on **GPU hardware** (CUDA on Linux, MPS/Metal on macOS)
 The plan is identical to the basic Iris example — the only difference is
 `require: { gpu: true }` in `task.yaml`.
 
+## Setup
+
+Run `ifed task init .` to create a `.venv` populated from `pyproject.toml`
+(deps + the bundled `ifed` Python module). Re-run after upgrading the `ifed`
+CLI to refresh `ifed.py` / `ifed.pyi`.
+
 ## What This Demonstrates
 
 - **GPU requirement**: `require.gpu: true` in `task.yaml` restricts the task to GPU-capable agents

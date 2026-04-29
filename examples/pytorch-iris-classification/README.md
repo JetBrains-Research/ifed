@@ -3,6 +3,12 @@
 A "hello world" federated learning example: train a neural network to classify
 Iris flowers into 3 species using Federated Averaging (FedAvg).
 
+## Setup
+
+Run `ifed task init .` to create a `.venv` populated from `pyproject.toml`
+(deps + the bundled `ifed` Python module). Re-run after upgrading the `ifed`
+CLI to refresh `ifed.py` / `ifed.pyi`.
+
 ## What This Demonstrates
 
 - **Basic federated workflow**: the full init → prepare → federate → aggregate → finalize cycle

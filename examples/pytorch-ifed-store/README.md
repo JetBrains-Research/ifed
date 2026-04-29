@@ -4,6 +4,12 @@ Creates and uses a **pre-built IFED datastore** via the `ifed data` CLI. This is
 the native storage format backed by Chronicle Queue — useful for managing
 datasets independently of tasks.
 
+## Setup
+
+Run `ifed task init .` to create a `.venv` populated from `pyproject.toml`
+(deps + the bundled `ifed` Python module). Re-run after upgrading the `ifed`
+CLI to refresh `ifed.py` / `ifed.pyi`.
+
 ## What This Demonstrates
 
 - **`ifed data store`** command to create a datastore from a YAML spec
@@ -11,7 +17,7 @@ datasets independently of tasks.
 - **IFED native format**: referencing a datastore directory in `simulation.yaml`
 - **Dataset management workflow**: define → store → inspect → use
 
-## Setup
+## Prepare the dataset
 
 Run the setup script to create the IFED datastore:
 

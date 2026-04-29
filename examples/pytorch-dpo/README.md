@@ -6,6 +6,12 @@ to prefer `chosen` over `rejected` *relative to a frozen reference
 policy*, and the server averages their policy weights each round via
 FedAvg. The reference policy is held fixed across all iterations.
 
+## Setup
+
+Run `ifed task init .` to create a `.venv` populated from `pyproject.toml`
+(deps + the bundled `ifed` Python module). Re-run after upgrading the `ifed`
+CLI to refresh `ifed.py` / `ifed.pyi`.
+
 ## What This Demonstrates
 
 - **DPO log-sigmoid objective**:

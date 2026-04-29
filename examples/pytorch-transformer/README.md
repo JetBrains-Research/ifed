@@ -4,6 +4,12 @@ Demonstrates **virtual dataset transformers** — a builder that transforms raw
 Iris records into a derived dataset at training time, with record filtering and
 persistent state across builder calls.
 
+## Setup
+
+Run `ifed task init .` to create a `.venv` populated from `pyproject.toml`
+(deps + the bundled `ifed` Python module). Re-run after upgrading the `ifed`
+CLI to refresh `ifed.py` / `ifed.pyi`.
+
 ## What This Demonstrates
 
 - **Virtual dataset transformer**: `Features.make(self, r: Iris.Record)` builds a new dataset from an existing one

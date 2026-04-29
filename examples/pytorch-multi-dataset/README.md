@@ -4,6 +4,12 @@ Demonstrates using **multiple datasets** in a single federated task. The model
 uses Iris features for classification and SelfTest count as a per-sample loss
 weight.
 
+## Setup
+
+Run `ifed task init .` to create a `.venv` populated from `pyproject.toml`
+(deps + the bundled `ifed` Python module). Re-run after upgrading the `ifed`
+CLI to refresh `ifed.py` / `ifed.pyi`.
+
 ## What This Demonstrates
 
 - **Multiple datasets**: model `forward()` and `loss()` receive multiple `Dataset`-typed parameters

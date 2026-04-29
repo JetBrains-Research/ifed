@@ -57,6 +57,7 @@ dependencies {
   implementation(libs.temporalTesting)
   implementation(libs.temporalTestServer)
   implementation(libs.mordant)
+  implementation(libs.tomlj)
 
   testImplementation(kotlin("test"))
   testImplementation(platform(libs.junitBom))

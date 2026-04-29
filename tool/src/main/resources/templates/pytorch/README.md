@@ -21,6 +21,10 @@ make stgn       # run against staging
 make prod       # run against production
 ```
 
+If you upgrade the `ifed` CLI later and want the bundled `ifed.py` / `ifed.pyi`
+in your venv refreshed to match, run `ifed task init .` again — your installed
+deps stay untouched.
+
 Equivalent CLI commands:
 
 ```bash

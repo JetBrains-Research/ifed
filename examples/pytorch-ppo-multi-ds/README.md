@@ -7,6 +7,12 @@ precomputed per-step value estimates plus return estimates. Both are
 fed into a single `preprocess()` pass, which folds them together into
 the per-record context used by `loss()`.
 
+## Setup
+
+Run `ifed task init .` to create a `.venv` populated from `pyproject.toml`
+(deps + the bundled `ifed` Python module). Re-run after upgrading the `ifed`
+CLI to refresh `ifed.py` / `ifed.pyi`.
+
 ## What This Demonstrates
 
 - **Multi-dataset `preprocess()`** — the model declares

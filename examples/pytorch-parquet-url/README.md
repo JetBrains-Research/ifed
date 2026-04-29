@@ -3,6 +3,12 @@
 Loads a dataset from a **remote Apache Parquet file** via URL. This is the most
 common way to use public datasets (e.g., from HuggingFace).
 
+## Setup
+
+Run `ifed task init .` to create a `.venv` populated from `pyproject.toml`
+(deps + the bundled `ifed` Python module). Re-run after upgrading the `ifed`
+CLI to refresh `ifed.py` / `ifed.pyi`.
+
 ## What This Demonstrates
 
 - **Remote Parquet import**: dataset loaded from an HTTPS URL
