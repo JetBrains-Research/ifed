@@ -83,13 +83,15 @@ See [`examples/kotlin-multi-dataset/`](../../../examples/kotlin-multi-dataset/RE
 
 ## Tracing during simulation
 
-To see runtime values during `ifed task run`, prefix prints with `#`:
+Anything you `println(...)` from plan code is forwarded to your terminal during `ifed task run`:
 
 ```kotlin
-println("#round=$round, sum=$sum")
+println("round=$round, sum=$sum")
 ```
 
-Lines starting with `#` are surfaced as trace output.
+The simulation forwards any non-JSON line written by a worker to stdout/stderr — that covers plan code, libtorch warnings, and other native diagnostics. Structured logback output (JSON) is routed through SLF4J and does not appear in the terminal.
+
+Tracing is only active in simulation mode (`ifed task run` without `--server`). When the same plan runs against a real cluster (`--server …`), the workers are remote and their stdout never reaches your terminal — use [agent log streaming](../../features/error-reporting.md) instead.
 
 ## Directory structure
 

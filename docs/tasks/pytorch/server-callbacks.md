@@ -156,6 +156,30 @@ def test():
   print(final)
 ```
 
+## Tracing during simulation
+
+Anything you `print(...)` from plan code is forwarded to your terminal during `ifed task run`:
+
+```python
+def init() -> ServerState:
+  print(f"round=0, params={list(model.state_dict().keys())}")
+  ...
+
+class IrisClassifier(nn.Module):
+  def forward(self, data: Iris) -> torch.Tensor:
+    print(f"batch_size={data.sepal_length.shape[0]}")
+    ...
+```
+
+The mechanism works in two contexts:
+
+- **Server callbacks** (`init`, `prepare`, `aggregate`, `finalize`) run as embedded CPython and write to the worker's stdout, which the simulator captures and forwards.
+- **TorchScript hot path** (`forward`, `loss`, `preprocess`, Dataset `make()`) compiles `print(...)` to `prim::Print`, which libtorch routes through `std::cout` of the agent worker subprocess. The simulator captures it the same way.
+
+The simulation forwards any non-JSON line from a worker; structured logback output (JSON) is routed through SLF4J and does not clutter the terminal. libtorch's own C++ warnings (e.g. dataset truncation) are visible here too.
+
+Tracing is only active in simulation mode. When the same plan runs against a real cluster (`--server …`), the workers are remote and their stdout never reaches your terminal — use [agent log streaming](../../features/error-reporting.md) instead.
+
 ## See also
 
 - [Model](model.md) — agent-side training loop (`federate` in C++).

@@ -31,6 +31,8 @@ ifed task run my_task --plain          # disable TUI, single-line carriage-retur
 
 For the full flag list see [CLI: task](../cli/task.md).
 
+Anything your plan code writes to stdout during simulation appears in your terminal — see [Kotlin: tracing during simulation](kotlin/plan.md#tracing-during-simulation) and [PyTorch: tracing during simulation](pytorch/server-callbacks.md#tracing-during-simulation).
+
 ## Remote server
 
 ```bash
