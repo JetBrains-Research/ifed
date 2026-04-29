@@ -14,7 +14,3 @@ stgn:
 
 prod:
 	$(IFED) task run . --server prod
-
-ttt:
-	@if [ -t 1 ]; then echo "stdout IS a TTY"; else echo "stdout is NOT a TTY"; fi
-	@tty || true
