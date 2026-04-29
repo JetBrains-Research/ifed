@@ -40,7 +40,7 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
 
   override val engine = ExecutionEngineType.PYTORCH
   override val filename = "plan.pt"
-  override val simulationHint = ""
+  override val simulationHint = "Hint: 'print(\"your message\")' in plan.py for tracing"
 
   private val spec by lazy { parseTaskSpec(taskDir) }
 

@@ -30,6 +30,17 @@ namespace {
   thread_local std::string gpu_device_cache;
   thread_local std::string gpu_device_name_cache;
 
+  // Force std::cout to flush per-line. When the worker process's stdout is a pipe
+  // (it always is — see ProcessWorkerRuntime), the default block-buffering can hold
+  // back TorchScript print() output until process exit; that breaks simulation-mode
+  // trace forwarding for code running inside forward/loss/preprocess and
+  // Dataset.make() where lines are emitted via libtorch's prim::Print (std::cout).
+  // Runs once at library load.
+  const bool _stdout_unitbuf_init = []{
+    std::cout.setf(std::ios::unitbuf);
+    return true;
+  }();
+
   constexpr const char* CONTEXT_CACHE_FILE = "context_cache.safetensors";
   // Metadata key embedded in the cache file that identifies the shape of
   // preprocess() at the time the cache was produced. On load we recompute it

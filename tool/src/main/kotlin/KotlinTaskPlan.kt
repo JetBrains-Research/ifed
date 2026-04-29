@@ -103,5 +103,5 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
     parsed.test()
   }
 
-  override val simulationHint = "Hint: write 'println(\"#<your message>\")' in Plan.kt for tracing"
+  override val simulationHint = "Hint: 'println(\"your message\")' in Plan.kt for tracing"
 }

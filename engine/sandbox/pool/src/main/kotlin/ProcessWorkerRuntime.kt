@@ -62,6 +62,13 @@ class ProcessWorkerRuntime(
     private val SKIP_FIELDS = setOf("severity", "message", "timestamp", "@timestamp", "@version", "level_value")
     private val PREFIX_FIELDS = setOf("logger_name", "thread_name")
 
+    // Strip C0 controls (except \t and \n), DEL, and C1 controls. Defends against
+    // a plan that prints ANSI/OSC/DCS escape sequences to hijack the user's TTY
+    // (cursor moves, scrollback wipe, OSC 52 clipboard writes, fake prompts).
+    private val CONTROL_CHARS = Regex("[\u0000-\u0008\u000B-\u001F\u007F-\u009F]")
+
+    private fun stripTerminalControls(line: String): String = line.replace(CONTROL_CHARS, "")
+
     private fun forwardWorkerLog(workerId: String, line: String) {
       try {
         val obj = json.parseToJsonElement(line).jsonObject
@@ -195,8 +202,13 @@ class ProcessWorkerRuntime(
     val logJob = scope.launch {
       running.inputStream.bufferedReader().useLines { lines ->
         lines.forEach { line ->
-          if (simulationMode && line.startsWith("#")) {
-            TraceSink.emit(line)
+          // Logback's LogstashEncoder always opens with '{'; anything else is
+          // user-emitted plan output, forwarded to the terminal in simulation
+          // mode. The line is sanitized first to keep an attacker-controlled
+          // plan from injecting terminal escape sequences (cursor moves, OSC
+          // clipboard writes, fake prompts) into the user's TTY.
+          if (simulationMode && !line.startsWith("{")) {
+            TraceSink.emit(stripTerminalControls(line))
           }
           forwardWorkerLog(workerId, line)
         }
