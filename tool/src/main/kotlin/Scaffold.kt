@@ -2,10 +2,8 @@ package org.jetbrains.ifed.tool
 
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
-import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
 import org.slf4j.LoggerFactory
 import java.io.File
-import java.nio.file.Files
 
 private val log = LoggerFactory.getLogger("org.jetbrains.ifed.tool.TaskNewCmd")
 
@@ -40,7 +38,8 @@ fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
     createdFiles.add(file.name to description)
   }
 
-  TaskPlan.create(taskDir.toPath(), taskType, taskDir.toPath()).template()
+  val taskPlan = TaskPlan.create(taskDir.toPath(), taskType, taskDir.toPath())
+  taskPlan.template()
   when (taskType) {
     ExecutionEngineType.KOTLIN -> {
       // Write Gradle build files
@@ -68,16 +67,21 @@ fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
     else -> {}
   }
 
-  // Create .venv symlink for pytorch tasks
+  // Pytorch tasks: set up the global venv + symlink + native libs eagerly so
+  // the freshly-scaffolded project is immediately usable.
   if (taskType == ExecutionEngineType.PYTORCH) {
-    val venvTarget = PytorchPaths.VENV_DIR
-    if (venvTarget != null) {
-      try {
-        Files.createSymbolicLink(taskDir.toPath().resolve(".venv"), venvTarget)
-        createdFiles.add(".venv -> ~/.ifed/pytorch/venv" to "Python environment (auto-detected by IDEs)")
-      } catch (e: Exception) {
-        log.debug("Failed to create .venv symlink: {}", e.message)
-      }
+    try {
+      PytorchVenvSetup.init(taskDir.toPath(), global = true)
+      createdFiles.add(".venv -> ~/.ifed/pytorch/venv" to "Python environment (auto-detected by IDEs)")
+    } catch (e: Exception) {
+      log.warn("Failed to set up pytorch venv during scaffold: {}", e.message)
+      println("Warning: could not initialize Python environment automatically.")
+      println("  Run `ifed task init $taskName --global` manually to set it up.")
+    }
+    try {
+      (taskPlan as? PytorchTaskPlan)?.ensureNativeLibs()
+    } catch (e: Exception) {
+      log.debug("Native libs not pre-downloaded during scaffold: {}", e.message)
     }
   }
 

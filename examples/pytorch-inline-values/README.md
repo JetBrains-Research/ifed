@@ -4,6 +4,12 @@ Defines dataset records **directly in `simulation.yaml`** using the `values:`
 field. No external files needed — perfect for small test datasets and quick
 prototyping.
 
+## Setup
+
+Run `ifed task init .` to create a `.venv` populated from `pyproject.toml`
+(deps + the bundled `ifed` Python module). Re-run after upgrading the `ifed`
+CLI to refresh `ifed.py` / `ifed.pyi`.
+
 ## What This Demonstrates
 
 - **Inline data definition**: records written as YAML arrays

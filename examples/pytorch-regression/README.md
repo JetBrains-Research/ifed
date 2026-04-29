@@ -4,6 +4,12 @@ Federated linear regression that predicts **sepal_width from sepal_length**
 using the Iris dataset. Demonstrates regression (as opposed to classification)
 with the Adam optimizer and MSE loss.
 
+## Setup
+
+Run `ifed task init .` to create a `.venv` populated from `pyproject.toml`
+(deps + the bundled `ifed` Python module). Re-run after upgrading the `ifed`
+CLI to refresh `ifed.py` / `ifed.pyi`.
+
 ## What This Demonstrates
 
 - **Regression task** (as opposed to classification)

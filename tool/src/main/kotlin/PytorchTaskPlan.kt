@@ -28,12 +28,8 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     private val log = LoggerFactory.getLogger(PytorchTaskPlan::class.java)
     private val IFED_PYTORCH_HOME: Path
       get() = PytorchPaths.IFED_PYTORCH_HOME ?: error("IFED_PYTORCH_HOME is not set (user.home not available)")
-    private val VENV_DIR: Path
-      get() = PytorchPaths.VENV_DIR ?: PytorchPaths.IFED_PYTORCH_HOME?.resolve("venv")
-      ?: error("PyTorch venv not configured")
     private val NATIVE_LIBS_DIR: Path
       get() = IFED_PYTORCH_HOME.resolve("native-libs")
-    private val REQUIRED_PACKAGES = listOf("torch>=2.0", "safetensors>=0.4", "pyyaml>=6.0", "packaging", "numpy", "jinja2>=3.0")
     private val DEPS_BASE_URL = System.getenv("IFED_DEPS_BASE_URL")
       ?: "https://packages.jetbrains.team/files/p/fed/fedor/ifed"
   }
@@ -44,12 +40,18 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
 
   private val spec by lazy { parseTaskSpec(taskDir) }
 
+  private fun resolveVenv(): Path {
+    return findPytorchVenv(taskDir)
+      ?: error(
+        "No Python venv found for task '$taskDir'. " +
+          "Run `ifed task init $taskDir` (local) or `ifed task init $taskDir --global` first."
+      )
+  }
+
   private val compiled by lazy {
     val planPy = taskDir.resolve("plan.py")
     require(planPy.toFile().exists()) { "plan.py not found in $taskDir" }
-    ensurePythonVenv()
-    installIfedModule()
-    PytorchCompiler.compile(VENV_DIR, planPy, tmpDir, extractConfig = true)
+    PytorchCompiler.compile(resolveVenv(), planPy, tmpDir, extractConfig = true)
   }
 
   override fun serialize(): PlanArtifacts {
@@ -68,9 +70,6 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
   }
 
   override fun template(): Path {
-    ensurePythonVenv()
-    ensureNativeLibs()
-    println("Python venv: $VENV_DIR")
     val projectName = taskDir.fileName.toString()
     for (filename in listOf("plan.py", "pyproject.toml", "README.md")) {
       val file = taskDir.resolve(filename)
@@ -78,7 +77,6 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
       val content = if (filename == "pyproject.toml") raw.replace("{{taskName}}", projectName) else raw
       file.toFile().writeText(content)
     }
-    installIfedModule()
     return taskDir.resolve("plan.py")
   }
 
@@ -140,9 +138,9 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
   }
 
   override suspend fun test() = withContext(Dispatchers.IO) {
-    val python = ensurePythonVenv()
+    val venv = resolveVenv()
+    val python = venv.resolve("bin/python").toString()
     ensureNativeLibs()
-    installIfedModule()
     val planPy = taskDir.resolve("plan.py")
     val bridgePath = System.getenv("IFED_BRIDGE_PATH")
       ?: System.getProperty("IFED_BRIDGE_PATH")
@@ -159,20 +157,7 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     if (exitCode != 0) error("test() failed with exit code $exitCode")
   }
 
-  private fun installIfedModule() {
-    val python = VENV_DIR.resolve("bin/python").toString()
-    val sitePackages = ProcessBuilder(python, "-c", "import site; print(site.getsitepackages()[0])")
-      .redirectErrorStream(true).start().let {
-        val out = it.inputStream.bufferedReader().readText().trim()
-        check(it.waitFor() == 0) { "Failed to get site-packages: $out" }
-        Path.of(out)
-      }
-    val target = sitePackages.resolve("ifed.py")
-    val content = resource(this, "ifed.py")
-    target.toFile().writeText(content)
-  }
-
-  private fun ensureNativeLibs() {
+  internal fun ensureNativeLibs() {
     val np = Platform.native ?: error("Unsupported platform: ${Platform.os}-${Platform.arch}")
     val checksumFile = NATIVE_LIBS_DIR.resolve(".checksum")
 
@@ -227,45 +212,4 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
       Files.deleteIfExists(tarball)
     }
   }
-
-  private fun ensurePythonVenv(): String {
-    val python = VENV_DIR.resolve("bin/python")
-    if (python.toFile().exists()) {
-      return python.toString()
-    }
-
-    println("Creating IFED PyTorch environment at $VENV_DIR ...")
-    val systemPython = findSystemPython()
-    ProcessBuilder(systemPython, "-m", "venv", VENV_DIR.toString())
-      .redirectErrorStream(true).start().let {
-        val output = it.inputStream.bufferedReader().readText()
-        check(it.waitFor() == 0) { "Failed to create venv:\n$output" }
-      }
-
-    println("Installing dependencies: ${REQUIRED_PACKAGES.joinToString()}...")
-    ProcessBuilder(python.toString(), "-m", "pip", "install", "-q", *REQUIRED_PACKAGES.toTypedArray())
-      .redirectErrorStream(true).start().let {
-        val output = it.inputStream.bufferedReader().readText()
-        if (it.waitFor() != 0) error("Failed to install PyTorch dependencies:\n$output")
-        log.debug("pip output: {}", output)
-      }
-
-    println("IFED PyTorch environment ready.")
-    return python.toString()
-  }
-
-  private fun findSystemPython(): String {
-    for (candidate in listOf("python3", "python")) {
-      try {
-        val p = ProcessBuilder(candidate, "--version")
-          .redirectErrorStream(true)
-          .start()
-        val version = p.inputStream.bufferedReader().readText().trim()
-        if (p.waitFor() == 0 && version.startsWith("Python 3.")) return candidate
-      } catch (_: Exception) {
-      }
-    }
-    error("Python 3 not found. Please install Python 3.10 or later.")
-  }
-
 }

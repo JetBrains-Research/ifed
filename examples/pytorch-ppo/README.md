@@ -4,6 +4,12 @@ Federated PPO example. Two agents each synthesize their own rollout of
 experiences, train locally with a clipped surrogate objective + value
 baseline, and the server averages their weights each round via FedAvg.
 
+## Setup
+
+Run `ifed task init .` to create a `.venv` populated from `pyproject.toml`
+(deps + the bundled `ifed` Python module). Re-run after upgrading the `ifed`
+CLI to refresh `ifed.py` / `ifed.pyi`.
+
 ## What This Demonstrates
 
 - **RL plan with `preprocess()`**: the model computes `(advantage,

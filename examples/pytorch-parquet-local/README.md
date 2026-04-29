@@ -4,13 +4,19 @@ Loads a dataset from a **local Apache Parquet file** on the filesystem. Use this
 when you have data files stored locally or exported from tools like Pandas,
 Spark, or DuckDB.
 
+## Setup
+
+Run `ifed task init .` to create a `.venv` populated from `pyproject.toml`
+(deps + the bundled `ifed` Python module). Re-run after upgrading the `ifed`
+CLI to refresh `ifed.py` / `ifed.pyi`.
+
 ## What This Demonstrates
 
 - **Local Parquet import**: dataset loaded from a file path on disk
 - **`path:` field** in `simulation.yaml` for local file references
 - **Typical workflow**: download/export data → reference in simulation config
 
-## Setup
+## Prepare the dataset
 
 Before running, download the Iris parquet file into this directory:
 

@@ -35,6 +35,7 @@ byteBuddy = "1.17.5"
 parquetAvro = "1.15.1"
 hadoop = "3.4.1"
 mordant = "3.0.2"
+tomlj = "1.1.1"
 
 [libraries]
 apacheCommonsText = { module = "org.apache.commons:commons-text", version.ref = "apacheCommons" }
@@ -96,6 +97,7 @@ parquetAvro = { module = "org.apache.parquet:parquet-avro", version.ref = "parqu
 hadoopCommon = { module = "org.apache.hadoop:hadoop-common", version.ref = "hadoop" }
 hadoopMapreduce = { module = "org.apache.hadoop:hadoop-mapreduce-client-core", version.ref = "hadoop" }
 mordant = { module = "com.github.ajalt.mordant:mordant", version.ref = "mordant" }
+tomlj = { module = "org.tomlj:tomlj", version.ref = "tomlj" }
 
 # Platform-specific dependencies - selected dynamically via PlatformDependencies.kt
 #noinspection UnusedVersionCatalogEntry

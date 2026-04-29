@@ -1,7 +1,6 @@
 package org.jetbrains.ifed.tool
 
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
-import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -261,11 +260,21 @@ class ScaffoldTest {
     )
   }
 
-  // --- PyTorch: pyproject.toml end-to-end (requires ~/.ifed/pytorch/venv; skipped otherwise) ---
+  // --- PyTorch: end-to-end (requires python3 on PATH; skipped otherwise) ---
+
+  private fun isPython3Available(): Boolean = try {
+    val p = ProcessBuilder("python3", "--version").redirectErrorStream(true).start()
+    p.inputStream.bufferedReader().readText()
+    p.waitFor() == 0
+  } catch (_: Exception) {
+    false
+  }
+
+  // --- PyTorch: pyproject.toml end-to-end ---
 
   @Test
   fun `scaffold pytorch task creates pyproject toml`() {
-    assumeTrue(PytorchPaths.VENV_DIR != null, "Skipping: ~/.ifed/pytorch/venv not available")
+    assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("my-pytorch-task")
     assertTrue(
       Files.exists(taskDir.resolve("pyproject.toml")),
@@ -275,7 +284,7 @@ class ScaffoldTest {
 
   @Test
   fun `scaffold pytorch task pyproject toml contains actual task name`() {
-    assumeTrue(PytorchPaths.VENV_DIR != null, "Skipping: ~/.ifed/pytorch/venv not available")
+    assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskName = "awesome-pytorch-task"
     val taskDir = scaffoldPytorch(taskName)
     val content = taskDir.resolve("pyproject.toml").toFile().readText()
@@ -287,7 +296,7 @@ class ScaffoldTest {
 
   @Test
   fun `scaffold pytorch task pyproject toml does not contain placeholder`() {
-    assumeTrue(PytorchPaths.VENV_DIR != null, "Skipping: ~/.ifed/pytorch/venv not available")
+    assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("my-pytorch-task")
     val content = taskDir.resolve("pyproject.toml").toFile().readText()
     assertFalse(
@@ -298,7 +307,7 @@ class ScaffoldTest {
 
   @Test
   fun `scaffold pytorch task pyproject toml does not contain hardcoded my_task`() {
-    assumeTrue(PytorchPaths.VENV_DIR != null, "Skipping: ~/.ifed/pytorch/venv not available")
+    assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("real-task-name")
     val content = taskDir.resolve("pyproject.toml").toFile().readText()
     assertFalse(
@@ -307,7 +316,7 @@ class ScaffoldTest {
     )
   }
 
-  // --- PyTorch: end-to-end scaffoldTask (requires ~/.ifed/pytorch/venv; skipped otherwise) ---
+  // --- PyTorch: end-to-end scaffoldTask ---
 
   private fun scaffoldPytorch(taskName: String): Path {
     val taskDir = tmpDir.resolve(taskName)
@@ -317,7 +326,7 @@ class ScaffoldTest {
 
   @Test
   fun `scaffold pytorch task creates Makefile`() {
-    assumeTrue(PytorchPaths.VENV_DIR != null, "Skipping: ~/.ifed/pytorch/venv not available")
+    assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("my-pytorch-task")
     assertTrue(
       Files.exists(taskDir.resolve("Makefile")),
@@ -327,7 +336,7 @@ class ScaffoldTest {
 
   @Test
   fun `scaffold pytorch task creates type file with PYTORCH content`() {
-    assumeTrue(PytorchPaths.VENV_DIR != null, "Skipping: ~/.ifed/pytorch/venv not available")
+    assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("my-pytorch-task")
     val typeFile = taskDir.resolve("type").toFile()
     assertTrue(typeFile.exists(), "type file should exist after scaffolding a PyTorch task")
@@ -336,7 +345,7 @@ class ScaffoldTest {
 
   @Test
   fun `scaffold pytorch task creates task yaml`() {
-    assumeTrue(PytorchPaths.VENV_DIR != null, "Skipping: ~/.ifed/pytorch/venv not available")
+    assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("my-pytorch-task")
     assertTrue(
       Files.exists(taskDir.resolve("task.yaml")),
@@ -346,7 +355,7 @@ class ScaffoldTest {
 
   @Test
   fun `scaffold pytorch task creates simulation yaml`() {
-    assumeTrue(PytorchPaths.VENV_DIR != null, "Skipping: ~/.ifed/pytorch/venv not available")
+    assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("my-pytorch-task")
     assertTrue(
       Files.exists(taskDir.resolve("simulation.yaml")),
