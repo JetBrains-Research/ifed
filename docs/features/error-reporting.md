@@ -1,6 +1,6 @@
 # Error reporting
 
-[IFED](../../README.md) / [Docs](../README.md) / [Features](README.md) / Error reporting
+[IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Error reporting
 
 Three operability features: closed-enum error categorization (no PII, no stack traces), a live progress TUI during long runs, and central log streaming via `--share-log` + `task logs`.
 
@@ -45,5 +45,5 @@ Live behavior shows up on any example run via `ifed task run`. For log streaming
 
 ## See also
 
-- [Execution modes](execution-modes.md) — TUI vs `--plain` for `task run --wait`.
+- [Running tasks](../tasks/running.md) — TUI vs `--plain` for `task run --wait`.
 - [Troubleshooting](../tasks/troubleshooting.md) — what each error category means and how to fix it.

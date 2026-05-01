@@ -1,5 +1,7 @@
 # Linear Regression
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Linear Regression
+
 Federated linear regression that predicts **sepal_width from sepal_length**
 using the Iris dataset. Demonstrates regression (as opposed to classification)
 with the Adam optimizer and MSE loss.

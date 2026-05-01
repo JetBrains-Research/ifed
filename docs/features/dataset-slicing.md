@@ -1,6 +1,6 @@
 # Dataset slicing
 
-[IFED](../../README.md) / [Docs](../README.md) / [Features](README.md) / Dataset slicing
+[IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Dataset slicing
 
 Sub-sample or cap a dataset at the agent without touching the plan. Add `slice: N` to a `task.yaml` dataset entry; the agent uses only the first N records.
 

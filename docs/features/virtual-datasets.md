@@ -1,6 +1,6 @@
 # Virtual datasets
 
-[IFED](../../README.md) / [Docs](../README.md) / [Features](README.md) / Virtual datasets
+[IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Virtual datasets
 
 A virtual dataset is a `Dataset` subclass with a `make()` method that produces records on the fly. Two flavors: **transformers** read records from a base dataset and emit derived ones; **generators** synthesize records from scratch. Both can carry persistent state across calls.
 

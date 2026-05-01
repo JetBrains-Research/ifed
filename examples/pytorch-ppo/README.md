@@ -1,5 +1,7 @@
 # PPO — Proximal Policy Optimization
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / PPO — Proximal Policy Optimization
+
 Federated PPO example. Two agents each synthesize their own rollout of
 experiences, train locally with a clipped surrogate objective + value
 baseline, and the server averages their weights each round via FedAvg.

@@ -1,6 +1,6 @@
 # Multi-epoch local training
 
-[IFED](../../README.md) / [Docs](../README.md) / [Features](README.md) / Multi-epoch local training
+[IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Multi-epoch local training
 
 By default each agent makes a single pass over its data per iteration (`local_epochs=1`). Increase it to let agents take more local steps before the server aggregates. Trades communication for compute.
 
@@ -30,4 +30,4 @@ Higher values reduce the number of server rounds needed to converge but can ampl
 ## See also
 
 - [Optimizers](optimizers.md) — pair with the right learning rate.
-- [Federated averaging](federated-averaging.md) — what runs between local epochs.
+- [Aggregation](aggregation.md) — what runs between local epochs.

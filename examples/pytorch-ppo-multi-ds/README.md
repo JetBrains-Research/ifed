@@ -1,5 +1,7 @@
 # PPO with Auxiliary Baseline — Multi-Dataset `preprocess()`
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / PPO with Auxiliary Baseline — Multi-Dataset `preprocess()`
+
 Federated PPO example showing **`preprocess()` consuming multiple
 datasets**. The trajectory rollout (`Trajectory`) carries the actor /
 critic targets, and a separate auxiliary dataset (`Baseline`) carries

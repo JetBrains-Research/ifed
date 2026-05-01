@@ -1,5 +1,7 @@
 # Iris Classification
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Iris Classification
+
 A "hello world" federated learning example: train a neural network to classify
 Iris flowers into 3 species using Federated Averaging (FedAvg).
 

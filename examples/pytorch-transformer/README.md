@@ -1,5 +1,7 @@
 # Dataset Transformer
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Dataset Transformer
+
 Demonstrates **virtual dataset transformers** — a builder that transforms raw
 Iris records into a derived dataset at training time, with record filtering and
 persistent state across builder calls.

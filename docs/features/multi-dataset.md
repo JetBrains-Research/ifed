@@ -1,6 +1,6 @@
 # Multi-dataset
 
-[IFED](../../README.md) / [Docs](../README.md) / [Features](README.md) / Multi-dataset
+[IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Multi-dataset
 
 Models can declare more than one dataset by giving each its own typed parameter on `forward()` / `loss()`. The compiler inspects the signature and wires the per-dataset binding automatically — no `inputs=[...]` config.
 

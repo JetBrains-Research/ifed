@@ -1,5 +1,7 @@
 # AdamW Optimizer
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / AdamW Optimizer
+
 A deeper Iris classifier using the **AdamW optimizer** with weight decay,
 multiple local epochs, and a tuned batch size. Shows how to configure training
 hyperparameters for better convergence.

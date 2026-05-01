@@ -1,5 +1,7 @@
 # Data: IFED Datastore
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Data: IFED Datastore
+
 Creates and uses a **pre-built IFED datastore** via the `ifed data` CLI. This is
 the native storage format backed by Chronicle Queue — useful for managing
 datasets independently of tasks.

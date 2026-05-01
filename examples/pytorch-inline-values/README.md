@@ -1,5 +1,7 @@
 # Data: Inline Values
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Data: Inline Values
+
 Defines dataset records **directly in `simulation.yaml`** using the `values:`
 field. No external files needed — perfect for small test datasets and quick
 prototyping.

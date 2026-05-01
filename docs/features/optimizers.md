@@ -1,6 +1,6 @@
 # Optimizers
 
-[IFED](../../README.md) / [Docs](../README.md) / [Features](README.md) / Optimizers
+[IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Optimizers
 
 PyTorch tasks pick an optimizer in their `federate()` config. Three are built in: `Sgd`, `Adam`, `AdamW`.
 
@@ -40,4 +40,4 @@ All three accept `weight_decay`. `AdamW` decouples it (decoupled weight decay re
 ## See also
 
 - [Multi-epoch local training](multi-epoch.md) — `local_epochs`.
-- [Federated averaging](federated-averaging.md) — what the server does after the optimizer.
+- [Aggregation](aggregation.md) — what the server does after the optimizer.

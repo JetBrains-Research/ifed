@@ -1,5 +1,7 @@
 # Multi-Dataset
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Multi-Dataset
+
 Demonstrates using **multiple datasets** in a single federated task. The model
 uses Iris features for classification and SelfTest count as a per-sample loss
 weight.

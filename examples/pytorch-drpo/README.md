@@ -1,5 +1,7 @@
 # DRPO — Direct Reward Policy Optimization
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / DRPO — Direct Reward Policy Optimization
+
 Federated DRPO example. Two agents each synthesize their own rollout of
 `(state, action, reward)` experiences, train a linear policy with the
 reward-weighted gradient + a KL-divergence penalty against a frozen

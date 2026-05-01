@@ -1,5 +1,7 @@
 # Data: Parquet from URL
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Data: Parquet from URL
+
 Loads a dataset from a **remote Apache Parquet file** via URL. This is the most
 common way to use public datasets (e.g., from HuggingFace).
 

@@ -4,22 +4,20 @@
 
 The `task` namespace bundles every task-related operation: scaffolding, running, monitoring, viewing.
 
-## `task kotlin` / `task kt`
+## `task kotlin`
 
 Create a Kotlin DSL task scaffold.
 
 ```bash
 ifed task kotlin my_task
-ifed task kt my_task         # alias
 ```
 
-## `task pytorch` / `task pt`
+## `task pytorch`
 
 Create a PyTorch task scaffold.
 
 ```bash
 ifed task pytorch my_task
-ifed task pt my_task         # alias
 ```
 
 ## `task run`

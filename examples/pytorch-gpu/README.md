@@ -1,5 +1,7 @@
 # GPU Training
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / GPU Training
+
 Runs the Iris classifier on **GPU hardware** (CUDA on Linux, MPS/Metal on macOS).
 The plan is identical to the basic Iris example — the only difference is
 `require: { gpu: true }` in `task.yaml`.

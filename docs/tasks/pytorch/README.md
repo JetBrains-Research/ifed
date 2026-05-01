@@ -7,7 +7,7 @@ A PyTorch plan is `plan.py` containing exactly one `nn.Module` subclass plus ser
 ## Create
 
 ```bash
-ifed task pytorch my_task    # alias: ifed task pt my_task
+ifed task pytorch my_task
 ```
 
 The scaffolded `my_task/` directory contains:
@@ -32,6 +32,14 @@ Walkthrough with sample data and assertions: [quickstart](../quickstart.md#pytor
 6. [GPU support](gpu.md) — `require.gpu`, CUDA, MPS.
 7. [RL recipes](rl-recipes.md) — PPO, DPO, DRPO with `preprocess()` and a typed context dataclass.
 8. [Pitfalls](pitfalls.md) — TorchScript flat layers, name shadowing, batch alignment.
+
+## Training features
+
+PyTorch-specific knobs in `FederateConfig`:
+
+- [Optimizers](../../features/optimizers.md) — `Optimizer.Sgd` / `Adam` / `AdamW`.
+- [Multi-epoch local training](../../features/multi-epoch.md) — `local_epochs=N` to trade communication for compute.
+- [Reinforcement learning](../../features/reinforcement-learning.md) — PPO, DPO, DRPO with `preprocess()` and auto-detected frozen reference policies.
 
 ## See also
 

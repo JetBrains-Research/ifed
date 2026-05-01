@@ -7,7 +7,7 @@ A Kotlin plan is `Plan.kt` containing pure top-level functions on data classes. 
 ## Create
 
 ```bash
-ifed task kotlin my_task    # alias: ifed task kt my_task
+ifed task kotlin my_task
 ```
 
 The scaffolded `my_task/` directory contains:
