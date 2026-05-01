@@ -38,6 +38,7 @@ fun prepare(serverState: ServerState): Pair<AgentState, InterState> {
     InterState(round = serverState.round)
 }
 
+@Suppress("UNUSED_PARAMETER")
 fun federate(state: AgentState, selfTest: Sequence<SelfTestRecord>): AgentState {
   // Each agent computes its local average, weighted by sample count.
   // The AgentState carries both the local sum and the count so the

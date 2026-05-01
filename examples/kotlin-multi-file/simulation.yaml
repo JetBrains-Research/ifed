@@ -1,0 +1,12 @@
+- datasets:
+    - name: SelfTest
+      schema:
+        count: int32
+      values:
+        - count: 5
+        - count: 3
+        - count: 7
+        - count: 9
+        - count: 10
+        - count: 11
+  instances: 2

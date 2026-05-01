@@ -68,6 +68,12 @@ def compile_plan(plan_path: str, model_output: str, model_class_output: str):
 
 
 def _load_plan(plan_path: str):
+  # Allow plan.py to import sibling .py files from the same directory
+  # (e.g. `from datasets import Iris`). The server runner already does
+  # this at runtime; we mirror it here so multi-file plans compile.
+  plan_dir = os.path.dirname(os.path.abspath(plan_path))
+  if plan_dir not in sys.path:
+    sys.path.insert(0, plan_dir)
   spec = importlib.util.spec_from_file_location("plan", plan_path)
   plan = importlib.util.module_from_spec(spec)
   sys.modules["plan"] = plan
