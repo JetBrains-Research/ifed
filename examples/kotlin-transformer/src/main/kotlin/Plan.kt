@@ -90,11 +90,10 @@ fun test() {
   // In production, IFED applies the transformer automatically.
   // Here we simulate it manually.
   ScaledRecord.accepted = 0
-  val transformed = rawData.mapNotNull { ScaledRecord.make(it) }
-    .also { println("  raw=5 -> transformed=${it.toList().size} (filtered negatives/zeros)") }
-  ScaledRecord.accepted = 0
-  val transformedList = rawData.mapNotNull { ScaledRecord.make(it) }
-  val agentState1 = federate(agentState, transformedList).also { println("  federate() => $it") }
+  val transformedList = rawData.mapNotNull { ScaledRecord.make(it) }.toList()
+  println("  raw=5 -> transformed=${transformedList.size} (filtered negatives/zeros)")
+  val agentState1 = federate(agentState, transformedList.asSequence())
+    .also { println("  federate() => $it") }
 
   println("agent 2:")
   ScaledRecord.accepted = 0

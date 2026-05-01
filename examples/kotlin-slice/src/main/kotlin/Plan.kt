@@ -50,7 +50,7 @@ fun finalize(aggrState: AggrState, interState: InterState): ServerState {
 @Suppress("unused")
 fun test() {
   // test() does NOT apply slice — it's a local smoke test of the plan logic.
-  // To see slice in action, run `ifed task run .` (uses task.yaml).
+  // To see the slice in action, run `ifed task run .` (uses task.yaml).
   val serverState = init().also { println("init() => $it") }
   val (agentState, interState) = prepare(serverState).also { println("prepare() => $it") }
 

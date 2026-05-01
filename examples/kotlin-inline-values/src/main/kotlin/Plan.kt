@@ -35,6 +35,7 @@ fun prepare(serverState: ServerState): Pair<AgentState, InterState> {
   return AgentState(localMean = 0.0) to InterState(round = serverState.round)
 }
 
+@Suppress("UNUSED_PARAMETER")
 fun federate(state: AgentState, selfTest: Sequence<SelfTestRecord>): AgentState {
   val records = selfTest.toList()
   if (records.isEmpty()) return AgentState(localMean = 0.0)

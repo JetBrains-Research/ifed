@@ -1,0 +1,26 @@
+<component name="ProjectDictionaryState">
+  <dictionary name="project">
+    <words>
+      <w>adamw</w>
+      <w>baseline</w>
+      <w>critic</w>
+      <w>dataclass</w>
+      <w>dataclasses</w>
+      <w>fedavg</w>
+      <w>federate</w>
+      <w>ifed</w>
+      <w>logprob</w>
+      <w>noinspection</w>
+      <w>ppo</w>
+      <w>preprocess</w>
+      <w>randn</w>
+      <w>relu</w>
+      <w>rollout</w>
+      <w>sgd</w>
+      <w>surrogate</w>
+      <w>torchscript</w>
+      <w>trajectory</w>
+      <w>unsqueeze</w>
+    </words>
+  </dictionary>
+</component>

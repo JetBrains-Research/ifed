@@ -2,7 +2,7 @@
 PPO — Proximal Policy Optimization (Federated PyTorch Example)
 ==============================================================
 Two-agent PPO over a synthetic 4-dim state, 2-action discrete environment.
-Experiences are generated on-the-fly by each agent via the `make()`
+Each agent generates experiences on-the-fly via the `make()`
 generator (no physical dataset file needed).
 
 Demonstrates:
@@ -14,7 +14,6 @@ Demonstrates:
 
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 from dataclasses import dataclass, field as dc_field
 from typing import NewType, Optional
 
@@ -110,7 +109,7 @@ class PPOModel(nn.Module):
     value = output[:, 2]
 
     # Clipped surrogate objective (torch.distributions not TorchScript-able).
-    log_probs = F.log_softmax(action_logits, dim=-1)
+    log_probs = torch.nn.functional.log_softmax(action_logits, dim=-1)
     new_log_prob = log_probs.gather(1, data.action.long().unsqueeze(1)).squeeze(1)
     ratio = torch.exp(new_log_prob - data.old_log_prob)
     unclipped = ratio * ctx.advantage
@@ -118,7 +117,7 @@ class PPOModel(nn.Module):
     policy_loss = -torch.min(unclipped, clipped).mean()
 
     # Value regression loss.
-    value_loss = F.mse_loss(value, data.reward)
+    value_loss = torch.nn.functional.mse_loss(value, data.reward)
 
     return policy_loss + self.value_coef * value_loss
 
