@@ -71,10 +71,32 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     val ifedPy = tmpDir.resolve("ifed.py").also {
       it.toFile().writeText(resource(this, "ifed.py"))
     }
-    PytorchServerPlanBundle(taskDir.resolve("plan.py"), ifedPy).save(serverPlanOutput)
+    val planPy = taskDir.resolve("plan.py")
+    val siblingPyFiles = collectPlanSiblings(taskDir, planPy)
+    PytorchServerPlanBundle(planPy, ifedPy, siblingPyFiles).save(serverPlanOutput)
     PytorchAgentPlanBundle(result.modelPt, config, result.builderPts).save(agentPlanOutput)
 
     return PlanArtifacts(serverPlanOutput, agentPlanOutput)
+  }
+
+  /**
+   * Top-level `.py` files in the task directory other than `plan.py` itself.
+   * The server bundle re-extracts them alongside `server.py` so the user's
+   * `from <sibling> import …` statements resolve at runtime, mirroring the
+   * `sys.path` setup the agent-side compiler does at compile time.
+   *
+   * Anything that isn't a top-level `.py` (subdirs, `pyproject.toml`,
+   * `__pycache__`) is left out — multi-file plans flatten into the same dir.
+   */
+  private fun collectPlanSiblings(dir: Path, planPath: Path): List<Path> {
+    val planAbs = planPath.toAbsolutePath().normalize()
+    return Files.list(dir).use { stream ->
+      stream.filter { p ->
+        p.toFile().isFile &&
+          p.fileName.toString().endsWith(".py") &&
+          p.toAbsolutePath().normalize() != planAbs
+      }.sorted().toList()
+    }
   }
 
   override fun template(): Path {
