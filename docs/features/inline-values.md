@@ -1,6 +1,6 @@
 # Inline values
 
-[IFED](../../README.md) / [Docs](../README.md) / [Features](README.md) / Inline values
+[IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Inline values
 
 For tests and small synthetic data, embed records directly in `simulation.yaml` under `values:`. No external file, no setup.
 

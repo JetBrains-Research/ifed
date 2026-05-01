@@ -1,6 +1,6 @@
 # Reinforcement learning
 
-[IFED](../../README.md) / [Docs](../README.md) / [Features](README.md) / Reinforcement learning
+[IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Reinforcement learning
 
 RL plans need a per-record auxiliary tensor — advantages, reference log-probs — that depends on model state but is consumed by `loss()` on every batch. IFED provides this via a `preprocess(...) -> Ctx` method whose return type IS the context class. For DPO/DRPO, freezing reference layers with `requires_grad_(False)` is auto-detected: the agent excludes those params from its upload, and `preprocess_cache=True` caches the reference output across iterations.
 
@@ -57,5 +57,5 @@ class DPOModel(nn.Module):
 ## See also
 
 - [Multi-dataset](multi-dataset.md) — `preprocess()` accepts the same signature-driven binding.
-- [Custom aggregation](custom-aggregation.md) — RL plans often re-attach frozen weights in `finalize()`.
+- [Aggregation](aggregation.md) — RL plans often re-attach frozen weights in `finalize()`.
 - [Virtual datasets](virtual-datasets.md) — RL replay buffers are a common generator use case.

@@ -1,6 +1,6 @@
 # Safetensors
 
-[IFED](../../README.md) / [Docs](../README.md) / [Features](README.md) / Safetensors
+[IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Safetensors
 
 Tensor-native columnar format — each field is a separate tensor inside the file. Faster to load than parquet for already-tensorized features; integer-typed columns survive round-trip.
 

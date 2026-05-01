@@ -1,5 +1,7 @@
 # Weighted Average
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Weighted Average
+
 Computes a federated average across agents with **asymmetric data distribution**
 — one agent has 2 records, the other has 5. Demonstrates custom aggregation
 logic in the Kotlin engine.

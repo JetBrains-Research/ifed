@@ -1,5 +1,7 @@
 # Kotlin Dataset Generator
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Kotlin Dataset Generator
+
 Demonstrates **generator virtual datasets** in the Kotlin engine — agents
 produce synthetic data on-the-fly without needing any physical dataset.
 

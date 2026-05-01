@@ -21,21 +21,19 @@ class ParsedPlan private constructor(private val classes: Map<String, Class<*>>)
     private const val PK_BYTE1 = 0x50.toByte()
     private const val PK_BYTE2 = 0x4B.toByte()
 
-    private data class CacheKey(val path: String, val size: Long, val lastModified: Long)
-
-    private val cache = ConcurrentHashMap<CacheKey, ParsedPlan>()
-
+    // Each invocation loads classes through a fresh BytecodeClassLoader so any
+    // mutable static state — top-level vars, companion-object var fields used
+    // by builders/generators — starts from its declared initial value. Caching
+    // would share the same Class instances (and their static state) across
+    // every federate iteration in the worker process.
     operator fun invoke(plan: Path): ParsedPlan {
       val file = plan.toFile()
-      val key = CacheKey(file.canonicalPath, file.length(), file.lastModified())
-      return cache.computeIfAbsent(key) {
-        val bytes = file.readBytes()
-        if (bytes.size < 2 || bytes[0] != PK_BYTE1 || bytes[1] != PK_BYTE2) {
-          throw IllegalArgumentException("Plan must be a JAR file (detected invalid format)")
-        }
-        val loader = BytecodeClassLoader(ParsedPlan::class.java.classLoader)
-        ParsedPlan(loader.loadClassesFromJar(bytes))
+      val bytes = file.readBytes()
+      if (bytes.size < 2 || bytes[0] != PK_BYTE1 || bytes[1] != PK_BYTE2) {
+        throw IllegalArgumentException("Plan must be a JAR file (detected invalid format)")
       }
+      val loader = BytecodeClassLoader(ParsedPlan::class.java.classLoader)
+      return ParsedPlan(loader.loadClassesFromJar(bytes))
     }
   }
 

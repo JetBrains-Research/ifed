@@ -19,7 +19,7 @@ The "hello world" PyTorch task is an Iris classifier: 4 features → 3 species, 
 ### Scaffold
 
 ```bash
-ifed task pytorch my_task    # or: ifed task pt my_task
+ifed task pytorch my_task
 ```
 
 This creates a `my_task/` directory with `plan.py`, `task.yaml`, `simulation.yaml`, `pyproject.toml`, and a `type` marker.
@@ -89,7 +89,7 @@ The Kotlin engine is for arbitrary federated computation on typed records — no
 ### Scaffold
 
 ```bash
-ifed task kotlin my_task    # or: ifed task kt my_task
+ifed task kotlin my_task
 ```
 
 This creates a `my_task/` directory with `src/main/kotlin/Plan.kt`, `task.yaml`, `simulation.yaml`, `build.gradle.kts`, `settings.gradle.kts`, and a `type` marker.

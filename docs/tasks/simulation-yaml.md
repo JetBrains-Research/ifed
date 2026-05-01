@@ -81,6 +81,17 @@ schema:
 
 When loading from parquet, the schema is **auto-inferred** — you only need to declare it when supplying `values:` inline.
 
+## Source formats
+
+One per-format reference page exists for each of the four sources `simulation.yaml` understands:
+
+- [Inline values](../features/inline-values.md) — embed records directly in YAML for unit-style tests.
+- [Parquet](../features/parquet.md) — local `path:` or remote `url:` files for repeatable fixtures.
+- [Safetensors](../features/safetensors.md) — tensor-native columnar format.
+- [IFED datastore](../features/ifed-datastore.md) — Chronicle Queue–backed typed store for production parity.
+
+See [Data sources](data-sources.md) for the comparison table and trade-offs.
+
 ## See also
 
 - [task.yaml](task-yaml.md) — task-level config (what data shape the plan needs).

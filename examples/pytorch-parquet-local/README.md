@@ -1,5 +1,7 @@
 # Data: Local Parquet File
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Data: Local Parquet File
+
 Loads a dataset from a **local Apache Parquet file** on the filesystem. Use this
 when you have data files stored locally or exported from tools like Pandas,
 Spark, or DuckDB.

@@ -4,22 +4,20 @@
 
 The `task` namespace bundles every task-related operation: scaffolding, running, monitoring, viewing.
 
-## `task kotlin` / `task kt`
+## `task kotlin`
 
 Create a Kotlin DSL task scaffold.
 
 ```bash
 ifed task kotlin my_task
-ifed task kt my_task         # alias
 ```
 
-## `task pytorch` / `task pt`
+## `task pytorch`
 
 Create a PyTorch task scaffold.
 
 ```bash
 ifed task pytorch my_task
-ifed task pt my_task         # alias
 ```
 
 ## `task run`
@@ -35,8 +33,9 @@ STORAGE_TYPE=http \
 STORAGE_HTTP_ENDPOINT=http://localhost:50003 \
 ifed task run my_task --server http://localhost:50004
 
-# Staging
-ifed task run my_task --server https://stgn.ifed.jbf.app
+# Remote — `prod` and `stgn` are built-in aliases; any URL also works.
+ifed task run my_task --server prod
+ifed task run my_task --server stgn
 
 # Save result
 ifed task run my_task --out ./results/my_task.state

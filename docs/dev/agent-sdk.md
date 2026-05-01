@@ -4,6 +4,112 @@
 
 The agent SDK is the JVM API a host application (e.g., the IDE) uses to push typed data into IFED datasets and run the federated client.
 
+## Add as a dependency
+
+The SDK publishes to the JetBrains Space `intellij-dependencies` repository as a shadowed fat jar with all transitive runtime dependencies bundled. Coordinates: `org.jetbrains.ifed.agent.factory:agent-factory:<version>`. The current version lives in [`agent/VERSION`](../../agent/VERSION).
+
+### Gradle (Kotlin DSL)
+
+```kotlin
+repositories {
+  maven("https://packages.jetbrains.team/maven/p/ij/intellij-dependencies")
+}
+
+dependencies {
+  implementation("org.jetbrains.ifed.agent.factory:agent-factory:2.0.26")
+}
+```
+
+### Gradle (Groovy)
+
+```groovy
+repositories {
+  maven { url 'https://packages.jetbrains.team/maven/p/ij/intellij-dependencies' }
+}
+
+dependencies {
+  implementation 'org.jetbrains.ifed.agent.factory:agent-factory:2.0.26'
+}
+```
+
+### Maven
+
+```xml
+<repositories>
+  <repository>
+    <id>jetbrains-intellij-dependencies</id>
+    <url>https://packages.jetbrains.team/maven/p/ij/intellij-dependencies</url>
+  </repository>
+</repositories>
+
+<dependencies>
+  <dependency>
+    <groupId>org.jetbrains.ifed.agent.factory</groupId>
+    <artifactId>agent-factory</artifactId>
+    <version>2.0.26</version>
+  </dependency>
+</dependencies>
+```
+
+The shadowed jar excludes IntelliJ-platform-provided groups (`org.jetbrains.kotlin`, `org.jetbrains.kotlinx`, `org.slf4j`, `ch.qos.logback`) — bring those in yourself if your runtime doesn't already provide them.
+
+## Obtain an agent
+
+`agent` is an [`AgentApi`](../../agent/api/src/main/kotlin/AgentApi.kt) instance — your application's handle into the IFED control plane. Create one with `AgentFactory.create(config)`:
+
+```kotlin
+import org.jetbrains.ifed.agent.factory.AgentConfig
+import org.jetbrains.ifed.agent.factory.AgentFactory
+import org.jetbrains.ifed.population.Version
+import kotlinx.coroutines.runBlocking
+import java.nio.file.Path
+
+val agent = runBlocking {
+  AgentFactory.create(
+    AgentConfig(
+      serverEndpoint = "https://your-ifed-server",
+      population = "/",
+      version = Version.parse("1.0.0"),
+      cacheDir = Path.of(System.getProperty("user.home"), ".ifed"),
+    )
+  )
+}
+
+agent.start()                  // begin polling the server for matched iterations
+// ... use agent.dataset<T>() to push records while your app runs ...
+agent.close()                  // on application shutdown
+```
+
+`AgentFactory.create` is `suspend` because it resolves native dependencies and runs engine diagnostics on first call, so wrap it in a coroutine context. The returned `AgentApi` is `AutoCloseable` — `use { }` it or call `close()` when your application shuts down.
+
+### Configuration
+
+`AgentConfig` has four required fields; everything else has a default. Sandbox resource limits apply to the engine worker subprocess, not the host app. Source of truth: [`AgentConfig`](../../agent/factory/src/main/kotlin/AgentFactory.kt).
+
+| Field                          | Default              | Description |
+|--------------------------------|----------------------|-------------|
+| `serverEndpoint`               | —                    | URL of the IFED server the agent polls. **Required.** |
+| `population`                   | —                    | Path-like routing key the server uses to match this agent to task populations (`"/"` is the root). **Required.** |
+| `version`                      | —                    | Semver string identifying this participant; the server uses it for plan/agent compatibility matching. **Required.** |
+| `cacheDir`                     | —                    | Writable directory for plan downloads, native bridges, and the `preprocess()` cache. **Required.** |
+| `retryDelay`                   | `1s`                 | Backoff between failed server polls. |
+| `datastoreDir`                 | `cacheDir/datastore` | Where the local typed-record store (Chronicle Queue) is rooted. Override to put dataset records on a different disk than the cache. |
+| `memoryLimitMb`                | `512`                | Max heap + native memory for one worker subprocess. Raise this for large models or wide batches. |
+| `cpuLimit`                     | `1`                  | Max CPU cores the worker may use. |
+| `pidsLimit`                    | `128`                | Max OS processes/threads the worker may spawn. Mostly relevant under tight container limits. |
+| `workerCount`                  | `1`                  | Number of long-lived worker subprocesses kept warm. Increase only if you expect overlapping iterations. |
+| `workerIdleTimeout`            | `10 minutes`         | After this idle period a warm worker is shut down and respawned on the next iteration. |
+| `datasetRetentionFrequency`    | `100`                | Run dataset retention every N record writes (amortizes the cleanup cost). |
+| `datasetRetention`             | unlimited            | Default `RetentionPolicy` (`maxSizeBytes`, `maxAge`, `maxWriteRpm`) applied to datasets that don't override on `@Dataset`. |
+| `historyMaxSizeBytes`          | `100 MB`             | Cap on the local task-history dataset (records of past iterations the agent participated in). |
+| `historyMaxAgeDays`            | `7`                  | Max age of task-history records. |
+| `supervisor`                   | `null`               | If set to a `CpuAwareSystemLoadDetectorConfig`, the agent samples system-wide CPU load and pauses polling when the host is busy. Useful when IFED shares a machine with interactive workloads. |
+| `allowPytorchCuda`             | `false`              | If `true`, the agent may download and run the CUDA-enabled libtorch variant on Linux. macOS MPS works regardless of this flag. |
+| `shareLog`                     | `false`              | If `true`, stream agent logs to the server so they show up in `ifed task logs <task-id>`. |
+| `shareLogLevel`                | `"INFO"`             | Minimum logback level forwarded when `shareLog=true`. |
+| `shareLogToken`                | `null`               | Bearer token presented to the server for log uploads. Required only when the server enforces auth. |
+| `resourceClassLoader`          | SDK classloader      | Override when running under an isolated classloader (e.g., an IntelliJ plugin) so the SDK can resolve bundled native-bridge resources from the right artifact. |
+
 ## `@Dataset` annotation
 
 Annotate a data class with `@Dataset` to declare it as a typed dataset:
@@ -71,7 +177,7 @@ Datasets are stored under the agent's store directory, one subdirectory per data
 
 ## Maven publishing
 
-The agent SDK and its transitive project dependencies publish to JetBrains Space. Configuration lives in [`agent/core/build.gradle.kts`](../../agent/core/build.gradle.kts).
+The agent SDK and its transitive project dependencies publish to JetBrains Space. Configuration lives in [`agent/factory/build.gradle.kts`](../../agent/factory/build.gradle.kts).
 
 Credentials via env vars or `gradle.properties`:
 

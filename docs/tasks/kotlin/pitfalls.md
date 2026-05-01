@@ -13,17 +13,16 @@ data class UserActionRecord(...)    // OK - dataset "UserAction"
 data class user_action_record(...)  // REJECTED - lowercase first letter
 ```
 
-If you need a multi-word name, use camelCase or PascalCase: `data class UserClickEventRecord` → `UserClickEvent`.
+If you need a multi-word name, use PascalCase: `data class UserClickEventRecord` → `UserClickEvent`.
 
-## Shared state across agents
+## Companion-object state lifetime
 
-`companion object` fields are **per-process**, not per-task or per-agent. In a single-process simulation with multiple in-process agents, a generator's `companion object var counter` is shared across them. This is rarely what you want.
+`companion object var` fields persist across `make()` calls within one `federate()` round but **reset between iterations** — IFED reloads plan classes for each agent's `federate()` call so generators and transformers always start from a clean state. They are not shared across agents either: every agent runs its plan in its own sandbox worker process.
 
 ```kotlin
-// WRONG: counter shared across all agents in the same process
 data class SyntheticRecord(val x: Float) {
   companion object {
-    var counter = 0
+    var counter = 0   // resets to 0 at the start of every iteration
     fun make(): SyntheticRecord? {
       if (counter >= 100) return null
       counter++
@@ -33,7 +32,7 @@ data class SyntheticRecord(val x: Float) {
 }
 ```
 
-For real distributed agents (separate processes) this is not an issue. For simulation, accept the shared cap — each agent gets a fraction of the global budget; the engine's `IFED_GENERATOR_LIMIT` provides a hard ceiling.
+If you need a counter or accumulator that survives across iterations, put it in `AgentState` (sent back to the server each round) or `InterState` (kept locally between rounds). Companion-object state is a per-iteration scratchpad, not durable storage.
 
 ## Version pinning vs auto-resolution
 

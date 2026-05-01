@@ -1,5 +1,7 @@
 # Dataset `slice` — Head Truncation
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Dataset `slice` — Head Truncation
+
 Demonstrates the per-dataset **`slice`** field in `task.yaml`, which truncates
 each agent's dataset to its **first N records** before the engine sees it.
 Useful when you want each agent to train on a fixed, predictable amount of

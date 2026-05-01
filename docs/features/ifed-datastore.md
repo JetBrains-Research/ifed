@@ -1,6 +1,6 @@
 # IFED datastore
 
-[IFED](../../README.md) / [Docs](../README.md) / [Features](README.md) / IFED datastore
+[IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / IFED datastore
 
 The native typed storage layer for distributed agents. Backed by Chronicle Queue. Agents push typed records via the JVM SDK using a `@Dataset`-annotated class; the store handles schema versioning, retention, and on-disk layout. JVM-only — there is no Python push API.
 

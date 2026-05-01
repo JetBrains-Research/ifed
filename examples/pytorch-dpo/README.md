@@ -1,5 +1,7 @@
 # DPO — Direct Preference Optimization
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / DPO — Direct Preference Optimization
+
 Federated DPO example. Two agents each synthesize their own batch of
 `(prompt, chosen, rejected)` preference triples, train a policy scorer
 to prefer `chosen` over `rejected` *relative to a frozen reference

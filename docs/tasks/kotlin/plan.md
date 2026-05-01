@@ -112,6 +112,7 @@ my_kotlin_task/
 
 - [Datasets](datasets.md) — `<Name>Record` naming convention.
 - [Virtual datasets](virtual-datasets.md) — `companion object { fun make() }`.
+- [Aggregation](../../features/aggregation.md) — recipes for `aggregate()` (FedAvg, sample-weighted, top-k).
 - [Pitfalls](pitfalls.md) — PascalCase, state lifetime.
 - [task.yaml](../task-yaml.md) — declare `datasets:`, `iterations`, etc.
 - Example: [`examples/kotlin-counter/`](../../../examples/kotlin-counter/README.md).

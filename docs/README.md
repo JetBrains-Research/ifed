@@ -1,5 +1,7 @@
 # IFED documentation
 
+[IFED](../README.md) / Docs
+
 IFED is a platform for training models on data that cannot be moved — data on user devices, in regulated systems, or too large to centralize. The model travels to the data, not the other way around.
 
 The docs split into two tracks. Pick the one that matches you. Each track is self-contained.
@@ -22,7 +24,6 @@ Both tracks open with the same prerequisite: [concepts](concepts.md). Read that 
 These serve both audiences.
 
 - [Glossary](glossary.md) — short definitions of recurring terms.
-- [Features](features/README.md) — what IFED can do, organized by capability. Use when you know the outcome but not the vocabulary.
 - [Examples](examples/README.md) — runnable plans, one feature per example.
 - [CLI reference](cli/README.md) — every `ifed` command and flag.
 - [Deployment](deploy/README.md) — Docker, Kubernetes, Terraform, Helm.

@@ -1,6 +1,6 @@
 # Parquet
 
-[IFED](../../README.md) / [Docs](../README.md) / [Features](README.md) / Parquet
+[IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Parquet
 
 Load a dataset from a Parquet file — local on disk via `path:`, or remote via `url:`. Schema is auto-inferred from the file. Most common form for public datasets and pandas/Spark/DuckDB exports.
 

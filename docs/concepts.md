@@ -66,7 +66,7 @@ That contract is necessary but not sufficient for every threat model. Differenti
 - **Task writer:** [tasks/README.md](tasks/README.md). Walks to a hello-world plan.
 - **Platform developer:** [dev/README.md](dev/README.md). Shows how each phase is implemented.
 - **See real plans first:** [examples](examples/README.md).
-- **Survey what IFED can do:** [features](features/README.md).
+- **Survey what IFED can do:** [feature index in the root README](../README.md#features).
 
 ## See also
 

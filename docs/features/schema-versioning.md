@@ -1,6 +1,6 @@
 # Schema versioning
 
-[IFED](../../README.md) / [Docs](../README.md) / [Features](README.md) / Schema versioning
+[IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Schema versioning
 
 Stored datasets are versioned by their schema. When `task.yaml` does not pin `version`, IFED automatically picks all stored versions whose schema is a **superset** of the plan's required fields and concatenates them.
 

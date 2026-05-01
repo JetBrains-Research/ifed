@@ -1,5 +1,7 @@
 # Dataset Generator
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Dataset Generator
+
 Demonstrates **generator virtual datasets** — agents produce synthetic training
 data on-the-fly without needing any physical dataset. This is useful when
 training data can be algorithmically generated (e.g., synthetic augmentation,

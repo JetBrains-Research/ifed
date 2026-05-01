@@ -36,6 +36,6 @@ Test, run, inspect, adjust, repeat.
 ## Reference
 
 - [CLI reference](../cli/README.md) — every `ifed` command and flag.
-- [Features](../features/README.md) — capability-by-capability index. Use when you know the outcome but not the vocabulary.
+- [Feature index](../../README.md#features) — capability-by-capability list, in the root README.
 - [Examples](../examples/README.md) — runnable plans, one feature per example.
 - [Glossary](../glossary.md) — short definitions.

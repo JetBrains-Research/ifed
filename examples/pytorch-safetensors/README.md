@@ -1,5 +1,7 @@
 # Data: Safetensors Format
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Data: Safetensors Format
+
 Loads a dataset from a **Safetensors file** — a fast, safe tensor serialization
 format commonly used in the ML ecosystem (HuggingFace models, diffusion
 pipelines, etc.).

@@ -1,6 +1,6 @@
 # GPU acceleration
 
-[IFED](../../README.md) / [Docs](../README.md) / [Features](README.md) / GPU acceleration
+[IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / GPU acceleration
 
 Run training on a GPU instead of CPU. **CUDA** on Linux x86_64 (opt-in via `IFED_ALLOW_PYTORCH_CUDA=true`); **MPS/Metal** on macOS Apple Silicon (works out of the box). PyTorch only.
 
@@ -39,5 +39,5 @@ The agent reports its detected device at startup; the assigner uses `require.gpu
 
 ## See also
 
-- [Execution modes](execution-modes.md) — GPU works in simulation and remote modes.
+- [Running tasks](../tasks/running.md) — GPU works in simulation and remote modes.
 - [Reinforcement learning](reinforcement-learning.md) — RL training benefits the most from GPU.

@@ -1,5 +1,7 @@
 # Distributed Counter
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Distributed Counter
+
 A "hello world" for the **Kotlin engine**: a distributed counter that sums
 record values across multiple agents using federated aggregation.
 

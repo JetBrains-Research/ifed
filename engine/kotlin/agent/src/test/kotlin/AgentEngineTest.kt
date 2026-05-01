@@ -13,6 +13,9 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.nio.file.Path
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
@@ -471,6 +474,75 @@ class AgentEngineTest {
     engine.federate(context)
     val result = AgentState.load(Path.of(context.output))
     assertEquals(100.0, result.bias, "all 100 records should be visible when no slice is set")
+  }
+
+  @OptIn(ExperimentalSerializationApi::class)
+  @Test
+  fun `generator companion-object state resets across federate iterations`() = runBlocking {
+    val code = """
+      data class ModelState(val weights: List<Double>, val bias: Double)
+      data class SyntheticRecord(val x: Int) {
+        companion object {
+          var counter = 0
+          fun make(): SyntheticRecord? {
+            if (counter >= 5) return null
+            counter++
+            return SyntheticRecord(x = counter)
+          }
+        }
+      }
+      fun federate(state: ModelState, synthetic: Sequence<SyntheticRecord>): ModelState {
+        val count = synthetic.count()
+        return ModelState(state.weights, count.toDouble())
+      }
+    """
+
+    val rawJar = compile(code, tempDir)
+    val planJar = enrichWithGeneratorBuilder(rawJar, datasetName = "Synthetic")
+
+    val engine = createEngine(emptyMap())
+    val init = AgentState(weights = emptyList(), bias = 0.0)
+    val inputPath = init.save(tempDir, "init.state").toString()
+
+    val ctx1 = FederateContext(
+      plan = planJar.toString(),
+      input = inputPath,
+      output = tempDir.resolve("out1.state").toPath().toString(),
+      datasets = emptyMap(),
+    )
+    engine.federate(ctx1)
+    val result1 = AgentState.load(Path.of(ctx1.output))
+    assertEquals(5.0, result1.bias, "iteration 1 should generate 5 records")
+
+    val ctx2 = FederateContext(
+      plan = planJar.toString(),
+      input = inputPath,
+      output = tempDir.resolve("out2.state").toPath().toString(),
+      datasets = emptyMap(),
+    )
+    engine.federate(ctx2)
+    val result2 = AgentState.load(Path.of(ctx2.output))
+    assertEquals(
+      5.0, result2.bias,
+      "iteration 2 should also generate 5 records — the companion-object counter must reset between federate calls"
+    )
+  }
+
+  private fun enrichWithGeneratorBuilder(jar: Path, datasetName: String): Path {
+    val enriched = tempDir.resolve("plan-with-builders-${System.nanoTime()}.jar").toPath()
+    ZipFile(jar.toFile()).use { original ->
+      ZipOutputStream(enriched.toFile().outputStream()).use { out ->
+        for (entry in original.entries()) {
+          out.putNextEntry(ZipEntry(entry.name))
+          original.getInputStream(entry).use { it.copyTo(out) }
+          out.closeEntry()
+        }
+        out.putNextEntry(ZipEntry("builders.json"))
+        out.write("""{"$datasetName":{"function_name":"$datasetName","base_dataset":null}}""".toByteArray())
+        out.closeEntry()
+      }
+    }
+    return enriched
   }
 
   @OptIn(ExperimentalSerializationApi::class)

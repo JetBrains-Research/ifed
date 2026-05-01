@@ -4,6 +4,18 @@
 
 `ifed` is the primary interface for managing federated computation tasks.
 
+## Installation
+
+First-time install (stable channel):
+
+```bash
+curl -fsSL https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool/stable/install.sh | sh
+```
+
+The script downloads the latest `ifed` binary, places it on your `PATH`, and records the version under `~/.ifed/`. After install, `ifed --help` lists every command.
+
+To install from a different channel (e.g. `beta`) or pin a specific version, see [upgrade](upgrade.md).
+
 ## Commands
 
 | Command   | Description                                                                                                  |
@@ -13,10 +25,6 @@
 | [task](task.md)       | Create, run, test, monitor, and inspect federated tasks. Subcommands: `kotlin`, `pytorch`, `run`, `test`, `status`, `wait`, `view`, `logs`. |
 | [data](data.md)       | Manage typed datasets. Subcommands: `new`, `store`, `list`, `info`, `read`.                     |
 | [upgrade](upgrade.md) | Upgrade the IFED tool. Channel selection and version pinning.                                   |
-
-## Installation
-
-See [upgrade](upgrade.md) for the install one-liner and channel selection.
 
 ## See also
 

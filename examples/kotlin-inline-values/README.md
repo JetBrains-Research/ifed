@@ -1,5 +1,7 @@
 # Kotlin Inline Values
 
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Kotlin Inline Values
+
 A simple weighted averaging task with dataset records **defined directly in
 `simulation.yaml`** using the `values:` field. Demonstrates the Kotlin engine
 with inline data and asymmetric agent datasets.
