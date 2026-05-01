@@ -33,8 +33,9 @@ STORAGE_TYPE=http \
 STORAGE_HTTP_ENDPOINT=http://localhost:50003 \
 ifed task run my_task --server http://localhost:50004
 
-# Staging
-ifed task run my_task --server https://stgn.ifed.jbf.app
+# Remote — `prod` and `stgn` are built-in aliases; any URL also works.
+ifed task run my_task --server prod
+ifed task run my_task --server stgn
 
 # Save result
 ifed task run my_task --out ./results/my_task.state

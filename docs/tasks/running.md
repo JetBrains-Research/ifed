@@ -36,10 +36,10 @@ Anything your plan code writes to stdout during simulation appears in your termi
 ## Remote server
 
 ```bash
-ifed task run <task> --server https://stgn.ifed.jbf.app
+ifed task run <task> --server prod
 ```
 
-Submits the task to a remote IFED server where real (non-simulated) agents participate with their actual private data.
+Submits the task to a remote IFED server where real (non-simulated) agents participate with their actual private data. `prod` and `stgn` are built-in aliases; any HTTPS URL also works.
 
 For a local driver endpoint, set storage env vars:
 

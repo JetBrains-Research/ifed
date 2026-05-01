@@ -70,7 +70,7 @@ After installing the CLI (see [Tool ifed](#tool-ifed)), scaffold and run a task:
 4. **Submit to a real cluster** when ready:
 
    ```bash
-   ifed task run my_task --server https://your-ifed-server
+   ifed task run my_task --server prod
    ```
 
 For a deeper walkthrough — including the plan body and dataset wiring — see [quickstart](docs/tasks/quickstart.md). Conceptual model: [concepts](docs/concepts.md). Full docs tree: [docs/](docs/README.md) — task writers, platform developers, deployment, [examples](examples/README.md), [glossary](docs/glossary.md).

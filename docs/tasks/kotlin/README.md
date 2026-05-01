@@ -22,6 +22,37 @@ The scaffolded `my_task/` directory contains:
 
 Walkthrough with sample data and assertions: [quickstart](../quickstart.md#kotlin-quickstart).
 
+## Example
+
+A minimal `Plan.kt` that sums a counter across agents ([full source](../../../examples/kotlin-counter/README.md)):
+
+```kotlin
+data class ServerState(val totalCount: Int)
+data class AgentState(val runningTotal: Int)
+data class InterState(val previousTotal: Int)
+data class AggrState(val sumOfAgents: Int)
+data class SelfTestRecord(val count: Int)
+
+fun init(): ServerState =
+  ServerState(totalCount = 0)
+
+fun prepare(serverState: ServerState): Pair<AgentState, InterState> =
+  AgentState(runningTotal = 0) to InterState(previousTotal = serverState.totalCount)
+
+fun federate(state: AgentState, selfTest: Sequence<SelfTestRecord>): AgentState {
+  val localSum = selfTest.sumOf { it.count }
+  return AgentState(runningTotal = state.runningTotal + localSum)
+}
+
+fun aggregate(agentStates: Sequence<AgentState>): AggrState =
+  AggrState(sumOfAgents = agentStates.sumOf { it.runningTotal })
+
+fun finalize(aggrState: AggrState, interState: InterState): ServerState =
+  ServerState(totalCount = interState.previousTotal + aggrState.sumOfAgents)
+```
+
+Top-level functions plus `data class` state — no framework, no DI. The `Sequence<SelfTestRecord>` parameter binds to a dataset named `SelfTest` (record class name with the `Record` suffix stripped).
+
 ## Reading order
 
 1. [Plan](plan.md) — function signatures, state types, the `init`/`prepare`/`federate`/`aggregate`/`finalize` flow.
