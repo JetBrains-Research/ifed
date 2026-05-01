@@ -1,10 +1,26 @@
 package org.jetbrains.ifed.common.types
 
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+
 object CapabilityMatcher {
-  fun matches(capabilities: Capabilities, requirements: Requirements): Boolean {
+  fun matches(
+    capabilities: Capabilities,
+    requirements: Requirements,
+    engineType: ExecutionEngineType? = null,
+  ): Boolean {
     val sys = capabilities.system
     val hw = capabilities.hardware
     val eng = capabilities.engine
+
+    // Hard match on engine type: a task that runs on a specific engine must
+    // only land on agents whose diagnostics reported that engine as available.
+    // Without this, a hive with pytorch=false will still pick up PyTorch tasks
+    // and abort them at federate-time (the 161c1c8c bridge incident).
+    when (engineType) {
+      ExecutionEngineType.PYTORCH -> if (eng.pytorch != true) return false
+      ExecutionEngineType.KOTLIN -> if (eng.kotlin != true) return false
+      ExecutionEngineType.TFF, ExecutionEngineType.UNKNOWN, null -> Unit
+    }
 
     // Numeric: agent must have at least the required value (negative requirements always match)
     requirements.cpuCount?.let { req -> if (req > 0 && (hw.cpuCount ?: 0) < req) return false }

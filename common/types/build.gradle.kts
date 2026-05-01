@@ -4,6 +4,7 @@ plugins {
 
 dependencies {
   api(project(":common:std"))
+  api(project(":engine:api:common"))
   implementation(libs.bundles.logging)
 
   testImplementation(platform(libs.junitBom))
