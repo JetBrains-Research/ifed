@@ -8,10 +8,10 @@ IFED makes this practical. You write a PyTorch model (or a Kotlin plan), describ
 
 ## Features
 
-### Training
+### Task engines
 
-- **[PyTorch models](docs/features/federated-averaging.md)** on federated data — classification, regression, and [reinforcement learning](docs/features/reinforcement-learning.md) for PPO, DPO, and DRPO with auto-detected frozen reference policies.
-- **[Custom aggregation](docs/features/custom-aggregation.md)** in Kotlin or PyTorch — sample-weighted averages, medians, top-k, anything else when federated averaging is not enough.
+- **[PyTorch tasks](docs/tasks/pytorch/README.md)** — `nn.Module` model plus server-side callbacks for classification, regression, and [reinforcement learning](docs/features/reinforcement-learning.md) (PPO, DPO, DRPO with auto-detected frozen reference policies). Compiled to TorchScript and run agent-side in a libtorch sandbox.
+- **[Kotlin tasks](docs/tasks/kotlin/README.md)** — pure top-level functions on data classes for arbitrary federated computation: counting, aggregation, statistical estimation. No model, no training loop — well suited for analytics where you only need to combine partial results across agents.
 
 ### Datasets
 

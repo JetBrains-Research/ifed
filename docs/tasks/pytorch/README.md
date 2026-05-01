@@ -4,6 +4,24 @@
 
 A PyTorch plan is `plan.py` containing exactly one `nn.Module` subclass plus server-side callbacks. Agent-side training runs in a C++ libtorch sandbox; server-side callbacks run in embedded CPython on the executor.
 
+## Create
+
+```bash
+ifed task pytorch my_task    # alias: ifed task pt my_task
+```
+
+The scaffolded `my_task/` directory contains:
+
+| File | Role |
+|---|---|
+| `plan.py` | One `nn.Module` subclass (with `forward`, `loss`, `federate()` config) plus optional server callbacks (`init`, `prepare`, `aggregate`, `finalize`) and `Dataset` subclasses. |
+| `task.yaml` | Task config — iterations, agent population, dataset declarations, GPU requirements. |
+| `simulation.yaml` | Per-agent dataset bindings used by `ifed task run` to feed simulated agents. |
+| `pyproject.toml` | Python deps for `plan.py` (the agent-side `ifed` stub plus user-pinned libraries). |
+| `type` | Engine marker — contains `PYTORCH`. Drives engine routing in the CLI. |
+
+Walkthrough with sample data and assertions: [quickstart](../quickstart.md#pytorch-quickstart).
+
 ## Reading order
 
 1. [Model](model.md) — the `nn.Module`, signature-driven binding, `loss()` method, TorchScript constraints.

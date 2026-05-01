@@ -7,7 +7,6 @@ import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.encoding.*
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.serializer
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.reflect.KProperty1
 import kotlin.reflect.KType
 import kotlin.reflect.full.memberProperties
@@ -15,8 +14,6 @@ import kotlin.reflect.full.primaryConstructor
 
 @OptIn(ExperimentalSerializationApi::class)
 val proto = ProtoBuf { encodeDefaults = true }
-
-private val serializerCache = ConcurrentHashMap<KType, KSerializer<*>>()
 
 private fun isPrimitive(kClass: kotlin.reflect.KClass<*>) =
   kClass.javaPrimitiveType != null || kClass.java.isPrimitive ||
@@ -28,12 +25,6 @@ private fun isPrimitive(kClass: kotlin.reflect.KClass<*>) =
 @OptIn(ExperimentalSerializationApi::class)
 @Suppress("UNCHECKED_CAST")
 fun <T : Any> createSerializer(kType: KType): KSerializer<T> {
-  return serializerCache.getOrPut(kType) { buildSerializer<T>(kType) } as KSerializer<T>
-}
-
-@OptIn(ExperimentalSerializationApi::class)
-@Suppress("UNCHECKED_CAST")
-private fun <T : Any> buildSerializer(kType: KType): KSerializer<T> {
   val kClass = kType.classifier as? kotlin.reflect.KClass<*>
     ?: throw IllegalArgumentException("Cannot get KClass for type $kType")
 
