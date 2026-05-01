@@ -19,6 +19,15 @@
 
 # IDE
 .idea/
+# Examples: keep per-example PyCharm spell-check dictionaries when an example
+# is opened as a standalone PyCharm project. Each pattern un-ignores one
+# directory level — git won't descend into an ignored dir, so we have to
+# walk the path: .idea/ -> dictionaries/ -> project.xml.
+!examples/*/.idea/
+examples/*/.idea/*
+!examples/*/.idea/dictionaries/
+examples/*/.idea/dictionaries/*
+!examples/*/.idea/dictionaries/project.xml
 .vscode/
 .gradle/
 .kotlin/

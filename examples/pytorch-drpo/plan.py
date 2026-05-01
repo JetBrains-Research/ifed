@@ -3,7 +3,7 @@ DRPO — Direct Reward Policy Optimization (Federated PyTorch Example)
 ====================================================================
 Two-agent DRPO over a synthetic 4-dim state, 2-action discrete
 environment. Each agent generates its own rollout via the `make()`
-generator. Reward-weighted policy gradient + KL penalty against a
+generator. Reward-weighted policy gradient and KL penalty against a
 FROZEN reference policy — simpler than PPO (no clipped surrogate, no
 value baseline) but with the "stay close to ref_model" regularization
 characteristic of RLHF-style alignment.
@@ -13,7 +13,7 @@ Demonstrates:
 - Frozen reference model (`ref_model = nn.Linear(...)`) detected by
   `compile_plan.py` -> `exclude_param_prefixes=["ref_model."]`
 - `preprocess_cache=True` — ref weights are constant for the lifetime of
-  the task, so per-record `ref_log_prob` is cached on agent disk
+  the task, so per-record `ref_log_prob` is cached on the agent disk
 - `prepare/finalize` thread `ref_params` through `InterState` so the
   server preserves the reference verbatim across rounds
 - Generator dataset with `(state, action, reward)` records — no physical
@@ -29,7 +29,6 @@ TorchScript / generator naming note:
 
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 from dataclasses import dataclass, field as dc_field
 from typing import NewType, Optional
 
@@ -47,7 +46,7 @@ class ServerState:
 
 @dataclass
 class InterState:
-  """Carries frozen reference weights + round counter across iterations."""
+  """Carries frozen reference weights and round counter across iterations."""
   ref_params: dict[str, torch.Tensor] = dc_field(default_factory=dict)
   round: int = 0
 
@@ -109,7 +108,7 @@ class DRPOModel(nn.Module):
   def preprocess(self, data: RLExperience) -> DRPOContext:
     """Capture ref_model log-probs for the taken actions (no_grad)."""
     ref_logits = self.ref_model(data.obs)
-    ref_log_probs = F.log_softmax(ref_logits, dim=-1)
+    ref_log_probs = torch.nn.functional.log_softmax(ref_logits, dim=-1)
     ref_log_prob = ref_log_probs.gather(1, data.action.long().unsqueeze(1)).squeeze(1)
     return DRPOContext(ref_log_prob=ref_log_prob)
 
@@ -119,9 +118,9 @@ class DRPOModel(nn.Module):
 
   # noinspection PyMethodMayBeStatic
   def loss(self, output: torch.Tensor, ctx: DRPOContext, data: RLExperience) -> torch.Tensor:
-    """Reward-weighted gradient + KL penalty against ref_model."""
+    """Reward-weighted gradient and KL penalty against ref_model."""
     # log pi_theta(a | s)
-    log_probs = F.log_softmax(output, dim=-1)
+    log_probs = torch.nn.functional.log_softmax(output, dim=-1)
     log_prob = log_probs.gather(1, data.action.long().unsqueeze(1)).squeeze(1)
 
     # Reward-weighted gradient (maximize expected reward -> minimize negative).
@@ -231,8 +230,8 @@ def test():
 
   # Sanity-check: ref_model.* weights are unchanged from init.
   _, final_ref = _split_params(final_state.model_params)
-  for k in initial_ref:
-    assert torch.equal(initial_ref[k], final_ref[k]), f"ref weight {k} changed!"
+  for key in initial_ref:
+    assert torch.equal(initial_ref[key], final_ref[key]), f"ref weight {key} changed!"
   print("OK — ref_model.* weights unchanged after federated round")
 
 

@@ -9,7 +9,7 @@ prompt direction — a trivial but learnable preference signal.
 Demonstrates:
 - DPO log-sigmoid objective with a frozen reference policy
 - `preprocess_cache=True` — ref weights are frozen, so per-record
-  `ref_chosen_logprob` / `ref_rejected_logprob` can be cached on agent
+  `ref_chosen_logprob` / `ref_rejected_logprob` can be cached on the agent
   disk across iterations
 - `prepare/finalize` thread `ref_params` through `InterState` so the
   server preserves the reference across rounds (agents only send back
@@ -26,7 +26,6 @@ TorchScript workarounds (mirrored from `plan_dpo.py` template):
 
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 from dataclasses import dataclass, field as dc_field
 from typing import NewType, Optional
 
@@ -44,7 +43,7 @@ class ServerState:
 
 @dataclass
 class InterState:
-  """Carries frozen reference weights + round counter across iterations."""
+  """Carries frozen reference weights and round counter across iterations."""
   ref_params: dict[str, torch.Tensor] = dc_field(default_factory=dict)
   round: int = 0
 
@@ -143,7 +142,7 @@ class DPOModel(nn.Module):
     policy_log_ratio = output - policy_rejected
     ref_log_ratio = ctx.ref_chosen_logprob - ctx.ref_rejected_logprob
 
-    return -F.logsigmoid(self.beta * (policy_log_ratio - ref_log_ratio)).mean()
+    return -torch.nn.functional.logsigmoid(self.beta * (policy_log_ratio - ref_log_ratio)).mean()
 
   @staticmethod
   def federate() -> FederateConfig:
@@ -172,7 +171,7 @@ def _split_params(params: dict[str, torch.Tensor]) -> tuple[dict, dict]:
 
 
 def init() -> ServerState:
-  """Initial server state: random policy + same-arch frozen reference.
+  """Initial server state: random policy and same-arch frozen reference.
 
   At init time, reference and policy weights are independent random
   init — in a real DPO setup the reference would be loaded from a
@@ -183,7 +182,7 @@ def init() -> ServerState:
 
 
 def prepare(server_state: ServerState) -> tuple[AgentState, InterState]:
-  """Ship full state_dict (policy_* + ref_*) to agents; stash ref in InterState."""
+  """Ship full state_dict (policy_* + ref_*) to agents; stash the ref in InterState."""
   _, ref_params = _split_params(server_state.model_params)
   return (
     AgentState(server_state.model_params),
@@ -257,8 +256,8 @@ def test():
 
   # Sanity-check: ref_* weights are unchanged from init.
   _, final_ref = _split_params(final_state.model_params)
-  for k in initial_ref:
-    assert torch.equal(initial_ref[k], final_ref[k]), f"ref weight {k} changed!"
+  for key in initial_ref:
+    assert torch.equal(initial_ref[key], final_ref[key]), f"ref weight {key} changed!"
   print("OK — ref_* weights unchanged after federated round")
 
 

@@ -2,13 +2,13 @@
 Multi-Dataset — Federated PyTorch Plan
 ======================================
 Demonstrates using fields from multiple datasets in a single federated task.
-The model uses Iris features for classification and SelfTest count as a
-per-sample loss weight.
+The model concatenates Iris features with the SelfTest count as the input
+to the classifier and uses the count again in the loss as a per-sample
+weight.
 """
 
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 from dataclasses import dataclass, field as dc_field
 from typing import NewType
 
@@ -48,7 +48,8 @@ class SelfTest(Dataset):
 class MultiInputModel(nn.Module):
   def __init__(self):
     super().__init__()
-    self.fc1 = nn.Linear(4, 8)
+    # 4 Iris features + 1 SelfTest count feature.
+    self.fc1 = nn.Linear(5, 8)
     self.fc2 = nn.Linear(8, 3)
 
   def forward(self, iris: Iris, self_test: SelfTest) -> torch.Tensor:
@@ -57,13 +58,14 @@ class MultiInputModel(nn.Module):
       iris.sepal_width.unsqueeze(1),
       iris.petal_length.unsqueeze(1),
       iris.petal_width.unsqueeze(1),
+      self_test.count.float().unsqueeze(1),
     ], dim=1)
     x = torch.relu(self.fc1(x))
     return self.fc2(x)
 
   # noinspection PyMethodMayBeStatic
   def loss(self, output: torch.Tensor, iris: Iris, self_test: SelfTest) -> torch.Tensor:
-    ce = F.cross_entropy(output, iris.species.long(), reduction='none')
+    ce = torch.nn.functional.cross_entropy(output, iris.species.long(), reduction='none')
     weights = self_test.count.float().clamp(min=1.0)
     weights = weights / weights.mean()
     return (ce * weights).mean()

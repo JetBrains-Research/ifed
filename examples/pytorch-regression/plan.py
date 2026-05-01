@@ -7,7 +7,6 @@ Demonstrates regression with Adam optimizer and MSE loss.
 
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 from dataclasses import dataclass, field as dc_field
 from typing import NewType
 
@@ -46,7 +45,7 @@ class LinearModel(nn.Module):
 
   # noinspection PyMethodMayBeStatic
   def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
-    return F.mse_loss(output, data.sepal_width)
+    return torch.nn.functional.mse_loss(output, data.sepal_width)
 
   @staticmethod
   def federate() -> FederateConfig:

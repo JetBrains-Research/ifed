@@ -1,0 +1,31 @@
+<component name="ProjectDictionaryState">
+  <dictionary name="project">
+    <words>
+      <w>adamw</w>
+      <w>coeff</w>
+      <w>dataclass</w>
+      <w>dataclasses</w>
+      <w>drpo</w>
+      <w>fedavg</w>
+      <w>federate</w>
+      <w>ifed</w>
+      <w>kldiv</w>
+      <w>kullback</w>
+      <w>leibler</w>
+      <w>logprob</w>
+      <w>logsigmoid</w>
+      <w>noinspection</w>
+      <w>ppo</w>
+      <w>preprocess</w>
+      <w>pretrained</w>
+      <w>randn</w>
+      <w>regularization</w>
+      <w>relu</w>
+      <w>rlhf</w>
+      <w>scorer</w>
+      <w>sgd</w>
+      <w>torchscript</w>
+      <w>unsqueeze</w>
+    </words>
+  </dictionary>
+</component>

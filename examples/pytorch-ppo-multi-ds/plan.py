@@ -22,13 +22,13 @@ What this plan demonstrates:
   with the i-th Baseline row). The C++ training loop truncates both
   datasets to `min(N_traj, N_baseline)` — see "Same-N constraint" below.
 - `forward()` and `loss()` consume only the Trajectory dataset; the
-  Baseline is purely a preprocess input.
+  Baseline is purely a 'preprocess' input.
 - Both datasets are produced by generator builders (`make()`), so no
   physical files are needed.
 
 Same-N constraint:
 - All datasets loaded for a federated round are truncated to the
-  minimum record count across them. The preprocess (and forward / loss)
+  minimum record count across them. The 'preprocess' (and forward / loss)
   args are then sliced by a shared per-batch index tensor, so the i-th
   Trajectory record always pairs with the i-th Baseline record.
 - Here both generators emit exactly 64 records, matching by design.
@@ -36,7 +36,6 @@ Same-N constraint:
 
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 from dataclasses import dataclass, field as dc_field
 from typing import NewType, Optional
 
@@ -84,13 +83,11 @@ class Trajectory(Dataset):
 
 
 class Baseline(Dataset):
-  """Per-step auxiliary signal: a precomputed value estimate plus a
-  return estimate (e.g. from a separate critic network or a Monte-Carlo
-  rollout). The federated PPO update uses both to derive the advantage
-  (return - state_value) inside `preprocess()`.
+  """Per-step auxiliary signal: a precomputed value estimate (e.g., from a
+  separate critic network or a Monte-Carlo rollout). `preprocess()` pairs
+  it row-by-row with the Trajectory reward to derive the advantage.
   """
   state_value = field(float)
-  return_estimate = field(float)
 
   # Same cardinality as Trajectory — 64 records per agent.
   counter = state(int)
@@ -99,15 +96,9 @@ class Baseline(Dataset):
     if self.counter >= 64:
       return None
     self.counter += 1
-    # Synthetic auxiliary signal:
-    # - state_value ~ small random offset around 0 (a noisy critic estimate)
-    # - return_estimate ~ correlated with the trajectory reward sign;
-    #   we approximate it with N(0, 1) here since the rollout is opaque
-    #   from the baseline's perspective. This still demonstrates the
-    #   two-dataset wiring even if the numerical signal is weak.
+    # Noisy critic estimate centred around 0.
     sv = torch.randn(()) * 0.1
-    re = torch.randn(())
-    return Baseline.Record(state_value=sv, return_estimate=re)
+    return Baseline.Record(state_value=sv)
 
 
 @dataclass
@@ -134,20 +125,24 @@ class PPOModel(nn.Module):
 
   # NOTE: preprocess() comes BEFORE forward() — this is the project's
   # convention for RL plans (preprocess runs first at training time).
+  # noinspection PyMethodMayBeStatic
   def preprocess(self, traj: Trajectory, aux: Baseline) -> PPOContext:
     """Build per-record context from BOTH datasets.
 
-    The auxiliary Baseline supplies:
-    - `state_value`   — used directly as `old_value` for the value-clip term.
-    - `return_estimate` — combined with state_value to form the advantage
-      (return - state_value). In real PPO this is GAE; here we keep it
-      simple to focus on the two-dataset wiring.
+    Combines:
+    - `traj.reward`     — actual rollout reward (the realized return).
+    - `aux.state_value` — precomputed value baseline from an external
+      source. Doubles as `old_value` for any future value-clip term.
+
+    Advantage is the simplest form: return - baseline. In real PPO this
+    is GAE; here we keep it minimal to focus on the two-dataset wiring —
+    one column from each dataset row.
 
     Note that the policy/critic weights are NOT consulted — we use the
     auxiliary dataset as the authoritative baseline source, illustrating
     the use case where the baseline lives outside the model itself.
     """
-    advantage = aux.return_estimate - aux.state_value
+    advantage = traj.reward - aux.state_value
     old_value = aux.state_value
     return PPOContext(advantage=advantage, old_value=old_value)
 
@@ -161,7 +156,7 @@ class PPOModel(nn.Module):
     action_logits = output[:, :2]
     value = output[:, 2]
 
-    log_probs = F.log_softmax(action_logits, dim=-1)
+    log_probs = torch.nn.functional.log_softmax(action_logits, dim=-1)
     new_log_prob = log_probs.gather(1, data.action.long().unsqueeze(1)).squeeze(1)
     ratio = torch.exp(new_log_prob - data.old_log_prob)
     unclipped = ratio * ctx.advantage
@@ -172,7 +167,7 @@ class PPOModel(nn.Module):
     # return). The auxiliary `old_value` is not used here in this minimal
     # demo, but a clipped value loss `|value - clip(old_value..)|` is a
     # natural extension.
-    value_loss = F.mse_loss(value, data.reward)
+    value_loss = torch.nn.functional.mse_loss(value, data.reward)
 
     return policy_loss + self.value_coef * value_loss
 
