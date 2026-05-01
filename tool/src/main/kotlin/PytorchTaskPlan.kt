@@ -41,11 +41,19 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
   private val spec by lazy { parseTaskSpec(taskDir) }
 
   private fun resolveVenv(): Path {
-    return findPytorchVenv(taskDir)
-      ?: error(
-        "No Python venv found for task '$taskDir'. " +
-          "Run `ifed task init $taskDir` (local) or `ifed task init $taskDir --global` first."
-      )
+    findPytorchVenv(taskDir)?.let { return it }
+
+    // No local .venv inside the project — fall back to the shared interpreter
+    // created by `ifed task init --global` (or by the scaffold).
+    PytorchPaths.IFED_PYTORCH_HOME
+      ?.resolve("venv")
+      ?.takeIf { it.toFile().isDirectory && it.resolve("bin/python").toFile().exists() }
+      ?.let { return it }
+
+    error(
+      "No Python venv found for task '$taskDir'. " +
+        "Run `ifed task init $taskDir` (local) or `ifed task init $taskDir --global` first."
+    )
   }
 
   private val compiled by lazy {
