@@ -4,6 +4,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.slf4j.MDCContext
 import org.jetbrains.ifed.agent.api.AgentApi
+import org.jetbrains.ifed.agent.api.AgentStatus
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.api.withOverride
@@ -74,6 +76,15 @@ class AgentRuntime(
   }
   private val bg = CoroutineScope(Dispatchers.Default + SupervisorJob() + exceptionHandler)
   private val submitStorageCache = ConcurrentHashMap<ArtifactStorageSpec, ArtifactStorage>()
+
+  override fun status(): AgentStatus {
+    val engines = buildSet {
+      val e = ctx.capabilities.engine
+      if (e.kotlin == true) add(ExecutionEngineType.KOTLIN)
+      if (e.pytorch == true) add(ExecutionEngineType.PYTORCH)
+    }
+    return AgentStatus(engines = engines)
+  }
 
   override fun <T : Any> dataset(clazz: KClass<T>) = TypedDatasetWriterImpl(clazz, datasets, ctx.datasetRetention)
 

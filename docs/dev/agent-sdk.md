@@ -16,7 +16,7 @@ repositories {
 }
 
 dependencies {
-  implementation("org.jetbrains.ifed.agent.factory:agent-factory:2.0.26")
+  implementation("org.jetbrains.ifed.agent.factory:agent-factory:2.0.27")
 }
 ```
 
@@ -28,7 +28,7 @@ repositories {
 }
 
 dependencies {
-  implementation 'org.jetbrains.ifed.agent.factory:agent-factory:2.0.26'
+  implementation 'org.jetbrains.ifed.agent.factory:agent-factory:2.0.27'
 }
 ```
 
@@ -46,7 +46,7 @@ dependencies {
   <dependency>
     <groupId>org.jetbrains.ifed.agent.factory</groupId>
     <artifactId>agent-factory</artifactId>
-    <version>2.0.26</version>
+    <version>2.0.27</version>
   </dependency>
 </dependencies>
 ```

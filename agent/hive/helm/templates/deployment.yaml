@@ -33,3 +33,23 @@ spec:
             {{- end }}
           resources:
             {{ toYaml .Values.resources | nindent 12 }}
+          # Readiness gate: only Ready once every agent reports its engines
+          # available. The hive's Start.kt creates the marker file after agent
+          # diagnostics succeed and removes it on shutdown.
+          readinessProbe:
+            exec:
+              command: ["test", "-f", "/tmp/agent-hive-engines-ready"]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          # Liveness uses the same marker but is more permissive: the hive may
+          # take a long time to first arm engines, but losing them at runtime
+          # means the pod is stuck and should be restarted.
+          livenessProbe:
+            exec:
+              command: ["test", "-f", "/tmp/agent-hive-engines-ready"]
+            initialDelaySeconds: 300
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5

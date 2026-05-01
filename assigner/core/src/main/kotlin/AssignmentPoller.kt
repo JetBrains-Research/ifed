@@ -61,7 +61,8 @@ class AssignmentPoller(
         val taskPopulation = task.population.name.let { if (it.startsWith("/")) it else "/$it" }
         val populationMatch = taskPopulation in agent.populations
         val versionMatch = task.population.version.contains(agent.version)
-        val capabilityMatch = CapabilityMatcher.matches(agent.capabilities, task.policy.require)
+        val capabilityMatch =
+          CapabilityMatcher.matches(agent.capabilities, task.policy.require, task.engine.type)
         populationMatch && versionMatch && capabilityMatch
       }
 

@@ -181,6 +181,7 @@ run_remote() {
   declare -A FINISHED=()
   local finished_count=0
 
+  declare -A REPORTED_ERR_COUNT=()
   while [[ $finished_count -lt ${#remote_examples[@]} && $(date +%s) -lt $poll_deadline ]]; do
     sleep "$REMOTE_POLL_INTERVAL"
     for name in "${remote_examples[@]}"; do
@@ -199,7 +200,35 @@ run_remote() {
         FINISHED[$name]=1
         finished_count=$((finished_count + 1))
         RESULTS["$name:$mode"]="FAIL:$elapsed"
-        printf "  ${RED}FAIL${NC}  %-40s %s  %3ds\n" "$name" "$mode" "$elapsed"
+        local fail_msg
+        fail_msg=$(echo "$status_out" | grep "^FAILED" | head -1)
+        printf "  ${RED}ERROR${NC} %-40s %s  %3ds  (%s)\n" "$name" "$mode" "$elapsed" "$fail_msg"
+      else
+        # No terminal status. Detect agent aborts mid-flight: the task workflow
+        # may keep waiting for cardinality even when every assigned agent has
+        # aborted, so we have to surface the error count ourselves rather than
+        # rely on the workflow to mark FAILED in time.
+        local err_line err_total
+        err_line=$(echo "$status_out" | grep "^errors:" | head -1)
+        err_total=$(echo "$err_line" | sed -nE 's/.*total=([0-9]+).*/\1/p')
+        if [[ -n "$err_total" && "$err_total" -gt 0 ]]; then
+          local prev="${REPORTED_ERR_COUNT[$name]:-0}"
+          if [[ "$err_total" != "$prev" ]]; then
+            REPORTED_ERR_COUNT[$name]="$err_total"
+            printf "  ${RED}ERROR${NC} %-40s %s  %3ds  (agent aborts: %s)\n" \
+              "$name" "$mode" "$elapsed" "$err_line"
+          fi
+          # Iteration cardinality is 2 in every example. Once at least 2*iters of
+          # aborts have piled up with no progress, we treat the task as failed —
+          # the workflow is wedged and waiting won't help.
+          if [[ "$err_total" -ge 4 ]]; then
+            FINISHED[$name]=1
+            finished_count=$((finished_count + 1))
+            RESULTS["$name:$mode"]="FAIL:$elapsed"
+            printf "  ${RED}FAIL${NC}  %-40s %s  %3ds  (giving up: %s aborts and no progress)\n" \
+              "$name" "$mode" "$elapsed" "$err_total"
+          fi
+        fi
       fi
     done
   done

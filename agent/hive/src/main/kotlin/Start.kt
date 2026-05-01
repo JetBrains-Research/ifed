@@ -3,20 +3,30 @@ package org.jetbrains.ifed.agent.hive
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.coroutines.runBlocking
+import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.artifactStorage.factory.parseStorageFromEnv
 import org.jetbrains.ifed.common.std.requireEnv
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.io.path.deleteIfExists
 
 @OptIn(ExperimentalCli::class)
 class Start : Subcommand("start", "Start agents") {
+  companion object {
+    /** File the readiness probe checks. Present iff every agent has both engines available. */
+    val READY_MARKER: Path = Path.of("/tmp/agent-hive-engines-ready")
+  }
+
   val log: Logger = LoggerFactory.getLogger(Start::class.java)
   val manager = AgentHiveControl()
 
   @OptIn(ExperimentalAtomicApi::class)
   override fun execute() {
+    READY_MARKER.deleteIfExists()
     val agentLimit = System.getenv("AGENT_LIMIT")?.toInt() ?: Int.MAX_VALUE
     val agents = runBlocking {
       manager.prepareRuntimes(
@@ -26,8 +36,11 @@ class Start : Subcommand("start", "Start agents") {
       )
     }.take(agentLimit)
 
+    publishReadiness(agents)
+
     Runtime.getRuntime().addShutdownHook(Thread {
       log.info("Shutting down agent hive")
+      READY_MARKER.deleteIfExists()
       manager.stop()
     })
 
@@ -35,5 +48,29 @@ class Start : Subcommand("start", "Start agents") {
       manager.runAll(agents)
       manager.wait()
     }
+  }
+
+  /**
+   * Touch [READY_MARKER] iff every agent reports both Kotlin and PyTorch engines
+   * available. Kubernetes mounts the marker via the readiness probe, so a hive
+   * pod with a missing libtorch bridge (or any other engine-init failure)
+   * stays NotReady and a rolling deploy won't promote it over a healthy pod.
+   */
+  private fun publishReadiness(agents: List<AgentApi>) {
+    if (agents.isEmpty()) {
+      log.warn("No agents created — leaving readiness marker absent")
+      return
+    }
+    val required = setOf(ExecutionEngineType.KOTLIN, ExecutionEngineType.PYTORCH)
+    val notReady = agents.withIndex().mapNotNull { (i, a) ->
+      val missing = required - a.status().engines
+      if (missing.isNotEmpty()) "agent[$i] missing=${missing.joinToString(",")}" else null
+    }
+    if (notReady.isNotEmpty()) {
+      log.error("Engine readiness failed: {}", notReady.joinToString("; "))
+      return
+    }
+    Files.writeString(READY_MARKER, "ok\n")
+    log.info("All ${agents.size} agents have kotlin+pytorch ready; touched $READY_MARKER")
   }
 }

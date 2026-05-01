@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.common.types
 
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -215,5 +216,42 @@ class CapabilityMatcherTest {
   @Test
   fun `arch matches any of the required values`() {
     assertTrue(CapabilityMatcher.matches(caps(arch = "aarch64"), req(arch = listOf("amd64", "aarch64"))))
+  }
+
+  // ── Task engine type: hard match against agent engine capabilities ────────
+
+  @Test
+  fun `pytorch task does not match agent without pytorch capability`() {
+    assertFalse(CapabilityMatcher.matches(caps(pytorch = false), req(), ExecutionEngineType.PYTORCH))
+  }
+
+  @Test
+  fun `pytorch task matches agent with pytorch capability`() {
+    assertTrue(CapabilityMatcher.matches(caps(pytorch = true), req(), ExecutionEngineType.PYTORCH))
+  }
+
+  @Test
+  fun `kotlin task does not match agent without kotlin capability`() {
+    assertFalse(CapabilityMatcher.matches(caps(kotlin = false), req(), ExecutionEngineType.KOTLIN))
+  }
+
+  @Test
+  fun `kotlin task matches agent with kotlin capability`() {
+    assertTrue(CapabilityMatcher.matches(caps(kotlin = true), req(), ExecutionEngineType.KOTLIN))
+  }
+
+  @Test
+  fun `null engine type leaves engine unchecked`() {
+    // Backwards-compatible default — callers that don't know the task engine
+    // get the pre-fix matcher behavior.
+    assertTrue(CapabilityMatcher.matches(caps(pytorch = false, kotlin = false), req(), null))
+  }
+
+  @Test
+  fun `tff and unknown engine types do not enforce a capability check today`() {
+    // TFF is not yet wired through the agent capabilities; UNKNOWN is the default.
+    // Either should match regardless of agent's kotlin/pytorch flags.
+    assertTrue(CapabilityMatcher.matches(caps(pytorch = false, kotlin = false), req(), ExecutionEngineType.TFF))
+    assertTrue(CapabilityMatcher.matches(caps(pytorch = false, kotlin = false), req(), ExecutionEngineType.UNKNOWN))
   }
 }

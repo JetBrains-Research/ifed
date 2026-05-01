@@ -4,4 +4,5 @@ plugins {
 
 dependencies {
   api(project(":dataset:api"))
+  api(project(":engine:api:common"))
 }

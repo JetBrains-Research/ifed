@@ -77,11 +77,30 @@ fi
 VERSION=$(cat "$VERSION_FILE")
 echo "Version: $VERSION"
 
-# Check if artifact already exists
-ARTIFACT_URL="$BASE_URL/deps/$NAME/$VERSION/$PLATFORM-$VARIANT.tar.gz.sha256"
-if [[ "$FORCE" != true ]] && curl -sfI "$ARTIFACT_URL" > /dev/null 2>&1; then
-  echo "Already deployed: $NAME $VERSION ($PLATFORM-$VARIANT)"
-  exit 0
+# Check if artifact already exists in BOTH the HTTP repo and the GCS mirror.
+# Skipping when only one side has it leaves the other stale and the agents
+# downstream see "Assigner returned 0 dependencies" — see the 161c1c8c incident.
+ARTIFACT_REL_PATH="deps/$NAME/$VERSION/$PLATFORM-$VARIANT.tar.gz"
+HTTP_SHA_URL="$BASE_URL/$ARTIFACT_REL_PATH.sha256"
+if [[ -n "${IFED_DEPS_GCS_PREFIX:-}" ]]; then
+  GCS_SHA_URI="gs://$IFED_DEPS_GCS_BUCKET/$IFED_DEPS_GCS_PREFIX/$ARTIFACT_REL_PATH.sha256"
+else
+  GCS_SHA_URI="gs://$IFED_DEPS_GCS_BUCKET/$ARTIFACT_REL_PATH.sha256"
+fi
+if [[ "$FORCE" != true ]]; then
+  http_ok=false
+  gcs_ok=false
+  curl -sfI "$HTTP_SHA_URL" > /dev/null 2>&1 && http_ok=true
+  gsutil -q stat "$GCS_SHA_URI" 2>/dev/null && gcs_ok=true
+  if $http_ok && $gcs_ok; then
+    echo "Already deployed: $NAME $VERSION ($PLATFORM-$VARIANT)"
+    exit 0
+  fi
+  if $http_ok && ! $gcs_ok; then
+    echo "Found in HTTP repo but missing from GCS ($GCS_SHA_URI). Will rebuild and re-upload."
+  elif ! $http_ok && $gcs_ok; then
+    echo "Found in GCS but missing from HTTP repo ($HTTP_SHA_URL). Will rebuild and re-upload."
+  fi
 fi
 
 # Build
