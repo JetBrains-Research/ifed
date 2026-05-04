@@ -3,11 +3,11 @@ KTO — Kahneman-Tversky Optimization (Federated PyTorch Example)
 ===============================================================
 Two-agent KTO over a synthetic UNPAIRED preference dataset. Each agent
 generates its own (prompt, completion, label) records — unlike DPO,
-records are NOT paired (chosen, rejected). Demonstrates the prospect-
-theoretic asymmetric loss plus a federated communication pattern that
+records are NOT paired (chosen, rejected). Demonstrates the prospect-theoretic
+asymmetric loss plus a federated communication pattern that
 does not appear in any other IFED example: per-agent label COUNTS flow
 up through the state-dict, the server SUMS them across the federation,
-and BROADCASTS a globally-balanced lambda_U back to every agent for the
+and BROADCASTS a globally balanced lambda_U back to every agent for the
 next iteration.
 
 Demonstrates:
@@ -28,7 +28,7 @@ Demonstrates:
 - Frozen reference policy: ref_fc1 / ref_fc2 layers have
   requires_grad_(False); compile_plan auto-emits exclude_param_prefixes
   so agents never upload ref_* weights.
-- preprocess_cache=False (intentional): the matched ref score IS frozen
+- Preprocess_cache=False (intentional): the matched ref score IS frozen
   and would be safe to cache (see pytorch-dpo for that). Keeping it
   disabled here keeps the example focused on the lambda-broadcast
   pattern — only one new idea per example.
@@ -39,7 +39,7 @@ TorchScript workarounds:
   see custom helper classes.
 - self.beta: float = 0.1 set in __init__ (instance attribute) — class
   constants don't round-trip through torch.jit.script.
-- count_*, lambda_* are 0-dim float nn.Parameter tensors; scalar-tensor
+- Count_*, lambda_* are 0-dim float nn.Parameter tensors; scalar-tensor
   arithmetic broadcasts cleanly inside scripted preprocess()/loss().
 """
 
@@ -85,7 +85,7 @@ class KTOPreference(Dataset):
       return None
     self.counter += 1
     # Synthetic IMBALANCED distribution: 70% desirable, 30% undesirable
-    # per agent. Across 2 agents x 200 records the federation sees ~280
+    # per agent. Across 2 agents x 200 records, the federation sees ~280
     # desirable and ~120 undesirable, giving lambda_U ~ 2.33 once the
     # server's count broadcast kicks in (iteration 2+).
     p = torch.randn(8)
@@ -311,7 +311,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 def test():
   """Smoke-test the KTO plan in eager mode.
 
-  Runs ONE federated iteration end-to-end then calls prepare() AGAIN on
+  Runs ONE federated iteration end-to-end, then calls prepare() AGAIN on
   the resulting state to demonstrate the lambda-broadcast kicking in.
   """
   from ifed import federate
