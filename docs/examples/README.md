@@ -29,6 +29,7 @@ ifed task run <example-dir>
 | [pytorch-ppo-multi-ds](../../examples/pytorch-ppo-multi-ds/README.md) | PPO with `preprocess()` over multiple datasets |
 | [pytorch-dpo](../../examples/pytorch-dpo/README.md) | Direct Preference Optimization (frozen reference, `preprocess_cache=True`) |
 | [pytorch-drpo](../../examples/pytorch-drpo/README.md) | Direct Reward Policy Optimization (KL penalty against frozen ref) |
+| [pytorch-kto](../../examples/pytorch-kto/README.md) | Kahneman-Tversky Optimization (unpaired preferences, batch-rolled `z_0`, federated lambda broadcast via state-dict) |
 
 ## Kotlin
 
@@ -64,16 +65,17 @@ ifed task run <example-dir>
 | MSE loss | pytorch-regression |
 | Custom loss | pytorch-adamw |
 | Dataset transformer | pytorch-transformer, kotlin-transformer |
-| Dataset generator | pytorch-generator, kotlin-generator, pytorch-ppo, pytorch-dpo, pytorch-drpo |
+| Dataset generator | pytorch-generator, kotlin-generator, pytorch-ppo, pytorch-dpo, pytorch-drpo, pytorch-kto |
 | Multiple datasets | pytorch-multi-dataset, kotlin-multi-dataset, pytorch-ppo-multi-ds |
 | Dataset truncation (`slice`) | kotlin-slice |
 | GPU requirement | pytorch-gpu |
-| `local_epochs > 1` | pytorch-adamw, pytorch-ppo, pytorch-dpo |
+| `local_epochs > 1` | pytorch-adamw, pytorch-ppo, pytorch-dpo, pytorch-kto |
 | Batch size tuning | pytorch-adamw |
 | Weighted aggregation | kotlin-weighted-average |
-| `preprocess()` + context dataclass (RL) | pytorch-ppo, pytorch-ppo-multi-ds, pytorch-dpo, pytorch-drpo |
-| Frozen reference + `exclude_param_prefixes` | pytorch-dpo, pytorch-drpo |
+| `preprocess()` + context dataclass (RL) | pytorch-ppo, pytorch-ppo-multi-ds, pytorch-dpo, pytorch-drpo, pytorch-kto |
+| Frozen reference + `exclude_param_prefixes` | pytorch-dpo, pytorch-drpo, pytorch-kto |
 | `preprocess_cache=True` | pytorch-dpo, pytorch-drpo |
+| Per-key aggregation (SUM vs MEAN) | pytorch-kto |
 | Inline values (`values`) | pytorch-multi-dataset, pytorch-inline-values, kotlin-counter, kotlin-weighted-average, kotlin-inline-values |
 | Local file (`path`) | pytorch-regression, pytorch-parquet-local, pytorch-safetensors |
 | Remote URL (`url`) | pytorch-iris-classification, pytorch-transformer, pytorch-adamw, pytorch-gpu, pytorch-parquet-url |

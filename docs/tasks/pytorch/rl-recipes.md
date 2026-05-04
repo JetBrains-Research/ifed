@@ -114,6 +114,32 @@ Two essentials:
 1. **Freeze reference layers** with `requires_grad_(False)`. The compiler detects this from `model.named_parameters()` and emits `exclude_param_prefixes` so the agent only uploads trainable params. The reference is preserved server-side via `InterState` (see [server callbacks: threading frozen weights](server-callbacks.md#threading-frozen-weights-through-interstate)).
 2. **Set `preprocess_cache=True`** so ref log-probs are computed once per agent and cached on disk across iterations.
 
+## KTO recipe (unpaired preferences with batch-rolled `z_0`)
+
+KTO trains on unpaired `(prompt, completion, label)` records using a prospect-theoretic asymmetric loss. The KL anchor `z_0` is estimated batch-wise from rolled mismatched pairs and is detached from the autograd graph.
+
+From [`examples/pytorch-kto/plan.py`](../../../examples/pytorch-kto/README.md):
+
+```python
+def loss(self, output: torch.Tensor, ctx: KTOContext, data: KTOPreference) -> torch.Tensor:
+  # Detached KL anchor from rolled mismatched (prompt, completion) pairs.
+  comp_rolled = torch.roll(data.completion, shifts=1, dims=0)
+  policy_rolled = self._policy_score(data.prompt, comp_rolled)
+  ref_rolled = self._ref_score(data.prompt, comp_rolled)
+  z_0 = torch.clamp(self.beta * (policy_rolled - ref_rolled).mean(), min=0.0).detach()
+
+  r = self.beta * (output - ctx.ref_logprob)
+  label_f = data.label.float()
+  desirable_term = self.lambda_d * (1.0 - torch.sigmoid(r - z_0))
+  undesirable_term = self.lambda_u * (1.0 - torch.sigmoid(z_0 - r))
+  return (label_f * desirable_term + (1.0 - label_f) * undesirable_term).mean()
+```
+
+The example also demonstrates a **federated lambda-broadcast pattern** unique among IFED examples: per-agent label counts are stored as `nn.Parameter` scalars, accumulated in `preprocess()`, then SUM-aggregated server-side (the `aggregate()` callback branches on key name — counts use SUM, everything else MEAN), and the resulting `lambda_U = sum(n_D) / sum(n_U)` is broadcast back to every agent via `prepare()` overwriting the parameter values. Two design notes:
+
+- The count/lambda scalars must be `nn.Parameter` (not `register_buffer`) because the C++ training loop saves only `named_parameters()` back to the server.
+- They have no gradient path through `loss()`, so `Optimizer.Adam(weight_decay=0)` leaves them untouched. Using `AdamW` would decay them toward zero each step.
+
 ## Multi-dataset `preprocess()`
 
 `preprocess()` can consume multiple datasets, just like `forward()`/`loss()`:
@@ -130,4 +156,4 @@ See [`examples/pytorch-ppo-multi-ds/`](../../../examples/pytorch-ppo-multi-ds/RE
 - [Federate config](federate-config.md) — `preprocess_cache`, `preprocess_context_size_limit_bytes`.
 - [Server callbacks](server-callbacks.md) — threading frozen weights through `InterState`.
 - [Pitfalls](pitfalls.md) — flat layers, name shadowing.
-- Examples: [`examples/pytorch-ppo/`](../../../examples/pytorch-ppo/README.md), [`examples/pytorch-ppo-multi-ds/`](../../../examples/pytorch-ppo-multi-ds/README.md), [`examples/pytorch-dpo/`](../../../examples/pytorch-dpo/README.md), [`examples/pytorch-drpo/`](../../../examples/pytorch-drpo/README.md).
+- Examples: [`examples/pytorch-ppo/`](../../../examples/pytorch-ppo/README.md), [`examples/pytorch-ppo-multi-ds/`](../../../examples/pytorch-ppo-multi-ds/README.md), [`examples/pytorch-dpo/`](../../../examples/pytorch-dpo/README.md), [`examples/pytorch-drpo/`](../../../examples/pytorch-drpo/README.md), [`examples/pytorch-kto/`](../../../examples/pytorch-kto/README.md).

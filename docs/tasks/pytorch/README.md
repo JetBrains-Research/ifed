@@ -99,7 +99,7 @@ The model declares its dataset via the `data: Iris` type annotation — IFED aut
 4. [Federate config](federate-config.md) — optimizers, batch size, local epochs.
 5. [Server callbacks](server-callbacks.md) — `init`, `prepare`, `aggregate`, `finalize`.
 6. [GPU support](gpu.md) — `require.gpu`, CUDA, MPS.
-7. [RL recipes](rl-recipes.md) — PPO, DPO, DRPO with `preprocess()` and a typed context dataclass.
+7. [RL recipes](rl-recipes.md) — PPO, DPO, DRPO, KTO with `preprocess()` and a typed context dataclass.
 8. [Pitfalls](pitfalls.md) — TorchScript flat layers, name shadowing, batch alignment.
 
 ## Training features
@@ -108,7 +108,7 @@ PyTorch-specific knobs in `FederateConfig`:
 
 - [Optimizers](../../features/optimizers.md) — `Optimizer.Sgd` / `Adam` / `AdamW`.
 - [Multi-epoch local training](../../features/multi-epoch.md) — `local_epochs=N` to trade communication for compute.
-- [Reinforcement learning](../../features/reinforcement-learning.md) — PPO, DPO, DRPO with `preprocess()` and auto-detected frozen reference policies.
+- [Reinforcement learning](../../features/reinforcement-learning.md) — PPO, DPO, DRPO, KTO with `preprocess()` and auto-detected frozen reference policies.
 
 ## See also
 

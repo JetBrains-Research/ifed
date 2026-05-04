@@ -10,7 +10,7 @@ IFED makes this practical. You write a PyTorch model (or a Kotlin plan), describ
 
 ### Task engines
 
-- **[PyTorch tasks](docs/tasks/pytorch/README.md)** — `nn.Module` model plus server-side callbacks. Compiled to TorchScript and run agent-side in a libtorch sandbox. Built-in `Optimizer.Sgd`/`Adam`/`AdamW`, multi-epoch local training (`local_epochs=N`), and reinforcement learning recipes (PPO, DPO, DRPO with frozen-reference auto-detection).
+- **[PyTorch tasks](docs/tasks/pytorch/README.md)** — `nn.Module` model plus server-side callbacks. Compiled to TorchScript and run agent-side in a libtorch sandbox. Built-in `Optimizer.Sgd`/`Adam`/`AdamW`, multi-epoch local training (`local_epochs=N`), and reinforcement learning recipes (PPO, DPO, DRPO, KTO with frozen-reference auto-detection).
 - **[Kotlin tasks](docs/tasks/kotlin/README.md)** — pure top-level functions on data classes for arbitrary federated computation: counting, aggregation, statistical estimation. No model, no training loop — well suited for analytics where you only need to combine partial results across agents.
 
 ### Datasets

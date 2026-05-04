@@ -20,11 +20,10 @@ Demonstrates:
   dataset file needed
 
 TorchScript / generator naming note:
-- The field is renamed `obs` (rather than `state` as in the
-  `plan_drpo.py` template) because this example uses a generator with
-  `state(int)` — a class-body binding named `state` would shadow that
-  descriptor at class definition time. PPO does the same renaming for
-  the same reason.
+- The field is renamed `obs` (rather than `state`) because this example
+  uses a generator with `state(int)` — a class-body binding named `state`
+  would shadow that descriptor at class definition time. PPO does the
+  same renaming for the same reason.
 """
 
 import torch
