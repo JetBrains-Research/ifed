@@ -16,7 +16,7 @@ Demonstrates:
   policy weights — `ref_*` is filtered by `exclude_param_prefixes`)
 - Generator dataset (`Preference.make`) — no physical dataset file
 
-TorchScript workarounds (mirrored from `plan_dpo.py` template):
+TorchScript workarounds:
 - Flat `nn.Linear` layers (`policy_fc1`, `policy_fc2`, `ref_fc1`,
   `ref_fc2`) instead of nested submodules. The wrapper preamble in
   `compile_plan._generate_wrapper` does not see custom helper classes.

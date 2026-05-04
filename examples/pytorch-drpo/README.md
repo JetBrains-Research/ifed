@@ -121,8 +121,8 @@ For a real DRPO workflow:
   behavior.
 - Swap `nn.Linear(4, 2)` for a deeper MLP — keep the policy / ref_model
   layers flat at the top level (no nested submodules) to satisfy the
-  TorchScript compiler. See `plan_drpo.py` template docstring on
-  TorchScript limitations.
+  TorchScript compiler. See [pitfalls](../../docs/tasks/pytorch/pitfalls.md)
+  on TorchScript limitations.
 
 ## See also
 

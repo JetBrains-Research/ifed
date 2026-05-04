@@ -114,8 +114,8 @@ For a real DPO workflow:
 - Initialize `ref_fc1` / `ref_fc2` from a pretrained checkpoint inside
   `init()` instead of leaving them at random.
 - Swap the linear scorer for a transformer-style policy/ref pair (still
-  flat at the top level — see `plan_dpo.py` template docstring on
-  TorchScript limitations).
+  flat at the top level — see [pitfalls](../../docs/tasks/pytorch/pitfalls.md)
+  on TorchScript limitations).
 
 ## See also
 

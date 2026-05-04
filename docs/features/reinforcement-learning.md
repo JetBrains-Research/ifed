@@ -2,7 +2,7 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Reinforcement learning
 
-RL plans need a per-record auxiliary tensor — advantages, reference log-probs — that depends on model state but is consumed by `loss()` on every batch. IFED provides this via a `preprocess(...) -> Ctx` method whose return type IS the context class. For DPO/DRPO, freezing reference layers with `requires_grad_(False)` is auto-detected: the agent excludes those params from its upload, and `preprocess_cache=True` caches the reference output across iterations.
+RL plans need a per-record auxiliary tensor — advantages, reference log-probs — that depends on model state but is consumed by `loss()` on every batch. IFED provides this via a `preprocess(...) -> Ctx` method whose return type IS the context class. For DPO/DRPO/KTO, freezing reference layers with `requires_grad_(False)` is auto-detected: the agent excludes those params from its upload, and `preprocess_cache=True` caches the reference output across iterations.
 
 ## How to use
 
@@ -46,6 +46,7 @@ class DPOModel(nn.Module):
 [pytorch-dpo](../../examples/pytorch-dpo/README.md) — DPO with frozen reference and `preprocess_cache=True`.
 [pytorch-ppo](../../examples/pytorch-ppo/README.md) — PPO with `preprocess_cache=False` (value baseline depends on current weights).
 [pytorch-drpo](../../examples/pytorch-drpo/README.md) — DRPO with KL penalty.
+[pytorch-kto](../../examples/pytorch-kto/README.md) — KTO with unpaired preferences, asymmetric prospect-theoretic loss, batch-rolled `z_0` KL anchor, and federated lambda broadcast through the state-dict.
 [pytorch-ppo-multi-ds](../../examples/pytorch-ppo-multi-ds/README.md) — multi-dataset preprocess.
 
 ## Reference
