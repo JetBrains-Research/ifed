@@ -3,8 +3,8 @@
 [IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Multi-Dataset
 
 Demonstrates using **multiple datasets** in a single federated task. The model
-uses Iris features for classification and SelfTest count as a per-sample loss
-weight.
+uses Iris features for classification and the `count` from the `Counts`
+dataset as a per-sample loss weight.
 
 ## Setup
 
@@ -32,11 +32,11 @@ class Iris(Dataset):
   petal_width = field(float)
   species = field(int)
 
-class SelfTest(Dataset):
+class Counts(Dataset):
   count = field(int)
 
 class MultiInputModel(nn.Module):
-  def forward(self, iris: Iris, self_test: SelfTest) -> torch.Tensor:
+  def forward(self, iris: Iris, counts: Counts) -> torch.Tensor:
     x = torch.cat([
       iris.sepal_length.unsqueeze(1),
       iris.sepal_width.unsqueeze(1),
@@ -46,32 +46,32 @@ class MultiInputModel(nn.Module):
     x = torch.relu(self.fc1(x))
     return self.fc2(x)
 
-  def loss(self, output: torch.Tensor, iris: Iris, self_test: SelfTest) -> torch.Tensor:
+  def loss(self, output: torch.Tensor, iris: Iris, counts: Counts) -> torch.Tensor:
     ce = F.cross_entropy(output, iris.species.long(), reduction='none')
-    weights = self_test.count.float().clamp(min=1.0)
+    weights = counts.count.float().clamp(min=1.0)
     weights = weights / weights.mean()
     return (ce * weights).mean()
 ```
 
 Datasets are bound to model parameters by type annotations. At training time,
 records are aligned by index: the i-th Iris record is paired with the i-th
-SelfTest record. If the datasets have different sizes, they are truncated to the
+Counts record. If the datasets have different sizes, they are truncated to the
 smallest.
 
 In the `test()` function, pass datasets as keyword arguments matching the
 dataset class names:
 ```python
-federate(MultiInputModel, agent_state, Iris=iris_data, SelfTest=self_test_data)
+federate(MultiInputModel, agent_state, Iris=iris_data, Counts=counts_data)
 ```
 
 ## Architecture
 
-**Model** — A 2-layer classifier taking 4 Iris features, with SelfTest-weighted loss:
+**Model** — A 2-layer classifier taking 4 Iris features, with Counts-weighted loss:
 ```
 Input (4 Iris features) → Linear(4, 8) → ReLU → Linear(8, 3) → Output (3 classes)
 ```
 
-The target label (`species`) comes from the Iris dataset. The SelfTest `count`
+The target label (`species`) comes from the Iris dataset. The Counts `count`
 field is used as a per-sample weight in the cross-entropy loss.
 
 ## Datasets
@@ -87,7 +87,7 @@ Two separate datasets, both using inline values:
 | `petal_width` | float32 | Petal width measurement |
 | `species` | int64 | Class label (0, 1, or 2) |
 
-**SelfTest** (6 records):
+**Counts** (6 records):
 | Field | Type | Description |
 |-------|------|-------------|
 | `count` | int32 | Per-sample loss weight |

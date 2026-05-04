@@ -16,11 +16,11 @@ kotlin-multi-file/
 ```
 
 `Model.kt` references `AgentState` (defined in `Plan.kt`) and
-`SelfTestRecord` (defined in `Datasets.kt`) directly:
+`CountsRecord` (defined in `Datasets.kt`) directly:
 
 ```kotlin
-fun federate(state: AgentState, selfTest: Sequence<SelfTestRecord>): AgentState {
-  val localSum = selfTest.sumOf { it.count }
+fun federate(state: AgentState, counts: Sequence<CountsRecord>): AgentState {
+  val localSum = counts.sumOf { it.count }
   return AgentState(runningTotal = state.runningTotal + localSum)
 }
 ```

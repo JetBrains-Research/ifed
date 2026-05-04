@@ -1,7 +1,7 @@
 /**
  * Inline Values — Federated Kotlin Plan
  * ======================================
- * A simple averaging task with SelfTest dataset records defined directly in
+ * A simple averaging task with Counts dataset records defined directly in
  * simulation.yaml using the values: field. Different values per agent
  * demonstrate asymmetric data distribution.
  */
@@ -23,7 +23,7 @@ data class AggrState(
   val combinedMean: Double
 )
 
-data class SelfTestRecord(
+data class CountsRecord(
   val count: Int
 )
 
@@ -36,8 +36,8 @@ fun prepare(serverState: ServerState): Pair<AgentState, InterState> {
 }
 
 @Suppress("UNUSED_PARAMETER")
-fun federate(state: AgentState, selfTest: Sequence<SelfTestRecord>): AgentState {
-  val records = selfTest.toList()
+fun federate(state: AgentState, counts: Sequence<CountsRecord>): AgentState {
+  val records = counts.toList()
   if (records.isEmpty()) return AgentState(localMean = 0.0)
   val sum = records.sumOf { it.count }.toDouble()
   return AgentState(localMean = sum / records.size)
@@ -61,11 +61,11 @@ fun test() {
   val (agentState, interState) = prepare(serverState).also { println("prepare() => $it") }
 
   println("agent 1 (small counts):")
-  val data1 = sequenceOf(SelfTestRecord(1), SelfTestRecord(2), SelfTestRecord(3))
+  val data1 = sequenceOf(CountsRecord(1), CountsRecord(2), CountsRecord(3))
   val agentState1 = federate(agentState, data1).also { println("  federate() => $it") }
 
   println("agent 2 (large counts):")
-  val data2 = sequenceOf(SelfTestRecord(100), SelfTestRecord(200))
+  val data2 = sequenceOf(CountsRecord(100), CountsRecord(200))
   val agentState2 = federate(agentState, data2).also { println("  federate() => $it") }
 
   val aggrState = aggregate(sequenceOf(agentState1, agentState2))

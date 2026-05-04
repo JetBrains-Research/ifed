@@ -8,10 +8,10 @@ dataset.
 
 ## What This Demonstrates
 
-- **Multiple Sequence parameters**: `federate(state, iris: Sequence<IrisRecord>, selfTest: Sequence<SelfTestRecord>)`
+- **Multiple Sequence parameters**: `federate(state, iris: Sequence<IrisRecord>, counts: Sequence<CountsRecord>)`
 - **Automatic dataset mapping**: dataset names inferred from record class names
 - **Separate schemas**: each dataset has its own field types
-- **Independent processing**: Iris features and SelfTest counts handled separately
+- **Independent processing**: Iris features and Counts handled separately
 
 ## How Multi-Dataset Works in Kotlin
 
@@ -26,21 +26,21 @@ data class IrisRecord(
   val species: Int
 )
 
-data class SelfTestRecord(
+data class CountsRecord(
   val count: Int
 )
 
 fun federate(
   state: AgentState,
   iris: Sequence<IrisRecord>,
-  selfTest: Sequence<SelfTestRecord>,
+  counts: Sequence<CountsRecord>,
 ): AgentState {
   val irisRecords = iris.toList()
   val irisAvg = if (irisRecords.isNotEmpty())
     irisRecords.sumOf { it.sepal_length + it.petal_length } / irisRecords.size
   else 0.0
-  val selfTestSum = selfTest.sumOf { it.count }.toDouble()
-  return AgentState(localIrisAvg = irisAvg, localSelfTestSum = selfTestSum)
+  val countsSum = counts.sumOf { it.count }.toDouble()
+  return AgentState(localIrisAvg = irisAvg, localCountsSum = countsSum)
 }
 ```
 
@@ -51,7 +51,7 @@ IFED infers dataset names from the record class, removing the "Record" suffix:
 | Parameter Type | Dataset Name |
 |---------------|-------------|
 | `Sequence<IrisRecord>` | **Iris** |
-| `Sequence<SelfTestRecord>` | **SelfTest** |
+| `Sequence<CountsRecord>` | **Counts** |
 | `Sequence<MyDataRecord>` | **MyData** |
 
 These names must match the `name:` field in `simulation.yaml`.
@@ -75,7 +75,7 @@ These names must match the `name:` field in `simulation.yaml`.
 | `petal_width` | float64 | Petal width measurement |
 | `species` | int32 | Class label (0, 1, or 2) |
 
-**SelfTest** (4 records):
+**Counts** (4 records):
 | Field | Type | Description |
 |-------|------|-------------|
 | `count` | int32 | Counter value |

@@ -10,7 +10,7 @@ record values across multiple agents using federated aggregation.
 - **Kotlin engine basics**: data classes for state, top-level functions for callbacks
 - **Dataset access via `Sequence<Record>`**: the `federate()` function receives typed records
 - **State flow**: init → prepare → federate → aggregate → finalize lifecycle
-- **Inline dataset**: SelfTest data defined with `values` in `simulation.yaml`
+- **Inline dataset**: Counts data defined with `values` in `simulation.yaml`
 
 ## How the Kotlin Engine Works
 
@@ -26,12 +26,12 @@ data class InterState(val previousTotal: Int)
 data class AggrState(val sumOfAgents: Int)
 
 // Dataset record
-data class SelfTestRecord(val count: Int)
+data class CountsRecord(val count: Int)
 
 // Callbacks
 fun init(): ServerState
 fun prepare(serverState: ServerState): Pair<AgentState, InterState>
-fun federate(state: AgentState, selfTest: Sequence<SelfTestRecord>): AgentState
+fun federate(state: AgentState, counts: Sequence<CountsRecord>): AgentState
 fun aggregate(agentStates: Sequence<AgentState>): AggrState
 fun finalize(aggrState: AggrState, interState: InterState): ServerState
 ```
@@ -40,7 +40,7 @@ Key differences from PyTorch:
 - No model definition or training loop
 - Records are plain `data class` (not `Dataset` subclasses)
 - Dataset parameters are `Sequence<XxxRecord>` — the dataset name is inferred
-  from the type (e.g., `SelfTestRecord` → dataset name "SelfTest")
+  from the type (e.g., `CountsRecord` → dataset name "Counts")
 - No `forward()`/`loss()` — the `federate()` function directly processes data
 - The plan file lives at `src/main/kotlin/Plan.kt`
 
@@ -55,7 +55,7 @@ Server                              Agents (×2)
   ├─ prepare()                         │
   │  └─ send AgentState(0) ─────────▶  │
   │                                    ├─ federate()
-  │                                    │  └─ sum local SelfTest records
+  │                                    │  └─ sum local Counts records
   │  ◀── return AgentState(sum) ───────┤
   │                                    │
   ├─ aggregate()                       │

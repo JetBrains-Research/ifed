@@ -34,7 +34,7 @@ ifed task run <example-dir>
 
 | Example | Description |
 |---------|-------------|
-| [kotlin-counter](../../examples/kotlin-counter/README.md) | Hello world — distributed counting with SelfTest dataset |
+| [kotlin-counter](../../examples/kotlin-counter/README.md) | Hello world — distributed counting with Counts dataset |
 | [kotlin-weighted-average](../../examples/kotlin-weighted-average/README.md) | Custom weighted aggregation with asymmetric data distribution |
 | [kotlin-transformer](../../examples/kotlin-transformer/README.md) | Virtual dataset transformer with filtering and state |
 | [kotlin-generator](../../examples/kotlin-generator/README.md) | Generator virtual dataset |

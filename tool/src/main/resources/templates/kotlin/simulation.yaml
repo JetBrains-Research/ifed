@@ -1,5 +1,5 @@
 - datasets:
-    - name: SelfTest
+    - name: Counts
       schema:
         count: int32
       values:
@@ -8,7 +8,7 @@
   version: "252.892.409"
   population: jetbrains/nightly/intellij_idea
 - datasets:
-    - name: SelfTest
+    - name: Counts
       schema:
         count: int32
       values:

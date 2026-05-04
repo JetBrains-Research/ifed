@@ -1,3 +1,4 @@
 # No physical datasets needed — each agent generates synthetic preference
 # triples via Preference.make() (see plan.py).
 - instances: 2
+  population: /hive

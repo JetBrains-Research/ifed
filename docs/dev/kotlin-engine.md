@@ -16,7 +16,7 @@ At engine init, the Kotlin engine:
 2. Reflects to find the top-level functions: `init`, `prepare`, `federate`, `aggregate`, `finalize`, `test`.
 3. From each function's signature, derives:
    - State types (`ServerState`, `AgentState`, `InterState`, `AggrState`).
-   - Record types — `Sequence<XxxRecord>` parameters in `federate`. Each becomes a dataset binding with name = stripped suffix (`SelfTestRecord` → `SelfTest`).
+   - Record types — `Sequence<XxxRecord>` parameters in `federate`. Each becomes a dataset binding with name = stripped suffix (`CountsRecord` → `Counts`).
 4. Caches the reflective handles for reuse across iterations.
 
 ## Dynamic protobuf serialization

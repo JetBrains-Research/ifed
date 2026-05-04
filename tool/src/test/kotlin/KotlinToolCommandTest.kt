@@ -122,10 +122,10 @@ class KotlinToolCommandTest {
     val store = tmpDir.resolve("store").apply { toFile().mkdirs() }
 
     ifed("task kotlin $taskDir")
-    val specFile = tmpDir.resolve("SelfTest.yaml").toFile().also {
+    val specFile = tmpDir.resolve("Counts.yaml").toFile().also {
       it.writeText(
         """
-        name: SelfTest
+        name: Counts
         schema:
           count: int32
         values:

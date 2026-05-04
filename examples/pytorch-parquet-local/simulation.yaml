@@ -7,3 +7,4 @@
       # format: parquet   # optional — auto-detected from .parquet extension
   split: true
   instances: 2
+  population: /hive

@@ -6,7 +6,7 @@ The `data` namespace creates and inspects local datastores. A datastore is a dir
 
 ## `data new`
 
-Generate a dataset YAML template (Iris + SelfTest) you can edit.
+Generate a dataset YAML template (Iris + Counts) you can edit.
 
 ```bash
 ifed data new datasets.yaml

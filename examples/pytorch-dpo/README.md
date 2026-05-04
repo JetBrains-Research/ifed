@@ -73,7 +73,7 @@ satisfied preference.
 
 | Parameter | Value | Why |
 |-----------|-------|-----|
-| `population` | `/` | Matches any agent |
+| `population` | `/hive` | Restricts to local agent-hive agents |
 | `cardinality` | 2 | Two agents per round |
 | `iterations` | 3 | Three federated rounds — exercises the cache path |
 | `optimizer` | AdamW (lr=1e-3) | Standard DPO optimizer |

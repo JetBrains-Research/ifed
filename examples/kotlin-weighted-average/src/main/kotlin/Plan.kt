@@ -25,7 +25,7 @@ data class AggrState(
   val totalSamples: Int
 )
 
-data class SelfTestRecord(
+data class CountsRecord(
   val count: Int
 )
 
@@ -39,11 +39,11 @@ fun prepare(serverState: ServerState): Pair<AgentState, InterState> {
 }
 
 @Suppress("UNUSED_PARAMETER")
-fun federate(state: AgentState, selfTest: Sequence<SelfTestRecord>): AgentState {
+fun federate(state: AgentState, counts: Sequence<CountsRecord>): AgentState {
   // Each agent computes its local average, weighted by sample count.
   // The AgentState carries both the local sum and the count so the
   // server can perform proper weighted aggregation.
-  val records = selfTest.toList()
+  val records = counts.toList()
   val localSum = records.sumOf { it.count }.toDouble()
   val localCount = records.size.toDouble()
   // Pack sum and count into a single Double pair via encoding:
@@ -80,14 +80,14 @@ fun test() {
   val (agentState, interState) = prepare(serverState).also { println("prepare() => $it") }
 
   println("agent 1 (small dataset):")
-  val dataset1 = sequenceOf(SelfTestRecord(10), SelfTestRecord(20))
+  val dataset1 = sequenceOf(CountsRecord(10), CountsRecord(20))
     .also { println("  dataset = ${it.toList()}") }
   val agentState1 = federate(agentState, dataset1).also { println("  federate() => $it") }
 
   println("agent 2 (large dataset):")
   val dataset2 = sequenceOf(
-    SelfTestRecord(100), SelfTestRecord(200), SelfTestRecord(300),
-    SelfTestRecord(400), SelfTestRecord(500),
+    CountsRecord(100), CountsRecord(200), CountsRecord(300),
+    CountsRecord(400), CountsRecord(500),
   ).also { println("  dataset = ${it.toList()}") }
   val agentState2 = federate(agentState, dataset2).also { println("  federate() => $it") }
 

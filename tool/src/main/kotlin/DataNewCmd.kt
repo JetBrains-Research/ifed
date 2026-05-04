@@ -10,7 +10,7 @@ import org.jetbrains.ifed.dataset.common.DatasetYamlSpec
 import java.io.File
 
 @OptIn(ExperimentalCli::class)
-class DataNewCmd : Subcommand("new", "Generate dataset YAML template (Iris + SelfTest)") {
+class DataNewCmd : Subcommand("new", "Generate dataset YAML template (Iris + Counts)") {
   private val outputName by option(
     ArgType.String,
     fullName = "name",
@@ -38,7 +38,7 @@ class DataNewCmd : Subcommand("new", "Generate dataset YAML template (Iris + Sel
         url = "https://huggingface.co/datasets/hitorilabs/iris/resolve/main/data/train-00000-of-00001-e6f8777399c691a5.parquet",
       ),
       DatasetYamlSpec(
-        name = "SelfTest",
+        name = "Counts",
         schema = mapOf("count" to "int32"),
         values = listOf(
           mapOf("count" to 1),

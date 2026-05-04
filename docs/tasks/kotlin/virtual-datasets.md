@@ -16,7 +16,7 @@ data class TransformedRecord(val feature: Double, val label: Int) {
   companion object {
     var accepted = 0    // state persists across make() calls
 
-    fun make(record: SelfTestRecord): TransformedRecord? {
+    fun make(record: CountsRecord): TransformedRecord? {
       if (record.count < 0) return null   // filter
       accepted++
       return TransformedRecord(feature = record.count * 2.0, label = record.count)
@@ -63,7 +63,7 @@ Companion-object `var` fields persist across `make()` calls within one agent's f
 companion object {
   var accepted = 0
   var rejected = 0
-  fun make(r: SelfTestRecord): TransformedRecord? {
+  fun make(r: CountsRecord): TransformedRecord? {
     if (r.count < 0) { rejected++; return null }
     accepted++
     return TransformedRecord(feature = r.count.toDouble(), label = r.count)

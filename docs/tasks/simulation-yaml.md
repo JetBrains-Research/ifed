@@ -49,7 +49,7 @@
 ```yaml
 # Group 1: 3 records
 - datasets:
-    - name: SelfTest
+    - name: Counts
       schema: { count: int32 }
       values:
         - { count: 1 }
@@ -58,7 +58,7 @@
 
 # Group 2: 5 records
 - datasets:
-    - name: SelfTest
+    - name: Counts
       schema: { count: int32 }
       values:
         - { count: 10 }

@@ -22,7 +22,7 @@ data class AggrState(
   val sumOfAgents: Int
 )
 
-data class SelfTestRecord(
+data class CountsRecord(
   val count: Int
 )
 
@@ -34,8 +34,8 @@ fun prepare(serverState: ServerState): Pair<AgentState, InterState> {
   return AgentState(runningTotal = 0) to InterState(previousTotal = serverState.totalCount)
 }
 
-fun federate(state: AgentState, selfTest: Sequence<SelfTestRecord>): AgentState {
-  val localSum = selfTest.sumOf { it.count }
+fun federate(state: AgentState, counts: Sequence<CountsRecord>): AgentState {
+  val localSum = counts.sumOf { it.count }
   return AgentState(runningTotal = state.runningTotal + localSum)
 }
 
@@ -56,7 +56,7 @@ fun test() {
 
   // In production, slice=3 would trim each agent's data to its first 3 records.
   // Here we simulate that manually for clarity.
-  val fullDataset = (1..10).map { SelfTestRecord(it) }
+  val fullDataset = (1..10).map { CountsRecord(it) }
   println("full dataset = $fullDataset")
   val sliced = fullDataset.take(3)
   println("sliced (first 3) = $sliced")

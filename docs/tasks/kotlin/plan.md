@@ -40,14 +40,14 @@ data class ServerState(val totalCount: Int)
 data class AgentState(val localCount: Int)
 data class InterState(val interCount: Int)
 data class AggrState(val aggCount: Int)
-data class SelfTestRecord(val count: Int)
+data class CountsRecord(val count: Int)
 
 fun init() = ServerState(0)
 
 fun prepare(serverState: ServerState) =
   AgentState(serverState.totalCount / 2) to InterState(serverState.totalCount)
 
-fun federate(state: AgentState, data: Sequence<SelfTestRecord>) =
+fun federate(state: AgentState, data: Sequence<CountsRecord>) =
   AgentState(state.localCount + data.sumOf { it.count })
 
 fun aggregate(agentStates: Sequence<AgentState>) =
@@ -59,8 +59,8 @@ fun finalize(aggrState: AggrState, interState: InterState) =
 fun test() {
   val s = init()
   val (a, i) = prepare(s)
-  val a1 = federate(a, sequenceOf(SelfTestRecord(1), SelfTestRecord(2)))
-  val a2 = federate(a, sequenceOf(SelfTestRecord(10), SelfTestRecord(20)))
+  val a1 = federate(a, sequenceOf(CountsRecord(1), CountsRecord(2)))
+  val a2 = federate(a, sequenceOf(CountsRecord(10), CountsRecord(20)))
   val agg = aggregate(sequenceOf(a1, a2))
   val result = finalize(agg, i)
   println("Result: $result")
@@ -75,7 +75,7 @@ fun test() {
 fun federate(
   state: AgentState,
   iris: Sequence<IrisRecord>,
-  selfTest: Sequence<SelfTestRecord>,
+  counts: Sequence<CountsRecord>,
 ): AgentState { ... }
 ```
 

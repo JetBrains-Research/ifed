@@ -7,8 +7,8 @@ Kotlin datasets are declared by writing a data class whose name ends with `Recor
 ## The `<Name>Record` convention
 
 ```kotlin
-// SelfTestRecord -> dataset "SelfTest"
-data class SelfTestRecord(val count: Int)
+// CountsRecord -> dataset "Counts"
+data class CountsRecord(val count: Int)
 
 // IrisRecord -> dataset "Iris", ScoreRecord -> dataset "Score"
 data class IrisRecord(val sepal_length: Double, val species: Int)

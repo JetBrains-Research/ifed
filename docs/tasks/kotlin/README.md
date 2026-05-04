@@ -31,7 +31,7 @@ data class ServerState(val totalCount: Int)
 data class AgentState(val runningTotal: Int)
 data class InterState(val previousTotal: Int)
 data class AggrState(val sumOfAgents: Int)
-data class SelfTestRecord(val count: Int)
+data class CountsRecord(val count: Int)
 
 fun init(): ServerState =
   ServerState(totalCount = 0)
@@ -39,8 +39,8 @@ fun init(): ServerState =
 fun prepare(serverState: ServerState): Pair<AgentState, InterState> =
   AgentState(runningTotal = 0) to InterState(previousTotal = serverState.totalCount)
 
-fun federate(state: AgentState, selfTest: Sequence<SelfTestRecord>): AgentState {
-  val localSum = selfTest.sumOf { it.count }
+fun federate(state: AgentState, counts: Sequence<CountsRecord>): AgentState {
+  val localSum = counts.sumOf { it.count }
   return AgentState(runningTotal = state.runningTotal + localSum)
 }
 
@@ -51,7 +51,7 @@ fun finalize(aggrState: AggrState, interState: InterState): ServerState =
   ServerState(totalCount = interState.previousTotal + aggrState.sumOfAgents)
 ```
 
-Top-level functions plus `data class` state — no framework, no DI. The `Sequence<SelfTestRecord>` parameter binds to a dataset named `SelfTest` (record class name with the `Record` suffix stripped).
+Top-level functions plus `data class` state — no framework, no DI. The `Sequence<CountsRecord>` parameter binds to a dataset named `Counts` (record class name with the `Record` suffix stripped).
 
 ## Reading order
 

@@ -14,7 +14,7 @@
         - { sepal_length: 6.4, sepal_width: 3.2, petal_length: 4.5, petal_width: 1.5, species: 1 }
         - { sepal_length: 6.3, sepal_width: 3.3, petal_length: 6.0, petal_width: 2.5, species: 2 }
         - { sepal_length: 5.8, sepal_width: 2.7, petal_length: 5.1, petal_width: 1.9, species: 2 }
-    - name: SelfTest
+    - name: Counts
       schema:
         count: int32
       values:
@@ -26,3 +26,4 @@
         - { count: 6 }
   split: true
   instances: 2
+  population: /hive

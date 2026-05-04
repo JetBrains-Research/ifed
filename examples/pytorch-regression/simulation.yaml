@@ -4,3 +4,4 @@
       name: Iris
   split: true
   instances: 2
+  population: /hive

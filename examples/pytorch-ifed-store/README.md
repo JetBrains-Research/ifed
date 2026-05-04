@@ -97,7 +97,7 @@ Point `path:` to the datastore root directory and set `format: ifed`:
 
 | Command | Description |
 |---------|-------------|
-| `ifed data new` | Generate a template `datasets.yaml` with Iris + SelfTest |
+| `ifed data new` | Generate a template `datasets.yaml` with Iris + Counts |
 | `ifed data store <yaml>` | Create a datastore from a YAML specification |
 | `ifed data list <store>` | List datasets with metadata (name, version, fields, count) |
 | `ifed data info <path>` | Show detailed version info for a specific dataset |

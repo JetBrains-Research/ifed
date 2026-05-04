@@ -5,3 +5,4 @@
       format: ifed
   split: true
   instances: 2
+  population: /hive

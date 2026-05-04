@@ -3,12 +3,12 @@
 [IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Kotlin Dataset Transformer
 
 Demonstrates **virtual dataset transformers** in the Kotlin engine: a
-`companion object` with a `make()` method that transforms raw SelfTest records
+`companion object` with a `make()` method that transforms raw Counts records
 into a derived dataset, with record filtering and persistent state.
 
 ## What This Demonstrates
 
-- **Kotlin transformer**: `ScaledRecord.Companion.make(record: SelfTestRecord)` builds derived records
+- **Kotlin transformer**: `ScaledRecord.Companion.make(record: CountsRecord)` builds derived records
 - **Record filtering**: returning `null` from `make()` excludes the record
 - **State persistence**: the `accepted` counter persists across `make()` calls
 - **Auto-discovery**: IFED finds the transformer by inspecting the `companion object`
@@ -26,7 +26,7 @@ data class ScaledRecord(
   companion object {
     var accepted = 0    // state persists across calls
 
-    fun make(record: SelfTestRecord): ScaledRecord? {
+    fun make(record: CountsRecord): ScaledRecord? {
       if (record.count <= 0) return null    // filter
       accepted++
       return ScaledRecord(
@@ -49,9 +49,9 @@ Key rules:
 
 When `federate()` takes a `Sequence<ScaledRecord>` parameter, IFED:
 1. Looks for `ScaledRecord.Companion.make()` via reflection
-2. Finds `make(record: SelfTestRecord)` → this is a **transformer** (1 parameter = transformer, 0 = generator)
-3. Identifies `SelfTestRecord` as the **base dataset** (name: "SelfTest")
-4. At runtime, iterates over the SelfTest dataset, calling `make()` for each record
+2. Finds `make(record: CountsRecord)` → this is a **transformer** (1 parameter = transformer, 0 = generator)
+3. Identifies `CountsRecord` as the **base dataset** (name: "Counts")
+4. At runtime, iterates over the Counts dataset, calling `make()` for each record
 5. Passes the resulting `Sequence<ScaledRecord>` to `federate()`
 
 ## Kotlin Transformers vs PyTorch Transformers
@@ -67,7 +67,7 @@ When `federate()` takes a `Sequence<ScaledRecord>` parameter, IFED:
 ## Data Flow
 
 ```
-SelfTest records              ScaledRecord (transformed)
+Counts records                ScaledRecord (transformed)
 [5, -1, 3, 0, 7, 10]    →    [12.5, 7.5, 17.5, 25.0]
                               (filtered: -1 and 0)
                               (weights: 1, 2, 3, 4)
