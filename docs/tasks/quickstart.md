@@ -103,14 +103,14 @@ data class ServerState(val totalCount: Int)
 data class AgentState(val localCount: Int)
 data class InterState(val previousTotal: Int)
 data class AggrState(val sum: Int)
-data class SelfTestRecord(val count: Int)
+data class CountsRecord(val count: Int)
 
 fun init() = ServerState(0)
 
 fun prepare(s: ServerState) =
   AgentState(0) to InterState(s.totalCount)
 
-fun federate(state: AgentState, data: Sequence<SelfTestRecord>) =
+fun federate(state: AgentState, data: Sequence<CountsRecord>) =
   AgentState(state.localCount + data.sumOf { it.count })
 
 fun aggregate(states: Sequence<AgentState>) =
@@ -122,14 +122,14 @@ fun finalize(agg: AggrState, inter: InterState) =
 fun test() {
   val s = init()
   val (a, i) = prepare(s)
-  val a1 = federate(a, sequenceOf(SelfTestRecord(1), SelfTestRecord(2)))
-  val a2 = federate(a, sequenceOf(SelfTestRecord(10)))
+  val a1 = federate(a, sequenceOf(CountsRecord(1), CountsRecord(2)))
+  val a2 = federate(a, sequenceOf(CountsRecord(10)))
   val agg = aggregate(sequenceOf(a1, a2))
   println(finalize(agg, i))
 }
 ```
 
-Record class names follow the `<Name>Record` convention; the dataset name is the prefix (`SelfTestRecord` → `SelfTest`).
+Record class names follow the `<Name>Record` convention; the dataset name is the prefix (`CountsRecord` → `Counts`).
 
 ### Smoke test
 

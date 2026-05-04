@@ -24,3 +24,4 @@
         - { sepal_length: 7.1, sepal_width: 3.0, petal_length: 5.9, petal_width: 2.1, species: 2 }
   split: true
   instances: 2
+  population: /hive

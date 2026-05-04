@@ -54,12 +54,12 @@ fun test() {
   val (agentState, interState) = prepare(serverState).also { println("prepare() => $it") }
 
   println("agent 1:")
-  val dataset1 = sequenceOf(SelfTestRecord(5), SelfTestRecord(3), SelfTestRecord(7))
+  val dataset1 = sequenceOf(CountsRecord(5), CountsRecord(3), CountsRecord(7))
     .also { println("  dataset = ${it.toList()}") }
   val agentState1 = federate(agentState, dataset1).also { println("  federate() => $it") }
 
   println("agent 2:")
-  val dataset2 = sequenceOf(SelfTestRecord(9), SelfTestRecord(10), SelfTestRecord(11))
+  val dataset2 = sequenceOf(CountsRecord(9), CountsRecord(10), CountsRecord(11))
     .also { println("  dataset = ${it.toList()}") }
   val agentState2 = federate(agentState, dataset2).also { println("  federate() => $it") }
 

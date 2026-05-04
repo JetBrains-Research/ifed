@@ -2,7 +2,7 @@
  * Dataset Transformer — Federated Kotlin Plan
  * ============================================
  * Demonstrates virtual dataset transformers: a companion object make() method
- * that transforms raw SelfTest records into a derived dataset, with filtering
+ * that transforms raw Counts records into a derived dataset, with filtering
  * and persistent state.
  */
 
@@ -24,11 +24,11 @@ data class AggrState(
 )
 
 // Base dataset — loaded from simulation data
-data class SelfTestRecord(
+data class CountsRecord(
   val count: Int
 )
 
-// Transformed dataset — built from SelfTestRecord via make()
+// Transformed dataset — built from CountsRecord via make()
 data class ScaledRecord(
   val value: Double,
   val weight: Int
@@ -37,7 +37,7 @@ data class ScaledRecord(
     // State persists across make() calls within a single federate() invocation
     var accepted = 0
 
-    fun make(record: SelfTestRecord): ScaledRecord? {
+    fun make(record: CountsRecord): ScaledRecord? {
       // Filter out records with count <= 0
       if (record.count <= 0) return null
 
@@ -60,7 +60,7 @@ fun prepare(serverState: ServerState): Pair<AgentState, InterState> {
 
 // The federate() function takes Sequence<ScaledRecord> — the transformed dataset.
 // IFED automatically discovers the transformer via ScaledRecord.Companion.make()
-// and applies it to the SelfTest base dataset.
+// and applies it to the Counts base dataset.
 fun federate(state: AgentState, scaled: Sequence<ScaledRecord>): AgentState {
   val weightedSum = scaled.sumOf { it.value * it.weight }
   return AgentState(localScore = state.localScore + weightedSum)
@@ -83,9 +83,9 @@ fun test() {
   val (agentState, interState) = prepare(serverState).also { println("prepare() => $it") }
 
   println("agent 1:")
-  // Simulate raw SelfTest records — some will be filtered
+  // Simulate raw Counts records — some will be filtered
   val rawData = sequenceOf(
-    SelfTestRecord(5), SelfTestRecord(-1), SelfTestRecord(3), SelfTestRecord(0), SelfTestRecord(7)
+    CountsRecord(5), CountsRecord(-1), CountsRecord(3), CountsRecord(0), CountsRecord(7)
   )
   // In production, IFED applies the transformer automatically.
   // Here we simulate it manually.
@@ -97,7 +97,7 @@ fun test() {
 
   println("agent 2:")
   ScaledRecord.accepted = 0
-  val rawData2 = sequenceOf(SelfTestRecord(10), SelfTestRecord(20))
+  val rawData2 = sequenceOf(CountsRecord(10), CountsRecord(20))
   val transformed2 = rawData2.mapNotNull { ScaledRecord.make(it) }
   val agentState2 = federate(agentState, transformed2).also { println("  federate() => $it") }
 

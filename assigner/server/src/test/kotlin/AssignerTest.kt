@@ -36,6 +36,7 @@ import org.jetbrains.ifed.common.serialize.toProto
 import org.jetbrains.ifed.common.worker.TlsContext
 import org.jetbrains.ifed.common.types.AssignSeparationPolicy
 import org.jetbrains.ifed.common.types.Capabilities
+import org.jetbrains.ifed.common.types.EngineCapabilities
 import org.jetbrains.ifed.common.types.HardwareCapabilities
 import org.jetbrains.ifed.common.types.Requirements
 import org.jetbrains.ifed.common.types.ComputationPolicy
@@ -176,7 +177,7 @@ class AssignerTest {
       AgentTaskRequest(
         population = "test/pop",
         version = Version(1, 0, 0),
-        capabilities = Capabilities(),
+        capabilities = Capabilities(engine = EngineCapabilities(kotlin = true)),
       )
     }
 
@@ -226,7 +227,10 @@ class AssignerTest {
       AgentTaskRequest(
         population = "cap/match",
         version = Version(1, 0, 0),
-        capabilities = Capabilities(hardware = HardwareCapabilities(memoryMb = 8192)),
+        capabilities = Capabilities(
+          hardware = HardwareCapabilities(memoryMb = 8192),
+          engine = EngineCapabilities(kotlin = true),
+        ),
       )
     }
 
@@ -253,7 +257,7 @@ class AssignerTest {
       AgentTaskRequest(
         population = "cap/filtered",
         version = Version(1, 0, 0),
-        capabilities = Capabilities(),
+        capabilities = Capabilities(engine = EngineCapabilities(kotlin = true)),
       )
     }
 
@@ -276,7 +280,7 @@ class AssignerTest {
       AgentTaskRequest(
         population = "cap/any",
         version = Version(1, 0, 0),
-        capabilities = Capabilities(),
+        capabilities = Capabilities(engine = EngineCapabilities(kotlin = true)),
       )
     }
 

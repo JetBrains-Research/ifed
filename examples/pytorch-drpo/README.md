@@ -75,7 +75,7 @@ would shadow it during class definition.
 
 | Parameter | Value | Why |
 |-----------|-------|-----|
-| `population` | `/` | Matches any agent |
+| `population` | `/hive` | Restricts to local agent-hive agents |
 | `cardinality` | 2 | Two agents per round |
 | `iterations` | 3 | Three federated rounds — exercises the cache path |
 | `optimizer` | Adam (lr=3e-3) | Standard policy-gradient optimizer |

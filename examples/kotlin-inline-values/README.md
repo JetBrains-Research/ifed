@@ -20,7 +20,7 @@ simulation spec (top-level list item) creates an agent:
 ```yaml
 # Agent 1: 3 records
 - datasets:
-    - name: SelfTest
+    - name: Counts
       schema:
         count: int32
       values:
@@ -30,7 +30,7 @@ simulation spec (top-level list item) creates an agent:
 
 # Agent 2: 2 records (different data)
 - datasets:
-    - name: SelfTest
+    - name: Counts
       schema:
         count: int32
       values:

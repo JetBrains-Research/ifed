@@ -60,7 +60,7 @@ sign(sum(state))" — a trivial but non-trivial-to-randomly-sample policy.
 
 | Parameter | Value | Why |
 |-----------|-------|-----|
-| `population` | `/` | Matches any agent |
+| `population` | `/hive` | Restricts to local agent-hive agents |
 | `cardinality` | 2 | Two agents per round |
 | `iterations` | 3 | Three federated rounds |
 | `optimizer` | Adam (lr=3e-3) | Standard PPO optimizer |

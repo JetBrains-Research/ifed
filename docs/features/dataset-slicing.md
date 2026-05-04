@@ -7,11 +7,11 @@ Sub-sample or cap a dataset at the agent without touching the plan. Add `slice: 
 ## How to use
 
 ```yaml
-population: /
+population: /hive
 cardinality: 2
 iterations: 1
 datasets:
-  - name: SelfTest
+  - name: Counts
     minCount: 1
     slice: 3                       # use only the first 3 records per agent
 ```
@@ -24,7 +24,7 @@ Constraints (validated at task creation):
 
 ## Example
 
-[kotlin-slice](../../examples/kotlin-slice/README.md) — `slice: 3` on a `SelfTest` dataset.
+[kotlin-slice](../../examples/kotlin-slice/README.md) — `slice: 3` on a `Counts` dataset.
 
 ## Reference
 

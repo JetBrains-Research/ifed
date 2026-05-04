@@ -7,6 +7,6 @@
  * same package scope and no imports are needed between them.
  */
 
-data class SelfTestRecord(
+data class CountsRecord(
   val count: Int
 )

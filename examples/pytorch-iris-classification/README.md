@@ -58,7 +58,7 @@ Server                          Agents (×2)
 
 | Parameter | Value | Why |
 |-----------|-------|-----|
-| `population` | `/` | Matches any agent |
+| `population` | `/hive` | Restricts to local agent-hive agents |
 | `cardinality` | 2 | Two agents participate per round |
 | `iterations` | 3 | Three federated rounds |
 | `optimizer` | SGD (lr=0.01, momentum=0.9) | Standard choice for small models |

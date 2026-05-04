@@ -4,3 +4,4 @@
 # engine invokes the generators to materialize per-record safetensors
 # into its dataset directory before training.
 - instances: 2
+  population: /hive

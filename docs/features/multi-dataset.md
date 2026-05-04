@@ -12,7 +12,7 @@ Type-annotate each parameter with a `Dataset` subclass:
 
 ```python
 class MultiInputModel(nn.Module):
-  def forward(self, iris: Iris, self_test: SelfTest) -> torch.Tensor:
+  def forward(self, iris: Iris, counts: Counts) -> torch.Tensor:
     x = torch.cat([
       iris.sepal_length.unsqueeze(1),
       iris.sepal_width.unsqueeze(1),
@@ -20,8 +20,8 @@ class MultiInputModel(nn.Module):
     ], dim=1)
     return self.fc2(torch.relu(self.fc1(x)))
 
-  def loss(self, output, iris: Iris, self_test: SelfTest) -> torch.Tensor:
-    weight = self_test.count.float()
+  def loss(self, output, iris: Iris, counts: Counts) -> torch.Tensor:
+    weight = counts.count.float()
     return (F.cross_entropy(output, iris.species.long(), reduction='none') * weight).mean()
 ```
 
@@ -33,18 +33,18 @@ class MultiInputModel(nn.Module):
 fun federate(
   state: AgentState,
   irises: Sequence<IrisRecord>,
-  selfTests: Sequence<SelfTestRecord>,
+  counts: Sequence<CountsRecord>,
 ): AgentState {
-  val pairs = irises.zip(selfTests)
+  val pairs = irises.zip(counts)
   return AgentState(weighted = pairs.sumOf { (i, s) -> i.score * s.count.toDouble() })
 }
 ```
 
-Records across datasets are matched index-wise — the agent must guarantee `iris[i]` corresponds to `self_test[i]`.
+Records across datasets are matched index-wise — the agent must guarantee `iris[i]` corresponds to `counts[i]`.
 
 ## Examples
 
-- [pytorch-multi-dataset](../../examples/pytorch-multi-dataset/README.md) — Iris features for the model, SelfTest count as a per-sample loss weight.
+- [pytorch-multi-dataset](../../examples/pytorch-multi-dataset/README.md) — Iris features for the model, `Counts.count` as a per-sample loss weight.
 - [kotlin-multi-dataset](../../examples/kotlin-multi-dataset/README.md) — multi-`Sequence<Record>` parameter on the Kotlin side.
 
 ## Reference

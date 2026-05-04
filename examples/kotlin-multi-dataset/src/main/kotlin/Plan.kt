@@ -3,18 +3,18 @@
  * ======================================
  * Demonstrates using multiple datasets in a single Kotlin federated task.
  * The federate() function receives multiple Sequence parameters, one per dataset.
- * Uses Iris for feature statistics and SelfTest for weighting.
+ * Uses Iris for feature statistics and Counts for weighting.
  */
 
 data class ServerState(
   val irisAvg: Double,
-  val selfTestSum: Double,
+  val countsSum: Double,
   val round: Int
 )
 
 data class AgentState(
   val localIrisAvg: Double,
-  val localSelfTestSum: Double
+  val localCountsSum: Double
 )
 
 data class InterState(
@@ -23,7 +23,7 @@ data class InterState(
 
 data class AggrState(
   val avgIris: Double,
-  val avgSelfTest: Double
+  val avgCounts: Double
 )
 
 // First dataset — Iris flower measurements
@@ -37,36 +37,36 @@ data class IrisRecord(
 )
 
 // Second dataset — simple counter
-data class SelfTestRecord(
+data class CountsRecord(
   val count: Int
 )
 
 fun init(): ServerState {
-  return ServerState(irisAvg = 0.0, selfTestSum = 0.0, round = 0)
+  return ServerState(irisAvg = 0.0, countsSum = 0.0, round = 0)
 }
 
 fun prepare(serverState: ServerState): Pair<AgentState, InterState> {
-  return AgentState(localIrisAvg = 0.0, localSelfTestSum = 0.0) to
+  return AgentState(localIrisAvg = 0.0, localCountsSum = 0.0) to
     InterState(round = serverState.round)
 }
 
 // Multiple Sequence parameters — one per dataset.
 // Dataset names are inferred from the record class:
 //   Sequence<IrisRecord> → dataset "Iris"
-//   Sequence<SelfTestRecord> → dataset "SelfTest"
+//   Sequence<CountsRecord> → dataset "Counts"
 fun federate(
   state: AgentState,
   iris: Sequence<IrisRecord>,
-  selfTest: Sequence<SelfTestRecord>,
+  counts: Sequence<CountsRecord>,
 ): AgentState {
   val irisRecords = iris.toList()
   val irisAvg = if (irisRecords.isNotEmpty())
     irisRecords.sumOf { it.sepal_length + it.petal_length } / irisRecords.size
   else 0.0
-  val selfTestSum = selfTest.sumOf { it.count }.toDouble()
+  val countsSum = counts.sumOf { it.count }.toDouble()
   return AgentState(
     localIrisAvg = irisAvg,
-    localSelfTestSum = selfTestSum,
+    localCountsSum = countsSum,
   )
 }
 
@@ -74,14 +74,14 @@ fun aggregate(agentStates: Sequence<AgentState>): AggrState {
   val states = agentStates.toList()
   return AggrState(
     avgIris = states.sumOf { it.localIrisAvg } / states.size,
-    avgSelfTest = states.sumOf { it.localSelfTestSum } / states.size,
+    avgCounts = states.sumOf { it.localCountsSum } / states.size,
   )
 }
 
 fun finalize(aggrState: AggrState, interState: InterState): ServerState {
   return ServerState(
     irisAvg = aggrState.avgIris,
-    selfTestSum = aggrState.avgSelfTest,
+    countsSum = aggrState.avgCounts,
     round = interState.round + 1,
   )
 }
@@ -97,8 +97,8 @@ fun test() {
     IrisRecord(7.0, 3.2, 4.7, 1.4, 1),
     IrisRecord(6.3, 3.3, 6.0, 2.5, 2),
   )
-  val selfTestData1 = sequenceOf(SelfTestRecord(10), SelfTestRecord(20))
-  val agentState1 = federate(agentState, irisData1, selfTestData1)
+  val countsData1 = sequenceOf(CountsRecord(10), CountsRecord(20))
+  val agentState1 = federate(agentState, irisData1, countsData1)
     .also { println("  federate() => $it") }
 
   println("agent 2:")
@@ -106,8 +106,8 @@ fun test() {
     IrisRecord(4.9, 3.0, 1.4, 0.2, 0),
     IrisRecord(6.4, 3.2, 4.5, 1.5, 1),
   )
-  val selfTestData2 = sequenceOf(SelfTestRecord(100), SelfTestRecord(200), SelfTestRecord(300))
-  val agentState2 = federate(agentState, irisData2, selfTestData2)
+  val countsData2 = sequenceOf(CountsRecord(100), CountsRecord(200), CountsRecord(300))
+  val agentState2 = federate(agentState, irisData2, countsData2)
     .also { println("  federate() => $it") }
 
   val aggrState = aggregate(sequenceOf(agentState1, agentState2))

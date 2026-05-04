@@ -1,6 +1,6 @@
-# The base SelfTest dataset — the transformer converts these into ScaledRecord
+# The base Counts dataset — the transformer converts these into ScaledRecord
 - datasets:
-    - name: SelfTest
+    - name: Counts
       schema:
         count: int32
       values:
@@ -11,3 +11,4 @@
         - count: 7
         - count: 10
   instances: 2
+  population: /hive

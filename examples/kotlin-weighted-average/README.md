@@ -24,14 +24,14 @@ The simulation config defines two separate agent specs with different data:
 ```yaml
 # Agent 1: small dataset (2 records, mean = 15)
 - datasets:
-    - name: SelfTest
+    - name: Counts
       values:
         - count: 10
         - count: 20
 
 # Agent 2: large dataset (5 records, mean = 300)
 - datasets:
-    - name: SelfTest
+    - name: Counts
       values:
         - count: 100
         - count: 200

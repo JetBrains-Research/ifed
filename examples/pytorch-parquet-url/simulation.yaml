@@ -9,3 +9,4 @@
       # limit: 100        # optional — cap records to import
   split: true
   instances: 2
+  population: /hive

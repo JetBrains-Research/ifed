@@ -1,14 +1,15 @@
 # Asymmetric data: agent 1 has 2 records, agent 2 has 5 records
 - datasets:
-    - name: SelfTest
+    - name: Counts
       schema:
         count: int32
       values:
         - count: 10
         - count: 20
+  population: /hive
 
 - datasets:
-    - name: SelfTest
+    - name: Counts
       schema:
         count: int32
       values:
@@ -17,3 +18,4 @@
         - count: 300
         - count: 400
         - count: 500
+  population: /hive

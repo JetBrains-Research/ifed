@@ -1,5 +1,5 @@
 - datasets:
-    - name: SelfTest
+    - name: Counts
       schema:
         count: int32
       values:
@@ -10,3 +10,4 @@
         - count: 10
         - count: 11
   instances: 2
+  population: /hive

@@ -21,7 +21,7 @@ each agent's `federate()` sees only the **first 3 records**: `[1, 2, 3]`.
 ```yaml
 # task.yaml
 datasets:
-  - name: SelfTest
+  - name: Counts
     minCount: 1
     slice: 3                       # first 3 records only
 ```
