@@ -122,7 +122,6 @@ tasks.withType<Test> {
   dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   dependsOn(setupPytorchTestHome)
   dependsOn(":engine:pytorch:agent:copyLibtorchDeps")
-  dependsOn(":engine:pytorch:agent:computeBridgeVersion")
   systemProperty(
     "pytorch.test.venv",
     rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile.absolutePath
@@ -147,6 +146,7 @@ tasks.withType<Test> {
     project(":engine:pytorch:agent").layout.buildDirectory.file("generated-resources/bridge-version.txt")
       .get().asFile.absolutePath
   )
+  dependsOn(":engine:pytorch:agent:computeBridgeVersion")
   jvmArgs(
     "--add-opens", "java.base/java.lang=ALL-UNNAMED",
     "--add-opens", "java.base/java.lang.reflect=ALL-UNNAMED",
@@ -204,7 +204,6 @@ tasks.processResources {
 tasks.shadowJar {
   archiveClassifier.set("all")
   isZip64 = true
-
 
   exclude("META-INF/*.SF")
   exclude("META-INF/*.DSA")

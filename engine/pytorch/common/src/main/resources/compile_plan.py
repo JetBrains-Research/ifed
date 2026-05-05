@@ -16,18 +16,27 @@ def compile_plan(plan_path: str, model_output: str, model_class_output: str):
   plan = _load_plan(plan_path)
 
   model_class = find_model_class(plan)
+  _reject_reserved_method_names(model_class)
   _prepare_loss_method(model_class)
+  _prepare_load_dump_methods(model_class)
+  config = _validate_federate_config(model_class)
+  evaluate_present = _validate_evaluate_method(model_class, config)
 
-  # Inspect forward/loss signatures for Dataset-typed params
   forward_bindings = _inspect_dataset_params(model_class.forward)
   loss_bindings = _inspect_dataset_params(model_class.loss)
 
-  # Inspect preprocess() and validate loss signature against context presence.
   preprocess_info = _inspect_preprocess(model_class)
   _validate_context_and_loss(model_class, preprocess_info)
 
-  # Generate wrapper and save as model.pt
-  wrapper = _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_info)
+  evaluate_bindings = []
+  if evaluate_present:
+    evaluate_bindings = _inspect_dataset_params(model_class.evaluate)
+
+  wrapper = _generate_wrapper(
+    model_class, forward_bindings, loss_bindings, preprocess_info,
+    config=config, evaluate_bindings=evaluate_bindings,
+    evaluate_present=evaluate_present,
+  )
   try:
     scripted = torch.jit.script(wrapper)
   finally:
@@ -54,7 +63,8 @@ def compile_plan(plan_path: str, model_output: str, model_class_output: str):
     idx = sys.argv.index("--extract-config")
     config_output = sys.argv[idx + 1]
     config, record_classes, builders = _extract_config(
-      plan, model_class, forward_bindings, loss_bindings, preprocess_info
+      plan, model_class, forward_bindings, loss_bindings, preprocess_info,
+      evaluate_present=evaluate_present,
     )
     config["model_class"] = model_class.__name__
 
@@ -68,9 +78,7 @@ def compile_plan(plan_path: str, model_output: str, model_class_output: str):
 
 
 def _load_plan(plan_path: str):
-  # Allow plan.py to import sibling .py files from the same directory
-  # (e.g. `from datasets import Iris`). The server runner already does
-  # this at runtime; we mirror it here so multi-file plans compile.
+  # Allow plan.py to import sibling .py files from the same dir.
   plan_dir = os.path.dirname(os.path.abspath(plan_path))
   if plan_dir not in sys.path:
     sys.path.insert(0, plan_dir)
@@ -82,7 +90,6 @@ def _load_plan(plan_path: str):
 
 
 def _prepare_loss_method(model_class):
-  """Validate that the model defines a loss() method and mark it for TorchScript export."""
   if not hasattr(model_class, 'loss') or not callable(getattr(model_class, 'loss')):
     raise ValueError(f"Model '{model_class.__name__}' must define a loss() method")
   method = getattr(model_class, 'loss')
@@ -90,11 +97,99 @@ def _prepare_loss_method(model_class):
     setattr(model_class, 'loss', torch.jit.export(method))
 
 
-def _inspect_dataset_params(method) -> list[tuple[str, type]]:
-  """Inspect a method's type annotations for Dataset-typed parameters.
+def _reject_reserved_method_names(model_class):
+  """``save`` is reserved by torch::jit::Module — defining it shadows the
+  C++ serializer and crashes torch.jit.save with a confusing arity error."""
+  if "save" in vars(model_class):
+    raise ValueError(
+      f"Model '{model_class.__name__}' defines a method named 'save' which is "
+      f"reserved by the TorchScript module serializer (torch::jit::Module.save). "
+      f"Use 'dump' instead — it is the Python idiom paired with 'load' "
+      f"(mirror pickle.dump / json.dump)."
+    )
 
-  Returns list of (param_name, dataset_class) for params annotated with a Dataset subclass.
-  """
+
+def _prepare_load_dump_methods(model_class):
+  """Validate + export-mark load/dump on the user class. AST rewriting of
+  their bodies happens later in :func:`_generate_wrapper`."""
+  if not hasattr(model_class, 'load') or not callable(getattr(model_class, 'load')):
+    raise ValueError(
+      f"Model '{model_class.__name__}' must define a load(self, state) method. "
+      f"Typical body looks like `load_params(self, state.params)` plus any custom "
+      f"buffer resets — but field names on the state class are user-chosen."
+    )
+  if not hasattr(model_class, 'dump') or not callable(getattr(model_class, 'dump')):
+    raise ValueError(
+      f"Model '{model_class.__name__}' must define a dump(self) -> AgentState method. "
+      f"Typical body looks like `return AgentState(params=dump_params(self), metrics=...)` "
+      f"— but field names on the state class are user-chosen."
+    )
+  load_method = getattr(model_class, 'load')
+  if not getattr(load_method, '_torchscript_modifier', None):
+    setattr(model_class, 'load', torch.jit.export(load_method))
+  dump_method = getattr(model_class, 'dump')
+  if not getattr(dump_method, '_torchscript_modifier', None):
+    setattr(model_class, 'dump', torch.jit.export(dump_method))
+
+
+def _validate_federate_config(model_class):
+  """Validate federate() and the AgentState NamedTuple shape (from dump()'s
+  return annotation). Returns the FederateConfig — the AST helper rewriter
+  needs config.flow to mode-lock the dump expansion."""
+  from ifed import FederateConfig, _validate_flow, _validate_agent_state_class
+
+  config = model_class.federate()
+  if not isinstance(config, FederateConfig):
+    raise ValueError(
+      f"federate() must return FederateConfig, got {type(config).__name__}"
+    )
+  _validate_flow(config.flow)
+
+  dump_method = getattr(model_class, 'dump')
+  try:
+    hints = get_type_hints(dump_method)
+  except Exception as e:
+    raise ValueError(
+      f"Could not resolve type hints for {model_class.__name__}.dump: {e}"
+    ) from e
+  agent_state_cls = hints.get("return")
+  if agent_state_cls is None:
+    raise ValueError(
+      f"{model_class.__name__}.dump must declare a return type annotation "
+      f"(the user-defined AgentState NamedTuple class)."
+    )
+  _validate_agent_state_class(agent_state_cls)
+  return config
+
+
+def _validate_evaluate_method(model_class, config) -> bool:
+  """Returns True if evaluate() is defined on the model. Rejects the only
+  silent-failure mode TorchScript would not catch: a Flow.Train evaluate
+  flag without a corresponding evaluate() method. Signature mismatches
+  surface via TorchScript's native error messages."""
+  from ifed import Flow
+
+  has_method = (
+    hasattr(model_class, "evaluate")
+    and callable(getattr(model_class, "evaluate"))
+  )
+
+  any_flag = False
+  flow = config.flow
+  if isinstance(flow, Flow.Train):
+    any_flag = bool(flow.evaluate_before or flow.evaluate_after or flow.evaluate_running)
+
+  if any_flag and not has_method:
+    raise ValueError(
+      f"{model_class.__name__}: Flow.Train(evaluate_*=True) requires the "
+      f"model to define `evaluate(self, output, data, phase: int) -> None`."
+    )
+
+  return has_method
+
+
+def _inspect_dataset_params(method) -> list[tuple[str, type]]:
+  """Return [(param_name, dataset_class), ...] for Dataset-annotated params."""
   from ifed import Dataset, _DatasetMeta
   try:
     hints = get_type_hints(method)
@@ -112,20 +207,10 @@ def _inspect_dataset_params(method) -> list[tuple[str, type]]:
   return result
 
 
-# ---------------------------------------------------------------------------
-# Preprocess / context introspection
-#
-# The context type is whatever ``preprocess(self, ...) -> X`` returns — single
-# source of truth. There is no marker decorator; an explicit ``@dataclass`` on
-# the return class is required, and every field must be ``torch.Tensor``-typed.
-# ---------------------------------------------------------------------------
+# Preprocess context = preprocess()'s return class; must be @dataclass with
+# all fields torch.Tensor.
 
 def _validate_preprocess_return_class(cls) -> None:
-  """Validate the preprocess return class.
-
-  Must be a @dataclass with all fields typed torch.Tensor. Raises ValueError
-  with a user-actionable message naming preprocess() as the producer.
-  """
   if not isinstance(cls, type):
     raise ValueError(
       f"preprocess() return annotation '{cls!r}' is not a class."
@@ -153,20 +238,7 @@ def _validate_preprocess_return_class(cls) -> None:
 
 
 def _inspect_preprocess(model_class):
-  """Inspect the optional ``preprocess`` method on the model class.
-
-  Returns None if no preprocess method is defined. Otherwise returns a dict::
-
-      {
-        "method": <preprocess_method>,
-        "dataset_params": [(param_name, ds_class), ...],
-        "context_class": <return_class>,
-        "context_fields": [<field_name>, ...],
-      }
-
-  Raises ValueError on structural problems (return class not a dataclass,
-  fields not torch.Tensor, etc.).
-  """
+  """Return ``{method, dataset_params, context_class, context_fields}`` or None."""
   from ifed import Dataset, _DatasetMeta
 
   if not hasattr(model_class, "preprocess"):
@@ -182,7 +254,6 @@ def _inspect_preprocess(model_class):
       f"Could not resolve type hints for {model_class.__name__}.preprocess: {e}"
     ) from e
 
-  # Dataset-typed params (excluding self and return)
   dataset_params: list[tuple[str, type]] = []
   sig = inspect.signature(method)
   for name, _ in sig.parameters.items():
@@ -209,7 +280,6 @@ def _inspect_preprocess(model_class):
       f"Dataset-typed parameter."
     )
 
-  # The return annotation IS the context class.
   return_hint = hints.get("return")
   if return_hint is None:
     raise ValueError(
@@ -227,25 +297,8 @@ def _inspect_preprocess(model_class):
 
 
 def _detect_loss_context_param(model_class, preprocess_return_cls):
-  """Match the loss signature against the preprocess return class.
-
-  Returns ``(ctx_param_name, ctx_class)`` if loss has a parameter whose
-  annotation IS (identity) ``preprocess_return_cls``, else ``(None, None)``.
-
-  The context parameter, when present, **must** be at position 2 (immediately
-  after ``output``). The canonical shape is::
-
-      def loss(self, output, ctx: Ctx, data: DS) -> Tensor: ...
-
-  Rules:
-  - If ``preprocess_return_cls is None`` (no preprocess), any non-Dataset,
-    non-output parameter on loss is rejected — supervised plans only take
-    ``output`` plus ``Dataset``-subclass parameters.
-  - If ``preprocess_return_cls`` is set, exactly one loss parameter must be
-    annotated with that class; any other class at position 2 (a non-Dataset
-    that doesn't match the return class) is rejected as a producer mismatch;
-    a match at position >2 is rejected as out of order.
-  """
+  """The context param must sit at position 2 of loss() (right after output).
+  Returns (ctx_name, ctx_cls) or (None, None); raises on mismatches."""
   from ifed import Dataset, _DatasetMeta
   method = getattr(model_class, "loss", None)
   if method is None:
@@ -256,15 +309,12 @@ def _detect_loss_context_param(model_class, preprocess_return_cls):
     return None, None
   sig = inspect.signature(method)
 
-  # Build an ordered list of (name, hint) skipping self.
   params = [
     (name, hints.get(name))
     for name in sig.parameters
     if name != "self"
   ]
 
-  # output is at position 0; everything after that is either a Dataset param
-  # or the context (which must match preprocess_return_cls).
   if len(params) < 2:
     return None, None
 
@@ -274,7 +324,6 @@ def _detect_loss_context_param(model_class, preprocess_return_cls):
     return isinstance(hint, _DatasetMeta) and issubclass(hint, Dataset)
 
   if preprocess_return_cls is None:
-    # Supervised: every non-output param must be a Dataset subclass.
     for name, hint in rest:
       if not _is_dataset(hint):
         raise ValueError(
@@ -287,13 +336,9 @@ def _detect_loss_context_param(model_class, preprocess_return_cls):
         )
     return None, None
 
-  # RL: position 2 (rest[0]) must be the context, annotated with the exact
-  # preprocess return class. Any other shape is a producer mismatch / order
-  # violation / missing context — surface each with a specific message.
   ctx_name, ctx_hint = rest[0]
 
   if ctx_hint is preprocess_return_cls:
-    # Match at position 2. Reject any LATE occurrence at position >2.
     for idx, (name, hint) in enumerate(rest[1:], start=1):
       if hint is preprocess_return_cls:
         raise ValueError(
@@ -304,8 +349,6 @@ def _detect_loss_context_param(model_class, preprocess_return_cls):
     return ctx_name, ctx_hint
 
   if _is_dataset(ctx_hint):
-    # Position 2 is a Dataset — no context at position 2. Either it's missing
-    # or buried after a dataset param (out of order).
     for idx, (name, hint) in enumerate(rest[1:], start=1):
       if hint is preprocess_return_cls:
         raise ValueError(
@@ -320,8 +363,6 @@ def _detect_loss_context_param(model_class, preprocess_return_cls):
       f"`<ctx>: {preprocess_return_cls.__name__}` immediately after 'output'."
     )
 
-  # Position 2 is a non-Dataset class but it's not the preprocess return —
-  # producer mismatch. Most common cause: user wrote the wrong context class.
   raise ValueError(
     f"Context type mismatch: {model_class.__name__}.loss parameter "
     f"'{ctx_name}' is annotated with "
@@ -332,13 +373,10 @@ def _detect_loss_context_param(model_class, preprocess_return_cls):
 
 
 def _validate_context_and_loss(model_class, preprocess_info) -> None:
-  """Cross-check loss signature and preprocess presence.
-
-  Single source of truth: the preprocess return class. ``_detect_loss_context_param``
-  raises with a clear message on every mismatch path; this is now a thin wrapper.
-  """
   ctx_cls = preprocess_info["context_class"] if preprocess_info else None
-  _detect_loss_context_param(model_class, ctx_cls)
+  ctx_name, _ = _detect_loss_context_param(model_class, ctx_cls)
+  if preprocess_info is not None:
+    preprocess_info["loss_ctx_param"] = ctx_name
 
 
 def find_model_class(module):
@@ -350,28 +388,119 @@ def find_model_class(module):
   raise ValueError("No nn.Module subclass found in plan.py")
 
 
-# ---------------------------------------------------------------------------
-# TorchScript model wrapper generation
-# ---------------------------------------------------------------------------
+def _is_user_named_tuple(cls) -> bool:
+  """User-defined NamedTuple in the plan module; excludes typing.NamedTuple,
+  bare tuple, and auto-generated Dataset.Record classes."""
+  if not isinstance(cls, type):
+    return False
+  if cls is tuple:
+    return False
+  if not (issubclass(cls, tuple) and hasattr(cls, "_fields")):
+    return False
+  if getattr(cls, "__module__", None) != "plan":
+    return False
+  qualname = getattr(cls, "__qualname__", "") or ""
+  if qualname.endswith(".Record"):
+    return False
+  return True
+
+
+def _named_tuple_field_classes(cls) -> list:
+  """User NamedTuple types referenced by cls's field annotations (direct or
+  via generic __args__). Resolution failures yield no edges."""
+  try:
+    hints = get_type_hints(cls)
+  except Exception:
+    return []
+  out = []
+  for hint in hints.values():
+    if isinstance(hint, type) and _is_user_named_tuple(hint):
+      out.append(hint)
+      continue
+    args = getattr(hint, "__args__", None)
+    if args:
+      for arg in args:
+        if isinstance(arg, type) and _is_user_named_tuple(arg):
+          out.append(arg)
+  return out
+
+
+def _collect_user_named_tuples(model_class) -> list:
+  """User NamedTuples in topological order (deps first); excludes model_class."""
+  plan_module = sys.modules.get("plan")
+  if plan_module is None:
+    return []
+
+  collected: list = []
+  seen: set = set()
+  for name in dir(plan_module):
+    obj = getattr(plan_module, name, None)
+    if not _is_user_named_tuple(obj):
+      continue
+    if obj is model_class:
+      continue
+    if id(obj) in seen:
+      continue
+    seen.add(id(obj))
+    collected.append(obj)
+
+  if not collected:
+    return []
+
+  collected_ids = {id(c) for c in collected}
+  deps: dict = {id(c): [] for c in collected}
+  for c in collected:
+    for d in _named_tuple_field_classes(c):
+      if id(d) in collected_ids and id(d) != id(c):
+        deps[id(c)].append(id(d))
+
+  ordered: list = []
+  visited: set = set()
+  in_progress: set = set()
+
+  def _visit(cls):
+    cid = id(cls)
+    if cid in visited:
+      return
+    if cid in in_progress:
+      # Cycle — bail without raising; better to skip than fail compile.
+      return
+    in_progress.add(cid)
+    for did in deps.get(cid, []):
+      for d in collected:
+        if id(d) == did:
+          _visit(d)
+          break
+    in_progress.discard(cid)
+    visited.add(cid)
+    ordered.append(cls)
+
+  for c in collected:
+    _visit(c)
+
+  return ordered
+
+
+def _collect_user_named_tuple_sources(model_class) -> list[str]:
+  """Topo-ordered source for user NamedTuples reachable from model_class."""
+  ordered = _collect_user_named_tuples(model_class)
+  sources: list[str] = []
+  for cls in ordered:
+    try:
+      sources.append(textwrap.dedent(inspect.getsource(cls)))
+    except (OSError, TypeError):
+      continue
+  return sources
+
 
 def _get_class_source(cls):
-  """Get source code for a class via inspect."""
   return inspect.getsource(cls)
 
 
 class _DatasetRewriter(ast.NodeTransformer):
-  """AST transformer that rewrites Dataset- and context-typed params to Dict[str, Tensor].
-
-  Rewrites:
-  - Dataset-typed parameter annotations in forward/loss/preprocess -> Dict[str, torch.Tensor]
-  - Context-typed parameter annotations in loss -> Dict[str, torch.Tensor]
-    (the context class is whatever preprocess() returns)
-  - param.field access -> param["field"] for both datasets and context
-  - preprocess return annotation: <ContextClass> -> Dict[str, torch.Tensor]
-  - preprocess return statement: `return ContextCls(a=x, b=y)` -> `return {"a": x, "b": y}`
-
-  Drops @staticmethod/@classmethod decorated methods.
-  """
+  """Rewrites Dataset- and context-typed params to Dict[str, Tensor], drops
+  @staticmethod/@classmethod methods, rewrites preprocess() return-class
+  construction into a dict literal."""
 
   def __init__(
     self,
@@ -380,7 +509,6 @@ class _DatasetRewriter(ast.NodeTransformer):
     preprocess_return_cls: type | None = None,
   ):
     super().__init__()
-    # Build lookup: param_name -> set of field names (Datasets)
     self._param_fields: dict[str, set[str]] = {}
     self._param_ds_names: dict[str, str] = {}
     for method_name, bindings in rewrites.items():
@@ -388,27 +516,19 @@ class _DatasetRewriter(ast.NodeTransformer):
         self._param_ds_names[param_name] = ds_cls.__name__
         self._param_fields[param_name] = {f.name for f in ds_cls._get_fields()}
 
-    # Context params: method_name -> (ctx_param_name, [field_names])
-    # Both the annotation and attribute access are rewritten analogously to datasets.
     self._context_params: dict[str, tuple[str, list[str]]] = context_params or {}
 
-    # Method currently being visited (so visit_Attribute knows which scope it's in).
     self._current_method: str | None = None
 
-    # Nesting depth of FunctionDef nodes, starting at 0 before any function.
-    # A direct class-member method is at depth 1; a function nested inside a
-    # method is at depth 2 or more. Used to scope return-rewrites to the
-    # top-level preprocess only (MED-1 / Fix 14).
+    # Depth counter so nested defs don't inherit the outer method's scope —
+    # only top-level methods drive return-rewrites.
     self._method_depth: int = 0
 
-    # The context class returned by preprocess (if any) — used to rewrite
-    # `return PPOContext(field=x, ...)` into a dict literal.
     self._preprocess_return_cls_name: str | None = (
       preprocess_return_cls.__name__ if preprocess_return_cls is not None else None
     )
 
   def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST | None:
-    # Remove @staticmethod and @classmethod decorated methods
     for dec in node.decorator_list:
       if isinstance(dec, ast.Name) and dec.id in ("staticmethod", "classmethod"):
         return None
@@ -416,23 +536,15 @@ class _DatasetRewriter(ast.NodeTransformer):
         return None
 
     prev_method = self._current_method
-    # Only treat TOP-LEVEL (class-member) functions as the "current method"
-    # for scope-sensitive rewrites. A function defined inside another
-    # function (nested def) shares the outer method's name in a sense, but
-    # we don't want its `return CtxCls(...)` statements rewritten — the
-    # outer method's return statements are the ones that need transformation.
-    # See the nested-preprocess PoC (MED-1) in /tmp/ifed-pentest/.
     is_top_level = (self._method_depth == 0)
     self._method_depth += 1
     if is_top_level:
       self._current_method = node.name
     try:
-      # Rewrite Dataset-typed annotations in method signatures
       for arg in node.args.args:
         if arg.arg in self._param_ds_names and arg.annotation is not None:
           arg.annotation = self._dict_tensor_annotation()
 
-      # Rewrite context-typed annotation (if this method has a context param)
       ctx_entry = self._context_params.get(node.name)
       if is_top_level and ctx_entry is not None:
         ctx_param_name, _ = ctx_entry
@@ -440,7 +552,6 @@ class _DatasetRewriter(ast.NodeTransformer):
           if arg.arg == ctx_param_name and arg.annotation is not None:
             arg.annotation = self._dict_tensor_annotation()
 
-      # For preprocess: rewrite return annotation (<ContextCls> -> Dict[str, torch.Tensor]).
       if is_top_level and node.name == "preprocess" and self._preprocess_return_cls_name is not None:
         if node.returns is not None:
           node.returns = self._dict_tensor_annotation()
@@ -453,7 +564,6 @@ class _DatasetRewriter(ast.NodeTransformer):
         self._current_method = prev_method
 
   def _dict_tensor_annotation(self) -> ast.AST:
-    """Build the AST node for ``Dict[str, torch.Tensor]``."""
     return ast.Subscript(
       value=ast.Name(id="Dict", ctx=ast.Load()),
       slice=ast.Tuple(
@@ -472,7 +582,6 @@ class _DatasetRewriter(ast.NodeTransformer):
 
   def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
     self.generic_visit(node)
-    # Replace param.field_name -> param["field_name"] for Dataset-typed params
     if (isinstance(node.value, ast.Name) and
         node.value.id in self._param_fields and
         node.attr in self._param_fields[node.value.id]):
@@ -481,8 +590,6 @@ class _DatasetRewriter(ast.NodeTransformer):
         slice=ast.Constant(value=node.attr),
         ctx=node.ctx,
       )
-    # Replace ctx.field_name -> ctx["field_name"] for context-typed params
-    # (scoped to the method that declared this ctx param)
     if self._current_method is not None:
       ctx_entry = self._context_params.get(self._current_method)
       if ctx_entry is not None:
@@ -499,8 +606,6 @@ class _DatasetRewriter(ast.NodeTransformer):
 
   def visit_Return(self, node: ast.Return) -> ast.AST:
     self.generic_visit(node)
-    # Inside preprocess(): rewrite `return PPOContext(field=x, ...)` to
-    # `return {"field": x, ...}` so the scripted method returns a Dict[str, Tensor].
     if (self._current_method == "preprocess"
         and self._preprocess_return_cls_name is not None
         and node.value is not None
@@ -510,16 +615,13 @@ class _DatasetRewriter(ast.NodeTransformer):
       call = node.value
       keys: list[ast.AST] = []
       values: list[ast.AST] = []
-      # Keyword args: build dict {"name": value, ...}
       for kw in call.keywords:
         if kw.arg is None:
-          # **kwargs — unsupported; fall back to original form.
           return node
         keys.append(ast.Constant(value=kw.arg))
         values.append(kw.value)
-      # Positional args are not supported for context construction since we
-      # cannot map positional arg -> field name without more info. Users must
-      # use keyword arguments, which is idiomatic for dataclasses anyway.
+      # Positional context construction would require positional->field
+      # mapping we don't have; require kwargs (idiomatic for dataclasses).
       if call.args:
         raise ValueError(
           "preprocess() must construct its context return value with keyword "
@@ -530,56 +632,80 @@ class _DatasetRewriter(ast.NodeTransformer):
     return node
 
 
-def _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_info=None):
-  """Rewrite the model class via AST so forward/loss/preprocess take Dict[str, Tensor].
-
-  Uses ast.NodeTransformer to:
-  - Replace Dataset-typed parameter annotations with Dict[str, torch.Tensor]
-  - Rewrite param.field access to param["field"] subscript
-  - Replace context-typed parameter annotations (in loss) with Dict[str, torch.Tensor]
-  - Rewrite ctx.field access to ctx["field"] subscript
-  - For preprocess(): rewrite return annotation to Dict[str, torch.Tensor] and
-    rewrite `return CtxCls(a=x, b=y)` to `return {"a": x, "b": y}`
-  - Remove @staticmethod/@classmethod decorated methods
-
-  Returns the model instance ready for torch.jit.script.
-  """
-  # Get the full class source and parse it
+def _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_info=None,
+                       config=None, evaluate_bindings=None, evaluate_present=False):
+  """Rewrite the model class via AST: Dataset/context annotations -> Dict[str, Tensor],
+  expand load_params/dump_params helpers, drop @staticmethod/@classmethod, etc.
+  Returns an instance ready for torch.jit.script."""
   class_source = textwrap.dedent(_get_class_source(model_class))
   tree = ast.parse(class_source)
 
-  # Collect all methods we need to rewrite
   rewrites = {}
   for param_name, ds_cls in forward_bindings:
     rewrites.setdefault("forward", []).append((param_name, ds_cls))
   for param_name, ds_cls in loss_bindings:
     rewrites.setdefault("loss", []).append((param_name, ds_cls))
+  if evaluate_bindings:
+    for param_name, ds_cls in evaluate_bindings:
+      rewrites.setdefault("evaluate", []).append((param_name, ds_cls))
 
-  # Wire preprocess dataset params into the rewriter as well.
   preprocess_return_cls = None
   context_params: dict[str, tuple[str, list[str]]] = {}
   if preprocess_info is not None:
     for param_name, ds_cls in preprocess_info["dataset_params"]:
       rewrites.setdefault("preprocess", []).append((param_name, ds_cls))
     preprocess_return_cls = preprocess_info["context_class"]
-    # Context param on loss: locate the ctx param name from the loss signature.
-    ctx_param_name, _ = _detect_loss_context_param(model_class, preprocess_return_cls)
+    ctx_param_name = preprocess_info.get("loss_ctx_param")
     if ctx_param_name is not None:
       context_params["loss"] = (ctx_param_name, preprocess_info["context_fields"])
 
-  # Apply AST transform
   transformer = _DatasetRewriter(rewrites, context_params, preprocess_return_cls)
   tree = transformer.visit(tree)
   ast.fix_missing_locations(tree)
+
+  # Param paths and weights-vs-grads mode are mode-locked at compile time
+  # via Flow; frozen subtrees are filtered before emission.
+  from ifed import Flow, _detect_frozen_param_prefixes, _is_frozen
+  helper_model = model_class()
+  prefixes, exacts = _detect_frozen_param_prefixes(helper_model)
+  param_paths = [
+    name for name, _ in helper_model.named_parameters()
+    if not _is_frozen(name, prefixes, exacts)
+  ]
+  if config is None:
+    config = model_class.federate()
+  use_grads = isinstance(config.flow, Flow.Train) and config.flow.optimizer is None
+
+  named_tuple_sources = _collect_user_named_tuple_sources(model_class)
+
+  ifed_aliases, bare_imported = _detect_ifed_import_context(model_class)
+
+  helper_rewriter = _IfedHelperRewriter(
+    param_paths,
+    use_grads=use_grads,
+    ifed_aliases=ifed_aliases,
+    bare_imported=bare_imported,
+  )
+  tree = helper_rewriter.visit(tree)
+  ast.fix_missing_locations(tree)
+
   new_source = ast.unparse(tree)
 
-  # Need to add Dict import and common torch imports used in model code
-  preamble = "import torch\nimport torch.nn as nn\nimport torch.nn.functional as F\nfrom typing import Dict\n\n"
+  # User NamedTuples (AgentState/AggrState/...) used in load/dump signatures
+  # must be in the wrapper module's namespace at exec time.
+  preamble = (
+    "import torch\n"
+    "import torch.nn as nn\n"
+    "import torch.nn.functional as F\n"
+    "from typing import Dict, NamedTuple\n"
+    "\n"
+  )
+  if named_tuple_sources:
+    preamble = preamble + "\n\n".join(named_tuple_sources) + "\n\n"
   full_source = preamble + new_source
 
-  # Write to temp file so torch.jit.script can inspect source.
-  # The file must remain on disk during scripting (TorchScript reads source).
-  # Store the tmp_path on the returned object so we can clean up after scripting.
+  # File must stay on disk during scripting — TorchScript reads source via
+  # inspect.getsource. Cleaned up by caller via _wrapper_tmp_path.
   with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False,
                                     dir=os.path.dirname(os.path.abspath(__file__))) as f:
     f.write(full_source)
@@ -590,37 +716,216 @@ def _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_i
   spec.loader.exec_module(mod)
   wrapper_cls = getattr(mod, model_class.__name__)
 
-  # Mark loss for export
+  # Re-mark exports on the wrapper class — it is a fresh re-import, so
+  # the marks set on the user's original class (in _prepare_*) don't carry over.
   if hasattr(wrapper_cls, 'loss'):
     method = getattr(wrapper_cls, 'loss')
     if callable(method) and not getattr(method, '_torchscript_modifier', None):
       setattr(wrapper_cls, 'loss', torch.jit.export(method))
 
-  # Mark preprocess for export so the scripted model exposes it as a callable method.
   if preprocess_info is not None and hasattr(wrapper_cls, 'preprocess'):
     method = getattr(wrapper_cls, 'preprocess')
     if callable(method) and not getattr(method, '_torchscript_modifier', None):
       setattr(wrapper_cls, 'preprocess', torch.jit.export(method))
+
+  if hasattr(wrapper_cls, 'load'):
+    method = getattr(wrapper_cls, 'load')
+    if callable(method) and not getattr(method, '_torchscript_modifier', None):
+      setattr(wrapper_cls, 'load', torch.jit.export(method))
+  if hasattr(wrapper_cls, 'dump'):
+    method = getattr(wrapper_cls, 'dump')
+    if callable(method) and not getattr(method, '_torchscript_modifier', None):
+      setattr(wrapper_cls, 'dump', torch.jit.export(method))
+  if evaluate_present and hasattr(wrapper_cls, 'evaluate'):
+    method = getattr(wrapper_cls, 'evaluate')
+    if callable(method) and not getattr(method, '_torchscript_modifier', None):
+      setattr(wrapper_cls, 'evaluate', torch.jit.export(method))
 
   instance = wrapper_cls()
   instance._wrapper_tmp_path = tmp_path
   return instance
 
 
-# ---------------------------------------------------------------------------
-# Builder compilation (@classmethod make → TorchScript via torch.jit.script)
-# ---------------------------------------------------------------------------
+def _attr_chain(path: str) -> ast.AST:
+  """Dotted path -> chain of Attribute/Subscript. Numeric segments become
+  Subscript (for ModuleList/Sequential indexing); names become Attribute."""
+  node: ast.AST = ast.Name(id="self", ctx=ast.Load())
+  for part in path.split("."):
+    if part.isdigit():
+      node = ast.Subscript(
+        value=node,
+        slice=ast.Constant(value=int(part)),
+        ctx=ast.Load(),
+      )
+    else:
+      node = ast.Attribute(value=node, attr=part, ctx=ast.Load())
+  return node
+
+
+def _load_stmt(path: str, arg_expr: ast.AST) -> ast.stmt:
+  """``self.<path>.data.copy_(<arg_expr>["<path>"])``."""
+  target = _attr_chain(path)
+  return ast.Expr(value=ast.Call(
+    func=ast.Attribute(
+      value=ast.Attribute(value=target, attr="data", ctx=ast.Load()),
+      attr="copy_",
+      ctx=ast.Load(),
+    ),
+    args=[ast.Subscript(
+      value=arg_expr,
+      slice=ast.Constant(value=path),
+      ctx=ast.Load(),
+    )],
+    keywords=[],
+  ))
+
+
+def _detach_clone(expr: ast.AST) -> ast.AST:
+  return ast.Call(
+    func=ast.Attribute(
+      value=ast.Call(
+        func=ast.Attribute(value=expr, attr="detach", ctx=ast.Load()),
+        args=[], keywords=[],
+      ),
+      attr="clone",
+      ctx=ast.Load(),
+    ),
+    args=[], keywords=[],
+  )
+
+
+def _dump_dict_expr(param_paths: list[str], use_grads: bool) -> ast.AST:
+  """Compile-time-baked ``Dict[str, Tensor]`` literal: weights or grads
+  per Flow. No runtime branching or Optional narrowing."""
+  values: list[ast.AST] = []
+  for path in param_paths:
+    base = _attr_chain(path)
+    if use_grads:
+      target = ast.Attribute(value=base, attr="grad", ctx=ast.Load())
+    else:
+      target = base
+    values.append(_detach_clone(target))
+  return ast.Dict(
+    keys=[ast.Constant(value=p) for p in param_paths],
+    values=values,
+  )
+
+
+def _detect_ifed_import_context(model_class) -> tuple[set[str], set[str]]:
+  """Walk the model class's module top-level imports.
+
+  Returns ``(ifed_aliases, bare_imported)`` — names bound to the ifed
+  module (qualified form) and the subset of ``{load_params, dump_params}``
+  pulled in via ``from ifed import ...`` (bare-name form). Aliased
+  ``from ifed import X as Y`` does not land in ``bare_imported``.
+  """
+  ifed_aliases: set[str] = set()
+  bare_imported: set[str] = set()
+
+  src_file = None
+  try:
+    src_file = inspect.getsourcefile(model_class)
+  except TypeError:
+    src_file = None
+  if not src_file or not os.path.exists(src_file):
+    return ifed_aliases, bare_imported
+
+  try:
+    with open(src_file, "r", encoding="utf-8") as f:
+      src = f.read()
+    tree = ast.parse(src)
+  except (OSError, SyntaxError):
+    return ifed_aliases, bare_imported
+
+  for node in tree.body:
+    # Top-level imports only; nested ones don't bind at module scope.
+    if isinstance(node, ast.Import):
+      for alias in node.names:
+        if alias.name == "ifed":
+          ifed_aliases.add(alias.asname or alias.name)
+    elif isinstance(node, ast.ImportFrom):
+      if node.module == "ifed" and node.level == 0:
+        for alias in node.names:
+          if alias.name in ("load_params", "dump_params") and alias.asname is None:
+            bare_imported.add(alias.name)
+
+  return ifed_aliases, bare_imported
+
+
+class _IfedHelperRewriter(ast.NodeTransformer):
+  """Expand ``load_params(self, X)`` / ``dump_params(self)`` (qualified or
+  bare-name form) into compile-time-baked per-parameter copy_/detach.clone()
+  bodies. Mode (weights/grads) and param paths (frozen-filtered) are locked
+  at construction time from Flow."""
+
+  def __init__(
+    self,
+    param_paths: list[str],
+    use_grads: bool,
+    ifed_aliases: set[str] | None = None,
+    bare_imported: set[str] | None = None,
+  ):
+    super().__init__()
+    self._param_paths = param_paths
+    self._use_grads = use_grads
+    self._ifed_aliases: set[str] = ifed_aliases if ifed_aliases is not None else {"ifed"}
+    self._bare_imported: set[str] = bare_imported if bare_imported is not None else set()
+
+  def _is_ifed_attr_call(self, call: ast.AST, name: str) -> bool:
+    return (isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and isinstance(call.func.value, ast.Name)
+        and call.func.value.id in self._ifed_aliases
+        and call.func.attr == name)
+
+  def _is_ifed_bare_call(self, call: ast.AST, name: str) -> bool:
+    return (isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Name)
+        and call.func.id == name
+        and name in self._bare_imported)
+
+  def _is_ifed_helper_call(self, call: ast.AST, name: str) -> bool:
+    return self._is_ifed_attr_call(call, name) or self._is_ifed_bare_call(call, name)
+
+  def _validate_self_arg(self, call: ast.Call, label: str) -> None:
+    if not call.args:
+      raise ValueError(f"{label} must take `self` as first arg; got no args")
+    first = call.args[0]
+    if not (isinstance(first, ast.Name) and first.id == "self"):
+      raise ValueError(
+        f"{label} can only be called inline as `{label}(self, ...)` from a "
+        f"method of the model class — this call site has a non-`self` "
+        f"first argument: {ast.unparse(first)}"
+      )
+
+  def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
+    new_body: list[ast.stmt] = []
+    for stmt in node.body:
+      if (isinstance(stmt, ast.Expr)
+          and self._is_ifed_helper_call(stmt.value, "load_params")):
+        call = stmt.value
+        self._validate_self_arg(call, "load_params")
+        if len(call.args) < 2:
+          raise ValueError("load_params(self, X) requires 2 args")
+        state_arg = call.args[1]
+        for path in self._param_paths:
+          new_body.append(_load_stmt(path, state_arg))
+        continue
+      new_body.append(self.visit(stmt))
+    node.body = new_body
+    return node
+
+  def visit_Call(self, node: ast.Call) -> ast.AST:
+    self.generic_visit(node)
+    if self._is_ifed_helper_call(node, "dump_params"):
+      self._validate_self_arg(node, "dump_params")
+      return _dump_dict_expr(self._param_paths, self._use_grads)
+    return node
+
 
 def _compile_builders(plan, record_classes: dict[str, type], builders: dict, output_dir: str) -> dict[str, str]:
-  """Compile @classmethod make() to TorchScript .pt files via torch.jit.script.
-
-  Generates a .py file with:
-  - NamedTuple declarations mirroring the dataclass fields (same class names)
-  - The make() source copied verbatim with cls→self substitution
-  - A Builder(nn.Module) wrapper that bridges Dict[str, Tensor] ↔ NamedTuple
-
-  Returns a dict of {dataset_name: builder_pt_path}.
-  """
+  """Compile each Dataset.make() to a TorchScript builder .pt; returns
+  {dataset_name: pt_path}."""
   builders_dir = os.path.join(output_dir, "builders")
   builder_pts = {}
 
@@ -649,7 +954,6 @@ def _compile_builders(plan, record_classes: dict[str, type], builders: dict, out
       builder_pts[ds_name] = pt_path
       print(f"  Compiled builder: {cls.__name__}.make -> {pt_path}", file=sys.stderr)
     except Exception as e:
-      # Extract first meaningful line from potentially multi-line TorchScript errors
       err_msg = str(e).strip().split('\n')[0]
       raise ValueError(
         f"Failed to compile {cls.__name__}.make to TorchScript: {err_msg}"
@@ -659,7 +963,7 @@ def _compile_builders(plan, record_classes: dict[str, type], builders: dict, out
 
 
 def _resolve_base_class(make_fn):
-  """Resolve the base Dataset class from make()'s first parameter type annotation."""
+  """Base Dataset class from make()'s first parameter annotation."""
   from typing import get_type_hints
   from ifed import Dataset, _DatasetMeta
   try:
@@ -668,7 +972,6 @@ def _resolve_base_class(make_fn):
     print(f"Warning: could not resolve type hints for {make_fn.__name__}: {e}", file=sys.stderr)
     hints = {}
   sig = inspect.signature(make_fn)
-  # Skip self/cls, look at remaining params
   all_params = [p for name, p in sig.parameters.items() if name not in ("self", "cls")]
   if not all_params:
     return None
@@ -676,28 +979,23 @@ def _resolve_base_class(make_fn):
   param_type = hints.get(param.name, param.annotation)
   if param_type is inspect.Parameter.empty:
     return None
-  # Check if it's a Dataset.Record type (a NamedTuple created by Dataset metaclass)
-  # The record's parent Dataset class name is the prefix (e.g. Iris.Record -> Iris)
   if hasattr(param_type, '_fields'):
-    # It's a NamedTuple — try to find the parent Dataset class via __qualname__
+    # NamedTuple — find parent Dataset via the auto-generated __qualname__.
     qualname = getattr(param_type, '__qualname__', '')
     if '.Record' in qualname:
       parent_name = qualname.rsplit('.Record', 1)[0]
-      # Look up the parent Dataset class in the plan module's namespace
       plan_module = sys.modules.get('plan')
       if plan_module:
         parent_cls = getattr(plan_module, parent_name, None)
         if parent_cls is not None and isinstance(parent_cls, _DatasetMeta) and issubclass(parent_cls, Dataset):
           return parent_cls
     return None
-  # Check if it's a Dataset subclass
   if isinstance(param_type, _DatasetMeta) and issubclass(param_type, Dataset):
     return param_type
   return None
 
 
 def _resolve_make(cls):
-  """Find make() on a Dataset class — either @classmethod or instance method."""
   from ifed import Dataset, _DatasetMeta
   make = getattr(cls, "make", None)
   if make is None:
@@ -705,14 +1003,12 @@ def _resolve_make(cls):
   static_attr = inspect.getattr_static(cls, "make")
   if isinstance(static_attr, classmethod):
     return make
-  # Instance method (new Dataset pattern)
   if callable(static_attr):
     return make
   return None
 
 
 def _get_record_fields(cls):
-  """Get field() descriptor names from a Dataset (excludes state vars)."""
   from ifed import Dataset, _DatasetMeta
   if isinstance(cls, _DatasetMeta) and issubclass(cls, Dataset):
     return [f.name for f in cls._get_fields()]
@@ -720,14 +1016,13 @@ def _get_record_fields(cls):
 
 
 def _get_state_vars(cls):
-  """Get state descriptors from a Dataset."""
   from ifed import State, Dataset, _DatasetMeta
   if isinstance(cls, _DatasetMeta) and issubclass(cls, Dataset):
     result = {}
     for name in vars(cls):
       val = getattr(cls, name)
       if isinstance(val, State):
-        result[name] = 0  # default value for state
+        result[name] = 0
     return result
   raise ValueError(f"{cls.__name__} is not a Dataset subclass")
 
@@ -740,41 +1035,29 @@ def _load_builder_template():
 
 
 class _BuilderRewriter(ast.NodeTransformer):
-  """AST transformer that rewrites make() source for builder compilation.
-
-  Handles:
-  - Removes @classmethod decorator
-  - Renames make → _make
-  - Legacy @classmethod: cls → self, cls(...) → ClassName(...)
-  - Dataset.Record(...) → Dataset(...) (NamedTuple constructor)
-  - Dataset.Record in annotations → Dataset
-  """
+  """make() -> _make() with cls→self for legacy @classmethod, plus
+  Dataset.Record → Dataset rewrites in calls and annotations."""
 
   def __init__(self, record_name: str, base_name: str | None, is_classmethod: bool):
     super().__init__()
     self._record_name = record_name
     self._base_name = base_name
     self._is_classmethod = is_classmethod
-    # Names that need .Record stripping
     self._dataset_names = {record_name}
     if base_name:
       self._dataset_names.add(base_name)
 
   def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
-    # Remove @classmethod decorator
     node.decorator_list = [
       d for d in node.decorator_list
       if not (isinstance(d, ast.Name) and d.id == "classmethod")
     ]
-    # Rename make → _make
     if node.name == "make":
       node.name = "_make"
-    # Legacy @classmethod: rename first param cls → self
     if self._is_classmethod and node.args.args:
       first = node.args.args[0]
       if first.arg == "cls":
         first.arg = "self"
-    # Rewrite annotations: Dataset.Record → Dataset
     for arg in node.args.args:
       if arg.annotation:
         arg.annotation = self._rewrite_record_ref(arg.annotation)
@@ -784,18 +1067,15 @@ class _BuilderRewriter(ast.NodeTransformer):
     return node
 
   def visit_Name(self, node: ast.Name) -> ast.AST:
-    # Legacy @classmethod: cls → self in expressions
     if self._is_classmethod and node.id == "cls":
       node.id = "self"
     return node
 
   def visit_Call(self, node: ast.Call) -> ast.AST:
     self.generic_visit(node)
-    # Legacy @classmethod: cls(...) → ClassName(...)
     if (self._is_classmethod and
         isinstance(node.func, ast.Name) and node.func.id == "cls"):
       node.func.id = self._record_name
-    # Dataset.Record(...) → Dataset(...)
     if (isinstance(node.func, ast.Attribute) and
         node.func.attr == "Record" and
         isinstance(node.func.value, ast.Name) and
@@ -805,7 +1085,6 @@ class _BuilderRewriter(ast.NodeTransformer):
 
   def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
     self.generic_visit(node)
-    # Dataset.Record in non-call contexts (type refs) → Dataset
     if (node.attr == "Record" and
         isinstance(node.value, ast.Name) and
         node.value.id in self._dataset_names):
@@ -813,13 +1092,9 @@ class _BuilderRewriter(ast.NodeTransformer):
     return node
 
   def _rewrite_record_ref(self, node: ast.AST) -> ast.AST:
-    """Rewrite Dataset.Record references in annotations.
-
-    Handles both real AST nodes (Attribute) and string forward references
-    like "Optional[Normalized.Record]".
-    """
+    """Handles both real AST nodes and string forward refs like
+    ``"Optional[Normalized.Record]"``."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
-      # Forward reference as string — do text replacement for .Record
       s = node.value
       for name in self._dataset_names:
         s = s.replace(f"{name}.Record", name)
@@ -829,7 +1104,6 @@ class _BuilderRewriter(ast.NodeTransformer):
 
 
 def _make_source(record_cls, base_cls=None) -> str:
-  """Extract make() source for builder compilation using AST transform."""
   from ifed import Dataset, _DatasetMeta
   make_fn = _resolve_make(record_cls)
   src = textwrap.dedent(inspect.getsource(make_fn))
@@ -847,11 +1121,7 @@ def _make_source(record_cls, base_cls=None) -> str:
 
 
 def _script_builder(record_cls, base_cls):
-  """Compile a builder to TorchScript via torch.jit.script.
-
-  Renders builder_template.py.tmpl with Jinja2, filling NamedTuple declarations,
-  state, and the make() source, then scripts the resulting Builder module.
-  """
+  """Render builder_template.py.tmpl with Jinja2, then torch.jit.script."""
   out_fields = _get_record_fields(record_cls)
   state_vars = _get_state_vars(record_cls)
 
@@ -889,20 +1159,13 @@ def _script_builder(record_cls, base_cls):
     os.unlink(tmp_path)
 
 
-# ---------------------------------------------------------------------------
-# Config extraction
-# ---------------------------------------------------------------------------
-
 def _extract_config(
   plan, model_class, forward_bindings, loss_bindings, preprocess_info=None,
+  evaluate_present: bool = False,
 ) -> tuple[dict, dict[str, type], dict]:
-  """Extract training config from model_class.federate() and Dataset type annotations.
+  """Returns (config_json, record_classes, builders)."""
+  from ifed import Field, FederateConfig, Dataset, _DatasetMeta, _field_to_json, Flow
 
-  Returns (config_json, record_classes, builders).
-  """
-  from ifed import Field, FederateConfig, Dataset, _DatasetMeta, _field_to_json, _detect_frozen_param_prefixes
-
-  # Get config from model class
   if not hasattr(model_class, 'federate') or not callable(getattr(model_class, 'federate')):
     raise ValueError("Model class must define a federate() staticmethod returning FederateConfig")
   config = model_class.federate()
@@ -910,7 +1173,6 @@ def _extract_config(
   if not isinstance(config, FederateConfig):
     raise ValueError(f"federate() must return FederateConfig, got {type(config).__name__}")
 
-  # Collect all Dataset classes from forward/loss bindings
   forward_params = [ds_cls.__name__ for _, ds_cls in forward_bindings]
   loss_params = [ds_cls.__name__ for _, ds_cls in loss_bindings]
 
@@ -918,12 +1180,10 @@ def _extract_config(
   for _, ds_cls in forward_bindings + loss_bindings:
     record_classes[ds_cls.__name__] = ds_cls
 
-  # Also register datasets referenced by preprocess() so they appear in the config JSON.
   if preprocess_info is not None:
     for _, ds_cls in preprocess_info["dataset_params"]:
       record_classes.setdefault(ds_cls.__name__, ds_cls)
 
-  # Build datasets with flat fields
   datasets_json = {}
   for ds_name, ds_cls in record_classes.items():
     fields_list = [_field_to_json(f) for f in ds_cls._get_fields()]
@@ -933,23 +1193,9 @@ def _extract_config(
     datasets=datasets_json,
     forward_params=forward_params,
     loss_params=loss_params,
+    evaluate_present=bool(evaluate_present),
   )
 
-  # RL fields:
-  # - exclude_param_prefixes: dotted top-level prefixes where EVERY param
-  #   beneath is frozen (e.g., "ref_model.") — matched via startswith on the
-  #   C++ side.
-  # - exclude_param_exact: full parameter names that are frozen but not part
-  #   of a fully-frozen subtree (e.g. a top-level frozen "w" that shares a
-  #   prefix with trainable "weight") — matched via EQUALITY on the C++ side
-  #   so a short frozen leaf cannot shadow a longer trainable one.
-  # - has_context: True iff preprocess() + context-typed loss param are both present
-  # - preprocess_params: ordered dataset names of preprocess() signature
-  # - preprocess_cache: read from FederateConfig.preprocess_cache (opt-in)
-  model_instance = model_class()
-  prefixes, exacts = _detect_frozen_param_prefixes(model_instance)
-  result["exclude_param_prefixes"] = prefixes
-  result["exclude_param_exact"] = exacts
   if preprocess_info is not None:
     result["has_context"] = True
     result["preprocess_params"] = [
@@ -959,10 +1205,6 @@ def _extract_config(
     result["has_context"] = False
     result["preprocess_params"] = []
   result["preprocess_cache"] = bool(getattr(config, "preprocess_cache", False))
-  # Cap on the in-RAM preprocess context size. Default 4 GiB; configurable per
-  # plan via FederateConfig(preprocess_context_size_limit_bytes=...). The C++
-  # training loop and eager federate() both read this value and abort with a
-  # clear error before allocating chunks beyond the limit.
   result["preprocess_context_size_limit_bytes"] = int(
     getattr(
       config,
@@ -974,7 +1216,6 @@ def _extract_config(
   builders = _detect_builders(plan, record_classes)
   if builders:
     result["builders"] = builders
-    # Embed base record schema in builder info (for transformers)
     for ds_name, builder_info in builders.items():
       if builder_info.get("kind") == "transformer":
         base_ds = builder_info.get("base_dataset")
@@ -989,7 +1230,6 @@ def _extract_config(
                 builder_info["base_schema"] = base_fields
                 record_classes[base_ds] = base_cls
 
-  # Log inferred datasets to stderr
   for ds_name, cls in record_classes.items():
     builder_info = builders.get(ds_name)
     if builder_info:
@@ -1004,7 +1244,6 @@ def _extract_config(
 
 
 def _detect_builders(plan, record_classes: dict[str, type]) -> dict:
-  """Detect make() methods on Dataset/record classes."""
   from ifed import Dataset, _DatasetMeta
   builders = {}
   for ds_name, cls in record_classes.items():

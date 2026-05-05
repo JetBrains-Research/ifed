@@ -45,16 +45,16 @@ section here.
     `prepare()` overwriting the parameter values. Iteration 1 defaults
     to 1.0/1.0; from iteration 2 they reflect `lambda_U = sum(n_D) / sum(n_U)`.
 
-  These are `nn.Parameter` (not `register_buffer`) because the C++
-  training loop saves only `named_parameters()` back to the server —
-  buffers would be stripped at upload. They stay `requires_grad=True`
-  so the frozen-param detector doesn't exclude them; the optimizer
-  never updates them because `.grad` stays None (no gradient path
-  through the loss). `Optimizer.Adam(weight_decay=0)` keeps them stable.
+  These are `nn.Parameter` (not `register_buffer`) because IFED's
+  federated state ships trainable parameters, while buffers stay
+  agent-local. They stay `requires_grad=True` so they aren't treated as
+  frozen and excluded from the upload; the optimizer never updates them
+  because `.grad` stays None (no gradient path through the loss).
+  `Optimizer.Adam(weight_decay=0)` keeps them stable.
 - **Frozen reference policy**: `ref_fc1` / `ref_fc2` layers have
-  `requires_grad_(False)`. `compile_plan.py` auto-detects this and emits
-  `exclude_param_prefixes=["ref_fc1.", "ref_fc2."]` in `config.json`,
-  so agents never upload `ref_*` weights.
+  `requires_grad_(False)` — IFED auto-excludes the frozen submodules
+  from the federated state, so only trainable policy_* params travel
+  between agent and server.
 - **Server callback wiring for ref weights**: `prepare()` stashes
   `ref_params` in `InterState`, `finalize()` re-attaches them to the
   averaged policy. Same pattern as DPO/DRPO.

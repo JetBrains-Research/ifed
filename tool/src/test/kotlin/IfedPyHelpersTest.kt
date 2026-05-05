@@ -10,32 +10,13 @@ import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/**
- * Unit tests for the Python helper functions defined in `ifed.py`:
- * - `_coalesce_prefixes`
- * - `_get_preprocess_return_class` — context type comes from `preprocess()` return
- * - `_detect_loss_context_param` — matches loss param to preprocess return class
- * - `_inspect_preprocess` validation edge cases
- *
- * Each test runs a focused inline Python script via ProcessBuilder, importing
- * ifed.py (and compile_plan.py where needed) from the test's temp directory.
- * The pattern mirrors RLAgentEngineTest's direct-venv approach so these tests
- * can live in the `:tool` module that has `setupPytorchVenv` wired in.
- *
- * Tests are deliberately fast (<5 s each): they run pure Python logic, no
- * TorchScript compilation or model training.
- */
+/** Pure-Python unit tests for ifed.py helpers via the test venv. */
 @Timeout(value = 1, unit = TimeUnit.MINUTES)
 class IfedPyHelpersTest {
 
   @TempDir
   lateinit var tmpDir: Path
 
-  // ---------------------------------------------------------------------------
-  // Infrastructure helpers
-  // ---------------------------------------------------------------------------
-
-  /** Absolute path to the test venv python binary, supplied by the Gradle test task. */
   private val python: String by lazy {
     val venvDir = requireNotNull(System.getProperty("pytorch.test.venv")) {
       "pytorch.test.venv system property not set; run via Gradle `:tool:test`"
@@ -43,10 +24,6 @@ class IfedPyHelpersTest {
     Path.of(venvDir, "bin", "python").toString()
   }
 
-  /**
-   * Copies ifed.py and compile_plan.py from the test-class classpath into [dir] so
-   * that inline scripts can `import ifed` and `from compile_plan import ...`.
-   */
   private fun installPythonModules(dir: Path) {
     for (name in listOf("ifed.py", "compile_plan.py", "builder_template.py.tmpl")) {
       val content = javaClass.classLoader.getResourceAsStream(name)
@@ -55,10 +32,6 @@ class IfedPyHelpersTest {
     }
   }
 
-  /**
-   * Runs [script] as a Python file in [dir] using the test venv.
-   * Returns (exitCode, combined stdout+stderr).
-   */
   private fun runPython(dir: Path, script: String): Pair<Int, String> {
     val scriptFile = dir.resolve("_test_script.py")
     Files.writeString(scriptFile, script)
@@ -85,10 +58,6 @@ class IfedPyHelpersTest {
     return output
   }
 
-  // ---------------------------------------------------------------------------
-  // _coalesce_prefixes edge cases
-  // ---------------------------------------------------------------------------
-
   @Test
   fun `coalesce_prefixes returns empty tuple when frozen_names is empty`() {
     installPythonModules(tmpDir)
@@ -105,9 +74,6 @@ assert exacts == [], f"Expected [], got {exacts!r}"
 
   @Test
   fun `coalesce_prefixes returns flat leaf in exacts list when param has no dot`() {
-    // A top-level parameter with no dot (e.g. "bias") cannot be coalesced into a prefix.
-    // After Fix 2 it flows into the EXACT list (never into prefixes) — this way a short
-    // frozen leaf cannot accidentally prefix-match a longer trainable param.
     installPythonModules(tmpDir)
     assertExits0(tmpDir, """
 import sys
@@ -122,7 +88,6 @@ assert exacts == ["bias"], f"Expected ['bias'], got {exacts!r}"
 
   @Test
   fun `coalesce_prefixes emits top dot prefix when all params under that top are frozen`() {
-    // All ref_model.* are frozen -> coalesce to "ref_model." (goes into prefixes list).
     installPythonModules(tmpDir)
     assertExits0(tmpDir, """
 import sys
@@ -139,8 +104,6 @@ assert exacts == [], f"Expected [], got {exacts!r}"
 
   @Test
   fun `coalesce_prefixes emits individual leaves in exacts when only some params under a top are frozen`() {
-    // Only ref_model.weight is frozen, ref_model.bias is trainable -> no coalescing.
-    // The frozen leaf moves to the exacts list to prevent prefix collisions.
     installPythonModules(tmpDir)
     assertExits0(tmpDir, """
 import sys
@@ -157,7 +120,6 @@ assert exacts == ["ref_model.weight"], f"Expected ['ref_model.weight'], got {exa
 
   @Test
   fun `coalesce_prefixes coalesces multiple independent fully-frozen top-level submodules`() {
-    // Both ref_model.* and old_policy.* are fully frozen -> both coalesced, alphabetically.
     installPythonModules(tmpDir)
     assertExits0(tmpDir, """
 import sys
@@ -176,8 +138,6 @@ assert exacts == [], f"Expected [], got {exacts!r}"
 
   @Test
   fun `coalesce_prefixes mixes coalesced prefix with remaining flat leaf`() {
-    // ref_model.* fully frozen (coalesced into prefixes), plus one flat "bias"
-    // frozen that lives at the root (no dot) -> emitted into exacts.
     installPythonModules(tmpDir)
     assertExits0(tmpDir, """
 import sys
@@ -194,14 +154,12 @@ assert exacts == ["bias"], f"Expected ['bias'], got {exacts!r}"
 
   @Test
   fun `coalesce_prefixes deduplicates repeated frozen names`() {
-    // If the same frozen leaf appears twice in frozen_names, output must not contain it twice.
     installPythonModules(tmpDir)
     assertExits0(tmpDir, """
 import sys
 sys.path.insert(0, ".")
 from ifed import _coalesce_prefixes
 
-# Simulate a caller that passes duplicated frozen names (should not happen but must be safe).
 frozen = ["ref_model.weight", "ref_model.weight", "ref_model.bias"]
 all_n  = ["policy.weight", "ref_model.weight", "ref_model.bias"]
 prefixes, exacts = _coalesce_prefixes(frozen, all_n)
@@ -210,14 +168,9 @@ assert exacts == [], f"Expected [], got {exacts!r}"
 """.trimIndent())
   }
 
-  // ---------------------------------------------------------------------------
-  // Fix 1/2 regression tests (Phase-6 CRIT-1/CRIT-2/CRIT-3 hardening)
-  // ---------------------------------------------------------------------------
-
   @Test
   fun `coalesce_prefixes rejects an empty frozen name`() {
-    // An empty frozen-name would collapse into a match-everything prefix on
-    // the C++ side — the whole point of Fix 1. Reject at the Python layer.
+    // Empty frozen names would collapse into a match-everything prefix.
     installPythonModules(tmpDir)
     assertExitsNonZero(
       tmpDir,
@@ -248,30 +201,20 @@ _coalesce_prefixes(["  "], ["weight", "  "])
 
   @Test
   fun `coalesce_prefixes prevents prefix collision between frozen short leaf and trainable long leaf`() {
-    // Regression for Fix 2 / CRIT-2: a frozen root-level "w" must NOT be
-    // coalesced as the prefix "w" — that would silently hide a trainable
-    // "weight" from aggregation. "w" belongs in the exacts list.
+    // Frozen root-level "w" must NOT prefix-match trainable "weight".
     installPythonModules(tmpDir)
     assertExits0(tmpDir, """
 import sys
 sys.path.insert(0, ".")
 from ifed import _coalesce_prefixes
 prefixes, exacts = _coalesce_prefixes(["w"], ["w", "weight"])
-# Critical: "weight" must not be prefix-matched by "w"
 assert prefixes == [], f"Expected no prefixes, got {prefixes!r}"
 assert exacts == ["w"], f"Expected ['w'] exact, got {exacts!r}"
 """.trimIndent())
   }
 
-  // ---------------------------------------------------------------------------
-  // _detect_loss_context_param — atypical orderings
-  // ---------------------------------------------------------------------------
-
   @Test
   fun `detect_loss_context_param finds context param immediately after output`() {
-    // Standard order: loss(self, output, ctx: Ctx, data: DS) — ctx is second non-self.
-    // We define the model class directly (no exec/textwrap needed) since it only uses
-    // types already imported into the script's global namespace.
     installPythonModules(tmpDir)
     assertExits0(tmpDir, """
 import sys, torch, torch.nn as nn
@@ -301,11 +244,7 @@ assert cls is Ctx, f"Expected Ctx class, got {cls!r}"
 
   @Test
   fun `detect_loss_context_param rejects context param that appears after a dataset param`() {
-    // Strict ordering: the context param must be at position 2 (immediately
-    // after `output`). The C++ training loop wires loss args in a fixed
-    // order (output, ctx, *datasets) — a reversed signature silently misaligns
-    // positional args and surfaces as a confusing runtime failure. Detect
-    // at compile time instead. Fix 3 (post-Phase-5 guardian review).
+    // Context must be at position 2; otherwise C++ misaligns positional args.
     installPythonModules(tmpDir)
     assertExitsNonZero(
       tmpDir,
@@ -337,7 +276,6 @@ _detect_loss_context_param(ReorderedModel, Ctx)
 
   @Test
   fun `detect_loss_context_param returns None when loss has no context param (supervised)`() {
-    // 2-arg supervised loss: loss(self, output, data: DS) — no context param at all.
     installPythonModules(tmpDir)
     assertExits0(tmpDir, """
 import sys, torch, torch.nn as nn
@@ -359,10 +297,6 @@ assert param_name is None, f"Expected None for supervised loss, got {param_name!
 assert cls is None, f"Expected None class, got {cls!r}"
 """.trimIndent())
   }
-
-  // ---------------------------------------------------------------------------
-  // _get_preprocess_return_class — single source of truth for context type
-  // ---------------------------------------------------------------------------
 
   @Test
   fun `get_preprocess_return_class returns None when model lacks preprocess`() {
@@ -417,8 +351,6 @@ assert result is Ctx, f"Expected Ctx class, got {result!r}"
 
   @Test
   fun `inspect_preprocess fails when preprocess return class is not a dataclass`() {
-    // Forgotten @dataclass — common mistake under the new rule (no decorator
-    // auto-applies @dataclass anymore). Must surface a clear, actionable error.
     installPythonModules(tmpDir)
     val (code, output) = runPython(tmpDir, """
 import sys, torch, torch.nn as nn
@@ -458,10 +390,6 @@ except ValueError as e:
     assertContains(output, "OK")
   }
 
-  // ---------------------------------------------------------------------------
-  // _inspect_preprocess validation edge cases
-  // ---------------------------------------------------------------------------
-
   @Test
   fun `inspect_preprocess returns None when model has no preprocess method`() {
     installPythonModules(tmpDir)
@@ -487,7 +415,6 @@ assert result is None, f"Expected None for model without preprocess(), got {resu
 
   @Test
   fun `inspect_preprocess fails when preprocess has zero dataset params`() {
-    // preprocess() with no Dataset-typed parameters must raise a clear ValueError.
     installPythonModules(tmpDir)
     val (code, output) = runPython(tmpDir, """
 import sys, torch, torch.nn as nn
@@ -526,7 +453,6 @@ except ValueError as e:
 
   @Test
   fun `inspect_preprocess fails when preprocess return type is not a dataclass`() {
-    // preprocess() returns a plain int — not a @dataclass.
     installPythonModules(tmpDir)
     val (code, output) = runPython(tmpDir, """
 import sys, torch, torch.nn as nn
@@ -563,7 +489,6 @@ except ValueError as e:
 
   @Test
   fun `inspect_preprocess fails when preprocess has unannotated param`() {
-    // A preprocess() parameter without a type annotation must be rejected.
     installPythonModules(tmpDir)
     val (code, output) = runPython(tmpDir, """
 import sys, torch, torch.nn as nn
@@ -605,7 +530,6 @@ except ValueError as e:
 
   @Test
   fun `inspect_preprocess fails when preprocess return type has no annotation`() {
-    // No return type annotation on preprocess() must be rejected.
     installPythonModules(tmpDir)
     val (code, output) = runPython(tmpDir, """
 import sys, torch, torch.nn as nn
@@ -642,8 +566,6 @@ except ValueError as e:
 
   @Test
   fun `inspect_preprocess correctly identifies dataset params from multiple context-annotated classes`() {
-    // When multiple @dataclass classes exist, the one matching the return annotation is used.
-    // The dataset params must be detected correctly regardless of the other context class.
     installPythonModules(tmpDir)
     assertExits0(tmpDir, """
 import sys, torch, torch.nn as nn
@@ -682,10 +604,6 @@ assert ds_names == ["Train"], f"Expected ['Train'], got {ds_names!r}"
 
   @Test
   fun `inspect_preprocess collects multiple Dataset-typed parameters in order`() {
-    // Multi-dataset preprocess: a model declaring `preprocess(self, traj, aux)`
-    // with two distinct Dataset types must yield BOTH datasets in dataset_params,
-    // in declaration order. This is what compile_plan emits as preprocess_params
-    // in config.json and what the C++ training loop iterates per batch.
     installPythonModules(tmpDir)
     assertExits0(tmpDir, """
 import sys, torch, torch.nn as nn
@@ -723,18 +641,12 @@ assert param_names == ["traj", "aux"], f"Expected ['traj', 'aux'], got {param_na
 
   @Test
   fun `eager build_config_json accepts dataset only referenced by preprocess`() {
-    // Regression test for a bug where _build_config_json (the eager-mode helper
-    // backing federate()) only consulted forward/loss signatures when
-    // validating dataset kwargs. A dataset referenced ONLY by preprocess() was
-    // wrongly rejected as 'not referenced by forward()/loss()'. After the fix,
-    // such datasets are accepted and registered in the config under their
-    // class name.
     installPythonModules(tmpDir)
     assertExits0(tmpDir, """
 import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
 from dataclasses import dataclass
-from ifed import Dataset, field, FederateConfig, Optimizer, _build_config_json
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, _build_config_json
 
 class Trajectory(Dataset):
     obs = field(float)
@@ -755,7 +667,7 @@ class MultiDsModel(nn.Module):
         return output.mean()
     @staticmethod
     def federate() -> FederateConfig:
-        return FederateConfig(optimizer=Optimizer.Adam(lr=1e-3))
+        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Adam(lr=1e-3)))
 
 cfg_json = _build_config_json(
     MultiDsModel,
@@ -769,4 +681,478 @@ assert ds_keys == ["Baseline", "Trajectory"], f"Expected both datasets registere
 assert cfg_json["forward_params"] == ["Trajectory"], f"forward_params should not include Baseline: {cfg_json['forward_params']!r}"
 """.trimIndent())
   }
+
+  @Test
+  fun `ifed load_params restores named params into a fresh model`() {
+    installPythonModules(tmpDir)
+    assertExits0(tmpDir, """
+import sys
+sys.path.insert(0, ".")
+import torch
+import torch.nn as nn
+from ifed import load_params
+
+torch.manual_seed(42)
+
+class SimpleNet(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc = nn.Linear(2, 3)
+
+model = SimpleNet()
+original_weight = model.fc.weight.detach().clone()
+
+# Construct non-trivial params to load
+new_params = {"fc.weight": original_weight * 2.0, "fc.bias": model.fc.bias.detach().clone() + 1.0}
+load_params(model, new_params)
+
+# Verify the weight was updated
+loaded_weight = model.fc.weight.detach()
+assert torch.allclose(loaded_weight, original_weight * 2.0), f"Expected updated weight, got {loaded_weight}"
+print("PASS")
+""".trimIndent())
+  }
+
+  @Test
+  fun `ifed load_params tolerates extra keys in params (strict=False)`() {
+    installPythonModules(tmpDir)
+    assertExits0(tmpDir, """
+import sys
+sys.path.insert(0, ".")
+import torch
+import torch.nn as nn
+from ifed import load_params
+
+class SmallNet(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc = nn.Linear(2, 2)
+
+model = SmallNet()
+original_weight = model.fc.weight.detach().clone()
+
+# Include an extra key that doesn't exist in the model
+params_with_extra = {
+    "fc.weight": original_weight + 1.0,
+    "nonexistent_layer.weight": torch.randn(4, 4),  # extra key
+}
+# Should NOT raise an exception
+load_params(model, params_with_extra)
+
+# The known key should have been updated
+assert torch.allclose(model.fc.weight.detach(), original_weight + 1.0), "Known param not updated"
+print("PASS")
+""".trimIndent())
+  }
+
+  @Test
+  fun `ifed load_params tolerates missing keys - missing param unchanged`() {
+    installPythonModules(tmpDir)
+    assertExits0(tmpDir, """
+import sys
+sys.path.insert(0, ".")
+import torch
+import torch.nn as nn
+from ifed import load_params
+
+class TwoLayerNet(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc1 = nn.Linear(2, 4)
+        self.fc2 = nn.Linear(4, 2)
+
+model = TwoLayerNet()
+original_fc2_weight = model.fc2.weight.detach().clone()
+
+# Only supply fc1 params — fc2 should remain unchanged
+params_partial = {"fc1.weight": model.fc1.weight.detach().clone() * 3.0}
+load_params(model, params_partial)
+
+# fc2 weight must be unchanged (missing key tolerance)
+assert torch.allclose(model.fc2.weight.detach(), original_fc2_weight), \
+    f"fc2 weight changed despite missing key: {model.fc2.weight}"
+print("PASS")
+""".trimIndent())
+  }
+
+  @Test
+  fun `ifed load_params no-op on a model with no parameters`() {
+    installPythonModules(tmpDir)
+    assertExits0(tmpDir, """
+import sys
+sys.path.insert(0, ".")
+import torch
+import torch.nn as nn
+from ifed import load_params
+
+class EmptyModule(nn.Module):
+    def forward(self, x):
+        return x
+
+model = EmptyModule()
+# Should not raise even with an empty dict
+load_params(model, {})
+print("PASS")
+""".trimIndent())
+  }
+
+  @Test
+  fun `ifed dump_params returns weights when Flow Train(optimizer=Sgd)`() {
+    installPythonModules(tmpDir)
+    assertExits0(tmpDir, """
+import sys
+sys.path.insert(0, ".")
+import torch
+import torch.nn as nn
+from ifed import FederateConfig, Flow, Optimizer, dump_params
+
+torch.manual_seed(42)
+
+class M(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc = nn.Linear(3, 2)
+
+    @staticmethod
+    def federate():
+        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
+
+model = M()
+original_weight = model.fc.weight.detach().clone()
+original_bias = model.fc.bias.detach().clone()
+
+# Even with populated grads, Flow.Train+optimizer must dump weights.
+x = torch.randn(4, 3)
+out = model.fc(x)
+out.sum().backward()
+assert model.fc.weight.grad is not None, "grad should be populated for the test setup"
+
+result = dump_params(model)
+
+assert set(result.keys()) == {"fc.weight", "fc.bias"}, f"Unexpected keys: {result.keys()}"
+assert torch.allclose(result["fc.weight"], original_weight), \
+    "Flow.Train(optimizer=Sgd) must return weights, not gradients (even when grads are populated)"
+assert torch.allclose(result["fc.bias"], original_bias), "bias mismatch"
+print("PASS")
+""".trimIndent())
+  }
+
+  @Test
+  fun `ifed dump_params returns gradients when Flow Train(optimizer=None) (FedSGD)`() {
+    installPythonModules(tmpDir)
+    assertExits0(tmpDir, """
+import sys
+sys.path.insert(0, ".")
+import torch
+import torch.nn as nn
+from ifed import FederateConfig, Flow, dump_params
+
+torch.manual_seed(42)
+
+class M(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc = nn.Linear(3, 2, bias=False)
+
+    @staticmethod
+    def federate():
+        return FederateConfig(flow=Flow.Train(optimizer=None))  # FedSGD
+
+model = M()
+x = torch.randn(4, 3)
+out = model.fc(x)
+out.sum().backward()  # populate grads — required by FedSGD path
+
+result = dump_params(model)
+
+assert set(result.keys()) == {"fc.weight"}, f"Unexpected keys: {result.keys()}"
+assert model.fc.weight.grad is not None, "grad should not be None"
+assert torch.allclose(result["fc.weight"], model.fc.weight.grad.detach()), \
+    "FedSGD dump must return gradients"
+print("PASS")
+""".trimIndent())
+  }
+
+  @Test
+  fun `ifed dump_params returns weights when Flow Evaluate`() {
+    installPythonModules(tmpDir)
+    assertExits0(tmpDir, """
+import sys
+sys.path.insert(0, ".")
+import torch
+import torch.nn as nn
+from ifed import FederateConfig, Flow, dump_params
+
+torch.manual_seed(42)
+
+class M(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc = nn.Linear(3, 2)
+
+    @staticmethod
+    def federate():
+        return FederateConfig(flow=Flow.Evaluate())
+
+model = M()
+original_weight = model.fc.weight.detach().clone()
+original_bias = model.fc.bias.detach().clone()
+
+result = dump_params(model)
+
+assert set(result.keys()) == {"fc.weight", "fc.bias"}, f"Unexpected keys: {result.keys()}"
+assert torch.allclose(result["fc.weight"], original_weight), "Flow.Evaluate must return weights"
+assert torch.allclose(result["fc.bias"], original_bias), "bias mismatch"
+print("PASS")
+""".trimIndent())
+  }
+
+  @Test
+  fun `ifed dump_params in FedSGD mode skips params whose grad is None`() {
+    installPythonModules(tmpDir)
+    assertExits0(tmpDir, """
+import sys
+sys.path.insert(0, ".")
+import torch
+import torch.nn as nn
+from ifed import FederateConfig, Flow, dump_params
+
+torch.manual_seed(42)
+
+class M(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.layer0 = nn.Linear(3, 4)
+        self.layer1 = nn.Linear(4, 2)
+
+    @staticmethod
+    def federate():
+        return FederateConfig(flow=Flow.Train(optimizer=None))  # FedSGD
+
+model = M()
+x = torch.randn(4, 3)
+out = model.layer1(model.layer0(x))
+out.sum().backward()
+
+# Partial-grad state: layer1 cleared, layer0 populated.
+model.layer1.weight.grad = None
+model.layer1.bias.grad = None
+
+result = dump_params(model)
+
+assert "layer0.weight" in result, "layer0.weight should be present (grad populated)"
+assert "layer0.bias" in result, "layer0.bias should be present (grad populated)"
+assert "layer1.weight" not in result, f"layer1.weight should be skipped (grad=None): {result.keys()}"
+assert "layer1.bias" not in result, f"layer1.bias should be skipped (grad=None): {result.keys()}"
+print("PASS")
+""".trimIndent())
+  }
+
+  @Test
+  fun `ifed dump_params on empty model returns empty dict`() {
+    installPythonModules(tmpDir)
+    assertExits0(tmpDir, """
+import sys
+sys.path.insert(0, ".")
+import torch
+import torch.nn as nn
+from ifed import FederateConfig, Flow, Optimizer, dump_params
+
+class NoParamModule(nn.Module):
+    @staticmethod
+    def federate():
+        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
+
+    def forward(self, x):
+        return x
+
+model = NoParamModule()
+result = dump_params(model)
+assert result == {}, f"Expected empty dict, got {result}"
+print("PASS")
+""".trimIndent())
+  }
+
+  @Test
+  fun `helper rewriter recognizes qualified ifed load_params and dump_params calls`() {
+    installPythonModules(tmpDir)
+    val planFile = tmpDir.resolve("plan_qualified.py")
+    Files.writeString(planFile, """
+import torch
+import torch.nn as nn
+from typing import Dict, NamedTuple
+import ifed
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
+
+class Xs(Dataset):
+    x = field(float)
+
+class M(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc = nn.Linear(1, 1)
+
+    def forward(self, data: Xs) -> torch.Tensor:
+        return self.fc(data.x.unsqueeze(-1))
+
+    def loss(self, output: torch.Tensor, data: Xs) -> torch.Tensor:
+        return output.sum()
+
+    def load(self, state: AgentState) -> None:
+        ifed.load_params(self, state.params)
+
+    def dump(self) -> AgentState:
+        return AgentState(params=ifed.dump_params(self), metrics={})
+
+    @staticmethod
+    def federate() -> FederateConfig:
+        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
+""".trimIndent())
+    assertExits0(tmpDir, """
+import sys
+sys.path.insert(0, ".")
+import importlib.util
+import ast
+
+# Load compile_plan.py to invoke its rewriter machinery directly.
+spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
+cp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cp)
+
+# Load the plan module (also registers as sys.modules["plan"]).
+plan = cp._load_plan("${planFile.toAbsolutePath()}")
+model_class = cp.find_model_class(plan)
+
+# _detect_ifed_import_context must surface the alias from `import ifed`.
+ifed_aliases, bare_imported = cp._detect_ifed_import_context(model_class)
+assert "ifed" in ifed_aliases, f"Expected 'ifed' in aliases, got {ifed_aliases!r}"
+assert not bare_imported, f"Expected no bare imports, got {bare_imported!r}"
+
+# _generate_wrapper triggers the rewriter; if the rewriter fails to recognize
+# the qualified form the wrapper source still contains `ifed.load_params` /
+# `ifed.dump_params` text, which would fail to TorchScript-script later.
+# Inspect the rewritten source instead of going all the way to script-time.
+import torch
+fwd_bindings = cp._inspect_dataset_params(model_class.forward)
+loss_bindings = cp._inspect_dataset_params(model_class.loss)
+config = model_class.federate()
+
+from ifed import _detect_frozen_param_prefixes, _is_frozen
+helper_model = model_class()
+prefixes, exacts = _detect_frozen_param_prefixes(helper_model)
+param_paths = [n for n, _ in helper_model.named_parameters()
+               if not _is_frozen(n, prefixes, exacts)]
+
+import textwrap
+class_source = textwrap.dedent(cp._get_class_source(model_class))
+tree = ast.parse(class_source)
+helper = cp._IfedHelperRewriter(
+    param_paths,
+    use_grads=False,
+    ifed_aliases={"ifed"},
+    bare_imported=set(),
+)
+tree = helper.visit(tree)
+ast.fix_missing_locations(tree)
+src = ast.unparse(tree)
+
+# After rewriting, the qualified call sites must be gone.
+assert "ifed.load_params" not in src, f"qualified ifed.load_params not rewritten:\n{src}"
+assert "ifed.dump_params" not in src, f"qualified ifed.dump_params not rewritten:\n{src}"
+# And the rewriter must have inserted per-parameter copy_ statements.
+assert "fc.weight" in src, f"expected per-param expansion (fc.weight), got:\n{src}"
+print("PASS")
+""".trimIndent())
+  }
+
+  @Test
+  fun `helper rewriter recognizes bare-imported load_params and dump_params calls`() {
+    installPythonModules(tmpDir)
+    val planFile = tmpDir.resolve("plan_bare.py")
+    Files.writeString(planFile, """
+import torch
+import torch.nn as nn
+from typing import Dict, NamedTuple
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
+
+class Xs(Dataset):
+    x = field(float)
+
+class M(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc = nn.Linear(1, 1)
+
+    def forward(self, data: Xs) -> torch.Tensor:
+        return self.fc(data.x.unsqueeze(-1))
+
+    def loss(self, output: torch.Tensor, data: Xs) -> torch.Tensor:
+        return output.sum()
+
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
+
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
+    @staticmethod
+    def federate() -> FederateConfig:
+        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
+""".trimIndent())
+    assertExits0(tmpDir, """
+import sys
+sys.path.insert(0, ".")
+import importlib.util
+import ast
+
+spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
+cp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cp)
+
+plan = cp._load_plan("${planFile.toAbsolutePath()}")
+model_class = cp.find_model_class(plan)
+
+# _detect_ifed_import_context must surface the bare-imported names.
+ifed_aliases, bare_imported = cp._detect_ifed_import_context(model_class)
+assert "load_params" in bare_imported, f"Expected 'load_params' in bare_imported, got {bare_imported!r}"
+assert "dump_params" in bare_imported, f"Expected 'dump_params' in bare_imported, got {bare_imported!r}"
+
+from ifed import _detect_frozen_param_prefixes, _is_frozen
+helper_model = model_class()
+prefixes, exacts = _detect_frozen_param_prefixes(helper_model)
+param_paths = [n for n, _ in helper_model.named_parameters()
+               if not _is_frozen(n, prefixes, exacts)]
+
+import textwrap
+class_source = textwrap.dedent(cp._get_class_source(model_class))
+tree = ast.parse(class_source)
+helper = cp._IfedHelperRewriter(
+    param_paths,
+    use_grads=False,
+    ifed_aliases=set(),
+    bare_imported={"load_params", "dump_params"},
+)
+tree = helper.visit(tree)
+ast.fix_missing_locations(tree)
+src = ast.unparse(tree)
+
+# After rewriting, the bare call sites must be expanded.
+# Note: the substring "load_params" / "dump_params" might still appear in
+# the method signature `def load(self, state: AgentState)` — we look for
+# the call pattern instead.
+assert "load_params(self" not in src, f"bare load_params(self,...) not rewritten:\n{src}"
+assert "dump_params(self" not in src, f"bare dump_params(self) not rewritten:\n{src}"
+assert "fc.weight" in src, f"expected per-param expansion (fc.weight), got:\n{src}"
+print("PASS")
+""".trimIndent())
+  }
+
 }

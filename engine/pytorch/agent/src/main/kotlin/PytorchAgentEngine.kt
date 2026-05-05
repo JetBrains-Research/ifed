@@ -9,7 +9,6 @@ import org.jetbrains.ifed.engine.api.agent.AgentEngine
 import org.jetbrains.ifed.engine.api.agent.FederateContext
 import org.jetbrains.ifed.engine.pytorch.common.DatasetMaterializer
 import org.jetbrains.ifed.engine.pytorch.common.PytorchAgentPlanBundle
-import org.jetbrains.ifed.engine.pytorch.common.StateZip
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
@@ -18,12 +17,7 @@ import kotlin.math.min
 class PytorchAgentEngine(
   private val datasets: DatasetStorageView,
   private val bridge: LibtorchBridge,
-  /**
-   * Optional stable, agent-local directory used to persist the preprocess()
-   * context across iterations when `config.preprocess_cache == true` (DPO/DRPO
-   * with a frozen reference model). When null, cross-iteration caching is
-   * disabled — preprocess is recomputed every federate() call.
-   */
+  /** Required when `preprocess_cache=true`; null disables cross-iteration caching. */
   private val cacheDir: Path? = null,
 ) : AgentEngine {
   companion object {
@@ -50,8 +44,8 @@ class PytorchAgentEngine(
             val builderPt = plan.builderPts[datasetName] ?: error("Builder .pt not found for dataset '$datasetName'")
             val baseDataset = builderDesc.baseDataset
             if (baseDataset != null) {
-              // Transformer: materialize base, run builder record-by-record.
-              // Slice is applied to the base (physical) source — the builder consumes the last N base records.
+              // Transformer: materialize base then run builder record-by-record;
+              // slice applies to the base, so builder consumes the last N records.
               val baseVersions = ctx.datasets[baseDataset] ?: error("Dataset '$baseDataset' not found in FederateContext")
               val baseReaders = baseVersions.map { datasets.openToRead(DatasetIdentity(baseDataset, it)) }
               val baseSchema = builderDesc.baseSchema.ifEmpty { schema }
@@ -72,7 +66,6 @@ class PytorchAgentEngine(
                 basePath.toFile().delete()
               }
             } else {
-              // Generator: run builder until None or generator limit.
               bridge.runBuilderRecordByRecord(
                 builderPtPath = builderPt.toString(),
                 baseDatasetPath = "",
@@ -82,7 +75,6 @@ class PytorchAgentEngine(
               )
             }
           } else {
-            // Physical dataset: materialize to file (apply slice if set).
             val slice = ctx.datasetSlice[datasetName]
             val versions = ctx.datasets[datasetName]
               ?: error("Dataset '$datasetName' not found in FederateContext")
@@ -93,11 +85,8 @@ class PytorchAgentEngine(
           }
         }
 
-        // preprocess_cache is an opt-in agent promise that the preprocess output
-        // is stable across iterations. If the plan requests caching but no
-        // cacheDir is wired in, we previously logged a warn and silently
-        // recomputed every iteration — masking the misconfiguration until
-        // HIGH-1/HIGH-2 became exploitable. Fail loudly instead (Fix 7 / MED-5).
+        // Fail loudly on missing cacheDir; silent fallback would mask
+        // cache-poisoning attempts.
         val cacheDirArg = if (plan.config.preprocessCache) {
           checkNotNull(cacheDir) {
             "preprocess_cache=true requires cacheDir to be configured on PytorchAgentEngine"
@@ -108,20 +97,16 @@ class PytorchAgentEngine(
           ""
         }
 
-        StateZip.unzipState(ctx.input).use { inputStateDir ->
-          StateZip.tmpDir().use { outputStateDir ->
-            bridge.train(
-              modelPath = plan.modelPtPath.toString(),
-              configPath = plan.configJsonPath.toString(),
-              inputStatePath = "${inputStateDir.path}/tensors.safetensors",
-              datasetDir = datasetsDir.toString(),
-              outputStatePath = "${outputStateDir.path}/tensors.safetensors",
-              device = device,
-              cacheDir = cacheDirArg,
-            )
-            StateZip.zipState(outputStateDir.path, ctx.output)
-          }
-        }
+        Path.of(ctx.output).parent?.let { Files.createDirectories(it) }
+        bridge.train(
+          modelPath = plan.modelPtPath.toString(),
+          configPath = plan.configJsonPath.toString(),
+          inputStatePath = ctx.input,
+          datasetDir = datasetsDir.toString(),
+          outputStatePath = ctx.output,
+          device = device,
+          cacheDir = cacheDirArg,
+        )
       } finally {
         datasetsDir.toFile().deleteRecursively()
       }
@@ -129,11 +114,7 @@ class PytorchAgentEngine(
   }
 }
 
-/**
- * If [slice] is non-null, wraps [underlying] so it yields the first [slice] records
- * and reports a clamped [DatasetReader.count]. Otherwise returns [underlying]
- * unchanged. The wrapper delegates [DatasetReader.close] to [underlying].
- */
+/** Yields the first [slice] records (with clamped count) when set; identity otherwise. */
 private fun sliceWrap(underlying: DatasetReader, slice: Int?): DatasetReader {
   if (slice == null) return underlying
   return object : DatasetReader {

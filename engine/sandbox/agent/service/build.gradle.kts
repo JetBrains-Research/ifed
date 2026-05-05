@@ -68,10 +68,10 @@ val compilePytorchDiagnosticPlan by tasks.registering(Exec::class) {
   val ifedPy = project(":engine:pytorch:common").file("src/main/resources/ifed.py")
   val outputDir = layout.buildDirectory.dir("generated-resources/diagnostic")
   val planZip = outputDir.map { it.file("pytorch-diag-plan.zip") }
-  val stateZip = outputDir.map { it.file("input-state.zip") }
+  val statePt = outputDir.map { it.file("input-state.pt") }
 
   inputs.files(planFile, compileScript, compilePlanPy, ifedPy)
-  outputs.files(planZip, stateZip)
+  outputs.files(planZip, statePt)
 
   // Find Python venv: prefer ~/.ifed/pytorch/venv, fall back to system python3
   val userVenv = file(System.getProperty("user.home") + "/.ifed/pytorch/venv")
@@ -83,7 +83,8 @@ val compilePytorchDiagnosticPlan by tasks.registering(Exec::class) {
 
   doFirst {
     outputDir.get().asFile.mkdirs()
-    // Symlink ifed.py next to plan so compile_plan.py can find it
+    // Symlink ifed.py next to plan so compile_plan.py and compile_diagnostic.py
+    // can find it via PYTHONPATH.
     val ifedLink = diagDir.resolve("ifed.py")
     if (!ifedLink.exists()) {
       ifedLink.writeText(ifedPy.readText())
@@ -98,7 +99,7 @@ val compilePytorchDiagnosticPlan by tasks.registering(Exec::class) {
     outputDir.get().asFile.absolutePath,
   )
 
-  // compile_plan.py needs ifed.py on PYTHONPATH (same dir as plan.py)
+  // compile_plan.py needs ifed.py on PYTHONPATH (same dir as plan.py).
   environment("PYTHONPATH", diagDir.absolutePath)
 
   // Suppress diagnostic compilation output; use temp files to stay configuration-cache safe
@@ -113,8 +114,8 @@ val compilePytorchDiagnosticPlan by tasks.registering(Exec::class) {
   }
 
   doLast {
-    // Clean up temporary ifed.py copy regardless of exit code so a failed
-    // build doesn't leave the file lingering in the source tree.
+    // Clean up temporary file copies regardless of exit code so a failed
+    // build doesn't leave them lingering in the source tree.
     diagDir.resolve("ifed.py").delete()
     val exitCode = executionResult.get().exitValue
     if (exitCode != 0) {

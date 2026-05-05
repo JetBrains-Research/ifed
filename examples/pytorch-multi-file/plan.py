@@ -5,36 +5,36 @@ Same logic as `pytorch-generator`, split across three source files to
 demonstrate that a plan can be modularized:
 
 - `datasets.py` — `Dataset` subclasses (records and generators)
-- `model.py`    — the `nn.Module` (forward / loss / federate config)
+- `model.py`    — the `nn.Module` (forward / loss / federate config) plus
+                  `AgentState` NamedTuple shape
 - `plan.py`     — this file: server callbacks (init / prepare / aggregate /
                   finalize) plus the `test()` smoke-test entry point
 
-`plan.py` is the framework's entry point. The IFED loader places the plan
-directory on `sys.path` at both compile time (`compile_plan.py`) and
-agent runtime (`runner.py`), so `from datasets import ...` and
-`from model import ...` resolve transparently.
+`plan.py` is the framework's entry point. IFED places the plan directory
+on `sys.path` for both the build step and agent execution, so
+`from datasets import ...` and `from model import ...` resolve
+transparently from any module within the plan.
 """
 
 import torch
-from dataclasses import dataclass, field as dc_field
-from typing import NewType
+from typing import Dict, NamedTuple
 
 from datasets import Synthetic
-from model import BinaryClassifier
-
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+from model import AgentState, BinaryClassifier
 
 
-@dataclass
-class ServerState:
-  model_params: dict[str, torch.Tensor] = dc_field(default_factory=dict)
-  round: int = 0
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
 
-@dataclass
-class InterState:
-  round: int = 0
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+
+class InterState(NamedTuple):
+  round: int
 
 
 def init() -> ServerState:
@@ -42,18 +42,27 @@ def init() -> ServerState:
 
 
 def prepare(server_state: ServerState):
-  return dict(server_state.model_params), InterState(round=server_state.round)
+  return (
+    AgentState(params=server_state.model_params, metrics={}),
+    InterState(round=server_state.round),
+  )
 
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
-  return AggrState({
-    key: torch.stack([s[key] for s in agent_states]).mean(dim=0)
-    for key in agent_states[0]
-  })
+  return AggrState(
+    params={
+      key: torch.stack([s.params[key] for s in agent_states]).mean(dim=0)
+      for key in agent_states[0].params
+    },
+    metrics={},
+  )
 
 
 def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
-  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
+  return ServerState(
+    model_params=aggr_state.params,
+    round=inter_state.round + 1,
+  )
 
 
 def test():
@@ -72,8 +81,8 @@ def test():
       dataset.append(r)
     print(f"{name}: generated {len(dataset)} synthetic records")
     result = federate(BinaryClassifier, agent_state, Synthetic=dataset)
-    print(f"{name}: federate() => {list(result.keys())}")
-    return AgentState(result)
+    print(f"{name}: federate() => {list(result.params.keys())}")
+    return result
 
   agent_state1 = run_agent("agent 1")
   agent_state2 = run_agent("agent 2")

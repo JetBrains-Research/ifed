@@ -12,9 +12,8 @@ val libtorchDir = layout.buildDirectory.dir("libtorch")
 val os: OperatingSystem = OperatingSystem.current()
 val arch: String = System.getProperty("os.arch")
 
-// Pre-built libtorch binaries are glibc-only (no musl/Alpine support).
-// Linux aarch64 has no official pre-built CPU distribution — build from source if needed.
-// LIBTORCH_VARIANT: "cpu" (default) or "cuda" (CUDA 12.4, Linux x86_64 only)
+// Pre-built libtorch is glibc-only; Linux aarch64 has no official CPU build.
+// LIBTORCH_VARIANT: "cpu" (default) or "cuda" (CUDA 12.4, Linux x86_64 only).
 val libtorchVariant: String = (findProperty("libtorchVariant") as? String)
   ?: System.getenv("LIBTORCH_VARIANT")
   ?: "cpu"
@@ -26,7 +25,7 @@ val libtorchUrlLinuxX86Cuda = "https://download.pytorch.org/libtorch/cu124/libto
 
 val libtorchUrlLinuxX86 = if (libtorchVariant == "cuda") libtorchUrlLinuxX86Cuda else libtorchUrlLinuxX86Cpu
 
-// All platform URLs for version hashing (task sorts them internally for determinism)
+// Hashed for bridge-version (sorted for determinism inside the task).
 val allLibtorchUrls = listOf(libtorchUrlMacAarch64, libtorchUrlLinuxX86Cpu, libtorchUrlLinuxX86Cuda)
 
 val libtorchUrl: String? = when {
@@ -128,6 +127,7 @@ abstract class CopyAndPatchLibtorchTask : DefaultTask() {
 
     // Match versioned shared libs (e.g. libgomp-98b21ff3.so.1)
     // Skip libtorch_python (requires Python, not needed for agent training)
+    // Versioned shared libs (libfoo.so.1 etc.); skip libtorch_python (Python only).
     val libPattern = Regex(".*\\.$ext(\\.[0-9]+)*$")
     srcDir.listFiles()
       ?.filter { it.name.matches(libPattern) && !it.name.contains("python") }
@@ -135,22 +135,20 @@ abstract class CopyAndPatchLibtorchTask : DefaultTask() {
         val dest = File(outDir, src.name)
         src.copyTo(dest, overwrite = true)
         if (isMac) {
-          // Add @loader_path rpath so libs find each other in the same directory
           execOps.exec {
             commandLine("install_name_tool", "-add_rpath", "@loader_path", dest.absolutePath)
-            isIgnoreExitValue = true // may already have this rpath
+            isIgnoreExitValue = true
           }
-          // libtorch 2.11.0+ hardcodes /opt/llvm-openmp/lib/libomp.dylib (PyTorch's build path).
-          // Rewrite to @loader_path so it resolves from the same directory as our co-located libs.
+          // libtorch 2.11.0+ hardcodes PyTorch's build path for libomp.
           execOps.exec {
             commandLine(
               "install_name_tool", "-change",
               "/opt/llvm-openmp/lib/libomp.dylib", "@loader_path/libomp.dylib",
               dest.absolutePath,
             )
-            isIgnoreExitValue = true // no-op for dylibs that don't reference libomp
+            isIgnoreExitValue = true
           }
-          // Re-sign after patching (macOS kills unsigned/invalid-signed dylibs)
+          // macOS rejects unsigned/invalid-signed dylibs.
           execOps.exec {
             commandLine("codesign", "--force", "--sign", "-", dest.absolutePath)
           }
@@ -185,6 +183,8 @@ val copyLibtorchDeps = if (cmakeBuild != null) {
   }
 } else null
 
+// Hash inputs: every C++ source file (sorted by relative path), CMakeLists.txt,
+// the full set of libtorch download URLs (sorted). 8-char hex prefix of SHA-256.
 abstract class ComputeBridgeVersionTask : DefaultTask() {
   @get:InputDirectory
   @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -203,23 +203,24 @@ abstract class ComputeBridgeVersionTask : DefaultTask() {
   @TaskAction
   fun compute() {
     val digest = MessageDigest.getInstance("SHA-256")
-    // Hash C++ source files sorted by relative path
     val srcDir = sourceDir.get().asFile
     srcDir.walkTopDown()
       .filter { it.isFile }
       .sortedBy { it.relativeTo(srcDir).path }
       .forEach { digest.update(it.readBytes()) }
-    // Hash CMakeLists.txt
     digest.update(cmakeListsFile.get().asFile.readBytes())
-    // Hash all libtorch URLs (sorted for determinism)
     libtorchUrls.get().sorted().forEach { digest.update(it.toByteArray()) }
-    val hash = digest.digest().take(4).joinToString("") { b -> "%02x".format(b) }
+    val full = digest.digest().joinToString("") { b -> "%02x".format(b) }
+    val hash = full.substring(0, 8)
     val out = outputFile.get().asFile
     out.parentFile.mkdirs()
     out.writeText(hash)
   }
 }
 
+// Auto-generated bridge-version.txt — emitted to <build>/generated-resources/
+// and consumed via the bridgeVersionElements configuration. Fast (just hashes
+// C++ source); deploy.sh invokes this to derive the deployment version.
 val computeBridgeVersion = tasks.register<ComputeBridgeVersionTask>("computeBridgeVersion") {
   sourceDir = cppSrc
   cmakeListsFile = layout.projectDirectory.file("CMakeLists.txt")
@@ -227,6 +228,10 @@ val computeBridgeVersion = tasks.register<ComputeBridgeVersionTask>("computeBrid
   outputFile = layout.buildDirectory.file("generated-resources/bridge-version.txt")
 }
 
+// bridgeVersionElements exposes:
+//   - <build>/generated-resources/bridge-version.txt (auto-generated each build)
+//   - src/main/resources/bridge-checksum.txt (committed; written by deploy.sh
+//     after upload — runtime SHA-256 integrity pin)
 val bridgeVersionElements: Configuration by configurations.creating {
   isCanBeConsumed = true
   isCanBeResolved = false
@@ -236,13 +241,12 @@ artifacts {
   add("bridgeVersionElements", layout.buildDirectory.file("generated-resources/bridge-version.txt")) {
     builtBy(computeBridgeVersion)
   }
+  add("bridgeVersionElements", layout.projectDirectory.file("src/main/resources/bridge-checksum.txt"))
 }
 
-// Native libs are NOT on the classpath — they're loaded via System.load() from a
-// configured directory (pytorch.agent.bridge.path). Bridge + libtorch deps are
-// co-located in the same dir, so @loader_path / $ORIGIN finds them.
+// Native libs ship via System.load() from pytorch.agent.bridge.path (not classpath);
+// @loader_path / $ORIGIN resolves co-located libtorch deps.
 
-// Test uses the build output dir directly
 val nativeLibDir = nativeOutDir.get().asFile
 tasks.test {
   if (copyLibtorchDeps != null) dependsOn(copyLibtorchDeps)

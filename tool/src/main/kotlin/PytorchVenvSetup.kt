@@ -107,10 +107,10 @@ object PytorchVenvSetup {
 
   private fun refreshIfedFiles(python: String, venvDir: Path) {
     val out = runOrFail(python, "-c", "import site; print(site.getsitepackages()[0])").trim()
-    val sitePackages = Path.of(out).toAbsolutePath().normalize()
-    val venvAbs = venvDir.toAbsolutePath().normalize()
-    check(sitePackages.startsWith(venvAbs)) {
-      "Suspicious site-packages path '$sitePackages' is outside venv '$venvAbs'"
+    val sitePackages = Path.of(out).toRealPath()
+    val venvReal = venvDir.toRealPath()
+    check(sitePackages.startsWith(venvReal)) {
+      "Suspicious site-packages path '$sitePackages' is outside venv '$venvReal'"
     }
     sitePackages.resolve("ifed.py").toFile().writeText(resource(this, "ifed.py"))
     sitePackages.resolve("ifed.pyi").toFile().writeText(resource(this, "ifed.pyi"))

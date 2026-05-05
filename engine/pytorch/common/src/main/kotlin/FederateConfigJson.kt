@@ -8,60 +8,32 @@ import kotlin.io.path.readText
 
 data class FederateConfigJson(
   @JsonProperty("model_class") val modelClass: String = "",
-  val optimizer: OptimizerJson? = null,
-  @JsonProperty("local_epochs") val localEpochs: Int = 1,
+  val flow: FlowJson = FlowJson(),
   @JsonProperty("batch_size") val batchSize: Int = 32,
   val datasets: Map<String, DatasetJson> = emptyMap(),
   val builders: Map<String, BuilderJson>? = null,
   @JsonProperty("forward_params") val forwardParams: List<String> = emptyList(),
   @JsonProperty("loss_params") val lossParams: List<String> = emptyList(),
   @JsonProperty("has_context") val hasContext: Boolean = false,
-  /**
-   * Dotted submodule prefixes — e.g. "ref_model." — whose parameters are
-   * filtered from the output safetensors via startswith matching. Every
-   * entry MUST be non-empty and end with '.'. An empty or un-terminated
-   * entry would collapse into a match-everything rule and strip trainable
-   * params from the output; parsing refuses such configs (CRIT-1 / CRIT-3).
-   */
-  @JsonProperty("exclude_param_prefixes") val excludeParamPrefixes: List<String> = emptyList(),
-  /**
-   * Exact parameter names that are frozen but cannot be coalesced into a
-   * shared prefix. Matched by EQUALITY on the C++ side so a short frozen
-   * leaf (e.g. "w") cannot shadow a longer trainable parameter ("weight").
-   * Entries must be non-empty and contain no whitespace (CRIT-2).
-   */
-  @JsonProperty("exclude_param_exact") val excludeParamExact: List<String> = emptyList(),
   @JsonProperty("preprocess_params") val preprocessParams: List<String> = emptyList(),
   @JsonProperty("preprocess_cache") val preprocessCache: Boolean = false,
-  /**
-   * Hard cap on the cumulative byte size of preprocess() context tensors held
-   * in CPU RAM during training. The C++ training loop and the eager
-   * `federate()` both check the running total per chunk/field and abort with
-   * a clear error before allocating beyond the cap, instead of risking an OOM.
-   * Default: 4 GiB.
-   */
+  /** Default 4 GiB cap on accumulated preprocess() context; throws before silent OOM. */
   @JsonProperty("preprocess_context_size_limit_bytes")
   val preprocessContextSizeLimitBytes: Long = 4_000_000_000L,
 ) {
   init {
-    // Guard against malicious or malformed configs. All downstream code
-    // (C++ starts_with_any, the save filter) trusts these entries to be
-    // well-formed; one empty string would silently drop every trainable
-    // param from the aggregation payload.
-    for (p in excludeParamPrefixes) {
-      require(p.isNotEmpty() && p.isNotBlank()) {
-        "exclude_param_prefixes entry must be non-empty and non-blank; got: '$p'"
-      }
-      require(p.endsWith('.')) {
-        "exclude_param_prefixes entry must end with '.' (use exclude_param_exact for full names); got: '$p'"
+    require(flow.kind == "train" || flow.kind == "evaluate") {
+      "flow.kind must be 'train' or 'evaluate'; got: '${flow.kind}'"
+    }
+    if (flow.kind == "evaluate") {
+      require(flow.optimizer == null) {
+        "flow.kind='evaluate' must not carry an optimizer; got: ${flow.optimizer}"
       }
     }
-    for (n in excludeParamExact) {
-      require(n.isNotEmpty() && n.isNotBlank()) {
-        "exclude_param_exact entry must be non-empty and non-blank; got: '$n'"
-      }
-      require(!n.any { it.isWhitespace() }) {
-        "exclude_param_exact entry must not contain whitespace; got: '$n'"
+    // evaluate_present without eval flags is allowed (declared but not dispatched).
+    if (flow.evaluateBefore || flow.evaluateAfter || flow.evaluateRunning) {
+      require(flow.evaluatePresent) {
+        "flow.evaluate_{before,after,running} requires evaluate_present=true (the model must define evaluate())"
       }
     }
   }
@@ -99,14 +71,23 @@ data class FederateConfigJson(
       forwardParams = forwardParams,
       lossParams = lossParams,
       hasContext = hasContext,
-      excludeParamPrefixes = excludeParamPrefixes,
-      excludeParamExact = excludeParamExact,
       preprocessParams = preprocessParams,
       preprocessCache = preprocessCache,
       preprocessContextSizeLimitBytes = preprocessContextSizeLimitBytes,
     )
   }
 }
+
+/** Mirrors `Flow.Train` / `Flow.Evaluate` in ifed.py; discriminated by `kind`. */
+data class FlowJson(
+  val kind: String = "train",
+  val optimizer: OptimizerJson? = null,
+  @JsonProperty("local_epochs") val localEpochs: Int = 1,
+  @JsonProperty("evaluate_before") val evaluateBefore: Boolean = false,
+  @JsonProperty("evaluate_after") val evaluateAfter: Boolean = false,
+  @JsonProperty("evaluate_running") val evaluateRunning: Boolean = false,
+  @JsonProperty("evaluate_present") val evaluatePresent: Boolean = false,
+)
 
 data class OptimizerJson(
   val type: String = "",

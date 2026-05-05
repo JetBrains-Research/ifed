@@ -5,7 +5,6 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.ifed.common.safetensors.SafetensorsInspector
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetReader
 import org.jetbrains.ifed.dataset.api.DatasetRecord
@@ -19,7 +18,6 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -36,7 +34,12 @@ class PytorchGpuTest {
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
 
 class Train(Dataset):
     x0 = field(float)
@@ -49,17 +52,22 @@ class TrivialModel(nn.Module):
         self.linear = nn.Linear(2, 1)
 
     def forward(self, data: Train) -> torch.Tensor:
-        x = torch.stack([data["x0"], data["x1"]], dim=1)
+        x = torch.stack([data.x0, data.x1], dim=1)
         return self.linear(x)
 
     def loss(self, output: torch.Tensor, data: Train) -> torch.Tensor:
-        return F.mse_loss(output.squeeze(), data["y"].float())
+        return F.mse_loss(output.squeeze(), data.y.float())
+
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
+
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
     @staticmethod
     def federate() -> FederateConfig:
         return FederateConfig(
-            optimizer=Optimizer.Sgd(lr=0.1),
-            local_epochs=1,
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1), local_epochs=1),
             batch_size=4,
         )
 """
@@ -149,16 +157,13 @@ class TrivialModel(nn.Module):
     val storage = GpuTestDatasetStorage(mapOf("Train:v1" to records))
 
     val inputWeightsFile = fixtureDir.resolve("input_weights.safetensors")
-    val inputStateDir = tmpDir.resolve("input_state_$device")
-    Files.createDirectories(inputStateDir)
-    Files.copy(inputWeightsFile, inputStateDir.resolve("tensors.safetensors"))
-    val inputState = tmpDir.resolve("input_$device.state").toString()
-    StateZip.zipState(inputStateDir.toString(), inputState)
+    val inputState = tmpDir.resolve("input_$device.state")
+    StateArchiveTestUtil.buildAgentStateArchive(venvDir, inputWeightsFile, inputState, tmpDir)
 
     val outputState = tmpDir.resolve("output_$device.state").toString()
     val ctx = FederateContext(
       plan = ptplanPath.toString(),
-      input = inputState,
+      input = inputState.toString(),
       output = outputState,
       datasets = mapOf("Train" to listOf("v1")),
       device = device,
@@ -184,19 +189,23 @@ class TrivialModel(nn.Module):
   private fun verifyOutputState(outputStatePath: String, inputWeightsFile: Path) {
     assertTrue(Files.exists(Path.of(outputStatePath)), "Output state should exist")
     assertTrue(Files.size(Path.of(outputStatePath)) > 0, "Output state should not be empty")
-    StateZip.unzipState(outputStatePath).use { outputDir ->
-      val outputSafetensors = Path.of(outputDir.path, "tensors.safetensors")
-      assertTrue(Files.exists(outputSafetensors), "Output should contain tensors.safetensors")
-
-      val inputBytes = Files.readAllBytes(inputWeightsFile)
-      val outputBytes = Files.readAllBytes(outputSafetensors)
-      assertFalse(inputBytes.contentEquals(outputBytes), "Weights should change after training")
-
-      val stats = SafetensorsInspector.readStats(outputSafetensors)
-      for (s in stats) {
-        assertEquals(0, s.nanCount, "Tensor '${s.name}' should have no NaN values after training")
-        assertEquals(0, s.infCount, "Tensor '${s.name}' should have no Inf values after training")
-      }
+    val outStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputStatePath), tmpDir)
+    // Compare against initial weights via per-tensor SHA-256 — the on-disk
+    // wire format makes raw byte equality meaningless.
+    val initStatePath = tmpDir.resolve("init_state_for_check.state")
+    if (!Files.exists(initStatePath)) {
+      StateArchiveTestUtil.buildAgentStateArchive(venvDir, inputWeightsFile, initStatePath, tmpDir)
+    }
+    val initStats = StateArchiveTestUtil.readStateArchive(venvDir, initStatePath, tmpDir)
+    val inH = initStats.tensorStats.associate { it.name to it.sha256 }
+    val outH = outStats.tensorStats.associate { it.name to it.sha256 }
+    assertTrue(
+      inH.any { (k, v) -> outH[k] != v },
+      "Weights should change after training",
+    )
+    for (s in outStats.tensorStats) {
+      assertEquals(0L, s.nanCount, "Tensor '${s.name}' should have no NaN values after training")
+      assertEquals(0L, s.infCount, "Tensor '${s.name}' should have no Inf values after training")
     }
   }
 }

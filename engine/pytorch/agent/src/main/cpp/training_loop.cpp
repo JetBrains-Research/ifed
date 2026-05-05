@@ -30,58 +30,29 @@ namespace {
   thread_local std::string gpu_device_cache;
   thread_local std::string gpu_device_name_cache;
 
-  // Force std::cout to flush per-line. When the worker process's stdout is a pipe
-  // (it always is — see ProcessWorkerRuntime), the default block-buffering can hold
-  // back TorchScript print() output until process exit; that breaks simulation-mode
-  // trace forwarding for code running inside forward/loss/preprocess and
-  // Dataset.make() where lines are emitted via libtorch's prim::Print (std::cout).
-  // Runs once at library load.
+  // Unit-buffer cout so TorchScript print() inside forward/loss/preprocess/Dataset.make()
+  // reaches the parent process before exit (worker stdout is always a pipe).
   const bool _stdout_unitbuf_init = []{
     std::cout.setf(std::ios::unitbuf);
     return true;
   }();
 
+  // Must match ifed.py's INCOMING / TRAINING / TRAINED module-level ints.
+  constexpr int64_t EVAL_PHASE_INCOMING = 0;
+  constexpr int64_t EVAL_PHASE_TRAINING = 1;
+  constexpr int64_t EVAL_PHASE_TRAINED = 2;
+
   constexpr const char* CONTEXT_CACHE_FILE = "context_cache.safetensors";
-  // Metadata key embedded in the cache file that identifies the shape of
-  // preprocess() at the time the cache was produced. On load we recompute it
-  // from the live config and refuse cache hits that don't match — a tampered
-  // cache (HIGH-2 cache poisoning) can't survive a legitimate config change
-  // and cannot forge a matching fingerprint without also poisoning config.
   constexpr const char* CACHE_FINGERPRINT_KEY = "preprocess_fingerprint";
 
-  bool starts_with_any(const std::string& name, const std::vector<std::string>& prefixes) {
-    for (const auto& p : prefixes) {
-      // Belt-and-suspenders: even though the Python/Kotlin/C++ validators
-      // all reject empty prefixes, an empty string here would match every
-      // param via rfind(..., 0) == 0. Skip empties defensively — see CRIT-1.
-      if (p.empty()) continue;
-      if (name.rfind(p, 0) == 0) return true;  // prefix match
-    }
-    return false;
-  }
-
-  bool name_equals_any(const std::string& name, const std::vector<std::string>& exacts) {
-    for (const auto& e : exacts) {
-      if (e.empty()) continue;
-      if (name == e) return true;
-    }
-    return false;
-  }
-
-  // Stable 64-bit fingerprint of the preprocess-relevant portions of the
-  // config. We hash the textual representation with a simple non-cryptographic
-  // mixer (FNV-1a + SplitMix-like finalizer). This is NOT a security primitive
-  // against an attacker who controls both config and cache — it exists to
-  // catch accidental cache/config drift AND to force an attacker who wants
-  // a poisoned cache to also tamper with config.json (at which point the
-  // regular validation kicks in).
+  // FNV-1a is deterministic across runs; std::hash isn't (libstdc++/libc++
+  // randomize it). Cache fingerprint is persisted, so determinism matters.
   uint64_t fnv1a64(const std::string& s) {
     uint64_t h = 1469598103934665603ULL;
     for (const unsigned char c : s) {
       h ^= static_cast<uint64_t>(c);
       h *= 1099511628211ULL;
     }
-    // Finalizer — mixes the top and bottom bits.
     h ^= h >> 33;
     h *= 0xff51afd7ed558ccdULL;
     h ^= h >> 33;
@@ -95,8 +66,7 @@ namespace {
     oss << "preprocess_params=";
     for (const auto& p : cfg.preprocess_params) oss << p << ",";
     oss << "\n";
-    // Dataset schemas (names + ordered fields + dtypes) — changing these
-    // changes what preprocess() sees, so they must invalidate the cache.
+    // Dataset schemas affect preprocess() output, so changes must invalidate the cache.
     std::vector<std::string> ds_names;
     ds_names.reserve(cfg.datasets.size());
     for (const auto& [name, _] : cfg.datasets) ds_names.push_back(name);
@@ -114,10 +84,7 @@ namespace {
     return hex_oss.str();
   }
 
-  // Simple RAII scope guard — runs the supplied callable at scope exit.
-  // Used to guarantee model.train() is restored even if preprocess throws
-  // (Code Review #1 / Fix 4). std::function would work too but the lambda
-  // avoids a heap allocation in the common no-throw path.
+  // RAII scope guard; lambda-templated to avoid std::function heap alloc in common path.
   template <class F>
   class ScopeGuard {
    public:
@@ -134,20 +101,12 @@ namespace {
   template <class F>
   ScopeGuard<F> make_scope_guard(F f) { return ScopeGuard<F>(std::move(f)); }
 
-  // Refuse to touch a path that is a symlink, a hardlink target of another
-  // file, or whose directory components are symlinks. On a UNIX system a
-  // malicious plan (or a compromised neighbour writing into a shared cache
-  // dir) could replace the cache file with a symlink pointing at e.g.
-  // ~/.ssh/authorized_keys; writing blindly would then corrupt or overwrite
-  // that file. See HIGH-1.
+  // HIGH-1: reject symlinks on cache write paths to block redirection attacks
+  // (e.g. symlink pointing at ~/.ssh/authorized_keys).
   void reject_if_symlink(const std::filesystem::path& path) {
     std::error_code ec;
     auto st = std::filesystem::symlink_status(path, ec);
-    if (ec) {
-      // File doesn't exist or is unreachable — either way, a fresh create
-      // without following links is safe, so let the caller proceed.
-      return;
-    }
+    if (ec) return;
     if (std::filesystem::is_symlink(st)) {
       throw std::runtime_error(
           "Refusing to write through symlink at '" + path.string() +
@@ -156,18 +115,14 @@ namespace {
     }
   }
 
-  // Check the immediate parent directory (the cache_dir itself) for being a
-  // symlink. We deliberately do NOT walk further up — common system paths
-  // (e.g. /var on macOS is a symlink to /private/var) contain symlinks the
-  // agent has no control over. The attack surface we care about is the
-  // cache_dir and the cache file itself; those are reachable only via
-  // cacheDir wiring and the plan's training run.
+  // Only checks the immediate parent; system paths above (e.g. /var on macOS) may
+  // legitimately be symlinks outside the agent's control.
   void reject_symlinked_parent(const std::filesystem::path& path) {
     auto parent = path.parent_path();
     if (parent.empty()) return;
     std::error_code ec;
     auto st = std::filesystem::symlink_status(parent, ec);
-    if (ec) return;  // Doesn't exist yet — `create_directories` below is safe.
+    if (ec) return;
     if (std::filesystem::is_symlink(st)) {
       throw std::runtime_error(
           "Refusing to write into symlinked cache directory '" + parent.string() +
@@ -201,9 +156,6 @@ namespace {
     }
   }
 
-  // Turn a BinaryDataset's fields into a plain name -> CPU tensor map, truncated
-  // to `max_records`. Used by the training loop to keep a single host-side
-  // reference per column that we can slice by arbitrary indices per batch.
   std::unordered_map<std::string, torch::Tensor> columns_from_dataset(
       const BinaryDataset& ds,
       const std::vector<std::string>& field_names,
@@ -216,10 +168,6 @@ namespace {
     return result;
   }
 
-  // Build a std::vector<torch::jit::IValue> argument list from the ordered
-  // dataset names (config.forward_params / loss_params / preprocess_params) by
-  // indexing into the shared ds_dicts map. Each dict is built from the same
-  // `indices` tensor so all args are row-synchronous.
   std::vector<torch::jit::IValue> build_args_from_ds(
       const std::vector<std::string>& ds_names,
       const std::unordered_map<std::string, std::unordered_map<std::string, torch::Tensor>>& ds_columns,
@@ -236,6 +184,43 @@ namespace {
       args.emplace_back(build_batch_dict(it->second, indices, device));
     }
     return args;
+  }
+
+  void eval_pass_full(
+      torch::jit::Module& model,
+      const std::unordered_map<std::string, std::unordered_map<std::string, torch::Tensor>>& ds_columns,
+      const std::vector<std::string>& forward_params,
+      int64_t min_records, int64_t batch_size,
+      torch::Device dev, int64_t phase, bool dispatch_evaluate
+  ) {
+    torch::NoGradGuard no_grad;
+    const bool was_training = model.is_training();
+    model.eval();
+    auto eval_guard = make_scope_guard([&] {
+      if (was_training) model.train();
+    });
+    // Layout: [0]=output, [1..N]=forward args, [N+1]=phase. Reused across batches.
+    std::vector<torch::jit::IValue> evaluate_args;
+    if (dispatch_evaluate) {
+      evaluate_args.resize(2 + forward_params.size());
+      evaluate_args.back() = phase;
+    }
+    for (int64_t batch_start = 0; batch_start < min_records;
+         batch_start += batch_size) {
+      const int64_t batch_end = std::min(
+          batch_start + batch_size, min_records
+      );
+      const auto indices = torch::arange(batch_start, batch_end, torch::kLong);
+      auto forward_args = build_args_from_ds(forward_params, ds_columns, indices, dev);
+      const auto output = model.forward(forward_args).toTensor();
+      if (dispatch_evaluate) {
+        evaluate_args[0] = output;
+        for (size_t i = 0; i < forward_args.size(); ++i) {
+          evaluate_args[1 + i] = forward_args[i];
+        }
+        (void)model.get_method("evaluate")(evaluate_args);
+      }
+    }
   }
 }
 
@@ -255,14 +240,19 @@ extern "C" int pytorch_train(
     model.train();
     const std::string input_path(input_state_path);
     if (!input_path.empty()) {
-      const auto tensors = load_safetensors(input_path);
-      for (const auto& param : model.named_parameters()) {
-        const auto it = tensors.find(param.name);
-        if (it != tensors.end()) {
-          torch::NoGradGuard no_grad;
-          param.value.data().copy_(it->second.to(dev));
-        }
+      auto state = read_state_from_server(input_path);
+
+      // Re-tag the loaded tuple with the model's AgentState type — server-side
+      // wrapper modules use a different qualified name that TorchScript rejects.
+      const auto& load_schema = model.get_method("load").function().getSchema();
+      auto expected_type = load_schema.arguments()[1].type();
+      if (auto tuple = state.toTuple()) {
+        auto tuple_type = expected_type->expect<c10::TupleType>();
+        state = c10::ivalue::Tuple::createNamed(
+            std::move(*tuple).elements(), std::move(tuple_type));
       }
+
+      model.run_method("load", state);
     }
 
     const auto config = load_config(config_path);
@@ -272,10 +262,11 @@ extern "C" int pytorch_train(
       if (p.requires_grad()) params.push_back(p);
     }
 
-    auto optimizer = create_optimizer(config.optimizer, params);
+    std::unique_ptr<torch::optim::Optimizer> optimizer;
+    if (config.flow_kind == FlowKind::TRAIN && config.optimizer_present) {
+      optimizer = create_optimizer(config.optimizer, params);
+    }
 
-    // Method validation — fail loudly on missing methods so configuration
-    // errors surface in the C++ training loop with a clear message.
     if (!model.find_method("forward").has_value()) {
       throw std::runtime_error("Model must define a forward() method");
     }
@@ -290,7 +281,6 @@ extern "C" int pytorch_train(
 
     const std::string ds_dir(dataset_dir);
     if (!ds_dir.empty() && !config.datasets.empty()) {
-      // Load each dataset from {dataset_dir}/{name}.safetensors
       std::unordered_map<std::string, BinaryDataset> loaded_datasets;
       int64_t min_records = std::numeric_limits<int64_t>::max();
       for (const auto& [ds_name, ds_config] : config.datasets) {
@@ -303,9 +293,8 @@ extern "C" int pytorch_train(
       }
 
       if (min_records == 0) {
-        // Empty dataset: skip training (no-op)
+        // Empty dataset: no-op.
       } else {
-        // Warn on truncation
         for (const auto& [ds_name, ds] : loaded_datasets) {
           if (ds.num_records() > min_records) {
             std::cerr << "Warning: dataset '" << ds_name << "' has " << ds.num_records()
@@ -313,10 +302,6 @@ extern "C" int pytorch_train(
           }
         }
 
-        // Host-side CPU columns per dataset: ds_name -> field_name -> Tensor.
-        // We slice these by per-batch indices (range or randperm) and move to
-        // device on the fly. This is the only representation we keep through
-        // training; per-batch dicts are transient.
         std::unordered_map<std::string, std::unordered_map<std::string, torch::Tensor>> ds_columns;
         for (const auto& [ds_name, ds_config] : config.datasets) {
           std::vector<std::string> field_names;
@@ -331,10 +316,6 @@ extern "C" int pytorch_train(
           }
         }
 
-        // Run preprocess (RL path) to produce a per-record context column set.
-        // Either loaded from disk cache (DPO/DRPO with frozen ref) or recomputed
-        // fresh; in both cases we end up with a host-side CPU column map that
-        // is sliced synchronously with the data each epoch.
         std::unordered_map<std::string, torch::Tensor> context_columns;
         if (config.has_context) {
           const std::string cache_dir_s(cache_dir ? cache_dir : "");
@@ -348,10 +329,7 @@ extern "C" int pytorch_train(
 
           bool cache_hit = false;
           if (caching && std::filesystem::exists(cache_path)) {
-            // Cache integrity gate (HIGH-2). A tampered cache would still load
-            // cleanly, so we verify that the embedded fingerprint matches the
-            // fingerprint of the current config. Mismatch -> invalidate and
-            // recompute.
+            // HIGH-2: verify embedded fingerprint matches current config; mismatch invalidates.
             auto [loaded, meta] = load_safetensors_with_metadata(cache_path.string());
             const auto it = meta.find(CACHE_FINGERPRINT_KEY);
             if (it != meta.end() && it->second == expected_fingerprint) {
@@ -367,20 +345,12 @@ extern "C" int pytorch_train(
 
           if (!cache_hit) {
             torch::NoGradGuard no_grad;
-            // Temporarily switch to eval for preprocess. RAII-restore to
-            // train() even if preprocess throws (Code Review #1 / Fix 4);
-            // otherwise a throwing preprocess leaves the model in eval mode
-            // for the rest of the training loop.
+            // RAII-restore train() even if preprocess throws.
             model.eval();
             auto train_guard = make_scope_guard([&] { model.train(); });
 
             std::vector<DictTensor> chunks;
             const int64_t chunk_size = config.batch_size;
-            // Hard cap on accumulated preprocess context bytes — fail fast
-            // before peak CPU RAM blows up. Each chunk's tensors are summed
-            // into the running total via numel * element_size; once we breach
-            // the cap we throw with an actionable message naming the
-            // configuration knob.
             int64_t accumulated_bytes = 0;
             const int64_t bytes_limit = config.preprocess_context_size_limit_bytes;
             for (int64_t start = 0; start < min_records; start += chunk_size) {
@@ -395,9 +365,6 @@ extern "C" int pytorch_train(
                     "preprocess() must return a Dict[str, Tensor]"
                 );
               }
-              // toGenericDict() yields c10::Dict<IValue, IValue> — materialize
-              // into a typed c10::Dict<string, Tensor> so concat_dicts can work
-              // with a uniform entry type.
               DictTensor chunk_dict;
               for (const auto& entry : result.toGenericDict()) {
                 const auto t = entry.value().toTensor();
@@ -416,17 +383,8 @@ extern "C" int pytorch_train(
               chunks.push_back(std::move(chunk_dict));
             }
             context_columns = concat_dicts(chunks);
-            // Explicit dismiss; the guard will still fire (which is what we
-            // want) — we keep it for symmetry with an earlier throw path.
-            // On normal exit both model.train() calls are idempotent, so
-            // leaving the guard active is harmless.
 
             if (caching) {
-              // Symlink-safety (HIGH-1): refuse to write through a symlinked
-              // cache file or cache_dir. We deliberately don't walk further
-              // ancestors because system paths (/var on macOS, etc.) contain
-              // symlinks the caller can't avoid. safetensors.cpp::check_not_symlink
-              // runs a second check on the leaf file as defense-in-depth.
               reject_symlinked_parent(cache_path);
               reject_if_symlink(cache_path);
               std::filesystem::create_directories(cache_path.parent_path());
@@ -437,64 +395,111 @@ extern "C" int pytorch_train(
           }
         }
 
-        // Training loop. When has_context=true we shuffle per epoch with a
-        // single randperm(N) and use the SAME indices to slice both data and
-        // context, so the paired (data[i], ctx[i]) rows stay aligned. When
-        // has_context=false we keep the existing fixed-order batch behavior.
-        for (int epoch = 0; epoch < config.local_epochs; epoch++) {
-          torch::Tensor perm;
-          if (config.has_context) {
-            perm = torch::randperm(min_records, torch::kLong);
-          }
-
-          for (int64_t batch_start = 0; batch_start < min_records; batch_start += config.batch_size) {
-            const int64_t batch_end = std::min(
-                batch_start + static_cast<int64_t>(config.batch_size), min_records
+        switch (config.flow_kind) {
+          case FlowKind::EVALUATE: {
+            eval_pass_full(
+                model, ds_columns, config.forward_params,
+                min_records, config.batch_size, dev,
+                EVAL_PHASE_INCOMING, config.evaluate_present
             );
-            torch::Tensor indices;
-            if (config.has_context) {
-              indices = perm.slice(0, batch_start, batch_end);
-            } else {
-              indices = torch::arange(batch_start, batch_end, torch::kLong);
-            }
-
-            optimizer->zero_grad();
-
-            // Forward: dataset dicts in the declared forward_params order.
-            auto forward_args = build_args_from_ds(config.forward_params, ds_columns, indices, dev);
-            const auto output = model.forward(forward_args).toTensor();
-
-            // Loss: output first, then ctx-dict (if RL) or loss dataset dicts.
-            std::vector<torch::jit::IValue> loss_args;
-            loss_args.reserve(2 + config.loss_params.size());
-            loss_args.emplace_back(output);
-            if (config.has_context) {
-              loss_args.emplace_back(build_batch_dict(context_columns, indices, dev));
-            }
-            for (const auto& ds_name : config.loss_params) {
-              loss_args.emplace_back(build_batch_dict(ds_columns.at(ds_name), indices, dev));
-            }
-
-            const auto loss = model.get_method("loss")(loss_args).toTensor();
-            loss.backward();
-            optimizer->step();
+            break;
           }
+          case FlowKind::TRAIN: {
+            if (config.eval_before && config.evaluate_present) {
+              eval_pass_full(
+                  model, ds_columns, config.forward_params,
+                  min_records, config.batch_size, dev,
+                  EVAL_PHASE_INCOMING, true
+              );
+            }
+
+            if (!config.optimizer_present) {
+              // FedSGD: accumulate grads across batches; zero once.
+              for (auto& p : params) {
+                if (p.grad().defined()) p.mutable_grad().zero_();
+              }
+            }
+
+            // has_context: shuffle once per epoch and reuse indices for data+context
+            // so paired rows stay aligned.
+            for (int epoch = 0; epoch < config.local_epochs; epoch++) {
+              torch::Tensor perm;
+              if (config.has_context) {
+                perm = torch::randperm(min_records, torch::kLong);
+              }
+
+              for (int64_t batch_start = 0; batch_start < min_records;
+                   batch_start += config.batch_size) {
+                const int64_t batch_end = std::min(
+                    batch_start + static_cast<int64_t>(config.batch_size), min_records
+                );
+                torch::Tensor indices;
+                if (config.has_context) {
+                  indices = perm.slice(0, batch_start, batch_end);
+                } else {
+                  indices = torch::arange(batch_start, batch_end, torch::kLong);
+                }
+
+                if (config.optimizer_present) {
+                  optimizer->zero_grad();
+                }
+
+                auto forward_args = build_args_from_ds(
+                    config.forward_params, ds_columns, indices, dev);
+                const auto output = model.forward(forward_args).toTensor();
+
+                // loss(output, [ctx if RL,] *loss_data_args)
+                std::vector<torch::jit::IValue> loss_args;
+                loss_args.reserve(2 + config.loss_params.size());
+                loss_args.emplace_back(output);
+                if (config.has_context) {
+                  loss_args.emplace_back(build_batch_dict(context_columns, indices, dev));
+                }
+                for (const auto& ds_name : config.loss_params) {
+                  loss_args.emplace_back(build_batch_dict(ds_columns.at(ds_name), indices, dev));
+                }
+
+                const auto loss = model.get_method("loss")(loss_args).toTensor();
+                loss.backward();
+
+                // TRAINING phase: between backward() and step() so metrics see the
+                // same weights as forward(). Detach output to keep autograd out of
+                // evaluate()'s buffer updates.
+                if (config.eval_running && config.evaluate_present) {
+                  torch::NoGradGuard no_grad_eval;
+                  std::vector<torch::jit::IValue> evaluate_args;
+                  evaluate_args.reserve(2 + forward_args.size());
+                  evaluate_args.emplace_back(output.detach());
+                  for (const auto& a : forward_args) evaluate_args.emplace_back(a);
+                  evaluate_args.emplace_back(EVAL_PHASE_TRAINING);
+                  (void)model.get_method("evaluate")(evaluate_args);
+                }
+
+                if (config.optimizer_present) {
+                  optimizer->step();
+                }
+              }
+            }
+
+            if (config.eval_after && config.evaluate_present) {
+              eval_pass_full(
+                  model, ds_columns, config.forward_params,
+                  min_records, config.batch_size, dev,
+                  EVAL_PHASE_TRAINED, true
+              );
+            }
+            break;
+          }
+          default:
+            throw std::runtime_error(
+                "Unknown FlowKind enum value: " +
+                std::to_string(static_cast<int>(config.flow_kind)));
         }
       }
     }
 
-    std::unordered_map<std::string, torch::Tensor> output_tensors;
-    for (const auto& param : model.named_parameters()) {
-      // Skip parameters marked frozen either via a dotted submodule prefix
-      // (prefix match) or via an explicit full-name entry (equality match).
-      // Separating the two paths prevents a short frozen leaf like "w" from
-      // silently shadowing a trainable "weight" — see CRIT-2.
-      if (starts_with_any(param.name, config.exclude_param_prefixes)) continue;
-      if (name_equals_any(param.name, config.exclude_param_exact)) continue;
-      output_tensors[param.name] = param.value.detach();
-    }
-
-    save_safetensors(output_tensors, output_state_path);
+    const auto dumped = model.run_method("dump");
+    write_state_for_server(dumped, output_state_path);
     return 0;
   } catch (const std::exception& e) {
     last_error = e.what();
@@ -514,22 +519,17 @@ extern "C" int pytorch_run_builder_record_by_record(
     auto builder = torch::jit::load(builder_path);
     builder.to(dev);
 
-    // Each row is a vector of tensors aligned with field_order. All non-None
-    // builder outputs are retained.
     std::vector<std::string> field_order;
     std::unordered_map<std::string, size_t> field_index;
     std::vector<std::vector<torch::Tensor>> rows;
 
     auto append_row = [&](const c10::Dict<c10::IValue, c10::IValue>& out_dict) {
-      // First, register any new fields in field_order. We keep insertion order.
       for (const auto& entry : out_dict) {
         const auto& key = entry.key().toStringRef();
         if (field_index.find(key) == field_index.end()) {
           field_index[key] = field_order.size();
           field_order.push_back(key);
-          // Backfill prior rows with empty placeholders for the new field.
-          // (In practice all builder outputs have a stable schema, but this
-          // keeps the code robust.)
+          // Backfill prior rows when a new field appears late.
           for (auto& row : rows) row.emplace_back();
         }
       }
@@ -543,13 +543,13 @@ extern "C" int pytorch_run_builder_record_by_record(
 
     const std::string base_path(base_dataset_path);
     if (!base_path.empty()) {
-      // Transformer: iterate base dataset records, call builder per record
+      // Transformer: iterate base dataset records, call builder per record.
       const auto cpu_tensors = load_safetensors(base_path);
       if (cpu_tensors.empty()) {
         save_safetensors({}, output_path);
         return 0;
       }
-      // Bulk-transfer columns to device once, then slice on-device per record
+      // Bulk-transfer to device once, then slice on-device per record.
       std::unordered_map<std::string, torch::Tensor> tensors;
       for (const auto& [name, tensor] : cpu_tensors) {
         tensors[name] = tensor.to(dev);
@@ -576,9 +576,7 @@ extern "C" int pytorch_run_builder_record_by_record(
       }
     }
 
-    // Stack per-row tensors into column tensors. Skip fields that are entirely
-    // empty (e.g. a placeholder column produced by backfilling but never filled
-    // by a later row).
+    // Stack per-row tensors into columns; drop entirely-empty placeholder columns.
     std::unordered_map<std::string, torch::Tensor> output_tensors;
     for (size_t f = 0; f < field_order.size(); f++) {
       std::vector<torch::Tensor> col;

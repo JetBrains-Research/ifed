@@ -1,5 +1,4 @@
 #include "config.h"
-#include <cctype>
 #include <fstream>
 #include <regex>
 #include <stdexcept>
@@ -42,34 +41,59 @@ FederateConfig load_config(const std::string& path) {
 
   FederateConfig config;
 
-  if (j.contains("optimizer")) {
-    const auto& opt = j["optimizer"];
-    config.optimizer.lr = opt.value("lr", 0.01);
-    if (opt.contains("type")) {
-      config.optimizer.type = parse_optimizer_type(opt["type"].get<std::string>());
-    }
-    if (opt.contains("params")) {
-      const auto& p = opt["params"];
-      switch (config.optimizer.type) {
-        case OptimizerType::SGD:
-          config.optimizer.sgd.momentum = p.value("momentum", 0.0);
-          config.optimizer.sgd.weight_decay = p.value("weight_decay", 0.0);
-          break;
-        case OptimizerType::ADAM:
-          config.optimizer.adam.beta1 = p.value("beta1", 0.9);
-          config.optimizer.adam.beta2 = p.value("beta2", 0.999);
-          config.optimizer.adam.weight_decay = p.value("weight_decay", 0.0);
-          break;
-        case OptimizerType::ADAMW:
-          config.optimizer.adamw.beta1 = p.value("beta1", 0.9);
-          config.optimizer.adamw.beta2 = p.value("beta2", 0.999);
-          config.optimizer.adamw.weight_decay = p.value("weight_decay", 0.0);
-          break;
+  if (!j.contains("flow")) {
+    throw std::runtime_error("config: missing required `flow` block");
+  }
+  const auto& flow = j["flow"];
+  if (!flow.contains("kind")) {
+    throw std::runtime_error("config.flow: missing `kind`");
+  }
+  const auto kind = flow["kind"].get<std::string>();
+  if (kind == "train") {
+    config.flow_kind = FlowKind::TRAIN;
+    if (flow.contains("optimizer") && !flow["optimizer"].is_null()) {
+      const auto& opt = flow["optimizer"];
+      config.optimizer_present = true;
+      config.optimizer.lr = opt.value("lr", 0.01);
+      if (opt.contains("type")) {
+        config.optimizer.type = parse_optimizer_type(opt["type"].get<std::string>());
       }
+      if (opt.contains("params")) {
+        const auto& p = opt["params"];
+        switch (config.optimizer.type) {
+          case OptimizerType::SGD:
+            config.optimizer.sgd.momentum = p.value("momentum", 0.0);
+            config.optimizer.sgd.weight_decay = p.value("weight_decay", 0.0);
+            break;
+          case OptimizerType::ADAM:
+            config.optimizer.adam.beta1 = p.value("beta1", 0.9);
+            config.optimizer.adam.beta2 = p.value("beta2", 0.999);
+            config.optimizer.adam.weight_decay = p.value("weight_decay", 0.0);
+            break;
+          case OptimizerType::ADAMW:
+            config.optimizer.adamw.beta1 = p.value("beta1", 0.9);
+            config.optimizer.adamw.beta2 = p.value("beta2", 0.999);
+            config.optimizer.adamw.weight_decay = p.value("weight_decay", 0.0);
+            break;
+        }
+      }
+    } else {
+      config.optimizer_present = false;
     }
+    config.local_epochs = flow.value("local_epochs", 1);
+    config.eval_before = flow.value("evaluate_before", false);
+    config.eval_after = flow.value("evaluate_after", false);
+    config.eval_running = flow.value("evaluate_running", false);
+    config.evaluate_present = flow.value("evaluate_present", false);
+  } else if (kind == "evaluate") {
+    config.flow_kind = FlowKind::EVALUATE;
+    config.optimizer_present = false;
+    config.local_epochs = 1;
+    config.evaluate_present = flow.value("evaluate_present", false);
+  } else {
+    throw std::runtime_error("config.flow.kind must be 'train' or 'evaluate'; got '" + kind + "'");
   }
 
-  config.local_epochs = j.value("local_epochs", 1);
   config.batch_size = j.value("batch_size", 32);
 
   if (j.contains("model_class")) {
@@ -100,59 +124,7 @@ FederateConfig load_config(const std::string& path) {
     );
   }
 
-  // Dotted prefixes. Reject entries that are empty, whitespace-only, or
-  // that don't end with '.'. A lone '' would match every param; a name
-  // without '.' is meant for the exact list. See CRIT-1, CRIT-3.
-  if (j.contains("exclude_param_prefixes")) {
-    for (const auto& p : j["exclude_param_prefixes"]) {
-      const auto s = p.get<std::string>();
-      if (s.empty()) {
-        throw std::runtime_error(
-            "exclude_param_prefixes: empty string is not allowed (it would match every param)"
-        );
-      }
-      bool all_ws = true;
-      for (const char c : s) {
-        if (!std::isspace(static_cast<unsigned char>(c))) { all_ws = false; break; }
-      }
-      if (all_ws) {
-        throw std::runtime_error(
-            "exclude_param_prefixes: whitespace-only entry is not allowed"
-        );
-      }
-      if (s.back() != '.') {
-        throw std::runtime_error(
-            "exclude_param_prefixes entry '" + s + "' must end with '.'; "
-            "use exclude_param_exact for full parameter names"
-        );
-      }
-      config.exclude_param_prefixes.push_back(s);
-    }
-  }
-
-  // Exact names. Must match the same identifier shape we accept for dataset
-  // names (leading letter, [A-Za-z0-9_], and optional dotted path). The
-  // regex accepts dotted nested names (e.g. "ref_model.w") as well as flat
-  // ones ("w") so an exact-match rule can still target a leaf deep in a
-  // module tree. See CRIT-2.
-  static const std::regex exact_name_re("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$");
-  if (j.contains("exclude_param_exact")) {
-    for (const auto& p : j["exclude_param_exact"]) {
-      const auto s = p.get<std::string>();
-      if (s.empty()) {
-        throw std::runtime_error("exclude_param_exact: empty string is not allowed");
-      }
-      if (!std::regex_match(s, exact_name_re)) {
-        throw std::runtime_error(
-            "exclude_param_exact entry '" + s +
-            "' must be a valid identifier path (letters, digits, underscore, optional dots)"
-        );
-      }
-      config.exclude_param_exact.push_back(s);
-    }
-  }
-
-  // preprocess_params names must match the dataset-name shape — see W2.
+  // preprocess_params names follow the dataset-name shape (W2).
   static const std::regex dataset_name_re("^[A-Za-z][A-Za-z0-9_]*$");
   if (j.contains("preprocess_params")) {
     for (const auto& p : j["preprocess_params"]) {

@@ -29,10 +29,9 @@ section here.
   — simpler than PPO (no clipped surrogate, no value baseline) but with
   RLHF-style regularization toward the reference.
 - **Frozen reference model**: `ref_model = nn.Linear(...)` has
-  `requires_grad_(False)`. `compile_plan.py` auto-detects this and emits
-  `exclude_param_prefixes=["ref_model."]` in `config.json`. Agents never
-  upload `ref_model.*` weights — the C++ training loop filters them
-  out at save time.
+  `requires_grad_(False)` — IFED auto-excludes the frozen submodule
+  from the federated state, so only trainable `policy.*` params travel
+  between agent and server.
 - **`preprocess_cache=True`**: the per-record reference log-prob
   (`ref_log_prob`) is computed once on the agent and cached on disk
   across iterations. Safe because the ref is truly frozen for the

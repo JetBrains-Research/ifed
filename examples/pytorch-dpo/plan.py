@@ -12,40 +12,46 @@ Demonstrates:
   `ref_chosen_logprob` / `ref_rejected_logprob` can be cached on the agent
   disk across iterations
 - `prepare/finalize` thread `ref_params` through `InterState` so the
-  server preserves the reference across rounds (agents only send back
-  policy weights — `ref_*` is filtered by `exclude_param_prefixes`)
+  server preserves the reference across rounds — IFED auto-excludes the
+  frozen `ref_*` submodules from the federated state, so agents only
+  upload trainable policy weights
 - Generator dataset (`Preference.make`) — no physical dataset file
 
 TorchScript workarounds:
 - Flat `nn.Linear` layers (`policy_fc1`, `policy_fc2`, `ref_fc1`,
-  `ref_fc2`) instead of nested submodules. The wrapper preamble in
-  `compile_plan._generate_wrapper` does not see custom helper classes.
+  `ref_fc2`) instead of nested submodules — the scripted wrapper that
+  `torch.jit.script` consumes only sees top-level `nn.Module` attributes.
 - `self.beta: float = 0.1` set in `__init__` (instance attribute) — class
   constants don't round-trip through `torch.jit.script`.
 """
 
 import torch
 import torch.nn as nn
-from dataclasses import dataclass, field as dc_field
-from typing import NewType, Optional
+from dataclasses import dataclass
+from typing import Dict, NamedTuple, Optional
 
-from ifed import Dataset, field, state, FederateConfig, Optimizer
-
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 
-@dataclass
-class ServerState:
-  model_params: dict[str, torch.Tensor] = dc_field(default_factory=dict)
-  round: int = 0
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
 
-@dataclass
-class InterState:
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
+
+
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+
+class InterState(NamedTuple):
   """Carries frozen reference weights and round counter across iterations."""
-  ref_params: dict[str, torch.Tensor] = dc_field(default_factory=dict)
-  round: int = 0
+  ref_params: Dict[str, torch.Tensor]
+  round: int
 
 
 # ---------------------------------------------------------------------------
@@ -100,12 +106,19 @@ class DPOModel(nn.Module):
     # Reference (same architecture, frozen).
     self.ref_fc1 = nn.Linear(16, 16)
     self.ref_fc2 = nn.Linear(16, 1)
-    # Freeze reference params — compile_plan detects this and adds
-    # exclude_param_prefixes=["ref_fc1.", "ref_fc2."] to config.json.
+    # Frozen reference network: requires_grad_(False) marks these params
+    # as static. IFED auto-excludes frozen submodules from the federated
+    # state — only the trainable policy_* params are uploaded each round.
     for p in self.ref_fc1.parameters():
       p.requires_grad_(False)
     for p in self.ref_fc2.parameters():
       p.requires_grad_(False)
+
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
   def _policy_score(self, prompt: torch.Tensor, response: torch.Tensor) -> torch.Tensor:
     x = torch.cat([prompt, response], dim=-1)
@@ -147,8 +160,7 @@ class DPOModel(nn.Module):
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      optimizer=Optimizer.AdamW(lr=1e-3),
-      local_epochs=2,
+      flow=Flow.Train(optimizer=Optimizer.AdamW(lr=1e-3), local_epochs=2),
       batch_size=32,
       # ref_* layers are frozen for the lifetime of the task — cache
       # preprocess output across iterations on local agent disk.
@@ -163,7 +175,7 @@ class DPOModel(nn.Module):
 _REF_PREFIXES = ("ref_fc1.", "ref_fc2.")
 
 
-def _split_params(params: dict[str, torch.Tensor]) -> tuple[dict, dict]:
+def _split_params(params: Dict[str, torch.Tensor]) -> tuple[dict, dict]:
   """Partition a state_dict into (policy_*, ref_*)."""
   policy = {k: v for k, v in params.items() if not any(k.startswith(p) for p in _REF_PREFIXES)}
   ref = {k: v for k, v in params.items() if any(k.startswith(p) for p in _REF_PREFIXES)}
@@ -185,7 +197,7 @@ def prepare(server_state: ServerState) -> tuple[AgentState, InterState]:
   """Ship full state_dict (policy_* + ref_*) to agents; stash the ref in InterState."""
   _, ref_params = _split_params(server_state.model_params)
   return (
-    AgentState(server_state.model_params),
+    AgentState(params=server_state.model_params, metrics={}),
     InterState(ref_params=ref_params, round=server_state.round),
   )
 
@@ -193,19 +205,22 @@ def prepare(server_state: ServerState) -> tuple[AgentState, InterState]:
 def aggregate(agent_states: list[AgentState]) -> AggrState:
   """FedAvg on POLICY weights only.
 
-  Agents are configured to filter out `ref_*` (via
-  exclude_param_prefixes), so each AgentState contains only policy_* keys.
+  Frozen reference networks are excluded from the federated state
+  upload, so each AgentState already contains only policy_* keys.
   """
-  return AggrState({
-    key: torch.stack([s[key] for s in agent_states]).mean(dim=0)
-    for key in agent_states[0]
-  })
+  return AggrState(
+    params={
+      key: torch.stack([s.params[key] for s in agent_states]).mean(dim=0)
+      for key in agent_states[0].params
+    },
+    metrics={},
+  )
 
 
 def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   """Re-attach frozen ref_* weights to the averaged policy."""
-  merged: dict[str, torch.Tensor] = {}
-  merged.update(dict(aggr_state))
+  merged: Dict[str, torch.Tensor] = {}
+  merged.update(aggr_state.params)
   merged.update(inter_state.ref_params)
   return ServerState(
     model_params=merged,
@@ -228,7 +243,7 @@ def test():
   _, initial_ref = _split_params(server_state.model_params)
 
   agent_state, inter_state = prepare(server_state)
-  print(f"prepare() => agent: {len(agent_state)} tensors, inter.ref: {len(inter_state.ref_params)} tensors")
+  print(f"prepare() => agent: {len(agent_state.params)} tensors, inter.ref: {len(inter_state.ref_params)} tensors")
 
   def run_agent(name: str) -> AgentState:
     builder = Preference()
@@ -240,16 +255,19 @@ def test():
       dataset.append(r)
     print(f"{name}: generated {len(dataset)} preference triples")
     full = federate(DPOModel, agent_state, Preference=dataset)
-    # Simulate the C++ save filter: drop ref_* keys from the contribution.
-    policy_only = {k: v for k, v in full.items() if not any(k.startswith(p) for p in _REF_PREFIXES)}
+    # IFED auto-excludes frozen submodules from the upload during a real
+    # federated run. In eager mode `dump_params` returns every named
+    # parameter, so we simulate the same filter here for parity.
+    policy_only = {k: v for k, v in full.params.items()
+                   if not any(k.startswith(p) for p in _REF_PREFIXES)}
     print(f"{name}: federate() => {len(policy_only)} policy tensors (ref filtered)")
-    return AgentState(policy_only)
+    return AgentState(params=policy_only, metrics={})
 
   agent_state1 = run_agent("agent 1")
   agent_state2 = run_agent("agent 2")
 
   aggr_state = aggregate([agent_state1, agent_state2])
-  print(f"aggregate() => {len(aggr_state)} averaged policy tensors")
+  print(f"aggregate() => {len(aggr_state.params)} averaged policy tensors")
 
   final_state = finalize(aggr_state, inter_state)
   print(f"finalize() => round={final_state.round}, total params={len(final_state.model_params)}")

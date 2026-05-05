@@ -4,17 +4,16 @@ Usage: python compile_diagnostic.py <plan.py> <compile_plan.py> <output_dir>
 
 Produces:
   <output_dir>/pytorch-diag-plan.zip  — plan bundle (model.pt + config.json)
-  <output_dir>/input-state.zip        — initial weights (tensors.safetensors)
+  <output_dir>/input-state.pt         — torch.jit.save zip-archive of AgentState
 """
 
-import json
 import os
 import sys
 import tempfile
 import zipfile
 
 import torch
-from safetensors.torch import save_file
+import torch.nn as nn
 
 
 def main():
@@ -30,13 +29,11 @@ def main():
     weights_path = os.path.join(tmp, "input_weights.safetensors")
     config_path = os.path.join(tmp, "config.json")
 
-    # Import and run compile_plan
     import importlib.util
     spec = importlib.util.spec_from_file_location("compile_plan", compile_plan_py)
     compiler = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(compiler)
 
-    # Compile with --export-weights and --extract-config
     orig_argv = sys.argv
     sys.argv = [
       compile_plan_py, plan_py, model_pt, model_class_txt,
@@ -48,19 +45,57 @@ def main():
     finally:
       sys.argv = orig_argv
 
-    # Create pytorch-diag-plan.zip (model.pt + config.json)
     plan_zip = os.path.join(output_dir, "pytorch-diag-plan.zip")
     with zipfile.ZipFile(plan_zip, "w", zipfile.ZIP_DEFLATED) as zf:
       zf.write(model_pt, "model.pt")
       zf.write(config_path, "config.json")
 
-    # Create input-state.zip (tensors.safetensors)
-    state_zip = os.path.join(output_dir, "input-state.zip")
-    with zipfile.ZipFile(state_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-      zf.write(weights_path, "tensors.safetensors")
+    plan_dir = os.path.dirname(os.path.abspath(plan_py))
+    if plan_dir not in sys.path:
+      sys.path.insert(0, plan_dir)
+    plan_spec = importlib.util.spec_from_file_location("plan", plan_py)
+    plan_module = importlib.util.module_from_spec(plan_spec)
+    sys.modules["plan"] = plan_module
+    plan_spec.loader.exec_module(plan_module)
+
+    state_cls = getattr(plan_module, "AgentState", None)
+    if state_cls is None:
+      raise RuntimeError(
+        "Diagnostic plan must define an AgentState NamedTuple at module scope."
+      )
+
+    from safetensors.torch import load_file as _load_safetensors
+    params = _load_safetensors(weights_path)
+
+    # Diagnostic plan uses the canonical (params, metrics) shape; other
+    # shapes would need richer construction here.
+    fields = state_cls._fields
+    if "params" not in fields:
+      raise RuntimeError(
+        f"Diagnostic plan's AgentState must declare a 'params' field; got {fields}"
+      )
+    kwargs = {}
+    for f in fields:
+      if f == "params":
+        kwargs[f] = params
+      elif f == "metrics":
+        kwargs[f] = {}
+      else:
+        raise RuntimeError(
+          f"Diagnostic plan's AgentState field '{f}' is unsupported by "
+          f"compile_diagnostic.py — extend the constructor logic if you "
+          f"need additional fields."
+        )
+    state = state_cls(**kwargs)
+
+    from ifed import _make_wrapper_class
+    wrapper_cls = _make_wrapper_class(state_cls, plan_module)
+    scripted = torch.jit.script(wrapper_cls(state))
+    state_pt = os.path.join(output_dir, "input-state.pt")
+    torch.jit.save(scripted, state_pt)
 
     print(f"Created: {plan_zip}", file=sys.stderr)
-    print(f"Created: {state_zip}", file=sys.stderr)
+    print(f"Created: {state_pt}", file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -28,10 +28,6 @@ class GenericLossCompilationTest {
     processes.clear()
   }
 
-  // ---------------------------------------------------------------------------
-  // Test 1: model WITHOUT loss method fails compilation
-  // ---------------------------------------------------------------------------
-
   @Test
   fun `model without loss method fails compilation with helpful message`() {
     val taskDir = tmpDir.resolve("pt-no-loss")
@@ -41,20 +37,23 @@ class GenericLossCompilationTest {
       """
 import torch
 import torch.nn as nn
-from typing import NewType, Optional
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple, Optional
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
 
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class ServerState:
-  def __init__(self, model_params=None, round=0):
-    self.model_params = model_params or {}
-    self.round = round
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class InterState:
-  def __init__(self, round=0):
-    self.round = round
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+class InterState(NamedTuple):
+  round: int
 
 class MyData(Dataset):
   x = field(float)
@@ -68,23 +67,30 @@ class NoLossModel(nn.Module):
   def forward(self, data: MyData) -> torch.Tensor:
     return self.fc(data.x.unsqueeze(-1)).squeeze(-1)
 
-  # Note: no loss() method defined — this should cause compilation to fail
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
   @staticmethod
   def federate() -> FederateConfig:
-    return FederateConfig(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1, batch_size=4)
+    return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=4)
 
 def init() -> ServerState:
   return ServerState(model_params=dict(NoLossModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
-  return dict(server_state.model_params), InterState(round=server_state.round)
+  return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
 
-def aggregate(agent_states):
-  return {k: torch.stack([s[k] for s in agent_states]).mean(0) for k in agent_states[0]}
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState(
+    params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
+    metrics={},
+  )
 
-def finalize(aggr_state, inter_state: InterState) -> ServerState:
-  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
 
 def test():
   pass
@@ -121,20 +127,23 @@ if __name__ == "__main__":
       """
 import torch
 import torch.nn as nn
-from typing import NewType, Optional
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple, Optional
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
 
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class ServerState:
-  def __init__(self, model_params=None, round=0):
-    self.model_params = model_params or {}
-    self.round = round
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class InterState:
-  def __init__(self, round=0):
-    self.round = round
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+class InterState(NamedTuple):
+  round: int
 
 class Iris(Dataset):
   sepal_length = field(float)
@@ -162,21 +171,30 @@ class ClassifierModel(nn.Module):
   def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
     return torch.nn.functional.cross_entropy(output, data.species.long())
 
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
   @staticmethod
   def federate() -> FederateConfig:
-    return FederateConfig(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1, batch_size=4)
+    return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=4)
 
 def init() -> ServerState:
   return ServerState(model_params=dict(ClassifierModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
-  return dict(server_state.model_params), InterState(round=server_state.round)
+  return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
 
-def aggregate(agent_states):
-  return {k: torch.stack([s[k] for s in agent_states]).mean(0) for k in agent_states[0]}
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState(
+    params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
+    metrics={},
+  )
 
-def finalize(aggr_state, inter_state: InterState) -> ServerState:
-  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
 
 def test():
   pass
@@ -210,10 +228,6 @@ if __name__ == "__main__":
       "Config JSON must use new fields format, but got: $configJson")
   }
 
-  // ---------------------------------------------------------------------------
-  // Test 3: config JSON contains flat "fields" list for dataset (new format)
-  // ---------------------------------------------------------------------------
-
   @Test
   fun `compiled config JSON uses flat fields list not input and target`() {
     val taskDir = tmpDir.resolve("pt-fields-format")
@@ -223,20 +237,23 @@ if __name__ == "__main__":
       """
 import torch
 import torch.nn as nn
-from typing import NewType, Optional
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple, Optional
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
 
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class ServerState:
-  def __init__(self, model_params=None, round=0):
-    self.model_params = model_params or {}
-    self.round = round
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class InterState:
-  def __init__(self, round=0):
-    self.round = round
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+class InterState(NamedTuple):
+  round: int
 
 class Iris(Dataset):
   sepal_length = field(float)
@@ -253,21 +270,30 @@ class SimpleModel(nn.Module):
   def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
     return torch.nn.functional.cross_entropy(output, data.species.long())
 
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
   @staticmethod
   def federate() -> FederateConfig:
-    return FederateConfig(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1, batch_size=4)
+    return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=4)
 
 def init() -> ServerState:
   return ServerState(model_params=dict(SimpleModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
-  return dict(server_state.model_params), InterState(round=server_state.round)
+  return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
 
-def aggregate(agent_states):
-  return {k: torch.stack([s[k] for s in agent_states]).mean(0) for k in agent_states[0]}
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState(
+    params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
+    metrics={},
+  )
 
-def finalize(aggr_state, inter_state: InterState) -> ServerState:
-  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
 
 def test():
   pass
@@ -300,11 +326,6 @@ if __name__ == "__main__":
       "Config JSON must list species field, but got: $configJson")
   }
 
-  // ---------------------------------------------------------------------------
-  // Test 4: model with loss method compiles successfully, config has no "loss" key
-  //         (legacy-style forward signature, no Dataset typing)
-  // ---------------------------------------------------------------------------
-
   @Test
   fun `model with loss method compiles successfully and config JSON has no loss key`() {
     val taskDir = tmpDir.resolve("pt-with-loss")
@@ -314,20 +335,23 @@ if __name__ == "__main__":
       """
 import torch
 import torch.nn as nn
-from typing import NewType, Optional
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple, Optional
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
 
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class ServerState:
-  def __init__(self, model_params=None, round=0):
-    self.model_params = model_params or {}
-    self.round = round
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class InterState:
-  def __init__(self, round=0):
-    self.round = round
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+class InterState(NamedTuple):
+  round: int
 
 class MyData(Dataset):
   x = field(float)
@@ -344,21 +368,30 @@ class ClassifierModel(nn.Module):
   def loss(self, output: torch.Tensor, data: MyData) -> torch.Tensor:
     return torch.nn.functional.cross_entropy(output, data.y.long())
 
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
   @staticmethod
   def federate() -> FederateConfig:
-    return FederateConfig(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1, batch_size=4)
+    return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=4)
 
 def init() -> ServerState:
   return ServerState(model_params=dict(ClassifierModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
-  return dict(server_state.model_params), InterState(round=server_state.round)
+  return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
 
-def aggregate(agent_states):
-  return {k: torch.stack([s[k] for s in agent_states]).mean(0) for k in agent_states[0]}
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState(
+    params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
+    metrics={},
+  )
 
-def finalize(aggr_state, inter_state: InterState) -> ServerState:
-  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
 
 def test():
   pass
@@ -397,20 +430,23 @@ if __name__ == "__main__":
       """
 import torch
 import torch.nn as nn
-from typing import NewType, Optional
-from ifed import Dataset, field, state, FederateConfig, Optimizer
+from typing import Dict, NamedTuple, Optional
+from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
 
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class ServerState:
-  def __init__(self, model_params=None, round=0):
-    self.model_params = model_params or {}
-    self.round = round
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class InterState:
-  def __init__(self, round=0):
-    self.round = round
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+class InterState(NamedTuple):
+  round: int
 
 class Iris(Dataset):
   sepal_length = field(float)
@@ -419,7 +455,7 @@ class Iris(Dataset):
 class Normalized(Dataset):
   feature = field(float)
   label = field(int)
-  accepted = state(int)  # builder state: not a data field
+  accepted = state(int)
 
   def make(self, record: Iris.Record) -> "Optional[Normalized.Record]":
     if record.sepal_length < 0:
@@ -438,21 +474,30 @@ class SimpleModel(nn.Module):
   def loss(self, output: torch.Tensor, data: Normalized) -> torch.Tensor:
     return torch.nn.functional.cross_entropy(output, data.label.long())
 
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
   @staticmethod
   def federate() -> FederateConfig:
-    return FederateConfig(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1, batch_size=4)
+    return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=4)
 
 def init() -> ServerState:
   return ServerState(model_params=dict(SimpleModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
-  return dict(server_state.model_params), InterState(round=server_state.round)
+  return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
 
-def aggregate(agent_states):
-  return {k: torch.stack([s[k] for s in agent_states]).mean(0) for k in agent_states[0]}
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState(
+    params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
+    metrics={},
+  )
 
-def finalize(aggr_state, inter_state: InterState) -> ServerState:
-  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
 
 def test():
   pass
@@ -482,12 +527,6 @@ if __name__ == "__main__":
       "data field 'label' must appear in config fields, but got: $configJson")
   }
 
-  // ---------------------------------------------------------------------------
-  // Test 6: unrecognized dataset kwarg in federate() raises ValueError
-  //         (B2 fix: was silently ignored as pass, now raises)
-  //         This tests compilation-time validation via _build_config_json
-  // ---------------------------------------------------------------------------
-
   @Test
   fun `model config() is used instead of federate_config() in new API`() {
     val taskDir = tmpDir.resolve("pt-config-method")
@@ -497,20 +536,23 @@ if __name__ == "__main__":
       """
 import torch
 import torch.nn as nn
-from typing import NewType, Optional
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple, Optional
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
 
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class ServerState:
-  def __init__(self, model_params=None, round=0):
-    self.model_params = model_params or {}
-    self.round = round
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class InterState:
-  def __init__(self, round=0):
-    self.round = round
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+class InterState(NamedTuple):
+  round: int
 
 class Iris(Dataset):
   sepal_length = field(float)
@@ -538,11 +580,16 @@ class SimpleModel(nn.Module):
   def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
     return torch.nn.functional.cross_entropy(output, data.species.long())
 
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
-      local_epochs=2,
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9), local_epochs=2),
       batch_size=8,
     )
 
@@ -550,13 +597,16 @@ def init() -> ServerState:
   return ServerState(model_params=dict(SimpleModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
-  return dict(server_state.model_params), InterState(round=server_state.round)
+  return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
 
-def aggregate(agent_states):
-  return {k: torch.stack([s[k] for s in agent_states]).mean(0) for k in agent_states[0]}
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState(
+    params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
+    metrics={},
+  )
 
-def finalize(aggr_state, inter_state: InterState) -> ServerState:
-  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
 
 def test():
   pass

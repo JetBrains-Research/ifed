@@ -2,7 +2,6 @@ package org.jetbrains.ifed.engine.pytorch.agent
 
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.ifed.common.safetensors.SafetensorsInspector
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetReader
 import org.jetbrains.ifed.dataset.api.DatasetRecord
@@ -17,7 +16,6 @@ import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class PytorchAgentEngineTest {
@@ -33,7 +31,12 @@ class PytorchAgentEngineTest {
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
 
 class Train(Dataset):
     x0 = field(float)
@@ -46,27 +49,36 @@ class TrivialModel(nn.Module):
         self.linear = nn.Linear(2, 1)
 
     def forward(self, data: Train) -> torch.Tensor:
-        x = torch.stack([data["x0"], data["x1"]], dim=1)
+        x = torch.stack([data.x0, data.x1], dim=1)
         return self.linear(x)
 
     def loss(self, output: torch.Tensor, data: Train) -> torch.Tensor:
-        return F.mse_loss(output.squeeze(), data["y"].float())
+        return F.mse_loss(output.squeeze(), data.y.float())
+
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
+
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
     @staticmethod
     def federate() -> FederateConfig:
         return FederateConfig(
-            optimizer=Optimizer.Sgd(lr=0.1),
-            local_epochs=1,
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1), local_epochs=1),
             batch_size=4,
         )
 """
 
-    // New-API plan: uses Dataset base class and signature-driven data binding
     private const val DATASET_PLAN_PY = """
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
 
 class Train(Dataset):
     x0 = field(float)
@@ -79,27 +91,36 @@ class IrisModel(nn.Module):
         self.linear = nn.Linear(2, 1)
 
     def forward(self, data: Train) -> torch.Tensor:
-        x = torch.stack([data["x0"], data["x1"]], dim=1)
+        x = torch.stack([data.x0, data.x1], dim=1)
         return self.linear(x)
 
     def loss(self, output: torch.Tensor, data: Train) -> torch.Tensor:
-        return F.mse_loss(output.squeeze(), data["y"].float())
+        return F.mse_loss(output.squeeze(), data.y.float())
+
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
+
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
     @staticmethod
     def federate() -> FederateConfig:
         return FederateConfig(
-            optimizer=Optimizer.Sgd(lr=0.1),
-            local_epochs=1,
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1), local_epochs=1),
             batch_size=4,
         )
 """
 
-    // New-API multi-dataset plan: two Dataset classes driving forward/loss
     private const val MULTI_DATASET_DATASET_PLAN_PY = """
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
 
 class Features(Dataset):
     f0 = field(float)
@@ -116,27 +137,36 @@ class MultiModel(nn.Module):
         self.linear = nn.Linear(4, 1)
 
     def forward(self, features: Features, extra: Extra) -> torch.Tensor:
-        x = torch.stack([features["f0"], features["f1"], extra["e0"], extra["e1"]], dim=1)
+        x = torch.stack([features.f0, features.f1, extra.e0, extra.e1], dim=1)
         return self.linear(x)
 
     def loss(self, output: torch.Tensor, features: Features) -> torch.Tensor:
-        return F.mse_loss(output.squeeze(), features["y"].float())
+        return F.mse_loss(output.squeeze(), features.y.float())
+
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
+
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
     @staticmethod
     def federate() -> FederateConfig:
         return FederateConfig(
-            optimizer=Optimizer.Sgd(lr=0.1),
-            local_epochs=1,
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1), local_epochs=1),
             batch_size=4,
         )
 """
 
-    // Multi-dataset model: accepts 4 features (2 from each dataset horizontally concatenated)
     private const val MULTI_DATASET_PLAN_PY = """
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
 
 class Features(Dataset):
     f0 = field(float)
@@ -153,17 +183,22 @@ class MultiDatasetModel(nn.Module):
         self.linear = nn.Linear(4, 1)
 
     def forward(self, features: Features, extra: Extra) -> torch.Tensor:
-        x = torch.stack([features["f0"], features["f1"], extra["e0"], extra["e1"]], dim=1)
+        x = torch.stack([features.f0, features.f1, extra.e0, extra.e1], dim=1)
         return self.linear(x)
 
     def loss(self, output: torch.Tensor, features: Features) -> torch.Tensor:
-        return F.mse_loss(output.squeeze(), features["y"].float())
+        return F.mse_loss(output.squeeze(), features.y.float())
+
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
+
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
     @staticmethod
     def federate() -> FederateConfig:
         return FederateConfig(
-            optimizer=Optimizer.Sgd(lr=0.1),
-            local_epochs=1,
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1), local_epochs=1),
             batch_size=4,
         )
 """
@@ -196,16 +231,13 @@ class MultiDatasetModel(nn.Module):
     val storage = ListDatasetStorageView(mapOf("Train:v1" to records))
 
     val inputWeightsFile = fixtureDir.resolve("input_weights.safetensors")
-    val inputStateDir = tmpDir.resolve("input_state")
-    Files.createDirectories(inputStateDir)
-    Files.copy(inputWeightsFile, inputStateDir.resolve("tensors.safetensors"))
-    val inputState = tmpDir.resolve("input.state").toString()
-    StateZip.zipState(inputStateDir.toString(), inputState)
+    val inputState = tmpDir.resolve("input.state")
+    StateArchiveTestUtil.buildAgentStateArchive(venvDir, inputWeightsFile, inputState, tmpDir)
 
     val outputState = tmpDir.resolve("output.state").toString()
     val ctx = FederateContext(
       plan = ptplanPath.toString(),
-      input = inputState,
+      input = inputState.toString(),
       output = outputState,
       datasets = mapOf("Train" to listOf("v1")),
     )
@@ -214,35 +246,32 @@ class MultiDatasetModel(nn.Module):
 
     assertTrue(Files.exists(Path.of(outputState)), "Output state should exist")
     assertTrue(Files.size(Path.of(outputState)) > 0, "Output state should not be empty")
-    StateZip.unzipState(outputState).use { outputDir ->
-      val outputSafetensors = Path.of(outputDir.path, "tensors.safetensors")
-      assertTrue(Files.exists(outputSafetensors), "Output should contain tensors.safetensors")
 
-      // Verify weights changed after training
-      val inputBytes = Files.readAllBytes(inputWeightsFile)
-      val outputBytes = Files.readAllBytes(outputSafetensors)
-      assertFalse(inputBytes.contentEquals(outputBytes), "Weights should change after training")
+    val inputStats = StateArchiveTestUtil.readStateArchive(venvDir, inputState, tmpDir)
+    val outputStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputState), tmpDir)
 
-      // Verify tensor structure preserved
-      val inputHeaders = SafetensorsInspector.readHeader(inputWeightsFile)
-      val outputHeaders = SafetensorsInspector.readHeader(outputSafetensors)
-      assertEquals(
-        inputHeaders.map { it.name to it.shape }.sortedBy { it.first },
-        outputHeaders.map { it.name to it.shape }.sortedBy { it.first },
-        "Output tensors should have same names and shapes as input",
-      )
-      assertEquals(
-        inputHeaders.map { it.name to it.dtype }.sortedBy { it.first },
-        outputHeaders.map { it.name to it.dtype }.sortedBy { it.first },
-        "Output tensors should have same dtypes as input",
-      )
+    assertEquals(
+      inputStats.tensorNames.sorted(),
+      outputStats.tensorNames.sorted(),
+      "Output tensors should have same names as input",
+    )
+    val inputBytesByName = inputStats.tensorStats.associate { it.name to it.nbytes }
+    val outputBytesByName = outputStats.tensorStats.associate { it.name to it.nbytes }
+    assertEquals(
+      inputBytesByName, outputBytesByName,
+      "Output tensors should have same byte sizes (i.e. shapes/dtypes preserved) as input",
+    )
 
-      // Verify no NaN or Inf in output
-      val stats = SafetensorsInspector.readStats(outputSafetensors)
-      for (s in stats) {
-        assertEquals(0, s.nanCount, "Tensor '${s.name}' should have no NaN values after training")
-        assertEquals(0, s.infCount, "Tensor '${s.name}' should have no Inf values after training")
-      }
+    val inputHashes = inputStats.tensorStats.associate { it.name to it.sha256 }
+    val outputHashes = outputStats.tensorStats.associate { it.name to it.sha256 }
+    assertTrue(
+      inputHashes.any { (k, v) -> outputHashes[k] != v },
+      "Weights should change after training (no tensor hash matches)",
+    )
+
+    for (s in outputStats.tensorStats) {
+      assertEquals(0L, s.nanCount, "Tensor '${s.name}' should have no NaN values after training")
+      assertEquals(0L, s.infCount, "Tensor '${s.name}' should have no Inf values after training")
     }
   }
 
@@ -264,27 +293,27 @@ class MultiDatasetModel(nn.Module):
     val outputState = tmpDir.resolve("output_multi.state")
     assertTrue(Files.exists(outputState), "Output state should exist for multi-dataset run")
     assertTrue(Files.size(outputState) > 0, "Output state should not be empty for multi-dataset run")
-    StateZip.unzipState(outputState.toString()).use { outputDir ->
-      val outputSafetensors = Path.of(outputDir.path, "tensors.safetensors")
-      assertTrue(Files.exists(outputSafetensors), "Output should contain tensors.safetensors after multi-dataset training")
-
-      val inputBytes = Files.readAllBytes(inputWeightsFile)
-      val outputBytes = Files.readAllBytes(outputSafetensors)
-      assertFalse(inputBytes.contentEquals(outputBytes), "Weights should change after multi-dataset training")
-
-      val stats = SafetensorsInspector.readStats(outputSafetensors)
-      for (s in stats) {
-        assertEquals(0, s.nanCount, "Tensor '${s.name}' should have no NaN values after multi-dataset training")
-        assertEquals(0, s.infCount, "Tensor '${s.name}' should have no Inf values after multi-dataset training")
-      }
+    val outputStats = StateArchiveTestUtil.readStateArchive(venvDir, outputState, tmpDir)
+    val inputStats = StateArchiveTestUtil.readStateArchive(
+      venvDir, tmpDir.resolve("input_multi.state"), tmpDir,
+    )
+    val inputHashes = inputStats.tensorStats.associate { it.name to it.sha256 }
+    val outputHashes = outputStats.tensorStats.associate { it.name to it.sha256 }
+    assertTrue(
+      inputHashes.any { (k, v) -> outputHashes[k] != v },
+      "Weights should change after multi-dataset training",
+    )
+    for (s in outputStats.tensorStats) {
+      assertEquals(0L, s.nanCount, "Tensor '${s.name}' should have no NaN values after multi-dataset training")
+      assertEquals(0L, s.infCount, "Tensor '${s.name}' should have no Inf values after multi-dataset training")
     }
   }
 
   @Test
   fun `federate with two datasets of different sizes truncates to min size and completes`() = runTest {
+    // Features=16, Extra=4 → C++ bridge truncates to min(16, 4)=4.
     runMultiDatasetFederate(
       suffix = "trunc",
-      // Features has 16 records, Extra has 4 — C++ bridge truncates to min(16, 4) = 4
       records = mapOf(
         "Features:v1" to (0 until 16).map { i ->
           DatasetRecord(mapOf("f0" to i.toFloat(), "f1" to (i + 1).toFloat(), "y" to (i * 2).toFloat()))
@@ -299,15 +328,10 @@ class MultiDatasetModel(nn.Module):
     val outputState = tmpDir.resolve("output_trunc.state")
     assertTrue(Files.exists(outputState), "Output state should exist when dataset sizes differ")
     assertTrue(Files.size(outputState) > 0, "Output state should not be empty when dataset sizes differ")
-    StateZip.unzipState(outputState.toString()).use { outputDir ->
-      val outputSafetensors = Path.of(outputDir.path, "tensors.safetensors")
-      assertTrue(Files.exists(outputSafetensors), "Output should contain tensors.safetensors after min-truncation training")
-
-      val stats = SafetensorsInspector.readStats(outputSafetensors)
-      for (s in stats) {
-        assertEquals(0, s.nanCount, "Tensor '${s.name}' should have no NaN values after min-truncation training")
-        assertEquals(0, s.infCount, "Tensor '${s.name}' should have no Inf values after min-truncation training")
-      }
+    val truncStats = StateArchiveTestUtil.readStateArchive(venvDir, outputState, tmpDir)
+    for (s in truncStats.tensorStats) {
+      assertEquals(0L, s.nanCount, "Tensor '${s.name}' should have no NaN values after min-truncation training")
+      assertEquals(0L, s.infCount, "Tensor '${s.name}' should have no Inf values after min-truncation training")
     }
   }
 
@@ -326,8 +350,7 @@ class MultiDatasetModel(nn.Module):
       datasetVersions = mapOf("Features" to listOf("v1"), "Extra" to listOf("v1")),
     )
 
-    // The output state must exist — the datasets/ dir is internal to the plan temp dir
-    // and gets cleaned up; we verify the final output state is produced correctly
+    // datasets/ dir is internal and cleaned up; we only verify the final state.
     val outputState = tmpDir.resolve("output_dir.state")
     assertTrue(Files.exists(outputState), "Output state should exist after two-dataset federate")
     assertTrue(Files.size(outputState) > 0, "Output state should not be empty after two-dataset federate")
@@ -335,9 +358,6 @@ class MultiDatasetModel(nn.Module):
 
   @Test
   fun `federate with custom L1-regularized loss updates weights`() = runTest {
-    // Integration test: PytorchCompiler (Python) -> PytorchAgentPlanBundle (config) ->
-    // PytorchAgentEngine -> LibtorchBridge (C++) with a model that adds L1 regularization
-    // inside its loss() method. Asserts the full pipeline completes and weights change.
     val planPy = tmpDir.resolve("plan_l1.py")
     Files.writeString(
       planPy,
@@ -345,7 +365,12 @@ class MultiDatasetModel(nn.Module):
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
 
 class Train(Dataset):
     x0 = field(float)
@@ -362,15 +387,20 @@ class L1RegModel(nn.Module):
         return self.linear(x)
 
     def loss(self, output: torch.Tensor, data: Train) -> torch.Tensor:
-        mse = F.mse_loss(output.squeeze(), data["y"].float())
+        mse = F.mse_loss(output.squeeze(), data.y.float())
         l1 = self.linear.weight.abs().sum() + self.linear.bias.abs().sum()
         return mse + 0.001 * l1
+
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
+
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
     @staticmethod
     def federate() -> FederateConfig:
         return FederateConfig(
-            optimizer=Optimizer.Sgd(lr=0.05),
-            local_epochs=2,
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.05), local_epochs=2),
             batch_size=4,
         )
 """.trimIndent()
@@ -395,16 +425,13 @@ class L1RegModel(nn.Module):
     val storage = ListDatasetStorageView(mapOf("Train:v1" to records))
 
     val inputWeightsFile = fixtureDir.resolve("input_weights.safetensors")
-    val inputStateDir = tmpDir.resolve("input_state_l1")
-    Files.createDirectories(inputStateDir)
-    Files.copy(inputWeightsFile, inputStateDir.resolve("tensors.safetensors"))
-    val inputState = tmpDir.resolve("input_l1.state").toString()
-    StateZip.zipState(inputStateDir.toString(), inputState)
+    val inputState = tmpDir.resolve("input_l1.state")
+    StateArchiveTestUtil.buildAgentStateArchive(venvDir, inputWeightsFile, inputState, tmpDir)
 
     val outputState = tmpDir.resolve("output_l1.state").toString()
     val ctx = FederateContext(
       plan = ptplanPath.toString(),
-      input = inputState,
+      input = inputState.toString(),
       output = outputState,
       datasets = mapOf("Train" to listOf("v1")),
     )
@@ -412,23 +439,18 @@ class L1RegModel(nn.Module):
     PytorchAgentEngine(storage, bridge).federate(ctx)
 
     assertTrue(Files.exists(Path.of(outputState)), "Output state should exist after L1-regularized training")
-    StateZip.unzipState(outputState).use { outputDir ->
-      val outputSafetensors = Path.of(outputDir.path, "tensors.safetensors")
-      assertTrue(Files.exists(outputSafetensors), "Output should contain tensors.safetensors")
-      val inputBytes = Files.readAllBytes(inputWeightsFile)
-      val outputBytes = Files.readAllBytes(outputSafetensors)
-      assertFalse(
-        inputBytes.contentEquals(outputBytes),
-        "Weights should change after training with L1-regularized loss"
-      )
-    }
+    val inStats = StateArchiveTestUtil.readStateArchive(venvDir, inputState, tmpDir)
+    val outStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputState), tmpDir)
+    val inH = inStats.tensorStats.associate { it.name to it.sha256 }
+    val outH = outStats.tensorStats.associate { it.name to it.sha256 }
+    assertTrue(
+      inH.any { (k, v) -> outH[k] != v },
+      "Weights should change after training with L1-regularized loss",
+    )
   }
 
   @Test
   fun `federate with cross entropy loss trains classification model`() = runTest {
-    // Integration test: PytorchCompiler (Python) -> PytorchAgentPlanBundle (config) ->
-    // PytorchAgentEngine -> LibtorchBridge (C++) for a classification model whose
-    // loss() method calls F.cross_entropy with integer class targets.
     val planPy = tmpDir.resolve("plan_ce.py")
     Files.writeString(
       planPy,
@@ -436,7 +458,12 @@ class L1RegModel(nn.Module):
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
 
 class Iris(Dataset):
     f0 = field(float)
@@ -451,17 +478,22 @@ class ClassifierModel(nn.Module):
         self.linear = nn.Linear(4, 3)
 
     def forward(self, data: Iris) -> torch.Tensor:
-        x = torch.stack([data["f0"], data["f1"], data["f2"], data["f3"]], dim=1)
+        x = torch.stack([data.f0, data.f1, data.f2, data.f3], dim=1)
         return self.linear(x)
 
     def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
-        return F.cross_entropy(output, data["label"].long())
+        return F.cross_entropy(output, data.label.long())
+
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
+
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
     @staticmethod
     def federate() -> FederateConfig:
         return FederateConfig(
-            optimizer=Optimizer.Sgd(lr=0.1),
-            local_epochs=2,
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1), local_epochs=2),
             batch_size=4,
         )
 """.trimIndent()
@@ -488,16 +520,13 @@ class ClassifierModel(nn.Module):
     val storage = ListDatasetStorageView(mapOf("Iris:v1" to records))
 
     val inputWeightsFile = fixtureDir.resolve("input_weights.safetensors")
-    val inputStateDir = tmpDir.resolve("input_state_ce")
-    Files.createDirectories(inputStateDir)
-    Files.copy(inputWeightsFile, inputStateDir.resolve("tensors.safetensors"))
-    val inputState = tmpDir.resolve("input_ce.state").toString()
-    StateZip.zipState(inputStateDir.toString(), inputState)
+    val inputState = tmpDir.resolve("input_ce.state")
+    StateArchiveTestUtil.buildAgentStateArchive(venvDir, inputWeightsFile, inputState, tmpDir)
 
     val outputState = tmpDir.resolve("output_ce.state").toString()
     val ctx = FederateContext(
       plan = ptplanPath.toString(),
-      input = inputState,
+      input = inputState.toString(),
       output = outputState,
       datasets = mapOf("Iris" to listOf("v1")),
     )
@@ -505,25 +534,20 @@ class ClassifierModel(nn.Module):
     PytorchAgentEngine(storage, bridge).federate(ctx)
 
     assertTrue(Files.exists(Path.of(outputState)), "Output state should exist after cross-entropy training")
-    StateZip.unzipState(outputState).use { outputDir ->
-      val outputSafetensors = Path.of(outputDir.path, "tensors.safetensors")
-      assertTrue(Files.exists(outputSafetensors), "Output should contain tensors.safetensors")
-      val inputBytes = Files.readAllBytes(inputWeightsFile)
-      val outputBytes = Files.readAllBytes(outputSafetensors)
-      assertFalse(
-        inputBytes.contentEquals(outputBytes),
-        "Weights should change after cross-entropy classification training"
-      )
-    }
+    val inStats = StateArchiveTestUtil.readStateArchive(venvDir, inputState, tmpDir)
+    val outStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputState), tmpDir)
+    val inH = inStats.tensorStats.associate { it.name to it.sha256 }
+    val outH = outStats.tensorStats.associate { it.name to it.sha256 }
+    assertTrue(
+      inH.any { (k, v) -> outH[k] != v },
+      "Weights should change after cross-entropy classification training",
+    )
   }
 
   @Test
   fun `training fails with clear error when model has no loss method`() = runTest {
-    // Integration test: verifies that the C++ training loop (training_loop.cpp) rejects
-    // a TorchScript model that has no loss() method and propagates the error through
-    // LibtorchBridge (JNI) -> PytorchAgentEngine as a RuntimeException.
-    // The model .pt is compiled via a raw Python subprocess to bypass the Python-level
-    // _require_loss_method() check in compile_plan.py.
+    // Compile via a raw subprocess to bypass compile_plan.py's _require_loss_method,
+    // so we can exercise the C++ training_loop's rejection path.
     val scriptPy = tmpDir.resolve("make_no_loss.py")
     Files.writeString(
       scriptPy,
@@ -556,8 +580,11 @@ torch.jit.save(scripted, sys.argv[1])
 
     val config = FederateConfigJson(
       modelClass = "NoLossModel",
-      optimizer = OptimizerJson(type = "sgd", lr = 0.01, params = mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
-      localEpochs = 1,
+      flow = FlowJson(
+        kind = "train",
+        optimizer = OptimizerJson(type = "sgd", lr = 0.01, params = mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
+        localEpochs = 1,
+      ),
       batchSize = 4,
       forwardParams = listOf("Train"),
       lossParams = listOf("Train"),
@@ -586,22 +613,20 @@ torch.jit.save(scripted, sys.argv[1])
     }
     val storage = ListDatasetStorageView(mapOf("Train:v1" to records))
 
-    // Build a minimal valid safetensors file with no tensors so the C++ code skips
-    // weight loading and proceeds to the loss-method check.
-    val dummyStateDir = tmpDir.resolve("dummy_state_noloss")
-    Files.createDirectories(dummyStateDir)
+    // Empty safetensors lets the agent skip weight-load and reach loss validation.
+    val dummyWeights = tmpDir.resolve("dummy_noloss_weights.safetensors")
     val headerJson = """{"__metadata__":{}}"""
     val headerBytes = headerJson.toByteArray(Charsets.UTF_8)
     val sizeBytes = ByteArray(8)
     ByteBuffer.wrap(sizeBytes).order(ByteOrder.LITTLE_ENDIAN).putLong(headerBytes.size.toLong())
-    dummyStateDir.resolve("tensors.safetensors").toFile().writeBytes(sizeBytes + headerBytes)
-    val dummyStatePath = tmpDir.resolve("dummy_noloss.state").toString()
-    StateZip.zipState(dummyStateDir.toString(), dummyStatePath)
+    dummyWeights.toFile().writeBytes(sizeBytes + headerBytes)
+    val dummyStatePath = tmpDir.resolve("dummy_noloss.state")
+    StateArchiveTestUtil.buildAgentStateArchive(venvDir, dummyWeights, dummyStatePath, tmpDir)
 
     val outputState = tmpDir.resolve("output_noloss.state").toString()
     val ctx = FederateContext(
       plan = ptplanPath.toString(),
-      input = dummyStatePath,
+      input = dummyStatePath.toString(),
       output = outputState,
       datasets = mapOf("Train" to listOf("v1")),
     )
@@ -615,22 +640,14 @@ torch.jit.save(scripted, sys.argv[1])
     )
   }
 
-  // ---------------------------------------------------------------------------
-  // New API: Dataset base class + signature-driven data binding
-  // ---------------------------------------------------------------------------
-
   @Test
   fun `new Dataset API - federate runs full pipeline with fields and forwardParams`() = runTest {
-    // Integration test: plan uses class Train(Dataset) with field(dtype) descriptors.
-    // compile_plan.py produces config with "fields" list + "forward_params"/"loss_params".
-    // The C++ training loop takes the new dict-based path when forward_params is non-empty.
     val planPy = tmpDir.resolve("plan_dataset_api.py")
     Files.writeString(planPy, DATASET_PLAN_PY)
 
     val fixtureDir = tmpDir.resolve("fixtures_dataset_api")
     val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir, exportWeights = true, extractConfig = true)
 
-    // Verify compile_plan.py produced the new config format
     val config = requireNotNull(compileResult.federateConfig) { "extractConfig=true must produce federateConfig" }
     val trainDs = config.datasets["Train"]
     requireNotNull(trainDs) { "Expected 'Train' dataset in compiled config" }
@@ -653,16 +670,13 @@ torch.jit.save(scripted, sys.argv[1])
     val storage = ListDatasetStorageView(mapOf("Train:v1" to records))
 
     val inputWeightsFile = fixtureDir.resolve("input_weights.safetensors")
-    val inputStateDir = tmpDir.resolve("input_state_dataset_api")
-    Files.createDirectories(inputStateDir)
-    Files.copy(inputWeightsFile, inputStateDir.resolve("tensors.safetensors"))
-    val inputState = tmpDir.resolve("input_dataset_api.state").toString()
-    StateZip.zipState(inputStateDir.toString(), inputState)
+    val inputState = tmpDir.resolve("input_dataset_api.state")
+    StateArchiveTestUtil.buildAgentStateArchive(venvDir, inputWeightsFile, inputState, tmpDir)
 
     val outputState = tmpDir.resolve("output_dataset_api.state").toString()
     val ctx = FederateContext(
       plan = ptplanPath.toString(),
-      input = inputState,
+      input = inputState.toString(),
       output = outputState,
       datasets = mapOf("Train" to listOf("v1")),
     )
@@ -670,27 +684,22 @@ torch.jit.save(scripted, sys.argv[1])
     PytorchAgentEngine(storage, bridge).federate(ctx)
 
     assertTrue(Files.exists(Path.of(outputState)), "Output state should exist after new-API training")
-    StateZip.unzipState(outputState).use { outputDir ->
-      val outputSafetensors = Path.of(outputDir.path, "tensors.safetensors")
-      assertTrue(Files.exists(outputSafetensors), "Output should contain tensors.safetensors")
-      val inputBytes = Files.readAllBytes(inputWeightsFile)
-      val outputBytes = Files.readAllBytes(outputSafetensors)
-      assertFalse(inputBytes.contentEquals(outputBytes), "Weights should change after new-API Dataset training")
-
-      val stats = SafetensorsInspector.readStats(outputSafetensors)
-      for (s in stats) {
-        assertEquals(0, s.nanCount, "Tensor '${s.name}' should have no NaN values")
-        assertEquals(0, s.infCount, "Tensor '${s.name}' should have no Inf values")
-      }
+    val inStats = StateArchiveTestUtil.readStateArchive(venvDir, inputState, tmpDir)
+    val outStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputState), tmpDir)
+    val inH = inStats.tensorStats.associate { it.name to it.sha256 }
+    val outH = outStats.tensorStats.associate { it.name to it.sha256 }
+    assertTrue(
+      inH.any { (k, v) -> outH[k] != v },
+      "Weights should change after new-API Dataset training",
+    )
+    for (s in outStats.tensorStats) {
+      assertEquals(0L, s.nanCount, "Tensor '${s.name}' should have no NaN values")
+      assertEquals(0L, s.infCount, "Tensor '${s.name}' should have no Inf values")
     }
   }
 
   @Test
   fun `new Dataset API - multi-dataset plan produces forwardParams with both datasets`() = runTest {
-    // Integration test: plan uses two Dataset subclasses (Features + Extra).
-    // forward(features: Features, extra: Extra) -> forward_params = ["Features", "Extra"]
-    // loss(output, features: Features) -> loss_params = ["Features"]
-    // C++ dict-based training loop receives both dicts for forward, one dict for loss.
     val planPy = tmpDir.resolve("plan_multi_dataset_api.py")
     Files.writeString(planPy, MULTI_DATASET_DATASET_PLAN_PY)
 
@@ -699,7 +708,6 @@ torch.jit.save(scripted, sys.argv[1])
 
     val config = requireNotNull(compileResult.federateConfig) { "extractConfig=true must produce federateConfig" }
 
-    // Verify config format: both datasets present, correct params
     assertFalse(config.datasets.isEmpty(), "Compiled config should have datasets")
     val featDs = config.datasets["Features"]
     val extraDs = config.datasets["Extra"]
@@ -724,16 +732,13 @@ torch.jit.save(scripted, sys.argv[1])
     val storage = ListDatasetStorageView(records)
 
     val inputWeightsFile = fixtureDir.resolve("input_weights.safetensors")
-    val inputStateDir = tmpDir.resolve("input_state_multi_ds_api")
-    Files.createDirectories(inputStateDir)
-    Files.copy(inputWeightsFile, inputStateDir.resolve("tensors.safetensors"))
-    val inputState = tmpDir.resolve("input_multi_ds_api.state").toString()
-    StateZip.zipState(inputStateDir.toString(), inputState)
+    val inputState = tmpDir.resolve("input_multi_ds_api.state")
+    StateArchiveTestUtil.buildAgentStateArchive(venvDir, inputWeightsFile, inputState, tmpDir)
 
     val outputState = tmpDir.resolve("output_multi_ds_api.state").toString()
     val ctx = FederateContext(
       plan = ptplanPath.toString(),
-      input = inputState,
+      input = inputState.toString(),
       output = outputState,
       datasets = mapOf("Features" to listOf("v1"), "Extra" to listOf("v1")),
     )
@@ -741,26 +746,22 @@ torch.jit.save(scripted, sys.argv[1])
     PytorchAgentEngine(storage, bridge).federate(ctx)
 
     assertTrue(Files.exists(Path.of(outputState)), "Output state should exist after multi-dataset new-API training")
-    StateZip.unzipState(outputState).use { outputDir ->
-      val outputSafetensors = Path.of(outputDir.path, "tensors.safetensors")
-      assertTrue(Files.exists(outputSafetensors), "Output should contain tensors.safetensors")
-      val inputBytes = Files.readAllBytes(inputWeightsFile)
-      val outputBytes = Files.readAllBytes(outputSafetensors)
-      assertFalse(inputBytes.contentEquals(outputBytes), "Weights should change after multi-dataset new-API training")
-
-      val stats = SafetensorsInspector.readStats(outputSafetensors)
-      for (s in stats) {
-        assertEquals(0, s.nanCount, "Tensor '${s.name}' should have no NaN after multi-dataset new-API training")
-        assertEquals(0, s.infCount, "Tensor '${s.name}' should have no Inf after multi-dataset new-API training")
-      }
+    val inStats = StateArchiveTestUtil.readStateArchive(venvDir, inputState, tmpDir)
+    val outStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputState), tmpDir)
+    val inH = inStats.tensorStats.associate { it.name to it.sha256 }
+    val outH = outStats.tensorStats.associate { it.name to it.sha256 }
+    assertTrue(
+      inH.any { (k, v) -> outH[k] != v },
+      "Weights should change after multi-dataset new-API training",
+    )
+    for (s in outStats.tensorStats) {
+      assertEquals(0L, s.nanCount, "Tensor '${s.name}' should have no NaN after multi-dataset new-API training")
+      assertEquals(0L, s.infCount, "Tensor '${s.name}' should have no Inf after multi-dataset new-API training")
     }
   }
 
   @Test
   fun `new Dataset API - cross entropy classifier with ifed Dataset and loss binding`() = runTest {
-    // Integration test: plan uses class Iris(Dataset) with 4 float fields + 1 int field.
-    // Model.forward(data: Iris) uses dict access for 4 feature cols; loss(output, data: Iris)
-    // calls cross_entropy with data["species"]. Verifies C++ handles int64 dict tensors.
     val planPy = tmpDir.resolve("plan_iris_api.py")
     Files.writeString(
       planPy,
@@ -768,7 +769,12 @@ torch.jit.save(scripted, sys.argv[1])
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
 
 class Iris(Dataset):
     sepal_length = field(float)
@@ -784,19 +790,24 @@ class IrisClassifier(nn.Module):
 
     def forward(self, data: Iris) -> torch.Tensor:
         x = torch.stack([
-            data["sepal_length"], data["sepal_width"],
-            data["petal_length"], data["petal_width"],
+            data.sepal_length, data.sepal_width,
+            data.petal_length, data.petal_width,
         ], dim=1)
         return self.fc(x)
 
     def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
-        return F.cross_entropy(output, data["species"].long())
+        return F.cross_entropy(output, data.species.long())
+
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
+
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
     @staticmethod
     def federate() -> FederateConfig:
         return FederateConfig(
-            optimizer=Optimizer.Sgd(lr=0.1),
-            local_epochs=2,
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1), local_epochs=2),
             batch_size=4,
         )
 """.trimIndent()
@@ -828,16 +839,13 @@ class IrisClassifier(nn.Module):
     val storage = ListDatasetStorageView(mapOf("Iris:v1" to records))
 
     val inputWeightsFile = fixtureDir.resolve("input_weights.safetensors")
-    val inputStateDir = tmpDir.resolve("input_state_iris_api")
-    Files.createDirectories(inputStateDir)
-    Files.copy(inputWeightsFile, inputStateDir.resolve("tensors.safetensors"))
-    val inputState = tmpDir.resolve("input_iris_api.state").toString()
-    StateZip.zipState(inputStateDir.toString(), inputState)
+    val inputState = tmpDir.resolve("input_iris_api.state")
+    StateArchiveTestUtil.buildAgentStateArchive(venvDir, inputWeightsFile, inputState, tmpDir)
 
     val outputState = tmpDir.resolve("output_iris_api.state").toString()
     val ctx = FederateContext(
       plan = ptplanPath.toString(),
-      input = inputState,
+      input = inputState.toString(),
       output = outputState,
       datasets = mapOf("Iris" to listOf("v1")),
     )
@@ -845,21 +853,18 @@ class IrisClassifier(nn.Module):
     PytorchAgentEngine(storage, bridge).federate(ctx)
 
     assertTrue(Files.exists(Path.of(outputState)), "Output state should exist after Iris Dataset API training")
-    StateZip.unzipState(outputState).use { outputDir ->
-      val outputSafetensors = Path.of(outputDir.path, "tensors.safetensors")
-      assertTrue(Files.exists(outputSafetensors))
-      val inputBytes = Files.readAllBytes(inputWeightsFile)
-      val outputBytes = Files.readAllBytes(outputSafetensors)
-      assertFalse(inputBytes.contentEquals(outputBytes), "Weights should change after Iris Dataset API training")
-    }
+    val inStats = StateArchiveTestUtil.readStateArchive(venvDir, inputState, tmpDir)
+    val outStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputState), tmpDir)
+    val inH = inStats.tensorStats.associate { it.name to it.sha256 }
+    val outH = outStats.tensorStats.associate { it.name to it.sha256 }
+    assertTrue(
+      inH.any { (k, v) -> outH[k] != v },
+      "Weights should change after Iris Dataset API training",
+    )
   }
 
   @Test
   fun `new Dataset API - builder with instance make() method produces virtual dataset`() = runTest {
-    // Integration test: plan defines Source(Dataset) as raw input and
-    // Transformed(Dataset) with def make(self, record: Source.Record) instance method.
-    // Verifies compile_plan.py detects the builder, _resolve_make() finds instance make(),
-    // and the compiled builder .pt is present in the plan bundle.
     val planPy = tmpDir.resolve("plan_builder_api.py")
     Files.writeString(
       planPy,
@@ -867,8 +872,12 @@ class IrisClassifier(nn.Module):
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from ifed import Dataset, field, state, FederateConfig, Optimizer
-from typing import Optional
+from typing import Dict, NamedTuple, Optional
+from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
 
 class Source(Dataset):
     x0 = field(float)
@@ -895,16 +904,21 @@ class BuilderModel(nn.Module):
         self.fc = nn.Linear(1, 1)
 
     def forward(self, data: Transformed) -> torch.Tensor:
-        return self.fc(data["feature"].unsqueeze(1)).squeeze(1)
+        return self.fc(data.feature.unsqueeze(1)).squeeze(1)
 
     def loss(self, output: torch.Tensor, data: Transformed) -> torch.Tensor:
-        return F.mse_loss(output, data["label"].float())
+        return F.mse_loss(output, data.label.float())
+
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
+
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
     @staticmethod
     def federate() -> FederateConfig:
         return FederateConfig(
-            optimizer=Optimizer.Sgd(lr=0.05),
-            local_epochs=1,
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.05), local_epochs=1),
             batch_size=4,
         )
 """.trimIndent()
@@ -913,12 +927,10 @@ class BuilderModel(nn.Module):
     val fixtureDir = tmpDir.resolve("fixtures_builder_api")
     val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir, exportWeights = true, extractConfig = true)
 
-    // Verify builder .pt was compiled
     val builderPt = fixtureDir.resolve("builders").resolve("Transformed.pt")
     assertTrue(Files.exists(builderPt), "compile_plan.py should produce builders/Transformed.pt for instance make()")
     assertTrue(Files.size(builderPt) > 0, "Builder .pt must not be empty")
 
-    // Verify config references the builder
     val config = requireNotNull(compileResult.federateConfig) { "extractConfig=true must produce federateConfig" }
     val transformedDs = requireNotNull(config.datasets["Transformed"]) { "Expected 'Transformed' in config datasets" }
     assertTrue(transformedDs.fields.isNotEmpty(), "Transformed dataset must have fields in new format")
@@ -928,13 +940,13 @@ class BuilderModel(nn.Module):
 
   @Test
   fun `new Dataset API - FederateConfigJson toPlanConfig reads fields format correctly`() = runTest {
-    // Unit-level integration test: verifies the Kotlin config parsing layer correctly
-    // reads new "fields" format and populates forwardParams/lossParams into PlanConfig.
-    // This is the Kotlin side of the Python→Kotlin config contract.
     val config = FederateConfigJson(
       modelClass = "IrisModel",
-      optimizer = OptimizerJson(type = "sgd", lr = 0.01, params = mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
-      localEpochs = 2,
+      flow = FlowJson(
+        kind = "train",
+        optimizer = OptimizerJson(type = "sgd", lr = 0.01, params = mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
+        localEpochs = 2,
+      ),
       batchSize = 8,
       datasets = mapOf(
         "Iris" to DatasetJson(
@@ -982,16 +994,13 @@ class BuilderModel(nn.Module):
     val storage = ListDatasetStorageView(records)
 
     val inputWeightsFile = fixtureDir.resolve("input_weights.safetensors")
-    val inputStateDir = tmpDir.resolve("input_state_$suffix")
-    Files.createDirectories(inputStateDir)
-    Files.copy(inputWeightsFile, inputStateDir.resolve("tensors.safetensors"))
-    val inputState = tmpDir.resolve("input_$suffix.state").toString()
-    StateZip.zipState(inputStateDir.toString(), inputState)
+    val inputState = tmpDir.resolve("input_$suffix.state")
+    StateArchiveTestUtil.buildAgentStateArchive(venvDir, inputWeightsFile, inputState, tmpDir)
 
     val outputState = tmpDir.resolve("output_$suffix.state").toString()
     val ctx = FederateContext(
       plan = ptplanPath.toString(),
-      input = inputState,
+      input = inputState.toString(),
       output = outputState,
       datasets = datasetVersions,
     )

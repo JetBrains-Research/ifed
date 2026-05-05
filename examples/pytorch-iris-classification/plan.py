@@ -7,24 +7,28 @@ Demonstrates the basic federated learning workflow with FedAvg aggregation.
 
 import torch
 import torch.nn as nn
-from dataclasses import dataclass, field as dc_field
-from typing import NewType
+from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, FederateConfig, Optimizer
-
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 
-@dataclass
-class ServerState:
-  model_params: dict[str, torch.Tensor] = dc_field(default_factory=dict)
-  round: int = 0
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
 
-@dataclass
-class InterState:
-  round: int = 0
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
+
+
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+
+class InterState(NamedTuple):
+  round: int
 
 
 class Iris(Dataset):
@@ -40,6 +44,29 @@ class IrisClassifier(nn.Module):
     super().__init__()
     self.fc1 = nn.Linear(4, 16)
     self.fc2 = nn.Linear(16, 3)
+    # Per-iteration accuracy buffers — accumulated by evaluate(), zeroed in
+    # load() (each round starts fresh), packed into the metrics dict by
+    # dump(). register_buffer keeps these tensors agent-local: IFED's
+    # federated state ships trainable parameters, so buffers stay out of
+    # the agent's state upload and surface only via metrics.
+    self.register_buffer("acc_sum", torch.zeros(1))
+    self.register_buffer("n", torch.zeros(1))
+
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+    # Reset accuracy buffers at the start of each round.
+    self.acc_sum.zero_()
+    self.n.zero_()
+
+  def dump(self) -> AgentState:
+    # `float(...)` cast around `.item()` is required when packing into a
+    # `Dict[str, float]` literal under TorchScript (it types `.item()` as
+    # `number`, not `float`).
+    accuracy = float((self.acc_sum / self.n.clamp_min(1.0)).item())
+    return AgentState(
+      params=dump_params(self),
+      metrics={"accuracy": accuracy},
+    )
 
   def forward(self, data: Iris) -> torch.Tensor:
     x = torch.cat([
@@ -55,11 +82,26 @@ class IrisClassifier(nn.Module):
   def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
     return torch.nn.functional.cross_entropy(output, data.species.long())
 
+  def evaluate(self, output: torch.Tensor, data: Iris, phase: int) -> None:
+    """Accumulate accuracy stats. Called once per batch under no_grad.
+
+    `phase` is INCOMING / TRAINING / TRAINED — exposed for users that need
+    per-phase metrics. Here we just sum across all dispatched phases (with
+    `evaluate_after=True` only the post-train pass fires).
+    """
+    pred = output.argmax(dim=-1)
+    self.acc_sum += (pred == data.species.long()).sum().float()
+    self.n += float(data.species.numel())
+
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
-      local_epochs=1,
+      flow=Flow.Train(
+        optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
+        # Dispatch evaluate() once after each round's SGD so the accuracy
+        # buffers reflect the post-train weights.
+        evaluate_after=True,
+      ),
       batch_size=32,
     )
 
@@ -71,21 +113,24 @@ def init() -> ServerState:
 
 def prepare(server_state: ServerState):
   return (
-    dict(server_state.model_params),
+    AgentState(params=server_state.model_params, metrics={}),
     InterState(round=server_state.round),
   )
 
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
-  return AggrState({
-    key: torch.stack([s[key] for s in agent_states]).mean(dim=0)
-    for key in agent_states[0]
-  })
+  return AggrState(
+    params={
+      key: torch.stack([s.params[key] for s in agent_states]).mean(dim=0)
+      for key in agent_states[0].params
+    },
+    metrics={},
+  )
 
 
 def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   return ServerState(
-    model_params=dict(aggr_state),
+    model_params=aggr_state.params,
     round=inter_state.round + 1,
   )
 
@@ -110,8 +155,8 @@ def test():
       for _ in range(10)
     ]
     result = federate(IrisClassifier, agent_state, Iris=dataset)
-    print(f"{name}: federate() => {list(result.keys())}")
-    return AgentState(result)
+    print(f"{name}: federate() => params={list(result.params.keys())}, metrics={result.metrics}")
+    return result
 
   agent_state1 = run_agent("agent 1")
   agent_state2 = run_agent("agent 2")

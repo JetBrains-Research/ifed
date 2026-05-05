@@ -27,10 +27,9 @@ section here.
   `-log sigma(beta * (log pi_theta(c|p)/pi_theta(r|p) - log pi_ref(c|p)/pi_ref(r|p)))` —
   no reward model required.
 - **Frozen reference policy**: `ref_fc1` / `ref_fc2` layers have
-  `requires_grad_(False)`. `compile_plan.py` auto-detects this and emits
-  `exclude_param_prefixes=["ref_fc1.", "ref_fc2."]` in `config.json`.
-  Agents never upload `ref_*` weights — the C++ training loop filters
-  them out at save time.
+  `requires_grad_(False)` — IFED auto-excludes the frozen submodules
+  from the federated state, so only trainable policy_* params travel
+  between agent and server.
 - **`preprocess_cache=True`**: the per-record reference log-probs
   (`ref_chosen_logprob`, `ref_rejected_logprob`) are computed once on
   the agent and cached on disk across iterations. Safe because the ref

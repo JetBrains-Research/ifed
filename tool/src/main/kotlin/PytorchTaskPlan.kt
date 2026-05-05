@@ -1,12 +1,9 @@
 package org.jetbrains.ifed.tool
 
-import org.jetbrains.ifed.common.serialize.jsonMapper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.jetbrains.ifed.common.safetensors.SafetensorsInspector
 import org.jetbrains.ifed.common.std.Platform
 import org.jetbrains.ifed.common.std.TarGz
-import org.jetbrains.ifed.common.std.Zip
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.pytorch.common.DatasetJson
@@ -14,7 +11,6 @@ import org.jetbrains.ifed.engine.pytorch.common.PytorchAgentPlanBundle
 import org.jetbrains.ifed.engine.pytorch.common.PytorchCompiler
 import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
 import org.jetbrains.ifed.engine.pytorch.common.PytorchServerPlanBundle
-import org.jetbrains.ifed.engine.pytorch.common.StateZip
 import org.slf4j.LoggerFactory
 import java.net.URI
 import java.nio.file.Files
@@ -30,6 +26,9 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
       get() = PytorchPaths.IFED_PYTORCH_HOME ?: error("IFED_PYTORCH_HOME is not set (user.home not available)")
     private val NATIVE_LIBS_DIR: Path
       get() = IFED_PYTORCH_HOME.resolve("native-libs")
+    // SECURITY: only point at a trusted artifact server — overriding shifts
+    // the native-libs chain of trust onto whoever sets the variable. Tarball
+    // SHA-256 is still verified against bridge-checksum.txt.
     private val DEPS_BASE_URL = System.getenv("IFED_DEPS_BASE_URL")
       ?: "https://packages.jetbrains.team/files/p/fed/fedor/ifed"
   }
@@ -71,15 +70,8 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     return PlanArtifacts(serverPlanOutput, agentPlanOutput)
   }
 
-  /**
-   * Top-level `.py` files in the task directory other than `plan.py` itself.
-   * The server bundle re-extracts them alongside `server.py` so the user's
-   * `from <sibling> import …` statements resolve at runtime, mirroring the
-   * `sys.path` setup the agent-side compiler does at compile time.
-   *
-   * Anything that isn't a top-level `.py` (subdirs, `pyproject.toml`,
-   * `__pycache__`) is left out — multi-file plans flatten into the same dir.
-   */
+  /** Top-level `.py` files (other than plan.py) so the server bundle's
+   * `from <sibling> import …` resolves at runtime. */
   private fun collectPlanSiblings(dir: Path, planPath: Path): List<Path> {
     val planAbs = planPath.toAbsolutePath().normalize()
     return Files.list(dir).use { stream ->
@@ -103,34 +95,44 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
   }
 
   override fun view(stateFile: Path): String {
-    StateZip.unzipState(stateFile.toString()).use { stateDir ->
-      val tensorsFile = Path.of(stateDir.path, "tensors.safetensors")
-      require(tensorsFile.exists()) { "State ZIP does not contain tensors.safetensors" }
+    val venv = resolveVenv()
+    val python = venv.resolve("bin/python").toString()
+    val script = """
+import sys
+import torch
 
-      val stats = SafetensorsInspector.readStats(tensorsFile)
+state_path = sys.argv[1]
+m = torch.jit.load(state_path)
+state = m.get_state()  # plain Python tuple — NamedTuple typing strips at the IValue boundary
 
-      val metadataFile = Path.of(stateDir.path, "metadata.json")
-      val metadata: Map<String, Any?>? = if (metadataFile.exists()) {
-        @Suppress("UNCHECKED_CAST")
-        jsonMapper().readValue(metadataFile.toFile(), Map::class.java) as Map<String, Any?>
-      } else null
-
-      return SafetensorsInspector.formatStats(stats, metadata)
-    }
+for field in state:
+    if isinstance(field, dict) and field:
+        first_value = next(iter(field.values()))
+        if isinstance(first_value, torch.Tensor):
+            print(f"dict[str, Tensor] (size={len(field)}):")
+            for k, t in field.items():
+                print(f"  {k} -> {list(t.shape)}")
+        else:
+            print(repr(field))
+    else:
+        s = repr(field)
+        if len(s) > 120:
+            s = s[:117] + "..."
+        print(s)
+"""
+    val scriptFile = tmpDir.resolve("view_state.py").toFile()
+    scriptFile.parentFile.mkdirs()
+    scriptFile.writeText(script)
+    val pb = ProcessBuilder(python, scriptFile.absolutePath, stateFile.toString())
+      .redirectErrorStream(true)
+    val proc = pb.start()
+    val output = proc.inputStream.bufferedReader().readText()
+    val exitCode = proc.waitFor()
+    if (exitCode != 0) error("view() failed with exit code $exitCode:\n$output")
+    return output
   }
 
-  override fun prepareInitState(statePath: Path): Path {
-    if (Zip.isZip(statePath)) return statePath
-
-    // Wrap a raw safetensors file into a ZIP with tensors.safetensors + metadata.json
-    val zipPath = tmpDir.resolve("init_state.zip")
-    Zip.create(zipPath) {
-      entry("tensors.safetensors", statePath)
-      entry("metadata.json", "{}".toByteArray())
-    }
-    log.debug("Wrapped safetensors file into ZIP: {}", zipPath)
-    return zipPath
-  }
+  override fun prepareInitState(statePath: Path): Path = statePath
 
   override fun datasetFields(): Map<String, Map<String, String>> {
     val config = compiled.federateConfig ?: return emptyMap()
@@ -183,14 +185,48 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     val np = Platform.native ?: error("Unsupported platform: ${Platform.os}-${Platform.arch}")
     val checksumFile = NATIVE_LIBS_DIR.resolve(".checksum")
 
-    // Read expected version from classpath (embedded by agent module)
     val version = javaClass.getResourceAsStream("/bridge-version.txt")
       ?.bufferedReader()?.readText()?.trim()
       ?: error("bridge-version.txt not found on classpath")
 
-    // Check if already cached with matching version
     if (NATIVE_LIBS_DIR.exists() && checksumFile.exists() && checksumFile.readText().trim() == version) {
       return
+    }
+
+    // IFED_BRIDGE_PATH / pytorch.native.libs: skip HTTP download, use a
+    // pre-built bridge directly (tests + dev workflows).
+    val localBridgePath = System.getenv("IFED_BRIDGE_PATH")
+      ?: System.getProperty("IFED_BRIDGE_PATH")
+      ?: System.getProperty("pytorch.native.libs")
+    if (localBridgePath != null) {
+      val src = Path.of(localBridgePath)
+      if (src.toFile().isDirectory) {
+        val stagingDir = NATIVE_LIBS_DIR.resolveSibling("native-libs-staging")
+        if (stagingDir.exists()) stagingDir.toFile().deleteRecursively()
+        stagingDir.createDirectories()
+        src.toFile().listFiles()?.forEach { f ->
+          val target = stagingDir.resolve(f.name)
+          Files.copy(f.toPath(), target)
+          target.toFile().setExecutable(true)
+        }
+        stagingDir.resolve(".checksum").toFile().writeText(version)
+        if (NATIVE_LIBS_DIR.exists()) NATIVE_LIBS_DIR.toFile().deleteRecursively()
+        Files.move(stagingDir, NATIVE_LIBS_DIR)
+        log.debug("Linked PyTorch native libraries from $src (version $version)")
+        return
+      }
+    }
+
+    // SHA-256 pin makes redirect/CDN/CA compromise insufficient to deliver
+    // a malicious .so. Missing or empty checksum: fail closed.
+    val expectedSha = javaClass.getResourceAsStream("/bridge-checksum.txt")
+      ?.bufferedReader()?.readText()?.trim()
+      ?: error(
+        "bridge-checksum.txt not found on classpath; cannot verify native-libs tarball integrity. " +
+          "Set IFED_BRIDGE_PATH to a directory with pre-vetted native libs to bypass the download."
+      )
+    require(expectedSha.isNotEmpty()) {
+      "bridge-checksum.txt is empty; refusing to skip integrity check on the native-libs tarball."
     }
 
     println("Downloading PyTorch native libraries ($version for ${np.id})...")
@@ -206,7 +242,12 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
         conn.connect()
         val code = conn.responseCode
         if (code in 301..308) {
-          url = URI(conn.getHeaderField("Location")).toURL()
+          val newUrl = URI(conn.getHeaderField("Location")).toURL()
+          // Reject HTTP redirects to prevent downgrade attacks.
+          require(newUrl.protocol == "https") {
+            "Refusing to follow non-HTTPS redirect to $newUrl"
+          }
+          url = newUrl
           conn.disconnect()
           continue
         }
@@ -216,12 +257,27 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
         }
         break
       }
+      // SHA-256 verify before extraction.
+      val md = java.security.MessageDigest.getInstance("SHA-256")
+      Files.newInputStream(tarball).use { stream ->
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+          val n = stream.read(buf)
+          if (n <= 0) break
+          md.update(buf, 0, n)
+        }
+      }
+      val actualSha = md.digest().joinToString("") { "%02x".format(it) }
+      check(actualSha.equals(expectedSha, ignoreCase = true)) {
+        "Native libs tarball checksum mismatch: expected $expectedSha but downloaded $actualSha. " +
+          "Refusing to install potentially-tampered native libraries."
+      }
       if (stagingDir.exists()) stagingDir.toFile().deleteRecursively()
       stagingDir.createDirectories()
       TarGz.extract(tarball, stagingDir)
       stagingDir.toFile().listFiles()?.forEach { it.setExecutable(true) }
       stagingDir.resolve(".checksum").toFile().writeText(version)
-      // Atomic swap: only replace NATIVE_LIBS_DIR once staging is complete
+      // Atomic swap once staging completes.
       if (NATIVE_LIBS_DIR.exists()) NATIVE_LIBS_DIR.toFile().deleteRecursively()
       Files.move(stagingDir, NATIVE_LIBS_DIR)
       println("Native libraries installed to $NATIVE_LIBS_DIR")
