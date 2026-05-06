@@ -11,12 +11,6 @@ internal fun printIdeHints(taskType: ExecutionEngineType, taskName: String) {
   }
 }
 
-/**
- * Returns IDE-launch commands the user might want to run for a freshly created
- * or freshly-initialized task. Each entry is a ready-to-paste shell command.
- *
- * Detection is best-effort: a missing IDE simply yields no entry; we never throw.
- */
 internal fun detectIdeCommands(taskType: ExecutionEngineType, taskName: String): List<String> {
   val commands = mutableListOf<String>()
   val isMacOs = System.getProperty("os.name").lowercase().contains("mac")

@@ -8,23 +8,14 @@ import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 
 /**
- * Imports the task's `plan.py` in a Python subprocess running in the task's
- * venv, then enumerates which installed distributions were actually exercised
- * by the import. Used at `ifed task run` time to detect drift between the
- * client venv and the server's catalog.
+ * Imports `plan.py` in the task's venv and returns which installed
+ * distributions it actually depends on.
  */
 object PlanDepsProbe {
   private val log = LoggerFactory.getLogger(PlanDepsProbe::class.java)
 
   data class UsedPackage(val name: String, val version: String)
 
-  /**
-   * Run a probe subprocess in [venvPython] inside [planDir]. Returns the set
-   * of `(name, version)` pairs the plan ended up depending on.
-   *
-   * Throws if the subprocess fails (broken venv, syntax error in plan, etc.) —
-   * the captured stderr is included for diagnosis.
-   */
   fun probe(venvPython: Path, planDir: Path): Set<UsedPackage> {
     val script = javaClass.getResourceAsStream("/plan-deps-probe.py")
       ?.use { it.bufferedReader().readText() }

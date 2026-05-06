@@ -16,6 +16,8 @@ import org.jetbrains.ifed.executor.api.Catalog
 class ExecutorClient(
   private val endpoint: String
 ) : AutoCloseable {
+  @Volatile
+  var token: String? = null
 
   private val client = HttpClient(CIO) {
     install(HttpTimeout) {
@@ -30,15 +32,13 @@ class ExecutorClient(
     }
   }
 
-  /**
-   * Fetch the package catalog from the IFED server. The catalog is the single
-   * source of truth for which packages (and exact versions) tasks may declare.
-   * No caching: each call re-fetches.
-   */
-  suspend fun fetchCatalog(): Catalog {
+  /** Fetches the server's allowed-package catalog. Not cached. */
+  suspend fun catalog(): Catalog {
     val url = "$endpoint/executor/v1/catalog"
     val response = try {
-      client.get(url)
+      client.get(url) {
+        token?.let { header("Authorization", "Bearer $it") }
+      }
     } catch (e: Exception) {
       throw CatalogFetchException("Failed to connect to $url: ${e.message}", e)
     }

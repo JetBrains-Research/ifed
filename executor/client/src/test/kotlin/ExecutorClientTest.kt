@@ -47,7 +47,7 @@ class ExecutorClientTest {
   private fun catalogJson(catalog: Catalog): String = jacksonObjectMapper().writeValueAsString(catalog)
 
   private fun fetchCatalog(serverUrl: String): Catalog = runBlocking {
-    ExecutorClient(serverUrl).use { it.fetchCatalog() }
+    ExecutorClient(serverUrl).use { it.catalog() }
   }
 
   // --- Happy path ---

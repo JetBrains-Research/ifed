@@ -3,7 +3,6 @@ package org.jetbrains.ifed.tool
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
-import org.jetbrains.ifed.executor.client.ExecutorClient
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
@@ -16,26 +15,8 @@ import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
 /**
- * Set up a pytorch task's Python environment.
- *
- * Operates on a single shared venv at `~/.ifed/pytorch/venv`. The venv is
- * (re)installed when:
- *   - it does not exist, or
- *   - the recorded source URL (`~/.ifed/pytorch/.source`) differs from the
- *     current `serverUrl`.
- *
- * Reinstallation:
- *   1. Wipe and recreate the venv.
- *   2. Fetch the catalog from the server.
- *   3. `pip download` every catalog entry into a temporary wheel cache.
- *   4. `pip install --no-index --find-links=$tmp <all entries>` in one batch.
- *   5. Delete the wheel cache and write `pip.conf` with `no-index = true`,
- *      so further `pip install <X>` inside the venv has no source to resolve.
- *   6. Refresh `ifed.py` / `ifed.pyi` in site-packages.
- *
- * The task directory's `<taskDir>/.venv` is symlinked to the shared venv so
- * IDEs (PyCharm, VSCode, Cursor) auto-detect it. `pyproject.toml` exists only
- * as an IDE marker; its contents are not parsed.
+ * Provisions the shared pytorch venv at `~/.ifed/pytorch/venv` from the
+ * server's catalog and symlinks it as `<taskDir>/.venv` for IDE auto-detection.
  */
 object PytorchVenvSetup {
   private val log = LoggerFactory.getLogger(PytorchVenvSetup::class.java)
@@ -81,7 +62,7 @@ object PytorchVenvSetup {
     runOrFail("python3", "-m", "venv", venvDir.toString())
     val python = venvDir.resolve("bin/python").toString()
 
-    val catalog = runBlocking { ExecutorClient(serverUrl).use { it.fetchCatalog() } }
+    val catalog = runBlocking { fetchAuthenticatedCatalog(serverUrl) }
     if (catalog.pytorch.isEmpty()) {
       log.warn("Catalog from {} has no pytorch entries; venv left empty.", serverUrl)
     } else {

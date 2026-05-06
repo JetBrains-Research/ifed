@@ -67,8 +67,6 @@ fun scaffoldTask(taskName: String, taskType: ExecutionEngineType, serverAlias: S
     else -> {}
   }
 
-  // Pytorch tasks: pre-fetch native libs eagerly + provision the venv from
-  // the server's catalog so the user has a working environment immediately.
   if (taskType == ExecutionEngineType.PYTORCH) {
     try {
       (taskPlan as? PytorchTaskPlan)?.ensureNativeLibs()

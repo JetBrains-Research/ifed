@@ -20,7 +20,6 @@ import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
-import org.jetbrains.ifed.executor.client.ExecutorClient
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.Logger
@@ -264,13 +263,6 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
   }
 }
 
-/**
- * Detect drift between the locally-installed venv and the server catalog at
- * `--server $alias`. Imports `plan.py` in the task's venv to figure out which
- * packages it actually depends on, then compares each `(name, version)` against
- * the server's catalog. Mismatches and unknowns abort the run with a message
- * pointing at `ifed task init`.
- */
 internal suspend fun checkPytorchDrift(taskDir: Path, serverUrl: String, serverAlias: String) {
   val sharedVenv = PytorchPaths.requirePytorchVenv()
   val venvPython = sharedVenv.resolve("bin/python")
@@ -281,19 +273,11 @@ internal suspend fun checkPytorchDrift(taskDir: Path, serverUrl: String, serverA
     )
   }
   val used = PlanDepsProbe.probe(venvPython, taskDir)
-  val catalog = ExecutorClient(serverUrl).use { it.fetchCatalog() }
+  val catalog = fetchAuthenticatedCatalog(serverUrl)
   val driftMessage = computeDriftMessage(used, catalog.pytorch, taskDir, serverAlias)
   if (driftMessage != null) error(driftMessage)
 }
 
-/**
- * Pure helper: given the set of packages actually used by the plan and the
- * server's pytorch catalog, return a human-readable drift report or `null` if
- * there is no drift.
- *
- * Separated from [checkPytorchDrift] so it can be exercised in unit tests
- * without starting a Python subprocess or an HTTP server.
- */
 internal fun computeDriftMessage(
   used: Set<PlanDepsProbe.UsedPackage>,
   catalog: Map<String, String>,
