@@ -48,7 +48,10 @@ data class AgentConfig(
   val allowPytorchCuda: Boolean = false,
   val shareLog: Boolean = false,
   val shareLogLevel: String = "INFO",
-  val shareLogToken: String? = null,
+  // Bearer credential sent on every assigner request. Either a JB License Manager
+  // JWT (for licensed agents) or an API key (for hive agents). Validated server-side
+  // by the auth-agent forward-auth middleware.
+  val credential: String? = null,
 
   // Classloader for loading bundled resources (e.g. bridge-version.txt).
   // In environments with isolated classloaders (e.g. IntelliJ plugins), the default
@@ -74,7 +77,7 @@ object AgentFactory {
     val hardware = CapabilityCollector.collectHardware(config.memoryLimitMb, config.cpuLimit, config.datastoreDir)
     log.info("Hardware capabilities: {}", hardware)
 
-    val assigner = config.serverOverride ?: AssignerClient(config.serverEndpoint, config.shareLogToken)
+    val assigner = config.serverOverride ?: AssignerClient(config.serverEndpoint, config.credential)
     val datastoreDir = config.datastoreDir
     val datasets = ChronicleQueueDatasetStorage(
       ChronicleQueueDatasetStorageContext(

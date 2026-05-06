@@ -1,0 +1,22 @@
+replicas: 2
+gcpServiceAccountEmail: ifed-prod-oauth-agent@jetbrains-fed-compute.iam.gserviceaccount.com
+resources:
+  requests:
+    cpu: 10m
+    memory: 128Mi
+  limits:
+    cpu: 100m
+    memory: 256Mi
+env:
+  PORT: "4184"
+  # TODO: replace with the JB License Manager JWKS endpoint
+  JWKS_URL: "TODO_LM_JWKS_URL"
+  # TODO: replace with the LM-issued JWT `iss` claim value
+  JWT_ISSUER: "TODO_LM_ISSUER"
+  JWT_AUDIENCE: "ifed-assigner"
+  JWT_AGENT_ID_CLAIM: "sub"
+  JWKS_CACHE_TTL_SEC: "3600"
+  JWKS_REFRESH_INTERVAL_SEC: "900"
+  TOKEN_CACHE_TTL_SEC: "300"
+  API_KEY_FALLBACK_ENABLED: "true"
+  CACHE_TTL_SEC: "300"

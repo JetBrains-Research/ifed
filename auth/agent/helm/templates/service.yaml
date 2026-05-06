@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: oauth-agent
+spec:
+  selector:
+    app: oauth-agent
+  ports:
+    - port: 4184
+      targetPort: 4184
+      name: http

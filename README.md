@@ -29,6 +29,28 @@ IFED makes this practical. You write a PyTorch model (or a Kotlin plan), describ
 - **[Running tasks](docs/tasks/running.md)** — same plan, three modes: smoke test, local simulation, remote cluster. Full flag reference, TUI vs `--plain`, storage env vars.
 - **[Error reporting & log streaming](docs/features/error-reporting.md)** — agents report failures by closed-enum `ErrorCategory` and stream their logs to Cloud Logging via `--share-log`; live `task wait` TUI with `--plain` fallback; read logs back with `ifed task logs`.
 
+## Authentication
+
+Every agent → assigner request must carry a bearer credential. Two shapes are accepted on a single header — the gateway picks the path purely by structure:
+
+- **JWT** (licensed agents) — issued by the JB License Manager, validated against its JWKS with public-key cache and ahead-of-expiry refresh. No proof-token exchange; the LM-issued JWT is presented directly.
+- **API key** (hive agents and other unlicensed callers) — validated against GCP.
+
+```bash
+# CLI: --credential flag or IFED_AGENT_CREDENTIAL env var
+export IFED_AGENT_CREDENTIAL=<jwt-or-api-key>
+ifed agent http://server.example/ ./datastore
+
+# Agent SDK
+AgentFactory.create(AgentConfig(
+  serverEndpoint = "https://...",
+  credential = "<jwt-or-api-key>",   // sent on every assigner call
+  // ...
+))
+```
+
+Same credential covers the entire assigner surface, including `log:ingest`. Full setup, server config, and JWKS rotation: [auth](docs/dev/auth.md).
+
 ## Tool ifed
 
 `ifed` is the command-line tool for working with IFED — scaffold a new task from a template, run the plan's smoke test, drive a full local simulation, submit to a real cluster, view results, and stream agent logs. It is the only thing most users install.

@@ -1,0 +1,5 @@
+apiVersion: v2
+name: oauth-agent
+description: Agent JWT + API key auth for Traefik forwardAuth
+version: 0.1.0
+appVersion: '1.0.0'

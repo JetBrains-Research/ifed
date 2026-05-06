@@ -27,6 +27,8 @@ services:
         condition: service_started
       auth-apikey:
         condition: service_started
+      auth-agent:
+        condition: service_started
   auth-apikey:
     networks:
       - local
@@ -35,6 +37,14 @@ services:
       dockerfile: auth/apikey/Dockerfile
     env_file:
       - auth/apikey/config.docker.env
+  auth-agent:
+    networks:
+      - local
+    build:
+      context: .
+      dockerfile: auth/agent/Dockerfile
+    env_file:
+      - auth/agent/config.docker.env
   auth-forward:
     networks:
       - local

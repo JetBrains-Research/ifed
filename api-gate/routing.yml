@@ -25,6 +25,14 @@ http:
         maxResponseBodySize: 4096
         authRequestHeaders:
           - Authorization
+    auth-agent:
+      forwardAuth:
+        address: {{env "AUTH_AGENT_URL"}}
+        maxResponseBodySize: 4096
+        authRequestHeaders:
+          - Authorization
+        authResponseHeaders:
+          - X-Agent-Id
 
   serversTransports:
     assigner-transport:
@@ -39,12 +47,14 @@ http:
       entryPoints: [ web ]
       priority: 100
       middlewares:
-        - auth-apikey
+        - auth-agent
 
     assigner-route:
       rule: "PathPrefix(`/assigner/`)"
       service: assigner
       entryPoints: [ web ]
+      middlewares:
+        - auth-agent
 
     driver-route:
       rule: "PathPrefix(`/driver/`)"

@@ -20,7 +20,7 @@ import org.slf4j.LoggerFactory
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-class AssignerClient(private val endpoint: String, private val logApiKey: String? = null) : AssignerApi {
+class AssignerClient(private val endpoint: String, private val credential: String? = null) : AssignerApi {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(AssignerClient::class.java)
     private val mapper = jsonMapper()
@@ -39,6 +39,12 @@ class AssignerClient(private val endpoint: String, private val logApiKey: String
       requestTimeoutMillis = 660000
       connectTimeoutMillis = 5000
       socketTimeoutMillis = 660000
+    }
+
+    credential?.let { token ->
+      install(DefaultRequest) {
+        header(HttpHeaders.Authorization, "Bearer $token")
+      }
     }
 
     engine {
@@ -128,14 +134,14 @@ class AssignerClient(private val endpoint: String, private val logApiKey: String
   }
 
   override suspend fun ingestLogs(batch: AgentLogBatch) {
-    postGzip("/assigner/v2/log:ingest", batch, "Log ingest", requireAuth = true)
+    postGzip("/assigner/v2/log:ingest", batch, "Log ingest")
   }
 
   override suspend fun abort(batch: AgentAbortBatch) {
-    postGzip("/assigner/v2/task:abort", batch, "Abort ingest", requireAuth = false)
+    postGzip("/assigner/v2/task:abort", batch, "Abort ingest")
   }
 
-  private suspend inline fun <reified T : Any> postGzip(path: String, body: T, label: String, requireAuth: Boolean) {
+  private suspend inline fun <reified T : Any> postGzip(path: String, body: T, label: String) {
     try {
       val json = mapper.writeValueAsBytes(body)
       val compressed = java.io.ByteArrayOutputStream().use { baos ->
@@ -145,7 +151,6 @@ class AssignerClient(private val endpoint: String, private val logApiKey: String
       val resp = client.post("$endpoint$path") {
         header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
         header(HttpHeaders.ContentEncoding, "gzip")
-        if (requireAuth) logApiKey?.let { header(HttpHeaders.Authorization, "Bearer $it") }
         setBody(compressed)
         timeout {
           requestTimeoutMillis = 5000

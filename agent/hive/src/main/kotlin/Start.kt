@@ -32,7 +32,8 @@ class Start : Subcommand("start", "Start agents") {
       manager.prepareRuntimes(
         serverEndpoint = requireEnv("SERVER_ENDPOINT"),
         tmpDir = Path.of(System.getProperty("java.io.tmpdir")),
-        storageOverride = parseStorageFromEnv()
+        storageOverride = parseStorageFromEnv(),
+        credential = System.getenv("IFED_AGENT_CREDENTIAL"),
       )
     }.take(agentLimit)
 

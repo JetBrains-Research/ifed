@@ -55,10 +55,10 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
     description = "Enable sharing agent logs with the server",
   ).default(false)
 
-  private val shareLogKey by option(
+  private val credential by option(
     ArgType.String,
-    fullName = "share-log-key",
-    description = "API key for log sharing authentication",
+    fullName = "credential",
+    description = "Bearer credential sent on every assigner request (JB License Manager JWT or API key). Falls back to env IFED_AGENT_CREDENTIAL.",
   )
 
   private val shareLogLevel by option(
@@ -100,10 +100,10 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
       path
     }
 
-    val effectiveLogKey = shareLogKey ?: System.getenv("IFED_LOG_TOKEN")
+    val effectiveCredential = credential ?: System.getenv("IFED_AGENT_CREDENTIAL")
     val logSharingEnabled = shareLog
-    if (!logSharingEnabled && (shareLogKey != null || shareLogLevel != "INFO")) {
-      System.err.println("\u001B[33mWarning: --share-log-key/--share-log-level set but --share-log is not enabled. Add --share-log to enable log sharing.\u001B[0m")
+    if (!logSharingEnabled && shareLogLevel != "INFO") {
+      System.err.println("\u001B[33mWarning: --share-log-level set but --share-log is not enabled. Add --share-log to enable log sharing.\u001B[0m")
     }
     val cacheDir = Files.createTempDirectory("ifed-agent-")
     val agent = runBlocking(Dispatchers.IO) {
@@ -116,7 +116,7 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
           datastoreDir = datastore,
           shareLog = logSharingEnabled,
           shareLogLevel = shareLogLevel,
-          shareLogToken = effectiveLogKey,
+          credential = effectiveCredential,
           allowPytorchCuda = withCuda
         )
       )
@@ -130,7 +130,8 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
       println("  Datastore: $datastore")
       if (isYaml) println("  (created from YAML: ${storeFile.absolutePath})")
       println("  Population: $population")
-      if (logSharingEnabled) println("  Log sharing: enabled (level=$shareLogLevel${if (effectiveLogKey != null) ", auth=yes" else ""})")
+      if (effectiveCredential != null) println("  Auth: credential set")
+      if (logSharingEnabled) println("  Log sharing: enabled (level=$shareLogLevel)")
       println("Press Ctrl+C to stop$reset")
       agent.start()
       awaitTermSignal()
