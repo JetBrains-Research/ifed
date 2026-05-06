@@ -29,6 +29,11 @@ object PytorchVenvSetup {
       "Not a pytorch task: pyproject.toml not found in $taskDir."
     }
 
+    val venvDir = refreshSharedVenv(serverUrl, serverAlias)
+    ensureSymlink(taskDir.resolve(".venv"), venvDir)
+  }
+
+  fun refreshSharedVenv(serverUrl: String, serverAlias: String = serverUrl): Path {
     val venvDir = PytorchPaths.requirePytorchVenv()
     val home = venvDir.parent
     val sourceFile = home.resolve(".source")
@@ -48,8 +53,7 @@ object PytorchVenvSetup {
       refreshIfedFiles(python.toString(), venvDir)
       println("PyTorch venv up to date.")
     }
-
-    ensureSymlink(taskDir.resolve(".venv"), venvDir)
+    return venvDir
   }
 
   private fun reinstall(home: Path, venvDir: Path, sourceFile: Path, serverUrl: String) {
