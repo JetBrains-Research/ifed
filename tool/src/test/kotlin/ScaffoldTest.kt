@@ -222,41 +222,24 @@ class ScaffoldTest {
   }
 
   @Test
-  fun `pytorch pyproject toml template contains taskName placeholder`() {
+  fun `pytorch pyproject toml template declares minimal project block`() {
     val content = pytorchPyprojectTemplate()
     assertTrue(
-      content.contains("{{taskName}}"),
-      "pyproject.toml template must contain '{{taskName}}' placeholder so it gets substituted at scaffold time"
+      content.contains("[project]"),
+      "pyproject.toml template must declare a [project] block for IDE auto-detection"
     )
-  }
-
-  @Test
-  fun `pytorch pyproject toml template does not contain hardcoded my_task`() {
-    val content = pytorchPyprojectTemplate()
-    assertFalse(
-      content.contains("my_task"),
-      "pyproject.toml template must not contain hardcoded 'my_task'; use '{{taskName}}' placeholder instead"
-    )
-  }
-
-  @Test
-  fun `pytorch pyproject toml template substitution produces correct project name`() {
-    val content = pytorchPyprojectTemplate()
-    val taskName = "pytorch-iris-classification"
-    val substituted = content.replace("{{taskName}}", taskName)
     assertTrue(
-      substituted.contains("name = \"$taskName\""),
-      "After substituting '{{taskName}}' with '$taskName', pyproject.toml should contain name = \"$taskName\""
+      content.contains("requires-python"),
+      "pyproject.toml template must declare requires-python for IDE auto-detection"
     )
   }
 
   @Test
-  fun `pytorch pyproject toml template substitution removes placeholder`() {
+  fun `pytorch pyproject toml template has no project dependencies block`() {
     val content = pytorchPyprojectTemplate()
-    val substituted = content.replace("{{taskName}}", "some-task")
     assertFalse(
-      substituted.contains("{{taskName}}"),
-      "After substitution the '{{taskName}}' placeholder must not appear in the result"
+      content.contains("dependencies = ["),
+      "pyproject.toml template must not declare [project.dependencies]; deps come from the server catalog"
     )
   }
 
@@ -283,14 +266,13 @@ class ScaffoldTest {
   }
 
   @Test
-  fun `scaffold pytorch task pyproject toml contains actual task name`() {
+  fun `scaffold pytorch task pyproject toml declares project block`() {
     assumeTrue(isPython3Available(), "Skipping: python3 not available")
-    val taskName = "awesome-pytorch-task"
-    val taskDir = scaffoldPytorch(taskName)
+    val taskDir = scaffoldPytorch("my-pytorch-task")
     val content = taskDir.resolve("pyproject.toml").toFile().readText()
     assertTrue(
-      content.contains("name = \"$taskName\""),
-      "pyproject.toml should contain name = \"$taskName\" matching the scaffolded directory name"
+      content.contains("[project]"),
+      "pyproject.toml should contain a [project] block after scaffold"
     )
   }
 
@@ -306,13 +288,13 @@ class ScaffoldTest {
   }
 
   @Test
-  fun `scaffold pytorch task pyproject toml does not contain hardcoded my_task`() {
+  fun `scaffold pytorch task pyproject toml has no dependencies block`() {
     assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("real-task-name")
     val content = taskDir.resolve("pyproject.toml").toFile().readText()
     assertFalse(
-      content.contains("my_task"),
-      "pyproject.toml must not contain hardcoded 'my_task' literal; it should reflect the actual task name"
+      content.contains("dependencies = ["),
+      "pyproject.toml must not declare [project.dependencies]; deps come from the server catalog"
     )
   }
 

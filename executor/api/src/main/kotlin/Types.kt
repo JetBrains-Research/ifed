@@ -68,3 +68,8 @@ data class PreparationArgs(
   val interState: String,
   val agentState: String,
 )
+
+@NoArg
+data class Catalog(
+  val pytorch: Map<String, String>,
+)

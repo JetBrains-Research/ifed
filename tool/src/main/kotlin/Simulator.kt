@@ -31,6 +31,7 @@ import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
+import org.jetbrains.ifed.executor.service.executorCatalogRoutes
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import java.time.Duration
@@ -125,6 +126,7 @@ class Simulator(
       routing {
         driverRoutes(driver)
         assignerRoutes(assigner)
+        executorCatalogRoutes()
       }
     }
     httpServer!!.start(wait = false)

@@ -19,6 +19,8 @@ import org.jetbrains.ifed.driver.api.http.Computation
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
+import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
+import org.jetbrains.ifed.executor.client.ExecutorClient
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.Logger
@@ -41,13 +43,13 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
   private val taskDirPath by argument(
     ArgType.String,
     fullName = "task-dir",
-    description = "Directory containing Kotlin files",
+    description = "Task directory",
   )
 
   private val server by option(
     ArgType.String,
     fullName = "server",
-    description = "IFED server endpoint",
+    description = "IFED server alias or URL",
   )
 
   private val noWait by option(
@@ -110,6 +112,11 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
         screen.toolPhase("Compiling plan")
         val planArtifacts = plan.serialize()
         val env = makeEnv(taskDir)
+        if (env is ExternalEnvironment && plan is PytorchTaskPlan) {
+          screen.toolPhase("Checking plan deps against server catalog")
+          val serverAlias = server ?: error("server alias missing for ExternalEnvironment")
+          checkPytorchDrift(taskDir, resolveServer(serverAlias), serverAlias)
+        }
         val shutdownHook = Thread {
           // Stop the live ticker before printing anything, otherwise the next tick
           // races with the terminal's `^C` echo and re-paints the panel on a
@@ -255,6 +262,63 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       stateRef = stateName?.let { refs[stateName] ?: throw IllegalStateException("Upload failed for '$stateName'") }
     )
   }
+}
+
+/**
+ * Detect drift between the locally-installed venv and the server catalog at
+ * `--server $alias`. Imports `plan.py` in the task's venv to figure out which
+ * packages it actually depends on, then compares each `(name, version)` against
+ * the server's catalog. Mismatches and unknowns abort the run with a message
+ * pointing at `ifed task init`.
+ */
+internal suspend fun checkPytorchDrift(taskDir: Path, serverUrl: String, serverAlias: String) {
+  val sharedVenv = PytorchPaths.requirePytorchVenv()
+  val venvPython = sharedVenv.resolve("bin/python")
+  if (!venvPython.exists()) {
+    error(
+      "PyTorch venv not found at $sharedVenv. " +
+        "Run `ifed task init $taskDir --server $serverAlias` first."
+    )
+  }
+  val used = PlanDepsProbe.probe(venvPython, taskDir)
+  val catalog = ExecutorClient(serverUrl).use { it.fetchCatalog() }
+  val driftMessage = computeDriftMessage(used, catalog.pytorch, taskDir, serverAlias)
+  if (driftMessage != null) error(driftMessage)
+}
+
+/**
+ * Pure helper: given the set of packages actually used by the plan and the
+ * server's pytorch catalog, return a human-readable drift report or `null` if
+ * there is no drift.
+ *
+ * Separated from [checkPytorchDrift] so it can be exercised in unit tests
+ * without starting a Python subprocess or an HTTP server.
+ */
+internal fun computeDriftMessage(
+  used: Set<PlanDepsProbe.UsedPackage>,
+  catalog: Map<String, String>,
+  taskDir: Path,
+  serverAlias: String,
+): String? {
+  val mismatches = used.filter { (name, version) ->
+    val catalogVersion = catalog[name]
+    catalogVersion != null && catalogVersion != version
+  }
+  val unknowns = used.filter { (name, _) -> !catalog.containsKey(name) }
+  if (mismatches.isEmpty() && unknowns.isEmpty()) return null
+
+  val sb = StringBuilder()
+  sb.appendLine("Your task uses package versions that don't match the $serverAlias environment:")
+  sb.appendLine()
+  for ((name, version) in mismatches) {
+    sb.appendLine("  $name:  $version (local) -> ${catalog[name]} ($serverAlias)")
+  }
+  for ((name, version) in unknowns) {
+    sb.appendLine("  $name:  $version (local) -> not in $serverAlias catalog")
+  }
+  sb.appendLine()
+  sb.appendLine("Run `ifed task init $taskDir --server $serverAlias` to update your venv.")
+  return sb.toString()
 }
 
 internal fun validateSlice(spec: TaskDatasetSpec, datasetFields: Map<String, Map<String, String>>) {

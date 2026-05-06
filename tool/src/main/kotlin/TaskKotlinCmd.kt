@@ -9,5 +9,5 @@ import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 class TaskKotlinCmd : Subcommand("kotlin", "Create new Kotlin federated task") {
   private val taskName by argument(ArgType.String, fullName = "task-name", description = "Name of the task directory")
 
-  override fun execute() = scaffoldTask(taskName, ExecutionEngineType.KOTLIN)
+  override fun execute() = scaffoldTask(taskName, ExecutionEngineType.KOTLIN, serverAlias = null)
 }

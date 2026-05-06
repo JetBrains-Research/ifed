@@ -32,7 +32,7 @@ complete -c ifed -n "__fish_seen_subcommand_from kotlin pytorch" -F
 
 # task init
 complete -c ifed -n "__fish_seen_subcommand_from init" -F
-complete -c ifed -n "__fish_seen_subcommand_from init" -l global -d "Use shared ~/.ifed/pytorch/venv"
+complete -c ifed -n "__fish_seen_subcommand_from init" -l server -d "IFED server endpoint"
 
 # task run
 complete -c ifed -n "__fish_seen_subcommand_from run" -l server -d "IFED server endpoint"
