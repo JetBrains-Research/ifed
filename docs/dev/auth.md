@@ -2,7 +2,7 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Dev](README.md) / Auth
 
-IFED uses three Traefik forwardAuth services for human-facing routes, and a JBF JWT flow built into the assigner for agent connections.
+IFED uses three Traefik forwardAuth services for human-facing routes, and direct bearer token validation built into the assigner for agent connections.
 
 ## Architecture
 
@@ -18,11 +18,11 @@ IFED uses three Traefik forwardAuth services for human-facing routes, and a JBF 
 │                                                                     │
 └─────────────────────────────────────────────────────────────────────┘
          │
-         ▼  all /assigner/v2/* (including log:ingest)
+         ▼  all /assigner/v2/*
 ┌─────────────────────────────────────────────────────────────────────┐
-│                    Assigner (internal JWT auth)                     │
-│  GET /assigner/v1/auth/token?proof=…  →  session JWT (no auth)     │
-│  all /assigner/v2/* routes validate session JWT → 407 on failure   │
+│                    Assigner (internal auth)                         │
+│  all /assigner/v2/* routes validate bearer token → 407 on failure  │
+│  accepts: JB JWT (RS256 vs well-known JWKS) or API key             │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -43,57 +43,39 @@ IFED uses three Traefik forwardAuth services for human-facing routes, and a JBF 
 - Protected routes: `/driver/*`.
 - The CLI initiates the device flow lazily — only when a 401 is returned. Tokens are cached locally; users see a one-time browser prompt.
 
-## JBF agent auth (agent → assigner)
+## Agent auth (agent → assigner)
 
 Auth for agent↔assigner traffic is implemented inside the assigner itself (`assigner/server/src/main/kotlin/Auth.kt`). There is no Traefik forwardAuth service for this path.
 
-### Token exchange
+Every `/assigner/v2/*` request must carry `Authorization: Bearer <token>`. The assigner validates it and returns **407** on failure. Auth is disabled entirely if neither `AUTH_PROOF_KEY_SPEC` nor `AUTH_API_KEYS` is set.
 
-Agents first exchange a proof JWT for a session JWT:
+### Validation flow
 
-```
-GET /assigner/v1/auth/token?proof=<proof-jwt>
-```
+`RequestValidator` checks the bearer token in order:
 
-- No `Authorization` header required on this endpoint.
-- The response body is the raw session JWT string (`text/plain`).
+1. **API key** — constant-time set lookup against `AUTH_API_KEYS`. Fast path, no crypto. Intended for hive agents that do not have a JB license.
+2. **JB JWT** — RS256-verified against the public keys from `AUTH_PROOF_KEY_SPEC`. Required claims: audience must contain `ide` or `toolbox`; payload must include a `user_id` claim. Expiry is checked by Nimbus automatically.
 
-**Proof validation** (`ProofValidator`): the proof is RS256-verified against `AUTH_PROOF_KEY_SPEC` (a JWKS URL or PEM-encoded RSA public key). The proof's expiry is deliberately not checked. Required: audience must contain `ide` or `toolbox`; payload must include a `user_id` claim. Any exception returns false — the server never throws.
+### Public key caching
 
-**Session JWT generation** (`TokenGenerator`): signed with Ed25519 (`EdDSA`). Contains exactly two claims:
-- `exp` — current time + `AUTH_EXPIRATION_MIN` minutes.
-- `ssh` — `sha256Hex(AUTH_SECRET)` (lowercase hex of the raw secret bytes).
-
-If the proof is valid the token is signed with `goodKey`; if invalid or absent it is signed with `badKey`. The endpoint never rejects — it always returns a JWT.
-
-### Session JWT validation
-
-Every `/assigner/v2/*` route validates the session JWT before the handler runs (`TokenValidator`):
-
-1. Strip `Bearer ` prefix from `Authorization` header.
-2. Verify the Ed25519 signature against `goodKey`'s public key.
-3. Check `exp` — Nimbus rejects expired tokens.
-4. Check `ssh` claim equals `sha256Hex(AUTH_SECRET)`.
-
-Returns HTTP **407** on any failure. Auth is disabled entirely if any `AUTH_*` env var is absent.
+`JwtValidator` holds a single long-lived `RemoteJWKSet` instance (Nimbus JOSE). When `AUTH_PROOF_KEY_SPEC` is a JWKS URL (`https://…`), Nimbus fetches the key set on first use and refreshes it automatically on cache miss or TTL expiry — no server restart needed when keys rotate. When `AUTH_PROOF_KEY_SPEC` is a PEM-encoded RSA public key, the key is parsed once at startup.
 
 ### Configuration
 
 All env vars are read at assigner startup:
 
-| Variable              | Default | Purpose                                                  |
-| --------------------- | ------- | -------------------------------------------------------- |
-| `AUTH_GOOD_KEY_JWK`   | —       | Ed25519 key pair (JWK JSON) used for valid proofs.       |
-| `AUTH_BAD_KEY_JWK`    | —       | Ed25519 key pair (JWK JSON) used for invalid proofs.     |
-| `AUTH_SECRET`         | —       | Secret whose SHA-256 hex is embedded in every token.     |
-| `AUTH_PROOF_KEY_SPEC` | —       | JWKS URL (`https://…`) or PEM RSA public key for proofs. |
-| `AUTH_EXPIRATION_MIN` | `60`    | Session JWT lifetime in minutes.                         |
+| Variable              | Default | Purpose                                                             |
+| --------------------- | ------- | ------------------------------------------------------------------- |
+| `AUTH_PROOF_KEY_SPEC` | —       | JWKS URL (`https://…`) or PEM RSA public key for JB JWT validation. |
+| `AUTH_API_KEYS`       | —       | Comma-separated API keys accepted for hive agents.                  |
 
-If any of the first four are absent, the assigner starts without internal auth (all `/assigner/v2/*` routes are unprotected).
+If both are absent, the assigner starts without internal auth (all `/assigner/v2/*` routes are unprotected).
 
 ### Client side
 
-`AssignerClient` accepts a `credential` (the proof token). It exchanges it lazily for a session JWT via `GET /assigner/v1/auth/token`, caches the result until 60 s before expiry, and attaches it as `Authorization: Bearer <session-jwt>` on every request via a Ktor `onRequest` interceptor.
+Agents pass their credential (JB JWT or API key) as `Authorization: Bearer <token>` on every `/assigner/v2/*` request. `AssignerClient` installs a Ktor `onRequest` plugin that injects the header if a `credential` was supplied. No token exchange is performed — the credential is used as-is for the lifetime of the client.
+
+For hive agents, the credential is an API key read from `IFED_AGENT_CREDENTIAL`.
 
 ## Routing through Traefik
 
@@ -104,7 +86,7 @@ assigner-log-ingest-route:   # Path /assigner/v2/log:ingest, priority 100
   middlewares: [auth-apikey]  # GCP API key check (see OAuth API key section below)
 
 assigner-route:               # PathPrefix /assigner/
-  # no middleware — assigner validates JWT internally
+  # no middleware — assigner validates bearer token internally
 ```
 
 ## OAuth credentials

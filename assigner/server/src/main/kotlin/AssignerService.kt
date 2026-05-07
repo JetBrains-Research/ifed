@@ -80,17 +80,7 @@ private inline fun <reified T> readMaybeGzip(bytes: ByteArray, maxBytes: Long): 
   }
 
 fun Routing.assignerRoutes(assigner: AssignerApi, authConfig: AuthConfig? = null) {
-  if (authConfig != null) {
-    val generator = TokenGenerator(authConfig)
-    val proofValidator = ProofValidator(authConfig.proofKeySpec)
-    get("/assigner/v1/auth/token") {
-      val proof = call.request.queryParameters["proof"]
-      val proofValid = proof != null && proofValidator.validate(proof)
-      call.respondText(generator.generate(proofValid), ContentType.Text.Plain)
-    }
-  }
-
-  val validator = authConfig?.let { TokenValidator(it) }
+  val validator = authConfig?.let { RequestValidator(it) }
 
   route("/assigner/v2") {
     if (validator != null) {
