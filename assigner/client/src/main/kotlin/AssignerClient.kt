@@ -24,7 +24,7 @@ import kotlin.time.Duration.Companion.seconds
 class AssignerClient(
   private val endpoint: String,
   private val logApiKey: String? = null,
-  private val credential: String? = null,
+  private val accessToken: String? = null,
 ) : AssignerApi {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(AssignerClient::class.java)
@@ -46,10 +46,10 @@ class AssignerClient(
       socketTimeoutMillis = 660000
     }
 
-    if (credential != null) {
+    if (accessToken != null) {
       install(createClientPlugin("JbfAuth") {
         onRequest { request, _ ->
-          request.header(HttpHeaders.Authorization, "Bearer $credential")
+          request.header(HttpHeaders.Authorization, "Bearer $accessToken")
         }
       })
     }

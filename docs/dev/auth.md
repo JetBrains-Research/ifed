@@ -67,9 +67,9 @@ If both are absent, only GCP API key validation is active (log ingest path only)
 
 ### Client side
 
-Agents pass their credential (JB JWT or API key) as `Authorization: Bearer <token>` on every `/assigner/v2/*` request. `AssignerClient` installs a Ktor `onRequest` plugin that injects the header if a `credential` was supplied. No token exchange is performed — the credential is used as-is for the lifetime of the client.
+Agents pass their access token (JB JWT or API key) as `Authorization: Bearer <token>` on every `/assigner/v2/*` request. `AssignerClient` installs a Ktor `onRequest` plugin that injects the header if an `accessToken` was supplied. No token exchange is performed — the token is used as-is for the lifetime of the client.
 
-For hive agents, the credential is an API key read from `IFED_AGENT_CREDENTIAL`.
+For hive agents, the access token is read from `ACCESS_TOKEN`.
 
 ## Routing through Traefik
 

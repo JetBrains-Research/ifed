@@ -33,7 +33,7 @@ class Start : Subcommand("start", "Start agents") {
         serverEndpoint = requireEnv("SERVER_ENDPOINT"),
         tmpDir = Path.of(System.getProperty("java.io.tmpdir")),
         storageOverride = parseStorageFromEnv(),
-        credential = System.getenv("IFED_AGENT_CREDENTIAL"),
+        accessToken = System.getenv("ACCESS_TOKEN"),
       )
     }.take(agentLimit)
 
