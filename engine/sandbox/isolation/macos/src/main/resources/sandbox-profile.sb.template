@@ -5,6 +5,10 @@
 (allow file-read-data (literal "/"))
 (allow file-read-data (subpath "/dev"))
 (allow file* (literal "/dev/dtracehelper"))
+(allow file* (literal "/dev/null"))
+(allow file* (literal "/dev/zero"))
+(allow file* (literal "/dev/random"))
+(allow file* (literal "/dev/urandom"))
 {{readRules}}
 
 {{writeRules}}

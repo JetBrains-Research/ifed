@@ -1,6 +1,7 @@
 #include "python_embed.h"
 #include <Python.h>
 #include <string>
+#include <cstring>
 #include <mutex>
 #include <dlfcn.h>
 #include <glob.h>
@@ -58,7 +59,9 @@ static std::string capture_python_error() {
     return msg;
 }
 
-// Add venv site-packages to sys.path using CPython C API (no string interpolation)
+// Make sys.path hermetic to the venv, then prepend venv site-packages.
+// libpython is dlopened from the system Python, so Py_Initialize seeds
+// sys.path with the system's site-packages — strip those before adding ours.
 static int configure_venv_path(const char* venv_path) {
     PyObject* sys_path = PySys_GetObject("path");  // borrowed ref
     if (!sys_path) {
@@ -66,7 +69,19 @@ static int configure_venv_path(const char* venv_path) {
         return -1;
     }
 
-    // Use glob to find site-packages: venv/lib/python3.*/site-packages
+    std::string venv_prefix(venv_path);
+    Py_ssize_t i = PyList_Size(sys_path);
+    while (i-- > 0) {
+        PyObject* entry = PyList_GetItem(sys_path, i);  // borrowed ref
+        if (!entry || !PyUnicode_Check(entry)) continue;
+        const char* s = PyUnicode_AsUTF8(entry);
+        if (!s) { PyErr_Clear(); continue; }
+        if (strstr(s, "/site-packages") != nullptr &&
+            strncmp(s, venv_prefix.c_str(), venv_prefix.size()) != 0) {
+            PyList_SetSlice(sys_path, i, i + 1, nullptr);
+        }
+    }
+
     PyObject* glob_module = PyImport_ImportModule("glob");
     if (!glob_module) {
         last_error = "Failed to import glob module";
@@ -81,7 +96,7 @@ static int configure_venv_path(const char* venv_path) {
     }
 
     // Build the pattern: venv_path + "/lib/python3.*/site-packages"
-    std::string pattern = std::string(venv_path) + "/lib/python3.*/site-packages";
+    std::string pattern = venv_prefix + "/lib/python3.*/site-packages";
     PyObject* pattern_obj = PyUnicode_FromString(pattern.c_str());
     PyObject* matches = PyObject_CallFunctionObjArgs(glob_func, pattern_obj, nullptr);
     Py_DecRef(glob_func);
