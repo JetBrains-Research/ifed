@@ -317,7 +317,7 @@ class MediumModel(nn.Module):
     val records = generateTrivialDataset(200, rng)
 
     for (epochs in listOf(1, 3, 5)) {
-      val config = trivialConfig.copy(localEpochs = epochs)
+      val config = trivialConfig.copy(flow = trivialConfig.flow.copy(localEpochs = epochs))
       val planPath = tmpDir.resolve("plan_epochs_$epochs.ptplan")
       val modelPt = tmpDir.resolve("trivial/fixtures/model.pt")
       PytorchAgentPlanBundle(modelPt, config).save(planPath)

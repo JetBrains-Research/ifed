@@ -163,7 +163,7 @@ print(json.dumps({
       "readStateArchive failed (exit $exit): $output"
     }
     scriptFile.delete()
-    val mapper = com.fasterxml.jackson.module.kotlin.jacksonObjectMapper()
+    val mapper = com.fasterxml.jackson.databind.ObjectMapper()
     val parsed: Map<String, Any?> = mapper.readValue(
       output.lines().last { it.startsWith("{") },
       mapper.typeFactory.constructMapType(Map::class.java, String::class.java, Any::class.java),
