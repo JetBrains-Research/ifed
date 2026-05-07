@@ -24,7 +24,11 @@ import org.slf4j.LoggerFactory
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-class AssignerClient(private val endpoint: String, private val credential: String? = null) : AssignerApi {
+class AssignerClient(
+  private val endpoint: String,
+  private val logApiKey: String? = null,
+  private val credential: String? = null,
+) : AssignerApi {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(AssignerClient::class.java)
     private val mapper = jsonMapper()
@@ -170,14 +174,14 @@ class AssignerClient(private val endpoint: String, private val credential: Strin
   }
 
   override suspend fun ingestLogs(batch: AgentLogBatch) {
-    postGzip("/assigner/v2/log:ingest", batch, "Log ingest")
+    postGzip("/assigner/v2/log:ingest", batch, "Log ingest", requireAuth = true)
   }
 
   override suspend fun abort(batch: AgentAbortBatch) {
-    postGzip("/assigner/v2/task:abort", batch, "Abort ingest")
+    postGzip("/assigner/v2/task:abort", batch, "Abort ingest", requireAuth = false)
   }
 
-  private suspend inline fun <reified T : Any> postGzip(path: String, body: T, label: String) {
+  private suspend inline fun <reified T : Any> postGzip(path: String, body: T, label: String, requireAuth: Boolean) {
     try {
       val json = mapper.writeValueAsBytes(body)
       val compressed = java.io.ByteArrayOutputStream().use { baos ->
@@ -187,6 +191,7 @@ class AssignerClient(private val endpoint: String, private val credential: Strin
       val resp = client.post("$endpoint$path") {
         header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
         header(HttpHeaders.ContentEncoding, "gzip")
+        if (requireAuth) logApiKey?.let { header(HttpHeaders.Authorization, "Bearer $it") }
         setBody(compressed)
         timeout {
           requestTimeoutMillis = 5000
