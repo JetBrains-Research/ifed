@@ -1,0 +1,255 @@
+import kotlinx.coroutines.test.runTest
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.engine.api.server.InitEngineContext
+import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
+import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineFactory
+import org.jetbrains.ifed.engine.pytorch.server.PytorchServerRuntimeProbe
+import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
+import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Duration
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Integration tests verifying the portable libpython resolution path through a real
+ * [SandboxServerEngineFactory].
+ *
+ * Background
+ * ----------
+ * The libpytorch_bridge dylib is now built with `-undefined dynamic_lookup` (macOS) and
+ * `--unresolved-symbols=ignore-in-shared-libs` (Linux). It carries zero baked-in libpython
+ * references. Resolution happens at sandbox worker startup time via the IFED_LIBPYTHON_PATH
+ * environment variable:
+ *
+ *   1. [PytorchServerRuntimeProbe.probe] shells out to the venv's python3 interpreter and
+ *      returns [org.jetbrains.ifed.engine.pytorch.server.PytorchPythonRuntime].
+ *   2. Callers (Simulator.serverSandboxSetup, executor Main.kt) put
+ *      `runtime.libpython.toAbsolutePath()` into [SandboxServerEngineConfig.extraEnv] under
+ *      key IFED_LIBPYTHON_PATH.
+ *   3. [org.jetbrains.ifed.engine.sandbox.pool.ProcessWorkerRuntime] clears the worker
+ *      environment to a minimal allowlist then applies extraEnv, so IFED_LIBPYTHON_PATH
+ *      reaches the worker.
+ *   4. Inside the worker [org.jetbrains.ifed.engine.sandbox.server.service.ServerEngineService.start]
+ *      calls `PytorchServerBridge.setup()` with no args; setup() reads IFED_LIBPYTHON_PATH
+ *      and calls nativePreloadLibpython, then Py_Initialize succeeds.
+ *
+ * Regression scenario
+ * -------------------
+ * Without IFED_LIBPYTHON_PATH the sandbox worker cannot dlopen libpython on macOS (no baked-in
+ * load command). The Init phase either segfaults or throws a RuntimeException. These tests are
+ * the first automated guard against that regression.
+ *
+ * Module placement note
+ * ---------------------
+ * This test lives in driver/server/src/test/kotlin rather than engine/pytorch/server/src/test/kotlin
+ * because engine/pytorch/server cannot depend on engine/factory/sandbox/server — that would create
+ * a circular dependency (engine/factory/sandbox/server embeds engine/sandbox/server/service, which
+ * depends on engine/pytorch/server).
+ */
+@Tag("pytorch")
+class PytorchSandboxEnvVarIntegrationTest {
+
+  private lateinit var factory: SandboxServerEngineFactory
+
+  @BeforeEach
+  fun setUp() {
+    assumeTrue(
+      System.getProperty("pytorch.test.venv") != null,
+      "pytorch.test.venv system property not set — skipping sandbox env-var integration tests"
+    )
+  }
+
+  @AfterEach
+  fun tearDown() {
+    if (::factory.isInitialized) {
+      factory.close()
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Minimal server plan: embeds a server.py that defines init() returning a
+  // small model state dict, matching what PytorchServerEngine.init() expects.
+  // ---------------------------------------------------------------------------
+
+  private val minimalServerPy = """
+import torch
+import torch.nn as nn
+
+class TinyModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc = nn.Linear(2, 1)
+    def forward(self, x): return self.fc(x)
+
+def init():
+    return dict(TinyModel().state_dict())
+
+def prepare(server_state):
+    return {k: v for k, v in server_state.items()}, {}
+
+def aggregate(agent_states):
+    avg = {}
+    for key in agent_states[0]:
+        stacked = torch.stack([s[key] for s in agent_states])
+        avg[key] = stacked.mean(dim=0)
+    return avg
+
+def finalize(aggr_state, inter_state):
+    return dict(aggr_state)
+""".trimIndent()
+
+  private fun createMinimalPtPlan(planDir: Path): Path {
+    val planPath = planDir.resolve("plan.pt")
+    ZipOutputStream(Files.newOutputStream(planPath)).use { zos ->
+      zos.putNextEntry(ZipEntry("server.py"))
+      zos.write(minimalServerPy.toByteArray())
+      zos.closeEntry()
+      zos.putNextEntry(ZipEntry("ifed.py"))
+      zos.write("# stub\n".toByteArray())
+      zos.closeEntry()
+    }
+    return planPath
+  }
+
+  // ---------------------------------------------------------------------------
+  // Test 1 (core regression guard): sandbox worker with IFED_LIBPYTHON_PATH
+  //         wired via extraEnv must complete a PyTorch Init phase.
+  //
+  // This is the exact wiring path exercised by Simulator.serverSandboxSetup()
+  // and executor/server Main.kt. Failure here == regression in the portable
+  // libpython change.
+  // ---------------------------------------------------------------------------
+
+  @Test
+  fun `sandbox worker with IFED_LIBPYTHON_PATH in extraEnv successfully runs pytorch init`(
+    @TempDir tempDir: Path,
+  ) = runTest(timeout = 120.seconds) {
+    val venvDir = Path.of(requireNotNull(System.getProperty("pytorch.test.venv")))
+
+    // Step 1: probe the venv — mirrors production call in Simulator.serverSandboxSetup()
+    val runtime = PytorchServerRuntimeProbe.probe(venvDir)
+
+    // Step 2: build readable paths — venv + basePrefix + framework/lib dir(s)
+    val readablePaths = mutableListOf<Path>(venvDir, runtime.basePrefix)
+    readablePaths.addAll(runtime.extraReadablePaths)
+
+    // Step 3: construct SandboxServerEngineConfig with extraEnv containing IFED_LIBPYTHON_PATH
+    //         This mirrors the exact pattern in Simulator.serverSandboxSetup() and Main.kt.
+    val config = SandboxServerEngineConfig(
+      venvDir = venvDir.toString(),
+      pool = WorkerPoolConfig(
+        workerCount = 1,
+        idleTimeout = Duration.ofSeconds(30),
+      ),
+      isolation = IsolationConfig(
+        memoryLimitMb = 1024,
+        cpuLimit = 2,
+        readablePaths = readablePaths,
+      ),
+      extraEnv = mapOf("IFED_LIBPYTHON_PATH" to runtime.libpython.toAbsolutePath().toString()),
+    )
+
+    // Step 4: start the factory and obtain a PYTORCH engine
+    factory = SandboxServerEngineFactory(config)
+    factory.start()
+    val engine = factory.create(ExecutionEngineType.PYTORCH)
+
+    // Step 5: run Init — the worker process will call PytorchServerBridge.setup() which
+    //         reads IFED_LIBPYTHON_PATH, calls nativePreloadLibpython, then Py_Initialize,
+    //         then evaluates server.py::init(). Any libpython resolution failure surfaces
+    //         here as a RuntimeException or process crash.
+    val planPath = createMinimalPtPlan(tempDir)
+    val serverStatePath = tempDir.resolve("server.state")
+
+    engine.init(
+      InitEngineContext(
+        planPath = planPath.toString(),
+        serverStatePath = serverStatePath.toString(),
+      )
+    )
+
+    assertTrue(
+      Files.isRegularFile(serverStatePath),
+      "server state file must exist after a successful Init; expected at $serverStatePath"
+    )
+    assertTrue(
+      Files.size(serverStatePath) > 0L,
+      "server state file must be non-empty; got ${Files.size(serverStatePath)} bytes"
+    )
+  }
+
+  // ---------------------------------------------------------------------------
+  // Test 2: Wiring contract — the value placed in extraEnv under IFED_LIBPYTHON_PATH
+  //         must be an absolute path to an existing file.
+  //
+  // This test exercises the probe-to-extraEnv wiring contract independently of
+  // a sandbox spawn, making it fast and runnable without a full stack.
+  // ---------------------------------------------------------------------------
+
+  @Test
+  fun `probe-derived IFED_LIBPYTHON_PATH is an absolute path to an existing libpython`() {
+    val venvDir = Path.of(requireNotNull(System.getProperty("pytorch.test.venv")))
+    val runtime = PytorchServerRuntimeProbe.probe(venvDir)
+
+    val libpythonPath = runtime.libpython.toAbsolutePath().toString()
+
+    assertTrue(
+      libpythonPath.isNotEmpty(),
+      "IFED_LIBPYTHON_PATH value must be non-empty"
+    )
+    assertTrue(
+      Path.of(libpythonPath).isAbsolute,
+      "IFED_LIBPYTHON_PATH must be an absolute path (sandbox workers run with cleared env; " +
+        "relative paths would resolve incorrectly). Got: $libpythonPath"
+    )
+    assertTrue(
+      Files.exists(Path.of(libpythonPath)),
+      "IFED_LIBPYTHON_PATH must point to an existing file. Got: $libpythonPath"
+    )
+    assertTrue(
+      !Files.isDirectory(Path.of(libpythonPath)),
+      "IFED_LIBPYTHON_PATH must be a file, not a directory. Got: $libpythonPath"
+    )
+  }
+
+  // ---------------------------------------------------------------------------
+  // Test 3: Sandbox readable paths — the paths derived from the probe include
+  //         the libpython parent directory (or an ancestor) so that the OS-level
+  //         sandbox profile permits dlopen to follow the library path.
+  // ---------------------------------------------------------------------------
+
+  @Test
+  fun `readable paths from probe include an ancestor of the libpython file`() {
+    val venvDir = Path.of(requireNotNull(System.getProperty("pytorch.test.venv")))
+    val runtime = PytorchServerRuntimeProbe.probe(venvDir)
+
+    val readablePaths: List<Path> = buildList {
+      add(venvDir)
+      add(runtime.basePrefix)
+      addAll(runtime.extraReadablePaths)
+    }
+
+    val libpython = runtime.libpython.toAbsolutePath()
+    val covered = readablePaths.any { rp ->
+      val absRp = rp.toAbsolutePath()
+      libpython.startsWith(absRp)
+    }
+
+    assertTrue(
+      covered,
+      "Readable paths must include the libpython file ($libpython) or one of its ancestor " +
+        "directories so the sandbox profile allows dlopen to open it. " +
+        "Got readable paths: $readablePaths"
+    )
+  }
+}

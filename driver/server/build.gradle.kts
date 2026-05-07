@@ -16,6 +16,7 @@ dependencies {
   implementation(project(":driver:core"))
   implementation(project(":artifactStorage:factory"))
 
+  testImplementation(kotlin("test"))
   testImplementation(platform(libs.junitBom))
   testImplementation(platform(libs.gcloudBom))
   testImplementation(libs.junitJupiter)
@@ -29,6 +30,7 @@ dependencies {
   testImplementation(project(":driver:client"))
   testImplementation(project(":executor:server"))
   testImplementation(project(":engine:factory:sandbox:server"))
+  testImplementation(project(":engine:pytorch:server"))
   testImplementation(project(":agent:hive"))
   testImplementation(project(":common:serialize"))
   testImplementation(project(":artifactStorage:gcp:server"))

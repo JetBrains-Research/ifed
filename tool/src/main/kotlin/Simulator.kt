@@ -27,6 +27,8 @@ import org.jetbrains.ifed.driver.service.driverRoutes
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineFactory
 import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
+import org.jetbrains.ifed.engine.pytorch.server.PytorchPythonRuntime
+import org.jetbrains.ifed.engine.pytorch.server.PytorchServerRuntimeProbe
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
@@ -47,23 +49,34 @@ class Simulator(
     private val log = LoggerFactory.getLogger(Simulator::class.java)
     val DEFAULT_POOL_CONFIG = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofMinutes(1))
 
-    private fun serverIsolationConfig(): IsolationConfig {
-      // Server engine needs a Python framework for embedded CPython (PytorchServerBridge)
+    private data class ServerSandboxSetup(
+      val isolation: IsolationConfig,
+      val extraEnv: Map<String, String>,
+    )
+
+    private fun serverSandboxSetup(): ServerSandboxSetup {
+      // Server engine needs a Python framework for embedded CPython (PytorchServerBridge).
+      // The bridge dylib is built without baked-in libpython linkage; we resolve the
+      // venv's libpython at runtime and pass its absolute path through IFED_LIBPYTHON_PATH.
       val readablePaths = mutableListOf<Path>()
-      val venvDir = PytorchPaths.VENV_DIR ?: return IsolationConfig(memoryLimitMb = 512, cpuLimit = 1)
+      val venvDir = PytorchPaths.VENV_DIR ?: return ServerSandboxSetup(
+        isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
+        extraEnv = emptyMap(),
+      )
       readablePaths.add(venvDir)
+      val extraEnv = mutableMapOf<String, String>()
       try {
-        val process = ProcessBuilder(
-          venvDir.resolve("bin/python3").toString(),
-          "-c", "import sys; print(sys.base_prefix)",
-        ).redirectErrorStream(true).start()
-        val prefix = process.inputStream.bufferedReader().readText().trim()
-        if (process.waitFor() == 0 && prefix.isNotEmpty()) {
-          readablePaths.add(Path.of(prefix))
-        }
-      } catch (_: Exception) {
+        val runtime: PytorchPythonRuntime = PytorchServerRuntimeProbe.probe(venvDir)
+        readablePaths.add(runtime.basePrefix)
+        readablePaths.addAll(runtime.extraReadablePaths)
+        extraEnv["IFED_LIBPYTHON_PATH"] = runtime.libpython.toAbsolutePath().toString()
+      } catch (e: Exception) {
+        log.warn("Failed to probe venv Python runtime; libpython will be resolved by fallback glob: ${e.message}")
       }
-      return IsolationConfig(memoryLimitMb = 512, cpuLimit = 1, readablePaths = readablePaths)
+      return ServerSandboxSetup(
+        isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1, readablePaths = readablePaths),
+        extraEnv = extraEnv,
+      )
     }
 
     val DEFAULT_ASSIGNER_CONTEXT = AssignerCoreContext(
@@ -77,11 +90,13 @@ class Simulator(
   }
 
   private val execDir = workDir.resolve("exec")
+  private val serverSandbox = serverSandboxSetup()
   private val engineFactory = SandboxServerEngineFactory(
     SandboxServerEngineConfig(
       pool = DEFAULT_POOL_CONFIG,
       venvDir = PytorchPaths.VENV_DIR?.toString(),
-      isolation = serverIsolationConfig(),
+      isolation = serverSandbox.isolation,
+      extraEnv = serverSandbox.extraEnv,
     )
   )
 

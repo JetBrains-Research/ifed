@@ -20,6 +20,7 @@ data class SandboxServerEngineConfig(
   val venvDir: String? = null,
   val pool: WorkerPoolConfig,
   val isolation: IsolationConfig,
+  val extraEnv: Map<String, String> = emptyMap(),
 )
 
 class SandboxServerEngineFactory(config: SandboxServerEngineConfig) : ServerEngineFactory {
@@ -37,6 +38,7 @@ class SandboxServerEngineFactory(config: SandboxServerEngineConfig) : ServerEngi
         add("--tff-batch-size"); add(config.tffBatchSize.toString())
         config.venvDir?.let { add("--venv-dir"); add(it) }
       },
+      extraEnv = config.extraEnv,
     ),
     isolationFactory = isolationFactory,
     workerJarResourcePath = "/embedded/server-worker.jar",

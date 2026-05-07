@@ -20,9 +20,6 @@ import org.jetbrains.ifed.driver.api.http.isFinished
 import org.jetbrains.ifed.driver.client.DriverClient
 import org.jetbrains.ifed.driver.service.DriverContext
 import org.jetbrains.ifed.driver.service.DriverService
-import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
-import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
-import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.executor.service.ExecutorContext
 import org.jetbrains.ifed.executor.service.ExecutorService
 import org.jetbrains.ifed.temporal.server.TemporalServer
@@ -214,19 +211,7 @@ if __name__ == "__main__":
         temporalEndpoint = temporal.endpoint,
         tmpDir = tempDir,
         tls = tlsContext,
-        sandbox = SandboxServerEngineConfig(
-          tffBatchSize = 1,
-          venvDir = venvDir.toString(),
-          pool = WorkerPoolConfig(
-            workerCount = 1,
-            idleTimeout = Duration.ofMinutes(10),
-          ),
-          isolation = IsolationConfig(
-            memoryLimitMb = 1024,
-            cpuLimit = 2,
-            readablePaths = pythonReadablePaths(venvDir),
-          ),
-        ),
+        sandbox = TestPytorchSandboxConfig.create(venvDir),
       )
     ).also { it.start() }
     assigner = AssignerService(
@@ -349,22 +334,6 @@ if __name__ == "__main__":
       agents2.stop()
       agents2.wait()
     }
-  }
-
-  private fun pythonReadablePaths(venvDir: Path): List<Path> {
-    val paths = mutableListOf(venvDir)
-    try {
-      val process = ProcessBuilder(
-        venvDir.resolve("bin/python3").toString(),
-        "-c", "import sys; print(sys.base_prefix)",
-      ).redirectErrorStream(true).start()
-      val prefix = process.inputStream.bufferedReader().readText().trim()
-      if (process.waitFor() == 0 && prefix.isNotEmpty()) {
-        paths.add(Path.of(prefix))
-      }
-    } catch (_: Exception) {
-    }
-    return paths
   }
 
   private suspend fun runAgents(agentsResourcePath: String): AgentHiveControl {

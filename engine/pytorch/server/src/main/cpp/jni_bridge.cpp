@@ -13,6 +13,20 @@ static std::string jstring_to_string(JNIEnv* env, jstring str) {
 extern "C" {
 
 JNIEXPORT void JNICALL
+Java_org_jetbrains_ifed_engine_pytorch_server_PytorchServerBridge_nativePreloadLibpython(
+    JNIEnv* env, jclass cls, jstring path
+) {
+    auto p = jstring_to_string(env, path);
+    int result = preload_libpython_explicit(p.c_str());
+    if (result != 0) {
+        env->ThrowNew(
+            env->FindClass("java/lang/RuntimeException"),
+            get_last_python_error()
+        );
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_org_jetbrains_ifed_engine_pytorch_server_PytorchServerBridge_nativeRunPhase(
     JNIEnv* env, jclass cls,
     jstring phase, jstring serverPyPath, jstring contextJson, jstring venvPath, jstring runnerCode
