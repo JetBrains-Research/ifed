@@ -79,8 +79,29 @@ private inline fun <reified T> readMaybeGzip(bytes: ByteArray, maxBytes: Long): 
     logMapper.readValue(bytes)
   }
 
-fun Routing.assignerRoutes(assigner: AssignerApi) {
+fun Routing.assignerRoutes(assigner: AssignerApi, authConfig: AuthConfig? = null) {
+  if (authConfig != null) {
+    val generator = TokenGenerator(authConfig)
+    val proofValidator = ProofValidator(authConfig.proofKeySpec)
+    get("/assigner/v1/auth/token") {
+      val proof = call.request.queryParameters["proof"]
+      val proofValid = proof != null && proofValidator.validate(proof)
+      call.respondText(generator.generate(proofValid), ContentType.Text.Plain)
+    }
+  }
+
+  val validator = authConfig?.let { TokenValidator(it) }
+
   route("/assigner/v2") {
+    if (validator != null) {
+      intercept(ApplicationCallPipeline.Plugins) {
+        if (!validator.validate(call.request.header(HttpHeaders.Authorization))) {
+          call.respond(HttpStatusCode(407, "Proxy Authentication Required"), "Authentication required")
+          return@intercept
+        }
+        proceed()
+      }
+    }
     post("/task:request") {
       val request = call.receive<AgentTaskRequest>()
       try {
@@ -175,7 +196,7 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
   }
 }
 
-class AssignerService(ctx: AssignerContext) : WorkerService(
+class AssignerService(private val ctx: AssignerContext) : WorkerService(
   serviceName = "Assigner",
   port = ctx.port,
   temporalEndpoint = ctx.temporalEndpoint,
@@ -187,7 +208,7 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
   private val dependencies = DependencyRegistryOverStorage(ctx.dependencies)
   private val protocolV2 = AssignerCore(ctx.coreContext, client, dependencies)
   override fun Application.httpRoutes() {
-    routing { assignerRoutes(protocolV2) }
+    routing { assignerRoutes(protocolV2, ctx.auth) }
   }
 
   override fun temporalJobs(worker: Worker) {

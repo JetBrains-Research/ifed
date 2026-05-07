@@ -2,17 +2,21 @@ package org.jetbrains.ifed.assigner.client
 
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import com.nimbusds.jwt.SignedJWT
 import org.jetbrains.ifed.common.serialize.jsonMapper
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.engine.cio.*
 import io.ktor.client.plugins.*
+import io.ktor.client.plugins.api.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.serialization.jackson.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.common.serialize.durationModule
 import org.slf4j.Logger
@@ -25,6 +29,35 @@ class AssignerClient(private val endpoint: String, private val credential: Strin
     private val log: Logger = LoggerFactory.getLogger(AssignerClient::class.java)
     private val mapper = jsonMapper()
   }
+
+  // Unauthenticated client used only for the proof → session JWT exchange.
+  private val tokenClient: HttpClient? = credential?.let {
+    HttpClient(CIO) { install(HttpTimeout) { requestTimeoutMillis = 10_000 } }
+  }
+
+  private inner class TokenHolder {
+    private var sessionJwt: String? = null
+    private var expiresAtMs: Long = 0
+    private val mutex = Mutex()
+
+    suspend fun getToken(): String = mutex.withLock {
+      val now = System.currentTimeMillis()
+      if (sessionJwt != null && now < expiresAtMs - 60_000) return@withLock sessionJwt!!
+      val resp = tokenClient!!.get("$endpoint/assigner/v1/auth/token") {
+        parameter("proof", credential!!)
+      }
+      check(resp.status.isSuccess()) { "Token fetch failed: ${resp.status}" }
+      val token = resp.bodyAsText().trim()
+      sessionJwt = token
+      expiresAtMs = try {
+        SignedJWT.parse(token).jwtClaimsSet.expirationTime?.time
+          ?: (now + 3_600_000L)
+      } catch (_: Exception) { now + 3_600_000L }
+      token
+    }
+  }
+
+  private val tokenHolder: TokenHolder? = credential?.let { TokenHolder() }
 
   private val client = HttpClient(CIO) {
     install(ContentNegotiation) {
@@ -41,10 +74,13 @@ class AssignerClient(private val endpoint: String, private val credential: Strin
       socketTimeoutMillis = 660000
     }
 
-    credential?.let { token ->
-      install(DefaultRequest) {
-        header(HttpHeaders.Authorization, "Bearer $token")
-      }
+    if (tokenHolder != null) {
+      val holder = tokenHolder
+      install(createClientPlugin("JbfAuth") {
+        onRequest { request, _ ->
+          request.header(HttpHeaders.Authorization, "Bearer ${holder.getToken()}")
+        }
+      })
     }
 
     engine {

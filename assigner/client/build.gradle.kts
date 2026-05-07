@@ -8,4 +8,5 @@ dependencies {
   implementation(project(":common:serialize"))
   implementation(libs.bundles.jackson)
   implementation(libs.bundles.ktorClient)
+  implementation(libs.nimbusJoseJwt)
 }
