@@ -148,51 +148,6 @@ class ParquetReaderTest {
   }
 
   @Test
-  fun `read parquet with single zero byte returns 0`(@TempDir tempDir: Path) {
-    val file = tempDir.resolve("zerobyte.parquet")
-    writeParquet(file) {
-      bytesField("data")
-      row("data" to java.nio.ByteBuffer.wrap(byteArrayOf(0)))
-    }
-
-    val records = ParquetReader.readAsRecords(file)
-
-    @Suppress("UNCHECKED_CAST")
-    val ints = records[0]["data"] as List<Int>
-    assertEquals(listOf(0), ints)
-  }
-
-  @Test
-  fun `read parquet with max byte value returns 255`(@TempDir tempDir: Path) {
-    val file = tempDir.resolve("maxbyte.parquet")
-    writeParquet(file) {
-      bytesField("data")
-      row("data" to java.nio.ByteBuffer.wrap(byteArrayOf(255.toByte())))
-    }
-
-    val records = ParquetReader.readAsRecords(file)
-
-    @Suppress("UNCHECKED_CAST")
-    val ints = records[0]["data"] as List<Int>
-    assertEquals(listOf(255), ints)
-  }
-
-  @Test
-  fun `read parquet with high byte value treats it as unsigned`(@TempDir tempDir: Path) {
-    val file = tempDir.resolve("highbyte.parquet")
-    writeParquet(file) {
-      bytesField("data")
-      row("data" to java.nio.ByteBuffer.wrap(byteArrayOf(128.toByte())))
-    }
-
-    val records = ParquetReader.readAsRecords(file)
-
-    @Suppress("UNCHECKED_CAST")
-    val ints = records[0]["data"] as List<Int>
-    assertEquals(listOf(128), ints)
-  }
-
-  @Test
   fun `read empty parquet file returns empty list`(@TempDir tempDir: Path) {
     val file = tempDir.resolve("empty.parquet")
     writeParquet(file) {

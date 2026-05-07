@@ -4,22 +4,16 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 
 /**
  * JSON serialisation / round-trip tests for [AgentAbort] and related types.
- *
- * Uses the same Jackson Kotlin module that the rest of the project uses
- * (registered via [jacksonObjectMapper] which calls [registerKotlinModule] internally).
  */
 class AgentAbortTest {
 
   private val mapper = jacksonObjectMapper()
 
-  // ---- AgentAbort round-trip -------------------------------------
-
   @Test
-  fun `AgentAbort fully-populated round-trip preserves all fields`() {
+  fun `AgentAbort round-trips and serializes the expected fields`() {
     val original = AgentAbort(
       agentId = "agent-42",
       taskId = "task-99",
@@ -35,42 +29,12 @@ class AgentAbortTest {
     val roundTripped: AgentAbort = mapper.readValue(json)
 
     assertEquals(original, roundTripped)
-  }
-
-  @Test
-  fun `AgentAbort JSON contains expected field names`() {
-    val report = AgentAbort(
-      agentId = "a",
-      taskId = "t",
-      iterationId = "i",
-      iterationNumber = 1L,
-      population = "pop",
-      phase = ErrorPhase.PROPOSE,
-      category = ErrorCategory.ENGINE_CRASH,
-      timestamp = 12345L,
-    )
-
-    val json = mapper.writeValueAsString(report)
-
-    assert(json.contains("\"agentId\"")) { "Missing agentId field, json=$json" }
-    assert(json.contains("\"taskId\"")) { "Missing taskId field, json=$json" }
-    assert(json.contains("\"iterationId\"")) { "Missing iterationId field, json=$json" }
-    assert(json.contains("\"iterationNumber\"")) { "Missing iterationNumber field, json=$json" }
-    assert(json.contains("\"population\"")) { "Missing population field, json=$json" }
-    assert(json.contains("\"phase\"")) { "Missing phase field, json=$json" }
-    assert(json.contains("\"category\"")) { "Missing category field, json=$json" }
-    assert(json.contains("\"timestamp\"")) { "Missing timestamp field, json=$json" }
-    assert(!json.contains("\"message\"")) { "Unexpected message field present, json=$json" }
-  }
-
-  @Test
-  fun `AgentAbort phase serialized as string enum name`() {
-    val report = AgentAbort(
-      agentId = "a", taskId = "t", iterationId = "i", iterationNumber = 1L,
-      population = "pop", phase = ErrorPhase.UPLOAD, category = ErrorCategory.UNKNOWN, timestamp = 0L,
-    )
-    val json = mapper.writeValueAsString(report)
-    assert(json.contains("\"UPLOAD\"")) { "Expected enum name UPLOAD in json, got: $json" }
+    // JSON contains all expected field names and no surprise fields
+    for (field in listOf("agentId", "taskId", "iterationId", "iterationNumber",
+                         "population", "phase", "category", "timestamp")) {
+      assert(json.contains("\"$field\"")) { "Missing $field in json=$json" }
+    }
+    assert(!json.contains("\"message\"")) { "Unexpected message field in json=$json" }
   }
 
   @Test
@@ -81,6 +45,7 @@ class AgentAbortTest {
         population = "pop", phase = phase, category = ErrorCategory.UNKNOWN, timestamp = 0L,
       )
       val json = mapper.writeValueAsString(report)
+      assert(json.contains("\"${phase.name}\"")) { "Phase $phase not serialized as enum name in $json" }
       val roundTripped: AgentAbort = mapper.readValue(json)
       assertEquals(phase, roundTripped.phase, "Phase $phase did not survive round-trip")
     }
@@ -99,80 +64,28 @@ class AgentAbortTest {
     }
   }
 
-  // ---- AgentAbortBatch round-trip ---------------------------------
-
   @Test
   fun `AgentAbortBatch with 3 entries round-trips correctly`() {
     val entries = (1..3).map { n ->
       AgentAbort(
-        agentId = "agent-$n",
-        taskId = "task-$n",
-        iterationId = "iter-$n",
-        iterationNumber = n.toLong(),
-        population = "pop",
-        phase = ErrorPhase.FEDERATE,
-        category = ErrorCategory.NETWORK,
-        timestamp = n * 1000L,
+        agentId = "agent-$n", taskId = "task-$n", iterationId = "iter-$n",
+        iterationNumber = n.toLong(), population = "pop",
+        phase = ErrorPhase.FEDERATE, category = ErrorCategory.NETWORK, timestamp = n * 1000L,
       )
     }
     val batch = AgentAbortBatch(entries)
-
-    val json = mapper.writeValueAsString(batch)
-    val roundTripped: AgentAbortBatch = mapper.readValue(json)
-
-    assertEquals(3, roundTripped.entries.size)
+    val roundTripped: AgentAbortBatch = mapper.readValue(mapper.writeValueAsString(batch))
     assertEquals(batch, roundTripped)
   }
 
   @Test
-  fun `AgentAbortBatch with empty list round-trips correctly`() {
+  fun `AgentAbortBatch with empty list round-trips and exposes entries field`() {
     val batch = AgentAbortBatch(emptyList())
     val json = mapper.writeValueAsString(batch)
     val roundTripped: AgentAbortBatch = mapper.readValue(json)
     assertEquals(0, roundTripped.entries.size)
+    assert(json.contains("\"entries\"")) { "Missing entries field in json=$json" }
   }
-
-  @Test
-  fun `AgentAbortBatch JSON has entries array`() {
-    val batch = AgentAbortBatch(emptyList())
-    val json = mapper.writeValueAsString(batch)
-    assert(json.contains("\"entries\"")) { "Missing entries field, json=$json" }
-  }
-
-  // ---- Back-compat: missing phase field ---------------------------------
-
-  @Test
-  fun `deserializing JSON without phase field tolerates missing enum via @NoArg`() {
-    // When phase is required (no default) Jackson should fail with a mapping error.
-    val jsonWithoutPhase = """
-      {
-        "agentId": "a",
-        "taskId": "t",
-        "iterationId": "i",
-        "iterationNumber": 1,
-        "population": "pop",
-        "category": "UNKNOWN",
-        "timestamp": 0
-      }
-    """.trimIndent()
-
-    // Document the actual behavior: @NoArg generates a no-arg constructor with JVM defaults
-    // (null for reference types, 0 for primitives). Jackson uses that constructor and then
-    // sets each field. With FAIL_ON_UNKNOWN_PROPERTIES=false (not set here) and no
-    // required annotation, Jackson may accept missing fields rather than throwing.
-    // We assert on the observed behavior so this test remains stable.
-    val result = runCatching { mapper.readValue<AgentAbort>(jsonWithoutPhase) }
-    if (result.isSuccess) {
-      // @NoArg + Jackson: missing enum field deserializes to null / throws NullPointerException
-      // when accessed on a non-null Kotlin field — document that the phase is null.
-      result.getOrThrow()
-    } else {
-      assertNotNull(result.exceptionOrNull())
-    }
-    // Either behavior is acceptable — this test documents it rather than enforcing one.
-  }
-
-  // ---- TaskErrorStats round-trip ---------------------------------------
 
   @Test
   fun `TaskErrorStats round-trip preserves all fields`() {

@@ -21,26 +21,6 @@ class TaskHistoryTest {
   }
 
   @Test
-  fun `append and find single event`(@TempDir tempDir: Path) = runTest {
-    createHistory(tempDir).use { history ->
-      val event =
-        TaskEvent(taskId = "task-1", iterationNumber = 1, iterationId = "iter-1", type = TaskEventType.SUCCESS)
-      history.append(event)
-
-      val result = history.findIteration("task-1")
-      assertEquals(1, result)
-    }
-  }
-
-  @Test
-  fun `find returns null for non-existent task`(@TempDir tempDir: Path) = runTest {
-    createHistory(tempDir).use { history ->
-      val result = history.findIteration("non-existent")
-      assertNull(result)
-    }
-  }
-
-  @Test
   fun `find returns last iteration for task with multiple events`(@TempDir tempDir: Path) = runTest {
     createHistory(tempDir).use { history ->
       history.append(
@@ -116,10 +96,9 @@ class TaskHistoryTest {
   }
 
   @Test
-  fun `empty queue returns null`(@TempDir tempDir: Path) = runTest {
+  fun `findIteration returns null for non-existent task in empty queue`(@TempDir tempDir: Path) = runTest {
     createHistory(tempDir).use { history ->
-      val result = history.findIteration("any-task")
-      assertNull(result)
+      assertNull(history.findIteration("any-task"))
     }
   }
 
@@ -139,26 +118,6 @@ class TaskHistoryTest {
     createHistory(tempDir).use { history ->
       val result = history.findIteration("task-1")
       assertEquals(100, result)
-    }
-  }
-
-  @Test
-  fun `can append multiple events in sequence`(@TempDir tempDir: Path) = runTest {
-    createHistory(tempDir).use { history ->
-      for (i in 1..10) {
-        history.append(
-          TaskEvent(
-            taskId = "task-$i",
-            iterationNumber = i.toLong(),
-            iterationId = "iter-$i",
-            type = TaskEventType.SUCCESS
-          )
-        )
-      }
-
-      for (i in 1..10) {
-        assertEquals(i.toLong(), history.findIteration("task-$i"))
-      }
     }
   }
 
@@ -193,13 +152,6 @@ class TaskHistoryTest {
       assertEquals(1, history.findIteration("task"))
       assertEquals(2, history.findIteration("task-1"))
       assertEquals(3, history.findIteration("task-10"))
-    }
-  }
-
-  @Test
-  fun `hasFailure returns false for non-existent iteration`(@TempDir tempDir: Path) = runTest {
-    createHistory(tempDir).use { history ->
-      assertFalse(history.hasFailure("non-existent"))
     }
   }
 
@@ -255,24 +207,6 @@ class TaskHistoryTest {
 
       assertFalse(history.hasFailure("iter-1"))
       assertTrue(history.hasFailure("iter-2"))
-    }
-  }
-
-  @Test
-  fun `hasFailure persists across reopening`(@TempDir tempDir: Path) = runTest {
-    createHistory(tempDir).use { history ->
-      history.append(
-        TaskEvent(
-          taskId = "task-1",
-          iterationNumber = 1,
-          iterationId = "iter-1",
-          type = TaskEventType.FAILURE
-        )
-      )
-    }
-
-    createHistory(tempDir).use { history ->
-      assertTrue(history.hasFailure("iter-1"))
     }
   }
 

@@ -14,6 +14,8 @@ import org.jetbrains.ifed.assigner.api.http.AgentLogEntry
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.slf4j.LoggerFactory
 import java.io.StringWriter
 import java.time.Duration
@@ -94,148 +96,64 @@ class LogIngestionTest {
     return null
   }
 
-  @Test
-  fun `INFO entry is logged at INFO level`() = runTest {
-    core.ingestLogs(makeBatch(entries = listOf(makeEntry(level = "INFO", message = "info msg"))))
+  @ParameterizedTest(name = "level={0} -> {1}")
+  @CsvSource(
+    "INFO,  INFO",
+    "WARN,  WARN",
+    "ERROR, ERROR",
+    "DEBUG, DEBUG",
+    "TRACE, TRACE",
+    "warn,  WARN",      // case-insensitive
+    "CUSTOM, INFO",     // unknown level falls back to INFO
+  )
+  fun `entry level maps to logback level`(input: String, expectedLevel: String) = runTest {
+    core.ingestLogs(makeBatch(entries = listOf(makeEntry(level = input))))
 
     assertEquals(1, listAppender.list.size)
-    assertEquals(Level.INFO, listAppender.list[0].level)
+    assertEquals(Level.valueOf(expectedLevel), listAppender.list[0].level)
   }
 
   @Test
-  fun `WARN entry is logged at WARN level`() = runTest {
-    core.ingestLogs(makeBatch(entries = listOf(makeEntry(level = "WARN", message = "warn msg"))))
+  fun `batch is logged with all batch and entry fields exposed via structured marker`() = runTest {
+    core.ingestLogs(
+      makeBatch(
+        agentId = "my-agent-id",
+        taskId = "my-task-id",
+        population = "/jetbrains/ij",
+        iterationId = "iter-42",
+        entries = listOf(makeEntry(message = "hello from agent",
+                                   loggerName = "com.example.Trainer",
+                                   timestamp = 9_876_543_210L)),
+      )
+    )
 
     assertEquals(1, listAppender.list.size)
-    assertEquals(Level.WARN, listAppender.list[0].level)
-  }
+    val event = listAppender.list[0]
+    assertEquals("hello from agent", event.formattedMessage)
+    assertEquals("agent.logs", event.loggerName)
 
-  @Test
-  fun `ERROR entry is logged at ERROR level`() = runTest {
-    core.ingestLogs(makeBatch(entries = listOf(makeEntry(level = "ERROR", message = "error msg"))))
-
-    assertEquals(1, listAppender.list.size)
-    assertEquals(Level.ERROR, listAppender.list[0].level)
-  }
-
-  @Test
-  fun `DEBUG entry is logged at DEBUG level`() = runTest {
-    core.ingestLogs(makeBatch(entries = listOf(makeEntry(level = "DEBUG", message = "debug msg"))))
-
-    assertEquals(1, listAppender.list.size)
-    assertEquals(Level.DEBUG, listAppender.list[0].level)
-  }
-
-  @Test
-  fun `TRACE entry is logged at TRACE level`() = runTest {
-    core.ingestLogs(makeBatch(entries = listOf(makeEntry(level = "TRACE", message = "trace msg"))))
-
-    assertEquals(1, listAppender.list.size)
-    assertEquals(Level.TRACE, listAppender.list[0].level)
-  }
-
-  @Test
-  fun `unknown level defaults to INFO`() = runTest {
-    core.ingestLogs(makeBatch(entries = listOf(makeEntry(level = "CUSTOM", message = "custom msg"))))
-
-    assertEquals(1, listAppender.list.size)
-    assertEquals(Level.INFO, listAppender.list[0].level)
-  }
-
-  @Test
-  fun `level matching is case-insensitive`() = runTest {
-    core.ingestLogs(makeBatch(entries = listOf(makeEntry(level = "warn", message = "lowercase warn"))))
-
-    assertEquals(1, listAppender.list.size)
-    assertEquals(Level.WARN, listAppender.list[0].level)
-  }
-
-  @Test
-  fun `entry message is preserved in log output`() = runTest {
-    core.ingestLogs(makeBatch(entries = listOf(makeEntry(message = "hello from agent"))))
-
-    assertEquals("hello from agent", listAppender.list[0].formattedMessage)
-  }
-
-  @Test
-  fun `agentId is attached as structured field`() = runTest {
-    core.ingestLogs(makeBatch(agentId = "my-agent-id"))
-
-    val fields = markerFields(listAppender.list[0])
+    val fields = markerFields(event)
     assertNotNull(fields)
     assertEquals("my-agent-id", fields["agentId"])
-  }
-
-  @Test
-  fun `taskId is attached as structured field`() = runTest {
-    core.ingestLogs(makeBatch(taskId = "my-task-id"))
-
-    val fields = markerFields(listAppender.list[0])
-    assertNotNull(fields)
     assertEquals("my-task-id", fields["taskId"])
-  }
-
-  @Test
-  fun `population is attached as structured field`() = runTest {
-    core.ingestLogs(makeBatch(population = "/jetbrains/ij"))
-
-    val fields = markerFields(listAppender.list[0])
-    assertNotNull(fields)
     assertEquals("/jetbrains/ij", fields["population"])
-  }
-
-  @Test
-  fun `iterationId is attached as structured field`() = runTest {
-    core.ingestLogs(makeBatch(iterationId = "iter-42"))
-
-    val fields = markerFields(listAppender.list[0])
-    assertNotNull(fields)
     assertEquals("iter-42", fields["iterationId"])
-  }
-
-  @Test
-  fun `null iterationId is stored as empty string in structured field`() = runTest {
-    core.ingestLogs(makeBatch(iterationId = null))
-
-    val fields = markerFields(listAppender.list[0])
-    assertNotNull(fields)
-    assertEquals("", fields["iterationId"])
-  }
-
-  @Test
-  fun `agentLogger field is attached from entry loggerName`() = runTest {
-    core.ingestLogs(makeBatch(entries = listOf(makeEntry(loggerName = "com.example.Trainer"))))
-
-    val fields = markerFields(listAppender.list[0])
-    assertNotNull(fields)
     assertEquals("com.example.Trainer", fields["agentLogger"])
+    assertEquals(9_876_543_210L, (fields["agentTimestamp"] as Number).toLong())
   }
 
   @Test
-  fun `null loggerName is stored as empty string in structured field`() = runTest {
-    core.ingestLogs(makeBatch(entries = listOf(makeEntry(loggerName = null))))
+  fun `null optional fields are stored as documented defaults`() = runTest {
+    core.ingestLogs(makeBatch(
+      iterationId = null,
+      entries = listOf(makeEntry(loggerName = null, timestamp = null))
+    ))
 
     val fields = markerFields(listAppender.list[0])
     assertNotNull(fields)
-    assertEquals("", fields["agentLogger"])
-  }
-
-  @Test
-  fun `agentTimestamp field is attached from entry timestamp`() = runTest {
-    core.ingestLogs(makeBatch(entries = listOf(makeEntry(timestamp = 9876543210L))))
-
-    val fields = markerFields(listAppender.list[0])
-    assertNotNull(fields)
-    assertEquals(9876543210L, (fields["agentTimestamp"] as Number).toLong())
-  }
-
-  @Test
-  fun `null timestamp is stored as zero in structured field`() = runTest {
-    core.ingestLogs(makeBatch(entries = listOf(makeEntry(timestamp = null))))
-
-    val fields = markerFields(listAppender.list[0])
-    assertNotNull(fields)
-    assertEquals(0, (fields["agentTimestamp"] as Number).toLong())
+    assertEquals("", fields["iterationId"])     // null → ""
+    assertEquals("", fields["agentLogger"])     // null → ""
+    assertEquals(0, (fields["agentTimestamp"] as Number).toLong())  // null → 0
   }
 
   @Test
@@ -262,11 +180,13 @@ class LogIngestionTest {
 
   @Test
   fun `each entry in batch carries the same batch-level metadata`() = runTest {
-    val entries = listOf(
-      makeEntry(message = "entry-1"),
-      makeEntry(message = "entry-2"),
+    core.ingestLogs(
+      makeBatch(
+        agentId = "shared-agent",
+        taskId = "shared-task",
+        entries = listOf(makeEntry(message = "entry-1"), makeEntry(message = "entry-2")),
+      )
     )
-    core.ingestLogs(makeBatch(agentId = "shared-agent", taskId = "shared-task", entries = entries))
 
     assertEquals(2, listAppender.list.size)
     for (event in listAppender.list) {
@@ -275,13 +195,5 @@ class LogIngestionTest {
       assertEquals("shared-agent", fields["agentId"])
       assertEquals("shared-task", fields["taskId"])
     }
-  }
-
-  @Test
-  fun `log events are emitted to the agent logs logger`() = runTest {
-    core.ingestLogs(makeBatch())
-
-    assertEquals(1, listAppender.list.size)
-    assertEquals("agent.logs", listAppender.list[0].loggerName)
   }
 }
