@@ -48,9 +48,7 @@ data class AgentConfig(
   val allowPytorchCuda: Boolean = false,
   val shareLog: Boolean = false,
   val shareLogLevel: String = "INFO",
-  // Bearer credential sent on every assigner request. Either a JB License Manager
-  // JWT (for licensed agents) or an API key (for hive agents). Validated server-side
-  // by the auth-agent forward-auth middleware.
+  val shareLogToken: String? = null,
   val credential: String? = null,
 
   // Classloader for loading bundled resources (e.g. bridge-version.txt).
