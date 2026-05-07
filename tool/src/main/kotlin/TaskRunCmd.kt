@@ -286,16 +286,16 @@ internal fun computeDriftMessage(
 ): String? {
   val mismatches = used.filter { (name, version) ->
     val catalogVersion = catalog[name]
-    catalogVersion != null && catalogVersion != version
+    catalogVersion != null && compareVersions(version, catalogVersion) < 0
   }
   val unknowns = used.filter { (name, _) -> !catalog.containsKey(name) }
   if (mismatches.isEmpty() && unknowns.isEmpty()) return null
 
   val sb = StringBuilder()
-  sb.appendLine("Your task uses package versions that don't match the $serverAlias environment:")
+  sb.appendLine("Your task uses package versions older than the $serverAlias environment requires:")
   sb.appendLine()
   for ((name, version) in mismatches) {
-    sb.appendLine("  $name:  $version (local) -> ${catalog[name]} ($serverAlias)")
+    sb.appendLine("  $name:  $version (local) < ${catalog[name]} ($serverAlias minimum)")
   }
   for ((name, version) in unknowns) {
     sb.appendLine("  $name:  $version (local) -> not in $serverAlias catalog")
