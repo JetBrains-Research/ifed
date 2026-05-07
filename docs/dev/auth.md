@@ -2,7 +2,7 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Dev](README.md) / Auth
 
-IFED uses three Traefik forwardAuth services for human-facing routes, and direct bearer token validation built into the assigner for agent connections.
+IFED uses three Traefik forwardAuth services: two for human-facing routes and one (`auth/apikey`) shared by agent connections and log ingest.
 
 ## Architecture
 
@@ -11,18 +11,11 @@ IFED uses three Traefik forwardAuth services for human-facing routes, and direct
 │                      API gateway (Traefik)                          │
 ├─────────────────────────────────────────────────────────────────────┤
 │                                                                     │
-│  /temporal/*            ──► [oauth-forward] ──► browser OAuth      │
-│  /driver/*              ──► [oauth-bearer]  ──► JWT vs Google OIDC │
-│  /assigner/v2/log:ingest ──► [oauth-apikey] ──► GCP API key        │
-│  /assigner/v2/* (rest)  ──► (no gateway auth)                      │
+│  /temporal/*             ──► [oauth-forward] ──► browser OAuth     │
+│  /driver/*               ──► [oauth-bearer]  ──► JWT vs Google OIDC│
+│  /assigner/v2/log:ingest ──► [oauth-apikey]  ──► GCP API key       │
+│  /assigner/v2/* (rest)   ──► [oauth-apikey]  ──► JB JWT or API key │
 │                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-         │
-         ▼  all /assigner/v2/*
-┌─────────────────────────────────────────────────────────────────────┐
-│                    Assigner (internal auth)                         │
-│  all /assigner/v2/* routes validate bearer token → 407 on failure  │
-│  accepts: JB JWT (RS256 vs well-known JWKS) or API key             │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -45,31 +38,32 @@ IFED uses three Traefik forwardAuth services for human-facing routes, and direct
 
 ## Agent auth (agent → assigner)
 
-Auth for agent↔assigner traffic is implemented inside the assigner itself (`assigner/server/src/main/kotlin/Auth.kt`). There is no Traefik forwardAuth service for this path.
+Agent↔assigner traffic is validated by the `auth/apikey` forwardAuth service — the same service that guards log ingest. There is no auth logic inside the assigner itself.
 
-Every `/assigner/v2/*` request must carry `Authorization: Bearer <token>`. The assigner validates it and returns **407** on failure. Auth is disabled entirely if neither `AUTH_PROOF_KEY_SPEC` nor `AUTH_API_KEYS` is set.
+Every `/assigner/v2/*` request must carry `Authorization: Bearer <token>`. The gateway returns **401** on failure before the request reaches the assigner.
 
 ### Validation flow
 
-`RequestValidator` checks the bearer token in order:
+The `auth/apikey` service checks the bearer token in order:
 
-1. **API key** — constant-time set lookup against `AUTH_API_KEYS`. Fast path, no crypto. Intended for hive agents that do not have a JB license.
+1. **API key** — set lookup against `AUTH_API_KEYS`. Fast path, no crypto. Intended for hive agents that do not have a JB license.
 2. **JB JWT** — RS256-verified against the public keys from `AUTH_PROOF_KEY_SPEC`. Required claims: audience must contain `ide` or `toolbox`; payload must include a `user_id` claim. Expiry is checked by Nimbus automatically.
+3. **GCP API key** — validated against the GCP API key service (used by log ingest agents).
 
 ### Public key caching
 
-`JwtValidator` holds a single long-lived `RemoteJWKSet` instance (Nimbus JOSE). When `AUTH_PROOF_KEY_SPEC` is a JWKS URL (`https://…`), Nimbus fetches the key set on first use and refreshes it automatically on cache miss or TTL expiry — no server restart needed when keys rotate. When `AUTH_PROOF_KEY_SPEC` is a PEM-encoded RSA public key, the key is parsed once at startup.
+`JwtValidator` holds a single long-lived `JWKSource` instance (Nimbus JOSE `JWKSourceBuilder`). When `AUTH_PROOF_KEY_SPEC` is a JWKS URL (`https://…`), Nimbus fetches the key set on first use and refreshes it automatically on cache miss or TTL expiry — no service restart needed when keys rotate. When `AUTH_PROOF_KEY_SPEC` is a PEM-encoded RSA public key, the key is parsed once at startup.
 
 ### Configuration
 
-All env vars are read at assigner startup:
+All env vars are read at `auth/apikey` startup:
 
 | Variable              | Default | Purpose                                                             |
 | --------------------- | ------- | ------------------------------------------------------------------- |
 | `AUTH_PROOF_KEY_SPEC` | —       | JWKS URL (`https://…`) or PEM RSA public key for JB JWT validation. |
 | `AUTH_API_KEYS`       | —       | Comma-separated API keys accepted for hive agents.                  |
 
-If both are absent, the assigner starts without internal auth (all `/assigner/v2/*` routes are unprotected).
+If both are absent, only GCP API key validation is active (log ingest path only).
 
 ### Client side
 
@@ -79,14 +73,14 @@ For hive agents, the credential is an API key read from `IFED_AGENT_CREDENTIAL`.
 
 ## Routing through Traefik
 
-Static config: [`api-gate/routing.yml`](../../api-gate/routing.yml). The assigner routes carry no gateway-level auth middleware except for log ingest:
+Static config: [`api-gate/routing.yml`](../../api-gate/routing.yml). All assigner routes go through `auth-apikey`; log ingest uses a higher-priority rule with the same middleware:
 
 ```yaml
 assigner-log-ingest-route:   # Path /assigner/v2/log:ingest, priority 100
-  middlewares: [auth-apikey]  # GCP API key check (see OAuth API key section below)
+  middlewares: [auth-apikey]  # GCP API key check
 
 assigner-route:               # PathPrefix /assigner/
-  # no middleware — assigner validates bearer token internally
+  middlewares: [auth-apikey]  # JB JWT or API key check
 ```
 
 ## OAuth credentials

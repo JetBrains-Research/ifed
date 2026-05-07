@@ -45,6 +45,8 @@ http:
       rule: "PathPrefix(`/assigner/`)"
       service: assigner
       entryPoints: [ web ]
+      middlewares:
+        - auth-apikey
 
     driver-route:
       rule: "PathPrefix(`/driver/`)"

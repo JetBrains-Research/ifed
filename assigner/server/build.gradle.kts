@@ -17,7 +17,6 @@ dependencies {
   api(project(":assigner:api:http"))
   api(project(":assigner:core"))
   implementation(project(":artifactStorage:factory"))
-  implementation(libs.nimbusJoseJwt)
 
   testImplementation(libs.bundles.ktorClient)
   testImplementation(libs.bundles.jackson)

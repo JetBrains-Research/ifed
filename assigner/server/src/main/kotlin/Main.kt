@@ -30,7 +30,6 @@ fun main() {
       storageSpec = depsStorage,
     ),
     responseWriteTimeoutSeconds = responseWriteTimeoutSeconds,
-    auth = buildAuthConfigFromEnv(),
   )
 
   AssignerService(ctx).use {

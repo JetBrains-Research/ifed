@@ -11,5 +11,4 @@ data class AssignerContext(
   val coreContext: AssignerCoreContext,
   val dependencies: DependencyConfig,
   val responseWriteTimeoutSeconds: Int = 660,
-  val auth: AuthConfig? = null,
 )
