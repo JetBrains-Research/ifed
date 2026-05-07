@@ -99,43 +99,19 @@ class FederatedIterationWorkflowErrorReportingTest {
         timestamp = System.currentTimeMillis(),
     )
 
-    // ---- Test 1: single report accumulated in child workflow --------------
+    // ---- Test 1: aborts aggregate by phase, category, and distinct agents --
 
     /**
-     * Start a [FederatedTaskWorkflowImpl] (which spawns a [FederatedIterationWorkflowImpl]
-     * as a child). Send one `abort` signal, then query the child's `getAbortStats()`
-     * and assert the accumulated state. Parent signaling happens only when the
-     * iteration completes; mid-iteration we query the child directly.
+     * One workflow run sends a mix of aborts spanning multiple phases, categories,
+     * and agent ids (with one repeat). The accumulator must correctly tally:
+     *   - totalReports (sum of all signals)
+     *   - distinctFailedAgents (set size, not count)
+     *   - countsByPhase / countsByCategory (per-bucket sums)
+     *   - distinctAgentIds (sorted, deduplicated)
+     *   - phases/categories never reported are absent
      */
     @Test
-    fun `single abort accumulated in child workflow`(
-        testEnv: TestWorkflowEnvironment,
-        worker: io.temporal.worker.Worker,
-        workflow: FederatedTaskWorkflow,
-    ) = runTest {
-        val execWorker = testEnv.newWorker(EXECUTION_TASK_QUEUE)
-        execWorker.registerActivitiesImplementations(executorMock)
-        testEnv.start()
-
-        val task = makeTask()
-        WorkflowClient.execute<FederatedTaskResult> { workflow.execute(task) }
-        testEnv.sleep(Duration.ofSeconds(2))
-
-        val childStub = findIterationWorkflow(testEnv)
-        childStub.abort(makeReport(agentId = "agent-a"))
-        testEnv.sleep(Duration.ofSeconds(1))
-
-        val iterStats = childStub.getAbortStats()
-        assertEquals(1, iterStats.totalReports)
-        assertEquals(1, iterStats.distinctFailedAgents)
-        assertTrue(iterStats.countsByPhase.containsKey(ErrorPhase.FEDERATE))
-        assertTrue(iterStats.countsByCategory.containsKey(ErrorCategory.NETWORK))
-    }
-
-    // ---- Test 2: phase + agent aggregation --------------------------------
-
-    @Test
-    fun `multiple aborts aggregated with correct phase counts and distinct agents`(
+    fun `aborts aggregate by phase, category, and distinct agents`(
         testEnv: TestWorkflowEnvironment,
         worker: io.temporal.worker.Worker,
         workflow: FederatedTaskWorkflow,
@@ -150,63 +126,38 @@ class FederatedIterationWorkflowErrorReportingTest {
 
         val childStub = findIterationWorkflow(testEnv)
         val entries = listOf(
+            // 3 PROPOSE/NETWORK from a, b, c
             makeReport(agentId = "agent-a", phase = ErrorPhase.PROPOSE, category = ErrorCategory.NETWORK),
             makeReport(agentId = "agent-b", phase = ErrorPhase.PROPOSE, category = ErrorCategory.NETWORK),
             makeReport(agentId = "agent-c", phase = ErrorPhase.PROPOSE, category = ErrorCategory.NETWORK),
+            // 2 SUBMIT/TIMEOUT — agent-a repeats, agent-b repeats (distinct agent count must stay 3)
             makeReport(agentId = "agent-a", phase = ErrorPhase.SUBMIT, category = ErrorCategory.TIMEOUT),
             makeReport(agentId = "agent-b", phase = ErrorPhase.SUBMIT, category = ErrorCategory.TIMEOUT),
+            // 1 FEDERATE/ENGINE_CRASH — fourth distinct agent
+            makeReport(agentId = "agent-d", phase = ErrorPhase.FEDERATE, category = ErrorCategory.ENGINE_CRASH),
+            // 1 FEDERATE/OUT_OF_MEMORY — fifth distinct agent
+            makeReport(agentId = "agent-e", phase = ErrorPhase.FEDERATE, category = ErrorCategory.OUT_OF_MEMORY),
         )
         for (entry in entries) childStub.abort(entry)
         testEnv.sleep(Duration.ofSeconds(1))
 
         val iterStats = childStub.getAbortStats()
-        assertEquals(5, iterStats.totalReports)
-        assertEquals(3, iterStats.distinctFailedAgents)
+        assertEquals(7, iterStats.totalReports)
+        assertEquals(5, iterStats.distinctFailedAgents)
         assertEquals(3, iterStats.countsByPhase[ErrorPhase.PROPOSE])
         assertEquals(2, iterStats.countsByPhase[ErrorPhase.SUBMIT])
+        assertEquals(2, iterStats.countsByPhase[ErrorPhase.FEDERATE])
         assertEquals(3, iterStats.countsByCategory[ErrorCategory.NETWORK])
         assertEquals(2, iterStats.countsByCategory[ErrorCategory.TIMEOUT])
-        assertEquals(listOf("agent-a", "agent-b", "agent-c"), iterStats.distinctAgentIds)
-    }
-
-    // ---- Test 3: category aggregation across distinct categories -----------
-
-    @Test
-    fun `countsByCategory aggregates reports by category`(
-        testEnv: TestWorkflowEnvironment,
-        worker: io.temporal.worker.Worker,
-        workflow: FederatedTaskWorkflow,
-    ) = runTest {
-        val execWorker = testEnv.newWorker(EXECUTION_TASK_QUEUE)
-        execWorker.registerActivitiesImplementations(executorMock)
-        testEnv.start()
-
-        val task = makeTask()
-        WorkflowClient.execute<FederatedTaskResult> { workflow.execute(task) }
-        testEnv.sleep(Duration.ofSeconds(2))
-
-        val childStub = findIterationWorkflow(testEnv)
-        val entries = listOf(
-            makeReport(agentId = "agent-1", category = ErrorCategory.NETWORK),
-            makeReport(agentId = "agent-2", category = ErrorCategory.NETWORK),
-            makeReport(agentId = "agent-3", category = ErrorCategory.NETWORK),
-            makeReport(agentId = "agent-4", category = ErrorCategory.ENGINE_CRASH),
-            makeReport(agentId = "agent-5", category = ErrorCategory.TIMEOUT),
-            makeReport(agentId = "agent-6", category = ErrorCategory.TIMEOUT),
-            makeReport(agentId = "agent-7", category = ErrorCategory.OUT_OF_MEMORY),
-        )
-        for (entry in entries) childStub.abort(entry)
-        testEnv.sleep(Duration.ofSeconds(1))
-
-        val iterStats = childStub.getAbortStats()
-        assertEquals(3, iterStats.countsByCategory[ErrorCategory.NETWORK])
         assertEquals(1, iterStats.countsByCategory[ErrorCategory.ENGINE_CRASH])
-        assertEquals(2, iterStats.countsByCategory[ErrorCategory.TIMEOUT])
         assertEquals(1, iterStats.countsByCategory[ErrorCategory.OUT_OF_MEMORY])
+        assertEquals(listOf("agent-a", "agent-b", "agent-c", "agent-d", "agent-e"), iterStats.distinctAgentIds)
+        // Untouched phases/categories must be absent
+        assertTrue(ErrorPhase.UPLOAD !in iterStats.countsByPhase)
         assertTrue(ErrorCategory.CHECKSUM_FAILED !in iterStats.countsByCategory)
     }
 
-    // ---- Test 4: cap at 1000 raw reports -----------------------------------
+    // ---- Test 2: cap at 1000 raw reports -----------------------------------
 
     /**
      * Flood the iteration with 1100 `abort` signals (100 over the cap). Assert

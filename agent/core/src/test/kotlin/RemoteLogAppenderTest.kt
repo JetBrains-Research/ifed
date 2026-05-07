@@ -59,89 +59,40 @@ class RemoteLogAppenderTest {
   }
 
   @Test
-  fun `log events with MDC are captured`() = runTest(timeout = 5.seconds) {
-    setTaskMdc()
-    testLogger.info("hello from agent")
+  fun `log event with MDC populates all batch and entry fields correctly`() = runTest(timeout = 5.seconds) {
+    val before = System.currentTimeMillis()
+    setTaskMdc(
+      agentId = "my-agent",
+      taskId = "my-task",
+      population = "/jetbrains/ij",
+      iterationId = "iter-42",
+    )
+    testLogger.warn("hello from agent")
     appender.stop() // triggers flush
+    val after = System.currentTimeMillis()
 
     assertEquals(1, capturedBatches.size)
-    assertEquals("hello from agent", capturedBatches[0].entries[0].message)
+    val batch = capturedBatches[0]
+    // batch-level fields come from MDC
+    assertEquals("my-agent", batch.agentId)
+    assertEquals("my-task", batch.taskId)
+    assertEquals("/jetbrains/ij", batch.population)
+    assertEquals("iter-42", batch.iterationId)
+    // entry-level fields come from the log event
+    val entry = batch.entries.single()
+    assertEquals("hello from agent", entry.message)
+    assertEquals("WARN", entry.level)
+    assertEquals("test.agent", entry.loggerName)
+    val ts = entry.timestamp!!
+    assertTrue(ts in before..(after + 100), "timestamp $ts not in [$before, ${after + 100}]")
   }
 
   @Test
   fun `log events without MDC are ignored`() = runTest(timeout = 5.seconds) {
-    // No MDC set
     testLogger.info("should be ignored")
     appender.stop()
 
     assertTrue(capturedBatches.isEmpty())
-  }
-
-  @Test
-  fun `batch contains correct agentId from MDC`() = runTest(timeout = 5.seconds) {
-    setTaskMdc(agentId = "my-agent")
-    testLogger.info("msg")
-    appender.stop()
-
-    assertEquals("my-agent", capturedBatches[0].agentId)
-  }
-
-  @Test
-  fun `batch contains correct taskId from MDC`() = runTest(timeout = 5.seconds) {
-    setTaskMdc(taskId = "my-task")
-    testLogger.info("msg")
-    appender.stop()
-
-    assertEquals("my-task", capturedBatches[0].taskId)
-  }
-
-  @Test
-  fun `batch contains correct population from MDC`() = runTest(timeout = 5.seconds) {
-    setTaskMdc(population = "/jetbrains/ij")
-    testLogger.info("msg")
-    appender.stop()
-
-    assertEquals("/jetbrains/ij", capturedBatches[0].population)
-  }
-
-  @Test
-  fun `batch contains iterationId from MDC`() = runTest(timeout = 5.seconds) {
-    setTaskMdc(iterationId = "iter-42")
-    testLogger.info("msg")
-    appender.stop()
-
-    assertEquals("iter-42", capturedBatches[0].iterationId)
-  }
-
-  @Test
-  fun `entry level matches log level`() = runTest(timeout = 5.seconds) {
-    setTaskMdc()
-    testLogger.warn("warning msg")
-    appender.stop()
-
-    assertEquals("WARN", capturedBatches[0].entries[0].level)
-  }
-
-  @Test
-  fun `entry loggerName is set`() = runTest(timeout = 5.seconds) {
-    setTaskMdc()
-    testLogger.info("msg")
-    appender.stop()
-
-    assertEquals("test.agent", capturedBatches[0].entries[0].loggerName)
-  }
-
-  @Test
-  fun `entry timestamp is set`() = runTest(timeout = 5.seconds) {
-    val before = System.currentTimeMillis()
-    setTaskMdc()
-    testLogger.info("msg")
-    appender.stop()
-    val after = System.currentTimeMillis()
-
-    val ts = capturedBatches[0].entries[0].timestamp!!
-    assertTrue(ts >= before)
-    assertTrue(ts <= after + 100)
   }
 
   @Test

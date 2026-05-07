@@ -2,99 +2,51 @@ package org.jetbrains.ifed.population
 
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
+import java.util.stream.Stream
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class VersionRangeTest {
 
-  @Test
-  fun `parse exact version`() {
-    val range = VersionRange.of("1.2.3")
-    assertEquals(Version(1, 2, 3), range.min)
-    assertEquals(Version(1, 2, 3), range.max)
-    assertEquals("1.2.3", range.toString())
+  companion object {
+    private const val MAX = Int.MAX_VALUE
+
+    @JvmStatic
+    fun parsingCases(): Stream<Arguments> = Stream.of(
+      // input, expectedMin, expectedMax, expectedToString-or-null (null = no toString assertion)
+      Arguments.of("1.2.3",         Version(1, 2, 3),     Version(1, 2, 3),         "1.2.3"),
+      Arguments.of("1.2.*",         Version(1, 2, 0),     Version(1, 2, MAX),       null),
+      Arguments.of("1.*",           Version(1, 0, 0),     Version(1, MAX, MAX),     null),
+      Arguments.of("1.*.*",         Version(1, 0, 0),     Version(1, MAX, MAX),     null),
+      Arguments.of("*",             Version(0, 0, 0),     Version(MAX, MAX, MAX),   "*"),
+      Arguments.of("1.2.3..",       Version(1, 2, 3),     Version(MAX, MAX, MAX),   "1.2.3.."),
+      Arguments.of("..1.2.3",       Version(0, 0, 0),     Version(1, 2, 3),         "..1.2.3"),
+      Arguments.of("1.2.3..4.5.6",  Version(1, 2, 3),     Version(4, 5, 6),         "1.2.3..4.5.6"),
+      Arguments.of("1.2.*..1.5.8",  Version(1, 2, 0),     Version(1, 5, 8),         null),
+      Arguments.of("1.2.3..1.5.*",  Version(1, 2, 3),     Version(1, 5, MAX),       null),
+      Arguments.of("1.*..2.*",      Version(1, 0, 0),     Version(2, MAX, MAX),     null),
+      Arguments.of("1.2.*..2.3.*",  Version(1, 2, 0),     Version(2, 3, MAX),       null),
+    )
   }
 
-  @Test
-  fun `parse wildcard patch version`() {
-    val range = VersionRange.of("1.2.*")
-    assertEquals(Version(1, 2, 0), range.min)
-    assertEquals(Version(1, 2, Int.MAX_VALUE), range.max)
-  }
-
-  @Test
-  fun `parse wildcard minor version`() {
-    val range = VersionRange.of("1.*")
-    assertEquals(Version(1, 0, 0), range.min)
-    assertEquals(Version(1, Int.MAX_VALUE, Int.MAX_VALUE), range.max)
-  }
-
-  @Test
-  fun `parse wildcard minor with explicit notation`() {
-    val range = VersionRange.of("1.*.*")
-    assertEquals(Version(1, 0, 0), range.min)
-    assertEquals(Version(1, Int.MAX_VALUE, Int.MAX_VALUE), range.max)
-  }
-
-  @Test
-  fun `parse all versions wildcard`() {
-    val range = VersionRange.of("*")
-    assertEquals(Version(0, 0, 0), range.min)
-    assertEquals(Version(Int.MAX_VALUE, Int.MAX_VALUE, Int.MAX_VALUE), range.max)
-    assertEquals("*", range.toString())
-  }
-
-  @Test
-  fun `parse open-ended range`() {
-    val range = VersionRange.of("1.2.3..")
-    assertEquals(Version(1, 2, 3), range.min)
-    assertEquals(Version(Int.MAX_VALUE, Int.MAX_VALUE, Int.MAX_VALUE), range.max)
-    assertEquals("1.2.3..", range.toString())
-  }
-
-  @Test
-  fun `parse range from beginning`() {
-    val range = VersionRange.of("..1.2.3")
-    assertEquals(Version(0, 0, 0), range.min)
-    assertEquals(Version(1, 2, 3), range.max)
-    assertEquals("..1.2.3", range.toString())
-  }
-
-  @Test
-  fun `parse explicit range`() {
-    val range = VersionRange.of("1.2.3..4.5.6")
-    assertEquals(Version(1, 2, 3), range.min)
-    assertEquals(Version(4, 5, 6), range.max)
-    assertEquals("1.2.3..4.5.6", range.toString())
-  }
-
-  @Test
-  fun `parse range with wildcard min`() {
-    val range = VersionRange.of("1.2.*..1.5.8")
-    assertEquals(Version(1, 2, 0), range.min)
-    assertEquals(Version(1, 5, 8), range.max)
-  }
-
-  @Test
-  fun `parse range with wildcard max`() {
-    val range = VersionRange.of("1.2.3..1.5.*")
-    assertEquals(Version(1, 2, 3), range.min)
-    assertEquals(Version(1, 5, Int.MAX_VALUE), range.max)
-  }
-
-  @Test
-  fun `parse range with both wildcards`() {
-    val range = VersionRange.of("1.*..2.*")
-    assertEquals(Version(1, 0, 0), range.min)
-    assertEquals(Version(2, Int.MAX_VALUE, Int.MAX_VALUE), range.max)
-  }
-
-  @Test
-  fun `parse complex wildcard range`() {
-    val range = VersionRange.of("1.2.*..2.3.*")
-    assertEquals(Version(1, 2, 0), range.min)
-    assertEquals(Version(2, 3, Int.MAX_VALUE), range.max)
+  @ParameterizedTest(name = "VersionRange.of({0})")
+  @MethodSource("parsingCases")
+  fun `parse VersionRange forms`(
+    input: String,
+    expectedMin: Version,
+    expectedMax: Version,
+    expectedToString: String?,
+  ) {
+    val range = VersionRange.of(input)
+    assertEquals(expectedMin, range.min)
+    assertEquals(expectedMax, range.max)
+    if (expectedToString != null) {
+      assertEquals(expectedToString, range.toString())
+    }
   }
 
   @Test

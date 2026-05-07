@@ -195,53 +195,14 @@ class FederatedTaskWorkflowErrorReportingTest {
         }
     }
 
-    // ---- Test 3: categories merge across iterations ------------------------
+    // ---- Test 3: numeric counters sum across iterations --------------------
 
     /**
-     * Two iterations each with their own category counts; the task-level
-     * [TaskErrorStats.countsByCategory] must sum per-category counts across iterations.
+     * All numeric counters (totalReports, countsByPhase, countsByCategory) must
+     * be summed across iterations. Phases/categories never reported stay absent.
      */
     @Test
-    fun `countsByCategory are merged and summed across iterations`(
-        testEnv: TestWorkflowEnvironment,
-        worker: io.temporal.worker.Worker,
-        workflow: FederatedTaskWorkflow,
-    ) = runTest {
-        val stats1 = makeIterationStats(
-            iteration = 1L,
-            totalReports = 5,
-            distinctAgentIds = listOf("agent-a"),
-            countsByPhase = mapOf(ErrorPhase.FEDERATE to 5),
-            countsByCategory = mapOf(ErrorCategory.NETWORK to 3, ErrorCategory.TIMEOUT to 2),
-        )
-        val stats2 = makeIterationStats(
-            iteration = 2L,
-            totalReports = 4,
-            distinctAgentIds = listOf("agent-b"),
-            countsByPhase = mapOf(ErrorPhase.FEDERATE to 4),
-            countsByCategory = mapOf(ErrorCategory.NETWORK to 4, ErrorCategory.OUT_OF_MEMORY to 1),
-        )
-        registerIterationSender(worker, mapOf(1L to stats1, 2L to stats2))
-        testEnv.start()
-
-        workflow.execute(makeTask(iterationCount = 2L))
-
-        val stats = workflow.getErrorStats()
-        // NETWORK should sum across iterations: 3 + 4 = 7
-        assertEquals(7, stats.countsByCategory[ErrorCategory.NETWORK])
-        assertEquals(2, stats.countsByCategory[ErrorCategory.TIMEOUT])
-        assertEquals(1, stats.countsByCategory[ErrorCategory.OUT_OF_MEMORY])
-        // CHECKSUM_FAILED never appeared → absent
-        assertTrue(ErrorCategory.CHECKSUM_FAILED !in stats.countsByCategory)
-    }
-
-    // ---- Test 4: counts by phase aggregate across iterations ---------------
-
-    /**
-     * [TaskErrorStats.countsByPhase] must be the per-phase sum over all iterations.
-     */
-    @Test
-    fun `countsByPhase aggregates across iterations`(
+    fun `numeric counters sum across iterations`(
         testEnv: TestWorkflowEnvironment,
         worker: io.temporal.worker.Worker,
         workflow: FederatedTaskWorkflow,
@@ -251,14 +212,14 @@ class FederatedTaskWorkflowErrorReportingTest {
             totalReports = 5,
             distinctAgentIds = listOf("agent-a"),
             countsByPhase = mapOf(ErrorPhase.FEDERATE to 3, ErrorPhase.PROPOSE to 2),
-            countsByCategory = mapOf(ErrorCategory.NETWORK to 5),
+            countsByCategory = mapOf(ErrorCategory.NETWORK to 3, ErrorCategory.TIMEOUT to 2),
         )
         val stats2 = makeIterationStats(
             iteration = 2L,
             totalReports = 4,
             distinctAgentIds = listOf("agent-b"),
             countsByPhase = mapOf(ErrorPhase.FEDERATE to 2, ErrorPhase.SUBMIT to 2),
-            countsByCategory = mapOf(ErrorCategory.NETWORK to 4),
+            countsByCategory = mapOf(ErrorCategory.NETWORK to 4, ErrorCategory.OUT_OF_MEMORY to 1),
         )
         registerIterationSender(worker, mapOf(1L to stats1, 2L to stats2))
         testEnv.start()
@@ -266,47 +227,24 @@ class FederatedTaskWorkflowErrorReportingTest {
         workflow.execute(makeTask(iterationCount = 2L))
 
         val stats = workflow.getErrorStats()
-        assertEquals(5, stats.countsByPhase[ErrorPhase.FEDERATE]) {
-            "FEDERATE: expected 3+2=5 but got ${stats.countsByPhase[ErrorPhase.FEDERATE]}"
-        }
-        assertEquals(2, stats.countsByPhase[ErrorPhase.PROPOSE]) {
-            "PROPOSE: expected 2 but got ${stats.countsByPhase[ErrorPhase.PROPOSE]}"
-        }
-        assertEquals(2, stats.countsByPhase[ErrorPhase.SUBMIT]) {
-            "SUBMIT: expected 2 but got ${stats.countsByPhase[ErrorPhase.SUBMIT]}"
-        }
-        // Phases with zero count must NOT appear
+        // totalReports
+        assertEquals(9, stats.totalReports)
+        // countsByPhase
+        assertEquals(5, stats.countsByPhase[ErrorPhase.FEDERATE])  // 3 + 2
+        assertEquals(2, stats.countsByPhase[ErrorPhase.PROPOSE])
+        assertEquals(2, stats.countsByPhase[ErrorPhase.SUBMIT])
         assertTrue(
             stats.countsByPhase[ErrorPhase.UPLOAD] == null ||
                 stats.countsByPhase[ErrorPhase.UPLOAD] == 0
-        ) {
-            "Unexpected UPLOAD phase entry: ${stats.countsByPhase[ErrorPhase.UPLOAD]}"
-        }
+        )
+        // countsByCategory
+        assertEquals(7, stats.countsByCategory[ErrorCategory.NETWORK])  // 3 + 4
+        assertEquals(2, stats.countsByCategory[ErrorCategory.TIMEOUT])
+        assertEquals(1, stats.countsByCategory[ErrorCategory.OUT_OF_MEMORY])
+        assertTrue(ErrorCategory.CHECKSUM_FAILED !in stats.countsByCategory)
     }
 
-    // ---- Test 5: totalReports sums across iterations -----------------------
-
-    /**
-     * [TaskErrorStats.totalReports] must equal the sum of per-iteration totalReports.
-     */
-    @Test
-    fun `totalReports sums across iterations`(
-        testEnv: TestWorkflowEnvironment,
-        worker: io.temporal.worker.Worker,
-        workflow: FederatedTaskWorkflow,
-    ) = runTest {
-        val stats1 = makeIterationStats(iteration = 1L, totalReports = 7)
-        val stats2 = makeIterationStats(iteration = 2L, totalReports = 11)
-        registerIterationSender(worker, mapOf(1L to stats1, 2L to stats2))
-        testEnv.start()
-
-        workflow.execute(makeTask(iterationCount = 2L))
-
-        val stats = workflow.getErrorStats()
-        assertEquals(18, stats.totalReports)
-    }
-
-    // ---- Test 6: no errors returns zeroed stats ----------------------------
+    // ---- Test 4: no errors returns zeroed stats ----------------------------
 
     /**
      * When no [reportIterationAborts] signals are sent the [getErrorStats] query must
@@ -330,7 +268,7 @@ class FederatedTaskWorkflowErrorReportingTest {
         assertTrue(stats.countsByCategory.isEmpty() || stats.countsByCategory.values.all { it == 0 })
     }
 
-    // ---- Test 7: perIteration list sorted by iteration number --------------
+    // ---- Test 5: perIteration list sorted by iteration number --------------
 
     /**
      * [TaskErrorStats.perIteration] must be sorted by iteration number ascending,

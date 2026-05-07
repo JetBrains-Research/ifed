@@ -27,6 +27,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import java.io.ByteArrayOutputStream
@@ -218,20 +220,11 @@ class AbortEndpointTest {
     // ---- validation: too many entries -------------------------------------
 
     /**
-     * A batch with 501 entries exceeds the 500-entry cap and must be rejected with 400.
+     * A batch with 501 entries exceeds the 500-entry cap; the response must be 400
+     * with a body mentioning the limit.
      */
     @Test
-    fun `batch with 501 entries returns 400`() = runTest {
-        val entries = (1..501).map { i -> makeReport(agentId = "agent-$i") }
-        val response = postGzipBatch(AgentAbortBatch(entries))
-        assertEquals(HttpStatusCode.BadRequest, response.status)
-    }
-
-    /**
-     * The 400 body for an over-sized batch must mention the limit (500).
-     */
-    @Test
-    fun `400 body mentions entry limit for oversized batch`() = runTest {
+    fun `batch with 501 entries returns 400 mentioning limit`() = runTest {
         val entries = (1..501).map { i -> makeReport(agentId = "agent-$i") }
         val response = postGzipBatch(AgentAbortBatch(entries))
         assertEquals(HttpStatusCode.BadRequest, response.status)
@@ -254,32 +247,20 @@ class AbortEndpointTest {
     }
 
     /**
-     * An [agentId] exceeding 128 characters must be rejected with 400.
+     * Each id-typed field (agentId, taskId, iterationId) must reject values exceeding
+     * 128 characters with 400. Same code path; different field being probed.
      */
-    @Test
-    fun `agentId exceeding 128 chars returns 400`() = runTest {
-        val batch = AgentAbortBatch(listOf(makeReport(agentId = "a".repeat(129))))
-        val response = postGzipBatch(batch)
-        assertEquals(HttpStatusCode.BadRequest, response.status)
-    }
-
-    /**
-     * A [taskId] exceeding 128 characters must be rejected with 400.
-     */
-    @Test
-    fun `taskId exceeding 128 chars returns 400`() = runTest {
-        val batch = AgentAbortBatch(listOf(makeReport(taskId = "t".repeat(129))))
-        val response = postGzipBatch(batch)
-        assertEquals(HttpStatusCode.BadRequest, response.status)
-    }
-
-    /**
-     * An [iterationId] exceeding 128 characters must be rejected with 400.
-     */
-    @Test
-    fun `iterationId exceeding 128 chars returns 400`() = runTest {
-        val batch = AgentAbortBatch(listOf(makeReport(iterationId = "i".repeat(129))))
-        val response = postGzipBatch(batch)
+    @ParameterizedTest(name = "{0} exceeding 128 chars returns 400")
+    @ValueSource(strings = ["agentId", "taskId", "iterationId"])
+    fun `id field exceeding 128 chars returns 400`(field: String) = runTest {
+        val oversized = "x".repeat(129)
+        val report = when (field) {
+            "agentId" -> makeReport(agentId = oversized)
+            "taskId" -> makeReport(taskId = oversized)
+            "iterationId" -> makeReport(iterationId = oversized)
+            else -> error("unknown field: $field")
+        }
+        val response = postGzipBatch(AgentAbortBatch(listOf(report)))
         assertEquals(HttpStatusCode.BadRequest, response.status)
     }
 

@@ -119,7 +119,7 @@ class LogIngestEndpointTest {
   }
 
   @Test
-  fun `log batch with more than 100 entries returns 400`() = runTest {
+  fun `log batch with more than 100 entries returns 400 mentioning limit`() = runTest {
     val entries = (1..101).map { i ->
       AgentLogEntry(level = "INFO", message = "Log line $i", loggerName = null, timestamp = null)
     }
@@ -134,10 +134,14 @@ class LogIngestEndpointTest {
     val response = postLogBatch(batch)
 
     assertEquals(HttpStatusCode.BadRequest, response.status)
+    val body = response.bodyAsText()
+    assert(body.contains("100", ignoreCase = true)) {
+      "Expected error body to mention the limit 100, got: $body"
+    }
   }
 
   @Test
-  fun `log batch with a message exceeding 10KB returns 400`() = runTest {
+  fun `log batch with a message exceeding 10KB returns 400 mentioning size`() = runTest {
     val oversizedMessage = "x".repeat(10241)
     val batch = AgentLogBatch(
       agentId = "agent-03",
@@ -152,6 +156,10 @@ class LogIngestEndpointTest {
     val response = postLogBatch(batch)
 
     assertEquals(HttpStatusCode.BadRequest, response.status)
+    val body = response.bodyAsText()
+    assert(body.contains("10KB", ignoreCase = true) || body.contains("10kb", ignoreCase = true) || body.contains("large", ignoreCase = true)) {
+      "Expected error body to mention size constraint, got: $body"
+    }
   }
 
   @Test
@@ -206,23 +214,6 @@ class LogIngestEndpointTest {
   }
 
   @Test
-  fun `log batch with null optional fields is accepted`() = runTest {
-    val batch = AgentLogBatch(
-      agentId = "agent-07",
-      taskId = "task-nulls",
-      population = "test/pop",
-      iterationId = null,
-      entries = listOf(
-        AgentLogEntry(level = "TRACE", message = "Trace event", loggerName = null, timestamp = null),
-      )
-    )
-
-    val response = postLogBatch(batch)
-
-    assertEquals(HttpStatusCode.NoContent, response.status)
-  }
-
-  @Test
   fun `log batch with mixed log levels is accepted`() = runTest {
     val batch = AgentLogBatch(
       agentId = "agent-08",
@@ -244,46 +235,4 @@ class LogIngestEndpointTest {
     assertEquals(HttpStatusCode.NoContent, response.status)
   }
 
-  @Test
-  fun `400 response body describes the violation for too many entries`() = runTest {
-    val entries = (1..101).map { i ->
-      AgentLogEntry(level = "INFO", message = "msg $i", loggerName = null, timestamp = null)
-    }
-    val batch = AgentLogBatch(
-      agentId = "agent-09",
-      taskId = "task-err-body",
-      population = "test/pop",
-      iterationId = null,
-      entries = entries,
-    )
-
-    val response = postLogBatch(batch)
-
-    assertEquals(HttpStatusCode.BadRequest, response.status)
-    val body = response.bodyAsText()
-    assert(body.contains("100", ignoreCase = true)) {
-      "Expected error body to mention the limit 100, got: $body"
-    }
-  }
-
-  @Test
-  fun `400 response body describes the violation for oversized message`() = runTest {
-    val batch = AgentLogBatch(
-      agentId = "agent-10",
-      taskId = "task-err-msg-body",
-      population = "test/pop",
-      iterationId = null,
-      entries = listOf(
-        AgentLogEntry(level = "INFO", message = "x".repeat(10241), loggerName = null, timestamp = null),
-      )
-    )
-
-    val response = postLogBatch(batch)
-
-    assertEquals(HttpStatusCode.BadRequest, response.status)
-    val body = response.bodyAsText()
-    assert(body.contains("10KB", ignoreCase = true) || body.contains("10kb", ignoreCase = true) || body.contains("large", ignoreCase = true)) {
-      "Expected error body to mention size constraint, got: $body"
-    }
-  }
 }
