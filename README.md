@@ -31,25 +31,14 @@ IFED makes this practical. You write a PyTorch model (or a Kotlin plan), describ
 
 ## Authentication
 
-Every agent → assigner request must carry a bearer credential. Two shapes are accepted on a single header — the gateway picks the path purely by structure:
+Agents connecting to the assigner use a JBF JWT flow. The client exchanges a proof JWT (issued by the JB IDE or Toolbox) for a short-lived session JWT:
 
-- **JWT** (licensed agents) — issued by the JB License Manager, validated against its JWKS with public-key cache and ahead-of-expiry refresh. No proof-token exchange; the LM-issued JWT is presented directly.
-- **API key** (hive agents and other unlicensed callers) — validated against GCP.
-
-```bash
-# CLI: --credential flag or IFED_AGENT_CREDENTIAL env var
-export IFED_AGENT_CREDENTIAL=<jwt-or-api-key>
-ifed agent http://server.example/ ./datastore
-
-# Agent SDK
-AgentFactory.create(AgentConfig(
-  serverEndpoint = "https://...",
-  credential = "<jwt-or-api-key>",   // sent on every assigner call
-  // ...
-))
+```
+GET /assigner/v1/auth/token?proof=<proof-jwt>   →   <session-jwt>
+Authorization: Bearer <session-jwt>              (on every /assigner/v2/* call)
 ```
 
-Same credential covers the entire assigner surface, including `log:ingest`. Full setup, server config, and JWKS rotation: [auth](docs/dev/auth.md).
+The assigner validates the session JWT internally (Ed25519 signature + `ssh` claim). The proof JWT is validated once per exchange against a configurable RS256 key or JWKS URL; its expiry is not checked. Full setup: [auth](docs/dev/auth.md).
 
 ## Tool ifed
 

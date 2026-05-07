@@ -2,7 +2,7 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Dev](README.md) / Auth
 
-IFED has four forward-auth services orchestrated through Traefik. Three guard human-facing routes (browser, CLI); one guards every agent connection to the assigner.
+IFED uses three Traefik forwardAuth services for human-facing routes, and a JBF JWT flow built into the assigner for agent connections.
 
 ## Architecture
 
@@ -11,12 +11,18 @@ IFED has four forward-auth services orchestrated through Traefik. Three guard hu
 │                      API gateway (Traefik)                          │
 ├─────────────────────────────────────────────────────────────────────┤
 │                                                                     │
-│  /temporal/*       ──► [oauth-forward] ──► browser OAuth (cookies) │
-│  /driver/*         ──► [oauth-bearer]  ──► JWT vs Google OIDC      │
-│  /assigner/v2/*    ──► [oauth-agent]   ──► JWT vs LM JWKS          │
-│                                          │  OR API key vs GCP      │
-│                                          └► sets X-Agent-Id        │
+│  /temporal/*            ──► [oauth-forward] ──► browser OAuth      │
+│  /driver/*              ──► [oauth-bearer]  ──► JWT vs Google OIDC │
+│  /assigner/v2/log:ingest ──► [oauth-apikey] ──► GCP API key        │
+│  /assigner/v2/* (rest)  ──► (no gateway auth)                      │
 │                                                                     │
+└─────────────────────────────────────────────────────────────────────┘
+         │
+         ▼  all /assigner/v2/* (including log:ingest)
+┌─────────────────────────────────────────────────────────────────────┐
+│                    Assigner (internal JWT auth)                     │
+│  GET /assigner/v1/auth/token?proof=…  →  session JWT (no auth)     │
+│  all /assigner/v2/* routes validate session JWT → 407 on failure   │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -37,91 +43,69 @@ IFED has four forward-auth services orchestrated through Traefik. Three guard hu
 - Protected routes: `/driver/*`.
 - The CLI initiates the device flow lazily — only when a 401 is returned. Tokens are cached locally; users see a one-time browser prompt.
 
-## OAuth agent (agent → assigner)
+## JBF agent auth (agent → assigner)
 
-[`auth/agent/`](../../auth/agent/) — custom Kotlin Ktor forwardAuth service that authenticates every agent request to the assigner. Accepts two credential shapes on a single header:
+Auth for agent↔assigner traffic is implemented inside the assigner itself (`assigner/server/src/main/kotlin/Auth.kt`). There is no Traefik forwardAuth service for this path.
+
+### Token exchange
+
+Agents first exchange a proof JWT for a session JWT:
 
 ```
-Authorization: Bearer <jwt-or-api-key>
+GET /assigner/v1/auth/token?proof=<proof-jwt>
 ```
 
-The service decides the path purely by structure: three non-empty dot-separated parts → JWT; otherwise → API key.
+- No `Authorization` header required on this endpoint.
+- The response body is the raw session JWT string (`text/plain`).
 
-- **JWT path** (licensed agents, e.g. agents embedded in JetBrains IDEs). Validated via Nimbus JOSE+JWT against the JB License Manager JWKS:
-  - RS256 signature verified with keys cached in-process from `JWKS_URL`. The cache uses an ahead-of-expiry refresh — public keys are reloaded periodically without blocking requests.
-  - Required claims: `iss` (must equal `JWT_ISSUER`), `aud` (must equal `JWT_AUDIENCE`), `exp` (must be in the future), `iat`, `sub` (becomes the agent identity).
-- **API-key path** (hive agents — they have no JB license). Validated via GCP `apikeys.googleapis.com/v2/keys:lookupKey`. Lifted from `auth/apikey/` and toggleable via `API_KEY_FALLBACK_ENABLED=true|false`.
-- Validated tokens are cached in-process (`TOKEN_CACHE_TTL_SEC`, default 300s) so a single token costs one JWKS verification across many requests.
-- On success the service sets `X-Agent-Id` on the response (forwarded to the assigner via `authResponseHeaders`) — extracted from the JWT claim `JWT_AGENT_ID_CLAIM` (default `sub`) or derived as `apikey:<sha256-prefix>` for the key path.
-- Protected routes: every path under `/assigner/v2/*` (including `log:ingest`).
+**Proof validation** (`ProofValidator`): the proof is RS256-verified against `AUTH_PROOF_KEY_SPEC` (a JWKS URL or PEM-encoded RSA public key). The proof's expiry is deliberately not checked. Required: audience must contain `ide` or `toolbox`; payload must include a `user_id` claim. Any exception returns false — the server never throws.
+
+**Session JWT generation** (`TokenGenerator`): signed with Ed25519 (`EdDSA`). Contains exactly two claims:
+- `exp` — current time + `AUTH_EXPIRATION_MIN` minutes.
+- `ssh` — `sha256Hex(AUTH_SECRET)` (lowercase hex of the raw secret bytes).
+
+If the proof is valid the token is signed with `goodKey`; if invalid or absent it is signed with `badKey`. The endpoint never rejects — it always returns a JWT.
+
+### Session JWT validation
+
+Every `/assigner/v2/*` route validates the session JWT before the handler runs (`TokenValidator`):
+
+1. Strip `Bearer ` prefix from `Authorization` header.
+2. Verify the Ed25519 signature against `goodKey`'s public key.
+3. Check `exp` — Nimbus rejects expired tokens.
+4. Check `ssh` claim equals `sha256Hex(AUTH_SECRET)`.
+
+Returns HTTP **407** on any failure. Auth is disabled entirely if any `AUTH_*` env var is absent.
 
 ### Configuration
 
-Env vars read at startup (defaults shown). See [`auth/agent/config.docker.env`](../../auth/agent/config.docker.env) and the helm `values.yaml` files:
+All env vars are read at assigner startup:
 
-| Variable                    | Default | Purpose                                                     |
-| --------------------------- | ------- | ----------------------------------------------------------- |
-| `PORT`                      | `4184`  | Listening port.                                             |
-| `JWKS_URL`                  | —       | License Manager JWKS endpoint. JWT path is disabled if empty. |
-| `JWT_ISSUER`                | —       | Expected `iss`. Required for the JWT path.                  |
-| `JWT_AUDIENCE`              | —       | Expected `aud`. Required for the JWT path.                  |
-| `JWT_AGENT_ID_CLAIM`        | `sub`   | Which claim becomes `X-Agent-Id`.                           |
-| `JWKS_CACHE_TTL_SEC`        | `3600`  | Public-key TTL.                                             |
-| `JWKS_REFRESH_INTERVAL_SEC` | `900`   | Background refresh cadence.                                 |
-| `TOKEN_CACHE_TTL_SEC`       | `300`   | Per-token validation cache.                                 |
-| `API_KEY_FALLBACK_ENABLED`  | `true`  | Whether non-JWT credentials are accepted.                   |
-| `CACHE_TTL_SEC`             | `300`   | API-key validation cache.                                   |
+| Variable              | Default | Purpose                                                  |
+| --------------------- | ------- | -------------------------------------------------------- |
+| `AUTH_GOOD_KEY_JWK`   | —       | Ed25519 key pair (JWK JSON) used for valid proofs.       |
+| `AUTH_BAD_KEY_JWK`    | —       | Ed25519 key pair (JWK JSON) used for invalid proofs.     |
+| `AUTH_SECRET`         | —       | Secret whose SHA-256 hex is embedded in every token.     |
+| `AUTH_PROOF_KEY_SPEC` | —       | JWKS URL (`https://…`) or PEM RSA public key for proofs. |
+| `AUTH_EXPIRATION_MIN` | `60`    | Session JWT lifetime in minutes.                         |
 
-## Agent side: how to send the credential
+If any of the first four are absent, the assigner starts without internal auth (all `/assigner/v2/*` routes are unprotected).
 
-The agent always presents its credential as `Authorization: Bearer <value>` on every assigner call. The same value covers both `assign`/`propose`/`submit`/`resolveDependencies` and `log:ingest`.
+### Client side
 
-### CLI (`ifed task` / `ifed agent`)
-
-```bash
-# Inline flag
-ifed agent http://server.example/ ./datastore --credential <jwt-or-api-key>
-
-# Or via env var (preferred for scripts/CI)
-export IFED_AGENT_CREDENTIAL=<jwt-or-api-key>
-ifed agent http://server.example/ ./datastore
-```
-
-Inside JetBrains IDEs the JWT is provided by the License Manager integration — there is no `proof → token` exchange anymore; the LM-issued JWT is presented directly.
-
-### Agent hive (k8s)
-
-Set `IFED_AGENT_CREDENTIAL` on the hive pod's env (typically a GCP API key, since hive agents have no JB license). All agents spawned by that pod share the same credential.
-
-### Programmatic (Agent SDK)
-
-```kotlin
-AgentFactory.create(
-  AgentConfig(
-    serverEndpoint = "https://...",
-    population = "/",
-    version = Version.parse("1.0.0"),
-    cacheDir = cacheDir,
-    credential = "<jwt-or-api-key>",   // attached by AssignerClient on every request
-  )
-)
-```
-
-`AssignerClient` installs Ktor's `DefaultRequest` plugin so the header is injected once and applied uniformly. There is no separate "log token"; the credential authenticates the whole assigner surface.
+`AssignerClient` accepts a `credential` (the proof token). It exchanges it lazily for a session JWT via `GET /assigner/v1/auth/token`, caches the result until 60 s before expiry, and attaches it as `Authorization: Bearer <session-jwt>` on every request via a Ktor `onRequest` interceptor.
 
 ## Routing through Traefik
 
-Static config: [`api-gate/routing.yml`](../../api-gate/routing.yml). Each route picks a forwardAuth middleware:
+Static config: [`api-gate/routing.yml`](../../api-gate/routing.yml). The assigner routes carry no gateway-level auth middleware except for log ingest:
 
 ```yaml
-auth-agent:
-  forwardAuth:
-    address: http://auth-agent:4184
-    authRequestHeaders:  [Authorization]
-    authResponseHeaders: [X-Agent-Id]
-```
+assigner-log-ingest-route:   # Path /assigner/v2/log:ingest, priority 100
+  middlewares: [auth-apikey]  # GCP API key check (see OAuth API key section below)
 
-The `assigner-route` (PathPrefix `/assigner/`) and `assigner-log-ingest-route` both reference `auth-agent`. The gateway returns 401 before the request reaches the assigner if the credential is missing or invalid.
+assigner-route:               # PathPrefix /assigner/
+  # no middleware — assigner validates JWT internally
+```
 
 ## OAuth credentials
 
@@ -138,10 +122,8 @@ After updating the secret, redeploy `auth/forward/`:
 ./auth/forward/stgn/upgrade.sh
 ```
 
-The agent JWKS URL / issuer / audience are set in [`auth/agent/stgn/values.yaml`](../../auth/agent/stgn/values.yaml) and [`auth/agent/prod/values.yaml`](../../auth/agent/prod/values.yaml) under `env:` — they are not secrets.
-
 ## See also
 
 - [Architecture](architecture.md) — where the API gateway sits.
-- [Log pipeline](log-pipeline.md) — log forwarding now flows through `auth-agent` too.
-- [Agent SDK](agent-sdk.md) — embedding a federated client in your own JVM app.
+- [Log pipeline](log-pipeline.md) — `oauth-apikey` flow for log ingest.
+- [Deploy: docker-compose](../deploy/docker-compose.md) — local auth wiring.
