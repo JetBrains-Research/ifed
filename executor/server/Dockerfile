@@ -60,24 +60,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # entry under .pytorch is pinned to an exact version which we install with
 # pip. Adding/upgrading a package = edit catalog.json only.
 COPY executor/server/src/main/resources/catalog.json /tmp/catalog.json
-RUN python3 -c "$(cat <<'PY'
-import json, re, sys
-data = json.load(open('/tmp/catalog.json'))['pytorch']
-NAME = re.compile(r'^[A-Za-z0-9._-]+$')
-VER = re.compile(r'^[A-Za-z0-9._+!-]+$')
-with open('/tmp/requirements.txt', 'w') as f:
-    for k, v in data.items():
-        if not NAME.fullmatch(k) or not VER.fullmatch(v):
-            sys.exit(f'Invalid catalog entry: {k!r}={v!r}')
-        f.write(f'{k}=={v}\n')
-PY
-)" && \
+COPY executor/server/build-requirements.py /tmp/build-requirements.py
+RUN python3 /tmp/build-requirements.py && \
     python3 -m venv /opt/pytorch-venv && \
     /opt/pytorch-venv/bin/pip install --no-cache-dir \
       --extra-index-url https://download.pytorch.org/whl/cpu \
       -r /tmp/requirements.txt && \
     chmod -R a+rX /opt/pytorch-venv && \
-    rm /tmp/catalog.json /tmp/requirements.txt
+    rm /tmp/catalog.json /tmp/requirements.txt /tmp/build-requirements.py
 ENV PYTORCH_VENV_DIR=/opt/pytorch-venv
 WORKDIR /app
 COPY --from=build /workspace/executor/server/build/libs/*-all.jar /app/app.jar
