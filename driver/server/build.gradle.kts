@@ -53,7 +53,7 @@ tasks.shadowJar {
 }
 
 tasks.test {
-  dependsOn(tasks.named("setupPytorchVenv"))
+  dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   systemProperty("pytorch.test.venv", rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile.absolutePath)
   systemProperty("projectDir", rootProject.projectDir.absolutePath)
   systemProperty("java.util.logging.config.file", "${projectDir}/src/test/resources/logging.properties")

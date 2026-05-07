@@ -79,7 +79,7 @@ dependencies {
 // otherwise wipe the test venv. ifed.py is also pre-staged into site-packages
 // so that the venv is fully self-sufficient without needing the catalog server.
 val setupPytorchTestHome by tasks.registering {
-  dependsOn(tasks.named("setupPytorchVenv"))
+  dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   val testVenv = rootProject.layout.buildDirectory.dir("pytorch-test-venv")
   val testHome = layout.buildDirectory.dir("pytorch-test-home")
   // Stage ifed.py / ifed.pyi from the engine module's resources (the canonical
@@ -119,7 +119,7 @@ val setupPytorchTestHome by tasks.registering {
 
 tasks.withType<Test> {
   maxParallelForks = 2
-  dependsOn(tasks.named("setupPytorchVenv"))
+  dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   dependsOn(setupPytorchTestHome)
   dependsOn(":engine:pytorch:agent:copyLibtorchDeps")
   dependsOn(":engine:pytorch:agent:computeBridgeVersion")

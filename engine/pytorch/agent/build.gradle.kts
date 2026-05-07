@@ -246,7 +246,7 @@ artifacts {
 val nativeLibDir = nativeOutDir.get().asFile
 tasks.test {
   if (copyLibtorchDeps != null) dependsOn(copyLibtorchDeps)
-  dependsOn(tasks.named("setupPytorchVenv"))
+  dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   maxHeapSize = "4g"
   jvmArgs("-Dpytorch.agent.bridge.path=${nativeLibDir.absolutePath}")
   systemProperty("pytorch.test.venv", rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile.absolutePath)

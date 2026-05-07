@@ -143,7 +143,7 @@ dependencies {
 }
 
 tasks.test {
-  dependsOn(tasks.named("setupPytorchVenv"))
+  dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   systemProperty(
     "pytorch.test.venv",
     rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile.absolutePath

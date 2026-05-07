@@ -112,9 +112,15 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
         val planArtifacts = plan.serialize()
         val env = makeEnv(taskDir)
         if (env is ExternalEnvironment && plan is PytorchTaskPlan) {
-          screen.toolPhase("Checking plan deps against server catalog")
           val serverAlias = server ?: error("server alias missing for ExternalEnvironment")
-          checkPytorchDrift(taskDir, resolveServer(serverAlias), serverAlias)
+          val serverUrl = resolveServer(serverAlias)
+          // Skip drift check for local dev/test servers: the local Simulator serves the
+          // same bundled catalog the client uses, so drift is impossible by construction,
+          // and the catalog endpoint there is anonymous (no need to authenticate).
+          if (!isLocalServer(serverUrl)) {
+            screen.toolPhase("Checking plan deps against server catalog")
+            checkPytorchDrift(taskDir, serverUrl, serverAlias)
+          }
         }
         val shutdownHook = Thread {
           // Stop the live ticker before printing anything, otherwise the next tick
@@ -261,6 +267,11 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       stateRef = stateName?.let { refs[stateName] ?: throw IllegalStateException("Upload failed for '$stateName'") }
     )
   }
+}
+
+internal fun isLocalServer(serverUrl: String): Boolean {
+  val host = runCatching { java.net.URI(serverUrl).host }.getOrNull() ?: return false
+  return host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "0.0.0.0"
 }
 
 internal suspend fun checkPytorchDrift(taskDir: Path, serverUrl: String, serverAlias: String) {
