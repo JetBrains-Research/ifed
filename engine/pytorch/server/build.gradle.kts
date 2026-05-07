@@ -42,7 +42,7 @@ abstract class CompileServerBridgeLinux : DefaultTask() {
         "$(python3-config --includes) " +
         "-o /out/libpytorch_bridge-linux-$archSuffix.so " +
         "/src/jni_bridge.cpp /src/python_embed.cpp " +
-        "$(python3-config --ldflags --embed) -lpython3.11"
+        "-Wl,--unresolved-symbols=ignore-in-shared-libs"
     ).redirectErrorStream(true).start()
     val output = process.inputStream.bufferedReader().readText()
     val exitCode = process.waitFor()
@@ -71,12 +71,6 @@ abstract class CompileServerBridgeMacOS : DefaultTask() {
     if (pythonConfig.waitFor() != 0) {
       throw GradleException("python3-config not found. Install Python 3.11+ dev headers.")
     }
-    val pythonLdFlags = ProcessBuilder("python3-config", "--ldflags", "--embed")
-      .redirectErrorStream(true).start().let {
-        val out = it.inputStream.bufferedReader().readText().trim()
-        if (it.waitFor() != 0) throw GradleException("python3-config --ldflags failed")
-        out
-      }
     val javaHome = System.getProperty("java.home")
     val process = ProcessBuilder(
       "sh", "-c",
@@ -86,7 +80,7 @@ abstract class CompileServerBridgeMacOS : DefaultTask() {
         "-o ${outDir.absolutePath}/libpytorch_bridge-osx-aarch64.dylib " +
         "${sourceDir.get().asFile.absolutePath}/jni_bridge.cpp " +
         "${sourceDir.get().asFile.absolutePath}/python_embed.cpp " +
-        pythonLdFlags
+        "-undefined dynamic_lookup"
     ).redirectErrorStream(true).start()
     val output = process.inputStream.bufferedReader().readText()
     val exitCode = process.waitFor()

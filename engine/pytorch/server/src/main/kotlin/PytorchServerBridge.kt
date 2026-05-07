@@ -13,7 +13,7 @@ class PytorchServerBridge(private val venvDir: Path) {
   companion object {
     private val log = LoggerFactory.getLogger(PytorchServerBridge::class.java)
 
-    suspend fun setup() {
+    suspend fun setup(libpythonPath: String? = System.getenv("IFED_LIBPYTHON_PATH")) {
       val osArch = Platform.native
         ?: throw IllegalStateException("Unsupported platform for pytorch bridge: ${Platform.os}-${Platform.arch}")
 
@@ -32,6 +32,10 @@ class PytorchServerBridge(private val venvDir: Path) {
         stream.use { Files.copy(it, tmpFile, StandardCopyOption.REPLACE_EXISTING) }
         System.load(tmpFile.toString())
         log.info("Loaded pytorch bridge native library from $resourcePath")
+        if (libpythonPath != null) {
+          nativePreloadLibpython(libpythonPath)
+          log.info("Preloaded libpython from $libpythonPath")
+        }
       }
     }
 
@@ -40,6 +44,9 @@ class PytorchServerBridge(private val venvDir: Path) {
         ?.bufferedReader()?.readText()
         ?: error("runner.py not found on classpath")
     }
+
+    @JvmStatic
+    private external fun nativePreloadLibpython(path: String)
 
     @JvmStatic
     private external fun nativeRunPhase(

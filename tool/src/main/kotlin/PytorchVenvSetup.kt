@@ -72,7 +72,7 @@ object PytorchVenvSetup {
     } else {
       val tmpDir = Files.createTempDirectory("ifed-wheels-")
       try {
-        val pinned = catalog.pytorch.map { (name, version) -> "$name==$version" }
+        val pinned = catalog.pytorch.map { (name, version) -> "$name${pipSpec(version)}" }
         println("Downloading wheels for ${pinned.size} package(s) into $tmpDir ...")
         for (spec in pinned) {
           runOrFail(
@@ -136,4 +136,21 @@ object PytorchVenvSetup {
     log.debug("{} output: {}", cmd[0], output)
     return output
   }
+}
+
+internal fun pipSpec(catalogVersion: String): String {
+  val major = catalogVersion.substringBefore('.').toIntOrNull()
+    ?: error("Invalid version (expected leading numeric major): $catalogVersion")
+  return ">=$catalogVersion,<${major + 1}.0.0"
+}
+
+internal fun compareVersions(a: String, b: String): Int {
+  val ap = a.split(".").map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+  val bp = b.split(".").map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+  for (i in 0 until maxOf(ap.size, bp.size)) {
+    val av = ap.getOrElse(i) { 0 }
+    val bv = bp.getOrElse(i) { 0 }
+    if (av != bv) return av.compareTo(bv)
+  }
+  return 0
 }

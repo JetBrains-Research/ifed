@@ -7,6 +7,7 @@
 
 static std::once_flag python_init_flag;
 static bool python_ready = false;
+static bool libpython_explicit_loaded = false;
 static thread_local std::string last_error;
 
 static std::string capture_python_error() {
@@ -21,7 +22,7 @@ static std::string capture_python_error() {
         if (str) {
             const char* utf8 = PyUnicode_AsUTF8(str);
             if (utf8) msg = utf8;
-            Py_DECREF(str);
+            Py_DecRef(str);
         }
     }
 
@@ -36,24 +37,24 @@ static std::string capture_python_error() {
                     PyObject* sep = PyUnicode_FromString("");
                     if (sep) {
                         PyObject* joined = PyUnicode_Join(sep, result);
-                        Py_DECREF(sep);
+                        Py_DecRef(sep);
                         if (joined) {
                             const char* utf8 = PyUnicode_AsUTF8(joined);
                             if (utf8) msg = utf8;
-                            Py_DECREF(joined);
+                            Py_DecRef(joined);
                         }
                     }
-                    Py_DECREF(result);
+                    Py_DecRef(result);
                 }
-                Py_DECREF(format_func);
+                Py_DecRef(format_func);
             }
-            Py_DECREF(tb_module);
+            Py_DecRef(tb_module);
         }
     }
 
-    Py_XDECREF(type);
-    Py_XDECREF(value);
-    Py_XDECREF(traceback);
+    Py_DecRef(type);
+    Py_DecRef(value);
+    Py_DecRef(traceback);
     return msg;
 }
 
@@ -73,7 +74,7 @@ static int configure_venv_path(const char* venv_path) {
     }
 
     PyObject* glob_func = PyObject_GetAttrString(glob_module, "glob");
-    Py_DECREF(glob_module);
+    Py_DecRef(glob_module);
     if (!glob_func) {
         last_error = "Failed to get glob.glob function";
         return -1;
@@ -83,8 +84,8 @@ static int configure_venv_path(const char* venv_path) {
     std::string pattern = std::string(venv_path) + "/lib/python3.*/site-packages";
     PyObject* pattern_obj = PyUnicode_FromString(pattern.c_str());
     PyObject* matches = PyObject_CallFunctionObjArgs(glob_func, pattern_obj, nullptr);
-    Py_DECREF(glob_func);
-    Py_DECREF(pattern_obj);
+    Py_DecRef(glob_func);
+    Py_DecRef(pattern_obj);
 
     if (!matches) {
         last_error = "Failed to glob for site-packages";
@@ -98,13 +99,14 @@ static int configure_venv_path(const char* venv_path) {
             PyList_Insert(sys_path, 0, path);
         }
     }
-    Py_DECREF(matches);
+    Py_DecRef(matches);
     return 0;
 }
 
 // Pre-load libpython with RTLD_GLOBAL so Python extension modules
 // (e.g. safetensors, torch) can resolve CPython symbols like Py_DecRef.
-static void preload_libpython() {
+// Used as fallback when no explicit libpython path was provided.
+static void preload_libpython_auto() {
     glob_t g;
     if (glob("/usr/lib/*/libpython3*.so.1.0", 0, nullptr, &g) == 0 && g.gl_pathc > 0) {
         dlopen(g.gl_pathv[0], RTLD_LAZY | RTLD_GLOBAL);
@@ -112,9 +114,30 @@ static void preload_libpython() {
     globfree(&g);
 }
 
+// Explicitly preload libpython from a caller-provided absolute path. Used by
+// the JNI bridge to resolve libpython at runtime via venv probing — avoids the
+// build host's specific Python framework being baked into the dylib.
+// Returns 0 on success, -1 on failure (last_error populated).
+int preload_libpython_explicit(const char* path) {
+    if (!path || *path == '\0') {
+        last_error = "preload_libpython_explicit: empty path";
+        return -1;
+    }
+    void* handle = dlopen(path, RTLD_LAZY | RTLD_GLOBAL);
+    if (!handle) {
+        const char* err = dlerror();
+        last_error = std::string("dlopen failed for ") + path + ": " + (err ? err : "unknown error");
+        return -1;
+    }
+    libpython_explicit_loaded = true;
+    return 0;
+}
+
 int ensure_python_initialized(const char* venv_path, const char* runner_code) {
     std::call_once(python_init_flag, [&]() {
-        preload_libpython();
+        if (!libpython_explicit_loaded) {
+            preload_libpython_auto();
+        }
         Py_Initialize();
         if (!Py_IsInitialized()) {
             last_error = "Failed to initialize CPython";
@@ -171,7 +194,7 @@ int run_server_phase(const char* phase, const char* server_py_path, const char* 
     PyTuple_SetItem(args, 2, PyUnicode_FromString(context_json));
 
     PyObject* result = PyObject_CallObject(run_func, args);
-    Py_DECREF(args);
+    Py_DecRef(args);
 
     if (!result) {
         last_error = capture_python_error();
@@ -179,7 +202,7 @@ int run_server_phase(const char* phase, const char* server_py_path, const char* 
         return -1;
     }
 
-    Py_DECREF(result);
+    Py_DecRef(result);
     PyGILState_Release(gstate);
     return 0;
 }

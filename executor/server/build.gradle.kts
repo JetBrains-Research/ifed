@@ -14,6 +14,7 @@ dependencies {
   implementation(project(":common:std"))
   implementation(project(":executor:api"))
   implementation(project(":engine:factory:sandbox:server"))
+  implementation(project(":engine:pytorch:server"))
   api(project(":executor:core"))
 
   testImplementation(platform(libs.junitBom))

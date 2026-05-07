@@ -1,6 +1,16 @@
 #pragma once
 
 /**
+ * Explicitly preload libpython from an absolute path with RTLD_GLOBAL so
+ * Python extension modules (e.g. safetensors, torch) can resolve CPython
+ * symbols. Avoids relying on libpython being baked into the bridge dylib's
+ * load commands at build time. Must be called before ensure_python_initialized
+ * to take effect.
+ * Returns 0 on success, -1 on failure (use get_last_python_error()).
+ */
+int preload_libpython_explicit(const char* path);
+
+/**
  * Initialize the embedded CPython interpreter.
  * Sets sys.path to include the given venv's site-packages.
  * Thread-safe, idempotent — only initializes once.
