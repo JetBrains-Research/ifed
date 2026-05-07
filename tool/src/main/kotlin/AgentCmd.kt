@@ -103,7 +103,7 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
     val effectiveLogKey = shareLogKey ?: System.getenv("IFED_LOG_TOKEN")
     val logSharingEnabled = shareLog
     if (!logSharingEnabled && (shareLogKey != null || shareLogLevel != "INFO")) {
-      System.err.println("[33mWarning: --share-log-key/--share-log-level set but --share-log is not enabled. Add --share-log to enable log sharing.[0m")
+      System.err.println("\u001B[33mWarning: --share-log-key/--share-log-level set but --share-log is not enabled. Add --share-log to enable log sharing.\u001B[0m")
     }
     val cacheDir = Files.createTempDirectory("ifed-agent-")
     val agent = runBlocking(Dispatchers.IO) {
@@ -122,8 +122,8 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
       )
     }
 
-    val gray = "[90m"
-    val reset = "[0m"
+    val gray = "\u001B[90m"
+    val reset = "\u001B[0m"
     try {
       println("${gray}Agent started")
       println("  Server: $serverEndpoint")
