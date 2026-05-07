@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.engine.sandbox.isolation.linux
 
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledOnOs
 import org.junit.jupiter.api.condition.OS
@@ -22,6 +23,7 @@ import kotlin.test.assertEquals
  * then uses [LinuxTestRunner] to execute the JUnit suite in-process.
  */
 @EnabledOnOs(OS.MAC)
+@Tag("dockerized")
 @Testcontainers
 class LinuxOnMacOsProcessIsolationTest {
 

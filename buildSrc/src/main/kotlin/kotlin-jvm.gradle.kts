@@ -63,6 +63,9 @@ tasks.withType<Test>().configureEach {
     if (!project.hasProperty("include.performance")) {
       excludeTags("performance")
     }
+    if (!project.hasProperty("include.dockerized")) {
+      excludeTags("dockerized")
+    }
   }
   testLogging {
     events(

@@ -8,7 +8,6 @@ import org.jetbrains.ifed.driver.client.DriverClient
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import org.testcontainers.junit.jupiter.Testcontainers
 
@@ -94,85 +93,4 @@ class DriverAbortTest : FederatedTestBase() {
         }
     }
 
-    // ---- Test 2: agent-generated errors surface in task status -------------
-
-    /**
-     * A plan whose `federate` function throws causes the agent's FEDERATE phase to
-     * fail. The agent POSTs the classified error directly to the assigner's
-     * `/task:abort` endpoint via `AssignerApi.abort`. The assigner
-     * forwards it to the iteration workflow via `abort` signal. The task
-     * workflow accumulates the stats via `reportIterationAborts` signal, and
-     * [DriverCore] exposes them in [FederatedTaskStatus.errors].
-     *
-     * IMPLEMENTATION NOTES:
-     *   - A throwing `federate` causes the Executor's `aggregate` activity to see
-     *     zero submissions and the iteration eventually times out or fails. The
-     *     exact failure mode depends on the configured proposal timeout.
-     *   - If the report POST does not reach the assigner before the iteration
-     *     workflow concludes, the `abort` signal is dropped by [AssignerCore]
-     *     (stale workflow). In that case this test may see
-     *     `errors.totalReports == 0` even though agents did fail.
-     *
-     * Because of this timing uncertainty the test is marked @Disabled and annotated
-     * with detailed notes. The happy-path test (Test 1) is the primary E2E coverage.
-     */
-    @Test
-    @Disabled(
-        "Timing-sensitive: the agent's error POST may not reach the assigner before " +
-            "the iteration workflow completes, causing the signal to be dropped. " +
-            "The error-reporting pipeline is fully covered by unit tests " +
-            "(AgentRuntimeErrorReportingTest) and the workflow-level integration " +
-            "tests in FederatedIterationWorkflowErrorReportingTest / " +
-            "FederatedTaskWorkflowErrorReportingTest. " +
-            "Re-enable when a fault-injection hook is available that lets the plan " +
-            "defer the error report until after the iteration is still open."
-    )
-    fun `agent-generated FEDERATE error surfaces in task status errors field`() =
-        runTest(timeout = 3.minutes) {
-            // Plan with a federate that always throws — the agent catches this in its
-            // FEDERATE try/catch and calls recordFailure(task, agentId, FEDERATE, e).
-            val code = """
-                data class ServerState(val value: Int)
-                data class AgentState(val value: Int)
-                data class DataRecord(val count: Int)
-
-                fun init(): ServerState = ServerState(0)
-                fun prepare(serverState: ServerState) = (AgentState(serverState.value) to serverState)
-                fun federate(state: AgentState, data: Sequence<DataRecord>): AgentState =
-                    throw RuntimeException("intentional FEDERATE failure for error-reporting test")
-                fun aggregate(agentStates: Sequence<AgentState>) = agentStates.first()
-                fun finalize(aggrState: AgentState, interState: ServerState) = ServerState(aggrState.value)
-            """
-
-            val plan = compile(code, tempDir.toFile())
-            val client = DriverClient("http://localhost:${driver.port()}")
-            val task = readTaskSpec("input/task-kotlin.json").let {
-                val response = client.getUploads(listOf("plan.pb"))
-                val uploadStorage = createArtifactStorage(response.storage)
-                val upload = response.uploads["plan.pb"]!!
-                val ref = uploadStorage.upload(plan, upload.uploadUri).copy(path = upload.path)
-                it.copy(computation = it.computation.copy(serverPlan = ref, agentPlan = ref))
-            }
-
-            var status = client.createTask(task)
-            // Poll until the task finishes or until we have seen errors
-            while (!status.isFinished()) {
-                delay(300)
-                status = client.getTaskStatus(status.taskId)
-                val errors = status.errors
-                if (errors != null && errors.totalReports > 0) break
-            }
-
-            val errors = status.errors
-            assertTrue(errors != null && errors.totalReports > 0) {
-                "Expected errors.totalReports > 0 after FEDERATE failures, got: $errors"
-            }
-            assertTrue(errors!!.totalFailedAgents > 0) {
-                "Expected errors.totalFailedAgents > 0 but got ${errors.totalFailedAgents}"
-            }
-            val federateCount = errors.countsByPhase[org.jetbrains.ifed.assigner.api.http.ErrorPhase.FEDERATE]
-            assertTrue(federateCount != null && federateCount > 0) {
-                "Expected FEDERATE phase in countsByPhase, got: ${errors.countsByPhase}"
-            }
-        }
 }

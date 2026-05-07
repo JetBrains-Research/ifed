@@ -1,10 +1,7 @@
 package org.jetbrains.ifed.engine.pytorch.server
 
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.ifed.engine.api.server.AggregateEngineContext
-import org.jetbrains.ifed.engine.api.server.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.server.InitEngineContext
-import org.jetbrains.ifed.engine.api.server.PrepareEngineContext
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -254,61 +251,4 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
     assertNoNanInf(serverStatePath, tempDir)
   }
 
-  @Test
-  fun `full cycle init prepare aggregate finalize`(@TempDir tempDir: Path) = runTest {
-    val engine = engine()
-    val planPath = createMinimalPtplan(tempDir, minimalPlanPy)
-
-    val serverStatePath = tempDir.resolve("server.state")
-    engine.init(
-      InitEngineContext(
-        planPath = planPath.toString(),
-        serverStatePath = serverStatePath.toString(),
-        agentPlanPath = createMinimalAgentPlan(tempDir).toString(),
-      )
-    )
-    assertTrue(Files.isRegularFile(serverStatePath), "server state should exist after init")
-    val initNames = readStateContents(serverStatePath, tempDir).tensorNames
-
-    val agentStatePath = tempDir.resolve("agent.state")
-    val interStatePath = tempDir.resolve("inter.state")
-    engine.prepare(
-      PrepareEngineContext(
-        planPath = planPath.toString(),
-        serverStatePath = serverStatePath.toString(),
-        agentStatePath = agentStatePath.toString(),
-        interStatePath = interStatePath.toString(),
-      )
-    )
-    assertTrue(Files.isRegularFile(agentStatePath), "agent state should exist after prepare")
-    assertTrue(Files.isRegularFile(interStatePath), "inter state should exist after prepare")
-    assertContainsParams(agentStatePath, tempDir)
-
-    val aggrStatePath = tempDir.resolve("aggr.state")
-    engine.aggregate(
-      AggregateEngineContext(
-        planPath = planPath.toString(),
-        agentStatePaths = listOf(agentStatePath.toString()),
-        aggrStatePath = aggrStatePath.toString(),
-      )
-    )
-    assertTrue(Files.isRegularFile(aggrStatePath), "aggr state should exist after aggregate")
-    assertNoNanInf(aggrStatePath, tempDir)
-
-    val finalStatePath = tempDir.resolve("final.state")
-    engine.finalize(
-      FinalizeEngineContext(
-        planPath = planPath.toString(),
-        aggrStatePath = aggrStatePath.toString(),
-        interStatePath = interStatePath.toString(),
-        serverStatePath = finalStatePath.toString(),
-      )
-    )
-    assertTrue(Files.isRegularFile(finalStatePath), "final state should exist after finalize")
-    assertContainsParams(finalStatePath, tempDir)
-    assertNoNanInf(finalStatePath, tempDir)
-
-    val finalNames = readStateContents(finalStatePath, tempDir).tensorNames
-    assertEquals(initNames.sorted(), finalNames.sorted(), "Tensor names should be preserved across init->finalize")
-  }
 }

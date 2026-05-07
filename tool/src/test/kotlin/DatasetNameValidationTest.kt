@@ -6,8 +6,11 @@ import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import org.jetbrains.ifed.dataset.common.DatasetYamlSpec
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import kotlin.test.assertContains
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class DatasetNameValidationTest {
@@ -18,24 +21,26 @@ class DatasetNameValidationTest {
   @TempDir
   lateinit var tmpDir: Path
 
-  @Test
-  fun `dataset name must start with uppercase letter`() {
-    val store = tmpDir.resolve("store").also { it.toFile().mkdirs() }
+  private fun writeSpec(name: String): DatasetYamlSpec {
     val spec = tmpDir.resolve("spec.yaml").toFile()
-
-    spec.writeText("""
-      name: lowercase
+    spec.writeText(
+      """
+      name: $name
       schema:
         x: float32
       values:
         - { x: 1.0 }
-    """.trimIndent())
+      """.trimIndent()
+    )
+    return yamlMapper.readValue(spec, DatasetYamlSpec::class.java)
+  }
 
+  @ParameterizedTest(name = "rejects non-PascalCase name: {0}")
+  @ValueSource(strings = ["lowercase", "my_data", "my-data"])
+  fun `non-PascalCase dataset names are rejected`(invalidName: String) {
+    val store = tmpDir.resolve("store").also { it.toFile().mkdirs() }
     val error = assertFailsWith<IllegalArgumentException> {
-      createDataset(
-        yamlMapper.readValue(spec, DatasetYamlSpec::class.java),
-        store,
-      )
+      createDataset(writeSpec(invalidName), store)
     }
     assertContains(error.message!!, "PascalCase")
   }
@@ -43,66 +48,7 @@ class DatasetNameValidationTest {
   @Test
   fun `dataset name in PascalCase is accepted`() {
     val store = tmpDir.resolve("store").also { it.toFile().mkdirs() }
-    val spec = tmpDir.resolve("spec.yaml").toFile()
-
-    spec.writeText("""
-      name: Iris
-      schema:
-        x: float32
-      values:
-        - { x: 1.0 }
-    """.trimIndent())
-
-    val metadata = createDataset(
-      com.fasterxml.jackson.databind.ObjectMapper(com.fasterxml.jackson.dataformat.yaml.YAMLFactory())
-        .registerModule(com.fasterxml.jackson.module.kotlin.KotlinModule.Builder().build())
-        .readValue(spec, org.jetbrains.ifed.dataset.common.DatasetYamlSpec::class.java),
-      store,
-    )
-    kotlin.test.assertEquals("Iris", metadata.id.name)
-  }
-
-  @Test
-  fun `dataset name with underscore is rejected`() {
-    val store = tmpDir.resolve("store").also { it.toFile().mkdirs() }
-    val spec = tmpDir.resolve("spec.yaml").toFile()
-
-    spec.writeText("""
-      name: my_data
-      schema:
-        x: float32
-      values:
-        - { x: 1.0 }
-    """.trimIndent())
-
-    val error = assertFailsWith<IllegalArgumentException> {
-      createDataset(
-        yamlMapper.readValue(spec, DatasetYamlSpec::class.java),
-        store,
-      )
-    }
-    assertContains(error.message!!, "PascalCase")
-  }
-
-  @Test
-  fun `dataset name with hyphen is rejected`() {
-    val store = tmpDir.resolve("store").also { it.toFile().mkdirs() }
-    val spec = tmpDir.resolve("spec.yaml").toFile()
-
-    spec.writeText("""
-      name: my-data
-      schema:
-        x: float32
-      values:
-        - { x: 1.0 }
-    """.trimIndent())
-
-    val error = assertFailsWith<IllegalArgumentException> {
-      createDataset(
-        yamlMapper.readValue(spec, DatasetYamlSpec::class.java),
-        store,
-      )
-    }
-    assertContains(error.message!!, "PascalCase")
+    val metadata = createDataset(writeSpec("Iris"), store)
+    assertEquals("Iris", metadata.id.name)
   }
 }
