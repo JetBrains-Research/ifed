@@ -34,12 +34,15 @@ class PytorchServerEngineTest {
 
   private fun createMinimalPtplan(planDir: Path, serverPyContent: String): Path {
     val planPath = planDir.resolve("plan.pt")
+    val ifedPyBytes = checkNotNull(javaClass.getResourceAsStream("/ifed.py")) {
+      "ifed.py not on test classpath"
+    }.use { it.readBytes() }
     ZipOutputStream(Files.newOutputStream(planPath)).use { zos ->
       zos.putNextEntry(ZipEntry("server.py"))
       zos.write(serverPyContent.toByteArray())
       zos.closeEntry()
       zos.putNextEntry(ZipEntry("ifed.py"))
-      zos.write("# stub\n".toByteArray())
+      zos.write(ifedPyBytes)
       zos.closeEntry()
     }
     return planPath

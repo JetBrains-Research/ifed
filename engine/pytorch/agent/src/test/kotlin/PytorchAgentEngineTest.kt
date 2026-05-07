@@ -554,8 +554,13 @@ class ClassifierModel(nn.Module):
       scriptPy,
       """
 import sys
+from typing import Dict, NamedTuple
 import torch
 import torch.nn as nn
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
 
 class NoLossModel(nn.Module):
     def __init__(self):
@@ -563,6 +568,19 @@ class NoLossModel(nn.Module):
         self.linear = nn.Linear(2, 1)
     def forward(self, x):
         return self.linear(x)
+    @torch.jit.export
+    def load(self, state: AgentState) -> None:
+        if "linear.weight" in state.params:
+            self.linear.weight.data.copy_(state.params["linear.weight"])
+        if "linear.bias" in state.params:
+            self.linear.bias.data.copy_(state.params["linear.bias"])
+    @torch.jit.export
+    def dump(self) -> AgentState:
+        params: Dict[str, torch.Tensor] = {
+            "linear.weight": self.linear.weight.detach().clone(),
+            "linear.bias": self.linear.bias.detach().clone(),
+        }
+        return AgentState(params=params, metrics={"_": 0.0})
 
 model = NoLossModel()
 scripted = torch.jit.script(model)

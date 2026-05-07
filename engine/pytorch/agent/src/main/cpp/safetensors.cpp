@@ -380,19 +380,48 @@ c10::IValue read_state_from_server(const std::string& path) {
         " bytes > " + std::to_string(MAX_TORCH_ARCHIVE_SIZE) + " (cap)");
   }
 
-  // The wrapper-class name pin gates the IValue whitelist below. The whitelist
-  // is the real safety net; together with the size cap they bound what the
-  // server can submit before it reaches user code.
-  torch::jit::Module module = torch::jit::load(path);
-  const auto type_name = module.type()->name();
-  const std::string class_name = type_name ? type_name->name() : std::string();
-  if (class_name != "_StateWrapper") {
-    throw std::runtime_error(
-        "Untrusted state archive contains unexpected module class: " + class_name
-    );
+  std::ifstream sniff(path, std::ios::binary);
+  if (!sniff) {
+    throw std::runtime_error("Cannot open torch archive: " + path);
   }
+  std::array<char, 4> magic{};
+  sniff.read(magic.data(), magic.size());
+  sniff.close();
 
-  c10::IValue v = module.attr("state");
-  validate_ivalue_whitelist(v);
-  return v;
+  static constexpr std::array<char, 4> ZIP_MAGIC = {'P', 'K', '\x03', '\x04'};
+  if (magic == ZIP_MAGIC) {
+    torch::jit::Module module = torch::jit::load(path);
+    const auto type_name = module.type()->name();
+    const std::string class_name = type_name ? type_name->name() : std::string();
+    if (class_name != "_StateWrapper") {
+      throw std::runtime_error(
+          "Untrusted state archive contains unexpected module class: " + class_name
+      );
+    }
+    c10::IValue v = module.attr("state");
+    validate_ivalue_whitelist(v);
+    return v;
+  }
+  if (magic == TORCH_ARCHIVE_MAGIC) {
+    if (file_size < TORCH_ARCHIVE_HEADER_SIZE) {
+      throw std::runtime_error(
+          "Torch archive '" + path + "' has IFED magic but is shorter than the header"
+      );
+    }
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+      throw std::runtime_error("Cannot open torch archive: " + path);
+    }
+    file.seekg(static_cast<std::streamoff>(TORCH_ARCHIVE_HEADER_SIZE));
+    std::vector<char> payload(file_size - TORCH_ARCHIVE_HEADER_SIZE);
+    if (!payload.empty()) {
+      file.read(payload.data(), static_cast<std::streamsize>(payload.size()));
+    }
+    c10::IValue v = torch::jit::pickle_load(payload);
+    validate_ivalue_whitelist(v);
+    return v;
+  }
+  throw std::runtime_error(
+      "Unrecognized torch archive format at '" + path + "'"
+  );
 }
