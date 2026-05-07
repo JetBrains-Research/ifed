@@ -57,14 +57,6 @@ val dockerTestLimit = gradle.sharedServices.registerIfAbsent(
   maxParallelUsages.set(1)
 }
 
-// Shared PyTorch venv setup task. Modules with pytorch tests opt in via:
-//   tasks.test { dependsOn(setupPytorchVenv) }
-// The system property "pytorch.test.venv" is set automatically for all test tasks.
-val pytorchTestVenvDir = rootProject.layout.buildDirectory.dir("pytorch-test-venv")
-tasks.register<SetupPytorchVenv>("setupPytorchVenv") {
-  venvDir = pytorchTestVenvDir
-}
-
 tasks.withType<Test>().configureEach {
   systemProperty("testcontainers.reuse.enable", "true")
   useJUnitPlatform {
