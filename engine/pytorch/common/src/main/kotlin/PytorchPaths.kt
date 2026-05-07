@@ -5,6 +5,13 @@ import kotlin.io.path.isDirectory
 
 // todo: should be moved to ifed
 object PytorchPaths {
-  val IFED_PYTORCH_HOME: Path? = System.getProperty("user.home")?.let { Path.of(it, ".ifed", "pytorch") }
-  val VENV_DIR: Path? = IFED_PYTORCH_HOME?.resolve("venv")?.takeIf { it.isDirectory() }
+  val IFED_PYTORCH_HOME: Path?
+    get() = System.getProperty("ifed.pytorch.home")?.let { Path.of(it) }
+      ?: System.getProperty("user.home")?.let { Path.of(it, ".ifed", "pytorch") }
+  val VENV_DIR: Path?
+    get() = IFED_PYTORCH_HOME?.resolve("venv")?.takeIf { it.isDirectory() }
+
+  fun requirePytorchVenv(): Path =
+    IFED_PYTORCH_HOME?.resolve("venv")
+      ?: error("Could not resolve ~/.ifed/pytorch — user.home not set?")
 }

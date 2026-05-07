@@ -12,9 +12,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
 import java.io.File
 import java.net.SocketTimeoutException
 import java.nio.file.Files
+import kotlin.io.path.exists
+import kotlin.io.path.readText
 import kotlin.system.exitProcess
 
 @OptIn(ExperimentalCli::class)
@@ -80,6 +83,22 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
 
   companion object {
     private const val RETRY_DELAY_MS = 3_000L
+  }
+
+  private fun refreshPytorchVenvIfPresent() {
+    val home = PytorchPaths.IFED_PYTORCH_HOME ?: return
+    val sourceFile = home.resolve(".source")
+    val venvPython = home.resolve("venv/bin/python")
+    if (!venvPython.exists() || !sourceFile.exists()) return
+
+    val serverUrl = sourceFile.readText().trim()
+    if (serverUrl.isBlank()) return
+    try {
+      PytorchVenvSetup.refreshSharedVenv(serverUrl)
+    } catch (e: Exception) {
+      println("Warning: could not refresh PyTorch venv: ${e.message}")
+      println("Run `ifed task init <task-dir>` manually to refresh.")
+    }
   }
 
   override fun execute() = runBlocking {
@@ -194,6 +213,8 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
         }
 
         VersionChecker.appendVersionHistory(targetVersion)
+
+        refreshPytorchVenvIfPresent()
 
         println("Upgrade successful!")
         println("New version: $targetVersion")

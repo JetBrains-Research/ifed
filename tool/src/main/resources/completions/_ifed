@@ -54,7 +54,7 @@ _ifed() {
         init)
           _arguments \
             '1:task-dir:_files -/' \
-            '--global[Use shared ~/.ifed/pytorch/venv]' \
+            '--server[IFED server endpoint]:url:' \
             '--help[Show help]'
           ;;
         run)

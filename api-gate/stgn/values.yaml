@@ -26,6 +26,7 @@ env:
   TRAEFIK_ACCESSLOG_FORMAT: 'json'
   TRAEFIK_ACCESSLOG_FILTERS_STATUSCODES: '200-299,400-599'
   DRIVER_URL: http://driver:8000
+  EXECUTOR_URL: http://executor:8000
   ASSIGNER_URL: http://assigner:8000
   TEMPORAL_UI_URL: http://temporal-web:8080
   AUTH_FORWARD_URL: http://oauth-forward:4181

@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+import java.nio.file.Files
 
 plugins {
   id("buildsrc.convention.kotlin-jvm")
@@ -35,6 +36,7 @@ dependencies {
   implementation(project(":assigner:api:http"))
   implementation(project(":executor:server"))
   implementation(project(":executor:core"))
+  implementation(project(":executor:client"))
   implementation(project(":executor:api"))
   implementation(project(":engine:factory:sandbox:server"))
   implementation(project(":engine:factory:sandbox:agent"))
@@ -57,7 +59,6 @@ dependencies {
   implementation(libs.temporalTesting)
   implementation(libs.temporalTestServer)
   implementation(libs.mordant)
-  implementation(libs.tomlj)
 
   testImplementation(kotlin("test"))
   testImplementation(platform(libs.junitBom))
@@ -66,14 +67,71 @@ dependencies {
   testRuntimeOnly(libs.junitPlatformLauncher)
 }
 
+// Lay out a test-only IFED pytorch home directory whose `venv` entry points
+// at the build-managed test venv. PytorchPaths.IFED_PYTORCH_HOME honors the
+// `ifed.pytorch.home` system property, which we set on the test task below.
+// This isolates tool tests from the developer's real `~/.ifed/pytorch/venv`.
+//
+// We also pre-populate `.source` with a sentinel URL so that PytorchVenvSetup,
+// when invoked by the scaffolding code under test (`task pytorch`), sees the
+// venv as up-to-date and skips the destructive reinstall path that would
+// otherwise wipe the test venv. ifed.py is also pre-staged into site-packages
+// so that the venv is fully self-sufficient without needing the catalog server.
+val setupPytorchTestHome by tasks.registering {
+  dependsOn(tasks.named("setupPytorchVenv"))
+  val testVenv = rootProject.layout.buildDirectory.dir("pytorch-test-venv")
+  val testHome = layout.buildDirectory.dir("pytorch-test-home")
+  // Stage ifed.py / ifed.pyi from the engine module's resources (the canonical
+  // source) so tests don't need a running catalog server to populate them.
+  // Tracked as inputs so changes invalidate the task.
+  val ifedPyResource = rootProject.file("engine/pytorch/common/src/main/resources/ifed.py")
+  val ifedPyiResource = rootProject.file("engine/pytorch/common/src/main/resources/ifed.pyi")
+  inputs.dir(testVenv)
+  inputs.file(ifedPyResource)
+  if (ifedPyiResource.exists()) inputs.file(ifedPyiResource)
+  outputs.dir(testHome)
+  doLast {
+    val homeDir = testHome.get().asFile
+    homeDir.mkdirs()
+    val venvLink = homeDir.toPath().resolve("venv")
+    val target = testVenv.get().asFile.toPath().toAbsolutePath()
+    // Recreate the symlink so the link target stays correct even if directory paths shift.
+    Files.deleteIfExists(venvLink)
+    Files.createSymbolicLink(venvLink, target)
+    // Pre-populate the `.source` marker so PytorchVenvSetup.init treats the
+    // venv as Reused; the value must match resolveServer("prod") (the default
+    // alias used by Scaffold).
+    homeDir.toPath().resolve(".source").toFile().writeText("https://ifed.jbf.app")
+    // Stage ifed.py / ifed.pyi into the venv's site-packages so plan.py can
+    // `from ifed import ...` without needing a network refresh.
+    val sitePackages = target.toFile().listFiles { f -> f.name == "lib" }
+      ?.firstOrNull()?.listFiles { f -> f.name.startsWith("python") }
+      ?.firstOrNull()?.toPath()?.resolve("site-packages")
+      ?: error("Could not locate site-packages under $target")
+    sitePackages.toFile().mkdirs()
+    sitePackages.resolve("ifed.py").toFile().writeText(ifedPyResource.readText())
+    if (ifedPyiResource.exists()) {
+      sitePackages.resolve("ifed.pyi").toFile().writeText(ifedPyiResource.readText())
+    }
+  }
+}
+
 tasks.withType<Test> {
   maxParallelForks = 2
   dependsOn(tasks.named("setupPytorchVenv"))
+  dependsOn(setupPytorchTestHome)
   dependsOn(":engine:pytorch:agent:copyLibtorchDeps")
   dependsOn(":engine:pytorch:agent:computeBridgeVersion")
   systemProperty(
     "pytorch.test.venv",
     rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile.absolutePath
+  )
+  // Production code resolves the venv via PytorchPaths.IFED_PYTORCH_HOME which
+  // honors `ifed.pytorch.home`; pointing it at the test home isolates tests
+  // from the developer's real `~/.ifed/pytorch/venv` (which can have API drift).
+  systemProperty(
+    "ifed.pytorch.home",
+    layout.buildDirectory.dir("pytorch-test-home").get().asFile.absolutePath
   )
   systemProperty(
     "pytorch.native.libs",

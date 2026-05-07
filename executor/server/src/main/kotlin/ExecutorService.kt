@@ -1,14 +1,32 @@
 package org.jetbrains.ifed.executor.service
 
 import io.ktor.server.application.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
 import io.temporal.worker.Worker
 import kotlinx.coroutines.runBlocking
+import org.jetbrains.ifed.common.serialize.jsonMapper
 import org.jetbrains.ifed.common.worker.WorkerService
 import org.jetbrains.ifed.engine.api.server.ServerEngineFactory
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineFactory
+import org.jetbrains.ifed.executor.api.Catalog
 import org.jetbrains.ifed.executor.api.Constants
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
 import org.slf4j.LoggerFactory
+
+fun loadCatalog(): Catalog =
+  (Catalog::class.java.getResourceAsStream("/catalog.json")
+    ?: error("catalog.json not found on classpath"))
+    .use { jsonMapper().readValue(it, Catalog::class.java) }
+
+/** Mounts `GET /executor/v1/catalog` returning the embedded `catalog.json`. */
+fun Routing.executorCatalogRoutes(catalog: Catalog = loadCatalog()) {
+  route("/executor/v1") {
+    get("/catalog") {
+      call.respond(catalog)
+    }
+  }
+}
 
 class ExecutorService(private val ctx: ExecutorContext) : WorkerService(
   serviceName = "Executor",
@@ -21,7 +39,14 @@ class ExecutorService(private val ctx: ExecutorContext) : WorkerService(
 
   private var engines: ServerEngineFactory? = null
   private var activity: ExecutionActivityImpl? = null
-  override fun Application.httpRoutes() {}
+
+  private val catalog: Catalog = loadCatalog()
+
+  override fun Application.httpRoutes() {
+    routing {
+      executorCatalogRoutes(catalog)
+    }
+  }
 
   override fun temporalJobs(worker: Worker) {
     val factory = SandboxServerEngineFactory(ctx.sandbox)

@@ -55,11 +55,19 @@ EXPOSE 8000
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tini util-linux iproute2 python3 python3-venv python3-pip libpython3.12 && \
     rm -rf /var/lib/apt/lists/*
-RUN python3 -m venv /opt/pytorch-venv && \
+# Provision the pytorch venv from the catalog of allowed packages. The single
+# source of truth is executor/server/src/main/resources/catalog.json: every
+# entry under .pytorch is pinned to an exact version which we install with
+# pip. Adding/upgrading a package = edit catalog.json only.
+COPY executor/server/src/main/resources/catalog.json /tmp/catalog.json
+COPY executor/server/build-requirements.py /tmp/build-requirements.py
+RUN python3 /tmp/build-requirements.py && \
+    python3 -m venv /opt/pytorch-venv && \
     /opt/pytorch-venv/bin/pip install --no-cache-dir \
       --extra-index-url https://download.pytorch.org/whl/cpu \
-      "torch>=2.0" "torchvision>=0.15" "safetensors>=0.4" "pyyaml>=6.0" packaging numpy && \
-    chmod -R a+rX /opt/pytorch-venv
+      -r /tmp/requirements.txt && \
+    chmod -R a+rX /opt/pytorch-venv && \
+    rm /tmp/catalog.json /tmp/requirements.txt /tmp/build-requirements.py
 ENV PYTORCH_VENV_DIR=/opt/pytorch-venv
 WORKDIR /app
 COPY --from=build /workspace/executor/server/build/libs/*-all.jar /app/app.jar

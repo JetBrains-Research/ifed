@@ -1,9 +1,8 @@
+# This file exists for IDE auto-detection (PyCharm, VSCode, Cursor recognize
+# the directory as a Python project and configure the interpreter from .venv).
+# Dependencies are managed by the IFED tool via the server's catalog;
+# do not add a [project.dependencies] section here.
+
 [project]
-name = "pytorch-kto"
-version = "0.1.0"
+name = "ifed-task"
 requires-python = ">=3.10"
-dependencies = [
-    "torch>=2.0",
-    "safetensors>=0.4",
-    "pyyaml>=6.0",
-]

@@ -12,6 +12,19 @@ A federated learning task using the IFED PyTorch engine. Agent-side training run
 | `pyproject.toml`  | Python deps (for IDE support; runtime uses sandbox libtorch). |
 | `Makefile`        | `make test` / `make simulate` / `make stgn` / `make prod`. |
 
+## Setup
+
+Run `ifed task init .` to install the IFED PyTorch environment from your default
+server (prod). Use `ifed task init . --server stgn` to target staging instead.
+
+The tool installs a server-defined set of allowed PyTorch packages into a shared
+venv at `~/.ifed/pytorch/venv`. Your `<task>/.venv` is a symlink to it for IDE
+auto-detection. Switching between prod and stgn re-initializes the shared venv.
+
+`pyproject.toml` exists only for IDE auto-detection. Dependencies are managed
+by the tool via the server's catalog — do not add a `[project.dependencies]`
+section here.
+
 ## Quick start
 
 ```bash
@@ -20,10 +33,6 @@ make simulate   # full local simulation with synthetic agents
 make stgn       # run against staging
 make prod       # run against production
 ```
-
-If you upgrade the `ifed` CLI later and want the bundled `ifed.py` / `ifed.pyi`
-in your venv refreshed to match, run `ifed task init .` again — your installed
-deps stay untouched.
 
 Equivalent CLI commands:
 

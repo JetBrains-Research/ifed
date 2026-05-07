@@ -20,7 +20,7 @@ _ifed() {
           ;;
         init)
           case "$cur" in
-            -*) COMPREPLY=($(compgen -W "--global --help" -- "$cur")) ;;
+            -*) COMPREPLY=($(compgen -W "--server --help" -- "$cur")) ;;
             *)  COMPREPLY=($(compgen -d -- "$cur")) ;;
           esac
           ;;

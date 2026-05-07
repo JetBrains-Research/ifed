@@ -53,6 +53,13 @@ http:
       middlewares:
         - auth-bearer
 
+    executor-route:
+      rule: "PathPrefix(`/executor/`)"
+      service: executor
+      entryPoints: [ web ]
+      middlewares:
+        - auth-bearer
+
     temporal-route:
       rule: "PathPrefix(`/temporal/`)"
       service: temporal
@@ -80,6 +87,10 @@ http:
       loadBalancer:
         servers:
           - url: {{env "DRIVER_URL"}}
+    executor:
+      loadBalancer:
+        servers:
+          - url: {{env "EXECUTOR_URL"}}
     temporal:
       loadBalancer:
         servers:
