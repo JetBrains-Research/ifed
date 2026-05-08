@@ -211,19 +211,27 @@ class AssignerTest {
     assertEquals(37 * 37 + 3, answer.value)
   }
 
+  /**
+   * Capability matcher logic itself is covered by [CapabilityMatcherTest] (37 unit
+   * tests). What this integration test pins down is the end-to-end wiring:
+   * iteration's [Requirements] reach Temporal as a search attribute, the assigner
+   * filters tasks against the agent's declared [Capabilities], and the surviving
+   * task carries the original requirements back to the agent.
+   *
+   * Three iterations on three populations exercise all three relevant branches
+   * (matched / unmatched / no-requirement) within a single Testcontainers cycle.
+   */
   @Test
-  fun `task with matching capability requirements is returned to agent`() = runTest {
-    // Start an iteration that requires at least 4096 MB of memory
-    runIteration(
-      task = "cap-task-match",
-      population = "/cap/match",
-      version = "1.0.0",
-      init = 1,
-      require = Requirements(memoryMb = 4096),
-    )
+  fun `capability requirements filter task assignment based on agent capabilities`() = runTest {
+    runIteration(task = "cap-match", population = "/cap/match", version = "1.0.0", init = 1,
+      require = Requirements(memoryMb = 4096))
+    runIteration(task = "cap-gpu", population = "/cap/gpu", version = "1.0.0", init = 1,
+      require = Requirements(gpu = true))
+    runIteration(task = "cap-none", population = "/cap/none", version = "1.0.0", init = 1,
+      require = Requirements())
 
-    // Agent declares 8192 MB — satisfies the requirement
-    val session = postHttpBody<AgentAssignment>("/assigner/v2/task:request") {
+    // Matched: agent has 8192 MB ≥ required 4096 → 1 task, requirements echoed back.
+    val matched = postHttpBody<AgentAssignment>("/assigner/v2/task:request") {
       AgentTaskRequest(
         population = "cap/match",
         version = Version(1, 0, 0),
@@ -233,58 +241,28 @@ class AssignerTest {
         ),
       )
     }
+    assertEquals(1, matched.tasks.size)
+    assertEquals(Requirements(memoryMb = 4096), matched.tasks.first().policy.require)
 
-    assertEquals(1, session.tasks.size)
-    assertEquals(
-      Requirements(memoryMb = 4096),
-      session.tasks.first().policy.require,
-    )
-  }
-
-  @Test
-  fun `task with unmatched capability requirements is filtered out`() = runTest {
-    // Start an iteration that requires a GPU to be present
-    runIteration(
-      task = "cap-task-filtered",
-      population = "/cap/filtered",
-      version = "1.0.0",
-      init = 1,
-      require = Requirements(gpu = true),
-    )
-
-    // Agent does not declare gpu capability — requirement is not satisfied
-    val session = postHttpBody<AgentAssignment>("/assigner/v2/task:request") {
+    // Unmatched: agent has no GPU → task filtered out.
+    val unmatched = postHttpBody<AgentAssignment>("/assigner/v2/task:request") {
       AgentTaskRequest(
-        population = "cap/filtered",
+        population = "cap/gpu",
         version = Version(1, 0, 0),
         capabilities = Capabilities(engine = EngineCapabilities(kotlin = true)),
       )
     }
+    assertEquals(0, unmatched.tasks.size)
 
-    assertEquals(0, session.tasks.size)
-  }
-
-  @Test
-  fun `task with no capability requirements is returned to any agent`() = runTest {
-    // Start an iteration with empty capability requirements
-    runIteration(
-      task = "cap-task-any",
-      population = "/cap/any",
-      version = "1.0.0",
-      init = 1,
-      require = Requirements(),
-    )
-
-    // Agent declares no capabilities at all
-    val session = postHttpBody<AgentAssignment>("/assigner/v2/task:request") {
+    // No requirement: agent with minimal capabilities still gets the task.
+    val none = postHttpBody<AgentAssignment>("/assigner/v2/task:request") {
       AgentTaskRequest(
-        population = "cap/any",
+        population = "cap/none",
         version = Version(1, 0, 0),
         capabilities = Capabilities(engine = EngineCapabilities(kotlin = true)),
       )
     }
-
-    assertEquals(1, session.tasks.size)
+    assertEquals(1, none.tasks.size)
   }
 
   suspend fun waitUntilAssignable(workflow: FederatedIterationWorkflow) {

@@ -30,7 +30,7 @@ private class PerfDatasetStorageView(
   }
 }
 
-@Tag("heavy")
+@Tag("performance")
 class PytorchAgentPerformanceTest {
   companion object {
     val venvDir: Path = Path.of(requireNotNull(System.getProperty("pytorch.test.venv")))

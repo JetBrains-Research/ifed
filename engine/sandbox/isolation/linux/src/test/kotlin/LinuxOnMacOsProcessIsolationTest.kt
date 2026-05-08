@@ -23,7 +23,7 @@ import kotlin.test.assertEquals
  * then uses [LinuxTestRunner] to execute the JUnit suite in-process.
  */
 @EnabledOnOs(OS.MAC)
-@Tag("heavy")
+@Tag("big")
 @Testcontainers
 class LinuxOnMacOsProcessIsolationTest {
 

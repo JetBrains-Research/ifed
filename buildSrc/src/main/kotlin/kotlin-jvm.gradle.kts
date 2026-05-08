@@ -60,10 +60,17 @@ val dockerTestLimit = gradle.sharedServices.registerIfAbsent(
 tasks.withType<Test>().configureEach {
   systemProperty("testcontainers.reuse.enable", "true")
   useJUnitPlatform {
-    // Heavy tests (performance benchmarks, dockerized macOS-on-Linux suites,
-    // CLI end-to-end smokes) are opt-in; pass `-Pinclude.heavy` to enable them.
-    if (!project.hasProperty("include.heavy")) {
-      excludeTags("heavy")
+    // Two opt-in test buckets, both excluded from the default run:
+    //   - "big"         slow correctness tests (CLI end-to-end, dockerized isolation).
+    //                   Enable with `-Pbig`. Helper: `./test-big.sh`.
+    //   - "performance" micro-benchmarks that print timings rather than assert
+    //                   correctness. Enable with `-Pperformance`. Helper: `./test-perf.sh`.
+    // See `docs/dev/testing.md` for the catalog and rationale.
+    if (!project.hasProperty("big")) {
+      excludeTags("big")
+    }
+    if (!project.hasProperty("performance")) {
+      excludeTags("performance")
     }
   }
   testLogging {

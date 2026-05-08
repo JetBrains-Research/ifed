@@ -35,31 +35,49 @@ For docker-based integration tests:
 
 Temporal UI: [https://localhost:50007](https://localhost:50007) (self-signed cert; accept).
 
-## Heavy tests
+## Test buckets — small / big / performance
 
-Tests tagged `@Tag("heavy")` are excluded from normal runs to keep `./gradlew test` fast. Enable them with `-Pinclude.heavy`.
-
-What's tagged heavy:
-
-- **Performance benchmarks** — micro-benchmarks that print timings rather than assert correctness. Files: `:driver:server` `PerformanceTest`, `:executor:core` `ServerPerformanceTest`, `:engine:kotlin:agent` `AgentPerformanceTest`, `:engine:pytorch:agent` `PytorchAgentPerformanceTest`, `:engine:factory:sandbox:server` `SandboxServerPerformanceTest`, `:engine:factory:sandbox:agent` `SandboxAgentPerformanceTest`.
-- **Dockerized Linux-on-macOS isolation** — `:engine:sandbox:isolation:linux` `LinuxOnMacOsProcessIsolationTest` runs the full Linux namespace/seccomp suite inside a privileged container so a macOS dev can validate sandbox isolation changes locally before pushing.
-- **CLI end-to-end tests** — `:tool` `KotlinToolCommandTest` and `PytorchToolCommandTest` (except the `new, test, run, view` smoke in each, which stays in the default run). These fork `kotlinc` / the pytorch venv and dominate `:tool:test` wall time.
+Three helper scripts at the repo root pick the scope:
 
 ```bash
-# Run only the smoke suite (default — heavy tests skipped)
-./gradlew test
-
-# Run everything including heavy tests
-./gradlew :engine:pytorch:agent:copyLibtorchDeps    # first time only, for PyTorch heavy tests
-./gradlew test -Pinclude.heavy
-
-# Run a specific heavy test file
-./gradlew :driver:server:test --tests "PerformanceTest" -Pinclude.heavy
-./gradlew :tool:test --tests "KotlinToolCommandTest" -Pinclude.heavy
-./gradlew :engine:sandbox:isolation:linux:test --tests "LinuxOnMacOsProcessIsolationTest" -Pinclude.heavy
+./test-small.sh    # default — fast feedback, no @Tag("big") or @Tag("performance")
+./test-big.sh      # adds @Tag("big") tests — slow correctness tests for full coverage
+./test-perf.sh     # adds @Tag("performance") tests — benchmarks for measuring timings
 ```
 
-Tag your own test as `heavy` if it takes more than a few seconds, hits an external service, runs a benchmark, or otherwise should not block `./gradlew test`.
+Under the hood, the scripts pass `-Pbig` and/or `-Pperformance` to gradle,
+which flips the corresponding `excludeTags(...)` guards in
+`buildSrc/src/main/kotlin/kotlin-jvm.gradle.kts`. You can also invoke gradle
+directly: `./gradlew test -Pbig` or, for a single suite,
+`./gradlew :tool:test --tests "KotlinToolCommandTest" -Pbig`.
+
+### What's tagged `big`
+
+Slow tests that *do* assert correctness. Run them before pushing changes that
+might affect the relevant surfaces.
+
+- **Dockerized Linux-on-macOS isolation** — `:engine:sandbox:isolation:linux` `LinuxOnMacOsProcessIsolationTest` runs the full Linux namespace/seccomp suite inside a privileged container so a macOS dev can validate sandbox isolation changes locally before pushing.
+- **CLI end-to-end tests** — `:tool` `KotlinToolCommandTest` and `PytorchToolCommandTest` (except the `new, test, run, view` smoke in each, which stays in the small run). These fork `kotlinc` / the pytorch venv and dominate `:tool:test` wall time.
+
+### What's tagged `performance`
+
+Micro-benchmarks that print timing numbers; assertions are weak or absent.
+Run them when you want to *measure* performance, not as routine regression
+coverage. For cleaner numbers, filter to perf-only with
+`./test-perf.sh --tests "*PerformanceTest"` to skip the rest of the suite.
+
+- `:driver:server` — `PerformanceTest` (full federated stack)
+- `:executor:core` — `ServerPerformanceTest`
+- `:engine:kotlin:agent` — `AgentPerformanceTest`
+- `:engine:pytorch:agent` — `PytorchAgentPerformanceTest`
+- `:engine:factory:sandbox:server` — `SandboxServerPerformanceTest`
+- `:engine:factory:sandbox:agent` — `SandboxAgentPerformanceTest`
+
+### When to add each tag
+
+- `@Tag("big")` — your test takes more than a few seconds, hits Docker/Testcontainers, or forks a compiler. It still asserts correctness; you just don't want it on the default path.
+- `@Tag("performance")` — your test prints numbers (rate, latency, throughput) without strong assertions and exists to be eyeballed during perf work.
+- *(no tag)* — your test runs in under a few seconds and asserts correctness.
 
 ## Test layering preference
 

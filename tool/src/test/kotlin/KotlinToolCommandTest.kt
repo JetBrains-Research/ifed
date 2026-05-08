@@ -41,7 +41,7 @@ class KotlinToolCommandTest {
   }
 
   @Test
-  @Tag("heavy")
+  @Tag("big")
   fun `kotlin gradle scaffold creates expected project layout`() {
     val taskDir = tmpDir.resolve("gradle-kotlin-task")
 
@@ -118,7 +118,7 @@ class KotlinToolCommandTest {
   }
 
   @Test
-  @Tag("heavy")
+  @Tag("big")
   fun `kotlin server, new, data, agent, run, view`() {
     val taskDir = tmpDir.resolve("kotlin-task")
     val workDir = tmpDir.resolve("server-work")
@@ -171,7 +171,7 @@ class KotlinToolCommandTest {
   }
 
   @Test
-  @Tag("heavy")
+  @Tag("big")
   fun `kotlin transformer dataset - test and run`() {
     val taskDir = tmpDir.resolve("kt-transformer").also { Files.createDirectories(it) }
     val srcDir = taskDir.resolve("src/main/kotlin").also { Files.createDirectories(it) }
@@ -243,7 +243,7 @@ class KotlinToolCommandTest {
   }
 
   @Test
-  @Tag("heavy")
+  @Tag("big")
   fun `kotlin generator dataset - test and run`() {
     val taskDir = tmpDir.resolve("kt-generator").also { Files.createDirectories(it) }
     val srcDir = taskDir.resolve("src/main/kotlin").also { Files.createDirectories(it) }

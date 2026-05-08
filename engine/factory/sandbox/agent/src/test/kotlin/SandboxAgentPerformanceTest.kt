@@ -29,7 +29,7 @@ import kotlin.random.Random
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTime
 
-@Tag("heavy")
+@Tag("performance")
 @TestInstance(Lifecycle.PER_CLASS)
 class SandboxAgentPerformanceTest {
 

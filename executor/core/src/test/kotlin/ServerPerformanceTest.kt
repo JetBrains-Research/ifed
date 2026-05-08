@@ -45,7 +45,7 @@ data class PerfAggrState(val sumGradients: List<Double>, val totalSamples: Int) 
   companion object
 }
 
-@Tag("heavy")
+@Tag("performance")
 class ServerPerformanceTest {
 
   @TempDir
