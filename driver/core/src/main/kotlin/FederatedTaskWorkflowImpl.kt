@@ -144,6 +144,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
         storage = task.storage,
         engine = task.engine,
         plan = task.serverPlan,
+        agentPlan = task.agentPlan,
         serverState = tmpDir.resolve("init.state").toString(),
       )
     )

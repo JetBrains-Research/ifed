@@ -69,3 +69,6 @@ override.tf.json
 examples/*/gradle/
 examples/*/gradlew
 examples/*/gradlew.bat
+
+# compile_plan.py temp wrapper modules (cleaned up after compile, but ignore in case of crash)
+**/_ifed_wrapper_*.py

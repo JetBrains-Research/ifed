@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 data class InitEngineContext(
   val planPath: String,
   val serverStatePath: String,
+  val agentPlanPath: String,
 )
 
 @Serializable

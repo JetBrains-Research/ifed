@@ -62,6 +62,31 @@ The result: at runtime each batch is materialized as an object whose attributes 
 
 You can declare multiple datasets — `forward(self, traj: Trajectory, aux: Baseline)` — and they are all bound by name.
 
+## Loading pretrained weights in `__init__`
+
+`__init__` is the single contract for model setup — both architecture
+and loaded weights. Pretrained or frozen weights can be loaded inline
+with plain `torch.load(...)`:
+
+```python
+from pathlib import Path
+
+class DPOModel(nn.Module):
+  def __init__(self):
+    super().__init__()
+    self.ref_fc1 = nn.Linear(16, 16)
+    self.ref_fc1.load_state_dict(
+      torch.load("ref_fc1.pt", weights_only=True)
+    )
+    for p in self.ref_fc1.parameters():
+      p.requires_grad_(False)
+```
+
+`torch.jit.script` captures the loaded tensor values into `model.pt`. The
+server-side `init(model)` callback receives the same compiled model so
+it can seed `ServerState` from the same weights. See [external
+weights](external-weights.md).
+
 ## TorchScript constraints
 
 Because `forward()` and `loss()` are compiled to TorchScript via `torch.jit.script`, the body of each method must use only [TorchScript-supported operations](https://pytorch.org/docs/stable/jit.html):
@@ -114,5 +139,6 @@ Outside the model class, `plan.py` defines four module-level callbacks that run 
 
 - [Datasets](datasets.md) — `Dataset` subclasses and `Foo.Record` NamedTuples.
 - [Federate config](federate-config.md) — optimizer, batch size, local epochs.
+- [External weights](external-weights.md) — `torch.load(...)` in `__init__` to bake pretrained / frozen weights into `model.pt`.
 - [Pitfalls](pitfalls.md) — TorchScript-specific gotchas.
 - [Examples](../../examples/README.md) — every example follows this pattern.

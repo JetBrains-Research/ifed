@@ -31,9 +31,11 @@ class ServerEngineTest {
     """
 
     val serverStatePath = tempDir.resolve("server.state").toPath()
+    val planPath = compile(code, tempDir)
     val context = InitEngineContext(
-      planPath = compile(code, tempDir).toString(),
+      planPath = planPath.toString(),
       serverStatePath = serverStatePath.toString(),
+      agentPlanPath = planPath.toString(),
     )
 
     engine.init(context)

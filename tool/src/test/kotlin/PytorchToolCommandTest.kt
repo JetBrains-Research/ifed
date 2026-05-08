@@ -208,8 +208,8 @@ class SimpleModel(nn.Module):
     )
 
 
-def init() -> ServerState:
-  return ServerState(model_params=dict(SimpleModel().state_dict()), round=0)
+def init(model: SimpleModel) -> ServerState:
+  return ServerState(model_params=model.state_dict(), round=0)
 
 
 def prepare(server_state: ServerState):
@@ -229,7 +229,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 def test():
   from ifed import federate
-  server_state = init()
+  server_state = init(SimpleModel())
   agent_state, inter_state = prepare(server_state)
   dataset = [
     Transformed.Record(feature=torch.tensor(1.0), target=torch.tensor(2.0)) for _ in range(4)
@@ -368,8 +368,8 @@ class Model(nn.Module):
     return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
 
 
-def init() -> ServerState:
-  return ServerState(model_params=dict(Model().state_dict()), round=0)
+def init(model: Model) -> ServerState:
+  return ServerState(model_params=model.state_dict(), round=0)
 
 def prepare(s: ServerState):
   return AgentState(params=dict(s.model_params), metrics={}), InterState(round=s.round)
@@ -459,8 +459,8 @@ class Model(nn.Module):
     return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
 
 
-def init() -> ServerState:
-  return ServerState(model_params=dict(Model().state_dict()), round=0)
+def init(model: Model) -> ServerState:
+  return ServerState(model_params=model.state_dict(), round=0)
 
 def prepare(s: ServerState):
   return AgentState(params=dict(s.model_params), metrics={}), InterState(round=s.round)
@@ -559,8 +559,8 @@ class SimpleModel(nn.Module):
     )
 
 
-def init() -> ServerState:
-  return ServerState(model_params=dict(SimpleModel().state_dict()), round=0)
+def init(model: SimpleModel) -> ServerState:
+  return ServerState(model_params=model.state_dict(), round=0)
 
 
 def prepare(server_state: ServerState):
@@ -580,7 +580,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 def test():
   from ifed import federate
-  server_state = init()
+  server_state = init(SimpleModel())
   agent_state, inter_state = prepare(server_state)
   builder = Synthetic()
   dataset = []

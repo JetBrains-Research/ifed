@@ -19,7 +19,12 @@ dependencies {
 
 
 tasks.test {
+  dependsOn(":setupPytorchVenv")
   maxHeapSize = "4g"
+  systemProperty(
+    "pytorch.test.venv",
+    rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile.absolutePath
+  )
 }
 
 tasks.named<Copy>("processResources") {

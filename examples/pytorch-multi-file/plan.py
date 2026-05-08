@@ -37,8 +37,8 @@ class InterState(NamedTuple):
   round: int
 
 
-def init() -> ServerState:
-  return ServerState(model_params=BinaryClassifier().state_dict(), round=0)
+def init(model: BinaryClassifier) -> ServerState:
+  return ServerState(model_params=model.state_dict(), round=0)
 
 
 def prepare(server_state: ServerState):
@@ -68,7 +68,8 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 def test():
   from ifed import federate
 
-  server_state = init()
+  model = BinaryClassifier()
+  server_state = init(model)
   agent_state, inter_state = prepare(server_state)
 
   def run_agent(name: str) -> AgentState:

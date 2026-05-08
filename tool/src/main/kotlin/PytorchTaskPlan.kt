@@ -63,8 +63,8 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
       it.toFile().writeText(resource(this, "ifed.py"))
     }
     val planPy = taskDir.resolve("plan.py")
-    val siblingPyFiles = collectPlanSiblings(taskDir, planPy)
-    PytorchServerPlanBundle(planPy, ifedPy, siblingPyFiles).save(serverPlanOutput)
+    val siblings = collectPlanSiblings(taskDir, planPy)
+    PytorchServerPlanBundle(planPy, ifedPy, siblings).save(serverPlanOutput)
     PytorchAgentPlanBundle(result.modelPt, config, result.builderPts).save(agentPlanOutput)
 
     return PlanArtifacts(serverPlanOutput, agentPlanOutput)
@@ -74,10 +74,11 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
    * `from <sibling> import …` resolves at runtime. */
   private fun collectPlanSiblings(dir: Path, planPath: Path): List<Path> {
     val planAbs = planPath.toAbsolutePath().normalize()
+    val keep = setOf("py")
     return Files.list(dir).use { stream ->
       stream.filter { p ->
         p.toFile().isFile &&
-          p.fileName.toString().endsWith(".py") &&
+          p.fileName.toString().substringAfterLast('.', "") in keep &&
           p.toAbsolutePath().normalize() != planAbs
       }.sorted().toList()
     }
@@ -171,6 +172,7 @@ for field in state:
       ?: NATIVE_LIBS_DIR.takeIf { it.toFile().isDirectory }?.toAbsolutePath()?.toString()
     val process = ProcessBuilder(python, planPy.toString())
       .inheritIO()
+      .directory(taskDir.toFile())
       .apply {
         environment()["PYTHONPATH"] = taskDir.toAbsolutePath().toString()
         if (bridgePath != null) environment()["IFED_BRIDGE_PATH"] = bridgePath

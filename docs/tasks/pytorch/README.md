@@ -73,8 +73,8 @@ class IrisClassifier(nn.Module):
   def federate() -> FederateConfig:
     return FederateConfig(optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9))
 
-def init() -> ServerState:
-  return ServerState(model_params=IrisClassifier().state_dict(), round=0)
+def init(model: IrisClassifier) -> ServerState:
+  return ServerState(model_params=model.state_dict(), round=0)
 
 def prepare(server_state: ServerState):
   return dict(server_state.model_params), InterState(round=server_state.round)
@@ -99,8 +99,9 @@ The model declares its dataset via the `data: Iris` type annotation — IFED aut
 4. [Federate config](federate-config.md) — optimizers, batch size, local epochs.
 5. [Server callbacks](server-callbacks.md) — `init`, `prepare`, `aggregate`, `finalize`.
 6. [GPU support](gpu.md) — `require.gpu`, CUDA, MPS.
-7. [RL recipes](rl-recipes.md) — PPO, DPO, DRPO, KTO with `preprocess()` and a typed context dataclass.
-8. [Pitfalls](pitfalls.md) — TorchScript flat layers, name shadowing, batch alignment.
+7. [External weights](external-weights.md) — `torch.load(...)` in `__init__` baking pretrained / frozen weights into the scripted artifact.
+8. [RL recipes](rl-recipes.md) — PPO, DPO, DRPO, KTO with `preprocess()` and a typed context dataclass.
+9. [Pitfalls](pitfalls.md) — TorchScript flat layers, name shadowing, batch alignment.
 
 ## Training features
 

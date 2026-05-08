@@ -77,7 +77,7 @@ class NoLossModel(nn.Module):
   def federate() -> FederateConfig:
     return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=4)
 
-def init() -> ServerState:
+def init(model: NoLossModel) -> ServerState:
   return ServerState(model_params=dict(NoLossModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
@@ -181,7 +181,7 @@ class ClassifierModel(nn.Module):
   def federate() -> FederateConfig:
     return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=4)
 
-def init() -> ServerState:
+def init(model: ClassifierModel) -> ServerState:
   return ServerState(model_params=dict(ClassifierModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
@@ -280,7 +280,7 @@ class SimpleModel(nn.Module):
   def federate() -> FederateConfig:
     return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=4)
 
-def init() -> ServerState:
+def init(model: SimpleModel) -> ServerState:
   return ServerState(model_params=dict(SimpleModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
@@ -378,7 +378,7 @@ class ClassifierModel(nn.Module):
   def federate() -> FederateConfig:
     return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=4)
 
-def init() -> ServerState:
+def init(model: ClassifierModel) -> ServerState:
   return ServerState(model_params=dict(ClassifierModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
@@ -484,7 +484,7 @@ class SimpleModel(nn.Module):
   def federate() -> FederateConfig:
     return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=4)
 
-def init() -> ServerState:
+def init(model: SimpleModel) -> ServerState:
   return ServerState(model_params=dict(SimpleModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
@@ -593,7 +593,7 @@ class SimpleModel(nn.Module):
       batch_size=8,
     )
 
-def init() -> ServerState:
+def init(model: SimpleModel) -> ServerState:
   return ServerState(model_params=dict(SimpleModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):

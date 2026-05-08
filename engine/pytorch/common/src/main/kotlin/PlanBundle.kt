@@ -11,24 +11,24 @@ class PytorchServerPlanBundle private constructor(
   val serverPyPath: Path,
   val ifedPyPath: Path,
   /**
-   * Sibling `.py` files from the plan directory, copied next to `server.py` at
-   * load time so `from datasets import …` and other in-task imports resolve.
-   * Names are taken from each path's filename; collisions with `server.py` /
-   * `ifed.py` are rejected at save time.
+   * Sibling files from the plan directory, copied next to `server.py` at load
+   * time. Includes `.py` modules (so `from datasets import …` resolves).
+   * Collisions with `server.py` / `ifed.py` are rejected at save time.
    */
-  val siblingPyPaths: List<Path>,
+  val siblingPaths: List<Path>,
   private val tmpDir: Path?,
 ) : AutoCloseable {
   constructor(
     serverPyPath: Path,
     ifedPyPath: Path,
-    siblingPyPaths: List<Path> = emptyList(),
-  ) : this(serverPyPath, ifedPyPath, siblingPyPaths, null)
+    siblingPaths: List<Path> = emptyList(),
+  ) : this(serverPyPath, ifedPyPath, siblingPaths, null)
 
   companion object {
     private const val SERVER_PY = "server.py"
     private const val IFED_PY = "ifed.py"
     private val RESERVED_NAMES = setOf(SERVER_PY, IFED_PY)
+    private val SIBLING_EXTS = setOf("py")
 
     suspend fun load(source: Path): PytorchServerPlanBundle = withContext(Dispatchers.IO) {
       val targetDir = Files.createTempDirectory("server-plan").toRealPath()
@@ -46,15 +46,15 @@ class PytorchServerPlanBundle private constructor(
         zip.getInputStream(ifedEntry).use { input ->
           ifedPy.toFile().writeBytes(input.readBytes())
         }
-        // Extract every other top-level `.py` entry next to server.py so the
-        // user's `from <sibling> import …` statements resolve at runtime.
         val entries = zip.entries()
         while (entries.hasMoreElements()) {
           val e = entries.nextElement()
           if (e.isDirectory) continue
           val name = e.name
           if (name in RESERVED_NAMES) continue
-          if (!name.endsWith(".py") || name.contains('/')) continue
+          if (name.contains('/')) continue
+          val ext = name.substringAfterLast('.', missingDelimiterValue = "")
+          if (ext !in SIBLING_EXTS) continue
           val out = targetDir.resolve(name)
           zip.getInputStream(e).use { it.copyTo(out.toFile().outputStream()) }
           siblings.add(out)
@@ -66,13 +66,16 @@ class PytorchServerPlanBundle private constructor(
 
   fun save(target: Path) {
     val byName = mutableMapOf(SERVER_PY to serverPyPath, IFED_PY to ifedPyPath)
-    for (p in siblingPyPaths) {
+    for (p in siblingPaths) {
       val name = p.fileName.toString()
       require(name !in RESERVED_NAMES) {
-        "Sibling python file '$name' collides with reserved name; rename or remove."
+        "Sibling file '$name' collides with reserved name; rename or remove."
       }
-      require(name.endsWith(".py")) { "Sibling file must be a .py file: $p" }
-      require(byName.put(name, p) == null) { "Duplicate sibling python file: $name" }
+      val ext = name.substringAfterLast('.', missingDelimiterValue = "")
+      require(ext in SIBLING_EXTS) {
+        "Sibling file '$p' has extension '.$ext'; only ${SIBLING_EXTS.joinToString { ".$it" }} are bundled."
+      }
+      require(byName.put(name, p) == null) { "Duplicate sibling file: $name" }
     }
     Zip.create(target) {
       for ((name, path) in byName) entry(name, path)

@@ -106,8 +106,7 @@ class IrisClassifier(nn.Module):
     )
 
 
-def init() -> ServerState:
-  model = IrisClassifier()
+def init(model: IrisClassifier) -> ServerState:
   return ServerState(model_params=model.state_dict(), round=0)
 
 
@@ -138,7 +137,8 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 def test():
   from ifed import federate
 
-  server_state = init()
+  model = IrisClassifier()
+  server_state = init(model)
   print(f"init() => round={server_state.round}, params={list(server_state.model_params.keys())}")
 
   agent_state, inter_state = prepare(server_state)

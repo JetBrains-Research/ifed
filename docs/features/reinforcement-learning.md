@@ -53,10 +53,10 @@ class DPOModel(nn.Module):
 
 - [RL recipes](../tasks/pytorch/rl-recipes.md) — full `preprocess()` / context-dataclass / frozen-reference reference.
 - [Federate config](../tasks/pytorch/federate-config.md) — `preprocess_cache`, `preprocess_context_size_limit_bytes`.
-- [Server callbacks: threading frozen weights through `InterState`](../tasks/pytorch/server-callbacks.md#threading-frozen-weights-through-interstate).
+- [External weights](../tasks/pytorch/external-weights.md) — baking frozen reference weights into `model.pt` via `__init__`.
 
 ## See also
 
 - [Multi-dataset](multi-dataset.md) — `preprocess()` accepts the same signature-driven binding.
-- [Aggregation](aggregation.md) — RL plans often re-attach frozen weights in `finalize()`.
+- [Aggregation](aggregation.md) — RL plans bake frozen reference weights into `model.pt` via `__init__`; the user's `init(model)` extracts the policy keys and ServerState carries only those.
 - [Virtual datasets](virtual-datasets.md) — RL replay buffers are a common generator use case.

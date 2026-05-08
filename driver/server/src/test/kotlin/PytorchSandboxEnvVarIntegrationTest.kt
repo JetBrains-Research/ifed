@@ -91,8 +91,8 @@ class TinyModel(nn.Module):
         self.fc = nn.Linear(2, 1)
     def forward(self, x): return self.fc(x)
 
-def init():
-    return dict(TinyModel().state_dict())
+def init(model):
+    return dict(model.state_dict())
 
 def prepare(server_state):
     return {k: v for k, v in server_state.items()}, {}
@@ -119,6 +119,40 @@ def finalize(aggr_state, inter_state):
       zos.closeEntry()
     }
     return planPath
+  }
+
+  // Agent-plan zip with a real scripted model.pt so PytorchServerEngine.init can
+  // extract and pass it to plan.init(model).
+  private fun createMinimalAgentPlan(planDir: Path): Path {
+    val venvDir = Path.of(System.getProperty("pytorch.test.venv"))
+    val modelPt = planDir.resolve("model.pt")
+    val makeScript = planDir.resolve("_make_model.py")
+    makeScript.toFile().writeText("""
+      import torch
+      import torch.nn as nn
+
+      class TinyModel(nn.Module):
+          def __init__(self):
+              super().__init__()
+              self.fc = nn.Linear(2, 1)
+          def forward(self, x):
+              return self.fc(x)
+
+      torch.jit.save(torch.jit.script(TinyModel()), "${modelPt.toAbsolutePath()}")
+    """.trimIndent())
+    val python = venvDir.resolve("bin/python").toString()
+    val proc = ProcessBuilder(python, makeScript.toString()).redirectErrorStream(true).start()
+    val out = proc.inputStream.bufferedReader().readText()
+    val exit = proc.waitFor()
+    check(exit == 0) { "model.pt creation failed (exit=$exit): $out" }
+
+    val agentPlanPath = planDir.resolve("agent.plan")
+    ZipOutputStream(Files.newOutputStream(agentPlanPath)).use { zos ->
+      zos.putNextEntry(ZipEntry("model.pt"))
+      Files.newInputStream(modelPt).use { it.copyTo(zos) }
+      zos.closeEntry()
+    }
+    return agentPlanPath
   }
 
   // ---------------------------------------------------------------------------
@@ -169,12 +203,14 @@ def finalize(aggr_state, inter_state):
     //         then evaluates server.py::init(). Any libpython resolution failure surfaces
     //         here as a RuntimeException or process crash.
     val planPath = createMinimalPtPlan(tempDir)
+    val agentPlanPath = createMinimalAgentPlan(tempDir)
     val serverStatePath = tempDir.resolve("server.state")
 
     engine.init(
       InitEngineContext(
         planPath = planPath.toString(),
         serverStatePath = serverStatePath.toString(),
+        agentPlanPath = agentPlanPath.toString(),
       )
     )
 

@@ -112,9 +112,8 @@ class SimpleModel(nn.Module):
 # 2. Federated callbacks: init -> prepare -> [federate] -> aggregate -> finalize
 # ---------------------------------------------------------------------------
 
-def init() -> ServerState:
-  """Return the initial server state."""
-  model = SimpleModel()
+def init(model: SimpleModel) -> ServerState:
+  """Return the initial server state. `model` is the scripted artifact loaded from model.pt."""
   return ServerState(model_params=model.state_dict(), round=0)
 
 
@@ -153,7 +152,7 @@ def test():
   """Quick smoke test: init -> prepare -> federate -> aggregate -> finalize."""
   from ifed import federate
 
-  server_state = init()
+  server_state = init(SimpleModel())
   print(f"init() => ServerState(round={server_state.round}, params={list(server_state.model_params.keys())})")
 
   agent_state, inter_state = prepare(server_state)

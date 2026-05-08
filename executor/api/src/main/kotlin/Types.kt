@@ -10,6 +10,7 @@ import org.jetbrains.ifed.engine.api.common.ComputationEngine
 data class InitArgs(
   val taskId: String,
   val plan: ArtifactReference,
+  val agentPlan: ArtifactReference,
   val serverState: String,
   val engine: ComputationEngine,
   val storage: ArtifactStorageSpec,
