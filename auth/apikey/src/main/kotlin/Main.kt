@@ -36,14 +36,18 @@ private class KeyCache(private val ttlMs: Long) {
   }
 }
 
+private fun ApplicationCall.bearerToken(): String? {
+  val header = request.header(HttpHeaders.Authorization) ?: return null
+  return (header.removePrefix("Bearer ").takeIf { it != header }
+    ?: header.removePrefix("ApiKey ").takeIf { it != header })
+    ?.trim()?.ifEmpty { null }
+}
+
 fun main() {
   val port = System.getenv("PORT")?.toIntOrNull() ?: 4183
   val cacheTtlSec = System.getenv("CACHE_TTL_SEC")?.toLongOrNull() ?: 300L
   val cache = KeyCache(cacheTtlSec * 1000)
 
-  val apiKeys = System.getenv("AUTH_API_KEYS")
-    ?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
-    ?: emptySet()
   val jwtValidator = System.getenv("AUTH_PROOF_KEY_SPEC")
     ?.takeIf { it.isNotEmpty() }?.let { JwtValidator(it) }
 
@@ -54,9 +58,28 @@ fun main() {
     engine { requestTimeout = 5000 }
   }
 
+  suspend fun validateGcpApiKey(token: String): Boolean {
+    cache.isValid(token)?.let { return it }
+    return try {
+      credentials.refreshIfExpired()
+      val gcpToken = credentials.accessToken.tokenValue
+      val resp = httpClient.get(GCP_LOOKUP_URL) {
+        parameter("keyString", token)
+        header(HttpHeaders.Authorization, "Bearer $gcpToken")
+      }
+      if (resp.status != HttpStatusCode.OK) {
+        log.warn("GCP API key lookup returned {}: {}", resp.status, resp.bodyAsText())
+      }
+      (resp.status == HttpStatusCode.OK).also { if (it) cache.put(token) }
+    } catch (e: Exception) {
+      log.warn("GCP API key lookup error: {}", e.message)
+      false
+    }
+  }
+
   log.info(
-    "Auth API key service starting on port {} (cache TTL: {}s, apiKeys={}, jwt={})",
-    port, cacheTtlSec, apiKeys.size, jwtValidator != null,
+    "Auth API key service starting on port {} (cache TTL: {}s, jwt={})",
+    port, cacheTtlSec, jwtValidator != null,
   )
 
   embeddedServer(Netty, port = port) {
@@ -65,65 +88,52 @@ fun main() {
         call.respondText("OK")
       }
 
+      // Log ingest: GCP API key validation — unchanged from pre-branch behaviour.
       route("{...}") {
         handle {
           val headers = call.request.headers.entries().joinToString(", ") { "${it.key}=${it.value}" }
           log.info("Auth request: headers=[{}]", headers)
-          val authHeader = call.request.header("Authorization")
-          val token = authHeader?.removePrefix("Bearer ")?.takeIf { it != authHeader || authHeader.startsWith("Bearer ") }
-            ?: authHeader?.removePrefix("ApiKey ")?.takeIf { it != authHeader || authHeader.startsWith("ApiKey ") }
-          if (token.isNullOrBlank()) {
+          val token = call.bearerToken() ?: run {
             call.respond(HttpStatusCode.Unauthorized, "Missing or invalid Authorization header")
             return@handle
           }
-
-          // Fast path: simple API key for hive agents (no crypto, no network).
-          if (token in apiKeys) {
-            call.respond(HttpStatusCode.OK)
-            return@handle
-          }
-
-          // JB JWT: RS256 against well-known JWKS. Keys are cached by RemoteJWKSet.
-          if (jwtValidator != null && token.count { it == '.' } == 2) {
-            if (jwtValidator.validate(token)) {
-              call.respond(HttpStatusCode.OK)
-              return@handle
-            }
-            log.warn("JWT validation rejected from {}", call.request.local.remoteAddress)
-            call.respond(HttpStatusCode.Unauthorized, "Invalid credential")
-            return@handle
-          }
-
-          // GCP API key lookup (log ingest path).
-          val cached = cache.isValid(token)
-          if (cached == true) {
-            call.respond(HttpStatusCode.OK)
-            return@handle
-          }
-
-          val valid = try {
-            credentials.refreshIfExpired()
-            val gcpToken = credentials.accessToken.tokenValue
-            val resp = httpClient.get(GCP_LOOKUP_URL) {
-              parameter("keyString", token)
-              header(HttpHeaders.Authorization, "Bearer $gcpToken")
-            }
-            if (resp.status != HttpStatusCode.OK) {
-              val body = resp.bodyAsText()
-              log.warn("GCP API key lookup returned {}: {}", resp.status, body)
-            }
-            resp.status == HttpStatusCode.OK
-          } catch (e: Exception) {
-            log.warn("GCP API key lookup error: {}", e.message)
-            false
-          }
-
-          if (valid) {
-            cache.put(token)
+          if (validateGcpApiKey(token)) {
             call.respond(HttpStatusCode.OK)
           } else {
             log.warn("Invalid API key from {}", call.request.local.remoteAddress)
             call.respond(HttpStatusCode.Unauthorized, "Invalid API key")
+          }
+        }
+      }
+
+      // Hive agent API key: same GCP validation, separate endpoint.
+      route("/validate/apikey") {
+        handle {
+          val token = call.bearerToken() ?: run {
+            call.respond(HttpStatusCode.Unauthorized, "Missing or invalid Authorization header")
+            return@handle
+          }
+          if (validateGcpApiKey(token)) {
+            call.respond(HttpStatusCode.OK)
+          } else {
+            log.warn("Invalid API key from {}", call.request.local.remoteAddress)
+            call.respond(HttpStatusCode.Unauthorized, "Invalid API key")
+          }
+        }
+      }
+
+      // Agent JWT: RS256 against well-known JWKS.
+      route("/validate/jwt") {
+        handle {
+          val token = call.bearerToken() ?: run {
+            call.respond(HttpStatusCode.Unauthorized, "Missing or invalid Authorization header")
+            return@handle
+          }
+          if (jwtValidator != null && jwtValidator.validate(token)) {
+            call.respond(HttpStatusCode.OK)
+          } else {
+            log.warn("JWT validation rejected from {}", call.request.local.remoteAddress)
+            call.respond(HttpStatusCode.Unauthorized, "Invalid credential")
           }
         }
       }

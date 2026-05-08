@@ -46,9 +46,8 @@ Every `/assigner/v2/*` request must carry `Authorization: Bearer <token>`. The g
 
 The `auth/apikey` service checks the bearer token in order:
 
-1. **API key** — set lookup against `AUTH_API_KEYS`. Fast path, no crypto. Intended for hive agents that do not have a JB license.
-2. **JB JWT** — RS256-verified against the public keys from `AUTH_PROOF_KEY_SPEC`. Required claims: audience must contain `ide` or `toolbox`; payload must include a `user_id` claim. Expiry is checked by Nimbus automatically.
-3. **GCP API key** — validated against the GCP API key service (used by log ingest agents).
+1. **JB JWT** — RS256-verified against the public keys from `AUTH_PROOF_KEY_SPEC`. Required claims: audience must contain `ide` or `toolbox`; payload must include a `user_id` claim. Expiry is checked by Nimbus automatically.
+2. **GCP API key** — validated against the GCP API key service with TTL caching. Used by both log ingest agents and hive agents that do not have a JB license.
 
 ### Public key caching
 
@@ -61,9 +60,9 @@ All env vars are read at `auth/apikey` startup:
 | Variable              | Default | Purpose                                                             |
 | --------------------- | ------- | ------------------------------------------------------------------- |
 | `AUTH_PROOF_KEY_SPEC` | —       | JWKS URL (`https://…`) or PEM RSA public key for JB JWT validation. |
-| `AUTH_API_KEYS`       | —       | Comma-separated API keys accepted for hive agents.                  |
+| `CACHE_TTL_SEC`       | `300`   | TTL in seconds for the GCP API key lookup cache.                    |
 
-If both are absent, only GCP API key validation is active (log ingest path only).
+If `AUTH_PROOF_KEY_SPEC` is absent, only GCP API key validation is active.
 
 ### Client side
 
@@ -77,10 +76,10 @@ Static config: [`api-gate/routing.yml`](../../api-gate/routing.yml). All assigne
 
 ```yaml
 assigner-log-ingest-route:   # Path /assigner/v2/log:ingest, priority 100
-  middlewares: [auth-apikey]  # GCP API key check
+  middlewares: [auth-apikey]  # → /validate/apikey  (GCP API key)
 
 assigner-route:               # PathPrefix /assigner/
-  middlewares: [auth-apikey]  # JB JWT or API key check
+  middlewares: [auth-jwt]     # → /validate/jwt     (JB JWT)
 ```
 
 ## OAuth credentials

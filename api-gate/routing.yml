@@ -25,6 +25,18 @@ http:
         maxResponseBodySize: 4096
         authRequestHeaders:
           - Authorization
+    auth-agentkey:
+      forwardAuth:
+        address: {{env "AUTH_APIKEY_URL"}}/validate/apikey
+        maxResponseBodySize: 4096
+        authRequestHeaders:
+          - Authorization
+    auth-jwt:
+      forwardAuth:
+        address: {{env "AUTH_APIKEY_URL"}}/validate/jwt
+        maxResponseBodySize: 4096
+        authRequestHeaders:
+          - Authorization
 
   serversTransports:
     assigner-transport:
@@ -46,7 +58,7 @@ http:
       service: assigner
       entryPoints: [ web ]
       middlewares:
-        - auth-apikey
+        - auth-jwt
 
     driver-route:
       rule: "PathPrefix(`/driver/`)"

@@ -34,7 +34,7 @@ IFED makes this practical. You write a PyTorch model (or a Kotlin plan), describ
 Agents authenticate to the assigner by presenting a bearer token on every `/assigner/v2/*` request. Validation happens at the API gateway (`auth/apikey` forwardAuth service) — two token types are accepted:
 
 - **JB JWT** — issued by the JB IDE or Toolbox, validated RS256 against a well-known JWKS URL. The public key set is cached and refreshed automatically.
-- **API key** — a pre-shared secret for hive agents that do not have a JB license, configured via `AUTH_API_KEYS`.
+- **GCP API key** — for hive agents that do not have a JB license, validated via the GCP API key service (same mechanism as log ingest).
 
 No token exchange step. The credential is attached as-is on every call. Full setup: [auth](docs/dev/auth.md).
 
