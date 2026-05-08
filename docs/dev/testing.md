@@ -35,34 +35,31 @@ For docker-based integration tests:
 
 Temporal UI: [https://localhost:50007](https://localhost:50007) (self-signed cert; accept).
 
-## Performance tests
+## Heavy tests
 
-Performance tests are excluded from normal runs. Enable with `-Pinclude.performance`.
+Tests tagged `@Tag("heavy")` are excluded from normal runs to keep `./gradlew test` fast. Enable them with `-Pinclude.heavy`.
+
+What's tagged heavy:
+
+- **Performance benchmarks** — micro-benchmarks that print timings rather than assert correctness. Files: `:driver:server` `PerformanceTest`, `:executor:core` `ServerPerformanceTest`, `:engine:kotlin:agent` `AgentPerformanceTest`, `:engine:pytorch:agent` `PytorchAgentPerformanceTest`, `:engine:factory:sandbox:server` `SandboxServerPerformanceTest`, `:engine:factory:sandbox:agent` `SandboxAgentPerformanceTest`.
+- **Dockerized Linux-on-macOS isolation** — `:engine:sandbox:isolation:linux` `LinuxOnMacOsProcessIsolationTest` runs the full Linux namespace/seccomp suite inside a privileged container so a macOS dev can validate sandbox isolation changes locally before pushing.
+- **CLI end-to-end tests** — `:tool` `KotlinToolCommandTest` and `PytorchToolCommandTest` (except the `new, test, run, view` smoke in each, which stays in the default run). These fork `kotlinc` / the pytorch venv and dominate `:tool:test` wall time.
 
 ```bash
-# In-process executor activities (no sandbox, no Docker)
-./gradlew :executor:core:test --tests "ServerPerformanceTest" -Pinclude.performance
+# Run only the smoke suite (default — heavy tests skipped)
+./gradlew test
 
-# Sandbox executor activities (no Docker)
-./gradlew :engine:factory:sandbox:server:test --tests "SandboxServerPerformanceTest" -Pinclude.performance
+# Run everything including heavy tests
+./gradlew :engine:pytorch:agent:copyLibtorchDeps    # first time only, for PyTorch heavy tests
+./gradlew test -Pinclude.heavy
 
-# In-process Kotlin agent (no Docker)
-./gradlew :engine:kotlin:agent:test --tests "AgentPerformanceTest" -Pinclude.performance
-
-# Sandbox Kotlin agent (no Docker)
-./gradlew :engine:factory:sandbox:agent:test --tests "SandboxAgentPerformanceTest" -Pinclude.performance
-
-# PyTorch agent (native libs needed)
-./gradlew :engine:pytorch:agent:copyLibtorchDeps    # first time only
-./gradlew :engine:pytorch:agent:test --tests "PytorchAgentPerformanceTest" -Pinclude.performance
-
-# Full system end-to-end (Docker required)
-./gradlew :driver:server:test --tests "PerformanceTest" -Pinclude.performance
-
-# All performance tests at once
-./gradlew :engine:pytorch:agent:copyLibtorchDeps
-./gradlew test -Pinclude.performance
+# Run a specific heavy test file
+./gradlew :driver:server:test --tests "PerformanceTest" -Pinclude.heavy
+./gradlew :tool:test --tests "KotlinToolCommandTest" -Pinclude.heavy
+./gradlew :engine:sandbox:isolation:linux:test --tests "LinuxOnMacOsProcessIsolationTest" -Pinclude.heavy
 ```
+
+Tag your own test as `heavy` if it takes more than a few seconds, hits an external service, runs a benchmark, or otherwise should not block `./gradlew test`.
 
 ## Test layering preference
 

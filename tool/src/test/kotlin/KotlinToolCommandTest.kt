@@ -2,6 +2,7 @@ package org.jetbrains.ifed.tool
 
 import kotlinx.cli.ExperimentalCli
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.io.TempDir
@@ -40,6 +41,7 @@ class KotlinToolCommandTest {
   }
 
   @Test
+  @Tag("heavy")
   fun `kotlin gradle scaffold creates expected project layout`() {
     val taskDir = tmpDir.resolve("gradle-kotlin-task")
 
@@ -116,6 +118,7 @@ class KotlinToolCommandTest {
   }
 
   @Test
+  @Tag("heavy")
   fun `kotlin server, new, data, agent, run, view`() {
     val taskDir = tmpDir.resolve("kotlin-task")
     val workDir = tmpDir.resolve("server-work")
@@ -168,6 +171,7 @@ class KotlinToolCommandTest {
   }
 
   @Test
+  @Tag("heavy")
   fun `kotlin transformer dataset - test and run`() {
     val taskDir = tmpDir.resolve("kt-transformer").also { Files.createDirectories(it) }
     val srcDir = taskDir.resolve("src/main/kotlin").also { Files.createDirectories(it) }
@@ -239,6 +243,7 @@ class KotlinToolCommandTest {
   }
 
   @Test
+  @Tag("heavy")
   fun `kotlin generator dataset - test and run`() {
     val taskDir = tmpDir.resolve("kt-generator").also { Files.createDirectories(it) }
     val srcDir = taskDir.resolve("src/main/kotlin").also { Files.createDirectories(it) }

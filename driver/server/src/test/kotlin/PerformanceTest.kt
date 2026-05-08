@@ -21,7 +21,7 @@ data class PerfResult(val totalCount: Int) {
   }
 }
 
-@Tag("performance")
+@Tag("heavy")
 @Testcontainers
 class PerformanceTest : FederatedTestBase() {
 

@@ -2,6 +2,7 @@ package org.jetbrains.ifed.tool
 
 import kotlinx.cli.ExperimentalCli
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.io.TempDir
@@ -47,6 +48,7 @@ class PytorchToolCommandTest {
   }
 
   @Test
+  @Tag("heavy")
   fun `pytorch print trace works in forward (TorchScript via C++ subprocess)`() {
     val taskDir = tmpDir.resolve("pytorch-task")
     val depsDir = createLocalDeps(tmpDir.resolve("deps"))
@@ -73,6 +75,7 @@ class PytorchToolCommandTest {
   }
 
   @Test
+  @Tag("heavy")
   fun `pytorch server, new, data, agent, run, view`() {
     val taskDir = tmpDir.resolve("pytorch-task")
     val depsDir = createLocalDeps(tmpDir.resolve("deps"))
@@ -133,6 +136,7 @@ class PytorchToolCommandTest {
   }
 
   @Test
+  @Tag("heavy")
   fun `pytorch transformer dataset with state - test and run`() {
     val taskDir = tmpDir.resolve("pt-transformer")
     ifed("task pytorch $taskDir")
@@ -272,6 +276,7 @@ if __name__ == "__main__":
   }
 
   @Test
+  @Tag("heavy")
   fun `pytorch Dataset API - compile fails when Dataset class is missing from model`() {
     val taskDir = tmpDir.resolve("pt-nomodel")
 
@@ -308,6 +313,7 @@ if __name__ == "__main__":
   }
 
   @Test
+  @Tag("heavy")
   fun `pytorch Dataset API - compile succeeds for multidim field Dataset model`() {
     val taskDir = tmpDir.resolve("pt-shape-multidim")
 
@@ -395,6 +401,7 @@ def test():
   }
 
   @Test
+  @Tag("heavy")
   fun `pytorch Dataset API - compile succeeds for scalar fields Dataset model`() {
     val taskDir = tmpDir.resolve("pt-shape-scalars")
 
@@ -486,6 +493,7 @@ def test():
   }
 
   @Test
+  @Tag("heavy")
   fun `pytorch generator dataset with state - test`() {
     val taskDir = tmpDir.resolve("pt-generator")
 

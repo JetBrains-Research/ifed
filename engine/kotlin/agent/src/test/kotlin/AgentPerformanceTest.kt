@@ -24,7 +24,7 @@ import kotlin.io.path.deleteRecursively
 import kotlin.random.Random
 import kotlin.time.measureTime
 
-@Tag("performance")
+@Tag("heavy")
 @TestInstance(Lifecycle.PER_CLASS)
 class AgentPerformanceTest {
 
