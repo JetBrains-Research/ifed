@@ -10,6 +10,7 @@ import com.nimbusds.jose.proc.SecurityContext
 import com.nimbusds.jwt.SignedJWT
 import org.slf4j.LoggerFactory
 import java.net.URL
+import java.util.Date
 
 private val log = LoggerFactory.getLogger(JwtValidator::class.java)
 
@@ -38,6 +39,8 @@ internal class JwtValidator(proofKeySpec: String) {
       }
       if (!jwt.verify(RSASSAVerifier(key.toRSAPublicKey()))) return false
       val claims = jwt.jwtClaimsSet
+      val expiration = claims.expirationTime
+      if (expiration == null || expiration.before(Date())) return false
       val audience = claims.audience
       if ("ide" !in audience && "toolbox" !in audience) return false
       claims.getStringClaim("user_id") != null
