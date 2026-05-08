@@ -870,6 +870,9 @@ def _create_optimizer(model, optimizer_cfg: _OptimizerBase):
 _PY_IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
+_plan_dir: Optional[str] = None
+
+
 def _is_user_named_tuple(cls) -> bool:
   if not isinstance(cls, type):
     return False
@@ -877,7 +880,21 @@ def _is_user_named_tuple(cls) -> bool:
     return False
   if not (issubclass(cls, tuple) and hasattr(cls, "_fields")):
     return False
-  if getattr(cls, "__module__", None) != "plan":
+  module = getattr(cls, "__module__", None)
+  is_plan_side = module == "plan"
+  if not is_plan_side and _plan_dir is not None:
+    try:
+      source_file = inspect.getsourcefile(cls)
+    except (OSError, TypeError):
+      source_file = None
+    if source_file:
+      try:
+        is_plan_side = (
+          os.path.commonpath([_plan_dir, os.path.realpath(source_file)]) == _plan_dir
+        )
+      except ValueError:
+        is_plan_side = False
+  if not is_plan_side:
     return False
   qualname = getattr(cls, "__qualname__", "") or ""
   if qualname.endswith(".Record"):
@@ -980,6 +997,11 @@ def _make_wrapper_class(state_cls, plan_module):
   written to a 0o700 service-private temp dir so other processes cannot
   read embedded user NamedTuple sources.
   """
+  global _plan_dir
+  plan_file = getattr(plan_module, "__file__", None)
+  if plan_file:
+    _plan_dir = os.path.dirname(os.path.realpath(plan_file))
+
   cls_name = state_cls.__name__
   _validate_identifier(cls_name)
 

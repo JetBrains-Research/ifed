@@ -32,17 +32,37 @@ def load_plan_module(server_py_path):
     cached = _plan_cache.get(server_py_path)
     if cached and cached[0] == mtime:
         return cached[1]
-    plan_dir = os.path.dirname(os.path.abspath(server_py_path))
+    plan_dir = os.path.dirname(os.path.realpath(server_py_path))
+    _evict_stale_plan_modules(plan_dir)
     if plan_dir not in sys.path:
         sys.path.insert(0, plan_dir)
     spec = importlib.util.spec_from_file_location("plan", server_py_path)
     plan = importlib.util.module_from_spec(spec)
-    # Register as "plan" so user NamedTuple sources resolve via __module__.
     sys.modules["plan"] = plan
     spec.loader.exec_module(plan)
     _plan_cache[server_py_path] = (mtime, plan)
     _scripted_wrapper_cache.clear()
     return plan
+
+
+def _evict_stale_plan_modules(current_plan_dir):
+    """Remove cached sibling modules (model, datasets, ...) that were loaded
+    from a previous phase's plan dir; their AgentState would otherwise resolve
+    to a stale path. Also drop those dirs from sys.path."""
+    stale_paths = []
+    for name, mod in list(sys.modules.items()):
+        f = getattr(mod, "__file__", None)
+        if not f:
+            continue
+        f = os.path.realpath(f)
+        if "/server-plan" in f and not f.startswith(current_plan_dir + os.sep):
+            del sys.modules[name]
+            d = os.path.dirname(f)
+            if d not in stale_paths:
+                stale_paths.append(d)
+    for d in stale_paths:
+        if d in sys.path:
+            sys.path.remove(d)
 
 
 def _save_state(state, path, plan_module):

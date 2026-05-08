@@ -21,3 +21,7 @@ dependencies {
 tasks.test {
   maxHeapSize = "4g"
 }
+
+tasks.named<Copy>("processResources") {
+  exclude("**/__pycache__/**")
+}

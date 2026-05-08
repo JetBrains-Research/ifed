@@ -77,9 +77,13 @@ def compile_plan(plan_path: str, model_output: str, model_class_output: str):
       json.dump(config, f, indent=2)
 
 
+_plan_dir: str | None = None
+
+
 def _load_plan(plan_path: str):
-  # Allow plan.py to import sibling .py files from the same dir.
-  plan_dir = os.path.dirname(os.path.abspath(plan_path))
+  global _plan_dir
+  plan_dir = os.path.dirname(os.path.realpath(plan_path))
+  _plan_dir = plan_dir
   if plan_dir not in sys.path:
     sys.path.insert(0, plan_dir)
   spec = importlib.util.spec_from_file_location("plan", plan_path)
@@ -389,15 +393,30 @@ def find_model_class(module):
 
 
 def _is_user_named_tuple(cls) -> bool:
-  """User-defined NamedTuple in the plan module; excludes typing.NamedTuple,
-  bare tuple, and auto-generated Dataset.Record classes."""
+  """User-defined NamedTuple defined in the plan module or any sibling .py
+  file under the plan directory; excludes typing.NamedTuple, bare tuple, and
+  auto-generated Dataset.Record classes."""
   if not isinstance(cls, type):
     return False
   if cls is tuple:
     return False
   if not (issubclass(cls, tuple) and hasattr(cls, "_fields")):
     return False
-  if getattr(cls, "__module__", None) != "plan":
+  module = getattr(cls, "__module__", None)
+  is_plan_side = module == "plan"
+  if not is_plan_side and _plan_dir is not None:
+    try:
+      source_file = inspect.getsourcefile(cls)
+    except (OSError, TypeError):
+      source_file = None
+    if source_file:
+      try:
+        is_plan_side = (
+          os.path.commonpath([_plan_dir, os.path.realpath(source_file)]) == _plan_dir
+        )
+      except ValueError:
+        is_plan_side = False
+  if not is_plan_side:
     return False
   qualname = getattr(cls, "__qualname__", "") or ""
   if qualname.endswith(".Record"):
