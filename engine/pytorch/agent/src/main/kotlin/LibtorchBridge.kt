@@ -16,14 +16,11 @@ class LibtorchBridge private constructor() {
       log.info("Platform detection: os=${Platform.os}, arch=${Platform.arch}, native=$np, nativeLibDir=$nativeLibDir")
       requireNotNull(np) { "Unsupported platform: ${Platform.os}-${Platform.arch}" }
 
-      // Libtorch cpuinfo library reads /proc/cpuinfo for CPU feature detection.
-      // In sandboxed environments, /proc/cpuinfo may be empty or missing, causing
-      // a SIGSEGV in the native code. Write a minimal cpuinfo if needed.
+      // libtorch's cpuinfo SIGSEGVs on a missing/empty /proc/cpuinfo in some sandboxes.
       ensureCpuinfo()
 
       val libFile = nativeLibDir.resolve("libpytorch_agent_bridge-${np.id}.${np.libExt}")
-      // The bridge and libtorch .so files all have $ORIGIN (Linux) / @loader_path (macOS)
-      // in RPATH, so dlopen resolves transitive deps from the same directory automatically.
+      // RPATH ($ORIGIN / @loader_path) resolves transitive libtorch deps from this dir.
       System.load(libFile.toString())
 
       log.info("Loaded libtorch bridge from: $libFile")

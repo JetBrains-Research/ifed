@@ -11,24 +11,28 @@ build time.
 
 import torch
 import torch.nn as nn
-from dataclasses import dataclass, field as dc_field
-from typing import NewType
+from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, FederateConfig, Optimizer
-
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 
-@dataclass
-class ServerState:
-  model_params: dict[str, torch.Tensor] = dc_field(default_factory=dict)
-  round: int = 0
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
 
-@dataclass
-class InterState:
-  round: int = 0
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
+
+
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+
+class InterState(NamedTuple):
+  round: int
 
 
 # ---------------------------------------------------------------------------
@@ -52,6 +56,22 @@ class SimpleModel(nn.Module):
     super().__init__()
     self.fc1 = nn.Linear(4, 16)
     self.fc2 = nn.Linear(16, 3)
+    # Uncomment to track accuracy via evaluate():
+    # self.register_buffer("acc_sum", torch.zeros(1))
+    # self.register_buffer("n", torch.zeros(1))
+
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+    # Uncomment if your evaluate() uses these buffers:
+    # self.acc_sum.zero_()
+    # self.n.zero_()
+
+  def dump(self) -> AgentState:
+    # If you compute metrics in evaluate(), pack them here:
+    # accuracy = float((self.acc_sum / self.n.clamp_min(1.0)).item())
+    # return AgentState(params=dump_params(self), metrics={"accuracy": accuracy})
+    # The placeholder gives TorchScript a concrete value type for the dict.
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
   def forward(self, data: Iris) -> torch.Tensor:
     x = torch.cat([
@@ -67,11 +87,23 @@ class SimpleModel(nn.Module):
   def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
     return torch.nn.functional.cross_entropy(output, data.species.long())
 
+  # Uncomment to compute metrics during/around training. The framework
+  # dispatches this method per Flow.Train evaluate_* flags (before / after /
+  # running). `phase` is one of ifed.INCOMING / ifed.TRAINING / ifed.TRAINED.
+  # Buffer updates here flow into dump()'s metrics dict.
+  # def evaluate(self, output: torch.Tensor, data: Iris, phase: int) -> None:
+  #   pred = output.argmax(dim=-1)
+  #   self.acc_sum += (pred == data.species.long()).sum().float()
+  #   self.n += float(data.species.numel())
+
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
-      local_epochs=1,
+      flow=Flow.Train(
+        optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
+        # Uncomment to dispatch evaluate() — match the phases your method handles.
+        # evaluate_after=True,
+      ),
       batch_size=32,
     )
 
@@ -89,23 +121,26 @@ def init() -> ServerState:
 def prepare(server_state: ServerState) -> tuple[AgentState, InterState]:
   """Split the server state into (agent_state, inter_state)."""
   return (
-    AgentState(server_state.model_params),
+    AgentState(params=server_state.model_params, metrics={}),
     InterState(round=server_state.round),
   )
 
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
   """Average agent states into a single aggregated state (FedAvg)."""
-  return AggrState({
-    key: torch.stack([s[key] for s in agent_states]).mean(dim=0)
-    for key in agent_states[0]
-  })
+  return AggrState(
+    params={
+      key: torch.stack([s.params[key] for s in agent_states]).mean(dim=0)
+      for key in agent_states[0].params
+    },
+    metrics={},
+  )
 
 
 def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   """Produce the next iteration's server state from aggregated + inter_state."""
   return ServerState(
-    model_params=dict(aggr_state),
+    model_params=aggr_state.params,
     round=inter_state.round + 1,
   )
 
@@ -122,7 +157,7 @@ def test():
   print(f"init() => ServerState(round={server_state.round}, params={list(server_state.model_params.keys())})")
 
   agent_state, inter_state = prepare(server_state)
-  print(f"prepare() => (agent: {list(agent_state.keys())}, inter: round={inter_state.round})")
+  print(f"prepare() => (agent.params: {list(agent_state.params.keys())}, inter: round={inter_state.round})")
 
   def run_agent(name: str) -> AgentState:
     n = 5
@@ -138,14 +173,14 @@ def test():
     ]
     print(f"{name}: dataset = {n} samples")
     result = federate(SimpleModel, agent_state, Iris=dataset)
-    print(f"{name}: federate() => {list(result.keys())}")
-    return AgentState(result)
+    print(f"{name}: federate() => params={list(result.params.keys())}")
+    return result
 
   agent_state1 = run_agent("agent 1")
   agent_state2 = run_agent("agent 2")
 
   aggr_state = aggregate([agent_state1, agent_state2])
-  print(f"aggregate() => {list(aggr_state.keys())}")
+  print(f"aggregate() => params={list(aggr_state.params.keys())}")
   final_state = finalize(aggr_state, inter_state)
   print(f"finalize() => ServerState(round={final_state.round})")
 

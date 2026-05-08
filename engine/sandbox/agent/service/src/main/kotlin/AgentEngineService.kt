@@ -71,7 +71,6 @@ class AgentEngineService(
 
     log.info("Engine diagnostics: {}", results.joinToString { "${it.engineType}=${it.available}" })
 
-    // Detect GPU availability via libtorch bridge
     val gpuResult = detectGpu(diagDataset)
 
     val sandboxHeapMb = (Runtime.getRuntime().maxMemory() / (1024 * 1024)).toInt()
@@ -98,7 +97,6 @@ class AgentEngineService(
     log.info("GPU detection: available={}, device={}, name={}", gpuAvail, device, deviceName)
 
     if (gpuAvail) {
-      // Run GPU smoke test to prove real availability
       try {
         val engine = engines.create(ExecutionEngineType.PYTORCH)
         pytorchSmokeTest(engine, datasets)
@@ -125,8 +123,7 @@ class AgentEngineService(
     try {
       val planJar = extractResource("diagnostic/kotlin-diag-plan.jar", tempDir.resolve("kotlin-diag-plan.jar"))
 
-      // Encode DiagState(value=1) as protobuf:
-      // field 1, wire type 0 (varint), value 1 -> tag=0x08, varint=0x01
+      // protobuf DiagState(value=1): field 1, varint => [0x08, 0x01]
       val inputFile = tempDir.resolve("input.pb")
       withContext(Dispatchers.IO) { Files.write(inputFile, byteArrayOf(0x08, 0x01)) }
       val outputFile = tempDir.resolve("output.pb")
@@ -143,7 +140,7 @@ class AgentEngineService(
       val outputBytes = withContext(Dispatchers.IO) { Files.readAllBytes(outputFile) }
       require(outputBytes.isNotEmpty()) { "Kotlin diagnostic: output file is empty" }
 
-      // Expected: DiagState(value=1+1record) = DiagState(value=2) -> [0x08, 0x02]
+      // Expected DiagState(value=2) => [0x08, 0x02] (1 input + 1 record).
       require(outputBytes.size == 2 && outputBytes[0] == 0x08.toByte() && outputBytes[1] == 0x02.toByte()) {
         "Kotlin diagnostic: unexpected output ${outputBytes.joinToString(",") { "0x%02x".format(it) }}"
       }
@@ -158,12 +155,12 @@ class AgentEngineService(
     val tempDir = withContext(Dispatchers.IO) { Files.createTempDirectory("pytorch-diag-") }
     try {
       val planZip = extractResource("diagnostic/pytorch-diag-plan.zip", tempDir.resolve("plan.zip"))
-      val inputStateZip = extractResource("diagnostic/input-state.zip", tempDir.resolve("input-state.zip"))
-      val outputState = tempDir.resolve("output-state.zip")
+      val inputStatePt = extractResource("diagnostic/input-state.pt", tempDir.resolve("input-state.pt"))
+      val outputState = tempDir.resolve("output-state.pt")
 
       val ctx = FederateContext(
         plan = planZip.toAbsolutePath().toString(),
-        input = inputStateZip.toAbsolutePath().toString(),
+        input = inputStatePt.toAbsolutePath().toString(),
         output = outputState.toAbsolutePath().toString(),
         datasets = datasets,
       )

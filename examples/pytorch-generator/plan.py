@@ -7,24 +7,28 @@ data on-the-fly without needing any physical dataset.
 
 import torch
 import torch.nn as nn
-from dataclasses import dataclass, field as dc_field
-from typing import NewType, Optional
+from typing import Dict, NamedTuple, Optional
 
-from ifed import Dataset, field, state, FederateConfig, Optimizer
-
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 
-@dataclass
-class ServerState:
-  model_params: dict[str, torch.Tensor] = dc_field(default_factory=dict)
-  round: int = 0
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
 
-@dataclass
-class InterState:
-  round: int = 0
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
+
+
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+
+class InterState(NamedTuple):
+  round: int
 
 
 # ---------------------------------------------------------------------------
@@ -56,6 +60,12 @@ class BinaryClassifier(nn.Module):
     self.fc1 = nn.Linear(4, 8)
     self.fc2 = nn.Linear(8, 2)
 
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
   def forward(self, data: Synthetic) -> torch.Tensor:
     x = torch.relu(self.fc1(data.x))
     return self.fc2(x)
@@ -67,8 +77,7 @@ class BinaryClassifier(nn.Module):
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      optimizer=Optimizer.Sgd(lr=0.01),
-      local_epochs=1,
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1),
       batch_size=16,
     )
 
@@ -78,18 +87,27 @@ def init() -> ServerState:
 
 
 def prepare(server_state: ServerState):
-  return dict(server_state.model_params), InterState(round=server_state.round)
+  return (
+    AgentState(params=server_state.model_params, metrics={}),
+    InterState(round=server_state.round),
+  )
 
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
-  return AggrState({
-    key: torch.stack([s[key] for s in agent_states]).mean(dim=0)
-    for key in agent_states[0]
-  })
+  return AggrState(
+    params={
+      key: torch.stack([s.params[key] for s in agent_states]).mean(dim=0)
+      for key in agent_states[0].params
+    },
+    metrics={},
+  )
 
 
 def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
-  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
+  return ServerState(
+    model_params=aggr_state.params,
+    round=inter_state.round + 1,
+  )
 
 
 def test():
@@ -109,8 +127,8 @@ def test():
       dataset.append(r)
     print(f"{name}: generated {len(dataset)} synthetic records")
     result = federate(BinaryClassifier, agent_state, Synthetic=dataset)
-    print(f"{name}: federate() => {list(result.keys())}")
-    return AgentState(result)
+    print(f"{name}: federate() => {list(result.params.keys())}")
+    return result
 
   agent_state1 = run_agent("agent 1")
   agent_state2 = run_agent("agent 2")

@@ -29,11 +29,6 @@ class RLCompilationTest {
     processes.clear()
   }
 
-  // ---------------------------------------------------------------------------
-  // Test 1: PPO-style plan (3-arg loss + preprocess) compiles and emits
-  //         has_context=true, preprocess_params=["Experience"], preprocess_cache=true
-  // ---------------------------------------------------------------------------
-
   @Test
   fun `PPO-style plan with preprocess compiles and config has context fields`() {
     val taskDir = tmpDir.resolve("pt-ppo-ok")
@@ -45,20 +40,23 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from dataclasses import dataclass
-from typing import NewType, Optional
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple, Optional
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
 
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class ServerState:
-  def __init__(self, model_params=None, round=0):
-    self.model_params = model_params or {}
-    self.round = round
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class InterState:
-  def __init__(self, round=0):
-    self.round = round
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+class InterState(NamedTuple):
+  round: int
 
 @dataclass
 class PPOContext:
@@ -93,11 +91,16 @@ class PPOModel(nn.Module):
     clipped = torch.clamp(ratio, 0.8, 1.2) * ctx.advantage
     return -torch.min(unclipped, clipped).mean()
 
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      optimizer=Optimizer.Adam(lr=3e-4),
-      local_epochs=2,
+      flow=Flow.Train(optimizer=Optimizer.Adam(lr=3e-4), local_epochs=2),
       batch_size=4,
       preprocess_cache=True,
     )
@@ -106,13 +109,16 @@ def init() -> ServerState:
   return ServerState(model_params=dict(PPOModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
-  return dict(server_state.model_params), InterState(round=server_state.round)
+  return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
 
-def aggregate(agent_states):
-  return {k: torch.stack([s[k] for s in agent_states]).mean(0) for k in agent_states[0]}
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState(
+    params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
+    metrics={},
+  )
 
-def finalize(aggr_state, inter_state: InterState) -> ServerState:
-  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
 
 def test():
   pass
@@ -161,20 +167,23 @@ if __name__ == "__main__":
 import torch
 import torch.nn as nn
 from dataclasses import dataclass
-from typing import NewType, Optional
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple, Optional
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
 
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class ServerState:
-  def __init__(self, model_params=None, round=0):
-    self.model_params = model_params or {}
-    self.round = round
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class InterState:
-  def __init__(self, round=0):
-    self.round = round
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+class InterState(NamedTuple):
+  round: int
 
 @dataclass
 class SomeCtx:
@@ -184,7 +193,6 @@ class Experience(Dataset):
   x = field(float)
   y = field(int)
 
-# 3-arg loss BUT no preprocess method is defined — must fail.
 class BadModel(nn.Module):
   def __init__(self):
     super().__init__()
@@ -196,21 +204,30 @@ class BadModel(nn.Module):
   def loss(self, output: torch.Tensor, ctx: SomeCtx, data: Experience) -> torch.Tensor:
     return output.sum() * ctx.val.sum()
 
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
   @staticmethod
   def federate() -> FederateConfig:
-    return FederateConfig(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1, batch_size=4)
+    return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=4)
 
 def init() -> ServerState:
   return ServerState(model_params=dict(BadModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
-  return dict(server_state.model_params), InterState(round=server_state.round)
+  return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
 
-def aggregate(agent_states):
-  return {k: torch.stack([s[k] for s in agent_states]).mean(0) for k in agent_states[0]}
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState(
+    params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
+    metrics={},
+  )
 
-def finalize(aggr_state, inter_state: InterState) -> ServerState:
-  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
 
 def test():
   pass
@@ -235,10 +252,6 @@ if __name__ == "__main__":
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Test 3: preprocess return type mismatch fails compilation
-  // ---------------------------------------------------------------------------
-
   @Test
   fun `preprocess returning a different context class than loss uses fails compilation`() {
     val taskDir = tmpDir.resolve("pt-ctx-mismatch")
@@ -249,20 +262,23 @@ if __name__ == "__main__":
 import torch
 import torch.nn as nn
 from dataclasses import dataclass
-from typing import NewType, Optional
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple, Optional
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
 
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class ServerState:
-  def __init__(self, model_params=None, round=0):
-    self.model_params = model_params or {}
-    self.round = round
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class InterState:
-  def __init__(self, round=0):
-    self.round = round
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+class InterState(NamedTuple):
+  round: int
 
 @dataclass
 class PPOContext:
@@ -276,7 +292,6 @@ class Experience(Dataset):
   x = field(float)
   y = field(int)
 
-# preprocess returns PPOContext but loss annotates ctx with OtherContext — must fail.
 class MismatchModel(nn.Module):
   def __init__(self):
     super().__init__()
@@ -291,21 +306,30 @@ class MismatchModel(nn.Module):
   def loss(self, output: torch.Tensor, ctx: OtherContext, data: Experience) -> torch.Tensor:
     return output.sum() * ctx.other.sum()
 
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
   @staticmethod
   def federate() -> FederateConfig:
-    return FederateConfig(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1, batch_size=4)
+    return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=4)
 
 def init() -> ServerState:
   return ServerState(model_params=dict(MismatchModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
-  return dict(server_state.model_params), InterState(round=server_state.round)
+  return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
 
-def aggregate(agent_states):
-  return {k: torch.stack([s[k] for s in agent_states]).mean(0) for k in agent_states[0]}
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState(
+    params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
+    metrics={},
+  )
 
-def finalize(aggr_state, inter_state: InterState) -> ServerState:
-  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
 
 def test():
   pass
@@ -332,11 +356,6 @@ if __name__ == "__main__":
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Test 4: frozen submodule detected (Phase B regression), now verified via
-  //         the compile-plan config JSON exclude_param_prefixes.
-  // ---------------------------------------------------------------------------
-
   @Test
   fun `frozen submodule prefix is detected in compiled config`() {
     val taskDir = tmpDir.resolve("pt-frozen-sub")
@@ -348,20 +367,23 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from dataclasses import dataclass
-from typing import NewType, Optional
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple, Optional
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
 
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class ServerState:
-  def __init__(self, model_params=None, round=0):
-    self.model_params = model_params or {}
-    self.round = round
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class InterState:
-  def __init__(self, round=0):
-    self.round = round
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+class InterState(NamedTuple):
+  round: int
 
 @dataclass
 class PolicyCtx:
@@ -390,21 +412,30 @@ class PPOWithRef(nn.Module):
     logp = F.log_softmax(output, dim=-1).gather(1, data.action.long().unsqueeze(1)).squeeze(1)
     return (logp - ctx.logp_ref).pow(2).mean()
 
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
   @staticmethod
   def federate() -> FederateConfig:
-    return FederateConfig(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1, batch_size=4)
+    return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=4)
 
 def init() -> ServerState:
   return ServerState(model_params=dict(PPOWithRef().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
-  return dict(server_state.model_params), InterState(round=server_state.round)
+  return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
 
-def aggregate(agent_states):
-  return {k: torch.stack([s[k] for s in agent_states]).mean(0) for k in agent_states[0]}
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState(
+    params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
+    metrics={},
+  )
 
-def finalize(aggr_state, inter_state: InterState) -> ServerState:
-  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
 
 def test():
   pass
@@ -426,22 +457,11 @@ if __name__ == "__main__":
     zip.close()
 
     val config = org.jetbrains.ifed.engine.pytorch.common.FederateConfigJson.parse(configJson)
-
-    assertTrue(
-      config.excludeParamPrefixes.contains("ref_model."),
-      "exclude_param_prefixes must contain 'ref_model.'; got: ${config.excludeParamPrefixes}",
-    )
+    // Frozen-ref filtering moved to compile-time AST rewriter; only has_context
+    // remains in the JSON contract.
     assertTrue(config.hasContext,
       "RL plan with preprocess must have has_context=true; got: ${config.hasContext}")
   }
-
-  // ---------------------------------------------------------------------------
-  // Test 5: scripted TorchScript model exposes a callable preprocess method.
-  //         We verify this via:
-  //         (a) config.json says has_context=true
-  //         (b) forward_params/loss_params are populated
-  //         (c) the compiled model.pt exists and is non-empty inside the ZIP
-  // ---------------------------------------------------------------------------
 
   @Test
   fun `scripted PPO model exposes preprocess method and produces config and model artifacts`() {
@@ -454,20 +474,23 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from dataclasses import dataclass
-from typing import NewType, Optional
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple, Optional
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
 
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class ServerState:
-  def __init__(self, model_params=None, round=0):
-    self.model_params = model_params or {}
-    self.round = round
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class InterState:
-  def __init__(self, round=0):
-    self.round = round
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+class InterState(NamedTuple):
+  round: int
 
 @dataclass
 class PPOContext:
@@ -496,21 +519,30 @@ class PPOModel(nn.Module):
     chosen = log_probs.gather(1, data.action.long().unsqueeze(1)).squeeze(1)
     return (-chosen * ctx.advantage).mean()
 
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
   @staticmethod
   def federate() -> FederateConfig:
-    return FederateConfig(optimizer=Optimizer.Adam(lr=3e-4), local_epochs=1, batch_size=4)
+    return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Adam(lr=3e-4), local_epochs=1), batch_size=4)
 
 def init() -> ServerState:
   return ServerState(model_params=dict(PPOModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
-  return dict(server_state.model_params), InterState(round=server_state.round)
+  return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
 
-def aggregate(agent_states):
-  return {k: torch.stack([s[k] for s in agent_states]).mean(0) for k in agent_states[0]}
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState(
+    params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
+    metrics={},
+  )
 
-def finalize(aggr_state, inter_state: InterState) -> ServerState:
-  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
 
 def test():
   pass
@@ -549,10 +581,6 @@ if __name__ == "__main__":
       "preprocess_cache defaults to false when not opted in, but got: ${config.preprocessCache}")
   }
 
-  // ---------------------------------------------------------------------------
-  // Test 6: supervised plan without preprocess still compiles (regression)
-  // ---------------------------------------------------------------------------
-
   @Test
   fun `supervised plan without preprocess still compiles with has_context false`() {
     val taskDir = tmpDir.resolve("pt-supervised-regress")
@@ -564,20 +592,23 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from dataclasses import dataclass
-from typing import NewType, Optional
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple, Optional
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
 
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class ServerState:
-  def __init__(self, model_params=None, round=0):
-    self.model_params = model_params or {}
-    self.round = round
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
-class InterState:
-  def __init__(self, round=0):
-    self.round = round
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+class InterState(NamedTuple):
+  round: int
 
 class Iris(Dataset):
   sepal_length = field(float)
@@ -596,21 +627,30 @@ class ClassifierModel(nn.Module):
   def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
     return F.cross_entropy(output, data.species.long())
 
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
   @staticmethod
   def federate() -> FederateConfig:
-    return FederateConfig(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1, batch_size=4)
+    return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=4)
 
 def init() -> ServerState:
   return ServerState(model_params=dict(ClassifierModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
-  return dict(server_state.model_params), InterState(round=server_state.round)
+  return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
 
-def aggregate(agent_states):
-  return {k: torch.stack([s[k] for s in agent_states]).mean(0) for k in agent_states[0]}
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState(
+    params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
+    metrics={},
+  )
 
-def finalize(aggr_state, inter_state: InterState) -> ServerState:
-  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
 
 def test():
   pass

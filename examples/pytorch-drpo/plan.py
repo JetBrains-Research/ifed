@@ -10,8 +10,9 @@ characteristic of RLHF-style alignment.
 
 Demonstrates:
 - Reward-weighted policy gradient with KL regularization
-- Frozen reference model (`ref_model = nn.Linear(...)`) detected by
-  `compile_plan.py` -> `exclude_param_prefixes=["ref_model."]`
+- Frozen reference model (`ref_model = nn.Linear(...)`,
+  `requires_grad_(False)`) — IFED auto-excludes the frozen submodule
+  from the federated state, so agents only upload `policy.*` params
 - `preprocess_cache=True` — ref weights are constant for the lifetime of
   the task, so per-record `ref_log_prob` is cached on the agent disk
 - `prepare/finalize` thread `ref_params` through `InterState` so the
@@ -28,26 +29,31 @@ TorchScript / generator naming note:
 
 import torch
 import torch.nn as nn
-from dataclasses import dataclass, field as dc_field
-from typing import NewType, Optional
+from dataclasses import dataclass
+from typing import Dict, NamedTuple, Optional
 
-from ifed import Dataset, field, state, FederateConfig, Optimizer
-
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 
-@dataclass
-class ServerState:
-  model_params: dict[str, torch.Tensor] = dc_field(default_factory=dict)
-  round: int = 0
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
 
-@dataclass
-class InterState:
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
+
+
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+
+class InterState(NamedTuple):
   """Carries frozen reference weights and round counter across iterations."""
-  ref_params: dict[str, torch.Tensor] = dc_field(default_factory=dict)
-  round: int = 0
+  ref_params: Dict[str, torch.Tensor]
+  round: int
 
 
 # ---------------------------------------------------------------------------
@@ -99,10 +105,17 @@ class DRPOModel(nn.Module):
     # Simple linear policy over 4-dim state, 2 discrete actions.
     self.policy = nn.Linear(4, 2)
     self.ref_model = nn.Linear(4, 2)
-    # Freeze the reference — detected by compile_plan and added to
-    # exclude_param_prefixes.
+    # Frozen reference network: requires_grad_(False) marks these params
+    # as static. IFED auto-excludes frozen submodules from the federated
+    # state — only the trainable policy.* params are uploaded each round.
     for p in self.ref_model.parameters():
       p.requires_grad_(False)
+
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
   def preprocess(self, data: RLExperience) -> DRPOContext:
     """Capture ref_model log-probs for the taken actions (no_grad)."""
@@ -133,8 +146,7 @@ class DRPOModel(nn.Module):
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      optimizer=Optimizer.Adam(lr=3e-3),
-      local_epochs=2,
+      flow=Flow.Train(optimizer=Optimizer.Adam(lr=3e-3), local_epochs=2),
       batch_size=32,
       # ref_model is frozen across the whole task — safe to cache.
       preprocess_cache=True,
@@ -145,7 +157,7 @@ class DRPOModel(nn.Module):
 # Server callbacks — FedAvg over policy.* only; ref_model.* stays unchanged
 # ---------------------------------------------------------------------------
 
-def _split_params(params: dict[str, torch.Tensor]) -> tuple[dict, dict]:
+def _split_params(params: Dict[str, torch.Tensor]) -> tuple[dict, dict]:
   """Partition a state_dict into (policy.*, ref_model.*)."""
   policy = {k: v for k, v in params.items() if k.startswith("policy.")}
   ref = {k: v for k, v in params.items() if k.startswith("ref_model.")}
@@ -162,23 +174,26 @@ def prepare(server_state: ServerState) -> tuple[AgentState, InterState]:
   """Send full state_dict to agents; stash ref weights in InterState."""
   _, ref_params = _split_params(server_state.model_params)
   return (
-    AgentState(server_state.model_params),
+    AgentState(params=server_state.model_params, metrics={}),
     InterState(ref_params=ref_params, round=server_state.round),
   )
 
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
-  """FedAvg on policy weights only (ref_model was filtered by the agent)."""
-  return AggrState({
-    key: torch.stack([s[key] for s in agent_states]).mean(dim=0)
-    for key in agent_states[0]
-  })
+  """FedAvg on policy weights only (frozen ref_model is excluded from the upload)."""
+  return AggrState(
+    params={
+      key: torch.stack([s.params[key] for s in agent_states]).mean(dim=0)
+      for key in agent_states[0].params
+    },
+    metrics={},
+  )
 
 
 def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   """Merge averaged policy weights with the unchanged ref_model weights."""
-  merged: dict[str, torch.Tensor] = {}
-  merged.update(dict(aggr_state))
+  merged: Dict[str, torch.Tensor] = {}
+  merged.update(aggr_state.params)
   merged.update(inter_state.ref_params)
   return ServerState(
     model_params=merged,
@@ -201,7 +216,7 @@ def test():
   _, initial_ref = _split_params(server_state.model_params)
 
   agent_state, inter_state = prepare(server_state)
-  print(f"prepare() => agent: {len(agent_state)} tensors, inter.ref: {len(inter_state.ref_params)} tensors")
+  print(f"prepare() => agent: {len(agent_state.params)} tensors, inter.ref: {len(inter_state.ref_params)} tensors")
 
   def run_agent(name: str) -> AgentState:
     builder = RLExperience()
@@ -213,16 +228,18 @@ def test():
       dataset.append(r)
     print(f"{name}: generated {len(dataset)} experiences")
     full = federate(DRPOModel, agent_state, RLExperience=dataset)
-    # Simulate the C++ save filter: drop ref_model.* from the contribution.
-    policy_only = {k: v for k, v in full.items() if not k.startswith("ref_model.")}
+    # IFED auto-excludes frozen submodules from the upload during a real
+    # federated run. In eager mode `dump_params` returns every named
+    # parameter, so we simulate the same filter here for parity.
+    policy_only = {k: v for k, v in full.params.items() if not k.startswith("ref_model.")}
     print(f"{name}: federate() => {len(policy_only)} policy tensors (ref_model filtered)")
-    return AgentState(policy_only)
+    return AgentState(params=policy_only, metrics={})
 
   agent_state1 = run_agent("agent 1")
   agent_state2 = run_agent("agent 2")
 
   aggr_state = aggregate([agent_state1, agent_state2])
-  print(f"aggregate() => {len(aggr_state)} averaged policy tensors")
+  print(f"aggregate() => {len(aggr_state.params)} averaged policy tensors")
 
   final_state = finalize(aggr_state, inter_state)
   print(f"finalize() => round={final_state.round}, total params={len(final_state.model_params)}")

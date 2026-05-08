@@ -14,24 +14,29 @@ Demonstrates:
 
 import torch
 import torch.nn as nn
-from dataclasses import dataclass, field as dc_field
-from typing import NewType, Optional
+from dataclasses import dataclass
+from typing import Dict, NamedTuple, Optional
 
-from ifed import Dataset, field, state, FederateConfig, Optimizer
-
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 
-@dataclass
-class ServerState:
-  model_params: dict[str, torch.Tensor] = dc_field(default_factory=dict)
-  round: int = 0
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
 
-@dataclass
-class InterState:
-  round: int = 0
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
+
+
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+
+class InterState(NamedTuple):
+  round: int
 
 
 # ---------------------------------------------------------------------------
@@ -91,6 +96,12 @@ class PPOModel(nn.Module):
     self.actor = nn.Linear(32, 2)
     self.critic = nn.Linear(32, 1)
 
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
   def preprocess(self, data: Experience) -> PPOContext:
     """Compute advantage + old_value under pre-update weights (no_grad)."""
     h = torch.relu(self.shared(data.obs))
@@ -124,8 +135,7 @@ class PPOModel(nn.Module):
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      optimizer=Optimizer.Adam(lr=3e-3),
-      local_epochs=3,
+      flow=Flow.Train(optimizer=Optimizer.Adam(lr=3e-3), local_epochs=3),
       batch_size=16,
       # preprocess_cache=False: value baseline depends on current weights.
       preprocess_cache=False,
@@ -142,21 +152,24 @@ def init() -> ServerState:
 
 def prepare(server_state: ServerState):
   return (
-    dict(server_state.model_params),
+    AgentState(params=server_state.model_params, metrics={}),
     InterState(round=server_state.round),
   )
 
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
-  return AggrState({
-    key: torch.stack([s[key] for s in agent_states]).mean(dim=0)
-    for key in agent_states[0]
-  })
+  return AggrState(
+    params={
+      key: torch.stack([s.params[key] for s in agent_states]).mean(dim=0)
+      for key in agent_states[0].params
+    },
+    metrics={},
+  )
 
 
 def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   return ServerState(
-    model_params=dict(aggr_state),
+    model_params=aggr_state.params,
     round=inter_state.round + 1,
   )
 
@@ -184,8 +197,8 @@ def test():
       dataset.append(r)
     print(f"{name}: generated {len(dataset)} experiences")
     result = federate(PPOModel, agent_state, Experience=dataset)
-    print(f"{name}: federate() => {len(result)} tensors")
-    return AgentState(result)
+    print(f"{name}: federate() => {len(result.params)} tensors")
+    return result
 
   s1 = run_agent("agent 1")
   s2 = run_agent("agent 2")

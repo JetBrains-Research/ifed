@@ -2,8 +2,14 @@
 
 import torch
 import torch.nn as nn
+from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, FederateConfig, Optimizer
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+
+
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
 
 class Diag(Dataset):
@@ -23,10 +29,15 @@ class DiagModel(nn.Module):
   def loss(self, output: torch.Tensor, data: Diag) -> torch.Tensor:
     return torch.nn.functional.mse_loss(output, data.y)
 
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      optimizer=Optimizer.Sgd(lr=0.01),
-      local_epochs=1,
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)),
       batch_size=2,
     )

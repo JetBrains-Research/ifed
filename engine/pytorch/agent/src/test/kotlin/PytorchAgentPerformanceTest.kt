@@ -44,7 +44,12 @@ class PytorchAgentPerformanceTest {
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
 
 class Train(Dataset):
     x0 = field(float)
@@ -57,17 +62,22 @@ class TrivialModel(nn.Module):
         self.linear = nn.Linear(2, 1)
 
     def forward(self, data: Train) -> torch.Tensor:
-        x = torch.stack([data["x0"], data["x1"]], dim=1)
+        x = torch.stack([data.x0, data.x1], dim=1)
         return self.linear(x)
 
     def loss(self, output: torch.Tensor, data: Train) -> torch.Tensor:
-        return F.mse_loss(output.squeeze(), data["y"].float())
+        return F.mse_loss(output.squeeze(), data.y.float())
+
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
+
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
     @staticmethod
     def federate() -> FederateConfig:
         return FederateConfig(
-            optimizer=Optimizer.Sgd(lr=0.1),
-            local_epochs=1,
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1), local_epochs=1),
             batch_size=4,
         )
 """
@@ -76,7 +86,12 @@ class TrivialModel(nn.Module):
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
 
 class Train(Dataset):
     f0 = field(float)
@@ -100,19 +115,24 @@ class MediumModel(nn.Module):
         self.relu = nn.ReLU()
 
     def forward(self, data: Train) -> torch.Tensor:
-        x = torch.stack([data["f0"], data["f1"], data["f2"], data["f3"], data["f4"], data["f5"], data["f6"], data["f7"], data["f8"], data["f9"]], dim=1)
+        x = torch.stack([data.f0, data.f1, data.f2, data.f3, data.f4, data.f5, data.f6, data.f7, data.f8, data.f9], dim=1)
         x = self.relu(self.fc1(x))
         x = self.relu(self.fc2(x))
         return self.fc3(x)
 
     def loss(self, output: torch.Tensor, data: Train) -> torch.Tensor:
-        return F.mse_loss(output.squeeze(), data["y"].float())
+        return F.mse_loss(output.squeeze(), data.y.float())
+
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
+
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
     @staticmethod
     def federate() -> FederateConfig:
         return FederateConfig(
-            optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9, weight_decay=1e-4),
-            local_epochs=1,
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9, weight_decay=1e-4), local_epochs=1),
             batch_size=16,
         )
 """
@@ -131,7 +151,6 @@ class MediumModel(nn.Module):
 
   @BeforeEach
   fun setUp() {
-    // Compile trivial model
     val trivialDir = tmpDir.resolve("trivial")
     val trivialPlanPy = trivialDir.resolve("plan.py")
     Files.createDirectories(trivialDir)
@@ -144,13 +163,10 @@ class MediumModel(nn.Module):
     PytorchAgentPlanBundle(trivialFixtures.resolve("model.pt"), trivialConfig).save(trivialPlanPath)
 
     val trivialWeights = trivialFixtures.resolve("input_weights.safetensors")
-    val trivialStateDir = trivialDir.resolve("input_state")
-    Files.createDirectories(trivialStateDir)
-    Files.copy(trivialWeights, trivialStateDir.resolve("tensors.safetensors"))
-    trivialInputState = trivialDir.resolve("input.state").toString()
-    StateZip.zipState(trivialStateDir.toString(), trivialInputState)
+    val trivialInputStatePath = trivialDir.resolve("input.state")
+    StateArchiveTestUtil.buildAgentStateArchive(venvDir, trivialWeights, trivialInputStatePath, tmpDir)
+    trivialInputState = trivialInputStatePath.toString()
 
-    // Compile medium model
     val mediumDir = tmpDir.resolve("medium")
     val mediumPlanPy = mediumDir.resolve("plan.py")
     Files.createDirectories(mediumDir)
@@ -163,11 +179,9 @@ class MediumModel(nn.Module):
     PytorchAgentPlanBundle(mediumFixtures.resolve("model.pt"), mediumConfig).save(mediumPlanPath)
 
     val mediumWeights = mediumFixtures.resolve("input_weights.safetensors")
-    val mediumStateDir = mediumDir.resolve("input_state")
-    Files.createDirectories(mediumStateDir)
-    Files.copy(mediumWeights, mediumStateDir.resolve("tensors.safetensors"))
-    mediumInputState = mediumDir.resolve("input.state").toString()
-    StateZip.zipState(mediumStateDir.toString(), mediumInputState)
+    val mediumInputStatePath = mediumDir.resolve("input.state")
+    StateArchiveTestUtil.buildAgentStateArchive(venvDir, mediumWeights, mediumInputStatePath, tmpDir)
+    mediumInputState = mediumInputStatePath.toString()
   }
 
   private fun generateTrivialDataset(size: Int, rng: Random): List<DatasetRecord> {
@@ -303,7 +317,7 @@ class MediumModel(nn.Module):
     val records = generateTrivialDataset(200, rng)
 
     for (epochs in listOf(1, 3, 5)) {
-      val config = trivialConfig.copy(localEpochs = epochs)
+      val config = trivialConfig.copy(flow = trivialConfig.flow.copy(localEpochs = epochs))
       val planPath = tmpDir.resolve("plan_epochs_$epochs.ptplan")
       val modelPt = tmpDir.resolve("trivial/fixtures/model.pt")
       PytorchAgentPlanBundle(modelPt, config).save(planPath)

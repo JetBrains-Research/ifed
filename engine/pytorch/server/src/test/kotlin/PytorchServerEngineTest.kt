@@ -1,12 +1,10 @@
 package org.jetbrains.ifed.engine.pytorch.server
 
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.ifed.common.safetensors.SafetensorsInspector
 import org.jetbrains.ifed.engine.api.server.AggregateEngineContext
 import org.jetbrains.ifed.engine.api.server.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.server.InitEngineContext
 import org.jetbrains.ifed.engine.api.server.PrepareEngineContext
-import org.jetbrains.ifed.engine.pytorch.common.StateZip
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -36,82 +34,170 @@ class PytorchServerEngineTest {
 
   private fun createMinimalPtplan(planDir: Path, serverPyContent: String): Path {
     val planPath = planDir.resolve("plan.pt")
+    val ifedPyBytes = checkNotNull(javaClass.getResourceAsStream("/ifed.py")) {
+      "ifed.py not on test classpath"
+    }.use { it.readBytes() }
     ZipOutputStream(Files.newOutputStream(planPath)).use { zos ->
       zos.putNextEntry(ZipEntry("server.py"))
       zos.write(serverPyContent.toByteArray())
       zos.closeEntry()
       zos.putNextEntry(ZipEntry("ifed.py"))
-      zos.write("# stub\n".toByteArray())
+      zos.write(ifedPyBytes)
       zos.closeEntry()
     }
     return planPath
   }
 
-  private fun assertContainsSafeTensors(zipPath: Path) {
-    StateZip.unzipState(zipPath.toString()).use { stateDir ->
-      val tensorsFile = Path.of(stateDir.path, "tensors.safetensors")
-      assertTrue(Files.exists(tensorsFile), "State ZIP should contain tensors.safetensors")
-      val headers = SafetensorsInspector.readHeader(tensorsFile)
-      assertTrue(headers.isNotEmpty(), "Safetensors file should have at least one tensor")
-      for (h in headers) {
-        assertTrue(h.shape.isNotEmpty(), "Tensor '${h.name}' should have non-empty shape")
-        assertTrue(h.dataEnd > h.dataStart, "Tensor '${h.name}' should have positive byte size")
-      }
-    }
+  private data class StateContents(
+    val tensorNames: List<String>,
+    val nanCounts: Map<String, Long>,
+    val infCounts: Map<String, Long>,
+  )
+
+  private fun readStateContents(statePath: Path, tmpDir: Path): StateContents {
+    val script = """
+import sys
+import json
+import torch
+
+state_path = sys.argv[1]
+
+
+def _load(path):
+    with open(path, "rb") as f:
+        magic = f.read(4)
+    if magic == b"PK\x03\x04":
+        m = torch.jit.load(path)
+        return m.get_state()
+    elif magic == b"IFED":
+        with open(path, "rb") as f:
+            buf = f.read()
+        return torch._C._pickle_load_obj(buf[8:])
+    raise RuntimeError("unrecognized state file format: " + repr(magic))
+
+
+loaded = _load(state_path)
+params = {}
+for field in loaded:
+    if isinstance(field, dict) and field:
+        first = next(iter(field.values()))
+        if isinstance(first, torch.Tensor):
+            params = field
+            break
+
+names = sorted(params.keys())
+nan_counts = {}
+inf_counts = {}
+for name in names:
+    t = params[name].detach().cpu().contiguous()
+    nan_counts[name] = int(torch.isnan(t).sum().item()) if t.is_floating_point() else 0
+    inf_counts[name] = int(torch.isinf(t).sum().item()) if t.is_floating_point() else 0
+
+print(json.dumps({
+    "names": names,
+    "nan_counts": nan_counts,
+    "inf_counts": inf_counts,
+}))
+"""
+    val scriptFile = tmpDir.resolve("server_read_${System.nanoTime()}.py").toFile()
+    scriptFile.parentFile.mkdirs()
+    scriptFile.writeText(script)
+    val python = venvDir.resolve("bin/python").toString()
+    val proc = ProcessBuilder(python, scriptFile.absolutePath, statePath.toString())
+      .redirectErrorStream(true)
+      .start()
+    val output = proc.inputStream.bufferedReader().readText()
+    val exit = proc.waitFor()
+    check(exit == 0) { "readStateContents failed (exit $exit): $output" }
+    scriptFile.delete()
+    val mapper = com.fasterxml.jackson.module.kotlin.jacksonObjectMapper()
+    val parsed: Map<String, Any?> = mapper.readValue(
+      output.lines().last { it.startsWith("{") },
+      mapper.typeFactory.constructMapType(Map::class.java, String::class.java, Any::class.java),
+    )
+    @Suppress("UNCHECKED_CAST")
+    val names = parsed["names"] as List<String>
+    @Suppress("UNCHECKED_CAST")
+    val nanCounts = (parsed["nan_counts"] as Map<String, Any?>)
+      .mapValues { (it.value as Number).toLong() }
+    @Suppress("UNCHECKED_CAST")
+    val infCounts = (parsed["inf_counts"] as Map<String, Any?>)
+      .mapValues { (it.value as Number).toLong() }
+    return StateContents(names, nanCounts, infCounts)
   }
 
-  private fun readTensorNames(zipPath: Path): List<String> {
-    StateZip.unzipState(zipPath.toString()).use { stateDir ->
-      val tensorsFile = Path.of(stateDir.path, "tensors.safetensors")
-      return SafetensorsInspector.readHeader(tensorsFile).map { it.name }
-    }
+  private fun assertContainsParams(statePath: Path, tmpDir: Path) {
+    val contents = readStateContents(statePath, tmpDir)
+    assertTrue(contents.tensorNames.isNotEmpty(), "State should contain at least one tensor")
   }
 
-  private fun assertNoNanInf(zipPath: Path) {
-    StateZip.unzipState(zipPath.toString()).use { stateDir ->
-      val tensorsFile = Path.of(stateDir.path, "tensors.safetensors")
-      val stats = SafetensorsInspector.readStats(tensorsFile)
-      for (s in stats) {
-        assertEquals(0, s.nanCount, "Tensor '${s.name}' should have no NaN values")
-        assertEquals(0, s.infCount, "Tensor '${s.name}' should have no Inf values")
-      }
+  private fun assertNoNanInf(statePath: Path, tmpDir: Path) {
+    val contents = readStateContents(statePath, tmpDir)
+    for (name in contents.tensorNames) {
+      assertEquals(0L, contents.nanCounts[name], "Tensor '$name' should have no NaN values")
+      assertEquals(0L, contents.infCounts[name], "Tensor '$name' should have no Inf values")
     }
   }
 
   private val minimalPlanPy = """
 import torch
 import torch.nn as nn
+from typing import Dict, NamedTuple
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
+
+class AggrState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
+
+class ServerState(NamedTuple):
+    model_params: Dict[str, torch.Tensor]
+    round: int
+
+class InterState(NamedTuple):
+    round: int
+
+class Stub(Dataset):
+    x = field(float)
 
 class TinyModel(nn.Module):
     def __init__(self):
         super().__init__()
         self.fc = nn.Linear(2, 1)
-    def forward(self, x): return self.fc(x)
 
-train_config = {"optimizer": {"type": "SGD", "lr": 0.01}, "local_epochs": 1, "batch_size": 1, "datasets": {}}
+    def forward(self, data: Stub) -> torch.Tensor:
+        return self.fc(data["x"].unsqueeze(-1))
 
-def init():
-    state = dict(TinyModel().state_dict())
-    state["round"] = 0
-    return state
+    def loss(self, output: torch.Tensor, data: Stub) -> torch.Tensor:
+        return output.sum()
 
-def prepare(server_state):
-    agent_state = {k: v for k, v in server_state.items() if isinstance(v, torch.Tensor)}
-    inter_state = {k: v for k, v in server_state.items() if not isinstance(v, torch.Tensor)}
-    return agent_state, inter_state
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
 
-def aggregate(agent_states):
-    avg = {}
-    for key in agent_states[0]:
-        if isinstance(agent_states[0][key], torch.Tensor):
-            stacked = torch.stack([s[key] for s in agent_states])
-            avg[key] = stacked.mean(dim=0)
-    return avg
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def finalize(aggr_state, inter_state):
-    state = dict(aggr_state)
-    state["round"] = inter_state.get("round", 0) + 1
-    return state
+    @staticmethod
+    def federate() -> FederateConfig:
+        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=1)
+
+def init() -> ServerState:
+    return ServerState(model_params=dict(TinyModel().state_dict()), round=0)
+
+def prepare(server_state: ServerState):
+    return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
+
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+    return AggrState(
+        params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
+        metrics={},
+    )
+
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+    return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
 """.trimIndent()
 
   @Test
@@ -127,13 +213,13 @@ def finalize(aggr_state, inter_state):
       )
     )
 
-    assertTrue(Files.isRegularFile(serverStatePath), "server state should be a zip file")
-    assertContainsSafeTensors(serverStatePath)
+    assertTrue(Files.isRegularFile(serverStatePath), "server state should be a regular file")
+    assertContainsParams(serverStatePath, tempDir)
 
-    val names = readTensorNames(serverStatePath)
+    val names = readStateContents(serverStatePath, tempDir).tensorNames
     assertTrue(names.contains("fc.weight"), "Init state should contain fc.weight")
     assertTrue(names.contains("fc.bias"), "Init state should contain fc.bias")
-    assertNoNanInf(serverStatePath)
+    assertNoNanInf(serverStatePath, tempDir)
   }
 
   @Test
@@ -141,7 +227,6 @@ def finalize(aggr_state, inter_state):
     val engine = engine()
     val planPath = createMinimalPtplan(tempDir, minimalPlanPy)
 
-    // init
     val serverStatePath = tempDir.resolve("server.state")
     engine.init(
       InitEngineContext(
@@ -150,9 +235,8 @@ def finalize(aggr_state, inter_state):
       )
     )
     assertTrue(Files.isRegularFile(serverStatePath), "server state should exist after init")
-    val initNames = readTensorNames(serverStatePath)
+    val initNames = readStateContents(serverStatePath, tempDir).tensorNames
 
-    // prepare
     val agentStatePath = tempDir.resolve("agent.state")
     val interStatePath = tempDir.resolve("inter.state")
     engine.prepare(
@@ -165,9 +249,8 @@ def finalize(aggr_state, inter_state):
     )
     assertTrue(Files.isRegularFile(agentStatePath), "agent state should exist after prepare")
     assertTrue(Files.isRegularFile(interStatePath), "inter state should exist after prepare")
-    assertContainsSafeTensors(agentStatePath)
+    assertContainsParams(agentStatePath, tempDir)
 
-    // aggregate (single agent)
     val aggrStatePath = tempDir.resolve("aggr.state")
     engine.aggregate(
       AggregateEngineContext(
@@ -177,9 +260,8 @@ def finalize(aggr_state, inter_state):
       )
     )
     assertTrue(Files.isRegularFile(aggrStatePath), "aggr state should exist after aggregate")
-    assertNoNanInf(aggrStatePath)
+    assertNoNanInf(aggrStatePath, tempDir)
 
-    // finalize
     val finalStatePath = tempDir.resolve("final.state")
     engine.finalize(
       FinalizeEngineContext(
@@ -190,11 +272,10 @@ def finalize(aggr_state, inter_state):
       )
     )
     assertTrue(Files.isRegularFile(finalStatePath), "final state should exist after finalize")
-    assertContainsSafeTensors(finalStatePath)
-    assertNoNanInf(finalStatePath)
+    assertContainsParams(finalStatePath, tempDir)
+    assertNoNanInf(finalStatePath, tempDir)
 
-    // Verify model structure preserved across round-trip
-    val finalNames = readTensorNames(finalStatePath)
+    val finalNames = readStateContents(finalStatePath, tempDir).tensorNames
     assertEquals(initNames.sorted(), finalNames.sorted(), "Tensor names should be preserved across init->finalize")
   }
 }

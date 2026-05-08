@@ -1,7 +1,6 @@
 package org.jetbrains.ifed.engine.pytorch.common
 
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -17,9 +16,8 @@ class FederateConfigJsonTest {
     val json = """
       {
         "model_class": "MyModel",
-        "local_epochs": 3,
+        "flow": { "kind": "train", "local_epochs": 3, "optimizer": { "type": "sgd", "lr": 0.01 } },
         "batch_size": 16,
-        "optimizer": { "type": "sgd", "lr": 0.01 },
         "forward_params": ["Iris"],
         "loss_params": ["Iris"],
         "datasets": {
@@ -36,7 +34,7 @@ class FederateConfigJsonTest {
     val config = FederateConfigJson.parse(json)
 
     assertEquals("MyModel", config.modelClass)
-    assertEquals(3, config.localEpochs)
+    assertEquals(3, config.flow.localEpochs)
     assertEquals(16, config.batchSize)
     assertEquals(listOf("Iris"), config.forwardParams)
     assertEquals(listOf("Iris"), config.lossParams)
@@ -61,9 +59,8 @@ class FederateConfigJsonTest {
       {
         "model_class": "OldModel",
         "loss": "cross_entropy",
-        "local_epochs": 2,
+        "flow": { "kind": "train", "local_epochs": 2, "optimizer": { "type": "sgd", "lr": 0.01 } },
         "batch_size": 8,
-        "optimizer": { "type": "sgd", "lr": 0.01 },
         "datasets": {
           "Train": {
             "fields": [{ "name": "x", "dtype": "float32" }]
@@ -74,7 +71,7 @@ class FederateConfigJsonTest {
 
     val parsed = FederateConfigJson.parse(json)
     assertEquals("OldModel", parsed.modelClass)
-    assertEquals(2, parsed.localEpochs)
+    assertEquals(2, parsed.flow.localEpochs)
     assertEquals(8, parsed.batchSize)
   }
 
@@ -86,9 +83,9 @@ class FederateConfigJsonTest {
   fun `default FederateConfigJson has sensible defaults`() {
     val config = FederateConfigJson()
     assertEquals("", config.modelClass)
-    assertEquals(1, config.localEpochs)
+    assertEquals(1, config.flow.localEpochs)
     assertEquals(32, config.batchSize)
-    assertNull(config.optimizer)
+    assertNull(config.flow.optimizer)
     assertEquals(emptyMap(), config.datasets)
     assertEquals(emptyList(), config.forwardParams)
     assertEquals(emptyList(), config.lossParams)
@@ -255,9 +252,7 @@ class FederateConfigJsonTest {
     val json = """
       {
         "model_class": "Net",
-        "local_epochs": 1,
         "batch_size": 32,
-        "optimizer": { "type": "sgd", "lr": 0.01 },
         "datasets": {}
       }
     """.trimIndent()
@@ -265,24 +260,16 @@ class FederateConfigJsonTest {
     val config = FederateConfigJson.parse(json)
 
     assertEquals(false, config.hasContext)
-    assertEquals(emptyList(), config.excludeParamPrefixes)
     assertEquals(emptyList(), config.preprocessParams)
     assertEquals(false, config.preprocessCache)
-    // 4 GiB default — should match the FederateConfigJson primary-constructor
-    // default and the C++ FederateConfig default.
     assertEquals(4_000_000_000L, config.preprocessContextSizeLimitBytes)
 
     val planConfig = config.toPlanConfig()
     assertEquals(false, planConfig.hasContext)
-    assertEquals(emptyList(), planConfig.excludeParamPrefixes)
     assertEquals(emptyList(), planConfig.preprocessParams)
     assertEquals(false, planConfig.preprocessCache)
     assertEquals(4_000_000_000L, planConfig.preprocessContextSizeLimitBytes)
   }
-
-  // ---------------------------------------------------------------------------
-  // RL fields — full round-trip: serialize then deserialize
-  // ---------------------------------------------------------------------------
 
   @Test
   fun `RL fields survive a full serialize-deserialize round-trip`() {
@@ -291,7 +278,6 @@ class FederateConfigJsonTest {
       forwardParams = listOf("Rollouts"),
       lossParams = listOf("Rollouts"),
       hasContext = true,
-      excludeParamPrefixes = listOf("critic.", "old_policy."),
       preprocessParams = listOf("Rollouts"),
       preprocessCache = true,
       preprocessContextSizeLimitBytes = 8_000_000_000L,
@@ -302,88 +288,19 @@ class FederateConfigJsonTest {
 
     assertEquals(original, roundTripped)
     assertEquals(true, roundTripped.hasContext)
-    assertEquals(listOf("critic.", "old_policy."), roundTripped.excludeParamPrefixes)
     assertEquals(listOf("Rollouts"), roundTripped.preprocessParams)
     assertEquals(true, roundTripped.preprocessCache)
     assertEquals(8_000_000_000L, roundTripped.preprocessContextSizeLimitBytes)
 
-    // Verify JSON key naming (snake_case)
     assertTrue(jsonText.contains("\"has_context\""))
-    assertTrue(jsonText.contains("\"exclude_param_prefixes\""))
     assertTrue(jsonText.contains("\"preprocess_params\""))
     assertTrue(jsonText.contains("\"preprocess_cache\""))
     assertTrue(jsonText.contains("\"preprocess_context_size_limit_bytes\""))
 
-    // Verify propagation into PlanConfig
     val planConfig = roundTripped.toPlanConfig()
     assertEquals(true, planConfig.hasContext)
-    assertEquals(listOf("critic.", "old_policy."), planConfig.excludeParamPrefixes)
     assertEquals(listOf("Rollouts"), planConfig.preprocessParams)
     assertEquals(true, planConfig.preprocessCache)
     assertEquals(8_000_000_000L, planConfig.preprocessContextSizeLimitBytes)
-  }
-
-  // ---------------------------------------------------------------------------
-  // Phase-6 Fix 1/2 regression: empty or un-terminated exclude prefixes must
-  // be rejected at construction time (CRIT-1 / CRIT-3 / W1).
-  // ---------------------------------------------------------------------------
-
-  @Test
-  fun `FederateConfigJson rejects empty exclude_param_prefixes entry`() {
-    val ex = assertThrows<IllegalArgumentException> {
-      FederateConfigJson(excludeParamPrefixes = listOf(""))
-    }
-    assertTrue(
-      ex.message!!.contains("non-empty"),
-      "Expected 'non-empty' in error; actual: ${ex.message}",
-    )
-  }
-
-  @Test
-  fun `FederateConfigJson rejects blank exclude_param_prefixes entry`() {
-    assertThrows<IllegalArgumentException> {
-      FederateConfigJson(excludeParamPrefixes = listOf("   "))
-    }
-  }
-
-  @Test
-  fun `FederateConfigJson rejects exclude_param_prefixes without trailing dot`() {
-    val ex = assertThrows<IllegalArgumentException> {
-      // A bare name like "ref_model" without a dot is ambiguous — use
-      // exclude_param_exact for exact matches instead.
-      FederateConfigJson(excludeParamPrefixes = listOf("ref_model"))
-    }
-    assertTrue(
-      ex.message!!.contains("end with '.'"),
-      "Expected 'end with .' in error; actual: ${ex.message}",
-    )
-  }
-
-  @Test
-  fun `FederateConfigJson rejects empty exclude_param_exact entry`() {
-    assertThrows<IllegalArgumentException> {
-      FederateConfigJson(excludeParamExact = listOf(""))
-    }
-  }
-
-  @Test
-  fun `FederateConfigJson rejects exclude_param_exact entry with whitespace`() {
-    assertThrows<IllegalArgumentException> {
-      FederateConfigJson(excludeParamExact = listOf("w eight"))
-    }
-  }
-
-  @Test
-  fun `FederateConfigJson accepts valid exclude_param_prefixes and exact`() {
-    // A happy-path sanity check — mixed prefix and exact entries survive validation.
-    val config = FederateConfigJson(
-      excludeParamPrefixes = listOf("ref_model.", "old_policy."),
-      excludeParamExact = listOf("bias", "frozen.leaf"),
-    )
-    assertEquals(listOf("ref_model.", "old_policy."), config.excludeParamPrefixes)
-    assertEquals(listOf("bias", "frozen.leaf"), config.excludeParamExact)
-    val planConfig = config.toPlanConfig()
-    assertEquals(listOf("ref_model.", "old_policy."), planConfig.excludeParamPrefixes)
-    assertEquals(listOf("bias", "frozen.leaf"), planConfig.excludeParamExact)
   }
 }

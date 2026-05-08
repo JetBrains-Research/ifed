@@ -1,20 +1,15 @@
-"""Type stubs for the ifed module.
+"""Type stubs for ifed.py — keep in sync with the implementation."""
 
-Hand-authored to give static analyzers (PyCharm, mypy, pyright) accurate
-type info for the metaclass-generated Dataset.Record and the public surface
-that is otherwise hidden behind dynamic Python.
-
-Implementation lives in ifed.py — keep both files in sync.
-"""
-
-from typing import Any, ClassVar, Optional, Type
+from typing import Any, ClassVar, Dict, Optional, Type, Union
 
 import torch
+import torch.nn as nn
 
 
-# ---------------------------------------------------------------------------
-# Field / State descriptors
-# ---------------------------------------------------------------------------
+INCOMING: int
+TRAINING: int
+TRAINED: int
+
 
 class Field:
     name: str
@@ -46,24 +41,10 @@ def field(dtype: type = ..., size: Optional[int] = ...) -> Any: ...
 def state(dtype: type = ...) -> Any: ...
 
 
-# ---------------------------------------------------------------------------
-# Dataset base class
-# ---------------------------------------------------------------------------
-
 class Dataset:
-    """Base class for dataset definitions.
-
-    Subclasses declare fields via :func:`field` / :func:`state`. The metaclass
-    auto-generates ``<Subclass>.Record`` as a NamedTuple whose attributes
-    match the declared fields.
-
-    The stub models ``Record`` as a nested class with an open kwargs
-    constructor and open attribute access — this is technically loose, but
-    it lets static analyzers accept ``Iris.Record(field_a=..., field_b=...)``
-    and ``record.field_a`` without false positives. The runtime metaclass
-    generates a NamedTuple with the actual field names; the stub cannot
-    express that (per-subclass field sets) without code generation.
-    """
+    """Subclasses get ``.Record`` auto-generated as a NamedTuple. Stub uses
+    open kwargs/attr access since per-subclass field sets cannot be
+    expressed without codegen."""
 
     class Record:
         def __init__(self, **kwargs: Any) -> None: ...
@@ -74,10 +55,6 @@ class Dataset:
     @classmethod
     def _get_states(cls) -> list[State]: ...
 
-
-# ---------------------------------------------------------------------------
-# Optimizer namespace
-# ---------------------------------------------------------------------------
 
 class _OptimizerBase:
     _type: str
@@ -125,48 +102,53 @@ class Optimizer:
     AdamW: ClassVar[Type[_AdamW]]
 
 
-# ---------------------------------------------------------------------------
-# FederateConfig
-# ---------------------------------------------------------------------------
+class Flow:
+    class Train:
+        optimizer: Optional[_OptimizerBase]
+        local_epochs: int
+        evaluate_before: bool
+        evaluate_after: bool
+        evaluate_running: bool
+        def __init__(
+            self,
+            optimizer: Optional[_OptimizerBase] = ...,
+            local_epochs: int = ...,
+            evaluate_before: bool = ...,
+            evaluate_after: bool = ...,
+            evaluate_running: bool = ...,
+        ) -> None: ...
+        def _to_json(self) -> dict: ...
+
+    class Evaluate:
+        def __init__(self) -> None: ...
+        def _to_json(self) -> dict: ...
+
 
 class FederateConfig:
     DEFAULT_PREPROCESS_CONTEXT_SIZE_LIMIT_BYTES: ClassVar[int]
 
-    optimizer: _OptimizerBase
-    local_epochs: int
+    flow: Union[Flow.Train, Flow.Evaluate]
     batch_size: int
     preprocess_cache: bool
     preprocess_context_size_limit_bytes: int
 
     def __init__(
         self,
-        optimizer: _OptimizerBase,
-        local_epochs: int = ...,
+        flow: Union[Flow.Train, Flow.Evaluate],
         batch_size: int = ...,
         preprocess_cache: bool = ...,
         preprocess_context_size_limit_bytes: int = ...,
     ) -> None: ...
 
 
-# ---------------------------------------------------------------------------
-# federate() — local eager-mode training entry point
-# ---------------------------------------------------------------------------
+def load_params(model: nn.Module, params: Dict[str, torch.Tensor]) -> None: ...
+
+
+def dump_params(model: nn.Module) -> Dict[str, torch.Tensor]: ...
+
 
 def federate(
     model_class: type,
-    agent_state: dict[str, torch.Tensor],
+    agent_state: Any,
     **datasets: list,
-) -> dict[str, torch.Tensor]:
-    """Run one round of local training in eager mode.
-
-    Args:
-      model_class: a ``torch.nn.Module`` subclass with ``federate()``, ``forward()``,
-        ``loss()`` (and optionally ``preprocess()``) methods.
-      agent_state: mapping of parameter name to tensor (model weights from server).
-      **datasets: keyword arguments mapping dataset names (matching Dataset
-        subclass names referenced in forward/loss/preprocess) to lists of records.
-
-    Returns:
-      Updated agent state as ``dict[str, torch.Tensor]``.
-    """
-    ...
+) -> Any: ...

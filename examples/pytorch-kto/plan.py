@@ -26,8 +26,8 @@ Demonstrates:
       1.0/1.0 (no counts yet); from iteration 2 they reflect the
       federation-wide class balance.
 - Frozen reference policy: ref_fc1 / ref_fc2 layers have
-  requires_grad_(False); compile_plan auto-emits exclude_param_prefixes
-  so agents never upload ref_* weights.
+  requires_grad_(False); IFED auto-excludes the frozen submodules from
+  the federated state, so only trainable policy_* params are uploaded.
 - Preprocess_cache=False (intentional): the matched ref score IS frozen
   and would be safe to cache (see pytorch-dpo for that). Keeping it
   disabled here keeps the example focused on the lambda-broadcast
@@ -35,8 +35,8 @@ Demonstrates:
 
 TorchScript workarounds:
 - Flat nn.Linear layers (policy_fc1/policy_fc2, ref_fc1/ref_fc2) instead
-  of nested submodules. The wrapper preamble in compile_plan does not
-  see custom helper classes.
+  of nested submodules — the scripted wrapper that `torch.jit.script`
+  consumes only sees top-level `nn.Module` attributes.
 - self.beta: float = 0.1 set in __init__ (instance attribute) — class
   constants don't round-trip through torch.jit.script.
 - Count_*, lambda_* are 0-dim float nn.Parameter tensors; scalar-tensor
@@ -45,26 +45,31 @@ TorchScript workarounds:
 
 import torch
 import torch.nn as nn
-from dataclasses import dataclass, field as dc_field
-from typing import NewType, Optional
+from dataclasses import dataclass
+from typing import Dict, NamedTuple, Optional
 
-from ifed import Dataset, field, state, FederateConfig, Optimizer
-
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 
-@dataclass
-class ServerState:
-  model_params: dict[str, torch.Tensor] = dc_field(default_factory=dict)
-  round: int = 0
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
 
 
-@dataclass
-class InterState:
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
+
+
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+
+class InterState(NamedTuple):
   """Carries frozen reference weights and round counter across iterations."""
-  ref_params: dict[str, torch.Tensor] = dc_field(default_factory=dict)
-  round: int = 0
+  ref_params: Dict[str, torch.Tensor]
+  round: int
 
 
 # ---------------------------------------------------------------------------
@@ -120,8 +125,9 @@ class KTOModel(nn.Module):
     # Reference (same architecture, frozen).
     self.ref_fc1 = nn.Linear(16, 16)
     self.ref_fc2 = nn.Linear(16, 1)
-    # Freeze reference params — compile_plan detects this and adds
-    # exclude_param_prefixes=["ref_fc1.", "ref_fc2."] to config.json.
+    # Frozen reference network: requires_grad_(False) marks these params
+    # as static. IFED auto-excludes frozen submodules from the federated
+    # state — only the trainable policy_* params are uploaded each round.
     for p in self.ref_fc1.parameters():
       p.requires_grad_(False)
     for p in self.ref_fc2.parameters():
@@ -129,23 +135,29 @@ class KTOModel(nn.Module):
 
     # === Federated lambda parameters =====================================
     # count_d / count_u: per-agent label counts. preprocess() accumulates
-    # them across batches; the agent UPLOADS them in its saved
-    # named_parameters(); the server's aggregate() SUMS them (not
-    # averages); prepare() reads the prior round's totals, computes a
-    # new lambda_U, writes it into `lambda_u`, and RESETS the counts to
-    # zero before shipping.
+    # them across batches; the agent uploads them as part of its
+    # federated state; the server's aggregate() SUMS them (not averages);
+    # prepare() reads the prior round's totals, computes a new lambda_U,
+    # writes it into `lambda_u`, and RESETS the counts to zero before
+    # shipping.
     #
-    # These MUST be nn.Parameter (not register_buffer): the C++ training
-    # loop saves only named_parameters() back to the server, so buffers
-    # are stripped at upload. They stay requires_grad=True so the
-    # frozen-param detector doesn't add them to exclude_param_prefixes.
-    # The optimizer never updates them: they're not in the loss graph,
-    # so .grad is None and Adam (weight_decay=0) is a no-op on them.
+    # These MUST be nn.Parameter (not register_buffer): IFED's federated
+    # state ships trainable parameters, while buffers stay agent-local.
+    # They stay requires_grad=True so they aren't treated as frozen and
+    # excluded from the upload. The optimizer never updates them: they're
+    # not in the loss graph, so .grad is None and Adam (weight_decay=0)
+    # is a no-op on them.
     # ====================================================================
     self.count_d = nn.Parameter(torch.tensor(0.0))
     self.count_u = nn.Parameter(torch.tensor(0.0))
     self.lambda_d = nn.Parameter(torch.tensor(1.0))
     self.lambda_u = nn.Parameter(torch.tensor(1.0))
+
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
   def _policy_score(self, prompt: torch.Tensor, completion: torch.Tensor) -> torch.Tensor:
     x = torch.cat([prompt, completion], dim=-1)
@@ -211,8 +223,7 @@ class KTOModel(nn.Module):
       # Adam (not AdamW) so weight_decay=0 leaves the count_* / lambda_*
       # parameters untouched. They have no gradient path; Adam with
       # weight_decay=0 is a no-op on parameters whose grad is None.
-      optimizer=Optimizer.Adam(lr=1e-3),
-      local_epochs=2,
+      flow=Flow.Train(optimizer=Optimizer.Adam(lr=1e-3), local_epochs=2),
       batch_size=32,
       # Disabled — see plan docstring. The matched ref score IS cacheable
       # (see pytorch-dpo); we keep this off to keep the example focused
@@ -229,7 +240,7 @@ _REF_PREFIXES = ("ref_fc1.", "ref_fc2.")
 _COUNT_KEYS = ("count_d", "count_u")
 
 
-def _split_params(params: dict[str, torch.Tensor]) -> tuple[dict, dict]:
+def _split_params(params: Dict[str, torch.Tensor]) -> tuple[dict, dict]:
   """Partition a state_dict into (everything-except-ref, ref_*)."""
   policy = {k: v for k, v in params.items() if not any(k.startswith(p) for p in _REF_PREFIXES)}
   ref = {k: v for k, v in params.items() if any(k.startswith(p) for p in _REF_PREFIXES)}
@@ -269,7 +280,7 @@ def prepare(server_state: ServerState) -> tuple[AgentState, InterState]:
 
   _, ref_params = _split_params(params)
   return (
-    AgentState(params),
+    AgentState(params=params, metrics={}),
     InterState(ref_params=ref_params, round=server_state.round),
   )
 
@@ -283,20 +294,20 @@ def aggregate(agent_states: list[AgentState]) -> AggrState:
   buffers are uniform across agents (set by prepare()), so mean is
   identity-preserving.
   """
-  result: dict[str, torch.Tensor] = {}
-  for key in agent_states[0]:
-    stacked = torch.stack([s[key] for s in agent_states])
+  result: Dict[str, torch.Tensor] = {}
+  for key in agent_states[0].params:
+    stacked = torch.stack([s.params[key] for s in agent_states])
     if key in _COUNT_KEYS:
       result[key] = stacked.sum(dim=0)
     else:
       result[key] = stacked.mean(dim=0)
-  return AggrState(result)
+  return AggrState(params=result, metrics={})
 
 
 def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   """Re-attach frozen ref_* weights to the aggregated policy/counts/lambdas."""
-  merged: dict[str, torch.Tensor] = {}
-  merged.update(dict(aggr_state))
+  merged: Dict[str, torch.Tensor] = {}
+  merged.update(aggr_state.params)
   merged.update(inter_state.ref_params)
   return ServerState(
     model_params=merged,
@@ -327,8 +338,8 @@ def test():
   # ----- iteration 1: lambdas default to 1.0/1.0 (no counts yet) -------
   agent_state, inter_state = prepare(server_state)
   print(f"prepare() iter 1 => "
-        f"lambda_D={agent_state['lambda_d'].item():.3f}, "
-        f"lambda_U={agent_state['lambda_u'].item():.3f}")
+        f"lambda_D={agent_state.params['lambda_d'].item():.3f}, "
+        f"lambda_U={agent_state.params['lambda_u'].item():.3f}")
 
   def run_agent(name: str) -> AgentState:
     builder = KTOPreference()
@@ -343,19 +354,22 @@ def test():
     print(f"{name}: generated {len(dataset)} preferences "
           f"({n_d} desirable, {n_u} undesirable)")
     full = federate(KTOModel, agent_state, KTOPreference=dataset)
-    # Simulate the C++ save filter: drop ref_* keys from the contribution.
-    policy_only = {k: v for k, v in full.items() if not any(k.startswith(p) for p in _REF_PREFIXES)}
+    # IFED auto-excludes frozen submodules from the upload during a real
+    # federated run. In eager mode `dump_params` returns every named
+    # parameter, so we simulate the same filter here for parity.
+    policy_only = {k: v for k, v in full.params.items()
+                   if not any(k.startswith(p) for p in _REF_PREFIXES)}
     print(f"{name}: federate() => {len(policy_only)} tensors "
           f"(local count_d={int(policy_only['count_d'].item())}, "
           f"count_u={int(policy_only['count_u'].item())})")
-    return AgentState(policy_only)
+    return AgentState(params=policy_only, metrics={})
 
   agent_state1 = run_agent("agent 1")
   agent_state2 = run_agent("agent 2")
 
   aggr_state = aggregate([agent_state1, agent_state2])
-  total_d = int(aggr_state['count_d'].item())
-  total_u = int(aggr_state['count_u'].item())
+  total_d = int(aggr_state.params['count_d'].item())
+  total_u = int(aggr_state.params['count_u'].item())
   print(f"aggregate() => federation count_d={total_d}, count_u={total_u} "
         f"(SUM, not MEAN)")
 
@@ -366,8 +380,8 @@ def test():
   # ----- iteration 2: prepare() now sees federation counts -> broadcasts lambda
   agent_state_2, _ = prepare(final_state)
   print(f"prepare() iter 2 => "
-        f"lambda_D={agent_state_2['lambda_d'].item():.3f}, "
-        f"lambda_U={agent_state_2['lambda_u'].item():.3f} "
+        f"lambda_D={agent_state_2.params['lambda_d'].item():.3f}, "
+        f"lambda_U={agent_state_2.params['lambda_u'].item():.3f} "
         f"(federated count broadcast)")
 
   # Sanity-check: ref_* weights are unchanged from init.

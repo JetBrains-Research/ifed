@@ -42,10 +42,6 @@ data class PlanConfig(
   val forwardParams: List<String> = emptyList(),
   val lossParams: List<String> = emptyList(),
   val hasContext: Boolean = false,
-  /** Dotted prefixes (e.g. "ref_model.") matched via startswith in C++. */
-  val excludeParamPrefixes: List<String> = emptyList(),
-  /** Exact parameter names matched via equality in C++. */
-  val excludeParamExact: List<String> = emptyList(),
   val preprocessParams: List<String> = emptyList(),
   val preprocessCache: Boolean = false,
   /**

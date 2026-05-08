@@ -1,37 +1,33 @@
-"""
-AUTO-GENERATED — do not edit.
+"""ifed runtime — user-facing helpers for federated PyTorch plans.
+
+Mirrors the surface declared in ``ifed.pyi``; keep both in sync.
 """
 
 import dataclasses
-import json
+import importlib.util
 import inspect
 import os
+import re
+import sys
 import tempfile
+import textwrap
 import types
 from dataclasses import dataclass
-from typing import Any, Generic, NamedTuple, Optional, TypeVar, get_type_hints
+from typing import Any, Dict, NamedTuple, Optional, Union, get_type_hints
 
 import torch
 import torch.nn as nn
 from safetensors.torch import load_file, save_file
 
-T = TypeVar("T")
 
+# Must match training_loop.cpp's EVAL_PHASE_* constants.
+INCOMING = 0
+TRAINING = 1
+TRAINED = 2
 
-# ---------------------------------------------------------------------------
-# Field / State descriptors
-# ---------------------------------------------------------------------------
 
 class Field:
-  """Descriptor for Dataset fields.
-
-  Use the lowercase ``field()`` factory to create instances::
-
-      class Iris(Dataset):
-        sepal_length = field(float)
-        species = field(int)
-        embedding = field(float, size=128)
-  """
+  """Descriptor for Dataset fields. Use the ``field()`` factory."""
 
   name: str
   field_type: type
@@ -41,7 +37,7 @@ class Field:
   def __init__(self, dtype: type = float, size: int | None = None):
     self.dtype = dtype
     self.size = size
-    self.field_type = Any  # set properly by __set_name__
+    self.field_type = Any  # bound by __set_name__
 
   def __set_name__(self, owner: type, name: str) -> None:
     self.name = name
@@ -58,7 +54,6 @@ class Field:
 
   @property
   def width(self) -> int:
-    """Number of elements this field contributes to the input tensor."""
     return self.size if self.size else 1
 
   def __repr__(self) -> str:
@@ -89,12 +84,7 @@ class State:
 
 
 def field(dtype: type = float, size: int | None = None) -> Any:
-  """Create a record field descriptor.
-
-  Args:
-    dtype: Python type (float, int).
-    size: Number of elements per record. None for scalars, 128 for 128-element vectors, etc.
-  """
+  """Create a record field descriptor."""
   return Field(dtype=dtype, size=size)
 
 
@@ -103,23 +93,16 @@ def state(dtype: type = int) -> Any:
   return State(dtype=dtype)
 
 
-# ---------------------------------------------------------------------------
-# Dataset base class
-# ---------------------------------------------------------------------------
-
 class _DatasetMeta(type):
-  """Metaclass that auto-generates a .Record NamedTuple on Dataset subclasses."""
+  """Auto-generates a ``.Record`` NamedTuple on Dataset subclasses."""
   def __new__(mcs, name, bases, namespace):
     cls = super().__new__(mcs, name, bases, namespace)
-    # Skip the base Dataset class itself
     if name == "Dataset" and not any(isinstance(b, _DatasetMeta) for b in bases):
       return cls
-    # Collect field() descriptors (not state())
     field_names = []
     for attr_name, attr_val in namespace.items():
       if isinstance(attr_val, Field):
         field_names.append(attr_name)
-    # Create .Record as a NamedTuple
     if field_names:
       record_cls = NamedTuple(name, [(fn, torch.Tensor) for fn in field_names])
       record_cls.__qualname__ = f"{name}.Record"
@@ -129,27 +112,11 @@ class _DatasetMeta(type):
 
 
 class Dataset(metaclass=_DatasetMeta):
-  """Base class for dataset definitions.
-
-  Subclass and declare fields::
-
-      class Iris(Dataset):
-        sepal_length = field(float)
-        sepal_width = field(float)
-        petal_length = field(float)
-        petal_width = field(float)
-        species = field(int)
-
-  The metaclass auto-generates ``Iris.Record`` as a NamedTuple with the
-  same field names, for use in builders and test data.
-
-  The class itself represents the batch-level dataset (fields as tensors).
-  """
-  Record = None  # overridden by metaclass
+  """Base class for dataset definitions; metaclass synthesizes ``.Record``."""
+  Record = None
 
   @classmethod
   def _get_fields(cls) -> list[Field]:
-    """Return all Field descriptors on this Dataset subclass."""
     result = []
     for name in vars(cls):
       val = getattr(cls, name)
@@ -159,7 +126,6 @@ class Dataset(metaclass=_DatasetMeta):
 
   @classmethod
   def _get_states(cls) -> list[State]:
-    """Return all State descriptors on this Dataset subclass."""
     result = []
     for name in vars(cls):
       val = getattr(cls, name)
@@ -167,10 +133,6 @@ class Dataset(metaclass=_DatasetMeta):
         result.append(val)
     return result
 
-
-# ---------------------------------------------------------------------------
-# Optimizer namespace — IDE: type ``Optimizer.`` to discover
-# ---------------------------------------------------------------------------
 
 class _OptimizerBase:
   _type = ""
@@ -228,46 +190,72 @@ class _AdamW(_OptimizerBase):
 
 
 class Optimizer:
-  """Available optimizers.  Usage: ``Optimizer.Sgd(lr=0.01)``."""
+  """Available optimizers. Usage: ``Optimizer.Sgd(lr=0.01)``."""
   Sgd = _Sgd
   Adam = _Adam
   AdamW = _AdamW
 
 
-# ---------------------------------------------------------------------------
-# Frozen parameter detection
-# ---------------------------------------------------------------------------
+class Flow:
+  """Training flow selector for ``FederateConfig(flow=...)``.
+
+  ``federate()`` must be pure — the framework may invoke it more than once
+  per iteration; non-determinism desyncs trainer-vs-dump mode and corrupts
+  aggregated state.
+  """
+
+  @dataclass
+  class Train:
+    """Local SGD. ``optimizer=None`` selects FedSGD (gradients aggregate).
+
+    ``local_epochs`` must be 1 when ``optimizer is None`` (gradient
+    accumulation across epochs without a step is meaningless).
+
+    Setting any ``evaluate_*`` flag requires the model to define
+    ``evaluate(self, output, data, phase: int) -> None``.
+
+    ``evaluate_before``: full pass before SGD with model.eval()+no_grad, phase=INCOMING.
+    ``evaluate_after``: same, after SGD, phase=TRAINED.
+    ``evaluate_running``: per-batch in train mode under no_grad, between backward()
+    and step(), phase=TRAINING.
+    """
+
+    optimizer: Optional[_OptimizerBase] = None
+    local_epochs: int = 1
+    evaluate_before: bool = False
+    evaluate_after: bool = False
+    evaluate_running: bool = False
+
+    def _to_json(self, evaluate_present: bool = False) -> dict:
+      return {
+        "kind": "train",
+        "optimizer": self.optimizer._to_json() if self.optimizer is not None else None,
+        "local_epochs": int(self.local_epochs),
+        "evaluate_before": bool(self.evaluate_before),
+        "evaluate_after": bool(self.evaluate_after),
+        "evaluate_running": bool(self.evaluate_running),
+        "evaluate_present": bool(evaluate_present),
+      }
+
+  @dataclass
+  class Evaluate:
+    """One no-grad forward pass; no SGD."""
+
+    def _to_json(self) -> dict:
+      return {"kind": "evaluate"}
+
 
 def _coalesce_prefixes(
   frozen_names: list[str], all_names: list[str]
 ) -> tuple[list[str], list[str]]:
   """Group frozen param names into the smallest set of submodule prefixes.
 
-  Returns a pair ``(prefixes, exacts)`` where:
-
-  - ``prefixes`` holds dotted top-level prefixes ending with ``.`` (e.g.
-    ``"ref_model."``). A prefix is emitted when every parameter whose name
-    starts with ``top.`` is frozen — so the C++ side can drop them all
-    with a single prefix check.
-  - ``exacts`` holds full, dot-free parameter names that were frozen and
-    could NOT be coalesced into a prefix. These are matched by EXACT
-    equality on the C++ side to avoid prefix-collision attacks (a
-    top-level frozen param named ``w`` must NOT shadow a trainable param
-    named ``weight``).
-
-  All emitted entries are validated — empty, whitespace-only or structurally
-  ambiguous names raise ``ValueError`` so a malicious plan cannot smuggle a
-  universal match through (see security review W1 / CRIT-1 / CRIT-3).
-
-  Example::
-
-      frozen_names = ["ref_model.fc.weight", "ref_model.fc.bias"]
-      all_names    = ["policy.fc.weight", "policy.fc.bias",
-                      "ref_model.fc.weight", "ref_model.fc.bias"]
-      -> (["ref_model."], [])
+  Returns ``(prefixes, exacts)``: ``prefixes`` covers fully-frozen submodules
+  (``"ref_model."``); ``exacts`` are full param paths that could not be
+  coalesced. Exact match on the C++ side prevents top-level ``w`` from
+  shadowing trainable ``weight``. Empty/blank names raise ``ValueError`` so
+  a malicious plan cannot smuggle a universal match.
   """
-  # Validate inputs up front: empty / blank names would collapse into a
-  # match-everything rule downstream (see CRIT-1).
   for n in frozen_names:
     if not isinstance(n, str) or n == "" or n.strip() == "":
       raise ValueError(
@@ -284,9 +272,6 @@ def _coalesce_prefixes(
 
   frozen_set = set(frozen_names)
 
-  # Group all param names by top-level prefix (the first dot-separated token).
-  # Names without a dot live at the root — they are candidates for the exact
-  # list only, never a prefix.
   top_to_all: dict[str, list[str]] = {}
   for name in all_names:
     if "." in name:
@@ -295,36 +280,27 @@ def _coalesce_prefixes(
 
   coalesced_tops: set[str] = set()
   for top, names in top_to_all.items():
-    # Coalesce this top-level prefix if every param under it is frozen.
     if all(n in frozen_set for n in names):
       coalesced_tops.add(top)
 
   prefixes: list[str] = []
   for top in sorted(coalesced_tops):
     if top == "" or top.strip() == "":
-      # Defensive: top-level key should never be empty because names with an
-      # empty top were explicitly skipped above, but guard anyway.
       raise ValueError(
         "Refusing to emit an empty prefix — this would match every parameter."
       )
     prefixes.append(f"{top}.")
 
-  # For frozen names NOT covered by any coalesced top-level prefix, emit as
-  # exact-match entries. Note we emit the FULL path (with dots) — matching is
-  # by equality on the C++ side, so "w" cannot shadow "weight".
   exacts: list[str] = []
   for name in frozen_names:
     if "." in name:
       top = name.split(".", 1)[0]
       if top in coalesced_tops:
         continue
-      # Frozen leaf under a non-fully-frozen top: emit exact full path.
       exacts.append(name)
     else:
-      # Root-level frozen param (no dot): emit exact.
       exacts.append(name)
 
-  # Deduplicate while preserving order.
   prefixes = _dedup(prefixes)
   exacts = _dedup(exacts)
   return prefixes, exacts
@@ -343,11 +319,7 @@ def _dedup(items: list[str]) -> list[str]:
 def _detect_frozen_param_prefixes(
   model: "nn.Module",
 ) -> tuple[list[str], list[str]]:
-  """Return ``(prefixes, exacts)`` describing frozen parameters.
-
-  See :func:`_coalesce_prefixes` for the exact contract. Empty lists mean
-  no frozen submodules or leaves.
-  """
+  """Return ``(prefixes, exacts)`` for frozen parameters; see ``_coalesce_prefixes``."""
   all_names: list[str] = []
   frozen_names: list[str] = []
   for name, param in model.named_parameters():
@@ -357,9 +329,21 @@ def _detect_frozen_param_prefixes(
   return _coalesce_prefixes(frozen_names, all_names)
 
 
-# ---------------------------------------------------------------------------
-# FederateConfig
-# ---------------------------------------------------------------------------
+def _is_frozen(param_name: str, prefixes: list[str], exacts: list[str]) -> bool:
+  """Compile-time mirror of starts_with_any / name_equals_any used by the AST
+  rewriter to elide frozen params from load/dump bodies."""
+  for prefix in prefixes:
+    if not prefix:
+      continue
+    if param_name.startswith(prefix):
+      return True
+  for exact in exacts:
+    if not exact:
+      continue
+    if param_name == exact:
+      return True
+  return False
+
 
 _DTYPE_MAP = {
   torch.float32: "float32",
@@ -375,33 +359,45 @@ _PYTHON_TYPE_TO_DTYPE = {
 
 
 class FederateConfig:
-  """Training configuration for a federated task."""
+  """Training configuration for a federated task.
 
-  # Default 4 GiB. Big enough for legitimate workloads (N=100k, W=1024
-  # is ~400 MiB) but small enough that pathological wide contexts at
-  # N=1M raise a clear error long before the agent OOMs. Configurable
-  # per plan via the constructor argument below.
+  ``federate()`` must be pure: the framework may invoke it more than once
+  per iteration.
+  """
+
   DEFAULT_PREPROCESS_CONTEXT_SIZE_LIMIT_BYTES = 4_000_000_000
 
   def __init__(
     self,
-    optimizer: _OptimizerBase,
-    local_epochs: int = 1,
+    flow: Union["Flow.Train", "Flow.Evaluate"],
     batch_size: int = 32,
     preprocess_cache: bool = False,
     preprocess_context_size_limit_bytes: int = DEFAULT_PREPROCESS_CONTEXT_SIZE_LIMIT_BYTES,
   ):
-    self.optimizer = optimizer
-    self.local_epochs = local_epochs
+    if not isinstance(flow, (Flow.Train, Flow.Evaluate)):
+      raise TypeError(
+        f"FederateConfig.flow must be Flow.Train or Flow.Evaluate; got "
+        f"{type(flow).__name__}."
+      )
+    _validate_flow(flow)
+    self.flow = flow
     self.batch_size = batch_size
     self.preprocess_cache = preprocess_cache
     self.preprocess_context_size_limit_bytes = preprocess_context_size_limit_bytes
 
-  def _to_json(self, datasets: dict = None, forward_params: list = None, loss_params: list = None) -> dict:
-    """Serialize to the JSON format expected by the native training CLI."""
+  def _to_json(
+    self,
+    datasets: dict = None,
+    forward_params: list = None,
+    loss_params: list = None,
+    evaluate_present: bool = False,
+  ) -> dict:
+    if isinstance(self.flow, Flow.Train):
+      flow_json = self.flow._to_json(evaluate_present=evaluate_present)
+    else:
+      flow_json = self.flow._to_json()
     result = {
-      "optimizer": self.optimizer._to_json(),
-      "local_epochs": self.local_epochs,
+      "flow": flow_json,
       "batch_size": self.batch_size,
     }
     if datasets is not None:
@@ -411,6 +407,17 @@ class FederateConfig:
     if loss_params is not None:
       result["loss_params"] = loss_params
     return result
+
+
+def _validate_flow(flow: Union["Flow.Train", "Flow.Evaluate"]) -> None:
+  if isinstance(flow, Flow.Evaluate):
+    return
+  if flow.optimizer is None and flow.local_epochs != 1:
+    raise ValueError(
+      "Flow.Train(optimizer=None) (FedSGD) requires local_epochs == 1; "
+      f"gradient accumulation across epochs without an optimizer.step() is "
+      f"meaningless (got local_epochs={flow.local_epochs})."
+    )
 
 
 def _field_to_json(f: Field) -> dict:
@@ -429,12 +436,7 @@ def _field_to_json(f: Field) -> dict:
   return result
 
 
-# ---------------------------------------------------------------------------
-# Record → safetensors conversion
-# ---------------------------------------------------------------------------
-
 def _records_to_safetensors(records: list, path: str) -> None:
-  """Convert a list of NamedTuple record instances to a safetensors file."""
   if not records:
     raise ValueError("Dataset must contain at least one record")
 
@@ -463,15 +465,8 @@ def _records_to_safetensors(records: list, path: str) -> None:
   save_file(tensors, path)
 
 
-# ---------------------------------------------------------------------------
-# federate() — local eager-mode training
-# ---------------------------------------------------------------------------
-
 def _inspect_dataset_params(method) -> list[tuple[str, type]]:
-  """Inspect a method's type annotations for Dataset-typed parameters.
-
-  Returns list of (param_name, dataset_class) for params annotated with a Dataset subclass.
-  """
+  """Return [(param_name, dataset_class), ...] for Dataset-annotated params."""
   hints = get_type_hints(method)
   sig = inspect.signature(method)
   result = []
@@ -485,12 +480,8 @@ def _inspect_dataset_params(method) -> list[tuple[str, type]]:
 
 
 def _get_preprocess_return_class(model_class) -> type | None:
-  """Return the class declared as ``preprocess(self, ...) -> X``'s return
-  annotation, or None if the model has no preprocess method.
-
-  Single source of truth for the context type: there is no marker decorator
-  to look up — whatever ``preprocess`` returns IS the context class.
-  """
+  """Return preprocess()'s declared return class — the single source of truth
+  for the context type."""
   if not hasattr(model_class, "preprocess"):
     return None
   method = getattr(model_class, "preprocess")
@@ -507,14 +498,8 @@ def _get_preprocess_return_class(model_class) -> type | None:
 
 
 def _validate_preprocess_return_class_eager(cls: type) -> None:
-  """Validate the preprocess return class — must be a @dataclass with all
-  fields typed ``torch.Tensor``.
-
-  Mirrors the strict check in compile_plan.py::_validate_preprocess_return_class
-  so eager-mode plans fail with the same diagnostic as compiled plans, instead
-  of crashing later with a confusing TypeError or producing silently wrong
-  results.
-  """
+  """Mirror compile_plan.py's preprocess return-class check so eager-mode
+  plans fail with the same diagnostic as compiled plans."""
   if not dataclasses.is_dataclass(cls):
     raise ValueError(
       f"preprocess() return class '{cls.__name__}' must be a @dataclass "
@@ -530,18 +515,52 @@ def _validate_preprocess_return_class_eager(cls: type) -> None:
       )
 
 
+def _validate_agent_state_class(cls: type) -> None:
+  """User-defined AgentState/AggrState must be a NamedTuple — the framework
+  constructs new instances by keyword during aggregation."""
+  if not (isinstance(cls, type) and issubclass(cls, tuple) and hasattr(cls, "_fields")):
+    raise ValueError(
+      f"State class '{getattr(cls, '__name__', cls)}' must be a NamedTuple "
+      f"(typed via `class State(NamedTuple): ...`). The framework "
+      f"constructs new instances during aggregation, which requires a "
+      f"NamedTuple shape."
+    )
+
+
+# load_params / dump_params have a Python implementation here (eager path)
+# and an AST expansion in compile_plan.py (scripted path). User code calls
+# the same names in both modes.
+
+def load_params(model: nn.Module, params: Dict[str, torch.Tensor]) -> None:
+  """strict=False tolerates name mismatches in either direction."""
+  model.load_state_dict(params, strict=False)
+
+
+def dump_params(model: nn.Module) -> Dict[str, torch.Tensor]:
+  """Mode-locked: FedSGD ships gradients, all other flows ship weights.
+
+  Reads ``model._ifed_flow`` (set by the trainer) rather than re-evaluating
+  ``federate()`` — non-deterministic federate() would otherwise desync the
+  trainer's mode from dump's mode (HIGH-1).
+  """
+  flow = getattr(model, "_ifed_flow", None)
+  if flow is None:
+    flow = type(model).federate().flow
+  if isinstance(flow, Flow.Train) and flow.optimizer is None:
+    return {n: p.grad.detach().clone()
+            for n, p in model.named_parameters() if p.grad is not None}
+  return {n: p.detach().clone() for n, p in model.named_parameters()}
+
+
 def _build_config_json(model_class, config: FederateConfig, datasets: dict) -> dict:
-  """Build the full config JSON by inspecting model forward/loss signatures."""
-  # Inspect forward() and loss() for Dataset-typed params
   forward_bindings = _inspect_dataset_params(model_class.forward)
   loss_bindings = _inspect_dataset_params(model_class.loss)
 
   forward_params = [ds_cls.__name__ for _, ds_cls in forward_bindings]
   loss_params = [ds_cls.__name__ for _, ds_cls in loss_bindings]
 
-  # Collect all referenced Dataset classes — including any datasets only
-  # referenced by preprocess() so plans whose auxiliary datasets feed
-  # ONLY into preprocess() are accepted as valid kwargs.
+  # Include preprocess()-only datasets so plans whose auxiliary datasets feed
+  # only into preprocess are accepted as valid kwargs.
   preprocess_bindings: list[tuple[str, type]] = []
   if hasattr(model_class, "preprocess") and callable(getattr(model_class, "preprocess")):
     preprocess_bindings = _inspect_dataset_params(model_class.preprocess)
@@ -550,8 +569,6 @@ def _build_config_json(model_class, config: FederateConfig, datasets: dict) -> d
   for _, ds_cls in forward_bindings + loss_bindings + preprocess_bindings:
     all_ds_classes[ds_cls.__name__] = ds_cls
 
-  # Verify that all dataset kwargs correspond to a Dataset class referenced
-  # in the model's forward/loss/preprocess signatures.
   for ds_name in datasets:
     if ds_name not in all_ds_classes:
       raise ValueError(
@@ -560,7 +577,6 @@ def _build_config_json(model_class, config: FederateConfig, datasets: dict) -> d
         f"Expected one of: {list(all_ds_classes.keys())}"
       )
 
-  # Build datasets config from Dataset class fields
   datasets_json = {}
   for ds_name, ds_cls in all_ds_classes.items():
     fields_list = []
@@ -576,58 +592,33 @@ def _build_config_json(model_class, config: FederateConfig, datasets: dict) -> d
 
 
 def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
-  """Run one round of local training.
+  """Run one round of local training in eager (Python) mode.
 
-  Args:
-    model_class: an ``nn.Module`` subclass with ``config()``, ``forward()``, ``loss()`` methods.
-    agent_state: dict of ``str -> Tensor`` (model weights from server).
-    **datasets: keyword arguments mapping dataset names to record lists,
-                e.g. ``federate(..., Iris=iris_data)`` or
-                ``federate(..., Features=feat_data, Extra=extra_data)``.
-
-  Returns:
-    Updated agent state as a ``dict[str, Tensor]``.
-
-  RL / preprocess path
-  --------------------
-  If ``model_class`` defines a ``preprocess(self, data) -> Ctx`` method whose
-  return annotation is a ``@dataclass`` with ``torch.Tensor`` fields,
-  ``federate()`` runs preprocess once over the full dataset under
-  ``torch.no_grad()``, then passes a per-batch context instance as an extra
-  keyword argument to ``loss()``. Data and context stay row-synchronous via
-  a shared per-epoch permutation.
-
-  Note on ``preprocess_cache``: this flag is a no-op in eager mode. Each
-  ``federate()`` call is self-contained — there is no "across iterations"
-  scope in local testing, so preprocess always runs fresh.
+  ``preprocess_cache`` is a no-op here — each call is self-contained.
   """
   if not datasets:
     raise ValueError("At least one dataset must be provided as a keyword argument")
-  if not hasattr(model_class, 'loss'):
-    raise TypeError(f"Model class '{model_class.__name__}' must define a loss() method")
-  if not hasattr(model_class, 'federate'):
-    raise TypeError(f"Model class '{model_class.__name__}' must define a federate() staticmethod")
 
   config = model_class.federate()
+  if not isinstance(config, FederateConfig):
+    raise ValueError(
+      f"federate() must return FederateConfig, got {type(config).__name__}"
+    )
+  flow = config.flow
+  _validate_flow(flow)
 
-  # Build config JSON (validates dataset kwargs against model signatures)
   config_json = _build_config_json(model_class, config, datasets)
 
-  # --- Eager-mode local execution ---
-  # The model's forward()/loss() use Dataset-typed annotations (e.g. `data: Iris`)
-  # which TorchScript cannot handle without source rewriting (done in compile_plan.py
-  # for production). For local testing we run in eager mode instead: instantiate the
-  # model, load datasets as attribute-accessible namespaces, and call forward/loss
-  # directly in Python.
-  model = model_class()
-  model.load_state_dict(agent_state)
+  _validate_agent_state_class(type(agent_state))
 
-  # Inspect forward/loss bindings to know which datasets map to which params
+  model = model_class()
+  # Captured flow drives dump_params() mode; see HIGH-1.
+  model._ifed_flow = flow
+  model.load(agent_state)
+
   forward_bindings = _inspect_dataset_params(model_class.forward)
   loss_bindings = _inspect_dataset_params(model_class.loss)
 
-  # Detect optional preprocess() + loss context param (RL path). The context
-  # class is whatever preprocess() returns — single source of truth.
   preprocess_return_cls = _get_preprocess_return_class(model_class)
   has_preprocess = preprocess_return_cls is not None
   preprocess_bindings: list[tuple[str, type]] = []
@@ -636,9 +627,8 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
     preprocess_bindings = _inspect_dataset_params(model_class.preprocess)
     _validate_preprocess_return_class_eager(preprocess_return_cls)
 
-    # Find the loss parameter annotated with the exact preprocess return class.
-    # Position 2 (i.e. the param right after `output`) must match by identity;
-    # any other shape is a mismatch / out-of-order / missing-context.
+    # Loss param right after `output` must be annotated with the preprocess
+    # return class by identity — any other position is a contract error.
     loss_hints = get_type_hints(model_class.loss)
     loss_sig = inspect.signature(model_class.loss)
     loss_params = [
@@ -668,7 +658,6 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
         f"parameter immediately after 'output'."
       )
 
-  # Materialize record lists into namespace objects (data.field_name access)
   with tempfile.TemporaryDirectory() as tmp:
     ds_namespaces = {}
     for ds_name, ds_records in datasets.items():
@@ -677,20 +666,48 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
       ds_namespaces[ds_name] = types.SimpleNamespace(**load_file(ds_path))
 
   batch_size = config.batch_size
-  local_epochs = config.local_epochs
 
-  # Determine number of records from first dataset
   first_ns = next(iter(ds_namespaces.values()))
   first_tensor = next(iter(first_ns.__dict__.values()))
   num_records = first_tensor.shape[0]
 
-  optimizer_cfg = config.optimizer
-  opt = _create_optimizer(model, optimizer_cfg)
+  has_evaluate = (
+    hasattr(model, "evaluate")
+    and callable(getattr(model, "evaluate"))
+    and not getattr(getattr(model, "evaluate"), "__isabstractmethod__", False)
+  )
 
-  # --- Preprocess (RL path) ---
-  # Run preprocess once over the FULL dataset under no_grad, capture the
-  # returned context dataclass. Each of its fields is a [N, ...] tensor
-  # that we slice per batch alongside the data.
+  if isinstance(flow, Flow.Evaluate):
+    was_training = model.training
+    model.eval()
+    try:
+      with torch.no_grad():
+        indices = torch.arange(num_records)
+        for start in range(0, num_records, batch_size):
+          batch_idx = indices[start:start + batch_size]
+          forward_kwargs = _build_dataset_kwargs(forward_bindings, ds_namespaces, batch_idx)
+          output = model.forward(**forward_kwargs)
+          if has_evaluate:
+            _call_evaluate(model, output, forward_kwargs, INCOMING)
+    finally:
+      if was_training:
+        model.train()
+    return model.dump()
+
+  optimizer_cfg = flow.optimizer
+  opt = _create_optimizer(model, optimizer_cfg) if optimizer_cfg is not None else None
+  local_epochs = flow.local_epochs
+  eval_before = bool(flow.evaluate_before)
+  eval_after = bool(flow.evaluate_after)
+  eval_running = bool(flow.evaluate_running)
+  if (eval_before or eval_after or eval_running) and not has_evaluate:
+    raise ValueError(
+      f"{model_class.__name__}: Flow.Train(evaluate_*=True) requires the model "
+      f"to define evaluate(self, output, data, phase: int) -> None."
+    )
+
+  # RL path: run preprocess once under no_grad; each field becomes a [N, ...]
+  # column we slice per batch synchronously with the data.
   context_columns: dict[str, torch.Tensor] | None = None
   context_cls: type | None = None
   if has_preprocess:
@@ -709,19 +726,13 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
         model.train()
 
     context_cls = type(ctx_full)
-    # Expose each field of the returned context as a column tensor we can
-    # slice by batch index later. Use dataclasses.fields() so we reliably
-    # iterate the declared context fields in declaration order.
     context_columns = {}
     if dataclasses.is_dataclass(ctx_full):
       ctx_field_names = [f.name for f in dataclasses.fields(ctx_full)]
     else:
-      # Not a dataclass (validation rejects this earlier, but be lenient) —
-      # fall back to instance __dict__ inspection.
+      # Validation rejects non-dataclass earlier; fall back defensively.
       ctx_field_names = list(ctx_full.__dict__.keys())
-    # Track total tensor bytes accumulated so far. Mirrors the chunked check
-    # in the C++ training loop: fail fast when the in-memory context blows
-    # past the configurable byte limit, before peak memory grows further.
+    # Mirrors the C++ training loop's chunked size check; fails fast.
     ctx_size_limit = getattr(
       config, "preprocess_context_size_limit_bytes",
       FederateConfig.DEFAULT_PREPROCESS_CONTEXT_SIZE_LIMIT_BYTES,
@@ -739,14 +750,19 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
           )
         context_columns[f_name] = val.detach()
       else:
-        # Scalar / non-tensor fields are copied verbatim into each batch ctx.
-        # Not typical for RL contexts (advantage/old_value are tensors), but
-        # we preserve whatever the user returned.
+        # Non-tensor fields preserved verbatim per batch.
         context_columns[f_name] = val
 
+  if eval_before:
+    _eval_pass(model, batch_size, num_records, forward_bindings, ds_namespaces, INCOMING)
+
+  # FedSGD: accumulate grads across batches; zero once.
+  if opt is None:
+    model.zero_grad(set_to_none=True)
+
   for _ in range(local_epochs):
-    # Shuffle only when preprocess/context is in play. Supervised eager mode
-    # keeps fixed-order batches to match the C++ Phase D training loop.
+    # Shuffle only with preprocess/context to keep data+ctx aligned;
+    # supervised path uses sequential order to match training_loop.cpp.
     if has_preprocess:
       indices = torch.randperm(num_records)
     else:
@@ -754,26 +770,11 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
     for start in range(0, num_records, batch_size):
       batch_idx = indices[start:start + batch_size]
 
-      # Build forward kwargs: param_name -> namespace of batch slices
-      forward_kwargs = {}
-      for param_name, ds_cls in forward_bindings:
-        ns = ds_namespaces[ds_cls.__name__]
-        batch_dict = {k: v[batch_idx] for k, v in ns.__dict__.items()}
-        forward_kwargs[param_name] = types.SimpleNamespace(**batch_dict)
-
+      forward_kwargs = _build_dataset_kwargs(forward_bindings, ds_namespaces, batch_idx)
       output = model.forward(**forward_kwargs)
 
-      # Build loss kwargs: param_name -> namespace of batch slices
-      loss_kwargs = {}
-      for param_name, ds_cls in loss_bindings:
-        ns = ds_namespaces[ds_cls.__name__]
-        batch_dict = {k: v[batch_idx] for k, v in ns.__dict__.items()}
-        loss_kwargs[param_name] = types.SimpleNamespace(**batch_dict)
+      loss_kwargs = _build_dataset_kwargs(loss_bindings, ds_namespaces, batch_idx)
 
-      # RL path: slice the preprocess-produced context synchronously with
-      # data (same batch_idx) and pass it to loss by keyword. The context
-      # stays as a typed dataclass instance in eager mode — NO dict rewriting
-      # happens here (unlike the compiled TorchScript path).
       if has_preprocess:
         batch_ctx_fields = {}
         for f_name, col in context_columns.items():
@@ -785,15 +786,62 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
 
       loss = model.loss(output, **loss_kwargs)
 
-      opt.zero_grad()
+      if opt is not None:
+        opt.zero_grad()
       loss.backward()
-      opt.step()
 
-  return {k: v.detach().clone() for k, v in model.state_dict().items()}
+      # TRAINING phase: between backward() and step(), so metrics see the
+      # same weights as forward(). Output detached to keep autograd out of
+      # evaluate()'s buffer updates.
+      if eval_running:
+        _call_evaluate(model, output.detach(), forward_kwargs, TRAINING)
+
+      if opt is not None:
+        opt.step()
+
+  # Hygiene: clear grads after optimizer-driven training.
+  if opt is not None:
+    model.zero_grad(set_to_none=True)
+
+  if eval_after:
+    _eval_pass(model, batch_size, num_records, forward_bindings, ds_namespaces, TRAINED)
+
+  return model.dump()
+
+
+def _call_evaluate(model: nn.Module, output: torch.Tensor, forward_kwargs: dict, phase: int) -> None:
+  with torch.no_grad():
+    model.evaluate(output, **forward_kwargs, phase=phase)
+
+
+def _eval_pass(model: nn.Module, batch_size: int, num_records: int,
+               forward_bindings, ds_namespaces, phase: int) -> None:
+  """Used for INCOMING/TRAINED; TRAINING is dispatched mid-batch in train mode."""
+  was_training = model.training
+  model.eval()
+  try:
+    with torch.no_grad():
+      indices = torch.arange(num_records)
+      for start in range(0, num_records, batch_size):
+        batch_idx = indices[start:start + batch_size]
+        forward_kwargs = _build_dataset_kwargs(forward_bindings, ds_namespaces, batch_idx)
+        output = model.forward(**forward_kwargs)
+        model.evaluate(output, **forward_kwargs, phase=phase)
+  finally:
+    if was_training:
+      model.train()
+
+
+def _build_dataset_kwargs(bindings, ds_namespaces, batch_idx):
+  out = {}
+  for param_name, ds_cls in bindings:
+    ns = ds_namespaces[ds_cls.__name__]
+    batch_dict = {k: v[batch_idx] for k, v in ns.__dict__.items()}
+    out[param_name] = types.SimpleNamespace(**batch_dict)
+  return out
 
 
 def _create_optimizer(model, optimizer_cfg: _OptimizerBase):
-  """Create a PyTorch optimizer from the config object."""
   if isinstance(optimizer_cfg, _Sgd):
     return torch.optim.SGD(
       model.parameters(), lr=optimizer_cfg.lr,
@@ -813,3 +861,199 @@ def _create_optimizer(model, optimizer_cfg: _OptimizerBase):
     )
   else:
     raise ValueError(f"Unknown optimizer type: {type(optimizer_cfg)}")
+
+
+# Internal helpers for synthesizing the ``_StateWrapper(nn.Module)`` carrying a
+# user NamedTuple state, used by runner.py and compile_diagnostic.py to bridge
+# Python NamedTuples into TorchScript zip-archives.
+
+_PY_IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+_plan_dir: Optional[str] = None
+
+
+def _is_user_named_tuple(cls) -> bool:
+  if not isinstance(cls, type):
+    return False
+  if cls is tuple:
+    return False
+  if not (issubclass(cls, tuple) and hasattr(cls, "_fields")):
+    return False
+  module = getattr(cls, "__module__", None)
+  is_plan_side = module == "plan"
+  if not is_plan_side and _plan_dir is not None:
+    try:
+      source_file = inspect.getsourcefile(cls)
+    except (OSError, TypeError):
+      source_file = None
+    if source_file:
+      try:
+        is_plan_side = (
+          os.path.commonpath([_plan_dir, os.path.realpath(source_file)]) == _plan_dir
+        )
+      except ValueError:
+        is_plan_side = False
+  if not is_plan_side:
+    return False
+  qualname = getattr(cls, "__qualname__", "") or ""
+  if qualname.endswith(".Record"):
+    return False
+  return True
+
+
+def _named_tuple_field_classes(cls) -> list:
+  try:
+    hints = get_type_hints(cls)
+  except Exception:
+    return []
+  out = []
+  for hint in hints.values():
+    if isinstance(hint, type) and _is_user_named_tuple(hint):
+      out.append(hint)
+      continue
+    args = getattr(hint, "__args__", None)
+    if args:
+      for arg in args:
+        if isinstance(arg, type) and _is_user_named_tuple(arg):
+          out.append(arg)
+  return out
+
+
+def _collect_user_named_tuples(plan_module) -> list:
+  """User NamedTuples in topological order (deps first)."""
+  collected: list = []
+  seen: set = set()
+  for name in dir(plan_module):
+    obj = getattr(plan_module, name, None)
+    if not _is_user_named_tuple(obj):
+      continue
+    if id(obj) in seen:
+      continue
+    seen.add(id(obj))
+    collected.append(obj)
+
+  if not collected:
+    return []
+
+  collected_ids = {id(c) for c in collected}
+  deps: dict = {id(c): [] for c in collected}
+  for c in collected:
+    for d in _named_tuple_field_classes(c):
+      if id(d) in collected_ids and id(d) != id(c):
+        deps[id(c)].append(id(d))
+
+  ordered: list = []
+  visited: set = set()
+  in_progress: set = set()
+
+  def _visit(cls):
+    cid = id(cls)
+    if cid in visited:
+      return
+    if cid in in_progress:
+      return
+    in_progress.add(cid)
+    for did in deps.get(cid, []):
+      for d in collected:
+        if id(d) == did:
+          _visit(d)
+          break
+    in_progress.discard(cid)
+    visited.add(cid)
+    ordered.append(cls)
+
+  for c in collected:
+    _visit(c)
+
+  return ordered
+
+
+def _collect_user_named_tuple_sources(plan_module) -> list:
+  ordered = _collect_user_named_tuples(plan_module)
+  sources = []
+  for c in ordered:
+    try:
+      src = textwrap.dedent(inspect.getsource(c))
+    except (OSError, TypeError):
+      continue
+    sources.append(src)
+  return sources
+
+
+def _validate_identifier(cls_name: str) -> None:
+  """Inject-guard: cls_name lands in synthesized exec'd source. A plan that
+  sets ``AgentState.__name__`` to a hostile expression would otherwise run."""
+  if not isinstance(cls_name, str) or not _PY_IDENTIFIER_RE.fullmatch(cls_name):
+    raise ValueError(
+      f"State class __name__ must be a valid Python identifier; got: {cls_name!r}"
+    )
+
+
+def _make_wrapper_class(state_cls, plan_module):
+  """Synthesize ``_StateWrapper(nn.Module)`` carrying ``state: state_cls``.
+
+  Source must live on disk for TorchScript's lazy ``inspect.getsource``;
+  written to a 0o700 service-private temp dir so other processes cannot
+  read embedded user NamedTuple sources.
+  """
+  global _plan_dir
+  plan_file = getattr(plan_module, "__file__", None)
+  if plan_file:
+    _plan_dir = os.path.dirname(os.path.realpath(plan_file))
+
+  cls_name = state_cls.__name__
+  _validate_identifier(cls_name)
+
+  if not _is_user_named_tuple(state_cls):
+    raise ValueError(
+      f"Cannot serialize state of type {cls_name!r}: only user-defined "
+      f"NamedTuple classes declared at module scope in plan.py are "
+      f"supported as server-state types."
+    )
+
+  nt_sources = _collect_user_named_tuple_sources(plan_module)
+
+  preamble = (
+    "import torch\n"
+    "import torch.nn as nn\n"
+    "from typing import Dict, NamedTuple, List, Optional, Tuple\n"
+    "\n"
+  )
+  body = (
+    f"class _StateWrapper(nn.Module):\n"
+    f"    state: {cls_name}\n"
+    f"    def __init__(self, state: {cls_name}):\n"
+    f"        super().__init__()\n"
+    f"        self.state = state\n"
+    f"    @torch.jit.export\n"
+    f"    def get_state(self) -> {cls_name}:\n"
+    f"        return self.state\n"
+  )
+  full_source = preamble + "\n\n".join(nt_sources) + "\n\n" + body
+
+  cache_dir = os.path.join(tempfile.gettempdir(), "ifed-state-wrapper")
+  os.makedirs(cache_dir, mode=0o700, exist_ok=True)
+  try:
+    os.chmod(cache_dir, 0o700)
+  except OSError:
+    pass
+
+  with tempfile.NamedTemporaryFile(
+    mode="w", suffix=".py", delete=False, dir=cache_dir
+  ) as f:
+    f.write(full_source)
+    tmp_path = f.name
+  try:
+    os.chmod(tmp_path, 0o600)
+  except OSError:
+    pass
+
+  mod_name = f"_ifed_state_wrapper_{cls_name}_{os.path.basename(tmp_path)}"
+  spec = importlib.util.spec_from_file_location(mod_name, tmp_path)
+  mod = importlib.util.module_from_spec(spec)
+  # Keep module + source on disk for the wrapper class's lifetime;
+  # torch.jit.script calls inspect.getsource lazily on first script().
+  sys.modules[mod_name] = mod
+  spec.loader.exec_module(mod)
+  return getattr(mod, "_StateWrapper")

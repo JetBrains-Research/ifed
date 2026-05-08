@@ -1,6 +1,8 @@
 #include "safetensors.h"
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -8,18 +10,26 @@
 #include <stdexcept>
 #include <vector>
 
+#include <torch/csrc/jit/serialization/pickle.h>
+#include <torch/script.h>
+
 using json = nlohmann::json;
 
 static constexpr size_t MAX_HEADER_SIZE = 100 * 1024 * 1024; // 100 MB
 
-// Refuse to write through a symlink. Blind fstream creation would follow
-// the link and could clobber any file the agent happens to have write access
-// to (e.g. ~/.ssh/authorized_keys). See HIGH-1.
+// 4-byte ASCII magic + 4-byte LE version distinguishes IFED archives from raw
+// torch::jit::pickle_save bytes.
+static constexpr std::array<char, 4> TORCH_ARCHIVE_MAGIC = {'I', 'F', 'E', 'D'};
+static constexpr uint32_t TORCH_ARCHIVE_VERSION = 1;
+static constexpr size_t TORCH_ARCHIVE_HEADER_SIZE = 8;
+static constexpr size_t MAX_TORCH_ARCHIVE_SIZE = 16ULL * 1024 * 1024 * 1024;
+
+// HIGH-1: blind fstream would follow a symlink and clobber arbitrary files.
 static void check_not_symlink(const std::string& path) {
   const std::filesystem::path p(path);
   std::error_code ec;
   const auto st = std::filesystem::symlink_status(p, ec);
-  if (ec) return;  // Doesn't exist yet — fresh create is safe.
+  if (ec) return;
   if (std::filesystem::is_symlink(st)) {
     throw std::runtime_error(
         "Refusing to write through symlink at '" + path +
@@ -63,14 +73,12 @@ load_safetensors_with_metadata(const std::string& path) {
   std::ifstream file(path, std::ios::binary);
   if (!file) throw std::runtime_error("Cannot open safetensors file: " + path);
 
-  // Get file size
   file.seekg(0, std::ios::end);
   const size_t file_size = file.tellg();
   file.seekg(0);
 
   if (file_size < 8) throw std::runtime_error("Safetensors file too small: " + path);
 
-  // Read header size (8 bytes, u64 LE)
   uint64_t header_size = 0;
   file.read(reinterpret_cast<char*>(&header_size), 8);
   if (!file) throw std::runtime_error("Failed to read safetensors header size");
@@ -81,7 +89,6 @@ load_safetensors_with_metadata(const std::string& path) {
     throw std::runtime_error("Safetensors header size exceeds file size");
   }
 
-  // Read JSON header
   std::string header_str(header_size, '\0');
   file.read(header_str.data(), static_cast<std::streamsize>(header_size));
   if (!file) throw std::runtime_error("Failed to read safetensors header");
@@ -112,7 +119,6 @@ load_safetensors_with_metadata(const std::string& path) {
     const size_t start = offsets[0];
     const size_t end = offsets[1];
 
-    // Validate offsets against data section bounds
     if (end < start) {
       throw std::runtime_error("Tensor '" + name + "': end offset < start offset");
     }
@@ -121,18 +127,9 @@ load_safetensors_with_metadata(const std::string& path) {
     }
     const size_t nbytes = end - start;
 
-    // Compute expected bytes from shape and dtype with overflow-safe checks.
-    // A malicious header with shape [2^33, 2^31] would overflow int64 silently
-    // before the consistency check below; torch::empty() would then allocate a
-    // small tensor while the loader writes an attacker-chosen number of bytes.
-    // We reject:
-    //   - negative dimensions (JSON ints can be negative)
-    //   - any single dimension > 2^40 elements (1 TiB per axis is far beyond
-    //     any legitimate tensor; this both bounds the per-axis blowup and
-    //     keeps the running product safely below INT64_MAX after a sane
-    //     handful of multiplies)
-    //   - product overflow when multiplying the next dimension
-    //   - overflow on the elements * elementSize multiplication
+    // Overflow-safe shape validation: a malicious header with shape [2^33, 2^31]
+    // would silently overflow int64, so torch::empty allocates a small tensor
+    // while the loader writes an attacker-chosen byte count.
     constexpr int64_t MAX_DIM = 1LL << 40;
     int64_t expected_elements = 1;
     for (auto d : shape_vec) {
@@ -166,7 +163,6 @@ load_safetensors_with_metadata(const std::string& path) {
     }
     auto tensor = torch::empty(shape_vec, torch::TensorOptions().dtype(dtype));
 
-    // Seek to tensor data and read directly (no intermediate buffer)
     if (nbytes > 0) {
       file.seekg(static_cast<std::streamoff>(data_offset + start));
       file.read(reinterpret_cast<char*>(tensor.data_ptr()), static_cast<std::streamsize>(nbytes));
@@ -189,11 +185,9 @@ void save_safetensors_with_metadata(
     const std::unordered_map<std::string, std::string>& metadata,
     const std::string& path
 ) {
-  // Refuse symlinked targets BEFORE opening the stream — std::ofstream
-  // would follow the link.
   check_not_symlink(path);
 
-  // Sort tensor names for deterministic output
+  // Sort for deterministic output.
   std::vector<std::string> names;
   names.reserve(tensors.size());
   for (const auto& [name, _] : tensors) {
@@ -201,7 +195,6 @@ void save_safetensors_with_metadata(
   }
   std::sort(names.begin(), names.end());
 
-  // Build header and compute data offsets
   json header;
   if (!metadata.empty()) {
     json meta_obj = json::object();
@@ -252,4 +245,183 @@ void save_safetensors(
     const std::string& path
 ) {
   save_safetensors_with_metadata(tensors, {}, path);
+}
+
+// Asymmetric wire: agent writes single-blob (IFED magic + pickle_save), server
+// writes zip-archive (torch.jit.save of a wrapper module). torch::jit::load is
+// an RCE vector via __reduce__; defenses are size cap, symlink rejection, and
+// the IValue type whitelist below.
+
+namespace {
+
+void write_torch_archive_header(std::ofstream& out) {
+  out.write(TORCH_ARCHIVE_MAGIC.data(),
+            static_cast<std::streamsize>(TORCH_ARCHIVE_MAGIC.size()));
+  // Byte-by-byte LE write avoids host-endianness assumptions.
+  const uint32_t v = TORCH_ARCHIVE_VERSION;
+  std::array<char, 4> ver_bytes = {
+      static_cast<char>(v & 0xFFu),
+      static_cast<char>((v >> 8) & 0xFFu),
+      static_cast<char>((v >> 16) & 0xFFu),
+      static_cast<char>((v >> 24) & 0xFFu),
+  };
+  out.write(ver_bytes.data(), static_cast<std::streamsize>(ver_bytes.size()));
+}
+
+// Cap protects against stack overflow from a deeply nested adversarial pickle.
+static constexpr int MAX_VALIDATE_DEPTH = 64;
+
+// Reject any IValue type outside the whitelist before it reaches user code.
+void validate_ivalue_whitelist(const c10::IValue& v, int depth = 0) {
+  if (depth > MAX_VALIDATE_DEPTH) {
+    throw std::runtime_error(
+        "Torch archive nesting depth exceeds the safety cap (" +
+        std::to_string(MAX_VALIDATE_DEPTH) + ")"
+    );
+  }
+  if (v.isNone() || v.isInt() || v.isDouble() || v.isBool()
+      || v.isString() || v.isTensor()) {
+    return;
+  }
+  if (v.isList()) {
+    for (const auto& elem : v.toListRef()) {
+      validate_ivalue_whitelist(elem, depth + 1);
+    }
+    return;
+  }
+  if (v.isTuple()) {
+    for (const auto& elem : v.toTupleRef().elements()) {
+      validate_ivalue_whitelist(elem, depth + 1);
+    }
+    return;
+  }
+  if (v.isGenericDict()) {
+    for (const auto& entry : v.toGenericDict()) {
+      validate_ivalue_whitelist(entry.key(), depth + 1);
+      validate_ivalue_whitelist(entry.value(), depth + 1);
+    }
+    return;
+  }
+  throw std::runtime_error(
+      std::string("Torch archive contains rejected IValue type: ") +
+      v.tagKind() +
+      " (only Tensor/int/double/bool/str/List/Tuple/Dict/NamedTuple are accepted)"
+  );
+}
+
+}  // namespace
+
+void write_state_for_server(const c10::IValue& value, const std::string& path) {
+  check_not_symlink(path);
+
+  std::vector<char> payload = torch::jit::pickle_save(value);
+  const size_t total_size = TORCH_ARCHIVE_HEADER_SIZE + payload.size();
+  if (total_size > MAX_TORCH_ARCHIVE_SIZE) {
+    throw std::runtime_error(
+        "Torch archive too large: " + std::to_string(total_size) +
+        " bytes > " + std::to_string(MAX_TORCH_ARCHIVE_SIZE) + " (cap)");
+  }
+
+  // Atomic .tmp -> rename so a crash mid-write leaves the previous archive intact.
+  const std::string tmp_path = path + ".tmp";
+  check_not_symlink(tmp_path);
+  {
+    std::ofstream file(tmp_path, std::ios::binary | std::ios::trunc);
+    if (!file) {
+      throw std::runtime_error(
+          "Cannot create torch archive (tmp): " + tmp_path);
+    }
+    write_torch_archive_header(file);
+    if (!payload.empty()) {
+      file.write(payload.data(), static_cast<std::streamsize>(payload.size()));
+    }
+    if (!file) {
+      throw std::runtime_error(
+          "Failed to write torch archive (tmp): " + tmp_path);
+    }
+  }
+  std::error_code rename_ec;
+  std::filesystem::rename(tmp_path, path, rename_ec);
+  if (rename_ec) {
+    std::error_code rm_ec;
+    std::filesystem::remove(tmp_path, rm_ec);
+    throw std::runtime_error(
+        "Failed to rename torch archive '" + tmp_path + "' -> '" + path +
+        "': " + rename_ec.message());
+  }
+}
+
+c10::IValue read_state_from_server(const std::string& path) {
+  check_not_symlink(path);
+  {
+    const std::filesystem::path parent =
+        std::filesystem::path(path).parent_path();
+    if (!parent.empty()) {
+      std::error_code ec;
+      const auto st = std::filesystem::symlink_status(parent, ec);
+      if (!ec && std::filesystem::is_symlink(st)) {
+        throw std::runtime_error(
+            "Refusing to read torch archive from symlinked parent dir '" +
+            parent.string() + "'");
+      }
+    }
+  }
+
+  std::error_code size_ec;
+  const auto file_size_v = std::filesystem::file_size(path, size_ec);
+  if (size_ec) {
+    throw std::runtime_error(
+        "Cannot stat torch archive '" + path + "': " + size_ec.message());
+  }
+  const size_t file_size = static_cast<size_t>(file_size_v);
+  if (file_size > MAX_TORCH_ARCHIVE_SIZE) {
+    throw std::runtime_error(
+        "Torch archive too large: " + std::to_string(file_size) +
+        " bytes > " + std::to_string(MAX_TORCH_ARCHIVE_SIZE) + " (cap)");
+  }
+
+  std::ifstream sniff(path, std::ios::binary);
+  if (!sniff) {
+    throw std::runtime_error("Cannot open torch archive: " + path);
+  }
+  std::array<char, 4> magic{};
+  sniff.read(magic.data(), magic.size());
+  sniff.close();
+
+  static constexpr std::array<char, 4> ZIP_MAGIC = {'P', 'K', '\x03', '\x04'};
+  if (magic == ZIP_MAGIC) {
+    torch::jit::Module module = torch::jit::load(path);
+    const auto type_name = module.type()->name();
+    const std::string class_name = type_name ? type_name->name() : std::string();
+    if (class_name != "_StateWrapper") {
+      throw std::runtime_error(
+          "Untrusted state archive contains unexpected module class: " + class_name
+      );
+    }
+    c10::IValue v = module.attr("state");
+    validate_ivalue_whitelist(v);
+    return v;
+  }
+  if (magic == TORCH_ARCHIVE_MAGIC) {
+    if (file_size < TORCH_ARCHIVE_HEADER_SIZE) {
+      throw std::runtime_error(
+          "Torch archive '" + path + "' has IFED magic but is shorter than the header"
+      );
+    }
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+      throw std::runtime_error("Cannot open torch archive: " + path);
+    }
+    file.seekg(static_cast<std::streamoff>(TORCH_ARCHIVE_HEADER_SIZE));
+    std::vector<char> payload(file_size - TORCH_ARCHIVE_HEADER_SIZE);
+    if (!payload.empty()) {
+      file.read(payload.data(), static_cast<std::streamsize>(payload.size()));
+    }
+    c10::IValue v = torch::jit::pickle_load(payload);
+    validate_ivalue_whitelist(v);
+    return v;
+  }
+  throw std::runtime_error(
+      "Unrecognized torch archive format at '" + path + "'"
+  );
 }
