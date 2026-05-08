@@ -182,14 +182,13 @@ def _split_params(params: Dict[str, torch.Tensor]) -> tuple[dict, dict]:
   return policy, ref
 
 
-def init() -> ServerState:
+def init(model: DPOModel) -> ServerState:
   """Initial server state: random policy and same-arch frozen reference.
 
   At init time, reference and policy weights are independent random
   init — in a real DPO setup the reference would be loaded from a
   pretrained model.
   """
-  model = DPOModel()
   return ServerState(model_params=dict(model.state_dict()), round=0)
 
 
@@ -236,7 +235,7 @@ def test():
   """Smoke-test the DPO plan end-to-end in eager mode."""
   from ifed import federate
 
-  server_state = init()
+  server_state = init(DPOModel())
   print(f"init() => round={server_state.round}, params={len(server_state.model_params)} tensors")
 
   # Track initial ref weights so we can assert they don't change.

@@ -247,10 +247,9 @@ def _split_params(params: Dict[str, torch.Tensor]) -> tuple[dict, dict]:
   return policy, ref
 
 
-def init() -> ServerState:
+def init(model: KTOModel) -> ServerState:
   """Initial server state: random policy + same-arch frozen reference,
   zero counts, and lambda_D = lambda_U = 1.0 (balanced default)."""
-  model = KTOModel()
   return ServerState(model_params=dict(model.state_dict()), round=0)
 
 
@@ -327,7 +326,7 @@ def test():
   """
   from ifed import federate
 
-  server_state = init()
+  server_state = init(KTOModel())
   print(f"init() => round={server_state.round}, "
         f"params={len(server_state.model_params)} tensors, "
         f"lambda_D={server_state.model_params['lambda_d'].item():.3f}, "
