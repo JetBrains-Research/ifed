@@ -64,6 +64,7 @@ override.tf.json
 *.safetensors
 *.parquet
 **/runs/*
+**/.build/
 # Per-example Gradle wrapper — IDE regenerates these on import, no need to commit
 examples/*/gradle/
 examples/*/gradlew

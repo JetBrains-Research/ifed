@@ -24,7 +24,6 @@ import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
-import java.nio.file.Files
 import java.nio.file.Path
 import java.util.*
 import kotlin.io.path.createDirectories
@@ -99,7 +98,10 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     val taskDir = Path.of(taskDirPath)
     runDir.createDirectories()
     setLogDir(runDir)
-    val tmpDir = Files.createTempDirectory("ifed-run-")
+    val tmpDir = taskDir.resolve(".build").also {
+      it.toFile().deleteRecursively()
+      it.createDirectories()
+    }
     val plan = makePlan(taskDir, tmpDir)
     val taskSpec = parseTaskSpec(taskDir)
     // Print log path and plan-specific hint *before* the screen takes over, so they
@@ -107,43 +109,35 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     println("Logs: ${runDir.resolve("ifed.log")}")
     if (plan.simulationHint.isNotEmpty()) println("$YELLOW${plan.simulationHint}$RESET")
     TaskRunningScreen(plain = plain).use { screen ->
+      screen.toolPhase("Compiling plan")
+      val planArtifacts = plan.serialize()
+      val env = makeEnv(taskDir)
+      if (env is ExternalEnvironment && plan is PytorchTaskPlan) {
+        val serverAlias = server ?: error("server alias missing for ExternalEnvironment")
+        val serverUrl = resolveServer(serverAlias)
+        // Skip drift check for local dev/test servers: the local Simulator serves the
+        // same bundled catalog the client uses, so drift is impossible by construction,
+        // and the catalog endpoint there is anonymous (no need to authenticate).
+        if (!isLocalServer(serverUrl)) {
+          screen.toolPhase("Checking plan deps against server catalog")
+          checkPytorchDrift(taskDir, serverUrl, serverAlias)
+        }
+      }
+      val shutdownHook = Thread {
+        runCatching { screen.cancelUpdates() }
+        runCatching { println("\nShutting down...") }
+        runCatching { env.close() }
+        ProcessHandle.current().descendants().forEach { it.destroyForcibly() }
+      }
+      Runtime.getRuntime().addShutdownHook(shutdownHook)
       try {
-        screen.toolPhase("Compiling plan")
-        val planArtifacts = plan.serialize()
-        val env = makeEnv(taskDir)
-        if (env is ExternalEnvironment && plan is PytorchTaskPlan) {
-          val serverAlias = server ?: error("server alias missing for ExternalEnvironment")
-          val serverUrl = resolveServer(serverAlias)
-          // Skip drift check for local dev/test servers: the local Simulator serves the
-          // same bundled catalog the client uses, so drift is impossible by construction,
-          // and the catalog endpoint there is anonymous (no need to authenticate).
-          if (!isLocalServer(serverUrl)) {
-            screen.toolPhase("Checking plan deps against server catalog")
-            checkPytorchDrift(taskDir, serverUrl, serverAlias)
-          }
-        }
-        val shutdownHook = Thread {
-          // Stop the live ticker before printing anything, otherwise the next tick
-          // races with the terminal's `^C` echo and re-paints the panel on a
-          // misaligned cursor (the panel appears to "move down").
-          runCatching { screen.cancelUpdates() }
-          runCatching { println("\nShutting down...") }
-          runCatching { env.close() }
-          // Kill any surviving worker processes
-          ProcessHandle.current().descendants().forEach { it.destroyForcibly() }
-        }
-        Runtime.getRuntime().addShutdownHook(shutdownHook)
-        try {
-          screen.toolPhase("Starting environment")
-          env.start()
-          val task = makeTask(taskSpec, plan, planArtifacts, env, screen)
-          runTask(env.driver, task, env.wait, screen)
-        } finally {
-          env.close()
-          Runtime.getRuntime().removeShutdownHook(shutdownHook)
-        }
+        screen.toolPhase("Starting environment")
+        env.start()
+        val task = makeTask(taskSpec, plan, planArtifacts, env, screen)
+        runTask(env.driver, task, env.wait, screen)
       } finally {
-        tmpDir.toFile().deleteRecursively()
+        env.close()
+        Runtime.getRuntime().removeShutdownHook(shutdownHook)
       }
     }
   }

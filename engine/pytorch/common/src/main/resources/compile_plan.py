@@ -7,7 +7,6 @@ import json
 import os
 import sys
 import textwrap
-import tempfile
 from typing import get_type_hints
 import torch
 
@@ -36,13 +35,9 @@ def compile_plan(plan_path: str, model_output: str, model_class_output: str):
     model_class, forward_bindings, loss_bindings, preprocess_info,
     config=config, evaluate_bindings=evaluate_bindings,
     evaluate_present=evaluate_present,
+    output_dir=os.path.dirname(os.path.abspath(model_output)),
   )
-  try:
-    scripted = torch.jit.script(wrapper)
-  finally:
-    tmp_path = getattr(wrapper, '_wrapper_tmp_path', None)
-    if tmp_path and os.path.exists(tmp_path):
-      os.unlink(tmp_path)
+  scripted = torch.jit.script(wrapper)
 
   buf = io.BytesIO()
   torch.jit.save(scripted, buf)
@@ -652,7 +647,8 @@ class _DatasetRewriter(ast.NodeTransformer):
 
 
 def _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_info=None,
-                       config=None, evaluate_bindings=None, evaluate_present=False):
+                       config=None, evaluate_bindings=None, evaluate_present=False,
+                       output_dir=None):
   """Rewrite the model class via AST: Dataset/context annotations -> Dict[str, Tensor],
   expand load_params/dump_params helpers, drop @staticmethod/@classmethod, etc.
   Returns an instance ready for torch.jit.script."""
@@ -723,14 +719,17 @@ def _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_i
     preamble = preamble + "\n\n".join(named_tuple_sources) + "\n\n"
   full_source = preamble + new_source
 
-  # File must stay on disk during scripting — TorchScript reads source via
-  # inspect.getsource. Cleaned up by caller via _wrapper_tmp_path.
-  with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False,
-                                    dir=os.path.dirname(os.path.abspath(__file__))) as f:
+  # File must stay on disk during scripting (TorchScript reads source via
+  # inspect.getsource); kept after compile so the user can inspect the
+  # AST-rewritten plan at <task-dir>/.build/wrapper.py.
+  if output_dir is None:
+    output_dir = os.path.dirname(os.path.abspath(__file__))
+  os.makedirs(output_dir, exist_ok=True)
+  wrapper_path = os.path.join(output_dir, "wrapper.py")
+  with open(wrapper_path, "w") as f:
     f.write(full_source)
-    tmp_path = f.name
 
-  spec = importlib.util.spec_from_file_location("_wrapper", tmp_path)
+  spec = importlib.util.spec_from_file_location("_wrapper", wrapper_path)
   mod = importlib.util.module_from_spec(spec)
   spec.loader.exec_module(mod)
   wrapper_cls = getattr(mod, model_class.__name__)
@@ -760,9 +759,7 @@ def _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_i
     if callable(method) and not getattr(method, '_torchscript_modifier', None):
       setattr(wrapper_cls, 'evaluate', torch.jit.export(method))
 
-  instance = wrapper_cls()
-  instance._wrapper_tmp_path = tmp_path
-  return instance
+  return wrapper_cls()
 
 
 def _attr_chain(path: str) -> ast.AST:
@@ -959,15 +956,15 @@ def _compile_builders(plan, record_classes: dict[str, type], builders: dict, out
 
     kind = builder_info.get("kind")
     try:
+      os.makedirs(builders_dir, exist_ok=True)
       if kind == "transformer":
         base_cls = _resolve_base_class(make_fn)
         if base_cls is None:
           continue
-        scripted = _script_builder(cls, base_cls)
+        scripted = _script_builder(cls, base_cls, builders_dir)
       else:
-        scripted = _script_builder(cls, None)
+        scripted = _script_builder(cls, None, builders_dir)
 
-      os.makedirs(builders_dir, exist_ok=True)
       pt_path = os.path.join(builders_dir, f"{ds_name}.pt")
       torch.jit.save(scripted, pt_path)
       builder_pts[ds_name] = pt_path
@@ -1139,7 +1136,7 @@ def _make_source(record_cls, base_cls=None) -> str:
   return "\n".join("    " + line for line in src.strip().split("\n"))
 
 
-def _script_builder(record_cls, base_cls):
+def _script_builder(record_cls, base_cls, output_dir):
   """Render builder_template.py.tmpl with Jinja2, then torch.jit.script."""
   out_fields = _get_record_fields(record_cls)
   state_vars = _get_state_vars(record_cls)
@@ -1165,17 +1162,15 @@ def _script_builder(record_cls, base_cls):
     pack="{" + ", ".join(f'"{n}": out.{n}' for n in out_fields) + "}",
   )
 
-  with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False, dir=os.path.dirname(os.path.abspath(__file__))) as f:
+  os.makedirs(output_dir, exist_ok=True)
+  src_path = os.path.join(output_dir, f"{record_cls.__name__}.py")
+  with open(src_path, "w") as f:
     f.write(code)
-    tmp_path = f.name
 
-  try:
-    spec = importlib.util.spec_from_file_location("_builder", tmp_path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return torch.jit.script(mod.Builder())
-  finally:
-    os.unlink(tmp_path)
+  spec = importlib.util.spec_from_file_location("_builder", src_path)
+  mod = importlib.util.module_from_spec(spec)
+  spec.loader.exec_module(mod)
+  return torch.jit.script(mod.Builder())
 
 
 def _extract_config(
