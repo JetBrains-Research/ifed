@@ -87,13 +87,12 @@ class DPOModel(nn.Module):
     self.beta: float = 0.1
     self.policy_fc1 = nn.Linear(16, 16)
     self.policy_fc2 = nn.Linear(16, 1)
-    # Frozen reference: loaded directly in __init__ — the values are
-    # picked up by torch.jit.script and baked into model.pt.
+    # Frozen reference: loaded in __init__, baked into the compiled artifact.
     self.ref_fc1 = nn.Linear(16, 16)
     self.ref_fc2 = nn.Linear(16, 1)
     self.ref_fc1.load_state_dict(torch.load("ref_fc1.pt", weights_only=True))
     self.ref_fc2.load_state_dict(torch.load("ref_fc2.pt", weights_only=True))
-    # Freeze ref_*; compile_plan auto-emits exclude_param_prefixes=["ref_fc1.", "ref_fc2."].
+    # Freeze ref_*; frozen params are excluded from federated state.
     for p in self.ref_fc1.parameters():
       p.requires_grad_(False)
     for p in self.ref_fc2.parameters():
@@ -126,8 +125,8 @@ def init(model: DPOModel) -> ServerState:
 
 Three essentials:
 
-1. **Bake the ref weights into the artifact** with `torch.load("ref_*.pt", weights_only=True)` inside `__init__`. `torch.jit.script` captures the loaded values into `model.pt` — the ref never enters `ServerState` or any iteration's wire format. The server-side `init(model)` callback receives the same compiled model and seeds `ServerState` from its `state_dict()`. See [external weights](external-weights.md).
-2. **Freeze reference layers** with `requires_grad_(False)`. The compiler detects this from `model.named_parameters()` and emits `exclude_param_prefixes` so the agent only uploads trainable params.
+1. **Bake the ref weights into the artifact** with `torch.load("ref_*.pt", weights_only=True)` inside `__init__`. The ref never enters `ServerState` or any iteration's wire format. The `init(model)` callback receives the same model and seeds `ServerState` from its `state_dict()`. See [external weights](external-weights.md).
+2. **Freeze reference layers** with `requires_grad_(False)`. Frozen params are excluded from the federated state — agents only upload trainable params.
 3. **Set `preprocess_cache=True`** so ref log-probs are computed once per agent and cached on disk across iterations.
 
 ## KTO recipe (unpaired preferences with batch-rolled `z_0`)

@@ -15,7 +15,9 @@ from pathlib import Path
 # Seeded — reproducible across runs and machines.
 torch.manual_seed(0xD9D)
 
+dest = Path(__file__).parent.parent
+
 ref = nn.Linear(4, 2)
-out = "ref_model.pt"
-torch.save(ref.state_dict(), out)  # bare keys: "weight", "bias"
+out = dest / "ref_model.pt"
+torch.save(ref.state_dict(), out)
 print(f"wrote {out}")

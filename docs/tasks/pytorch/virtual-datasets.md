@@ -83,15 +83,9 @@ To prevent a runaway generator from filling memory, IFED caps the total number o
 IFED_GENERATOR_LIMIT=100000 ifed agent http://localhost:8080 ./store
 ```
 
-## How builders are compiled
+## Constraints
 
-`compile_plan.py` does the heavy lifting:
-
-1. The `make()` body is rewritten: `cls.X` and `self.X` references are normalized to `self.X`; `Features.Record(...)` constructor calls are rewritten to NamedTuple calls.
-2. The result is wrapped in a generated `Builder(nn.Module)` shell and run through `torch.jit.script`.
-3. The C++ training loop calls the scripted builder record-by-record. Filtering is signaled by an `IValue::isNone()` return.
-
-Because the builder is TorchScript-compiled, the same constraints as `forward()`/`loss()` apply: tensor ops only, no Python distributions, no helper imports.
+Builders are compiled to TorchScript, so the same constraints as `forward()`/`loss()` apply: tensor ops only, no Python distributions, no helper imports. Returning `None` from `make()` filters out a record (transformers) or signals end-of-stream (generators).
 
 ## Wiring into the plan
 

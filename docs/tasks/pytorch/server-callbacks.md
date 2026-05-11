@@ -8,7 +8,7 @@ Server-side logic in `plan.py` is plain Python — it runs in embedded CPython o
 
 | Function    | Signature                                          | Description                                              |
 |-------------|----------------------------------------------------|----------------------------------------------------------|
-| `init`      | `(model: <YourModel>) -> ServerState`              | Initial state (skipped if `--in` or `init:` is provided). The runner loads `model.pt` and passes it in — `model` is the compiled `nn.Module`. |
+| `init`      | `(model: <YourModel>) -> ServerState`              | Initial state (skipped if `--in` or `init:` is provided). `model` is the compiled `nn.Module` with all baked-in weights. |
 | `prepare`   | `(ServerState) -> tuple[AgentState, InterState]`   | Split server state for agents and server scratch.        |
 | `aggregate` | `(list[AgentState]) -> AggrState`                  | Combine agent contributions (e.g., FedAvg).              |
 | `finalize`  | `(AggrState, InterState) -> ServerState`           | Produce next iteration's server state.                   |
@@ -132,14 +132,13 @@ class DPOModel(nn.Module):
 
 
 def init(model: DPOModel) -> ServerState:
-  # The runner loads model.pt and passes it here. Filter out the frozen
-  # ref keys — the policy weights are what travel through ServerState.
+  # Filter out frozen ref keys — only policy weights travel through ServerState.
   policy = {k: v for k, v in model.state_dict().items()
             if not k.startswith("ref_fc1.")}
   return ServerState(model_params=policy, round=0)
 ```
 
-`__init__` is the single contract for model setup — both architecture and loaded weights. `torch.jit.script` captures the loaded tensor values into `model.pt`. The server-side `init(model)` callback receives the same compiled model and reads its `state_dict()` — single artifact, two consumers (agent + server). See [external weights](external-weights.md) and [RL recipes](rl-recipes.md).
+The loaded values become part of the compiled `model.pt` artifact. The `init(model)` callback receives the same model, so you can seed `ServerState` from the same weights without re-loading them. See [external weights](external-weights.md) and [RL recipes](rl-recipes.md).
 
 ## The `test()` helper
 

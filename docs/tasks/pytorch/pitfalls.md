@@ -6,7 +6,7 @@ A short list of issues that bite first-time plan authors. They share a theme: To
 
 ## Flat layers
 
-The compiler's preamble for `forward()` / `loss()` / `preprocess()` does **not** see custom helper classes. If you build a wrapper module in Python like:
+TorchScript compilation does **not** see custom helper classes defined alongside the model. If you build a wrapper module like:
 
 ```python
 class MyEncoder(nn.Module):           # NOT seen by TorchScript

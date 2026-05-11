@@ -43,7 +43,7 @@ All three accept `weight_decay`. `AdamW` decouples it (decoupled weight decay re
 
 ## Frozen-parameter detection (auto)
 
-If your model freezes part of its parameters with `requires_grad_(False)` (typical RL pattern: a frozen reference policy), the compiler scans `model.named_parameters()` and emits `exclude_param_prefixes` in the compiled config. The C++ training loop then drops those keys from the `AgentState` saved at the end of `federate()`. Result: agents never upload frozen weights — the server only sees trainable parameters.
+If your model freezes part of its parameters with `requires_grad_(False)` (typical RL pattern: a frozen reference policy), frozen parameters are automatically excluded from the federated state. Agents never upload frozen weights — the server only sees trainable parameters.
 
 You don't need to configure this — the detection is automatic. Just freeze with `requires_grad_(False)` and the rest is handled. See [`examples/pytorch-dpo/plan.py`](../../../examples/pytorch-dpo/plan.py) for a full pattern.
 

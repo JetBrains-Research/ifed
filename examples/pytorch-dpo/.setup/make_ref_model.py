@@ -1,4 +1,4 @@
-"""Generate per-submodule ref_*.pt files for the KTO example.
+"""Generate per-submodule ref_*.pt files for the DPO example.
 
 Run once before `ifed task run .` (or include the produced files in the
 example directory). The values are seeded so re-running gives identical
@@ -13,9 +13,9 @@ import torch.nn as nn
 from pathlib import Path
 
 # Seeded — reproducible across runs and machines.
-torch.manual_seed(0xC0DE)
+torch.manual_seed(0xD90)
 
-dest = Path(__file__).parent
+dest = Path(__file__).parent.parent
 for name, layer in [
   ("ref_fc1", nn.Linear(16, 16)),
   ("ref_fc2", nn.Linear(16, 1)),
