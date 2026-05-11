@@ -48,6 +48,37 @@ class PytorchServerEngineTest {
     return planPath
   }
 
+  private fun createMinimalAgentPlan(planDir: Path): Path {
+    val modelPt = planDir.resolve("model.pt")
+    val makeScript = planDir.resolve("_make_model.py")
+    makeScript.toFile().writeText("""
+      import torch
+      import torch.nn as nn
+
+      class TinyModel(nn.Module):
+          def __init__(self):
+              super().__init__()
+              self.fc = nn.Linear(2, 1)
+          def forward(self, x):
+              return self.fc(x)
+
+      torch.jit.save(torch.jit.script(TinyModel()), "${modelPt.toAbsolutePath()}")
+    """.trimIndent())
+    val python = venvDir.resolve("bin/python").toString()
+    val proc = ProcessBuilder(python, makeScript.toString()).redirectErrorStream(true).start()
+    val out = proc.inputStream.bufferedReader().readText()
+    val exit = proc.waitFor()
+    check(exit == 0) { "model.pt creation failed (exit=$exit): $out" }
+
+    val agentPlanPath = planDir.resolve("agent.plan")
+    ZipOutputStream(Files.newOutputStream(agentPlanPath)).use { zos ->
+      zos.putNextEntry(ZipEntry("model.pt"))
+      Files.newInputStream(modelPt).use { it.copyTo(zos) }
+      zos.closeEntry()
+    }
+    return agentPlanPath
+  }
+
   private data class StateContents(
     val tensorNames: List<String>,
     val nanCounts: Map<String, Long>,
@@ -184,8 +215,8 @@ class TinyModel(nn.Module):
     def federate() -> FederateConfig:
         return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=1)
 
-def init() -> ServerState:
-    return ServerState(model_params=dict(TinyModel().state_dict()), round=0)
+def init(model: TinyModel) -> ServerState:
+    return ServerState(model_params=dict(model.state_dict()), round=0)
 
 def prepare(server_state: ServerState):
     return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
@@ -210,6 +241,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
       InitEngineContext(
         planPath = planPath.toString(),
         serverStatePath = serverStatePath.toString(),
+        agentPlanPath = createMinimalAgentPlan(tempDir).toString(),
       )
     )
 
@@ -232,6 +264,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
       InitEngineContext(
         planPath = planPath.toString(),
         serverStatePath = serverStatePath.toString(),
+        agentPlanPath = createMinimalAgentPlan(tempDir).toString(),
       )
     )
     assertTrue(Files.isRegularFile(serverStatePath), "server state should exist after init")

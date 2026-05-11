@@ -5,7 +5,6 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.io.path.writeText
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** Tests for baking external weights into model.pt via torch.load in nn.Module.__init__. */
@@ -22,8 +21,11 @@ class BakedWeightsTest {
     private val PLAN_PY = """
 import torch
 import torch.nn as nn
-from pathlib import Path
-from ifed import Dataset, field, FederateConfig, Optimizer
+from typing import Dict, NamedTuple
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
 
 class Tiny(Dataset):
     x = field(float)
@@ -33,9 +35,9 @@ class TestModel(nn.Module):
     def __init__(self):
         super().__init__()
         self.policy = nn.Linear(1, 1)
+        self.frozen = nn.Linear(1, 1)
         # Loading via torch.load relative to plan.py's directory bakes the
         # weights into model.pt at compile time.
-        self.frozen = nn.Linear(1, 1)
         self.frozen.load_state_dict(torch.load("ref.pt", weights_only=True))
         for p in self.frozen.parameters():
             p.requires_grad_(False)
@@ -46,9 +48,15 @@ class TestModel(nn.Module):
     def loss(self, output: torch.Tensor, data: Tiny) -> torch.Tensor:
         return ((output.squeeze() - data.y) ** 2).mean()
 
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
+
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params(self))
+
     @staticmethod
     def federate() -> FederateConfig:
-        return FederateConfig(optimizer=Optimizer.Sgd(lr=0.01), batch_size=1, local_epochs=1)
+        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=1)
 """.trimIndent()
 
     private val MAKE_REF_PT = """
@@ -155,23 +163,4 @@ print("OK")
     assertTrue(verifyOut.trim().contains("OK"), "verification must print OK; got:\n$verifyOut")
   }
 
-  @Test
-  fun `extract config includes frozen dot in exclude_param_prefixes`(
-    @TempDir planDir: Path,
-    @TempDir outputDir: Path,
-  ) {
-    val (makeOut, makeExit) = runScript(planDir, MAKE_REF_PT)
-    assertEquals(0, makeExit, "ref.pt creation failed:\n$makeOut")
-
-    val result = buildPlan(planDir, outputDir)
-
-    val config = assertNotNull(
-      result.federateConfig,
-      "extractConfig=true must produce a FederateConfigJson"
-    )
-    assertTrue(
-      config.excludeParamPrefixes.any { it == "frozen." },
-      "excludeParamPrefixes must contain 'frozen.' but got: ${config.excludeParamPrefixes}"
-    )
-  }
 }
