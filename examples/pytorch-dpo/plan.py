@@ -103,12 +103,11 @@ class DPOModel(nn.Module):
     self.policy_fc1 = nn.Linear(16, 16)
     self.policy_fc2 = nn.Linear(16, 1)
 
-    # Reference (same architecture, frozen).
+    # Frozen reference (same architecture, loaded from external weights).
     self.ref_fc1 = nn.Linear(16, 16)
     self.ref_fc2 = nn.Linear(16, 1)
-    # Frozen reference network: requires_grad_(False) marks these params
-    # as static. IFED auto-excludes frozen submodules from the federated
-    # state — only the trainable policy_* params are uploaded each round.
+    self.ref_fc1.load_state_dict(torch.load("ref_fc1.pt", weights_only=True))
+    self.ref_fc2.load_state_dict(torch.load("ref_fc2.pt", weights_only=True))
     for p in self.ref_fc1.parameters():
       p.requires_grad_(False)
     for p in self.ref_fc2.parameters():
@@ -182,14 +181,13 @@ def _split_params(params: Dict[str, torch.Tensor]) -> tuple[dict, dict]:
   return policy, ref
 
 
-def init() -> ServerState:
+def init(model: DPOModel) -> ServerState:
   """Initial server state: random policy and same-arch frozen reference.
 
   At init time, reference and policy weights are independent random
   init — in a real DPO setup the reference would be loaded from a
   pretrained model.
   """
-  model = DPOModel()
   return ServerState(model_params=dict(model.state_dict()), round=0)
 
 
@@ -236,7 +234,7 @@ def test():
   """Smoke-test the DPO plan end-to-end in eager mode."""
   from ifed import federate
 
-  server_state = init()
+  server_state = init(DPOModel())
   print(f"init() => round={server_state.round}, params={len(server_state.model_params)} tensors")
 
   # Track initial ref weights so we can assert they don't change.

@@ -12,7 +12,8 @@ class ServerEngineProxy(engineType: ExecutionEngineType, workers: WorkerPool) : 
   override suspend fun init(ctx: InitEngineContext) = executor.run(CommandType.CT_INIT) {
     InitEngineContext(
       planPath = it.source(ctx.planPath),
-      serverStatePath = it.target(ctx.serverStatePath)
+      serverStatePath = it.target(ctx.serverStatePath),
+      agentPlanPath = it.source(ctx.agentPlanPath),
     )
   }
 

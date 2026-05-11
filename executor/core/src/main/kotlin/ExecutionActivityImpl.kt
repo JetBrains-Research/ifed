@@ -42,11 +42,16 @@ class ExecutionActivityImpl(
       val storage = getStorage(args.storage)
       val engine = engines.create(args.engine.type)
       val initState = tmpDir.resolve("init.state")
-      val planPath = getCachedPlan(storage, args.plan, tmpDir)
+      val (planPath, agentPlanPath) = coroutineScope {
+        val pp = async { getCachedPlan(storage, args.plan, tmpDir) }
+        val ap = async { getCachedPlan(storage, args.agentPlan, tmpDir) }
+        pp.await() to ap.await()
+      }
       engine.init(
         InitEngineContext(
           planPath = planPath.toString(),
           serverStatePath = initState.toString(),
+          agentPlanPath = agentPlanPath.toString(),
         )
       )
 

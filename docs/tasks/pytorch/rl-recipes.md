@@ -79,15 +79,20 @@ For RLHF-style fine-tuning with a frozen reference policy, the auxiliary tensor 
 From [`examples/pytorch-dpo/plan.py`](../../../examples/pytorch-dpo/README.md):
 
 ```python
+from pathlib import Path
+
 class DPOModel(nn.Module):
   def __init__(self):
     super().__init__()
     self.beta: float = 0.1
     self.policy_fc1 = nn.Linear(16, 16)
     self.policy_fc2 = nn.Linear(16, 1)
+    # Frozen reference: loaded in __init__, baked into the compiled artifact.
     self.ref_fc1 = nn.Linear(16, 16)
     self.ref_fc2 = nn.Linear(16, 1)
-    # Freeze ref_*; compile_plan auto-emits exclude_param_prefixes=["ref_fc1.", "ref_fc2."].
+    self.ref_fc1.load_state_dict(torch.load("ref_fc1.pt", weights_only=True))
+    self.ref_fc2.load_state_dict(torch.load("ref_fc2.pt", weights_only=True))
+    # Freeze ref_*; frozen params are excluded from federated state.
     for p in self.ref_fc1.parameters():
       p.requires_grad_(False)
     for p in self.ref_fc2.parameters():
@@ -109,10 +114,20 @@ class DPOModel(nn.Module):
     )
 ```
 
-Two essentials:
+```python
+def init(model: DPOModel) -> ServerState:
+  # The runner loads model.pt and passes it here. Filter out the frozen
+  # ref keys — the policy weights are what travel through ServerState.
+  policy = {k: v for k, v in model.state_dict().items()
+            if not (k.startswith("ref_fc1.") or k.startswith("ref_fc2."))}
+  return ServerState(model_params=policy, round=0)
+```
 
-1. **Freeze reference layers** with `requires_grad_(False)`. The compiler detects this from `model.named_parameters()` and emits `exclude_param_prefixes` so the agent only uploads trainable params. The reference is preserved server-side via `InterState` (see [server callbacks: threading frozen weights](server-callbacks.md#threading-frozen-weights-through-interstate)).
-2. **Set `preprocess_cache=True`** so ref log-probs are computed once per agent and cached on disk across iterations.
+Three essentials:
+
+1. **Bake the ref weights into the artifact** with `torch.load("ref_*.pt", weights_only=True)` inside `__init__`. The ref never enters `ServerState` or any iteration's wire format. The `init(model)` callback receives the same model and seeds `ServerState` from its `state_dict()`. See [external weights](external-weights.md).
+2. **Freeze reference layers** with `requires_grad_(False)`. Frozen params are excluded from the federated state — agents only upload trainable params.
+3. **Set `preprocess_cache=True`** so ref log-probs are computed once per agent and cached on disk across iterations.
 
 ## KTO recipe (unpaired preferences with batch-rolled `z_0`)
 
@@ -153,7 +168,7 @@ See [`examples/pytorch-ppo-multi-ds/`](../../../examples/pytorch-ppo-multi-ds/RE
 ## See also
 
 - [Model](model.md) — `forward()`/`loss()` signature-driven binding.
+- [External weights](external-weights.md) — `torch.load` baking frozen ref weights into the artifact.
 - [Federate config](federate-config.md) — `preprocess_cache`, `preprocess_context_size_limit_bytes`.
-- [Server callbacks](server-callbacks.md) — threading frozen weights through `InterState`.
 - [Pitfalls](pitfalls.md) — flat layers, name shadowing.
 - Examples: [`examples/pytorch-ppo/`](../../../examples/pytorch-ppo/README.md), [`examples/pytorch-ppo-multi-ds/`](../../../examples/pytorch-ppo-multi-ds/README.md), [`examples/pytorch-dpo/`](../../../examples/pytorch-dpo/README.md), [`examples/pytorch-drpo/`](../../../examples/pytorch-drpo/README.md), [`examples/pytorch-kto/`](../../../examples/pytorch-kto/README.md).

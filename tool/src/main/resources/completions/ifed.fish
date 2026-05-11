@@ -1,6 +1,21 @@
 # ifed fish completion
 # Commands: task data server agent upgrade
 
+function __ifed_task_dirs
+  set -l token (commandline -ct)
+  for dir in $token*/
+    set -l d (string trim -r -c '/' -- $dir)
+    if test -f "$d/type"
+      set -l content (string trim -- (cat "$d/type" 2>/dev/null))
+      if test "$content" = KOTLIN -o "$content" = PYTORCH
+        echo $d
+        continue
+      end
+    end
+    echo $dir
+  end
+end
+
 set -l commands task data server agent upgrade
 set -l task_commands kotlin pytorch init run wait status test view logs
 set -l data_commands new store list info read
@@ -31,7 +46,7 @@ complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subco
 complete -c ifed -n "__fish_seen_subcommand_from kotlin pytorch" -F
 
 # task init
-complete -c ifed -n "__fish_seen_subcommand_from init" -F
+complete -c ifed -n "__fish_seen_subcommand_from init" -f -a '(__ifed_task_dirs)'
 complete -c ifed -n "__fish_seen_subcommand_from init" -l server -d "IFED server endpoint"
 
 # task run
@@ -41,7 +56,7 @@ complete -c ifed -n "__fish_seen_subcommand_from run" -l no-cleanup -d "Keep tem
 complete -c ifed -n "__fish_seen_subcommand_from run" -s i -l in -d "Init state file" -F
 complete -c ifed -n "__fish_seen_subcommand_from run" -s o -l out -d "Result state file" -F
 complete -c ifed -n "__fish_seen_subcommand_from run" -l deps-dir -d "Local dependencies directory" -F
-complete -c ifed -n "__fish_seen_subcommand_from run" -F
+complete -c ifed -n "__fish_seen_subcommand_from run" -f -a '(__ifed_task_dirs)'
 
 # task wait
 complete -c ifed -n "__fish_seen_subcommand_from wait" -l server -d "IFED server endpoint"
@@ -51,7 +66,7 @@ complete -c ifed -n "__fish_seen_subcommand_from wait" -l out -d "Result file pa
 complete -c ifed -n "__fish_seen_subcommand_from status" -l server -d "IFED server endpoint"
 
 # task test
-complete -c ifed -n "__fish_seen_subcommand_from test" -F
+complete -c ifed -n "__fish_seen_subcommand_from test" -f -a '(__ifed_task_dirs)'
 
 # task view
 complete -c ifed -n "__fish_seen_subcommand_from view" -F

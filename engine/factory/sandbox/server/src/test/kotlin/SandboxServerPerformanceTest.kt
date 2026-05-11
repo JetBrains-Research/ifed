@@ -120,6 +120,7 @@ class SandboxServerPerformanceTest {
     engine.init(InitEngineContext(
       planPath = planPath.toString(),
       serverStatePath = serverStatePath.toString(),
+      agentPlanPath = planPath.toString(),
     ))
     return serverStatePath
   }
@@ -169,6 +170,7 @@ class SandboxServerPerformanceTest {
       engine.init(InitEngineContext(
         planPath = planPath.toString(),
         serverStatePath = path.toString(),
+        agentPlanPath = planPath.toString(),
       ))
     }
 
@@ -179,6 +181,7 @@ class SandboxServerPerformanceTest {
         engine.init(InitEngineContext(
           planPath = planPath.toString(),
           serverStatePath = path.toString(),
+          agentPlanPath = planPath.toString(),
         ))
       }
     }
@@ -222,6 +225,7 @@ class SandboxServerPerformanceTest {
       engine.init(InitEngineContext(
         planPath = customPlanPath.toString(),
         serverStatePath = serverStatePath.toString(),
+        agentPlanPath = customPlanPath.toString(),
       ))
 
       // Warmup

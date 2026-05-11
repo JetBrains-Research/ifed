@@ -112,8 +112,8 @@ class MultiDatasetModel(nn.Module):
     )
 
 
-def init() -> ServerState:
-  return ServerState(model_params=dict(MultiDatasetModel().state_dict()), round=0)
+def init(model: MultiDatasetModel) -> ServerState:
+  return ServerState(model_params=model.state_dict(), round=0)
 
 
 def prepare(server_state: ServerState):

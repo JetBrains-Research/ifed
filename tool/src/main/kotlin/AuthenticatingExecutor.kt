@@ -17,21 +17,18 @@ suspend fun fetchAuthenticatedCatalog(serverUrl: String): Catalog {
     try {
       client.catalog()
     } catch (e: CatalogFetchException) {
-      if (e.message?.contains("401") == true || e.message?.contains("Unauthorized") == true) {
-        client.token = Authenticator.getCredentials().idToken
-        try {
-          client.catalog()
-        } catch (e2: CatalogFetchException) {
-          if (e2.message?.contains("401") == true || e2.message?.contains("Unauthorized") == true) {
-            client.token = Authenticator.forceReauthenticate().idToken
-            client.catalog()
-          } else {
-            throw e2
-          }
-        }
-      } else {
-        throw e
+      if (!e.isUnauthorized()) throw e
+      client.token = Authenticator.getCredentials().idToken
+      try {
+        client.catalog()
+      } catch (e2: CatalogFetchException) {
+        if (!e2.isUnauthorized()) throw e2
+        client.token = Authenticator.forceReauthenticate().idToken
+        client.catalog()
       }
     }
   }
 }
+
+private fun CatalogFetchException.isUnauthorized(): Boolean =
+  message?.let { it.contains("401") || it.contains("Unauthorized") } == true

@@ -52,15 +52,34 @@ def forward(self, data: Iris) -> torch.Tensor: ...
 def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor: ...
 ```
 
-At plan compile time (`compile_plan.py`), the compiler:
-
-1. Inspects `forward()` and `loss()` parameter type hints.
-2. For each parameter typed `Iris`, generates `forward_params=["Iris"]` and `loss_params=["Iris"]` in `config.json`.
-3. Rewrites the method bodies so `data.sepal_length` is unpacked from a flat `(name, tensor)` dict at the TorchScript boundary.
-
-The result: at runtime each batch is materialized as an object whose attributes are the dataset's tensor columns. `data.sepal_length` is a `[batch_size]` tensor of `float32`. `data.species` is `[batch_size]` of `int64`.
+At runtime each batch is materialized as an object whose attributes are the dataset's tensor columns. `data.sepal_length` is a `[batch_size]` tensor of `float32`. `data.species` is `[batch_size]` of `int64`.
 
 You can declare multiple datasets — `forward(self, traj: Trajectory, aux: Baseline)` — and they are all bound by name.
+
+## Loading pretrained weights in `__init__`
+
+`__init__` is the single contract for model setup — both architecture
+and loaded weights. Pretrained or frozen weights can be loaded inline
+with plain `torch.load(...)`:
+
+```python
+from pathlib import Path
+
+class DPOModel(nn.Module):
+  def __init__(self):
+    super().__init__()
+    self.ref_fc1 = nn.Linear(16, 16)
+    self.ref_fc1.load_state_dict(
+      torch.load("ref_fc1.pt", weights_only=True)
+    )
+    for p in self.ref_fc1.parameters():
+      p.requires_grad_(False)
+```
+
+The loaded values become part of the compiled `model.pt` artifact.
+The server-side `init(model)` callback receives the same model so it
+can seed `ServerState` from the same weights. See [external
+weights](external-weights.md).
 
 ## TorchScript constraints
 
@@ -68,7 +87,7 @@ Because `forward()` and `loss()` are compiled to TorchScript via `torch.jit.scri
 
 - Plain tensor ops, `torch.nn.functional` calls, control flow with explicit types.
 - No `torch.distributions`. No external Python imports. No mutable Python lists in hot paths.
-- Submodules are `nn.Linear`, `nn.Conv*`, etc. — no custom `nn.Module` helpers (the compiler's preamble does not see them; see [pitfalls](pitfalls.md#flat-layers)).
+- Submodules are `nn.Linear`, `nn.Conv*`, etc. — no custom `nn.Module` helpers (see [pitfalls](pitfalls.md#flat-layers)).
 
 If a method body fails to script, the `ifed task new` workflow surfaces the error on `ifed task test`. Fix the body until `test()` runs cleanly.
 
@@ -114,5 +133,6 @@ Outside the model class, `plan.py` defines four module-level callbacks that run 
 
 - [Datasets](datasets.md) — `Dataset` subclasses and `Foo.Record` NamedTuples.
 - [Federate config](federate-config.md) — optimizer, batch size, local epochs.
+- [External weights](external-weights.md) — `torch.load(...)` in `__init__` to bake pretrained / frozen weights into `model.pt`.
 - [Pitfalls](pitfalls.md) — TorchScript-specific gotchas.
 - [Examples](../../examples/README.md) — every example follows this pattern.

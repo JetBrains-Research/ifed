@@ -12,6 +12,8 @@ import torch
 
 
 def compile_plan(plan_path: str, model_output: str, model_class_output: str):
+  plan_dir = os.path.dirname(os.path.abspath(plan_path))
+  os.chdir(plan_dir)
   plan = _load_plan(plan_path)
 
   model_class = find_model_class(plan)
@@ -35,7 +37,7 @@ def compile_plan(plan_path: str, model_output: str, model_class_output: str):
     model_class, forward_bindings, loss_bindings, preprocess_info,
     config=config, evaluate_bindings=evaluate_bindings,
     evaluate_present=evaluate_present,
-    output_dir=os.path.dirname(os.path.abspath(model_output)),
+    output_dir=plan_dir,
   )
   scripted = torch.jit.script(wrapper)
 
@@ -719,9 +721,6 @@ def _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_i
     preamble = preamble + "\n\n".join(named_tuple_sources) + "\n\n"
   full_source = preamble + new_source
 
-  # File must stay on disk during scripting (TorchScript reads source via
-  # inspect.getsource); kept after compile so the user can inspect the
-  # AST-rewritten plan at <task-dir>/.build/wrapper.py.
   if output_dir is None:
     output_dir = os.path.dirname(os.path.abspath(__file__))
   os.makedirs(output_dir, exist_ok=True)
@@ -1285,4 +1284,12 @@ if __name__ == "__main__":
   if len(sys.argv) < 4:
     print(f"Usage: {sys.argv[0]} <plan.py> <model_output.pt> <model_class_output.txt> [--export-weights <path>] [--extract-config <path>]", file=sys.stderr)
     sys.exit(1)
+  # Resolve all path arguments to absolute before compile_plan does chdir.
+  for i in range(1, len(sys.argv)):
+    if sys.argv[i].startswith("-"):
+      continue
+    if i > 1 and sys.argv[i - 1].startswith("-"):
+      sys.argv[i] = os.path.abspath(sys.argv[i])
+      continue
+    sys.argv[i] = os.path.abspath(sys.argv[i])
   compile_plan(sys.argv[1], sys.argv[2], sys.argv[3])

@@ -105,7 +105,7 @@ class PPOModel(nn.Module):
       preprocess_cache=True,
     )
 
-def init() -> ServerState:
+def init(model: PPOModel) -> ServerState:
   return ServerState(model_params=dict(PPOModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
@@ -214,7 +214,7 @@ class BadModel(nn.Module):
   def federate() -> FederateConfig:
     return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=4)
 
-def init() -> ServerState:
+def init(model: BadModel) -> ServerState:
   return ServerState(model_params=dict(BadModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
@@ -316,7 +316,7 @@ class MismatchModel(nn.Module):
   def federate() -> FederateConfig:
     return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=4)
 
-def init() -> ServerState:
+def init(model: MismatchModel) -> ServerState:
   return ServerState(model_params=dict(MismatchModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
@@ -422,7 +422,7 @@ class PPOWithRef(nn.Module):
   def federate() -> FederateConfig:
     return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=4)
 
-def init() -> ServerState:
+def init(model: PPOWithRef) -> ServerState:
   return ServerState(model_params=dict(PPOWithRef().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
@@ -529,7 +529,7 @@ class PPOModel(nn.Module):
   def federate() -> FederateConfig:
     return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Adam(lr=3e-4), local_epochs=1), batch_size=4)
 
-def init() -> ServerState:
+def init(model: PPOModel) -> ServerState:
   return ServerState(model_params=dict(PPOModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):
@@ -637,7 +637,7 @@ class ClassifierModel(nn.Module):
   def federate() -> FederateConfig:
     return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=4)
 
-def init() -> ServerState:
+def init(model: ClassifierModel) -> ServerState:
   return ServerState(model_params=dict(ClassifierModel().state_dict()), round=0)
 
 def prepare(server_state: ServerState):

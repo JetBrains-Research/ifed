@@ -26,7 +26,6 @@ set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(realpath "$SCRIPT_DIR/../../..")
-CHECKSUM_OUT="$SCRIPT_DIR/src/main/resources/bridge-checksum.txt"
 
 NAME="pytorch-agent-bridge"
 VARIANT="cpu"
@@ -94,15 +93,6 @@ if [[ "$FORCE" != true ]]; then
   curl -sfI "$HTTP_SHA_URL" > /dev/null 2>&1 && http_ok=true
   gsutil -q stat "$GCS_SHA_URI" 2>/dev/null && gcs_ok=true
   if $http_ok && $gcs_ok; then
-    # Pin the runtime SHA-256 check to the sidecar at the artifact server.
-    # Single source of truth: whatever's at the server is canonical.
-    echo "Fetching server-side SHA-256 from $HTTP_SHA_URL ..."
-    mkdir -p "$(dirname "$CHECKSUM_OUT")"
-    curl -fsSL "$HTTP_SHA_URL" -o "$CHECKSUM_OUT" || {
-      echo "Error: failed to fetch $HTTP_SHA_URL (HEAD succeeded but GET did not)" >&2
-      exit 1
-    }
-    echo "Wrote $CHECKSUM_OUT ($(cat "$CHECKSUM_OUT"))"
     echo "Already deployed: $NAME $VERSION ($PLATFORM-$VARIANT)"
     exit 0
   fi
@@ -157,15 +147,3 @@ esac
 
 echo ""
 "$REPO_ROOT/script/common/deploy-dep.sh" "$NAME" "$VERSION" "$PLATFORM" "$VARIANT" "$BUILD_DIR"
-
-# Pin the runtime SHA-256 check to whatever the artifact server now exposes.
-# Re-fetching the sidecar (rather than reusing a local hash) keeps this script
-# robust against future divergence between the local tarball and the server copy.
-echo ""
-echo "Fetching server-side SHA-256 from $HTTP_SHA_URL ..."
-mkdir -p "$(dirname "$CHECKSUM_OUT")"
-curl -fsSL "$HTTP_SHA_URL" -o "$CHECKSUM_OUT" || {
-  echo "Error: failed to fetch $HTTP_SHA_URL after upload" >&2
-  exit 1
-}
-echo "Wrote $CHECKSUM_OUT ($(cat "$CHECKSUM_OUT"))"

@@ -122,12 +122,11 @@ class KTOModel(nn.Module):
     self.policy_fc1 = nn.Linear(16, 16)
     self.policy_fc2 = nn.Linear(16, 1)
 
-    # Reference (same architecture, frozen).
+    # Frozen reference (same architecture, loaded from external weights).
     self.ref_fc1 = nn.Linear(16, 16)
     self.ref_fc2 = nn.Linear(16, 1)
-    # Frozen reference network: requires_grad_(False) marks these params
-    # as static. IFED auto-excludes frozen submodules from the federated
-    # state — only the trainable policy_* params are uploaded each round.
+    self.ref_fc1.load_state_dict(torch.load("ref_fc1.pt", weights_only=True))
+    self.ref_fc2.load_state_dict(torch.load("ref_fc2.pt", weights_only=True))
     for p in self.ref_fc1.parameters():
       p.requires_grad_(False)
     for p in self.ref_fc2.parameters():
@@ -247,10 +246,9 @@ def _split_params(params: Dict[str, torch.Tensor]) -> tuple[dict, dict]:
   return policy, ref
 
 
-def init() -> ServerState:
+def init(model: KTOModel) -> ServerState:
   """Initial server state: random policy + same-arch frozen reference,
   zero counts, and lambda_D = lambda_U = 1.0 (balanced default)."""
-  model = KTOModel()
   return ServerState(model_params=dict(model.state_dict()), round=0)
 
 
@@ -327,7 +325,7 @@ def test():
   """
   from ifed import federate
 
-  server_state = init()
+  server_state = init(KTOModel())
   print(f"init() => round={server_state.round}, "
         f"params={len(server_state.model_params)} tensors, "
         f"lambda_D={server_state.model_params['lambda_d'].item():.3f}, "

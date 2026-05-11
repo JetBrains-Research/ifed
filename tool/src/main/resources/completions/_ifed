@@ -2,6 +2,21 @@
 # ifed zsh completion
 # Commands: task data server agent upgrade
 
+_ifed_task_dir() {
+  local dir
+  local -a task_dirs nav_dirs all_dirs
+  all_dirs=( ${~PREFIX}*(N/) )
+  for dir in "${all_dirs[@]}"; do
+    if [[ -f "${dir}/type" ]] && grep -qxE 'KOTLIN|PYTORCH' "${dir}/type" 2>/dev/null; then
+      task_dirs+=("${dir}")
+    else
+      nav_dirs+=("${dir}")
+    fi
+  done
+  (( ${#task_dirs} )) && compadd -S ' ' -- "${task_dirs[@]}"
+  (( ${#nav_dirs} )) && compadd -S '/' -q -- "${nav_dirs[@]}"
+}
+
 _ifed() {
   local -a commands task_commands data_commands
 
@@ -53,13 +68,13 @@ _ifed() {
           ;;
         init)
           _arguments \
-            '1:task-dir:_files -/' \
+            '1:task-dir:_ifed_task_dir' \
             '--server[IFED server endpoint]:url:' \
             '--help[Show help]'
           ;;
         run)
           _arguments \
-            '1:task-dir:_files -/' \
+            '1:task-dir:_ifed_task_dir' \
             '--server[IFED server endpoint]:url:' \
             '--wait[Wait for completion]' \
             '--no-cleanup[Keep temporary files]' \
@@ -83,7 +98,7 @@ _ifed() {
           ;;
         test)
           _arguments \
-            '1:task-dir:_files -/' \
+            '1:task-dir:_ifed_task_dir' \
             '--help[Show help]'
           ;;
         view)

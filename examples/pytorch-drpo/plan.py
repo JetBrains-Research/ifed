@@ -105,9 +105,7 @@ class DRPOModel(nn.Module):
     # Simple linear policy over 4-dim state, 2 discrete actions.
     self.policy = nn.Linear(4, 2)
     self.ref_model = nn.Linear(4, 2)
-    # Frozen reference network: requires_grad_(False) marks these params
-    # as static. IFED auto-excludes frozen submodules from the federated
-    # state — only the trainable policy.* params are uploaded each round.
+    self.ref_model.load_state_dict(torch.load("ref_model.pt", weights_only=True))
     for p in self.ref_model.parameters():
       p.requires_grad_(False)
 
@@ -164,9 +162,8 @@ def _split_params(params: Dict[str, torch.Tensor]) -> tuple[dict, dict]:
   return policy, ref
 
 
-def init() -> ServerState:
+def init(model: DRPOModel) -> ServerState:
   """Initial server state: policy and ref_model start from independent random weights."""
-  model = DRPOModel()
   return ServerState(model_params=dict(model.state_dict()), round=0)
 
 
@@ -209,7 +206,7 @@ def test():
   """Smoke-test the DRPO plan end-to-end in eager mode."""
   from ifed import federate
 
-  server_state = init()
+  server_state = init(DRPOModel())
   print(f"init() => round={server_state.round}, params={len(server_state.model_params)} tensors")
 
   # Track initial ref weights so we can assert they don't change.
