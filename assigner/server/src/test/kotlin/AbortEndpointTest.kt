@@ -26,6 +26,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -45,6 +46,7 @@ import java.util.zip.GZIPOutputStream
  * workflow that does not exist, which [AssignerCore] swallows silently — so the HTTP
  * response is still 204 No Content.
  */
+@Tag("big")
 @Testcontainers
 class AbortEndpointTest {
 

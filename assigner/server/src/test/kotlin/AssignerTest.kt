@@ -60,6 +60,7 @@ import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertNotNull
 import org.junit.jupiter.api.io.TempDir
@@ -76,6 +77,7 @@ data class ServerState(val value: Int)
 @Serializable
 data class AgentState(val value: Int)
 
+@Tag("big")
 @Testcontainers
 class AssignerTest {
   val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))

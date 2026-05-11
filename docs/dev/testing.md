@@ -56,6 +56,13 @@ directly: `./gradlew test -Pbig` or, for a single suite,
 Slow tests that *do* assert correctness. Run them before pushing changes that
 might affect the relevant surfaces.
 
+- **Testcontainers integration tests** — anything that spins up real Temporal,
+  GCS, or other Docker-backed services pays a multi-second per-method warm-up
+  tax even for "trivial" assertions. Class-level `@Tag("big")` covers:
+  - `:assigner:server` — `AssignerTest`, `AbortEndpointTest`, `LogIngestEndpointTest`.
+  - `:driver:server` — `DriverTest`, `DriverAbortTest`, `PytorchDriverTest`,
+    `MultiDatasetPytorchDriverTest`, `PytorchSandboxEnvVarIntegrationTest`.
+  - `:artifactStorage:gcp:client` — `GcsStorageTest`.
 - **Dockerized Linux-on-macOS isolation** — `:engine:sandbox:isolation:linux` `LinuxOnMacOsProcessIsolationTest` runs the full Linux namespace/seccomp suite inside a privileged container so a macOS dev can validate sandbox isolation changes locally before pushing.
 - **CLI end-to-end tests** — `:tool` `KotlinToolCommandTest` and `PytorchToolCommandTest` (except the `new, test, run, view` smoke in each, which stays in the small run). These fork `kotlinc` / the pytorch venv and dominate `:tool:test` wall time.
 

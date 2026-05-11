@@ -89,6 +89,7 @@ class KotlinToolCommandTest {
   }
 
   @Test
+  @Tag("big")
   fun `kotlin new, test, run, view`() {
     val taskDir = tmpDir.resolve("kotlin-task")
 

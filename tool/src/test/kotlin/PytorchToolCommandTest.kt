@@ -34,6 +34,7 @@ class PytorchToolCommandTest {
   }
 
   @Test
+  @Tag("big")
   fun `pytorch new, test, run, view`() {
     val taskDir = tmpDir.resolve("pytorch-task")
     val depsDir = createLocalDeps(tmpDir.resolve("deps"))

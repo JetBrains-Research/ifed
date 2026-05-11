@@ -57,6 +57,7 @@ import kotlin.time.Duration.Companion.seconds
  * depends on engine/pytorch/server).
  */
 @Tag("pytorch")
+@Tag("big")
 class PytorchSandboxEnvVarIntegrationTest {
 
   private lateinit var factory: SandboxServerEngineFactory

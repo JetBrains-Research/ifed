@@ -42,6 +42,7 @@ import kotlin.time.Duration.Companion.minutes
 
 @Testcontainers
 @Tag("pytorch")
+@Tag("big")
 class MultiDatasetPytorchDriverTest {
   companion object {
     private val log = LoggerFactory.getLogger(MultiDatasetPytorchDriverTest::class.java)
