@@ -105,9 +105,7 @@ class DRPOModel(nn.Module):
     # Simple linear policy over 4-dim state, 2 discrete actions.
     self.policy = nn.Linear(4, 2)
     self.ref_model = nn.Linear(4, 2)
-    # Frozen reference network: requires_grad_(False) marks these params
-    # as static. IFED auto-excludes frozen submodules from the federated
-    # state — only the trainable policy.* params are uploaded each round.
+    self.ref_model.load_state_dict(torch.load("ref_model.pt", weights_only=True))
     for p in self.ref_model.parameters():
       p.requires_grad_(False)
 
