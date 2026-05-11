@@ -26,11 +26,38 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
       get() = PytorchPaths.IFED_PYTORCH_HOME ?: error("IFED_PYTORCH_HOME is not set (user.home not available)")
     private val NATIVE_LIBS_DIR: Path
       get() = IFED_PYTORCH_HOME.resolve("native-libs")
-    // SECURITY: only point at a trusted artifact server — overriding shifts
-    // the native-libs chain of trust onto whoever sets the variable. Tarball
-    // SHA-256 is still verified against bridge-checksum.txt.
     private val DEPS_BASE_URL = System.getenv("IFED_DEPS_BASE_URL")
       ?: "https://packages.jetbrains.team/files/p/fed/fedor/ifed"
+
+    private fun httpsGet(url: String): java.net.HttpURLConnection {
+      var cur = URI(url).toURL()
+      var redirects = 0
+      while (redirects++ < 5) {
+        val conn = cur.openConnection() as java.net.HttpURLConnection
+        conn.instanceFollowRedirects = false
+        conn.connect()
+        val code = conn.responseCode
+        if (code in 301..308) {
+          val next = URI(conn.getHeaderField("Location")).toURL()
+          require(next.protocol == "https") { "Refusing non-HTTPS redirect to $next" }
+          cur = next
+          conn.disconnect()
+          continue
+        }
+        check(code == 200) { "HTTP $code from $url" }
+        return conn
+      }
+      error("Too many redirects for $url")
+    }
+
+    private fun fetchText(url: String): String =
+      httpsGet(url).inputStream.use { it.bufferedReader().readText().trim() }
+
+    private fun downloadFile(url: String, target: Path) {
+      httpsGet(url).inputStream.use { input ->
+        Files.newOutputStream(target).use { output -> input.copyTo(output) }
+      }
+    }
   }
 
   override val engine = ExecutionEngineType.PYTORCH
@@ -165,12 +192,11 @@ for field in state:
   override suspend fun test() = withContext(Dispatchers.IO) {
     val venv = resolveVenv()
     val python = venv.resolve("bin/python").toString()
-    ensureNativeLibs()
     val planPy = taskDir.resolve("plan.py")
     val bridgePath = System.getenv("IFED_BRIDGE_PATH")
       ?: System.getProperty("IFED_BRIDGE_PATH")
       ?: NATIVE_LIBS_DIR.takeIf { it.toFile().isDirectory }?.toAbsolutePath()?.toString()
-    val process = ProcessBuilder(python, planPy.toString())
+    val process = ProcessBuilder(python, planPy.fileName.toString())
       .inheritIO()
       .directory(taskDir.toFile())
       .apply {
@@ -219,47 +245,17 @@ for field in state:
       }
     }
 
-    // SHA-256 pin makes redirect/CDN/CA compromise insufficient to deliver
-    // a malicious .so. Missing or empty checksum: fail closed.
-    val expectedSha = javaClass.getResourceAsStream("/bridge-checksum.txt")
-      ?.bufferedReader()?.readText()?.trim()
-      ?: error(
-        "bridge-checksum.txt not found on classpath; cannot verify native-libs tarball integrity. " +
-          "Set IFED_BRIDGE_PATH to a directory with pre-vetted native libs to bypass the download."
-      )
-    require(expectedSha.isNotEmpty()) {
-      "bridge-checksum.txt is empty; refusing to skip integrity check on the native-libs tarball."
-    }
-
     println("Downloading PyTorch native libraries ($version for ${np.id})...")
     val tarballUrl = "$DEPS_BASE_URL/deps/pytorch-agent-bridge/$version/${np.id}-cpu.tar.gz"
+    val shaUrl = "$tarballUrl.sha256"
     val tarball = Files.createTempFile("pytorch-native-", ".tar.gz")
     val stagingDir = NATIVE_LIBS_DIR.resolveSibling("native-libs-staging")
     try {
-      var url = URI(tarballUrl).toURL()
-      var redirects = 0
-      while (redirects++ < 5) {
-        val conn = url.openConnection() as java.net.HttpURLConnection
-        conn.instanceFollowRedirects = false
-        conn.connect()
-        val code = conn.responseCode
-        if (code in 301..308) {
-          val newUrl = URI(conn.getHeaderField("Location")).toURL()
-          // Reject HTTP redirects to prevent downgrade attacks.
-          require(newUrl.protocol == "https") {
-            "Refusing to follow non-HTTPS redirect to $newUrl"
-          }
-          url = newUrl
-          conn.disconnect()
-          continue
-        }
-        check(code == 200) { "Download failed: HTTP $code" }
-        conn.inputStream.use { input ->
-          Files.newOutputStream(tarball).use { output -> input.copyTo(output) }
-        }
-        break
-      }
-      // SHA-256 verify before extraction.
+      val expectedSha = fetchText(shaUrl)
+      check(expectedSha.isNotEmpty()) { "Empty SHA-256 sidecar at $shaUrl" }
+
+      downloadFile(tarballUrl, tarball)
+
       val md = java.security.MessageDigest.getInstance("SHA-256")
       Files.newInputStream(tarball).use { stream ->
         val buf = ByteArray(64 * 1024)
@@ -271,15 +267,13 @@ for field in state:
       }
       val actualSha = md.digest().joinToString("") { "%02x".format(it) }
       check(actualSha.equals(expectedSha, ignoreCase = true)) {
-        "Native libs tarball checksum mismatch: expected $expectedSha but downloaded $actualSha. " +
-          "Refusing to install potentially-tampered native libraries."
+        "Checksum mismatch: expected $expectedSha, got $actualSha"
       }
       if (stagingDir.exists()) stagingDir.toFile().deleteRecursively()
       stagingDir.createDirectories()
       TarGz.extract(tarball, stagingDir)
       stagingDir.toFile().listFiles()?.forEach { it.setExecutable(true) }
       stagingDir.resolve(".checksum").toFile().writeText(version)
-      // Atomic swap once staging completes.
       if (NATIVE_LIBS_DIR.exists()) NATIVE_LIBS_DIR.toFile().deleteRecursively()
       Files.move(stagingDir, NATIVE_LIBS_DIR)
       println("Native libraries installed to $NATIVE_LIBS_DIR")

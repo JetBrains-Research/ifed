@@ -1284,4 +1284,12 @@ if __name__ == "__main__":
   if len(sys.argv) < 4:
     print(f"Usage: {sys.argv[0]} <plan.py> <model_output.pt> <model_class_output.txt> [--export-weights <path>] [--extract-config <path>]", file=sys.stderr)
     sys.exit(1)
+  # Resolve all path arguments to absolute before compile_plan does chdir.
+  for i in range(1, len(sys.argv)):
+    if sys.argv[i].startswith("-"):
+      continue
+    if i > 1 and sys.argv[i - 1].startswith("-"):
+      sys.argv[i] = os.path.abspath(sys.argv[i])
+      continue
+    sys.argv[i] = os.path.abspath(sys.argv[i])
   compile_plan(sys.argv[1], sys.argv[2], sys.argv[3])

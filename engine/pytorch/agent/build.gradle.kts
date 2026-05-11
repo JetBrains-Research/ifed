@@ -228,10 +228,6 @@ val computeBridgeVersion = tasks.register<ComputeBridgeVersionTask>("computeBrid
   outputFile = layout.buildDirectory.file("generated-resources/bridge-version.txt")
 }
 
-// bridgeVersionElements exposes:
-//   - <build>/generated-resources/bridge-version.txt (auto-generated each build)
-//   - src/main/resources/bridge-checksum.txt (committed; written by deploy.sh
-//     after upload — runtime SHA-256 integrity pin)
 val bridgeVersionElements: Configuration by configurations.creating {
   isCanBeConsumed = true
   isCanBeResolved = false
@@ -241,7 +237,6 @@ artifacts {
   add("bridgeVersionElements", layout.buildDirectory.file("generated-resources/bridge-version.txt")) {
     builtBy(computeBridgeVersion)
   }
-  add("bridgeVersionElements", layout.projectDirectory.file("src/main/resources/bridge-checksum.txt"))
 }
 
 // Native libs ship via System.load() from pytorch.agent.bridge.path (not classpath);
