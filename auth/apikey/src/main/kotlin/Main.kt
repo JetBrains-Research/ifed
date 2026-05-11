@@ -107,7 +107,7 @@ fun main() {
       }
 
       // Hive agent API key: same GCP validation, separate endpoint.
-      route("/validate/apikey") {
+      route("/auth/v1/apikey:validate") {
         handle {
           val token = call.bearerToken() ?: run {
             call.respond(HttpStatusCode.Unauthorized, "Missing or invalid Authorization header")
@@ -123,7 +123,7 @@ fun main() {
       }
 
       // Agent JWT: RS256 against well-known JWKS.
-      route("/validate/jwt") {
+      route("/auth/v1/jwt:validate") {
         handle {
           val token = call.bearerToken() ?: run {
             call.respond(HttpStatusCode.Unauthorized, "Missing or invalid Authorization header")
@@ -133,6 +133,26 @@ fun main() {
             call.respond(HttpStatusCode.OK)
           } else {
             log.warn("JWT validation rejected from {}", call.request.local.remoteAddress)
+            call.respond(HttpStatusCode.Unauthorized, "Invalid credential")
+          }
+        }
+      }
+
+      // Agent combined: JWT first, GCP API key fallback. Used by assigner-route.
+      route("/auth/v1/agent:validate") {
+        handle {
+          val token = call.bearerToken() ?: run {
+            call.respond(HttpStatusCode.Unauthorized, "Missing or invalid Authorization header")
+            return@handle
+          }
+          if (jwtValidator != null && token.count { it == '.' } == 2 && jwtValidator.validate(token)) {
+            call.respond(HttpStatusCode.OK)
+            return@handle
+          }
+          if (validateGcpApiKey(token)) {
+            call.respond(HttpStatusCode.OK)
+          } else {
+            log.warn("Auth rejected from {}", call.request.local.remoteAddress)
             call.respond(HttpStatusCode.Unauthorized, "Invalid credential")
           }
         }
