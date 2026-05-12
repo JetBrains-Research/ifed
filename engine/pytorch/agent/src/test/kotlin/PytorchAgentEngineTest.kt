@@ -995,6 +995,224 @@ class BuilderModel(nn.Module):
     assertEquals(DataType.INT64, irisFields["species"]?.dtype, "species field should be INT64")
   }
 
+  @Test
+  fun `train-test split with evaluate after train populates metrics in output state`() = runTest {
+    val planPy = tmpDir.resolve("plan_eval_split.py")
+    Files.writeString(
+      planPy,
+      """
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from typing import Dict, NamedTuple
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, EvalStage, load_params, dump_params
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
+
+class Train(Dataset):
+    x0 = field(float)
+    x1 = field(float)
+    y = field(float)
+
+class EvalModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.linear = nn.Linear(2, 1)
+        self.register_buffer("loss_sum", torch.zeros(1))
+        self.register_buffer("n", torch.zeros(1))
+
+    def forward(self, data: Train) -> torch.Tensor:
+        x = torch.stack([data.x0, data.x1], dim=1)
+        return self.linear(x)
+
+    def loss(self, output: torch.Tensor, data: Train) -> torch.Tensor:
+        return F.mse_loss(output.squeeze(), data.y.float())
+
+    def evaluate(self, data: Train, stage: int) -> None:
+        output = self.forward(data)
+        batch_loss = F.mse_loss(output.squeeze(), data.y.float(), reduction="sum")
+        self.loss_sum += batch_loss.detach()
+        self.n += float(data.y.numel())
+
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
+        self.loss_sum.zero_()
+        self.n.zero_()
+
+    def dump(self) -> AgentState:
+        avg_loss = float((self.loss_sum / self.n.clamp_min(1.0)).item())
+        return AgentState(params=dump_params(self), metrics={"eval_loss": avg_loss})
+
+    @staticmethod
+    def federate() -> FederateConfig:
+        return FederateConfig(
+            flow=Flow.Train(
+                optimizer=Optimizer.Sgd(lr=0.1),
+                local_epochs=1,
+                evaluate=Flow.Train.Evaluate(
+                    stage=EvalStage.AFTER_TRAIN,
+                    dataset_frac=0.2,
+                ),
+            ),
+            batch_size=4,
+        )
+""".trimIndent()
+    )
+
+    val fixtureDir = tmpDir.resolve("fixtures_eval_split")
+    val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir, exportWeights = true, extractConfig = true)
+    val config = requireNotNull(compileResult.federateConfig) { "extractConfig=true must produce federateConfig" }
+
+    val evalJson = requireNotNull(config.flow.evaluate) { "evaluate block must be present in compiled config" }
+    assertEquals(4, evalJson.stage, "stage=AFTER_TRAIN is bitmask value 4")
+    assertTrue(Math.abs(evalJson.datasetFrac - 0.2) < 1e-9, "dataset_frac must round-trip through JSON")
+
+    val ptplanPath = tmpDir.resolve("plan_eval_split.ptplan")
+    PytorchAgentPlanBundle(fixtureDir.resolve("model.pt"), config).save(ptplanPath)
+
+    // 10 records: first 8 for training (80%), last 2 for eval (20%)
+    val records = (0 until 10).map { i ->
+      DatasetRecord(
+        mapOf(
+          "x0" to i.toFloat(),
+          "x1" to (i + 1).toFloat(),
+          "y" to (i * 2 + 1).toFloat(),
+        )
+      )
+    }
+    val storage = ListDatasetStorageView(mapOf("Train:v1" to records))
+
+    val inputWeightsFile = fixtureDir.resolve("input_weights.safetensors")
+    val inputState = tmpDir.resolve("input_eval_split.state")
+    StateArchiveTestUtil.buildAgentStateArchive(venvDir, inputWeightsFile, inputState, tmpDir)
+
+    val outputState = tmpDir.resolve("output_eval_split.state").toString()
+    val ctx = FederateContext(
+      plan = ptplanPath.toString(),
+      input = inputState.toString(),
+      output = outputState,
+      datasets = mapOf("Train" to listOf("v1")),
+    )
+
+    PytorchAgentEngine(storage, bridge).federate(ctx)
+
+    assertTrue(Files.exists(Path.of(outputState)), "Output state should exist after eval-split training")
+    assertTrue(Files.size(Path.of(outputState)) > 0, "Output state should not be empty")
+
+    val outStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputState), tmpDir)
+    for (s in outStats.tensorStats) {
+      assertEquals(0L, s.nanCount, "Tensor '${s.name}' should have no NaN values")
+      assertEquals(0L, s.infCount, "Tensor '${s.name}' should have no Inf values")
+    }
+
+    val evalLoss = outStats.metrics["eval_loss"]
+    requireNotNull(evalLoss) { "eval_loss metric must be present in output state when evaluate() runs" }
+    assertTrue(evalLoss.isFinite(), "eval_loss must be a finite number, got $evalLoss")
+    assertTrue(evalLoss >= 0.0, "eval_loss must be non-negative, got $evalLoss")
+  }
+
+  @Test
+  fun `shuffle disabled produces valid output state with weights changed`() = runTest {
+    val planPy = tmpDir.resolve("plan_no_shuffle.py")
+    Files.writeString(
+      planPy,
+      """
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from typing import Dict, NamedTuple
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
+
+class Train(Dataset):
+    x0 = field(float)
+    x1 = field(float)
+    y = field(float)
+
+class NoShuffleModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.linear = nn.Linear(2, 1)
+
+    def forward(self, data: Train) -> torch.Tensor:
+        x = torch.stack([data.x0, data.x1], dim=1)
+        return self.linear(x)
+
+    def loss(self, output: torch.Tensor, data: Train) -> torch.Tensor:
+        return F.mse_loss(output.squeeze(), data.y.float())
+
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
+
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
+    @staticmethod
+    def federate() -> FederateConfig:
+        return FederateConfig(
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1), local_epochs=2, shuffle=False),
+            batch_size=4,
+        )
+""".trimIndent()
+    )
+
+    val fixtureDir = tmpDir.resolve("fixtures_no_shuffle")
+    val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir, exportWeights = true, extractConfig = true)
+    val config = requireNotNull(compileResult.federateConfig) { "extractConfig=true must produce federateConfig" }
+
+    // Verify the shuffle=false round-trips through the config
+    assertEquals(false, config.flow.shuffle, "shuffle=False must be preserved in compiled config")
+
+    val ptplanPath = tmpDir.resolve("plan_no_shuffle.ptplan")
+    PytorchAgentPlanBundle(fixtureDir.resolve("model.pt"), config).save(ptplanPath)
+
+    val records = (0 until 8).map { i ->
+      DatasetRecord(
+        mapOf(
+          "x0" to i.toFloat(),
+          "x1" to (i + 1).toFloat(),
+          "y" to (i * 2 + 1).toFloat(),
+        )
+      )
+    }
+    val storage = ListDatasetStorageView(mapOf("Train:v1" to records))
+
+    val inputWeightsFile = fixtureDir.resolve("input_weights.safetensors")
+    val inputState = tmpDir.resolve("input_no_shuffle.state")
+    StateArchiveTestUtil.buildAgentStateArchive(venvDir, inputWeightsFile, inputState, tmpDir)
+
+    val outputState = tmpDir.resolve("output_no_shuffle.state").toString()
+    val ctx = FederateContext(
+      plan = ptplanPath.toString(),
+      input = inputState.toString(),
+      output = outputState,
+      datasets = mapOf("Train" to listOf("v1")),
+    )
+
+    PytorchAgentEngine(storage, bridge).federate(ctx)
+
+    assertTrue(Files.exists(Path.of(outputState)), "Output state should exist after no-shuffle training")
+    assertTrue(Files.size(Path.of(outputState)) > 0, "Output state should not be empty")
+
+    val inStats = StateArchiveTestUtil.readStateArchive(venvDir, inputState, tmpDir)
+    val outStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputState), tmpDir)
+    for (s in outStats.tensorStats) {
+      assertEquals(0L, s.nanCount, "Tensor '${s.name}' should have no NaN values after no-shuffle training")
+      assertEquals(0L, s.infCount, "Tensor '${s.name}' should have no Inf values after no-shuffle training")
+    }
+    val inH = inStats.tensorStats.associate { it.name to it.sha256 }
+    val outH = outStats.tensorStats.associate { it.name to it.sha256 }
+    assertTrue(
+      inH.any { (k, v) -> outH[k] != v },
+      "Weights should change after no-shuffle training",
+    )
+  }
+
   private suspend fun runMultiDatasetFederate(
     suffix: String,
     records: Map<String, List<DatasetRecord>>,

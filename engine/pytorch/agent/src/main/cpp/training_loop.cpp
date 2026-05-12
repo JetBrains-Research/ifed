@@ -37,10 +37,9 @@ namespace {
     return true;
   }();
 
-  // Must match ifed.py's INCOMING / TRAINING / TRAINED module-level ints.
-  constexpr int64_t EVAL_PHASE_INCOMING = 0;
-  constexpr int64_t EVAL_PHASE_TRAINING = 1;
-  constexpr int64_t EVAL_PHASE_TRAINED = 2;
+  constexpr int64_t EVAL_STAGE_BEFORE_TRAIN = 1;
+  constexpr int64_t EVAL_STAGE_AFTER_EPOCH = 2;
+  constexpr int64_t EVAL_STAGE_AFTER_TRAIN = 4;
 
   constexpr const char* CONTEXT_CACHE_FILE = "context_cache.safetensors";
   constexpr const char* CACHE_FINGERPRINT_KEY = "preprocess_fingerprint";
@@ -186,12 +185,12 @@ namespace {
     return args;
   }
 
-  void eval_pass_full(
+  void eval_pass(
       torch::jit::Module& model,
       const std::unordered_map<std::string, std::unordered_map<std::string, torch::Tensor>>& ds_columns,
       const std::vector<std::string>& forward_params,
-      int64_t min_records, int64_t batch_size,
-      torch::Device dev, int64_t phase, bool dispatch_evaluate
+      int64_t start, int64_t end, int64_t batch_size,
+      torch::Device dev, int64_t stage
   ) {
     torch::NoGradGuard no_grad;
     const bool was_training = model.is_training();
@@ -199,27 +198,17 @@ namespace {
     auto eval_guard = make_scope_guard([&] {
       if (was_training) model.train();
     });
-    // Layout: [0]=output, [1..N]=forward args, [N+1]=phase. Reused across batches.
     std::vector<torch::jit::IValue> evaluate_args;
-    if (dispatch_evaluate) {
-      evaluate_args.resize(2 + forward_params.size());
-      evaluate_args.back() = phase;
-    }
-    for (int64_t batch_start = 0; batch_start < min_records;
-         batch_start += batch_size) {
-      const int64_t batch_end = std::min(
-          batch_start + batch_size, min_records
-      );
+    evaluate_args.resize(forward_params.size() + 1);
+    evaluate_args.back() = stage;
+    for (int64_t batch_start = start; batch_start < end; batch_start += batch_size) {
+      const int64_t batch_end = std::min(batch_start + batch_size, end);
       const auto indices = torch::arange(batch_start, batch_end, torch::kLong);
-      auto forward_args = build_args_from_ds(forward_params, ds_columns, indices, dev);
-      const auto output = model.forward(forward_args).toTensor();
-      if (dispatch_evaluate) {
-        evaluate_args[0] = output;
-        for (size_t i = 0; i < forward_args.size(); ++i) {
-          evaluate_args[1 + i] = forward_args[i];
-        }
-        (void)model.get_method("evaluate")(evaluate_args);
+      auto ds_args = build_args_from_ds(forward_params, ds_columns, indices, dev);
+      for (size_t i = 0; i < ds_args.size(); ++i) {
+        evaluate_args[i] = ds_args[i];
       }
+      (void)model.get_method("evaluate")(evaluate_args);
     }
   }
 }
@@ -278,6 +267,7 @@ extern "C" int pytorch_train(
           "Model was compiled with preprocess() but the scripted artifact does not expose it — recompile the plan."
       );
     }
+    const bool evaluate_present = model.find_method("evaluate").has_value();
 
     const std::string ds_dir(dataset_dir);
     if (!ds_dir.empty() && !config.datasets.empty()) {
@@ -397,44 +387,50 @@ extern "C" int pytorch_train(
 
         switch (config.flow_kind) {
           case FlowKind::EVALUATE: {
-            eval_pass_full(
-                model, ds_columns, config.forward_params,
-                min_records, config.batch_size, dev,
-                EVAL_PHASE_INCOMING, config.evaluate_present
-            );
+            if (!evaluate_present) {
+              throw std::runtime_error(
+                  "Flow.Evaluate requires the model to define an evaluate() method");
+            }
+            eval_pass(model, ds_columns, config.forward_params,
+                      0, min_records, config.batch_size, dev,
+                      EVAL_STAGE_BEFORE_TRAIN);
             break;
           }
           case FlowKind::TRAIN: {
-            if (config.eval_before && config.evaluate_present) {
-              eval_pass_full(
-                  model, ds_columns, config.forward_params,
-                  min_records, config.batch_size, dev,
-                  EVAL_PHASE_INCOMING, true
-              );
+            int64_t train_records = min_records;
+            int64_t test_start = min_records;
+            const bool has_eval = config.evaluate_stage > 0 && evaluate_present;
+            if (has_eval && config.dataset_frac > 0.0) {
+              train_records = std::max(int64_t(1),
+                  static_cast<int64_t>(min_records * (1.0 - config.dataset_frac)));
+              test_start = train_records;
+            }
+
+            if (has_eval && (config.evaluate_stage & EVAL_STAGE_BEFORE_TRAIN)) {
+              eval_pass(model, ds_columns, config.forward_params,
+                        test_start, min_records, config.batch_size, dev,
+                        EVAL_STAGE_BEFORE_TRAIN);
             }
 
             if (!config.optimizer_present) {
-              // FedSGD: accumulate grads across batches; zero once.
               for (auto& p : params) {
                 if (p.grad().defined()) p.mutable_grad().zero_();
               }
             }
 
-            // has_context: shuffle once per epoch and reuse indices for data+context
-            // so paired rows stay aligned.
             for (int epoch = 0; epoch < config.local_epochs; epoch++) {
               torch::Tensor perm;
-              if (config.has_context) {
-                perm = torch::randperm(min_records, torch::kLong);
+              if (config.shuffle) {
+                perm = torch::randperm(train_records, torch::kLong);
               }
 
-              for (int64_t batch_start = 0; batch_start < min_records;
+              for (int64_t batch_start = 0; batch_start < train_records;
                    batch_start += config.batch_size) {
                 const int64_t batch_end = std::min(
-                    batch_start + static_cast<int64_t>(config.batch_size), min_records
+                    batch_start + static_cast<int64_t>(config.batch_size), train_records
                 );
                 torch::Tensor indices;
-                if (config.has_context) {
+                if (config.shuffle) {
                   indices = perm.slice(0, batch_start, batch_end);
                 } else {
                   indices = torch::arange(batch_start, batch_end, torch::kLong);
@@ -448,7 +444,6 @@ extern "C" int pytorch_train(
                     config.forward_params, ds_columns, indices, dev);
                 const auto output = model.forward(forward_args).toTensor();
 
-                // loss(output, [ctx if RL,] *loss_data_args)
                 std::vector<torch::jit::IValue> loss_args;
                 loss_args.reserve(2 + config.loss_params.size());
                 loss_args.emplace_back(output);
@@ -462,31 +457,30 @@ extern "C" int pytorch_train(
                 const auto loss = model.get_method("loss")(loss_args).toTensor();
                 loss.backward();
 
-                // TRAINING phase: between backward() and step() so metrics see the
-                // same weights as forward(). Detach output to keep autograd out of
-                // evaluate()'s buffer updates.
-                if (config.eval_running && config.evaluate_present) {
-                  torch::NoGradGuard no_grad_eval;
-                  std::vector<torch::jit::IValue> evaluate_args;
-                  evaluate_args.reserve(2 + forward_args.size());
-                  evaluate_args.emplace_back(output.detach());
-                  for (const auto& a : forward_args) evaluate_args.emplace_back(a);
-                  evaluate_args.emplace_back(EVAL_PHASE_TRAINING);
-                  (void)model.get_method("evaluate")(evaluate_args);
-                }
-
                 if (config.optimizer_present) {
                   optimizer->step();
                 }
               }
+
+              // AFTER_EPOCH
+              if (has_eval && (config.evaluate_stage & EVAL_STAGE_AFTER_EPOCH)) {
+                eval_pass(model, ds_columns, config.forward_params,
+                          test_start, min_records, config.batch_size, dev,
+                          EVAL_STAGE_AFTER_EPOCH);
+              }
             }
 
-            if (config.eval_after && config.evaluate_present) {
-              eval_pass_full(
-                  model, ds_columns, config.forward_params,
-                  min_records, config.batch_size, dev,
-                  EVAL_PHASE_TRAINED, true
-              );
+            // Hygiene
+            if (config.optimizer_present) {
+              for (auto& p : params) {
+                if (p.grad().defined()) p.mutable_grad().zero_();
+              }
+            }
+
+            if (has_eval && (config.evaluate_stage & EVAL_STAGE_AFTER_TRAIN)) {
+              eval_pass(model, ds_columns, config.forward_params,
+                        test_start, min_records, config.batch_size, dev,
+                        EVAL_STAGE_AFTER_TRAIN);
             }
             break;
           }

@@ -9,7 +9,7 @@ import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, EvalStage, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -82,13 +82,8 @@ class IrisClassifier(nn.Module):
   def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
     return torch.nn.functional.cross_entropy(output, data.species.long())
 
-  def evaluate(self, output: torch.Tensor, data: Iris, phase: int) -> None:
-    """Accumulate accuracy stats. Called once per batch under no_grad.
-
-    `phase` is INCOMING / TRAINING / TRAINED — exposed for users that need
-    per-phase metrics. Here we just sum across all dispatched phases (with
-    `evaluate_after=True` only the post-train pass fires).
-    """
+  def evaluate(self, data: Iris, stage: EvalStage) -> None:
+    output = self.forward(data)
     pred = output.argmax(dim=-1)
     self.acc_sum += (pred == data.species.long()).sum().float()
     self.n += float(data.species.numel())
@@ -98,9 +93,10 @@ class IrisClassifier(nn.Module):
     return FederateConfig(
       flow=Flow.Train(
         optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
-        # Dispatch evaluate() once after each round's SGD so the accuracy
-        # buffers reflect the post-train weights.
-        evaluate_after=True,
+        evaluate=Flow.Train.Evaluate(
+          stage=EvalStage.AFTER_TRAIN,
+          dataset_frac=0.2,
+        ),
       ),
       batch_size=32,
     )

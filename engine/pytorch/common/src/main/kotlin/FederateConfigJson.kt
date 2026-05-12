@@ -30,10 +30,12 @@ data class FederateConfigJson(
         "flow.kind='evaluate' must not carry an optimizer; got: ${flow.optimizer}"
       }
     }
-    // evaluate_present without eval flags is allowed (declared but not dispatched).
-    if (flow.evaluateBefore || flow.evaluateAfter || flow.evaluateRunning) {
-      require(flow.evaluatePresent) {
-        "flow.evaluate_{before,after,running} requires evaluate_present=true (the model must define evaluate())"
+    if (flow.evaluate != null) {
+      require(flow.evaluate.stage in 1..7) {
+        "flow.evaluate.stage must be a bitmask in 1..7; got: ${flow.evaluate.stage}"
+      }
+      require(flow.evaluate.datasetFrac > 0.0 && flow.evaluate.datasetFrac < 1.0) {
+        "flow.evaluate.dataset_frac must be in (0, 1); got: ${flow.evaluate.datasetFrac}"
       }
     }
   }
@@ -78,15 +80,17 @@ data class FederateConfigJson(
   }
 }
 
-/** Mirrors `Flow.Train` / `Flow.Evaluate` in ifed.py; discriminated by `kind`. */
 data class FlowJson(
   val kind: String = "train",
   val optimizer: OptimizerJson? = null,
   @JsonProperty("local_epochs") val localEpochs: Int = 1,
-  @JsonProperty("evaluate_before") val evaluateBefore: Boolean = false,
-  @JsonProperty("evaluate_after") val evaluateAfter: Boolean = false,
-  @JsonProperty("evaluate_running") val evaluateRunning: Boolean = false,
-  @JsonProperty("evaluate_present") val evaluatePresent: Boolean = false,
+  val shuffle: Boolean = true,
+  val evaluate: EvaluateJson? = null,
+)
+
+data class EvaluateJson(
+  val stage: Int = 0,
+  @JsonProperty("dataset_frac") val datasetFrac: Double = 0.0,
 )
 
 data class OptimizerJson(

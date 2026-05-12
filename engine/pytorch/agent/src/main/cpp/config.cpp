@@ -81,15 +81,23 @@ FederateConfig load_config(const std::string& path) {
       config.optimizer_present = false;
     }
     config.local_epochs = flow.value("local_epochs", 1);
-    config.eval_before = flow.value("evaluate_before", false);
-    config.eval_after = flow.value("evaluate_after", false);
-    config.eval_running = flow.value("evaluate_running", false);
-    config.evaluate_present = flow.value("evaluate_present", false);
+    config.shuffle = flow.value("shuffle", true);
+
+    if (flow.contains("evaluate") && !flow["evaluate"].is_null()) {
+      const auto& eval_block = flow["evaluate"];
+      config.evaluate_stage = eval_block.value("stage", 0);
+      if (config.evaluate_stage < 1 || config.evaluate_stage > 7) {
+        throw std::runtime_error("evaluate.stage must be a bitmask in 1..7; got " + std::to_string(config.evaluate_stage));
+      }
+      config.dataset_frac = eval_block.value("dataset_frac", 0.0);
+      if (!(config.dataset_frac > 0.0 && config.dataset_frac < 1.0)) {
+        throw std::runtime_error("dataset_frac must be in (0, 1); got " + std::to_string(config.dataset_frac));
+      }
+    }
   } else if (kind == "evaluate") {
     config.flow_kind = FlowKind::EVALUATE;
     config.optimizer_present = false;
     config.local_epochs = 1;
-    config.evaluate_present = flow.value("evaluate_present", false);
   } else {
     throw std::runtime_error("config.flow.kind must be 'train' or 'evaluate'; got '" + kind + "'");
   }
