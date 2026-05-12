@@ -18,78 +18,56 @@ for arg in "$@"; do
   esac
 done
 
-TMP=$(mktemp)
-trap 'rm -f "$TMP"' EXIT
+# ##STATS written by TestOutputState to build/.test-stats.
+# Truncate before run so counters reset in the daemon singleton.
+STATS=build/.test-stats
+mkdir -p build
+echo "GEN:$$" > "$STATS"
 
-# sed strips noise. tee runs BEFORE sed so $TMP has raw output (including ##STATS
-# markers the awk needs); sed removes them from the displayed output.
-filter='/^[0-9]+ tests completed/d
-/^##STATS /d
-/^FAILURE: Build/d
-/^[0-9]+: Task failed/d
-/^-{3,}$/d
-/^={3,}$/d
-/^\* What went wrong:/d
-/^Execution failed for task/d
-/^> There were failing tests/d
-/^\* Try:/d
-/^> Run with/d
-/^> Cannot access/d
-/^> Could not write/d
-/^> java\./d
-/^   > /d
-/^> A build operation/d
-/^      Could not write/d
-/^BUILD (SUCCESSFUL|FAILED) in/d
-/^Configuration cache entry/d
-/^Deprecated Gradle features/d
-/^You can use/d
-/^For more on this/d
-/^-- /d
-/^\[[[:space:]0-9]+%\] /d
-/replacing existing signature/d
-/install_name_tool: warning/d
-/invalidate the code signature/d
-/^Warning: dataset/d
-/net\.openhft\.chronicle/d
-/^SLF4J/d
-/^> Task /d
-/^<[-=]* > [0-9]+ /d
-/^WARNING: All log messages before absl/d
-/^I0000 /d
-/^init\(\) =>/d
-/^prepare\(\) =>/d
-/^federate\(\) =>/d
-/^aggregate\(\) =>/d
-/^finalize\(\) =>/d
-/^agent [0-9]+:/d
-/^$/d'
-
-# Colorize PASS/FAIL/SKIP when stdout is a terminal.
-if [ -t 1 ]; then
-  E=$'\033'
-  green="${E}[32m"; red="${E}[31m"; yellow="${E}[33m"; reset="${E}[0m"
-  colorize="s/^(  )PASS /\1${green}PASS${reset} /;s/^(  )FAIL /\1${red}FAIL${reset} /;s/^(  )SKIP /\1${yellow}SKIP${reset} /;s/^(    FAIL )/${red}\1${reset}/"
-else
-  green=''; red=''; yellow=''; reset=''
-  colorize=''
-fi
+# Colorizer: progress lines ([N] pass:...) get cursor-up + color.
+# Failure lines (##FAIL) get red. Everything else passes through.
+colorize='
+use strict; $|=1;
+my $prev=0;
+while(<STDIN>){
+  chomp;
+  if(/^\[(\d+)\] /){
+    print "\033[A\r\033[K" if $prev;
+    $prev=1;
+    s/\bpass:(\d+)/\033[32mpass:$1\033[0m/;
+    s/\bfail:(\d+)/\033[31mfail:$1\033[0m/;
+    s/\bskip:(\d+)/\033[33mskip:$1\033[0m/;
+    s/\| (.*)$/\033[2m| $1\033[0m/;
+    print "$_\n";
+  } elsif(/^##FAIL /){
+    print "\033[A\r\033[K" if $prev; $prev=0;
+    s/^##FAIL /  \033[31mFAIL\033[0m  \033[1m/;
+    print "$_\033[0m\n";
+  } else {
+    $prev=0 if /^$/;
+    print "$_\n";
+  }
+}
+'
 
 if $has_task; then
-  ./gradlew --quiet --console=plain "$@" 2>&1 | tee "$TMP" | sed -l -E "$filter" | sed -l -E "$colorize"
+  ./gradlew --quiet --console=plain "$@" 2>/dev/null | perl -e "$colorize"
 else
-  ./gradlew --quiet --console=plain test "$@" 2>&1 | tee "$TMP" | sed -l -E "$filter" | sed -l -E "$colorize"
+  ./gradlew --quiet --console=plain test "$@" 2>/dev/null | perl -e "$colorize"
 fi
 exit_code=${PIPESTATUS[0]}
 
 if [ -t 1 ]; then
-  green=$'\033[32m'; red=$'\033[31m'; yellow=$'\033[33m'; reset=$'\033[0m'
+  E=$'\033'
+  green="${E}[32m"; red="${E}[31m"; yellow="${E}[33m"; reset="${E}[0m"
 else
   green=''; red=''; yellow=''; reset=''
 fi
 
+printf "\r\033[K"
+
 awk -v green="$green" -v red="$red" -v yellow="$yellow" -v reset="$reset" '
-/^##STATS / {
+/##STATS / {
   for (i = 1; i <= NF; i++) {
     if ($i ~ /^total=/) { gsub(/total=/, "", $i); total += $i }
     if ($i ~ /^pass=/)  { gsub(/pass=/,  "", $i); pass  += $i }
@@ -101,8 +79,8 @@ END {
   pc = (pass > 0) ? green : ""; pr = (pass > 0) ? reset : ""
   fc = (fail > 0) ? red : "";   fr = (fail > 0) ? reset : ""
   sc = (skip > 0) ? yellow : ""; sr = (skip > 0) ? reset : ""
-  printf "\nOVERALL  total=%d  %spass=%d%s  %sfail=%d%s  %sskip=%d%s\n", total, pc, pass, pr, fc, fail, fr, sc, skip, sr
-}' "$TMP"
+  printf "OVERALL  total=%d  %spass=%d%s  %sfail=%d%s  %sskip=%d%s\n", total, pc, pass, pr, fc, fail, fr, sc, skip, sr
+}' "$STATS"
 
 elapsed=$(( SECONDS - START_TIME ))
 if [ "$exit_code" -eq 0 ]; then

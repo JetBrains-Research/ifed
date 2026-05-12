@@ -1,4 +1,5 @@
 import org.gradle.internal.os.OperatingSystem
+import java.io.OutputStream
 import java.security.MessageDigest
 
 plugins {
@@ -92,6 +93,7 @@ abstract class CmakeBuildTask : DefaultTask() {
     val outDir = outputDir.get().asFile
     buildDir.mkdirs()
     outDir.mkdirs()
+    val devNull = OutputStream.nullOutputStream()
     execOps.exec {
       commandLine(
         "cmake",
@@ -102,9 +104,13 @@ abstract class CmakeBuildTask : DefaultTask() {
         "-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=${outDir.absolutePath}",
         "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${outDir.absolutePath}",
       )
+      standardOutput = devNull
+      errorOutput = devNull
     }
     execOps.exec {
       commandLine("cmake", "--build", buildDir.absolutePath, "--config", "Release", "-j")
+      standardOutput = devNull
+      errorOutput = devNull
     }
   }
 }
@@ -135,11 +141,12 @@ abstract class CopyAndPatchLibtorchTask : DefaultTask() {
         val dest = File(outDir, src.name)
         src.copyTo(dest, overwrite = true)
         if (isMac) {
+          val devNull = OutputStream.nullOutputStream()
           execOps.exec {
             commandLine("install_name_tool", "-add_rpath", "@loader_path", dest.absolutePath)
             isIgnoreExitValue = true
+            standardOutput = devNull; errorOutput = devNull
           }
-          // libtorch 2.11.0+ hardcodes PyTorch's build path for libomp.
           execOps.exec {
             commandLine(
               "install_name_tool", "-change",
@@ -147,10 +154,11 @@ abstract class CopyAndPatchLibtorchTask : DefaultTask() {
               dest.absolutePath,
             )
             isIgnoreExitValue = true
+            standardOutput = devNull; errorOutput = devNull
           }
-          // macOS rejects unsigned/invalid-signed dylibs.
           execOps.exec {
             commandLine("codesign", "--force", "--sign", "-", dest.absolutePath)
+            standardOutput = devNull; errorOutput = devNull
           }
         }
       }

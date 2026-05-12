@@ -1,60 +1,103 @@
 package buildsrc.convention
 
-import java.io.FileOutputStream
-import java.io.PrintStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 object TestOutputState {
-  private val rowsByTask = ConcurrentHashMap<String, CopyOnWriteArrayList<Row>>()
   private val failuresByTask = ConcurrentHashMap<String, CopyOnWriteArrayList<Failure>>()
   private val startedTasks = ConcurrentHashMap.newKeySet<String>()
 
-  data class Row(
-    val className: String,
-    val testName: String,
-    val status: String,
-    val durMs: Long,
-  )
+  private val passCount = AtomicInteger()
+  private val failCount = AtomicInteger()
+  private val skipCount = AtomicInteger()
+  private val runningClasses = ConcurrentHashMap<String, Long>()
+  private val doneModules = AtomicInteger()
+  @Volatile private var progressPrinted = false
+  private val statsFile = java.io.File("build/.test-stats")
+  @Volatile private var currentGeneration = ""
 
   data class Failure(val testName: String, val exception: Throwable?)
-
-  fun addRow(taskPath: String, row: Row) {
-    rowsByTask.computeIfAbsent(taskPath) { CopyOnWriteArrayList() }.add(row)
-  }
 
   fun addFailure(taskPath: String, failure: Failure) {
     failuresByTask.computeIfAbsent(taskPath) { CopyOnWriteArrayList() }.add(failure)
   }
 
-  /** Returns true on the FIRST call for this task (prints header once). */
   fun markTaskStarted(taskPath: String): Boolean = startedTasks.add(taskPath)
-
-  /** Drain rows for a specific class within a task. */
-  fun drainClass(taskPath: String, className: String): List<Row> {
-    val all = rowsByTask[taskPath] ?: return emptyList()
-    val matching = all.filter { it.className == className }
-    all.removeAll(matching.toSet())
-    return matching
-  }
-
-  fun drainRows(taskPath: String): List<Row> =
-    rowsByTask.remove(taskPath)?.toList() ?: emptyList()
 
   fun drainFailures(taskPath: String): List<Failure> {
     startedTasks.remove(taskPath)
     return failuresByTask.remove(taskPath)?.toList() ?: emptyList()
   }
 
-  private val tty: PrintStream? by lazy {
-    try {
-      PrintStream(FileOutputStream("/dev/tty"), true)
-    } catch (_: Exception) {
-      null
+  fun ensureReset() {
+    val gen = try { statsFile.useLines { it.firstOrNull() } ?: "" } catch (_: Exception) { "" }
+    if (gen != currentGeneration && gen.startsWith("GEN:")) {
+      synchronized(this) {
+        if (gen != currentGeneration) {
+          currentGeneration = gen
+          passCount.set(0); failCount.set(0); skipCount.set(0)
+          doneModules.set(0); progressPrinted = false
+          runningClasses.clear(); startedTasks.clear(); failuresByTask.clear()
+        }
+      }
     }
   }
 
-  fun dot(text: String) {
-    tty?.print(text)
+  fun moduleCompleted() { doneModules.incrementAndGet() }
+
+  fun classStarted(className: String) {
+    ensureReset()
+    runningClasses.putIfAbsent(className, System.currentTimeMillis())
   }
+
+  fun classFinished(className: String) {
+    runningClasses.remove(className)
+  }
+
+  fun recordPass() { passCount.incrementAndGet() }
+  fun recordFail() { failCount.incrementAndGet() }
+  fun recordSkip() { skipCount.incrementAndGet() }
+
+  // --- Output via logger.quiet (plain text, --console=plain safe) --------
+  // Colors and cursor-up are added by the test-*.sh scripts post-hoc.
+
+  @Volatile private var gradleLogger: org.gradle.api.logging.Logger? = null
+
+  fun setLogger(logger: org.gradle.api.logging.Logger) { gradleLogger = logger }
+
+  private fun log(msg: String) { gradleLogger?.quiet(msg) }
+
+  fun updateProgress() {
+    progressPrinted = true
+    val sb = StringBuilder()
+    sb.append("[${doneModules.get()}] ")
+    sb.append("pass:${passCount.get()} ")
+    if (failCount.get() > 0) sb.append("fail:${failCount.get()} ")
+    if (skipCount.get() > 0) sb.append("skip:${skipCount.get()} ")
+    val running = runningClasses.keys.toList()
+    if (running.isNotEmpty()) {
+      sb.append("| ")
+      sb.append(running.take(3).joinToString(", "))
+      if (running.size > 3) sb.append(" +${running.size - 3} more")
+    }
+    log(sb.toString())
+  }
+
+  fun printFailure(failure: Failure) {
+    log("##FAIL ${failure.testName}")
+    val ex = failure.exception
+    if (ex != null) {
+      (ex.message ?: ex.javaClass.simpleName).lines().forEach { log("      $it") }
+      ex.stackTrace.take(8).forEach { log("      at $it") }
+    }
+    log("")
+  }
+
+  fun emitStats(total: Long, pass: Long, fail: Long, skip: Long) {
+    statsFile.parentFile?.mkdirs()
+    statsFile.appendText("##STATS total=$total pass=$pass fail=$fail skip=$skip\n")
+  }
+
+  fun clearProgress() { progressPrinted = false }
 }

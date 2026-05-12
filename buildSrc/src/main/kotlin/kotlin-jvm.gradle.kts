@@ -85,95 +85,60 @@ tasks.withType<Test>().configureEach {
   // Fail fast within a single test task: stop on the first test failure.
   failFast = true
 
-  // Custom output: rows buffered per-class, emitted as a single block when the
-  // task completes — grouped, deterministic, no interleaving. Goes via
-  // logger.quiet so it survives Gradle's `--quiet` flag (which the test-*.sh
-  // scripts pass to suppress task headers / lifecycle noise).
-  // State lives in a JVM singleton (TestOutputState) because under the
-  // configuration cache, afterTest and afterSuite closures may capture
-  // distinct instances of any locally-declared mutable state.
   val taskPath = path
-  val taskLogger = logger
-  // Colors are added by the test-*.sh scripts via sed — gradle's --console=plain
-  // (needed for clean pipe behavior) strips ANSI from logger output.
+  TestOutputState.setLogger(logger)
 
   afterTest(
     KotlinClosure2<TestDescriptor, TestResult, Unit>({ descriptor, result ->
       val cls = descriptor.className?.substringAfterLast('.') ?: "?"
       val display = descriptor.displayName.takeIf { it.isNotBlank() } ?: descriptor.name
-      val durMs = result.endTime - result.startTime
-      val status = when (result.resultType) {
-        TestResult.ResultType.SUCCESS -> "PASS"
-        TestResult.ResultType.FAILURE -> "FAIL"
-        TestResult.ResultType.SKIPPED -> "SKIP"
-        else -> "?   "
+
+      // Track this class as running (first test triggers the add).
+      TestOutputState.classStarted(cls)
+
+      // Update counters.
+      when (result.resultType) {
+        TestResult.ResultType.SUCCESS -> TestOutputState.recordPass()
+        TestResult.ResultType.FAILURE -> TestOutputState.recordFail()
+        TestResult.ResultType.SKIPPED -> TestOutputState.recordSkip()
+        else -> {}
       }
-      TestOutputState.addRow(taskPath, TestOutputState.Row(cls, display, status, durMs))
-      TestOutputState.dot(when (result.resultType) {
-        TestResult.ResultType.SUCCESS -> "."
-        TestResult.ResultType.FAILURE -> "X"
-        TestResult.ResultType.SKIPPED -> "s"
-        else -> "?"
-      })
+
+      // On failure: print details immediately above the progress bar.
       if (result.resultType == TestResult.ResultType.FAILURE) {
-        TestOutputState.addFailure(
-          taskPath,
-          TestOutputState.Failure("$cls::$display", result.exceptions.firstOrNull())
-        )
+        val failure = TestOutputState.Failure("$cls::$display", result.exceptions.firstOrNull())
+        TestOutputState.addFailure(taskPath, failure)
+        TestOutputState.printFailure(failure)
       }
+
+      TestOutputState.updateProgress()
     })
   )
 
   afterSuite(
     KotlinClosure2<TestDescriptor, TestResult, Unit>({ descriptor, result ->
-      // --- Class-level suite: print one line per class LIVE as it finishes ---
+      // Class-level: remove from "running" display.
       if (descriptor.parent != null) {
         val className = descriptor.displayName.takeIf { it.isNotBlank() } ?: descriptor.name
-        val classRows = TestOutputState.drainClass(taskPath, className)
-        if (classRows.isEmpty()) return@KotlinClosure2
-        TestOutputState.markTaskStarted(taskPath)
-        val f = classRows.count { it.status == "FAIL" }
-        val s = classRows.count { it.status == "SKIP" }
-        val ms = classRows.sumOf { it.durMs }
-        val indicator = when {
-          f > 0 -> "FAIL"
-          s == classRows.size -> "SKIP"
-          else -> "PASS"
-        }
-        val sec = ms / 1000.0
-        taskLogger.quiet("  $indicator %6.1fs  %-50s %d tests".format(sec, className, classRows.size))
+        TestOutputState.classFinished(className)
+        TestOutputState.updateProgress()
         return@KotlinClosure2
       }
 
-      // --- Root suite: hidden stats for OVERALL + failures if any ---
-      val failures = TestOutputState.drainFailures(taskPath)
-      TestOutputState.drainRows(taskPath)
+      // Root: emit ##STATS for awk, update module count.
+      TestOutputState.moduleCompleted()
+      TestOutputState.updateProgress()
       val total = result.testCount
       val pass = result.successfulTestCount
       val fail = result.failedTestCount
       val skip = result.skippedTestCount
 
-      if (total > 0L) {
-        // Machine-readable line stripped by sed but captured by tee for awk OVERALL
-        taskLogger.quiet("##STATS total=$total pass=$pass fail=$fail skip=$skip")
-      }
+      TestOutputState.drainFailures(taskPath)
 
-      if (failures.isNotEmpty()) {
-        val sb = StringBuilder()
-        sb.appendLine("  Failures:")
-        failures.forEach { failure ->
-          sb.appendLine("    FAIL  ${failure.testName}")
-          val ex = failure.exception
-          if (ex != null) {
-            (ex.message ?: ex.javaClass.simpleName).lines().forEach { ln ->
-              sb.appendLine("        $ln")
-            }
-            ex.stackTrace.take(8).forEach { frame ->
-              sb.appendLine("        at $frame")
-            }
-          }
-        }
-        taskLogger.quiet(sb.toString().trimEnd())
+      if (total > 0L) {
+        // Emit ##STATS on its own clean line via System.out (same stream as progress).
+        // Clear the progress bar first, print stats, then redraw progress.
+        TestOutputState.emitStats(total, pass, fail, skip)
       }
     })
   )
