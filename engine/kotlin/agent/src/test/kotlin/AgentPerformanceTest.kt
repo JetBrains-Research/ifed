@@ -90,8 +90,8 @@ class AgentPerformanceTest {
     // Compile plans once
     simplePlan = compile("""
       data class ModelState(val weights: List<Double>, val bias: Double)
-      data class Sample(val x: Double, val y: Double)
-      fun federate(state: ModelState, data: Sequence<Sample>): ModelState {
+      data class Data(val x: Double, val y: Double)
+      fun federate(state: ModelState, data: Sequence<Data>): ModelState {
           var sumX = 0.0; var sumY = 0.0; var count = 0
           for (s in data) { sumX += s.x; sumY += s.y; count++ }
           val newWeights = state.weights.map { it + sumX / count }
@@ -101,8 +101,8 @@ class AgentPerformanceTest {
 
     complexPlan = compile("""
       data class ModelState(val weights: List<Double>, val bias: Double)
-      data class Sample(val features: List<Double>, val label: Double)
-      fun federate(state: ModelState, data: Sequence<Sample>): ModelState {
+      data class Data(val features: List<Double>, val label: Double)
+      fun federate(state: ModelState, data: Sequence<Data>): ModelState {
           val lr = 0.01
           val w = state.weights.toMutableList()
           var b = state.bias
@@ -118,9 +118,9 @@ class AgentPerformanceTest {
 
     multiDatasetPlan = compile("""
       data class ModelState(val weights: List<Double>, val bias: Double)
-      data class TrainSample(val x: Double, val y: Double)
-      data class ValSample(val x: Double, val y: Double)
-      fun federate(state: ModelState, training: Sequence<TrainSample>, validation: Sequence<ValSample>): ModelState {
+      data class Training(val x: Double, val y: Double)
+      data class Validation(val x: Double, val y: Double)
+      fun federate(state: ModelState, training: Sequence<Training>, validation: Sequence<Validation>): ModelState {
           var sum = 0.0; var count = 0
           for (s in training) { sum += s.x + s.y; count++ }
           for (s in validation) { sum += s.x + s.y; count++ }

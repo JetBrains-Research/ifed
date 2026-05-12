@@ -22,7 +22,13 @@ filter='/^[0-9]+ tests completed/d
 /^Execution failed for task/d
 /^> There were failing tests/d
 /^\* Try:/d
-/^> Run with --scan/d
+/^> Run with/d
+/^> Cannot access/d
+/^> Could not write/d
+/^> java\./d
+/^   > /d
+/^> A build operation/d
+/^      Could not write/d
 /^BUILD (SUCCESSFUL|FAILED) in/d
 /^Configuration cache entry/d
 /^Deprecated Gradle features/d

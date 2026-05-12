@@ -117,8 +117,8 @@ class SandboxAgentPerformanceTest {
 
     complexPlanPath = compile("""
       data class ModelState(val weights: List<Double>, val bias: Double)
-      data class Sample(val features: List<Double>, val label: Double)
-      fun federate(state: ModelState, data: Sequence<Sample>): ModelState {
+      data class Data(val features: List<Double>, val label: Double)
+      fun federate(state: ModelState, data: Sequence<Data>): ModelState {
           val lr = 0.01
           val w = state.weights.toMutableList()
           var b = state.bias
