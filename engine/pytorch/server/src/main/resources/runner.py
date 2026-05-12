@@ -114,7 +114,7 @@ def _load_state(path, expected_cls=None):
         magic = f.read(4)
 
     if magic == _ZIP_MAGIC:
-        module = torch.jit.load(path)
+        module = torch.jit.load(path, map_location="cpu")
         original_name = getattr(module, "original_name", None)
         if original_name != "_StateWrapper":
             raise ValueError(

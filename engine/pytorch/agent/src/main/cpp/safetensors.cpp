@@ -268,15 +268,61 @@ void write_torch_archive_header(std::ofstream& out) {
   out.write(ver_bytes.data(), static_cast<std::streamsize>(ver_bytes.size()));
 }
 
-// Cap protects against stack overflow from a deeply nested adversarial pickle.
-static constexpr int MAX_VALIDATE_DEPTH = 64;
+static constexpr int MAX_RECURSE_DEPTH = 64;
+
+// Move all tensors in an IValue tree to CPU so the server (which may lack the
+// agent's device — MPS, CUDA) can deserialize the archive.
+c10::IValue move_ivalue_to_cpu(const c10::IValue& v, int depth = 0) {
+  if (depth > MAX_RECURSE_DEPTH) {
+    throw std::runtime_error(
+        "IValue nesting depth exceeds the safety cap (" +
+        std::to_string(MAX_RECURSE_DEPTH) + ") in move_ivalue_to_cpu");
+  }
+  if (v.isTensor()) {
+    auto t = v.toTensor();
+    if (t.device().type() == c10::kCPU) return v;
+    return c10::IValue(t.cpu());
+  }
+  if (v.isTuple()) {
+    const auto& tuple = v.toTupleRef();
+    const auto& elems = tuple.elements();
+    std::vector<c10::IValue> cpu_elems;
+    cpu_elems.reserve(elems.size());
+    for (const auto& e : elems) {
+      cpu_elems.push_back(move_ivalue_to_cpu(e, depth + 1));
+    }
+    auto tt = tuple.type<c10::TupleType>();
+    return c10::ivalue::Tuple::createNamed(std::move(cpu_elems), std::move(tt));
+  }
+  if (v.isList()) {
+    auto list = v.toList();
+    c10::impl::GenericList cpu_list(list.elementType());
+    cpu_list.reserve(list.size());
+    for (const auto& e : list) {
+      cpu_list.push_back(move_ivalue_to_cpu(e, depth + 1));
+    }
+    return cpu_list;
+  }
+  if (v.isGenericDict()) {
+    auto dict = v.toGenericDict();
+    c10::impl::GenericDict cpu_dict(dict.keyType(), dict.valueType());
+    cpu_dict.reserve(dict.size());
+    for (const auto& entry : dict) {
+      cpu_dict.insert(
+          move_ivalue_to_cpu(entry.key(), depth + 1),
+          move_ivalue_to_cpu(entry.value(), depth + 1));
+    }
+    return cpu_dict;
+  }
+  return v;
+}
 
 // Reject any IValue type outside the whitelist before it reaches user code.
 void validate_ivalue_whitelist(const c10::IValue& v, int depth = 0) {
-  if (depth > MAX_VALIDATE_DEPTH) {
+  if (depth > MAX_RECURSE_DEPTH) {
     throw std::runtime_error(
         "Torch archive nesting depth exceeds the safety cap (" +
-        std::to_string(MAX_VALIDATE_DEPTH) + ")"
+        std::to_string(MAX_RECURSE_DEPTH) + ")"
     );
   }
   if (v.isNone() || v.isInt() || v.isDouble() || v.isBool()
@@ -314,7 +360,8 @@ void validate_ivalue_whitelist(const c10::IValue& v, int depth = 0) {
 void write_state_for_server(const c10::IValue& value, const std::string& path) {
   check_not_symlink(path);
 
-  std::vector<char> payload = torch::jit::pickle_save(value);
+  c10::IValue cpu_value = move_ivalue_to_cpu(value);
+  std::vector<char> payload = torch::jit::pickle_save(cpu_value);
   const size_t total_size = TORCH_ARCHIVE_HEADER_SIZE + payload.size();
   if (total_size > MAX_TORCH_ARCHIVE_SIZE) {
     throw std::runtime_error(
@@ -390,7 +437,7 @@ c10::IValue read_state_from_server(const std::string& path) {
 
   static constexpr std::array<char, 4> ZIP_MAGIC = {'P', 'K', '\x03', '\x04'};
   if (magic == ZIP_MAGIC) {
-    torch::jit::Module module = torch::jit::load(path);
+    torch::jit::Module module = torch::jit::load(path, c10::kCPU);
     const auto type_name = module.type()->name();
     const std::string class_name = type_name ? type_name->name() : std::string();
     if (class_name != "_StateWrapper") {
