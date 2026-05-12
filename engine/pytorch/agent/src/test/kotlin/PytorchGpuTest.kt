@@ -113,6 +113,22 @@ class TrivialModel(nn.Module):
   }
 
   @Test
+  fun `gpu federate writes cpu tensors to state archive`() = runTest {
+    assumeTrue(bridge.isGpuAvailable(), "No GPU available, skipping")
+    val device = bridge.detectDevice()
+    val (ctx, _) = prepareFederateContext(device = device)
+
+    PytorchAgentEngine(ctx.storage, bridge).federate(ctx.context)
+
+    val devices = readTensorDevices(Path.of(ctx.context.output))
+    assertTrue(devices.isNotEmpty(), "State archive should contain at least one tensor")
+    for ((name, dev) in devices) {
+      assertEquals("cpu", dev,
+        "Tensor '$name' should be on CPU in state archive, but was on '$dev'")
+    }
+  }
+
+  @Test
   fun `federate with device=cpu ignores available gpu`() = runTest {
     assumeTrue(bridge.isGpuAvailable(), "No GPU available, skipping CPU-force test")
     val (ctx, _) = prepareFederateContext(device = "cpu")
@@ -184,6 +200,52 @@ class TrivialModel(nn.Module):
       engineLogger.detachAppender(logAppender)
       logAppender.stop()
     }
+  }
+
+  private fun readTensorDevices(statePath: Path): List<Pair<String, String>> {
+    val script = """
+import sys, json, torch
+
+path = sys.argv[1]
+with open(path, "rb") as f:
+    magic = f.read(4)
+if magic == b"PK\x03\x04":
+    loaded = torch.jit.load(path).get_state()
+elif magic == b"IFED":
+    with open(path, "rb") as f:
+        buf = f.read()
+    loaded = torch._C._pickle_load_obj(buf[8:])
+else:
+    raise RuntimeError("unrecognized format: " + repr(magic))
+
+result = []
+for field in loaded:
+    if isinstance(field, dict):
+        for name, v in field.items():
+            if isinstance(v, torch.Tensor):
+                result.append({"name": name, "device": str(v.device)})
+print(json.dumps(result))
+"""
+    val scriptFile = tmpDir.resolve("check_devices_${System.nanoTime()}.py").toFile()
+    scriptFile.writeText(script)
+    val python = venvDir.resolve("bin/python").toString()
+    val proc = ProcessBuilder(python, scriptFile.absolutePath, statePath.toString())
+      .redirectErrorStream(true)
+      .start()
+    val output = proc.inputStream.bufferedReader().readText()
+    val exit = proc.waitFor()
+    check(exit == 0) { "device check failed (exit $exit): $output" }
+    scriptFile.delete()
+    val mapper = com.fasterxml.jackson.databind.ObjectMapper()
+    @Suppress("UNCHECKED_CAST")
+    val entries = mapper.readValue(
+      output.lines().last { it.startsWith("[") },
+      mapper.typeFactory.constructCollectionType(
+        List::class.java,
+        mapper.typeFactory.constructMapType(Map::class.java, String::class.java, String::class.java),
+      ),
+    ) as List<Map<String, String>>
+    return entries.map { it["name"]!! to it["device"]!! }
   }
 
   private fun verifyOutputState(outputStatePath: String, inputWeightsFile: Path) {
