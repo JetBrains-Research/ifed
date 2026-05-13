@@ -13,6 +13,7 @@ import tempfile
 import textwrap
 import types
 from dataclasses import dataclass
+from enum import IntFlag
 from typing import Any, Dict, NamedTuple, Optional, Union, get_type_hints
 
 import torch
@@ -20,10 +21,10 @@ import torch.nn as nn
 from safetensors.torch import load_file, save_file
 
 
-# Must match training_loop.cpp's EVAL_PHASE_* constants.
-INCOMING = 0
-TRAINING = 1
-TRAINED = 2
+class EvalStage(IntFlag):
+  BEFORE_TRAIN = 1
+  AFTER_EPOCH = 2
+  AFTER_TRAIN = 4
 
 
 class Field:
@@ -206,36 +207,29 @@ class Flow:
 
   @dataclass
   class Train:
-    """Local SGD. ``optimizer=None`` selects FedSGD (gradients aggregate).
-
-    ``local_epochs`` must be 1 when ``optimizer is None`` (gradient
-    accumulation across epochs without a step is meaningless).
-
-    Setting any ``evaluate_*`` flag requires the model to define
-    ``evaluate(self, output, data, phase: int) -> None``.
-
-    ``evaluate_before``: full pass before SGD with model.eval()+no_grad, phase=INCOMING.
-    ``evaluate_after``: same, after SGD, phase=TRAINED.
-    ``evaluate_running``: per-batch in train mode under no_grad, between backward()
-    and step(), phase=TRAINING.
-    """
-
     optimizer: Optional[_OptimizerBase] = None
     local_epochs: int = 1
-    evaluate_before: bool = False
-    evaluate_after: bool = False
-    evaluate_running: bool = False
+    shuffle: bool = True
+    evaluate: Optional["Flow.Train.Evaluate"] = None
 
-    def _to_json(self, evaluate_present: bool = False) -> dict:
-      return {
+    @dataclass
+    class Evaluate:
+      stage: "EvalStage"
+      dataset_frac: float
+
+    def _to_json(self) -> dict:
+      result = {
         "kind": "train",
         "optimizer": self.optimizer._to_json() if self.optimizer is not None else None,
         "local_epochs": int(self.local_epochs),
-        "evaluate_before": bool(self.evaluate_before),
-        "evaluate_after": bool(self.evaluate_after),
-        "evaluate_running": bool(self.evaluate_running),
-        "evaluate_present": bool(evaluate_present),
+        "shuffle": bool(self.shuffle),
       }
+      if self.evaluate is not None:
+        result["evaluate"] = {
+          "stage": int(self.evaluate.stage),
+          "dataset_frac": float(self.evaluate.dataset_frac),
+        }
+      return result
 
   @dataclass
   class Evaluate:
@@ -390,12 +384,8 @@ class FederateConfig:
     datasets: dict = None,
     forward_params: list = None,
     loss_params: list = None,
-    evaluate_present: bool = False,
   ) -> dict:
-    if isinstance(self.flow, Flow.Train):
-      flow_json = self.flow._to_json(evaluate_present=evaluate_present)
-    else:
-      flow_json = self.flow._to_json()
+    flow_json = self.flow._to_json()
     result = {
       "flow": flow_json,
       "batch_size": self.batch_size,
@@ -418,6 +408,17 @@ def _validate_flow(flow: Union["Flow.Train", "Flow.Evaluate"]) -> None:
       f"gradient accumulation across epochs without an optimizer.step() is "
       f"meaningless (got local_epochs={flow.local_epochs})."
     )
+  if flow.evaluate is not None:
+    ev = flow.evaluate
+    if not (0.0 < ev.dataset_frac < 1.0):
+      raise ValueError(
+        f"Flow.Train.Evaluate.dataset_frac must be in (0, 1); got {ev.dataset_frac}."
+      )
+    stage_int = int(ev.stage)
+    if stage_int < 1 or stage_int > 7:
+      raise ValueError(
+        f"Flow.Train.Evaluate.stage must be a bitmask in 1..7; got {stage_int}."
+      )
 
 
 def _field_to_json(f: Field) -> dict:
@@ -681,30 +682,40 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
     was_training = model.training
     model.eval()
     try:
+      if not has_evaluate:
+        raise ValueError(
+          f"{model_class.__name__}: Flow.Evaluate requires the model "
+          f"to define evaluate(self, output, data, stage: int) -> None."
+        )
       with torch.no_grad():
         indices = torch.arange(num_records)
         for start in range(0, num_records, batch_size):
           batch_idx = indices[start:start + batch_size]
           forward_kwargs = _build_dataset_kwargs(forward_bindings, ds_namespaces, batch_idx)
           output = model.forward(**forward_kwargs)
-          if has_evaluate:
-            _call_evaluate(model, output, forward_kwargs, INCOMING)
+          _call_evaluate(model, output, forward_kwargs, int(EvalStage.BEFORE_TRAIN))
     finally:
       if was_training:
         model.train()
     return model.dump()
 
+  eval_cfg = flow.evaluate
+
+  if eval_cfg is not None and not has_evaluate:
+    raise ValueError(
+      f"{model_class.__name__}: Flow.Train(evaluate=...) requires the model "
+      f"to define evaluate(self, output, data, stage: int) -> None."
+    )
+
   optimizer_cfg = flow.optimizer
   opt = _create_optimizer(model, optimizer_cfg) if optimizer_cfg is not None else None
   local_epochs = flow.local_epochs
-  eval_before = bool(flow.evaluate_before)
-  eval_after = bool(flow.evaluate_after)
-  eval_running = bool(flow.evaluate_running)
-  if (eval_before or eval_after or eval_running) and not has_evaluate:
-    raise ValueError(
-      f"{model_class.__name__}: Flow.Train(evaluate_*=True) requires the model "
-      f"to define evaluate(self, output, data, phase: int) -> None."
-    )
+
+  train_records = num_records
+  test_start = num_records
+  if eval_cfg is not None and eval_cfg.dataset_frac > 0:
+    train_records = max(1, int(num_records * (1.0 - eval_cfg.dataset_frac)))
+    test_start = train_records
 
   # RL path: run preprocess once under no_grad; each field becomes a [N, ...]
   # column we slice per batch synchronously with the data.
@@ -730,9 +741,7 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
     if dataclasses.is_dataclass(ctx_full):
       ctx_field_names = [f.name for f in dataclasses.fields(ctx_full)]
     else:
-      # Validation rejects non-dataclass earlier; fall back defensively.
       ctx_field_names = list(ctx_full.__dict__.keys())
-    # Mirrors the C++ training loop's chunked size check; fails fast.
     ctx_size_limit = getattr(
       config, "preprocess_context_size_limit_bytes",
       FederateConfig.DEFAULT_PREPROCESS_CONTEXT_SIZE_LIMIT_BYTES,
@@ -750,24 +759,21 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
           )
         context_columns[f_name] = val.detach()
       else:
-        # Non-tensor fields preserved verbatim per batch.
         context_columns[f_name] = val
 
-  if eval_before:
-    _eval_pass(model, batch_size, num_records, forward_bindings, ds_namespaces, INCOMING)
+  if eval_cfg is not None and (EvalStage.BEFORE_TRAIN & eval_cfg.stage):
+    _eval_pass(model, batch_size, test_start, num_records, forward_bindings, ds_namespaces, int(EvalStage.BEFORE_TRAIN))
 
   # FedSGD: accumulate grads across batches; zero once.
   if opt is None:
     model.zero_grad(set_to_none=True)
 
   for _ in range(local_epochs):
-    # Shuffle only with preprocess/context to keep data+ctx aligned;
-    # supervised path uses sequential order to match training_loop.cpp.
-    if has_preprocess:
-      indices = torch.randperm(num_records)
+    if flow.shuffle:
+      indices = torch.randperm(train_records)
     else:
-      indices = torch.arange(num_records)
-    for start in range(0, num_records, batch_size):
+      indices = torch.arange(train_records)
+    for start in range(0, train_records, batch_size):
       batch_idx = indices[start:start + batch_size]
 
       forward_kwargs = _build_dataset_kwargs(forward_bindings, ds_namespaces, batch_idx)
@@ -790,43 +796,40 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
         opt.zero_grad()
       loss.backward()
 
-      # TRAINING phase: between backward() and step(), so metrics see the
-      # same weights as forward(). Output detached to keep autograd out of
-      # evaluate()'s buffer updates.
-      if eval_running:
-        _call_evaluate(model, output.detach(), forward_kwargs, TRAINING)
-
       if opt is not None:
         opt.step()
+
+    # AFTER_EPOCH
+    if eval_cfg is not None and (EvalStage.AFTER_EPOCH & eval_cfg.stage):
+      _eval_pass(model, batch_size, test_start, num_records, forward_bindings, ds_namespaces, int(EvalStage.AFTER_EPOCH))
 
   # Hygiene: clear grads after optimizer-driven training.
   if opt is not None:
     model.zero_grad(set_to_none=True)
 
-  if eval_after:
-    _eval_pass(model, batch_size, num_records, forward_bindings, ds_namespaces, TRAINED)
+  if eval_cfg is not None and (EvalStage.AFTER_TRAIN & eval_cfg.stage):
+    _eval_pass(model, batch_size, test_start, num_records, forward_bindings, ds_namespaces, int(EvalStage.AFTER_TRAIN))
 
   return model.dump()
 
 
-def _call_evaluate(model: nn.Module, output: torch.Tensor, forward_kwargs: dict, phase: int) -> None:
+def _call_evaluate(model: nn.Module, output: torch.Tensor, forward_kwargs: dict, stage: int) -> None:
   with torch.no_grad():
-    model.evaluate(output, **forward_kwargs, phase=phase)
+    model.evaluate(output, **forward_kwargs, stage=stage)
 
 
-def _eval_pass(model: nn.Module, batch_size: int, num_records: int,
-               forward_bindings, ds_namespaces, phase: int) -> None:
-  """Used for INCOMING/TRAINED; TRAINING is dispatched mid-batch in train mode."""
+def _eval_pass(model: nn.Module, batch_size: int, start: int, end: int,
+               forward_bindings, ds_namespaces, stage: int) -> None:
   was_training = model.training
   model.eval()
   try:
     with torch.no_grad():
-      indices = torch.arange(num_records)
-      for start in range(0, num_records, batch_size):
-        batch_idx = indices[start:start + batch_size]
+      indices = torch.arange(start, end)
+      for batch_start in range(0, end - start, batch_size):
+        batch_idx = indices[batch_start:batch_start + batch_size]
         forward_kwargs = _build_dataset_kwargs(forward_bindings, ds_namespaces, batch_idx)
         output = model.forward(**forward_kwargs)
-        model.evaluate(output, **forward_kwargs, phase=phase)
+        model.evaluate(output, **forward_kwargs, stage=stage)
   finally:
     if was_training:
       model.train()

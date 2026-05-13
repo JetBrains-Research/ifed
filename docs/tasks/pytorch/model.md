@@ -13,7 +13,7 @@ From [`examples/pytorch-iris-classification/plan.py`](../../../examples/pytorch-
 ```python
 import torch
 import torch.nn as nn
-from ifed import Dataset, field, FederateConfig, Optimizer
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer
 
 class Iris(Dataset):
   sepal_length = field(float)
@@ -40,7 +40,9 @@ class IrisClassifier(nn.Module):
 
   @staticmethod
   def federate() -> FederateConfig:
-    return FederateConfig(optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9))
+    return FederateConfig(
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9)),
+    )
 ```
 
 ## Signature-driven data binding
@@ -90,6 +92,112 @@ Because `forward()` and `loss()` are compiled to TorchScript via `torch.jit.scri
 - Submodules are `nn.Linear`, `nn.Conv*`, etc. — no custom `nn.Module` helpers (see [pitfalls](pitfalls.md#flat-layers)).
 
 If a method body fails to script, the `ifed task new` workflow surfaces the error on `ifed task test`. Fix the body until `test()` runs cleanly.
+
+## Method lifecycle
+
+Model methods run at different phases — some on the task creator's machine, some on the server, some on agents.
+
+### Compile time (`ifed task new`)
+
+Runs locally on the task creator's machine.
+
+| Method | What happens |
+|---|---|
+| `__init__()` | Instantiates the model. Architecture is defined, pretrained weights are loaded (if any). The resulting state becomes the compiled `model.pt` artifact. |
+| `federate()` | Called to extract training config (optimizer, batch size, evaluate settings). Must be a `@staticmethod` returning `FederateConfig`. |
+
+### Server side (each iteration)
+
+Runs in the executor service. Plain Python — no TorchScript constraints.
+
+| Callback | What happens |
+|---|---|
+| `init(model)` | First iteration only. Receives the compiled model, returns initial `ServerState`. |
+| `prepare(server_state)` | Splits server state into `(AgentState, InterState)`. `AgentState` is sent to agents. |
+| `aggregate(agent_states)` | Combines all agent results into `AggrState` (e.g., FedAvg). |
+| `finalize(aggr_state, inter_state)` | Produces the next iteration's `ServerState`. |
+
+### Agent side (each iteration)
+
+Runs in the C++ training loop (or Python eager mode during `ifed task test`). All model methods below are TorchScript-compiled.
+
+```
+load(agent_state)                        ← restore weights from server
+
+if evaluate is configured:
+  split dataset → TRAIN (first N×(1−frac)) + TEST (rest)
+
+[BEFORE_TRAIN]  evaluate on TEST split   ← optional, see below
+for each epoch:
+  for each batch in TRAIN split:
+    output  = forward(batch)
+    loss    = loss(output, batch)
+    backward + optimizer step
+  [AFTER_EPOCH] evaluate on TEST split   ← optional
+[AFTER_TRAIN]   evaluate on TEST split   ← optional
+
+dump() → AgentState                      ← pack weights + metrics for server
+```
+
+| Method | Signature | Called when |
+|---|---|---|
+| `load(self, state)` | `state` is the `AgentState` from `prepare()` | Once, at the start of each round |
+| `forward(self, data: Dataset)` | Dataset-typed params, returns `Tensor` | Every training batch + every evaluate batch |
+| `loss(self, output, data: Dataset)` | Forward output + dataset params | Every training batch only |
+| `evaluate(self, output, data: Dataset, stage: EvalStage)` | Forward output + dataset params + stage flag | Test-split batches at configured stages |
+| `dump(self) -> AgentState` | Returns packed weights + metrics | Once, at the end of each round |
+
+**Shuffle.** When `shuffle=True` (default), train indices are randomly permuted each epoch. Test indices are always sequential.
+
+## Evaluation
+
+Define `evaluate()` to collect metrics (accuracy, loss, etc.) on held-out test data. The framework calls it under `torch.no_grad()` in `model.eval()` mode at the stages you configure.
+
+```python
+from ifed import EvalStage
+
+class IrisClassifier(nn.Module):
+  def __init__(self):
+    super().__init__()
+    ...
+    self.register_buffer("acc_sum", torch.zeros(1))
+    self.register_buffer("n", torch.zeros(1))
+
+  def evaluate(self, output: torch.Tensor, data: Iris, stage: EvalStage) -> None:
+    pred = output.argmax(dim=-1)
+    self.acc_sum += (pred == data.species.long()).sum().float()
+    self.n += float(data.species.numel())
+```
+
+**Signature:** `evaluate(self, output, <dataset_params>, stage)`. The `output` parameter is the return value of `forward()` on the same batch — no redundant forward call needed. Dataset parameters use the same signature-driven binding as `forward()`. The `stage` parameter tells you which phase is running; the compiler rewrites the `EvalStage` annotation to `int` for TorchScript.
+
+**Stages** (`EvalStage` is an `IntFlag` — combine with `|`):
+
+| Stage | Value | When | Typical use |
+|---|---|---|---|
+| `BEFORE_TRAIN` | 1 | Before any SGD | Baseline metrics on incoming weights |
+| `AFTER_EPOCH` | 2 | After each epoch | Track convergence during training |
+| `AFTER_TRAIN` | 4 | After all epochs | Final metrics for this round |
+
+**Buffers.** Use `register_buffer` for accumulators (not parameters). Zero them in `load()`, read them in `dump()`. Buffers are agent-local — they don't enter the federated state.
+
+**Configuration:**
+
+```python
+@staticmethod
+def federate() -> FederateConfig:
+  return FederateConfig(
+    flow=Flow.Train(
+      optimizer=Optimizer.Sgd(lr=0.01),
+      evaluate=Flow.Train.Evaluate(
+        stage=EvalStage.AFTER_TRAIN,
+        dataset_frac=0.2,
+      ),
+    ),
+  )
+```
+
+See [federate config](federate-config.md) for all fields.
 
 ## The `loss()` method
 

@@ -13,7 +13,7 @@ import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, EvalStage, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -87,11 +87,10 @@ class SimpleModel(nn.Module):
   def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
     return torch.nn.functional.cross_entropy(output, data.species.long())
 
-  # Uncomment to compute metrics during/around training. The framework
-  # dispatches this method per Flow.Train evaluate_* flags (before / after /
-  # running). `phase` is one of ifed.INCOMING / ifed.TRAINING / ifed.TRAINED.
+  # Uncomment to compute metrics on a held-out test split.
+  # `stage` is a bitmask from EvalStage (BEFORE_TRAIN / AFTER_EPOCH / AFTER_TRAIN).
   # Buffer updates here flow into dump()'s metrics dict.
-  # def evaluate(self, output: torch.Tensor, data: Iris, phase: int) -> None:
+  # def evaluate(self, output: torch.Tensor, data: Iris, stage: EvalStage) -> None:
   #   pred = output.argmax(dim=-1)
   #   self.acc_sum += (pred == data.species.long()).sum().float()
   #   self.n += float(data.species.numel())
@@ -101,8 +100,11 @@ class SimpleModel(nn.Module):
     return FederateConfig(
       flow=Flow.Train(
         optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
-        # Uncomment to dispatch evaluate() — match the phases your method handles.
-        # evaluate_after=True,
+        # Uncomment to dispatch evaluate() on a 20% test split after training.
+        # evaluate=Flow.Train.Evaluate(
+        #   stage=EvalStage.AFTER_TRAIN,
+        #   dataset_frac=0.2,
+        # ),
       ),
       batch_size=32,
     )

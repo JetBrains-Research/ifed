@@ -61,7 +61,6 @@ def compile_plan(plan_path: str, model_output: str, model_class_output: str):
     config_output = sys.argv[idx + 1]
     config, record_classes, builders = _extract_config(
       plan, model_class, forward_bindings, loss_bindings, preprocess_info,
-      evaluate_present=evaluate_present,
     )
     config["model_class"] = model_class.__name__
 
@@ -164,10 +163,6 @@ def _validate_federate_config(model_class):
 
 
 def _validate_evaluate_method(model_class, config) -> bool:
-  """Returns True if evaluate() is defined on the model. Rejects the only
-  silent-failure mode TorchScript would not catch: a Flow.Train evaluate
-  flag without a corresponding evaluate() method. Signature mismatches
-  surface via TorchScript's native error messages."""
   from ifed import Flow
 
   has_method = (
@@ -175,15 +170,15 @@ def _validate_evaluate_method(model_class, config) -> bool:
     and callable(getattr(model_class, "evaluate"))
   )
 
-  any_flag = False
+  needs_evaluate = False
   flow = config.flow
-  if isinstance(flow, Flow.Train):
-    any_flag = bool(flow.evaluate_before or flow.evaluate_after or flow.evaluate_running)
+  if isinstance(flow, Flow.Train) and flow.evaluate is not None:
+    needs_evaluate = True
 
-  if any_flag and not has_method:
+  if needs_evaluate and not has_method:
     raise ValueError(
-      f"{model_class.__name__}: Flow.Train(evaluate_*=True) requires the "
-      f"model to define `evaluate(self, output, data, phase: int) -> None`."
+      f"{model_class.__name__}: Flow.Train(evaluate=...) requires the "
+      f"model to define `evaluate(self, output, data, stage: int) -> None`."
     )
 
   return has_method
@@ -384,9 +379,10 @@ def find_model_class(module):
   import torch.nn as nn
   for name in dir(module):
     obj = getattr(module, name)
-    if isinstance(obj, type) and issubclass(obj, nn.Module) and obj is not nn.Module:
+    if (isinstance(obj, type) and issubclass(obj, nn.Module) and obj is not nn.Module
+        and hasattr(obj, "federate") and callable(getattr(obj, "federate"))):
       return obj
-  raise ValueError("No nn.Module subclass found in plan.py")
+  raise ValueError("No nn.Module subclass with a federate() method found in plan.py")
 
 
 def _is_user_named_tuple(cls) -> bool:
@@ -536,13 +532,17 @@ class _DatasetRewriter(ast.NodeTransformer):
 
     self._current_method: str | None = None
 
-    # Depth counter so nested defs don't inherit the outer method's scope —
-    # only top-level methods drive return-rewrites.
     self._method_depth: int = 0
 
     self._preprocess_return_cls_name: str | None = (
       preprocess_return_cls.__name__ if preprocess_return_cls is not None else None
     )
+
+    self._eval_stage_values = {
+      "BEFORE_TRAIN": 1,
+      "AFTER_EPOCH": 2,
+      "AFTER_TRAIN": 4,
+    }
 
   def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST | None:
     for dec in node.decorator_list:
@@ -572,6 +572,10 @@ class _DatasetRewriter(ast.NodeTransformer):
         if node.returns is not None:
           node.returns = self._dict_tensor_annotation()
 
+      for arg in node.args.args:
+        if arg.annotation is not None:
+          arg.annotation = self._rewrite_eval_stage_annotation(arg.annotation)
+
       self.generic_visit(node)
       return node
     finally:
@@ -596,8 +600,27 @@ class _DatasetRewriter(ast.NodeTransformer):
       ctx=ast.Load(),
     )
 
+  def _rewrite_eval_stage_annotation(self, node):
+    if isinstance(node, ast.Name) and node.id == "EvalStage":
+      return ast.Name(id="int", ctx=ast.Load())
+    if (isinstance(node, ast.Attribute) and node.attr == "EvalStage"
+        and isinstance(node.value, ast.Name) and node.value.id == "ifed"):
+      return ast.Name(id="int", ctx=ast.Load())
+    return node
+
   def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
     self.generic_visit(node)
+    # EvalStage.BEFORE_TRAIN etc. -> integer literal
+    if (isinstance(node.value, ast.Name) and node.value.id == "EvalStage"
+        and node.attr in self._eval_stage_values):
+      return ast.Constant(value=self._eval_stage_values[node.attr])
+    # ifed.EvalStage.X -> integer literal
+    if (isinstance(node.value, ast.Attribute)
+        and isinstance(node.value.value, ast.Name)
+        and node.value.value.id == "ifed"
+        and node.value.attr == "EvalStage"
+        and node.attr in self._eval_stage_values):
+      return ast.Constant(value=self._eval_stage_values[node.attr])
     if (isinstance(node.value, ast.Name) and
         node.value.id in self._param_fields and
         node.attr in self._param_fields[node.value.id]):
@@ -717,6 +740,7 @@ def _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_i
     "from typing import Dict, NamedTuple\n"
     "\n"
   )
+  preamble += "BEFORE_TRAIN: int = 1\nAFTER_EPOCH: int = 2\nAFTER_TRAIN: int = 4\n\n"
   if named_tuple_sources:
     preamble = preamble + "\n\n".join(named_tuple_sources) + "\n\n"
   full_source = preamble + new_source
@@ -1174,7 +1198,6 @@ def _script_builder(record_cls, base_cls, output_dir):
 
 def _extract_config(
   plan, model_class, forward_bindings, loss_bindings, preprocess_info=None,
-  evaluate_present: bool = False,
 ) -> tuple[dict, dict[str, type], dict]:
   """Returns (config_json, record_classes, builders)."""
   from ifed import Field, FederateConfig, Dataset, _DatasetMeta, _field_to_json, Flow
@@ -1206,7 +1229,6 @@ def _extract_config(
     datasets=datasets_json,
     forward_params=forward_params,
     loss_params=loss_params,
-    evaluate_present=bool(evaluate_present),
   )
 
   if preprocess_info is not None:

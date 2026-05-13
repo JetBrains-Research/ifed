@@ -167,7 +167,7 @@ print(f"PASS: FedSGD gradient norm={grad_norm:.4f}, initial weight norm={weight_
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, federate, load_params, dump_params
+from ifed import Dataset, field, FederateConfig, Flow, EvalStage, federate, load_params, dump_params
 
 class EvalState(NamedTuple):
     params: Dict[str, torch.Tensor]
@@ -186,9 +186,10 @@ class EvalModel(nn.Module):
         return self.fc(torch.stack([data.x, data.x], dim=1))
 
     def loss(self, output: torch.Tensor, data: Xs) -> torch.Tensor:
-        # loss() is required by ifed.federate() validation, but Flow.Evaluate
-        # never calls it — we still define it to satisfy the contract.
         return torch.nn.functional.cross_entropy(output, data.y.long())
+
+    def evaluate(self, output: torch.Tensor, data: Xs, stage: EvalStage) -> None:
+        pass
 
     def load(self, state: EvalState) -> None:
         load_params(self, state.params)

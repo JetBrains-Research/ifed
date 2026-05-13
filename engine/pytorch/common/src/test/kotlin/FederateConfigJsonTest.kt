@@ -303,4 +303,268 @@ class FederateConfigJsonTest {
     assertEquals(true, planConfig.preprocessCache)
     assertEquals(8_000_000_000L, planConfig.preprocessContextSizeLimitBytes)
   }
+
+  // ---------------------------------------------------------------------------
+  // Train/test split & evaluation redesign — shuffle and evaluate fields
+  // ---------------------------------------------------------------------------
+
+  @Test
+  fun `parse JSON with shuffle=true reads correctly`() {
+    val json = """
+      {
+        "model_class": "Net",
+        "flow": { "kind": "train", "local_epochs": 1, "optimizer": { "type": "sgd", "lr": 0.01 }, "shuffle": true },
+        "batch_size": 32,
+        "datasets": {}
+      }
+    """.trimIndent()
+
+    val config = FederateConfigJson.parse(json)
+
+    assertEquals(true, config.flow.shuffle)
+  }
+
+  @Test
+  fun `parse JSON with shuffle=false reads correctly`() {
+    val json = """
+      {
+        "model_class": "Net",
+        "flow": { "kind": "train", "local_epochs": 1, "optimizer": { "type": "sgd", "lr": 0.01 }, "shuffle": false },
+        "batch_size": 32,
+        "datasets": {}
+      }
+    """.trimIndent()
+
+    val config = FederateConfigJson.parse(json)
+
+    assertEquals(false, config.flow.shuffle)
+  }
+
+  @Test
+  fun `shuffle defaults to true when absent from JSON`() {
+    val json = """
+      {
+        "model_class": "Net",
+        "flow": { "kind": "train", "local_epochs": 1, "optimizer": { "type": "sgd", "lr": 0.01 } },
+        "batch_size": 32,
+        "datasets": {}
+      }
+    """.trimIndent()
+
+    val config = FederateConfigJson.parse(json)
+
+    assertEquals(true, config.flow.shuffle)
+  }
+
+  @Test
+  fun `default FlowJson has shuffle=true`() {
+    assertEquals(true, FlowJson().shuffle)
+  }
+
+  @Test
+  fun `evaluate defaults to null when absent from JSON`() {
+    val json = """
+      {
+        "model_class": "Net",
+        "flow": { "kind": "train", "local_epochs": 1, "optimizer": { "type": "sgd", "lr": 0.01 } },
+        "batch_size": 32,
+        "datasets": {}
+      }
+    """.trimIndent()
+
+    val config = FederateConfigJson.parse(json)
+
+    assertNull(config.flow.evaluate)
+  }
+
+  @Test
+  fun `default FlowJson has evaluate=null`() {
+    val flow = FlowJson()
+
+    assertNull(flow.evaluate)
+  }
+
+  @Test
+  fun `parse JSON with evaluate block reads stage and dataset_frac`() {
+    val json = """
+      {
+        "model_class": "Net",
+        "flow": {
+          "kind": "train",
+          "local_epochs": 1,
+          "optimizer": { "type": "sgd", "lr": 0.01 },
+          "evaluate": { "stage": 4, "dataset_frac": 0.2 }
+        },
+        "batch_size": 32,
+        "datasets": {}
+      }
+    """.trimIndent()
+
+    val config = FederateConfigJson.parse(json)
+
+    assertEquals(4, config.flow.evaluate!!.stage)
+    assertEquals(0.2, config.flow.evaluate!!.datasetFrac)
+  }
+
+  @Test
+  fun `parse JSON with evaluate block parses without error`() {
+    val json = """
+      {
+        "model_class": "Net",
+        "flow": {
+          "kind": "train",
+          "local_epochs": 1,
+          "optimizer": { "type": "sgd", "lr": 0.01 },
+          "evaluate": { "stage": 1, "dataset_frac": 0.1 }
+        },
+        "batch_size": 32,
+        "datasets": {}
+      }
+    """.trimIndent()
+
+    FederateConfigJson.parse(json)
+  }
+
+  @Test
+  fun `evaluate block round-trips through serialize-deserialize`() {
+    val original = FederateConfigJson(
+      modelClass = "EvalNet",
+      flow = FlowJson(
+        kind = "train",
+        localEpochs = 2,
+        shuffle = false,
+        evaluate = EvaluateJson(stage = 4, datasetFrac = 0.2),
+      ),
+    )
+
+    val roundTripped = FederateConfigJson.parse(original.toJsonString())
+
+    assertEquals(original.flow.evaluate, roundTripped.flow.evaluate)
+    assertEquals(4, roundTripped.flow.evaluate!!.stage)
+    assertEquals(0.2, roundTripped.flow.evaluate!!.datasetFrac)
+    assertEquals(false, roundTripped.flow.shuffle)
+  }
+
+  @Test
+  fun `evaluate block serializes expected keys`() {
+    val config = FederateConfigJson(
+      modelClass = "Net",
+      flow = FlowJson(evaluate = EvaluateJson(stage = 4, datasetFrac = 0.2)),
+    )
+
+    val jsonText = config.toJsonString()
+
+    assertTrue(jsonText.contains("\"evaluate\""))
+    assertTrue(jsonText.contains("\"dataset_frac\""))
+    assertTrue(jsonText.contains("\"stage\""))
+  }
+
+  @Test
+  fun `toPlanConfig succeeds when evaluate block is present`() {
+    val config = FederateConfigJson(
+      modelClass = "Net",
+      flow = FlowJson(
+        kind = "train",
+        evaluate = EvaluateJson(stage = 4, datasetFrac = 0.2),
+      ),
+    )
+
+    val planConfig = config.toPlanConfig()
+
+    assertEquals("Net", planConfig.modelClass)
+  }
+
+  @Test
+  fun `backward compat - JSON without shuffle and evaluate parses with defaults`() {
+    // Old plan JSON produced before the train/test split redesign
+    val json = """
+      {
+        "model_class": "LegacyModel",
+        "flow": { "kind": "train", "local_epochs": 5, "optimizer": { "type": "sgd", "lr": 0.05 } },
+        "batch_size": 64,
+        "datasets": {
+          "Train": { "fields": [{ "name": "x", "dtype": "float32" }] }
+        }
+      }
+    """.trimIndent()
+
+    val config = FederateConfigJson.parse(json)
+
+    assertEquals(true, config.flow.shuffle)
+    assertNull(config.flow.evaluate)
+  }
+
+  @Test
+  fun `EvaluateJson default stage is 0`() {
+    assertEquals(0, EvaluateJson().stage)
+  }
+
+  @Test
+  fun `EvaluateJson default datasetFrac is 0`() {
+    assertEquals(0.0, EvaluateJson().datasetFrac)
+  }
+
+  @Test
+  fun `parse JSON with BEFORE_TRAIN stage value 1 reads correctly`() {
+    val json = """
+      {
+        "model_class": "Net",
+        "flow": {
+          "kind": "train",
+          "local_epochs": 1,
+          "optimizer": { "type": "sgd", "lr": 0.01 },
+          "evaluate": { "stage": 1, "dataset_frac": 0.15 }
+        },
+        "batch_size": 32,
+        "datasets": {}
+      }
+    """.trimIndent()
+
+    val config = FederateConfigJson.parse(json)
+
+    assertEquals(1, config.flow.evaluate!!.stage)
+  }
+
+  @Test
+  fun `parse JSON with AFTER_EPOCH stage value 2 reads correctly`() {
+    val json = """
+      {
+        "model_class": "Net",
+        "flow": {
+          "kind": "train",
+          "local_epochs": 1,
+          "optimizer": { "type": "sgd", "lr": 0.01 },
+          "evaluate": { "stage": 2, "dataset_frac": 0.1 }
+        },
+        "batch_size": 32,
+        "datasets": {}
+      }
+    """.trimIndent()
+
+    val config = FederateConfigJson.parse(json)
+
+    assertEquals(2, config.flow.evaluate!!.stage)
+  }
+
+  @Test
+  fun `parse JSON with combined stages BEFORE_TRAIN and AFTER_TRAIN (stage=5) reads correctly`() {
+    // IntFlag combination: BEFORE_TRAIN(1) | AFTER_TRAIN(4) = 5
+    val json = """
+      {
+        "model_class": "Net",
+        "flow": {
+          "kind": "train",
+          "local_epochs": 1,
+          "optimizer": { "type": "sgd", "lr": 0.01 },
+          "evaluate": { "stage": 5, "dataset_frac": 0.2 }
+        },
+        "batch_size": 32,
+        "datasets": {}
+      }
+    """.trimIndent()
+
+    val config = FederateConfigJson.parse(json)
+
+    assertEquals(5, config.flow.evaluate!!.stage)
+  }
 }

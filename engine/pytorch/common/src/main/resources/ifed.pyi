@@ -1,14 +1,16 @@
 """Type stubs for ifed.py — keep in sync with the implementation."""
 
+from enum import IntFlag
 from typing import Any, ClassVar, Dict, Optional, Type, Union
 
 import torch
 import torch.nn as nn
 
 
-INCOMING: int
-TRAINING: int
-TRAINED: int
+class EvalStage(IntFlag):
+    BEFORE_TRAIN = 1
+    AFTER_EPOCH = 2
+    AFTER_TRAIN = 4
 
 
 class Field:
@@ -106,16 +108,20 @@ class Flow:
     class Train:
         optimizer: Optional[_OptimizerBase]
         local_epochs: int
-        evaluate_before: bool
-        evaluate_after: bool
-        evaluate_running: bool
+        shuffle: bool
+        evaluate: Optional["Flow.Train.Evaluate"]
+
+        class Evaluate:
+            stage: EvalStage
+            dataset_frac: float
+            def __init__(self, stage: EvalStage, dataset_frac: float) -> None: ...
+
         def __init__(
             self,
             optimizer: Optional[_OptimizerBase] = ...,
             local_epochs: int = ...,
-            evaluate_before: bool = ...,
-            evaluate_after: bool = ...,
-            evaluate_running: bool = ...,
+            shuffle: bool = ...,
+            evaluate: Optional["Flow.Train.Evaluate"] = ...,
         ) -> None: ...
         def _to_json(self) -> dict: ...
 

@@ -43,15 +43,13 @@ struct DatasetConfig {
 
 struct FederateConfig {
   FlowKind flow_kind = FlowKind::TRAIN;
-  // optimizer_present=false + flow_kind=TRAIN means FedSGD.
   bool optimizer_present = false;
   OptimizerConfig optimizer;
   int local_epochs = 1;
-  // Phase 2 evaluate-pass flags; only meaningful for TRAIN.
-  bool eval_before = false;
-  bool eval_after = false;
-  bool eval_running = false;
-  bool evaluate_present = false;
+  bool shuffle = true;
+  // Bitmask: BEFORE_TRAIN=1, AFTER_EPOCH=2, AFTER_TRAIN=4
+  int evaluate_stage = 0;
+  double dataset_frac = 0.0;
   int batch_size = 32;
   std::unordered_map<std::string, DatasetConfig> datasets;
   std::vector<std::string> forward_params;
@@ -60,8 +58,6 @@ struct FederateConfig {
   bool has_context = false;
   std::vector<std::string> preprocess_params;
   bool preprocess_cache = false;
-  // Default 4 GiB cap on accumulated preprocess() context tensors; throws
-  // before silent OOM.
   int64_t preprocess_context_size_limit_bytes = 4'000'000'000;
 };
 
