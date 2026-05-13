@@ -114,6 +114,10 @@ val setupPytorchTestHome by tasks.registering {
       }
     }
     cacheDir.resolve(".source").toFile().writeText("https://ifed.jbf.app")
+    // Stage tool venv as symlink to test venv (has jinja2 etc. pre-installed)
+    val toolLink = homeDir.toPath().resolve("tool")
+    Files.deleteIfExists(toolLink)
+    Files.createSymbolicLink(toolLink, target)
     // Stage ifed.py / ifed.pyi into the venv's site-packages so plan.py can
     // `from ifed import ...` without needing a network refresh.
     val sitePackages = target.toFile().listFiles { f -> f.name == "lib" }

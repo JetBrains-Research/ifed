@@ -67,14 +67,14 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
   private val spec by lazy { parseTaskSpec(taskDir) }
 
   private fun resolveVenv(): Path {
+    val tool = PytorchPaths.toolVenv()
+    if (tool.resolve("bin/python").toFile().exists()) return tool
     val taskVenv = taskDir.resolve(".venv")
     if (taskVenv.resolve("bin/python").toFile().exists()) return taskVenv
     val shared = PytorchPaths.requirePytorchVenv()
-    val python = shared.resolve("bin/python")
-    if (!python.toFile().exists()) {
+    if (!shared.resolve("bin/python").toFile().exists()) {
       error("PyTorch venv not found. Run `ifed task sync $taskDir` first.")
     }
-    PytorchVenvCache.refreshIfedFiles(python.toString(), shared)
     return shared
   }
 

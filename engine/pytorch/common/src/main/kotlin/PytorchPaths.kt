@@ -20,4 +20,8 @@ object PytorchPaths {
       ?: error("Could not resolve ~/.ifed/pytorch — user.home not set?")
 
   fun cacheVenv(serverAlias: String): Path = cacheRoot().resolve(serverAlias)
+
+  fun toolVenv(): Path =
+    IFED_PYTORCH_HOME?.resolve("tool")
+      ?: error("Could not resolve ~/.ifed/pytorch — user.home not set?")
 }

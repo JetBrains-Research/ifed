@@ -49,6 +49,7 @@ class TaskSyncCmd : Subcommand("sync", "Reconcile pyproject.toml and venv with s
 
     PytorchVenvCache.ensureCache(serverAlias, serverUrl)
     val cacheVenv = PytorchPaths.cacheVenv(serverAlias)
+    PytorchVenvCache.ensureToolVenv(cacheVenv)
     PytorchVenvCache.ensureTaskVenv(dir, cacheVenv, reconciledContent, catalog.pytorch)
 
     printIdeHints(ExecutionEngineType.PYTORCH, taskDir)
