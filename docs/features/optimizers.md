@@ -9,12 +9,12 @@ PyTorch tasks pick an optimizer in their `federate()` config. Three are built in
 Return one from `Model.federate()`:
 
 ```python
-from ifed import FederateConfig, Optimizer
+from ifed import FederateConfig, Flow, Optimizer
 
 @staticmethod
 def federate() -> FederateConfig:
   return FederateConfig(
-    optimizer=Optimizer.AdamW(lr=0.001, weight_decay=0.01),
+    flow=Flow.Train(optimizer=Optimizer.AdamW(lr=0.001, weight_decay=0.01)),
   )
 ```
 
