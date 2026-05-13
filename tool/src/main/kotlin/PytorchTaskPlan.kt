@@ -68,9 +68,11 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
 
   private fun resolveVenv(): Path {
     val shared = PytorchPaths.requirePytorchVenv()
-    if (!shared.resolve("bin/python").toFile().exists()) {
+    val python = shared.resolve("bin/python")
+    if (!python.toFile().exists()) {
       error("PyTorch venv not found at $shared. Run `ifed task init $taskDir` first.")
     }
+    PytorchVenvSetup.refreshIfedFiles(python.toString(), shared)
     return shared
   }
 

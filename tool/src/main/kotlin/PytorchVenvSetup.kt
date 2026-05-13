@@ -105,7 +105,7 @@ object PytorchVenvSetup {
     sourceFile.writeText(serverUrl)
   }
 
-  private fun refreshIfedFiles(python: String, venvDir: Path) {
+  internal fun refreshIfedFiles(python: String, venvDir: Path) {
     val out = runOrFail(python, "-c", "import site; print(site.getsitepackages()[0])").trim()
     val sitePackages = Path.of(out).toRealPath()
     val venvReal = venvDir.toRealPath()
