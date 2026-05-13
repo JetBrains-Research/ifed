@@ -32,7 +32,7 @@ import torch.nn as nn
 from dataclasses import dataclass, field as dc_field
 from typing import NewType
 
-from ifed import Dataset, field, FederateConfig, Optimizer
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer
 
 AgentState = NewType("AgentState", dict[str, torch.Tensor])
 AggrState = NewType("AggrState", dict[str, torch.Tensor])
@@ -71,7 +71,9 @@ class IrisClassifier(nn.Module):
 
   @staticmethod
   def federate() -> FederateConfig:
-    return FederateConfig(optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9))
+    return FederateConfig(
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9)),
+    )
 
 def init(model: IrisClassifier) -> ServerState:
   return ServerState(model_params=model.state_dict(), round=0)

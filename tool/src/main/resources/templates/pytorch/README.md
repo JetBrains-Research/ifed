@@ -45,7 +45,7 @@ ifed task run . --server URL
 ## Plan structure (recap)
 
 ```python
-from ifed import Dataset, field, FederateConfig, Optimizer
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer
 
 class Iris(Dataset):
   sepal_length = field(float)
@@ -57,7 +57,9 @@ class IrisClassifier(nn.Module):
   def loss(self, output, data: Iris) -> torch.Tensor: ...
   @staticmethod
   def federate() -> FederateConfig:
-    return FederateConfig(optimizer=Optimizer.Sgd(lr=0.01))
+    return FederateConfig(
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)),
+    )
 ```
 
 The model declares its data inputs by **type annotation** — `data: Iris` — and the compiler wires it. There is no `inputs=[...]` list, no top-level `federate_config()`, no `Loss.CrossEntropy()` — define `loss()` as a method instead.

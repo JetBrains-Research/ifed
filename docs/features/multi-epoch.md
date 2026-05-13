@@ -12,8 +12,10 @@ Set `local_epochs` in `FederateConfig`:
 @staticmethod
 def federate() -> FederateConfig:
   return FederateConfig(
-    optimizer=Optimizer.Sgd(lr=0.01),
-    local_epochs=3,
+    flow=Flow.Train(
+      optimizer=Optimizer.Sgd(lr=0.01),
+      local_epochs=3,
+    ),
   )
 ```
 

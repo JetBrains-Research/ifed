@@ -13,7 +13,7 @@ Add a `preprocess(self, data: ...) -> SomeContext` method to your model and decl
 
 ```python
 from dataclasses import dataclass
-from ifed import Dataset, field, state, FederateConfig, Optimizer
+from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer
 
 @dataclass
 class PPOContext:
@@ -63,8 +63,10 @@ class PPOModel(nn.Module):
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      optimizer=Optimizer.Adam(lr=3e-3),
-      local_epochs=3,
+      flow=Flow.Train(
+        optimizer=Optimizer.Adam(lr=3e-3),
+        local_epochs=3,
+      ),
       batch_size=16,
       preprocess_cache=False,   # value baseline depends on current weights
     )
@@ -107,8 +109,7 @@ class DPOModel(nn.Module):
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      optimizer=Optimizer.AdamW(lr=1e-3),
-      local_epochs=2,
+      flow=Flow.Train(optimizer=Optimizer.AdamW(lr=1e-3), local_epochs=2),
       batch_size=32,
       preprocess_cache=True,   # ref weights frozen → safe to cache
     )

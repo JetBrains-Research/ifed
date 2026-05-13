@@ -29,7 +29,7 @@ This creates a `my_task/` directory with `plan.py`, `task.yaml`, `simulation.yam
 `plan.py` defines:
 
 ```python
-from ifed import Dataset, field, FederateConfig, Optimizer
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer
 
 class Iris(Dataset):
   sepal_length = field(float)
@@ -56,7 +56,9 @@ class IrisClassifier(nn.Module):
 
   @staticmethod
   def federate() -> FederateConfig:
-    return FederateConfig(optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9))
+    return FederateConfig(
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9)),
+    )
 ```
 
 Plus the four server callbacks `init`, `prepare`, `aggregate`, `finalize` (see [PyTorch server callbacks](pytorch/server-callbacks.md)).
