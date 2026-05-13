@@ -69,6 +69,7 @@ _ifed() {
         wait)
           case "$cur" in
             -*) _ifed_words "--server --out --help" ;;
+            *)  _ifed_files ;;
           esac
           ;;
         status)
@@ -103,6 +104,7 @@ _ifed() {
         new)
           case "$cur" in
             -*) _ifed_words "-n --name --help" ;;
+            *)  _ifed_files ;;
           esac
           ;;
         store)
@@ -131,11 +133,13 @@ _ifed() {
     server)
       case "$cur" in
         -*) _ifed_words "-p --port --work-dir --debug --deps-dir --help" ;;
+        *)  _ifed_dirs ;;
       esac
       ;;
     agent)
       case "$cur" in
         -*) _ifed_words "--population --debug -v --version --share-log --share-log-key --share-log-level --help" ;;
+        *)  _ifed_files ;;
       esac
       ;;
     upgrade)

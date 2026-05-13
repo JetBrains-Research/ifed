@@ -126,7 +126,7 @@ _ifed() {
       case "${words[3]}" in
         new)
           _arguments \
-            '(-n --name)'{-n,--name}'[Output filename]:name:' \
+            '(-n --name)'{-n,--name}'[Output filename]:name:_files' \
             '--help[Show help]'
           ;;
         store)

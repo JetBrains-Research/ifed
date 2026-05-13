@@ -85,7 +85,7 @@ complete -c ifed -n "__fish_seen_subcommand_from data; and not __fish_seen_subco
 complete -c ifed -n "__fish_seen_subcommand_from data; and not __fish_seen_subcommand_from $data_commands" -a read -d "Read dataset records"
 
 # data new
-complete -c ifed -n "__fish_seen_subcommand_from new" -s n -l name -d "Output filename"
+complete -c ifed -n "__fish_seen_subcommand_from new" -s n -l name -d "Output filename" -rF
 
 # data store
 complete -c ifed -n "__fish_seen_subcommand_from store" -s s -l store -d "Store directory" -F
