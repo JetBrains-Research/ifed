@@ -72,9 +72,9 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     val shared = PytorchPaths.requirePytorchVenv()
     val python = shared.resolve("bin/python")
     if (!python.toFile().exists()) {
-      error("PyTorch venv not found at $shared. Run `ifed task sync $taskDir` first.")
+      error("PyTorch venv not found. Run `ifed task sync $taskDir` first.")
     }
-    PytorchVenvSetup.refreshIfedFiles(python.toString(), shared)
+    PytorchVenvCache.refreshIfedFiles(python.toString(), shared)
     return shared
   }
 
