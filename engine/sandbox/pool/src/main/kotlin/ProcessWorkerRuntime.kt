@@ -5,6 +5,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import net.logstash.logback.marker.Markers
+import org.jetbrains.ifed.engine.api.server.LaunchConfig
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
@@ -104,7 +105,7 @@ class ProcessWorkerRuntime(
   private var pid: Long? = null
   private val simulationMode = System.getProperty("SIMULATION_MODE")?.toBoolean() ?: false
 
-  override suspend fun start(): Path {
+  override suspend fun start(launch: LaunchConfig?): Path {
     if (process != null) return paths.socketPath
     paths.create()
     val workerJarPath = linkJar()
@@ -115,10 +116,10 @@ class ProcessWorkerRuntime(
       "--socket", paths.socketPath.toString(),
       "--ready", paths.readyPath.toString(),
       "--id", workerId,
-    ) + config.extraArgs
+    ) + config.extraArgs + (launch?.extraArgs ?: emptyList())
 
     val command = isolation.java(args)
-    process = spawnProcess(command)
+    process = spawnProcess(command, launch?.extraEnv ?: emptyMap())
     log.info("Worker $workerId is ready")
     workloadPidObserver?.addPid(pid!!)
     return paths.socketPath
@@ -184,7 +185,7 @@ class ProcessWorkerRuntime(
     return alive
   }
 
-  private suspend fun spawnProcess(command: List<String>): Process {
+  private suspend fun spawnProcess(command: List<String>, launchEnv: Map<String, String> = emptyMap()): Process {
     log.debug("Starting worker process: ${command.joinToString(" ")}")
     val running = withContext(Dispatchers.IO) {
       val pb = ProcessBuilder(command)
@@ -195,6 +196,7 @@ class ProcessWorkerRuntime(
       val keepVars = setOf("PATH", "HOME", "JAVA_HOME", "LANG", "LC_ALL", "TZ")
       pb.environment().keys.retainAll(keepVars)
       pb.environment().putAll(config.extraEnv)
+      pb.environment().putAll(launchEnv)
       pb.environment()["TMPDIR"] = paths.tmpDir.toString()
       pb.start()
     }

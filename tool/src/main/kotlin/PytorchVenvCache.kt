@@ -2,42 +2,24 @@ package org.jetbrains.ifed.tool
 
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.common.std.resource
+import org.jetbrains.ifed.engine.pytorch.common.Pyproject
 import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
-import kotlin.io.path.isDirectory
 import kotlin.io.path.isSymbolicLink
-import kotlin.io.path.readSymbolicLink
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
-/**
- * Provisions the shared pytorch venv at `~/.ifed/pytorch/venv` from the
- * server's catalog and symlinks it as `<taskDir>/.venv` for IDE auto-detection.
- */
-object PytorchVenvSetup {
-  private val log = LoggerFactory.getLogger(PytorchVenvSetup::class.java)
+object PytorchVenvCache {
+  private val log = LoggerFactory.getLogger(PytorchVenvCache::class.java)
 
-  fun init(taskDirRaw: Path, serverUrl: String, serverAlias: String = serverUrl) {
-    val taskDir = taskDirRaw.toAbsolutePath().normalize()
-    require(taskDir.isDirectory()) { "Task directory does not exist: $taskDir" }
-    val pyproject = taskDir.resolve("pyproject.toml")
-    require(pyproject.exists()) {
-      "Not a pytorch task: pyproject.toml not found in $taskDir."
-    }
-
-    val venvDir = refreshSharedVenv(serverUrl, serverAlias)
-    ensureSymlink(taskDir.resolve(".venv"), venvDir)
-  }
-
-  fun refreshSharedVenv(serverUrl: String, serverAlias: String = serverUrl): Path {
-    val venvDir = PytorchPaths.requirePytorchVenv()
-    val home = venvDir.parent
-    val sourceFile = home.resolve(".source")
-    val python = venvDir.resolve("bin/python")
+  fun ensureCache(serverAlias: String, serverUrl: String) {
+    val cacheDir = PytorchPaths.cacheVenv(serverAlias)
+    val sourceFile = cacheDir.resolve(".source")
+    val python = cacheDir.resolve("bin/python")
 
     val needsReinstall = when {
       !python.exists() -> true
@@ -47,28 +29,64 @@ object PytorchVenvSetup {
     }
 
     if (needsReinstall) {
-      reinstall(home, venvDir, sourceFile, serverUrl)
-      println("PyTorch venv installed (catalog from $serverAlias).")
+      reinstallCache(cacheDir, sourceFile, serverUrl, serverAlias)
+      println("PyTorch cache venv installed (catalog from $serverAlias).")
     } else {
-      refreshIfedFiles(python.toString(), venvDir)
-      println("PyTorch venv up to date.")
+      refreshIfedFiles(python.toString(), cacheDir)
+      println("PyTorch cache venv up to date.")
     }
-    return venvDir
   }
 
-  private fun reinstall(home: Path, venvDir: Path, sourceFile: Path, serverUrl: String) {
-    if (venvDir.exists()) {
-      println("Removing existing venv at $venvDir ...")
-      venvDir.toFile().deleteRecursively()
+  fun ensureTaskVenv(
+    taskDir: Path,
+    cacheVenvPath: Path,
+    pyprojectContent: String,
+    catalog: Map<String, String>,
+  ) {
+    val target = taskDir.resolve(".venv")
+
+    if (target.isSymbolicLink()) {
+      Files.delete(target)
+    } else if (target.exists()) {
+      target.toFile().deleteRecursively()
     }
-    home.createDirectories()
-    println("Creating Python environment at $venvDir ...")
-    runOrFail("python3", "-m", "venv", venvDir.toString())
-    val python = venvDir.resolve("bin/python").toString()
+
+    val cachePython = cacheVenvPath.resolve("bin/python").toString()
+    runOrFail(cachePython, "-m", "venv", target.toString())
+
+    // Add cache venv's site-packages to task venv's search path via .pth file
+    val cacheSitePackages = findSitePackages(cachePython)
+    val taskSitePackages = findSitePackages(target.resolve("bin/python").toString())
+    Path.of(taskSitePackages).resolve("_ifed_cache.pth").writeText(cacheSitePackages + "\n")
+
+    val parsed = Pyproject.parse(pyprojectContent, catalog)
+    if (parsed.extras.isNotEmpty()) {
+      val taskPython = target.resolve("bin/python").toString()
+      val specs = parsed.extras.map { it.raw }
+      val installArgs = mutableListOf(
+        taskPython, "-m", "pip", "install",
+        "--no-deps", "--only-binary", ":all:", "--",
+      )
+      installArgs.addAll(specs)
+      runOrFail(*installArgs.toTypedArray())
+    }
+
+    refreshIfedFiles(target.resolve("bin/python").toString(), target)
+  }
+
+  private fun reinstallCache(cacheDir: Path, sourceFile: Path, serverUrl: String, serverAlias: String) {
+    if (cacheDir.exists()) {
+      println("Removing existing cache venv at $cacheDir ...")
+      cacheDir.toFile().deleteRecursively()
+    }
+    cacheDir.createDirectories()
+    println("Creating Python environment at $cacheDir ...")
+    runOrFail("python3", "-m", "venv", cacheDir.toString())
+    val python = cacheDir.resolve("bin/python").toString()
 
     val catalog = runBlocking { fetchAuthenticatedCatalog(serverUrl) }
     if (catalog.pytorch.isEmpty()) {
-      log.warn("Catalog from {} has no pytorch entries; venv left empty.", serverUrl)
+      log.warn("Catalog from {} has no pytorch entries; cache venv left empty.", serverUrl)
     } else {
       val tmpDir = Files.createTempDirectory("ifed-wheels-")
       try {
@@ -94,14 +112,14 @@ object PytorchVenvSetup {
       }
     }
 
-    venvDir.resolve("pip.conf").writeText(
+    cacheDir.resolve("pip.conf").writeText(
       """
       [global]
       no-index = true
       """.trimIndent() + "\n"
     )
 
-    refreshIfedFiles(python, venvDir)
+    refreshIfedFiles(python, cacheDir)
     sourceFile.writeText(serverUrl)
   }
 
@@ -116,18 +134,8 @@ object PytorchVenvSetup {
     sitePackages.resolve("ifed.pyi").toFile().writeText(resource(this, "ifed.pyi"))
   }
 
-  private fun ensureSymlink(linkPath: Path, target: Path) {
-    if (linkPath.isSymbolicLink()) {
-      val existingTarget = linkPath.readSymbolicLink()
-      if (existingTarget == target) return
-      println("Note: replacing existing $linkPath symlink (was: $existingTarget).")
-      Files.delete(linkPath)
-    } else if (linkPath.exists()) {
-      println("Note: $linkPath already exists; not replacing.")
-      return
-    }
-    Files.createSymbolicLink(linkPath, target)
-  }
+  private fun findSitePackages(python: String): String =
+    runOrFail(python, "-c", "import site; print(site.getsitepackages()[0])").trim()
 
   private fun runOrFail(vararg cmd: String): String {
     val p = ProcessBuilder(*cmd).redirectErrorStream(true).start()

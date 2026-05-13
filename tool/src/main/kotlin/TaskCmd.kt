@@ -7,7 +7,7 @@ import kotlinx.cli.Subcommand
 class TaskCmd : Subcommand("task", "Federated task commands") {
   companion object {
     fun children() = listOf(
-      TaskKotlinCmd(), TaskPytorchCmd(), TaskInitCmd(),
+      TaskKotlinCmd(), TaskPytorchCmd(), TaskSyncCmd(),
       TaskRunCmd(), TaskWaitCmd(), TaskStatusCmd(), TaskTestCmd(), TaskViewCmd(), TaskLogsCmd(),
     )
 

@@ -216,8 +216,8 @@ class ScaffoldTest {
 
   private fun pytorchPyprojectTemplate(): String {
     return checkNotNull(
-      ScaffoldTest::class.java.classLoader.getResourceAsStream("templates/pytorch/pyproject.toml")
-    ) { "templates/pytorch/pyproject.toml not found on classpath" }
+      ScaffoldTest::class.java.classLoader.getResourceAsStream("pyproject.toml")
+    ) { "engine pyproject.toml not found on classpath" }
       .bufferedReader().readText()
   }
 
@@ -226,20 +226,24 @@ class ScaffoldTest {
     val content = pytorchPyprojectTemplate()
     assertTrue(
       content.contains("[project]"),
-      "pyproject.toml template must declare a [project] block for IDE auto-detection"
+      "pyproject.toml template must declare a [project] block"
     )
     assertTrue(
       content.contains("requires-python"),
-      "pyproject.toml template must declare requires-python for IDE auto-detection"
+      "pyproject.toml template must declare requires-python"
     )
   }
 
   @Test
-  fun `pytorch pyproject toml template has no project dependencies block`() {
+  fun `pytorch pyproject toml template has dependencies list`() {
     val content = pytorchPyprojectTemplate()
-    assertFalse(
+    assertTrue(
       content.contains("dependencies = ["),
-      "pyproject.toml template must not declare [project.dependencies]; deps come from the server catalog"
+      "pyproject.toml template must declare [project.dependencies]"
+    )
+    assertTrue(
+      content.contains("torch=="),
+      "pyproject.toml template must pin torch"
     )
   }
 
@@ -277,24 +281,28 @@ class ScaffoldTest {
   }
 
   @Test
-  fun `scaffold pytorch task pyproject toml does not contain placeholder`() {
+  fun `scaffold pytorch task pyproject toml does not contain engine project name`() {
     assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("my-pytorch-task")
     val content = taskDir.resolve("pyproject.toml").toFile().readText()
     assertFalse(
-      content.contains("{{taskName}}"),
-      "pyproject.toml must not contain the raw '{{taskName}}' placeholder after scaffold"
+      content.contains("ifed-pytorch-engine"),
+      "pyproject.toml must not contain the engine project name after scaffold"
     )
   }
 
   @Test
-  fun `scaffold pytorch task pyproject toml has no dependencies block`() {
+  fun `scaffold pytorch task pyproject toml has dependencies list with torch`() {
     assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("real-task-name")
     val content = taskDir.resolve("pyproject.toml").toFile().readText()
-    assertFalse(
+    assertTrue(
       content.contains("dependencies = ["),
-      "pyproject.toml must not declare [project.dependencies]; deps come from the server catalog"
+      "pyproject.toml must declare [project.dependencies]"
+    )
+    assertTrue(
+      content.contains("torch=="),
+      "pyproject.toml must pin torch"
     )
   }
 

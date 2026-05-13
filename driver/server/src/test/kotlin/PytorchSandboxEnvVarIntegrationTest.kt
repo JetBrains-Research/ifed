@@ -1,6 +1,7 @@
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.api.server.InitEngineContext
+import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironmentFactory
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineFactory
 import org.jetbrains.ifed.engine.pytorch.server.PytorchServerRuntimeProbe
@@ -191,6 +192,7 @@ def finalize(aggr_state, inter_state):
         readablePaths = readablePaths,
       ),
       extraEnv = mapOf("IFED_LIBPYTHON_PATH" to runtime.libpython.toAbsolutePath().toString()),
+      envFactory = NoopTaskEnvironmentFactory,
     )
 
     // Step 4: start the factory and obtain a PYTORCH engine

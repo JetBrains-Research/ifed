@@ -19,7 +19,7 @@ import org.jetbrains.ifed.driver.api.http.Computation
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
-import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
+import org.jetbrains.ifed.engine.pytorch.common.Pyproject
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.Logger
@@ -29,6 +29,7 @@ import java.util.*
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
+import kotlin.io.path.readText
 
 @OptIn(ExperimentalCli::class)
 class TaskRunCmd : Subcommand("run", "Run federated compute task with optional simulation") {
@@ -269,45 +270,13 @@ internal fun isLocalServer(serverUrl: String): Boolean {
 }
 
 internal suspend fun checkPytorchDrift(taskDir: Path, serverUrl: String, serverAlias: String) {
-  val sharedVenv = PytorchPaths.requirePytorchVenv()
-  val venvPython = sharedVenv.resolve("bin/python")
-  if (!venvPython.exists()) {
-    error(
-      "PyTorch venv not found at $sharedVenv. " +
-        "Run `ifed task init $taskDir --server $serverAlias` first."
-    )
+  val pyprojectFile = taskDir.resolve("pyproject.toml")
+  if (!pyprojectFile.toFile().exists()) {
+    error("pyproject.toml not found in $taskDir. Run `ifed task sync $taskDir --server $serverAlias`.")
   }
-  val used = PlanDepsProbe.probe(venvPython, taskDir)
   val catalog = fetchAuthenticatedCatalog(serverUrl)
-  val driftMessage = computeDriftMessage(used, catalog.pytorch, taskDir, serverAlias)
-  if (driftMessage != null) error(driftMessage)
-}
-
-internal fun computeDriftMessage(
-  used: Set<PlanDepsProbe.UsedPackage>,
-  catalog: Map<String, String>,
-  taskDir: Path,
-  serverAlias: String,
-): String? {
-  val mismatches = used.filter { (name, version) ->
-    val catalogVersion = catalog[name]
-    catalogVersion != null && compareVersions(version, catalogVersion) < 0
-  }
-  val unknowns = used.filter { (name, _) -> !catalog.containsKey(name) }
-  if (mismatches.isEmpty() && unknowns.isEmpty()) return null
-
-  val sb = StringBuilder()
-  sb.appendLine("Your task uses package versions older than the $serverAlias environment requires:")
-  sb.appendLine()
-  for ((name, version) in mismatches) {
-    sb.appendLine("  $name:  $version (local) < ${catalog[name]} ($serverAlias minimum)")
-  }
-  for ((name, version) in unknowns) {
-    sb.appendLine("  $name:  $version (local) -> not in $serverAlias catalog")
-  }
-  sb.appendLine()
-  sb.appendLine("Run `ifed task init $taskDir --server $serverAlias` to update your venv.")
-  return sb.toString()
+  val deps = Pyproject.parse(pyprojectFile.readText(), catalog.pytorch)
+  Pyproject.validateAgainstCatalog(deps, catalog.pytorch, serverAlias)
 }
 
 internal fun validateSlice(spec: TaskDatasetSpec, datasetFields: Map<String, Map<String, String>>) {

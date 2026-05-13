@@ -67,11 +67,10 @@ EXPOSE 8000
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tini util-linux iproute2 python3 python3-venv python3-pip libpython3.12 && \
     rm -rf /var/lib/apt/lists/*
-# Provision the pytorch venv from the catalog of allowed packages. The single
-# source of truth is executor/server/src/main/resources/catalog.json: every
-# entry under .pytorch is pinned to an exact version which we install with
-# pip. Adding/upgrading a package = edit catalog.json only.
-COPY executor/server/src/main/resources/catalog.json /tmp/catalog.json
+# Provision the pytorch venv from the engine's pyproject.toml dependencies.
+# The single source of truth is engine/pytorch/server/src/main/resources/pyproject.toml.
+# Adding/upgrading a package = edit that pyproject.toml only.
+COPY engine/pytorch/server/src/main/resources/pyproject.toml /tmp/pyproject.toml
 COPY executor/server/build-requirements.py /tmp/build-requirements.py
 RUN python3 /tmp/build-requirements.py && \
     python3 -m venv /opt/pytorch-venv && \
@@ -79,7 +78,7 @@ RUN python3 /tmp/build-requirements.py && \
       --extra-index-url https://download.pytorch.org/whl/cpu \
       -r /tmp/requirements.txt && \
     chmod -R a+rX /opt/pytorch-venv && \
-    rm /tmp/catalog.json /tmp/requirements.txt /tmp/build-requirements.py
+    rm /tmp/pyproject.toml /tmp/requirements.txt /tmp/build-requirements.py
 ENV PYTORCH_VENV_DIR=/opt/pytorch-venv
 WORKDIR /app
 COPY --from=build /workspace/executor/server/build/libs/*-all.jar /app/app.jar

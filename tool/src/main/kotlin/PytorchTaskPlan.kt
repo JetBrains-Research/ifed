@@ -67,10 +67,12 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
   private val spec by lazy { parseTaskSpec(taskDir) }
 
   private fun resolveVenv(): Path {
+    val taskVenv = taskDir.resolve(".venv")
+    if (taskVenv.resolve("bin/python").toFile().exists()) return taskVenv
     val shared = PytorchPaths.requirePytorchVenv()
     val python = shared.resolve("bin/python")
     if (!python.toFile().exists()) {
-      error("PyTorch venv not found at $shared. Run `ifed task init $taskDir` first.")
+      error("PyTorch venv not found at $shared. Run `ifed task sync $taskDir` first.")
     }
     PytorchVenvSetup.refreshIfedFiles(python.toString(), shared)
     return shared
@@ -93,7 +95,8 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     }
     val planPy = taskDir.resolve("plan.py")
     val siblings = collectPlanSiblings(taskDir, planPy)
-    PytorchServerPlanBundle(planPy, ifedPy, siblings).save(serverPlanOutput)
+    val pyprojectPath = taskDir.resolve("pyproject.toml").takeIf { it.exists() }
+    PytorchServerPlanBundle(planPy, ifedPy, siblings, pyprojectPath).save(serverPlanOutput)
     PytorchAgentPlanBundle(result.modelPt, config, result.builderPts).save(agentPlanOutput)
 
     return PlanArtifacts(serverPlanOutput, agentPlanOutput)
@@ -115,12 +118,15 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
 
   override fun template(): Path {
     val projectName = taskDir.fileName.toString()
-    for (filename in listOf("plan.py", "pyproject.toml", "README.md")) {
+    for (filename in listOf("plan.py", "README.md")) {
       val file = taskDir.resolve(filename)
-      val raw = resource(this, "templates/pytorch/$filename")
-      val content = if (filename == "pyproject.toml") raw.replace("{{taskName}}", projectName) else raw
-      file.toFile().writeText(content)
+      file.toFile().writeText(resource(this, "templates/pytorch/$filename"))
     }
+    val pyprojectRaw = PytorchTaskPlan::class.java.getResourceAsStream("/pyproject.toml")
+      ?.bufferedReader()?.readText()
+      ?: error("pytorch engine pyproject.toml not found on classpath")
+    taskDir.resolve("pyproject.toml").toFile()
+      .writeText(pyprojectRaw.replace("ifed-pytorch-engine", projectName))
     return taskDir.resolve("plan.py")
   }
 

@@ -3,10 +3,12 @@ plugins {
 }
 
 dependencies {
+  api(project(":engine:api:server"))
   implementation(project(":common:std"))
   implementation(project(":common:serialize"))
   implementation(project(":dataset:api"))
   implementation(libs.jacksonModule)
+  implementation(libs.tomlj)
   implementation(libs.kotlinxCoroutines)
   implementation(libs.bundles.logging)
 

@@ -31,7 +31,7 @@ _ifed() {
   task_commands=(
     'kotlin:Create new Kotlin task'
     'pytorch:Create new PyTorch task'
-    'init:Set up Python venv from pyproject.toml'
+    'sync:Reconcile pyproject.toml and venv with server catalog'
     'run:Run federated compute task'
     'wait:Wait for task result'
     'status:Get task status'
@@ -66,7 +66,7 @@ _ifed() {
             '1:task-dir:_files -/' \
             '--help[Show help]'
           ;;
-        init)
+        sync)
           _arguments \
             '1:task-dir:_ifed_task_dir' \
             '--server[IFED server endpoint]:url:' \

@@ -24,6 +24,13 @@ class RunningWorker(
   val workerId = runtime.workerId
   private var lastAccessTime = Instant.now()
 
+  var descriptor: String = ""
+    private set
+
+  fun bind(descriptor: String) {
+    this.descriptor = descriptor
+  }
+
   fun alive() = runtime.alive()
   suspend fun execute(request: ExecuteRequest, timeout: Duration? = null): ExecuteResponse {
     val effectiveStub = if (timeout != null) {

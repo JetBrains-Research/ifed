@@ -24,13 +24,16 @@ import org.jetbrains.ifed.driver.core.DriverCore
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl
 import org.jetbrains.ifed.driver.service.driverRoutes
+import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironmentFactory
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineFactory
 import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
 import org.jetbrains.ifed.engine.pytorch.server.PytorchPythonRuntime
 import org.jetbrains.ifed.engine.pytorch.server.PytorchServerRuntimeProbe
+import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironmentFactory
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
+import org.jetbrains.ifed.executor.api.Catalog
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
 import org.jetbrains.ifed.executor.service.executorCatalogRoutes
@@ -91,12 +94,14 @@ class Simulator(
 
   private val execDir = workDir.resolve("exec")
   private val serverSandbox = serverSandboxSetup()
+  private val catalog = Catalog(pytorch = PytorchTaskEnvironmentFactory.loadPytorchDependencies())
   private val engineFactory = SandboxServerEngineFactory(
     SandboxServerEngineConfig(
       pool = DEFAULT_POOL_CONFIG,
       venvDir = PytorchPaths.VENV_DIR?.toString(),
       isolation = serverSandbox.isolation,
       extraEnv = serverSandbox.extraEnv,
+      envFactory = NoopTaskEnvironmentFactory,
     )
   )
 
@@ -141,7 +146,7 @@ class Simulator(
       routing {
         driverRoutes(driver)
         assignerRoutes(assigner)
-        executorCatalogRoutes()
+        executorCatalogRoutes(catalog)
       }
     }
     httpServer!!.start(wait = false)

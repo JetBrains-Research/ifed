@@ -17,7 +17,7 @@ function __ifed_task_dirs
 end
 
 set -l commands task data server agent upgrade
-set -l task_commands kotlin pytorch init run wait status test view logs
+set -l task_commands kotlin pytorch sync run wait status test view logs
 set -l data_commands new store list info read
 
 # Disable file completions by default
@@ -34,7 +34,7 @@ complete -c ifed -n "not __fish_seen_subcommand_from $commands" -l info -d "Show
 # task subcommands
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a kotlin -d "Create new Kotlin task"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a pytorch -d "Create new PyTorch task"
-complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a init -d "Set up Python venv from pyproject.toml"
+complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a sync -d "Reconcile pyproject.toml and venv with server catalog"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a run -d "Run federated compute task"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a wait -d "Wait for task result"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a status -d "Get task status"
@@ -45,9 +45,9 @@ complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subco
 # task kotlin/pytorch
 complete -c ifed -n "__fish_seen_subcommand_from kotlin pytorch" -F
 
-# task init
-complete -c ifed -n "__fish_seen_subcommand_from init" -f -a '(__ifed_task_dirs)'
-complete -c ifed -n "__fish_seen_subcommand_from init" -l server -d "IFED server endpoint"
+# task sync
+complete -c ifed -n "__fish_seen_subcommand_from sync" -f -a '(__ifed_task_dirs)'
+complete -c ifed -n "__fish_seen_subcommand_from sync" -l server -d "IFED server endpoint"
 
 # task run
 complete -c ifed -n "__fish_seen_subcommand_from run" -l server -d "IFED server endpoint"

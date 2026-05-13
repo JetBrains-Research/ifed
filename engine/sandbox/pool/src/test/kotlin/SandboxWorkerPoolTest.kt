@@ -338,7 +338,7 @@ class SandboxWorkerPoolTest {
     pool.use {
       it.start()
       it.start() // Should not throw, just warn
-      assertEquals(1, factory.runtimes.size)
+      assertEquals(0, factory.runtimes.size)
     }
   }
 }

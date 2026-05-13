@@ -3,8 +3,12 @@ package org.jetbrains.ifed.executor.service
 import org.jetbrains.ifed.common.std.awaitTermSignal
 import org.jetbrains.ifed.common.std.requireEnv
 import org.jetbrains.ifed.common.worker.TlsContext
+import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironmentFactory
+import org.jetbrains.ifed.engine.api.server.TaskEnvironmentFactory
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
+import org.jetbrains.ifed.engine.pytorch.server.PipInstallPolicy
 import org.jetbrains.ifed.engine.pytorch.server.PytorchServerRuntimeProbe
+import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironmentFactory
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.slf4j.LoggerFactory
@@ -17,10 +21,6 @@ fun main() {
   val cpuCount = Runtime.getRuntime().availableProcessors()
   val venvDir = System.getenv("PYTORCH_VENV_DIR")
 
-  // Probe the venv to discover libpython path; the bridge dylib is built without
-  // baked-in libpython linkage, so the worker resolves libpython at runtime via
-  // IFED_LIBPYTHON_PATH. Extra readable paths are added to the sandbox so dlopen
-  // can reach the framework / library directory.
   val extraReadablePaths = mutableListOf<Path>()
   val extraEnv = mutableMapOf<String, String>()
   if (venvDir != null) {
@@ -34,11 +34,25 @@ fun main() {
     }
   }
 
+  val tmpDir = Path.of(System.getenv("WORK_DIR") ?: System.getProperty("java.io.tmpdir"))
+
+  val envFactory: TaskEnvironmentFactory = if (venvDir != null) {
+    PytorchTaskEnvironmentFactory(
+      baseVenvDir = Path.of(venvDir),
+      pipPolicy = PipInstallPolicy(
+        indexUrl = System.getenv("IFED_PIP_INDEX_URL") ?: "https://pypi.org/simple/",
+        extraAllowedHosts = System.getenv("IFED_PIP_EXTRA_ALLOWED_HOSTS")
+          ?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList(),
+        timeoutSecs = System.getenv("IFED_PIP_INSTALL_TIMEOUT_SECS")?.toLong() ?: 300L,
+      ),
+    )
+  } else NoopTaskEnvironmentFactory
+
   val ctx = ExecutorContext(
     temporalEndpoint = requireEnv("TEMPORAL_ENDPOINT"),
     port = requireEnv("PORT").toInt(),
     tls = TlsContext.fromEnv(),
-    tmpDir = Path.of(System.getenv("WORK_DIR") ?: System.getProperty("java.io.tmpdir")),
+    tmpDir = tmpDir,
     sandbox = SandboxServerEngineConfig(
       tffBatchSize = System.getenv("ENGINE_BATCH_SIZE")?.toInt() ?: 1,
       venvDir = venvDir,
@@ -53,6 +67,7 @@ fun main() {
         readablePaths = extraReadablePaths,
       ),
       extraEnv = extraEnv,
+      envFactory = envFactory,
     ),
   )
 

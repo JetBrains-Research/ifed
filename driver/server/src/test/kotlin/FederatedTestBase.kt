@@ -17,6 +17,7 @@ import org.jetbrains.ifed.common.worker.TlsContext
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.service.DriverContext
 import org.jetbrains.ifed.driver.service.DriverService
+import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironmentFactory
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
@@ -90,6 +91,7 @@ abstract class FederatedTestBase {
             memoryLimitMb = 512,
             cpuLimit = 1,
           ),
+          envFactory = NoopTaskEnvironmentFactory,
         ),
       )
     ).also { it.start() }
