@@ -36,7 +36,16 @@ publish_artifact() {
     die "FEDOR_PUBLISH_TOKEN is not set"
   fi
 
-  curl -Ssif -H "Authorization: Bearer $FEDOR_PUBLISH_TOKEN" "$remote_url" -T "$artifact_path" > /dev/null || die "cannot $*"
+  local attempt
+  for attempt in 1 2 3; do
+    if curl -Ssif -H "Authorization: Bearer $FEDOR_PUBLISH_TOKEN" "$remote_url" -T "$artifact_path" > /dev/null 2>&1; then
+      return
+    fi
+    if [[ $attempt -lt 3 ]]; then
+      sleep "$((attempt * 2))"
+    fi
+  done
+  die "cannot $*"
 }
 
 publish_package() {
