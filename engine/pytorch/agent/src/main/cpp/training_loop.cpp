@@ -199,14 +199,16 @@ namespace {
       if (was_training) model.train();
     });
     std::vector<torch::jit::IValue> evaluate_args;
-    evaluate_args.resize(forward_params.size() + 1);
+    evaluate_args.resize(2 + forward_params.size());
     evaluate_args.back() = stage;
     for (int64_t batch_start = start; batch_start < end; batch_start += batch_size) {
       const int64_t batch_end = std::min(batch_start + batch_size, end);
       const auto indices = torch::arange(batch_start, batch_end, torch::kLong);
-      auto ds_args = build_args_from_ds(forward_params, ds_columns, indices, dev);
-      for (size_t i = 0; i < ds_args.size(); ++i) {
-        evaluate_args[i] = ds_args[i];
+      auto forward_args = build_args_from_ds(forward_params, ds_columns, indices, dev);
+      const auto output = model.forward(forward_args).toTensor();
+      evaluate_args[0] = output;
+      for (size_t i = 0; i < forward_args.size(); ++i) {
+        evaluate_args[1 + i] = forward_args[i];
       }
       (void)model.get_method("evaluate")(evaluate_args);
     }

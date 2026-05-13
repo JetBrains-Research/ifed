@@ -82,8 +82,7 @@ class IrisClassifier(nn.Module):
   def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
     return torch.nn.functional.cross_entropy(output, data.species.long())
 
-  def evaluate(self, data: Iris, stage: EvalStage) -> None:
-    output = self.forward(data)
+  def evaluate(self, output: torch.Tensor, data: Iris, stage: EvalStage) -> None:
     pred = output.argmax(dim=-1)
     self.acc_sum += (pred == data.species.long()).sum().float()
     self.n += float(data.species.numel())

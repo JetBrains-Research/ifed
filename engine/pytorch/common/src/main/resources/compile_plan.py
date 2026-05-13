@@ -178,7 +178,7 @@ def _validate_evaluate_method(model_class, config) -> bool:
   if needs_evaluate and not has_method:
     raise ValueError(
       f"{model_class.__name__}: Flow.Train(evaluate=...) requires the "
-      f"model to define `evaluate(self, data, stage: int) -> None`."
+      f"model to define `evaluate(self, output, data, stage: int) -> None`."
     )
 
   return has_method

@@ -90,8 +90,7 @@ class SimpleModel(nn.Module):
   # Uncomment to compute metrics on a held-out test split.
   # `stage` is a bitmask from EvalStage (BEFORE_TRAIN / AFTER_EPOCH / AFTER_TRAIN).
   # Buffer updates here flow into dump()'s metrics dict.
-  # def evaluate(self, data: Iris, stage: EvalStage) -> None:
-  #   output = self.forward(data)
+  # def evaluate(self, output: torch.Tensor, data: Iris, stage: EvalStage) -> None:
   #   pred = output.argmax(dim=-1)
   #   self.acc_sum += (pred == data.species.long()).sum().float()
   #   self.n += float(data.species.numel())

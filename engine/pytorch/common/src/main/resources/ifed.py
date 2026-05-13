@@ -685,14 +685,15 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
       if not has_evaluate:
         raise ValueError(
           f"{model_class.__name__}: Flow.Evaluate requires the model "
-          f"to define evaluate(self, data, stage: int) -> None."
+          f"to define evaluate(self, output, data, stage: int) -> None."
         )
       with torch.no_grad():
         indices = torch.arange(num_records)
         for start in range(0, num_records, batch_size):
           batch_idx = indices[start:start + batch_size]
           forward_kwargs = _build_dataset_kwargs(forward_bindings, ds_namespaces, batch_idx)
-          _call_evaluate(model, forward_kwargs, int(EvalStage.BEFORE_TRAIN))
+          output = model.forward(**forward_kwargs)
+          _call_evaluate(model, output, forward_kwargs, int(EvalStage.BEFORE_TRAIN))
     finally:
       if was_training:
         model.train()
@@ -703,7 +704,7 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
   if eval_cfg is not None and not has_evaluate:
     raise ValueError(
       f"{model_class.__name__}: Flow.Train(evaluate=...) requires the model "
-      f"to define evaluate(self, data, stage: int) -> None."
+      f"to define evaluate(self, output, data, stage: int) -> None."
     )
 
   optimizer_cfg = flow.optimizer
@@ -812,9 +813,9 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
   return model.dump()
 
 
-def _call_evaluate(model: nn.Module, forward_kwargs: dict, stage: int) -> None:
+def _call_evaluate(model: nn.Module, output: torch.Tensor, forward_kwargs: dict, stage: int) -> None:
   with torch.no_grad():
-    model.evaluate(**forward_kwargs, stage=stage)
+    model.evaluate(output, **forward_kwargs, stage=stage)
 
 
 def _eval_pass(model: nn.Module, batch_size: int, start: int, end: int,
@@ -827,7 +828,8 @@ def _eval_pass(model: nn.Module, batch_size: int, start: int, end: int,
       for batch_start in range(0, end - start, batch_size):
         batch_idx = indices[batch_start:batch_start + batch_size]
         forward_kwargs = _build_dataset_kwargs(forward_bindings, ds_namespaces, batch_idx)
-        model.evaluate(**forward_kwargs, stage=stage)
+        output = model.forward(**forward_kwargs)
+        model.evaluate(output, **forward_kwargs, stage=stage)
   finally:
     if was_training:
       model.train()

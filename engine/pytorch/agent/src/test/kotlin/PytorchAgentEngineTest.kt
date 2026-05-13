@@ -1030,8 +1030,7 @@ class EvalModel(nn.Module):
     def loss(self, output: torch.Tensor, data: Train) -> torch.Tensor:
         return F.mse_loss(output.squeeze(), data.y.float())
 
-    def evaluate(self, data: Train, stage: int) -> None:
-        output = self.forward(data)
+    def evaluate(self, output: torch.Tensor, data: Train, stage: int) -> None:
         batch_loss = F.mse_loss(output.squeeze(), data.y.float(), reduction="sum")
         self.loss_sum += batch_loss.detach()
         self.n += float(data.y.numel())
