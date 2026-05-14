@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.engine.pytorch.agent
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetReader
 import org.jetbrains.ifed.dataset.api.DatasetRecord
@@ -7,8 +8,10 @@ import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.dataset.common.CompositeDatasetReader
 import org.jetbrains.ifed.engine.api.agent.AgentEngine
 import org.jetbrains.ifed.engine.api.agent.FederateContext
+import org.jetbrains.ifed.engine.pytorch.common.ConverterDescriptor
 import org.jetbrains.ifed.engine.pytorch.common.DatasetMaterializer
 import org.jetbrains.ifed.engine.pytorch.common.PytorchAgentPlanBundle
+import org.jetbrains.ifed.engine.pytorch.common.metadataFieldsToSchema
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
@@ -23,7 +26,6 @@ class PytorchAgentEngine(
   companion object {
     private val log = LoggerFactory.getLogger(PytorchAgentEngine::class.java)
     private val VALID_DEVICES = setOf("cpu", "cuda", "mps")
-    val GENERATOR_LIMIT = System.getenv("IFED_GENERATOR_LIMIT")?.toLongOrNull() ?: 10000L
   }
 
   override suspend fun federate(ctx: FederateContext) {
@@ -32,56 +34,45 @@ class PytorchAgentEngine(
     log.info("PyTorch federate phase (device={}, requested={})", device, ctx.device)
     PytorchAgentPlanBundle.load(Path.of(ctx.plan)).use { plan ->
       val config = plan.config.toPlanConfig()
-      require(ctx.datasets.isNotEmpty() || config.builders.isNotEmpty()) { "No datasets or builders provided" }
+      require(ctx.datasets.isNotEmpty() || config.converters.isNotEmpty()) { "No datasets or converters provided" }
 
       val datasetsDir = plan.modelPtPath.parent.resolve("datasets")
       Files.createDirectories(datasetsDir)
       try {
         for ((datasetName, schema) in config.datasets) {
+          if (config.converters.containsKey(datasetName)) continue
           val datasetOutputPath = datasetsDir.resolve("$datasetName.safetensors")
-          val builderDesc = config.builders[datasetName]
-          if (builderDesc != null) {
-            val builderPt = plan.builderPts[datasetName] ?: error("Builder .pt not found for dataset '$datasetName'")
-            val baseDataset = builderDesc.baseDataset
-            if (baseDataset != null) {
-              // Transformer: materialize base then run builder record-by-record;
-              // slice applies to the base, so builder consumes the last N records.
-              val baseVersions = ctx.datasets[baseDataset] ?: error("Dataset '$baseDataset' not found in FederateContext")
-              val baseReaders = baseVersions.map { datasets.openToRead(DatasetIdentity(baseDataset, it)) }
-              val baseSchema = builderDesc.baseSchema.ifEmpty { schema }
-              val basePath = plan.modelPtPath.parent.resolve("base_$datasetName.safetensors")
-              val baseSlice = ctx.datasetSlice[baseDataset]
-              try {
-                sliceWrap(CompositeDatasetReader(baseReaders), baseSlice).use { base ->
-                  DatasetMaterializer.materialize(base, baseSchema, basePath)
-                  bridge.runBuilderRecordByRecord(
-                    builderPtPath = builderPt.toString(),
-                    baseDatasetPath = basePath.toString(),
-                    outputPath = datasetOutputPath.toString(),
-                    generatorLimit = 0,
-                    device = device,
-                  )
-                }
-              } finally {
-                basePath.toFile().delete()
+          val slice = ctx.datasetSlice[datasetName]
+          val versions = ctx.datasets[datasetName]
+            ?: error("Dataset '$datasetName' not found in FederateContext")
+          val meta = datasets.metadata(DatasetIdentity(datasetName, versions.first()))
+          val fullSchema = metadataFieldsToSchema(meta.fields).toMutableMap()
+          fullSchema.putAll(schema)
+          val readers = versions.map { datasets.openToRead(DatasetIdentity(datasetName, it)) }
+          sliceWrap(CompositeDatasetReader(readers), slice).use {
+            DatasetMaterializer.materialize(it, fullSchema, datasetOutputPath)
+          }
+        }
+
+        if (config.converters.isNotEmpty()) {
+          val converterOrder = topoSortConverters(config.converters)
+          for (targetName in converterOrder) {
+            val conv = config.converters[targetName] ?: continue
+            val converterPt = plan.converterPts[targetName]
+              ?: error("Converter .pt not found for dataset '$targetName'")
+            val outputPath = datasetsDir.resolve("$targetName.safetensors")
+            val sourcesJson = if (conv.sourceDatasets.isNotEmpty()) {
+              val map = conv.sourceDatasets.associate {
+                it.param to datasetsDir.resolve("${it.dataset}.safetensors").toString()
               }
-            } else {
-              bridge.runBuilderRecordByRecord(
-                builderPtPath = builderPt.toString(),
-                baseDatasetPath = "",
-                outputPath = datasetOutputPath.toString(),
-                generatorLimit = GENERATOR_LIMIT,
-                device = device,
-              )
-            }
-          } else {
-            val slice = ctx.datasetSlice[datasetName]
-            val versions = ctx.datasets[datasetName]
-              ?: error("Dataset '$datasetName' not found in FederateContext")
-            val readers = versions.map { datasets.openToRead(DatasetIdentity(datasetName, it)) }
-            sliceWrap(CompositeDatasetReader(readers), slice).use {
-              DatasetMaterializer.materialize(it, schema, datasetOutputPath)
-            }
+              ObjectMapper().writeValueAsString(map)
+            } else "{}"
+            bridge.runBatchConverter(
+              converterPtPath = converterPt.toString(),
+              sourceDatasetsJson = sourcesJson,
+              outputPath = outputPath.toString(),
+              device = device,
+            )
           }
         }
 
@@ -122,4 +113,20 @@ private fun sliceWrap(underlying: DatasetReader, slice: Int?): DatasetReader {
     override suspend fun iterate(): Sequence<DatasetRecord> = underlying.iterate().take(slice)
     override fun close() = underlying.close()
   }
+}
+
+private fun topoSortConverters(converters: Map<String, ConverterDescriptor>): List<String> {
+  val ordered = mutableListOf<String>()
+  val visited = mutableSetOf<String>()
+  fun visit(name: String) {
+    if (name in visited) return
+    val conv = converters[name] ?: return
+    for (src in conv.sourceDatasets.map { it.dataset }) {
+      if (src in converters) visit(src)
+    }
+    visited.add(name)
+    ordered.add(name)
+  }
+  for (name in converters.keys) visit(name)
+  return ordered
 }

@@ -5,6 +5,7 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.dataset.api.DatasetReader
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
@@ -18,6 +19,7 @@ enum class DataType(val safetensorsName: String, val byteSize: Int) {
   FLOAT64("F64", 8),
   INT32("I32", 4),
   INT64("I64", 8),
+  INT8("I8", 1),
 }
 
 data class FieldDescriptor(
@@ -29,16 +31,20 @@ data class FieldDescriptor(
   }
 }
 
-data class BuilderDescriptor(
-  val baseDataset: String?,
-  val outputSchema: Map<String, FieldDescriptor>,
-  val baseSchema: Map<String, FieldDescriptor> = emptyMap(),
+data class SourceDataset(
+  val param: String,
+  val dataset: String,
+)
+
+data class ConverterDescriptor(
+  val sourceDatasets: List<SourceDataset>,
+  val isClass: Boolean,
 )
 
 data class PlanConfig(
   val modelClass: String,
   val datasets: Map<String, Map<String, FieldDescriptor>>,
-  val builders: Map<String, BuilderDescriptor> = emptyMap(),
+  val converters: Map<String, ConverterDescriptor> = emptyMap(),
   val forwardParams: List<String> = emptyList(),
   val lossParams: List<String> = emptyList(),
   val hasContext: Boolean = false,
@@ -59,6 +65,28 @@ fun parsePlanConfig(configJsonPath: Path): PlanConfig {
 
 fun parsePlanConfigFromJson(jsonText: String): PlanConfig =
   FederateConfigJson.parse(jsonText).toPlanConfig()
+
+fun metadataFieldsToSchema(fields: Map<String, String>): Map<String, FieldDescriptor> {
+  val result = mutableMapOf<String, FieldDescriptor>()
+  for ((name, typeName) in fields) {
+    val dtype = when (typeName) {
+      "kotlin.Float" -> DataType.FLOAT32
+      "kotlin.Double" -> DataType.FLOAT64
+      "kotlin.Int" -> DataType.INT32
+      "kotlin.Long" -> DataType.INT64
+      "kotlin.String" -> DataType.INT8
+      else -> continue
+    }
+    result[name] = FieldDescriptor(dtype)
+  }
+  return result
+}
+
+private data class StringColumnData(
+  val data: ByteArray,
+  val offsets: LongArray,
+  val numRecords: Long,
+)
 
 /**
  * Materializes a DatasetReader into safetensors format.
@@ -85,46 +113,86 @@ object DatasetMaterializer {
     val count = reader.count()
     require(count <= Int.MAX_VALUE) { "Dataset too large: $count records exceeds Int.MAX_VALUE" }
     val estimatedRecords = count.toInt()
-    val sortedFields = schema.entries.sortedBy { it.key }
+
+    val numericFields = schema.filter { (_, desc) -> desc.dtype != DataType.INT8 }
+    val stringFields = schema.filter { (_, desc) -> desc.dtype == DataType.INT8 }
+
+    val sortedNumeric = numericFields.entries.sortedBy { it.key }
+    val sortedString = stringFields.entries.sortedBy { it.key }
+
     Files.createDirectories(outputPath.parent)
 
-    // Pre-allocate column arrays
-    var columns = sortedFields.map { (_, desc) ->
+    // Pre-allocate column arrays for numeric fields
+    var columns = sortedNumeric.map { (_, desc) ->
       val totalElements = estimatedRecords * desc.elementsPerRecord
       allocateColumn(desc.dtype, totalElements)
     }
     var capacity = estimatedRecords
 
+    // String accumulators: byte data + offsets per field
+    val stringDataStreams = sortedString.map { ByteArrayOutputStream() }
+    val stringOffsetLists = sortedString.map { arrayListOf(0L) }
+
     // Single-pass: stream records into column arrays
-    val indices = IntArray(sortedFields.size)
+    val indices = IntArray(sortedNumeric.size)
     var numRecords = 0L
     for (record in reader.iterate()) {
-      // Grow if iterate() yields more records than count() estimated
+      // Grow numeric columns if iterate() yields more records than count() estimated
       if (numRecords.toInt() >= capacity) {
         capacity = maxOf(capacity * 2, 16)
         columns = columns.mapIndexed { colIdx, col ->
-          resizeColumn(col, sortedFields[colIdx].value, capacity)
+          resizeColumn(col, sortedNumeric[colIdx].value, capacity)
         }
       }
-      for ((colIdx, entry) in sortedFields.withIndex()) {
+      for ((colIdx, entry) in sortedNumeric.withIndex()) {
         val (name, desc) = entry
         for (v in fieldValues(record, name, desc)) {
           writeToColumn(columns[colIdx], indices[colIdx], desc.dtype, toNumber(v, name), name)
           indices[colIdx]++
         }
       }
+      for ((sIdx, entry) in sortedString.withIndex()) {
+        val (name, _) = entry
+        val value = record.fields[name]
+        val str = (value as? String) ?: ""
+        val bytes = str.toByteArray(Charsets.UTF_8)
+        stringDataStreams[sIdx].write(bytes)
+        stringOffsetLists[sIdx].add(stringOffsetLists[sIdx].last() + bytes.size)
+      }
       numRecords++
     }
 
-    // Trim if iterate() yielded fewer records than allocated
+    // Trim numeric columns if iterate() yielded fewer records than allocated
     if (numRecords.toInt() != capacity) {
       columns = columns.mapIndexed { colIdx, col ->
-        resizeColumn(col, sortedFields[colIdx].value, numRecords.toInt())
+        resizeColumn(col, sortedNumeric[colIdx].value, numRecords.toInt())
       }
     }
 
-    // Write safetensors using actual record count
-    writeSafetensors(outputPath, numRecords, sortedFields, columns)
+    // Build string column data
+    val stringColumns = mutableMapOf<String, StringColumnData>()
+    for ((sIdx, entry) in sortedString.withIndex()) {
+      val (name, _) = entry
+      stringColumns[name] = StringColumnData(
+        data = stringDataStreams[sIdx].toByteArray(),
+        offsets = stringOffsetLists[sIdx].toLongArray(),
+        numRecords = numRecords,
+      )
+    }
+
+    // Write safetensors using actual record count (numeric only)
+    writeSafetensors(outputPath, numRecords, sortedNumeric, columns)
+
+    // Write string columns to sidecar files
+    val baseName = outputPath.fileName.toString().removeSuffix(".safetensors")
+    for ((name, sc) in stringColumns) {
+      val stringsPath = outputPath.resolveSibling("$baseName.$name.strings")
+      Files.write(stringsPath, sc.data)
+      val offsetsPath = outputPath.resolveSibling("$baseName.$name.offsets")
+      val buf = ByteBuffer.allocate(sc.offsets.size * 8).order(ByteOrder.LITTLE_ENDIAN)
+      for (o in sc.offsets) buf.putLong(o)
+      Files.write(offsetsPath, buf.array())
+    }
     numRecords
   }
 
@@ -149,6 +217,7 @@ object DatasetMaterializer {
     DataType.FLOAT64 -> DoubleArray(totalElements)
     DataType.INT32 -> IntArray(totalElements)
     DataType.INT64 -> LongArray(totalElements)
+    DataType.INT8 -> error("INT8 columns use offset-based string encoding")
   }
 
   private fun resizeColumn(column: Any, desc: FieldDescriptor, newCapacity: Int): Any {
@@ -175,30 +244,45 @@ object DatasetMaterializer {
       }
 
       DataType.INT64 -> (column as LongArray)[index] = value.toLong()
+      DataType.INT8 -> error("INT8 columns use offset-based string encoding")
     }
   }
 
   private fun writeSafetensors(
     outputPath: Path,
     numRecords: Long,
-    sortedFields: List<Map.Entry<String, FieldDescriptor>>,
-    columns: List<Any>,
+    sortedNumericFields: List<Map.Entry<String, FieldDescriptor>>,
+    numericColumns: List<Any>,
   ) {
     val tmpPath = outputPath.resolveSibling("${outputPath.fileName}.tmp")
     try {
-      // Build safetensors header
-      val headerEntries = mutableListOf<String>()
-      var dataOffset = 0L
-      for ((_, entry) in sortedFields.withIndex()) {
+      data class TensorEntry(
+        val name: String,
+        val dtype: String,
+        val shape: String,
+        val nbytes: Long,
+      )
+
+      val entries = mutableListOf<TensorEntry>()
+      for (entry in sortedNumericFields) {
         val (name, desc) = entry
         val nbytes = numRecords * desc.elementsPerRecord * desc.dtype.byteSize
         val shape = if (desc.elementsPerRecord == 1) "[$numRecords]" else "[$numRecords,${desc.elementsPerRecord}]"
+        entries.add(TensorEntry(name, desc.dtype.safetensorsName, shape, nbytes))
+      }
+      entries.sortBy { it.name }
+
+      val headerEntries = mutableListOf<String>()
+      var dataOffset = 0L
+      for (te in entries) {
         headerEntries.add(
-          "\"$name\":{\"dtype\":\"${desc.dtype.safetensorsName}\",\"shape\":$shape,\"data_offsets\":[$dataOffset,${dataOffset + nbytes}]}"
+          "\"${te.name}\":{\"dtype\":\"${te.dtype}\",\"shape\":${te.shape},\"data_offsets\":[$dataOffset,${dataOffset + te.nbytes}]}"
         )
-        dataOffset += nbytes
+        dataOffset += te.nbytes
       }
       val headerBytes = "{${headerEntries.joinToString(",")}}".toByteArray(Charsets.UTF_8)
+
+      val numericByName = sortedNumericFields.withIndex().associate { (idx, entry) -> entry.key to numericColumns[idx] }
 
       BufferedOutputStream(Files.newOutputStream(tmpPath), 256 * 1024).use { out ->
         val sizeBuf = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
@@ -207,8 +291,10 @@ object DatasetMaterializer {
         out.write(headerBytes)
 
         val scratch = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
-        for ((idx, entry) in sortedFields.withIndex()) {
-          writeColumn(out, columns[idx], entry.value.dtype, scratch)
+        for (te in entries) {
+          val col = numericByName[te.name]!!
+          val desc = sortedNumericFields.first { it.key == te.name }.value
+          writeColumn(out, col, desc.dtype, scratch)
         }
       }
 
@@ -221,7 +307,7 @@ object DatasetMaterializer {
 
   private fun fieldValues(record: DatasetRecord, name: String, desc: FieldDescriptor): List<Any?> {
     val value = record.fields[name]
-      ?: throw IllegalArgumentException("Field '$name': missing from record")
+    if (value == null) throw IllegalArgumentException("Field '$name': missing from record")
     if (desc.elementsPerRecord == 1) {
       if (value is List<*>) {
         throw IllegalArgumentException(
@@ -257,6 +343,8 @@ object DatasetMaterializer {
       DataType.INT64 -> for (v in column as LongArray) {
         scratch.clear(); scratch.putLong(v); out.write(scratch.array(), 0, 8)
       }
+
+      DataType.INT8 -> error("INT8 columns use offset-based string encoding")
     }
   }
 

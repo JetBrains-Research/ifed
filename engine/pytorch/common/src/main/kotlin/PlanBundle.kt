@@ -90,32 +90,32 @@ class PytorchServerPlanBundle private constructor(
 class PytorchAgentPlanBundle private constructor(
   val modelPtPath: Path,
   val config: FederateConfigJson,
-  val builderPts: Map<String, Path>,
+  val converterPts: Map<String, Path>,
   private val tmpDir: Path?,
 ) : AutoCloseable {
   constructor(
     modelPtPath: Path,
     config: FederateConfigJson,
-    builderPts: Map<String, Path> = emptyMap(),
-  ) : this(modelPtPath, config, builderPts, null)
+    converterPts: Map<String, Path> = emptyMap(),
+  ) : this(modelPtPath, config, converterPts, null)
 
   companion object {
     private const val MODEL_PT = "model.pt"
     private const val CONFIG_JSON = "config.json"
-    private const val BUILDERS_DIR = "builders/"
+    private const val CONVERTERS_DIR = "converters/"
 
     suspend fun load(source: Path): PytorchAgentPlanBundle = withContext(Dispatchers.IO) {
       val targetDir = Files.createTempDirectory("agent-plan").toRealPath()
       Zip.extract(source, targetDir)
       val modelPt = targetDir.resolve(MODEL_PT)
       val config = FederateConfigJson.parse(targetDir.resolve(CONFIG_JSON))
-      val buildersDir = targetDir.resolve("builders")
-      val builderPts = if (buildersDir.toFile().isDirectory) {
-        buildersDir.toFile().listFiles { f -> f.extension == "pt" }
+      val convertersDir = targetDir.resolve("converters")
+      val converterPts = if (convertersDir.toFile().isDirectory) {
+        convertersDir.toFile().listFiles { f -> f.extension == "pt" }
           ?.associate { it.nameWithoutExtension to it.toPath() }
           ?: emptyMap()
       } else emptyMap()
-      PytorchAgentPlanBundle(modelPt, config, builderPts, targetDir)
+      PytorchAgentPlanBundle(modelPt, config, converterPts, targetDir)
     }
   }
 
@@ -127,8 +127,8 @@ class PytorchAgentPlanBundle private constructor(
     Zip.create(target) {
       entry(MODEL_PT, modelPtPath)
       entry(CONFIG_JSON, config.toJsonString().toByteArray())
-      for ((name, ptPath) in builderPts) {
-        entry("$BUILDERS_DIR$name.pt", ptPath)
+      for ((name, ptPath) in converterPts) {
+        entry("$CONVERTERS_DIR$name.pt", ptPath)
       }
     }
   }

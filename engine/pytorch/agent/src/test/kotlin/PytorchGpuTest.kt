@@ -35,16 +35,16 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Train(Dataset):
-    x0 = field(float)
-    x1 = field(float)
-    y = field(float)
+    x0 = Float
+    x1 = Float
+    y = Float
 
 class TrivialModel(nn.Module):
     def __init__(self):

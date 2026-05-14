@@ -9,7 +9,6 @@ import java.nio.file.Path
 import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PlanBundleTest {
@@ -45,106 +44,7 @@ class PlanBundleTest {
   }
 
   @Test
-  fun `parsePlanConfigFromJson parses transformer builder`() {
-    val config = mapOf(
-      "model_class" to "Net",
-      "forward_params" to listOf("features"),
-      "loss_params" to listOf("features"),
-      "datasets" to mapOf(
-        "features" to mapOf(
-          "fields" to listOf(
-            mapOf("name" to "feature", "dtype" to "float32", "dims" to listOf(128)),
-            mapOf("name" to "label", "dtype" to "int64"),
-          )
-        )
-      ),
-      "builders" to mapOf(
-        "features" to mapOf(
-          "kind" to "transformer",
-          "base_dataset" to "raw_data",
-          "base_schema" to listOf(
-            mapOf("name" to "raw_x", "dtype" to "float32"),
-            mapOf("name" to "raw_y", "dtype" to "int64"),
-          )
-        )
-      )
-    )
-
-    val manifest = parsePlanConfigFromJson(objectMapper.writeValueAsString(config))
-
-    assertEquals(1, manifest.builders.size)
-    val builder = manifest.builders["features"]!!
-    assertEquals("raw_data", builder.baseDataset)
-    assertEquals(2, builder.outputSchema.size)
-    assertEquals(DataType.FLOAT32, builder.outputSchema["feature"]!!.dtype)
-    assertEquals(128, builder.outputSchema["feature"]!!.elementsPerRecord)
-    assertEquals(DataType.INT64, builder.outputSchema["label"]!!.dtype)
-    assertEquals(2, builder.baseSchema.size)
-    assertEquals(DataType.FLOAT32, builder.baseSchema["raw_x"]!!.dtype)
-    assertEquals(DataType.INT64, builder.baseSchema["raw_y"]!!.dtype)
-  }
-
-  @Test
-  fun `parsePlanConfigFromJson parses generator builder (no base)`() {
-    val config = mapOf(
-      "model_class" to "Net",
-      "forward_params" to listOf("synthetic"),
-      "loss_params" to emptyList<String>(),
-      "datasets" to mapOf(
-        "synthetic" to mapOf(
-          "fields" to listOf(
-            mapOf("name" to "x", "dtype" to "float32", "dims" to listOf(10))
-          ),
-        )
-      ),
-      "builders" to mapOf(
-        "synthetic" to mapOf(
-          "kind" to "generator",
-        )
-      )
-    )
-
-    val manifest = parsePlanConfigFromJson(objectMapper.writeValueAsString(config))
-
-    val builder = manifest.builders["synthetic"]!!
-    assertNull(builder.baseDataset)
-  }
-
-  @Test
-  fun `parsePlanConfigFromJson with no builders returns empty map`() {
-    val config = mapOf(
-      "model_class" to "Net",
-      "datasets" to mapOf(
-        "train" to mapOf(
-          "fields" to listOf(mapOf("name" to "x", "dtype" to "float32")),
-        )
-      )
-    )
-
-    val manifest = parsePlanConfigFromJson(objectMapper.writeValueAsString(config))
-    assertTrue(manifest.builders.isEmpty())
-  }
-
-  @Test
-  fun `agent plan bundle round-trips with builder pts`(@TempDir tempDir: Path) = runTest {
-    val modelPt = tempDir.resolve("model.pt").also { it.writeText("fake model") }
-    val builderPt = tempDir.resolve("transform.pt").also { it.writeText("fake builder") }
-    val config = FederateConfigJson(modelClass = "Test")
-
-    val bundle = PytorchAgentPlanBundle(modelPt, config, mapOf("transform" to builderPt))
-    val zipPath = tempDir.resolve("agent_plan.pt")
-    bundle.save(zipPath)
-
-    PytorchAgentPlanBundle.load(zipPath).use { loaded ->
-      assertEquals(1, loaded.builderPts.size)
-      assertTrue(loaded.builderPts.containsKey("transform"))
-      assertTrue(loaded.builderPts["transform"]!!.toFile().exists())
-      assertEquals("fake builder", loaded.builderPts["transform"]!!.toFile().readText())
-    }
-  }
-
-  @Test
-  fun `agent plan bundle round-trips without builders`(@TempDir tempDir: Path) = runTest {
+  fun `agent plan bundle round-trips without converters`(@TempDir tempDir: Path) = runTest {
     val modelPt = tempDir.resolve("model.pt").also { it.writeText("fake model") }
     val config = FederateConfigJson(modelClass = "Test")
 
@@ -153,7 +53,7 @@ class PlanBundleTest {
     bundle.save(zipPath)
 
     PytorchAgentPlanBundle.load(zipPath).use { loaded ->
-      assertTrue(loaded.builderPts.isEmpty())
+      assertTrue(loaded.converterPts.isEmpty())
       assertEquals("Test", loaded.config.modelClass)
     }
   }
@@ -292,41 +192,6 @@ class PlanBundleTest {
     assertNotNull(manifest.datasets["Aux"])
   }
 
-  @Test
-  fun `parsePlanConfigFromJson parses transformer builder with new format dataset`() {
-    val config = mapOf(
-      "model_class" to "Net",
-      "forward_params" to listOf("Normalized"),
-      "loss_params" to listOf("Normalized"),
-      "datasets" to mapOf(
-        "Normalized" to mapOf(
-          "fields" to listOf(
-            mapOf("name" to "feature", "dtype" to "float32"),
-            mapOf("name" to "label", "dtype" to "int64")
-          )
-        )
-      ),
-      "builders" to mapOf(
-        "Normalized" to mapOf(
-          "kind" to "transformer",
-          "base_dataset" to "Iris",
-          "base_schema" to listOf(
-            mapOf("name" to "sepal_length", "dtype" to "float32"),
-            mapOf("name" to "species", "dtype" to "int64")
-          )
-        )
-      )
-    )
-
-    val manifest = parsePlanConfigFromJson(objectMapper.writeValueAsString(config))
-
-    assertEquals(1, manifest.builders.size)
-    val builder = manifest.builders["Normalized"]!!
-    assertEquals("Iris", builder.baseDataset)
-    assertEquals(2, builder.outputSchema.size)
-    assertEquals(2, builder.baseSchema.size)
-    assertEquals(DataType.FLOAT32, builder.baseSchema["sepal_length"]!!.dtype)
-  }
 
   @Test
   fun `agent plan bundle round-trips with new format config`(@TempDir tempDir: Path) = runTest {

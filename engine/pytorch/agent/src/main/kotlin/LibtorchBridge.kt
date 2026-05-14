@@ -52,11 +52,10 @@ class LibtorchBridge private constructor() {
     ): Int
 
     @JvmStatic
-    private external fun nativeRunBuilderRecordByRecord(
-      builderPath: String,
-      baseDatasetPath: String,
+    private external fun nativeRunBatchConverter(
+      converterPath: String,
+      sourceDatasetsJson: String,
       outputPath: String,
-      generatorLimit: Long,
       device: String,
     ): Int
 
@@ -86,13 +85,12 @@ class LibtorchBridge private constructor() {
     nativeTrain(modelPath, configPath, inputStatePath, datasetDir, outputStatePath, device, cacheDir)
   }
 
-  fun runBuilderRecordByRecord(
-    builderPtPath: String,
-    baseDatasetPath: String,
+  fun runBatchConverter(
+    converterPtPath: String,
+    sourceDatasetsJson: String,
     outputPath: String,
-    generatorLimit: Long,
     device: String = "cpu",
   ) {
-    nativeRunBuilderRecordByRecord(builderPtPath, baseDatasetPath, outputPath, generatorLimit, device)
+    nativeRunBatchConverter(converterPtPath, sourceDatasetsJson, outputPath, device)
   }
 }

@@ -1,15 +1,7 @@
-"""
-Dataset Transformer — Federated PyTorch Plan
-=============================================
-Demonstrates virtual dataset transformers: a builder that transforms raw Iris
-records into a derived dataset, with filtering and persistent state.
-"""
-
 import torch
 import torch.nn as nn
-from typing import Dict, NamedTuple, Optional
-
-from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
+from typing import Dict, NamedTuple
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -31,39 +23,32 @@ class InterState(NamedTuple):
   round: int
 
 
-# ---------------------------------------------------------------------------
-# Base dataset — loaded from the Iris parquet file
-# ---------------------------------------------------------------------------
-
 class Iris(Dataset):
-  sepal_length = field(float)
-  sepal_width = field(float)
-  petal_length = field(float)
-  petal_width = field(float)
-  species = field(int)
+  sepal_length = Float
+  sepal_width = Float
+  petal_length = Float
+  petal_width = Float
+  species = Int
 
 
-# ---------------------------------------------------------------------------
-# Transformed dataset — built from Iris via make()
-# ---------------------------------------------------------------------------
+class Weights(Dataset):
+  w = Float[4]
+
+
+def generate_weights() -> Weights:
+  w = torch.ones(1, 4)
+  return Weights(w=w)
+
 
 class Features(Dataset):
-  features = field(float, size=4)
-  label = field(int)
+  features = Float[4]
+  label = Int
 
-  # State fields persist across make() calls but are not data fields
-  accepted = state(int)
 
-  def make(self, r: "Iris.Record") -> "Optional[Features.Record]":
-    # Filter out records with small sepals
-    if r.sepal_length.item() < 4.5:
-      return None
-
-    self.accepted += 1
-    return Features.Record(
-      features=torch.stack([r.sepal_length, r.sepal_width, r.petal_length, r.petal_width]),
-      label=r.species,
-    )
+def to_features(iris: Iris, weights: Weights) -> Features:
+  raw = torch.stack([iris.sepal_length, iris.sepal_width, iris.petal_length, iris.petal_width], dim=1)
+  features = raw * weights.w
+  return Features(features=features, label=iris.species)
 
 
 class FeatureModel(nn.Module):
@@ -126,24 +111,26 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 def test():
-  from ifed_player import play
+  from ifed import federate
 
-  def make_iris():
-    return [
-      Iris.Record(
-        sepal_length=torch.tensor(4.0 + i * 0.3),
-        sepal_width=torch.tensor(3.0),
-        petal_length=torch.tensor(1.5),
-        petal_width=torch.tensor(0.2),
-        species=torch.tensor(i % 3),
-      )
+  model = FeatureModel()
+  server_state = init(model)
+  agent_state, inter_state = prepare(server_state)
+
+  def run_agent(name: str) -> AgentState:
+    dataset = [
+      Features.Record(features=torch.randn(4), label=torch.tensor(i % 3))
       for i in range(10)
     ]
+    result = federate(FeatureModel, agent_state, Features=dataset)
+    print(f"{name}: federate() => {list(result.params.keys())}")
+    return result
 
-  play(__file__, datasets=[
-    {"Iris": make_iris()},
-    {"Iris": make_iris()},
-  ])
+  a1 = run_agent("agent 1")
+  a2 = run_agent("agent 2")
+  aggr = aggregate([a1, a2])
+  final = finalize(aggr, inter_state)
+  print(f"finalize() => round={final.round}")
 
 
 if __name__ == "__main__":

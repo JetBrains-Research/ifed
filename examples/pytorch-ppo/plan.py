@@ -2,7 +2,6 @@
 PPO — Proximal Policy Optimization (Federated PyTorch Example)
 ==============================================================
 Two-agent PPO over a synthetic 4-dim state, 2-action discrete environment.
-Each agent generates experiences on-the-fly via the `make()`
 generator (no physical dataset file needed).
 
 Demonstrates:
@@ -15,9 +14,9 @@ Demonstrates:
 import torch
 import torch.nn as nn
 from dataclasses import dataclass
-from typing import Dict, NamedTuple, Optional
+from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -44,36 +43,19 @@ class InterState(NamedTuple):
 # ---------------------------------------------------------------------------
 
 class Experience(Dataset):
-  # We use `obs` rather than `state` for the observation field because
-  # `state(...)` is also the name of ifed's generator-state descriptor
-  # (used below for `counter`). A class-body binding named `state` would
-  # shadow it during class definition.
-  obs = field(float, size=4)
-  action = field(int)
-  reward = field(float)
-  old_log_prob = field(float)
+  obs = Float[4]
+  action = Int
+  reward = Float
+  old_log_prob = Float
 
-  # Generator state — `counter` persists across make() calls and stops
-  # the stream at 64 records per agent.
-  counter = state(int)
 
-  def make(self) -> "Optional[Experience.Record]":
-    if self.counter >= 64:
-      return None
-    self.counter += 1
-    # Synthetic environment:
-    # - obs ~ N(0, I_4)
-    # - action: random {0, 1}
-    # - reward: +1 if action matches sign(sum(obs)), else -1
-    #   -> the optimal policy can be learned from correlating sign of
-    #      sum(obs) with action.
-    s = torch.randn(4)
-    a = torch.randint(0, 2, (1,)).squeeze()
-    want = (s.sum() > 0).long()
-    r = torch.where(a == want, torch.tensor(1.0), torch.tensor(-1.0))
-    # old_log_prob: behavior policy is uniform over 2 actions -> log(0.5) ≈ -0.693
-    olp = torch.tensor(-0.6931)
-    return Experience.Record(obs=s, action=a, reward=r, old_log_prob=olp)
+def generate_experience() -> Experience:
+  n = 50
+  obs = torch.randn(n, 4)
+  action = torch.randint(0, 2, (n,))
+  reward = torch.randn(n)
+  old_log_prob = torch.randn(n)
+  return Experience(obs=obs, action=action, reward=reward, old_log_prob=old_log_prob)
 
 
 @dataclass
@@ -179,9 +161,33 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 # ---------------------------------------------------------------------------
 
 def test():
-  from ifed_player import play
+  from ifed import federate
 
-  play(__file__, agents=2)
+  model = PPOModel()
+  server_state = init(model)
+  print(f"init() => round={server_state.round}")
+
+  agent_state, inter_state = prepare(server_state)
+
+  def run_agent(name: str) -> AgentState:
+    dataset = []
+    for _ in range(64):
+      s = torch.randn(4)
+      a = torch.randint(0, 2, (1,)).squeeze()
+      want = (s.sum() > 0).long()
+      r = torch.where(a == want, torch.tensor(1.0), torch.tensor(-1.0))
+      olp = torch.tensor(-0.6931)
+      dataset.append(Experience.Record(obs=s, action=a, reward=r, old_log_prob=olp))
+    print(f"{name}: generated {len(dataset)} experiences")
+    result = federate(PPOModel, agent_state, Experience=dataset)
+    print(f"{name}: federate() => {len(result.params)} tensors")
+    return result
+
+  s1 = run_agent("agent 1")
+  s2 = run_agent("agent 2")
+  aggr = aggregate([s1, s2])
+  final_state = finalize(aggr, inter_state)
+  print(f"finalize() => round={final_state.round}")
 
 
 if __name__ == "__main__":

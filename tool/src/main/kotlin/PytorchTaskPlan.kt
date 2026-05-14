@@ -12,6 +12,7 @@ import org.jetbrains.ifed.engine.pytorch.common.PytorchCompiler
 import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
 import org.jetbrains.ifed.engine.pytorch.common.PytorchServerPlanBundle
 import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironment
+import org.jetbrains.ifed.dataset.common.canonicalTypeName
 import org.slf4j.LoggerFactory
 import java.net.URI
 import java.nio.file.Files
@@ -108,7 +109,7 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     val pyprojectPath = taskDir.resolve("pyproject.toml")
     require(pyprojectPath.exists()) { "pyproject.toml not found in $taskDir" }
     PytorchServerPlanBundle(planPy, siblings, pyprojectPath).save(serverPlanOutput)
-    PytorchAgentPlanBundle(result.modelPt, config, result.builderPts).save(agentPlanOutput)
+    PytorchAgentPlanBundle(result.modelPt, config, result.converterPts).save(agentPlanOutput)
 
     return PlanArtifacts(serverPlanOutput, agentPlanOutput)
   }
@@ -193,20 +194,11 @@ for field in state:
 
   override fun datasetFields(): Map<String, Map<String, String>> {
     val config = compiled.federateConfig ?: return emptyMap()
+    val converterTargets = config.converters?.keys ?: emptySet()
     val taskDatasets = spec.datasets
     return buildMap {
       for ((dsName, ds) in config.datasets) {
-        val builder = config.builders?.get(dsName)
-        if (builder != null) {
-          if (builder.kind == "generator") continue
-          if (builder.kind == "transformer") {
-            val baseName = builder.baseDataset ?: continue
-            val schema = builder.baseSchema?.associate { it.name to it.dtype }
-              ?: ds.toFieldNameMap()
-            put(baseName, schema)
-            continue
-          }
-        }
+        if (dsName in converterTargets) continue
         val taskDs = taskDatasets?.find { it.name == dsName || it.alias == dsName }
         val finalName = taskDs?.name?.ifEmpty { null } ?: dsName
         put(finalName, ds.toFieldNameMap())
@@ -215,7 +207,7 @@ for field in state:
   }
 
   private fun DatasetJson.toFieldNameMap(): Map<String, String> = buildMap {
-    for (f in fields) put(f.name, f.dtype)
+    for (f in fields) put(f.name, canonicalTypeName(f.dtype))
   }
 
   override suspend fun test() = withContext(Dispatchers.IO) {

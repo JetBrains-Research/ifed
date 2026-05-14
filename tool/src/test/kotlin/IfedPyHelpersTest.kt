@@ -10,7 +10,6 @@ import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Pure-Python unit tests for ifed.py helpers via the test venv. */
 @Timeout(value = 1, unit = TimeUnit.MINUTES)
 class IfedPyHelpersTest {
 
@@ -24,9 +23,16 @@ class IfedPyHelpersTest {
     Path.of(venvDir, "bin", "python").toString()
   }
 
-  @Suppress("UNUSED_PARAMETER")
   private fun installPythonModules(dir: Path) {
-    // packages are installed in the venv — no file staging needed
+    for (name in listOf("ifed.py", "compile_plan.py")) {
+      val content = javaClass.classLoader.getResourceAsStream(name)
+        ?: error("$name not found on classpath")
+      Files.write(dir.resolve(name), content.readBytes())
+    }
+    val tmpl = javaClass.classLoader.getResourceAsStream("builder_template.py.tmpl")
+    if (tmpl != null) {
+      Files.write(dir.resolve("builder_template.py.tmpl"), tmpl.readBytes())
+    }
   }
 
   private fun runPython(dir: Path, script: String): Pair<Int, String> {
@@ -61,7 +67,7 @@ class IfedPyHelpersTest {
     assertExits0(tmpDir, """
 import sys
 sys.path.insert(0, ".")
-from ifed_compiler.frozen import _coalesce_prefixes
+from ifed import _coalesce_prefixes
 
 prefixes, exacts = _coalesce_prefixes([], ["policy.weight", "policy.bias"])
 assert prefixes == [], f"Expected [], got {prefixes!r}"
@@ -75,7 +81,7 @@ assert exacts == [], f"Expected [], got {exacts!r}"
     assertExits0(tmpDir, """
 import sys
 sys.path.insert(0, ".")
-from ifed_compiler.frozen import _coalesce_prefixes
+from ifed import _coalesce_prefixes
 
 prefixes, exacts = _coalesce_prefixes(["bias"], ["weight", "bias"])
 assert prefixes == [], f"Expected [], got {prefixes!r}"
@@ -89,7 +95,7 @@ assert exacts == ["bias"], f"Expected ['bias'], got {exacts!r}"
     assertExits0(tmpDir, """
 import sys
 sys.path.insert(0, ".")
-from ifed_compiler.frozen import _coalesce_prefixes
+from ifed import _coalesce_prefixes
 
 frozen = ["ref_model.weight", "ref_model.bias"]
 all_n  = ["policy.weight", "policy.bias", "ref_model.weight", "ref_model.bias"]
@@ -105,7 +111,7 @@ assert exacts == [], f"Expected [], got {exacts!r}"
     assertExits0(tmpDir, """
 import sys
 sys.path.insert(0, ".")
-from ifed_compiler.frozen import _coalesce_prefixes
+from ifed import _coalesce_prefixes
 
 frozen = ["ref_model.weight"]
 all_n  = ["policy.weight", "policy.bias", "ref_model.weight", "ref_model.bias"]
@@ -121,7 +127,7 @@ assert exacts == ["ref_model.weight"], f"Expected ['ref_model.weight'], got {exa
     assertExits0(tmpDir, """
 import sys
 sys.path.insert(0, ".")
-from ifed_compiler.frozen import _coalesce_prefixes
+from ifed import _coalesce_prefixes
 
 frozen = ["old_policy.weight", "old_policy.bias", "ref_model.weight", "ref_model.bias"]
 all_n  = ["policy.weight", "policy.bias",
@@ -139,7 +145,7 @@ assert exacts == [], f"Expected [], got {exacts!r}"
     assertExits0(tmpDir, """
 import sys
 sys.path.insert(0, ".")
-from ifed_compiler.frozen import _coalesce_prefixes
+from ifed import _coalesce_prefixes
 
 frozen = ["ref_model.weight", "ref_model.bias", "bias"]
 all_n  = ["weight", "bias", "ref_model.weight", "ref_model.bias"]
@@ -155,7 +161,7 @@ assert exacts == ["bias"], f"Expected ['bias'], got {exacts!r}"
     assertExits0(tmpDir, """
 import sys
 sys.path.insert(0, ".")
-from ifed_compiler.frozen import _coalesce_prefixes
+from ifed import _coalesce_prefixes
 
 frozen = ["ref_model.weight", "ref_model.weight", "ref_model.bias"]
 all_n  = ["policy.weight", "ref_model.weight", "ref_model.bias"]
@@ -167,14 +173,13 @@ assert exacts == [], f"Expected [], got {exacts!r}"
 
   @Test
   fun `coalesce_prefixes rejects an empty frozen name`() {
-    // Empty frozen names would collapse into a match-everything prefix.
     installPythonModules(tmpDir)
     assertExitsNonZero(
       tmpDir,
       """
 import sys
 sys.path.insert(0, ".")
-from ifed_compiler.frozen import _coalesce_prefixes
+from ifed import _coalesce_prefixes
 _coalesce_prefixes([""], ["weight", ""])
 """.trimIndent(),
       messageContains = "non-empty",
@@ -189,7 +194,7 @@ _coalesce_prefixes([""], ["weight", ""])
       """
 import sys
 sys.path.insert(0, ".")
-from ifed_compiler.frozen import _coalesce_prefixes
+from ifed import _coalesce_prefixes
 _coalesce_prefixes(["  "], ["weight", "  "])
 """.trimIndent(),
       messageContains = "non-blank",
@@ -198,12 +203,11 @@ _coalesce_prefixes(["  "], ["weight", "  "])
 
   @Test
   fun `coalesce_prefixes prevents prefix collision between frozen short leaf and trainable long leaf`() {
-    // Frozen root-level "w" must NOT prefix-match trainable "weight".
     installPythonModules(tmpDir)
     assertExits0(tmpDir, """
 import sys
 sys.path.insert(0, ".")
-from ifed_compiler.frozen import _coalesce_prefixes
+from ifed import _coalesce_prefixes
 prefixes, exacts = _coalesce_prefixes(["w"], ["w", "weight"])
 assert prefixes == [], f"Expected no prefixes, got {prefixes!r}"
 assert exacts == ["w"], f"Expected ['w'] exact, got {exacts!r}"
@@ -217,14 +221,14 @@ assert exacts == ["w"], f"Expected ['w'] exact, got {exacts!r}"
 import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
 from dataclasses import dataclass
-from ifed import Dataset, field
+from ifed import Dataset, Float
 
 @dataclass
 class Ctx:
     adv: torch.Tensor
 
 class DS(Dataset):
-    x = field(float)
+    x = Float
 
 class StdOrderModel(nn.Module):
     def forward(self, data: DS) -> torch.Tensor:
@@ -232,7 +236,7 @@ class StdOrderModel(nn.Module):
     def loss(self, output: torch.Tensor, ctx: Ctx, data: DS) -> torch.Tensor:
         return output.mean()
 
-from ifed_compiler.plan import _detect_loss_context_param
+from compile_plan import _detect_loss_context_param
 param_name, cls = _detect_loss_context_param(StdOrderModel, Ctx)
 assert param_name == "ctx", f"Expected param 'ctx', got {param_name!r}"
 assert cls is Ctx, f"Expected Ctx class, got {cls!r}"
@@ -241,7 +245,6 @@ assert cls is Ctx, f"Expected Ctx class, got {cls!r}"
 
   @Test
   fun `detect_loss_context_param rejects context param that appears after a dataset param`() {
-    // Context must be at position 2; otherwise C++ misaligns positional args.
     installPythonModules(tmpDir)
     assertExitsNonZero(
       tmpDir,
@@ -249,14 +252,14 @@ assert cls is Ctx, f"Expected Ctx class, got {cls!r}"
 import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
 from dataclasses import dataclass
-from ifed import Dataset, field
+from ifed import Dataset, Float
 
 @dataclass
 class Ctx:
     adv: torch.Tensor
 
 class DS(Dataset):
-    x = field(float)
+    x = Float
 
 class ReorderedModel(nn.Module):
     def forward(self, data: DS) -> torch.Tensor:
@@ -264,7 +267,7 @@ class ReorderedModel(nn.Module):
     def loss(self, output: torch.Tensor, data: DS, ctx: Ctx) -> torch.Tensor:
         return output.mean()
 
-from ifed_compiler.plan import _detect_loss_context_param
+from compile_plan import _detect_loss_context_param
 _detect_loss_context_param(ReorderedModel, Ctx)
 """.trimIndent(),
       messageContains = "ValueError",
@@ -277,10 +280,10 @@ _detect_loss_context_param(ReorderedModel, Ctx)
     assertExits0(tmpDir, """
 import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
-from ifed import Dataset, field
+from ifed import Dataset, Float
 
 class DS(Dataset):
-    x = field(float)
+    x = Float
 
 class SupervisedModel(nn.Module):
     def forward(self, data: DS) -> torch.Tensor:
@@ -288,10 +291,61 @@ class SupervisedModel(nn.Module):
     def loss(self, output: torch.Tensor, data: DS) -> torch.Tensor:
         return output.mean()
 
-from ifed_compiler.plan import _detect_loss_context_param
+from compile_plan import _detect_loss_context_param
 param_name, cls = _detect_loss_context_param(SupervisedModel, None)
 assert param_name is None, f"Expected None for supervised loss, got {param_name!r}"
 assert cls is None, f"Expected None class, got {cls!r}"
+""".trimIndent())
+  }
+
+  @Test
+  fun `get_preprocess_return_class returns None when model lacks preprocess`() {
+    installPythonModules(tmpDir)
+    assertExits0(tmpDir, """
+import sys, torch, torch.nn as nn
+sys.path.insert(0, ".")
+from ifed import Dataset, Float, _get_preprocess_return_class
+
+class DS(Dataset):
+    x = Float
+
+class SupervisedModel(nn.Module):
+    def forward(self, data: DS) -> torch.Tensor:
+        return data.x
+    def loss(self, output: torch.Tensor, data: DS) -> torch.Tensor:
+        return output.mean()
+
+result = _get_preprocess_return_class(SupervisedModel)
+assert result is None, f"Expected None for model without preprocess(), got {result!r}"
+""".trimIndent())
+  }
+
+  @Test
+  fun `get_preprocess_return_class returns the annotated class when preprocess is present`() {
+    installPythonModules(tmpDir)
+    assertExits0(tmpDir, """
+import sys, torch, torch.nn as nn
+sys.path.insert(0, ".")
+from dataclasses import dataclass
+from ifed import Dataset, Float, _get_preprocess_return_class
+
+class DS(Dataset):
+    x = Float
+
+@dataclass
+class Ctx:
+    adv: torch.Tensor
+
+class RLModel(nn.Module):
+    def preprocess(self, data: DS) -> Ctx:
+        return Ctx(adv=data.x)
+    def forward(self, data: DS) -> torch.Tensor:
+        return data.x
+    def loss(self, output: torch.Tensor, ctx: Ctx, data: DS) -> torch.Tensor:
+        return output.mean()
+
+result = _get_preprocess_return_class(RLModel)
+assert result is Ctx, f"Expected Ctx class, got {result!r}"
 """.trimIndent())
   }
 
@@ -301,10 +355,10 @@ assert cls is None, f"Expected None class, got {cls!r}"
     val (code, output) = runPython(tmpDir, """
 import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
-from ifed import Dataset, field
+from ifed import Dataset, Float
 
 class DS(Dataset):
-    x = field(float)
+    x = Float
 
 class NotADataclassCtx:
     adv: torch.Tensor
@@ -319,7 +373,7 @@ class BadModel(nn.Module):
     def loss(self, output: torch.Tensor, ctx: NotADataclassCtx, data: DS) -> torch.Tensor:
         return output.mean()
 
-from ifed_compiler.plan import _inspect_preprocess
+from compile_plan import _inspect_preprocess
 try:
     _inspect_preprocess(BadModel)
     print("ERROR: expected ValueError but no exception raised")
@@ -342,10 +396,10 @@ except ValueError as e:
     assertExits0(tmpDir, """
 import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
-from ifed import Dataset, field, FederateConfig, Optimizer
+from ifed import Dataset, Float, FederateConfig, Optimizer
 
 class Train(Dataset):
-    x = field(float)
+    x = Float
 
 class SimpleModel(nn.Module):
     def forward(self, data: Train) -> torch.Tensor:
@@ -353,7 +407,7 @@ class SimpleModel(nn.Module):
     def loss(self, output: torch.Tensor, data: Train) -> torch.Tensor:
         return output.mean()
 
-from ifed_compiler.plan import _inspect_preprocess
+from compile_plan import _inspect_preprocess
 result = _inspect_preprocess(SimpleModel)
 assert result is None, f"Expected None for model without preprocess(), got {result!r}"
 """.trimIndent())
@@ -366,7 +420,7 @@ assert result is None, f"Expected None for model without preprocess(), got {resu
 import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
 from dataclasses import dataclass
-from ifed import Dataset, field, FederateConfig, Optimizer
+from ifed import Dataset, Float, FederateConfig, Optimizer
 
 @dataclass
 class Ctx:
@@ -380,7 +434,7 @@ class BadModel(nn.Module):
     def loss(self, output: torch.Tensor) -> torch.Tensor:
         return output.mean()
 
-from ifed_compiler.plan import _inspect_preprocess
+from compile_plan import _inspect_preprocess
 try:
     _inspect_preprocess(BadModel)
     print("ERROR: expected ValueError but no exception raised")
@@ -403,10 +457,10 @@ except ValueError as e:
     val (code, output) = runPython(tmpDir, """
 import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
-from ifed import Dataset, field, FederateConfig, Optimizer
+from ifed import Dataset, Float, FederateConfig, Optimizer
 
 class Train(Dataset):
-    x = field(float)
+    x = Float
 
 class BadReturnModel(nn.Module):
     def preprocess(self, data: Train) -> int:
@@ -416,7 +470,7 @@ class BadReturnModel(nn.Module):
     def loss(self, output: torch.Tensor) -> torch.Tensor:
         return output.mean()
 
-from ifed_compiler.plan import _inspect_preprocess
+from compile_plan import _inspect_preprocess
 try:
     _inspect_preprocess(BadReturnModel)
     print("ERROR: expected ValueError but no exception raised")
@@ -440,14 +494,14 @@ except ValueError as e:
 import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
 from dataclasses import dataclass
-from ifed import Dataset, field, FederateConfig, Optimizer
+from ifed import Dataset, Float, FederateConfig, Optimizer
 
 @dataclass
 class Ctx:
     adv: torch.Tensor
 
 class Train(Dataset):
-    x = field(float)
+    x = Float
 
 class UnannotatedModel(nn.Module):
     def preprocess(self, data) -> Ctx:  # 'data' has no type annotation
@@ -457,7 +511,7 @@ class UnannotatedModel(nn.Module):
     def loss(self, output: torch.Tensor) -> torch.Tensor:
         return output.mean()
 
-from ifed_compiler.plan import _inspect_preprocess
+from compile_plan import _inspect_preprocess
 try:
     _inspect_preprocess(UnannotatedModel)
     print("ERROR: expected ValueError but no exception raised")
@@ -480,10 +534,10 @@ except ValueError as e:
     val (code, output) = runPython(tmpDir, """
 import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
-from ifed import Dataset, field, FederateConfig, Optimizer
+from ifed import Dataset, Float, FederateConfig, Optimizer
 
 class Train(Dataset):
-    x = field(float)
+    x = Float
 
 class NoReturnModel(nn.Module):
     def preprocess(self, data: Train):  # no return annotation
@@ -493,7 +547,7 @@ class NoReturnModel(nn.Module):
     def loss(self, output: torch.Tensor) -> torch.Tensor:
         return output.mean()
 
-from ifed_compiler.plan import _inspect_preprocess
+from compile_plan import _inspect_preprocess
 try:
     _inspect_preprocess(NoReturnModel)
     print("ERROR: expected ValueError but no exception raised")
@@ -517,7 +571,7 @@ except ValueError as e:
 import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
 from dataclasses import dataclass
-from ifed import Dataset, field, FederateConfig, Optimizer
+from ifed import Dataset, Float, FederateConfig, Optimizer
 
 @dataclass
 class CtxA:
@@ -528,7 +582,7 @@ class CtxB:
     b: torch.Tensor
 
 class Train(Dataset):
-    x = field(float)
+    x = Float
 
 class MultiCtxModel(nn.Module):
     def preprocess(self, data: Train) -> CtxA:
@@ -538,7 +592,7 @@ class MultiCtxModel(nn.Module):
     def loss(self, output: torch.Tensor, ctx: CtxA, data: Train) -> torch.Tensor:
         return output.mean()
 
-from ifed_compiler.plan import _inspect_preprocess
+from compile_plan import _inspect_preprocess
 info = _inspect_preprocess(MultiCtxModel)
 assert info is not None, "Expected preprocess info, got None"
 assert info["context_class"] is CtxA, f"Expected CtxA, got {info['context_class']!r}"
@@ -555,13 +609,13 @@ assert ds_names == ["Train"], f"Expected ['Train'], got {ds_names!r}"
 import sys, torch, torch.nn as nn
 sys.path.insert(0, ".")
 from dataclasses import dataclass
-from ifed import Dataset, field, FederateConfig, Optimizer
+from ifed import Dataset, Float, FederateConfig, Optimizer
 
 class Trajectory(Dataset):
-    obs = field(float)
+    obs = Float
 
 class Baseline(Dataset):
-    state_value = field(float)
+    state_value = Float
 
 @dataclass
 class Ctx:
@@ -575,13 +629,56 @@ class MultiDsModel(nn.Module):
     def loss(self, output: torch.Tensor, ctx: Ctx, data: Trajectory) -> torch.Tensor:
         return output.mean()
 
-from ifed_compiler.plan import _inspect_preprocess
+from compile_plan import _inspect_preprocess
 info = _inspect_preprocess(MultiDsModel)
 assert info is not None, "Expected preprocess info, got None"
 ds_names = [ds.__name__ for _, ds in info["dataset_params"]]
 assert ds_names == ["Trajectory", "Baseline"], f"Expected ['Trajectory', 'Baseline'], got {ds_names!r}"
 param_names = [pname for pname, _ in info["dataset_params"]]
 assert param_names == ["traj", "aux"], f"Expected ['traj', 'aux'], got {param_names!r}"
+""".trimIndent())
+  }
+
+  @Test
+  fun `eager build_config_json accepts dataset only referenced by preprocess`() {
+    installPythonModules(tmpDir)
+    assertExits0(tmpDir, """
+import sys, torch, torch.nn as nn
+sys.path.insert(0, ".")
+from dataclasses import dataclass
+from ifed import Dataset, Float, FederateConfig, Flow, Optimizer, _build_config_json
+
+class Trajectory(Dataset):
+    obs = Float
+
+class Baseline(Dataset):
+    state_value = Float
+
+@dataclass
+class Ctx:
+    advantage: torch.Tensor
+
+class MultiDsModel(nn.Module):
+    def preprocess(self, traj: Trajectory, aux: Baseline) -> Ctx:
+        return Ctx(advantage=traj.obs - aux.state_value)
+    def forward(self, data: Trajectory) -> torch.Tensor:
+        return data.obs
+    def loss(self, output: torch.Tensor, ctx: Ctx, data: Trajectory) -> torch.Tensor:
+        return output.mean()
+    @staticmethod
+    def federate() -> FederateConfig:
+        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Adam(lr=1e-3)))
+
+cfg_json = _build_config_json(
+    MultiDsModel,
+    MultiDsModel.federate(),
+    {"Trajectory": [], "Baseline": []},
+)
+assert "datasets" in cfg_json, f"Missing datasets section: {cfg_json!r}"
+ds_keys = sorted(cfg_json["datasets"].keys())
+assert ds_keys == ["Baseline", "Trajectory"], f"Expected both datasets registered, got {ds_keys!r}"
+# forward_params should still only list datasets used by forward(), not Baseline.
+assert cfg_json["forward_params"] == ["Trajectory"], f"forward_params should not include Baseline: {cfg_json['forward_params']!r}"
 """.trimIndent())
   }
 
@@ -885,14 +982,14 @@ import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
 import ifed
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer
+from ifed import Dataset, Float, FederateConfig, Flow, Optimizer
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
-    x = field(float)
+    x = Float
 
 class M(nn.Module):
     def __init__(self):
@@ -922,14 +1019,16 @@ import importlib.util
 import ast
 
 # Load compile_plan.py to invoke its rewriter machinery directly.
-import ifed_compiler.plan as cp_plan; import ifed_compiler.rewriter as cp_rewriter
+spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
+cp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cp)
 
 # Load the plan module (also registers as sys.modules["plan"]).
-plan = cp_plan._load_plan("${planFile.toAbsolutePath()}")
-model_class = cp_plan.find_model_class(plan)
+plan = cp._load_plan("${planFile.toAbsolutePath()}")
+model_class = cp.detect(plan)
 
 # _detect_ifed_import_context must surface the alias from `import ifed`.
-ifed_aliases, bare_imported = cp_plan._detect_ifed_import_context(model_class)
+ifed_aliases, bare_imported = cp._detect_ifed_import_context(model_class)
 assert "ifed" in ifed_aliases, f"Expected 'ifed' in aliases, got {ifed_aliases!r}"
 assert not bare_imported, f"Expected no bare imports, got {bare_imported!r}"
 
@@ -938,28 +1037,28 @@ assert not bare_imported, f"Expected no bare imports, got {bare_imported!r}"
 # `ifed.dump_params` text, which would fail to TorchScript-script later.
 # Inspect the rewritten source instead of going all the way to script-time.
 import torch
-fwd_bindings = cp_plan._inspect_dataset_params(model_class.forward)
-loss_bindings = cp_plan._inspect_dataset_params(model_class.loss)
+fwd_bindings = cp._inspect_dataset_params(model_class.forward)
+loss_bindings = cp._inspect_dataset_params(model_class.loss)
 config = model_class.federate()
 
-from ifed_compiler.frozen import _detect_frozen_param_prefixes, _is_frozen
+from ifed import _detect_frozen_param_prefixes, _is_frozen
 helper_model = model_class()
 prefixes, exacts = _detect_frozen_param_prefixes(helper_model)
 param_paths = [n for n, _ in helper_model.named_parameters()
                if not _is_frozen(n, prefixes, exacts)]
 
 import textwrap
-class_source = textwrap.dedent(cp_plan._get_class_source(model_class))
+class_source = textwrap.dedent(cp._get_class_source(model_class))
 tree = ast.parse(class_source)
-rewriter = cp_rewriter.PlanRewriter(
+rewriter = cp.PlanRewriter(
     erased_params={},
     erased_returns={},
     constants={},
     const_types={},
     qualifiers={"ifed"},
     macros={
-        "load_params": cp_rewriter._LoadMacro(param_paths),
-        "dump_params": cp_rewriter._DumpMacro(param_paths, use_grads=False),
+        "load_params": cp._LoadMacro(param_paths),
+        "dump_params": cp._DumpMacro(param_paths, use_grads=False),
     },
     macro_bare=set(),
 )
@@ -984,14 +1083,14 @@ print("PASS")
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
-    x = field(float)
+    x = Float
 
 class M(nn.Module):
     def __init__(self):
@@ -1020,34 +1119,36 @@ sys.path.insert(0, ".")
 import importlib.util
 import ast
 
-import ifed_compiler.plan as cp_plan; import ifed_compiler.rewriter as cp_rewriter
+spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
+cp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cp)
 
-plan = cp_plan._load_plan("${planFile.toAbsolutePath()}")
-model_class = cp_plan.find_model_class(plan)
+plan = cp._load_plan("${planFile.toAbsolutePath()}")
+model_class = cp.detect(plan)
 
 # _detect_ifed_import_context must surface the bare-imported names.
-ifed_aliases, bare_imported = cp_plan._detect_ifed_import_context(model_class)
+ifed_aliases, bare_imported = cp._detect_ifed_import_context(model_class)
 assert "load_params" in bare_imported, f"Expected 'load_params' in bare_imported, got {bare_imported!r}"
 assert "dump_params" in bare_imported, f"Expected 'dump_params' in bare_imported, got {bare_imported!r}"
 
-from ifed_compiler.frozen import _detect_frozen_param_prefixes, _is_frozen
+from ifed import _detect_frozen_param_prefixes, _is_frozen
 helper_model = model_class()
 prefixes, exacts = _detect_frozen_param_prefixes(helper_model)
 param_paths = [n for n, _ in helper_model.named_parameters()
                if not _is_frozen(n, prefixes, exacts)]
 
 import textwrap
-class_source = textwrap.dedent(cp_plan._get_class_source(model_class))
+class_source = textwrap.dedent(cp._get_class_source(model_class))
 tree = ast.parse(class_source)
-rewriter = cp_rewriter.PlanRewriter(
+rewriter = cp.PlanRewriter(
     erased_params={},
     erased_returns={},
     constants={},
     const_types={},
     qualifiers=set(),
     macros={
-        "load_params": cp_rewriter._LoadMacro(param_paths),
-        "dump_params": cp_rewriter._DumpMacro(param_paths, use_grads=False),
+        "load_params": cp._LoadMacro(param_paths),
+        "dump_params": cp._DumpMacro(param_paths, use_grads=False),
     },
     macro_bare={"load_params", "dump_params"},
 )
@@ -1100,10 +1201,12 @@ import sys
 sys.path.insert(0, ".")
 import importlib.util
 
-import ifed_compiler.plan as cp_plan; import ifed_compiler.rewriter as cp_rewriter
+spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
+cp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cp)
 
-plan = cp_plan._load_plan("${planFile.toAbsolutePath()}")
-cp_plan.detect(plan)
+plan = cp._load_plan("${planFile.toAbsolutePath()}")
+cp.detect(plan)
 """.trimIndent(), "multiple")
   }
 
@@ -1115,15 +1218,17 @@ import sys
 sys.path.insert(0, ".")
 import importlib.util
 
-import ifed_compiler.plan as cp_plan; import ifed_compiler.rewriter as cp_rewriter
+spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
+cp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cp)
 
-from ifed import Dataset, field
+from ifed import Dataset, Float
 from dataclasses import dataclass
 import torch
 
 class MyDs(Dataset):
-    a = field(float)
-    b = field(int)
+    a = Float
+    b = Float
 
 @dataclass
 class MyCtx:
@@ -1131,16 +1236,16 @@ class MyCtx:
     y: torch.Tensor
 
 # Dataset subclass detected via _get_fields
-ds_fields = cp_plan._is_field_bearing(MyDs)
+ds_fields = cp._is_field_bearing(MyDs)
 assert ds_fields == {"a", "b"}, f"Expected {{'a', 'b'}}, got {ds_fields}"
 
 # @dataclass detected via dataclasses.is_dataclass
-ctx_fields = cp_plan._is_field_bearing(MyCtx)
+ctx_fields = cp._is_field_bearing(MyCtx)
 assert ctx_fields == {"x", "y"}, f"Expected {{'x', 'y'}}, got {ctx_fields}"
 
 # Plain type returns None
-assert cp_plan._is_field_bearing(int) is None
-assert cp_plan._is_field_bearing(torch.Tensor) is None
+assert cp._is_field_bearing(int) is None
+assert cp._is_field_bearing(torch.Tensor) is None
 
 print("PASS")
 """.trimIndent())
@@ -1154,7 +1259,9 @@ import sys
 sys.path.insert(0, ".")
 import importlib.util
 
-import ifed_compiler.plan as cp_plan; import ifed_compiler.rewriter as cp_rewriter
+spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
+cp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cp)
 
 from enum import IntEnum, IntFlag
 
@@ -1168,17 +1275,17 @@ class Flags(IntFlag):
     B = 2
 
 # IntEnum
-result = cp_plan._is_foldable_enum(Color)
+result = cp._is_foldable_enum(Color)
 assert result == {"RED": 1, "GREEN": 2, "BLUE": 3}, f"got {result}"
 
 # IntFlag (separate from IntEnum in Python 3.11+)
-result = cp_plan._is_foldable_enum(Flags)
+result = cp._is_foldable_enum(Flags)
 assert result is not None, f"IntFlag not detected"
 assert result["A"] == 1 and result["B"] == 2
 
 # Non-enum returns None
-assert cp_plan._is_foldable_enum(int) is None
-assert cp_plan._is_foldable_enum(str) is None
+assert cp._is_foldable_enum(int) is None
+assert cp._is_foldable_enum(str) is None
 
 print("PASS")
 """.trimIndent())
@@ -1193,7 +1300,9 @@ sys.path.insert(0, ".")
 import importlib.util
 import ast
 
-import ifed_compiler.plan as cp_plan; import ifed_compiler.rewriter as cp_rewriter
+spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
+cp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cp)
 
 source = '''
 class M(nn.Module):
@@ -1202,7 +1311,7 @@ class M(nn.Module):
 '''
 
 tree = ast.parse(source)
-rewriter = cp_rewriter.PlanRewriter(
+rewriter = cp.PlanRewriter(
     erased_params={"data": {"sepal_length", "petal_width"}},
     erased_returns={},
     constants={},
@@ -1234,7 +1343,9 @@ sys.path.insert(0, ".")
 import importlib.util
 import ast
 
-import ifed_compiler.plan as cp_plan; import ifed_compiler.rewriter as cp_rewriter
+spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
+cp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cp)
 
 source = '''
 class M(nn.Module):
@@ -1245,7 +1356,7 @@ class M(nn.Module):
 '''
 
 tree = ast.parse(source)
-rewriter = cp_rewriter.PlanRewriter(
+rewriter = cp.PlanRewriter(
     erased_params={},
     erased_returns={},
     constants={"AggMode": {"MEAN": 0, "MEDIAN": 1}},
@@ -1275,7 +1386,7 @@ import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
 from enum import IntEnum
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, EvalStage, load_params, dump_params
+from ifed import Dataset, Float, FederateConfig, Flow, Optimizer, EvalStage, load_params, dump_params
 
 class MyMode(IntEnum):
     FAST = 10
@@ -1286,7 +1397,7 @@ class AgentState(NamedTuple):
     metrics: Dict[str, float]
 
 class Xs(Dataset):
-    x = field(float)
+    x = Float
 
 class M(nn.Module):
     def __init__(self):
@@ -1314,11 +1425,13 @@ import sys
 sys.path.insert(0, ".")
 import importlib.util
 
-import ifed_compiler.plan as cp_plan; import ifed_compiler.rewriter as cp_rewriter
+spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
+cp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cp)
 
-plan = cp_plan._load_plan("${planFile.toAbsolutePath()}")
+plan = cp._load_plan("${planFile.toAbsolutePath()}")
 
-constants, const_types = cp_plan._discover_enums(plan)
+constants, const_types = cp._discover_enums(plan)
 
 # Must find user-defined MyMode
 assert "MyMode" in constants, f"MyMode not found in {list(constants.keys())}"

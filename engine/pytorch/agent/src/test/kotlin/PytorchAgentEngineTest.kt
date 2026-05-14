@@ -3,9 +3,11 @@ package org.jetbrains.ifed.engine.pytorch.agent
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
+import org.jetbrains.ifed.dataset.api.DatasetMetadata
 import org.jetbrains.ifed.dataset.api.DatasetReader
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetStorageView
+import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.engine.api.agent.FederateContext
 import org.jetbrains.ifed.engine.pytorch.common.*
 import org.junit.jupiter.api.Test
@@ -33,16 +35,16 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Train(Dataset):
-    x0 = field(float)
-    x1 = field(float)
-    y = field(float)
+    x0 = Float
+    x1 = Float
+    y = Float
 
 class TrivialModel(nn.Module):
     def __init__(self):
@@ -75,16 +77,16 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Train(Dataset):
-    x0 = field(float)
-    x1 = field(float)
-    y = field(float)
+    x0 = Float
+    x1 = Float
+    y = Float
 
 class IrisModel(nn.Module):
     def __init__(self):
@@ -117,20 +119,20 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Features(Dataset):
-    f0 = field(float)
-    f1 = field(float)
-    y = field(float)
+    f0 = Float
+    f1 = Float
+    y = Float
 
 class Extra(Dataset):
-    e0 = field(float)
-    e1 = field(float)
+    e0 = Float
+    e1 = Float
 
 class MultiModel(nn.Module):
     def __init__(self):
@@ -163,20 +165,20 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Features(Dataset):
-    f0 = field(float)
-    f1 = field(float)
-    y = field(float)
+    f0 = Float
+    f1 = Float
+    y = Float
 
 class Extra(Dataset):
-    e0 = field(float)
-    e1 = field(float)
+    e0 = Float
+    e1 = Float
 
 class MultiDatasetModel(nn.Module):
     def __init__(self):
@@ -367,16 +369,16 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Train(Dataset):
-    x0 = field(float)
-    x1 = field(float)
-    y = field(float)
+    x0 = Float
+    x1 = Float
+    y = Float
 
 class L1RegModel(nn.Module):
     def __init__(self):
@@ -460,18 +462,18 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Iris(Dataset):
-    f0 = field(float)
-    f1 = field(float)
-    f2 = field(float)
-    f3 = field(float)
-    label = field(int)
+    f0 = Float
+    f1 = Float
+    f2 = Float
+    f3 = Float
+    label = Int
 
 class ClassifierModel(nn.Module):
     def __init__(self):
@@ -789,18 +791,18 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Iris(Dataset):
-    sepal_length = field(float)
-    sepal_width = field(float)
-    petal_length = field(float)
-    petal_width = field(float)
-    species = field(int)
+    sepal_length = Float
+    sepal_width = Float
+    petal_length = Float
+    petal_width = Float
+    species = Int
 
 class IrisClassifier(nn.Module):
     def __init__(self):
@@ -883,81 +885,6 @@ class IrisClassifier(nn.Module):
   }
 
   @Test
-  fun `new Dataset API - builder with instance make() method produces virtual dataset`() = runTest {
-    val planPy = tmpDir.resolve("plan_builder_api.py")
-    Files.writeString(
-      planPy,
-      """
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
-from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
-
-class AgentState(NamedTuple):
-    params: Dict[str, torch.Tensor]
-    metrics: Dict[str, float]
-
-class Source(Dataset):
-    x0 = field(float)
-    x1 = field(float)
-    y = field(float)
-
-class Transformed(Dataset):
-    feature = field(float)
-    label = field(float)
-    accepted = state(int)
-
-    def make(self, record: Source.Record) -> "Optional[Transformed.Record]":
-        if record.x0 < 0:
-            return None
-        self.accepted += 1
-        return Transformed.Record(
-            feature=record.x0 + record.x1,
-            label=record.y,
-        )
-
-class BuilderModel(nn.Module):
-    def __init__(self):
-        super().__init__()
-        self.fc = nn.Linear(1, 1)
-
-    def forward(self, data: Transformed) -> torch.Tensor:
-        return self.fc(data.feature.unsqueeze(1)).squeeze(1)
-
-    def loss(self, output: torch.Tensor, data: Transformed) -> torch.Tensor:
-        return F.mse_loss(output, data.label.float())
-
-    def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
-
-    def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
-
-    @staticmethod
-    def federate() -> FederateConfig:
-        return FederateConfig(
-            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.05), local_epochs=1),
-            batch_size=4,
-        )
-""".trimIndent()
-    )
-
-    val fixtureDir = tmpDir.resolve("fixtures_builder_api")
-    val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir, exportWeights = true, extractConfig = true)
-
-    val builderPt = fixtureDir.resolve("builders").resolve("Transformed.pt")
-    assertTrue(Files.exists(builderPt), "compile_plan.py should produce builders/Transformed.pt for instance make()")
-    assertTrue(Files.size(builderPt) > 0, "Builder .pt must not be empty")
-
-    val config = requireNotNull(compileResult.federateConfig) { "extractConfig=true must produce federateConfig" }
-    val transformedDs = requireNotNull(config.datasets["Transformed"]) { "Expected 'Transformed' in config datasets" }
-    assertTrue(transformedDs.fields.isNotEmpty(), "Transformed dataset must have fields in new format")
-    assertEquals(listOf("Transformed"), config.forwardParams)
-    assertEquals(listOf("Transformed"), config.lossParams)
-  }
-
-  @Test
   fun `new Dataset API - FederateConfigJson toPlanConfig reads fields format correctly`() = runTest {
     val config = FederateConfigJson(
       modelClass = "IrisModel",
@@ -1005,16 +932,16 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, EvalStage, load_params, dump_params
+from ifed import Dataset, Float, FederateConfig, Flow, Optimizer, EvalStage, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Train(Dataset):
-    x0 = field(float)
-    x1 = field(float)
-    y = field(float)
+    x0 = Float
+    x1 = Float
+    y = Float
 
 class EvalModel(nn.Module):
     def __init__(self):
@@ -1122,16 +1049,16 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Train(Dataset):
-    x0 = field(float)
-    x1 = field(float)
-    y = field(float)
+    x0 = Float
+    x1 = Float
+    y = Float
 
 class NoShuffleModel(nn.Module):
     def __init__(self):
@@ -1212,6 +1139,102 @@ class NoShuffleModel(nn.Module):
     )
   }
 
+  @Test
+  fun `converter computes string length from byte-encoded string field`() = runTest {
+    val planPy = tmpDir.resolve("plan_string_len.py")
+    Files.writeString(planPy, """
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from typing import Dict, NamedTuple
+from ifed import Dataset, Float, Int, String, FederateConfig, Flow, Optimizer, load_params, dump_params
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
+
+class Raw(Dataset):
+    name = String
+    value = Float
+
+class Features(Dataset):
+    name_len = Float
+    value = Float
+
+def to_features(source: Raw) -> Features:
+    name_len = source.name.lengths().float()
+    return Features(name_len=name_len, value=source.value)
+
+class StringLenModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc = nn.Linear(2, 1)
+
+    def forward(self, data: Features) -> torch.Tensor:
+        x = torch.stack([data.name_len, data.value], dim=1)
+        return self.fc(x).squeeze(1)
+
+    def loss(self, output: torch.Tensor, data: Features) -> torch.Tensor:
+        return F.mse_loss(output, data.value)
+
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
+
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
+    @staticmethod
+    def federate() -> FederateConfig:
+        return FederateConfig(
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1),
+            batch_size=4,
+        )
+""".trimIndent()
+    )
+
+    val fixtureDir = tmpDir.resolve("fixtures_string_len")
+    val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir, exportWeights = true, extractConfig = true)
+    val config = requireNotNull(compileResult.federateConfig)
+
+    assertTrue(compileResult.converterPts.containsKey("Features"), "Features converter must be compiled")
+
+    val ptplanPath = tmpDir.resolve("plan_string_len.ptplan")
+    PytorchAgentPlanBundle(fixtureDir.resolve("model.pt"), config, compileResult.converterPts).save(ptplanPath)
+
+    val records = listOf(
+      DatasetRecord(mapOf("name" to "hi",    "value" to 1.0f)),
+      DatasetRecord(mapOf("name" to "hello", "value" to 2.0f)),
+      DatasetRecord(mapOf("name" to "hey",   "value" to 3.0f)),
+      DatasetRecord(mapOf("name" to "a",     "value" to 4.0f)),
+    )
+    val meta = DatasetMetadata(
+      id = DatasetIdentity("Raw", "v1"),
+      retention = RetentionPolicy(),
+      fields = mapOf("name" to "kotlin.String", "value" to "kotlin.Float"),
+    )
+    val storage = ListDatasetStorageView(
+      mapOf("Raw:v1" to records),
+      mapOf("Raw:v1" to meta),
+    )
+
+    val inputWeightsFile = fixtureDir.resolve("input_weights.safetensors")
+    val inputState = tmpDir.resolve("input_string_len.state")
+    StateArchiveTestUtil.buildAgentStateArchive(venvDir, inputWeightsFile, inputState, tmpDir)
+
+    val outputState = tmpDir.resolve("output_string_len.state").toString()
+    val ctx = FederateContext(
+      plan = ptplanPath.toString(),
+      input = inputState.toString(),
+      output = outputState,
+      datasets = mapOf("Raw" to listOf("v1")),
+    )
+
+    PytorchAgentEngine(storage, bridge).federate(ctx)
+
+    assertTrue(Files.exists(Path.of(outputState)), "Output state should exist")
+    assertTrue(Files.size(Path.of(outputState)) > 0, "Output state should not be empty")
+  }
+
   private suspend fun runMultiDatasetFederate(
     suffix: String,
     records: Map<String, List<DatasetRecord>>,
@@ -1248,6 +1271,7 @@ class NoShuffleModel(nn.Module):
 
 private class ListDatasetStorageView(
   private val datasets: Map<String, List<DatasetRecord>>,
+  private val metadataMap: Map<String, DatasetMetadata> = emptyMap(),
 ) : DatasetStorageView {
   override fun openToRead(id: DatasetIdentity): DatasetReader {
     val data = datasets["${id.name}:${id.version}"] ?: datasets[id.name]
@@ -1257,5 +1281,11 @@ private class ListDatasetStorageView(
       override suspend fun iterate() = data.asSequence()
       override fun close() {}
     }
+  }
+
+  override fun metadata(id: DatasetIdentity): DatasetMetadata {
+    return metadataMap["${id.name}:${id.version}"]
+      ?: metadataMap[id.name]
+      ?: DatasetMetadata(id = id, retention = RetentionPolicy(), fields = emptyMap())
   }
 }

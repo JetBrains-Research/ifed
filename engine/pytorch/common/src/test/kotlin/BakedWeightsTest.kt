@@ -22,14 +22,14 @@ class BakedWeightsTest {
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
 
 class Tiny(Dataset):
-    x = field(float)
-    y = field(float)
+    x = Float
+    y = Float
 
 class TestModel(nn.Module):
     def __init__(self):

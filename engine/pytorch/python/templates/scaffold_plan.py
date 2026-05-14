@@ -13,7 +13,7 @@ import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, EvalStage, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -40,11 +40,11 @@ class InterState(NamedTuple):
 # ---------------------------------------------------------------------------
 
 class Iris(Dataset):
-  sepal_length = field(float)
-  sepal_width = field(float)
-  petal_length = field(float)
-  petal_width = field(float)
-  species = field(int)
+  sepal_length = Float
+  sepal_width = Float
+  petal_length = Float
+  petal_width = Float
+  species = Int
 
 
 # ---------------------------------------------------------------------------

@@ -895,6 +895,57 @@ class AgentRuntimeTest {
   }
 
   @Test
+  fun `type mismatch between declared fields and dataset schema skips task`() = runTest(timeout = 5000.milliseconds) {
+    val assigner = mockk<AssignerClient>()
+    val executor = mockk<TaskExecutor>()
+    val datasets = mockk<DatasetStorage>(relaxed = true)
+    val roundDone = CompletableDeferred<Unit>()
+
+    val task = createTestTask(
+      taskId = "task-type-mismatch",
+      policy = ComputationPolicy(
+        dataAvailability = listOf(
+          DataAvailabilityPolicy(
+            dataset = "Train",
+            version = null,
+            minCount = 1,
+            fields = mapOf("x" to "kotlin.Float", "y" to "kotlin.Long"),
+            slice = null,
+          )
+        ),
+        assignSeparation = AssignSeparationPolicy(0),
+        require = Requirements(),
+      )
+    )
+
+    var assignCallCount = 0
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCallCount++
+      if (assignCallCount == 1) {
+        AgentAssignment("agent-1", listOf(task))
+      } else {
+        roundDone.complete(Unit)
+        delay(1000)
+        AgentAssignment("agent-1", emptyList())
+      }
+    }
+
+    coEvery { executor.start() } just Runs
+    val (runtime, _) = createRuntime(assigner = assigner, executor = executor, datasets = datasets)
+    every { datasets.list() } returns listOf(
+      // x matches (Float), but y is Double, not Long — type mismatch
+      DatasetMetadata(DatasetIdentity("Train", "v1"), RetentionPolicy(), mapOf("x" to "kotlin.Float", "y" to "kotlin.Double")),
+    )
+    runtime.start()
+
+    roundDone.await()
+    delay(50)
+    runtime.stop()
+
+    coVerify(exactly = 0) { executor.execute(any(), any(), any()) }
+  }
+
+  @Test
   fun `capability requirements matched agent capabilities accepts task`() = runTest(timeout = 5000.milliseconds) {
     val assigner = mockk<AssignerClient>()
     val executor = mockk<TaskExecutor>()

@@ -1,17 +1,8 @@
-"""
-Multi-Dataset — Federated PyTorch Plan
-======================================
-Demonstrates using fields from multiple datasets in a single federated task.
-The model concatenates Iris features with the `count` field from `Counts`
-as the input to the classifier and uses the count again in the loss as a
-per-sample weight.
-"""
-
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -33,26 +24,42 @@ class InterState(NamedTuple):
   round: int
 
 
-# ---------------------------------------------------------------------------
-# Two separate datasets — the model uses both via typed parameters
-# ---------------------------------------------------------------------------
-
 class Iris(Dataset):
-  sepal_length = field(float)
-  sepal_width = field(float)
-  petal_length = field(float)
-  petal_width = field(float)
-  species = field(int)
+  sepal_length = Float
+  sepal_width = Float
+  petal_length = Float
+  petal_width = Float
+  species = Int
 
 
 class Counts(Dataset):
-  count = field(int)
+  count = Int
+
+
+class ModelInput(Dataset):
+  features = Float[5]
+  species = Int
+  weight = Float
+
+
+def merge(iris: Iris, counts: Counts) -> ModelInput:
+  features = torch.stack([
+    iris.sepal_length,
+    iris.sepal_width,
+    iris.petal_length,
+    iris.petal_width,
+    counts.count.float(),
+  ], dim=1)
+  return ModelInput(
+    features=features,
+    species=iris.species,
+    weight=counts.count.float().clamp(min=1.0),
+  )
 
 
 class MultiInputModel(nn.Module):
   def __init__(self):
     super().__init__()
-    # 4 Iris features + 1 count from the Counts dataset.
     self.fc1 = nn.Linear(5, 8)
     self.fc2 = nn.Linear(8, 3)
 
@@ -62,22 +69,14 @@ class MultiInputModel(nn.Module):
   def dump(self) -> AgentState:
     return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-  def forward(self, iris: Iris, counts: Counts) -> torch.Tensor:
-    x = torch.cat([
-      iris.sepal_length.unsqueeze(1),
-      iris.sepal_width.unsqueeze(1),
-      iris.petal_length.unsqueeze(1),
-      iris.petal_width.unsqueeze(1),
-      counts.count.float().unsqueeze(1),
-    ], dim=1)
-    x = torch.relu(self.fc1(x))
+  def forward(self, data: ModelInput) -> torch.Tensor:
+    x = torch.relu(self.fc1(data.features))
     return self.fc2(x)
 
   # noinspection PyMethodMayBeStatic
-  def loss(self, output: torch.Tensor, iris: Iris, counts: Counts) -> torch.Tensor:
-    ce = torch.nn.functional.cross_entropy(output, iris.species.long(), reduction='none')
-    weights = counts.count.float().clamp(min=1.0)
-    weights = weights / weights.mean()
+  def loss(self, output: torch.Tensor, data: ModelInput) -> torch.Tensor:
+    ce = torch.nn.functional.cross_entropy(output, data.species.long(), reduction='none')
+    weights = data.weight / data.weight.mean()
     return (ce * weights).mean()
 
   @staticmethod
@@ -117,32 +116,31 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 def test():
-  from ifed_player import play
+  from ifed import federate
 
-  def make_data():
-    iris_data = [
-      Iris.Record(
-        sepal_length=torch.tensor(5.1 + i * 0.3),
-        sepal_width=torch.tensor(3.5 - i * 0.1),
-        petal_length=torch.tensor(1.4 + i * 0.5),
-        petal_width=torch.tensor(0.2 + i * 0.2),
+  model = MultiInputModel()
+  server_state = init(model)
+  agent_state, inter_state = prepare(server_state)
+
+  def run_agent(name: str) -> AgentState:
+    data = [
+      ModelInput.Record(
+        features=torch.randn(5),
         species=torch.tensor(i % 3),
+        weight=torch.tensor(float(i + 1)),
       )
       for i in range(6)
     ]
-    counts_data = [
-      Counts.Record(count=torch.tensor(i + 1))
-      for i in range(6)
-    ]
-    return iris_data, counts_data
+    result = federate(MultiInputModel, agent_state, ModelInput=data)
+    print(f"{name}: federate() => {list(result.params.keys())}")
+    return result
 
-  iris1, counts1 = make_data()
-  iris2, counts2 = make_data()
+  agent_state1 = run_agent("agent 1")
+  agent_state2 = run_agent("agent 2")
 
-  play(__file__, datasets=[
-    {"Iris": iris1, "Counts": counts1},
-    {"Iris": iris2, "Counts": counts2},
-  ])
+  aggr_state = aggregate([agent_state1, agent_state2])
+  final_state = finalize(aggr_state, inter_state)
+  print(f"finalize() => round={final_state.round}")
 
 
 if __name__ == "__main__":

@@ -99,7 +99,7 @@ class Simulator(
       envFactory = TaskEnvironmentFactoryImpl(
         PytorchPaths.VENV_DIR,
         PipInstallPolicy(
-          indexUrl = "https://pypi.org/simple/",
+          indexUrl = System.getenv("IFED_PIP_INDEX_URL") ?: "https://pypi.org/simple/",
           extraAllowedHosts = emptyList(),
           timeoutSecs = 120,
         ),

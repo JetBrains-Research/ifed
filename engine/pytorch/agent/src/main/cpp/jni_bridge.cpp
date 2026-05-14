@@ -44,31 +44,6 @@ Java_org_jetbrains_ifed_engine_pytorch_agent_LibtorchBridge_nativeTrain(
     return result;
 }
 
-JNIEXPORT jint JNICALL
-Java_org_jetbrains_ifed_engine_pytorch_agent_LibtorchBridge_nativeRunBuilderRecordByRecord(
-    JNIEnv* env, jclass cls,
-    jstring builderPath, jstring baseDatasetPath, jstring outputPath,
-    jlong generatorLimit, jstring device
-) {
-    const auto builder = jstring_to_string(env, builderPath);
-    const auto baseDataset = jstring_to_string(env, baseDatasetPath);
-    const auto output = jstring_to_string(env, outputPath);
-    const auto dev = jstring_to_string(env, device);
-
-    const int result = pytorch_run_builder_record_by_record(
-        builder.c_str(), baseDataset.c_str(), output.c_str(),
-        (long)generatorLimit, dev.c_str()
-    );
-
-    if (result != 0) {
-        env->ThrowNew(
-            env->FindClass("java/lang/RuntimeException"),
-            get_last_training_error()
-        );
-    }
-    return result;
-}
-
 JNIEXPORT jstring JNICALL
 Java_org_jetbrains_ifed_engine_pytorch_agent_LibtorchBridge_nativeGpuDevice(
     JNIEnv* env, jclass cls
@@ -83,6 +58,30 @@ Java_org_jetbrains_ifed_engine_pytorch_agent_LibtorchBridge_nativeGpuDeviceName(
 ) {
     const char* name = pytorch_gpu_device_name();
     return env->NewStringUTF(name);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_jetbrains_ifed_engine_pytorch_agent_LibtorchBridge_nativeRunBatchConverter(
+    JNIEnv* env, jclass cls,
+    jstring converterPath, jstring sourceDatasetsJson, jstring outputPath,
+    jstring device
+) {
+    const auto converter = jstring_to_string(env, converterPath);
+    const auto sources_json = jstring_to_string(env, sourceDatasetsJson);
+    const auto output = jstring_to_string(env, outputPath);
+    const auto dev = jstring_to_string(env, device);
+
+    const int result = pytorch_run_batch_converter(
+        converter.c_str(), sources_json.c_str(), output.c_str(), dev.c_str()
+    );
+
+    if (result != 0) {
+        env->ThrowNew(
+            env->FindClass("java/lang/RuntimeException"),
+            get_last_training_error()
+        );
+    }
+    return result;
 }
 
 } // extern "C"

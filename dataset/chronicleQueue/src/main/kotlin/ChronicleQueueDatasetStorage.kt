@@ -42,6 +42,12 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
   @Volatile
   private var dirty = false
 
+  override fun metadata(id: DatasetIdentity): DatasetMetadata {
+    val metaPath = ctx.datastoreDir.resolve(id.name).resolve(id.version).resolve(META_FILE)
+    if (!metaPath.exists()) return DatasetMetadata(id = id, retention = RetentionPolicy(), fields = emptyMap())
+    return DatasetMetadata.load(metaPath)
+  }
+
   override fun openToRead(id: DatasetIdentity): DatasetReader {
     val path = ctx.datastoreDir.resolve(id.name).resolve(id.version)
     if (!path.exists()) {

@@ -16,7 +16,7 @@
         - { sepal_length: 5.8, sepal_width: 2.7, petal_length: 5.1, petal_width: 1.9, species: 2 }
     - name: Counts
       schema:
-        count: int32
+        count: int64
       values:
         - { count: 1 }
         - { count: 2 }

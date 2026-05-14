@@ -2,7 +2,6 @@
 DPO — Direct Preference Optimization (Federated PyTorch Example)
 ================================================================
 Two-agent DPO over a synthetic preference dataset. Each agent generates
-its own (prompt, chosen, rejected) triples on-the-fly via the `make()`
 generator. The synthetic distribution rewards responses that match the
 prompt direction — a trivial but learnable preference signal.
 
@@ -28,9 +27,9 @@ TorchScript workarounds:
 import torch
 import torch.nn as nn
 from dataclasses import dataclass
-from typing import Dict, NamedTuple, Optional
+from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -59,27 +58,17 @@ class InterState(NamedTuple):
 # ---------------------------------------------------------------------------
 
 class Preference(Dataset):
-  prompt = field(float, size=8)
-  chosen = field(float, size=8)
-  rejected = field(float, size=8)
+  prompt = Float[8]
+  chosen = Float[8]
+  rejected = Float[8]
 
-  # Generator state — `counter` persists across make() calls and stops
-  # the stream at 200 records per agent.
-  counter = state(int)
 
-  def make(self) -> "Optional[Preference.Record]":
-    if self.counter >= 200:
-      return None
-    self.counter += 1
-    # Synthetic preference signal:
-    # - prompt ~ N(0, I_8)
-    # - chosen   = prompt + small noise   (aligned)
-    # - rejected = -prompt + small noise  (anti-aligned)
-    # An ideal scorer learns to rank `prompt . response > 0` higher.
-    p = torch.randn(8)
-    c = p + 0.1 * torch.randn(8)
-    rj = -p + 0.1 * torch.randn(8)
-    return Preference.Record(prompt=p, chosen=c, rejected=rj)
+def generate_preference() -> Preference:
+  n = 20
+  prompt = torch.randn(n, 8)
+  chosen = torch.randn(n, 8)
+  rejected = torch.randn(n, 8)
+  return Preference(prompt=prompt, chosen=chosen, rejected=rejected)
 
 
 @dataclass
@@ -231,9 +220,49 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 # ---------------------------------------------------------------------------
 
 def test():
-  from ifed_player import play
+  """Smoke-test the DPO plan end-to-end in eager mode."""
+  from ifed import federate
 
-  play(__file__, agents=2)
+  server_state = init(DPOModel())
+  print(f"init() => round={server_state.round}, params={len(server_state.model_params)} tensors")
+
+  # Track initial ref weights so we can assert they don't change.
+  _, initial_ref = _split_params(server_state.model_params)
+
+  agent_state, inter_state = prepare(server_state)
+  print(f"prepare() => agent: {len(agent_state.params)} tensors, inter.ref: {len(inter_state.ref_params)} tensors")
+
+  def run_agent(name: str) -> AgentState:
+    dataset = []
+    for _ in range(200):
+      p = torch.randn(8)
+      c = p + 0.1 * torch.randn(8)
+      rj = -p + 0.1 * torch.randn(8)
+      dataset.append(Preference.Record(prompt=p, chosen=c, rejected=rj))
+    print(f"{name}: generated {len(dataset)} preference triples")
+    full = federate(DPOModel, agent_state, Preference=dataset)
+    # IFED auto-excludes frozen submodules from the upload during a real
+    # federated run. In eager mode `dump_params` returns every named
+    # parameter, so we simulate the same filter here for parity.
+    policy_only = {k: v for k, v in full.params.items()
+                   if not any(k.startswith(p) for p in _REF_PREFIXES)}
+    print(f"{name}: federate() => {len(policy_only)} policy tensors (ref filtered)")
+    return AgentState(params=policy_only, metrics={})
+
+  agent_state1 = run_agent("agent 1")
+  agent_state2 = run_agent("agent 2")
+
+  aggr_state = aggregate([agent_state1, agent_state2])
+  print(f"aggregate() => {len(aggr_state.params)} averaged policy tensors")
+
+  final_state = finalize(aggr_state, inter_state)
+  print(f"finalize() => round={final_state.round}, total params={len(final_state.model_params)}")
+
+  # Sanity-check: ref_* weights are unchanged from init.
+  _, final_ref = _split_params(final_state.model_params)
+  for key in initial_ref:
+    assert torch.equal(initial_ref[key], final_ref[key]), f"ref weight {key} changed!"
+  print("OK — ref_* weights unchanged after federated round")
 
 
 if __name__ == "__main__":

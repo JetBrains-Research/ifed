@@ -209,7 +209,13 @@ class AgentRuntime(
         else if (requiredFields.isEmpty()) emptyList()
         else {
           datasets.list()
-            .filter { it.id.name == policy.dataset && it.fields.keys.containsAll(requiredFields) }
+            .filter { meta ->
+              meta.id.name == policy.dataset &&
+                policy.fields.all { (name, type) ->
+                  val actual = meta.fields[name] ?: return@all false
+                  actual == type
+                }
+            }
             .map { it.id.version }
         }
 

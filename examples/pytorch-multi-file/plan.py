@@ -37,6 +37,13 @@ class InterState(NamedTuple):
   round: int
 
 
+def generate_synthetic() -> Synthetic:
+  n = 50
+  x = torch.randn(n, 4)
+  label = (x.sum(dim=1) > 0).long()
+  return Synthetic(x=x, label=label)
+
+
 def init(model: BinaryClassifier) -> ServerState:
   return ServerState(model_params=model.state_dict(), round=0)
 
@@ -66,9 +73,31 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 def test():
-  from ifed_player import play
+  from ifed import federate
 
-  play(__file__, agents=2)
+  model = BinaryClassifier()
+  server_state = init(model)
+  agent_state, inter_state = prepare(server_state)
+
+  def run_agent(name: str) -> AgentState:
+    dataset = [
+      Synthetic.Record(
+        x=torch.randn(4),
+        label=torch.tensor(1 if torch.randn(4).sum().item() > 0 else 0),
+      )
+      for _ in range(50)
+    ]
+    print(f"{name}: generated {len(dataset)} synthetic records")
+    result = federate(BinaryClassifier, agent_state, Synthetic=dataset)
+    print(f"{name}: federate() => {list(result.params.keys())}")
+    return result
+
+  agent_state1 = run_agent("agent 1")
+  agent_state2 = run_agent("agent 2")
+
+  aggr_state = aggregate([agent_state1, agent_state2])
+  final_state = finalize(aggr_state, inter_state)
+  print(f"finalize() => round={final_state.round}")
 
 
 if __name__ == "__main__":

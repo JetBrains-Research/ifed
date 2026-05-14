@@ -24,27 +24,6 @@ int pytorch_train(
 );
 
 /**
- * Run a TorchScript builder record-by-record.
- *
- * For transformers (non-empty base_dataset_path): iterates each record in the base
- * dataset, calls builder.forward(single_record_dict) per record. If the result is
- * None (Optional), the record is skipped (filtered). Non-None results are collected
- * and stacked into column tensors.
- *
- * For generators (empty base_dataset_path): calls builder.forward({}) repeatedly
- * until the builder returns None or generator_limit is reached.
- *
- * Returns 0 on success, -1 on failure.
- */
-int pytorch_run_builder_record_by_record(
-    const char* builder_path,
-    const char* base_dataset_path,  // safetensors file, or "" for generators
-    const char* output_path,
-    long generator_limit,            // max calls for generators (ignored for transformers)
-    const char* device               // "cpu", "cuda", or "mps"
-);
-
-/**
  * Get the last training error message after a failed call.
  */
 const char* get_last_training_error();
@@ -60,6 +39,13 @@ const char* pytorch_gpu_device();
  * Returns CUDA device name, "Apple Metal GPU", or empty string.
  */
 const char* pytorch_gpu_device_name();
+
+int pytorch_run_batch_converter(
+    const char* converter_path,
+    const char* source_datasets_json,
+    const char* output_path,
+    const char* device
+);
 
 #ifdef __cplusplus
 }

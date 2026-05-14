@@ -165,6 +165,22 @@ class DatasetMaterializerTest {
   }
 
   @Test
+  fun `materialize ignores undeclared fields from records`(@TempDir tempDir: Path) = runTest {
+    val outputPath = tempDir.resolve("out.safetensors")
+    val schema = mapOf("x" to FieldDescriptor(DataType.FLOAT32))
+    val records = listOf(
+      DatasetRecord(mapOf("x" to 1.0f, "a" to 10.0f, "b" to 20.0f, "c" to 30.0f, "d" to 40.0f)),
+      DatasetRecord(mapOf("x" to 2.0f, "a" to 11.0f, "b" to 21.0f, "c" to 31.0f, "d" to 41.0f)),
+    )
+
+    DatasetMaterializer.materialize(records, schema, outputPath)
+
+    val headers = SafetensorsInspector.readHeader(outputPath)
+    assertEquals(1, headers.size, "only the 1 declared field should be materialized, not 5")
+    assertEquals("x", headers[0].name)
+  }
+
+  @Test
   fun `materialize performance with large dataset`(@TempDir tempDir: Path) = runBlocking {
     val numRecords = 100_000
     val numFeatures = 10

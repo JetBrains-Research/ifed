@@ -65,6 +65,8 @@ interface DatasetWriter : AutoCloseable {
 
 interface DatasetStorageView {
   fun openToRead(id: DatasetIdentity): DatasetReader
+  fun metadata(id: DatasetIdentity): DatasetMetadata =
+    DatasetMetadata(id = id, retention = RetentionPolicy(), fields = emptyMap())
 }
 
 interface DatasetStorage : DatasetStorageView, AutoCloseable {

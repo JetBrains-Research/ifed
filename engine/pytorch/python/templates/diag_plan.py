@@ -4,7 +4,7 @@ import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Int, Float, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -13,8 +13,8 @@ class AgentState(NamedTuple):
 
 
 class Diag(Dataset):
-  x = field(int)
-  y = field(float)
+  x = Int
+  y = Float
 
 
 class DiagModel(nn.Module):

@@ -41,7 +41,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from dataclasses import dataclass
 from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
   params: Dict[str, torch.Tensor]
@@ -64,10 +64,10 @@ class PPOContext:
   old_value: torch.Tensor
 
 class Experience(Dataset):
-  state = field(float, size=4)
-  action = field(int)
-  reward = field(float)
-  old_log_prob = field(float)
+  state = Float[4]
+  action = Int
+  reward = Float
+  old_log_prob = Float
 
 class PPOModel(nn.Module):
   def __init__(self):
@@ -168,7 +168,7 @@ import torch
 import torch.nn as nn
 from dataclasses import dataclass
 from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
   params: Dict[str, torch.Tensor]
@@ -190,8 +190,8 @@ class SomeCtx:
   val: torch.Tensor
 
 class Experience(Dataset):
-  x = field(float)
-  y = field(int)
+  x = Float
+  y = Int
 
 class BadModel(nn.Module):
   def __init__(self):
@@ -263,7 +263,7 @@ import torch
 import torch.nn as nn
 from dataclasses import dataclass
 from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
   params: Dict[str, torch.Tensor]
@@ -289,8 +289,8 @@ class OtherContext:
   other: torch.Tensor
 
 class Experience(Dataset):
-  x = field(float)
-  y = field(int)
+  x = Float
+  y = Int
 
 class MismatchModel(nn.Module):
   def __init__(self):
@@ -368,7 +368,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from dataclasses import dataclass
 from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
   params: Dict[str, torch.Tensor]
@@ -390,8 +390,8 @@ class PolicyCtx:
   logp_ref: torch.Tensor
 
 class Experience(Dataset):
-  state = field(float, size=4)
-  action = field(int)
+  state = Float[4]
+  action = Int
 
 class PPOWithRef(nn.Module):
   def __init__(self):
@@ -475,7 +475,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from dataclasses import dataclass
 from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
   params: Dict[str, torch.Tensor]
@@ -497,9 +497,9 @@ class PPOContext:
   advantage: torch.Tensor
 
 class Experience(Dataset):
-  state = field(float, size=4)
-  action = field(int)
-  reward = field(float)
+  state = Float[4]
+  action = Int
+  reward = Float
 
 class PPOModel(nn.Module):
   def __init__(self):
@@ -593,7 +593,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from dataclasses import dataclass
 from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
   params: Dict[str, torch.Tensor]
@@ -611,9 +611,9 @@ class InterState(NamedTuple):
   round: int
 
 class Iris(Dataset):
-  sepal_length = field(float)
-  sepal_width = field(float)
-  species = field(int)
+  sepal_length = Float
+  sepal_width = Float
+  species = Int
 
 class ClassifierModel(nn.Module):
   def __init__(self):

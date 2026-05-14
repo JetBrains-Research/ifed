@@ -9,7 +9,7 @@
 namespace ifed::pytorch {
 
 enum class OptimizerType { SGD, ADAM, ADAMW };
-enum class DType { FLOAT32, FLOAT64, INT32, INT64 };
+enum class DType { FLOAT32, FLOAT64, INT32, INT64, INT8 };
 enum class FlowKind { TRAIN, EVALUATE };
 
 struct SgdParams {

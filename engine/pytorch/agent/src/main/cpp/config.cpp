@@ -10,6 +10,7 @@ static DType parse_dtype(const std::string& s) {
   if (s == "float64" || s == "FLOAT64") return DType::FLOAT64;
   if (s == "int32" || s == "INT32") return DType::INT32;
   if (s == "int64" || s == "INT64") return DType::INT64;
+  if (s == "int8" || s == "INT8") return DType::INT8;
   throw std::runtime_error("Unknown dtype: " + s);
 }
 
@@ -171,6 +172,7 @@ torch::ScalarType to_scalar_type(DType dtype) {
     case DType::FLOAT64: return torch::kFloat64;
     case DType::INT32: return torch::kInt32;
     case DType::INT64: return torch::kInt64;
+    case DType::INT8:  return torch::kInt8;
     default: throw std::runtime_error("Unsupported DType");
   }
 }

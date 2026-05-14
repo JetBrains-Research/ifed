@@ -13,6 +13,7 @@
 #include <torch/mps.h>
 #endif
 #include <cstdint>
+#include <fstream>
 #include <functional>
 #include <sstream>
 #include <string>
@@ -21,6 +22,7 @@
 #include <iostream>
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
 
 
 namespace {
@@ -29,6 +31,21 @@ namespace {
   thread_local std::string last_error;
   thread_local std::string gpu_device_cache;
   thread_local std::string gpu_device_name_cache;
+
+  struct StringField {
+    torch::Tensor data;     // [total_bytes] INT8
+    torch::Tensor offsets;  // [N+1] INT64
+  };
+
+  std::vector<char> read_file_bytes(const std::string& path) {
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    if (!f) throw std::runtime_error("Cannot open: " + path);
+    auto size = f.tellg();
+    f.seekg(0);
+    std::vector<char> buf(size);
+    f.read(buf.data(), size);
+    return buf;
+  }
 
   // Unit-buffer cout so TorchScript print() inside forward/loss/preprocess/Dataset.make()
   // reaches the parent process before exit (worker stdout is always a pipe).
@@ -167,11 +184,44 @@ namespace {
     return result;
   }
 
+  void append_string_fields_to_dict(
+      DictTensor& dict,
+      const std::unordered_map<std::string, StringField>& string_fields,
+      const torch::Tensor& indices,
+      const torch::Device device
+  ) {
+    const auto idx_accessor = indices.accessor<int64_t, 1>();
+    const int64_t batch_size = indices.size(0);
+    for (const auto& [field_name, sf] : string_fields) {
+      const auto off_acc = sf.offsets.accessor<int64_t, 1>();
+      const auto data_ptr = sf.data.data_ptr<int8_t>();
+      std::vector<int8_t> cat_data;
+      std::vector<int64_t> new_offsets;
+      new_offsets.reserve(batch_size + 1);
+      int64_t running = 0;
+      new_offsets.push_back(0);
+      for (int64_t b = 0; b < batch_size; ++b) {
+        const int64_t i = idx_accessor[b];
+        const int64_t start = off_acc[i];
+        const int64_t end = off_acc[i + 1];
+        const int64_t len = end - start;
+        cat_data.insert(cat_data.end(), data_ptr + start, data_ptr + end);
+        running += len;
+        new_offsets.push_back(running);
+      }
+      auto data_t = torch::from_blob(cat_data.data(), {(int64_t)cat_data.size()}, torch::kInt8).clone().to(device);
+      auto off_t = torch::from_blob(new_offsets.data(), {(int64_t)new_offsets.size()}, torch::kInt64).clone().to(device);
+      dict.insert(field_name + "__data", data_t);
+      dict.insert(field_name + "__offsets", off_t);
+    }
+  }
+
   std::vector<torch::jit::IValue> build_args_from_ds(
       const std::vector<std::string>& ds_names,
       const std::unordered_map<std::string, std::unordered_map<std::string, torch::Tensor>>& ds_columns,
       const torch::Tensor& indices,
-      const torch::Device device
+      const torch::Device device,
+      const std::unordered_map<std::string, std::unordered_map<std::string, StringField>>& ds_strings = {}
   ) {
     std::vector<torch::jit::IValue> args;
     args.reserve(ds_names.size());
@@ -180,7 +230,12 @@ namespace {
       if (it == ds_columns.end()) {
         throw std::runtime_error("build_args_from_ds: dataset '" + ds_name + "' not loaded");
       }
-      args.emplace_back(build_batch_dict(it->second, indices, device));
+      auto dict = build_batch_dict(it->second, indices, device);
+      const auto str_it = ds_strings.find(ds_name);
+      if (str_it != ds_strings.end()) {
+        append_string_fields_to_dict(dict, str_it->second, indices, device);
+      }
+      args.emplace_back(std::move(dict));
     }
     return args;
   }
@@ -188,6 +243,7 @@ namespace {
   void eval_pass(
       torch::jit::Module& model,
       const std::unordered_map<std::string, std::unordered_map<std::string, torch::Tensor>>& ds_columns,
+      const std::unordered_map<std::string, std::unordered_map<std::string, StringField>>& ds_strings,
       const std::vector<std::string>& forward_params,
       int64_t start, int64_t end, int64_t batch_size,
       torch::Device dev, int64_t stage
@@ -204,7 +260,7 @@ namespace {
     for (int64_t batch_start = start; batch_start < end; batch_start += batch_size) {
       const int64_t batch_end = std::min(batch_start + batch_size, end);
       const auto indices = torch::arange(batch_start, batch_end, torch::kLong);
-      auto forward_args = build_args_from_ds(forward_params, ds_columns, indices, dev);
+      auto forward_args = build_args_from_ds(forward_params, ds_columns, indices, dev, ds_strings);
       const auto output = model.forward(forward_args).toTensor();
       evaluate_args[0] = output;
       for (size_t i = 0; i < forward_args.size(); ++i) {
@@ -275,17 +331,48 @@ extern "C" int pytorch_train(
     if (!ds_dir.empty() && !config.datasets.empty()) {
       std::unordered_map<std::string, BinaryDataset> loaded_datasets;
       int64_t min_records = std::numeric_limits<int64_t>::max();
+
+      std::unordered_set<std::string> needed;
+      for (const auto& p : config.forward_params) needed.insert(p);
+      for (const auto& p : config.loss_params) needed.insert(p);
+      for (const auto& p : config.preprocess_params) needed.insert(p);
+
+      std::unordered_map<std::string, std::unordered_map<std::string, StringField>> ds_strings;
       for (const auto& [ds_name, ds_config] : config.datasets) {
-        const auto ds_path = (std::filesystem::path(ds_dir) / (ds_name + ".safetensors")).string();
-        auto ds = BinaryDataset::load(ds_path);
-        if (ds.num_records() < min_records) {
-          min_records = ds.num_records();
+        if (needed.find(ds_name) == needed.end()) continue;
+        bool has_numeric = false;
+        for (const auto& f : ds_config.fields) {
+          if (f.dtype != DType::INT8) { has_numeric = true; break; }
         }
-        loaded_datasets.emplace(ds_name, std::move(ds));
+        if (has_numeric) {
+          const auto ds_path = (std::filesystem::path(ds_dir) / (ds_name + ".safetensors")).string();
+          auto ds = BinaryDataset::load(ds_path);
+          if (ds.num_records() < min_records) {
+            min_records = ds.num_records();
+          }
+          loaded_datasets.emplace(ds_name, std::move(ds));
+        }
+        for (const auto& f : ds_config.fields) {
+          if (f.dtype != DType::INT8) continue;
+          const auto base = std::filesystem::path(ds_dir) / ds_name;
+          const std::string strings_path = base.string() + "." + f.name + ".strings";
+          const std::string offsets_path = base.string() + "." + f.name + ".offsets";
+          if (!std::filesystem::exists(strings_path)) continue;
+          auto str_bytes = read_file_bytes(strings_path);
+          auto data_t = torch::from_blob(str_bytes.data(), {(int64_t)str_bytes.size()}, torch::kInt8).clone();
+          auto off_bytes = read_file_bytes(offsets_path);
+          int64_t num_offsets = (int64_t)(off_bytes.size() / sizeof(int64_t));
+          auto off_t = torch::from_blob(off_bytes.data(), {num_offsets}, torch::kInt64).clone();
+          ds_strings[ds_name][f.name] = StringField{data_t, off_t};
+          if (!has_numeric && num_offsets > 1) {
+            int64_t str_records = num_offsets - 1;
+            if (str_records < min_records) min_records = str_records;
+          }
+        }
       }
 
-      if (min_records == 0) {
-        // Empty dataset: no-op.
+      if (min_records == 0 || min_records == std::numeric_limits<int64_t>::max()) {
+        // Empty dataset or no datasets: no-op.
       } else {
         for (const auto& [ds_name, ds] : loaded_datasets) {
           if (ds.num_records() > min_records) {
@@ -296,15 +383,18 @@ extern "C" int pytorch_train(
 
         std::unordered_map<std::string, std::unordered_map<std::string, torch::Tensor>> ds_columns;
         for (const auto& [ds_name, ds_config] : config.datasets) {
+          if (needed.find(ds_name) == needed.end()) continue;
           std::vector<std::string> field_names;
           for (const auto& f : ds_config.fields) {
-            field_names.push_back(f.name);
+            if (f.dtype != DType::INT8) field_names.push_back(f.name);
           }
           if (!field_names.empty()) {
             ds_columns.emplace(
                 ds_name,
                 columns_from_dataset(loaded_datasets.at(ds_name), field_names, min_records)
             );
+          } else {
+            ds_columns.emplace(ds_name, std::unordered_map<std::string, torch::Tensor>{});
           }
         }
 
@@ -349,7 +439,7 @@ extern "C" int pytorch_train(
               const int64_t end = std::min(start + chunk_size, min_records);
               auto idx = torch::arange(start, end, torch::kLong);
               std::vector<torch::jit::IValue> preprocess_args = build_args_from_ds(
-                  config.preprocess_params, ds_columns, idx, dev
+                  config.preprocess_params, ds_columns, idx, dev, ds_strings
               );
               auto result = model.get_method("preprocess")(preprocess_args);
               if (!result.isGenericDict()) {
@@ -393,7 +483,7 @@ extern "C" int pytorch_train(
               throw std::runtime_error(
                   "Flow.Evaluate requires the model to define an evaluate() method");
             }
-            eval_pass(model, ds_columns, config.forward_params,
+            eval_pass(model, ds_columns, ds_strings, config.forward_params,
                       0, min_records, config.batch_size, dev,
                       EVAL_STAGE_BEFORE_TRAIN);
             break;
@@ -409,7 +499,7 @@ extern "C" int pytorch_train(
             }
 
             if (has_eval && (config.evaluate_stage & EVAL_STAGE_BEFORE_TRAIN)) {
-              eval_pass(model, ds_columns, config.forward_params,
+              eval_pass(model, ds_columns, ds_strings, config.forward_params,
                         test_start, min_records, config.batch_size, dev,
                         EVAL_STAGE_BEFORE_TRAIN);
             }
@@ -443,7 +533,7 @@ extern "C" int pytorch_train(
                 }
 
                 auto forward_args = build_args_from_ds(
-                    config.forward_params, ds_columns, indices, dev);
+                    config.forward_params, ds_columns, indices, dev, ds_strings);
                 const auto output = model.forward(forward_args).toTensor();
 
                 std::vector<torch::jit::IValue> loss_args;
@@ -453,7 +543,12 @@ extern "C" int pytorch_train(
                   loss_args.emplace_back(build_batch_dict(context_columns, indices, dev));
                 }
                 for (const auto& ds_name : config.loss_params) {
-                  loss_args.emplace_back(build_batch_dict(ds_columns.at(ds_name), indices, dev));
+                  auto loss_dict = build_batch_dict(ds_columns.at(ds_name), indices, dev);
+                  const auto str_it = ds_strings.find(ds_name);
+                  if (str_it != ds_strings.end()) {
+                    append_string_fields_to_dict(loss_dict, str_it->second, indices, dev);
+                  }
+                  loss_args.emplace_back(std::move(loss_dict));
                 }
 
                 const auto loss = model.get_method("loss")(loss_args).toTensor();
@@ -466,7 +561,7 @@ extern "C" int pytorch_train(
 
               // AFTER_EPOCH
               if (has_eval && (config.evaluate_stage & EVAL_STAGE_AFTER_EPOCH)) {
-                eval_pass(model, ds_columns, config.forward_params,
+                eval_pass(model, ds_columns, ds_strings, config.forward_params,
                           test_start, min_records, config.batch_size, dev,
                           EVAL_STAGE_AFTER_EPOCH);
               }
@@ -480,7 +575,7 @@ extern "C" int pytorch_train(
             }
 
             if (has_eval && (config.evaluate_stage & EVAL_STAGE_AFTER_TRAIN)) {
-              eval_pass(model, ds_columns, config.forward_params,
+              eval_pass(model, ds_columns, ds_strings, config.forward_params,
                         test_start, min_records, config.batch_size, dev,
                         EVAL_STAGE_AFTER_TRAIN);
             }
@@ -503,88 +598,93 @@ extern "C" int pytorch_train(
   }
 }
 
-extern "C" int pytorch_run_builder_record_by_record(
-  const char* builder_path,
-  const char* base_dataset_path,
+extern "C" int pytorch_run_batch_converter(
+  const char* converter_path,
+  const char* source_datasets_json,
   const char* output_path,
-  long generator_limit,
   const char* device_str
 ) {
   try {
+    namespace fs = std::filesystem;
     const torch::Device dev(device_str);
-    auto builder = torch::jit::load(builder_path);
-    builder.to(dev);
+    auto converter = torch::jit::load(converter_path);
+    converter.to(dev);
 
-    std::vector<std::string> field_order;
-    std::unordered_map<std::string, size_t> field_index;
-    std::vector<std::vector<torch::Tensor>> rows;
+    c10::Dict<std::string, torch::Tensor> source_dict;
+    const std::string json_str(source_datasets_json);
 
-    auto append_row = [&](const c10::Dict<c10::IValue, c10::IValue>& out_dict) {
-      for (const auto& entry : out_dict) {
-        const auto& key = entry.key().toStringRef();
-        if (field_index.find(key) == field_index.end()) {
-          field_index[key] = field_order.size();
-          field_order.push_back(key);
-          // Backfill prior rows when a new field appears late.
-          for (auto& row : rows) row.emplace_back();
-        }
-      }
-      std::vector<torch::Tensor> row(field_order.size());
-      for (const auto& entry : out_dict) {
-        const auto& key = entry.key().toStringRef();
-        row[field_index[key]] = entry.value().toTensor();
-      }
-      rows.push_back(std::move(row));
-    };
+    auto sources = nlohmann::json::parse(json_str.empty() ? "{}" : json_str);
+    const bool multi_source = sources.size() > 1;
 
-    const std::string base_path(base_dataset_path);
-    if (!base_path.empty()) {
-      // Transformer: iterate base dataset records, call builder per record.
-      const auto cpu_tensors = load_safetensors(base_path);
-      if (cpu_tensors.empty()) {
-        save_safetensors({}, output_path);
-        return 0;
-      }
-      // Bulk-transfer to device once, then slice on-device per record.
-      std::unordered_map<std::string, torch::Tensor> tensors;
+    for (const auto& [param_name, path_val] : sources.items()) {
+      const std::string src_path = path_val.get<std::string>();
+      if (src_path.empty()) continue;
+      const auto cpu_tensors = load_safetensors(src_path);
+      const std::string prefix = multi_source ? (param_name + "__") : "";
       for (const auto& [name, tensor] : cpu_tensors) {
-        tensors[name] = tensor.to(dev);
+        source_dict.insert(prefix + name, tensor.to(dev));
       }
-      const long num_records = tensors.begin()->second.size(0);
-
-      for (long i = 0; i < num_records; i++) {
-        c10::Dict<std::string, torch::Tensor> record_dict;
-        for (const auto& [name, tensor] : tensors) {
-          record_dict.insert(name, tensor[i]);
+      const std::string base = fs::path(src_path).stem().string();
+      const std::string dir = fs::path(src_path).parent_path().string();
+      for (const auto& entry : fs::directory_iterator(dir)) {
+        const std::string fname = entry.path().filename().string();
+        const std::string suffix = ".strings";
+        if (fname.rfind(base + ".", 0) == 0 && fname.size() > suffix.size()
+            && fname.compare(fname.size() - suffix.size(), suffix.size(), suffix) == 0) {
+          const std::string field = fname.substr(base.size() + 1, fname.size() - base.size() - 1 - suffix.size());
+          auto str_bytes = read_file_bytes(entry.path().string());
+          auto data_t = torch::from_blob(str_bytes.data(), {(int64_t)str_bytes.size()}, torch::kInt8).clone().to(dev);
+          source_dict.insert(prefix + field + "__data", data_t);
+          const std::string offsets_path = dir + "/" + base + "." + field + ".offsets";
+          auto off_bytes = read_file_bytes(offsets_path);
+          auto off_t = torch::from_blob(off_bytes.data(), {(int64_t)(off_bytes.size() / 8)}, torch::kInt64).clone().to(dev);
+          source_dict.insert(prefix + field + "__offsets", off_t);
         }
-
-        auto result = builder.forward({record_dict});
-        if (result.isNone()) continue;  // filtered
-        append_row(result.toGenericDict());
-      }
-    } else {
-      // Generator: call builder repeatedly until None or limit
-      for (long i = 0; i < generator_limit; i++) {
-        c10::Dict<std::string, torch::Tensor> empty_dict;
-        auto result = builder.forward({empty_dict});
-        if (result.isNone()) break;  // stop
-        append_row(result.toGenericDict());
       }
     }
 
-    // Stack per-row tensors into columns; drop entirely-empty placeholder columns.
-    std::unordered_map<std::string, torch::Tensor> output_tensors;
-    for (size_t f = 0; f < field_order.size(); f++) {
-      std::vector<torch::Tensor> col;
-      col.reserve(rows.size());
-      for (const auto& row : rows) {
-        if (row.size() > f && row[f].defined()) col.push_back(row[f]);
+    auto result = sources.empty()
+      ? converter.forward({})
+      : converter.forward({source_dict});
+
+    std::unordered_map<std::string, torch::Tensor> numeric_tensors;
+    std::unordered_map<std::string, torch::Tensor> string_data;
+    std::unordered_map<std::string, torch::Tensor> string_offsets;
+    if (result.isGenericDict()) {
+      for (const auto& entry : result.toGenericDict()) {
+        const auto key = entry.key().toStringRef();
+        auto t = entry.value().toTensor().cpu();
+        if (key.size() > 6 && key.substr(key.size() - 6) == "__data") {
+          string_data[key.substr(0, key.size() - 6)] = std::move(t);
+        } else if (key.size() > 9 && key.substr(key.size() - 9) == "__offsets") {
+          string_offsets[key.substr(0, key.size() - 9)] = std::move(t);
+        } else {
+          numeric_tensors[key] = std::move(t);
+        }
       }
-      if (col.empty()) continue;
-      output_tensors[field_order[f]] = torch::stack(col);
     }
 
-    save_safetensors(output_tensors, output_path);
+    save_safetensors(numeric_tensors, output_path);
+
+    const std::string out_base = fs::path(output_path).stem().string();
+    const std::string out_dir = fs::path(output_path).parent_path().string();
+    for (const auto& [field_name, data_t] : string_data) {
+      const std::string strings_file = out_dir + "/" + out_base + "." + field_name + ".strings";
+      const auto data_ptr = data_t.data_ptr<int8_t>();
+      const int64_t data_size = data_t.numel();
+      std::ofstream sf(strings_file, std::ios::binary);
+      sf.write(reinterpret_cast<const char*>(data_ptr), data_size);
+
+      const auto off_it = string_offsets.find(field_name);
+      if (off_it != string_offsets.end()) {
+        const std::string offsets_file = out_dir + "/" + out_base + "." + field_name + ".offsets";
+        const auto off_ptr = off_it->second.data_ptr<int64_t>();
+        const int64_t off_size = off_it->second.numel();
+        std::ofstream of(offsets_file, std::ios::binary);
+        of.write(reinterpret_cast<const char*>(off_ptr), off_size * sizeof(int64_t));
+      }
+    }
+
     return 0;
   } catch (const std::exception& e) {
     last_error = e.what();

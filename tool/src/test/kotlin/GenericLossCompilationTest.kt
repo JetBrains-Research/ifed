@@ -38,7 +38,7 @@ class GenericLossCompilationTest {
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
   params: Dict[str, torch.Tensor]
@@ -56,8 +56,8 @@ class InterState(NamedTuple):
   round: int
 
 class MyData(Dataset):
-  x = field(float)
-  y = field(int)
+  x = Float
+  y = Int
 
 class NoLossModel(nn.Module):
   def __init__(self):
@@ -128,7 +128,7 @@ if __name__ == "__main__":
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
   params: Dict[str, torch.Tensor]
@@ -146,11 +146,11 @@ class InterState(NamedTuple):
   round: int
 
 class Iris(Dataset):
-  sepal_length = field(float)
-  sepal_width = field(float)
-  petal_length = field(float)
-  petal_width = field(float)
-  species = field(int)
+  sepal_length = Float
+  sepal_width = Float
+  petal_length = Float
+  petal_width = Float
+  species = Int
 
 class ClassifierModel(nn.Module):
   def __init__(self):
@@ -238,7 +238,7 @@ if __name__ == "__main__":
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
   params: Dict[str, torch.Tensor]
@@ -256,8 +256,8 @@ class InterState(NamedTuple):
   round: int
 
 class Iris(Dataset):
-  sepal_length = field(float)
-  species = field(int)
+  sepal_length = Float
+  species = Int
 
 class SimpleModel(nn.Module):
   def __init__(self):
@@ -336,7 +336,7 @@ if __name__ == "__main__":
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
   params: Dict[str, torch.Tensor]
@@ -354,8 +354,8 @@ class InterState(NamedTuple):
   round: int
 
 class MyData(Dataset):
-  x = field(float)
-  y = field(int)
+  x = Float
+  y = Int
 
 class ClassifierModel(nn.Module):
   def __init__(self):
@@ -418,114 +418,6 @@ if __name__ == "__main__":
   }
 
   // ---------------------------------------------------------------------------
-  // Test 5: Dataset with state() field compiles — state is excluded from fields
-  // ---------------------------------------------------------------------------
-
-  @Test
-  fun `Dataset with state field compiles and state is not in config fields`() {
-    val taskDir = tmpDir.resolve("pt-state-field")
-    ifed("task pytorch $taskDir")
-
-    taskDir.resolve("plan.py").toFile().writeText(
-      """
-import torch
-import torch.nn as nn
-from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
-
-class AgentState(NamedTuple):
-  params: Dict[str, torch.Tensor]
-  metrics: Dict[str, float]
-
-class AggrState(NamedTuple):
-  params: Dict[str, torch.Tensor]
-  metrics: Dict[str, float]
-
-class ServerState(NamedTuple):
-  model_params: Dict[str, torch.Tensor]
-  round: int
-
-class InterState(NamedTuple):
-  round: int
-
-class Iris(Dataset):
-  sepal_length = field(float)
-  species = field(int)
-
-class Normalized(Dataset):
-  feature = field(float)
-  label = field(int)
-  accepted = state(int)
-
-  def make(self, record: Iris.Record) -> "Optional[Normalized.Record]":
-    if record.sepal_length < 0:
-      return None
-    self.accepted += 1
-    return Normalized.Record(feature=record.sepal_length * 2.0, label=record.species)
-
-class SimpleModel(nn.Module):
-  def __init__(self):
-    super().__init__()
-    self.fc = nn.Linear(1, 3)
-
-  def forward(self, data: Normalized) -> torch.Tensor:
-    return self.fc(data.feature.unsqueeze(1))
-
-  def loss(self, output: torch.Tensor, data: Normalized) -> torch.Tensor:
-    return torch.nn.functional.cross_entropy(output, data.label.long())
-
-  def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
-
-  def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics={"_": 0.0})
-
-  @staticmethod
-  def federate() -> FederateConfig:
-    return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=4)
-
-def init(model: SimpleModel) -> ServerState:
-  return ServerState(model_params=dict(SimpleModel().state_dict()), round=0)
-
-def prepare(server_state: ServerState):
-  return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
-
-def aggregate(agent_states: list[AgentState]) -> AggrState:
-  return AggrState(
-    params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
-    metrics={},
-  )
-
-def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
-  return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
-
-def test():
-  pass
-
-if __name__ == "__main__":
-  test()
-      """.trimIndent()
-    )
-
-    val planBundle = tmpDir.resolve("state-field-check")
-    planBundle.toFile().mkdirs()
-    val plan = PytorchTaskPlan(taskDir, planBundle)
-
-    val artifacts = plan.serialize()
-
-    val zip = ZipFile(artifacts.agentPlan.toFile())
-    val configEntry = zip.getEntry("config.json")
-    assertNotNull(configEntry, "Agent plan ZIP must contain config.json")
-    val configJson = zip.getInputStream(configEntry).bufferedReader().readText()
-    zip.close()
-
-    assertFalse(configJson.contains("\"accepted\""),
-      "state() field 'accepted' must not appear in config fields, but got: $configJson")
-    assertTrue(configJson.contains("\"feature\""),
-      "data field 'feature' must appear in config fields, but got: $configJson")
-    assertTrue(configJson.contains("\"label\""),
-      "data field 'label' must appear in config fields, but got: $configJson")
-  }
 
   @Test
   fun `model config() is used instead of federate_config() in new API`() {
@@ -537,7 +429,7 @@ if __name__ == "__main__":
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
   params: Dict[str, torch.Tensor]
@@ -555,11 +447,11 @@ class InterState(NamedTuple):
   round: int
 
 class Iris(Dataset):
-  sepal_length = field(float)
-  sepal_width = field(float)
-  petal_length = field(float)
-  petal_width = field(float)
-  species = field(int)
+  sepal_length = Float
+  sepal_width = Float
+  petal_length = Float
+  petal_width = Float
+  species = Int
 
 class SimpleModel(nn.Module):
   def __init__(self):

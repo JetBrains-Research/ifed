@@ -171,7 +171,7 @@ print(json.dumps({
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
@@ -189,7 +189,7 @@ class InterState(NamedTuple):
     round: int
 
 class Stub(Dataset):
-    x = field(float)
+    x = Float
 
 class TinyModel(nn.Module):
     def __init__(self):

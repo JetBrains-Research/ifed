@@ -27,14 +27,14 @@ MODES=()
 FILTER=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    test|simulation|stgn|prod|docker) MODES+=("$1"); shift ;;
+    test|sim|stgn|prod|docker) MODES+=("$1"); shift ;;
     --filter) FILTER="$2"; shift 2 ;;
     -h|--help)
-      echo "Usage: $0 [test] [simulation] [stgn] [prod] [docker] [--filter <pattern>]"
+      echo "Usage: $0 [test] [sim] [stgn] [prod] [docker] [--filter <pattern>]"
       echo ""
-      echo "Modes (default: test, simulation, stgn — 'prod' and 'docker' must be opted in):"
+      echo "Modes (default: test, sim, stgn — 'prod' and 'docker' must be opted in):"
       echo "  test         Run ifed task test for each example"
-      echo "  simulation   Run ifed task run (local simulation)"
+      echo "  sim   Run ifed task run (local sim)"
       echo "  stgn         Run ifed task run on staging (parallel, polled)"
       echo "  prod         Run ifed task run on production (parallel, polled)"
       echo "  docker       Start docker-compose, run tasks against it, tear down"
@@ -45,7 +45,7 @@ while [[ $# -gt 0 ]]; do
     *) echo "Unknown arg: $1"; exit 1 ;;
   esac
 done
-[[ ${#MODES[@]} -eq 0 ]] && MODES=(test simulation stgn)
+[[ ${#MODES[@]} -eq 0 ]] && MODES=(test sim stgn)
 
 # Collect examples
 EXAMPLES=()
@@ -100,7 +100,7 @@ get_timeout() {
 }
 
 # ---------------------------------------------------------------------------
-# Run a single example (test / simulation)
+# Run a single example (test / sim)
 # ---------------------------------------------------------------------------
 run_one() {
   local name="$1" mode="$2"
@@ -115,7 +115,7 @@ run_one() {
 
   case "$mode" in
     test)  timeout --foreground "$t" ifed task test . >"$outfile" 2>&1 && status="PASS" || status="FAIL" ;;
-    simulation) timeout --foreground "$t" ifed task run . --plain >"$outfile" 2>&1 || true
+    sim) timeout --foreground "$t" ifed task run . --plain >"$outfile" 2>&1 || true
       # Success marker in plain mode is the `Result: <path>` line printed after the
       # task finishes and the result state is downloaded. Only emitted on success.
       if grep -q "^Result: " "$outfile" 2>/dev/null; then status="PASS"

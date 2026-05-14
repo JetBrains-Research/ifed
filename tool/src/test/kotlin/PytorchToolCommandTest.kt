@@ -133,7 +133,7 @@ class PytorchToolCommandTest {
   }
 
   @Test
-  fun `pytorch transformer dataset with state - test and run`() {
+  fun `pytorch transformer dataset - test and run`() {
     val taskDir = tmpDir.resolve("pt-transformer")
     ifed("task pytorch $taskDir")
 
@@ -141,8 +141,8 @@ class PytorchToolCommandTest {
       """
 import torch
 import torch.nn as nn
-from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
+from typing import Dict, NamedTuple
+from ifed import Dataset, Float, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -165,22 +165,14 @@ class InterState(NamedTuple):
 
 
 class Raw(Dataset):
-  x0 = field(float)
-  x1 = field(float)
-  y = field(float)
+  x0 = Float
+  x1 = Float
+  y = Float
 
 
 class Transformed(Dataset):
-  feature = field(float)
-  target = field(float)
-  accepted = state(int)
-
-  def make(self, record: Raw.Record) -> "Optional[Transformed.Record]":
-    self.accepted += 1
-    return Transformed.Record(
-      feature=record.x0 + record.x1,
-      target=record.y,
-    )
+  feature = Float
+  target = Float
 
 
 class SimpleModel(nn.Module):
@@ -228,10 +220,16 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 def test():
-  from ifed_player import play
-  data = [Transformed.Record(feature=torch.tensor(1.0), target=torch.tensor(2.0)) for _ in range(4)]
-  result = play(__file__, datasets=[{"Transformed": data}, {"Transformed": data}])
-  print(f"finalize() => round={result.round}")
+  from ifed import federate
+  server_state = init(SimpleModel())
+  agent_state, inter_state = prepare(server_state)
+  dataset = [
+    Transformed.Record(feature=torch.tensor(1.0), target=torch.tensor(2.0)) for _ in range(4)
+  ]
+  result = federate(SimpleModel, agent_state, Transformed=dataset)
+  aggr = aggregate([result, result])
+  final = finalize(aggr, inter_state)
+  print(f"finalize() => round={final.round}")
 
 
 if __name__ == "__main__":
@@ -242,11 +240,11 @@ if __name__ == "__main__":
     taskDir.resolve("simulation.yaml").toFile().writeText(
       """
 - datasets:
-    - name: Raw
-      schema: { x0: float32, x1: float32, y: float32 }
+    - name: Transformed
+      schema: { feature: float32, target: float32 }
       values:
-        - { x0: 1.0, x1: 2.0, y: 3.0 }
-        - { x0: 4.0, x1: 5.0, y: 9.0 }
+        - { feature: 3.0, target: 3.0 }
+        - { feature: 9.0, target: 9.0 }
   split: true
   instances: 2
       """.trimIndent()
@@ -257,12 +255,7 @@ if __name__ == "__main__":
     val planBundle = tmpDir.resolve("pt-check")
     planBundle.toFile().mkdirs()
     val plan = PytorchTaskPlan(taskDir, planBundle)
-    val artifacts = plan.serialize()
-    val zip = java.util.zip.ZipFile(artifacts.agentPlan.toFile())
-    val builderEntry = zip.getEntry("builders/Transformed.pt")
-    assertTrue(builderEntry != null, "Agent plan must contain builders/Transformed.pt")
-    assertTrue(builderEntry.size > 0, "Builder .pt must not be empty")
-    zip.close()
+    plan.serialize()
   }
 
   @Test
@@ -274,11 +267,11 @@ if __name__ == "__main__":
     taskDir.resolve("plan.py").toFile().writeText(
       """
 import torch
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer
+from ifed import Dataset, Float, FederateConfig, Flow, Optimizer
 
 class Data(Dataset):
-    x = field(float)
-    y = field(float)
+    x = Float
+    y = Float
 
 # No nn.Module subclass defined — compile_plan.py must raise ValueError
 def test():
@@ -313,7 +306,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -336,8 +329,8 @@ class InterState(NamedTuple):
 
 
 class MyData(Dataset):
-  features = field(float, size=4)
-  label = field(int)
+  features = Float[4]
+  label = Int
 
 
 class Model(nn.Module):
@@ -400,7 +393,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -423,11 +416,11 @@ class InterState(NamedTuple):
 
 
 class MyData(Dataset):
-  x0 = field(float)
-  x1 = field(float)
-  x2 = field(float)
-  x3 = field(float)
-  label = field(int)
+  x0 = Float
+  x1 = Float
+  x2 = Float
+  x3 = Float
+  label = Int
 
 
 class Model(nn.Module):
@@ -480,8 +473,8 @@ def test():
   }
 
   @Test
-  fun `pytorch generator dataset with state - test`() {
-    val taskDir = tmpDir.resolve("pt-generator")
+  fun `pytorch simple dataset - test`() {
+    val taskDir = tmpDir.resolve("pt-simple")
 
     ifed("task pytorch $taskDir")
 
@@ -489,8 +482,8 @@ def test():
       """
 import torch
 import torch.nn as nn
-from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
+from typing import Dict, NamedTuple
+from ifed import Dataset, Float, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -513,19 +506,8 @@ class InterState(NamedTuple):
 
 
 class Synthetic(Dataset):
-  x = field(float)
-  y = field(float)
-  counter = state(int)
-  limit = state(int)
-
-  def make(self) -> "Optional[Synthetic.Record]":
-    if self.counter >= 10:
-      return None
-    self.counter += 1
-    return Synthetic.Record(
-      x=torch.randn(1).squeeze(),
-      y=torch.randint(0, 2, (1,)).squeeze().float(),
-    )
+  x = Float
+  y = Float
 
 
 class SimpleModel(nn.Module):
@@ -573,9 +555,20 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 def test():
-  from ifed_player import play
-  result = play(__file__, agents=2)
-  print(f"finalize() => round={result.round}")
+  from ifed import federate
+  server_state = init(SimpleModel())
+  agent_state, inter_state = prepare(server_state)
+  dataset = [
+    Synthetic.Record(
+      x=torch.randn(1).squeeze(),
+      y=torch.randint(0, 2, (1,)).squeeze().float(),
+    )
+    for _ in range(10)
+  ]
+  result = federate(SimpleModel, agent_state, Synthetic=dataset)
+  aggr = aggregate([result, result])
+  final = finalize(aggr, inter_state)
+  print(f"finalize() => round={final.round}")
 
 
 if __name__ == "__main__":

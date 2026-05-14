@@ -2,7 +2,6 @@
 DRPO — Direct Reward Policy Optimization (Federated PyTorch Example)
 ====================================================================
 Two-agent DRPO over a synthetic 4-dim state, 2-action discrete
-environment. Each agent generates its own rollout via the `make()`
 generator. Reward-weighted policy gradient and KL penalty against a
 FROZEN reference policy — simpler than PPO (no clipped surrogate, no
 value baseline) but with the "stay close to ref_model" regularization
@@ -30,9 +29,9 @@ TorchScript / generator naming note:
 import torch
 import torch.nn as nn
 from dataclasses import dataclass
-from typing import Dict, NamedTuple, Optional
+from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -61,31 +60,17 @@ class InterState(NamedTuple):
 # ---------------------------------------------------------------------------
 
 class RLExperience(Dataset):
-  # `obs` rather than `state` because `state(...)` from ifed is used
-  # below for the generator counter. A class-body binding named `state`
-  # would shadow that descriptor.
-  obs = field(float, size=4)
-  action = field(int)
-  reward = field(float)
+  obs = Float[4]
+  action = Int
+  reward = Float
 
-  # Generator state — `counter` persists across make() calls and stops
-  # the stream at 200 records per agent.
-  counter = state(int)
 
-  def make(self) -> "Optional[RLExperience.Record]":
-    if self.counter >= 200:
-      return None
-    self.counter += 1
-    # Synthetic environment:
-    # - obs ~ N(0, I_4)
-    # - action ~ uniform {0, 1}
-    # - reward = +1 if action matches sign(sum(obs)), else -1
-    # An ideal policy maps sign(sum(obs)) -> action.
-    s = torch.randn(4)
-    a = torch.randint(0, 2, (1,)).squeeze()
-    want = (s.sum() > 0).long()
-    r = torch.where(a == want, torch.tensor(1.0), torch.tensor(-1.0))
-    return RLExperience.Record(obs=s, action=a, reward=r)
+def generate_rl_experience() -> RLExperience:
+  n = 20
+  obs = torch.randn(n, 4)
+  action = torch.randint(0, 2, (n,))
+  reward = torch.randn(n)
+  return RLExperience(obs=obs, action=action, reward=reward)
 
 
 @dataclass
@@ -203,9 +188,49 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 # ---------------------------------------------------------------------------
 
 def test():
-  from ifed_player import play
+  """Smoke-test the DRPO plan end-to-end in eager mode."""
+  from ifed import federate
 
-  play(__file__, agents=2)
+  server_state = init(DRPOModel())
+  print(f"init() => round={server_state.round}, params={len(server_state.model_params)} tensors")
+
+  # Track initial ref weights so we can assert they don't change.
+  _, initial_ref = _split_params(server_state.model_params)
+
+  agent_state, inter_state = prepare(server_state)
+  print(f"prepare() => agent: {len(agent_state.params)} tensors, inter.ref: {len(inter_state.ref_params)} tensors")
+
+  def run_agent(name: str) -> AgentState:
+    dataset = []
+    for _ in range(200):
+      s = torch.randn(4)
+      a = torch.randint(0, 2, (1,)).squeeze()
+      want = (s.sum() > 0).long()
+      r = torch.where(a == want, torch.tensor(1.0), torch.tensor(-1.0))
+      dataset.append(RLExperience.Record(obs=s, action=a, reward=r))
+    print(f"{name}: generated {len(dataset)} experiences")
+    full = federate(DRPOModel, agent_state, RLExperience=dataset)
+    # IFED auto-excludes frozen submodules from the upload during a real
+    # federated run. In eager mode `dump_params` returns every named
+    # parameter, so we simulate the same filter here for parity.
+    policy_only = {k: v for k, v in full.params.items() if not k.startswith("ref_model.")}
+    print(f"{name}: federate() => {len(policy_only)} policy tensors (ref_model filtered)")
+    return AgentState(params=policy_only, metrics={})
+
+  agent_state1 = run_agent("agent 1")
+  agent_state2 = run_agent("agent 2")
+
+  aggr_state = aggregate([agent_state1, agent_state2])
+  print(f"aggregate() => {len(aggr_state.params)} averaged policy tensors")
+
+  final_state = finalize(aggr_state, inter_state)
+  print(f"finalize() => round={final_state.round}, total params={len(final_state.model_params)}")
+
+  # Sanity-check: ref_model.* weights are unchanged from init.
+  _, final_ref = _split_params(final_state.model_params)
+  for key in initial_ref:
+    assert torch.equal(initial_ref[key], final_ref[key]), f"ref weight {key} changed!"
+  print("OK — ref_model.* weights unchanged after federated round")
 
 
 if __name__ == "__main__":

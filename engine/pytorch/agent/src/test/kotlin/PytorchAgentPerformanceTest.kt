@@ -45,16 +45,16 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Train(Dataset):
-    x0 = field(float)
-    x1 = field(float)
-    y = field(float)
+    x0 = Float
+    x1 = Float
+    y = Float
 
 class TrivialModel(nn.Module):
     def __init__(self):
@@ -87,24 +87,24 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Train(Dataset):
-    f0 = field(float)
-    f1 = field(float)
-    f2 = field(float)
-    f3 = field(float)
-    f4 = field(float)
-    f5 = field(float)
-    f6 = field(float)
-    f7 = field(float)
-    f8 = field(float)
-    f9 = field(float)
-    y = field(float)
+    f0 = Float
+    f1 = Float
+    f2 = Float
+    f3 = Float
+    f4 = Float
+    f5 = Float
+    f6 = Float
+    f7 = Float
+    f8 = Float
+    f9 = Float
+    y = Float
 
 class MediumModel(nn.Module):
     def __init__(self):

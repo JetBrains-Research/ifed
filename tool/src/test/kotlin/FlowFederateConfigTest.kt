@@ -363,15 +363,15 @@ print("PASS")
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float
+    y = Int
 
 class BadModel(nn.Module):
     def __init__(self):
@@ -434,15 +434,15 @@ def test(): pass
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float
+    y = Int
 
 class GoodModel(nn.Module):
     def __init__(self):
@@ -489,15 +489,15 @@ def test(): pass
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float
+    y = Int
 
 class NoLoadModel(nn.Module):
     def __init__(self):
@@ -552,15 +552,15 @@ def test(): pass
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float
+    y = Int
 
 class NoDumpModel(nn.Module):
     def __init__(self):
@@ -615,15 +615,15 @@ def test(): pass
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float
+    y = Int
 
 class GoodModel(nn.Module):
     def __init__(self):
@@ -764,16 +764,15 @@ print("PASS")
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-import ifed
-from ifed import Dataset, field, FederateConfig, Optimizer
+from ifed import Dataset, Float, Int, FederateConfig, Optimizer
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float
+    y = Int
 
 class OldShapeModel(nn.Module):
     def __init__(self):
@@ -829,15 +828,15 @@ def test(): pass
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float
+    y = Int
 
 class MissingReturnAnnotation(nn.Module):
     def __init__(self):
@@ -894,15 +893,15 @@ import torch
 import torch.nn as nn
 from dataclasses import dataclass
 from typing import Dict
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 @dataclass
 class NotANamedTuple:
     params: Dict[str, torch.Tensor]
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float
+    y = Int
 
 class BadDumpAnnotation(nn.Module):
     def __init__(self):
@@ -958,15 +957,15 @@ def test(): pass
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float
+    y = Int
 
 class FedSGDMultiEpoch(nn.Module):
     def __init__(self):
@@ -1022,7 +1021,7 @@ def test(): pass
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
@@ -1040,8 +1039,8 @@ class InterState(NamedTuple):
     round: int
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float
+    y = Int
 
 class LinearModel(nn.Module):
     def __init__(self):

@@ -11,7 +11,7 @@ data class FederateConfigJson(
   val flow: FlowJson = FlowJson(),
   @JsonProperty("batch_size") val batchSize: Int = 32,
   val datasets: Map<String, DatasetJson> = emptyMap(),
-  val builders: Map<String, BuilderJson>? = null,
+  val converters: Map<String, ConverterJson>? = null,
   @JsonProperty("forward_params") val forwardParams: List<String> = emptyList(),
   @JsonProperty("loss_params") val lossParams: List<String> = emptyList(),
   @JsonProperty("has_context") val hasContext: Boolean = false,
@@ -52,24 +52,23 @@ data class FederateConfigJson(
   fun toJsonString(): String = objectMapper.writeValueAsString(this)
 
   fun toPlanConfig(): PlanConfig {
-    val parsedBuilders = mutableMapOf<String, BuilderDescriptor>()
-    val parsedDatasets = datasets.mapValues { (dsName, ds) ->
+    val parsedDatasets = datasets.mapValues { (_, ds) ->
       val fields = mutableMapOf<String, FieldDescriptor>()
       for (field in ds.fields) {
         fields[field.name] = field.toFieldDescriptor()
       }
-
-      val builder = builders?.get(dsName)
-      if (builder != null && (builder.kind == "transformer" || builder.kind == "generator")) {
-        val baseSchema = builder.baseSchema?.associate { it.name to it.toFieldDescriptor() } ?: emptyMap()
-        parsedBuilders[dsName] = BuilderDescriptor(builder.baseDataset, fields.toMap(), baseSchema)
-      }
       fields.toMap()
     }
+    val parsedConverters = converters?.mapValues { (_, conv) ->
+      ConverterDescriptor(
+        conv.sourceDatasets.map { SourceDataset(it.param, it.dataset) },
+        conv.isClass,
+      )
+    } ?: emptyMap()
     return PlanConfig(
       modelClass = modelClass,
       datasets = parsedDatasets,
-      builders = parsedBuilders,
+      converters = parsedConverters,
       forwardParams = forwardParams,
       lossParams = lossParams,
       hasContext = hasContext,
@@ -115,6 +114,7 @@ data class FieldJson(
       "FLOAT64" -> DataType.FLOAT64
       "INT32" -> DataType.INT32
       "INT64" -> DataType.INT64
+      "INT8", "I8" -> DataType.INT8
       else -> error("Unsupported dtype: $dtype")
     }
     val totalElements = if (dims.isNullOrEmpty()) 1 else dims.reduce { a, b -> a * b }
@@ -122,8 +122,13 @@ data class FieldJson(
   }
 }
 
-data class BuilderJson(
+data class SourceDatasetEntry(
+  val param: String = "",
+  val dataset: String = "",
+)
+
+data class ConverterJson(
   val kind: String = "",
-  @JsonProperty("base_dataset") val baseDataset: String? = null,
-  @JsonProperty("base_schema") val baseSchema: List<FieldJson>? = null,
+  @JsonProperty("source_datasets") val sourceDatasets: List<SourceDatasetEntry> = emptyList(),
+  @JsonProperty("is_class") val isClass: Boolean = false,
 )

@@ -23,7 +23,6 @@ What this plan demonstrates:
   datasets to `min(N_traj, N_baseline)` — see "Same-N constraint" below.
 - `forward()` and `loss()` consume only the Trajectory dataset; the
   Baseline is purely a 'preprocess' input.
-- Both datasets are produced by generator builders (`make()`), so no
   physical files are needed.
 
 Same-N constraint:
@@ -37,9 +36,9 @@ Same-N constraint:
 import torch
 import torch.nn as nn
 from dataclasses import dataclass
-from typing import Dict, NamedTuple, Optional
+from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Int, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -67,24 +66,19 @@ class InterState(NamedTuple):
 
 class Trajectory(Dataset):
   """Per-step rollout: observation, action, reward, behavior log-prob."""
-  obs = field(float, size=4)
-  action = field(int)
-  reward = field(float)
-  old_log_prob = field(float)
+  obs = Float[4]
+  action = Int
+  reward = Float
+  old_log_prob = Float
 
-  # Generator state — emit exactly 64 records per agent.
-  counter = state(int)
 
-  def make(self) -> "Optional[Trajectory.Record]":
-    if self.counter >= 64:
-      return None
-    self.counter += 1
-    s = torch.randn(4)
-    a = torch.randint(0, 2, (1,)).squeeze()
-    want = (s.sum() > 0).long()
-    r = torch.where(a == want, torch.tensor(1.0), torch.tensor(-1.0))
-    olp = torch.tensor(-0.6931)  # log(0.5) — uniform behavior policy
-    return Trajectory.Record(obs=s, action=a, reward=r, old_log_prob=olp)
+def generate_trajectory() -> Trajectory:
+  n = 50
+  obs = torch.randn(n, 4)
+  action = torch.randint(0, 2, (n,))
+  reward = torch.randn(n)
+  old_log_prob = torch.randn(n)
+  return Trajectory(obs=obs, action=action, reward=reward, old_log_prob=old_log_prob)
 
 
 class Baseline(Dataset):
@@ -92,18 +86,13 @@ class Baseline(Dataset):
   separate critic network or a Monte-Carlo rollout). `preprocess()` pairs
   it row-by-row with the Trajectory reward to derive the advantage.
   """
-  state_value = field(float)
+  state_value = Float
 
-  # Same cardinality as Trajectory — 64 records per agent.
-  counter = state(int)
 
-  def make(self) -> "Optional[Baseline.Record]":
-    if self.counter >= 64:
-      return None
-    self.counter += 1
-    # Noisy critic estimate centred around 0.
-    sv = torch.randn(()) * 0.1
-    return Baseline.Record(state_value=sv)
+def generate_baseline() -> Baseline:
+  n = 50
+  state_value = torch.randn(n)
+  return Baseline(state_value=state_value)
 
 
 @dataclass
@@ -233,9 +222,45 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 # ---------------------------------------------------------------------------
 
 def test():
-  from ifed_player import play
+  from ifed import federate
 
-  play(__file__, agents=2)
+  model = PPOModel()
+  server_state = init(model)
+  print(f"init() => round={server_state.round}")
+
+  agent_state, inter_state = prepare(server_state)
+
+  def run_agent(name: str) -> AgentState:
+    traj_data = []
+    for _ in range(64):
+      s = torch.randn(4)
+      a = torch.randint(0, 2, (1,)).squeeze()
+      want = (s.sum() > 0).long()
+      r = torch.where(a == want, torch.tensor(1.0), torch.tensor(-1.0))
+      olp = torch.tensor(-0.6931)
+      traj_data.append(Trajectory.Record(obs=s, action=a, reward=r, old_log_prob=olp))
+
+    aux_data = [
+      Baseline.Record(state_value=torch.randn(()) * 0.1)
+      for _ in range(64)
+    ]
+
+    print(f"{name}: generated {len(traj_data)} trajectory steps, {len(aux_data)} baseline rows")
+
+    result = federate(
+      PPOModel,
+      agent_state,
+      Trajectory=traj_data,
+      Baseline=aux_data,
+    )
+    print(f"{name}: federate() => {len(result.params)} tensors")
+    return result
+
+  s1 = run_agent("agent 1")
+  s2 = run_agent("agent 2")
+  aggr = aggregate([s1, s2])
+  final_state = finalize(aggr, inter_state)
+  print(f"finalize() => round={final_state.round}")
 
 
 if __name__ == "__main__":

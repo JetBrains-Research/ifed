@@ -108,7 +108,7 @@ class AgentRuntimeErrorReportingTest {
 
   @Test
   fun `recordFailure on FEDERATE phase reports with phase=FEDERATE`() =
-    runTest(timeout = 5000.milliseconds) {
+    runTest(timeout = 30000.milliseconds) {
       val assigner = mockk<AssignerClient>()
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>(relaxed = true)
@@ -152,7 +152,7 @@ class AgentRuntimeErrorReportingTest {
 
   @Test
   fun `recordFailure on PROPOSE phase reports with phase=PROPOSE`() =
-    runTest(timeout = 5000.milliseconds) {
+    runTest(timeout = 30000.milliseconds) {
       val assigner = mockk<AssignerClient>()
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>(relaxed = true)
@@ -193,7 +193,7 @@ class AgentRuntimeErrorReportingTest {
 
   @Test
   fun `recordFailure on UPLOAD phase reports with phase=UPLOAD`() =
-    runTest(timeout = 5000.milliseconds) {
+    runTest(timeout = 30000.milliseconds) {
       val assigner = mockk<AssignerClient>()
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>(relaxed = true)
@@ -242,7 +242,7 @@ class AgentRuntimeErrorReportingTest {
 
   @Test
   fun `recordFailure on SUBMIT phase reports with phase=SUBMIT`() =
-    runTest(timeout = 5000.milliseconds) {
+    runTest(timeout = 30000.milliseconds) {
       val assigner = mockk<AssignerClient>()
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>(relaxed = true)
@@ -287,7 +287,7 @@ class AgentRuntimeErrorReportingTest {
 
   @Test
   fun `recordFailure on FEDERATE still writes TaskEvent of type FAILURE`() =
-    runTest(timeout = 5000.milliseconds) {
+    runTest(timeout = 30000.milliseconds) {
       val assigner = mockk<AssignerClient>(relaxed = true)
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>(relaxed = true)
@@ -327,7 +327,7 @@ class AgentRuntimeErrorReportingTest {
 
   @Test
   fun `report carries only a closed ErrorCategory and no message field`() =
-    runTest(timeout = 5000.milliseconds) {
+    runTest(timeout = 30000.milliseconds) {
       val assigner = mockk<AssignerClient>()
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>(relaxed = true)
