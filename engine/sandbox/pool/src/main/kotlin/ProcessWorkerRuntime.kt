@@ -116,13 +116,30 @@ class ProcessWorkerRuntime(
       "--socket", paths.socketPath.toString(),
       "--ready", paths.readyPath.toString(),
       "--id", workerId,
-    ) + config.extraArgs + (launch?.extraArgs ?: emptyList())
+    ) + filterStaticArgs(config.extraArgs, launch) + (launch?.extraArgs ?: emptyList())
 
     val command = isolation.java(args)
     process = spawnProcess(command, launch?.extraEnv ?: emptyMap())
     log.info("Worker $workerId is ready")
     workloadPidObserver?.addPid(pid!!)
     return paths.socketPath
+  }
+
+  // When launch overrides a flag (e.g. --venv-dir), drop it from static args
+  private fun filterStaticArgs(static: List<String>, launch: LaunchConfig?): List<String> {
+    if (launch == null) return static
+    val overriddenFlags = launch.extraArgs.filter { it.startsWith("--") }.toSet()
+    val result = mutableListOf<String>()
+    var i = 0
+    while (i < static.size) {
+      if (static[i] in overriddenFlags && i + 1 < static.size && !static[i + 1].startsWith("--")) {
+        i += 2
+      } else {
+        result.add(static[i])
+        i++
+      }
+    }
+    return result
   }
 
   private fun linkJar(): Path {

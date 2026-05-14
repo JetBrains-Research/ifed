@@ -19,6 +19,8 @@ class PytorchTaskEnvironmentFactory(
     if (engineType != ExecutionEngineType.PYTORCH) return NoopTaskEnvironment
     val pyproject = envDir.resolve("env/pyproject.toml")
     if (!pyproject.exists()) return NoopTaskEnvironment
+    val deps = Pyproject.parse(pyproject.toFile().readText(), catalog)
+    if (deps.extras.isEmpty()) return NoopTaskEnvironment
     return PytorchTaskEnvironment(envDir, baseVenvDir, catalog, pipPolicy)
   }
 

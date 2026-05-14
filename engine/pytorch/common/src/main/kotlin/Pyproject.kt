@@ -84,8 +84,9 @@ object Pyproject {
     val deps = extractDependencies(content)
     return deps.mapNotNull { raw ->
       val spec = parsePep508(raw)
+      if (!spec.constraint.startsWith("==")) return@mapNotNull null
       val version = spec.constraint.removePrefix("==").trim()
-      if (version.isNotEmpty()) spec.name to version else null
+      spec.name to version
     }.toMap()
   }
 

@@ -74,6 +74,7 @@ class LinuxProcessIsolationFactory(
       outputDir = paths.outputDir,
       socketDir = paths.socketDir,
       tmpDir = paths.tmpDir,
+      envDir = paths.envDir,
     )
 
     return LinuxProcessIsolation(

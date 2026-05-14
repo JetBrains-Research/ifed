@@ -36,8 +36,9 @@ data class IsolationConfig(
     outputDir: Path,
     socketDir: Path,
     tmpDir: Path,
+    envDir: Path,
   ) = copy(
-    readablePaths = systemReadablePaths + readablePaths + listOf(inputDir, libDir),
+    readablePaths = systemReadablePaths + readablePaths + listOf(inputDir, libDir, envDir),
     writablePaths = writablePaths + listOf(outputDir, socketDir, tmpDir),
     executablePaths = executablePaths + listOf(javaHome.resolve("bin/java")),
   )

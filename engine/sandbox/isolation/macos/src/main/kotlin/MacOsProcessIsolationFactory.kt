@@ -26,6 +26,7 @@ class MacOsProcessIsolationFactory(
       outputDir = paths.outputDir,
       socketDir = paths.socketDir,
       tmpDir = paths.tmpDir,
+      envDir = paths.envDir,
     )
 
     return MacOsProcessIsolation(config = workerConfig, javaHome = javaHome, tmpDir = paths.tmpDir)
