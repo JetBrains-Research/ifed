@@ -38,7 +38,7 @@ Agents can forward task-scoped logs to the server for centralized debugging. Whe
 
 ### Enable
 
-Get a GCP API key (Console → Credentials, or via `gcloud beta services api-keys create`).
+Get a GCP API key ([Console → Credentials](https://console.cloud.google.com/apis/credentials?project=jetbrains-fed-compute), or via `gcloud beta services api-keys create`).
 
 ```bash
 ifed agent stgn ./my-store --share-log --share-log-key <gcp-api-key>
