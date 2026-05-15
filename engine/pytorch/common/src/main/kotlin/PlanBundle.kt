@@ -11,14 +11,14 @@ class PytorchServerPlanBundle private constructor(
   val serverPyPath: Path,
   val ifedPyPath: Path,
   val siblingPaths: List<Path>,
-  val pyprojectFile: Path?,
+  val pyprojectFile: Path,
   private val tmpDir: Path?,
 ) : AutoCloseable {
   constructor(
     serverPyPath: Path,
     ifedPyPath: Path,
     siblingPaths: List<Path> = emptyList(),
-    pyprojectPath: Path? = null,
+    pyprojectPath: Path,
   ) : this(serverPyPath, ifedPyPath, siblingPaths, pyprojectPath, null)
 
   companion object {
@@ -37,7 +37,7 @@ class PytorchServerPlanBundle private constructor(
       val serverPy = targetDir.resolve(SERVER_PY)
       val ifedPy = targetDir.resolve(IFED_PY)
       val siblings = mutableListOf<Path>()
-      var pyproject: Path? = null
+      val pyproject = targetDir.resolve(PYPROJECT_TOML)
       ZipFile(source.toFile()).use { zip ->
         val entry = zip.getEntry(SERVER_PY)
           ?: throw IllegalStateException("$SERVER_PY not found in server plan: $source")
@@ -50,12 +50,9 @@ class PytorchServerPlanBundle private constructor(
           ifedPy.toFile().writeBytes(input.readBytes())
         }
         val pyprojectEntry = zip.getEntry(ENV_PYPROJECT_TOML) ?: zip.getEntry(PYPROJECT_TOML)
-        if (pyprojectEntry != null) {
-          val out = targetDir.resolve(PYPROJECT_TOML)
-          zip.getInputStream(pyprojectEntry).use { input ->
-            out.toFile().writeBytes(input.readBytes())
-          }
-          pyproject = out
+          ?: throw IllegalStateException("pyproject.toml not found in server plan: $source. Upgrade your ifed CLI and re-run.")
+        zip.getInputStream(pyprojectEntry).use { input ->
+          pyproject.toFile().writeBytes(input.readBytes())
         }
         val entries = zip.entries()
         while (entries.hasMoreElements()) {
@@ -90,7 +87,7 @@ class PytorchServerPlanBundle private constructor(
     }
     Zip.create(target) {
       for ((name, path) in byName) entry(name, path)
-      if (pyprojectFile != null) entry(ENV_PYPROJECT_TOML, pyprojectFile!!)
+      entry(ENV_PYPROJECT_TOML, pyprojectFile)
     }
   }
 

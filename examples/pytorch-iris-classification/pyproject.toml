@@ -2,9 +2,6 @@
 name = "pytorch-iris-classification"
 requires-python = ">=3.10"
 dependencies = [
-    "numpy==2.4.4",
-    "packaging==26.2",
-    "safetensors==0.7.0",
     "torch==2.11.0",
     "tabulate>=0.9",
 ]

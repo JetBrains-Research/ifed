@@ -95,7 +95,8 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     }
     val planPy = taskDir.resolve("plan.py")
     val siblings = collectPlanSiblings(taskDir, planPy)
-    val pyprojectPath = taskDir.resolve("pyproject.toml").takeIf { it.exists() }
+    val pyprojectPath = taskDir.resolve("pyproject.toml")
+    require(pyprojectPath.exists()) { "pyproject.toml not found in $taskDir" }
     PytorchServerPlanBundle(planPy, ifedPy, siblings, pyprojectPath).save(serverPlanOutput)
     PytorchAgentPlanBundle(result.modelPt, config, result.builderPts).save(agentPlanOutput)
 

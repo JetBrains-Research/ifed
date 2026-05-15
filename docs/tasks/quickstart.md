@@ -22,7 +22,7 @@ The "hello world" PyTorch task is an Iris classifier: 4 features → 3 species, 
 ifed task pytorch my_task
 ```
 
-This creates a `my_task/` directory with `plan.py`, `task.yaml`, `simulation.yaml`, `pyproject.toml`, and a `type` marker.
+This creates a `my_task/` directory with `plan.py`, `task.yaml`, `simulation.yaml`, `pyproject.toml` (declaring Python dependencies — see [dependencies](pytorch/dependencies.md)), and a `type` marker.
 
 ### Plan structure
 
