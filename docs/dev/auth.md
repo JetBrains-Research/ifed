@@ -68,7 +68,10 @@ If `AUTH_PROOF_KEY_SPEC` is absent, only GCP API key validation is active.
 
 Agents pass their access token (JB JWT or API key) as `Authorization: Bearer <token>` on every `/assigner/v2/*` request. `AssignerClient` installs a Ktor `onRequest` plugin that injects the header if an `accessToken` was supplied. No token exchange is performed — the token is used as-is for the lifetime of the client.
 
-For hive agents, the access token is read from `ACCESS_TOKEN`.
+The access token can be supplied in two ways:
+
+- **CLI flag**: `ifed agent --access-token <token>`
+- **Env var**: `ACCESS_TOKEN=<token>` (the flag takes precedence if both are set)
 
 ## Routing through Traefik
 
