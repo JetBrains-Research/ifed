@@ -158,6 +158,10 @@ def test():
 
   aggr_state = aggregate([agent_state1, agent_state2])
   final_state = finalize(aggr_state, inter_state)
+
+  from tabulate import tabulate
+  rows = [[k, list(v.shape)] for k, v in final_state.model_params.items()]
+  print(tabulate(rows, headers=["Parameter", "Shape"], tablefmt="simple"))
   print(f"finalize() => round={final_state.round}")
 
 
