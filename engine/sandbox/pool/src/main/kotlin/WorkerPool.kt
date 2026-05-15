@@ -175,6 +175,15 @@ class WorkerPool(
       }
       return null
     }
+    // No special needs — prefer unbound workers to avoid stealing from tasks with extras
+    val iter = idle.iterator()
+    while (iter.hasNext()) {
+      val w = iter.next()
+      if (w.descriptor.isEmpty()) {
+        iter.remove()
+        return w
+      }
+    }
     return if (idle.isNotEmpty()) idle.removeLast() else null
   }
 
