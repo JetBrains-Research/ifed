@@ -3,6 +3,7 @@ package org.jetbrains.ifed.engine.pytorch.server
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.pytorch.common.Pyproject
 import org.slf4j.LoggerFactory
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
@@ -31,11 +32,14 @@ class PerTaskVenvBuilder(
     val basePython = baseVenvDir.resolve("bin/python").toString()
     exec(listOf(basePython, "-m", "venv", target.toString()))
 
-    // .pth file makes the task venv inherit base venv's packages
-    val baseSitePackages = exec(listOf(basePython, "-c", "import site; print(site.getsitepackages()[0])")).trim()
+    // Symlink base venv packages into per-task venv so the C++ bridge sees them
+    val baseSitePackages = Path.of(exec(listOf(basePython, "-c", "import site; print(site.getsitepackages()[0])")).trim())
     val targetPython = target.resolve("bin/python").toString()
-    val taskSitePackages = exec(listOf(targetPython, "-c", "import site; print(site.getsitepackages()[0])")).trim()
-    Path.of(taskSitePackages).resolve("_ifed_base.pth").toFile().writeText(baseSitePackages + "\n")
+    val taskSitePackages = Path.of(exec(listOf(targetPython, "-c", "import site; print(site.getsitepackages()[0])")).trim())
+    for (entry in baseSitePackages.toFile().listFiles() ?: emptyArray()) {
+      val link = taskSitePackages.resolve(entry.name)
+      if (!link.exists()) Files.createSymbolicLink(link, entry.toPath().toAbsolutePath())
+    }
     log.info("Created per-task venv: {}", target)
 
     if (deps.extras.isNotEmpty()) {
