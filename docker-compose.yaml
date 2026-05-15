@@ -115,6 +115,19 @@ services:
         condition: service_healthy
     ports:
       - "50004:8000"
+  bridge-seed:
+    networks:
+      - local
+    build:
+      context: .
+      dockerfile: engine/pytorch/agent/Dockerfile.bridge
+    environment:
+      BUCKET_NAME: test-bucket
+      STORAGE_ENDPOINT: http://artifact-storage:8000
+      STORAGE_PREFIX: ifed
+    depends_on:
+      artifact-storage:
+        condition: service_healthy
   agent-hive:
     networks:
       - local
@@ -131,6 +144,8 @@ services:
     depends_on:
       assigner:
         condition: service_healthy
+      bridge-seed:
+        condition: service_completed_successfully
   artifact-storage:
     networks:
       - local
