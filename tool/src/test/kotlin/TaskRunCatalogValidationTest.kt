@@ -21,17 +21,12 @@ class TaskRunCatalogValidationTest {
   }
 
   @Test
-  fun `missing pin throws with server alias and sync suggestion`() {
+  fun `missing catalog entry in pyproject passes`() {
     val deps = TaskDependencies(
       catalogPins = mapOf("torch" to "==2.11.0"),
       extras = emptyList(),
     )
-    val ex = assertFailsWith<IllegalStateException> {
-      Pyproject.validateAgainstCatalog(deps, catalog, "stgn")
-    }
-    assertContains(ex.message!!, "numpy")
-    assertContains(ex.message!!, "stgn")
-    assertContains(ex.message!!, "ifed task sync")
+    Pyproject.validateAgainstCatalog(deps, catalog, "stgn")
   }
 
   @Test

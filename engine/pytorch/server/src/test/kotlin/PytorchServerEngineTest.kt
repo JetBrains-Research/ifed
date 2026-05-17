@@ -44,6 +44,9 @@ class PytorchServerEngineTest {
       zos.putNextEntry(ZipEntry("ifed.py"))
       zos.write(ifedPyBytes)
       zos.closeEntry()
+      zos.putNextEntry(ZipEntry("env/pyproject.toml"))
+      zos.write("[project]\nname = \"test\"\ndependencies = []\n".toByteArray())
+      zos.closeEntry()
     }
     return planPath
   }
