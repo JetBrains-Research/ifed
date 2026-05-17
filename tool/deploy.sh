@@ -118,6 +118,12 @@ EOF
 
 # ifed upgrade uses 'stable' channel by default
 channel="${1:-stgn}"
+if [[ "$channel" == -* ]]; then
+  die "unknown argument: $channel (usage: $0 [channel])"
+fi
+if [[ $# -gt 1 ]]; then
+  die "too many arguments (usage: $0 [channel])"
+fi
 base_url="https://packages.jetbrains.team/files/p/fed/fedor/ifed/tool"
 channel_url="$base_url/$channel"
 
