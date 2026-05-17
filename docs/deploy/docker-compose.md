@@ -111,13 +111,13 @@ The test suite has a `docker` mode that starts the stack, runs every example aga
 
 ## Testing auth locally
 
-Start the stack with the auth override so agents route through the API gateway:
+Route agents through the API gateway by overriding `AGENT_SERVER_ENDPOINT`:
 
 ```bash
-docker compose -f docker-compose.yaml -f docker-compose.auth.yaml up --build
+AGENT_SERVER_ENDPOINT=http://api-gate:8000 docker compose up --build
 ```
 
-Run a task through the gateway (triggers Google device flow on first use):
+Then run a task through the gateway (triggers Google device flow on first use):
 
 ```bash
 STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:50003 \

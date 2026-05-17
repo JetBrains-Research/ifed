@@ -141,6 +141,8 @@ services:
       dockerfile: agent/hive/Dockerfile
     env_file:
       - agent/hive/config.docker.env
+    environment:
+      SERVER_ENDPOINT: ${AGENT_SERVER_ENDPOINT:-http://assigner:8000}
     depends_on:
       assigner:
         condition: service_healthy
