@@ -26,33 +26,23 @@ object Pyproject {
 
   fun reconcile(content: String, catalog: Map<String, String>): String {
     val deps = extractDependencies(content)
-    val extraLines = mutableListOf<String>()
-    for (raw in deps) {
+    val updatedLines = deps.map { raw ->
       val spec = parsePep508(raw)
-      if (!catalog.containsKey(spec.name)) {
-        extraLines.add(raw)
-      }
+      val catalogVersion = catalog[spec.name]
+      if (catalogVersion != null) "${spec.name}==$catalogVersion" else raw
     }
-    val catalogLines = catalog.entries.sortedBy { it.key }.map { (name, version) ->
-      "    \"$name==$version\","
+    val lines = content.lines().toMutableList()
+    val depsStart = lines.indexOfFirst { it.trimStart().startsWith("dependencies") && "=" in it && "[" in it }
+    if (depsStart < 0) return content
+    val depsEnd = findClosingBracket(lines, depsStart)
+    val block = buildString {
+      appendLine("dependencies = [")
+      for (dep in updatedLines) appendLine("    \"$dep\",")
+      append("]")
     }
-
-    val startMarker = "# IFED:CATALOG-START"
-    val endMarker = "# IFED:CATALOG-END"
-    val startIdx = content.indexOf(startMarker)
-    val endIdx = content.indexOf(endMarker)
-
-    if (startIdx >= 0 && endIdx >= 0) {
-      val endOfEndMarker = endIdx + endMarker.length
-      val catalogBlock = buildString {
-        appendLine(startMarker)
-        for (line in catalogLines) appendLine(line)
-        append(endMarker)
-      }
-      return content.substring(0, startIdx) + catalogBlock + content.substring(endOfEndMarker)
-    }
-
-    return rewriteDependenciesList(content, catalog, extraLines)
+    for (i in depsStart..depsEnd) lines.removeAt(depsStart)
+    lines.addAll(depsStart, block.lines())
+    return lines.joinToString("\n")
   }
 
   fun validateAgainstCatalog(
@@ -66,12 +56,8 @@ object Pyproject {
           "Remove it from [project.dependencies]."
       }
     }
-    for ((name, requiredVersion) in catalog) {
-      val pinned = deps.catalogPins[name]
-      check(pinned != null) {
-        "Package '$name' is missing from pyproject.toml but server '$serverAlias' requires it. " +
-          "Run: ifed task sync <dir> --server $serverAlias"
-      }
+    for ((name, pinned) in deps.catalogPins) {
+      val requiredVersion = catalog[name] ?: continue
       val actual = pinned.removePrefix("==")
       check(actual == requiredVersion) {
         "Package '$name' has version $actual but server '$serverAlias' requires $requiredVersion. " +
