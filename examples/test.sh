@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-trap 'exit 130' INT TERM
+cleanup() { [[ "${DOCKER_UP:-false}" == "true" ]] && docker_stop; }
+trap 'cleanup; exit 130' INT TERM
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 STGN_SERVER="https://stgn.ifed.jbf.app"
 PROD_SERVER="https://ifed.jbf.app"
+DOCKER_SERVER="http://localhost:50004"
 WARMUP_TIMEOUT=120
 NORMAL_TIMEOUT=30
 REMOTE_POLL_INTERVAL=5
@@ -24,16 +27,17 @@ MODES=()
 FILTER=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    test|simulation|stgn|prod) MODES+=("$1"); shift ;;
+    test|simulation|stgn|prod|docker) MODES+=("$1"); shift ;;
     --filter) FILTER="$2"; shift 2 ;;
     -h|--help)
-      echo "Usage: $0 [test] [simulation] [stgn] [prod] [--filter <pattern>]"
+      echo "Usage: $0 [test] [simulation] [stgn] [prod] [docker] [--filter <pattern>]"
       echo ""
-      echo "Modes (default: test, simulation, stgn — 'prod' must be opted in explicitly):"
+      echo "Modes (default: test, simulation, stgn — 'prod' and 'docker' must be opted in):"
       echo "  test         Run ifed task test for each example"
       echo "  simulation   Run ifed task run (local simulation)"
       echo "  stgn         Run ifed task run on staging (parallel, polled)"
-      echo "  prod         Run ifed task run on production (parallel, polled) — opt-in only"
+      echo "  prod         Run ifed task run on production (parallel, polled)"
+      echo "  docker       Start docker-compose, run tasks against it, tear down"
       echo ""
       echo "Options:"
       echo "  --filter <pattern>  Only run examples matching pattern (e.g. 'kotlin' or 'pytorch-iris')"
@@ -78,7 +82,7 @@ cleanup_example() {
 
 should_skip() {
   local name="$1" mode="$2"
-  [[ "$name" == "pytorch-gpu" && ( "$mode" == "stgn" || "$mode" == "prod" ) ]] && return 0
+  [[ "$name" == "pytorch-gpu" && ( "$mode" == "stgn" || "$mode" == "prod" || "$mode" == "docker" ) ]] && return 0
   return 1
 }
 
@@ -243,6 +247,54 @@ run_remote() {
 }
 
 # ---------------------------------------------------------------------------
+# Docker compose lifecycle
+# ---------------------------------------------------------------------------
+DOCKER_UP=false
+
+docker_start() {
+  printf "  Starting docker compose...\n"
+  cd "$REPO_ROOT"
+  if ! docker compose up --build -d >/dev/null 2>&1; then
+    printf "  ${RED}docker compose up failed${NC}\n"
+    docker compose logs --tail=20 2>&1 | sed 's/^/    /'
+    return 1
+  fi
+
+  printf "  Waiting for services..."
+  local deadline=$(($(date +%s) + 180))
+  while [[ $(date +%s) -lt $deadline ]]; do
+    local healthy
+    healthy=$(docker compose ps --format json 2>/dev/null \
+      | grep -c '"healthy"' || true)
+    # driver, assigner, executor, artifact-storage, temporal-server = 5 healthy services
+    if [[ "$healthy" -ge 5 ]]; then
+      printf " ready\n"
+      DOCKER_UP=true
+      export STORAGE_TYPE=http
+      export STORAGE_HTTP_ENDPOINT=http://localhost:50003
+      return 0
+    fi
+    printf "."
+    sleep 3
+  done
+
+  printf " ${RED}timed out${NC}\n"
+  docker compose ps 2>&1 | sed 's/^/    /'
+  docker compose logs --tail=5 2>&1 | sed 's/^/    /'
+  return 1
+}
+
+docker_stop() {
+  if [[ "$DOCKER_UP" == "true" ]]; then
+    printf "\n  Tearing down docker compose...\n"
+    cd "$REPO_ROOT"
+    docker compose down >/dev/null 2>&1
+    DOCKER_UP=false
+    unset STORAGE_TYPE STORAGE_HTTP_ENDPOINT
+  fi
+}
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 echo ""
@@ -254,7 +306,12 @@ printf "Timeouts: warmup=%ds, normal=%ds, remote=%ds/task\n\n" \
 
 for mode in "${MODES[@]}"; do
   printf "${BOLD}── %s ──${NC}\n" "$mode"
-  if [[ "$mode" == "stgn" ]]; then
+  if [[ "$mode" == "docker" ]]; then
+    if [[ "$DOCKER_UP" != "true" ]]; then
+      docker_start || continue
+    fi
+    run_remote docker "$DOCKER_SERVER"
+  elif [[ "$mode" == "stgn" ]]; then
     run_remote stgn "$STGN_SERVER"
   elif [[ "$mode" == "prod" ]]; then
     run_remote prod "$PROD_SERVER"
@@ -275,6 +332,8 @@ for mode in "${MODES[@]}"; do
   fi
   echo ""
 done
+
+docker_stop
 
 # ---------------------------------------------------------------------------
 # Summary

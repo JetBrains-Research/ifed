@@ -100,6 +100,31 @@ Without this file `auth-forward` exits on startup and the `/temporal/*` route re
 
 Requires GCP application default credentials that can call `apikeys.googleapis.com`. Mount or set `GOOGLE_APPLICATION_CREDENTIALS` in `auth/apikey/config.docker.env`. Without credentials `auth-apikey` exits on startup and `/assigner/v2/log:ingest` returns 502. Agent log forwarding is disabled; the rest of the stack is unaffected.
 
+## Running all examples
+
+The test suite has a `docker` mode that starts the stack, runs every example against it, and tears down:
+
+```bash
+./examples/test.sh docker
+./examples/test.sh docker --filter pytorch-iris
+```
+
+## Testing auth locally
+
+Start the stack with the auth override so agents route through the API gateway:
+
+```bash
+docker compose -f docker-compose.yaml -f docker-compose.auth.yaml up --build
+```
+
+Run a task through the gateway (triggers Google device flow on first use):
+
+```bash
+STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:50003 \
+  java -jar tool/build/libs/tool-*-all.jar task run examples/pytorch-iris-classification \
+    --server http://localhost:50080
+```
+
 ## Environment configuration
 
 Each service reads `config.docker.env` from its module directory. Auth services support an additional `auth/<service>/.private/config.docker.env` (gitignored) for secrets.
