@@ -1,5 +1,6 @@
 import ast
 import dataclasses
+import enum
 import importlib.util
 import inspect
 import io
@@ -16,7 +17,7 @@ def compile_plan(plan_path: str, model_output: str, model_class_output: str):
   os.chdir(plan_dir)
   plan = _load_plan(plan_path)
 
-  model_class = find_model_class(plan)
+  model_class = detect(plan)
   _reject_reserved_method_names(model_class)
   _prepare_loss_method(model_class)
   _prepare_load_dump_methods(model_class)
@@ -375,14 +376,27 @@ def _validate_context_and_loss(model_class, preprocess_info) -> None:
     preprocess_info["loss_ctx_param"] = ctx_name
 
 
-def find_model_class(module):
+def detect(module) -> type:
   import torch.nn as nn
+  candidates = []
   for name in dir(module):
     obj = getattr(module, name)
     if (isinstance(obj, type) and issubclass(obj, nn.Module) and obj is not nn.Module
         and hasattr(obj, "federate") and callable(getattr(obj, "federate"))):
-      return obj
-  raise ValueError("No nn.Module subclass with a federate() method found in plan.py")
+      candidates.append(obj)
+  if not candidates:
+    raise ValueError("No nn.Module subclass with a federate() method found in plan.py")
+  if len(candidates) > 1:
+    names = [c.__name__ for c in candidates]
+    raise ValueError(
+      f"Multiple nn.Module subclasses with federate() found: {names}. "
+      f"Plan must contain exactly one."
+    )
+  return candidates[0]
+
+
+def find_model_class(module):
+  return detect(module)
 
 
 def _is_user_named_tuple(cls) -> bool:
@@ -509,202 +523,256 @@ def _get_class_source(cls):
   return inspect.getsource(cls)
 
 
-class _DatasetRewriter(ast.NodeTransformer):
-  """Rewrites Dataset- and context-typed params to Dict[str, Tensor], drops
-  @staticmethod/@classmethod methods, rewrites preprocess() return-class
-  construction into a dict literal."""
+def _is_field_bearing(hint) -> set[str] | None:
+  if not isinstance(hint, type):
+    return None
+  if hasattr(hint, '_get_fields') and callable(hint._get_fields):
+    try:
+      return {f.name for f in hint._get_fields()}
+    except Exception:
+      return None
+  if dataclasses.is_dataclass(hint):
+    return {f.name for f in dataclasses.fields(hint)}
+  return None
+
+
+def _is_foldable_enum(obj) -> dict[str, object] | None:
+  if isinstance(obj, type) and (issubclass(obj, enum.IntEnum) or issubclass(obj, enum.IntFlag)):
+    return {m.name: int(m.value) for m in obj}
+  return None
+
+
+def _discover_enums(plan_module) -> tuple[dict[str, dict[str, object]], dict[str, str]]:
+  constants: dict[str, dict[str, object]] = {}
+  const_types: dict[str, str] = {}
+  if plan_module is None:
+    return constants, const_types
+  for name in dir(plan_module):
+    obj = getattr(plan_module, name, None)
+    members = _is_foldable_enum(obj)
+    if members:
+      constants[name] = members
+      const_types[name] = "int"
+  return constants, const_types
+
+
+def _dict_tensor_ann() -> ast.AST:
+  return ast.Subscript(
+    value=ast.Name(id="Dict", ctx=ast.Load()),
+    slice=ast.Tuple(
+      elts=[
+        ast.Name(id="str", ctx=ast.Load()),
+        ast.Attribute(
+          value=ast.Name(id="torch", ctx=ast.Load()),
+          attr="Tensor", ctx=ast.Load(),
+        ),
+      ],
+      ctx=ast.Load(),
+    ),
+    ctx=ast.Load(),
+  )
+
+
+def _validate_self_arg(call: ast.Call, label: str) -> None:
+  if not call.args:
+    raise ValueError(f"{label} must take `self` as first arg; got no args")
+  first = call.args[0]
+  if not (isinstance(first, ast.Name) and first.id == "self"):
+    raise ValueError(
+      f"{label} can only be called inline as `{label}(self, ...)` from a "
+      f"method of the model class — this call site has a non-`self` "
+      f"first argument: {ast.unparse(first)}"
+    )
+
+
+class PlanRewriter(ast.NodeTransformer):
 
   def __init__(
     self,
-    rewrites: dict[str, list[tuple[str, type]]],
-    context_params: dict[str, tuple[str, list[str]]] | None = None,
-    preprocess_return_cls: type | None = None,
+    erased_params: dict[str, set[str]],
+    erased_returns: dict[str, str],
+    constants: dict[str, dict[str, object]],
+    const_types: dict[str, str],
+    qualifiers: set[str],
+    macros: dict[str, object],
+    macro_bare: set[str],
   ):
     super().__init__()
-    self._param_fields: dict[str, set[str]] = {}
-    self._param_ds_names: dict[str, str] = {}
-    for method_name, bindings in rewrites.items():
-      for param_name, ds_cls in bindings:
-        self._param_ds_names[param_name] = ds_cls.__name__
-        self._param_fields[param_name] = {f.name for f in ds_cls._get_fields()}
-
-    self._context_params: dict[str, tuple[str, list[str]]] = context_params or {}
-
-    self._current_method: str | None = None
-
-    self._method_depth: int = 0
-
-    self._preprocess_return_cls_name: str | None = (
-      preprocess_return_cls.__name__ if preprocess_return_cls is not None else None
-    )
-
-    self._eval_stage_values = {
-      "BEFORE_TRAIN": 1,
-      "AFTER_EPOCH": 2,
-      "AFTER_TRAIN": 4,
-    }
+    self._erased = erased_params
+    self._ret_erased = erased_returns
+    self._constants = constants
+    self._const_types = const_types
+    self._qualifiers = qualifiers
+    self._macros = macros
+    self._macro_bare = macro_bare
+    self._method: str | None = None
+    self._depth = 0
 
   def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST | None:
     for dec in node.decorator_list:
-      if isinstance(dec, ast.Name) and dec.id in ("staticmethod", "classmethod"):
-        return None
-      if isinstance(dec, ast.Attribute) and dec.attr in ("staticmethod", "classmethod"):
+      name = dec.id if isinstance(dec, ast.Name) else getattr(dec, 'attr', None)
+      if name in ("staticmethod", "classmethod"):
         return None
 
-    prev_method = self._current_method
-    is_top_level = (self._method_depth == 0)
-    self._method_depth += 1
-    if is_top_level:
-      self._current_method = node.name
+    prev, top = self._method, self._depth == 0
+    self._depth += 1
+    if top:
+      self._method = node.name
     try:
       for arg in node.args.args:
-        if arg.arg in self._param_ds_names and arg.annotation is not None:
-          arg.annotation = self._dict_tensor_annotation()
-
-      ctx_entry = self._context_params.get(node.name)
-      if is_top_level and ctx_entry is not None:
-        ctx_param_name, _ = ctx_entry
-        for arg in node.args.args:
-          if arg.arg == ctx_param_name and arg.annotation is not None:
-            arg.annotation = self._dict_tensor_annotation()
-
-      if is_top_level and node.name == "preprocess" and self._preprocess_return_cls_name is not None:
-        if node.returns is not None:
-          node.returns = self._dict_tensor_annotation()
-
-      for arg in node.args.args:
         if arg.annotation is not None:
-          arg.annotation = self._rewrite_eval_stage_annotation(arg.annotation)
+          arg.annotation = self._rewrite_ann(arg.arg, arg.annotation)
+      if top and node.name in self._ret_erased and node.returns:
+        node.returns = _dict_tensor_ann()
 
+      node.body = self._expand_body(node.body)
       self.generic_visit(node)
       return node
     finally:
-      self._method_depth -= 1
-      if is_top_level:
-        self._current_method = prev_method
+      self._depth -= 1
+      if top:
+        self._method = prev
 
-  def _dict_tensor_annotation(self) -> ast.AST:
-    return ast.Subscript(
-      value=ast.Name(id="Dict", ctx=ast.Load()),
-      slice=ast.Tuple(
-        elts=[
-          ast.Name(id="str", ctx=ast.Load()),
-          ast.Attribute(
-            value=ast.Name(id="torch", ctx=ast.Load()),
-            attr="Tensor",
-            ctx=ast.Load(),
-          ),
-        ],
-        ctx=ast.Load(),
-      ),
-      ctx=ast.Load(),
-    )
-
-  def _rewrite_eval_stage_annotation(self, node):
-    if isinstance(node, ast.Name) and node.id == "EvalStage":
-      return ast.Name(id="int", ctx=ast.Load())
-    if (isinstance(node, ast.Attribute) and node.attr == "EvalStage"
-        and isinstance(node.value, ast.Name) and node.value.id == "ifed"):
-      return ast.Name(id="int", ctx=ast.Load())
-    return node
+  def _rewrite_ann(self, param: str, ann: ast.AST) -> ast.AST:
+    if param in self._erased:
+      return _dict_tensor_ann()
+    if isinstance(ann, ast.Name) and ann.id in self._const_types:
+      return ast.Name(id=self._const_types[ann.id], ctx=ast.Load())
+    if (isinstance(ann, ast.Attribute)
+        and isinstance(ann.value, ast.Name)
+        and ann.value.id in self._qualifiers
+        and ann.attr in self._const_types):
+      return ast.Name(id=self._const_types[ann.attr], ctx=ast.Load())
+    return ann
 
   def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
     self.generic_visit(node)
-    # EvalStage.BEFORE_TRAIN etc. -> integer literal
-    if (isinstance(node.value, ast.Name) and node.value.id == "EvalStage"
-        and node.attr in self._eval_stage_values):
-      return ast.Constant(value=self._eval_stage_values[node.attr])
-    # ifed.EvalStage.X -> integer literal
+    if isinstance(node.value, ast.Name):
+      fields = self._erased.get(node.value.id)
+      if fields and node.attr in fields:
+        return ast.Subscript(
+          value=node.value, slice=ast.Constant(value=node.attr), ctx=node.ctx,
+        )
+      members = self._constants.get(node.value.id)
+      if members and node.attr in members:
+        return ast.Constant(value=members[node.attr])
     if (isinstance(node.value, ast.Attribute)
         and isinstance(node.value.value, ast.Name)
-        and node.value.value.id == "ifed"
-        and node.value.attr == "EvalStage"
-        and node.attr in self._eval_stage_values):
-      return ast.Constant(value=self._eval_stage_values[node.attr])
-    if (isinstance(node.value, ast.Name) and
-        node.value.id in self._param_fields and
-        node.attr in self._param_fields[node.value.id]):
-      return ast.Subscript(
-        value=node.value,
-        slice=ast.Constant(value=node.attr),
-        ctx=node.ctx,
-      )
-    if self._current_method is not None:
-      ctx_entry = self._context_params.get(self._current_method)
-      if ctx_entry is not None:
-        ctx_param_name, ctx_fields = ctx_entry
-        if (isinstance(node.value, ast.Name) and
-            node.value.id == ctx_param_name and
-            node.attr in ctx_fields):
-          return ast.Subscript(
-            value=node.value,
-            slice=ast.Constant(value=node.attr),
-            ctx=node.ctx,
-          )
+        and node.value.value.id in self._qualifiers):
+      members = self._constants.get(node.value.attr)
+      if members and node.attr in members:
+        return ast.Constant(value=members[node.attr])
     return node
 
   def visit_Return(self, node: ast.Return) -> ast.AST:
     self.generic_visit(node)
-    if (self._current_method == "preprocess"
-        and self._preprocess_return_cls_name is not None
-        and node.value is not None
+    cls_name = self._ret_erased.get(self._method)
+    if (cls_name and node.value
         and isinstance(node.value, ast.Call)
         and isinstance(node.value.func, ast.Name)
-        and node.value.func.id == self._preprocess_return_cls_name):
+        and node.value.func.id == cls_name):
       call = node.value
-      keys: list[ast.AST] = []
-      values: list[ast.AST] = []
-      for kw in call.keywords:
-        if kw.arg is None:
-          return node
-        keys.append(ast.Constant(value=kw.arg))
-        values.append(kw.value)
-      # Positional context construction would require positional->field
-      # mapping we don't have; require kwargs (idiomatic for dataclasses).
       if call.args:
         raise ValueError(
-          "preprocess() must construct its context return value with keyword "
-          "arguments only (e.g., return PPOContext(advantage=adv, old_value=v))."
+          f"preprocess() must construct {cls_name} with keyword arguments only."
         )
-      new_node = ast.Return(value=ast.Dict(keys=keys, values=values))
-      return ast.copy_location(new_node, node)
+      if any(kw.arg is None for kw in call.keywords):
+        return node
+      keys = [ast.Constant(value=kw.arg) for kw in call.keywords]
+      vals = [kw.value for kw in call.keywords]
+      return ast.copy_location(ast.Return(value=ast.Dict(keys=keys, values=vals)), node)
     return node
+
+  def _is_macro(self, call: ast.Call, name: str) -> bool:
+    if isinstance(call.func, ast.Name) and call.func.id == name:
+      return name in self._macro_bare
+    if (isinstance(call.func, ast.Attribute)
+        and isinstance(call.func.value, ast.Name)
+        and call.func.value.id in self._qualifiers
+        and call.func.attr == name):
+      return True
+    return False
+
+  def _expand_body(self, body: list[ast.stmt]) -> list[ast.stmt]:
+    out: list[ast.stmt] = []
+    for stmt in body:
+      if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+        for name, macro in self._macros.items():
+          if hasattr(macro, 'expand_stmt') and self._is_macro(stmt.value, name):
+            out.extend(macro.expand_stmt(stmt.value))
+            break
+        else:
+          out.append(self.visit(stmt))
+      else:
+        out.append(self.visit(stmt))
+    return out
+
+  def visit_Call(self, node: ast.Call) -> ast.AST:
+    self.generic_visit(node)
+    for name, macro in self._macros.items():
+      if hasattr(macro, 'expand_expr') and self._is_macro(node, name):
+        return macro.expand_expr(node)
+    return node
+
+
+class _LoadMacro:
+  def __init__(self, param_paths: list[str]):
+    self._paths = param_paths
+
+  def expand_stmt(self, call: ast.Call) -> list[ast.stmt]:
+    _validate_self_arg(call, "load_params")
+    if len(call.args) < 2:
+      raise ValueError("load_params(self, X) requires 2 args")
+    return [_load_stmt(path, call.args[1]) for path in self._paths]
+
+
+class _DumpMacro:
+  def __init__(self, param_paths: list[str], use_grads: bool):
+    self._paths = param_paths
+    self._grads = use_grads
+
+  def expand_expr(self, call: ast.Call) -> ast.AST:
+    _validate_self_arg(call, "dump_params")
+    return _dump_dict_expr(self._paths, self._grads)
 
 
 def _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_info=None,
                        config=None, evaluate_bindings=None, evaluate_present=False,
                        output_dir=None):
-  """Rewrite the model class via AST: Dataset/context annotations -> Dict[str, Tensor],
-  expand load_params/dump_params helpers, drop @staticmethod/@classmethod, etc.
-  Returns an instance ready for torch.jit.script."""
   class_source = textwrap.dedent(_get_class_source(model_class))
   tree = ast.parse(class_source)
 
-  rewrites = {}
-  for param_name, ds_cls in forward_bindings:
-    rewrites.setdefault("forward", []).append((param_name, ds_cls))
-  for param_name, ds_cls in loss_bindings:
-    rewrites.setdefault("loss", []).append((param_name, ds_cls))
-  if evaluate_bindings:
-    for param_name, ds_cls in evaluate_bindings:
-      rewrites.setdefault("evaluate", []).append((param_name, ds_cls))
+  erased_params: dict[str, set[str]] = {}
+  erased_returns: dict[str, str] = {}
+  from typing import get_type_hints
+  for attr_name in vars(model_class):
+    method = getattr(model_class, attr_name, None)
+    if not callable(method) or attr_name.startswith("_"):
+      continue
+    try:
+      hints = get_type_hints(method)
+    except Exception:
+      continue
+    sig = inspect.signature(method)
+    for pname in sig.parameters:
+      if pname == "self":
+        continue
+      hint = hints.get(pname)
+      if hint is None:
+        continue
+      fields = _is_field_bearing(hint)
+      if fields is not None:
+        erased_params.setdefault(pname, set()).update(fields)
 
-  preprocess_return_cls = None
-  context_params: dict[str, tuple[str, list[str]]] = {}
-  if preprocess_info is not None:
-    for param_name, ds_cls in preprocess_info["dataset_params"]:
-      rewrites.setdefault("preprocess", []).append((param_name, ds_cls))
-    preprocess_return_cls = preprocess_info["context_class"]
-    ctx_param_name = preprocess_info.get("loss_ctx_param")
-    if ctx_param_name is not None:
-      context_params["loss"] = (ctx_param_name, preprocess_info["context_fields"])
+    ret = hints.get("return")
+    if ret is not None:
+      fields = _is_field_bearing(ret)
+      if fields is not None:
+        erased_returns[attr_name] = ret.__name__
 
-  transformer = _DatasetRewriter(rewrites, context_params, preprocess_return_cls)
-  tree = transformer.visit(tree)
-  ast.fix_missing_locations(tree)
+  plan_module = sys.modules.get("plan")
+  constants, const_types = _discover_enums(plan_module)
 
-  # Param paths and weights-vs-grads mode are mode-locked at compile time
-  # via Flow; frozen subtrees are filtered before emission.
   from ifed import Flow, _detect_frozen_param_prefixes, _is_frozen
   helper_model = model_class()
   prefixes, exacts = _detect_frozen_param_prefixes(helper_model)
@@ -720,19 +788,22 @@ def _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_i
 
   ifed_aliases, bare_imported = _detect_ifed_import_context(model_class)
 
-  helper_rewriter = _IfedHelperRewriter(
-    param_paths,
-    use_grads=use_grads,
-    ifed_aliases=ifed_aliases,
-    bare_imported=bare_imported,
-  )
-  tree = helper_rewriter.visit(tree)
+  tree = PlanRewriter(
+    erased_params=erased_params,
+    erased_returns=erased_returns,
+    constants=constants,
+    const_types=const_types,
+    qualifiers=ifed_aliases | {"ifed"},
+    macros={
+      "load_params": _LoadMacro(param_paths),
+      "dump_params": _DumpMacro(param_paths, use_grads),
+    },
+    macro_bare=bare_imported,
+  ).visit(tree)
   ast.fix_missing_locations(tree)
 
   new_source = ast.unparse(tree)
 
-  # User NamedTuples (AgentState/AggrState/...) used in load/dump signatures
-  # must be in the wrapper module's namespace at exec time.
   preamble = (
     "import torch\n"
     "import torch.nn as nn\n"
@@ -740,7 +811,13 @@ def _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_i
     "from typing import Dict, NamedTuple\n"
     "\n"
   )
-  preamble += "BEFORE_TRAIN: int = 1\nAFTER_EPOCH: int = 2\nAFTER_TRAIN: int = 4\n\n"
+
+  for cls_name, members in constants.items():
+    for member_name, value in members.items():
+      preamble += f"{member_name}: int = {value}\n"
+  if constants:
+    preamble += "\n"
+
   if named_tuple_sources:
     preamble = preamble + "\n\n".join(named_tuple_sources) + "\n\n"
   full_source = preamble + new_source
@@ -757,8 +834,6 @@ def _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_i
   spec.loader.exec_module(mod)
   wrapper_cls = getattr(mod, model_class.__name__)
 
-  # Re-mark exports on the wrapper class — it is a fresh re-import, so
-  # the marks set on the user's original class (in _prepare_*) don't carry over.
   if hasattr(wrapper_cls, 'loss'):
     method = getattr(wrapper_cls, 'loss')
     if callable(method) and not getattr(method, '_torchscript_modifier', None):
@@ -889,77 +964,6 @@ def _detect_ifed_import_context(model_class) -> tuple[set[str], set[str]]:
             bare_imported.add(alias.name)
 
   return ifed_aliases, bare_imported
-
-
-class _IfedHelperRewriter(ast.NodeTransformer):
-  """Expand ``load_params(self, X)`` / ``dump_params(self)`` (qualified or
-  bare-name form) into compile-time-baked per-parameter copy_/detach.clone()
-  bodies. Mode (weights/grads) and param paths (frozen-filtered) are locked
-  at construction time from Flow."""
-
-  def __init__(
-    self,
-    param_paths: list[str],
-    use_grads: bool,
-    ifed_aliases: set[str] | None = None,
-    bare_imported: set[str] | None = None,
-  ):
-    super().__init__()
-    self._param_paths = param_paths
-    self._use_grads = use_grads
-    self._ifed_aliases: set[str] = ifed_aliases if ifed_aliases is not None else {"ifed"}
-    self._bare_imported: set[str] = bare_imported if bare_imported is not None else set()
-
-  def _is_ifed_attr_call(self, call: ast.AST, name: str) -> bool:
-    return (isinstance(call, ast.Call)
-        and isinstance(call.func, ast.Attribute)
-        and isinstance(call.func.value, ast.Name)
-        and call.func.value.id in self._ifed_aliases
-        and call.func.attr == name)
-
-  def _is_ifed_bare_call(self, call: ast.AST, name: str) -> bool:
-    return (isinstance(call, ast.Call)
-        and isinstance(call.func, ast.Name)
-        and call.func.id == name
-        and name in self._bare_imported)
-
-  def _is_ifed_helper_call(self, call: ast.AST, name: str) -> bool:
-    return self._is_ifed_attr_call(call, name) or self._is_ifed_bare_call(call, name)
-
-  def _validate_self_arg(self, call: ast.Call, label: str) -> None:
-    if not call.args:
-      raise ValueError(f"{label} must take `self` as first arg; got no args")
-    first = call.args[0]
-    if not (isinstance(first, ast.Name) and first.id == "self"):
-      raise ValueError(
-        f"{label} can only be called inline as `{label}(self, ...)` from a "
-        f"method of the model class — this call site has a non-`self` "
-        f"first argument: {ast.unparse(first)}"
-      )
-
-  def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
-    new_body: list[ast.stmt] = []
-    for stmt in node.body:
-      if (isinstance(stmt, ast.Expr)
-          and self._is_ifed_helper_call(stmt.value, "load_params")):
-        call = stmt.value
-        self._validate_self_arg(call, "load_params")
-        if len(call.args) < 2:
-          raise ValueError("load_params(self, X) requires 2 args")
-        state_arg = call.args[1]
-        for path in self._param_paths:
-          new_body.append(_load_stmt(path, state_arg))
-        continue
-      new_body.append(self.visit(stmt))
-    node.body = new_body
-    return node
-
-  def visit_Call(self, node: ast.Call) -> ast.AST:
-    self.generic_visit(node)
-    if self._is_ifed_helper_call(node, "dump_params"):
-      self._validate_self_arg(node, "dump_params")
-      return _dump_dict_expr(self._param_paths, self._use_grads)
-    return node
 
 
 def _compile_builders(plan, record_classes: dict[str, type], builders: dict, output_dir: str) -> dict[str, str]:
