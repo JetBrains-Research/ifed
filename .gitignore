@@ -38,6 +38,7 @@ bin/
 chatroom.md
 **/__pycache__/
 **/.venv
+engine/sandbox/agent/service/src/main/resources/diagnostic/wrapper.py
 
 # macOS
 .DS_Store

@@ -144,7 +144,7 @@ class ExecutorTest {
       ),
       aggrState = "aggr.bin",
       engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
-      storage = storageSpec
+      storage = storageSpec,
     )
 
     val result = workflow.aggregate(args)

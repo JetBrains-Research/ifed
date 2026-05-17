@@ -4,6 +4,8 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.serializer
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironment
+import org.jetbrains.ifed.engine.api.server.TaskEnvironment
 import org.jetbrains.ifed.sandbox.CommandType
 import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.slf4j.Logger
@@ -29,14 +31,16 @@ class CommandExecutor(
 
   suspend inline fun <reified T> run(
     commandType: CommandType,
-    crossinline block: (ContextTransformer) -> T
+    env: TaskEnvironment,
+    crossinline block: (ContextTransformer) -> T,
   ) {
-    runWithResponse(commandType, block)
+    runWithResponse(commandType, env, block)
   }
 
   suspend inline fun <reified T> runWithResponse(
     commandType: CommandType,
-    crossinline block: (ContextTransformer) -> T
+    env: TaskEnvironment,
+    crossinline block: (ContextTransformer) -> T,
   ): ByteArray {
     log.debug("Scheduling command {}", commandType)
     val command = object : WorkerCommand {
@@ -88,7 +92,7 @@ class CommandExecutor(
       }
     }
 
-    return workers.post(command)
+    return workers.post(command, env)
   }
 }
 

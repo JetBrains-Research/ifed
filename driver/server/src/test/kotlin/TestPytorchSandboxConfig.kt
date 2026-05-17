@@ -1,3 +1,4 @@
+import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironmentFactory
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
 import org.jetbrains.ifed.engine.pytorch.server.PytorchServerRuntimeProbe
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
@@ -67,6 +68,7 @@ object TestPytorchSandboxConfig {
         readablePaths = baseReadablePaths,
       ),
       extraEnv = extraEnv,
+      envFactory = NoopTaskEnvironmentFactory,
     )
   }
 }

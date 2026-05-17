@@ -1,8 +1,10 @@
 package org.jetbrains.ifed.engine.factory.sandbox.server
 
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironmentFactory
 import org.jetbrains.ifed.engine.api.server.ServerEngine
 import org.jetbrains.ifed.engine.api.server.ServerEngineFactory
+import org.jetbrains.ifed.engine.api.server.TaskEnvironmentFactory
 import org.jetbrains.ifed.engine.sandbox.common.OsPlatform
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolationFactory
@@ -21,12 +23,15 @@ data class SandboxServerEngineConfig(
   val pool: WorkerPoolConfig,
   val isolation: IsolationConfig,
   val extraEnv: Map<String, String> = emptyMap(),
+  val envFactory: TaskEnvironmentFactory,
 )
 
 class SandboxServerEngineFactory(config: SandboxServerEngineConfig) : ServerEngineFactory {
-  private val isolationConfig = config.venvDir?.let { venv ->
-    config.isolation.copy(readablePaths = config.isolation.readablePaths + listOf(Path.of(venv)))
-  } ?: config.isolation
+  private val envFactory = config.envFactory
+  private val isolationConfig = buildList {
+    addAll(config.isolation.readablePaths)
+    config.venvDir?.let { add(Path.of(it)) }
+  }.let { config.isolation.copy(readablePaths = it) }
   private val isolationFactory: ProcessIsolationFactory = when (OsPlatform.current) {
     OsPlatform.MAC_OS -> MacOsProcessIsolationFactory(isolationConfig)
     OsPlatform.LINUX -> LinuxProcessIsolationFactory(isolationConfig)
@@ -34,9 +39,9 @@ class SandboxServerEngineFactory(config: SandboxServerEngineConfig) : ServerEngi
   }
   private val runtimes = ProcessWorkerRuntimeFactory(
     config = ProcessWorkerRuntimeConfig(
-      extraArgs = buildList {
-        add("--tff-batch-size"); add(config.tffBatchSize.toString())
-        config.venvDir?.let { add("--venv-dir"); add(it) }
+      args = buildMap {
+        put("--tff-batch-size", config.tffBatchSize.toString())
+        config.venvDir?.let { put("--venv-dir", it) }
       },
       extraEnv = config.extraEnv,
     ),
@@ -55,7 +60,7 @@ class SandboxServerEngineFactory(config: SandboxServerEngineConfig) : ServerEngi
 
   override fun create(type: ExecutionEngineType): ServerEngine {
     require(type in supportedTypes) { "Unsupported engine type: $type" }
-    return ServerEngineProxy(type, workers)
+    return ServerEngineProxy(type, workers, envFactory)
   }
 
   override fun close() {

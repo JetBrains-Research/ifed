@@ -87,6 +87,7 @@ jacksonAnnotations = { module = "com.fasterxml.jackson.core:jackson-annotations"
 jacksonDataType = { module = "com.fasterxml.jackson.datatype:jackson-datatype-jsr310", version.ref = "jackson" }
 jacksonModule = { module = "com.fasterxml.jackson.module:jackson-module-kotlin", version.ref = "jackson" }
 jacksonYaml = { module = "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml", version.ref = "jackson" }
+jacksonToml = { module = "com.fasterxml.jackson.dataformat:jackson-dataformat-toml", version.ref = "jackson" }
 apacheCompress = { module = "org.apache.commons:commons-compress", version.ref = "apacheCompress" }
 chronicleQueue = { module = "net.openhft:chronicle-queue", version.ref = "chronicleQueue" }
 nettyTcnative = { module = "io.netty:netty-tcnative-boringssl-static", version.ref = "nettyTcnative" }

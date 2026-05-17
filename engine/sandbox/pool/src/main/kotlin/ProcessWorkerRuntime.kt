@@ -5,6 +5,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import net.logstash.logback.marker.Markers
+import org.jetbrains.ifed.engine.api.server.LaunchConfig
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
@@ -22,7 +23,7 @@ import java.util.concurrent.TimeUnit
 
 data class ProcessWorkerRuntimeConfig(
   val jvmArgs: List<String> = emptyList(),
-  val extraArgs: List<String> = emptyList(),
+  val args: Map<String, String> = emptyMap(),
   val extraEnv: Map<String, String> = emptyMap(),
 )
 
@@ -104,21 +105,22 @@ class ProcessWorkerRuntime(
   private var pid: Long? = null
   private val simulationMode = System.getProperty("SIMULATION_MODE")?.toBoolean() ?: false
 
-  override suspend fun start(): Path {
+  override suspend fun start(launch: LaunchConfig): Path {
     if (process != null) return paths.socketPath
     paths.create()
     val workerJarPath = linkJar()
     isolation.setup()
+    val mergedArgs = config.args + launch.args
     val args = config.jvmArgs + listOf(
       "-DSIMULATION_MODE=$simulationMode",
       "-jar", workerJarPath.toString(),
       "--socket", paths.socketPath.toString(),
       "--ready", paths.readyPath.toString(),
       "--id", workerId,
-    ) + config.extraArgs
+    ) + mergedArgs.flatMap { (k, v) -> listOf(k, v) }
 
     val command = isolation.java(args)
-    process = spawnProcess(command)
+    process = spawnProcess(command, config.extraEnv + launch.env)
     log.info("Worker $workerId is ready")
     workloadPidObserver?.addPid(pid!!)
     return paths.socketPath
@@ -184,7 +186,7 @@ class ProcessWorkerRuntime(
     return alive
   }
 
-  private suspend fun spawnProcess(command: List<String>): Process {
+  private suspend fun spawnProcess(command: List<String>, launchEnv: Map<String, String> = emptyMap()): Process {
     log.debug("Starting worker process: ${command.joinToString(" ")}")
     val running = withContext(Dispatchers.IO) {
       val pb = ProcessBuilder(command)
@@ -194,7 +196,7 @@ class ProcessWorkerRuntime(
       // Only preserve variables essential for JVM and locale operation.
       val keepVars = setOf("PATH", "HOME", "JAVA_HOME", "LANG", "LC_ALL", "TZ")
       pb.environment().keys.retainAll(keepVars)
-      pb.environment().putAll(config.extraEnv)
+      pb.environment().putAll(launchEnv)
       pb.environment()["TMPDIR"] = paths.tmpDir.toString()
       pb.start()
     }

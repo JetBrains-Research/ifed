@@ -11,6 +11,8 @@ dependencies {
   workerJar(project(path = ":engine:sandbox:server:service", configuration = "shadow"))
   api(project(":engine:api:common"))
   api(project(":engine:api:server"))
+  implementation(project(":engine:pytorch:common"))
+  implementation(project(":engine:pytorch:server"))
   implementation(project(":engine:sandbox:api"))
   implementation(project(":engine:sandbox:common"))
   api(project(":engine:sandbox:isolation:api"))

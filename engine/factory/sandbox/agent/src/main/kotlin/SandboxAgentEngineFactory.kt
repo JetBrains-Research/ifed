@@ -8,6 +8,7 @@ import org.jetbrains.ifed.engine.api.agent.AgentEngineFactory
 import org.jetbrains.ifed.engine.api.agent.DiagnoseRequest
 import org.jetbrains.ifed.engine.api.agent.DiagnoseResponse
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironment
 import org.jetbrains.ifed.engine.sandbox.agent.proxy.AgentEngineProxy
 import org.jetbrains.ifed.engine.sandbox.common.OsPlatform
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
@@ -63,10 +64,10 @@ class SandboxAgentEngineFactory(
         "--add-opens=java.base/java.io=ALL-UNNAMED",
         "--add-opens=java.base/java.util=ALL-UNNAMED",
       ),
-      extraArgs = listOf(
-        "--dataset-dir", config.datasetDir,
-        "--deps-dir", config.dependencyDir.toString(),
-        "--preproc-cache-dir", config.preprocessCacheDir.toString(),
+      args = mapOf(
+        "--dataset-dir" to config.datasetDir,
+        "--deps-dir" to config.dependencyDir.toString(),
+        "--preproc-cache-dir" to config.preprocessCacheDir.toString(),
       ),
       extraEnv = buildMap {
         put("LD_LIBRARY_PATH", config.libraryDir.toString())
@@ -94,7 +95,7 @@ class SandboxAgentEngineFactory(
   @OptIn(ExperimentalSerializationApi::class)
   suspend fun diagnoseAll(datasetName: String, datasetVersion: String): DiagnoseResponse {
     val executor = CommandExecutor(workers, ExecutionEngineType.KOTLIN)
-    val responseBytes = executor.runWithResponse(CommandType.CT_DIAGNOSE) {
+    val responseBytes = executor.runWithResponse(CommandType.CT_DIAGNOSE, NoopTaskEnvironment) {
       DiagnoseRequest(datasetName = datasetName, datasetVersion = datasetVersion)
     }
     return if (responseBytes.isEmpty()) {

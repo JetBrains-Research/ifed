@@ -99,10 +99,25 @@ val setupPytorchTestHome by tasks.registering {
     // Recreate the symlink so the link target stays correct even if directory paths shift.
     Files.deleteIfExists(venvLink)
     Files.createSymbolicLink(venvLink, target)
-    // Pre-populate the `.source` marker so PytorchVenvSetup.init treats the
-    // venv as Reused; the value must match resolveServer("prod") (the default
-    // alias used by Scaffold).
     homeDir.toPath().resolve(".source").toFile().writeText("https://ifed.jbf.app")
+    // Stage cache/prod so PytorchVenvCache.ensureCache sees bin/python + matching
+    // .source and short-circuits (no network needed during tests).
+    val cacheDir = homeDir.toPath().resolve("cache").resolve("prod")
+    cacheDir.toFile().mkdirs()
+    // Symlink bin/ and lib/ from the test venv into cache/prod
+    for (name in listOf("bin", "lib", "include", "pyvenv.cfg")) {
+      val src = target.resolve(name)
+      if (src.toFile().exists()) {
+        val link = cacheDir.resolve(name)
+        Files.deleteIfExists(link)
+        Files.createSymbolicLink(link, src)
+      }
+    }
+    cacheDir.resolve(".source").toFile().writeText("https://ifed.jbf.app")
+    // Stage tool venv as symlink to test venv (has jinja2 etc. pre-installed)
+    val toolLink = homeDir.toPath().resolve("tool")
+    Files.deleteIfExists(toolLink)
+    Files.createSymbolicLink(toolLink, target)
     // Stage ifed.py / ifed.pyi into the venv's site-packages so plan.py can
     // `from ifed import ...` without needing a network refresh.
     val sitePackages = target.toFile().listFiles { f -> f.name == "lib" }

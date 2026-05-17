@@ -7,6 +7,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.api.server.InitEngineContext
+import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironmentFactory
 import org.jetbrains.ifed.engine.api.server.ServerEngine
 import org.jetbrains.ifed.engine.kotlin.common.ParsedPlan
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
@@ -37,6 +38,7 @@ class SandboxServerEngineTest {
         memoryLimitMb = 512,
         cpuLimit = 1,
       ),
+      envFactory = NoopTaskEnvironmentFactory,
     )
 
     factory = SandboxServerEngineFactory(config)
@@ -97,6 +99,7 @@ class SandboxServerEngineTest {
     val localConfig = SandboxServerEngineConfig(
       pool = WorkerPoolConfig(workerCount = 2, idleTimeout = Duration.ofSeconds(5)),
       isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
+      envFactory = NoopTaskEnvironmentFactory,
     )
     val localFactory = SandboxServerEngineFactory(localConfig)
     localFactory.start()

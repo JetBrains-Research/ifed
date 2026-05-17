@@ -5,6 +5,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironment
 import org.jetbrains.ifed.sandbox.CommandType
 import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.jetbrains.ifed.sandbox.ExecuteResponse
@@ -70,7 +71,7 @@ class CommandExecutorTest {
     try {
       withPool(pool) {
         val executor = CommandExecutor(pool, ExecutionEngineType.KOTLIN)
-        executor.run(CommandType.CT_INIT) {
+        executor.run(CommandType.CT_INIT, NoopTaskEnvironment) {
           TestContext(
             inputPath = it.source(inputFile.toString()),
             outputPath = it.target(outputFile.toString())

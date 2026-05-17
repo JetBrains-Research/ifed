@@ -6,6 +6,7 @@ import io.grpc.netty.NettyServerBuilder
 import io.netty.channel.unix.DomainSocketAddress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jetbrains.ifed.engine.api.server.LaunchConfig
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
 import org.jetbrains.ifed.engine.sandbox.common.WorkerTransport
 import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
@@ -47,7 +48,7 @@ class CoreWorkerRuntime(
   private var transport: WorkerTransport? = null
   private var server: Server? = null
 
-  override suspend fun start(): Path = withContext(Dispatchers.IO) {
+  override suspend fun start(launch: LaunchConfig): Path = withContext(Dispatchers.IO) {
     if (server != null) return@withContext socketPath
     val newTransport = WorkerTransport()
     try {

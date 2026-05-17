@@ -12,6 +12,7 @@ dependencies {
   implementation(libs.kotlinxSerializationProto)
   implementation(libs.kotlinxIoCore)
   implementation(libs.kotlinxCoroutines)
+  implementation(libs.bundles.logging)
   implementation(platform(libs.grpcBom))
   implementation(libs.grpcNetty)
   implementation(variantOf(libs.nettyKqueueOsxX86) { classifier("osx-x86_64") })

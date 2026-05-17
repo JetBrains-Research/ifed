@@ -1,9 +1,12 @@
 package org.jetbrains.ifed.tool
 
+import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
 import org.slf4j.LoggerFactory
 import java.io.File
+import kotlin.io.path.readText
 
 private val log = LoggerFactory.getLogger("org.jetbrains.ifed.tool.TaskNewCmd")
 
@@ -11,7 +14,7 @@ private object ResourceAnchor
 
 private val SAFE_NAME_PATTERN = Regex("[a-zA-Z0-9._-]+")
 
-fun scaffoldTask(taskName: String, taskType: ExecutionEngineType, serverAlias: String? = null) {
+fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
   val taskDir = File(taskName)
   val projectName = taskDir.name
   require(SAFE_NAME_PATTERN.matches(projectName) && projectName != "." && projectName != "..") {
@@ -73,13 +76,23 @@ fun scaffoldTask(taskName: String, taskType: ExecutionEngineType, serverAlias: S
     } catch (e: Exception) {
       log.debug("Native libs not pre-downloaded during scaffold: {}", e.message)
     }
-    val alias = serverAlias ?: "prod"
     try {
-      val resolvedServer = resolveServer(alias)
-      PytorchVenvSetup.init(taskDir.toPath(), resolvedServer, alias)
+      val cacheVenv = PytorchPaths.cacheVenv("prod")
+      if (cacheVenv.resolve("bin/python").toFile().exists()) {
+        PytorchVenvCache.ensureToolVenv(cacheVenv)
+        val pyprojectContent = taskDir.toPath().resolve("pyproject.toml").readText()
+        PytorchVenvCache.ensureTaskVenv(taskDir.toPath(), cacheVenv, pyprojectContent, emptyMap())
+      } else {
+        val serverUrl = resolveServer("prod")
+        val catalog = runBlocking { fetchAuthenticatedCatalog(serverUrl) }
+        PytorchVenvCache.ensureCache("prod", serverUrl)
+        PytorchVenvCache.ensureToolVenv(cacheVenv)
+        val pyprojectContent = taskDir.toPath().resolve("pyproject.toml").readText()
+        PytorchVenvCache.ensureTaskVenv(taskDir.toPath(), cacheVenv, pyprojectContent, catalog.pytorch)
+      }
     } catch (e: Exception) {
-      println("Warning: could not provision PyTorch venv from server '$alias': ${e.message}")
-      println("Run `ifed task init $taskName --server $alias` manually once the server is reachable.")
+      println("Warning: could not provision PyTorch venv: ${e.message}")
+      println("Run `ifed task env $taskName` manually to set up the environment.")
     }
   }
 

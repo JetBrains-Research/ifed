@@ -4,9 +4,12 @@ import io.grpc.Status
 import io.grpc.StatusException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.consumeEach
-import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.channels.ClosedReceiveChannelException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.time.delay
+import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironment
+import org.jetbrains.ifed.engine.api.server.TaskEnvironment
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
 import org.jetbrains.ifed.engine.sandbox.common.WorkerTransport
@@ -33,16 +36,22 @@ interface WorkerCommand {
 class WorkerPool(
   private val config: WorkerPoolConfig,
   private val runtimes: WorkerRuntimeFactory,
-  private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+  private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
 ) : AutoCloseable {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(WorkerPool::class.java)
   }
 
-  private val stopped = Channel<StoppedWorker>(config.workerCount)
-  private val running = Channel<RunningWorker>(config.workerCount)
+  private val mutex = Mutex()
+  private val idle = ArrayDeque<RunningWorker>()
+  private val stopped = ArrayDeque<StoppedWorker>()
+  private val busy = mutableSetOf<RunningWorker>()
+  // Total runtimes owned by the pool (idle + busy + stopped + in-flight being started)
+  private var totalWorkers = 0
+  private val freedSlot = Channel<Unit>(Channel.UNLIMITED)
   private var stopperJob: Job? = null
   private val started = AtomicBoolean(false)
+  private val closed = AtomicBoolean(false)
   private lateinit var transport: WorkerTransport
 
   suspend fun start() {
@@ -50,13 +59,8 @@ class WorkerPool(
       log.warn("Pool already started")
       return
     }
-
     transport = WorkerTransport()
-    repeat(config.workerCount) {
-      stopped.send(StoppedWorker(runtimes.create()))
-    }
-
-    log.info("Initialized worker pool with ${config.workerCount} cold workers")
+    log.info("Initialized worker pool (capacity=${config.workerCount}, on-demand)")
     stopperJob = scope.launch {
       while (currentCoroutineContext().isActive) {
         delay(config.idleTimeout)
@@ -70,30 +74,28 @@ class WorkerPool(
   }
 
   @OptIn(ExperimentalPathApi::class)
-  suspend fun post(command: WorkerCommand): ByteArray {
+  suspend fun post(command: WorkerCommand, env: TaskEnvironment = NoopTaskEnvironment): ByteArray {
+    if (closed.get()) throw ClosedReceiveChannelException("Pool is closed")
     check(started.get()) { "Pool not started" }
     var retries = 0
     while (currentCoroutineContext().isActive) {
-      val worker = selectWorker()
+      if (closed.get()) throw ClosedReceiveChannelException("Pool is closed")
+      val worker = acquireWorker(env)
       if (!ensureAlive(worker, retries)) {
         ++retries
         continue
       }
 
       val paths = WorkerPaths(worker.workerId).apply { cleanup() }
-      // Tracks whether `execute()` stopped the worker (e.g., on timeout/cancel).
-      // If false, the worker is still alive and must be returned to the pool —
-      // but only AFTER paths.cleanup() runs, otherwise a concurrent post() can
-      // populate inputDir while a still-pending cleanup wipes its files.
       var workerStopped = false
       try {
         val payload = execute(worker, command, paths) { workerStopped = true }
         paths.cleanup()
-        running.send(worker)
+        returnWorker(worker)
         return payload
       } catch (e: Throwable) {
         paths.cleanup()
-        if (!workerStopped) running.send(worker)
+        if (!workerStopped) returnWorker(worker)
         throw e
       }
     }
@@ -101,24 +103,131 @@ class WorkerPool(
     throw IllegalStateException("Pool is closed")
   }
 
-  private suspend fun selectWorker() = running.tryReceive().getOrNull() ?: select {
-    log.debug("Selecting worker for command")
-    running.onReceive { it }
-    stopped.onReceive {
-      try {
-        log.debug("Starting new worker")
-        it.run(transport)
-      } catch (e: Exception) {
-        log.warn("Failed to start worker: ${e.message}", e)
-        stopped.send(StoppedWorker(runtimes.create()))
-        throw e
+  private sealed class AcquireAction {
+    data class UseIdle(val worker: RunningWorker) : AcquireAction()
+    data class StartStopped(val sw: StoppedWorker) : AcquireAction()
+    data class Evict(val victim: RunningWorker) : AcquireAction()
+    data object Wait : AcquireAction()
+  }
+
+  private suspend fun acquireWorker(env: TaskEnvironment): RunningWorker {
+    val descriptor = env.descriptor
+    while (true) {
+      val action = mutex.withLock {
+        // 1. Look for idle worker with matching descriptor
+        val matched = findIdleWorker(descriptor)
+        if (matched != null) {
+          busy.add(matched)
+          return@withLock AcquireAction.UseIdle(matched)
+        }
+
+        // 2. If total capacity allows, create a new stopped worker
+        if (totalWorkers < config.workerCount) {
+          val sw = StoppedWorker(runtimes.create())
+          totalWorkers++
+          stopped.addLast(sw)
+        }
+
+        // 3. Try starting a stopped worker
+        if (stopped.isNotEmpty()) {
+          val sw = stopped.removeFirst()
+          return@withLock AcquireAction.StartStopped(sw)
+        }
+
+        // 4. Evict oldest idle worker with wrong descriptor
+        if (idle.isNotEmpty()) {
+          val victim = idle.removeFirst()
+          return@withLock AcquireAction.Evict(victim)
+        }
+
+        // 5. All workers busy, wait for a slot
+        log.debug("All workers busy, waiting for freed slot")
+        AcquireAction.Wait
+      }
+
+      when (action) {
+        is AcquireAction.UseIdle -> {
+          log.debug("Acquired idle worker ${action.worker.workerId} (descriptor=$descriptor)")
+          return action.worker
+        }
+        is AcquireAction.StartStopped -> {
+          return startAndAcquire(action.sw, env)
+        }
+        is AcquireAction.Evict -> {
+          return evictAndReplace(action.victim, env)
+        }
+        is AcquireAction.Wait -> {
+          freedSlot.receive()
+        }
       }
     }
-  }.also { log.debug("Selected worker ${it.workerId}") }
+  }
+
+  private fun findIdleWorker(descriptor: String): RunningWorker? {
+    if (descriptor.isNotEmpty()) {
+      val iter = idle.iterator()
+      while (iter.hasNext()) {
+        val w = iter.next()
+        if (w.descriptor == descriptor) {
+          iter.remove()
+          return w
+        }
+      }
+      return null
+    }
+    // No special needs — prefer unbound workers to avoid stealing from tasks with extras
+    val iter = idle.iterator()
+    while (iter.hasNext()) {
+      val w = iter.next()
+      if (w.descriptor.isEmpty()) {
+        iter.remove()
+        return w
+      }
+    }
+    return if (idle.isNotEmpty()) idle.removeLast() else null
+  }
+
+  private suspend fun startAndAcquire(sw: StoppedWorker, env: TaskEnvironment): RunningWorker {
+    val worker = try {
+      sw.run(transport, env)
+    } catch (e: Exception) {
+      log.warn("Failed to start worker: ${e.message}", e)
+      try { env.close() } catch (ce: Exception) { log.warn("Failed to close env on worker start failure: {}", ce.message) }
+      mutex.withLock {
+        stopped.addLast(StoppedWorker(runtimes.create()))
+      }
+      throw e
+    }
+    mutex.withLock { busy.add(worker) }
+    log.debug("Started and acquired worker ${worker.workerId} (descriptor=${env.descriptor})")
+    return worker
+  }
+
+  private suspend fun evictAndReplace(victim: RunningWorker, env: TaskEnvironment): RunningWorker {
+    log.debug("Evicting idle worker ${victim.workerId} for descriptor=${env.descriptor}")
+    val sw = victim.stop()
+    return startAndAcquire(sw, env)
+  }
+
+  private suspend fun returnWorker(worker: RunningWorker) {
+    mutex.withLock {
+      busy.remove(worker)
+      idle.addLast(worker)
+    }
+    freedSlot.trySend(Unit)
+  }
+
+  private suspend fun recycleWorker(worker: RunningWorker) {
+    mutex.withLock {
+      busy.remove(worker)
+      stopped.addLast(worker.stop())
+    }
+    freedSlot.trySend(Unit)
+  }
 
   private suspend fun ensureAlive(worker: RunningWorker, attempt: Int) = if (!worker.alive()) {
-    log.warn("Worker ${worker.workerId} is not alive, restarting")
-    stopped.send(worker.stop())
+    log.warn("Worker ${worker.workerId} is not alive, recycling")
+    recycleWorker(worker)
     if (attempt > config.workerCount) {
       throw IllegalStateException("All workers are dead, giving up after $attempt retries")
     }
@@ -144,12 +253,12 @@ class WorkerPool(
     } catch (e: CancellationException) {
       withContext(NonCancellable) {
         log.info("Worker ${worker.workerId} execution cancelled, stopping process")
-        stopped.send(worker.stop())
+        recycleWorker(worker)
         onWorkerStopped()
       }
       throw e
     } catch (e: StatusException) {
-      stopped.send(worker.stop())
+      recycleWorker(worker)
       onWorkerStopped()
       if (e.status.code == Status.Code.DEADLINE_EXCEEDED) {
         log.warn("Worker ${worker.workerId} timed out after ${config.executionTimeout}")
@@ -159,7 +268,7 @@ class WorkerPool(
       throw e
     } catch (e: Exception) {
       log.warn("Worker ${worker.workerId} failed to execute", e)
-      stopped.send(worker.stop())
+      recycleWorker(worker)
       onWorkerStopped()
       throw e
     }
@@ -178,30 +287,45 @@ class WorkerPool(
   }
 
   private suspend fun stopIdle() {
-    var worker = running.tryReceive().getOrNull()
-    while (worker != null && worker.idlePeriod() > config.idleTimeout) {
-      log.debug("Stopping idle worker ${worker.workerId}")
-      stopped.send(worker.stop())
-      worker = running.tryReceive().getOrNull()
-    }
-    if (worker != null) {
-      running.send(worker)
+    mutex.withLock {
+      val iter = idle.iterator()
+      while (iter.hasNext()) {
+        val worker = iter.next()
+        if (worker.idlePeriod() > config.idleTimeout) {
+          log.debug("Stopping idle worker ${worker.workerId}")
+          iter.remove()
+          stopped.addLast(worker.stop())
+        }
+      }
     }
   }
 
   override fun close() = runBlocking {
     log.info("Shutting down worker pool")
+    closed.set(true)
     stopperJob?.cancelAndJoin()
-    log.info("Shutting down running workers")
-    running.close()
-    running.consumeEach {
-      it.stop()
+
+    mutex.withLock {
+      log.info("Stopping ${idle.size} idle + ${busy.size} busy + ${stopped.size} stopped workers")
+      for (worker in idle) {
+        worker.stop()
+      }
+      idle.clear()
+
+      for (worker in busy) {
+        worker.stop()
+      }
+      busy.clear()
+
+      for (sw in stopped) {
+        sw.stop()
+      }
+      stopped.clear()
+
+      totalWorkers = 0
     }
 
-    stopped.close()
-    stopped.consumeEach {
-      it.stop()
-    }
+    freedSlot.close()
 
     if (started.get()) {
       transport.close()

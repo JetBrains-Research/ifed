@@ -3,6 +3,7 @@ package org.jetbrains.ifed.engine.sandbox.pool
 import io.grpc.ManagedChannel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jetbrains.ifed.engine.api.server.TaskEnvironment
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
 import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.jetbrains.ifed.sandbox.ExecuteResponse
@@ -16,12 +17,14 @@ class RunningWorker(
   private val channel: ManagedChannel,
   private val stub: SandboxEngineGrpcKt.SandboxEngineCoroutineStub,
   private val runtime: WorkerRuntime,
+  val env: TaskEnvironment,
 ) {
   companion object {
     private val log = LoggerFactory.getLogger(RunningWorker::class.java)
   }
 
   val workerId = runtime.workerId
+  val descriptor: String = env.descriptor
   private var lastAccessTime = Instant.now()
 
   fun alive() = runtime.alive()
@@ -47,6 +50,11 @@ class RunningWorker(
     }
 
     runtime.stop()
+    try {
+      env.close()
+    } catch (e: Exception) {
+      log.warn("Worker ${runtime.workerId}: error closing environment: ${e.message}")
+    }
     return@withContext StoppedWorker(runtime)
   }
 }

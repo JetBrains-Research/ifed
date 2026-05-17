@@ -123,6 +123,9 @@ def aggregate(agent_states: list[AgentState]) -> AggrState:
 
 
 def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  from tabulate import tabulate
+  rows = [[k, list(v.shape)] for k, v in aggr_state.params.items()]
+  print(tabulate(rows, headers=["Parameter", "Shape"], tablefmt="simple"))
   return ServerState(
     model_params=aggr_state.params,
     round=inter_state.round + 1,

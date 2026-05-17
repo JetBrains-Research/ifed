@@ -87,17 +87,21 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
 
   private fun refreshPytorchVenvIfPresent() {
     val home = PytorchPaths.IFED_PYTORCH_HOME ?: return
-    val sourceFile = home.resolve(".source")
-    val venvPython = home.resolve("venv/bin/python")
-    if (!venvPython.exists() || !sourceFile.exists()) return
-
-    val serverUrl = sourceFile.readText().trim()
-    if (serverUrl.isBlank()) return
-    try {
-      PytorchVenvSetup.refreshSharedVenv(serverUrl)
-    } catch (e: Exception) {
-      println("Warning: could not refresh PyTorch venv: ${e.message}")
-      println("Run `ifed task init <task-dir>` manually to refresh.")
+    val cacheRoot = home.resolve("cache")
+    if (!cacheRoot.exists()) return
+    val cacheDirs = cacheRoot.toFile().listFiles { f -> f.isDirectory } ?: return
+    for (dir in cacheDirs) {
+      val sourceFile = dir.toPath().resolve(".source")
+      val python = dir.toPath().resolve("bin/python")
+      if (!python.exists() || !sourceFile.exists()) continue
+      val serverUrl = sourceFile.readText().trim()
+      if (serverUrl.isBlank()) continue
+      try {
+        PytorchVenvCache.ensureCache(dir.name, serverUrl)
+      } catch (e: Exception) {
+        println("Warning: could not refresh PyTorch cache venv '${dir.name}': ${e.message}")
+        println("Run `ifed task env <task-dir>` manually to refresh.")
+      }
     }
   }
 

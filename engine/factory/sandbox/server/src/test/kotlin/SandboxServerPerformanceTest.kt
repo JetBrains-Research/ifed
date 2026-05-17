@@ -6,6 +6,7 @@ import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.api.server.AggregateEngineContext
 import org.jetbrains.ifed.engine.api.server.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.server.InitEngineContext
+import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironmentFactory
 import org.jetbrains.ifed.engine.api.server.PrepareEngineContext
 import org.jetbrains.ifed.engine.api.server.ServerEngine
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
@@ -75,6 +76,7 @@ class SandboxServerPerformanceTest {
         memoryLimitMb = 512,
         cpuLimit = 1,
       ),
+      envFactory = NoopTaskEnvironmentFactory,
     )
 
     factory = SandboxServerEngineFactory(config)

@@ -10,31 +10,34 @@ import java.util.zip.ZipFile
 class PytorchServerPlanBundle private constructor(
   val serverPyPath: Path,
   val ifedPyPath: Path,
-  /**
-   * Sibling files from the plan directory, copied next to `server.py` at load
-   * time. Includes `.py` modules (so `from datasets import …` resolves).
-   * Collisions with `server.py` / `ifed.py` are rejected at save time.
-   */
   val siblingPaths: List<Path>,
+  val pyprojectFile: Path,
   private val tmpDir: Path?,
 ) : AutoCloseable {
   constructor(
     serverPyPath: Path,
     ifedPyPath: Path,
     siblingPaths: List<Path> = emptyList(),
-  ) : this(serverPyPath, ifedPyPath, siblingPaths, null)
+    pyprojectPath: Path,
+  ) : this(serverPyPath, ifedPyPath, siblingPaths, pyprojectPath, null)
 
   companion object {
     private const val SERVER_PY = "server.py"
     private const val IFED_PY = "ifed.py"
-    private val RESERVED_NAMES = setOf(SERVER_PY, IFED_PY)
+    private const val PYPROJECT_TOML = "pyproject.toml"
+    private const val ENV_PYPROJECT_TOML = "env/$PYPROJECT_TOML"
+    private val RESERVED_NAMES = setOf(SERVER_PY, IFED_PY, PYPROJECT_TOML)
     private val SIBLING_EXTS = setOf("py")
 
-    suspend fun load(source: Path): PytorchServerPlanBundle = withContext(Dispatchers.IO) {
-      val targetDir = Files.createTempDirectory("server-plan").toRealPath()
+    suspend fun load(source: Path): PytorchServerPlanBundle =
+      load(source, Files.createTempDirectory("server-plan").toRealPath())
+
+    suspend fun load(source: Path, scratchDir: Path): PytorchServerPlanBundle = withContext(Dispatchers.IO) {
+      val targetDir = scratchDir
       val serverPy = targetDir.resolve(SERVER_PY)
       val ifedPy = targetDir.resolve(IFED_PY)
       val siblings = mutableListOf<Path>()
+      val pyproject = targetDir.resolve(PYPROJECT_TOML)
       ZipFile(source.toFile()).use { zip ->
         val entry = zip.getEntry(SERVER_PY)
           ?: throw IllegalStateException("$SERVER_PY not found in server plan: $source")
@@ -45,6 +48,11 @@ class PytorchServerPlanBundle private constructor(
           ?: throw IllegalStateException("$IFED_PY not found in server plan: $source")
         zip.getInputStream(ifedEntry).use { input ->
           ifedPy.toFile().writeBytes(input.readBytes())
+        }
+        val pyprojectEntry = zip.getEntry(ENV_PYPROJECT_TOML) ?: zip.getEntry(PYPROJECT_TOML)
+          ?: throw IllegalStateException("pyproject.toml not found in server plan: $source. Upgrade your ifed CLI and re-run.")
+        zip.getInputStream(pyprojectEntry).use { input ->
+          pyproject.toFile().writeBytes(input.readBytes())
         }
         val entries = zip.entries()
         while (entries.hasMoreElements()) {
@@ -60,7 +68,7 @@ class PytorchServerPlanBundle private constructor(
           siblings.add(out)
         }
       }
-      PytorchServerPlanBundle(serverPy, ifedPy, siblings, targetDir)
+      PytorchServerPlanBundle(serverPy, ifedPy, siblings, pyproject, targetDir)
     }
   }
 
@@ -79,6 +87,7 @@ class PytorchServerPlanBundle private constructor(
     }
     Zip.create(target) {
       for ((name, path) in byName) entry(name, path)
+      entry(ENV_PYPROJECT_TOML, pyprojectFile)
     }
   }
 
