@@ -39,9 +39,9 @@ class SandboxServerEngineFactory(config: SandboxServerEngineConfig) : ServerEngi
   }
   private val runtimes = ProcessWorkerRuntimeFactory(
     config = ProcessWorkerRuntimeConfig(
-      extraArgs = buildList {
-        add("--tff-batch-size"); add(config.tffBatchSize.toString())
-        config.venvDir?.let { add("--venv-dir"); add(it) }
+      args = buildMap {
+        put("--tff-batch-size", config.tffBatchSize.toString())
+        config.venvDir?.let { put("--venv-dir", it) }
       },
       extraEnv = config.extraEnv,
     ),

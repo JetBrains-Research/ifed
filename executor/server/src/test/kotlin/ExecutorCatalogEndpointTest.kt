@@ -17,7 +17,7 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironmentFactory
+import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironment
 import org.jetbrains.ifed.executor.api.Catalog
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -35,7 +35,7 @@ class ExecutorCatalogEndpointTest {
 
   @BeforeEach
   fun startServer() {
-    val catalog = Catalog(pytorch = PytorchTaskEnvironmentFactory.loadPytorchDependencies())
+    val catalog = Catalog(pytorch = PytorchTaskEnvironment.loadPytorchDependencies())
 
     server = embeddedServer(Netty, port = 0) {
       routing {
@@ -122,7 +122,7 @@ class ExecutorCatalogEndpointTest {
 
   @Test
   fun `GET executor v1 catalog pytorch torch version matches engine pyproject`() = runBlocking {
-    val rawCatalog = Catalog(pytorch = PytorchTaskEnvironmentFactory.loadPytorchDependencies())
+    val rawCatalog = Catalog(pytorch = PytorchTaskEnvironment.loadPytorchDependencies())
     val client = HttpClient(CIO)
     try {
       val response = client.get("${serverUrl()}/executor/v1/catalog")

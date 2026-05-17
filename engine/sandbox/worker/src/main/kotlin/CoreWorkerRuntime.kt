@@ -48,7 +48,7 @@ class CoreWorkerRuntime(
   private var transport: WorkerTransport? = null
   private var server: Server? = null
 
-  override suspend fun start(launch: LaunchConfig?): Path = withContext(Dispatchers.IO) {
+  override suspend fun start(launch: LaunchConfig): Path = withContext(Dispatchers.IO) {
     if (server != null) return@withContext socketPath
     val newTransport = WorkerTransport()
     try {

@@ -8,7 +8,7 @@ import org.jetbrains.ifed.engine.api.server.TaskEnvironmentFactory
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
 import org.jetbrains.ifed.engine.pytorch.server.PipInstallPolicy
 import org.jetbrains.ifed.engine.pytorch.server.PytorchServerRuntimeProbe
-import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironmentFactory
+import org.jetbrains.ifed.engine.factory.sandbox.server.TaskEnvironmentFactoryImpl
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.slf4j.LoggerFactory
@@ -37,7 +37,7 @@ fun main() {
   val tmpDir = Path.of(System.getenv("WORK_DIR") ?: System.getProperty("java.io.tmpdir"))
 
   val envFactory: TaskEnvironmentFactory = if (venvDir != null) {
-    PytorchTaskEnvironmentFactory(
+    TaskEnvironmentFactoryImpl(
       baseVenvDir = Path.of(venvDir),
       pipPolicy = PipInstallPolicy(
         indexUrl = System.getenv("IFED_PIP_INDEX_URL") ?: "https://pypi.org/simple/",

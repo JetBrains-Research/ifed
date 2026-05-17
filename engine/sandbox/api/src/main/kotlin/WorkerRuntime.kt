@@ -9,7 +9,7 @@ interface WorkerRuntime : AutoCloseable {
   val workerId: String
 
   /// @return path to a socket file
-  suspend fun start(launch: LaunchConfig? = null): Path
+  suspend fun start(launch: LaunchConfig = LaunchConfig()): Path
   suspend fun stop()
   suspend fun wait()
   fun alive(): Boolean

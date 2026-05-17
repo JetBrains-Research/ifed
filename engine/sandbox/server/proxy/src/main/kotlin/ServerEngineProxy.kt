@@ -1,7 +1,13 @@
 package org.jetbrains.ifed.engine.sandbox.server.proxy
 
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
-import org.jetbrains.ifed.engine.api.server.*
+import org.jetbrains.ifed.engine.api.server.AggregateEngineContext
+import org.jetbrains.ifed.engine.api.server.FinalizeEngineContext
+import org.jetbrains.ifed.engine.api.server.InitEngineContext
+import org.jetbrains.ifed.engine.api.server.PrepareEngineContext
+import org.jetbrains.ifed.engine.api.server.ServerEngine
+import org.jetbrains.ifed.engine.api.server.TaskEnvironment
+import org.jetbrains.ifed.engine.api.server.TaskEnvironmentFactory
 import org.jetbrains.ifed.engine.sandbox.pool.CommandExecutor
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPool
 import org.jetbrains.ifed.sandbox.CommandType
@@ -12,75 +18,60 @@ import java.util.zip.ZipFile
 class ServerEngineProxy(
   private val engineType: ExecutionEngineType,
   workers: WorkerPool,
-  private val envFactory: TaskEnvironmentFactory = NoopTaskEnvironmentFactory,
+  private val envFactory: TaskEnvironmentFactory,
 ) : ServerEngine {
   private val executor = CommandExecutor(workers, engineType)
 
-  override suspend fun init(ctx: InitEngineContext) {
-    val env = createEnv(ctx.planPath)
-    try {
-      executor.run(CommandType.CT_INIT, env) {
-        InitEngineContext(
-          planPath = it.source(ctx.planPath),
-          serverStatePath = it.target(ctx.serverStatePath),
-          agentPlanPath = it.source(ctx.agentPlanPath),
-        )
-      }
-    } finally {
-      env.close()
+  override suspend fun init(ctx: InitEngineContext) = withEnv(ctx.planPath) { env ->
+    executor.run(CommandType.CT_INIT, env) {
+      InitEngineContext(
+        planPath = it.source(ctx.planPath),
+        serverStatePath = it.target(ctx.serverStatePath),
+        agentPlanPath = it.source(ctx.agentPlanPath),
+      )
     }
   }
 
-  override suspend fun prepare(ctx: PrepareEngineContext) {
-    val env = createEnv(ctx.planPath)
-    try {
-      executor.run(CommandType.CT_PREPARE, env) {
-        PrepareEngineContext(
-          planPath = it.source(ctx.planPath),
-          serverStatePath = it.source(ctx.serverStatePath),
-          agentStatePath = it.target(ctx.agentStatePath),
-          interStatePath = it.target(ctx.interStatePath),
-        )
-      }
-    } finally {
-      env.close()
+  override suspend fun prepare(ctx: PrepareEngineContext) = withEnv(ctx.planPath) { env ->
+    executor.run(CommandType.CT_PREPARE, env) {
+      PrepareEngineContext(
+        planPath = it.source(ctx.planPath),
+        serverStatePath = it.source(ctx.serverStatePath),
+        agentStatePath = it.target(ctx.agentStatePath),
+        interStatePath = it.target(ctx.interStatePath),
+      )
     }
   }
 
-  override suspend fun aggregate(ctx: AggregateEngineContext) {
-    val env = createEnv(ctx.planPath)
-    try {
-      executor.run(CommandType.CT_AGGREGATE, env) {
-        AggregateEngineContext(
-          planPath = it.source(ctx.planPath),
-          agentStatePaths = ctx.agentStatePaths.map { path -> it.source(path) },
-          aggrStatePath = it.target(ctx.aggrStatePath),
-        )
-      }
-    } finally {
-      env.close()
+  override suspend fun aggregate(ctx: AggregateEngineContext) = withEnv(ctx.planPath) { env ->
+    executor.run(CommandType.CT_AGGREGATE, env) {
+      AggregateEngineContext(
+        planPath = it.source(ctx.planPath),
+        agentStatePaths = ctx.agentStatePaths.map { path -> it.source(path) },
+        aggrStatePath = it.target(ctx.aggrStatePath),
+      )
     }
   }
 
-  override suspend fun finalize(ctx: FinalizeEngineContext) {
-    val env = createEnv(ctx.planPath)
-    try {
-      executor.run(CommandType.CT_FINALIZE, env) {
-        FinalizeEngineContext(
-          planPath = it.source(ctx.planPath),
-          aggrStatePath = it.source(ctx.aggrStatePath),
-          interStatePath = it.source(ctx.interStatePath),
-          serverStatePath = it.target(ctx.serverStatePath),
-        )
-      }
-    } finally {
-      env.close()
+  override suspend fun finalize(ctx: FinalizeEngineContext) = withEnv(ctx.planPath) { env ->
+    executor.run(CommandType.CT_FINALIZE, env) {
+      FinalizeEngineContext(
+        planPath = it.source(ctx.planPath),
+        aggrStatePath = it.source(ctx.aggrStatePath),
+        interStatePath = it.source(ctx.interStatePath),
+        serverStatePath = it.target(ctx.serverStatePath),
+      )
     }
   }
 
-  private fun createEnv(planPath: String): TaskEnvironment {
-    val envDir = extractEnvDir(Path.of(planPath))
-    return envFactory.create(engineType, envDir)
+  private inline fun withEnv(planPath: String, block: (env: TaskEnvironment) -> Unit) {
+    val tmpDir = extractEnvDir(Path.of(planPath))
+    try {
+      val env = envFactory.create(engineType, tmpDir)
+      block(env)
+    } finally {
+      tmpDir.toFile().deleteRecursively()
+    }
   }
 
   private fun extractEnvDir(planPath: Path): Path {
@@ -97,7 +88,6 @@ class ServerEngineProxy(
         }
       }
     } catch (_: Exception) {
-      // Not a zip or no env/ directory -- return empty dir
     }
     return tmpDir
   }

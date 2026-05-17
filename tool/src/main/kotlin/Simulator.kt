@@ -30,7 +30,7 @@ import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineFacto
 import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
 import org.jetbrains.ifed.engine.pytorch.server.PytorchPythonRuntime
 import org.jetbrains.ifed.engine.pytorch.server.PytorchServerRuntimeProbe
-import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironmentFactory
+import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironment
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.executor.api.Catalog
@@ -94,7 +94,7 @@ class Simulator(
 
   private val execDir = workDir.resolve("exec")
   private val serverSandbox = serverSandboxSetup()
-  private val catalog = Catalog(pytorch = PytorchTaskEnvironmentFactory.loadPytorchDependencies())
+  private val catalog = Catalog(pytorch = PytorchTaskEnvironment.loadPytorchDependencies())
   private val engineFactory = SandboxServerEngineFactory(
     SandboxServerEngineConfig(
       pool = DEFAULT_POOL_CONFIG,

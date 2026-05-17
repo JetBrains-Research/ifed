@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 
 data class ProcessWorkerRuntimeConfig(
   val jvmArgs: List<String> = emptyList(),
-  val extraArgs: List<String> = emptyList(),
+  val args: Map<String, String> = emptyMap(),
   val extraEnv: Map<String, String> = emptyMap(),
 )
 
@@ -105,41 +105,25 @@ class ProcessWorkerRuntime(
   private var pid: Long? = null
   private val simulationMode = System.getProperty("SIMULATION_MODE")?.toBoolean() ?: false
 
-  override suspend fun start(launch: LaunchConfig?): Path {
+  override suspend fun start(launch: LaunchConfig): Path {
     if (process != null) return paths.socketPath
     paths.create()
     val workerJarPath = linkJar()
     isolation.setup()
+    val mergedArgs = config.args + launch.args
     val args = config.jvmArgs + listOf(
       "-DSIMULATION_MODE=$simulationMode",
       "-jar", workerJarPath.toString(),
       "--socket", paths.socketPath.toString(),
       "--ready", paths.readyPath.toString(),
       "--id", workerId,
-    ) + filterStaticArgs(config.extraArgs, launch) + (launch?.extraArgs ?: emptyList())
+    ) + mergedArgs.flatMap { (k, v) -> listOf(k, v) }
 
     val command = isolation.java(args)
-    process = spawnProcess(command, launch?.extraEnv ?: emptyMap())
+    process = spawnProcess(command, config.extraEnv + launch.env)
     log.info("Worker $workerId is ready")
     workloadPidObserver?.addPid(pid!!)
     return paths.socketPath
-  }
-
-  // When launch overrides a flag (e.g. --venv-dir), drop it from static args
-  private fun filterStaticArgs(static: List<String>, launch: LaunchConfig?): List<String> {
-    if (launch == null) return static
-    val overriddenFlags = launch.extraArgs.filter { it.startsWith("--") }.toSet()
-    val result = mutableListOf<String>()
-    var i = 0
-    while (i < static.size) {
-      if (static[i] in overriddenFlags && i + 1 < static.size && !static[i + 1].startsWith("--")) {
-        i += 2
-      } else {
-        result.add(static[i])
-        i++
-      }
-    }
-    return result
   }
 
   private fun linkJar(): Path {
@@ -212,7 +196,6 @@ class ProcessWorkerRuntime(
       // Only preserve variables essential for JVM and locale operation.
       val keepVars = setOf("PATH", "HOME", "JAVA_HOME", "LANG", "LC_ALL", "TZ")
       pb.environment().keys.retainAll(keepVars)
-      pb.environment().putAll(config.extraEnv)
       pb.environment().putAll(launchEnv)
       pb.environment()["TMPDIR"] = paths.tmpDir.toString()
       pb.start()

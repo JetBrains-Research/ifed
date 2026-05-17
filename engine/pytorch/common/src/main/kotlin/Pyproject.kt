@@ -1,13 +1,27 @@
 package org.jetbrains.ifed.engine.pytorch.common
 
+import com.fasterxml.jackson.core.JsonGenerator
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.SerializationFeature
+import com.fasterxml.jackson.databind.node.ArrayNode
+import com.fasterxml.jackson.databind.node.ObjectNode
+import com.fasterxml.jackson.dataformat.toml.TomlFactory
+import com.fasterxml.jackson.dataformat.toml.TomlWriteFeature
 import java.security.MessageDigest
-import org.tomlj.Toml
 
 data class DependencySpec(val name: String, val constraint: String, val raw: String)
 
 data class TaskDependencies(val catalogPins: Map<String, String>, val extras: List<DependencySpec>)
 
 object Pyproject {
+  private val reader = ObjectMapper(TomlFactory())
+  private val writer = ObjectMapper(
+    TomlFactory.builder()
+      .enable(TomlWriteFeature.FAIL_ON_NULL_WRITE)
+      .build()
+  ).enable(SerializationFeature.INDENT_OUTPUT)
+    .disable(JsonGenerator.Feature.AUTO_CLOSE_TARGET)
 
   fun parse(content: String, catalog: Map<String, String>): TaskDependencies {
     val deps = extractDependencies(content)
@@ -25,24 +39,18 @@ object Pyproject {
   }
 
   fun reconcile(content: String, catalog: Map<String, String>): String {
-    val deps = extractDependencies(content)
-    val updatedLines = deps.map { raw ->
+    val tree = reader.readTree(content) as ObjectNode
+    val project = tree.get("project") as? ObjectNode ?: return content
+    val depsNode = project.get("dependencies") as? ArrayNode ?: return content
+    val updated = (0 until depsNode.size()).map { i ->
+      val raw = depsNode.get(i).asText()
       val spec = parsePep508(raw)
       val catalogVersion = catalog[spec.name]
       if (catalogVersion != null) "${spec.name}==$catalogVersion" else raw
     }
-    val lines = content.lines().toMutableList()
-    val depsStart = lines.indexOfFirst { it.trimStart().startsWith("dependencies") && "=" in it && "[" in it }
-    if (depsStart < 0) return content
-    val depsEnd = findClosingBracket(lines, depsStart)
-    val block = buildString {
-      appendLine("dependencies = [")
-      for (dep in updatedLines) appendLine("    \"$dep\",")
-      append("]")
-    }
-    for (i in depsStart..depsEnd) lines.removeAt(depsStart)
-    lines.addAll(depsStart, block.lines())
-    return lines.joinToString("\n")
+    val newDeps = project.putArray("dependencies")
+    updated.forEach { newDeps.add(it) }
+    return writer.writeValueAsString(tree)
   }
 
   fun validateAgainstCatalog(
@@ -94,15 +102,14 @@ object Pyproject {
   }
 
   private fun extractDependencies(content: String): List<String> {
-    val result = Toml.parse(content)
-    val deps = result.getArray("project.dependencies") ?: return emptyList()
-    return (0 until deps.size()).map { deps.getString(it) }
+    val tree = reader.readTree(content)
+    val deps = tree.at("/project/dependencies") ?: return emptyList()
+    if (!deps.isArray) return emptyList()
+    return (0 until deps.size()).map { deps.get(it).asText() }
   }
 
-  // Parses a PEP 508-style specifier into normalized name + constraint
   private fun parsePep508(raw: String): DependencySpec {
     val trimmed = raw.trim()
-    // Split at first version operator character
     val operatorIdx = trimmed.indexOfFirst { it == '=' || it == '>' || it == '<' || it == '!' || it == '~' }
     val name: String
     val constraint: String
@@ -118,56 +125,4 @@ object Pyproject {
 
   private fun normalizeName(name: String): String =
     name.trim().lowercase().replace('-', '_')
-
-  private fun rewriteDependenciesList(
-    content: String,
-    catalog: Map<String, String>,
-    extraLines: List<String>,
-  ): String {
-    val lines = content.lines().toMutableList()
-    val depsStart = lines.indexOfFirst { it.trimStart().startsWith("dependencies") && "=" in it && "[" in it }
-    if (depsStart < 0) {
-      // No dependencies list found — append one at end of [project] section
-      val projectIdx = lines.indexOfFirst { it.trim() == "[project]" }
-      if (projectIdx < 0) error("No [project] section found in pyproject.toml")
-      val insertIdx = projectIdx + 1
-      val block = buildDependenciesBlock(catalog, extraLines)
-      lines.add(insertIdx, block)
-      return lines.joinToString("\n")
-    }
-
-    // Find the closing bracket
-    val depsEnd = findClosingBracket(lines, depsStart)
-    val block = buildDependenciesBlock(catalog, extraLines)
-    val replacement = block.lines()
-    for (i in depsStart..depsEnd) lines.removeAt(depsStart)
-    lines.addAll(depsStart, replacement)
-    return lines.joinToString("\n")
-  }
-
-  private fun findClosingBracket(lines: List<String>, startLine: Int): Int {
-    // The opening [ might be on the same line or deps might span multiple lines
-    for (i in startLine until lines.size) {
-      if (lines[i].contains("]")) return i
-    }
-    return lines.size - 1
-  }
-
-  private fun buildDependenciesBlock(
-    catalog: Map<String, String>,
-    extraLines: List<String>,
-  ): String {
-    val catalogEntries = catalog.entries.sortedBy { it.key }.map { (name, version) ->
-      "    \"$name==$version\","
-    }
-    val extraEntries = extraLines.map { "    \"$it\"," }
-    return buildString {
-      appendLine("dependencies = [")
-      appendLine("# IFED:CATALOG-START")
-      for (line in catalogEntries) appendLine(line)
-      appendLine("# IFED:CATALOG-END")
-      for (line in extraEntries) appendLine(line)
-      append("]")
-    }
-  }
 }

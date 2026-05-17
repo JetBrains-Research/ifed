@@ -66,7 +66,7 @@ class ErrorResponseWorkerRuntimeFactory(private val baseDir: Path) : WorkerRunti
 }
 
 class FailingStartRuntime(override val workerId: String = "failing") : WorkerRuntime {
-  override suspend fun start(launch: LaunchConfig?): Path = throw RuntimeException("start failed")
+  override suspend fun start(launch: LaunchConfig): Path = throw RuntimeException("start failed")
   override suspend fun stop() {}
   override suspend fun wait() {}
   override fun alive() = false
@@ -77,7 +77,7 @@ class FailingStartRuntimeFactory : WorkerRuntimeFactory {
 }
 
 class AlwaysDeadRuntime(override val workerId: String = "dead") : WorkerRuntime {
-  override suspend fun start(launch: LaunchConfig?): Path = Path.of("/tmp/dead.sock")
+  override suspend fun start(launch: LaunchConfig): Path = Path.of("/tmp/dead.sock")
   override suspend fun stop() {}
   override suspend fun wait() {}
   override fun alive() = false

@@ -4,8 +4,8 @@ import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import java.nio.file.Path
 
 data class LaunchConfig(
-  val extraArgs: List<String> = emptyList(),
-  val extraEnv: Map<String, String> = emptyMap(),
+  val args: Map<String, String> = emptyMap(),
+  val env: Map<String, String> = emptyMap(),
 )
 
 interface TaskEnvironment : AutoCloseable {

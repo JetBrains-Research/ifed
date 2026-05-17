@@ -31,7 +31,7 @@ class CommandExecutor(
 
   suspend inline fun <reified T> run(
     commandType: CommandType,
-    env: TaskEnvironment = NoopTaskEnvironment,
+    env: TaskEnvironment,
     crossinline block: (ContextTransformer) -> T,
   ) {
     runWithResponse(commandType, env, block)
@@ -39,7 +39,7 @@ class CommandExecutor(
 
   suspend inline fun <reified T> runWithResponse(
     commandType: CommandType,
-    env: TaskEnvironment = NoopTaskEnvironment,
+    env: TaskEnvironment,
     crossinline block: (ContextTransformer) -> T,
   ): ByteArray {
     log.debug("Scheduling command {}", commandType)

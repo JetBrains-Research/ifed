@@ -191,8 +191,7 @@ class WorkerPool(
     val worker = try {
       val workerDir = WorkerPaths(sw.workerId).envDir
       val launch = env.install(workerDir)
-      val w = sw.run(transport, launch)
-      w.bind(env.descriptor)
+      val w = sw.run(transport, launch, env)
       w
     } catch (e: Exception) {
       log.warn("Failed to start worker: ${e.message}", e)

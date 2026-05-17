@@ -35,7 +35,6 @@ byteBuddy = "1.17.5"
 parquetAvro = "1.15.1"
 hadoop = "3.4.1"
 mordant = "3.0.2"
-tomlj = "1.1.1"
 
 [libraries]
 apacheCommonsText = { module = "org.apache.commons:commons-text", version.ref = "apacheCommons" }
@@ -88,6 +87,7 @@ jacksonAnnotations = { module = "com.fasterxml.jackson.core:jackson-annotations"
 jacksonDataType = { module = "com.fasterxml.jackson.datatype:jackson-datatype-jsr310", version.ref = "jackson" }
 jacksonModule = { module = "com.fasterxml.jackson.module:jackson-module-kotlin", version.ref = "jackson" }
 jacksonYaml = { module = "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml", version.ref = "jackson" }
+jacksonToml = { module = "com.fasterxml.jackson.dataformat:jackson-dataformat-toml", version.ref = "jackson" }
 apacheCompress = { module = "org.apache.commons:commons-compress", version.ref = "apacheCompress" }
 chronicleQueue = { module = "net.openhft:chronicle-queue", version.ref = "chronicleQueue" }
 nettyTcnative = { module = "io.netty:netty-tcnative-boringssl-static", version.ref = "nettyTcnative" }
@@ -97,7 +97,6 @@ parquetAvro = { module = "org.apache.parquet:parquet-avro", version.ref = "parqu
 hadoopCommon = { module = "org.apache.hadoop:hadoop-common", version.ref = "hadoop" }
 hadoopMapreduce = { module = "org.apache.hadoop:hadoop-mapreduce-client-core", version.ref = "hadoop" }
 mordant = { module = "com.github.ajalt.mordant:mordant", version.ref = "mordant" }
-tomlj = { module = "org.tomlj:tomlj", version.ref = "tomlj" }
 
 # Platform-specific dependencies - selected dynamically via PlatformDependencies.kt
 #noinspection UnusedVersionCatalogEntry
