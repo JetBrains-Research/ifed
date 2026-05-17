@@ -119,39 +119,7 @@ class PyprojectTest {
   // ---------------------------------------------------------------------------
 
   @Test
-  fun `reconcile without markers inserts catalog block and preserves extras`() {
-    val content = pyproject("requests>=2.32")
-
-    val result = Pyproject.reconcile(content, baseCatalog)
-
-    assertTrue(result.contains("# IFED:CATALOG-START"))
-    assertTrue(result.contains("# IFED:CATALOG-END"))
-    assertTrue(result.contains("numpy==2.4.4"))
-    assertTrue(result.contains("torch==2.11.0"))
-    assertTrue(result.contains("requests>=2.32"))
-  }
-
-  @Test
-  fun `reconcile with existing markers replaces only catalog block leaving extras outside markers intact`() {
-    val content = pyprojectWithMarkers(
-      listOf("torch==2.10.0", "numpy==2.3.0"),
-      listOf("requests>=2.32"),
-    )
-
-    val result = Pyproject.reconcile(content, baseCatalog)
-
-    // Updated catalog versions appear
-    assertTrue(result.contains("torch==2.11.0"))
-    assertTrue(result.contains("numpy==2.4.4"))
-    // Old versions gone
-    assertFalse(result.contains("torch==2.10.0"))
-    assertFalse(result.contains("numpy==2.3.0"))
-    // Extra outside markers preserved
-    assertTrue(result.contains("requests>=2.32"))
-  }
-
-  @Test
-  fun `reconcile silently replaces existing catalog deps with updated pins`() {
+  fun `reconcile updates catalog dep versions and preserves extras`() {
     val content = pyproject("torch==2.10.0", "requests>=2.32")
     val result = Pyproject.reconcile(content, baseCatalog)
     assertTrue(result.contains("torch==2.11.0"))
@@ -160,30 +128,27 @@ class PyprojectTest {
   }
 
   @Test
-  fun `reconcile emits catalog entries sorted alphabetically`() {
-    val catalog = mapOf("zlib" to "1.3.0", "aiohttp" to "3.9.0", "numpy" to "2.4.4")
-    val content = pyproject("requests>=2.32")
-
-    val result = Pyproject.reconcile(content, catalog)
-
-    val startIdx = result.indexOf("# IFED:CATALOG-START")
-    val endIdx = result.indexOf("# IFED:CATALOG-END")
-    val catalogBlock = result.substring(startIdx, endIdx)
-    val aioPos = catalogBlock.indexOf("aiohttp")
-    val numpyPos = catalogBlock.indexOf("numpy")
-    val zlibPos = catalogBlock.indexOf("zlib")
-    assertTrue(aioPos < numpyPos)
-    assertTrue(numpyPos < zlibPos)
+  fun `reconcile does not inject catalog entries not in pyproject`() {
+    val content = pyproject("torch==2.10.0")
+    val result = Pyproject.reconcile(content, baseCatalog)
+    assertTrue(result.contains("torch==2.11.0"))
+    assertFalse(result.contains("numpy"))
   }
 
   @Test
-  fun `reconcile with empty extras produces only catalog block`() {
-    val content = pyproject()
-
+  fun `reconcile preserves non-catalog deps unchanged`() {
+    val content = pyproject("requests>=2.32", "tabulate>=0.9")
     val result = Pyproject.reconcile(content, baseCatalog)
+    assertTrue(result.contains("requests>=2.32"))
+    assertTrue(result.contains("tabulate>=0.9"))
+  }
 
-    assertTrue(result.contains("torch==2.11.0"))
-    assertTrue(result.contains("numpy==2.4.4"))
+  @Test
+  fun `reconcile with no deps is no-op`() {
+    val content = pyproject()
+    val result = Pyproject.reconcile(content, baseCatalog)
+    assertFalse(result.contains("torch"))
+    assertFalse(result.contains("numpy"))
   }
 
   // ---------------------------------------------------------------------------
@@ -201,17 +166,12 @@ class PyprojectTest {
   }
 
   @Test
-  fun `validateAgainstCatalog throws with server alias when pin is missing`() {
+  fun `validateAgainstCatalog passes when catalog entry is absent from pyproject`() {
     val deps = TaskDependencies(
       catalogPins = mapOf("torch" to "==2.11.0"),
       extras = emptyList(),
     )
-
-    val ex = assertFailsWith<IllegalStateException> {
-      Pyproject.validateAgainstCatalog(deps, baseCatalog, "prod")
-    }
-    assertContains(ex.message!!, "numpy")
-    assertContains(ex.message!!, "prod")
+    Pyproject.validateAgainstCatalog(deps, baseCatalog, "prod")
   }
 
   @Test
