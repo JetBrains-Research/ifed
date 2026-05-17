@@ -192,7 +192,7 @@ class WorkerPool(
       sw.run(transport, env)
     } catch (e: Exception) {
       log.warn("Failed to start worker: ${e.message}", e)
-      try { env.close() } catch (_: Exception) {}
+      try { env.close() } catch (ce: Exception) { log.warn("Failed to close env on worker start failure: {}", ce.message) }
       mutex.withLock {
         stopped.addLast(StoppedWorker(runtimes.create()))
       }

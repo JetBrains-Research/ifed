@@ -24,7 +24,7 @@ class PytorchTaskEnvironment(
     }
   }
 
-  private val pyprojectFile = envDir.resolve("env/pyproject.toml")
+  private val pyprojectFile = envDir.resolve("pyproject.toml")
   private val deps = Pyproject.parse(pyprojectFile.readText(), catalog)
   private val hasExtras = deps.extras.isNotEmpty()
 

@@ -71,7 +71,7 @@ class ServerEngineProxy(
   private inline fun withEnv(planPath: String, block: (env: TaskEnvironment) -> Unit) {
     val tmpDir = extractEnvDir(Path.of(planPath))
     try {
-      val env = envFactory.create(engineType, tmpDir)
+      val env = envFactory.create(engineType, tmpDir.resolve("env"))
       block(env)
     } finally {
       tmpDir.toFile().deleteRecursively()
@@ -92,7 +92,7 @@ class ServerEngineProxy(
         }
       }
     } catch (e: Exception) {
-      log.debug("Failed to extract env/ from plan: {}", e.message)
+      log.warn("Failed to extract env/ from plan: {}", e.message)
     }
     return tmpDir
   }
