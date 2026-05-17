@@ -16,7 +16,7 @@ interface TaskEnvironment : AutoCloseable {
 
 interface TaskEnvironmentFactory {
   fun create(engineType: ExecutionEngineType, envDir: Path): TaskEnvironment
-  fun dependencies(engineType: ExecutionEngineType): Map<String, String>
+  fun dependencies(): Map<String, Map<String, String>>
 }
 
 object NoopTaskEnvironment : TaskEnvironment {
@@ -27,5 +27,5 @@ object NoopTaskEnvironment : TaskEnvironment {
 
 object NoopTaskEnvironmentFactory : TaskEnvironmentFactory {
   override fun create(engineType: ExecutionEngineType, envDir: Path) = NoopTaskEnvironment
-  override fun dependencies(engineType: ExecutionEngineType) = emptyMap<String, String>()
+  override fun dependencies() = emptyMap<String, Map<String, String>>()
 }

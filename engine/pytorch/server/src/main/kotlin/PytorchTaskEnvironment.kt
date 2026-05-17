@@ -1,48 +1,45 @@
 package org.jetbrains.ifed.engine.pytorch.server
 
 import org.jetbrains.ifed.engine.api.server.LaunchConfig
-import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironment
 import org.jetbrains.ifed.engine.api.server.TaskEnvironment
 import org.jetbrains.ifed.engine.pytorch.common.Pyproject
-import org.jetbrains.ifed.engine.pytorch.common.TaskDependencies
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
-import kotlin.io.path.exists
 import kotlin.io.path.readText
 
-class PytorchTaskEnvironment private constructor(
-  private val pyprojectFile: Path,
-  private val deps: TaskDependencies,
+class PytorchTaskEnvironment(
+  envDir: Path,
   private val baseVenvDir: Path,
-  private val catalog: Map<String, String>,
   private val pipPolicy: PipInstallPolicy,
 ) : TaskEnvironment {
   companion object {
     private val log = LoggerFactory.getLogger(PytorchTaskEnvironment::class.java)
 
-    fun create(envDir: Path, baseVenvDir: Path, pipPolicy: PipInstallPolicy): TaskEnvironment {
-      val pyproject = envDir.resolve("env/pyproject.toml")
-      if (!pyproject.exists()) return NoopTaskEnvironment
-      val catalog = loadPytorchDependencies()
-      val deps = Pyproject.parse(pyproject.readText(), catalog)
-      if (deps.extras.isEmpty()) return NoopTaskEnvironment
-      return PytorchTaskEnvironment(pyproject, deps, baseVenvDir, catalog, pipPolicy)
-    }
-
-    fun loadPytorchDependencies(): Map<String, String> {
+    val catalog: Map<String, String> by lazy {
       val content = PytorchTaskEnvironment::class.java
         .getResourceAsStream("/pyproject.toml")
         ?.bufferedReader()?.readText()
         ?: error("pyproject.toml not found in engine:pytorch:server resources")
-      return Pyproject.parseDependencies(content)
+      Pyproject.parseDependencies(content)
     }
   }
+
+  private val pyprojectFile = envDir.resolve("env/pyproject.toml")
+  private val deps = Pyproject.parse(pyprojectFile.readText(), catalog)
+  private val hasExtras = deps.extras.isNotEmpty()
 
   override val descriptor: String = Pyproject.taskEnvironmentKey(pyprojectFile.readText())
 
   private var installedDir: Path? = null
 
   override fun install(targetDir: Path): LaunchConfig {
+    if (!hasExtras) {
+      val runtime = PytorchServerRuntimeProbe.probe(baseVenvDir)
+      return LaunchConfig(
+        args = mapOf("--venv-dir" to baseVenvDir.toString()),
+        env = mapOf("IFED_LIBPYTHON_PATH" to runtime.libpython.toAbsolutePath().toString()),
+      )
+    }
     val builder = PerTaskVenvBuilder(baseVenvDir, targetDir.parent, pipPolicy, catalog)
     val venvPath = builder.build(targetDir.fileName.toString(), pyprojectFile)
     installedDir = venvPath

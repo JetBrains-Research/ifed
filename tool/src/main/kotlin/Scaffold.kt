@@ -92,7 +92,7 @@ fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
       }
     } catch (e: Exception) {
       println("Warning: could not provision PyTorch venv: ${e.message}")
-      println("Run `ifed task sync $taskName` manually to set up the environment.")
+      println("Run `ifed task env $taskName` manually to set up the environment.")
     }
   }
 

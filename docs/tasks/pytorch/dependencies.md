@@ -15,7 +15,7 @@ dependencies = [
 ]
 ```
 
-Packages that match the server's catalog must use the exact pinned version (`==`). Run `ifed task sync` to update pins when switching servers.
+Packages that match the server's catalog must use the exact pinned version (`==`). Run `ifed task env` to update pins when switching servers.
 
 ## Adding extra packages
 
@@ -31,8 +31,8 @@ Packages not in the server catalog are installed into a per-task environment on 
 ## Syncing
 
 ```bash
-ifed task sync my_task              # default server (prod)
-ifed task sync my_task --server stgn
+ifed task env my_task              # default server (prod)
+ifed task env my_task --server stgn
 ```
 
 Updates catalog version pins in your `pyproject.toml` and rebuilds the local `.venv`.

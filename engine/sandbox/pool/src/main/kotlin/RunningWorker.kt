@@ -17,7 +17,6 @@ class RunningWorker(
   private val channel: ManagedChannel,
   private val stub: SandboxEngineGrpcKt.SandboxEngineCoroutineStub,
   private val runtime: WorkerRuntime,
-  val descriptor: String,
   val env: TaskEnvironment,
 ) {
   companion object {
@@ -25,6 +24,7 @@ class RunningWorker(
   }
 
   val workerId = runtime.workerId
+  val descriptor: String = env.descriptor
   private var lastAccessTime = Instant.now()
 
   fun alive() = runtime.alive()

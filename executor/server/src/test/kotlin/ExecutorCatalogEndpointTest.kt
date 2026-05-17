@@ -35,7 +35,7 @@ class ExecutorCatalogEndpointTest {
 
   @BeforeEach
   fun startServer() {
-    val catalog = Catalog(pytorch = PytorchTaskEnvironment.loadPytorchDependencies())
+    val catalog = Catalog(pytorch = PytorchTaskEnvironment.catalog)
 
     server = embeddedServer(Netty, port = 0) {
       routing {
@@ -122,7 +122,7 @@ class ExecutorCatalogEndpointTest {
 
   @Test
   fun `GET executor v1 catalog pytorch torch version matches engine pyproject`() = runBlocking {
-    val rawCatalog = Catalog(pytorch = PytorchTaskEnvironment.loadPytorchDependencies())
+    val rawCatalog = Catalog(pytorch = PytorchTaskEnvironment.catalog)
     val client = HttpClient(CIO)
     try {
       val response = client.get("${serverUrl()}/executor/v1/catalog")

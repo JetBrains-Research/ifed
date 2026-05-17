@@ -100,7 +100,7 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
         PytorchVenvCache.ensureCache(dir.name, serverUrl)
       } catch (e: Exception) {
         println("Warning: could not refresh PyTorch cache venv '${dir.name}': ${e.message}")
-        println("Run `ifed task sync <task-dir>` manually to refresh.")
+        println("Run `ifed task env <task-dir>` manually to refresh.")
       }
     }
   }

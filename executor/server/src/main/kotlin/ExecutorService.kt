@@ -14,7 +14,7 @@ import org.jetbrains.ifed.executor.api.Constants
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
 import org.slf4j.LoggerFactory
 
-fun Routing.executorCatalogRoutes(catalog: Catalog) {
+fun Routing.executorCatalogRoutes(catalog: Map<String, Map<String, String>>) {
   route("/executor/v1") {
     get("/catalog") {
       call.respond(catalog)
@@ -34,9 +34,7 @@ class ExecutorService(private val ctx: ExecutorContext) : WorkerService(
   private var engines: ServerEngineFactory? = null
   private var activity: ExecutionActivityImpl? = null
 
-  private val catalog = Catalog(
-    pytorch = ctx.sandbox.envFactory.dependencies(ExecutionEngineType.PYTORCH),
-  )
+  private val catalog = ctx.sandbox.envFactory.dependencies()
 
   override fun Application.httpRoutes() {
     routing {

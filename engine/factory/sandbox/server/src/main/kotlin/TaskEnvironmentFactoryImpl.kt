@@ -14,12 +14,11 @@ class TaskEnvironmentFactoryImpl(
 ) : TaskEnvironmentFactory {
 
   override fun create(engineType: ExecutionEngineType, envDir: Path): TaskEnvironment = when (engineType) {
-    ExecutionEngineType.PYTORCH -> PytorchTaskEnvironment.create(envDir, baseVenvDir, pipPolicy)
+    ExecutionEngineType.PYTORCH -> PytorchTaskEnvironment(envDir, baseVenvDir, pipPolicy)
     else -> NoopTaskEnvironment
   }
 
-  override fun dependencies(engineType: ExecutionEngineType): Map<String, String> = when (engineType) {
-    ExecutionEngineType.PYTORCH -> PytorchTaskEnvironment.loadPytorchDependencies()
-    else -> emptyMap()
-  }
+  override fun dependencies(): Map<String, Map<String, String>> = mapOf(
+    "pytorch" to PytorchTaskEnvironment.catalog,
+  )
 }

@@ -189,12 +189,10 @@ class WorkerPool(
 
   private suspend fun startAndAcquire(sw: StoppedWorker, env: TaskEnvironment): RunningWorker {
     val worker = try {
-      val workerDir = WorkerPaths(sw.workerId).envDir
-      val launch = env.install(workerDir)
-      val w = sw.run(transport, launch, env)
-      w
+      sw.run(transport, env)
     } catch (e: Exception) {
       log.warn("Failed to start worker: ${e.message}", e)
+      try { env.close() } catch (_: Exception) {}
       mutex.withLock {
         stopped.addLast(StoppedWorker(runtimes.create()))
       }

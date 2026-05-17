@@ -94,7 +94,7 @@ class Simulator(
 
   private val execDir = workDir.resolve("exec")
   private val serverSandbox = serverSandboxSetup()
-  private val catalog = Catalog(pytorch = PytorchTaskEnvironment.loadPytorchDependencies())
+  private val catalog = mapOf("pytorch" to PytorchTaskEnvironment.catalog)
   private val engineFactory = SandboxServerEngineFactory(
     SandboxServerEngineConfig(
       pool = DEFAULT_POOL_CONFIG,

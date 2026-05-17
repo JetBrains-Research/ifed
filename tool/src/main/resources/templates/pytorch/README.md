@@ -14,8 +14,8 @@ A federated learning task using the IFED PyTorch engine. Agent-side training run
 
 ## Setup
 
-Run `ifed task sync .` to reconcile `pyproject.toml` and the task venv with the
-server catalog (defaults to prod). Use `ifed task sync . --server stgn` to target
+Run `ifed task env .` to reconcile `pyproject.toml` and the task venv with the
+server catalog (defaults to prod). Use `ifed task env . --server stgn` to target
 staging instead.
 
 The tool maintains a per-server cache venv at `~/.ifed/pytorch/cache/<alias>/`

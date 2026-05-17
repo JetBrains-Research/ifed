@@ -272,7 +272,7 @@ internal fun isLocalServer(serverUrl: String): Boolean {
 internal suspend fun checkPytorchDrift(taskDir: Path, serverUrl: String, serverAlias: String) {
   val pyprojectFile = taskDir.resolve("pyproject.toml")
   if (!pyprojectFile.toFile().exists()) {
-    error("pyproject.toml not found in $taskDir. Run `ifed task sync $taskDir --server $serverAlias`.")
+    error("pyproject.toml not found in $taskDir. Run `ifed task env $taskDir --server $serverAlias`.")
   }
   val catalog = fetchAuthenticatedCatalog(serverUrl)
   val deps = Pyproject.parse(pyprojectFile.readText(), catalog.pytorch)

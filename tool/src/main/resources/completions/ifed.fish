@@ -45,7 +45,7 @@ complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subco
 # task kotlin/pytorch
 complete -c ifed -n "__fish_seen_subcommand_from kotlin pytorch" -F
 
-# task sync
+# task env
 complete -c ifed -n "__fish_seen_subcommand_from sync" -f -a '(__ifed_task_dirs)'
 complete -c ifed -n "__fish_seen_subcommand_from sync" -l server -d "IFED server endpoint"
 

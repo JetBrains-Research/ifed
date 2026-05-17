@@ -40,7 +40,7 @@ class TaskRunCatalogValidationTest {
     }
     assertContains(ex.message!!, "torch")
     assertContains(ex.message!!, "prod")
-    assertContains(ex.message!!, "ifed task sync")
+    assertContains(ex.message!!, "ifed task env")
   }
 
   @Test
@@ -66,7 +66,7 @@ class TaskRunCatalogValidationTest {
       Pyproject.validateAgainstCatalog(deps, catalog, "prod")
     }
     assertContains(ex.message!!, "torch")
-    assertContains(ex.message!!, "ifed task sync")
+    assertContains(ex.message!!, "ifed task env")
   }
 
   @Test

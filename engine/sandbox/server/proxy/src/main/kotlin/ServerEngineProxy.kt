@@ -11,6 +11,7 @@ import org.jetbrains.ifed.engine.api.server.TaskEnvironmentFactory
 import org.jetbrains.ifed.engine.sandbox.pool.CommandExecutor
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPool
 import org.jetbrains.ifed.sandbox.CommandType
+import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.ZipFile
@@ -20,6 +21,9 @@ class ServerEngineProxy(
   workers: WorkerPool,
   private val envFactory: TaskEnvironmentFactory,
 ) : ServerEngine {
+  companion object {
+    private val log = LoggerFactory.getLogger(ServerEngineProxy::class.java)
+  }
   private val executor = CommandExecutor(workers, engineType)
 
   override suspend fun init(ctx: InitEngineContext) = withEnv(ctx.planPath) { env ->
@@ -87,7 +91,8 @@ class ServerEngineProxy(
           }
         }
       }
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+      log.debug("Failed to extract env/ from plan: {}", e.message)
     }
     return tmpDir
   }

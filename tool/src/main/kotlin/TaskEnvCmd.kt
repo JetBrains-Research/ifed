@@ -14,7 +14,7 @@ import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
 @OptIn(ExperimentalCli::class)
-class TaskSyncCmd : Subcommand("sync", "Reconcile pyproject.toml and venv with server catalog") {
+class TaskEnvCmd : Subcommand("env", "Reconcile pyproject.toml and venv with server catalog") {
   private val taskDir by argument(
     ArgType.String,
     fullName = "task-dir",
@@ -33,7 +33,7 @@ class TaskSyncCmd : Subcommand("sync", "Reconcile pyproject.toml and venv with s
     require(dir.isDirectory()) { "Task directory does not exist: $dir" }
     val engineType = TaskPlan.parseEngineType(dir)
     require(engineType == ExecutionEngineType.PYTORCH) {
-      "Unsupported engine type for ifed task sync: $engineType. Currently only PYTORCH is supported."
+      "Unsupported engine type for ifed task env: $engineType. Currently only PYTORCH is supported."
     }
     val pyprojectPath = dir.resolve("pyproject.toml")
     require(pyprojectPath.toFile().exists()) {

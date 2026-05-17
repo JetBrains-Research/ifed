@@ -69,7 +69,7 @@ object Pyproject {
       val actual = pinned.removePrefix("==")
       check(actual == requiredVersion) {
         "Package '$name' has version $actual but server '$serverAlias' requires $requiredVersion. " +
-          "Run: ifed task sync <dir> --server $serverAlias"
+          "Run: ifed task env <dir> --server $serverAlias"
       }
     }
   }
