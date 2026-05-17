@@ -2,51 +2,135 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Deploy](README.md) / docker-compose
 
-For local development with the full IFED stack.
+Local development with the full IFED stack.
 
 ## Prerequisites
 
-Generate TLS certificates first:
+TLS certificates are committed in `temporal/certs/` — no generation step needed.
+
+Build the CLI tool:
 
 ```bash
-cd temporal && ./generate_certs.sh
+./gradlew :tool:shadowJar
 ```
-
-See [TLS](tls.md).
 
 ## Start the stack
 
 ```bash
-docker-compose up --build
+docker compose up --build
 ```
 
-This launches Temporal, the IFED services (driver, assigner, executor, artifact storage), the API gateway, and the auth services.
+First build takes a while (Gradle builds, libtorch download, C++ compilation). Subsequent builds use Docker layer cache.
+
+The stack includes: Temporal (database + server + UI), IFED services (driver, assigner, executor, artifact storage), agent hive, API gateway, auth services, and the `bridge-seed` service that builds and publishes the PyTorch agent bridge to the local artifact storage.
 
 ## Ports
 
-See [ports](../dev/ports.md). Key ones:
+| Service          | Host port | Auth required |
+|------------------|-----------|---------------|
+| API gateway      | 50080     | yes (see below) |
+| Temporal gRPC    | 50000     | no |
+| Temporal HTTP    | 50001     | no |
+| Artifact storage | 50003     | no |
+| Driver           | 50004     | no |
+| Assigner         | 50005     | no |
+| Executor         | 50006     | no |
 
-| Service          | Host port |
-|------------------|-----------|
-| Temporal gRPC    | 50000     |
-| Temporal HTTP    | 50001     |
-| Artifact storage | 50003     |
-| Driver           | 50004     |
-| Assigner         | 50005     |
-| Executor         | 50006     |
-| Temporal UI      | 50007     |
-| API gateway      | 50080     |
+See [ports](../dev/ports.md).
+
+## Running tasks
+
+Direct service ports bypass the API gateway and auth — simplest path for local development:
+
+```bash
+STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:50003 \
+  java -jar tool/build/libs/tool-*-all.jar task run examples/pytorch-iris-classification \
+    --server http://localhost:50004
+```
+
+Through the API gateway (exercises auth):
+
+```bash
+STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:50003 \
+  java -jar tool/build/libs/tool-*-all.jar task run examples/pytorch-iris-classification \
+    --server http://localhost:50080
+```
+
+On first use through the gateway, the tool gets a 401 from the bearer middleware, triggers Google device flow (one-time browser prompt to sign in with your JetBrains account), caches the token to `~/.ifed/credentials.json`, and retries. Subsequent runs reuse the cached token.
+
+## Auth in Docker
+
+The API gateway (Traefik on port 50080) enforces auth on protected routes. Three middleware services handle different flows:
+
+| Middleware | Routes | Mechanism | Status in Docker |
+|---|---|---|---|
+| `auth-bearer` | `/driver/*`, `/executor/*` | Google OIDC JWT validation | works out of the box |
+| `auth-forward` | `/temporal/*` | Browser OAuth (cookie session) | needs Google OAuth client credentials in `auth/forward/.private/config.docker.env` |
+| `auth-apikey` | `/assigner/v2/log:ingest` | GCP API key lookup | needs `GOOGLE_APPLICATION_CREDENTIALS` |
+
+Unprotected: `/assigner/*` (except `log:ingest`) — agent connections pass through without auth.
+
+### Testing bearer auth (CLI / API)
+
+Works immediately — the `auth-bearer` service validates JWT tokens against Google's public JWKS endpoint. The CLI tool's device flow produces valid JetBrains-domain tokens.
+
+Verify manually:
+
+```bash
+# Should return 401
+curl -s -o /dev/null -w "%{http_code}" http://localhost:50080/driver/v1/task
+
+# Should return 200 (requires prior 'ifed task run --server http://localhost:50080')
+TOKEN=$(python3 -c "import json; print(json.load(open('$HOME/.ifed/credentials.json'))['id_token'])")
+curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $TOKEN" http://localhost:50080/executor/v1/catalog
+```
+
+### Testing forward auth (Temporal UI)
+
+Requires a Google OAuth client ID and secret. Create `auth/forward/.private/config.docker.env`:
+
+```
+PROVIDERS_GOOGLE_CLIENT_ID=<your-google-client-id>
+PROVIDERS_GOOGLE_CLIENT_SECRET=<your-google-client-secret>
+```
+
+Without this file `auth-forward` exits on startup and the `/temporal/*` route returns 500. The rest of the stack is unaffected.
+
+### Testing API key auth (agent logs)
+
+Requires GCP application default credentials that can call `apikeys.googleapis.com`. Mount or set `GOOGLE_APPLICATION_CREDENTIALS` in `auth/apikey/config.docker.env`. Without credentials `auth-apikey` exits on startup and `/assigner/v2/log:ingest` returns 502. Agent log forwarding is disabled; the rest of the stack is unaffected.
+
+## Running all examples
+
+The test suite has a `docker` mode that starts the stack, runs every example against it, and tears down:
+
+```bash
+./examples/test.sh docker
+./examples/test.sh docker --filter pytorch-iris
+```
+
+## Testing auth locally
+
+Route agents through the API gateway by overriding `AGENT_SERVER_ENDPOINT`:
+
+```bash
+AGENT_SERVER_ENDPOINT=http://api-gate:8000 docker compose up --build
+```
+
+Then run a task through the gateway (triggers Google device flow on first use):
+
+```bash
+STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:50003 \
+  java -jar tool/build/libs/tool-*-all.jar task run examples/pytorch-iris-classification \
+    --server http://localhost:50080
+```
 
 ## Environment configuration
 
-Each service reads its `config.docker.env` from its module directory. Edit those files (or override via `docker-compose.yml`) to customize behavior locally.
-
-## Auth wiring
-
-Local docker-compose includes the same OAuth services as production (`auth/forward/`, `auth/bearer/`, `auth/apikey/`). For dev convenience, the API gateway can be bypassed by hitting the service ports directly (50004–50006).
+Each service reads `config.docker.env` from its module directory. Auth services support an additional `auth/<service>/.private/config.docker.env` (gitignored) for secrets.
 
 ## See also
 
 - [TLS](tls.md) — certificate generation.
-- [Auth](../dev/auth.md) — OAuth services.
-- [Build](../dev/build.md) — building the tool to talk to the local stack.
+- [Auth](../dev/auth.md) — OAuth architecture.
+- [Build](../dev/build.md) — building the tool.

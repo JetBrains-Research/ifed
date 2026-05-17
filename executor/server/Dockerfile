@@ -36,6 +36,17 @@ RUN g++ -O2 -shared -fPIC -std=c++17 \
     /src/jni_bridge.cpp /src/python_embed.cpp \
     $(python3-config --ldflags --embed)
 
+FROM --platform=linux/arm64 ubuntu:noble AS bridge-arm
+RUN apt-get update -qq && apt-get install -y -qq g++ python3-dev openjdk-17-jdk-headless > /dev/null 2>&1
+COPY engine/pytorch/server/src/main/cpp /src
+RUN g++ -O2 -shared -fPIC -std=c++17 \
+    -I/usr/lib/jvm/java-17-openjdk-arm64/include \
+    -I/usr/lib/jvm/java-17-openjdk-arm64/include/linux \
+    $(python3-config --includes) \
+    -o /libpytorch_bridge-linux-aarch64.so \
+    /src/jni_bridge.cpp /src/python_embed.cpp \
+    $(python3-config --ldflags --embed)
+
 FROM gradle:jdk17 AS build
 WORKDIR /workspace
 COPY . .
@@ -44,6 +55,7 @@ COPY --from=seccomp-arm /seccomp-exec-aarch64 engine/sandbox/isolation/linux/bui
 COPY --from=seccomp-lock-x86 /libseccomp_lock-x86_64.so engine/sandbox/isolation/linux/build/generated-resources/libseccomp_lock-x86_64.so
 COPY --from=seccomp-lock-arm /libseccomp_lock-aarch64.so engine/sandbox/isolation/linux/build/generated-resources/libseccomp_lock-aarch64.so
 COPY --from=bridge-x86 /libpytorch_bridge-linux-x86_64.so engine/pytorch/server/build/generated-resources/libpytorch_bridge-linux-x86_64.so
+COPY --from=bridge-arm /libpytorch_bridge-linux-aarch64.so engine/pytorch/server/build/generated-resources/libpytorch_bridge-linux-aarch64.so
 RUN --mount=type=cache,target=/root/.gradle/caches,id=gradle-caches-executor \
     --mount=type=cache,target=/root/.gradle/wrapper,id=gradle-caches-executor \
     --mount=type=cache,target=/workspace/.gradle,id=gradle-caches-executor \
