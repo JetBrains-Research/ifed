@@ -30,10 +30,10 @@ object PytorchVenvCache {
 
     if (needsReinstall) {
       reinstallCache(cacheDir, sourceFile, serverUrl, serverAlias)
-      println("PyTorch cache venv installed (catalog from $serverAlias).")
+      println("PyTorch cache venv '$serverAlias': installed.")
     } else {
       refreshIfedFiles(python.toString(), cacheDir)
-      println("PyTorch cache venv up to date.")
+      log.debug("PyTorch cache venv '{}': up to date.", serverAlias)
     }
   }
 
