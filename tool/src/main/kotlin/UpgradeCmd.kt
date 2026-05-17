@@ -128,7 +128,13 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
     } else {
       print("Checking for updates on channel '$effectiveChannel'...")
       targetVersion = try {
-        httpClient.get(VersionChecker.latestUrl(effectiveChannel)).bodyAsText().trim()
+        val body = httpClient.get(VersionChecker.latestUrl(effectiveChannel)).bodyAsText().trim()
+        if (!body.matches(Regex("""\d{6}\.[0-9a-f]{8}"""))) {
+          println(" failed!")
+          println("Error: channel '$effectiveChannel' returned invalid version: $body")
+          exitProcess(1)
+        }
+        body
       } catch (e: Exception) {
         println(" failed!")
         println("Error: Unable to check for updates: ${e.message}")

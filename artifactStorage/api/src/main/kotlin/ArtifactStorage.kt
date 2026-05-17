@@ -35,11 +35,8 @@ interface ArtifactStorage : AutoCloseable {
   suspend fun upload(source: Path, target: String): ArtifactReference {
     val srcFile = source.toFile()
     return withContext(Dispatchers.IO) {
-      if (srcFile.exists()) {
-        srcFile.inputStream().buffered(BUFFER_SIZE).use { write(target, it) }
-      } else {
-        write(target, ByteArray(0).inputStream())
-      }
+      require(srcFile.exists()) { "Cannot upload: source file does not exist: $source" }
+      srcFile.inputStream().buffered(BUFFER_SIZE).use { write(target, it) }
     }
   }
 

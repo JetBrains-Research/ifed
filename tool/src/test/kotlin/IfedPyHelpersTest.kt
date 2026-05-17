@@ -1050,13 +1050,19 @@ param_paths = [n for n, _ in helper_model.named_parameters()
 import textwrap
 class_source = textwrap.dedent(cp._get_class_source(model_class))
 tree = ast.parse(class_source)
-helper = cp._IfedHelperRewriter(
-    param_paths,
-    use_grads=False,
-    ifed_aliases={"ifed"},
-    bare_imported=set(),
+rewriter = cp.PlanRewriter(
+    erased_params={},
+    erased_returns={},
+    constants={},
+    const_types={},
+    qualifiers={"ifed"},
+    macros={
+        "load_params": cp._LoadMacro(param_paths),
+        "dump_params": cp._DumpMacro(param_paths, use_grads=False),
+    },
+    macro_bare=set(),
 )
-tree = helper.visit(tree)
+tree = rewriter.visit(tree)
 ast.fix_missing_locations(tree)
 src = ast.unparse(tree)
 
@@ -1134,13 +1140,19 @@ param_paths = [n for n, _ in helper_model.named_parameters()
 import textwrap
 class_source = textwrap.dedent(cp._get_class_source(model_class))
 tree = ast.parse(class_source)
-helper = cp._IfedHelperRewriter(
-    param_paths,
-    use_grads=False,
-    ifed_aliases=set(),
-    bare_imported={"load_params", "dump_params"},
+rewriter = cp.PlanRewriter(
+    erased_params={},
+    erased_returns={},
+    constants={},
+    const_types={},
+    qualifiers=set(),
+    macros={
+        "load_params": cp._LoadMacro(param_paths),
+        "dump_params": cp._DumpMacro(param_paths, use_grads=False),
+    },
+    macro_bare={"load_params", "dump_params"},
 )
-tree = helper.visit(tree)
+tree = rewriter.visit(tree)
 ast.fix_missing_locations(tree)
 src = ast.unparse(tree)
 
@@ -1151,6 +1163,285 @@ src = ast.unparse(tree)
 assert "load_params(self" not in src, f"bare load_params(self,...) not rewritten:\n{src}"
 assert "dump_params(self" not in src, f"bare dump_params(self) not rewritten:\n{src}"
 assert "fc.weight" in src, f"expected per-param expansion (fc.weight), got:\n{src}"
+print("PASS")
+""".trimIndent())
+  }
+
+  @Test
+  fun `detect raises when multiple models have federate`() {
+    installPythonModules(tmpDir)
+    val planFile = tmpDir.resolve("plan_multi.py")
+    Files.writeString(planFile, """
+import torch
+import torch.nn as nn
+from ifed import FederateConfig, Flow, Optimizer
+
+class ModelA(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc = nn.Linear(1, 1)
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.fc(x)
+    @staticmethod
+    def federate() -> FederateConfig:
+        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
+
+class ModelB(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc = nn.Linear(1, 1)
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.fc(x)
+    @staticmethod
+    def federate() -> FederateConfig:
+        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
+""".trimIndent())
+    assertExitsNonZero(tmpDir, """
+import sys
+sys.path.insert(0, ".")
+import importlib.util
+
+spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
+cp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cp)
+
+plan = cp._load_plan("${planFile.toAbsolutePath()}")
+cp.detect(plan)
+""".trimIndent(), "multiple")
+  }
+
+  @Test
+  fun `is_field_bearing returns fields for Dataset subclass and dataclass`() {
+    installPythonModules(tmpDir)
+    assertExits0(tmpDir, """
+import sys
+sys.path.insert(0, ".")
+import importlib.util
+
+spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
+cp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cp)
+
+from ifed import Dataset, field
+from dataclasses import dataclass
+import torch
+
+class MyDs(Dataset):
+    a = field(float)
+    b = field(int)
+
+@dataclass
+class MyCtx:
+    x: torch.Tensor
+    y: torch.Tensor
+
+# Dataset subclass detected via _get_fields
+ds_fields = cp._is_field_bearing(MyDs)
+assert ds_fields == {"a", "b"}, f"Expected {{'a', 'b'}}, got {ds_fields}"
+
+# @dataclass detected via dataclasses.is_dataclass
+ctx_fields = cp._is_field_bearing(MyCtx)
+assert ctx_fields == {"x", "y"}, f"Expected {{'x', 'y'}}, got {ctx_fields}"
+
+# Plain type returns None
+assert cp._is_field_bearing(int) is None
+assert cp._is_field_bearing(torch.Tensor) is None
+
+print("PASS")
+""".trimIndent())
+  }
+
+  @Test
+  fun `is_foldable_enum detects IntEnum and IntFlag`() {
+    installPythonModules(tmpDir)
+    assertExits0(tmpDir, """
+import sys
+sys.path.insert(0, ".")
+import importlib.util
+
+spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
+cp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cp)
+
+from enum import IntEnum, IntFlag
+
+class Color(IntEnum):
+    RED = 1
+    GREEN = 2
+    BLUE = 3
+
+class Flags(IntFlag):
+    A = 1
+    B = 2
+
+# IntEnum
+result = cp._is_foldable_enum(Color)
+assert result == {"RED": 1, "GREEN": 2, "BLUE": 3}, f"got {result}"
+
+# IntFlag (separate from IntEnum in Python 3.11+)
+result = cp._is_foldable_enum(Flags)
+assert result is not None, f"IntFlag not detected"
+assert result["A"] == 1 and result["B"] == 2
+
+# Non-enum returns None
+assert cp._is_foldable_enum(int) is None
+assert cp._is_foldable_enum(str) is None
+
+print("PASS")
+""".trimIndent())
+  }
+
+  @Test
+  fun `PlanRewriter erases Dataset params in any method, not just forward and loss`() {
+    installPythonModules(tmpDir)
+    assertExits0(tmpDir, """
+import sys
+sys.path.insert(0, ".")
+import importlib.util
+import ast
+
+spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
+cp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cp)
+
+source = '''
+class M(nn.Module):
+    def custom_method(self, data: Iris) -> torch.Tensor:
+        return data.sepal_length + data.petal_width
+'''
+
+tree = ast.parse(source)
+rewriter = cp.PlanRewriter(
+    erased_params={"data": {"sepal_length", "petal_width"}},
+    erased_returns={},
+    constants={},
+    const_types={},
+    qualifiers=set(),
+    macros={},
+    macro_bare=set(),
+)
+tree = rewriter.visit(tree)
+ast.fix_missing_locations(tree)
+src = ast.unparse(tree)
+
+assert "Dict[str, torch.Tensor]" in src, f"annotation not erased:\n{src}"
+assert "data.sepal_length" not in src, f"dot-access not rewritten:\n{src}"
+assert "data.petal_width" not in src, f"dot-access not rewritten:\n{src}"
+assert "'sepal_length'" in src or '"sepal_length"' in src, f"subscript not found:\n{src}"
+assert "'petal_width'" in src or '"petal_width"' in src, f"subscript not found:\n{src}"
+
+print("PASS")
+""".trimIndent())
+  }
+
+  @Test
+  fun `PlanRewriter folds custom IntEnum constants`() {
+    installPythonModules(tmpDir)
+    assertExits0(tmpDir, """
+import sys
+sys.path.insert(0, ".")
+import importlib.util
+import ast
+
+spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
+cp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cp)
+
+source = '''
+class M(nn.Module):
+    def forward(self, mode: AggMode) -> torch.Tensor:
+        if mode == AggMode.MEAN:
+            return torch.tensor(0)
+        return torch.tensor(1)
+'''
+
+tree = ast.parse(source)
+rewriter = cp.PlanRewriter(
+    erased_params={},
+    erased_returns={},
+    constants={"AggMode": {"MEAN": 0, "MEDIAN": 1}},
+    const_types={"AggMode": "int"},
+    qualifiers=set(),
+    macros={},
+    macro_bare=set(),
+)
+tree = rewriter.visit(tree)
+ast.fix_missing_locations(tree)
+src = ast.unparse(tree)
+
+assert "mode: int" in src, f"annotation not rewritten:\n{src}"
+assert "AggMode.MEAN" not in src, f"enum reference not folded:\n{src}"
+assert "mode == 0" in src, f"expected literal 0:\n{src}"
+
+print("PASS")
+""".trimIndent())
+  }
+
+  @Test
+  fun `discover_enums finds IntEnum from plan module namespace`() {
+    installPythonModules(tmpDir)
+    val planFile = tmpDir.resolve("plan_enum.py")
+    Files.writeString(planFile, """
+import torch
+import torch.nn as nn
+from typing import Dict, NamedTuple
+from enum import IntEnum
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, EvalStage, load_params, dump_params
+
+class MyMode(IntEnum):
+    FAST = 10
+    SLOW = 20
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
+
+class Xs(Dataset):
+    x = field(float)
+
+class M(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc = nn.Linear(1, 1)
+
+    def forward(self, data: Xs) -> torch.Tensor:
+        return self.fc(data.x.unsqueeze(-1))
+
+    def loss(self, output: torch.Tensor, data: Xs) -> torch.Tensor:
+        return output.sum()
+
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
+
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
+    @staticmethod
+    def federate() -> FederateConfig:
+        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
+""".trimIndent())
+    assertExits0(tmpDir, """
+import sys
+sys.path.insert(0, ".")
+import importlib.util
+
+spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
+cp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cp)
+
+plan = cp._load_plan("${planFile.toAbsolutePath()}")
+
+constants, const_types = cp._discover_enums(plan)
+
+# Must find user-defined MyMode
+assert "MyMode" in constants, f"MyMode not found in {list(constants.keys())}"
+assert constants["MyMode"] == {"FAST": 10, "SLOW": 20}, f"got {constants['MyMode']}"
+assert const_types["MyMode"] == "int"
+
+# Must also find EvalStage (imported from ifed)
+assert "EvalStage" in constants, f"EvalStage not found in {list(constants.keys())}"
+assert constants["EvalStage"]["BEFORE_TRAIN"] == 1
+
 print("PASS")
 """.trimIndent())
   }
