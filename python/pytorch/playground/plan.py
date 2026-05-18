@@ -71,6 +71,23 @@ def finalize(aggr_state: AgentState, inter_state: AgentState) -> AgentState:
   return aggr_state
 
 
+def random_iris(n: int) -> list:
+  return [
+    Iris.Record(
+      sepal_length=torch.randn(1).squeeze(),
+      sepal_width=torch.randn(1).squeeze(),
+      petal_length=torch.randn(1).squeeze(),
+      petal_width=torch.randn(1).squeeze(),
+      species=torch.randint(0, 3, (1,)).squeeze(),
+    )
+    for _ in range(n)
+  ]
+
+
 if __name__ == "__main__":
   from ifed_player import play
-  play(__file__)
+
+  play(__file__, datasets=[
+    {"Iris": random_iris(30)},
+    {"Iris": random_iris(20)},
+  ])
