@@ -1,4 +1,4 @@
-"""IFED local simulator — compiles a plan and runs the full federated pipeline."""
+"""IFED local player — compiles a plan and runs the full federated pipeline."""
 
 import json
 import os
@@ -14,7 +14,7 @@ def _phase(name, plan_path, context):
   run_phase(name, plan_path, json.dumps(context))
 
 
-def simulate(plan_path: str, iterations: int = 1, work_dir: str | None = None):
+def play(plan_path: str, iterations: int = 1, work_dir: str | None = None):
   plan_path = os.path.abspath(plan_path)
   cleanup = work_dir is None
   if work_dir is None:

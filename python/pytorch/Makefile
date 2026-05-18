@@ -26,7 +26,7 @@ canonize:
 
 # packaging
 DIST := dist
-PACKAGES := sdk compiler runtime/server runtime/agent simulator
+PACKAGES := sdk compiler runtime/server runtime/agent player
 
 wheels:
 	@rm -rf $(DIST)

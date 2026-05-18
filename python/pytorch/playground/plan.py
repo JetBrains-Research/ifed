@@ -72,5 +72,5 @@ def finalize(aggr_state: AgentState, inter_state: AgentState) -> AgentState:
 
 
 if __name__ == "__main__":
-  from ifed_simulator import simulate
-  simulate(__file__)
+  from ifed_player import play
+  play(__file__)
