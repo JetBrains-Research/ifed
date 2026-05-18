@@ -72,18 +72,5 @@ def finalize(aggr_state: AgentState, inter_state: AgentState) -> AgentState:
 
 
 if __name__ == "__main__":
-  from ifed import federate
-
-  state = AgentState(params=dict(IrisClassifier().state_dict()))
-  dataset = [
-    Iris.Record(
-      sepal_length=torch.randn(1).squeeze(),
-      sepal_width=torch.randn(1).squeeze(),
-      petal_length=torch.randn(1).squeeze(),
-      petal_width=torch.randn(1).squeeze(),
-      species=torch.randint(0, 3, (1,)).squeeze(),
-    )
-    for _ in range(20)
-  ]
-  result = federate(IrisClassifier, state, Iris=dataset)
-  print(f"params: {list(result.params.keys())}")
+  from ifed_simulator import simulate
+  simulate(__file__)

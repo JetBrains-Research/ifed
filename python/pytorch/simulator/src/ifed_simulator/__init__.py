@@ -9,6 +9,11 @@ from ifed_compiler import compile_plan
 from ifed_server import run_phase
 
 
+def _phase(name, plan_path, context):
+  print(f"  {name}")
+  run_phase(name, plan_path, json.dumps(context))
+
+
 def simulate(plan_path: str, iterations: int = 1, work_dir: str | None = None):
   plan_path = os.path.abspath(plan_path)
   cleanup = work_dir is None
@@ -28,36 +33,34 @@ def simulate(plan_path: str, iterations: int = 1, work_dir: str | None = None):
   print(f"compiling {plan_path}")
   compile_plan(plan_path, model_pt, model_class_txt, extract_config=config_json)
 
-  print("init")
-  run_phase("init", plan_path, json.dumps({
+  _phase("init", plan_path, {
     "model_pt_path": model_pt,
     "server_state_path": server_state,
-  }))
+  })
 
   for i in range(iterations):
     print(f"iteration {i + 1}/{iterations}")
 
-    run_phase("prepare", plan_path, json.dumps({
+    _phase("prepare", plan_path, {
       "server_state_path": server_state,
       "agent_state_path": agent_state,
       "inter_state_path": inter_state,
-    }))
+    })
 
     # TODO: agent training step
     # run_training(model_pt, config_json, datasets_dir, agent_state, agent_result)
-    # For now, skip agent and pass agent_state through as-is.
     agent_result = agent_state
 
-    run_phase("aggregate", plan_path, json.dumps({
+    _phase("aggregate", plan_path, {
       "agent_state_paths": [agent_result],
       "aggr_state_path": aggr_state,
-    }))
+    })
 
-    run_phase("finalize", plan_path, json.dumps({
+    _phase("finalize", plan_path, {
       "aggr_state_path": aggr_state,
       "inter_state_path": inter_state,
       "server_state_path": server_state,
-    }))
+    })
 
   print(f"done — {iterations} iteration(s)")
   if not cleanup:

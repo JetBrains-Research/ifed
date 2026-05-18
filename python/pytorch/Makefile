@@ -12,7 +12,7 @@ compile:
 		--extract-config $(BUILD)/config.json
 
 play:
-	uv run python -m ifed_simulator playground/plan.py --work-dir $(BUILD)
+	uv run python playground/plan.py
 
 clean:
 	find $(BUILD) -mindepth 1 ! -name .gitkeep -delete
