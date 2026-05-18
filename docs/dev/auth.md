@@ -11,10 +11,10 @@ IFED uses three Traefik forwardAuth services: two for human-facing routes and on
 │                      API gateway (Traefik)                          │
 ├─────────────────────────────────────────────────────────────────────┤
 │                                                                     │
-│  /temporal/*             ──► [oauth-forward] ──► browser OAuth     │
-│  /driver/*               ──► [oauth-bearer]  ──► JWT vs Google OIDC│
-│  /assigner/v2/log:ingest ──► [oauth-apikey]  ──► GCP API key       │
-│  /assigner/v2/* (rest)   ──► [oauth-apikey]  ──► JB JWT or API key │
+│  /temporal/*             ──► [auth-forward]  ──► browser OAuth     │
+│  /driver/*, /executor/*  ──► [auth-bearer]   ──► JWT vs Google OIDC│
+│  /assigner/v2/log:ingest ──► [auth-apikey]   ──► GCP API key       │
+│  /assigner/v2/* (rest)   ──► [auth-agent]    ──► JB JWT or API key │
 │                                                                     │
 └─────────────────────────────────────────────────────────────────────┘
 ```
@@ -75,14 +75,14 @@ The access token can be supplied in two ways:
 
 ## Routing through Traefik
 
-Static config: [`api-gate/routing.yml`](../../api-gate/routing.yml). All assigner routes go through `auth-apikey`; log ingest uses a higher-priority rule with the same middleware:
+Static config: [`api-gate/routing.yml`](../../api-gate/routing.yml). Log ingest uses a higher-priority rule with GCP API key auth; remaining assigner routes use `auth-agent` (JWT-first with API key fallback):
 
 ```yaml
 assigner-log-ingest-route:   # Path /assigner/v2/log:ingest, priority 100
-  middlewares: [auth-apikey]  # → /validate/apikey  (GCP API key)
+  middlewares: [auth-apikey]  # → /auth/v1/apikey:validate  (GCP API key)
 
 assigner-route:               # PathPrefix /assigner/
-  middlewares: [auth-jwt]     # → /validate/jwt     (JB JWT)
+  middlewares: [auth-agent]   # → /auth/v1/agent:validate   (JB JWT or GCP API key)
 ```
 
 ## OAuth credentials

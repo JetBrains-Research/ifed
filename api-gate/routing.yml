@@ -25,18 +25,6 @@ http:
         maxResponseBodySize: 4096
         authRequestHeaders:
           - Authorization
-    auth-agentkey:
-      forwardAuth:
-        address: {{env "AUTH_APIKEY_URL"}}/auth/v1/apikey:validate
-        maxResponseBodySize: 4096
-        authRequestHeaders:
-          - Authorization
-    auth-jwt:
-      forwardAuth:
-        address: {{env "AUTH_APIKEY_URL"}}/auth/v1/jwt:validate
-        maxResponseBodySize: 4096
-        authRequestHeaders:
-          - Authorization
     auth-agent:
       forwardAuth:
         address: {{env "AUTH_APIKEY_URL"}}/auth/v1/agent:validate

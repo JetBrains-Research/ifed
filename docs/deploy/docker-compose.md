@@ -67,8 +67,9 @@ The API gateway (Traefik on port 50080) enforces auth on protected routes. Three
 | `auth-bearer` | `/driver/*`, `/executor/*` | Google OIDC JWT validation | works out of the box |
 | `auth-forward` | `/temporal/*` | Browser OAuth (cookie session) | needs Google OAuth client credentials in `auth/forward/.private/config.docker.env` |
 | `auth-apikey` | `/assigner/v2/log:ingest` | GCP API key lookup | needs `GOOGLE_APPLICATION_CREDENTIALS` |
+| `auth-agent` | `/assigner/v2/*` (except `log:ingest`) | JB JWT first, GCP API key fallback | needs test keys (see below) |
 
-Unprotected: `/assigner/*` (except `log:ingest`) — agent connections pass through without auth.
+By default the agent-hive connects directly to `http://assigner:8000`, bypassing the gateway and all auth middleware. To exercise auth end-to-end, see [Testing agent auth](#testing-agent-auth).
 
 ### Testing bearer auth (CLI / API)
 
@@ -100,6 +101,17 @@ Without this file `auth-forward` exits on startup and the `/temporal/*` route re
 
 Requires GCP application default credentials that can call `apikeys.googleapis.com`. Mount or set `GOOGLE_APPLICATION_CREDENTIALS` in `auth/apikey/config.docker.env`. Without credentials `auth-apikey` exits on startup and `/assigner/v2/log:ingest` returns 502. Agent log forwarding is disabled; the rest of the stack is unaffected.
 
+### Testing agent auth
+
+Route agents through the gateway with an API key or JB access token:
+
+```bash
+ACCESS_TOKEN=<your-api-key-or-jwt> \
+  AGENT_SERVER_ENDPOINT=http://api-gate:8000 docker compose up --build
+```
+
+The `auth-agent` middleware tries JB JWT validation first, then falls back to GCP API key lookup. Without `ACCESS_TOKEN`, agents connecting through the gateway get 401.
+
 ## Running all examples
 
 The test suite has a `docker` mode that starts the stack, runs every example against it, and tears down:
@@ -117,7 +129,9 @@ Route agents through the API gateway by overriding `AGENT_SERVER_ENDPOINT`:
 AGENT_SERVER_ENDPOINT=http://api-gate:8000 docker compose up --build
 ```
 
-Then run a task through the gateway (triggers Google device flow on first use):
+This sends agent-hive traffic through Traefik's `auth-agent` middleware. The hive needs a valid access token — see [Testing agent auth](#testing-agent-auth).
+
+Run a task through the gateway (triggers Google device flow on first use):
 
 ```bash
 STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:50003 \
