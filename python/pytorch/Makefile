@@ -12,7 +12,7 @@ compile:
 		--extract-config $(BUILD)/config.json
 
 play:
-	uv run python playground/plan.py
+	uv run python -m ifed_simulator playground/plan.py --work-dir $(BUILD)
 
 clean:
 	find $(BUILD) -mindepth 1 ! -name .gitkeep -delete
@@ -26,7 +26,7 @@ canonize:
 
 # packaging
 DIST := dist
-PACKAGES := sdk compiler runtime/server runtime/agent
+PACKAGES := sdk compiler runtime/server runtime/agent simulator
 
 wheels:
 	@rm -rf $(DIST)

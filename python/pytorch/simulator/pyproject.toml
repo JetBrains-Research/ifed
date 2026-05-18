@@ -1,0 +1,15 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ifed-pytorch-simulator"
+version = "1.0.0"
+description = "IFED local simulation — runs the full federated pipeline on a single machine"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ifed_simulator"]

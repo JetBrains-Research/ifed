@@ -7,6 +7,7 @@ dependencies = [
     "ifed-pytorch-compiler",
     "ifed-pytorch-server-runtime",
     "ifed-pytorch-agent-runtime",
+    "ifed-pytorch-simulator",
     "pytest>=7.0",
 ]
 
@@ -16,6 +17,7 @@ members = [
     "compiler",
     "runtime/server",
     "runtime/agent",
+    "simulator",
     "playground",
 ]
 
@@ -24,6 +26,7 @@ ifed-pytorch-sdk = { workspace = true }
 ifed-pytorch-compiler = { workspace = true }
 ifed-pytorch-server-runtime = { workspace = true }
 ifed-pytorch-agent-runtime = { workspace = true }
+ifed-pytorch-simulator = { workspace = true }
 
 [tool.pytest.ini_options]
 filterwarnings = [
