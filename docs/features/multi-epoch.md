@@ -23,7 +23,7 @@ Higher values reduce the number of server rounds needed to converge but can ampl
 
 ## Example
 
-[pytorch-adamw](../../examples/pytorch-adamw/README.md) — `local_epochs=3` on the Iris classifier.
+[pytorch-fedavg](../../examples/pytorch-fedavg/README.md) — `local_epochs=3` on the Iris classifier.
 
 ## Reference
 

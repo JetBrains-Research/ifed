@@ -2,7 +2,7 @@
 Linear Regression — Federated PyTorch Plan
 ==========================================
 Learns to predict sepal_width from sepal_length using Iris data.
-Demonstrates regression with Adam optimizer and MSE loss.
+Demonstrates regression with SGD optimizer and MSE loss.
 """
 
 import torch
@@ -60,7 +60,7 @@ class LinearModel(nn.Module):
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      flow=Flow.Train(optimizer=Optimizer.Adam(lr=0.01), local_epochs=2),
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=2),
       batch_size=32,
     )
 

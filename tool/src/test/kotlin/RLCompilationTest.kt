@@ -100,7 +100,7 @@ class PPOModel(nn.Module):
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      flow=Flow.Train(optimizer=Optimizer.Adam(lr=3e-4), local_epochs=2),
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=3e-4), local_epochs=2),
       batch_size=4,
       preprocess_cache=True,
     )
@@ -527,7 +527,7 @@ class PPOModel(nn.Module):
 
   @staticmethod
   def federate() -> FederateConfig:
-    return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Adam(lr=3e-4), local_epochs=1), batch_size=4)
+    return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=3e-4), local_epochs=1), batch_size=4)
 
 def init(model: PPOModel) -> ServerState:
   return ServerState(model_params=dict(PPOModel().state_dict()), round=0)

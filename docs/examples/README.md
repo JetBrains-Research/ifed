@@ -19,11 +19,12 @@ ifed task run <example-dir>
 | Example | Description |
 |---------|-------------|
 | [pytorch-iris-classification](../../examples/pytorch-iris-classification/README.md) | Hello world — 3-class Iris classification with SGD and FedAvg |
-| [pytorch-regression](../../examples/pytorch-regression/README.md) | Linear regression with Adam optimizer and MSE loss |
+| [pytorch-regression](../../examples/pytorch-regression/README.md) | Linear regression with SGD optimizer and MSE loss |
 | [pytorch-transformer](../../examples/pytorch-transformer/README.md) | Virtual dataset transformer with record filtering and state |
 | [pytorch-generator](../../examples/pytorch-generator/README.md) | Generator virtual dataset — no physical dataset needed |
 | [pytorch-multi-dataset](../../examples/pytorch-multi-dataset/README.md) | Training on fields from multiple datasets |
-| [pytorch-adamw](../../examples/pytorch-adamw/README.md) | AdamW with weight decay, deeper model, tuned hyperparameters |
+| [pytorch-fedavg](../../examples/pytorch-fedavg/README.md) | FedAvg with server-side Adam optimizer |
+| [pytorch-fedsgd](../../examples/pytorch-fedsgd/README.md) | FedSGD with server-side Adam optimizer (gradient collection) |
 | [pytorch-gpu](../../examples/pytorch-gpu/README.md) | GPU-accelerated training (CUDA or MPS) |
 | [pytorch-ppo](../../examples/pytorch-ppo/README.md) | Proximal Policy Optimization (`preprocess()` + typed context dataclass, `preprocess_cache=False`) |
 | [pytorch-ppo-multi-ds](../../examples/pytorch-ppo-multi-ds/README.md) | PPO with `preprocess()` over multiple datasets |
@@ -58,19 +59,18 @@ ifed task run <example-dir>
 | Feature | Example |
 |---------|---------|
 | Basic FedAvg | pytorch-iris-classification, kotlin-counter |
-| SGD optimizer | pytorch-iris-classification, pytorch-transformer |
-| Adam optimizer | pytorch-regression, pytorch-ppo |
-| AdamW + weight decay | pytorch-adamw, pytorch-dpo |
-| Cross-entropy loss | pytorch-iris-classification, pytorch-adamw |
+| SGD optimizer | pytorch-iris-classification, pytorch-transformer, pytorch-regression, pytorch-ppo, pytorch-dpo |
+| Server-side Adam | pytorch-fedavg, pytorch-fedsgd |
+| FedSGD (gradient collection) | pytorch-fedsgd |
+| Cross-entropy loss | pytorch-iris-classification, pytorch-fedavg |
 | MSE loss | pytorch-regression |
-| Custom loss | pytorch-adamw |
 | Dataset transformer | pytorch-transformer, kotlin-transformer |
 | Dataset generator | pytorch-generator, kotlin-generator, pytorch-ppo, pytorch-dpo, pytorch-drpo, pytorch-kto |
 | Multiple datasets | pytorch-multi-dataset, kotlin-multi-dataset, pytorch-ppo-multi-ds |
 | Dataset truncation (`slice`) | kotlin-slice |
 | GPU requirement | pytorch-gpu |
-| `local_epochs > 1` | pytorch-adamw, pytorch-ppo, pytorch-dpo, pytorch-kto |
-| Batch size tuning | pytorch-adamw |
+| `local_epochs > 1` | pytorch-fedavg, pytorch-ppo, pytorch-dpo, pytorch-kto |
+| Batch size tuning | pytorch-fedavg |
 | Weighted aggregation | kotlin-weighted-average |
 | `preprocess()` + context dataclass (RL) | pytorch-ppo, pytorch-ppo-multi-ds, pytorch-dpo, pytorch-drpo, pytorch-kto |
 | Frozen reference + `exclude_param_prefixes` | pytorch-dpo, pytorch-drpo, pytorch-kto |
@@ -78,7 +78,7 @@ ifed task run <example-dir>
 | Per-key aggregation (SUM vs MEAN) | pytorch-kto |
 | Inline values (`values`) | pytorch-multi-dataset, pytorch-inline-values, kotlin-counter, kotlin-weighted-average, kotlin-inline-values |
 | Local file (`path`) | pytorch-regression, pytorch-parquet-local, pytorch-safetensors |
-| Remote URL (`url`) | pytorch-iris-classification, pytorch-transformer, pytorch-adamw, pytorch-gpu, pytorch-parquet-url |
+| Remote URL (`url`) | pytorch-iris-classification, pytorch-transformer, pytorch-fedavg, pytorch-gpu, pytorch-parquet-url |
 | IFED datastore | pytorch-ifed-store |
 
 ## See also

@@ -15,8 +15,6 @@ static DType parse_dtype(const std::string& s) {
 
 static OptimizerType parse_optimizer_type(const std::string& s) {
   if (s == "sgd" || s == "SGD") return OptimizerType::SGD;
-  if (s == "adam" || s == "ADAM") return OptimizerType::ADAM;
-  if (s == "adamw" || s == "ADAMW") return OptimizerType::ADAMW;
   throw std::runtime_error("Unknown optimizer type: " + s);
 }
 
@@ -60,22 +58,7 @@ FederateConfig load_config(const std::string& path) {
       }
       if (opt.contains("params")) {
         const auto& p = opt["params"];
-        switch (config.optimizer.type) {
-          case OptimizerType::SGD:
-            config.optimizer.sgd.momentum = p.value("momentum", 0.0);
-            config.optimizer.sgd.weight_decay = p.value("weight_decay", 0.0);
-            break;
-          case OptimizerType::ADAM:
-            config.optimizer.adam.beta1 = p.value("beta1", 0.9);
-            config.optimizer.adam.beta2 = p.value("beta2", 0.999);
-            config.optimizer.adam.weight_decay = p.value("weight_decay", 0.0);
-            break;
-          case OptimizerType::ADAMW:
-            config.optimizer.adamw.beta1 = p.value("beta1", 0.9);
-            config.optimizer.adamw.beta2 = p.value("beta2", 0.999);
-            config.optimizer.adamw.weight_decay = p.value("weight_decay", 0.0);
-            break;
-        }
+        config.optimizer.sgd.weight_decay = p.value("weight_decay", 0.0);
       }
     } else {
       config.optimizer_present = false;

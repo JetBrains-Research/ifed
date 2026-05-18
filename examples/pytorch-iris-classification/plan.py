@@ -91,7 +91,7 @@ class IrisClassifier(nn.Module):
   def federate() -> FederateConfig:
     return FederateConfig(
       flow=Flow.Train(
-        optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
+        optimizer=Optimizer.Sgd(lr=0.01),
         evaluate=Flow.Train.Evaluate(
           stage=EvalStage.AFTER_TRAIN,
           dataset_frac=0.2,

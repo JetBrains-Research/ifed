@@ -144,7 +144,7 @@ class KTOModel(nn.Module):
     # state ships trainable parameters, while buffers stay agent-local.
     # They stay requires_grad=True so they aren't treated as frozen and
     # excluded from the upload. The optimizer never updates them: they're
-    # not in the loss graph, so .grad is None and Adam (weight_decay=0)
+    # not in the loss graph, so .grad is None and SGD (weight_decay=0)
     # is a no-op on them.
     # ====================================================================
     self.count_d = nn.Parameter(torch.tensor(0.0))
@@ -219,10 +219,7 @@ class KTOModel(nn.Module):
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      # Adam (not AdamW) so weight_decay=0 leaves the count_* / lambda_*
-      # parameters untouched. They have no gradient path; Adam with
-      # weight_decay=0 is a no-op on parameters whose grad is None.
-      flow=Flow.Train(optimizer=Optimizer.Adam(lr=1e-3), local_epochs=2),
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=1e-3), local_epochs=2),
       batch_size=32,
       # Disabled — see plan docstring. The matched ref score IS cacheable
       # (see pytorch-dpo); we keep this off to keep the example focused

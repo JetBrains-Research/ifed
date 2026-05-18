@@ -2,11 +2,11 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Optimizers
 
-PyTorch tasks pick an optimizer in their `federate()` config. Three are built in: `Sgd`, `Adam`, `AdamW`.
+PyTorch tasks use vanilla SGD for local (agent-side) training. Adaptive optimizers like Adam lose their state between iterations in federated learning, so they belong on the server side instead.
 
 ## How to use
 
-Return one from `Model.federate()`:
+Return `Optimizer.Sgd` from `Model.federate()`:
 
 ```python
 from ifed import FederateConfig, Flow, Optimizer
@@ -14,23 +14,21 @@ from ifed import FederateConfig, Flow, Optimizer
 @staticmethod
 def federate() -> FederateConfig:
   return FederateConfig(
-    flow=Flow.Train(optimizer=Optimizer.AdamW(lr=0.001, weight_decay=0.01)),
+    flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)),
   )
 ```
 
-Constructors and defaults:
+Constructor and defaults:
 
 ```python
-Optimizer.Sgd(lr=0.01, momentum=0.0, weight_decay=0.0)
-Optimizer.Adam(lr=0.001, beta1=0.9, beta2=0.999, weight_decay=0.0)
-Optimizer.AdamW(lr=0.001, beta1=0.9, beta2=0.999, weight_decay=0.01)
+Optimizer.Sgd(lr=0.01, weight_decay=0.0)
 ```
 
-All three accept `weight_decay`. `AdamW` decouples it (decoupled weight decay regularization), unlike `Adam` which adds it through the gradient.
+Setting `optimizer=None` enables FedSGD (gradient-only mode, requires `local_epochs=1`).
 
-## Example
+## Server-side adaptive optimization
 
-[pytorch-adamw](../../examples/pytorch-adamw/README.md) — deeper Iris classifier using AdamW with weight decay and tuned hyperparameters.
+For adaptive learning rates, apply the optimizer server-side during `finalize()`. The server persists across iterations, so optimizer state (momentum, variance estimates) is never lost. See [pytorch-fedavg](../../examples/pytorch-fedavg/README.md) for a complete FedAdam example.
 
 ## Reference
 

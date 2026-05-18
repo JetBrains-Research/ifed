@@ -131,28 +131,9 @@ namespace {
   }
 
   std::unique_ptr<torch::optim::Optimizer> create_optimizer(const OptimizerConfig& opt, std::vector<torch::Tensor> params) {
-    switch (opt.type) {
-      case OptimizerType::SGD: {
-        auto options = torch::optim::SGDOptions(opt.lr)
-            .momentum(opt.sgd.momentum)
-            .weight_decay(opt.sgd.weight_decay);
-        return std::make_unique<torch::optim::SGD>(std::move(params), options);
-      }
-      case OptimizerType::ADAM: {
-        auto options = torch::optim::AdamOptions(opt.lr)
-            .betas({opt.adam.beta1, opt.adam.beta2})
-            .weight_decay(opt.adam.weight_decay);
-        return std::make_unique<torch::optim::Adam>(std::move(params), options);
-      }
-      case OptimizerType::ADAMW: {
-        auto options = torch::optim::AdamWOptions(opt.lr)
-            .betas({opt.adamw.beta1, opt.adamw.beta2})
-            .weight_decay(opt.adamw.weight_decay);
-        return std::make_unique<torch::optim::AdamW>(std::move(params), options);
-      }
-      default:
-        throw std::runtime_error("Unsupported optimizer type");
-    }
+    auto options = torch::optim::SGDOptions(opt.lr)
+        .weight_decay(opt.sgd.weight_decay);
+    return std::make_unique<torch::optim::SGD>(std::move(params), options);
   }
 
   std::unordered_map<std::string, torch::Tensor> columns_from_dataset(

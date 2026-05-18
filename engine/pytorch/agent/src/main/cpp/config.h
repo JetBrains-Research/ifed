@@ -8,18 +8,11 @@
 
 namespace ifed::pytorch {
 
-enum class OptimizerType { SGD, ADAM, ADAMW };
+enum class OptimizerType { SGD };
 enum class DType { FLOAT32, FLOAT64, INT32, INT64 };
 enum class FlowKind { TRAIN, EVALUATE };
 
 struct SgdParams {
-  double momentum = 0.0;
-  double weight_decay = 0.0;
-};
-
-struct AdamParams {
-  double beta1 = 0.9;
-  double beta2 = 0.999;
   double weight_decay = 0.0;
 };
 
@@ -27,8 +20,6 @@ struct OptimizerConfig {
   double lr = 0.01;
   OptimizerType type = OptimizerType::SGD;
   SgdParams sgd;
-  AdamParams adam;
-  AdamParams adamw;
 };
 
 struct Field {

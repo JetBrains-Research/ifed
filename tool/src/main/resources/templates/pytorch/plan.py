@@ -99,7 +99,7 @@ class SimpleModel(nn.Module):
   def federate() -> FederateConfig:
     return FederateConfig(
       flow=Flow.Train(
-        optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
+        optimizer=Optimizer.Sgd(lr=0.01),
         # Uncomment to dispatch evaluate() on a 20% test split after training.
         # evaluate=Flow.Train.Evaluate(
         #   stage=EvalStage.AFTER_TRAIN,

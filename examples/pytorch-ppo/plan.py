@@ -135,7 +135,7 @@ class PPOModel(nn.Module):
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      flow=Flow.Train(optimizer=Optimizer.Adam(lr=3e-3), local_epochs=3),
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=3e-3), local_epochs=3),
       batch_size=16,
       # preprocess_cache=False: value baseline depends on current weights.
       preprocess_cache=False,

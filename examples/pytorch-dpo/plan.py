@@ -159,7 +159,7 @@ class DPOModel(nn.Module):
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      flow=Flow.Train(optimizer=Optimizer.AdamW(lr=1e-3), local_epochs=2),
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=1e-3), local_epochs=2),
       batch_size=32,
       # ref_* layers are frozen for the lifetime of the task — cache
       # preprocess output across iterations on local agent disk.

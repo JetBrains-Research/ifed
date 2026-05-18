@@ -788,7 +788,7 @@ class IrisClassifier(nn.Module):
     @staticmethod
     def federate() -> FederateConfig:
         return FederateConfig(
-            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9)),
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)),
             batch_size=32,
         )
 

@@ -22,7 +22,7 @@ section here.
 
 - **Basic federated workflow**: the full init → prepare → federate → aggregate → finalize cycle
 - **FedAvg aggregation**: model weights from multiple agents are averaged each round
-- **SGD optimizer** with momentum for local training
+- **Vanilla SGD optimizer** for local training
 - **Cross-entropy loss** for multi-class classification
 - **Remote dataset**: Iris data loaded from a HuggingFace URL
 
@@ -68,7 +68,7 @@ Server                          Agents (×2)
 | `population` | `/hive` | Restricts to local agent-hive agents |
 | `cardinality` | 2 | Two agents participate per round |
 | `iterations` | 3 | Three federated rounds |
-| `optimizer` | SGD (lr=0.01, momentum=0.9) | Standard choice for small models |
+| `optimizer` | SGD (lr=0.01) | Standard choice for federated learning |
 | `batch_size` | 32 | Default batch size |
 | `local_epochs` | 1 | One pass over local data per round |
 

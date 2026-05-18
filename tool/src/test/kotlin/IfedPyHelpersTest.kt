@@ -667,7 +667,7 @@ class MultiDsModel(nn.Module):
         return output.mean()
     @staticmethod
     def federate() -> FederateConfig:
-        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Adam(lr=1e-3)))
+        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=1e-3)))
 
 cfg_json = _build_config_json(
     MultiDsModel,

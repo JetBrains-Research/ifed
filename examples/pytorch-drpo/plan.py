@@ -144,7 +144,7 @@ class DRPOModel(nn.Module):
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      flow=Flow.Train(optimizer=Optimizer.Adam(lr=3e-3), local_epochs=2),
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=3e-3), local_epochs=2),
       batch_size=32,
       # ref_model is frozen across the whole task — safe to cache.
       preprocess_cache=True,

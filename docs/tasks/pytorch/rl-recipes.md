@@ -64,7 +64,7 @@ class PPOModel(nn.Module):
   def federate() -> FederateConfig:
     return FederateConfig(
       flow=Flow.Train(
-        optimizer=Optimizer.Adam(lr=3e-3),
+        optimizer=Optimizer.Sgd(lr=3e-3),
         local_epochs=3,
       ),
       batch_size=16,
@@ -109,7 +109,7 @@ class DPOModel(nn.Module):
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      flow=Flow.Train(optimizer=Optimizer.AdamW(lr=1e-3), local_epochs=2),
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=1e-3), local_epochs=2),
       batch_size=32,
       preprocess_cache=True,   # ref weights frozen → safe to cache
     )
@@ -154,7 +154,7 @@ def loss(self, output: torch.Tensor, ctx: KTOContext, data: KTOPreference) -> to
 The example also demonstrates a **federated lambda-broadcast pattern** unique among IFED examples: per-agent label counts are stored as `nn.Parameter` scalars, accumulated in `preprocess()`, then SUM-aggregated server-side (the `aggregate()` callback branches on key name — counts use SUM, everything else MEAN), and the resulting `lambda_U = sum(n_D) / sum(n_U)` is broadcast back to every agent via `prepare()` overwriting the parameter values. Two design notes:
 
 - The count/lambda scalars must be `nn.Parameter` (not `register_buffer`) because the C++ training loop saves only `named_parameters()` back to the server.
-- They have no gradient path through `loss()`, so `Optimizer.Adam(weight_decay=0)` leaves them untouched. Using `AdamW` would decay them toward zero each step.
+- They have no gradient path through `loss()`, so `Optimizer.Sgd(weight_decay=0)` leaves them untouched.
 
 ## Multi-dataset `preprocess()`
 

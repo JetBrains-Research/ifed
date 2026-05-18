@@ -33,7 +33,7 @@ class DPOModel(nn.Module):
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      flow=Flow.Train(optimizer=Optimizer.AdamW(lr=1e-3), local_epochs=2),
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=1e-3), local_epochs=2),
       preprocess_cache=True,   # ref weights frozen → safe to cache across iterations
     )
 ```

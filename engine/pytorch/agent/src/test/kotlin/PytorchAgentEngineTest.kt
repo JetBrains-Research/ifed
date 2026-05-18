@@ -601,7 +601,7 @@ torch.jit.save(scripted, sys.argv[1])
       modelClass = "NoLossModel",
       flow = FlowJson(
         kind = "train",
-        optimizer = OptimizerJson(type = "sgd", lr = 0.01, params = mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
+        optimizer = OptimizerJson(type = "sgd", lr = 0.01, params = mapOf("weight_decay" to 0.0)),
         localEpochs = 1,
       ),
       batchSize = 4,
@@ -963,7 +963,7 @@ class BuilderModel(nn.Module):
       modelClass = "IrisModel",
       flow = FlowJson(
         kind = "train",
-        optimizer = OptimizerJson(type = "sgd", lr = 0.01, params = mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
+        optimizer = OptimizerJson(type = "sgd", lr = 0.01, params = mapOf("weight_decay" to 0.0)),
         localEpochs = 2,
       ),
       batchSize = 8,

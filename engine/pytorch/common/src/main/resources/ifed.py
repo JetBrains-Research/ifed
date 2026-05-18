@@ -143,58 +143,21 @@ class _OptimizerBase:
 class _Sgd(_OptimizerBase):
   _type = "sgd"
 
-  def __init__(self, lr: float = 0.01, momentum: float = 0.0, weight_decay: float = 0.0):
+  def __init__(self, lr: float = 0.01, weight_decay: float = 0.0):
     self.lr = lr
-    self.momentum = momentum
     self.weight_decay = weight_decay
 
   def _to_json(self) -> dict:
     return {
       "type": self._type,
       "lr": self.lr,
-      "params": {"momentum": self.momentum, "weight_decay": self.weight_decay},
-    }
-
-
-class _Adam(_OptimizerBase):
-  _type = "adam"
-
-  def __init__(self, lr: float = 0.001, beta1: float = 0.9, beta2: float = 0.999, weight_decay: float = 0.0):
-    self.lr = lr
-    self.beta1 = beta1
-    self.beta2 = beta2
-    self.weight_decay = weight_decay
-
-  def _to_json(self) -> dict:
-    return {
-      "type": self._type,
-      "lr": self.lr,
-      "params": {"beta1": self.beta1, "beta2": self.beta2, "weight_decay": self.weight_decay},
-    }
-
-
-class _AdamW(_OptimizerBase):
-  _type = "adamw"
-
-  def __init__(self, lr: float = 0.001, beta1: float = 0.9, beta2: float = 0.999, weight_decay: float = 0.01):
-    self.lr = lr
-    self.beta1 = beta1
-    self.beta2 = beta2
-    self.weight_decay = weight_decay
-
-  def _to_json(self) -> dict:
-    return {
-      "type": self._type,
-      "lr": self.lr,
-      "params": {"beta1": self.beta1, "beta2": self.beta2, "weight_decay": self.weight_decay},
+      "params": {"weight_decay": self.weight_decay},
     }
 
 
 class Optimizer:
   """Available optimizers. Usage: ``Optimizer.Sgd(lr=0.01)``."""
   Sgd = _Sgd
-  Adam = _Adam
-  AdamW = _AdamW
 
 
 class Flow:
@@ -848,18 +811,6 @@ def _create_optimizer(model, optimizer_cfg: _OptimizerBase):
   if isinstance(optimizer_cfg, _Sgd):
     return torch.optim.SGD(
       model.parameters(), lr=optimizer_cfg.lr,
-      momentum=optimizer_cfg.momentum, weight_decay=optimizer_cfg.weight_decay,
-    )
-  elif isinstance(optimizer_cfg, _Adam):
-    return torch.optim.Adam(
-      model.parameters(), lr=optimizer_cfg.lr,
-      betas=(optimizer_cfg.beta1, optimizer_cfg.beta2),
-      weight_decay=optimizer_cfg.weight_decay,
-    )
-  elif isinstance(optimizer_cfg, _AdamW):
-    return torch.optim.AdamW(
-      model.parameters(), lr=optimizer_cfg.lr,
-      betas=(optimizer_cfg.beta1, optimizer_cfg.beta2),
       weight_decay=optimizer_cfg.weight_decay,
     )
   else:

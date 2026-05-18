@@ -14,7 +14,7 @@ class IrisClassifier(nn.Module):
   def federate() -> FederateConfig:
     return FederateConfig(
       flow=Flow.Train(
-        optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
+        optimizer=Optimizer.Sgd(lr=0.01),
         evaluate=Flow.Train.Evaluate(
           stage=EvalStage.AFTER_TRAIN,
           dataset_frac=0.2,
@@ -66,12 +66,10 @@ See [model — evaluation](model.md#evaluation) for the full lifecycle and `eval
 ## Optimizers
 
 ```python
-Optimizer.Sgd(lr=0.01, momentum=0.0, weight_decay=0.0)
-Optimizer.Adam(lr=0.001, beta1=0.9, beta2=0.999, weight_decay=0.0)
-Optimizer.AdamW(lr=0.001, beta1=0.9, beta2=0.999, weight_decay=0.01)
+Optimizer.Sgd(lr=0.01, weight_decay=0.0)
 ```
 
-All three accept `weight_decay`. `AdamW` decouples it (decoupled weight decay regularization, not added through gradient).
+Only vanilla SGD is available for local (agent-side) training. Adaptive optimizers (Adam, AdamW) lose their state between federated iterations — use them server-side instead. See [server-side optimization](../../../examples/pytorch-fedavg/README.md) for a FedAdam example.
 
 ## Frozen-parameter detection (auto)
 
@@ -85,4 +83,4 @@ You don't need to configure this — the detection is automatic. Just freeze wit
 - [RL recipes](rl-recipes.md) — when to use `preprocess_cache=True`.
 - [GPU support](gpu.md) — combine with `require.gpu` in `task.yaml`.
 - [task.yaml](../task-yaml.md) — task-level orthogonal config (iterations, datasets).
-- Examples: [`examples/pytorch-adamw/`](../../../examples/pytorch-adamw/README.md), [`examples/pytorch-regression/`](../../../examples/pytorch-regression/README.md).
+- Examples: [`examples/pytorch-fedavg/`](../../../examples/pytorch-fedavg/README.md), [`examples/pytorch-regression/`](../../../examples/pytorch-regression/README.md).

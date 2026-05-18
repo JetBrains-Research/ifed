@@ -50,7 +50,7 @@ section here.
   agent-local. They stay `requires_grad=True` so they aren't treated as
   frozen and excluded from the upload; the optimizer never updates them
   because `.grad` stays None (no gradient path through the loss).
-  `Optimizer.Adam(weight_decay=0)` keeps them stable.
+  `Optimizer.Sgd(weight_decay=0)` keeps them stable.
 - **Frozen reference policy**: `ref_fc1` / `ref_fc2` layers have
   `requires_grad_(False)` — IFED auto-excludes the frozen submodules
   from the federated state, so only trainable policy_* params travel

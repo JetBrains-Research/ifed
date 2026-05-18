@@ -185,7 +185,7 @@ class PPOModel(nn.Module):
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      flow=Flow.Train(optimizer=Optimizer.Adam(lr=3e-3), local_epochs=3),
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=3e-3), local_epochs=3),
       batch_size=16,
       # The advantage is computed entirely from the (constant for one
       # round) Baseline dataset, so it would in principle be cacheable —

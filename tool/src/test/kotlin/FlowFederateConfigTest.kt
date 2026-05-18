@@ -340,7 +340,7 @@ print("PASS")
 
     val (exitCode, output) = runPython(python, """
 from ifed import FederateConfig, Flow, Optimizer
-cfg = FederateConfig(flow=Flow.Train(optimizer=Optimizer.Adam(lr=0.001)))
+cfg = FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.001)))
 result = cfg._to_json()
 assert "optimizer" not in result, f"Top-level optimizer key must not exist; got keys: {list(result.keys())}"
 assert "flow" in result, "flow key must exist"

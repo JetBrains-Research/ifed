@@ -589,7 +589,7 @@ class SimpleModel(nn.Module):
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9), local_epochs=2),
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=2),
       batch_size=8,
     )
 

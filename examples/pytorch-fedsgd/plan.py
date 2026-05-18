@@ -1,16 +1,17 @@
 """
-AdamW Optimizer — Federated PyTorch Plan
-========================================
-A deeper Iris classifier using AdamW with weight decay, multiple local epochs,
-and a smaller batch size. Demonstrates optimizer tuning and training
-hyperparameters.
+Server-Side Adam with FedSGD — Federated PyTorch Plan
+=====================================================
+Agents compute gradients (no local optimizer step). The server applies
+Adam to the averaged gradients during finalization. Compare with
+pytorch-fedavg, which uses local SGD steps and applies Adam to the
+pseudo-gradient.
 """
 
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, field, FederateConfig, Flow, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -25,10 +26,15 @@ class AggrState(NamedTuple):
 
 class ServerState(NamedTuple):
   model_params: Dict[str, torch.Tensor]
+  m: Dict[str, torch.Tensor]
+  v: Dict[str, torch.Tensor]
   round: int
 
 
 class InterState(NamedTuple):
+  old_params: Dict[str, torch.Tensor]
+  m: Dict[str, torch.Tensor]
+  v: Dict[str, torch.Tensor]
   round: int
 
 
@@ -40,12 +46,11 @@ class Iris(Dataset):
   species = field(int)
 
 
-class DeeperClassifier(nn.Module):
+class IrisClassifier(nn.Module):
   def __init__(self):
     super().__init__()
-    self.fc1 = nn.Linear(4, 32)
-    self.fc2 = nn.Linear(32, 16)
-    self.fc3 = nn.Linear(16, 3)
+    self.fc1 = nn.Linear(4, 16)
+    self.fc2 = nn.Linear(16, 3)
 
   def load(self, state: AgentState) -> None:
     load_params(self, state.params)
@@ -61,8 +66,7 @@ class DeeperClassifier(nn.Module):
       data.petal_width.unsqueeze(1),
     ], dim=1)
     x = torch.relu(self.fc1(x))
-    x = torch.relu(self.fc2(x))
-    return self.fc3(x)
+    return self.fc2(x)
 
   # noinspection PyMethodMayBeStatic
   def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
@@ -71,22 +75,34 @@ class DeeperClassifier(nn.Module):
   @staticmethod
   def federate() -> FederateConfig:
     return FederateConfig(
-      flow=Flow.Train(
-        optimizer=Optimizer.AdamW(lr=0.001, weight_decay=0.01),
-        local_epochs=3,
-      ),
-      batch_size=16,
+      flow=Flow.Train(optimizer=None),
+      batch_size=32,
     )
 
 
-def init(model: DeeperClassifier) -> ServerState:
-  return ServerState(model_params=model.state_dict(), round=0)
+def _zeros_like_params(params: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
+  return {k: torch.zeros_like(v) for k, v in params.items()}
+
+
+def init(model: IrisClassifier) -> ServerState:
+  params = model.state_dict()
+  return ServerState(
+    model_params=params,
+    m=_zeros_like_params(params),
+    v=_zeros_like_params(params),
+    round=0,
+  )
 
 
 def prepare(server_state: ServerState):
   return (
     AgentState(params=server_state.model_params, metrics={}),
-    InterState(round=server_state.round),
+    InterState(
+      old_params=server_state.model_params,
+      m=server_state.m,
+      v=server_state.v,
+      round=server_state.round,
+    ),
   )
 
 
@@ -100,17 +116,36 @@ def aggregate(agent_states: list[AgentState]) -> AggrState:
   )
 
 
+_SERVER_LR = 0.01
+_BETA1 = 0.9
+_BETA2 = 0.999
+_EPS = 1e-8
+
+
 def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
-  return ServerState(
-    model_params=aggr_state.params,
-    round=inter_state.round + 1,
-  )
+  t = inter_state.round + 1
+  new_m: Dict[str, torch.Tensor] = {}
+  new_v: Dict[str, torch.Tensor] = {}
+  new_params: Dict[str, torch.Tensor] = {}
+
+  for k in aggr_state.params:
+    grad = aggr_state.params[k]
+
+    new_m[k] = _BETA1 * inter_state.m[k] + (1 - _BETA1) * grad
+    new_v[k] = _BETA2 * inter_state.v[k] + (1 - _BETA2) * grad ** 2
+
+    m_hat = new_m[k] / (1 - _BETA1 ** t)
+    v_hat = new_v[k] / (1 - _BETA2 ** t)
+
+    new_params[k] = inter_state.old_params[k] - _SERVER_LR * m_hat / (v_hat.sqrt() + _EPS)
+
+  return ServerState(model_params=new_params, m=new_m, v=new_v, round=t)
 
 
 def test():
   from ifed import federate
 
-  model = DeeperClassifier()
+  model = IrisClassifier()
   server_state = init(model)
   print(f"init() => round={server_state.round}, params={len(server_state.model_params)} tensors")
 
@@ -127,7 +162,7 @@ def test():
       )
       for _ in range(20)
     ]
-    result = federate(DeeperClassifier, agent_state, Iris=dataset)
+    result = federate(IrisClassifier, agent_state, Iris=dataset)
     print(f"{name}: federate() => {list(result.params.keys())}")
     return result
 
@@ -136,7 +171,7 @@ def test():
 
   aggr_state = aggregate([agent_state1, agent_state2])
   final_state = finalize(aggr_state, inter_state)
-  print(f"finalize() => round={final_state.round}")
+  print(f"finalize() => round={final_state.round}, m keys={list(final_state.m.keys())}")
 
 
 if __name__ == "__main__":

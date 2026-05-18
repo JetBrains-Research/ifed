@@ -132,7 +132,7 @@ class MediumModel(nn.Module):
     @staticmethod
     def federate() -> FederateConfig:
         return FederateConfig(
-            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9, weight_decay=1e-4), local_epochs=1),
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1),
             batch_size=16,
         )
 """

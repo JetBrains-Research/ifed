@@ -94,7 +94,7 @@ class IrisClassifier(nn.Module):
   def federate() -> FederateConfig:
     return FederateConfig(
       flow=Flow.Train(
-        optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
+        optimizer=Optimizer.Sgd(lr=0.01),
         evaluate=Flow.Train.Evaluate(
           stage=EvalStage.AFTER_TRAIN,
           dataset_frac=0.2,
@@ -147,7 +147,7 @@ The model declares its dataset via the `data: Iris` type annotation — IFED aut
 PyTorch-specific knobs in `FederateConfig`:
 
 - [Evaluation](../../features/evaluation.md) — hold out a test split and compute metrics (accuracy, loss, etc.) at configurable stages.
-- [Optimizers](../../features/optimizers.md) — `Optimizer.Sgd` / `Adam` / `AdamW`.
+- [Optimizers](../../features/optimizers.md) — `Optimizer.Sgd` for local training; server-side adaptive optimization.
 - [Multi-epoch local training](../../features/multi-epoch.md) — `local_epochs=N` to trade communication for compute.
 - [Reinforcement learning](../../features/reinforcement-learning.md) — PPO, DPO, DRPO, KTO with `preprocess()` and auto-detected frozen reference policies.
 
