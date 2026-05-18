@@ -2,6 +2,13 @@
 name = "ifed-pytorch-workspace"
 version = "0.0.0"
 requires-python = ">=3.10"
+dependencies = [
+    "ifed-pytorch-sdk",
+    "ifed-pytorch-compiler",
+    "ifed-pytorch-server-runtime",
+    "ifed-pytorch-agent-runtime",
+    "pytest>=7.0",
+]
 
 [tool.uv.workspace]
 members = [
@@ -17,3 +24,8 @@ ifed-pytorch-sdk = { workspace = true }
 ifed-pytorch-compiler = { workspace = true }
 ifed-pytorch-server-runtime = { workspace = true }
 ifed-pytorch-agent-runtime = { workspace = true }
+
+[tool.pytest.ini_options]
+filterwarnings = [
+    "ignore::DeprecationWarning:torch.jit",
+]

@@ -17,6 +17,10 @@
 .tmp/*
 !.tmp/.gitkeep
 
+# Build artifacts
+**/.build/*
+!**/.build/.gitkeep
+
 # IDE
 .idea/
 # Examples: keep per-example PyCharm spell-check dictionaries when an example

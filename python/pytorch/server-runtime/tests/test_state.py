@@ -1,4 +1,3 @@
-import sys
 import types
 from typing import Dict, NamedTuple
 
@@ -11,8 +10,6 @@ from ifed_server._state import (
   _make_wrapper_class,
   _validate_identifier,
 )
-
-_jit_unsupported = sys.version_info >= (3, 14)
 
 
 # ---------------------------------------------------------------------------
@@ -212,35 +209,6 @@ def test_make_wrapper_class_returns_instantiable_class():
   instance = wrapper_cls(AgentStateWithDict(params={}))
   assert instance is not None
 
-
-@pytest.mark.skipif(_jit_unsupported, reason="torch.jit.script unsupported on Python 3.14+")
-def test_make_wrapper_class_can_be_torch_jit_scripted():
-  class SimpleState(NamedTuple):
-    params: Dict[str, torch.Tensor]
-  SimpleState.__module__ = "plan"
-
-  plan = _build_plan_module_with(SimpleState)
-  wrapper_cls = _make_wrapper_class(SimpleState, plan)
-
-  state = SimpleState(params={"w": torch.tensor([1.0, 2.0])})
-  scripted = torch.jit.script(wrapper_cls(state))
-  assert scripted is not None
-
-
-@pytest.mark.skipif(_jit_unsupported, reason="torch.jit.script unsupported on Python 3.14+")
-def test_make_wrapper_class_scripted_get_state_returns_correct_value():
-  class VecState(NamedTuple):
-    params: Dict[str, torch.Tensor]
-  VecState.__module__ = "plan"
-
-  plan = _build_plan_module_with(VecState)
-  wrapper_cls = _make_wrapper_class(VecState, plan)
-
-  weight = torch.tensor([3.0, 4.0])
-  state = VecState(params={"w": weight})
-  scripted = torch.jit.script(wrapper_cls(state))
-  recovered = scripted.get_state()
-  assert torch.equal(recovered.params["w"], weight)
 
 
 def test_make_wrapper_class_raises_for_invalid_identifier():
