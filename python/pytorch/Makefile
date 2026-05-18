@@ -5,19 +5,34 @@ BUILD := playground/.build
 sync:
 	uv sync --all-packages
 
+# playground
 compile:
 	@mkdir -p $(BUILD)
 	uv run python -m ifed_compiler playground/plan.py $(BUILD)/model.pt $(BUILD)/model_class.txt \
 		--extract-config $(BUILD)/config.json
 
-run:
+play:
 	uv run python playground/plan.py
 
+clean:
+	find $(BUILD) -mindepth 1 ! -name .gitkeep -delete
+
+# testing
 test:
-	uv run python -m pytest sdk/tests compiler/tests server-runtime/tests -v
+	uv run python -m pytest sdk/tests compiler/tests runtime/server/tests -v
 
 canonize:
 	uv run python compiler/tests/canonize.py
 
-clean:
-	find $(BUILD) -mindepth 1 ! -name .gitkeep -delete
+# packaging
+DIST := dist
+PACKAGES := sdk compiler runtime/server runtime/agent
+
+wheels:
+	@rm -rf $(DIST)
+	@mkdir -p $(DIST)
+	@for pkg in $(PACKAGES); do uv build $$pkg --out-dir $(DIST); done
+
+publish: wheels
+	uv publish $(DIST)/*
+

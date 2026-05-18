@@ -14,8 +14,8 @@ dependencies = [
 members = [
     "sdk",
     "compiler",
-    "server-runtime",
-    "agent-runtime",
+    "runtime/server",
+    "runtime/agent",
     "playground",
 ]
 

@@ -6,8 +6,8 @@ Four standalone Python packages that implement the IFED PyTorch pipeline.
 |---------|----------|--------|---------|
 | `sdk/` | `ifed-pytorch-sdk` | `import ifed` | User-facing types and configuration DSL for task plans |
 | `compiler/` | `ifed-pytorch-compiler` | `import ifed_compiler` | Compiles `plan.py` into TorchScript artifacts + config JSON |
-| `server-runtime/` | `ifed-pytorch-server-runtime` | `import ifed_server` | Runs server phases (init / prepare / aggregate / finalize) |
-| `agent-runtime/` | `ifed-pytorch-agent-runtime` | `import ifed_agent` | Python bindings over the C++ libtorch training loop (skeleton) |
+| `runtime/server/` | `ifed-pytorch-server-runtime` | `import ifed_server` | Runs server phases (init / prepare / aggregate / finalize) |
+| `runtime/agent/` | `ifed-pytorch-agent-runtime` | `import ifed_agent` | Python bindings over the C++ libtorch training loop (skeleton) |
 
 No package declares a dependency on another. They are co-installed in the same
 venv but remain independently buildable and testable.
@@ -19,20 +19,20 @@ Requires Python ≥ 3.10 and PyTorch ≥ 2.0.
 
 ```bash
 # Install all four in editable mode into a venv that already has torch
-pip install -e sdk -e compiler -e server-runtime -e agent-runtime
+pip install -e sdk -e compiler -e runtime/server -e runtime/agent
 ```
 
 Build wheels:
 
 ```bash
-pip wheel --no-deps -w dist/ sdk compiler server-runtime agent-runtime
+pip wheel --no-deps -w dist/ sdk compiler runtime/server runtime/agent
 ```
 
 ## Test
 
 ```bash
 pip install pytest
-pytest sdk/tests compiler/tests server-runtime/tests agent-runtime/tests
+pytest sdk/tests compiler/tests runtime/server/tests runtime/agent/tests
 ```
 
 ## Architecture

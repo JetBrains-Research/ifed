@@ -82,3 +82,4 @@ examples/*/*.pt
 **/wrapper.py
 **/.ifed_compiled_plan.py
 **/uv.lock
+**/dist/
