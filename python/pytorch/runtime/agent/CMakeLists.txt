@@ -27,7 +27,15 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(json)
 
 # C++ sources from the canonical location
-set(ENGINE_CPP ${CMAKE_CURRENT_SOURCE_DIR}/../../../../engine/pytorch/agent/src/main/cpp)
+if(DEFINED IFED_ENGINE_CPP AND NOT IFED_ENGINE_CPP STREQUAL "")
+    set(ENGINE_CPP ${IFED_ENGINE_CPP})
+else()
+    set(ENGINE_CPP ${CMAKE_CURRENT_SOURCE_DIR}/../../../../engine/pytorch/agent/src/main/cpp)
+endif()
+get_filename_component(ENGINE_CPP "${ENGINE_CPP}" ABSOLUTE)
+if(NOT EXISTS "${ENGINE_CPP}/training_loop.h")
+    message(FATAL_ERROR "Engine C++ sources not found at ${ENGINE_CPP}. Set IFED_ENGINE_CPP env var.")
+endif()
 
 file(GLOB CORE_SOURCES ${ENGINE_CPP}/*.cpp)
 list(FILTER CORE_SOURCES EXCLUDE REGEX "jni_bridge\\.cpp$|train_cli\\.cpp$")

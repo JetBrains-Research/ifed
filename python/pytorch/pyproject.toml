@@ -9,6 +9,7 @@ dependencies = [
     "ifed-pytorch-agent-runtime",
     "ifed-pytorch-player",
     "pytest>=7.0",
+    "twine>=5.0,<6",
 ]
 
 [tool.uv.workspace]

@@ -2,8 +2,10 @@ BUILD := playground/.build
 
 .PHONY: sync compile run test clean
 
+ENGINE_CPP := $(realpath ../../engine/pytorch/agent/src/main/cpp)
+
 sync:
-	uv sync --all-packages
+	IFED_ENGINE_CPP=$(ENGINE_CPP) uv sync --all-packages
 
 # playground
 compile:
@@ -26,13 +28,21 @@ canonize:
 
 # packaging
 DIST := dist
+VERSION := $(shell cat VERSION)
 PACKAGES := sdk compiler runtime/server runtime/agent player
 
-wheels:
+stamp-version:
+	@sed -i '' 's/^version = .*/version = "$(VERSION)"/' runtime/agent/pyproject.toml
+
+wheels: stamp-version
 	@rm -rf $(DIST)
 	@mkdir -p $(DIST)
-	@for pkg in $(PACKAGES); do uv build $$pkg --out-dir $(DIST); done
+	@for pkg in $(PACKAGES); do \
+		IFED_ENGINE_CPP=$(ENGINE_CPP) uv build $$pkg --out-dir $(DIST); \
+	done
+
+PYPI_URL := https://packages.jetbrains.team/pypi/p/fed/python/legacy/
 
 publish: wheels
-	uv publish $(DIST)/*
+	uv run twine upload $(DIST)/* --repository-url $(PYPI_URL) --username $(UV_PUBLISH_USERNAME) --password $(UV_PUBLISH_PASSWORD)
 

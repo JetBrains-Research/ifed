@@ -17,3 +17,5 @@ test = ["pytest>=7.0"]
 [tool.scikit-build]
 wheel.packages = ["src/ifed_agent"]
 cmake.build-type = "Release"
+cmake.define.IFED_ENGINE_CPP = {env = "IFED_ENGINE_CPP"}
+
