@@ -76,3 +76,5 @@ examples/*/*.pt
 
 # compile_plan.py wrapper output (one per plan dir, regenerated each compile)
 **/wrapper.py
+**/.ifed_compiled_plan.py
+**/uv.lock
