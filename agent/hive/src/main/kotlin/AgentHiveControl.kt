@@ -237,7 +237,12 @@ class AgentHiveControl {
   private val runningJobs = mutableListOf<Job>()
   private val scope = CoroutineScope(Dispatchers.Default)
 
-  suspend fun prepareRuntimes(serverEndpoint: String, tmpDir: Path, storageOverride: ArtifactStorageSpec? = null) =
+  suspend fun prepareRuntimes(
+    serverEndpoint: String,
+    tmpDir: Path,
+    storageOverride: ArtifactStorageSpec? = null,
+    accessToken: String? = null,
+  ) =
     withContext(Dispatchers.IO) {
       val resourceStream = AgentHiveControl::class.java.getResourceAsStream("/simulation.yaml")
         ?: error("simulation.yaml not found in resources")
@@ -248,7 +253,7 @@ class AgentHiveControl {
           .resolve(config.population)
           .resolve("agents-$index")
           .resolve("cache")
-        createAgentRuntime(config, serverEndpoint, cacheDir, storageOverride)
+        createAgentRuntime(config, serverEndpoint, cacheDir, storageOverride, accessToken = accessToken)
       }
     }.toList()
 
@@ -256,7 +261,8 @@ class AgentHiveControl {
     serverEndpoint: String,
     agentsDir: Path,
     tmpDir: Path,
-    storageOverride: ArtifactStorageSpec? = null
+    storageOverride: ArtifactStorageSpec? = null,
+    accessToken: String? = null,
   ) = withContext(Dispatchers.IO) {
     Files.walk(agentsDir).filter { it.isRegularFile() && it.extension == "yaml" }.toList()
   }.flatMap { configPath ->
@@ -267,7 +273,7 @@ class AgentHiveControl {
           .resolve(config.population)
           .resolve("${configPath.fileName.nameWithoutExtension}-$index")
           .resolve("cache")
-        createAgentRuntime(config, serverEndpoint, cacheDir, storageOverride)
+        createAgentRuntime(config, serverEndpoint, cacheDir, storageOverride, accessToken = accessToken)
       }
   }.toList()
 
@@ -297,6 +303,7 @@ class AgentHiveControl {
     cacheDir: Path,
     storageOverride: ArtifactStorageSpec? = null,
     server: AssignerApi? = null,
+    accessToken: String? = null,
   ): AgentApi {
     val agent = AgentFactory.create(
       AgentConfig(
@@ -315,6 +322,7 @@ class AgentHiveControl {
         datasetRetentionFrequency = 100,
         allowPytorchCuda = System.getenv("IFED_ALLOW_PYTORCH_CUDA")?.lowercase() == "true",
         shareLog = true,
+        accessToken = accessToken,
       )
     )
 

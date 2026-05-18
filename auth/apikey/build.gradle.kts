@@ -10,6 +10,7 @@ dependencies {
   implementation(libs.bundles.logging)
   implementation(platform(libs.gcloudBom))
   implementation("com.google.auth:google-auth-library-oauth2-http")
+  implementation(libs.nimbusJoseJwt)
 }
 
 val main = "org.jetbrains.ifed.auth.apikey.MainKt"

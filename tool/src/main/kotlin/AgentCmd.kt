@@ -73,6 +73,12 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
     description = "Enable support for CUDA (e.g. pytorch) in the agent (default: false)",
   ).default(false)
 
+  private val accessToken by option(
+    ArgType.String,
+    fullName = "access-token",
+    description = "Bearer token for assigner authentication (JB JWT or GCP API key)",
+  )
+
   override fun execute() {
     configureStdoutLogging(debug)
 
@@ -101,6 +107,7 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
     }
 
     val effectiveLogKey = shareLogKey ?: System.getenv("IFED_LOG_TOKEN")
+    val effectiveAccessToken = accessToken ?: System.getenv("IFED_ACCESS_TOKEN")
     val logSharingEnabled = shareLog
     if (!logSharingEnabled && (shareLogKey != null || shareLogLevel != "INFO")) {
       System.err.println("\u001B[33mWarning: --share-log-key/--share-log-level set but --share-log is not enabled. Add --share-log to enable log sharing.\u001B[0m")
@@ -117,7 +124,8 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
           shareLog = logSharingEnabled,
           shareLogLevel = shareLogLevel,
           shareLogToken = effectiveLogKey,
-          allowPytorchCuda = withCuda
+          allowPytorchCuda = withCuda,
+          accessToken = effectiveAccessToken
         )
       )
     }

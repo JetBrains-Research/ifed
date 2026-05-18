@@ -7,6 +7,7 @@ import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.engine.cio.*
 import io.ktor.client.plugins.*
+import io.ktor.client.plugins.api.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
@@ -20,7 +21,11 @@ import org.slf4j.LoggerFactory
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-class AssignerClient(private val endpoint: String, private val logApiKey: String? = null) : AssignerApi {
+class AssignerClient(
+  private val endpoint: String,
+  private val logApiKey: String? = null,
+  private val accessToken: String? = null,
+) : AssignerApi {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(AssignerClient::class.java)
     private val mapper = jsonMapper()
@@ -39,6 +44,14 @@ class AssignerClient(private val endpoint: String, private val logApiKey: String
       requestTimeoutMillis = 660000
       connectTimeoutMillis = 5000
       socketTimeoutMillis = 660000
+    }
+
+    if (accessToken != null) {
+      install(createClientPlugin("JbfAuth") {
+        onRequest { request, _ ->
+          request.header(HttpHeaders.Authorization, "Bearer $accessToken")
+        }
+      })
     }
 
     engine {

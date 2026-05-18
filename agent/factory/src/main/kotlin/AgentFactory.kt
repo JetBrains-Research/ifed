@@ -49,6 +49,7 @@ data class AgentConfig(
   val shareLog: Boolean = false,
   val shareLogLevel: String = "INFO",
   val shareLogToken: String? = null,
+  val accessToken: String? = null,
 
   // Classloader for loading bundled resources (e.g. bridge-version.txt).
   // In environments with isolated classloaders (e.g. IntelliJ plugins), the default
@@ -74,7 +75,7 @@ object AgentFactory {
     val hardware = CapabilityCollector.collectHardware(config.memoryLimitMb, config.cpuLimit, config.datastoreDir)
     log.info("Hardware capabilities: {}", hardware)
 
-    val assigner = config.serverOverride ?: AssignerClient(config.serverEndpoint, config.shareLogToken)
+    val assigner = config.serverOverride ?: AssignerClient(config.serverEndpoint, config.shareLogToken, config.accessToken)
     val datastoreDir = config.datastoreDir
     val datasets = ChronicleQueueDatasetStorage(
       ChronicleQueueDatasetStorageContext(

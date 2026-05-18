@@ -2,21 +2,21 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Dev](README.md) / Auth
 
-IFED uses Google OAuth 2.0 with three forwardAuth services orchestrated through Traefik.
+IFED uses three Traefik forwardAuth services: two for human-facing routes and one (`auth/apikey`) shared by agent connections and log ingest.
 
 ## Architecture
 
 ```text
-┌─────────────────────────────────────────────────────────────────┐
-│                    API gateway (Traefik)                        │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                 │
-│  /temporal/*  ──► [oauth-forward]  ──► browser OAuth (cookies) │
-│  /driver/*    ──► [oauth-bearer]   ──► JWT token validation    │
-│  /assigner/log:ingest ──► [oauth-apikey] ──► GCP API key       │
-│  /assigner/* (rest)   ──► (no auth) ──► agent connections      │
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────┐
+│                      API gateway (Traefik)                          │
+├─────────────────────────────────────────────────────────────────────┤
+│                                                                     │
+│  /temporal/*             ──► [oauth-forward] ──► browser OAuth     │
+│  /driver/*               ──► [oauth-bearer]  ──► JWT vs Google OIDC│
+│  /assigner/v2/log:ingest ──► [oauth-apikey]  ──► GCP API key       │
+│  /assigner/v2/* (rest)   ──► [oauth-apikey]  ──► JB JWT or API key │
+│                                                                     │
+└─────────────────────────────────────────────────────────────────────┘
 ```
 
 ## OAuth forward (browser auth)
@@ -36,20 +36,58 @@ IFED uses Google OAuth 2.0 with three forwardAuth services orchestrated through 
 - Protected routes: `/driver/*`.
 - The CLI initiates the device flow lazily — only when a 401 is returned. Tokens are cached locally; users see a one-time browser prompt.
 
-## OAuth API key (agent log ingest)
+## Agent auth (agent → assigner)
 
-[`auth/apikey/`](../../auth/apikey/) — custom forwardAuth service that validates a GCP API key.
+Agent↔assigner traffic is validated by the `auth/apikey` forwardAuth service — the same service that guards log ingest. There is no auth logic inside the assigner itself.
 
-- Use case: agent → assigner log forwarding (`/assigner/log:ingest`). Agents send a GCP API key in a header; the service verifies the key against the project.
-- This is **not** OAuth; it's an API key check. Lives in the auth tree because it's a Traefik forwardAuth service.
+Every `/assigner/v2/*` request must carry `Authorization: Bearer <token>`. The gateway returns **401** on failure before the request reaches the assigner.
+
+### Validation flow
+
+The `auth/apikey` service checks the bearer token in order:
+
+1. **JB JWT** — RS256-verified against the public keys from `AUTH_PROOF_KEY_SPEC`. Required claims: audience must contain `ide` or `toolbox`; payload must include a `user_id` claim. Expiry is checked by Nimbus automatically.
+2. **GCP API key** — validated against the GCP API key service with TTL caching. Used by both log ingest agents and hive agents that do not have a JB license.
+
+### Public key caching
+
+`JwtValidator` holds a single long-lived `JWKSource` instance (Nimbus JOSE `JWKSourceBuilder`). When `AUTH_PROOF_KEY_SPEC` is a JWKS URL (`https://…`), Nimbus fetches the key set on first use and refreshes it automatically on cache miss or TTL expiry — no service restart needed when keys rotate. When `AUTH_PROOF_KEY_SPEC` is a PEM-encoded RSA public key, the key is parsed once at startup.
+
+### Configuration
+
+All env vars are read at `auth/apikey` startup:
+
+| Variable              | Default | Purpose                                                             |
+| --------------------- | ------- | ------------------------------------------------------------------- |
+| `AUTH_PROOF_KEY_SPEC` | —       | JWKS URL (`https://…`) or PEM RSA public key for JB JWT validation. |
+| `CACHE_TTL_SEC`       | `300`   | TTL in seconds for the GCP API key lookup cache.                    |
+
+If `AUTH_PROOF_KEY_SPEC` is absent, only GCP API key validation is active.
+
+### Client side
+
+Agents pass their access token (JB JWT or API key) as `Authorization: Bearer <token>` on every `/assigner/v2/*` request. `AssignerClient` installs a Ktor `onRequest` plugin that injects the header if an `accessToken` was supplied. No token exchange is performed — the token is used as-is for the lifetime of the client.
+
+The access token can be supplied in two ways:
+
+- **CLI flag**: `ifed agent --access-token <token>`
+- **Env var**: `IFED_ACCESS_TOKEN=<token>` (the flag takes precedence if both are set)
 
 ## Routing through Traefik
 
-Static config: [`api-gate/`](../../api-gate/). Each service is mounted under a path prefix, with a forwardAuth middleware referenced by name (e.g., `oauth-forward@kubernetescrd`, `oauth-bearer@kubernetescrd`, `oauth-apikey@kubernetescrd`). The CRD-style names are populated by the Helm charts.
+Static config: [`api-gate/routing.yml`](../../api-gate/routing.yml). All assigner routes go through `auth-apikey`; log ingest uses a higher-priority rule with the same middleware:
+
+```yaml
+assigner-log-ingest-route:   # Path /assigner/v2/log:ingest, priority 100
+  middlewares: [auth-apikey]  # → /validate/apikey  (GCP API key)
+
+assigner-route:               # PathPrefix /assigner/
+  middlewares: [auth-jwt]     # → /validate/jwt     (JB JWT)
+```
 
 ## OAuth credentials
 
-OAuth client credentials are stored as a single JSON secret in GCP Secret Manager (one per environment):
+OAuth client credentials for the *browser* and *Google-OIDC* flows are stored as a single JSON secret in GCP Secret Manager (one per environment):
 
 ```bash
 echo '{"client_id":"...","client_secret":"...","allowed_email_domain":"jetbrains.com","cookie_secret":"..."}' | \
@@ -62,10 +100,8 @@ After updating the secret, redeploy `auth/forward/`:
 ./auth/forward/stgn/upgrade.sh
 ```
 
-See [docker-compose](../deploy/docker-compose.md) for the local-dev wiring (auth services run in Docker for local-dev too) and [helm](../deploy/helm.md) for the deployed config.
-
 ## See also
 
 - [Architecture](architecture.md) — where the API gateway sits.
-- [Log pipeline](log-pipeline.md) — `oauth-apikey` flow.
+- [Log pipeline](log-pipeline.md) — `oauth-apikey` flow for log ingest.
 - [Deploy: docker-compose](../deploy/docker-compose.md) — local auth wiring.

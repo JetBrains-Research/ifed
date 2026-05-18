@@ -10,14 +10,14 @@ When `--share-log` is enabled, the agent attaches a custom Logback appender that
 
 1. Filters by MDC: only events emitted while `MDC.get("taskId")` is set are captured. The agent's task execution loop wraps `federate` etc. in an MDC scope; idle/polling logs are not captured.
 2. Buffers events in memory (small bounded queue).
-3. Periodically flushes a JSON batch via `POST /assigner/v2/log:ingest` with the GCP API key in a header.
+3. Periodically flushes a JSON batch via `POST /assigner/v2/log:ingest` with a GCP API key in `Authorization: Bearer <key>` (set via `--share-log-key` or `IFED_LOG_TOKEN`).
 4. Is fire-and-forget — failures are swallowed. Local console output is unaffected.
 
 The captured level can be lower than the console level. With `--share-log-level DEBUG --debug=false`, the console stays at INFO but the remote appender captures DEBUG. Implementation in [`agent/core/`](../../agent/core/).
 
 ## API gateway: oauth-apikey
 
-[`auth/apikey/`](../../auth/apikey/) is a custom forwardAuth service that validates the supplied GCP API key. The Traefik route for `/assigner/log:ingest` references this middleware, so an unauthenticated POST returns 401 before hitting the assigner.
+[`auth/apikey/`](../../auth/apikey/) is a custom forwardAuth service that validates the supplied GCP API key. The Traefik route for `/assigner/log:ingest` references this middleware, so an unauthenticated POST returns 401 before hitting the assigner. See [auth](auth.md).
 
 ## Assigner side: re-emit as JSON
 
