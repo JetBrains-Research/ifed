@@ -71,7 +71,7 @@ Agents pass their access token (JB JWT or API key) as `Authorization: Bearer <to
 The access token can be supplied in two ways:
 
 - **CLI flag**: `ifed agent --access-token <token>`
-- **Env var**: `ACCESS_TOKEN=<token>` (the flag takes precedence if both are set)
+- **Env var**: `IFED_ACCESS_TOKEN=<token>` (the flag takes precedence if both are set)
 
 ## Routing through Traefik
 

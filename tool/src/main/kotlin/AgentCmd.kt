@@ -107,7 +107,7 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
     }
 
     val effectiveLogKey = shareLogKey ?: System.getenv("IFED_LOG_TOKEN")
-    val effectiveAccessToken = accessToken ?: System.getenv("ACCESS_TOKEN")
+    val effectiveAccessToken = accessToken ?: System.getenv("IFED_ACCESS_TOKEN")
     val logSharingEnabled = shareLog
     if (!logSharingEnabled && (shareLogKey != null || shareLogLevel != "INFO")) {
       System.err.println("\u001B[33mWarning: --share-log-key/--share-log-level set but --share-log is not enabled. Add --share-log to enable log sharing.\u001B[0m")
