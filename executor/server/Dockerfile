@@ -76,6 +76,7 @@ RUN python3 /tmp/build-requirements.py && \
     python3 -m venv /opt/pytorch-venv && \
     /opt/pytorch-venv/bin/pip install --no-cache-dir \
       --extra-index-url https://download.pytorch.org/whl/cpu \
+      --extra-index-url https://packages.jetbrains.team/pypi/p/fed/python/simple/ \
       -r /tmp/requirements.txt && \
     chmod -R a+rX /opt/pytorch-venv && \
     rm /tmp/pyproject.toml /tmp/requirements.txt /tmp/build-requirements.py

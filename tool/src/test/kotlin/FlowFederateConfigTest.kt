@@ -130,7 +130,7 @@ print("PASS")
     val (exitCode, output) = runPython(python, """
 import torch
 from typing import Dict, NamedTuple
-from ifed import _validate_agent_state_class
+from ifed_compiler._duck import validate_agent_state_class as _validate_agent_state_class
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
@@ -151,7 +151,7 @@ print("PASS")
     val (exitCode, output) = runPython(python, """
 import torch
 from typing import Dict, NamedTuple
-from ifed import _validate_agent_state_class
+from ifed_compiler._duck import validate_agent_state_class as _validate_agent_state_class
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
@@ -173,7 +173,7 @@ print("PASS")
     val (exitCode, output) = runPython(python, """
 import torch
 from typing import NamedTuple
-from ifed import _validate_agent_state_class
+from ifed_compiler._duck import validate_agent_state_class as _validate_agent_state_class
 
 class AgentState(NamedTuple):
     params: dict[str, torch.Tensor]
@@ -196,7 +196,7 @@ print("PASS")
 import torch
 from dataclasses import dataclass
 from typing import Dict
-from ifed import _validate_agent_state_class
+from ifed_compiler._duck import validate_agent_state_class as _validate_agent_state_class
 
 @dataclass
 class NotANamedTuple:
@@ -221,7 +221,7 @@ except ValueError as e:
     val (exitCode, output) = runPython(python, """
 import torch
 from typing import Dict, NamedTuple
-from ifed import _validate_agent_state_class
+from ifed_compiler._duck import validate_agent_state_class as _validate_agent_state_class
 
 class CustomState(NamedTuple):
     weights: Dict[str, torch.Tensor]
@@ -685,11 +685,8 @@ class MyModel(nn.Module):
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
 import importlib.util, os
-spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
-compile_plan_mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(compile_plan_mod)
 
-compile_plan_mod._prepare_load_dump_methods(MyModel)
+from ifed_compiler._plan import _prepare_load_dump_methods; _prepare_load_dump_methods(MyModel)
 
 load_method = getattr(MyModel, 'load')
 dump_method = getattr(MyModel, 'dump')
@@ -737,11 +734,8 @@ load_source_before = inspect.getsource(MyModel.load)
 dump_source_before = inspect.getsource(MyModel.dump)
 
 import importlib.util
-spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
-compile_plan_mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(compile_plan_mod)
 
-compile_plan_mod._prepare_load_dump_methods(MyModel)
+from ifed_compiler._plan import _prepare_load_dump_methods; _prepare_load_dump_methods(MyModel)
 
 # Sources must be byte-identical after preparation (no AST rewrite in Phase 1A)
 load_source_after = inspect.getsource(MyModel.load)
@@ -1097,22 +1091,17 @@ def test(): pass
     // already used by other tests in this file. The resulting federate_config.json
     // is the Python-emitted authoritative source for the new `flow` shape.
     val (exitCode, output) = runPythonWithCompilePlan(python, """
-import os, json, sys, importlib.util
+from ifed_compiler import compile_plan
+import os, json
 
 # Import compile_plan from the working directory (extracted by runPythonWithCompilePlan).
-spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
-compile_plan_mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(compile_plan_mod)
 
 plan_path = "${pyEscape(taskDir.resolve("plan.py").toAbsolutePath())}"
 model_pt = "model.pt"
 model_class_txt = "model_class.txt"
 config_json_path = "federate_config.json"
 
-# compile_plan.compile_plan reads --extract-config from sys.argv.
-sys.argv = ["compile_plan.py", plan_path, model_pt, model_class_txt,
-            "--extract-config", config_json_path]
-compile_plan_mod.compile_plan(plan_path, model_pt, model_class_txt)
+compile_plan(plan_path, model_pt, model_class_txt, extract_config=config_json_path)
 
 with open(config_json_path) as f:
     cfg = json.load(f)

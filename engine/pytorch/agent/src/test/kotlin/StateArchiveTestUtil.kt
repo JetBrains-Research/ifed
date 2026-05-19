@@ -44,7 +44,7 @@ plan = importlib.util.module_from_spec(spec)
 sys.modules["plan"] = plan
 spec.loader.exec_module(plan)
 
-from ifed import _make_wrapper_class
+from ifed_server._state import _make_wrapper_class
 
 tensors = load_file(weights_path)
 state = plan.AgentState(params=tensors, metrics={"_": 0.0})

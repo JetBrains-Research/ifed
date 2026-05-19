@@ -31,6 +31,7 @@ def _load_plan(plan_path: str):
   global _plan_dir
   plan_dir = os.path.dirname(os.path.realpath(plan_path))
   _plan_dir = plan_dir
+  os.chdir(plan_dir)
   if plan_dir not in sys.path:
     sys.path.insert(0, plan_dir)
   spec = importlib.util.spec_from_file_location("plan", plan_path)

@@ -115,7 +115,7 @@ val setupPytorchTestHome by tasks.registering {
     Files.createSymbolicLink(toolLink, target)
     val python = target.resolve("bin/python").toString()
     val pkgDir = pythonPackagesDir.absolutePath
-    for (pkg in listOf("sdk", "compiler", "runtime/server")) {
+    for (pkg in listOf("sdk", "compiler", "runtime/server", "runtime/agent", "player")) {
       val proc = ProcessBuilder(python, "-m", "pip", "install", "--no-deps", "-q", "$pkgDir/$pkg")
         .redirectErrorStream(true).start()
       val out = proc.inputStream.bufferedReader().readText()

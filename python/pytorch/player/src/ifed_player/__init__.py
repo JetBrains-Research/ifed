@@ -8,6 +8,7 @@ import torch
 from safetensors.torch import save_file
 
 from ifed_compiler import compile_plan
+from ifed_compiler._plan import detect
 from ifed_server import run_phase
 from ifed_server._phases import load_plan_module, _load_state, _save_state
 from ifed_agent import train as agent_train, detect_device

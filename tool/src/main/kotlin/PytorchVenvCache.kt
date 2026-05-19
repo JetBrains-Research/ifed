@@ -164,6 +164,8 @@ object PytorchVenvCache {
     "ifed-pytorch-sdk",
     "ifed-pytorch-compiler",
     "ifed-pytorch-server-runtime",
+    "ifed-pytorch-agent-runtime",
+    "ifed-pytorch-player",
   )
 
   internal fun refreshIfedFiles(python: String, venvDir: Path) {
@@ -172,7 +174,7 @@ object PytorchVenvCache {
     val pipEnv = mapOf("PIP_NO_INDEX" to "false")
     if (localSource != null) {
       val srcDir = Path.of(localSource)
-      val localDirs = listOf("sdk", "compiler", "runtime/server")
+      val localDirs = listOf("sdk", "compiler", "runtime/server", "runtime/agent", "player")
       for (dir in localDirs) {
         val pkg = srcDir.resolve(dir)
         if (pkg.resolve("pyproject.toml").toFile().exists()) {

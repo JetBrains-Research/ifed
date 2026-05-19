@@ -80,14 +80,23 @@ val compilePytorchDiagnosticPlan by tasks.registering {
     "python3"
   }
 
+  val pythonPackagesDir = rootProject.file("python/pytorch")
+
   fun py(vararg args: String): String {
-    val proc = ProcessBuilder(python, *args).redirectErrorStream(true).start()
+    val pb = ProcessBuilder(python, *args).redirectErrorStream(true)
+    pb.environment()["PIP_NO_INDEX"] = "false"
+    val proc = pb.start()
     val output = proc.inputStream.bufferedReader().readText()
     if (proc.waitFor() != 0) error("Python command failed:\n$output")
     return output
   }
 
   doLast {
+    val pkgDir = pythonPackagesDir.absolutePath
+    for (pkg in listOf("sdk", "compiler", "runtime/server")) {
+      py("-m", "pip", "install", "--no-deps", "-q", "--break-system-packages", "$pkgDir/$pkg")
+    }
+
     val work = workDir.get().asFile.also { it.mkdirs() }
     val out = outputDir.get().asFile.also { it.mkdirs() }
     val planCopy = File(work, "plan.py").also { planSource.copyTo(it, overwrite = true) }

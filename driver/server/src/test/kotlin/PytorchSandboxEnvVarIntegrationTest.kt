@@ -115,9 +115,6 @@ def finalize(aggr_state, inter_state):
       zos.putNextEntry(ZipEntry("server.py"))
       zos.write(minimalServerPy.toByteArray())
       zos.closeEntry()
-      zos.putNextEntry(ZipEntry("ifed.py"))
-      zos.write("# stub\n".toByteArray())
-      zos.closeEntry()
     }
     return planPath
   }

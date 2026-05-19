@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.tool
 
-import org.jetbrains.ifed.common.std.resource
 import java.nio.file.Path
 
 /** Path-to-Python-string-literal escape (backslashes + double quotes). */
@@ -38,9 +37,8 @@ internal fun runPython(
 }
 
 /**
- * Same as [runPython] but also drops compile_plan.py / ifed.py /
- * builder_template.py.tmpl into [workDir] from this test module's classpath.
- * [anchor] must be an instance whose classloader sees the resources.
+ * Same as [runPython] — packages are installed in the venv, no extra files needed.
+ * [anchor] kept for API compat.
  */
 internal fun runPythonWithCompilePlan(
   python: Path,
@@ -48,14 +46,5 @@ internal fun runPythonWithCompilePlan(
   workDir: Path,
   anchor: Any,
 ): Pair<Int, String> {
-  return runPython(
-    python,
-    scriptContent,
-    workDir,
-    mapOf(
-      "compile_plan.py" to resource(anchor, "compile_plan.py"),
-      "ifed.py" to resource(anchor, "ifed.py"),
-      "builder_template.py.tmpl" to resource(anchor, "builder_template.py.tmpl"),
-    )
-  )
+  return runPython(python, scriptContent, workDir)
 }

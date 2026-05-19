@@ -251,20 +251,15 @@ print("PASS: Flow.Evaluate leaves params unchanged")
         taskDir.resolve("plan.py").toFile().writeText(IRIS_PLAN_PY)
 
         val (exitCode, output) = runPythonWithCompilePlan(python, """
-import os, json, sys, importlib.util
-
-spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
-compile_plan_mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(compile_plan_mod)
+import os, json
+from ifed_compiler import compile_plan
 
 plan_path = "${pyEscape(taskDir.resolve("plan.py").toAbsolutePath())}"
 model_pt = "model.pt"
 model_class_txt = "model_class.txt"
 config_json_path = "federate_config.json"
 
-sys.argv = ["compile_plan.py", plan_path, model_pt, model_class_txt,
-            "--extract-config", config_json_path]
-compile_plan_mod.compile_plan(plan_path, model_pt, model_class_txt)
+compile_plan(plan_path, model_pt, model_class_txt, extract_config=config_json_path)
 
 with open(config_json_path) as f:
     cfg = json.load(f)
@@ -360,20 +355,15 @@ def test(): pass
         )
 
         val (exitCode, output) = runPythonWithCompilePlan(python, """
-import os, json, sys, importlib.util
-
-spec = importlib.util.spec_from_file_location("compile_plan", "compile_plan.py")
-compile_plan_mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(compile_plan_mod)
+import os, json
+from ifed_compiler import compile_plan
 
 plan_path = "${pyEscape(taskDir.resolve("plan.py").toAbsolutePath())}"
 model_pt = "model.pt"
 model_class_txt = "model_class.txt"
 config_json_path = "federate_config.json"
 
-sys.argv = ["compile_plan.py", plan_path, model_pt, model_class_txt,
-            "--extract-config", config_json_path]
-compile_plan_mod.compile_plan(plan_path, model_pt, model_class_txt)
+compile_plan(plan_path, model_pt, model_class_txt, extract_config=config_json_path)
 
 with open(config_json_path) as f:
     cfg = json.load(f)
