@@ -2,7 +2,8 @@ BUILD := playground/.build
 
 .PHONY: sync compile run test clean
 
-ENGINE_CPP := $(realpath ../../engine/pytorch/agent/src/main/cpp)
+REPO_ROOT := $(realpath ../../..)
+ENGINE_CPP := $(REPO_ROOT)/engine/pytorch/agent/src/main/cpp
 
 sync:
 	IFED_ENGINE_CPP=$(ENGINE_CPP) uv sync --all-packages

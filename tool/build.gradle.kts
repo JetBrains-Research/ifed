@@ -82,7 +82,7 @@ val setupPytorchTestHome by tasks.registering {
   dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   val testVenv = rootProject.layout.buildDirectory.dir("pytorch-test-venv")
   val testHome = layout.buildDirectory.dir("pytorch-test-home")
-  val pythonPackagesDir = rootProject.file("python/pytorch")
+  val pythonPackagesDir = rootProject.file("engine/pytorch/python")
   inputs.dir(testVenv)
   inputs.dir(pythonPackagesDir)
   outputs.dir(testHome)
@@ -175,7 +175,7 @@ val generateBuildInfo by tasks.registering {
   val buildTimeFile = outputDir.map { it.file("buildTime.txt") }
   val versionFile = outputDir.map { it.file("version.txt") }
   val sdkVersionFile = outputDir.map { it.file("ifed-sdk-version.txt") }
-  val sdkVersionSource = rootProject.file("python/pytorch/VERSION")
+  val sdkVersionSource = rootProject.file("engine/pytorch/python/VERSION")
 
   outputs.file(buildTimeFile)
   outputs.file(versionFile)
@@ -213,7 +213,7 @@ val generateBuildInfo by tasks.registering {
 }
 
 val syncPytorchTemplates by tasks.registering(Copy::class) {
-  from(rootProject.file("python/pytorch/templates/scaffold_plan.py"))
+  from(rootProject.file("engine/pytorch/python/templates/scaffold_plan.py"))
   into(layout.projectDirectory.dir("src/main/resources/templates/pytorch"))
   rename("scaffold_plan.py", "plan.py")
 }

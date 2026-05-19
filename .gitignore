@@ -84,5 +84,5 @@ examples/*/*.pt
 **/uv.lock
 **/dist/
 
-# Generated at build time from python/pytorch/templates/
+# Generated at build time from engine/pytorch/python/templates/
 tool/src/main/resources/templates/pytorch/plan.py

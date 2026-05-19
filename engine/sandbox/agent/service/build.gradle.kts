@@ -64,7 +64,7 @@ val compileDiagnosticPlan by tasks.registering(JavaExec::class) {
 }
 
 val compilePytorchDiagnosticPlan by tasks.registering {
-  val planSource = rootProject.file("python/pytorch/templates/diag_plan.py")
+  val planSource = rootProject.file("engine/pytorch/python/templates/diag_plan.py")
   val workDir = layout.buildDirectory.dir("tmp/diag-compile")
   val outputDir = layout.buildDirectory.dir("generated-resources/diagnostic")
   val planZip = outputDir.map { it.file("pytorch-diag-plan.zip") }
@@ -80,7 +80,7 @@ val compilePytorchDiagnosticPlan by tasks.registering {
     "python3"
   }
 
-  val pythonPackagesDir = rootProject.file("python/pytorch")
+  val pythonPackagesDir = rootProject.file("engine/pytorch/python")
 
   fun py(vararg args: String): String {
     val pb = ProcessBuilder(python, *args).redirectErrorStream(true)
