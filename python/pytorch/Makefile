@@ -21,7 +21,7 @@ clean:
 
 # testing
 test:
-	uv run python -m pytest sdk/tests compiler/tests runtime/server/tests -v
+	uv run python -m pytest sdk/tests compiler/tests runtime/server/tests templates/tests -v
 
 canonize:
 	uv run python compiler/tests/canonize.py

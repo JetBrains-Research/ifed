@@ -9,7 +9,7 @@ from safetensors.torch import save_file
 
 from ifed_compiler import compile_plan
 from ifed_server import run_phase
-from ifed_server._phases import load_plan_module
+from ifed_server._phases import load_plan_module, _load_state, _save_state
 from ifed_agent import train as agent_train, detect_device
 
 
@@ -41,35 +41,80 @@ def _materialize_agent(agent_data: dict[str, list], out_dir: str):
     _records_to_safetensors(records, os.path.join(out_dir, f"{ds_name}.safetensors"))
 
 
-def play(plan_path: str, datasets: list[dict[str, list]] | None = None,
-         iterations: int = 1, work_dir: str | None = None):
-  """Run the full federated pipeline locally.
+def _compile(plan_path: str, work_dir: str):
+  model_pt = os.path.join(work_dir, "model.pt")
+  model_class_txt = os.path.join(work_dir, "model_class.txt")
+  config_json = os.path.join(work_dir, "config.json")
+  print(f"compiling {plan_path}")
+  compile_plan(plan_path, model_pt, model_class_txt, extract_config=config_json)
+  return model_pt, config_json
 
-  datasets: list of per-agent data, each a dict mapping dataset name to
-  a list of Record instances. Number of agents = len(datasets).
-  If None, generates one agent with synthetic random data.
+
+def _run_agents(model_pt, config_json, agent_state_path, agent_dirs, work_dir, device):
+  agent_result_paths = []
+  for a, ds_dir in enumerate(agent_dirs):
+    label = f"agent {a + 1}/{len(agent_dirs)}" if len(agent_dirs) > 1 else "agent"
+    print(f"  {label}")
+    result_path = os.path.join(work_dir, f"agent_result_{a}.pt")
+    agent_train(
+      model_path=model_pt,
+      config_path=config_json,
+      input_state_path=agent_state_path,
+      dataset_dir=ds_dir,
+      output_state_path=result_path,
+      device=device,
+    )
+    agent_result_paths.append(result_path)
+  return agent_result_paths
+
+
+def play_agent(plan_path: str, agent_state, dataset: tuple[str, list]):
+  """Compile + run a single agent round. No server callbacks needed.
+
+  dataset: (name, records) — e.g. ("Iris", [Iris.Record(...), ...])
+  Returns the updated agent state (same type as input).
   """
+  plan_path = os.path.abspath(plan_path)
+  work_dir = tempfile.mkdtemp(prefix="ifed-play-agent-")
+  device = detect_device()
+
+  model_pt, config_json = _compile(plan_path, work_dir)
+
+  plan_module = load_plan_module(plan_path)
+  agent_state_path = os.path.join(work_dir, "agent_state.pt")
+  _save_state(agent_state, agent_state_path, plan_module)
+
+  ds_name, records = dataset
+  ds_dir = os.path.join(work_dir, "datasets")
+  _materialize_agent({ds_name: records}, ds_dir)
+
+  result_path = os.path.join(work_dir, "agent_result.pt")
+  print("  agent")
+  agent_train(
+    model_path=model_pt,
+    config_path=config_json,
+    input_state_path=agent_state_path,
+    dataset_dir=ds_dir,
+    output_state_path=result_path,
+    device=device,
+  )
+
+  result = _load_state(result_path, type(agent_state))
+  print(f"done — device={device}")
+  return result
+
+
+def play(plan_path: str, datasets: list[dict[str, list]],
+         iterations: int = 1, work_dir: str | None = None):
+  """Run the full federated pipeline locally. Returns the final server state."""
   plan_path = os.path.abspath(plan_path)
   cleanup = work_dir is None
   if work_dir is None:
     work_dir = tempfile.mkdtemp(prefix="ifed-play-")
   os.makedirs(work_dir, exist_ok=True)
 
-  model_pt = os.path.join(work_dir, "model.pt")
-  model_class_txt = os.path.join(work_dir, "model_class.txt")
-  config_json = os.path.join(work_dir, "config.json")
-  server_state = os.path.join(work_dir, "server_state.pt")
-  inter_state = os.path.join(work_dir, "inter_state.pt")
-  aggr_state = os.path.join(work_dir, "aggr_state.pt")
-
   device = detect_device()
-
-  print(f"compiling {plan_path}")
-  compile_plan(plan_path, model_pt, model_class_txt, extract_config=config_json)
-
-  if datasets is None:
-    raise ValueError("datasets must be provided — pass a list of per-agent dicts, e.g. "
-                     "[{'Iris': [Iris.Record(...), ...]}]")
+  model_pt, config_json = _compile(plan_path, work_dir)
 
   agent_dirs = []
   for a, agent_data in enumerate(datasets):
@@ -77,9 +122,13 @@ def play(plan_path: str, datasets: list[dict[str, list]] | None = None,
     _materialize_agent(agent_data, agent_dir)
     agent_dirs.append(agent_dir)
 
+  server_state_path = os.path.join(work_dir, "server_state.pt")
+  inter_state_path = os.path.join(work_dir, "inter_state.pt")
+  aggr_state_path = os.path.join(work_dir, "aggr_state.pt")
+
   _phase("init", plan_path, {
     "model_pt_path": model_pt,
-    "server_state_path": server_state,
+    "server_state_path": server_state_path,
   })
 
   for i in range(iterations):
@@ -87,38 +136,32 @@ def play(plan_path: str, datasets: list[dict[str, list]] | None = None,
 
     agent_state_path = os.path.join(work_dir, "agent_state.pt")
     _phase("prepare", plan_path, {
-      "server_state_path": server_state,
+      "server_state_path": server_state_path,
       "agent_state_path": agent_state_path,
-      "inter_state_path": inter_state,
+      "inter_state_path": inter_state_path,
     })
 
-    agent_result_paths = []
-    for a, ds_dir in enumerate(agent_dirs):
-      label = f"agent {a + 1}/{len(agent_dirs)}" if len(agent_dirs) > 1 else "agent"
-      print(f"  {label}")
-      result_path = os.path.join(work_dir, f"agent_result_{a}.pt")
-      agent_train(
-        model_path=model_pt,
-        config_path=config_json,
-        input_state_path=agent_state_path,
-        dataset_dir=ds_dir,
-        output_state_path=result_path,
-        device=device,
-      )
-      agent_result_paths.append(result_path)
+    agent_result_paths = _run_agents(
+      model_pt, config_json, agent_state_path, agent_dirs, work_dir, device,
+    )
 
     _phase("aggregate", plan_path, {
       "agent_state_paths": agent_result_paths,
-      "aggr_state_path": aggr_state,
+      "aggr_state_path": aggr_state_path,
     })
 
     _phase("finalize", plan_path, {
-      "aggr_state_path": aggr_state,
-      "inter_state_path": inter_state,
-      "server_state_path": server_state,
+      "aggr_state_path": aggr_state_path,
+      "inter_state_path": inter_state_path,
+      "server_state_path": server_state_path,
     })
+
+  plan_module = load_plan_module(plan_path)
+  from ifed_server._phases import _get_param_type
+  server_state_cls = _get_param_type(plan_module, "prepare", 0)
+  result = _load_state(server_state_path, server_state_cls)
 
   print(f"done — {iterations} iteration(s), {len(agent_dirs)} agent(s), device={device}")
   if not cleanup:
     print(f"artifacts in {work_dir}")
-  return work_dir
+  return result

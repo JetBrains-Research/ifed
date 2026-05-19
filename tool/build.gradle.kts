@@ -212,8 +212,14 @@ val generateBuildInfo by tasks.registering {
   }
 }
 
+val syncPytorchTemplates by tasks.registering(Copy::class) {
+  from(rootProject.file("python/pytorch/templates/scaffold_plan.py"))
+  into(layout.projectDirectory.dir("src/main/resources/templates/pytorch"))
+  rename("scaffold_plan.py", "plan.py")
+}
+
 tasks.processResources {
-  dependsOn(generateBuildInfo)
+  dependsOn(generateBuildInfo, syncPytorchTemplates)
   from(generateBuildInfo)
 }
 

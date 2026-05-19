@@ -62,13 +62,14 @@ val compileDiagnosticPlan by tasks.registering(JavaExec::class) {
 
 val compilePytorchDiagnosticPlan by tasks.registering(Exec::class) {
   val diagDir = file("src/main/resources/diagnostic")
+  val canonicalPlan = rootProject.file("python/pytorch/templates/diag_plan.py")
   val planFile = diagDir.resolve("pytorch-diag-plan.py")
   val compileScript = diagDir.resolve("compile_diagnostic.py")
   val outputDir = layout.buildDirectory.dir("generated-resources/diagnostic")
   val planZip = outputDir.map { it.file("pytorch-diag-plan.zip") }
   val statePt = outputDir.map { it.file("input-state.pt") }
 
-  inputs.files(planFile, compileScript)
+  inputs.files(canonicalPlan, compileScript)
   outputs.files(planZip, statePt)
 
   val userVenv = file(System.getProperty("user.home") + "/.ifed/pytorch/venv")
@@ -80,6 +81,7 @@ val compilePytorchDiagnosticPlan by tasks.registering(Exec::class) {
 
   doFirst {
     outputDir.get().asFile.mkdirs()
+    canonicalPlan.copyTo(planFile, overwrite = true)
   }
 
   commandLine(
