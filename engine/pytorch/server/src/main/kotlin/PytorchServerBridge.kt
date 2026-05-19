@@ -39,11 +39,7 @@ class PytorchServerBridge(private val venvDir: Path) {
       }
     }
 
-    private val runnerCode: String by lazy {
-      PytorchServerBridge::class.java.getResourceAsStream("/runner.py")
-        ?.bufferedReader()?.readText()
-        ?: error("runner.py not found on classpath")
-    }
+    private const val runnerCode = "from ifed_server.phases import run_phase"
 
     @JvmStatic
     private external fun nativePreloadLibpython(path: String)

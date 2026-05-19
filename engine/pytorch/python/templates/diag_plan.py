@@ -41,3 +41,16 @@ class DiagModel(nn.Module):
       flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)),
       batch_size=2,
     )
+
+
+def test():
+  from ifed_player import play_agent
+
+  state = AgentState(params=dict(DiagModel().state_dict()), metrics={})
+  data = [Diag.Record(x=torch.randint(0, 10, (1,)).squeeze(), y=torch.randn(1).squeeze()) for _ in range(20)]
+  result = play_agent(__file__, state, ("Diag", data))
+  print(f"params: {list(result.params.keys())}")
+
+
+if __name__ == "__main__":
+  test()

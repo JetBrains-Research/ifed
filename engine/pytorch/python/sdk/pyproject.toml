@@ -1,0 +1,24 @@
+[build-system]
+requires = ["hatchling<1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ifed-pytorch-sdk"
+dynamic = ["version"]
+description = "IFED federated learning SDK for PyTorch"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.0",
+    "safetensors>=0.4",
+    "numpy>=1.24",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7.0"]
+
+[tool.hatch.version]
+path = "../VERSION"
+pattern = "(?P<version>.+)"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ifed"]

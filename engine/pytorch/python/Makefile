@@ -1,0 +1,55 @@
+BUILD := playground/.build
+
+.PHONY: sync compile run test clean
+
+REPO_ROOT := $(realpath ../../..)
+ENGINE_CPP := $(REPO_ROOT)/engine/pytorch/agent/src/main/cpp
+
+sync:
+	IFED_ENGINE_CPP=$(ENGINE_CPP) uv sync --all-packages
+
+# playground
+compile:
+	@mkdir -p $(BUILD)
+	uv run python -m ifed_compiler playground/plan.py $(BUILD)/model.pt $(BUILD)/model_class.txt \
+		--extract-config $(BUILD)/config.json
+
+play:
+	uv run python playground/plan.py
+
+clean:
+	find $(BUILD) -mindepth 1 ! -name .gitkeep -delete
+
+# testing
+test:
+	uv run python -m pytest sdk/tests compiler/tests runtime/server/tests templates/tests -v
+
+canonize:
+	uv run python compiler/tests/canonize.py
+
+# packaging
+DIST := dist
+VERSION := $(shell cat VERSION)
+PACKAGES := sdk compiler runtime/server runtime/agent player
+
+stamp-version:
+	@sed -i '' 's/^version = .*/version = "$(VERSION)"/' runtime/agent/pyproject.toml
+
+wheels: stamp-version
+	@rm -rf $(DIST)
+	@mkdir -p $(DIST)
+	@for pkg in $(PACKAGES); do \
+		IFED_ENGINE_CPP=$(ENGINE_CPP) uv build $$pkg --out-dir $(DIST); \
+	done
+
+PYPI_URL := https://packages.jetbrains.team/pypi/p/fed/python/legacy/
+
+publish: wheels
+ifndef UV_PUBLISH_USERNAME
+	$(error UV_PUBLISH_USERNAME is not set)
+endif
+ifndef UV_PUBLISH_PASSWORD
+	$(error UV_PUBLISH_PASSWORD is not set)
+endif
+	uv run twine upload $(DIST)/* --repository-url $(PYPI_URL) --username $(UV_PUBLISH_USERNAME) --password $(UV_PUBLISH_PASSWORD)
+

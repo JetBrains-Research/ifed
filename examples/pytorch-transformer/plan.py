@@ -126,15 +126,10 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 def test():
-  from ifed import federate
+  from ifed_player import play
 
-  model = FeatureModel()
-  server_state = init(model)
-  agent_state, inter_state = prepare(server_state)
-
-  def run_agent(name: str) -> AgentState:
-    # Simulate raw Iris records — some will be filtered by the transformer
-    raw = [
+  def make_iris():
+    return [
       Iris.Record(
         sepal_length=torch.tensor(4.0 + i * 0.3),
         sepal_width=torch.tensor(3.0),
@@ -144,24 +139,11 @@ def test():
       )
       for i in range(10)
     ]
-    # Transform: Iris.Record -> Features.Record (with filtering)
-    builder = Features()
-    transformed = []
-    for r in raw:
-      t = builder.make(r)
-      if t is not None:
-        transformed.append(t)
-    print(f"{name}: {len(raw)} raw -> {len(transformed)} after transform")
-    result = federate(FeatureModel, agent_state, Features=transformed)
-    print(f"{name}: federate() => {list(result.params.keys())}")
-    return result
 
-  agent_state1 = run_agent("agent 1")
-  agent_state2 = run_agent("agent 2")
-
-  aggr_state = aggregate([agent_state1, agent_state2])
-  final_state = finalize(aggr_state, inter_state)
-  print(f"finalize() => round={final_state.round}")
+  play(__file__, datasets=[
+    {"Iris": make_iris()},
+    {"Iris": make_iris()},
+  ])
 
 
 if __name__ == "__main__":

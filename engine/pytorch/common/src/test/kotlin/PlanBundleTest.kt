@@ -161,18 +161,15 @@ class PlanBundleTest {
   @Test
   fun `server plan bundle round-trips`(@TempDir tempDir: Path) = runTest {
     val serverPy = tempDir.resolve("server.py").also { it.writeText("# server code") }
-    val ifedPy = tempDir.resolve("ifed.py").also { it.writeText("# ifed helpers") }
     val pyproject = tempDir.resolve("pyproject.toml").also { it.writeText("[project]\nname = \"test\"\n") }
 
-    val bundle = PytorchServerPlanBundle(serverPy, ifedPy, pyprojectPath = pyproject)
+    val bundle = PytorchServerPlanBundle(serverPy, pyprojectPath = pyproject)
     val zipPath = tempDir.resolve("server_plan.zip")
     bundle.save(zipPath)
 
     PytorchServerPlanBundle.load(zipPath).use { loaded ->
       assertTrue(loaded.serverPyPath.toFile().exists())
       assertEquals("# server code", loaded.serverPyPath.toFile().readText())
-      assertTrue(loaded.ifedPyPath.toFile().exists())
-      assertEquals("# ifed helpers", loaded.ifedPyPath.toFile().readText())
     }
   }
 

@@ -1,0 +1,422 @@
+"""Eager-mode federate() — pure-Python training loop for local testing.
+
+This is the fallback when ifed-pytorch-agent-runtime is not installed.
+It reimplements the training loop in Python rather than using the C++
+libtorch bridge. Useful for quick iteration but not production-faithful.
+"""
+
+import dataclasses
+import inspect
+import os
+import tempfile
+import types
+from typing import Dict, get_type_hints
+
+import torch
+import torch.nn as nn
+from safetensors.torch import load_file
+
+from ifed.config import (
+  EvalStage, FederateConfig, Flow, _validate_flow, _OptimizerBase, _Sgd, _Adam, _AdamW,
+)
+from ifed.types import Dataset, _DatasetMeta
+
+
+def _inspect_dataset_params(method) -> list[tuple[str, type]]:
+  hints = get_type_hints(method)
+  sig = inspect.signature(method)
+  result = []
+  for name, param in sig.parameters.items():
+    if name == "self":
+      continue
+    hint = hints.get(name)
+    if hint is not None and isinstance(hint, _DatasetMeta) and issubclass(hint, Dataset):
+      result.append((name, hint))
+  return result
+
+
+def _get_preprocess_return_class(model_class) -> type | None:
+  if not hasattr(model_class, "preprocess"):
+    return None
+  method = getattr(model_class, "preprocess")
+  if not callable(method):
+    return None
+  try:
+    hints = get_type_hints(method)
+  except Exception:
+    return None
+  return_hint = hints.get("return")
+  if isinstance(return_hint, type):
+    return return_hint
+  return None
+
+
+def _validate_preprocess_return_class_eager(cls: type) -> None:
+  if not dataclasses.is_dataclass(cls):
+    raise ValueError(
+      f"preprocess() return class '{cls.__name__}' must be a @dataclass "
+      f"with all fields typed torch.Tensor."
+    )
+  hints = get_type_hints(cls)
+  for fld in dataclasses.fields(cls):
+    hint = hints.get(fld.name)
+    if hint is not torch.Tensor:
+      raise ValueError(
+        f"preprocess() return class '{cls.__name__}' field '{fld.name}' "
+        f"has type {hint!r}; all fields must be typed torch.Tensor."
+      )
+
+
+def _validate_agent_state_class(cls: type) -> None:
+  if not (isinstance(cls, type) and issubclass(cls, tuple) and hasattr(cls, "_fields")):
+    raise ValueError(
+      f"State class '{getattr(cls, '__name__', cls)}' must be a NamedTuple "
+      f"(typed via `class State(NamedTuple): ...`). The framework "
+      f"constructs new instances during aggregation, which requires a "
+      f"NamedTuple shape."
+    )
+
+
+def _field_to_json(f) -> dict:
+  from ifed.config import _PYTHON_TYPE_TO_DTYPE, _DTYPE_MAP
+  ft = f.field_type
+  if ft == torch.Tensor:
+    dtype = "float32"
+  elif ft in _PYTHON_TYPE_TO_DTYPE:
+    dtype = _PYTHON_TYPE_TO_DTYPE[ft]
+  elif hasattr(ft, 'dtype'):
+    dtype = _DTYPE_MAP.get(ft.dtype, "float32")
+  else:
+    dtype = "float32"
+  result = {"name": f.name, "dtype": dtype}
+  if f.size:
+    result["dims"] = [f.size]
+  return result
+
+
+def _build_config_json(model_class, config: FederateConfig, datasets: dict) -> dict:
+  forward_bindings = _inspect_dataset_params(model_class.forward)
+  loss_bindings = _inspect_dataset_params(model_class.loss)
+
+  forward_params = [ds_cls.__name__ for _, ds_cls in forward_bindings]
+  loss_params = [ds_cls.__name__ for _, ds_cls in loss_bindings]
+
+  preprocess_bindings: list[tuple[str, type]] = []
+  if hasattr(model_class, "preprocess") and callable(getattr(model_class, "preprocess")):
+    preprocess_bindings = _inspect_dataset_params(model_class.preprocess)
+
+  all_ds_classes = {}
+  for _, ds_cls in forward_bindings + loss_bindings + preprocess_bindings:
+    all_ds_classes[ds_cls.__name__] = ds_cls
+
+  for ds_name in datasets:
+    if ds_name not in all_ds_classes:
+      raise ValueError(
+        f"Dataset keyword argument '{ds_name}' is not referenced in "
+        f"forward(), loss(), or preprocess() signatures of the model class. "
+        f"Expected one of: {list(all_ds_classes.keys())}"
+      )
+
+  datasets_json = {}
+  for ds_name, ds_cls in all_ds_classes.items():
+    fields_list = [_field_to_json(f) for f in ds_cls._get_fields()]
+    datasets_json[ds_name] = {"fields": fields_list}
+
+  return config._to_json(
+    datasets=datasets_json,
+    forward_params=forward_params,
+    loss_params=loss_params,
+  )
+
+
+def _records_to_safetensors(records: list, path: str) -> None:
+  from safetensors.torch import save_file
+
+  if not records:
+    raise ValueError("Dataset must contain at least one record")
+
+  record_cls = type(records[0])
+  if not hasattr(record_cls, '_fields'):
+    raise ValueError("Record class must be a NamedTuple with _fields")
+  field_names = list(record_cls._fields)
+  if not field_names:
+    raise ValueError("Record class has no fields")
+
+  columns: dict[str, list] = {name: [] for name in field_names}
+  for rec in records:
+    for name in field_names:
+      columns[name].append(getattr(rec, name))
+
+  tensors: dict[str, torch.Tensor] = {}
+  for name, values in columns.items():
+    if isinstance(values[0], torch.Tensor):
+      tensors[name] = torch.stack(values)
+    elif isinstance(values[0], (int, float)):
+      dtype = torch.int64 if isinstance(values[0], int) else torch.float32
+      tensors[name] = torch.tensor(values, dtype=dtype)
+    else:
+      raise ValueError(f"Unsupported field type for '{name}': {type(values[0])}")
+
+  save_file(tensors, path)
+
+
+def _build_dataset_kwargs(bindings, ds_namespaces, batch_idx):
+  out = {}
+  for param_name, ds_cls in bindings:
+    ns = ds_namespaces[ds_cls.__name__]
+    batch_dict = {k: v[batch_idx] for k, v in ns.__dict__.items()}
+    out[param_name] = types.SimpleNamespace(**batch_dict)
+  return out
+
+
+def _create_optimizer(model, optimizer_cfg: _OptimizerBase):
+  if isinstance(optimizer_cfg, _Sgd):
+    return torch.optim.SGD(
+      model.parameters(), lr=optimizer_cfg.lr,
+      momentum=optimizer_cfg.momentum, weight_decay=optimizer_cfg.weight_decay,
+    )
+  elif isinstance(optimizer_cfg, _Adam):
+    return torch.optim.Adam(
+      model.parameters(), lr=optimizer_cfg.lr,
+      betas=(optimizer_cfg.beta1, optimizer_cfg.beta2),
+      weight_decay=optimizer_cfg.weight_decay,
+    )
+  elif isinstance(optimizer_cfg, _AdamW):
+    return torch.optim.AdamW(
+      model.parameters(), lr=optimizer_cfg.lr,
+      betas=(optimizer_cfg.beta1, optimizer_cfg.beta2),
+      weight_decay=optimizer_cfg.weight_decay,
+    )
+  else:
+    raise ValueError(f"Unknown optimizer type: {type(optimizer_cfg)}")
+
+
+def _call_evaluate(model: nn.Module, output: torch.Tensor, forward_kwargs: dict, stage: int) -> None:
+  with torch.no_grad():
+    model.evaluate(output, **forward_kwargs, stage=stage)
+
+
+def _eval_pass(model: nn.Module, batch_size: int, start: int, end: int,
+               forward_bindings, ds_namespaces, stage: int) -> None:
+  was_training = model.training
+  model.eval()
+  try:
+    with torch.no_grad():
+      indices = torch.arange(start, end)
+      for batch_start in range(0, end - start, batch_size):
+        batch_idx = indices[batch_start:batch_start + batch_size]
+        forward_kwargs = _build_dataset_kwargs(forward_bindings, ds_namespaces, batch_idx)
+        output = model.forward(**forward_kwargs)
+        model.evaluate(output, **forward_kwargs, stage=stage)
+  finally:
+    if was_training:
+      model.train()
+
+
+def federate_eager(model_class: type, agent_state, **datasets: list):
+  """Run one round of local training in eager (Python) mode."""
+  if not datasets:
+    raise ValueError("At least one dataset must be provided as a keyword argument")
+
+  config = model_class.federate()
+  if not isinstance(config, FederateConfig):
+    raise ValueError(
+      f"federate() must return FederateConfig, got {type(config).__name__}"
+    )
+  flow = config.flow
+  _validate_flow(flow)
+
+  _build_config_json(model_class, config, datasets)
+  _validate_agent_state_class(type(agent_state))
+
+  model = model_class()
+  model._ifed_flow = flow
+  model.load(agent_state)
+
+  forward_bindings = _inspect_dataset_params(model_class.forward)
+  loss_bindings = _inspect_dataset_params(model_class.loss)
+
+  preprocess_return_cls = _get_preprocess_return_class(model_class)
+  has_preprocess = preprocess_return_cls is not None
+  preprocess_bindings: list[tuple[str, type]] = []
+  loss_ctx_param: str | None = None
+  if has_preprocess:
+    preprocess_bindings = _inspect_dataset_params(model_class.preprocess)
+    _validate_preprocess_return_class_eager(preprocess_return_cls)
+
+    loss_hints = get_type_hints(model_class.loss)
+    loss_sig = inspect.signature(model_class.loss)
+    loss_params = [
+      (name, loss_hints.get(name))
+      for name in loss_sig.parameters
+      if name != "self"
+    ]
+    if len(loss_params) >= 2:
+      ctx_name, ctx_hint = loss_params[1]
+      is_dataset_at_pos1 = (
+        isinstance(ctx_hint, _DatasetMeta) and issubclass(ctx_hint, Dataset)
+      )
+      if ctx_hint is preprocess_return_cls:
+        loss_ctx_param = ctx_name
+      elif not is_dataset_at_pos1:
+        raise ValueError(
+          f"Context type mismatch: {model_class.__name__}.loss parameter "
+          f"'{ctx_name}' is annotated with "
+          f"'{getattr(ctx_hint, '__name__', ctx_hint)}' but preprocess() "
+          f"returns '{preprocess_return_cls.__name__}' — these must match."
+        )
+    if loss_ctx_param is None:
+      raise TypeError(
+        f"{model_class.__name__} defines preprocess() returning "
+        f"'{preprocess_return_cls.__name__}', but loss() has no parameter "
+        f"annotated with that class. Add a '<ctx>: {preprocess_return_cls.__name__}' "
+        f"parameter immediately after 'output'."
+      )
+
+  with tempfile.TemporaryDirectory() as tmp:
+    ds_namespaces = {}
+    for ds_name, ds_records in datasets.items():
+      ds_path = os.path.join(tmp, f"{ds_name}.safetensors")
+      _records_to_safetensors(ds_records, ds_path)
+      ds_namespaces[ds_name] = types.SimpleNamespace(**load_file(ds_path))
+
+  batch_size = config.batch_size
+
+  first_ns = next(iter(ds_namespaces.values()))
+  first_tensor = next(iter(first_ns.__dict__.values()))
+  num_records = first_tensor.shape[0]
+
+  has_evaluate = (
+    hasattr(model, "evaluate")
+    and callable(getattr(model, "evaluate"))
+    and not getattr(getattr(model, "evaluate"), "__isabstractmethod__", False)
+  )
+
+  if isinstance(flow, Flow.Evaluate):
+    was_training = model.training
+    model.eval()
+    try:
+      if not has_evaluate:
+        raise ValueError(
+          f"{model_class.__name__}: Flow.Evaluate requires the model "
+          f"to define evaluate(self, output, data, stage: int) -> None."
+        )
+      with torch.no_grad():
+        indices = torch.arange(num_records)
+        for start in range(0, num_records, batch_size):
+          batch_idx = indices[start:start + batch_size]
+          forward_kwargs = _build_dataset_kwargs(forward_bindings, ds_namespaces, batch_idx)
+          output = model.forward(**forward_kwargs)
+          _call_evaluate(model, output, forward_kwargs, int(EvalStage.BEFORE_TRAIN))
+    finally:
+      if was_training:
+        model.train()
+    return model.dump()
+
+  eval_cfg = flow.evaluate
+
+  if eval_cfg is not None and not has_evaluate:
+    raise ValueError(
+      f"{model_class.__name__}: Flow.Train(evaluate=...) requires the model "
+      f"to define evaluate(self, output, data, stage: int) -> None."
+    )
+
+  optimizer_cfg = flow.optimizer
+  opt = _create_optimizer(model, optimizer_cfg) if optimizer_cfg is not None else None
+  local_epochs = flow.local_epochs
+
+  train_records = num_records
+  test_start = num_records
+  if eval_cfg is not None and eval_cfg.dataset_frac > 0:
+    train_records = max(1, int(num_records * (1.0 - eval_cfg.dataset_frac)))
+    test_start = train_records
+
+  context_columns: dict[str, torch.Tensor] | None = None
+  context_cls: type | None = None
+  if has_preprocess:
+    preprocess_kwargs = {}
+    for param_name, ds_cls in preprocess_bindings:
+      ns = ds_namespaces[ds_cls.__name__]
+      preprocess_kwargs[param_name] = types.SimpleNamespace(**ns.__dict__)
+
+    was_training = model.training
+    model.eval()
+    try:
+      with torch.no_grad():
+        ctx_full = model.preprocess(**preprocess_kwargs)
+    finally:
+      if was_training:
+        model.train()
+
+    context_cls = type(ctx_full)
+    context_columns = {}
+    if dataclasses.is_dataclass(ctx_full):
+      ctx_field_names = [f.name for f in dataclasses.fields(ctx_full)]
+    else:
+      ctx_field_names = list(ctx_full.__dict__.keys())
+    ctx_size_limit = getattr(
+      config, "preprocess_context_size_limit_bytes",
+      FederateConfig.DEFAULT_PREPROCESS_CONTEXT_SIZE_LIMIT_BYTES,
+    )
+    accumulated_bytes = 0
+    for f_name in ctx_field_names:
+      val = getattr(ctx_full, f_name)
+      if isinstance(val, torch.Tensor):
+        accumulated_bytes += val.numel() * val.element_size()
+        if accumulated_bytes > ctx_size_limit:
+          raise RuntimeError(
+            f"preprocess context size exceeded limit: {accumulated_bytes} bytes "
+            f"> {ctx_size_limit} bytes (configurable via "
+            f"FederateConfig.preprocess_context_size_limit_bytes)"
+          )
+        context_columns[f_name] = val.detach()
+      else:
+        context_columns[f_name] = val
+
+  if eval_cfg is not None and (EvalStage.BEFORE_TRAIN & eval_cfg.stage):
+    _eval_pass(model, batch_size, test_start, num_records, forward_bindings, ds_namespaces, int(EvalStage.BEFORE_TRAIN))
+
+  if opt is None:
+    model.zero_grad(set_to_none=True)
+
+  for _ in range(local_epochs):
+    if flow.shuffle:
+      indices = torch.randperm(train_records)
+    else:
+      indices = torch.arange(train_records)
+    for start in range(0, train_records, batch_size):
+      batch_idx = indices[start:start + batch_size]
+
+      forward_kwargs = _build_dataset_kwargs(forward_bindings, ds_namespaces, batch_idx)
+      output = model.forward(**forward_kwargs)
+
+      loss_kwargs = _build_dataset_kwargs(loss_bindings, ds_namespaces, batch_idx)
+
+      if has_preprocess:
+        batch_ctx_fields = {}
+        for f_name, col in context_columns.items():
+          if isinstance(col, torch.Tensor):
+            batch_ctx_fields[f_name] = col[batch_idx]
+          else:
+            batch_ctx_fields[f_name] = col
+        loss_kwargs[loss_ctx_param] = context_cls(**batch_ctx_fields)
+
+      loss = model.loss(output, **loss_kwargs)
+
+      if opt is not None:
+        opt.zero_grad()
+      loss.backward()
+
+      if opt is not None:
+        opt.step()
+
+    if eval_cfg is not None and (EvalStage.AFTER_EPOCH & eval_cfg.stage):
+      _eval_pass(model, batch_size, test_start, num_records, forward_bindings, ds_namespaces, int(EvalStage.AFTER_EPOCH))
+
+  if opt is not None:
+    model.zero_grad(set_to_none=True)
+
+  if eval_cfg is not None and (EvalStage.AFTER_TRAIN & eval_cfg.stage):
+    _eval_pass(model, batch_size, test_start, num_records, forward_bindings, ds_namespaces, int(EvalStage.AFTER_TRAIN))
+
+  return model.dump()

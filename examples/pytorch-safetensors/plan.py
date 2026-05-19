@@ -101,11 +101,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 def test():
-  from ifed import federate
-
-  model = IrisClassifier()
-  server_state = init(model)
-  agent_state, inter_state = prepare(server_state)
+  from ifed_player import play
 
   dataset = [
     Iris.Record(
@@ -117,8 +113,10 @@ def test():
     )
     for i in range(10)
   ]
-  result = federate(IrisClassifier, agent_state, Iris=dataset)
-  print(f"federate() => {list(result.params.keys())}")
+
+  play(__file__, datasets=[
+    {"Iris": dataset},
+  ])
 
 
 if __name__ == "__main__":

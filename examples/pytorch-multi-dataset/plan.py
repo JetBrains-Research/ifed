@@ -117,13 +117,9 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 def test():
-  from ifed import federate
+  from ifed_player import play
 
-  model = MultiInputModel()
-  server_state = init(model)
-  agent_state, inter_state = prepare(server_state)
-
-  def run_agent(name: str) -> AgentState:
+  def make_data():
     iris_data = [
       Iris.Record(
         sepal_length=torch.tensor(5.1 + i * 0.3),
@@ -138,16 +134,15 @@ def test():
       Counts.Record(count=torch.tensor(i + 1))
       for i in range(6)
     ]
-    result = federate(MultiInputModel, agent_state, Iris=iris_data, Counts=counts_data)
-    print(f"{name}: federate() => {list(result.params.keys())}")
-    return result
+    return iris_data, counts_data
 
-  agent_state1 = run_agent("agent 1")
-  agent_state2 = run_agent("agent 2")
+  iris1, counts1 = make_data()
+  iris2, counts2 = make_data()
 
-  aggr_state = aggregate([agent_state1, agent_state2])
-  final_state = finalize(aggr_state, inter_state)
-  print(f"finalize() => round={final_state.round}")
+  play(__file__, datasets=[
+    {"Iris": iris1, "Counts": counts1},
+    {"Iris": iris2, "Counts": counts2},
+  ])
 
 
 if __name__ == "__main__":

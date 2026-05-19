@@ -17,6 +17,10 @@
 .tmp/*
 !.tmp/.gitkeep
 
+# Build artifacts
+**/.build/*
+!**/.build/.gitkeep
+
 # IDE
 .idea/
 # Examples: keep per-example PyCharm spell-check dictionaries when an example
@@ -76,3 +80,9 @@ examples/*/*.pt
 
 # compile_plan.py wrapper output (one per plan dir, regenerated each compile)
 **/wrapper.py
+**/.ifed_compiled_plan.py
+**/uv.lock
+**/dist/
+
+# Generated at build time from engine/pytorch/python/templates/
+tool/src/main/resources/templates/pytorch/plan.py

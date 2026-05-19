@@ -111,32 +111,9 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 def test():
-  from ifed import federate
+  from ifed_player import play
 
-  model = BinaryClassifier()
-  server_state = init(model)
-  agent_state, inter_state = prepare(server_state)
-
-  def run_agent(name: str) -> AgentState:
-    # Simulate the generator: produce records until make() returns None
-    builder = Synthetic()
-    dataset = []
-    while True:
-      r = builder.make()
-      if r is None:
-        break
-      dataset.append(r)
-    print(f"{name}: generated {len(dataset)} synthetic records")
-    result = federate(BinaryClassifier, agent_state, Synthetic=dataset)
-    print(f"{name}: federate() => {list(result.params.keys())}")
-    return result
-
-  agent_state1 = run_agent("agent 1")
-  agent_state2 = run_agent("agent 2")
-
-  aggr_state = aggregate([agent_state1, agent_state2])
-  final_state = finalize(aggr_state, inter_state)
-  print(f"finalize() => round={final_state.round}")
+  play(__file__, agents=2)
 
 
 if __name__ == "__main__":

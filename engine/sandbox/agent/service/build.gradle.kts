@@ -1,3 +1,6 @@
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
 plugins {
   id("buildsrc.convention.kotlin-jvm")
   application
@@ -60,20 +63,16 @@ val compileDiagnosticPlan by tasks.registering(JavaExec::class) {
   }
 }
 
-val compilePytorchDiagnosticPlan by tasks.registering(Exec::class) {
-  val diagDir = file("src/main/resources/diagnostic")
-  val planFile = diagDir.resolve("pytorch-diag-plan.py")
-  val compileScript = diagDir.resolve("compile_diagnostic.py")
-  val compilePlanPy = project(":engine:pytorch:common").file("src/main/resources/compile_plan.py")
-  val ifedPy = project(":engine:pytorch:common").file("src/main/resources/ifed.py")
+val compilePytorchDiagnosticPlan by tasks.registering {
+  val planSource = rootProject.file("engine/pytorch/python/templates/diag_plan.py")
+  val workDir = layout.buildDirectory.dir("tmp/diag-compile")
   val outputDir = layout.buildDirectory.dir("generated-resources/diagnostic")
   val planZip = outputDir.map { it.file("pytorch-diag-plan.zip") }
   val statePt = outputDir.map { it.file("input-state.pt") }
 
-  inputs.files(planFile, compileScript, compilePlanPy, ifedPy)
+  inputs.file(planSource)
   outputs.files(planZip, statePt)
 
-  // Find Python venv: prefer ~/.ifed/pytorch/venv, fall back to system python3
   val userVenv = file(System.getProperty("user.home") + "/.ifed/pytorch/venv")
   val python = if (userVenv.resolve("bin/python").exists()) {
     userVenv.resolve("bin/python").absolutePath
@@ -81,49 +80,64 @@ val compilePytorchDiagnosticPlan by tasks.registering(Exec::class) {
     "python3"
   }
 
-  doFirst {
-    outputDir.get().asFile.mkdirs()
-    // Symlink ifed.py next to plan so compile_plan.py and compile_diagnostic.py
-    // can find it via PYTHONPATH.
-    val ifedLink = diagDir.resolve("ifed.py")
-    if (!ifedLink.exists()) {
-      ifedLink.writeText(ifedPy.readText())
-    }
-  }
+  val pythonPackagesDir = rootProject.file("engine/pytorch/python")
 
-  commandLine(
-    python,
-    compileScript.absolutePath,
-    planFile.absolutePath,
-    compilePlanPy.absolutePath,
-    outputDir.get().asFile.absolutePath,
-  )
-
-  // compile_plan.py needs ifed.py on PYTHONPATH (same dir as plan.py).
-  environment("PYTHONPATH", diagDir.absolutePath)
-
-  // Suppress diagnostic compilation output; use temp files to stay configuration-cache safe
-  val stderrFile = layout.buildDirectory.file("tmp/pytorch-diag-stderr.txt")
-  val stdoutFile = layout.buildDirectory.file("tmp/pytorch-diag-stdout.txt")
-  isIgnoreExitValue = true
-
-  doFirst {
-    stderrFile.get().asFile.parentFile.mkdirs()
-    standardOutput = stderrFile.get().asFile.outputStream()
-    errorOutput = stdoutFile.get().asFile.outputStream()
+  fun py(vararg args: String): String {
+    val pb = ProcessBuilder(python, *args).redirectErrorStream(true)
+    pb.environment()["PIP_NO_INDEX"] = "false"
+    val proc = pb.start()
+    val output = proc.inputStream.bufferedReader().readText()
+    if (proc.waitFor() != 0) error("Python command failed:\n$output")
+    return output
   }
 
   doLast {
-    // Clean up temporary file copies regardless of exit code so a failed
-    // build doesn't leave them lingering in the source tree.
-    diagDir.resolve("ifed.py").delete()
-    val exitCode = executionResult.get().exitValue
-    if (exitCode != 0) {
-      val errText = stderrFile.get().asFile.takeIf { it.exists() }?.readText().orEmpty()
-      throw org.gradle.api.GradleException(
-        "compilePytorchDiagnosticPlan failed (exit $exitCode):\n$errText"
-      )
+    val pkgDir = pythonPackagesDir.absolutePath
+    for (pkg in listOf("sdk", "compiler", "runtime/server")) {
+      py("-m", "pip", "install", "--no-deps", "-q", "--break-system-packages", "$pkgDir/$pkg")
     }
+
+    val work = workDir.get().asFile.also { it.mkdirs() }
+    val out = outputDir.get().asFile.also { it.mkdirs() }
+    val planCopy = File(work, "plan.py").also { planSource.copyTo(it, overwrite = true) }
+
+    val modelPt = File(work, "model.pt")
+    val modelClass = File(work, "model_class.txt")
+    val configJson = File(work, "config.json")
+    val weightsSt = File(work, "weights.safetensors")
+
+    // 1. Compile
+    py("-m", "ifed_compiler",
+      planCopy.absolutePath, modelPt.absolutePath, modelClass.absolutePath,
+      "--extract-config", configJson.absolutePath,
+      "--export-weights", weightsSt.absolutePath)
+
+    // 2. Zip model.pt + config.json (pure Kotlin)
+    val zipFile = planZip.get().asFile
+    ZipOutputStream(zipFile.outputStream()).use { zos ->
+      for ((name, src) in mapOf("model.pt" to modelPt, "config.json" to configJson)) {
+        zos.putNextEntry(ZipEntry(name))
+        src.inputStream().use { it.copyTo(zos) }
+        zos.closeEntry()
+      }
+    }
+
+    // 3. Create initial agent state from model weights
+    val stateFile = statePt.get().asFile
+    py("-c", """
+import torch, importlib.util, sys
+from safetensors.torch import load_file
+from ifed_server.state import _make_wrapper_class
+plan_spec = importlib.util.spec_from_file_location('plan', '${planCopy.absolutePath}')
+plan = importlib.util.module_from_spec(plan_spec)
+sys.modules['plan'] = plan
+plan_spec.loader.exec_module(plan)
+params = load_file('${weightsSt.absolutePath}')
+state = plan.AgentState(params=params, metrics={})
+wrapper_cls = _make_wrapper_class(plan.AgentState, plan)
+scripted = torch.jit.script(wrapper_cls(state))
+torch.jit.save(scripted, '${stateFile.absolutePath}')
+""".trimIndent())
   }
 }
 
@@ -132,7 +146,7 @@ tasks.processResources {
   from(layout.buildDirectory.dir("generated-resources")) {
     into("")
   }
-  exclude("diagnostic/*.py", "diagnostic/__pycache__/**")
+  exclude("diagnostic/__pycache__/**")
   duplicatesStrategy = DuplicatesStrategy.INCLUDE
 }
 

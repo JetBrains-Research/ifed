@@ -82,14 +82,9 @@ val setupPytorchTestHome by tasks.registering {
   dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   val testVenv = rootProject.layout.buildDirectory.dir("pytorch-test-venv")
   val testHome = layout.buildDirectory.dir("pytorch-test-home")
-  // Stage ifed.py / ifed.pyi from the engine module's resources (the canonical
-  // source) so tests don't need a running catalog server to populate them.
-  // Tracked as inputs so changes invalidate the task.
-  val ifedPyResource = rootProject.file("engine/pytorch/common/src/main/resources/ifed.py")
-  val ifedPyiResource = rootProject.file("engine/pytorch/common/src/main/resources/ifed.pyi")
+  val pythonPackagesDir = rootProject.file("engine/pytorch/python")
   inputs.dir(testVenv)
-  inputs.file(ifedPyResource)
-  if (ifedPyiResource.exists()) inputs.file(ifedPyiResource)
+  inputs.dir(pythonPackagesDir)
   outputs.dir(testHome)
   doLast {
     val homeDir = testHome.get().asFile
@@ -118,16 +113,13 @@ val setupPytorchTestHome by tasks.registering {
     val toolLink = homeDir.toPath().resolve("tool")
     Files.deleteIfExists(toolLink)
     Files.createSymbolicLink(toolLink, target)
-    // Stage ifed.py / ifed.pyi into the venv's site-packages so plan.py can
-    // `from ifed import ...` without needing a network refresh.
-    val sitePackages = target.toFile().listFiles { f -> f.name == "lib" }
-      ?.firstOrNull()?.listFiles { f -> f.name.startsWith("python") }
-      ?.firstOrNull()?.toPath()?.resolve("site-packages")
-      ?: error("Could not locate site-packages under $target")
-    sitePackages.toFile().mkdirs()
-    sitePackages.resolve("ifed.py").toFile().writeText(ifedPyResource.readText())
-    if (ifedPyiResource.exists()) {
-      sitePackages.resolve("ifed.pyi").toFile().writeText(ifedPyiResource.readText())
+    val python = target.resolve("bin/python").toString()
+    val pkgDir = pythonPackagesDir.absolutePath
+    for (pkg in listOf("sdk", "compiler", "runtime/server", "runtime/agent", "player")) {
+      val proc = ProcessBuilder(python, "-m", "pip", "install", "--no-deps", "-q", "$pkgDir/$pkg")
+        .redirectErrorStream(true).start()
+      val out = proc.inputStream.bufferedReader().readText()
+      if (proc.waitFor() != 0) error("pip install $pkg failed:\n$out")
     }
   }
 }
@@ -182,9 +174,13 @@ val generateBuildInfo by tasks.registering {
   val outputDir = layout.buildDirectory.dir("generated/buildInfo")
   val buildTimeFile = outputDir.map { it.file("buildTime.txt") }
   val versionFile = outputDir.map { it.file("version.txt") }
+  val sdkVersionFile = outputDir.map { it.file("ifed-sdk-version.txt") }
+  val sdkVersionSource = rootProject.file("engine/pytorch/python/VERSION")
 
   outputs.file(buildTimeFile)
   outputs.file(versionFile)
+  outputs.file(sdkVersionFile)
+  inputs.file(sdkVersionSource)
 
   // Use git HEAD as input so the task only reruns when the commit changes,
   // not on every build invocation (which was causing cascading jar rebuilds during tests).
@@ -208,11 +204,22 @@ val generateBuildInfo by tasks.registering {
       parentFile.mkdirs()
       writeText("PENDING")
     }
+
+    sdkVersionFile.get().asFile.apply {
+      parentFile.mkdirs()
+      writeText(sdkVersionSource.readText().trim())
+    }
   }
 }
 
+val syncPytorchTemplates by tasks.registering(Copy::class) {
+  from(rootProject.file("engine/pytorch/python/templates/scaffold_plan.py"))
+  into(layout.projectDirectory.dir("src/main/resources/templates/pytorch"))
+  rename("scaffold_plan.py", "plan.py")
+}
+
 tasks.processResources {
-  dependsOn(generateBuildInfo)
+  dependsOn(generateBuildInfo, syncPytorchTemplates)
   from(generateBuildInfo)
 }
 

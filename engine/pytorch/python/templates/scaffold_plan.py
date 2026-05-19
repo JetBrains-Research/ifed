@@ -13,7 +13,7 @@ import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, EvalStage, load_params, dump_params
+from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -146,23 +146,11 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   )
 
 
-# ---------------------------------------------------------------------------
-# 3. Test function — executed by `ifed test <task>`
-# ---------------------------------------------------------------------------
-
 def test():
-  """Quick smoke test: init -> prepare -> federate -> aggregate -> finalize."""
-  from ifed import federate
+  from ifed_player import play
 
-  server_state = init(SimpleModel())
-  print(f"init() => ServerState(round={server_state.round}, params={list(server_state.model_params.keys())})")
-
-  agent_state, inter_state = prepare(server_state)
-  print(f"prepare() => (agent.params: {list(agent_state.params.keys())}, inter: round={inter_state.round})")
-
-  def run_agent(name: str) -> AgentState:
-    n = 5
-    dataset = [
+  def random_iris(n: int) -> list:
+    return [
       Iris.Record(
         sepal_length=torch.randn(1).squeeze(),
         sepal_width=torch.randn(1).squeeze(),
@@ -172,18 +160,11 @@ def test():
       )
       for _ in range(n)
     ]
-    print(f"{name}: dataset = {n} samples")
-    result = federate(SimpleModel, agent_state, Iris=dataset)
-    print(f"{name}: federate() => params={list(result.params.keys())}")
-    return result
 
-  agent_state1 = run_agent("agent 1")
-  agent_state2 = run_agent("agent 2")
-
-  aggr_state = aggregate([agent_state1, agent_state2])
-  print(f"aggregate() => params={list(aggr_state.params.keys())}")
-  final_state = finalize(aggr_state, inter_state)
-  print(f"finalize() => ServerState(round={final_state.round})")
+  play(__file__, datasets=[
+    {"Iris": random_iris(30)},
+    {"Iris": random_iris(20)},
+  ])
 
 
 if __name__ == "__main__":

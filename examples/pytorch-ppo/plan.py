@@ -179,33 +179,9 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 # ---------------------------------------------------------------------------
 
 def test():
-  from ifed import federate
+  from ifed_player import play
 
-  model = PPOModel()
-  server_state = init(model)
-  print(f"init() => round={server_state.round}")
-
-  agent_state, inter_state = prepare(server_state)
-
-  def run_agent(name: str) -> AgentState:
-    # Simulate the generator: produce records until make() returns None.
-    builder = Experience()
-    dataset = []
-    while True:
-      r = builder.make()
-      if r is None:
-        break
-      dataset.append(r)
-    print(f"{name}: generated {len(dataset)} experiences")
-    result = federate(PPOModel, agent_state, Experience=dataset)
-    print(f"{name}: federate() => {len(result.params)} tensors")
-    return result
-
-  s1 = run_agent("agent 1")
-  s2 = run_agent("agent 2")
-  aggr = aggregate([s1, s2])
-  final_state = finalize(aggr, inter_state)
-  print(f"finalize() => round={final_state.round}")
+  play(__file__, agents=2)
 
 
 if __name__ == "__main__":

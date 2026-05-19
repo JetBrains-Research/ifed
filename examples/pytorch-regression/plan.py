@@ -94,14 +94,10 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 def test():
-  from ifed import federate
+  from ifed_player import play
 
-  model = LinearModel()
-  server_state = init(model)
-  agent_state, inter_state = prepare(server_state)
-
-  def run_agent(name: str) -> AgentState:
-    dataset = [
+  def make_iris():
+    return [
       Iris.Record(
         sepal_length=torch.tensor(5.0 + i * 0.2),
         sepal_width=torch.tensor(3.0 + i * 0.1),
@@ -111,16 +107,11 @@ def test():
       )
       for i in range(10)
     ]
-    result = federate(LinearModel, agent_state, Iris=dataset)
-    print(f"{name}: federate() => {list(result.params.keys())}")
-    return result
 
-  agent_state1 = run_agent("agent 1")
-  agent_state2 = run_agent("agent 2")
-
-  aggr_state = aggregate([agent_state1, agent_state2])
-  final_state = finalize(aggr_state, inter_state)
-  print(f"finalize() => round={final_state.round}")
+  play(__file__, datasets=[
+    {"Iris": make_iris()},
+    {"Iris": make_iris()},
+  ])
 
 
 if __name__ == "__main__":

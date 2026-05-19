@@ -318,75 +318,9 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 # ---------------------------------------------------------------------------
 
 def test():
-  """Smoke-test the KTO plan in eager mode.
+  from ifed_player import play
 
-  Runs ONE federated iteration end-to-end, then calls prepare() AGAIN on
-  the resulting state to demonstrate the lambda-broadcast kicking in.
-  """
-  from ifed import federate
-
-  server_state = init(KTOModel())
-  print(f"init() => round={server_state.round}, "
-        f"params={len(server_state.model_params)} tensors, "
-        f"lambda_D={server_state.model_params['lambda_d'].item():.3f}, "
-        f"lambda_U={server_state.model_params['lambda_u'].item():.3f}")
-
-  _, initial_ref = _split_params(server_state.model_params)
-
-  # ----- iteration 1: lambdas default to 1.0/1.0 (no counts yet) -------
-  agent_state, inter_state = prepare(server_state)
-  print(f"prepare() iter 1 => "
-        f"lambda_D={agent_state.params['lambda_d'].item():.3f}, "
-        f"lambda_U={agent_state.params['lambda_u'].item():.3f}")
-
-  def run_agent(name: str) -> AgentState:
-    builder = KTOPreference()
-    dataset = []
-    while True:
-      r = builder.make()
-      if r is None:
-        break
-      dataset.append(r)
-    n_d = sum(int(r.label.item()) for r in dataset)
-    n_u = len(dataset) - n_d
-    print(f"{name}: generated {len(dataset)} preferences "
-          f"({n_d} desirable, {n_u} undesirable)")
-    full = federate(KTOModel, agent_state, KTOPreference=dataset)
-    # IFED auto-excludes frozen submodules from the upload during a real
-    # federated run. In eager mode `dump_params` returns every named
-    # parameter, so we simulate the same filter here for parity.
-    policy_only = {k: v for k, v in full.params.items()
-                   if not any(k.startswith(p) for p in _REF_PREFIXES)}
-    print(f"{name}: federate() => {len(policy_only)} tensors "
-          f"(local count_d={int(policy_only['count_d'].item())}, "
-          f"count_u={int(policy_only['count_u'].item())})")
-    return AgentState(params=policy_only, metrics={})
-
-  agent_state1 = run_agent("agent 1")
-  agent_state2 = run_agent("agent 2")
-
-  aggr_state = aggregate([agent_state1, agent_state2])
-  total_d = int(aggr_state.params['count_d'].item())
-  total_u = int(aggr_state.params['count_u'].item())
-  print(f"aggregate() => federation count_d={total_d}, count_u={total_u} "
-        f"(SUM, not MEAN)")
-
-  final_state = finalize(aggr_state, inter_state)
-  print(f"finalize() => round={final_state.round}, "
-        f"total params={len(final_state.model_params)}")
-
-  # ----- iteration 2: prepare() now sees federation counts -> broadcasts lambda
-  agent_state_2, _ = prepare(final_state)
-  print(f"prepare() iter 2 => "
-        f"lambda_D={agent_state_2.params['lambda_d'].item():.3f}, "
-        f"lambda_U={agent_state_2.params['lambda_u'].item():.3f} "
-        f"(federated count broadcast)")
-
-  # Sanity-check: ref_* weights are unchanged from init.
-  _, final_ref = _split_params(final_state.model_params)
-  for key in initial_ref:
-    assert torch.equal(initial_ref[key], final_ref[key]), f"ref weight {key} changed!"
-  print("OK — ref_* weights unchanged after federated round")
+  play(__file__, agents=2)
 
 
 if __name__ == "__main__":
