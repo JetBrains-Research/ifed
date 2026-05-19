@@ -8,9 +8,7 @@ import torch
 from safetensors.torch import save_file
 
 from ifed_compiler import compile_plan
-from ifed_compiler._plan import detect
-from ifed_server import run_phase
-from ifed_server._phases import load_plan_module, _load_state, _save_state
+from ifed_server import run_phase, load_plan_module, load_state, save_state, get_param_type
 from ifed_agent import train as agent_train, run_builder, detect_device
 
 
@@ -113,7 +111,7 @@ def play_agent(plan_path: str, agent_state, dataset: tuple[str, list]):
 
   plan_module = load_plan_module(plan_path)
   agent_state_path = os.path.join(work_dir, "agent_state.pt")
-  _save_state(agent_state, agent_state_path, plan_module)
+  save_state(agent_state, agent_state_path, plan_module)
 
   ds_name, records = dataset
   ds_dir = os.path.join(work_dir, "datasets")
@@ -133,7 +131,7 @@ def play_agent(plan_path: str, agent_state, dataset: tuple[str, list]):
     device=device,
   )
 
-  result = _load_state(result_path, type(agent_state))
+  result = load_state(result_path, type(agent_state))
   print(f"done — device={device}")
   return result
 
@@ -196,9 +194,9 @@ def play(plan_path: str, datasets: list[dict[str, list]] | None = None,
     })
 
   plan_module = load_plan_module(plan_path)
-  from ifed_server._phases import _get_param_type
-  server_state_cls = _get_param_type(plan_module, "prepare", 0)
-  result = _load_state(server_state_path, server_state_cls)
+  
+  server_state_cls = get_param_type(plan_module, "prepare", 0)
+  result = load_state(server_state_path, server_state_cls)
 
   print(f"done — {iterations} iteration(s), {len(agent_dirs)} agent(s), device={device}")
   if not cleanup:

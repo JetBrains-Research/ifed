@@ -10,7 +10,7 @@ import textwrap
 
 import torch
 
-from ifed_compiler._duck import is_dataset_class, is_state_descriptor
+from ifed_compiler.duck import is_dataset_class, is_state_descriptor
 
 
 def _compile_builders(plan, record_classes: dict[str, type], builders: dict, output_dir: str) -> dict[str, str]:

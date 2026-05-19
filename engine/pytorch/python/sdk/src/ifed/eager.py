@@ -16,10 +16,10 @@ import torch
 import torch.nn as nn
 from safetensors.torch import load_file
 
-from ifed._config import (
+from ifed.config import (
   EvalStage, FederateConfig, Flow, _validate_flow, _OptimizerBase, _Sgd, _Adam, _AdamW,
 )
-from ifed._types import Dataset, _DatasetMeta
+from ifed.types import Dataset, _DatasetMeta
 
 
 def _inspect_dataset_params(method) -> list[tuple[str, type]]:
@@ -78,7 +78,7 @@ def _validate_agent_state_class(cls: type) -> None:
 
 
 def _field_to_json(f) -> dict:
-  from ifed._config import _PYTHON_TYPE_TO_DTYPE, _DTYPE_MAP
+  from ifed.config import _PYTHON_TYPE_TO_DTYPE, _DTYPE_MAP
   ft = f.field_type
   if ft == torch.Tensor:
     dtype = "float32"

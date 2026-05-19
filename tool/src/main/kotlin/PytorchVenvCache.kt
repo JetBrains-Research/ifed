@@ -172,6 +172,13 @@ object PytorchVenvCache {
     val specs = IFED_PACKAGES.map { "$it==$IFED_SDK_VERSION" }
     val localSource = System.getenv("IFED_PYTHON_PACKAGES")
     val pipEnv = mapOf("PIP_NO_INDEX" to "false")
+
+    val stampFile = venvDir.resolve(".ifed-sdk-version")
+    val installed = if (stampFile.exists()) stampFile.readText().trim() else ""
+    val needsInstall = installed != IFED_SDK_VERSION
+
+    if (!needsInstall) return
+
     if (localSource != null) {
       val srcDir = Path.of(localSource)
       val localDirs = listOf("sdk", "compiler", "runtime/server", "runtime/agent", "player")
@@ -183,12 +190,13 @@ object PytorchVenvCache {
       }
     } else {
       val installArgs = mutableListOf(
-        python, "-m", "pip", "install", "--no-deps", "-q",
+        python, "-m", "pip", "install", "--no-deps", "--force-reinstall", "-q",
         "--extra-index-url", IFED_PYPI_URL, "--",
       )
       installArgs.addAll(specs)
       runOrFail(*installArgs.toTypedArray(), env = pipEnv)
     }
+    stampFile.writeText(IFED_SDK_VERSION)
   }
 
   private fun findSitePackages(python: String): String =

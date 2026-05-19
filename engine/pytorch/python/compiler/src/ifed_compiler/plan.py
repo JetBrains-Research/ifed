@@ -13,7 +13,7 @@ from typing import get_type_hints
 import torch
 import torch.nn as nn
 
-from ifed_compiler._duck import (
+from ifed_compiler.duck import (
   is_dataset_class,
   is_dataset_meta,
   is_flow_train,

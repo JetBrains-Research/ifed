@@ -45,5 +45,11 @@ wheels: stamp-version
 PYPI_URL := https://packages.jetbrains.team/pypi/p/fed/python/legacy/
 
 publish: wheels
+ifndef UV_PUBLISH_USERNAME
+	$(error UV_PUBLISH_USERNAME is not set)
+endif
+ifndef UV_PUBLISH_PASSWORD
+	$(error UV_PUBLISH_PASSWORD is not set)
+endif
 	uv run twine upload $(DIST)/* --repository-url $(PYPI_URL) --username $(UV_PUBLISH_USERNAME) --password $(UV_PUBLISH_PASSWORD)
 

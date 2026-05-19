@@ -11,7 +11,7 @@ from typing import get_type_hints
 
 import torch
 
-from ifed_server._state import _make_wrapper_class
+from ifed_server.state import _make_wrapper_class
 
 
 _plan_cache = {}

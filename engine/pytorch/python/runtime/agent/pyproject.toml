@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "ifed-pytorch-agent-runtime"
-version = "1.0.0"
+version = "1.0.1"
 description = "IFED agent-side federated training runtime for PyTorch (C++ libtorch bridge)"
 requires-python = ">=3.10"
 dependencies = [

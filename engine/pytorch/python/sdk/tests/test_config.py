@@ -1,6 +1,6 @@
 import pytest
 import torch
-from ifed._config import (
+from ifed.config import (
   EvalStage,
   FederateConfig,
   Flow,
@@ -10,7 +10,7 @@ from ifed._config import (
   _DTYPE_MAP,
   _PYTHON_TYPE_TO_DTYPE,
 )
-from ifed._types import Dataset, field
+from ifed.types import Dataset, field
 
 
 # --- EvalStage bitmask ---

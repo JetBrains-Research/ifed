@@ -1,6 +1,6 @@
 """IFED plan compiler — transforms plan.py into TorchScript artifacts."""
 
-from ifed_compiler._plan import (
+from ifed_compiler.plan import (
   _load_plan,
   detect,
   find_model_class,
@@ -11,8 +11,8 @@ from ifed_compiler._plan import (
   _validate_context_and_loss,
   _extract_config,
 )
-from ifed_compiler._rewriter import _generate_wrapper
-from ifed_compiler._builders import _compile_builders
+from ifed_compiler.rewriter import _generate_wrapper
+from ifed_compiler.builders import _compile_builders
 
 
 def compile_plan(plan_path: str, model_output: str, model_class_output: str,
@@ -24,7 +24,7 @@ def compile_plan(plan_path: str, model_output: str, model_class_output: str,
   plan = _load_plan(plan_path)
   model_class = detect(plan)
 
-  from ifed_compiler._plan import (
+  from ifed_compiler.plan import (
     _reject_reserved_method_names, _prepare_loss_method, _prepare_load_dump_methods,
   )
   _reject_reserved_method_names(model_class)

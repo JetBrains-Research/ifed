@@ -1,7 +1,7 @@
 import pytest
 import torch.nn as nn
 
-from ifed_compiler._frozen import (
+from ifed_compiler.frozen import (
   _dedup,
   _coalesce_prefixes,
   _detect_frozen_param_prefixes,

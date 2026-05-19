@@ -130,7 +130,7 @@ print("PASS")
     val (exitCode, output) = runPython(python, """
 import torch
 from typing import Dict, NamedTuple
-from ifed_compiler._duck import validate_agent_state_class as _validate_agent_state_class
+from ifed_compiler.duck import validate_agent_state_class as _validate_agent_state_class
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
@@ -151,7 +151,7 @@ print("PASS")
     val (exitCode, output) = runPython(python, """
 import torch
 from typing import Dict, NamedTuple
-from ifed_compiler._duck import validate_agent_state_class as _validate_agent_state_class
+from ifed_compiler.duck import validate_agent_state_class as _validate_agent_state_class
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
@@ -173,7 +173,7 @@ print("PASS")
     val (exitCode, output) = runPython(python, """
 import torch
 from typing import NamedTuple
-from ifed_compiler._duck import validate_agent_state_class as _validate_agent_state_class
+from ifed_compiler.duck import validate_agent_state_class as _validate_agent_state_class
 
 class AgentState(NamedTuple):
     params: dict[str, torch.Tensor]
@@ -196,7 +196,7 @@ print("PASS")
 import torch
 from dataclasses import dataclass
 from typing import Dict
-from ifed_compiler._duck import validate_agent_state_class as _validate_agent_state_class
+from ifed_compiler.duck import validate_agent_state_class as _validate_agent_state_class
 
 @dataclass
 class NotANamedTuple:
@@ -221,7 +221,7 @@ except ValueError as e:
     val (exitCode, output) = runPython(python, """
 import torch
 from typing import Dict, NamedTuple
-from ifed_compiler._duck import validate_agent_state_class as _validate_agent_state_class
+from ifed_compiler.duck import validate_agent_state_class as _validate_agent_state_class
 
 class CustomState(NamedTuple):
     weights: Dict[str, torch.Tensor]
@@ -686,7 +686,7 @@ class MyModel(nn.Module):
 
 import importlib.util, os
 
-from ifed_compiler._plan import _prepare_load_dump_methods; _prepare_load_dump_methods(MyModel)
+from ifed_compiler.plan import _prepare_load_dump_methods; _prepare_load_dump_methods(MyModel)
 
 load_method = getattr(MyModel, 'load')
 dump_method = getattr(MyModel, 'dump')
@@ -735,7 +735,7 @@ dump_source_before = inspect.getsource(MyModel.dump)
 
 import importlib.util
 
-from ifed_compiler._plan import _prepare_load_dump_methods; _prepare_load_dump_methods(MyModel)
+from ifed_compiler.plan import _prepare_load_dump_methods; _prepare_load_dump_methods(MyModel)
 
 # Sources must be byte-identical after preparation (no AST rewrite in Phase 1A)
 load_source_after = inspect.getsource(MyModel.load)

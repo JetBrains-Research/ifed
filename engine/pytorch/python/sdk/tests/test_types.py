@@ -1,6 +1,6 @@
 import pytest
 import torch
-from ifed._types import Field, State, field, state, _DatasetMeta, Dataset
+from ifed.types import Field, State, field, state, _DatasetMeta, Dataset
 
 
 # --- Field descriptor ---

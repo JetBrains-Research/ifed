@@ -4,7 +4,7 @@ from typing import Dict, NamedTuple
 import pytest
 import torch
 
-from ifed_server._state import (
+from ifed_server.state import (
   _collect_user_named_tuples,
   _is_user_named_tuple,
   _make_wrapper_class,
@@ -177,36 +177,36 @@ def test_collect_user_named_tuples_topological_dep_before_dependent():
 # _make_wrapper_class
 # ---------------------------------------------------------------------------
 
-def _build_plan_module_with(cls):
-  plan = types.ModuleType("plan")
-  plan.__file__ = None
-  setattr(plan, cls.__name__, cls)
+def _build_plan_module_from_source(source: str, tmp_path):
+  import importlib.util, sys
+  plan_file = tmp_path / "plan.py"
+  plan_file.write_text(source)
+  spec = importlib.util.spec_from_file_location("plan", str(plan_file))
+  plan = importlib.util.module_from_spec(spec)
+  sys.modules["plan"] = plan
+  spec.loader.exec_module(plan)
   return plan
 
 
-def test_make_wrapper_class_raises_for_non_named_tuple():
-  class NotATuple:
-    pass
-  NotATuple.__module__ = "plan"
-
-  plan = _build_plan_module_with(NotATuple)
-
+def test_make_wrapper_class_raises_for_non_named_tuple(tmp_path):
+  plan = _build_plan_module_from_source(
+    "class NotATuple:\n  pass\n", tmp_path,
+  )
   with pytest.raises(ValueError):
-    _make_wrapper_class(NotATuple, plan)
+    _make_wrapper_class(plan.NotATuple, plan)
 
 
-def test_make_wrapper_class_returns_instantiable_class():
-  AgentState = _make_plan_named_tuple("AgentState", [])
+def test_make_wrapper_class_returns_instantiable_class(tmp_path):
+  plan = _build_plan_module_from_source("""
+import torch
+from typing import Dict, NamedTuple
 
-  # AgentState with no fields — params is an empty dict
-  class AgentStateWithDict(NamedTuple):
-    params: Dict[str, torch.Tensor]
-  AgentStateWithDict.__module__ = "plan"
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+""", tmp_path)
 
-  plan = _build_plan_module_with(AgentStateWithDict)
-  wrapper_cls = _make_wrapper_class(AgentStateWithDict, plan)
-
-  instance = wrapper_cls(AgentStateWithDict(params={}))
+  wrapper_cls = _make_wrapper_class(plan.AgentState, plan)
+  instance = wrapper_cls(plan.AgentState(params={}))
   assert instance is not None
 
 

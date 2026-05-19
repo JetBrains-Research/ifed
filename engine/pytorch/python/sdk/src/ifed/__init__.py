@@ -1,7 +1,7 @@
 """IFED PyTorch SDK — user-facing types for federated learning plans."""
 
-from ifed._types import Dataset, _DatasetMeta, Field, State, field, state
-from ifed._config import (
+from ifed.types import Dataset, _DatasetMeta, Field, State, field, state
+from ifed.config import (
   EvalStage, FederateConfig, Flow, Optimizer,
   _validate_flow, _field_to_json, _DTYPE_MAP, _PYTHON_TYPE_TO_DTYPE,
 )
@@ -37,7 +37,7 @@ def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
   # TODO: when honest pipeline is wired, try ifed_compiler + ifed_server +
   # ifed_agent first and only fall back to eager if agent-runtime native
   # bindings are unavailable.
-  from ifed._eager import federate_eager
+  from ifed.eager import federate_eager
   return federate_eager(model_class, agent_state, **datasets)
 
 

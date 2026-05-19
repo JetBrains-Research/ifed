@@ -13,7 +13,7 @@ def main():
   server_py_path = sys.argv[2]
   context_json = sys.argv[3]
 
-  from ifed_server._phases import run_phase
+  from ifed_server.phases import run_phase
   run_phase(phase, server_py_path, context_json)
 
 

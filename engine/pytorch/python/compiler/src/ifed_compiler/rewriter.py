@@ -9,9 +9,9 @@ import textwrap
 
 import torch
 
-from ifed_compiler._duck import is_flow_train
-from ifed_compiler._frozen import _detect_frozen_param_prefixes, _is_frozen
-from ifed_compiler._plan import (
+from ifed_compiler.duck import is_flow_train
+from ifed_compiler.frozen import _detect_frozen_param_prefixes, _is_frozen
+from ifed_compiler.plan import (
   _collect_user_named_tuple_sources,
   _detect_ifed_import_context,
   _discover_enums,

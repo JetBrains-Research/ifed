@@ -127,7 +127,7 @@ val compilePytorchDiagnosticPlan by tasks.registering {
     py("-c", """
 import torch, importlib.util, sys
 from safetensors.torch import load_file
-from ifed_server._state import _make_wrapper_class
+from ifed_server.state import _make_wrapper_class
 plan_spec = importlib.util.spec_from_file_location('plan', '${planCopy.absolutePath}')
 plan = importlib.util.module_from_spec(plan_spec)
 sys.modules['plan'] = plan

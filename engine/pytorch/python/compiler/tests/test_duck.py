@@ -1,7 +1,7 @@
 import pytest
 from typing import NamedTuple
 
-from ifed_compiler._duck import (
+from ifed_compiler.duck import (
   is_dataset_meta,
   is_dataset_class,
   is_field_descriptor,

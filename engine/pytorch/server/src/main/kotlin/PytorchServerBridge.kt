@@ -39,7 +39,7 @@ class PytorchServerBridge(private val venvDir: Path) {
       }
     }
 
-    private const val runnerCode = "from ifed_server._phases import run_phase"
+    private const val runnerCode = "from ifed_server.phases import run_phase"
 
     @JvmStatic
     private external fun nativePreloadLibpython(path: String)
