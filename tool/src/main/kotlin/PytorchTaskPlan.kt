@@ -90,14 +90,11 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     val agentPlanOutput = tmpDir.resolve("agent_plan.pt")
 
     val config = result.federateConfig ?: error("federate_config() extraction failed")
-    val ifedPy = tmpDir.resolve("ifed.py").also {
-      it.toFile().writeText(resource(this, "ifed.py"))
-    }
     val planPy = taskDir.resolve("plan.py")
     val siblings = collectPlanSiblings(taskDir, planPy)
     val pyprojectPath = taskDir.resolve("pyproject.toml")
     require(pyprojectPath.exists()) { "pyproject.toml not found in $taskDir" }
-    PytorchServerPlanBundle(planPy, ifedPy, siblings, pyprojectPath).save(serverPlanOutput)
+    PytorchServerPlanBundle(planPy, siblings, pyprojectPath).save(serverPlanOutput)
     PytorchAgentPlanBundle(result.modelPt, config, result.builderPts).save(agentPlanOutput)
 
     return PlanArtifacts(serverPlanOutput, agentPlanOutput)

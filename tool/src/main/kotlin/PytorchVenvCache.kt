@@ -1,7 +1,6 @@
 package org.jetbrains.ifed.tool
 
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.pytorch.common.Pyproject
 import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
 import org.slf4j.LoggerFactory
@@ -152,22 +151,51 @@ object PytorchVenvCache {
     sourceFile.writeText(serverUrl)
   }
 
+  private val IFED_PYPI_URL = System.getenv("IFED_PYPI_URL")
+    ?: "https://packages.jetbrains.team/pypi/p/fed/python/simple/"
+
+  private val IFED_SDK_VERSION: String by lazy {
+    PytorchVenvCache::class.java.getResourceAsStream("/ifed-sdk-version.txt")
+      ?.bufferedReader()?.readText()?.trim()
+      ?: "1.0.0"
+  }
+
+  private val IFED_PACKAGES = listOf(
+    "ifed-pytorch-sdk",
+    "ifed-pytorch-compiler",
+    "ifed-pytorch-server-runtime",
+  )
+
   internal fun refreshIfedFiles(python: String, venvDir: Path) {
-    val out = runOrFail(python, "-c", "import site; print(site.getsitepackages()[0])").trim()
-    val sitePackages = Path.of(out).toRealPath()
-    val venvReal = venvDir.toRealPath()
-    check(sitePackages.startsWith(venvReal)) {
-      "Suspicious site-packages path '$sitePackages' is outside venv '$venvReal'"
+    val specs = IFED_PACKAGES.map { "$it==$IFED_SDK_VERSION" }
+    val localSource = System.getenv("IFED_PYTHON_PACKAGES")
+    val pipEnv = mapOf("PIP_NO_INDEX" to "false")
+    if (localSource != null) {
+      val srcDir = Path.of(localSource)
+      val localDirs = listOf("sdk", "compiler", "runtime/server")
+      for (dir in localDirs) {
+        val pkg = srcDir.resolve(dir)
+        if (pkg.resolve("pyproject.toml").toFile().exists()) {
+          runOrFail(python, "-m", "pip", "install", "--no-deps", "-q", pkg.toString(), env = pipEnv)
+        }
+      }
+    } else {
+      val installArgs = mutableListOf(
+        python, "-m", "pip", "install", "--no-deps", "-q",
+        "--extra-index-url", IFED_PYPI_URL, "--",
+      )
+      installArgs.addAll(specs)
+      runOrFail(*installArgs.toTypedArray(), env = pipEnv)
     }
-    sitePackages.resolve("ifed.py").toFile().writeText(resource(this, "ifed.py"))
-    sitePackages.resolve("ifed.pyi").toFile().writeText(resource(this, "ifed.pyi"))
   }
 
   private fun findSitePackages(python: String): String =
     runOrFail(python, "-c", "import site; print(site.getsitepackages()[0])").trim()
 
-  private fun runOrFail(vararg cmd: String): String {
-    val p = ProcessBuilder(*cmd).redirectErrorStream(true).start()
+  private fun runOrFail(vararg cmd: String, env: Map<String, String> = emptyMap()): String {
+    val pb = ProcessBuilder(*cmd).redirectErrorStream(true)
+    if (env.isNotEmpty()) pb.environment().putAll(env)
+    val p = pb.start()
     val output = p.inputStream.bufferedReader().readText()
     if (p.waitFor() != 0) error("Command failed: ${cmd.first()} (exit ${p.exitValue()})\n$output")
     log.debug("{} output: {}", cmd[0], output)

@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.engine.pytorch.server
 
-import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.pytorch.common.Pyproject
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
@@ -58,7 +57,6 @@ class PerTaskVenvBuilder(
       exec(command, policy.timeoutSecs)
     }
 
-    refreshIfedFiles(target)
     return target
   }
 
@@ -78,14 +76,6 @@ class PerTaskVenvBuilder(
       child.deleteRecursively()
       log.info("Swept orphan venv: {}", child)
     }
-  }
-
-  private fun refreshIfedFiles(venvDir: Path) {
-    val python = venvDir.resolve("bin/python").toString()
-    val siteDir = exec(listOf(python, "-c", "import site; print(site.getsitepackages()[0])")).trim()
-    val sitePackages = Path.of(siteDir).toRealPath()
-    sitePackages.resolve("ifed.py").toFile().writeText(resource(this, "ifed.py"))
-    sitePackages.resolve("ifed.pyi").toFile().writeText(resource(this, "ifed.pyi"))
   }
 
   private fun exec(command: List<String>, timeoutSecs: Long = 60): String {

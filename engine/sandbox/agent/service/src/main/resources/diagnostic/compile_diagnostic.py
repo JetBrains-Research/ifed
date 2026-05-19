@@ -1,26 +1,27 @@
 """Compile pytorch-diag-plan.py into diagnostic zip artifacts.
 
-Usage: python compile_diagnostic.py <plan.py> <compile_plan.py> <output_dir>
+Usage: python compile_diagnostic.py <plan.py> <output_dir>
 
 Produces:
   <output_dir>/pytorch-diag-plan.zip  — plan bundle (model.pt + config.json)
   <output_dir>/input-state.pt         — torch.jit.save zip-archive of AgentState
 """
 
+import importlib.util
 import os
 import sys
 import tempfile
 import zipfile
 
 import torch
-import torch.nn as nn
+
+from ifed_compiler import compile_plan
+from ifed_server._state import _make_wrapper_class
 
 
 def main():
   plan_py = sys.argv[1]
-  compile_plan_py = sys.argv[2]
-  output_dir = sys.argv[3]
-
+  output_dir = sys.argv[2]
   os.makedirs(output_dir, exist_ok=True)
 
   with tempfile.TemporaryDirectory() as tmp:
@@ -29,21 +30,8 @@ def main():
     weights_path = os.path.join(tmp, "input_weights.safetensors")
     config_path = os.path.join(tmp, "config.json")
 
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("compile_plan", compile_plan_py)
-    compiler = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(compiler)
-
-    orig_argv = sys.argv
-    sys.argv = [
-      compile_plan_py, plan_py, model_pt, model_class_txt,
-      "--export-weights", weights_path,
-      "--extract-config", config_path,
-    ]
-    try:
-      compiler.compile_plan(plan_py, model_pt, model_class_txt)
-    finally:
-      sys.argv = orig_argv
+    compile_plan(plan_py, model_pt, model_class_txt,
+                 extract_config=config_path, export_weights=weights_path)
 
     plan_zip = os.path.join(output_dir, "pytorch-diag-plan.zip")
     with zipfile.ZipFile(plan_zip, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -67,8 +55,6 @@ def main():
     from safetensors.torch import load_file as _load_safetensors
     params = _load_safetensors(weights_path)
 
-    # Diagnostic plan uses the canonical (params, metrics) shape; other
-    # shapes would need richer construction here.
     fields = state_cls._fields
     if "params" not in fields:
       raise RuntimeError(
@@ -88,7 +74,6 @@ def main():
         )
     state = state_cls(**kwargs)
 
-    from ifed import _make_wrapper_class
     wrapper_cls = _make_wrapper_class(state_cls, plan_module)
     scripted = torch.jit.script(wrapper_cls(state))
     state_pt = os.path.join(output_dir, "input-state.pt")
