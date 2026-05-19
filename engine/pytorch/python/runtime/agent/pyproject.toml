@@ -1,21 +1,19 @@
 [build-system]
-requires = ["scikit-build-core>=0.10", "pybind11>=2.12", "torch>=2.0"]
-build-backend = "scikit_build_core.build"
+requires = ["hatchling<1.27"]
+build-backend = "hatchling.build"
 
 [project]
 name = "ifed-pytorch-agent-runtime"
-version = "1.0.1"
-description = "IFED agent-side federated training runtime for PyTorch (C++ libtorch bridge)"
+dynamic = ["version"]
+description = "IFED agent-side federated training runtime for PyTorch (ctypes bridge to C++ libtorch)"
 requires-python = ">=3.10"
 dependencies = [
     "torch>=2.0",
 ]
 
-[project.optional-dependencies]
-test = ["pytest>=7.0"]
+[tool.hatch.version]
+path = "../../VERSION"
+pattern = "(?P<version>.+)"
 
-[tool.scikit-build]
-wheel.packages = ["src/ifed_agent"]
-cmake.build-type = "Release"
-cmake.define.IFED_ENGINE_CPP = {env = "IFED_ENGINE_CPP"}
-
+[tool.hatch.build.targets.wheel]
+packages = ["src/ifed_agent"]

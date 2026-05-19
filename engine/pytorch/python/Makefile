@@ -2,11 +2,8 @@ BUILD := playground/.build
 
 .PHONY: sync compile run test clean
 
-REPO_ROOT := $(realpath ../../..)
-ENGINE_CPP := $(REPO_ROOT)/engine/pytorch/agent/src/main/cpp
-
 sync:
-	IFED_ENGINE_CPP=$(ENGINE_CPP) uv sync --all-packages
+	uv sync --all-packages
 
 # playground
 compile:
@@ -38,9 +35,7 @@ stamp-version:
 wheels: stamp-version
 	@rm -rf $(DIST)
 	@mkdir -p $(DIST)
-	@for pkg in $(PACKAGES); do \
-		IFED_ENGINE_CPP=$(ENGINE_CPP) uv build $$pkg --out-dir $(DIST); \
-	done
+	@for pkg in $(PACKAGES); do uv build $$pkg --out-dir $(DIST); done
 
 PYPI_URL := https://packages.jetbrains.team/pypi/p/fed/python/legacy/
 
