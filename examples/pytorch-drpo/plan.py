@@ -203,49 +203,9 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 # ---------------------------------------------------------------------------
 
 def test():
-  """Smoke-test the DRPO plan end-to-end in eager mode."""
-  from ifed import federate
+  from ifed_player import play
 
-  server_state = init(DRPOModel())
-  print(f"init() => round={server_state.round}, params={len(server_state.model_params)} tensors")
-
-  # Track initial ref weights so we can assert they don't change.
-  _, initial_ref = _split_params(server_state.model_params)
-
-  agent_state, inter_state = prepare(server_state)
-  print(f"prepare() => agent: {len(agent_state.params)} tensors, inter.ref: {len(inter_state.ref_params)} tensors")
-
-  def run_agent(name: str) -> AgentState:
-    builder = RLExperience()
-    dataset = []
-    while True:
-      r = builder.make()
-      if r is None:
-        break
-      dataset.append(r)
-    print(f"{name}: generated {len(dataset)} experiences")
-    full = federate(DRPOModel, agent_state, RLExperience=dataset)
-    # IFED auto-excludes frozen submodules from the upload during a real
-    # federated run. In eager mode `dump_params` returns every named
-    # parameter, so we simulate the same filter here for parity.
-    policy_only = {k: v for k, v in full.params.items() if not k.startswith("ref_model.")}
-    print(f"{name}: federate() => {len(policy_only)} policy tensors (ref_model filtered)")
-    return AgentState(params=policy_only, metrics={})
-
-  agent_state1 = run_agent("agent 1")
-  agent_state2 = run_agent("agent 2")
-
-  aggr_state = aggregate([agent_state1, agent_state2])
-  print(f"aggregate() => {len(aggr_state.params)} averaged policy tensors")
-
-  final_state = finalize(aggr_state, inter_state)
-  print(f"finalize() => round={final_state.round}, total params={len(final_state.model_params)}")
-
-  # Sanity-check: ref_model.* weights are unchanged from init.
-  _, final_ref = _split_params(final_state.model_params)
-  for key in initial_ref:
-    assert torch.equal(initial_ref[key], final_ref[key]), f"ref weight {key} changed!"
-  print("OK — ref_model.* weights unchanged after federated round")
+  play(__file__, agents=2)
 
 
 if __name__ == "__main__":

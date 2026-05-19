@@ -11,7 +11,7 @@ from ifed_compiler import compile_plan
 from ifed_compiler._plan import detect
 from ifed_server import run_phase
 from ifed_server._phases import load_plan_module, _load_state, _save_state
-from ifed_agent import train as agent_train, detect_device
+from ifed_agent import train as agent_train, run_builder, detect_device
 
 
 def _phase(name, plan_path, context):
@@ -39,7 +39,35 @@ def _records_to_safetensors(records: list, path: str):
 def _materialize_agent(agent_data: dict[str, list], out_dir: str):
   os.makedirs(out_dir, exist_ok=True)
   for ds_name, records in agent_data.items():
-    _records_to_safetensors(records, os.path.join(out_dir, f"{ds_name}.safetensors"))
+    if records:
+      _records_to_safetensors(records, os.path.join(out_dir, f"{ds_name}.safetensors"))
+
+
+def _run_builders(config_json: str, builders_dir: str, ds_dir: str, device: str):
+  import json as _json
+  with open(config_json) as f:
+    config = _json.load(f)
+  builders = config.get("builders", {})
+  generator_limit = int(os.environ.get("IFED_GENERATOR_LIMIT", "10000"))
+  for ds_name, info in builders.items():
+    builder_pt = os.path.join(builders_dir, f"{ds_name}.pt")
+    if not os.path.exists(builder_pt):
+      continue
+    output_path = os.path.join(ds_dir, f"{ds_name}.safetensors")
+    if os.path.exists(output_path):
+      continue
+    base_path = ""
+    if info.get("kind") == "transformer":
+      base_ds = info.get("base_dataset", "")
+      if base_ds:
+        base_path = os.path.join(ds_dir, f"{base_ds}.safetensors")
+    run_builder(
+      builder_path=builder_pt,
+      base_dataset_path=base_path,
+      output_path=output_path,
+      generator_limit=generator_limit,
+      device=device,
+    )
 
 
 def _compile(plan_path: str, work_dir: str):
@@ -52,8 +80,10 @@ def _compile(plan_path: str, work_dir: str):
 
 
 def _run_agents(model_pt, config_json, agent_state_path, agent_dirs, work_dir, device):
+  builders_dir = os.path.join(os.path.dirname(model_pt), "builders")
   agent_result_paths = []
   for a, ds_dir in enumerate(agent_dirs):
+    _run_builders(config_json, builders_dir, ds_dir, device)
     label = f"agent {a + 1}/{len(agent_dirs)}" if len(agent_dirs) > 1 else "agent"
     print(f"  {label}")
     result_path = os.path.join(work_dir, f"agent_result_{a}.pt")
@@ -89,6 +119,9 @@ def play_agent(plan_path: str, agent_state, dataset: tuple[str, list]):
   ds_dir = os.path.join(work_dir, "datasets")
   _materialize_agent({ds_name: records}, ds_dir)
 
+  builders_dir = os.path.join(work_dir, "builders")
+  _run_builders(config_json, builders_dir, ds_dir, device)
+
   result_path = os.path.join(work_dir, "agent_result.pt")
   print("  agent")
   agent_train(
@@ -105,10 +138,15 @@ def play_agent(plan_path: str, agent_state, dataset: tuple[str, list]):
   return result
 
 
-def play(plan_path: str, datasets: list[dict[str, list]],
-         iterations: int = 1, work_dir: str | None = None):
-  """Run the full federated pipeline locally. Returns the final server state."""
+def play(plan_path: str, datasets: list[dict[str, list]] | None = None,
+         agents: int = 1, iterations: int = 1, work_dir: str | None = None):
+  """Run the full federated pipeline locally. Returns the final server state.
+
+  Pass datasets for plans with real data, or agents for generator-only plans.
+  """
   plan_path = os.path.abspath(plan_path)
+  if datasets is None:
+    datasets = [{} for _ in range(agents)]
   cleanup = work_dir is None
   if work_dir is None:
     work_dir = tempfile.mkdtemp(prefix="ifed-play-")

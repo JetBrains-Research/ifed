@@ -233,53 +233,9 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 # ---------------------------------------------------------------------------
 
 def test():
-  from ifed import federate
+  from ifed_player import play
 
-  model = PPOModel()
-  server_state = init(model)
-  print(f"init() => round={server_state.round}")
-
-  agent_state, inter_state = prepare(server_state)
-
-  def run_agent(name: str) -> AgentState:
-    # Materialize BOTH datasets via their generators. The `counter` state
-    # on each Dataset class persists across make() calls and stops the
-    # stream after 64 records — so traj_data and aux_data have the same N.
-    traj_builder = Trajectory()
-    traj_data = []
-    while True:
-      r = traj_builder.make()
-      if r is None:
-        break
-      traj_data.append(r)
-
-    aux_builder = Baseline()
-    aux_data = []
-    while True:
-      r = aux_builder.make()
-      if r is None:
-        break
-      aux_data.append(r)
-
-    print(f"{name}: generated {len(traj_data)} trajectory steps, {len(aux_data)} baseline rows")
-    assert len(traj_data) == len(aux_data), "Trajectory and Baseline must match in N"
-
-    # Pass BOTH datasets to federate() as keyword arguments, matching the
-    # Dataset class names referenced by the model's preprocess/forward/loss.
-    result = federate(
-      PPOModel,
-      agent_state,
-      Trajectory=traj_data,
-      Baseline=aux_data,
-    )
-    print(f"{name}: federate() => {len(result.params)} tensors")
-    return result
-
-  s1 = run_agent("agent 1")
-  s2 = run_agent("agent 2")
-  aggr = aggregate([s1, s2])
-  final_state = finalize(aggr, inter_state)
-  print(f"finalize() => round={final_state.round}")
+  play(__file__, agents=2)
 
 
 if __name__ == "__main__":
