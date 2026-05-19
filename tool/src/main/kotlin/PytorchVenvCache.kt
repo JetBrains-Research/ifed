@@ -155,9 +155,10 @@ object PytorchVenvCache {
     ?: "https://packages.jetbrains.team/pypi/p/fed/python/simple/"
 
   private val IFED_SDK_VERSION: String by lazy {
-    PytorchVenvCache::class.java.getResourceAsStream("/ifed-sdk-version.txt")
-      ?.bufferedReader()?.readText()?.trim()
-      ?: "1.0.0"
+    requireNotNull(
+      PytorchVenvCache::class.java.getResourceAsStream("/ifed-sdk-version.txt")
+        ?.bufferedReader()?.readText()?.trim()
+    ) { "ifed-sdk-version.txt not found on classpath" }
   }
 
   private val IFED_PACKAGES = listOf(
