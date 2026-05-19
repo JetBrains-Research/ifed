@@ -83,3 +83,6 @@ examples/*/*.pt
 **/.ifed_compiled_plan.py
 **/uv.lock
 **/dist/
+
+# Generated at build time from python/pytorch/templates/
+tool/src/main/resources/templates/pytorch/plan.py
