@@ -54,6 +54,10 @@ object PytorchCompiler {
     val exitCode = process.waitFor()
     if (exitCode != 0) {
       log.error("ifed_compiler failed:\n{}", processOutput)
+      if (processOutput.contains("No module named 'ifed_compiler'") ||
+          processOutput.contains("No module named 'ifed'")) {
+        error("IFED Python packages not installed in venv. Run: ifed task env <task-dir>")
+      }
       val errorLine = processOutput.lines()
         .lastOrNull { it.isNotBlank() && it.contains(": ") && !it.startsWith(" ") && !it.startsWith("\t") }
         ?: processOutput.lines().lastOrNull { it.isNotBlank() }

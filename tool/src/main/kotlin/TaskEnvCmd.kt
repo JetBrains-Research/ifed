@@ -54,7 +54,7 @@ class TaskEnvCmd : Subcommand("env", "Reconcile pyproject.toml and venv with ser
     val cacheVenv = PytorchPaths.cacheVenv(serverAlias)
 
     println("Creating task venv at $dir/.venv ...")
-    PytorchVenvCache.ensureTaskVenv(dir, cacheVenv, reconciledContent, catalog.pytorch)
+    PytorchVenvCache.ensureTaskVenv(dir, cacheVenv, reconciledContent, catalog.pytorch, force = true)
     println("Done.")
     printIdeHints(ExecutionEngineType.PYTORCH, taskDir)
   }

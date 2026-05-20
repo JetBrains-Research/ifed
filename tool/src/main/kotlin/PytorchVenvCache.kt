@@ -41,8 +41,11 @@ object PytorchVenvCache {
     cacheVenvPath: Path,
     pyprojectContent: String,
     catalog: Map<String, String>,
+    force: Boolean = false,
   ) {
     val target = taskDir.resolve(".venv")
+
+    if (target.resolve("bin/python").toFile().exists() && !force) return
 
     if (target.isSymbolicLink()) {
       Files.delete(target)
