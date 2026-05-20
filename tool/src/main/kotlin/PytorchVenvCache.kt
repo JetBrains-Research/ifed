@@ -70,7 +70,6 @@ object PytorchVenvCache {
       runOrFail(*installArgs.toTypedArray())
     }
 
-    refreshIfedFiles(target.resolve("bin/python").toString(), target)
   }
 
   fun ensureToolVenv(cacheVenvPath: Path) {
