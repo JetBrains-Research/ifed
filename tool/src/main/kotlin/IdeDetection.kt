@@ -6,7 +6,7 @@ import java.io.File
 internal fun printIdeHints(taskType: ExecutionEngineType, taskName: String) {
   val cmds = detectIdeCommands(taskType, taskName)
   if (cmds.isNotEmpty()) {
-    println("\nOpen in IDE:")
+    println("Open in IDE:")
     for (cmd in cmds) println("   $cmd")
   }
 }

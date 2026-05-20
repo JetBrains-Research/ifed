@@ -43,15 +43,19 @@ class TaskEnvCmd : Subcommand("env", "Reconcile pyproject.toml and venv with ser
     val serverAlias = server
     val serverUrl = resolveServer(serverAlias)
 
+    println("Fetching catalog from $serverUrl ...")
     val catalog = runBlocking { fetchAuthenticatedCatalog(serverUrl) }
     val reconciledContent = Pyproject.reconcile(pyprojectPath.readText(), catalog.pytorch)
     pyprojectPath.writeText(reconciledContent)
+    println("Reconciled pyproject.toml with ${catalog.pytorch.size} catalog entries")
 
+    println("Setting up cache venv ...")
     PytorchVenvCache.ensureCache(serverAlias, serverUrl)
     val cacheVenv = PytorchPaths.cacheVenv(serverAlias)
-    PytorchVenvCache.ensureToolVenv(cacheVenv)
-    PytorchVenvCache.ensureTaskVenv(dir, cacheVenv, reconciledContent, catalog.pytorch)
 
+    println("Creating task venv at $dir/.venv ...")
+    PytorchVenvCache.ensureTaskVenv(dir, cacheVenv, reconciledContent, catalog.pytorch)
+    println("Done.")
     printIdeHints(ExecutionEngineType.PYTORCH, taskDir)
   }
 }

@@ -29,7 +29,7 @@ object PytorchVenvCache {
 
     if (needsReinstall) {
       reinstallCache(cacheDir, sourceFile, serverUrl, serverAlias)
-      println("PyTorch cache venv '$serverAlias': installed.")
+      log.info("PyTorch cache venv '$serverAlias': installed.")
     } else {
       refreshIfedFiles(python.toString(), cacheDir)
       log.debug("PyTorch cache venv '{}': up to date.", serverAlias)
@@ -98,16 +98,16 @@ object PytorchVenvCache {
     }
 
     refreshIfedFiles(python.toString(), toolDir)
-    println("PyTorch tool venv ready.")
+    log.info("PyTorch tool venv ready.")
   }
 
   private fun reinstallCache(cacheDir: Path, sourceFile: Path, serverUrl: String, serverAlias: String) {
     if (cacheDir.exists()) {
-      println("Removing existing cache venv at $cacheDir ...")
+      log.info("Removing existing cache venv at $cacheDir ...")
       cacheDir.toFile().deleteRecursively()
     }
     cacheDir.createDirectories()
-    println("Creating Python environment at $cacheDir ...")
+    log.info("Creating Python environment at $cacheDir ...")
     runOrFail("python3", "-m", "venv", cacheDir.toString())
     val python = cacheDir.resolve("bin/python").toString()
 
@@ -119,7 +119,7 @@ object PytorchVenvCache {
       val tmpDir = Files.createTempDirectory("ifed-wheels-")
       try {
         val pinned = thirdParty.map { (name, version) -> "$name${pipSpec(version)}" }
-        println("Downloading wheels for ${pinned.size} package(s) into $tmpDir ...")
+        log.info("Downloading wheels for ${pinned.size} package(s) into $tmpDir ...")
         for (spec in pinned) {
           runOrFail(
             python, "-m", "pip", "download",
@@ -128,7 +128,7 @@ object PytorchVenvCache {
             "--", spec,
           )
         }
-        println("Installing dependencies: ${pinned.joinToString()}")
+        log.info("Installing dependencies: ${pinned.joinToString()}")
         val installArgs = mutableListOf(
           python, "-m", "pip", "install",
           "--no-index", "--find-links", tmpDir.toString(), "--",

@@ -88,7 +88,7 @@ class TaskRunningScreen(
     }
   } else null
   private val tickerHandle: ScheduledFuture<*>? = tickerExecutor?.scheduleAtFixedRate(
-    { synchronized(lock) { if (!done) refresh(final = false) } },
+    { synchronized(lock) { if (!done && taskId != null) refresh(final = false) } },
     200L, 200L, TimeUnit.MILLISECONDS
   )
 
