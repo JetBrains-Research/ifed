@@ -140,15 +140,9 @@ class TaskRunningScreen(
     // otherwise flash by before the next refresh overwrites them.
     val previous = toolPhaseLabel
     toolPhaseLabel = label
-    clearPrevious()
     if (previous != null && previous != label) {
       println("${TextColors.green("✓")} $previous")
     }
-    val body = buildBody(false)
-    val rendered = terminal.render(body) + "\n"
-    print(rendered)
-    lastRenderedLines = rendered.count { it == '\n' }
-    spinnerIndex = (spinnerIndex + 1) % spinnerFrames.size
   }
 
   /** Records the task ID (and optional task URL) once the driver has accepted the task. */

@@ -124,7 +124,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
         // same bundled catalog the client uses, so drift is impossible by construction,
         // and the catalog endpoint there is anonymous (no need to authenticate).
         if (!isLocalServer(serverUrl)) {
-          screen.toolPhase("Checking plan deps against server catalog")
+          screen.toolPhase("Checking dependencies")
           checkPytorchDrift(taskDir, serverUrl, serverAlias)
         }
       }

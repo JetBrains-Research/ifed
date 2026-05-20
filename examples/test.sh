@@ -254,6 +254,7 @@ DOCKER_UP=false
 docker_start() {
   printf "  Starting docker compose...\n"
   cd "$REPO_ROOT"
+  docker compose down >/dev/null 2>&1 || true
   if ! docker compose up --build -d >/dev/null 2>&1; then
     printf "  ${RED}docker compose up failed${NC}\n"
     docker compose logs --tail=20 2>&1 | sed 's/^/    /'

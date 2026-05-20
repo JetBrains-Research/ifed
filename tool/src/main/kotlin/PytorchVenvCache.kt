@@ -70,35 +70,6 @@ object PytorchVenvCache {
     }
   }
 
-  fun ensureToolVenv(cacheVenvPath: Path) {
-    val toolDir = PytorchPaths.toolVenv()
-    val python = toolDir.resolve("bin/python")
-
-    if (python.exists()) {
-      refreshIfedFiles(python.toString(), toolDir)
-      return
-    }
-
-    toolDir.createDirectories()
-    val cachePython = cacheVenvPath.resolve("bin/python").toString()
-    runOrFail(cachePython, "-m", "venv", toolDir.toString())
-
-    val cacheSitePackages = findSitePackages(cachePython)
-    val toolSitePackages = findSitePackages(python.toString())
-    Path.of(toolSitePackages).resolve("_ifed_cache.pth").writeText(cacheSitePackages + "\n")
-
-    val toolReqs = PytorchVenvCache::class.java.classLoader.getResourceAsStream("tool-requirements.txt")
-      ?.bufferedReader()?.readText()?.lines()?.filter { it.isNotBlank() }
-      ?: emptyList()
-    if (toolReqs.isNotEmpty()) {
-      val installArgs = mutableListOf(python.toString(), "-m", "pip", "install", "--") + toolReqs
-      runOrFail(*installArgs.toTypedArray())
-    }
-
-    refreshIfedFiles(python.toString(), toolDir)
-    log.info("PyTorch tool venv ready.")
-  }
-
   private fun reinstallCache(cacheDir: Path, sourceFile: Path, serverUrl: String, serverAlias: String) {
     if (cacheDir.exists()) {
       log.info("Removing existing cache venv at $cacheDir ...")
