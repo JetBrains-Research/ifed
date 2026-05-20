@@ -129,22 +129,12 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 def test():
-  from ifed import federate
-  server_state = init()
-  agent_state, inter_state = prepare(server_state)
+  from ifed_player import play
   features_data = [
-    Features.Record(
-      x0=torch.tensor(1.0), x1=torch.tensor(2.0), y=torch.tensor(3.0)
-    ),
-    Features.Record(
-      x0=torch.tensor(4.0), x1=torch.tensor(5.0), y=torch.tensor(9.0)
-    ),
-    Features.Record(
-      x0=torch.tensor(0.5), x1=torch.tensor(1.5), y=torch.tensor(2.0)
-    ),
-    Features.Record(
-      x0=torch.tensor(2.0), x1=torch.tensor(3.0), y=torch.tensor(5.0)
-    ),
+    Features.Record(x0=torch.tensor(1.0), x1=torch.tensor(2.0), y=torch.tensor(3.0)),
+    Features.Record(x0=torch.tensor(4.0), x1=torch.tensor(5.0), y=torch.tensor(9.0)),
+    Features.Record(x0=torch.tensor(0.5), x1=torch.tensor(1.5), y=torch.tensor(2.0)),
+    Features.Record(x0=torch.tensor(2.0), x1=torch.tensor(3.0), y=torch.tensor(5.0)),
   ]
   extra_data = [
     Extra.Record(e0=torch.tensor(0.1), e1=torch.tensor(0.2)),
@@ -152,10 +142,9 @@ def test():
     Extra.Record(e0=torch.tensor(0.5), e1=torch.tensor(0.6)),
     Extra.Record(e0=torch.tensor(0.7), e1=torch.tensor(0.8)),
   ]
-  result = federate(MultiDatasetModel, agent_state, Features=features_data, Extra=extra_data)
-  aggr = aggregate([result, result])
-  final = finalize(aggr, inter_state)
-  print(f"finalize() => round={final.round}")
+  agent_data = {"Features": features_data, "Extra": extra_data}
+  result = play(__file__, datasets=[agent_data, agent_data])
+  print(f"finalize() => round={result.round}")
 
 
 if __name__ == "__main__":

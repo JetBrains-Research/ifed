@@ -296,59 +296,6 @@ assert cls is None, f"Expected None class, got {cls!r}"
   }
 
   @Test
-  fun `get_preprocess_return_class returns None when model lacks preprocess`() {
-    installPythonModules(tmpDir)
-    assertExits0(tmpDir, """
-import sys, torch, torch.nn as nn
-sys.path.insert(0, ".")
-from ifed import Dataset, field
-from ifed.eager import _get_preprocess_return_class
-
-class DS(Dataset):
-    x = field(float)
-
-class SupervisedModel(nn.Module):
-    def forward(self, data: DS) -> torch.Tensor:
-        return data.x
-    def loss(self, output: torch.Tensor, data: DS) -> torch.Tensor:
-        return output.mean()
-
-result = _get_preprocess_return_class(SupervisedModel)
-assert result is None, f"Expected None for model without preprocess(), got {result!r}"
-""".trimIndent())
-  }
-
-  @Test
-  fun `get_preprocess_return_class returns the annotated class when preprocess is present`() {
-    installPythonModules(tmpDir)
-    assertExits0(tmpDir, """
-import sys, torch, torch.nn as nn
-sys.path.insert(0, ".")
-from dataclasses import dataclass
-from ifed import Dataset, field
-from ifed.eager import _get_preprocess_return_class
-
-class DS(Dataset):
-    x = field(float)
-
-@dataclass
-class Ctx:
-    adv: torch.Tensor
-
-class RLModel(nn.Module):
-    def preprocess(self, data: DS) -> Ctx:
-        return Ctx(adv=data.x)
-    def forward(self, data: DS) -> torch.Tensor:
-        return data.x
-    def loss(self, output: torch.Tensor, ctx: Ctx, data: DS) -> torch.Tensor:
-        return output.mean()
-
-result = _get_preprocess_return_class(RLModel)
-assert result is Ctx, f"Expected Ctx class, got {result!r}"
-""".trimIndent())
-  }
-
-  @Test
   fun `inspect_preprocess fails when preprocess return class is not a dataclass`() {
     installPythonModules(tmpDir)
     val (code, output) = runPython(tmpDir, """
@@ -635,50 +582,6 @@ ds_names = [ds.__name__ for _, ds in info["dataset_params"]]
 assert ds_names == ["Trajectory", "Baseline"], f"Expected ['Trajectory', 'Baseline'], got {ds_names!r}"
 param_names = [pname for pname, _ in info["dataset_params"]]
 assert param_names == ["traj", "aux"], f"Expected ['traj', 'aux'], got {param_names!r}"
-""".trimIndent())
-  }
-
-  @Test
-  fun `eager build_config_json accepts dataset only referenced by preprocess`() {
-    installPythonModules(tmpDir)
-    assertExits0(tmpDir, """
-import sys, torch, torch.nn as nn
-sys.path.insert(0, ".")
-from dataclasses import dataclass
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer
-from ifed.eager import _build_config_json
-
-class Trajectory(Dataset):
-    obs = field(float)
-
-class Baseline(Dataset):
-    state_value = field(float)
-
-@dataclass
-class Ctx:
-    advantage: torch.Tensor
-
-class MultiDsModel(nn.Module):
-    def preprocess(self, traj: Trajectory, aux: Baseline) -> Ctx:
-        return Ctx(advantage=traj.obs - aux.state_value)
-    def forward(self, data: Trajectory) -> torch.Tensor:
-        return data.obs
-    def loss(self, output: torch.Tensor, ctx: Ctx, data: Trajectory) -> torch.Tensor:
-        return output.mean()
-    @staticmethod
-    def federate() -> FederateConfig:
-        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Adam(lr=1e-3)))
-
-cfg_json = _build_config_json(
-    MultiDsModel,
-    MultiDsModel.federate(),
-    {"Trajectory": [], "Baseline": []},
-)
-assert "datasets" in cfg_json, f"Missing datasets section: {cfg_json!r}"
-ds_keys = sorted(cfg_json["datasets"].keys())
-assert ds_keys == ["Baseline", "Trajectory"], f"Expected both datasets registered, got {ds_keys!r}"
-# forward_params should still only list datasets used by forward(), not Baseline.
-assert cfg_json["forward_params"] == ["Trajectory"], f"forward_params should not include Baseline: {cfg_json['forward_params']!r}"
 """.trimIndent())
   }
 

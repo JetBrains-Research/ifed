@@ -813,15 +813,10 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 def test():
-    from ifed import federate
+    from ifed_player import play
 
-    server_state = init()
-    print(f"init() => round={server_state.round}, params={list(server_state.model_params.keys())}")
-
-    agent_state, inter_state = prepare(server_state)
-
-    def run_agent(name: str) -> AgentState:
-        dataset = [
+    def random_iris(n):
+        return [
             Iris.Record(
                 sepal_length=torch.randn(1).squeeze(),
                 sepal_width=torch.randn(1).squeeze(),
@@ -829,18 +824,14 @@ def test():
                 petal_width=torch.randn(1).squeeze(),
                 species=torch.randint(0, 3, (1,)).squeeze(),
             )
-            for _ in range(10)
+            for _ in range(n)
         ]
-        result = federate(IrisClassifier, agent_state, Iris=dataset)
-        print(f"{name}: federate() => params={list(result.params.keys())}")
-        return result
 
-    agent_state1 = run_agent("agent 1")
-    agent_state2 = run_agent("agent 2")
-
-    aggr_state = aggregate([agent_state1, agent_state2])
-    final_state = finalize(aggr_state, inter_state)
-    print(f"finalize() => round={final_state.round}")
+    result = play(__file__, datasets=[
+        {"Iris": random_iris(10)},
+        {"Iris": random_iris(10)},
+    ])
+    print(f"finalize() => round={result.round}")
 
 
 if __name__ == "__main__":
