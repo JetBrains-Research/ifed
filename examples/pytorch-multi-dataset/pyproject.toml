@@ -1,7 +1,11 @@
-project.name = 'pytorch-multi-dataset'
-project.requires-python = '>=3.10'
-project.dependencies = [
-  'ifed-pytorch-sdk==1.0.2',
-  'ifed-pytorch-player==1.0.2',
-  'torch==2.11.0'
+[project]
+name = "pytorch-multi-dataset"
+requires-python = ">=3.10"
+dependencies = [
+    "ifed-pytorch-sdk==1.0.2",
+    "ifed-pytorch-player==1.0.2",
+    "torch==2.11.0",
 ]
+
+[tool.uv]
+extra-index-url = ["https://packages.jetbrains.team/pypi/p/fed/python/simple/"]
