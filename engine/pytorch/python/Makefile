@@ -32,8 +32,16 @@ PACKAGES := sdk compiler runtime/server runtime/agent player
 
 stamp-version:
 	@sed -i '' 's/^version = .*/version = "$(VERSION)"/' runtime/agent/pyproject.toml
-	@sed -i '' 's/ifed-pytorch-[a-z-]*==[0-9.]*/&/; s/==\([0-9.]*\)/==$(VERSION)/g' \
-		$(REPO_ROOT)/engine/pytorch/server/src/main/resources/pyproject.toml
+	@for f in $(REPO_ROOT)/engine/pytorch/server/src/main/resources/pyproject.toml \
+	          $(REPO_ROOT)/examples/pytorch-*/pyproject.toml; do \
+		sed -i '' \
+			-e 's/ifed-pytorch-sdk==[0-9.]*/ifed-pytorch-sdk==$(VERSION)/g' \
+			-e 's/ifed-pytorch-player==[0-9.]*/ifed-pytorch-player==$(VERSION)/g' \
+			-e 's/ifed-pytorch-compiler==[0-9.]*/ifed-pytorch-compiler==$(VERSION)/g' \
+			-e 's/ifed-pytorch-server-runtime==[0-9.]*/ifed-pytorch-server-runtime==$(VERSION)/g' \
+			-e 's/ifed-pytorch-agent-runtime==[0-9.]*/ifed-pytorch-agent-runtime==$(VERSION)/g' \
+			"$$f"; \
+	done
 
 wheels: stamp-version
 	@rm -rf $(DIST)

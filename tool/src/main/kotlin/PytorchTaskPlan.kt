@@ -74,6 +74,12 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     println("Setting up Python environment...")
     PytorchVenvCache.ensureCache("prod", resolveServer("prod"))
     val cacheVenv = PytorchPaths.cacheVenv("prod")
+
+    val shared = PytorchPaths.requirePytorchVenv()
+    if (!shared.toFile().exists()) {
+      java.nio.file.Files.createSymbolicLink(shared, cacheVenv.toAbsolutePath())
+    }
+
     val catalog = PytorchTaskEnvironment.catalog
     val pyprojectContent = taskDir.resolve("pyproject.toml")
       .takeIf { it.exists() }?.readText() ?: ""

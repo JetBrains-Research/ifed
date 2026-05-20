@@ -9,16 +9,7 @@ object PytorchPaths {
     get() = System.getProperty("ifed.pytorch.home")?.let { Path.of(it) }
       ?: System.getProperty("user.home")?.let { Path.of(it, ".ifed", "pytorch") }
   val VENV_DIR: Path?
-    get() {
-      val home = IFED_PYTORCH_HOME ?: return null
-      home.resolve("venv").takeIf { it.isDirectory() }?.let { return it }
-      val cacheDir = home.resolve("cache")
-      if (cacheDir.isDirectory()) {
-        cacheDir.toFile().listFiles()?.firstOrNull { it.isDirectory && it.resolve("bin/python").exists() }
-          ?.let { return it.toPath() }
-      }
-      return null
-    }
+    get() = IFED_PYTORCH_HOME?.resolve("venv")?.takeIf { it.isDirectory() }
 
   fun requirePytorchVenv(): Path =
     IFED_PYTORCH_HOME?.resolve("venv")

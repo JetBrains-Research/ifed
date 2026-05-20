@@ -62,14 +62,9 @@ object PytorchVenvCache {
     if (parsed.extras.isNotEmpty()) {
       val taskPython = target.resolve("bin/python").toString()
       val specs = parsed.extras.map { it.raw }
-      val installArgs = mutableListOf(
-        taskPython, "-m", "pip", "install",
-        "--no-deps", "--only-binary", ":all:", "--",
-      )
-      installArgs.addAll(specs)
-      runOrFail(*installArgs.toTypedArray())
+      runOrFail(taskPython, "-m", "pip", "install",
+        "--no-deps", "--only-binary", ":all:", "--", *specs.toTypedArray())
     }
-
   }
 
   fun ensureToolVenv(cacheVenvPath: Path) {
