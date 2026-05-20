@@ -145,8 +145,9 @@ class TaskRunningScreen(
       println("${TextColors.green("✓")} $previous")
     }
     val body = buildBody(false)
-    terminal.println(body)
-    lastRenderedLines = body.count { it == '\n' } + 1
+    val rendered = terminal.render(body) + "\n"
+    print(rendered)
+    lastRenderedLines = rendered.count { it == '\n' }
     spinnerIndex = (spinnerIndex + 1) % spinnerFrames.size
   }
 
@@ -270,8 +271,9 @@ class TaskRunningScreen(
     if (!isPretty) return
     clearPrevious()
     val body = buildBody(final)
-    terminal.println(body)
-    lastRenderedLines = body.count { it == '\n' } + 1
+    val rendered = terminal.render(body) + "\n"
+    print(rendered)
+    lastRenderedLines = rendered.count { it == '\n' }
     if (!final) spinnerIndex = (spinnerIndex + 1) % spinnerFrames.size
   }
 
