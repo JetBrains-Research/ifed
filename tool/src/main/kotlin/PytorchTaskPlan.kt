@@ -73,7 +73,11 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     if (taskVenv.resolve("bin/python").toFile().exists()) return taskVenv
     val shared = PytorchPaths.requirePytorchVenv()
     if (!shared.resolve("bin/python").toFile().exists()) {
-      error("PyTorch venv not found. Run `ifed task env $taskDir` first.")
+      println("Setting up Python environment...")
+      PytorchVenvCache.ensureCache("prod", resolveServer("prod"))
+      val cacheVenv = PytorchPaths.cacheVenv("prod")
+      PytorchVenvCache.ensureToolVenv(cacheVenv)
+      if (tool.resolve("bin/python").toFile().exists()) return tool
     }
     return shared
   }

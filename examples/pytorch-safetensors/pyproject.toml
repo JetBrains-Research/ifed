@@ -2,5 +2,7 @@
 name = "pytorch-safetensors"
 requires-python = ">=3.10"
 dependencies = [
+    "ifed-pytorch-sdk==1.0.2",
+    "ifed-pytorch-player==1.0.2",
     "torch==2.11.0",
 ]

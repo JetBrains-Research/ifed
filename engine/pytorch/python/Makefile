@@ -1,4 +1,5 @@
 BUILD := playground/.build
+REPO_ROOT := $(realpath ../../..)
 
 .PHONY: sync compile run test clean
 
@@ -31,6 +32,9 @@ PACKAGES := sdk compiler runtime/server runtime/agent player
 
 stamp-version:
 	@sed -i '' 's/^version = .*/version = "$(VERSION)"/' runtime/agent/pyproject.toml
+	@for f in $(REPO_ROOT)/examples/pytorch-*/pyproject.toml; do \
+		sed -i '' 's/ifed-pytorch-sdk==[^ "]*/ifed-pytorch-sdk==$(VERSION)/g; s/ifed-pytorch-player==[^ "]*/ifed-pytorch-player==$(VERSION)/g' "$$f"; \
+	done
 
 wheels: stamp-version
 	@rm -rf $(DIST)

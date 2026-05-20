@@ -139,13 +139,15 @@ class TaskRunningScreen(
     // sees confirmation of completed phases — fast phases (compile, upload) would
     // otherwise flash by before the next refresh overwrites them.
     val previous = toolPhaseLabel
-    if (previous != null && previous != label) {
-      clearPrevious()
-      println("${TextColors.green("✓")} $previous")
-      lastRenderedLines = 0
-    }
     toolPhaseLabel = label
-    refresh(final = false)
+    clearPrevious()
+    if (previous != null && previous != label) {
+      println("${TextColors.green("✓")} $previous")
+    }
+    val body = buildBody(false)
+    terminal.println(body)
+    lastRenderedLines = body.count { it == '\n' } + 1
+    spinnerIndex = (spinnerIndex + 1) % spinnerFrames.size
   }
 
   /** Records the task ID (and optional task URL) once the driver has accepted the task. */

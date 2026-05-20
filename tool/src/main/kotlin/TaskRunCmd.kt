@@ -115,7 +115,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
         val serverUrl = resolveServer(server!!)
         val serverAlias = resolveAlias(server!!)
         if (!isLocalServer(serverUrl)) {
-          screen.toolPhase("Ensuring Python environment")
+          screen.toolPhase("Setting up Python environment")
           PytorchVenvCache.ensureCache(serverAlias, serverUrl)
           val cacheVenv = PytorchPaths.cacheVenv(serverAlias)
           PytorchVenvCache.ensureToolVenv(cacheVenv)
