@@ -113,12 +113,13 @@ object PytorchVenvCache {
     val python = cacheDir.resolve("bin/python").toString()
 
     val catalog = runBlocking { fetchAuthenticatedCatalog(serverUrl) }
-    if (catalog.pytorch.isEmpty()) {
+    val thirdParty = catalog.pytorch.filterKeys { !it.startsWith("ifed-pytorch-") }
+    if (thirdParty.isEmpty()) {
       log.warn("Catalog from {} has no pytorch entries; cache venv left empty.", serverUrl)
     } else {
       val tmpDir = Files.createTempDirectory("ifed-wheels-")
       try {
-        val pinned = catalog.pytorch.map { (name, version) -> "$name${pipSpec(version)}" }
+        val pinned = thirdParty.map { (name, version) -> "$name${pipSpec(version)}" }
         println("Downloading wheels for ${pinned.size} package(s) into $tmpDir ...")
         for (spec in pinned) {
           runOrFail(

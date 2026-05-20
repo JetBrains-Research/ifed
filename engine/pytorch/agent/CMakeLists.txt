@@ -40,9 +40,9 @@ target_link_libraries(pytorch_agent_bridge PRIVATE ${TORCH_LIBRARIES} ${JNI_LIBR
 target_compile_options(pytorch_agent_bridge PRIVATE -fvisibility=hidden)
 
 # Standalone shared library — for Python ctypes (no JNI dependency)
-add_library(pytorch_native SHARED ${CORE_SOURCES})
-target_include_directories(pytorch_native PRIVATE src/main/cpp)
-target_link_libraries(pytorch_native PRIVATE ${TORCH_LIBRARIES} nlohmann_json::nlohmann_json)
+add_library(pytorch_agent_bridge_play SHARED ${CORE_SOURCES})
+target_include_directories(pytorch_agent_bridge_play PRIVATE src/main/cpp)
+target_link_libraries(pytorch_agent_bridge_play PRIVATE ${TORCH_LIBRARIES} nlohmann_json::nlohmann_json)
 
 # CLI executable — for Python subprocess (ifed test)
 # Only built on macOS; Linux agents use the JNI bridge directly.
@@ -53,7 +53,7 @@ if(APPLE)
 endif()
 
 set_property(TARGET pytorch_agent_bridge PROPERTY CXX_STANDARD 17)
-set_property(TARGET pytorch_native PROPERTY CXX_STANDARD 17)
+set_property(TARGET pytorch_agent_bridge_play PROPERTY CXX_STANDARD 17)
 
 if(APPLE)
     set_property(TARGET pytorch_train PROPERTY CXX_STANDARD 17)
@@ -63,8 +63,8 @@ if(APPLE)
         INSTALL_RPATH "@loader_path"
         BUILD_WITH_INSTALL_RPATH TRUE
     )
-    set_target_properties(pytorch_native PROPERTIES
-        OUTPUT_NAME "pytorch_native-osx-aarch64"
+    set_target_properties(pytorch_agent_bridge_play PROPERTIES
+        OUTPUT_NAME "pytorch_agent_bridge_play-osx-aarch64"
         SUFFIX ".dylib"
         INSTALL_RPATH "@loader_path"
         BUILD_WITH_INSTALL_RPATH TRUE
@@ -82,8 +82,8 @@ elseif(UNIX)
         INSTALL_RPATH "$ORIGIN"
         BUILD_WITH_INSTALL_RPATH TRUE
     )
-    set_target_properties(pytorch_native PROPERTIES
-        OUTPUT_NAME "pytorch_native-linux-${ARCH}"
+    set_target_properties(pytorch_agent_bridge_play PROPERTIES
+        OUTPUT_NAME "pytorch_agent_bridge_play-linux-${ARCH}"
         SUFFIX ".so"
         INSTALL_RPATH "$ORIGIN"
         BUILD_WITH_INSTALL_RPATH TRUE

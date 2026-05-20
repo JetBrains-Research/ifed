@@ -67,8 +67,6 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
   private val spec by lazy { parseTaskSpec(taskDir) }
 
   private fun resolveVenv(): Path {
-    val tool = PytorchPaths.toolVenv()
-    if (tool.resolve("bin/python").toFile().exists()) return tool
     val taskVenv = taskDir.resolve(".venv")
     if (taskVenv.resolve("bin/python").toFile().exists()) return taskVenv
     val shared = PytorchPaths.requirePytorchVenv()
@@ -76,8 +74,9 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
       println("Setting up Python environment...")
       PytorchVenvCache.ensureCache("prod", resolveServer("prod"))
       val cacheVenv = PytorchPaths.cacheVenv("prod")
-      PytorchVenvCache.ensureToolVenv(cacheVenv)
-      if (tool.resolve("bin/python").toFile().exists()) return tool
+      if (!shared.toFile().exists()) {
+        java.nio.file.Files.createSymbolicLink(shared, cacheVenv.toAbsolutePath())
+      }
     }
     return shared
   }
@@ -201,6 +200,7 @@ for field in state:
 
   override suspend fun test() = withContext(Dispatchers.IO) {
     val venv = resolveVenv()
+    ensureNativeLibs()
     val python = venv.resolve("bin/python").toString()
     val planPy = taskDir.resolve("plan.py")
     val bridgePath = System.getenv("IFED_BRIDGE_PATH")
