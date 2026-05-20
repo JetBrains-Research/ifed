@@ -142,6 +142,7 @@ class TaskRunningScreen(
     if (previous != null && previous != label) {
       clearPrevious()
       println("${TextColors.green("✓")} $previous")
+      lastRenderedLines = 0
     }
     toolPhaseLabel = label
     refresh(final = false)

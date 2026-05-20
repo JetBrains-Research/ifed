@@ -6,3 +6,6 @@ val SERVER_ALIASES = mapOf(
 )
 
 fun resolveServer(server: String): String = SERVER_ALIASES[server] ?: server
+
+fun resolveAlias(server: String): String =
+  SERVER_ALIASES.entries.firstOrNull { it.value == server }?.key ?: server

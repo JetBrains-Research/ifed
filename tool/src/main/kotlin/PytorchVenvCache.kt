@@ -191,11 +191,12 @@ object PytorchVenvCache {
       }
     } else {
       val installArgs = mutableListOf(
-        python, "-m", "pip", "install", "--no-deps", "--force-reinstall", "-q",
+        "uv", "pip", "install", "--python", python,
+        "--no-deps", "--reinstall", "-q",
         "--extra-index-url", IFED_PYPI_URL, "--",
       )
       installArgs.addAll(specs)
-      runOrFail(*installArgs.toTypedArray(), env = pipEnv)
+      runOrFail(*installArgs.toTypedArray())
     }
     stampFile.writeText(IFED_SDK_VERSION)
   }

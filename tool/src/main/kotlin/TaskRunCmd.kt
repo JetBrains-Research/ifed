@@ -112,12 +112,14 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     if (plan.simulationHint.isNotEmpty()) println("$YELLOW${plan.simulationHint}$RESET")
     TaskRunningScreen(plain = plain).use { screen ->
       if (plan is PytorchTaskPlan && server != null) {
-        val serverAlias = server!!
-        val serverUrl = resolveServer(serverAlias)
-        screen.toolPhase("Ensuring Python environment")
-        PytorchVenvCache.ensureCache(serverAlias, serverUrl)
-        val cacheVenv = PytorchPaths.cacheVenv(serverAlias)
-        PytorchVenvCache.ensureToolVenv(cacheVenv)
+        val serverUrl = resolveServer(server!!)
+        val serverAlias = resolveAlias(server!!)
+        if (!isLocalServer(serverUrl)) {
+          screen.toolPhase("Ensuring Python environment")
+          PytorchVenvCache.ensureCache(serverAlias, serverUrl)
+          val cacheVenv = PytorchPaths.cacheVenv(serverAlias)
+          PytorchVenvCache.ensureToolVenv(cacheVenv)
+        }
       }
       screen.toolPhase("Compiling plan")
       val planArtifacts = plan.serialize()
