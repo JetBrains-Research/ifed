@@ -65,26 +65,29 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
   override val filename = "plan.pt"
   override val simulationHint = "Hint: 'print(\"your message\")' in plan.py for tracing"
 
+  override fun ensureEnvironment(serverAlias: String?) {
+    val alias = serverAlias ?: "prod"
+    val serverUrl = resolveServer(alias)
+    PytorchVenvCache.ensureCache(alias, serverUrl)
+    val cacheVenv = PytorchPaths.cacheVenv(alias)
+    val shared = PytorchPaths.VENV_DIR
+    if (!shared.toFile().exists()) {
+      java.nio.file.Files.createSymbolicLink(shared, cacheVenv.toAbsolutePath())
+    }
+    val catalog = PytorchTaskEnvironment.catalog
+    val pyprojectContent = taskDir.resolve("pyproject.toml")
+      .takeIf { it.exists() }?.readText() ?: ""
+    PytorchVenvCache.ensureTaskVenv(taskDir, cacheVenv, pyprojectContent, catalog)
+    ensureNativeLibs()
+  }
+
   private val spec by lazy { parseTaskSpec(taskDir) }
 
   private fun resolveVenv(): Path {
     val taskVenv = taskDir.resolve(".venv").toAbsolutePath()
     if (taskVenv.resolve("bin/python").toFile().exists()) return taskVenv
-
     println("Setting up Python environment...")
-    PytorchVenvCache.ensureCache("prod", resolveServer("prod"))
-    val cacheVenv = PytorchPaths.cacheVenv("prod")
-
-    val shared = PytorchPaths.requirePytorchVenv()
-    if (!shared.toFile().exists()) {
-      java.nio.file.Files.createSymbolicLink(shared, cacheVenv.toAbsolutePath())
-    }
-
-    val catalog = PytorchTaskEnvironment.catalog
-    val pyprojectContent = taskDir.resolve("pyproject.toml")
-      .takeIf { it.exists() }?.readText() ?: ""
-    PytorchVenvCache.ensureTaskVenv(taskDir, cacheVenv, pyprojectContent, catalog)
-
+    ensureEnvironment()
     return taskVenv
   }
 

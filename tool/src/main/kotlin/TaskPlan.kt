@@ -35,6 +35,7 @@ interface TaskPlan {
     }
   }
 
+  fun ensureEnvironment(serverAlias: String? = null) {}
   fun serialize(): PlanArtifacts
   fun template(): Path
   fun view(stateFile: Path): String

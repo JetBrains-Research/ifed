@@ -24,7 +24,6 @@ import org.jetbrains.ifed.driver.core.DriverCore
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl
 import org.jetbrains.ifed.driver.service.driverRoutes
-import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironmentFactory
 import org.jetbrains.ifed.engine.factory.sandbox.server.TaskEnvironmentFactoryImpl
 import org.jetbrains.ifed.engine.pytorch.server.PipInstallPolicy
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
@@ -61,10 +60,7 @@ class Simulator(
 
     private fun serverSandboxSetup(): ServerSandboxSetup {
       val readablePaths = mutableListOf<Path>()
-      val venvDir = PytorchPaths.VENV_DIR ?: return ServerSandboxSetup(
-        isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
-        extraEnv = emptyMap(),
-      )
+      val venvDir = PytorchPaths.VENV_DIR
       readablePaths.add(venvDir)
       val extraEnv = mutableMapOf<String, String>()
       try {
@@ -97,16 +93,17 @@ class Simulator(
   private val engineFactory = SandboxServerEngineFactory(
     SandboxServerEngineConfig(
       pool = DEFAULT_POOL_CONFIG,
-      venvDir = PytorchPaths.VENV_DIR?.toString(),
+      venvDir = PytorchPaths.VENV_DIR.toString(),
       isolation = serverSandbox.isolation,
       extraEnv = serverSandbox.extraEnv,
-      envFactory = PytorchPaths.VENV_DIR?.let {
-        TaskEnvironmentFactoryImpl(it, PipInstallPolicy(
+      envFactory = TaskEnvironmentFactoryImpl(
+        PytorchPaths.VENV_DIR,
+        PipInstallPolicy(
           indexUrl = "https://pypi.org/simple/",
           extraAllowedHosts = emptyList(),
           timeoutSecs = 120,
-        ))
-      } ?: NoopTaskEnvironmentFactory,
+        ),
+      ),
     )
   )
 

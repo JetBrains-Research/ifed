@@ -312,9 +312,9 @@ for mode in "${MODES[@]}"; do
     fi
     run_remote docker "$DOCKER_SERVER"
   elif [[ "$mode" == "stgn" ]]; then
-    run_remote stgn "$STGN_SERVER"
+    run_remote stgn "stgn"
   elif [[ "$mode" == "prod" ]]; then
-    run_remote prod "$PROD_SERVER"
+    run_remote prod "prod"
   else
     for name in "${EXAMPLES[@]}"; do
       if should_skip "$name" "$mode"; then

@@ -79,14 +79,12 @@ fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
     try {
       val cacheVenv = PytorchPaths.cacheVenv("prod")
       if (cacheVenv.resolve("bin/python").toFile().exists()) {
-        PytorchVenvCache.ensureToolVenv(cacheVenv)
         val pyprojectContent = taskDir.toPath().resolve("pyproject.toml").readText()
         PytorchVenvCache.ensureTaskVenv(taskDir.toPath(), cacheVenv, pyprojectContent, emptyMap())
       } else {
         val serverUrl = resolveServer("prod")
         val catalog = runBlocking { fetchAuthenticatedCatalog(serverUrl) }
         PytorchVenvCache.ensureCache("prod", serverUrl)
-        PytorchVenvCache.ensureToolVenv(cacheVenv)
         val pyprojectContent = taskDir.toPath().resolve("pyproject.toml").readText()
         PytorchVenvCache.ensureTaskVenv(taskDir.toPath(), cacheVenv, pyprojectContent, catalog.pytorch)
       }

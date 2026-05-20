@@ -107,7 +107,7 @@ object PytorchVenvCache {
     val python = cacheDir.resolve("bin/python").toString()
 
     val catalog = runBlocking { fetchAuthenticatedCatalog(serverUrl) }
-    val thirdParty = catalog.pytorch.filterKeys { !it.startsWith("ifed-pytorch-") }
+    val thirdParty = catalog.pytorch.filterKeys { !it.startsWith("ifed_pytorch_") }
     if (thirdParty.isEmpty()) {
       log.warn("Catalog from {} has no pytorch entries; cache venv left empty.", serverUrl)
     } else {

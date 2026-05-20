@@ -13,7 +13,6 @@ import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.factory.parseStorageFromEnv
 import org.jetbrains.ifed.common.types.AssignSeparationPolicy
 import org.jetbrains.ifed.common.types.Requirements
-import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
 import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.common.types.DataAvailabilityPolicy
 import org.jetbrains.ifed.driver.api.http.Computation
@@ -111,13 +110,9 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     println("Logs: ${runDir.resolve("ifed.log")}")
     if (plan.simulationHint.isNotEmpty()) println("$YELLOW${plan.simulationHint}$RESET")
     TaskRunningScreen(plain = plain).use { screen ->
-      if (plan is PytorchTaskPlan && server != null) {
-        val serverUrl = resolveServer(server!!)
-        val serverAlias = resolveAlias(server!!)
-        if (!isLocalServer(serverUrl)) {
-          screen.toolPhase("Setting up Python environment")
-          PytorchVenvCache.ensureCache(serverAlias, serverUrl)
-        }
+      if (server != null && !isLocalServer(resolveServer(server!!))) {
+        screen.toolPhase("Setting up Python environment")
+        plan.ensureEnvironment(server)
       }
       screen.toolPhase("Compiling plan")
       val planArtifacts = plan.serialize()
