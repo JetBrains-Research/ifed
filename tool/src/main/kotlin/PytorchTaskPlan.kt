@@ -11,6 +11,7 @@ import org.jetbrains.ifed.engine.pytorch.common.PytorchAgentPlanBundle
 import org.jetbrains.ifed.engine.pytorch.common.PytorchCompiler
 import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
 import org.jetbrains.ifed.engine.pytorch.common.PytorchServerPlanBundle
+import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironment
 import org.slf4j.LoggerFactory
 import java.net.URI
 import java.nio.file.Files
@@ -67,18 +68,18 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
   private val spec by lazy { parseTaskSpec(taskDir) }
 
   private fun resolveVenv(): Path {
-    val taskVenv = taskDir.resolve(".venv")
+    val taskVenv = taskDir.resolve(".venv").toAbsolutePath()
     if (taskVenv.resolve("bin/python").toFile().exists()) return taskVenv
-    val shared = PytorchPaths.requirePytorchVenv()
-    if (!shared.resolve("bin/python").toFile().exists()) {
-      println("Setting up Python environment...")
-      PytorchVenvCache.ensureCache("prod", resolveServer("prod"))
-      val cacheVenv = PytorchPaths.cacheVenv("prod")
-      if (!shared.toFile().exists()) {
-        java.nio.file.Files.createSymbolicLink(shared, cacheVenv.toAbsolutePath())
-      }
-    }
-    return shared
+
+    println("Setting up Python environment...")
+    PytorchVenvCache.ensureCache("prod", resolveServer("prod"))
+    val cacheVenv = PytorchPaths.cacheVenv("prod")
+    val catalog = PytorchTaskEnvironment.catalog
+    val pyprojectContent = taskDir.resolve("pyproject.toml")
+      .takeIf { it.exists() }?.readText() ?: ""
+    PytorchVenvCache.ensureTaskVenv(taskDir, cacheVenv, pyprojectContent, catalog)
+
+    return taskVenv
   }
 
   private val compiled by lazy {

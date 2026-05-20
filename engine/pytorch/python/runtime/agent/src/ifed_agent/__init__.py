@@ -14,14 +14,13 @@ def _find_native_lib() -> str:
   bridge_path = os.environ.get("IFED_BRIDGE_PATH")
   d = Path(bridge_path) if bridge_path else Path.home() / ".ifed" / "pytorch" / "native-libs"
   ext = "dylib" if sys.platform == "darwin" else "so"
-  for name in ("libpytorch_agent_bridge_play", "libpytorch_agent_bridge"):
-    candidates = list(d.glob(f"{name}*.{ext}"))
-    if candidates:
-      return str(candidates[0])
-  raise FileNotFoundError(
-    f"Native bridge library not found in {d}. "
-    f"Set IFED_BRIDGE_PATH or run `ifed task env` to download."
-  )
+  candidates = list(d.glob(f"libpytorch_agent_bridge_play*.{ext}"))
+  if not candidates:
+    raise FileNotFoundError(
+      f"libpytorch_agent_bridge_play not found in {d}. "
+      f"Set IFED_BRIDGE_PATH or run `ifed task env` to download."
+    )
+  return str(candidates[0])
   return str(candidates[0])
 
 
