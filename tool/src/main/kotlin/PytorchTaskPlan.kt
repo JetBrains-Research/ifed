@@ -86,7 +86,7 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
   private fun resolveVenv(): Path {
     val taskVenv = taskDir.resolve(".venv").toAbsolutePath()
     if (taskVenv.resolve("bin/python").toFile().exists()) return taskVenv
-    println("Setting up Python environment...")
+    log.info("Setting up Python environment")
     ensureEnvironment()
     return taskVenv
   }
@@ -275,7 +275,7 @@ for field in state:
       }
     }
 
-    println("Downloading PyTorch native libraries ($version for ${np.id})...")
+    log.info("Downloading PyTorch native libraries ($version for ${np.id})")
     val tarballUrl = "$DEPS_BASE_URL/deps/pytorch-agent-bridge/$version/${np.id}-cpu.tar.gz"
     val shaUrl = "$tarballUrl.sha256"
     val tarball = Files.createTempFile("pytorch-native-", ".tar.gz")
@@ -306,7 +306,7 @@ for field in state:
       stagingDir.resolve(".checksum").toFile().writeText(version)
       if (NATIVE_LIBS_DIR.exists()) NATIVE_LIBS_DIR.toFile().deleteRecursively()
       Files.move(stagingDir, NATIVE_LIBS_DIR)
-      println("Native libraries installed to $NATIVE_LIBS_DIR")
+      log.info("Native libraries installed to $NATIVE_LIBS_DIR")
     } catch (e: Exception) {
       stagingDir.toFile().deleteRecursively()
       log.warn("Failed to download native libs from $tarballUrl", e)
