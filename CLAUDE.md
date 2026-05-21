@@ -41,14 +41,14 @@ docker-compose up --build
 
 | Service          | Docker  | Local Dev |
 |------------------|---------|-----------|
-| Temporal gRPC    | 50000   | 55000     |
-| Temporal HTTP    | 50001   | 55001     |
-| Artifact Storage | 50003   | 55003     |
-| Driver           | 50004   | 55004     |
-| Assigner         | 50005   | 55005     |
-| Executor         | 50006   | 55006     |
-| Temporal UI      | 50007   | 55007     |
-| API Gateway      | 50080   | -         |
+| Temporal gRPC    | 15000   | 55000     |
+| Temporal HTTP    | 15001   | 55001     |
+| Artifact Storage | 15003   | 55003     |
+| Driver           | 15004   | 55004     |
+| Assigner         | 15005   | 55005     |
+| Executor         | 15006   | 55006     |
+| Temporal UI      | -       | 55007     |
+| API Gateway      | 15080   | -         |
 
 Every service in Docker exposes port `8000` internally (via `PORT` env var).
 
@@ -291,7 +291,7 @@ Each service has `config.{env-type}.env` files:
 
 - Dockerfiles live inside each service's project folder
 - Every service container exposes port `8000` internally
-- Host ports follow `5000X` (Docker) / `5500X` (local dev) convention
+- Host ports follow `1500X` (Docker) / `5500X` (local dev) convention
 
 ## Testing
 

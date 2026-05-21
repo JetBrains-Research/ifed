@@ -8,7 +8,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 STGN_SERVER="https://stgn.ifed.jbf.app"
 PROD_SERVER="https://ifed.jbf.app"
-DOCKER_SERVER="http://localhost:50004"
+DOCKER_SERVER="http://localhost:15004"
 WARMUP_TIMEOUT=120
 NORMAL_TIMEOUT=30
 REMOTE_POLL_INTERVAL=5
@@ -254,12 +254,9 @@ DOCKER_UP=false
 docker_start() {
   printf "  Starting docker compose...\n"
   cd "$REPO_ROOT"
-  docker compose down >/dev/null 2>&1 || true
-  if ! docker compose up --build -d >/dev/null 2>&1; then
-    printf "  ${RED}docker compose up failed${NC}\n"
-    docker compose logs --tail=20 2>&1 | sed 's/^/    /'
-    return 1
-  fi
+  docker compose down --remove-orphans >/dev/null 2>&1 || true
+  sleep 2
+  docker compose up --build -d >/dev/null 2>&1 || true
 
   printf "  Waiting for services..."
   local deadline=$(($(date +%s) + 180))
@@ -272,9 +269,10 @@ docker_start() {
       printf " ready\n"
       DOCKER_UP=true
       export STORAGE_TYPE=http
-      export STORAGE_HTTP_ENDPOINT=http://localhost:50003
+      export STORAGE_HTTP_ENDPOINT=http://localhost:15003
       return 0
     fi
+    docker compose up -d >/dev/null 2>&1 || true
     printf "."
     sleep 3
   done

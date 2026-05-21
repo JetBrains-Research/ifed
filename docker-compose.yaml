@@ -11,7 +11,7 @@ services:
     env_file:
       - api-gate/config.docker.env
     ports:
-      - "50080:8000"
+      - "15080:8000"
     depends_on:
       driver:
         condition: service_healthy
@@ -76,7 +76,7 @@ services:
       temporal-server:
         condition: service_healthy
     ports:
-      - "50006:8000"
+      - "15006:8000"
   assigner:
     networks:
       - local
@@ -95,7 +95,7 @@ services:
       temporal-server:
         condition: service_healthy
     ports:
-      - "50005:8000"
+      - "15005:8000"
   driver:
     networks:
       - local
@@ -114,7 +114,7 @@ services:
       temporal-server:
         condition: service_healthy
     ports:
-      - "50004:8000"
+      - "15004:8000"
   bridge-seed:
     networks:
       - local
@@ -162,7 +162,7 @@ services:
       start_period: 5s
       start_interval: 1s
     ports:
-      - "50003:8000"
+      - "15003:8000"
   temporal-database:
     networks:
       - local
@@ -174,7 +174,7 @@ services:
       start_period: 5s
       start_interval: 1s
     ports:
-      - "50002:8000"
+      - "15002:8000"
   temporal-server:
     networks:
       - local
@@ -190,8 +190,8 @@ services:
       start_period: 5s
       start_interval: 1s
     ports:
-      - "50000:8000"  # gRPC with TLS
-      - "50001:8001"  # HTTP API
+      - "15000:8000"  # gRPC with TLS
+      - "15001:8001"  # HTTP API
     depends_on:
       temporal-database:
         condition: service_healthy

@@ -7,7 +7,7 @@ After a task completes you have a binary protobuf state file. The `ifed task vie
 ## Status during the run
 
 ```bash
-ifed task status <task-id> --server http://localhost:50004
+ifed task status <task-id> --server http://localhost:15004
 ```
 
 Returns a snapshot of the task's progress (current iteration, errors-so-far, terminal state). Use `--plain` for one-line output suitable for scripting.
@@ -15,7 +15,7 @@ Returns a snapshot of the task's progress (current iteration, errors-so-far, ter
 ## Wait for completion
 
 ```bash
-ifed task wait <task-id> --server http://localhost:50004 --out result.state
+ifed task wait <task-id> --server http://localhost:15004 --out result.state
 ```
 
 Blocks until the task terminates. Renders the live TUI panel by default; `--plain` disables it.
