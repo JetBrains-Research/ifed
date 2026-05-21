@@ -10,18 +10,34 @@ import sys
 from pathlib import Path
 
 
+def _find_repo_root() -> Path | None:
+  p = Path(__file__).resolve().parent
+  while p != p.parent:
+    if (p / "settings.gradle.kts").exists():
+      return p
+    p = p.parent
+  return None
+
+
 def _find_native_lib() -> str:
-  bridge_path = os.environ.get("IFED_BRIDGE_PATH")
-  d = Path(bridge_path) if bridge_path else Path.home() / ".ifed" / "pytorch" / "native-libs"
   ext = "dylib" if sys.platform == "darwin" else "so"
-  candidates = list(d.glob(f"libpytorch_agent_bridge_play*.{ext}"))
-  if not candidates:
-    raise FileNotFoundError(
-      f"libpytorch_agent_bridge_play not found in {d}. "
-      f"Set IFED_BRIDGE_PATH or run `ifed task env` to download."
-    )
-  return str(candidates[0])
-  return str(candidates[0])
+  pattern = f"libpytorch_agent_bridge_play*.{ext}"
+  search_dirs: list[Path] = []
+  bridge_path = os.environ.get("IFED_BRIDGE_PATH")
+  if bridge_path:
+    search_dirs.append(Path(bridge_path))
+  root = _find_repo_root()
+  if root:
+    search_dirs.append(root / "engine" / "pytorch" / "agent" / "build" / "native-libs")
+  search_dirs.append(Path.home() / ".ifed" / "pytorch" / "native-libs")
+  for d in search_dirs:
+    candidates = list(d.glob(pattern))
+    if candidates:
+      return str(candidates[0])
+  raise FileNotFoundError(
+    f"libpytorch_agent_bridge_play not found in {[str(d) for d in search_dirs]}. "
+    f"Build with ./gradlew :engine:pytorch:agent:copyLibtorchDeps or set IFED_BRIDGE_PATH."
+  )
 
 
 _lib = None
