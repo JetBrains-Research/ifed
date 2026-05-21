@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
+import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironment
 import org.slf4j.LoggerFactory
 import java.io.File
 import kotlin.io.path.readText
@@ -80,7 +81,7 @@ fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
       val cacheVenv = PytorchPaths.cacheVenv("prod")
       if (cacheVenv.resolve("bin/python").toFile().exists()) {
         val pyprojectContent = taskDir.toPath().resolve("pyproject.toml").readText()
-        PytorchVenvCache.ensureTaskVenv(taskDir.toPath(), cacheVenv, pyprojectContent, emptyMap())
+        PytorchVenvCache.ensureTaskVenv(taskDir.toPath(), cacheVenv, pyprojectContent, PytorchTaskEnvironment.catalog)
       } else {
         val serverUrl = resolveServer("prod")
         val catalog = runBlocking { fetchAuthenticatedCatalog(serverUrl) }
