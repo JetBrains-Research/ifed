@@ -133,11 +133,21 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
       val file = taskDir.resolve(filename)
       file.toFile().writeText(resource(this, "templates/pytorch/$filename"))
     }
-    val pyprojectRaw = PytorchTaskPlan::class.java.getResourceAsStream("/pyproject.toml")
-      ?.bufferedReader()?.readText()
-      ?: error("pytorch engine pyproject.toml not found on classpath")
-    taskDir.resolve("pyproject.toml").toFile()
-      .writeText(pyprojectRaw.replace("ifed-pytorch-engine", projectName))
+    val version = PytorchTaskEnvironment.ifedVersion
+    taskDir.resolve("pyproject.toml").toFile().writeText(
+      """
+      |[project]
+      |name = "$projectName"
+      |requires-python = ">=3.10"
+      |dependencies = [
+      |    "ifed-pytorch-sdk==$version",
+      |    "ifed-pytorch-player==$version",
+      |]
+      |
+      |[tool.uv]
+      |extra-index-url = ["https://packages.jetbrains.team/pypi/p/fed/python/simple/"]
+      """.trimMargin() + "\n"
+    )
     return taskDir.resolve("plan.py")
   }
 

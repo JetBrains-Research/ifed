@@ -1,13 +1,7 @@
 package org.jetbrains.ifed.engine.pytorch.common
 
-import com.fasterxml.jackson.core.JsonGenerator
-import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.databind.node.ArrayNode
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.dataformat.toml.TomlFactory
-import com.fasterxml.jackson.dataformat.toml.TomlWriteFeature
 import java.security.MessageDigest
 
 data class DependencySpec(val name: String, val constraint: String, val raw: String)
@@ -16,13 +10,6 @@ data class TaskDependencies(val catalogPins: Map<String, String>, val extras: Li
 
 object Pyproject {
   private val reader = ObjectMapper(TomlFactory())
-  private val writer = ObjectMapper(
-    TomlFactory.builder()
-      .enable(TomlWriteFeature.FAIL_ON_NULL_WRITE)
-      .build()
-  ).enable(SerializationFeature.INDENT_OUTPUT)
-    .disable(JsonGenerator.Feature.AUTO_CLOSE_TARGET)
-
   fun parse(content: String, catalog: Map<String, String>): TaskDependencies {
     val deps = extractDependencies(content)
     val catalogPins = mutableMapOf<String, String>()
@@ -39,18 +26,18 @@ object Pyproject {
   }
 
   fun reconcile(content: String, catalog: Map<String, String>): String {
-    val tree = reader.readTree(content) as ObjectNode
-    val project = tree.get("project") as? ObjectNode ?: return content
-    val depsNode = project.get("dependencies") as? ArrayNode ?: return content
-    val updated = (0 until depsNode.size()).map { i ->
-      val raw = depsNode.get(i).asText()
+    val deps = extractDependencies(content)
+    var result = content
+    for (raw in deps) {
       val spec = parsePep508(raw)
-      val catalogVersion = catalog[spec.name]
-      if (catalogVersion != null) "${spec.name}==$catalogVersion" else raw
+      val catalogVersion = catalog[spec.name] ?: continue
+      val originalName = raw.substring(0, raw.length - spec.constraint.length).trim()
+      val updated = "$originalName==$catalogVersion"
+      if (updated != raw) {
+        result = result.replace("\"$raw\"", "\"$updated\"")
+      }
     }
-    val newDeps = project.putArray("dependencies")
-    updated.forEach { newDeps.add(it) }
-    return writer.writeValueAsString(tree)
+    return result
   }
 
   fun validateAgainstCatalog(
