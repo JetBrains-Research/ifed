@@ -1,6 +1,10 @@
 """IFED PyTorch SDK — user-facing types for federated learning plans."""
 
-from ifed.types import Dataset, _DatasetMeta, Field, State, field, state
+from ifed.types import (
+  Dataset, _DatasetMeta, Field,
+  _TypeDescriptor, Int, Float, Bool, String,
+  FieldRef, StringFieldRef, StringColumn,
+)
 from ifed.config import (
   EvalStage, FederateConfig, Flow, Optimizer,
   _validate_flow, _field_to_json, _DTYPE_MAP, _PYTHON_TYPE_TO_DTYPE,
@@ -27,8 +31,17 @@ def dump_params(model: nn.Module) -> Dict[str, torch.Tensor]:
   return {n: p.detach().clone() for n, p in model.named_parameters()}
 
 
+from ifed.runtime import (
+  federate, _records_to_safetensors, _inspect_dataset_params,
+  _get_preprocess_return_class, _validate_preprocess_return_class_eager,
+  _validate_agent_state_class, _build_config_json,
+)
+
 __all__ = [
-  "Dataset", "_DatasetMeta", "Field", "State", "field", "state",
+  "Dataset", "_DatasetMeta", "Field",
+  "_TypeDescriptor", "Int", "Float", "Bool", "String",
+  "FieldRef", "StringFieldRef", "StringColumn",
   "EvalStage", "FederateConfig", "Flow", "Optimizer",
   "load_params", "dump_params",
+  "federate",
 ]

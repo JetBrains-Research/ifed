@@ -32,6 +32,20 @@ abstract class SetupPytorchVenv : DefaultTask() {
     exec(python, "-m", "venv", dir.absolutePath)
     logger.lifecycle("Installing packages: $REQUIRED_PACKAGES")
     exec(dir.resolve("bin/pip").absolutePath, "install", "-q", *REQUIRED_PACKAGES.toTypedArray())
+
+    val pythonDir = project.rootDir.resolve("engine/pytorch/python")
+    val localPackages = listOf("sdk", "compiler")
+      .map { pythonDir.resolve(it).absolutePath }
+      .filter { java.io.File(it).resolve("pyproject.toml").exists() }
+    if (localPackages.isNotEmpty()) {
+      logger.lifecycle("Installing local IFED Python packages: $localPackages")
+      exec(dir.resolve("bin/pip").absolutePath, "install", "-q", "--no-deps",
+        *localPackages.toTypedArray())
+      val unwanted = listOf("ifed-pytorch-agent-runtime", "ifed-pytorch-server-runtime", "ifed-pytorch-player")
+      for (pkg in unwanted) {
+        try { exec(dir.resolve("bin/pip").absolutePath, "uninstall", "-y", pkg) } catch (_: Exception) {}
+      }
+    }
     logger.lifecycle("PyTorch test venv ready")
   }
 

@@ -17,6 +17,7 @@ from ifed_compiler.plan import (
   _discover_enums,
   _is_field_bearing,
   _is_foldable_enum,
+  _string_fields_for_hint,
 )
 
 
@@ -49,6 +50,29 @@ def _validate_self_arg(call: ast.Call, label: str) -> None:
     )
 
 
+def _string_column_assign(param_name: str, field_name: str) -> ast.stmt:
+  return ast.Assign(
+    targets=[ast.Name(id=field_name, ctx=ast.Store())],
+    value=ast.Call(
+      func=ast.Name(id="StringColumn", ctx=ast.Load()),
+      args=[
+        ast.Subscript(
+          value=ast.Name(id=param_name, ctx=ast.Load()),
+          slice=ast.Constant(value=f"{field_name}__offsets"),
+          ctx=ast.Load(),
+        ),
+        ast.Subscript(
+          value=ast.Name(id=param_name, ctx=ast.Load()),
+          slice=ast.Constant(value=f"{field_name}__data"),
+          ctx=ast.Load(),
+        ),
+      ],
+      keywords=[],
+    ),
+    lineno=0,
+  )
+
+
 class PlanRewriter(ast.NodeTransformer):
 
   def __init__(
@@ -60,6 +84,7 @@ class PlanRewriter(ast.NodeTransformer):
     qualifiers: set[str],
     macros: dict[str, object],
     macro_bare: set[str],
+    string_fields: dict[str, set[str]] | None = None,
   ):
     super().__init__()
     self._erased = erased_params
@@ -69,6 +94,7 @@ class PlanRewriter(ast.NodeTransformer):
     self._qualifiers = qualifiers
     self._macros = macros
     self._macro_bare = macro_bare
+    self._string_fields = string_fields or {}
     self._method: str | None = None
     self._depth = 0
 
@@ -88,6 +114,15 @@ class PlanRewriter(ast.NodeTransformer):
           arg.annotation = self._rewrite_ann(arg.arg, arg.annotation)
       if top and node.name in self._ret_erased and node.returns:
         node.returns = _dict_tensor_ann()
+
+      if top and self._string_fields:
+        preamble: list[ast.stmt] = []
+        for param_name, str_names in self._string_fields.items():
+          if param_name in self._erased:
+            for field_name in sorted(str_names):
+              preamble.append(_string_column_assign(param_name, field_name))
+        if preamble:
+          node.body = preamble + node.body
 
       node.body = self._expand_body(node.body)
       self.generic_visit(node)
@@ -112,6 +147,9 @@ class PlanRewriter(ast.NodeTransformer):
   def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
     self.generic_visit(node)
     if isinstance(node.value, ast.Name):
+      str_names = self._string_fields.get(node.value.id)
+      if str_names and node.attr in str_names:
+        return ast.Name(id=node.attr, ctx=node.ctx)
       fields = self._erased.get(node.value.id)
       if fields and node.attr in fields:
         return ast.Subscript(
@@ -212,6 +250,7 @@ def _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_i
 
   erased_params: dict[str, set[str]] = {}
   erased_returns: dict[str, str] = {}
+  string_fields: dict[str, set[str]] = {}
   from typing import get_type_hints
   for attr_name in vars(model_class):
     method = getattr(model_class, attr_name, None)
@@ -231,6 +270,9 @@ def _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_i
       fields = _is_field_bearing(hint)
       if fields is not None:
         erased_params.setdefault(pname, set()).update(fields)
+      sf = _string_fields_for_hint(hint)
+      if sf:
+        string_fields.setdefault(pname, set()).update(sf)
 
     ret = hints.get("return")
     if ret is not None:
@@ -266,6 +308,7 @@ def _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_i
       "dump_params": _DumpMacro(param_paths, use_grads),
     },
     macro_bare=bare_imported,
+    string_fields=string_fields,
   ).visit(tree)
   ast.fix_missing_locations(tree)
 
@@ -276,6 +319,7 @@ def _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_i
     "import torch.nn as nn\n"
     "import torch.nn.functional as F\n"
     "from typing import Dict, NamedTuple\n"
+    "from ifed import StringColumn\n"
     "\n"
   )
 
@@ -385,3 +429,108 @@ def _dump_dict_expr(param_paths: list[str], use_grads: bool) -> ast.AST:
     keys=[ast.Constant(value=p) for p in param_paths],
     values=values,
   )
+
+
+class _ConverterRewriter(ast.NodeTransformer):
+
+  def __init__(self, dataset_params: dict[str, set[str]], target_name: str,
+               string_fields: dict[str, set[str]] | None = None,
+               multi_source: bool = False):
+    super().__init__()
+    self._dataset_params = dataset_params
+    self._target_name = target_name
+    self._string_fields = string_fields or {}
+    self._multi_source = multi_source
+    self._merged_param = "_sources"
+
+  def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
+    if self._multi_source:
+      kept_args = []
+      first_ds = True
+      for arg in node.args.args:
+        if arg.arg in self._dataset_params:
+          if first_ds:
+            arg.arg = self._merged_param
+            arg.annotation = _dict_tensor_ann()
+            kept_args.append(arg)
+            first_ds = False
+        else:
+          kept_args.append(arg)
+      node.args.args = kept_args
+    else:
+      for arg in node.args.args:
+        if arg.arg in self._dataset_params and arg.annotation is not None:
+          arg.annotation = _dict_tensor_ann()
+    if node.returns is not None:
+      node.returns = _dict_tensor_ann()
+
+    preamble: list[ast.stmt] = []
+    if not self._multi_source:
+      for param_name, str_names in self._string_fields.items():
+        for field_name in sorted(str_names):
+          preamble.append(_string_column_assign(param_name, field_name))
+    else:
+      for param_name, str_names in self._string_fields.items():
+        for field_name in sorted(str_names):
+          preamble.append(_string_column_assign(
+            self._merged_param, f"{param_name}__{field_name}",
+          ))
+
+    if preamble:
+      node.body = preamble + node.body
+
+    self.generic_visit(node)
+    return node
+
+  def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
+    self.generic_visit(node)
+    if not self._multi_source:
+      if (isinstance(node.value, ast.Name) and
+          node.value.id in self._string_fields and
+          node.attr in self._string_fields[node.value.id]):
+        return ast.Name(id=node.attr, ctx=node.ctx)
+      if (isinstance(node.value, ast.Name) and
+          node.value.id in self._dataset_params and
+          node.attr in self._dataset_params[node.value.id]):
+        return ast.Subscript(
+          value=node.value,
+          slice=ast.Constant(value=node.attr),
+          ctx=node.ctx,
+        )
+    else:
+      if (isinstance(node.value, ast.Name) and
+          node.value.id in self._string_fields and
+          node.attr in self._string_fields[node.value.id]):
+        return ast.Name(id=f"{node.value.id}__{node.attr}", ctx=node.ctx)
+      if (isinstance(node.value, ast.Name) and
+          node.value.id in self._dataset_params and
+          node.attr in self._dataset_params[node.value.id]):
+        return ast.Subscript(
+          value=ast.Name(id=self._merged_param, ctx=ast.Load()),
+          slice=ast.Constant(value=f"{node.value.id}__{node.attr}"),
+          ctx=node.ctx,
+        )
+    return node
+
+  def visit_Return(self, node: ast.Return) -> ast.AST:
+    self.generic_visit(node)
+    if (node.value is not None
+        and isinstance(node.value, ast.Call)
+        and isinstance(node.value.func, ast.Name)
+        and node.value.func.id == self._target_name):
+      call = node.value
+      keys: list[ast.AST] = []
+      values: list[ast.AST] = []
+      for kw in call.keywords:
+        if kw.arg is None:
+          return node
+        keys.append(ast.Constant(value=kw.arg))
+        values.append(kw.value)
+      if call.args:
+        raise ValueError(
+          f"Converter returning {self._target_name} must use keyword arguments "
+          f"(e.g., return {self._target_name}(field1=val1, field2=val2))."
+        )
+      new_node = ast.Return(value=ast.Dict(keys=keys, values=values))
+      return ast.copy_location(new_node, node)
+    return node

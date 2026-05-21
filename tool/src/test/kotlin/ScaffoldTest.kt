@@ -242,7 +242,7 @@ class ScaffoldTest {
       "pyproject.toml template must declare [project.dependencies]"
     )
     assertTrue(
-      content.contains("torch=="),
+      content.contains("ifed-pytorch-sdk=="),
       "pyproject.toml template must pin torch"
     )
   }
@@ -301,8 +301,8 @@ class ScaffoldTest {
       "pyproject.toml must declare [project.dependencies]"
     )
     assertTrue(
-      content.contains("torch=="),
-      "pyproject.toml must pin torch"
+      content.contains("ifed-pytorch-sdk=="),
+      "pyproject.toml must pin ifed-pytorch-sdk"
     )
   }
 

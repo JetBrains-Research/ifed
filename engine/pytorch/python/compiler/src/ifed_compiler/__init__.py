@@ -12,7 +12,7 @@ from ifed_compiler.plan import (
   _extract_config,
 )
 from ifed_compiler.rewriter import _generate_wrapper
-from ifed_compiler.builders import _compile_builders
+from ifed_compiler.converters import _compile_converters
 
 
 def compile_plan(plan_path: str, model_output: str, model_class_output: str,
@@ -34,6 +34,12 @@ def compile_plan(plan_path: str, model_output: str, model_class_output: str,
   evaluate_present = _validate_evaluate_method(model_class, config)
 
   forward_bindings = _inspect_dataset_params(model_class.forward)
+  if len(forward_bindings) != 1:
+    raise ValueError(
+      f"{model_class.__name__}.forward() must have exactly one Dataset-typed "
+      f"parameter, got {len(forward_bindings)}. Use a converter to combine "
+      f"multiple datasets into one."
+    )
   loss_bindings = _inspect_dataset_params(model_class.loss)
 
   preprocess_info = _inspect_preprocess(model_class)
@@ -42,6 +48,11 @@ def compile_plan(plan_path: str, model_output: str, model_class_output: str,
   evaluate_bindings = []
   if evaluate_present:
     evaluate_bindings = _inspect_dataset_params(model_class.evaluate)
+    if len(evaluate_bindings) != 1:
+      raise ValueError(
+        f"{model_class.__name__}.evaluate() must have exactly one Dataset-typed "
+        f"parameter, got {len(evaluate_bindings)}."
+      )
 
   import os
   plan_dir = os.path.dirname(os.path.abspath(plan_path))
@@ -68,14 +79,14 @@ def compile_plan(plan_path: str, model_output: str, model_class_output: str,
     save_file(dict(model.state_dict()), export_weights)
 
   if extract_config is not None:
-    config_json, record_classes, builders = _extract_config(
+    config_json, record_classes, converters = _extract_config(
       plan, model_class, forward_bindings, loss_bindings, preprocess_info,
     )
     config_json["model_class"] = model_class.__name__
 
-    if builders:
+    if converters:
       output_dir = os.path.dirname(model_output)
-      _compile_builders(plan, record_classes, builders, output_dir)
+      _compile_converters(plan, converters, record_classes, output_dir)
 
     with open(extract_config, 'w') as f:
       json.dump(config_json, f, indent=2)

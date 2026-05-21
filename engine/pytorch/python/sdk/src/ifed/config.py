@@ -125,6 +125,7 @@ _DTYPE_MAP = {
 _PYTHON_TYPE_TO_DTYPE = {
   float: "float32",
   int: "int64",
+  str: "int8",
 }
 
 

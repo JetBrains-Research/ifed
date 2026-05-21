@@ -73,11 +73,12 @@ val compilePytorchDiagnosticPlan by tasks.registering {
   inputs.file(planSource)
   outputs.files(planZip, statePt)
 
+  val testVenv = rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile
   val userVenv = file(System.getProperty("user.home") + "/.ifed/pytorch/venv")
-  val python = if (userVenv.resolve("bin/python").exists()) {
-    userVenv.resolve("bin/python").absolutePath
-  } else {
-    "python3"
+  val python = when {
+    testVenv.resolve("bin/python").exists() -> testVenv.resolve("bin/python").absolutePath
+    userVenv.resolve("bin/python").exists() -> userVenv.resolve("bin/python").absolutePath
+    else -> "python3"
   }
 
   val pythonPackagesDir = rootProject.file("engine/pytorch/python")

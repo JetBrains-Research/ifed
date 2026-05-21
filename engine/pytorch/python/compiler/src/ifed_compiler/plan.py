@@ -453,6 +453,17 @@ def _is_field_bearing(hint) -> set[str] | None:
   return None
 
 
+def _string_fields_for_hint(hint) -> set[str]:
+  if not isinstance(hint, type):
+    return set()
+  if hasattr(hint, '_get_fields') and callable(hint._get_fields):
+    try:
+      return {f.name for f in hint._get_fields() if f.dtype == str}
+    except Exception:
+      return set()
+  return set()
+
+
 def _is_foldable_enum(obj) -> dict[str, object] | None:
   if isinstance(obj, type) and (issubclass(obj, enum.IntEnum) or issubclass(obj, enum.IntFlag)):
     return {m.name: int(m.value) for m in obj}
@@ -506,7 +517,7 @@ def _detect_ifed_import_context(model_class) -> tuple[set[str], set[str]]:
   return ifed_aliases, bare_imported
 
 
-_PYTHON_TYPE_TO_DTYPE = {float: "float32", int: "int64"}
+_PYTHON_TYPE_TO_DTYPE = {float: "float32", int: "int64", str: "int8"}
 _TORCH_DTYPE_MAP = {}
 try:
   import torch
@@ -533,6 +544,112 @@ def _field_to_json(f) -> dict:
   if size:
     result["dims"] = [size]
   return result
+
+
+def _discover_converters(plan_module) -> dict:
+  converters = {}
+  for name in dir(plan_module):
+    obj = getattr(plan_module, name, None)
+    if obj is None:
+      continue
+
+    if isinstance(obj, type) and (issubclass(obj, nn.Module) or is_dataset_meta(obj)):
+      continue
+
+    if inspect.isfunction(obj):
+      try:
+        hints = get_type_hints(obj)
+      except Exception:
+        continue
+      ret = hints.get("return")
+      if ret is None or not is_dataset_meta(ret) or not is_dataset_class(ret):
+        continue
+      source_datasets = []
+      sig = inspect.signature(obj)
+      for pname, _ in sig.parameters.items():
+        phint = hints.get(pname)
+        if phint is not None and is_dataset_meta(phint) and is_dataset_class(phint):
+          source_datasets.append({"param": pname, "dataset": phint.__name__})
+      target_name = ret.__name__
+      kind = "converter" if source_datasets else "generator"
+      converters[target_name] = {
+        "kind": kind,
+        "source_datasets": source_datasets,
+        "is_class": False,
+        "callable_name": name,
+      }
+      continue
+
+    if isinstance(obj, type):
+      call_method = getattr(obj, "__call__", None)
+      if call_method is None:
+        continue
+      try:
+        hints = get_type_hints(call_method)
+      except Exception:
+        continue
+      ret = hints.get("return")
+      if ret is None or not is_dataset_meta(ret) or not is_dataset_class(ret):
+        continue
+      source_datasets = []
+      sig = inspect.signature(call_method)
+      for pname, _ in sig.parameters.items():
+        if pname == "self":
+          continue
+        phint = hints.get(pname)
+        if phint is not None and is_dataset_meta(phint) and is_dataset_class(phint):
+          source_datasets.append({"param": pname, "dataset": phint.__name__})
+      target_name = ret.__name__
+      kind = "converter" if source_datasets else "generator"
+      converters[target_name] = {
+        "kind": kind,
+        "source_datasets": source_datasets,
+        "is_class": True,
+        "callable_name": name,
+      }
+
+  return converters
+
+
+def _resolve_chain(converters: dict, record_classes: dict[str, type],
+                   forward_params: list[str], loss_params: list[str]) -> tuple[dict, dict[str, type]]:
+  plan_module = sys.modules.get("plan")
+  needed = set(forward_params) | set(loss_params)
+
+  visited: set[str] = set()
+
+  def _trace(ds_name: str, path: list[str]) -> None:
+    if ds_name in visited:
+      return
+    if ds_name in path:
+      cycle = " -> ".join(path + [ds_name])
+      raise ValueError(f"Converter cycle detected: {cycle}")
+    path = path + [ds_name]
+    conv = converters.get(ds_name)
+    if conv is None:
+      return
+    sources = conv.get("source_datasets", [])
+    if not sources:
+      visited.add(ds_name)
+      return
+    for entry in sources:
+      source = entry["dataset"]
+      if source not in record_classes and plan_module is not None:
+        src_cls = getattr(plan_module, source, None)
+        if src_cls is not None and is_dataset_meta(src_cls) and is_dataset_class(src_cls):
+          record_classes[source] = src_cls
+      if source not in record_classes:
+        raise ValueError(
+          f"Converter for '{ds_name}' references source dataset '{source}' "
+          f"which is not a known Dataset subclass"
+        )
+      _trace(source, path)
+    visited.add(ds_name)
+
+  for ds_name in list(needed):
+    _trace(ds_name, [])
+
+  return converters, record_classes
 
 
 def _extract_config(
@@ -585,95 +702,34 @@ def _extract_config(
     )
   )
 
-  builders = _detect_builders(plan, record_classes)
-  if builders:
-    result["builders"] = builders
-    for ds_name, builder_info in builders.items():
-      if builder_info.get("kind") == "transformer":
-        base_ds = builder_info.get("base_dataset")
-        if base_ds:
-          cls = record_classes.get(ds_name)
-          if cls:
-            make_fn = _resolve_make(cls)
-            if make_fn:
-              base_cls = _resolve_base_class(make_fn)
-              if base_cls is not None:
-                base_fields = [_field_to_json(f) for f in base_cls._get_fields()]
-                builder_info["base_schema"] = base_fields
-                record_classes[base_ds] = base_cls
+  converters = _discover_converters(plan)
+  if converters:
+    converters, record_classes = _resolve_chain(
+      converters, record_classes, forward_params, loss_params,
+    )
+    for ds_name, ds_cls in record_classes.items():
+      if ds_name not in datasets_json:
+        fields_list = [_field_to_json(f) for f in ds_cls._get_fields()]
+        datasets_json[ds_name] = {"fields": fields_list}
+    result["datasets"] = datasets_json
+    result["converters"] = {
+      name: {
+        "kind": info["kind"],
+        "source_datasets": info["source_datasets"],
+        "is_class": info["is_class"],
+      }
+      for name, info in converters.items()
+    }
 
   for ds_name, cls in record_classes.items():
-    builder_info = builders.get(ds_name)
-    if builder_info:
-      kind = "transformer" if builder_info.get("base_dataset") else "generator"
-      base = builder_info.get("base_dataset", "")
-      detail = f" of \"{base}\"" if base else ""
-      print(f"  {cls.__name__:30s} -> virtual ({kind}{detail})", file=sys.stderr)
+    converter_info = converters.get(ds_name) if converters else None
+    if converter_info:
+      kind = converter_info["kind"]
+      sources = converter_info.get("source_datasets", [])
+      source_names = [e["dataset"] for e in sources]
+      detail = f" of {source_names}" if source_names else ""
+      print(f"  {cls.__name__:30s} -> converter ({kind}{detail})", file=sys.stderr)
     else:
       print(f"  {cls.__name__:30s} -> dataset \"{ds_name}\"", file=sys.stderr)
 
-  return result, record_classes, builders
-
-
-def _resolve_make(cls):
-  make = getattr(cls, "make", None)
-  if make is None:
-    return None
-  static_attr = inspect.getattr_static(cls, "make")
-  if isinstance(static_attr, classmethod):
-    return make
-  if callable(static_attr):
-    return make
-  return None
-
-
-def _resolve_base_class(make_fn):
-  try:
-    hints = get_type_hints(make_fn)
-  except Exception as e:
-    print(f"Warning: could not resolve type hints for {make_fn.__name__}: {e}", file=sys.stderr)
-    hints = {}
-  sig = inspect.signature(make_fn)
-  all_params = [p for name, p in sig.parameters.items() if name not in ("self", "cls")]
-  if not all_params:
-    return None
-  param = all_params[0]
-  param_type = hints.get(param.name, param.annotation)
-  if param_type is inspect.Parameter.empty:
-    return None
-  if hasattr(param_type, '_fields'):
-    qualname = getattr(param_type, '__qualname__', '')
-    if '.Record' in qualname:
-      parent_name = qualname.rsplit('.Record', 1)[0]
-      plan_module = sys.modules.get('plan')
-      if plan_module:
-        parent_cls = getattr(plan_module, parent_name, None)
-        if parent_cls is not None and is_dataset_meta(parent_cls) and is_dataset_class(parent_cls):
-          return parent_cls
-    return None
-  if is_dataset_meta(param_type) and is_dataset_class(param_type):
-    return param_type
-  return None
-
-
-def _detect_builders(plan, record_classes: dict[str, type]) -> dict:
-  builders = {}
-  for ds_name, cls in record_classes.items():
-    make_fn = _resolve_make(cls)
-    if make_fn is None:
-      continue
-
-    base_cls = _resolve_base_class(make_fn)
-    if base_cls is not None and base_cls is not cls:
-      if is_dataset_meta(base_cls) and is_dataset_class(base_cls):
-        base_name = base_cls.__name__
-      else:
-        base_name = base_cls.__name__.removesuffix("Record")
-      builders[ds_name] = {
-        "kind": "transformer",
-        "base_dataset": base_name,
-      }
-    else:
-      builders[ds_name] = {"kind": "generator"}
-
-  return builders
+  return result, record_classes, converters if converters else {}
