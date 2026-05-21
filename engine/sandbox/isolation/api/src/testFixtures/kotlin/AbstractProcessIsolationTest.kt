@@ -29,6 +29,10 @@ abstract class AbstractProcessIsolationTest {
   open fun tearDown() {
     paths.cleanup()
     paths.delete()
+    val home = Path.of(System.getProperty("user.home"))
+    home.toFile().listFiles()
+      ?.filter { it.name.startsWith(".ifed-sandbox-test-") }
+      ?.forEach { it.deleteRecursively() }
   }
 
   protected fun runIsolated(isolation: ProcessIsolation, mainClass: String, vararg args: String): ProcessResult {
