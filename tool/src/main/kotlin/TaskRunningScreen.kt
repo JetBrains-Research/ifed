@@ -35,7 +35,6 @@ class TaskRunningScreen(
   private val plain: Boolean,
 ) : AutoCloseable {
   private val terminal: Terminal = Terminal()
-  private val startedAtMs = System.currentTimeMillis()
   // Mordant's `terminalInfo.interactive` returns true in PyCharm/IntelliJ Run
   // tool windows because the IDE wires the process through pty4j (real PTY) —
   // but the run console's renderer drops cursor-move escapes Mordant uses to
@@ -127,41 +126,23 @@ class TaskRunningScreen(
     "Uploading artifacts" to 15,
   )
 
-  /** Updates the current tool phase (e.g. "Compiling plan", "Uploading server_plan.pt"). */
   fun toolPhase(label: String) = synchronized(lock) {
     if (done) return@synchronized
-    if (plain) {
-      println("$label...")
-      toolPhaseLabel = label
-      return@synchronized
-    }
-    // On phase transition, leave a `✓ <previous>` marker above the frame so the user
-    // sees confirmation of completed phases — fast phases (compile, upload) would
-    // otherwise flash by before the next refresh overwrites them.
-    val previous = toolPhaseLabel
+    completeToolPhase()
     toolPhaseLabel = label
-    if (previous != null && previous != label) {
-      println("${TextColors.green("✓")} $previous")
-    }
+    print("$label...")
   }
 
   /** Records the task ID (and optional task URL) once the driver has accepted the task. */
   fun taskCreated(taskId: String, taskUrl: String?) = synchronized(lock) {
     if (done) return@synchronized
+    completeToolPhase()
     if (plain) {
       println("Task created: $taskId")
       taskUrl?.let { println("Status: $it") }
       this.taskId = taskId
       this.toolPhaseLabel = null
       return@synchronized
-    }
-    // Clear the frame, print any completed-phase marker and the (often very long)
-    // task URL above the frame so the URL doesn't blow out the panel width, then
-    // redraw the frame fresh.
-    val previous = toolPhaseLabel
-    if (previous != null || taskUrl != null) clearPrevious()
-    if (previous != null) {
-      println("${TextColors.green("✓")} $previous")
     }
     if (taskUrl != null) {
       println("Status: $taskUrl")
@@ -245,6 +226,11 @@ class TaskRunningScreen(
     tickerExecutor?.shutdown()
   }
 
+  private fun completeToolPhase() {
+    toolPhaseLabel ?: return
+    println(TextColors.green("OK"))
+  }
+
   private fun renderPlain(status: FederatedTaskStatus) {
     val progress = status.progress
     val line = buildString {
@@ -310,8 +296,6 @@ class TaskRunningScreen(
       else -> spinnerFrames[spinnerIndex]
     }
     val overallPct = computeOverallPercentage()
-    val elapsedSec = (System.currentTimeMillis() - startedAtMs) / 1000
-    val elapsed = formatDuration(elapsedSec)
 
     val activityLeft = buildString {
       if (progress == null) {
@@ -327,13 +311,12 @@ class TaskRunningScreen(
         if (progress.phase == IterationPhase.FEDERATE) {
           append("  ").append("${progress.submissionsReceived}/${progress.submissionsExpected}")
         }
-        append("  ").append("$overallPct%")
       }
     }
-    // Right-align elapsed at the panel's right border by padding the gap.
+    val activityRight = "$overallPct%"
     val visibleLeft = ANSI_REGEX.replace(activityLeft, "").length
-    val gap = (targetWidth - visibleLeft - elapsed.length).coerceAtLeast(2)
-    val activityLine = activityLeft + " ".repeat(gap) + TextColors.gray(elapsed)
+    val gap = (targetWidth - visibleLeft - activityRight.length).coerceAtLeast(2)
+    val activityLine = activityLeft + " ".repeat(gap) + activityRight
 
     // Bar fills the full content width and is shown from the start — tool phases
     // (compile/start-env/upload) advance it discretely before workflow progress arrives.
@@ -388,15 +371,6 @@ class TaskRunningScreen(
       IterationPhase.AGGREGATE -> TextColors.magenta(label)
       IterationPhase.FINALIZE -> TextColors.green(label)
     }
-  }
-
-  private fun formatDuration(sec: Long): String {
-    val h = sec / 3600
-    val m = (sec % 3600) / 60
-    val s = sec % 60
-    return if (h > 0) "%dh%02dm%02ds".format(h, m, s)
-    else if (m > 0) "%dm%02ds".format(m, s)
-    else "%ds".format(s)
   }
 
   private fun printPlainErrorSummary(errors: TaskErrorStats) {

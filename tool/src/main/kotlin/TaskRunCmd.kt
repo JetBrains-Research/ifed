@@ -251,7 +251,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       artifacts[stateName] = statePath
     }
 
-    screen.toolPhase("Uploading artifacts: ${artifacts.keys.joinToString(", ")}")
+    screen.toolPhase("Uploading artifacts")
     val response = driverApi.getUploads(artifacts.keys.toList())
     val refs = createArtifactStorage(response.storage.withOverride(storageOverride)).use { storage ->
       response.uploads.mapValues { (name, upload) ->

@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.pytorch.common.Pyproject
 import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.isDirectory
 import kotlin.io.path.readText
@@ -52,6 +53,10 @@ class TaskEnvCmd : Subcommand("env", "Reconcile pyproject.toml and venv with ser
     println("Setting up cache venv ...")
     PytorchVenvCache.ensureCache(serverAlias, serverUrl)
     val cacheVenv = PytorchPaths.cacheVenv(serverAlias)
+    val shared = PytorchPaths.VENV_DIR
+    if (!shared.toFile().exists()) {
+      Files.createSymbolicLink(shared, cacheVenv.toAbsolutePath())
+    }
 
     println("Creating task venv at $dir/.venv ...")
     PytorchVenvCache.ensureTaskVenv(dir, cacheVenv, reconciledContent, catalog.pytorch, force = true)
