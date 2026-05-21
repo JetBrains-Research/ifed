@@ -6,7 +6,7 @@ from ifed.config import (
   _validate_flow, _field_to_json, _DTYPE_MAP, _PYTHON_TYPE_TO_DTYPE,
 )
 
-from typing import Any, Dict
+from typing import Dict
 import torch
 import torch.nn as nn
 
@@ -27,22 +27,8 @@ def dump_params(model: nn.Module) -> Dict[str, torch.Tensor]:
   return {n: p.detach().clone() for n, p in model.named_parameters()}
 
 
-def federate(model_class: type, agent_state: Any, **datasets: list) -> Any:
-  """Run one round of federated computation.
-
-  When ifed_compiler + ifed_server + ifed_agent are installed, runs the
-  honest production pipeline (compile → server phases → C++ training).
-  Falls back to the pure-Python eager implementation otherwise.
-  """
-  # TODO: when honest pipeline is wired, try ifed_compiler + ifed_server +
-  # ifed_agent first and only fall back to eager if agent-runtime native
-  # bindings are unavailable.
-  from ifed.eager import federate_eager
-  return federate_eager(model_class, agent_state, **datasets)
-
-
 __all__ = [
   "Dataset", "_DatasetMeta", "Field", "State", "field", "state",
   "EvalStage", "FederateConfig", "Flow", "Optimizer",
-  "load_params", "dump_params", "federate",
+  "load_params", "dump_params",
 ]

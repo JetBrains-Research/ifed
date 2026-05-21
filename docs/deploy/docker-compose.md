@@ -28,13 +28,13 @@ The stack includes: Temporal (database + server + UI), IFED services (driver, as
 
 | Service          | Host port | Auth required |
 |------------------|-----------|---------------|
-| API gateway      | 50080     | yes (see below) |
-| Temporal gRPC    | 50000     | no |
-| Temporal HTTP    | 50001     | no |
-| Artifact storage | 50003     | no |
-| Driver           | 50004     | no |
-| Assigner         | 50005     | no |
-| Executor         | 50006     | no |
+| API gateway      | 15080     | yes (see below) |
+| Temporal gRPC    | 15000     | no |
+| Temporal HTTP    | 15001     | no |
+| Artifact storage | 15003     | no |
+| Driver           | 15004     | no |
+| Assigner         | 15005     | no |
+| Executor         | 15006     | no |
 
 See [ports](../dev/ports.md).
 
@@ -43,24 +43,24 @@ See [ports](../dev/ports.md).
 Direct service ports bypass the API gateway and auth — simplest path for local development:
 
 ```bash
-STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:50003 \
+STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:15003 \
   java -jar tool/build/libs/tool-*-all.jar task run examples/pytorch-iris-classification \
-    --server http://localhost:50004
+    --server http://localhost:15004
 ```
 
 Through the API gateway (exercises auth):
 
 ```bash
-STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:50003 \
+STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:15003 \
   java -jar tool/build/libs/tool-*-all.jar task run examples/pytorch-iris-classification \
-    --server http://localhost:50080
+    --server http://localhost:15080
 ```
 
 On first use through the gateway, the tool gets a 401 from the bearer middleware, triggers Google device flow (one-time browser prompt to sign in with your JetBrains account), caches the token to `~/.ifed/credentials.json`, and retries. Subsequent runs reuse the cached token.
 
 ## Auth in Docker
 
-The API gateway (Traefik on port 50080) enforces auth on protected routes. Three middleware services handle different flows:
+The API gateway (Traefik on port 15080) enforces auth on protected routes. Three middleware services handle different flows:
 
 | Middleware | Routes | Mechanism | Status in Docker |
 |---|---|---|---|
@@ -79,11 +79,11 @@ Verify manually:
 
 ```bash
 # Should return 401
-curl -s -o /dev/null -w "%{http_code}" http://localhost:50080/driver/v1/task
+curl -s -o /dev/null -w "%{http_code}" http://localhost:15080/driver/v1/task
 
-# Should return 200 (requires prior 'ifed task run --server http://localhost:50080')
+# Should return 200 (requires prior 'ifed task run --server http://localhost:15080')
 TOKEN=$(python3 -c "import json; print(json.load(open('$HOME/.ifed/credentials.json'))['id_token'])")
-curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $TOKEN" http://localhost:50080/executor/v1/catalog
+curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $TOKEN" http://localhost:15080/executor/v1/catalog
 ```
 
 ### Testing forward auth (Temporal UI)
@@ -134,9 +134,9 @@ This sends agent-hive traffic through Traefik's `auth-agent` middleware. The hiv
 Run a task through the gateway (triggers Google device flow on first use):
 
 ```bash
-STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:50003 \
+STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:15003 \
   java -jar tool/build/libs/tool-*-all.jar task run examples/pytorch-iris-classification \
-    --server http://localhost:50080
+    --server http://localhost:15080
 ```
 
 ## Environment configuration

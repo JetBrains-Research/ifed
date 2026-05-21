@@ -45,8 +45,8 @@ For a local driver endpoint, set storage env vars:
 
 ```bash
 STORAGE_TYPE=http \
-STORAGE_HTTP_ENDPOINT=http://localhost:50003 \
-ifed task run my_task --server http://localhost:50004
+STORAGE_HTTP_ENDPOINT=http://localhost:15003 \
+ifed task run my_task --server http://localhost:15004
 ```
 
 ## TUI vs `--plain`

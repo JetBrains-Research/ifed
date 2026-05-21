@@ -29,7 +29,7 @@ object PytorchVenvCache {
 
     if (needsReinstall) {
       reinstallCache(cacheDir, sourceFile, serverUrl, serverAlias)
-      println("PyTorch cache venv '$serverAlias': installed.")
+      log.info("PyTorch cache venv '$serverAlias': installed.")
     } else {
       refreshIfedFiles(python.toString(), cacheDir)
       log.debug("PyTorch cache venv '{}': up to date.", serverAlias)
@@ -41,8 +41,11 @@ object PytorchVenvCache {
     cacheVenvPath: Path,
     pyprojectContent: String,
     catalog: Map<String, String>,
+    force: Boolean = false,
   ) {
     val target = taskDir.resolve(".venv")
+
+    if (target.resolve("bin/python").toFile().exists() && !force) return
 
     if (target.isSymbolicLink()) {
       Files.delete(target)
@@ -62,64 +65,30 @@ object PytorchVenvCache {
     if (parsed.extras.isNotEmpty()) {
       val taskPython = target.resolve("bin/python").toString()
       val specs = parsed.extras.map { it.raw }
-      val installArgs = mutableListOf(
-        taskPython, "-m", "pip", "install",
-        "--no-deps", "--only-binary", ":all:", "--",
-      )
-      installArgs.addAll(specs)
-      runOrFail(*installArgs.toTypedArray())
+      runOrFail(taskPython, "-m", "pip", "install",
+        "--no-deps", "--only-binary", ":all:", "--", *specs.toTypedArray())
     }
-
-    refreshIfedFiles(target.resolve("bin/python").toString(), target)
-  }
-
-  fun ensureToolVenv(cacheVenvPath: Path) {
-    val toolDir = PytorchPaths.toolVenv()
-    val python = toolDir.resolve("bin/python")
-
-    if (python.exists()) {
-      refreshIfedFiles(python.toString(), toolDir)
-      return
-    }
-
-    toolDir.createDirectories()
-    val cachePython = cacheVenvPath.resolve("bin/python").toString()
-    runOrFail(cachePython, "-m", "venv", toolDir.toString())
-
-    val cacheSitePackages = findSitePackages(cachePython)
-    val toolSitePackages = findSitePackages(python.toString())
-    Path.of(toolSitePackages).resolve("_ifed_cache.pth").writeText(cacheSitePackages + "\n")
-
-    val toolReqs = PytorchVenvCache::class.java.classLoader.getResourceAsStream("tool-requirements.txt")
-      ?.bufferedReader()?.readText()?.lines()?.filter { it.isNotBlank() }
-      ?: emptyList()
-    if (toolReqs.isNotEmpty()) {
-      val installArgs = mutableListOf(python.toString(), "-m", "pip", "install", "--") + toolReqs
-      runOrFail(*installArgs.toTypedArray())
-    }
-
-    refreshIfedFiles(python.toString(), toolDir)
-    println("PyTorch tool venv ready.")
   }
 
   private fun reinstallCache(cacheDir: Path, sourceFile: Path, serverUrl: String, serverAlias: String) {
     if (cacheDir.exists()) {
-      println("Removing existing cache venv at $cacheDir ...")
+      log.info("Removing existing cache venv at $cacheDir ...")
       cacheDir.toFile().deleteRecursively()
     }
     cacheDir.createDirectories()
-    println("Creating Python environment at $cacheDir ...")
+    log.info("Creating Python environment at $cacheDir ...")
     runOrFail("python3", "-m", "venv", cacheDir.toString())
     val python = cacheDir.resolve("bin/python").toString()
 
     val catalog = runBlocking { fetchAuthenticatedCatalog(serverUrl) }
-    if (catalog.pytorch.isEmpty()) {
+    val thirdParty = catalog.pytorch.filterKeys { !it.startsWith("ifed_pytorch_") }
+    if (thirdParty.isEmpty()) {
       log.warn("Catalog from {} has no pytorch entries; cache venv left empty.", serverUrl)
     } else {
       val tmpDir = Files.createTempDirectory("ifed-wheels-")
       try {
-        val pinned = catalog.pytorch.map { (name, version) -> "$name${pipSpec(version)}" }
-        println("Downloading wheels for ${pinned.size} package(s) into $tmpDir ...")
+        val pinned = thirdParty.map { (name, version) -> "$name${pipSpec(version)}" }
+        log.info("Downloading wheels for ${pinned.size} package(s) into $tmpDir ...")
         for (spec in pinned) {
           runOrFail(
             python, "-m", "pip", "download",
@@ -128,7 +97,7 @@ object PytorchVenvCache {
             "--", spec,
           )
         }
-        println("Installing dependencies: ${pinned.joinToString()}")
+        log.info("Installing dependencies: ${pinned.joinToString()}")
         val installArgs = mutableListOf(
           python, "-m", "pip", "install",
           "--no-index", "--find-links", tmpDir.toString(), "--",
@@ -191,11 +160,12 @@ object PytorchVenvCache {
       }
     } else {
       val installArgs = mutableListOf(
-        python, "-m", "pip", "install", "--no-deps", "--force-reinstall", "-q",
+        "uv", "pip", "install", "--python", python,
+        "--no-deps", "--reinstall", "-q",
         "--extra-index-url", IFED_PYPI_URL, "--",
       )
       installArgs.addAll(specs)
-      runOrFail(*installArgs.toTypedArray(), env = pipEnv)
+      runOrFail(*installArgs.toTypedArray())
     }
     stampFile.writeText(IFED_SDK_VERSION)
   }

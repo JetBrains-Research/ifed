@@ -88,7 +88,7 @@ class TaskRunningScreen(
     }
   } else null
   private val tickerHandle: ScheduledFuture<*>? = tickerExecutor?.scheduleAtFixedRate(
-    { synchronized(lock) { if (!done) refresh(final = false) } },
+    { synchronized(lock) { if (!done && taskId != null) refresh(final = false) } },
     200L, 200L, TimeUnit.MILLISECONDS
   )
 
@@ -139,12 +139,10 @@ class TaskRunningScreen(
     // sees confirmation of completed phases — fast phases (compile, upload) would
     // otherwise flash by before the next refresh overwrites them.
     val previous = toolPhaseLabel
+    toolPhaseLabel = label
     if (previous != null && previous != label) {
-      clearPrevious()
       println("${TextColors.green("✓")} $previous")
     }
-    toolPhaseLabel = label
-    refresh(final = false)
   }
 
   /** Records the task ID (and optional task URL) once the driver has accepted the task. */
@@ -267,8 +265,9 @@ class TaskRunningScreen(
     if (!isPretty) return
     clearPrevious()
     val body = buildBody(final)
-    terminal.println(body)
-    lastRenderedLines = body.count { it == '\n' } + 1
+    val rendered = terminal.render(body) + "\n"
+    print(rendered)
+    lastRenderedLines = rendered.count { it == '\n' }
     if (!final) spinnerIndex = (spinnerIndex + 1) % spinnerFrames.size
   }
 

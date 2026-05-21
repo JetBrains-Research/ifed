@@ -2,6 +2,11 @@
 name = "pytorch-iris-classification"
 requires-python = ">=3.10"
 dependencies = [
+    "ifed-pytorch-sdk==1.0.2",
+    "ifed-pytorch-player==1.0.2",
     "torch==2.11.0",
     "tabulate>=0.9",
 ]
+
+[tool.uv]
+extra-index-url = ["https://packages.jetbrains.team/pypi/p/fed/python/simple/"]

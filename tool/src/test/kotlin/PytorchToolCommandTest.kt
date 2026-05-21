@@ -228,16 +228,10 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 def test():
-  from ifed import federate
-  server_state = init(SimpleModel())
-  agent_state, inter_state = prepare(server_state)
-  dataset = [
-    Transformed.Record(feature=torch.tensor(1.0), target=torch.tensor(2.0)) for _ in range(4)
-  ]
-  result = federate(SimpleModel, agent_state, Transformed=dataset)
-  aggr = aggregate([result, result])
-  final = finalize(aggr, inter_state)
-  print(f"finalize() => round={final.round}")
+  from ifed_player import play
+  data = [Transformed.Record(feature=torch.tensor(1.0), target=torch.tensor(2.0)) for _ in range(4)]
+  result = play(__file__, datasets=[{"Transformed": data}, {"Transformed": data}])
+  print(f"finalize() => round={result.round}")
 
 
 if __name__ == "__main__":
@@ -579,19 +573,9 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 def test():
-  from ifed import federate
-  server_state = init(SimpleModel())
-  agent_state, inter_state = prepare(server_state)
-  builder = Synthetic()
-  dataset = []
-  for _ in range(10):
-    rec = builder.make()
-    if rec is not None:
-      dataset.append(rec)
-  result = federate(SimpleModel, agent_state, Synthetic=dataset)
-  aggr = aggregate([result, result])
-  final = finalize(aggr, inter_state)
-  print(f"finalize() => round={final.round}")
+  from ifed_player import play
+  result = play(__file__, agents=2)
+  print(f"finalize() => round={result.round}")
 
 
 if __name__ == "__main__":

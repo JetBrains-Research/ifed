@@ -22,6 +22,10 @@ class PytorchTaskEnvironment(
         ?: error("pyproject.toml not found in engine:pytorch:server resources")
       Pyproject.parseDependencies(content)
     }
+
+    val ifedVersion: String by lazy {
+      catalog["ifed_pytorch_sdk"] ?: error("ifed_pytorch_sdk not found in catalog")
+    }
   }
 
   private val pyprojectFile = envDir.resolve("pyproject.toml")

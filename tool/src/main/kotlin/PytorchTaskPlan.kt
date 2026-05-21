@@ -11,6 +11,7 @@ import org.jetbrains.ifed.engine.pytorch.common.PytorchAgentPlanBundle
 import org.jetbrains.ifed.engine.pytorch.common.PytorchCompiler
 import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
 import org.jetbrains.ifed.engine.pytorch.common.PytorchServerPlanBundle
+import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironment
 import org.slf4j.LoggerFactory
 import java.net.URI
 import java.nio.file.Files
@@ -64,18 +65,30 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
   override val filename = "plan.pt"
   override val simulationHint = "Hint: 'print(\"your message\")' in plan.py for tracing"
 
+  override fun ensureEnvironment(serverAlias: String?) {
+    val alias = serverAlias ?: "prod"
+    val serverUrl = resolveServer(alias)
+    PytorchVenvCache.ensureCache(alias, serverUrl)
+    val cacheVenv = PytorchPaths.cacheVenv(alias)
+    val shared = PytorchPaths.VENV_DIR
+    if (!shared.toFile().exists()) {
+      java.nio.file.Files.createSymbolicLink(shared, cacheVenv.toAbsolutePath())
+    }
+    val catalog = PytorchTaskEnvironment.catalog
+    val pyprojectContent = taskDir.resolve("pyproject.toml")
+      .takeIf { it.exists() }?.readText() ?: ""
+    PytorchVenvCache.ensureTaskVenv(taskDir, cacheVenv, pyprojectContent, catalog)
+    ensureNativeLibs()
+  }
+
   private val spec by lazy { parseTaskSpec(taskDir) }
 
   private fun resolveVenv(): Path {
-    val tool = PytorchPaths.toolVenv()
-    if (tool.resolve("bin/python").toFile().exists()) return tool
-    val taskVenv = taskDir.resolve(".venv")
+    val taskVenv = taskDir.resolve(".venv").toAbsolutePath()
     if (taskVenv.resolve("bin/python").toFile().exists()) return taskVenv
-    val shared = PytorchPaths.requirePytorchVenv()
-    if (!shared.resolve("bin/python").toFile().exists()) {
-      error("PyTorch venv not found. Run `ifed task env $taskDir` first.")
-    }
-    return shared
+    println("Setting up Python environment...")
+    ensureEnvironment()
+    return taskVenv
   }
 
   private val compiled by lazy {
@@ -120,11 +133,21 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
       val file = taskDir.resolve(filename)
       file.toFile().writeText(resource(this, "templates/pytorch/$filename"))
     }
-    val pyprojectRaw = PytorchTaskPlan::class.java.getResourceAsStream("/pyproject.toml")
-      ?.bufferedReader()?.readText()
-      ?: error("pytorch engine pyproject.toml not found on classpath")
-    taskDir.resolve("pyproject.toml").toFile()
-      .writeText(pyprojectRaw.replace("ifed-pytorch-engine", projectName))
+    val version = PytorchTaskEnvironment.ifedVersion
+    taskDir.resolve("pyproject.toml").toFile().writeText(
+      """
+      |[project]
+      |name = "$projectName"
+      |requires-python = ">=3.10"
+      |dependencies = [
+      |    "ifed-pytorch-sdk==$version",
+      |    "ifed-pytorch-player==$version",
+      |]
+      |
+      |[tool.uv]
+      |extra-index-url = ["https://packages.jetbrains.team/pypi/p/fed/python/simple/"]
+      """.trimMargin() + "\n"
+    )
     return taskDir.resolve("plan.py")
   }
 
@@ -197,6 +220,7 @@ for field in state:
 
   override suspend fun test() = withContext(Dispatchers.IO) {
     val venv = resolveVenv()
+    ensureNativeLibs()
     val python = venv.resolve("bin/python").toString()
     val planPy = taskDir.resolve("plan.py")
     val bridgePath = System.getenv("IFED_BRIDGE_PATH")

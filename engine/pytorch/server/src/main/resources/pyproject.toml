@@ -2,12 +2,15 @@
 name = "ifed-pytorch-engine"
 requires-python = ">=3.10"
 dependencies = [
-    "ifed-pytorch-sdk==1.0.0",
-    "ifed-pytorch-server-runtime==1.0.0",
+    "ifed-pytorch-agent-runtime==1.0.2",
+    "ifed-pytorch-compiler==1.0.2",
+    "ifed-pytorch-player==1.0.2",
+    "ifed-pytorch-sdk==1.0.2",
+    "ifed-pytorch-server-runtime==1.0.2",
     "jinja2==3.0",
     "numpy==2.4.4",
     "packaging==26.2",
-    "pyyaml==6.0.2",
+    "pyyaml==6.0.3",
     "safetensors==0.7.0",
     "setuptools==81.0.0",
     "torch==2.11.0",

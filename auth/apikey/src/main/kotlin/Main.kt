@@ -51,8 +51,13 @@ fun main() {
   val jwtValidator = System.getenv("AUTH_PROOF_KEY_SPEC")
     ?.takeIf { it.isNotEmpty() }?.let { JwtValidator(it) }
 
-  val credentials = GoogleCredentials.getApplicationDefault()
-    .createScoped("https://www.googleapis.com/auth/cloud-platform")
+  val credentials = try {
+    GoogleCredentials.getApplicationDefault()
+      .createScoped("https://www.googleapis.com/auth/cloud-platform")
+  } catch (e: Exception) {
+    log.warn("GCP Application Default Credentials not available: {}", e.message)
+    null
+  }
 
   val httpClient = HttpClient(CIO) {
     engine { requestTimeout = 5000 }
@@ -60,6 +65,7 @@ fun main() {
 
   suspend fun validateGcpApiKey(token: String): Boolean {
     cache.isValid(token)?.let { return it }
+    if (credentials == null) return false
     return try {
       credentials.refreshIfExpired()
       val gcpToken = credentials.accessToken.tokenValue

@@ -42,9 +42,9 @@ See [ports](../dev/ports.md). TLS-relevant entries:
 
 | Port  | Service             |
 |-------|---------------------|
-| 50000 | Temporal gRPC (TLS) |
-| 50001 | Temporal HTTP API   |
-| 50080 | API Gateway (Traefik) — HTTP entry to `/temporal/`, `/driver/`, `/assigner/` |
+| 15000 | Temporal gRPC (TLS) |
+| 15001 | Temporal HTTP API   |
+| 15080 | API Gateway (Traefik) — HTTP entry to `/temporal/`, `/driver/`, `/assigner/` |
 
 ## See also
 
