@@ -1,34 +1,10 @@
-import pytest
 import torch.nn as nn
 
 from ifed_compiler.frozen import (
-  _dedup,
   _coalesce_prefixes,
   _detect_frozen_param_prefixes,
   _is_frozen,
 )
-
-
-# --- _dedup ---
-
-def test_dedup_preserves_order():
-  assert _dedup(["c", "a", "b"]) == ["c", "a", "b"]
-
-
-def test_dedup_removes_duplicates_keeping_first_occurrence():
-  assert _dedup(["a", "b", "a", "c", "b"]) == ["a", "b", "c"]
-
-
-def test_dedup_empty_list():
-  assert _dedup([]) == []
-
-
-def test_dedup_single_element():
-  assert _dedup(["x"]) == ["x"]
-
-
-def test_dedup_all_same():
-  assert _dedup(["x", "x", "x"]) == ["x"]
 
 
 # --- _coalesce_prefixes ---
@@ -69,26 +45,6 @@ def test_coalesce_prefixes_top_level_exact_param():
   prefixes, exacts = _coalesce_prefixes(frozen_names, all_names)
   assert prefixes == []
   assert exacts == ["weight"]
-
-
-def test_coalesce_prefixes_raises_for_empty_frozen_name():
-  with pytest.raises(ValueError, match="non-empty"):
-    _coalesce_prefixes([""], ["a.b"])
-
-
-def test_coalesce_prefixes_raises_for_blank_frozen_name():
-  with pytest.raises(ValueError, match="non-empty"):
-    _coalesce_prefixes(["   "], ["a.b"])
-
-
-def test_coalesce_prefixes_raises_for_empty_all_name():
-  with pytest.raises(ValueError, match="non-empty"):
-    _coalesce_prefixes(["a.b"], [""])
-
-
-def test_coalesce_prefixes_raises_for_blank_all_name():
-  with pytest.raises(ValueError, match="non-empty"):
-    _coalesce_prefixes(["a.b"], ["   "])
 
 
 def test_coalesce_prefixes_multiple_fully_frozen_submodules():

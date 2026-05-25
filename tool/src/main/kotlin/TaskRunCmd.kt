@@ -7,7 +7,6 @@ import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.cli.default
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.factory.parseStorageFromEnv
@@ -19,7 +18,6 @@ import org.jetbrains.ifed.driver.api.http.Computation
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
-import org.jetbrains.ifed.engine.pytorch.common.Pyproject
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.Logger
@@ -29,7 +27,6 @@ import java.util.*
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
-import kotlin.io.path.readText
 
 @OptIn(ExperimentalCli::class)
 class TaskRunCmd : Subcommand("run", "Run federated compute task with optional simulation") {
@@ -77,12 +74,6 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     description = "Do not delete temporary files after task completion [in simulation mode only]"
   ).default(false)
 
-  private val depsDir by option(
-    ArgType.String,
-    fullName = "deps-dir",
-    description = "Local dependencies directory [in simulation mode only]",
-  )
-
   private val plain by option(
     ArgType.Boolean,
     fullName = "plain",
@@ -105,29 +96,10 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     }
     val plan = makePlan(taskDir, tmpDir)
     val taskSpec = parseTaskSpec(taskDir)
-    // Print log path and plan-specific hint *before* the screen takes over, so they
-    // stay above the frame and don't dictate the panel width.
     println("Logs: ${runDir.resolve("ifed.log")}")
     if (plan.simulationHint.isNotEmpty()) println("$YELLOW${plan.simulationHint}$RESET")
     TaskRunningScreen(plain = plain).use { screen ->
-      if (server != null && !isLocalServer(resolveServer(server!!))) {
-        screen.toolPhase("Setting up Python environment")
-        plan.ensureEnvironment(server)
-      }
-      screen.toolPhase("Compiling plan")
-      val planArtifacts = plan.serialize()
       val env = makeEnv(taskDir)
-      if (env is ExternalEnvironment && plan is PytorchTaskPlan) {
-        val serverAlias = server ?: error("server alias missing for ExternalEnvironment")
-        val serverUrl = resolveServer(serverAlias)
-        // Skip drift check for local dev/test servers: the local Simulator serves the
-        // same bundled catalog the client uses, so drift is impossible by construction,
-        // and the catalog endpoint there is anonymous (no need to authenticate).
-        if (!isLocalServer(serverUrl)) {
-          screen.toolPhase("Checking dependencies")
-          checkPytorchDrift(taskDir, serverUrl, serverAlias)
-        }
-      }
       val shutdownHook = Thread {
         runCatching { screen.cancelUpdates() }
         runCatching { println("\nShutting down...") }
@@ -136,7 +108,11 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       }
       Runtime.getRuntime().addShutdownHook(shutdownHook)
       try {
-        screen.toolPhase("Starting environment")
+        screen.toolPhase("Validating")
+        plan.validate(env.executor, env.name)
+        screen.toolPhase("Compiling")
+        val planArtifacts = plan.compile()
+        screen.toolPhase("Starting")
         env.start()
         val task = makeTask(taskSpec, plan, planArtifacts, env, screen)
         runTask(env.driver, task, env.wait, screen)
@@ -153,8 +129,12 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     if (serverEndpoint != null) {
       return ExternalEnvironment(serverEndpoint, !noWait)
     }
-    val depsStorage = depsDir?.let { ArtifactStorageSpec.Fs(rootDir = Path.of(it)) }
-    return SimulationEnvironment(taskDir.resolve("simulation.yaml"), runDir, !noCleanup, output, depsStorage)
+    return SimulationEnvironment(
+      taskDir.resolve("simulation.yaml"),
+      runDir,
+      !noCleanup,
+      output,
+    )
   }
 
   private fun makePlan(taskDir: Path, tmpDir: Path): TaskPlan {
@@ -167,7 +147,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
   private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean, screen: TaskRunningScreen) {
     val status = driver.createTask(task)
     screen.taskCreated(status.taskId, status.taskUrl)
-    if (!noWait) {
+    if (wait) {
       val outPath = output ?: runDir.resolve("result.state").toString()
       TaskWaitCmd.waitForTask(status.taskId, driver, outPath, storageOverride, screen)
     }
@@ -199,8 +179,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       else -> emptyList()
     }
 
-    val rawInitPath = input?.let { Path.of(it) } ?: taskSpec.init
-    val initPath = rawInitPath?.let { plan.prepareInitState(it) }
+    val initPath = input?.let { Path.of(it) } ?: taskSpec.init ?: planArtifacts.initialState
     val artifacts = uploadArtifacts(env.driver, planArtifacts, plan.filename, initPath, screen)
     return FederatedTask(
       population = Population(
@@ -266,21 +245,6 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       stateRef = stateName?.let { refs[stateName] ?: throw IllegalStateException("Upload failed for '$stateName'") }
     )
   }
-}
-
-internal fun isLocalServer(serverUrl: String): Boolean {
-  val host = runCatching { java.net.URI(serverUrl).host }.getOrNull() ?: return false
-  return host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "0.0.0.0"
-}
-
-internal suspend fun checkPytorchDrift(taskDir: Path, serverUrl: String, serverAlias: String) {
-  val pyprojectFile = taskDir.resolve("pyproject.toml")
-  if (!pyprojectFile.toFile().exists()) {
-    error("pyproject.toml not found in $taskDir. Run `ifed task env $taskDir --server $serverAlias`.")
-  }
-  val catalog = fetchAuthenticatedCatalog(serverUrl)
-  val deps = Pyproject.parse(pyprojectFile.readText(), catalog.pytorch)
-  Pyproject.validateAgainstCatalog(deps, catalog.pytorch, serverAlias)
 }
 
 internal fun validateSlice(spec: TaskDatasetSpec, datasetFields: Map<String, Map<String, String>>) {

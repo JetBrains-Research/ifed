@@ -88,11 +88,6 @@ object AgentFactory {
     val resolver = DependencyResolver(config.cacheDir, assigner, system, allowGpu = config.allowPytorchCuda, resourceClassLoader = config.resourceClassLoader)
     resolver.resolveAll()
 
-    // Persistent agent-local cache for `preprocess()` output. Lives outside the
-    // worker's ephemeral /tmp/ifed-worker-X dir so it survives across iterations.
-    val preprocCacheDir = config.cacheDir.resolve("preproc-cache")
-    Files.createDirectories(preprocCacheDir)
-
     val pidCollector = WorkloadPidCollector()
     val engines = SandboxAgentEngineFactory(
       SandboxAgentEngineConfig(
@@ -108,10 +103,8 @@ object AgentFactory {
           cpuLimit = config.cpuLimit,
           pidsLimit = config.pidsLimit,
           readablePaths = listOf(datastoreDir, resolver.dependencyDir, resolver.libraryDir),
-          writablePaths = listOf(preprocCacheDir),
         ),
         gpuEnabled = config.allowPytorchCuda,
-        preprocessCacheDir = preprocCacheDir,
       ),
       pidObserver = pidCollector
     )

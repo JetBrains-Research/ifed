@@ -1,0 +1,945 @@
+# SDK reference
+
+[IFED](../../../README.md) / [Docs](../../README.md) / [Tasks](../README.md) / [PyTorch](README.md) / SDK reference
+
+Every public name in the `ifed` package, with a one-line description and a brief example. This is a lookup reference — for the concepts behind each piece, follow the links to the topic pages.
+
+```python
+from ifed import (
+  Dataset, Float, Integer, Boolean, String, Categorical,
+  FederatedModel, Flow, Optimizer, TrainEvaluate, EvalStage, EvalContext,
+  Metrics, BinaryMetrics, MulticlassMetrics, RegressionMetrics,
+  load_params, dump_params,
+  aggregate_metrics, derive_classification, derive_multiclass, derive_regression,
+  weighted_fedavg,
+)
+from ifed_player import play, play_agent   # local testing only
+```
+
+Contents: [Model](#model) · [Configuration](#configuration) · [Datasets](#datasets) · [Field descriptors](#field-descriptors) · [Columns](#columns) · [Parameters](#parameter-helpers) · [Metrics](#metrics) · [Server aggregation](#server-side-aggregation) · [Local testing](#local-testing)
+
+Each method lists its parameters one per line, omitting `self`/`cls`. The types are shown in the signature; the bullets explain meaning.
+
+---
+
+## Model
+
+### `FederatedModel`
+
+Base class for every plan's model — subclass it instead of `nn.Module`. The SDK provides only the constructor; you implement the rest. See [model](model.md).
+
+**`__init__(self, flow: Flow.Train | Flow.Evaluate | Flow.Collect, batch_size: int | None = None)`** — register the training config. Call from your subclass's `__init__`.
+
+- `flow` — a `Flow.Train` / `Flow.Evaluate` / `Flow.Collect` instance.
+- `batch_size` — batch size, or `None` for the whole `source()` output in one batch.
+
+```python
+class IrisClassifier(FederatedModel):
+  def __init__(self):
+    super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)), batch_size=32)
+    self.fc = nn.Linear(4, 3)
+```
+
+The methods below are **not** defined by the SDK — you implement them on your subclass. They form the agent-side contract the engine calls:
+
+**`source(self, *datasets: Dataset) -> Dict[str, torch.Tensor]`** — turn raw `Dataset` objects into the training dict. Runs once per round, under `no_grad`, over the agent's full local data. See [transforming data](virtual-datasets.md).
+
+- `*datasets` — the raw `Dataset` instances your plan declares, typed by annotation (e.g. `raw: Iris`); one positional parameter per dataset. Omit entirely for generator-style synthetic data.
+- **Returns** — the training batch dict; its keys are yours to choose and are what `forward`/`loss`/`evaluate` index into.
+
+```python
+def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
+  return {"features": iris.floats().values(), "label": iris.species.value()}
+```
+
+**`forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor`** — forward pass on one batch dict. TorchScript-compiled.
+
+- `data` — one batch as a `Dict[str, torch.Tensor]`, sliced from your `source()` output.
+
+```python
+def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  return self.fc(data["features"])
+```
+
+**`loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor`** — training loss for one batch. TorchScript-compiled.
+
+- `output` — the tensor returned by `forward()` for this batch.
+- `data` — the same batch dict passed to `forward()`.
+
+```python
+def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  return F.cross_entropy(output, data["label"].long())
+```
+
+**`evaluate(self, output: torch.Tensor, data: Dict[str, torch.Tensor], stage: EvalStage, epoch: int = -1) -> None`** — optional; required when `Flow.Train(evaluate=...)` or `Flow.Evaluate()` is set. Runs on the held-out split; feed an accumulator. See [metrics](metrics.md).
+
+- `output` — the tensor returned by `forward()` on the held-out batch.
+- `data` — the held-out batch dict.
+- `stage` — the `EvalStage` flag for this call (e.g. `AFTER_TRAIN`).
+- `epoch` — the current epoch index, or `-1` when not epoch-scoped.
+
+```python
+def evaluate(self, output, data, stage: EvalStage, epoch: int = -1) -> None:
+  self.metrics.update(output, data["label"].long(), EvalContext(stage, epoch))
+```
+
+**`load(self, state: AgentState) -> None`** — restore weights received from the server at the start of a round.
+
+- `state` — the `AgentState` the server sent for this round (`state.params`, `state.metrics`).
+
+```python
+def load(self, state: AgentState) -> None:
+  load_params(self, state.params)
+```
+
+**`dump(self) -> AgentState`** — export trained weights (and metrics) back to the server. Must be named `dump`, not `save`.
+
+```python
+def dump(self) -> AgentState:
+  return AgentState(params=dump_params(self), metrics=self.metrics.collect())
+```
+
+---
+
+## Configuration
+
+See [federate config](federate-config.md).
+
+### `Flow`
+
+What the agent does each round. Passed as `super().__init__(flow=...)`.
+
+**`Flow.Train(optimizer: Optimizer | None = None, local_epochs: int = 1, shuffle: bool = True, evaluate: TrainEvaluate | None = None)`** — train locally.
+
+- `optimizer` — an `Optimizer.*` instance, or `None` for FedSGD (upload raw gradients).
+- `local_epochs` — passes over local data per round (must be `1` for FedSGD).
+- `shuffle` — permute train indices each epoch.
+- `evaluate` — a `TrainEvaluate`, or `None` to disable evaluation.
+
+```python
+Flow.Train(optimizer=Optimizer.Adam(lr=1e-3), local_epochs=3,
+           evaluate=TrainEvaluate(stage=EvalStage.AFTER_TRAIN, dataset_frac=0.2))
+```
+
+**`Flow.Evaluate()`** — run `source()` then `evaluate()` only, no training. Requires an `evaluate()` method.
+
+```python
+super().__init__(flow=Flow.Evaluate())
+```
+
+**`Flow.Collect()`** — run `source()` and `dump()` only (no `forward`/`loss`/`evaluate`). For collecting statistics like per-agent medians or vocabularies.
+
+```python
+super().__init__(flow=Flow.Collect())
+```
+
+### `Optimizer`
+
+Local optimizers. Optimizer state (momentum, Adam moments) resets every round.
+
+**`Optimizer.Sgd(lr: float = 0.01, momentum: float = 0.0, weight_decay: float = 0.0)`**
+
+- `lr` — learning rate.
+- `momentum` — SGD momentum factor.
+- `weight_decay` — L2 penalty coefficient.
+
+```python
+Optimizer.Sgd(lr=0.01, momentum=0.9)
+```
+
+**`Optimizer.Adam(lr: float = 0.001, beta1: float = 0.9, beta2: float = 0.999, weight_decay: float = 0.0)`**
+
+- `lr` — learning rate.
+- `beta1` — first-moment (mean) decay rate.
+- `beta2` — second-moment (variance) decay rate.
+- `weight_decay` — L2 penalty coefficient.
+
+```python
+Optimizer.Adam(lr=1e-3)
+```
+
+**`Optimizer.AdamW(lr: float = 0.001, beta1: float = 0.9, beta2: float = 0.999, weight_decay: float = 0.01)`** — Adam with decoupled weight decay.
+
+- `lr` — learning rate.
+- `beta1` — first-moment (mean) decay rate.
+- `beta2` — second-moment (variance) decay rate.
+- `weight_decay` — decoupled weight-decay coefficient.
+
+```python
+Optimizer.AdamW(lr=1e-3, weight_decay=0.01)
+```
+
+### `TrainEvaluate`
+
+**`TrainEvaluate(stage: EvalStage, dataset_frac: float)`** — turns on in-training evaluation: holds out `dataset_frac` of records and runs `evaluate()` at the chosen `stage`(s). Both fields required.
+
+- `stage` — `EvalStage` flag(s) for when `evaluate()` runs; combine with `|`.
+- `dataset_frac` — fraction of local records (0–1) held out for evaluation.
+
+```python
+TrainEvaluate(stage=EvalStage.BEFORE_TRAIN | EvalStage.AFTER_TRAIN, dataset_frac=0.2)
+```
+
+### `EvalStage`
+
+Bitmask of when `evaluate()` runs. Combine with `|`.
+
+| Flag | Value | When |
+|---|---|---|
+| `EvalStage.NONE` | 0 | No stage prefix (for metrics tracked outside `evaluate()`). |
+| `EvalStage.BEFORE_TRAIN` | 1 | Before the first epoch. |
+| `EvalStage.AFTER_EPOCH` | 2 | After every epoch. |
+| `EvalStage.AFTER_TRAIN` | 4 | After the last epoch. |
+
+```python
+stage = EvalStage.AFTER_EPOCH | EvalStage.AFTER_TRAIN
+```
+
+### `EvalContext`
+
+**`EvalContext(stage: EvalStage, epoch: int = -1)`** — NamedTuple passed to metric accumulators so they can prefix keys by stage/epoch.
+
+- `stage` — the `EvalStage` for the keys being tracked.
+- `epoch` — epoch index, or `-1` when not epoch-scoped.
+
+```python
+ctx = EvalContext(stage, epoch)
+self.metrics.update(output, data["label"].long(), ctx)
+```
+
+---
+
+## Datasets
+
+See [datasets](datasets.md).
+
+### `Dataset`
+
+Base class for a dataset schema. Declare fields as class attributes with [field descriptors](#field-descriptors).
+
+```python
+class Iris(Dataset):
+  sepal_length = Float()
+  species = Integer()
+```
+
+**`Dataset.schema`** — list of [field-descriptor objects](#descriptor-objects), one per declared column. Read it (usually in `__init__`) to drive code from tags/dtypes instead of hard-coding column names.
+
+```python
+feature_names = [f.name for f in Telemetry.schema if "feature" in f.tags]
+```
+
+> In the signatures below, `self` is the `Dataset` instance — i.e. the `raw` parameter your `source(self, raw: Iris)` receives. Examples call them on `raw`.
+
+**`len(self) -> int`** — number of rows.
+
+```python
+n = raw.len()
+```
+
+**`values(self) -> Dict[str, torch.Tensor]`** — all non-string fields as a dict, keyed by column name (quick `source()` passthrough).
+
+```python
+def source(self, raw: Iris) -> Dict[str, torch.Tensor]:
+  return raw.values()
+```
+
+**`filter(self, mask: torch.Tensor) -> Dataset`** — keep only the rows where `mask` is true; every column stays aligned to the surviving rows.
+
+- `mask` — a 1-D boolean tensor of shape `[N]`, one entry per row in row order, with the same `N` as `raw.len()`.
+
+Build the mask from column comparisons and combine with boolean operators:
+
+- from a value: `col.value() > 0`
+- from null state: `~col.is_null()`
+- from a string: `str_col.eq("x")`, `str_col.contains("err")`
+- combine: `&` (and), `|` (or), `~` (not)
+
+```python
+score = raw.get_float("score").value()                  # [N] float tensor
+mask = (score > 0) & ~raw.get_float("score").is_null()  # [N] bool tensor
+valid = raw.filter(mask)                                # rows where mask is True
+```
+
+**`select(self, columns: List[str]) -> Dataset`** — keep only the named columns.
+
+- `columns` — the column names to retain.
+
+```python
+subset = raw.select(["score", "age", "target"])
+```
+
+**`join(self, other: Dataset, on: str, how: str) -> Dataset`** — join on a shared key column.
+
+- `other` — the `Dataset` to join with.
+- `on` — the shared key column name (present in both datasets).
+- `how` — join type: `"inner"` / `"left"` / `"right"` / `"outer"`.
+
+```python
+merged = events.join(labels, "request_id", "inner")
+```
+
+**`join_on(self, other: Dataset, left_on: str, right_on: str, how: str) -> Dataset`** — join on differently-named keys.
+
+- `other` — the `Dataset` to join with.
+- `left_on` — key column in this dataset.
+- `right_on` — key column in `other`.
+- `how` — join type: `"inner"` / `"left"` / `"right"` / `"outer"`.
+
+```python
+merged = events.join_on(labels, "request_id", "id", "left")
+```
+
+Single-column getters — each takes one argument, `name` (`str`), the column name:
+
+| Method | Returns |
+|---|---|
+| `get_float(self, name: str)` | [`FloatColumn`](#floatcolumn) |
+| `get_integer(self, name: str)` | [`IntegerColumn`](#integercolumn) |
+| `get_boolean(self, name: str)` | [`BooleanColumn`](#booleancolumn) |
+| `get_categorical(self, name: str)` | [`CategoricalColumn`](#categoricalcolumn) |
+| `get_string(self, name: str)` | [`StringColumn`](#stringcolumn) |
+
+```python
+median = raw.get_float("score").percentile(50.0)
+```
+
+All-columns-of-a-type getters — none take arguments:
+
+| Method | Returns |
+|---|---|
+| `floats(self)` | [`FloatColumns`](#plural-column-types) |
+| `integers(self)` | `IntegerColumns` |
+| `booleans(self)` | `BooleanColumns` |
+| `categoricals(self)` | `CategoricalColumns` |
+| `strings(self)` | [`StringColumns`](#stringcolumns) |
+
+```python
+features = raw.floats().values()   # [N, K]
+```
+
+**`show(self) -> None`** — print the dataset as a pandas-style table (debugging).
+
+---
+
+## Field descriptors
+
+Declare columns inside a `Dataset`. All accept `tags` (user labels for grouping via `schema`). Only `Float` and `Boolean` take a per-record `*shape` (vectors/matrices); `Integer`, `String`, and `Categorical` are scalar-only.
+
+**`Float(*shape: int, bits: int = 32, tags: List[str] | None = None)`** — float column.
+
+- `*shape` — per-record dimensions for vector/matrix columns; omit for a scalar.
+- `bits` — float width (`16` / `32` / `64`).
+- `tags` — user labels for grouping via `schema`.
+
+```python
+score = Float()
+embedding = Float(128)            # [N, 128]
+speed = Float(tags=["feature"])
+```
+
+**`Integer(bits: int = 64, tags: List[str] | None = None)`** — integer column.
+
+- `bits` — integer width (`8` / `16` / `32` / `64`).
+- `tags` — user labels for grouping via `schema`.
+
+```python
+age = Integer()
+request_id = Integer(tags=["key"])
+```
+
+**`Boolean(*shape: int, tags: List[str] | None = None)`** — boolean column.
+
+- `*shape` — per-record dimensions; omit for a scalar.
+- `tags` — user labels for grouping via `schema`.
+
+```python
+clicked = Boolean(tags=["target"])
+```
+
+**`String(tags: List[str] | None = None)`** — variable-length string column.
+
+- `tags` — user labels for grouping via `schema`.
+
+```python
+language = String(tags=["categorical"])
+```
+
+**`Categorical(tags: List[str] | None = None)`** — integer category index for embedding lookup (int64).
+
+- `tags` — user labels for grouping via `schema`.
+
+```python
+group = Categorical()
+```
+
+### Descriptor objects
+
+Each entry in `Dataset.schema` is the descriptor object you created above, with its name filled in. These are the attributes you read when introspecting a schema:
+
+| Attribute | Type | Meaning |
+|---|---|---|
+| `.name` | `str` | Column name (the attribute name in the `Dataset`; set automatically). |
+| `.dtype` | `str` | Storage dtype: `"float32"` / `"float16"` / `"float64"`, `"int8"`…`"int64"`, `"bool"`, `"string"`, `"categorical"`. |
+| `.shape` | `tuple` | Per-record dimensions — `()` for a scalar, `(128,)` for `Float(128)`, `(3, 32, 32)` for `Float(3, 32, 32)`. |
+| `.bits` | `int \| None` | Numeric bit width (e.g. `32`); `None` for `String`/`Boolean`. |
+| `.tags` | `List[str]` | The labels you passed via `tags=`. |
+
+```python
+class Telemetry(Dataset):
+  speed = Float(tags=["feature"])
+  language = String(tags=["categorical"])
+
+# Introspect in __init__:
+features = [f.name for f in Telemetry.schema if "feature" in f.tags]   # ["speed"]
+strings  = [f.name for f in Telemetry.schema if f.dtype == "string"]   # ["language"]
+```
+
+---
+
+## Columns
+
+Column objects are what you manipulate inside `source()`. Singular types wrap one column (1-D); plural types wrap several stacked as `[N, K]`. In every signature below, `self` is the column object you got from a getter like `raw.get_float("score")` or `raw.floats()`.
+
+### Common single-column methods
+
+`FloatColumn`, `IntegerColumn`, `BooleanColumn`, and `CategoricalColumn` each expose the four methods below with identical behavior. `value` differs by type and is documented per type. (`StringColumn` is different — see its section.)
+
+**`len(self) -> int`** — number of rows.
+
+```python
+n = raw.get_float("score").len()
+```
+
+**`is_null(self) -> Tensor`** — bool mask, true where the value is null/missing.
+
+```python
+valid = raw.filter(~raw.get_float("score").is_null())
+```
+
+**`name(self) -> str`** — the column's name.
+
+```python
+label = raw.get_float("score").name()   # "score"
+```
+
+**`show(self) -> None`** — print the column to stdout (debugging).
+
+```python
+raw.get_float("score").show()
+```
+
+### `FloatColumn`
+
+**`value(self) -> Tensor`** — the values as a 1-D float tensor.
+
+```python
+x = raw.get_float("score").value()   # [N]
+```
+
+**`percentile(self, q: float) -> float`** — q-th percentile, ignoring NaN/Inf/null.
+
+- `q` — the percentile to compute, in `0`–`100` (e.g. `50.0` for the median).
+
+```python
+median = raw.get_float("score").percentile(50.0)
+```
+
+**`iqr(self) -> float`** — interquartile range (Q75 − Q25), ignoring NaN/Inf/null.
+
+```python
+spread = raw.get_float("score").iqr()
+```
+
+**`min(self) -> float`** — minimum value, ignoring NaN/Inf/null.
+
+```python
+lo = raw.get_float("score").min()
+```
+
+**`max(self) -> float`** — maximum value, ignoring NaN/Inf/null.
+
+```python
+hi = raw.get_float("score").max()
+```
+
+**`robust_scale(self, median: float, factor: float, clip_radius: float) -> FloatColumn`** — robust-scale + smooth-clip; NaN/Inf/null → 0. `scaled = factor*(x-median)`, `result = scaled / sqrt(1 + (scaled/clip_radius)^2)`.
+
+- `median` — center to subtract (typically `col.percentile(50.0)`).
+- `factor` — scale multiplier (typically `1.0 / col.iqr()`).
+- `clip_radius` — smooth-clip radius in scaled units.
+
+```python
+col = raw.get_float("score")
+scaled = col.robust_scale(col.percentile(50.0), 1.0 / col.iqr(), 3.0)
+```
+
+### `IntegerColumn`
+
+**`value(self) -> Tensor`** — the values as a 1-D int64 tensor.
+
+```python
+ages = raw.get_integer("age").value()
+```
+
+**`to_float(self) -> FloatColumn`** — cast to a `FloatColumn` (enables `percentile`/`iqr`/`robust_scale`).
+
+```python
+raw.get_integer("age").to_float().robust_scale(m, f, 3.0)
+```
+
+### `BooleanColumn`
+
+**`value(self) -> Tensor`** — the values as a 1-D bool tensor.
+
+```python
+active = raw.get_boolean("active").value()
+```
+
+**`to_signed(self) -> IntegerColumn`** — map True→1, False→−1, Null→0.
+
+```python
+feat = raw.get_boolean("active").to_signed().value().float()
+```
+
+### `CategoricalColumn`
+
+**`value(self) -> Tensor`** — the indices as a 1-D int64 tensor; `0`=UNK, `1`=NULL, `2+`=known categories.
+
+```python
+idx = raw.get_categorical("group").value()
+```
+
+### `StringColumn`
+
+String columns are not tensors and can't go into the training dict directly. Use them inside `source()` to derive tensors — encode with `to_categorical`, hash with `hash`, or build boolean masks with `eq`/`contains`/`starts_with`/`match` — and return those.
+
+**`len(self) -> int`** — number of rows.
+
+```python
+n = raw.get_string("lang").len()
+```
+
+**`get(self, i: int) -> str`** — the string at row `i`.
+
+- `i` — the row index.
+
+```python
+first = raw.get_string("lang").get(0)
+```
+
+**`eq(self, value: str) -> Tensor`** — bool mask, true where the string equals `value`.
+
+- `value` — the string to compare each row against.
+
+```python
+mask = raw.get_string("lang").eq("Python")
+```
+
+**`contains(self, substring: str) -> Tensor`** — bool mask, true where the string contains `substring`.
+
+- `substring` — the substring to search for.
+
+```python
+errs = raw.get_string("msg").contains("error")
+```
+
+**`starts_with(self, prefix: str) -> Tensor`** — bool mask, true where the string starts with `prefix`.
+
+- `prefix` — the prefix to test.
+
+```python
+api = raw.get_string("path").starts_with("/api/")
+```
+
+**`match(self, pattern: str) -> Tensor`** — bool mask, true where the string matches the regex `pattern`.
+
+- `pattern` — the regular expression to match.
+
+```python
+corp = raw.get_string("email").match(r"@company\.com$")
+```
+
+**`unique(self, min_count: int = 1) -> List[str]`** — distinct non-empty values, returned **sorted lexicographically ascending** (sorted internally — you don't sort the result yourself). Build vocabularies with this; the lexicographic order makes the vocabulary deterministic across agents.
+
+- `min_count` — drop values occurring fewer than this many times.
+- **Returns** — the deterministic vocabulary list; pass it straight to `to_categorical`.
+
+```python
+vocab = raw.get_string("lang").unique(10)
+```
+
+**`hash(self) -> IntegerColumn`** — FNV-1a int64 hash; use for join keys.
+
+```python
+key = raw.get_string("request_id").hash()
+```
+
+**`to_categorical(self, vocab: List[str]) -> CategoricalColumn`** — encode to indices (`0`=UNK, `1`=NULL, `2+`=vocab).
+
+- `vocab` — the ordered list of known category strings.
+
+```python
+cat = raw.get_string("lang").to_categorical(["Python", "Java", "Go"])
+```
+
+**`filter(self, mask: torch.Tensor) -> StringColumn`** — keep the rows where `mask` is true.
+
+- `mask` — a 1-D boolean tensor selecting the rows to keep.
+
+```python
+errs = raw.get_string("msg")
+errs = errs.filter(errs.contains("error"))
+```
+
+**`show(self) -> None`** — print the column to stdout (debugging).
+
+```python
+raw.get_string("lang").show()
+```
+
+### Plural column types
+
+`FloatColumns`, `IntegerColumns`, `BooleanColumns`, `CategoricalColumns` — multiple same-type columns stacked as `[N, K]`. Shared methods (`self` is the plural column object):
+
+**`values(self) -> Tensor`** — `[N, K]` stacked tensor (the common way to build a feature matrix).
+
+```python
+features = raw.floats().values()   # [N, K]
+```
+
+**`names(self) -> List[str]`** — the column names (alphabetical).
+
+```python
+cols = raw.floats().names()
+```
+
+**`len(self) -> int`** — number of rows.
+
+```python
+n = raw.floats().len()
+```
+
+**`is_null(self) -> Tensor`** — `[N, K]` bool mask, true where each value is null/missing.
+
+```python
+missing = raw.floats().is_null()
+```
+
+**`show(self) -> None`** — print the columns to stdout (debugging).
+
+```python
+raw.floats().show()
+```
+
+**`get(self, name: str) -> <single column>`** — extract one column by name.
+
+- `name` — the column name to extract.
+
+```python
+score = raw.floats().get("score")
+```
+
+**`select(self, names: List[str]) -> <same plural type>`** — subset to the named columns, **in the given order**.
+
+- `names` — the column names to keep, in the desired output order.
+
+```python
+raw.floats().select(["latency", "speed"]).values()   # [N, 2]
+```
+
+**`filter(self, mask: torch.Tensor) -> <same plural type>`** — keep rows where `mask` is true.
+
+- `mask` — a 1-D boolean tensor selecting the rows to keep.
+
+```python
+raw.floats().filter(~raw.get_boolean("target").is_null())
+```
+
+Type-specific:
+
+**`concat(self, other: FloatColumns) -> FloatColumns`** (`FloatColumns` only) — append another `FloatColumns`.
+
+- `other` — another `FloatColumns` with the same row count.
+
+```python
+allf = raw.floats().concat(raw.integers().to_floats())
+```
+
+**`to_floats(self) -> FloatColumns`** (`IntegerColumns` only) — cast every column to float.
+
+**`to_signed(self) -> IntegerColumns`** (`BooleanColumns` only) — map True→1, False→−1, Null→0.
+
+```python
+bv = raw.booleans().to_signed().values().float()
+```
+
+### `StringColumns`
+
+**`names(self) -> List[str]`** — the column names (alphabetical).
+
+```python
+cols = raw.strings().names()
+```
+
+**`get(self, name: str) -> StringColumn`** — extract one `StringColumn` by name.
+
+- `name` — the column name to extract.
+
+```python
+lang = raw.strings().get("lang")
+```
+
+**`select(self, names: List[str]) -> StringColumns`** — subset to the named columns, in the given order.
+
+- `names` — the column names to keep, in the desired output order.
+
+```python
+subset = raw.strings().select(["lang", "editor"])
+```
+
+**`filter(self, mask: torch.Tensor) -> StringColumns`** — keep the rows where `mask` is true.
+
+- `mask` — a 1-D boolean tensor selecting the rows to keep.
+
+```python
+kept = raw.strings().filter(raw.get_boolean("active").value())
+```
+
+**`show(self) -> None`** — print the columns to stdout (debugging).
+
+```python
+raw.strings().show()
+```
+
+**`to_categorical(self, vocabs: Dict[str, List[str]]) -> CategoricalColumns`** — encode all columns at once.
+
+- `vocabs` — dict mapping each column name to its ordered vocabulary list; keys must match the column names.
+
+```python
+cat = raw.strings().select(["lang", "editor"]).to_categorical(self.vocabs)
+indices = cat.values()   # [N, K] int64
+```
+
+---
+
+## Parameter helpers
+
+**`load_params(model: nn.Module, params: Dict[str, torch.Tensor]) -> None`** — load a state dict into the model (`strict=False`). Use inside `load()`.
+
+- `model` — the model to load into (usually `self`).
+- `params` — the parameter dict received from the server (`state.params`).
+
+```python
+def load(self, state: AgentState) -> None:
+  load_params(self, state.params)
+```
+
+**`dump_params(model: nn.Module) -> Dict[str, torch.Tensor]`** — return the model's parameters as detached clones. With FedSGD (`optimizer=None`), returns gradients instead of weights. Frozen parameters (`requires_grad_(False)`) are elided by the compiler, so they never travel. Use inside `dump()`.
+
+- `model` — the model to export from (usually `self`).
+
+```python
+def dump(self) -> AgentState:
+  return AgentState(params=dump_params(self), metrics={})
+```
+
+---
+
+## Metrics
+
+Agent-side accumulators, filled in `evaluate()` and serialized via `collect()`. All are TorchScript-compatible. See [metrics](metrics.md).
+
+### `Metrics`
+
+Generic named-scalar accumulator with four reductions. Keys in `collect()` are `{stage}_{name}_{suffix}`; the suffix (`_avg`/`_sum`/`_min`/`_max`) tells the server how to aggregate.
+
+**`track_avg(self, name: str, value: float, ctx: EvalContext) -> None`** — track a mean.
+
+- `name` — the metric name (becomes part of the collected key).
+- `value` — the scalar to record this call.
+- `ctx` — the `EvalContext` (stage/epoch) used to prefix the key.
+
+```python
+self.metrics.track_avg("mse", F.mse_loss(out, tgt).item(), ctx)
+```
+
+**`track_sum(self, name: str, value: float, ctx: EvalContext) -> None`** — track a sum.
+
+- `name` — the metric name (becomes part of the collected key).
+- `value` — the scalar to add this call.
+- `ctx` — the `EvalContext` (stage/epoch) used to prefix the key.
+
+```python
+self.metrics.track_sum("n_outliers", 3.0, ctx)
+```
+
+**`track_min(self, name: str, value: float, ctx: EvalContext) -> None`** — track a running minimum.
+
+- `name` — the metric name (becomes part of the collected key).
+- `value` — the scalar compared against the current minimum.
+- `ctx` — the `EvalContext` (stage/epoch) used to prefix the key.
+
+```python
+self.metrics.track_min("best_loss", loss.item(), ctx)
+```
+
+**`track_max(self, name: str, value: float, ctx: EvalContext) -> None`** — track a running maximum.
+
+- `name` — the metric name (becomes part of the collected key).
+- `value` — the scalar compared against the current maximum.
+- `ctx` — the `EvalContext` (stage/epoch) used to prefix the key.
+
+```python
+self.metrics.track_max("peak_reward", reward.item(), ctx)
+```
+
+**`collect(self) -> Dict[str, float]`** — flatten all tracked metrics into the suffixed dict for `dump()`.
+
+```python
+return AgentState(params=dump_params(self), metrics=self.metrics.collect())
+```
+
+### `BinaryMetrics`
+
+**`BinaryMetrics(threshold: float = 0.0)`** — binary classification confusion matrix. Subclass of `Metrics` (so `track_*`/`collect` are available).
+
+- `threshold` — decision boundary applied to the raw logits in `update()`: a row is predicted positive when `logit > threshold`. The default `0.0` corresponds to a sigmoid probability of 0.5 (since `sigmoid(0) = 0.5`); raise it to demand more confidence before predicting positive, lower it to predict positive more readily.
+
+**`update(self, logits: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None`** — accumulate TP/FP/TN/FN/N.
+
+- `logits` — raw pre-sigmoid model outputs; thresholded at `threshold`.
+- `targets` — ground-truth labels (`0`/`1`).
+- `ctx` — the `EvalContext` (stage/epoch) for this call.
+
+```python
+self.metrics = BinaryMetrics()
+def evaluate(self, output, data, stage, epoch=-1):
+  self.metrics.update(output, data["target"], EvalContext(stage, epoch))
+```
+
+Derive `accuracy`/`precision`/`recall`/`f1` on the server with [`derive_classification`](#server-side-aggregation).
+
+### `MulticlassMetrics`
+
+**`MulticlassMetrics(num_classes: int)`** — per-class confusion counts.
+
+- `num_classes` — the number of classes.
+
+**`update(self, logits: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None`** — accumulate per-class counts.
+
+- `logits` — `[batch, num_classes]` raw scores.
+- `targets` — `[batch]` class indices.
+- `ctx` — the `EvalContext` (stage/epoch) for this call.
+
+```python
+self.metrics = MulticlassMetrics(num_classes=10)
+def evaluate(self, output, data, stage, epoch=-1):
+  self.metrics.update(output, data["label"].long(), EvalContext(stage, epoch))
+```
+
+Derive with [`derive_multiclass(num_classes)`](#server-side-aggregation).
+
+### `RegressionMetrics`
+
+**`RegressionMetrics()`** — squared/absolute error + target stats.
+
+**`update(self, predictions: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None`** — accumulate error sums.
+
+- `predictions` — the model's predicted values.
+- `targets` — the ground-truth values.
+- `ctx` — the `EvalContext` (stage/epoch) for this call.
+
+```python
+self.metrics = RegressionMetrics()
+def evaluate(self, output, data, stage, epoch=-1):
+  self.metrics.update(output, data["target"], EvalContext(stage, epoch))
+```
+
+Derive `mse`/`mae`/`r2` with [`derive_regression`](#server-side-aggregation).
+
+---
+
+## Server-side aggregation
+
+Used in your module-level `aggregate()` callback. See [metrics](metrics.md) and [server callbacks](server-callbacks.md).
+
+**`aggregate_metrics(metrics_list: list[dict[str, float]], derive: Callable[[dict[str, float]], dict[str, float]] | None = None) -> tuple[dict[str, float], list[float]]`** — merge per-agent metric dicts by suffix (`_sum`→sum, `_avg`→avg, `_min`→min, `_max`→max), strip suffixes, optionally apply a `derive` function.
+
+- `metrics_list` — the per-agent metric dicts (`[s.metrics for s in agent_states]`).
+- `derive` — optional function applied after merging (e.g. `derive_multiclass(3)`), or `None`.
+- **Returns** — a `(metrics, weights)` tuple: the aggregated metric dict plus the per-agent `weights`. The weights are **raw sample counts**, not normalized — each is the agent's `n` from the latest evaluation stage (or `1.0` if no `n` was tracked). Pass them straight into `weighted_fedavg`, which normalizes them to sum to 1 internally.
+
+```python
+metrics, weights = aggregate_metrics(
+  [s.metrics for s in agent_states], derive=derive_multiclass(3),
+)
+```
+
+**`weighted_fedavg(param_dicts: list[dict[str, torch.Tensor]], weights: list[float]) -> dict[str, torch.Tensor]`** — weighted average of parameter dicts.
+
+- `param_dicts` — the per-agent parameter dicts (`[s.params for s in agent_states]`).
+- `weights` — the per-agent weights (normalized internally to sum to 1).
+- **Returns** — the averaged parameter dict, ready to store on the new `ServerState`.
+
+```python
+params = weighted_fedavg([s.params for s in agent_states], weights)
+```
+
+**`derive_classification(metrics: dict[str, float]) -> dict[str, float]`** — add `accuracy`/`precision`/`recall`/`f1` from binary confusion counts. Pass as `derive=`.
+
+- `metrics` — the merged metric dict (passed automatically when used as `derive=`).
+
+**`derive_multiclass(num_classes: int) -> Callable[[dict[str, float]], dict[str, float]]`** — factory; builds a derive function bound to the class count.
+
+- `num_classes` — the number of classes the returned derive function expects.
+- **Returns** — a `derive` callable (pass it as `derive=`) that adds `accuracy`, per-class `precision_{i}`/`recall_{i}`/`f1_{i}`, and `macro_*`.
+
+```python
+metrics, weights = aggregate_metrics(ms, derive=derive_multiclass(10))
+```
+
+**`derive_regression(metrics: dict[str, float]) -> dict[str, float]`** — add `mse`/`mae`/`r2` from error sums. Pass as `derive=`.
+
+- `metrics` — the merged metric dict (passed automatically when used as `derive=`).
+
+---
+
+## Local testing
+
+From the `ifed_player` package — eager-mode helpers for `test()` and ad-hoc runs. See [server callbacks — the `test()` helper](server-callbacks.md#the-test-helper).
+
+**`play(plan_dir_or_file: str, datasets: list[dict[str, list]] | None = None, parquets: list[dict[str, str]] | None = None, agents: int = 1, iterations: int = 1, work_dir: str | None = None) -> ServerState`** — compile the plan and run the full pipeline (`init` → `prepare` → agent training → `aggregate` → `finalize`) in one process.
+
+- `plan_dir_or_file` — path to the plan file (`__file__`) or its directory.
+- `datasets` — list (one per agent) of `{dataset_name: [record_dict, ...]}`.
+- `parquets` — list (one per agent) of `{dataset_name: parquet_path}` (alternative to `datasets`).
+- `agents` — number of agents to simulate.
+- `iterations` — number of rounds to run.
+- `work_dir` — directory to keep artifacts in; a temp dir is used when `None`.
+- **Returns** — the final `ServerState` after the last iteration (inspect `.params`/`.metrics` in `test()`).
+
+```python
+def test():
+  play(__file__, datasets=[{"Iris": [
+    {"sepal_length": 5.1, "sepal_width": 3.5, "petal_length": 1.4, "petal_width": 0.2, "species": 0},
+  ]}], iterations=2)
+```
+
+**`play_agent(plan_dir_or_file: str, agent_state: AgentState, dataset: tuple[str, list]) -> AgentState`** — run just one agent's training loop once.
+
+- `plan_dir_or_file` — path to the plan file (`__file__`) or its directory.
+- `agent_state` — the incoming `AgentState` (use `AgentState(params={}, metrics={})` to start fresh).
+- `dataset` — `(name, [record_dict, ...])` for the single agent.
+- **Returns** — the `AgentState` the agent would upload (`dump()` output) after one local training pass.
+
+```python
+result = play_agent(__file__, AgentState(params={}, metrics={}), ("Iris", records))
+```
+
+---
+
+## See also
+
+- [Model](model.md) · [Datasets](datasets.md) · [Transforming data](virtual-datasets.md) · [Federate config](federate-config.md) · [Metrics](metrics.md) · [Server callbacks](server-callbacks.md)
+- [Pitfalls](pitfalls.md) — TorchScript constraints that shape these APIs.

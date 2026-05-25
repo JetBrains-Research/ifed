@@ -3,7 +3,6 @@ package org.jetbrains.ifed.tool
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.LoggerContext
 import org.jetbrains.ifed.agent.hive.parseAgents
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
@@ -13,7 +12,6 @@ class SimulationEnvironment(
   private val runDir: Path,
   private val cleanup: Boolean,
   private val output: String?,
-  depsStorage: ArtifactStorageSpec? = null,
 ) : RunEnvironment {
   companion object {
     private val log = LoggerFactory.getLogger(Simulator::class.java)
@@ -25,8 +23,12 @@ class SimulationEnvironment(
       "ifed-simulator-${System.currentTimeMillis()}"
     )
   )
-  override val driver = Simulator(workDir, parseAgents(agentsConfig.toFile()), depsStorage)
+
+  private val simulator = Simulator(workDir, parseAgents(agentsConfig.toFile()))
+  override val driver = simulator
+  override val executor = simulator
   override val wait: Boolean = true
+  override val name = "simulator"
 
   init {
     (LoggerFactory.getILoggerFactory() as LoggerContext)

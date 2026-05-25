@@ -228,7 +228,7 @@ class TaskRunningScreen(
 
   private fun completeToolPhase() {
     toolPhaseLabel ?: return
-    println(TextColors.green("OK"))
+    println(TextColors.green(" OK"))
   }
 
   private fun renderPlain(status: FederatedTaskStatus) {

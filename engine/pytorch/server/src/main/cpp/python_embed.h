@@ -16,7 +16,7 @@ int preload_libpython_explicit(const char* path);
  * Thread-safe, idempotent — only initializes once.
  * Returns 0 on success, -1 on failure.
  */
-int ensure_python_initialized(const char* venv_path, const char* runner_code);
+int ensure_python_initialized(const char* venv_path, const char* runner_code, const char* python_home = "");
 
 /**
  * Run a server phase (init/prepare/aggregate/finalize) via embedded CPython.

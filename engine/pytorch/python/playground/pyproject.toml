@@ -1,15 +1,16 @@
 [project]
-name = "ifed-pytorch-playground"
+name = "ifed-playground"
 version = "0.0.0"
 description = "Development playground for testing IFED PyTorch plans"
 requires-python = ">=3.10"
 dependencies = [
-    "ifed-pytorch-sdk",
-    "ifed-pytorch-compiler",
-    "ifed-pytorch-player",
+    "ifed-sdk==2.0.4",
+    "ifed-compiler==2.0.4",
+    "ifed-player==2.0.4",
+    "pyarrow>=14.0",
 ]
 
 [tool.uv.sources]
-ifed-pytorch-sdk = { workspace = true }
-ifed-pytorch-compiler = { workspace = true }
-ifed-pytorch-player = { workspace = true }
+ifed-sdk = { workspace = true }
+ifed-compiler = { workspace = true }
+ifed-player = { workspace = true }

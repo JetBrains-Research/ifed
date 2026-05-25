@@ -31,7 +31,6 @@ _ifed() {
   task_commands=(
     'kotlin:Create new Kotlin task'
     'pytorch:Create new PyTorch task'
-    'sync:Reconcile pyproject.toml and venv with server catalog'
     'run:Run federated compute task'
     'wait:Wait for task result'
     'status:Get task status'
@@ -66,12 +65,6 @@ _ifed() {
             '1:task-dir:_files -/' \
             '--help[Show help]'
           ;;
-        sync)
-          _arguments \
-            '1:task-dir:_ifed_task_dir' \
-            '--server[IFED server endpoint]:url:' \
-            '--help[Show help]'
-          ;;
         run)
           _arguments \
             '1:task-dir:_ifed_task_dir' \
@@ -80,7 +73,6 @@ _ifed() {
             '--no-cleanup[Keep temporary files]' \
             '(-i --in)'{-i,--in}'[Init state file]:file:_files' \
             '(-o --out)'{-o,--out}'[Result state file]:file:_files' \
-            '--deps-dir[Local dependencies directory]:dir:_files -/' \
             '--help[Show help]'
           ;;
         wait)
@@ -155,7 +147,6 @@ _ifed() {
         '(-p --port)'{-p,--port}'[HTTP port]:port:' \
         '--work-dir[Working directory]:dir:_files -/' \
         '--debug[Enable debug logging]' \
-        '--deps-dir[Local dependencies directory]:dir:_files -/' \
         '--help[Show help]'
       ;;
     agent)

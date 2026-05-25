@@ -3,24 +3,25 @@ requires = ["hatchling<1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "ifed-pytorch-player"
+name = "ifed-player"
 dynamic = ["version"]
 description = "IFED local player — runs the full federated pipeline on a single machine"
 requires-python = ">=3.10"
 dependencies = [
-    "ifed-pytorch-sdk",
-    "ifed-pytorch-compiler",
-    "ifed-pytorch-server-runtime",
-    "ifed-pytorch-agent-runtime",
-    "torch>=2.0",
+    "ifed-sdk==2.0.4",
+    "ifed-compiler==2.0.4",
+    "ifed-server==2.0.4",
+    "ifed-agent==2.0.4",
     "safetensors>=0.4",
+    "packaging",
+    "pyarrow",
 ]
 
 [tool.uv.sources]
-ifed-pytorch-sdk = { workspace = true }
-ifed-pytorch-compiler = { workspace = true }
-ifed-pytorch-server-runtime = { workspace = true }
-ifed-pytorch-agent-runtime = { workspace = true }
+ifed-sdk = { workspace = true }
+ifed-compiler = { workspace = true }
+ifed-server = { workspace = true }
+ifed-agent = { workspace = true }
 
 [tool.hatch.version]
 path = "../VERSION"

@@ -21,7 +21,6 @@ import java.nio.file.Path
 class AgentEngineService(
   datasets: DatasetStorageView,
   depsDir: Path,
-  preprocCacheDir: Path,
 ) : AbstractEngineService() {
   companion object {
     private val log = LoggerFactory.getLogger(AgentEngineService::class.java)
@@ -29,7 +28,7 @@ class AgentEngineService(
   }
 
   private val bridgeDir = depsDir.resolve("pytorch-agent-bridge")
-  private val engines = InprocAgentEngineFactory(datasets, bridgeDir, preprocCacheDir)
+  private val engines = InprocAgentEngineFactory(datasets, bridgeDir)
   private val startMutex = Mutex()
   private var started = false
 

@@ -2,55 +2,69 @@
 
 [IFED](../../README.md) / [Examples](../../docs/examples/README.md) / DPO — Direct Preference Optimization
 
-Federated DPO example. Two agents each synthesize their own batch of
-`(prompt, chosen, rejected)` preference triples, train a policy scorer
-to prefer `chosen` over `rejected` *relative to a frozen reference
-policy*, and the server averages their policy weights each round via
-FedAvg. The reference policy is held fixed across all iterations.
+Federated DPO example. Two agents each read `(prompt, chosen, rejected)`
+preference triples from a `Preference` dataset, train a policy scorer to
+prefer `chosen` over `rejected` *relative to a frozen reference policy*,
+and the server averages their policy weights each round via FedAvg. The
+reference policy is held fixed across all rounds.
 
 ## Setup
 
-Run `ifed task init .` to install the IFED PyTorch environment from your default
-server (prod). Use `ifed task init . --server stgn` to target staging instead.
+For editor support, run `uv sync` to create a user-managed `.venv`.
 
-The tool installs a server-defined set of allowed PyTorch packages into a shared
-venv at `~/.ifed/pytorch/venv`. Your `<task>/.venv` is a symlink to it for IDE
-auto-detection. Switching between prod and stgn re-initializes the shared venv.
+`ifed task run .` creates or reuses the task-local `.venv` for tool execution.
+For local simulation, service files live under `~/.ifed/pytorch/env/sim/`.
+Use `ifed task run . --server stgn` to run against staging.
 
-`pyproject.toml` exists only for IDE auto-detection. Dependencies are managed
-by the tool via the server's catalog — do not add a `[project.dependencies]`
-section here.
+Dependencies in `pyproject.toml` are checked against the target catalog when the task runs.
 
 ## What This Demonstrates
 
 - **DPO log-sigmoid objective**:
   `-log sigma(beta * (log pi_theta(c|p)/pi_theta(r|p) - log pi_ref(c|p)/pi_ref(r|p)))` —
   no reward model required.
-- **Frozen reference policy**: `ref_fc1` / `ref_fc2` layers have
-  `requires_grad_(False)` — IFED auto-excludes the frozen submodules
-  from the federated state, so only trainable policy_* params travel
-  between agent and server.
-- **`preprocess_cache=True`**: the per-record reference log-probs
-  (`ref_chosen_logprob`, `ref_rejected_logprob`) are computed once on
-  the agent and cached on disk across iterations. Safe because the ref
-  is truly frozen for the lifetime of the task.
+- **Frozen reference policy**: the `ref_fc1` / `ref_fc2` layers are loaded
+  in `__init__` with `requires_grad_(False)`. IFED auto-excludes frozen
+  submodules from the federated state, so agents only upload trainable
+  `policy_*` weights — the reference never travels in the aggregation path.
+- **Auxiliary tensors from `source()`**: the reference log-probs
+  (`ref_chosen_logprob`, `ref_rejected_logprob`) are computed inside
+  `source()` under the frozen reference and returned as extra keys in the
+  data dict. `loss()` reads them back. Because the reference is frozen, its
+  log-probs are stable across the round.
 - **Server callback wiring for ref weights**: `prepare()` stashes
   `ref_params` in `InterState`, `finalize()` re-attaches them to the
-  averaged policy. This guarantees the ref is preserved verbatim across
-  the federated round-trip even though aggregation only sees policy
-  weights.
-- **Generator dataset**: each agent produces 200 synthetic preference
-  triples on-the-fly via `Preference.make()` — no physical dataset
-  needed.
+  averaged policy. The reference is preserved verbatim across the federated
+  round-trip even though aggregation only ever sees policy weights.
 
-## Why `preprocess_cache=True` is safe here
+## How `source()` supplies the reference log-probs
 
-Caching is only safe when the preprocess inputs (the `ref_*` weights)
-don't change across iterations. DPO holds the reference fixed by
-construction — the server never updates `ref_*` (`finalize()`
-re-attaches the original ref params to the averaged policy each round).
-Cf. PPO, where the value baseline depends on the *current* shared/critic
-weights and `preprocess_cache=False` is mandatory.
+`source(self, pref: Preference) -> Dict[str, torch.Tensor]` runs once per
+round, in `eval()` mode under `no_grad`. It reads the preference triple and
+scores `chosen` / `rejected` under the frozen reference, then returns:
+
+```python
+def source(self, pref: Preference) -> Dict[str, torch.Tensor]:
+    prompt   = pref.prompt.value()
+    chosen   = pref.chosen.value()
+    rejected = pref.rejected.value()
+    dev      = self.policy_fc1.weight.device
+    ref_chosen   = self._ref_score(prompt.to(dev), chosen.to(dev))
+    ref_rejected = self._ref_score(prompt.to(dev), rejected.to(dev))
+    return {
+        "prompt": prompt,
+        "chosen": chosen,
+        "rejected": rejected,
+        "ref_chosen_logprob": ref_chosen.cpu(),
+        "ref_rejected_logprob": ref_rejected.cpu(),
+    }
+```
+
+`forward()` scores the chosen response under the *current* policy, and
+`loss(self, output, data)` scores the rejected response, then combines the
+policy log-ratio with the reference log-ratio from `data['ref_*_logprob']`.
+The reference values are constant because the reference is frozen, so the
+DPO baseline does not drift while the policy trains.
 
 ## Architecture
 
@@ -64,16 +78,17 @@ weights and `preprocess_cache=False` is mandatory.
                               ^ ref_fc1               ^ ref_fc2        (frozen)
 ```
 
-## Synthetic Preference Signal
+## Preference Signal
 
-Each `Preference.make()` call produces:
-- `prompt` — 8-dim Gaussian sample
+Each `Preference` row holds three 8-dim vectors:
+- `prompt` — Gaussian sample
 - `chosen` — `prompt + 0.1 * noise` (aligned with prompt)
 - `rejected` — `-prompt + 0.1 * noise` (anti-aligned)
 
 A learnable scorer converges toward "chosen scores higher when its dot
-product with the prompt is positive" — a trivial but non-randomly-
-satisfied preference.
+product with the prompt is positive" — a trivial but non-randomly-satisfied
+preference. The local test (`test()`) builds 64 such rows per agent in
+memory via `make_prefs()`.
 
 ## Configuration
 
@@ -81,18 +96,16 @@ satisfied preference.
 |-----------|-------|-----|
 | `population` | `/hive` | Restricts to local agent-hive agents |
 | `cardinality` | 2 | Two agents per round |
-| `iterations` | 3 | Three federated rounds — exercises the cache path |
+| `iterations` | 3 | Three federated rounds |
 | `optimizer` | AdamW (lr=1e-3) | Standard DPO optimizer |
 | `local_epochs` | 2 | Two passes over the agent batch |
-| `batch_size` | 32 | ~7 batches per epoch on 200 samples |
+| `batch_size` | 32 | Set in `super().__init__` |
 | `beta` | 0.1 | DPO temperature |
-| `preprocess_cache` | true | Ref is frozen — safe to cache |
-| Generator limit | 200 triples / agent | Controlled by `counter` state |
 
 ## Running
 
 ```bash
-# Local smoke test (eager mode, no TorchScript compile)
+# Local eager test (no TorchScript compile)
 ifed task test .
 
 # Full simulation with hive agents (compiles plan, runs Temporal workflow)
@@ -101,31 +114,29 @@ ifed task run .
 
 ## Expected Output
 
-`ifed task test .` prints the full `init -> prepare -> federate ->
-aggregate -> finalize` cycle. After running, only the policy weights
-(`policy_fc1.*`, `policy_fc2.*`) change — the `ref_fc1.*` / `ref_fc2.*`
-weights remain at their `init()` values. The `test()` function asserts
-this invariant explicitly.
+`ifed task test .` runs the full `init -> prepare -> federate -> aggregate
+-> finalize` cycle on two in-memory agent datasets. Only the policy weights
+(`policy_fc1.*`, `policy_fc2.*`) change across rounds — the `ref_fc1.*` /
+`ref_fc2.*` weights stay at their `init()` values, because they are excluded
+from the federated state and re-attached verbatim in `finalize()`.
 
-For a multi-iteration `ifed task run .`, the loss should decrease across
-rounds as the policy learns to prefer aligned responses; the
-`preprocess_cache=True` setting means the reference log-probs are
-materialized once on each agent's disk and reused on subsequent rounds.
+For a multi-round `ifed task run .`, the loss should decrease as the policy
+learns to prefer aligned responses.
 
 ## Extending
 
 For a real DPO workflow:
-- Replace `Preference.make()` with a loader for your `(prompt, chosen,
-  rejected)` dataset (e.g. UltraFeedback, Anthropic HH).
-- Initialize `ref_fc1` / `ref_fc2` from a pretrained checkpoint inside
-  `init()` instead of leaving them at random.
+- Point the `Preference` dataset at your own `(prompt, chosen, rejected)`
+  data (e.g. UltraFeedback, Anthropic HH) instead of the synthetic rows.
+- Initialize `ref_fc1` / `ref_fc2` from a pretrained checkpoint in
+  `__init__` instead of leaving them at random.
 - Swap the linear scorer for a transformer-style policy/ref pair (still
   flat at the top level — see [pitfalls](../../docs/tasks/pytorch/pitfalls.md)
   on TorchScript limitations).
 
 ## See also
 
-- [RL recipes](../../docs/tasks/pytorch/rl-recipes.md) — frozen reference + `preprocess_cache=True`.
+- [RL recipes](../../docs/tasks/pytorch/rl-recipes.md) — frozen reference + auxiliary tensors from `source()`.
 - [Server callbacks](../../docs/tasks/pytorch/server-callbacks.md#threading-frozen-weights-through-interstate) — threading frozen weights through `InterState`.
 - [pytorch-drpo](../pytorch-drpo/) — DRPO counterpart.
 - [Pitfalls](../../docs/tasks/pytorch/pitfalls.md) — flat-layers requirement.

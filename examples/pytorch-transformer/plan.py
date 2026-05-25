@@ -1,15 +1,15 @@
 """
 Dataset Transformer — Federated PyTorch Plan
 =============================================
-Demonstrates virtual dataset transformers: a builder that transforms raw Iris
-records into a derived dataset, with filtering and persistent state.
+Demonstrates whole-tensor transforms in source(): filtering raw Iris records
+and deriving a stacked feature tensor consumed by forward()/loss().
 """
 
 import torch
 import torch.nn as nn
-from typing import Dict, NamedTuple, Optional
+from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -36,39 +36,22 @@ class InterState(NamedTuple):
 # ---------------------------------------------------------------------------
 
 class Iris(Dataset):
-  sepal_length = field(float)
-  sepal_width = field(float)
-  petal_length = field(float)
-  petal_width = field(float)
-  species = field(int)
+  sepal_length = Float()
+  sepal_width = Float()
+  petal_length = Float()
+  petal_width = Float()
+  species = Integer()
 
 
-# ---------------------------------------------------------------------------
-# Transformed dataset — built from Iris via make()
-# ---------------------------------------------------------------------------
-
-class Features(Dataset):
-  features = field(float, size=4)
-  label = field(int)
-
-  # State fields persist across make() calls but are not data fields
-  accepted = state(int)
-
-  def make(self, r: "Iris.Record") -> "Optional[Features.Record]":
-    # Filter out records with small sepals
-    if r.sepal_length.item() < 4.5:
-      return None
-
-    self.accepted += 1
-    return Features.Record(
-      features=torch.stack([r.sepal_length, r.sepal_width, r.petal_length, r.petal_width]),
-      label=r.species,
-    )
-
-
-class FeatureModel(nn.Module):
+class FeatureModel(FederatedModel):
   def __init__(self):
-    super().__init__()
+    super().__init__(
+      flow=Flow.Train(
+        optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
+        local_epochs=1,
+      ),
+      batch_size=32,
+    )
     self.fc1 = nn.Linear(4, 16)
     self.fc2 = nn.Linear(16, 3)
 
@@ -78,23 +61,27 @@ class FeatureModel(nn.Module):
   def dump(self) -> AgentState:
     return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-  def forward(self, data: Features) -> torch.Tensor:
-    x = torch.relu(self.fc1(data.features))
+  def source(self, data: Iris) -> Dict[str, torch.Tensor]:
+    sepal_length = data.sepal_length.value()
+    keep = sepal_length >= 4.5
+    features = torch.stack([
+      sepal_length,
+      data.sepal_width.value(),
+      data.petal_length.value(),
+      data.petal_width.value(),
+    ], dim=1)
+    return {
+      "features": features[keep],
+      "label": data.species.value()[keep],
+    }
+
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    x = torch.relu(self.fc1(data['features']))
     return self.fc2(x)
 
   # noinspection PyMethodMayBeStatic
-  def loss(self, output: torch.Tensor, data: Features) -> torch.Tensor:
-    return torch.nn.functional.cross_entropy(output, data.label.long())
-
-  @staticmethod
-  def federate() -> FederateConfig:
-    return FederateConfig(
-      flow=Flow.Train(
-        optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
-        local_epochs=1,
-      ),
-      batch_size=32,
-    )
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return torch.nn.functional.cross_entropy(output, data['label'].long())
 
 
 def init(model: FeatureModel) -> ServerState:
@@ -130,13 +117,13 @@ def test():
 
   def make_iris():
     return [
-      Iris.Record(
-        sepal_length=torch.tensor(4.0 + i * 0.3),
-        sepal_width=torch.tensor(3.0),
-        petal_length=torch.tensor(1.5),
-        petal_width=torch.tensor(0.2),
-        species=torch.tensor(i % 3),
-      )
+      {
+        "sepal_length": torch.tensor(4.0 + i * 0.3),
+        "sepal_width": torch.tensor(3.0),
+        "petal_length": torch.tensor(1.5),
+        "petal_width": torch.tensor(0.2),
+        "species": torch.tensor(i % 3),
+      }
       for i in range(10)
     ]
 

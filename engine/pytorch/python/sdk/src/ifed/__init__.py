@@ -1,9 +1,19 @@
 """IFED PyTorch SDK — user-facing types for federated learning plans."""
 
-from ifed.types import Dataset, _DatasetMeta, Field, State, field, state
+from ifed.types import (
+  Dataset, StringColumn, _DatasetMeta,
+  FloatColumn, IntegerColumn, BooleanColumn, CategoricalColumn,
+  FloatColumns, IntegerColumns, BooleanColumns, CategoricalColumns,
+  Integer, Float, Boolean, String, Categorical,
+)
 from ifed.config import (
-  EvalStage, FederateConfig, Flow, Optimizer,
-  _validate_flow, _field_to_json, _DTYPE_MAP, _PYTHON_TYPE_TO_DTYPE,
+  EvalContext, EvalStage, FederateConfig, FederatedModel, Flow, Optimizer, TrainEvaluate,
+)
+
+from ifed.metrics import (
+  Metrics, BinaryMetrics, MulticlassMetrics, RegressionMetrics,
+  aggregate_metrics, derive_classification, derive_multiclass, derive_regression,
+  weighted_fedavg,
 )
 
 from typing import Dict
@@ -12,15 +22,30 @@ import torch.nn as nn
 
 
 def load_params(model: nn.Module, params: Dict[str, torch.Tensor]) -> None:
-  """strict=False tolerates name mismatches in either direction."""
+  """Load model parameters from a state dict. Use inside ``load()``::
+
+    def load(self, state: AgentState) -> None:
+      load_params(self, state.params)
+  """
   model.load_state_dict(params, strict=False)
 
 
 def dump_params(model: nn.Module) -> Dict[str, torch.Tensor]:
-  """Mode-locked: FedSGD ships gradients, all other flows ship weights."""
-  flow = getattr(model, "_ifed_flow", None)
-  if flow is None:
+  """Dump model parameters as a state dict. Use inside ``dump()``::
+
+    def dump(self) -> AgentState:
+      return AgentState(params=dump_params(self))
+
+  With FedSGD (``optimizer=None``), returns gradients instead of weights.
+  """
+  from ifed.config import _federated_configs
+  config = _federated_configs.get(type(model))
+  if config is not None:
+    flow = config.flow
+  elif hasattr(type(model), 'federate'):
     flow = type(model).federate().flow
+  else:
+    flow = None
   if isinstance(flow, Flow.Train) and flow.optimizer is None:
     return {n: p.grad.detach().clone()
             for n, p in model.named_parameters() if p.grad is not None}
@@ -28,7 +53,13 @@ def dump_params(model: nn.Module) -> Dict[str, torch.Tensor]:
 
 
 __all__ = [
-  "Dataset", "_DatasetMeta", "Field", "State", "field", "state",
-  "EvalStage", "FederateConfig", "Flow", "Optimizer",
+  "Dataset", "StringColumn", "_DatasetMeta",
+  "FloatColumn", "IntegerColumn", "BooleanColumn", "CategoricalColumn",
+  "FloatColumns", "IntegerColumns", "BooleanColumns", "CategoricalColumns",
+  "Integer", "Float", "Boolean", "String", "Categorical",
+  "EvalContext", "EvalStage", "FederateConfig", "FederatedModel", "Flow", "Optimizer", "TrainEvaluate",
   "load_params", "dump_params",
+  "Metrics", "BinaryMetrics", "MulticlassMetrics", "RegressionMetrics",
+  "aggregate_metrics", "derive_classification", "derive_multiclass", "derive_regression",
+  "weighted_fedavg",
 ]

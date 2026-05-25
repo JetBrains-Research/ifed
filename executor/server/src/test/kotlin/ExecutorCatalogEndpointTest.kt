@@ -23,7 +23,6 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class ExecutorCatalogEndpointTest {
@@ -35,7 +34,12 @@ class ExecutorCatalogEndpointTest {
 
   @BeforeEach
   fun startServer() {
-    val catalog = Catalog(pytorch = PytorchTaskEnvironment.catalog)
+    val catalog = Catalog(
+      dependencies = mapOf(
+        "pytorch" to PytorchTaskEnvironment.catalog,
+        "kotlin" to mapOf("stdlib" to "2.2.0"),
+      ),
+    )
 
     server = embeddedServer(Netty, port = 0) {
       routing {
@@ -68,7 +72,7 @@ class ExecutorCatalogEndpointTest {
       val body = response.bodyAsText()
       assertTrue(body.isNotBlank(), "Response body must not be blank")
       val catalog: Catalog = mapper.readValue(body)
-      assertNotNull(catalog.pytorch, "pytorch section must be present")
+      assertTrue(catalog.dependencies.containsKey("pytorch"), "pytorch section must be present")
     } finally {
       client.close()
     }
@@ -80,11 +84,13 @@ class ExecutorCatalogEndpointTest {
     try {
       val response = client.get("${serverUrl()}/executor/v1/catalog")
       val catalog: Catalog = mapper.readValue(response.bodyAsText())
-      assertTrue(catalog.pytorch.isNotEmpty(), "pytorch section should have at least one package")
+      val pytorch = catalog.dependencies["pytorch"].orEmpty()
+      assertTrue(pytorch.isNotEmpty(), "pytorch section should have at least one package")
       assertTrue(
-        catalog.pytorch.containsKey("torch"),
-        "pytorch section must contain 'torch'; actual keys: ${catalog.pytorch.keys}",
+        pytorch.containsKey("torch"),
+        "pytorch section must contain 'torch'; actual keys: ${pytorch.keys}",
       )
+      assertEquals("2.2.0", catalog.dependencies["kotlin"]?.get("stdlib"))
     } finally {
       client.close()
     }
@@ -96,7 +102,7 @@ class ExecutorCatalogEndpointTest {
     try {
       val response = client.get("${serverUrl()}/executor/v1/catalog")
       val catalog: Catalog = mapper.readValue(response.bodyAsText())
-      for ((name, version) in catalog.pytorch) {
+      for ((name, version) in catalog.dependencies["pytorch"].orEmpty()) {
         assertTrue(
           version.isNotBlank(),
           "pytorch['$name'] has blank version",
@@ -122,19 +128,21 @@ class ExecutorCatalogEndpointTest {
 
   @Test
   fun `GET executor v1 catalog pytorch torch version matches engine pyproject`() = runBlocking {
-    val rawCatalog = Catalog(pytorch = PytorchTaskEnvironment.catalog)
+    val rawCatalog = Catalog(
+      dependencies = mapOf("pytorch" to PytorchTaskEnvironment.catalog),
+    )
     val client = HttpClient(CIO)
     try {
       val response = client.get("${serverUrl()}/executor/v1/catalog")
       val httpCatalog: Catalog = mapper.readValue(response.bodyAsText())
       assertEquals(
-        rawCatalog.pytorch["torch"],
-        httpCatalog.pytorch["torch"],
+        rawCatalog.dependencies["pytorch"]?.get("torch"),
+        httpCatalog.dependencies["pytorch"]?.get("torch"),
         "torch version from HTTP must match engine pyproject.toml",
       )
       assertEquals(
-        rawCatalog.pytorch,
-        httpCatalog.pytorch,
+        rawCatalog.dependencies["pytorch"],
+        httpCatalog.dependencies["pytorch"],
         "Full pytorch map from HTTP must match engine pyproject.toml",
       )
     } finally {

@@ -25,17 +25,17 @@ class AuthenticatingDriver(
   }
 
   private suspend fun <T> withAuth(action: suspend (DriverApi) -> T): T {
-    if (client.token == null) {
-      client.token = Authenticator.getCredentials().idToken
-    }
     return try {
       action(client)
     } catch (e: DriverClientException) {
-      if (e.status == HttpStatusCode.Unauthorized) {
+      if (e.status != HttpStatusCode.Unauthorized) throw e
+      client.token = Authenticator.getCredentials().idToken
+      try {
+        action(client)
+      } catch (e2: DriverClientException) {
+        if (e2.status != HttpStatusCode.Unauthorized) throw e2
         client.token = Authenticator.forceReauthenticate().idToken
         action(client)
-      } else {
-        throw e
       }
     }
   }

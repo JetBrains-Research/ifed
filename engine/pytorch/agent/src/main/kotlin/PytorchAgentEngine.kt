@@ -17,13 +17,10 @@ import kotlin.math.min
 class PytorchAgentEngine(
   private val datasets: DatasetStorageView,
   private val bridge: LibtorchBridge,
-  /** Required when `preprocess_cache=true`; null disables cross-iteration caching. */
-  private val cacheDir: Path? = null,
 ) : AgentEngine {
   companion object {
     private val log = LoggerFactory.getLogger(PytorchAgentEngine::class.java)
     private val VALID_DEVICES = setOf("cpu", "cuda", "mps")
-    val GENERATOR_LIMIT = System.getenv("IFED_GENERATOR_LIMIT")?.toLongOrNull() ?: 10000L
   }
 
   override suspend fun federate(ctx: FederateContext) {
@@ -32,69 +29,20 @@ class PytorchAgentEngine(
     log.info("PyTorch federate phase (device={}, requested={})", device, ctx.device)
     PytorchAgentPlanBundle.load(Path.of(ctx.plan)).use { plan ->
       val config = plan.config.toPlanConfig()
-      require(ctx.datasets.isNotEmpty() || config.builders.isNotEmpty()) { "No datasets or builders provided" }
+      // No datasets is valid: a generator source() synthesizes its own training data.
 
       val datasetsDir = plan.modelPtPath.parent.resolve("datasets")
       Files.createDirectories(datasetsDir)
       try {
         for ((datasetName, schema) in config.datasets) {
           val datasetOutputPath = datasetsDir.resolve("$datasetName.safetensors")
-          val builderDesc = config.builders[datasetName]
-          if (builderDesc != null) {
-            val builderPt = plan.builderPts[datasetName] ?: error("Builder .pt not found for dataset '$datasetName'")
-            val baseDataset = builderDesc.baseDataset
-            if (baseDataset != null) {
-              // Transformer: materialize base then run builder record-by-record;
-              // slice applies to the base, so builder consumes the last N records.
-              val baseVersions = ctx.datasets[baseDataset] ?: error("Dataset '$baseDataset' not found in FederateContext")
-              val baseReaders = baseVersions.map { datasets.openToRead(DatasetIdentity(baseDataset, it)) }
-              val baseSchema = builderDesc.baseSchema.ifEmpty { schema }
-              val basePath = plan.modelPtPath.parent.resolve("base_$datasetName.safetensors")
-              val baseSlice = ctx.datasetSlice[baseDataset]
-              try {
-                sliceWrap(CompositeDatasetReader(baseReaders), baseSlice).use { base ->
-                  DatasetMaterializer.materialize(base, baseSchema, basePath)
-                  bridge.runBuilderRecordByRecord(
-                    builderPtPath = builderPt.toString(),
-                    baseDatasetPath = basePath.toString(),
-                    outputPath = datasetOutputPath.toString(),
-                    generatorLimit = 0,
-                    device = device,
-                  )
-                }
-              } finally {
-                basePath.toFile().delete()
-              }
-            } else {
-              bridge.runBuilderRecordByRecord(
-                builderPtPath = builderPt.toString(),
-                baseDatasetPath = "",
-                outputPath = datasetOutputPath.toString(),
-                generatorLimit = GENERATOR_LIMIT,
-                device = device,
-              )
-            }
-          } else {
-            val slice = ctx.datasetSlice[datasetName]
-            val versions = ctx.datasets[datasetName]
-              ?: error("Dataset '$datasetName' not found in FederateContext")
-            val readers = versions.map { datasets.openToRead(DatasetIdentity(datasetName, it)) }
-            sliceWrap(CompositeDatasetReader(readers), slice).use {
-              DatasetMaterializer.materialize(it, schema, datasetOutputPath)
-            }
+          val slice = ctx.datasetSlice[datasetName]
+          val versions = ctx.datasets[datasetName]
+            ?: error("Dataset '$datasetName' not found in FederateContext")
+          val readers = versions.map { datasets.openToRead(DatasetIdentity(datasetName, it)) }
+          sliceWrap(CompositeDatasetReader(readers), slice).use {
+            DatasetMaterializer.materialize(it, schema, datasetOutputPath)
           }
-        }
-
-        // Fail loudly on missing cacheDir; silent fallback would mask
-        // cache-poisoning attempts.
-        val cacheDirArg = if (plan.config.preprocessCache) {
-          checkNotNull(cacheDir) {
-            "preprocess_cache=true requires cacheDir to be configured on PytorchAgentEngine"
-          }
-          Files.createDirectories(cacheDir)
-          cacheDir.toString()
-        } else {
-          ""
         }
 
         Path.of(ctx.output).parent?.let { Files.createDirectories(it) }
@@ -105,7 +53,7 @@ class PytorchAgentEngine(
           datasetDir = datasetsDir.toString(),
           outputStatePath = ctx.output,
           device = device,
-          cacheDir = cacheDirArg,
+          cacheDir = "", // vestigial JNI param; remove when cleaning up C++ bridge
         )
       } finally {
         datasetsDir.toFile().deleteRecursively()
@@ -114,7 +62,6 @@ class PytorchAgentEngine(
   }
 }
 
-/** Yields the first [slice] records (with clamped count) when set; identity otherwise. */
 private fun sliceWrap(underlying: DatasetReader, slice: Int?): DatasetReader {
   if (slice == null) return underlying
   return object : DatasetReader {

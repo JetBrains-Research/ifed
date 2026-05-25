@@ -19,7 +19,7 @@ class LibtorchBridge private constructor() {
       // libtorch's cpuinfo SIGSEGVs on a missing/empty /proc/cpuinfo in some sandboxes.
       ensureCpuinfo()
 
-      val libFile = nativeLibDir.resolve("libpytorch_agent_bridge-${np.id}.${np.libExt}")
+      val libFile = nativeLibDir.resolve("libpytorch_agent_bridge-${np.id}.${np.libExt}") // todo: rename to pytorch_agent_jni
       // RPATH ($ORIGIN / @loader_path) resolves transitive libtorch deps from this dir.
       System.load(libFile.toString())
 

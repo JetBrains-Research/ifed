@@ -11,7 +11,7 @@ import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -38,20 +38,23 @@ class InterState(NamedTuple):
 # ---------------------------------------------------------------------------
 
 class Iris(Dataset):
-  sepal_length = field(float)
-  sepal_width = field(float)
-  petal_length = field(float)
-  petal_width = field(float)
-  species = field(int)
+  sepal_length = Float()
+  sepal_width = Float()
+  petal_length = Float()
+  petal_width = Float()
+  species = Integer()
 
 
 class Counts(Dataset):
-  count = field(int)
+  count = Integer()
 
 
-class MultiInputModel(nn.Module):
+class MultiInputModel(FederatedModel):
   def __init__(self):
-    super().__init__()
+    super().__init__(
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1),
+      batch_size=4,
+    )
     # 4 Iris features + 1 count from the Counts dataset.
     self.fc1 = nn.Linear(5, 8)
     self.fc2 = nn.Linear(8, 3)
@@ -62,30 +65,28 @@ class MultiInputModel(nn.Module):
   def dump(self) -> AgentState:
     return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-  def forward(self, iris: Iris, counts: Counts) -> torch.Tensor:
+  def source(self, iris: Iris, counts: Counts) -> Dict[str, torch.Tensor]:
+    d = iris.values()
+    d.update(counts.values())
+    return d
+
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     x = torch.cat([
-      iris.sepal_length.unsqueeze(1),
-      iris.sepal_width.unsqueeze(1),
-      iris.petal_length.unsqueeze(1),
-      iris.petal_width.unsqueeze(1),
-      counts.count.float().unsqueeze(1),
+      data['sepal_length'].unsqueeze(1),
+      data['sepal_width'].unsqueeze(1),
+      data['petal_length'].unsqueeze(1),
+      data['petal_width'].unsqueeze(1),
+      data['count'].float().unsqueeze(1),
     ], dim=1)
     x = torch.relu(self.fc1(x))
     return self.fc2(x)
 
   # noinspection PyMethodMayBeStatic
-  def loss(self, output: torch.Tensor, iris: Iris, counts: Counts) -> torch.Tensor:
-    ce = torch.nn.functional.cross_entropy(output, iris.species.long(), reduction='none')
-    weights = counts.count.float().clamp(min=1.0)
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    ce = torch.nn.functional.cross_entropy(output, data['species'].long(), reduction='none')
+    weights = data['count'].float().clamp(min=1.0)
     weights = weights / weights.mean()
     return (ce * weights).mean()
-
-  @staticmethod
-  def federate() -> FederateConfig:
-    return FederateConfig(
-      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1),
-      batch_size=4,
-    )
 
 
 def init(model: MultiInputModel) -> ServerState:
@@ -121,17 +122,17 @@ def test():
 
   def make_data():
     iris_data = [
-      Iris.Record(
-        sepal_length=torch.tensor(5.1 + i * 0.3),
-        sepal_width=torch.tensor(3.5 - i * 0.1),
-        petal_length=torch.tensor(1.4 + i * 0.5),
-        petal_width=torch.tensor(0.2 + i * 0.2),
-        species=torch.tensor(i % 3),
-      )
+      {
+        "sepal_length": torch.tensor(5.1 + i * 0.3),
+        "sepal_width": torch.tensor(3.5 - i * 0.1),
+        "petal_length": torch.tensor(1.4 + i * 0.5),
+        "petal_width": torch.tensor(0.2 + i * 0.2),
+        "species": torch.tensor(i % 3),
+      }
       for i in range(6)
     ]
     counts_data = [
-      Counts.Record(count=torch.tensor(i + 1))
+      {"count": torch.tensor(i + 1)}
       for i in range(6)
     ]
     return iris_data, counts_data

@@ -10,6 +10,7 @@ import java.io.BufferedOutputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
+import kotlin.io.path.isRegularFile
 
 object TarGz {
   fun extract(tarball: Path, targetDir: Path) {
@@ -42,6 +43,24 @@ object TarGz {
         tar.putArchiveEntry(entry)
         tar.write(content)
         tar.closeArchiveEntry()
+      }
+    }
+  }
+
+  fun createFromDirectory(sourceDir: Path, dest: Path) {
+    TarArchiveOutputStream(
+      GzipCompressorOutputStream(BufferedOutputStream(Files.newOutputStream(dest)))
+    ).use { tar ->
+      Files.walk(sourceDir).use { paths ->
+        paths.filter { it.isRegularFile() }.forEach { path ->
+          val name = sourceDir.relativize(path).joinToString("/")
+          val entry = TarArchiveEntry(name)
+          entry.size = Files.size(path)
+          if (Files.isExecutable(path)) entry.mode = 493
+          tar.putArchiveEntry(entry)
+          Files.newInputStream(path).use { input -> input.copyTo(tar) }
+          tar.closeArchiveEntry()
+        }
       }
     }
   }

@@ -1,16 +1,13 @@
 import pytest
-import torch
 from ifed.config import (
   EvalStage,
   FederateConfig,
+  FederatedModel,
   Flow,
   Optimizer,
+  TrainEvaluate,
   _validate_flow,
-  _field_to_json,
-  _DTYPE_MAP,
-  _PYTHON_TYPE_TO_DTYPE,
 )
-from ifed.types import Dataset, field
 
 
 # --- EvalStage bitmask ---
@@ -137,7 +134,7 @@ def test_flow_train_to_json_no_evaluate_key_when_absent():
 
 
 def test_flow_train_to_json_includes_evaluate_when_present():
-  ev = Flow.Train.Evaluate(stage=EvalStage.AFTER_TRAIN, dataset_frac=0.2)
+  ev = TrainEvaluate(stage=EvalStage.AFTER_TRAIN, dataset_frac=0.2)
   f = Flow.Train(optimizer=Optimizer.Sgd(), evaluate=ev)
   j = f._to_json()
   assert "evaluate" in j
@@ -185,42 +182,42 @@ def test_validate_flow_fedsgd_multiple_epochs_raises():
 
 
 def test_validate_flow_evaluate_dataset_frac_at_zero_raises():
-  ev = Flow.Train.Evaluate(stage=EvalStage.AFTER_TRAIN, dataset_frac=0.0)
+  ev = TrainEvaluate(stage=EvalStage.AFTER_TRAIN, dataset_frac=0.0)
   with pytest.raises(ValueError, match="dataset_frac"):
     _validate_flow(Flow.Train(optimizer=Optimizer.Sgd(), evaluate=ev))
 
 
 def test_validate_flow_evaluate_dataset_frac_at_one_raises():
-  ev = Flow.Train.Evaluate(stage=EvalStage.AFTER_TRAIN, dataset_frac=1.0)
+  ev = TrainEvaluate(stage=EvalStage.AFTER_TRAIN, dataset_frac=1.0)
   with pytest.raises(ValueError, match="dataset_frac"):
     _validate_flow(Flow.Train(optimizer=Optimizer.Sgd(), evaluate=ev))
 
 
 def test_validate_flow_evaluate_dataset_frac_negative_raises():
-  ev = Flow.Train.Evaluate(stage=EvalStage.AFTER_TRAIN, dataset_frac=-0.1)
+  ev = TrainEvaluate(stage=EvalStage.AFTER_TRAIN, dataset_frac=-0.1)
   with pytest.raises(ValueError, match="dataset_frac"):
     _validate_flow(Flow.Train(optimizer=Optimizer.Sgd(), evaluate=ev))
 
 
 def test_validate_flow_evaluate_dataset_frac_in_range_passes():
-  ev = Flow.Train.Evaluate(stage=EvalStage.AFTER_TRAIN, dataset_frac=0.2)
+  ev = TrainEvaluate(stage=EvalStage.AFTER_TRAIN, dataset_frac=0.2)
   _validate_flow(Flow.Train(optimizer=Optimizer.Sgd(), evaluate=ev))
 
 
 def test_validate_flow_evaluate_stage_zero_raises():
-  ev = Flow.Train.Evaluate(stage=EvalStage(0), dataset_frac=0.2)
+  ev = TrainEvaluate(stage=EvalStage(0), dataset_frac=0.2)
   with pytest.raises(ValueError, match="stage"):
     _validate_flow(Flow.Train(optimizer=Optimizer.Sgd(), evaluate=ev))
 
 
 def test_validate_flow_evaluate_stage_seven_passes():
   all_stages = EvalStage.BEFORE_TRAIN | EvalStage.AFTER_EPOCH | EvalStage.AFTER_TRAIN
-  ev = Flow.Train.Evaluate(stage=all_stages, dataset_frac=0.1)
+  ev = TrainEvaluate(stage=all_stages, dataset_frac=0.1)
   _validate_flow(Flow.Train(optimizer=Optimizer.Sgd(), evaluate=ev))
 
 
 def test_validate_flow_evaluate_stage_above_seven_raises():
-  ev = Flow.Train.Evaluate(stage=EvalStage(8), dataset_frac=0.2)
+  ev = TrainEvaluate(stage=EvalStage(8), dataset_frac=0.2)
   with pytest.raises(ValueError, match="stage"):
     _validate_flow(Flow.Train(optimizer=Optimizer.Sgd(), evaluate=ev))
 
@@ -238,7 +235,7 @@ def test_federate_config_accepts_flow_evaluate():
 
 
 def test_federate_config_rejects_invalid_flow():
-  with pytest.raises(TypeError, match="Flow.Train or Flow.Evaluate"):
+  with pytest.raises(TypeError, match="Flow.Train"):
     FederateConfig(flow="invalid")
 
 
@@ -249,22 +246,12 @@ def test_federate_config_rejects_none_flow():
 
 def test_federate_config_default_batch_size():
   cfg = FederateConfig(flow=Flow.Evaluate())
-  assert cfg.batch_size == 32
+  assert cfg.batch_size is None
 
 
 def test_federate_config_custom_batch_size():
   cfg = FederateConfig(flow=Flow.Evaluate(), batch_size=64)
   assert cfg.batch_size == 64
-
-
-def test_federate_config_default_preprocess_cache():
-  cfg = FederateConfig(flow=Flow.Evaluate())
-  assert cfg.preprocess_cache is False
-
-
-def test_federate_config_default_preprocess_context_size_limit():
-  cfg = FederateConfig(flow=Flow.Evaluate())
-  assert cfg.preprocess_context_size_limit_bytes == FederateConfig.DEFAULT_PREPROCESS_CONTEXT_SIZE_LIMIT_BYTES
 
 
 def test_federate_config_validate_flow_called_on_init():
@@ -285,136 +272,46 @@ def test_federate_config_to_json_contains_batch_size():
   assert cfg._to_json()["batch_size"] == 16
 
 
-def test_federate_config_to_json_no_datasets_key_by_default():
-  cfg = FederateConfig(flow=Flow.Evaluate())
-  assert "datasets" not in cfg._to_json()
-
-
-def test_federate_config_to_json_no_forward_params_key_by_default():
-  cfg = FederateConfig(flow=Flow.Evaluate())
-  assert "forward_params" not in cfg._to_json()
-
-
-def test_federate_config_to_json_no_loss_params_key_by_default():
-  cfg = FederateConfig(flow=Flow.Evaluate())
-  assert "loss_params" not in cfg._to_json()
-
-
-def test_federate_config_to_json_with_datasets():
-  cfg = FederateConfig(flow=Flow.Evaluate())
-  j = cfg._to_json(datasets={"Iris": {"fields": []}})
-  assert j["datasets"] == {"Iris": {"fields": []}}
-
-
-def test_federate_config_to_json_with_forward_params():
-  cfg = FederateConfig(flow=Flow.Evaluate())
-  j = cfg._to_json(forward_params=["Iris"])
-  assert j["forward_params"] == ["Iris"]
-
-
-def test_federate_config_to_json_with_loss_params():
-  cfg = FederateConfig(flow=Flow.Evaluate())
-  j = cfg._to_json(loss_params=["Iris"])
-  assert j["loss_params"] == ["Iris"]
+def test_federate_config_to_json_keys():
+  cfg = FederateConfig(flow=Flow.Evaluate(), batch_size=16)
+  j = cfg._to_json()
+  assert set(j.keys()) == {"flow", "batch_size"}
 
 
 def test_federate_config_to_json_full():
   cfg = FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)), batch_size=8)
-  datasets = {"Ds": {"fields": [{"name": "x", "dtype": "float32"}]}}
-  j = cfg._to_json(datasets=datasets, forward_params=["Ds"], loss_params=["Ds"])
+  j = cfg._to_json()
   assert j["flow"]["kind"] == "train"
   assert j["batch_size"] == 8
-  assert j["datasets"] == datasets
-  assert j["forward_params"] == ["Ds"]
-  assert j["loss_params"] == ["Ds"]
 
 
-# --- _field_to_json ---
+# --- Flow.Collect ---
 
-def _make_field(name, dtype, size=None):
-  class _Tmp(Dataset):
-    pass
-  f = field(dtype, size)
-  f.__set_name__(_Tmp, name)
-  return f
+def test_flow_collect_to_json():
+  f = Flow.Collect()
+  assert f._to_json() == {"kind": "collect"}
 
 
-def test_field_to_json_float_maps_to_float32():
-  f = _make_field("x", float)
-  j = _field_to_json(f)
-  assert j["dtype"] == "float32"
+def test_federate_config_collect():
+  cfg = FederateConfig(flow=Flow.Collect())
+  assert isinstance(cfg.flow, Flow.Collect)
 
 
-def test_field_to_json_int_maps_to_int64():
-  f = _make_field("label", int)
-  j = _field_to_json(f)
-  assert j["dtype"] == "int64"
+def test_validate_flow_collect_always_passes():
+  _validate_flow(Flow.Collect())
 
 
-def test_field_to_json_torch_tensor_maps_to_float32():
-  f = _make_field("vec", torch.Tensor)
-  j = _field_to_json(f)
-  assert j["dtype"] == "float32"
+def test_federate_config_rejects_invalid_flow_message():
+  with pytest.raises(TypeError, match="Flow.Collect"):
+    FederateConfig(flow="invalid")
 
 
-def test_field_to_json_torch_float32_dtype():
-  f = _make_field("vec", torch.float32)
-  j = _field_to_json(f)
-  assert j["dtype"] == "float32"
-
-
-def test_field_to_json_torch_float64_dtype_falls_through():
-  f = _make_field("val", torch.float64)
-  j = _field_to_json(f)
-  assert j["dtype"] == "float32"
-
-
-def test_field_to_json_torch_int32_dtype_falls_through():
-  f = _make_field("val", torch.int32)
-  j = _field_to_json(f)
-  assert j["dtype"] == "float32"
-
-
-def test_field_to_json_torch_int64_dtype_falls_through():
-  f = _make_field("val", torch.int64)
-  j = _field_to_json(f)
-  assert j["dtype"] == "float32"
-
-
-def test_field_to_json_name_preserved():
-  f = _make_field("sepal_length", float)
-  j = _field_to_json(f)
-  assert j["name"] == "sepal_length"
-
-
-def test_field_to_json_no_dims_when_size_is_none():
-  f = _make_field("x", float)
-  j = _field_to_json(f)
-  assert "dims" not in j
-
-
-def test_field_to_json_dims_present_when_size_set():
-  f = _make_field("vec", float, size=4)
-  j = _field_to_json(f)
-  assert j["dims"] == [4]
-
-
-def test_field_to_json_unknown_type_defaults_to_float32():
-  f = _make_field("misc", str)
-  j = _field_to_json(f)
-  assert j["dtype"] == "float32"
-
-
-# --- dtype maps integrity ---
-
-def test_python_type_to_dtype_maps_float():
-  assert _PYTHON_TYPE_TO_DTYPE[float] == "float32"
-
-
-def test_python_type_to_dtype_maps_int():
-  assert _PYTHON_TYPE_TO_DTYPE[int] == "int64"
-
-
-def test_dtype_map_covers_standard_torch_types():
-  for dtype in (torch.float32, torch.float64, torch.int32, torch.int64):
-    assert dtype in _DTYPE_MAP
+def test_federated_model_collect():
+  class M(FederatedModel):
+    def __init__(self):
+      super().__init__(flow=Flow.Collect())
+  from ifed.config import _federated_configs
+  m = M()
+  cfg = _federated_configs.get(type(m))
+  assert cfg is not None
+  assert isinstance(cfg.flow, Flow.Collect)

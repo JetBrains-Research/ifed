@@ -2,50 +2,39 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Virtual datasets
 
-A virtual dataset is a `Dataset` subclass with a `make()` method that produces records on the fly. Two flavors: **transformers** read records from a base dataset and emit derived ones; **generators** synthesize records from scratch. Both can carry persistent state across calls.
+Deriving one dataset from another, filtering, or synthesizing records. In **PyTorch** this happens in the model's `source()` method; in **Kotlin** it is a `Dataset` subclass with a `make()` builder (transformer or generator).
 
 ## How to use
 
-Returning `None` filters (transformer) or stops (generator). Total generated records are capped at `IFED_GENERATOR_LIMIT` (default `10000`) — set the env var on the agent to change it.
-
 ### PyTorch
 
-Transformer — `make(self, r: Source.Record)`:
+All transformation happens in the model's `source()` method, which runs once per round over the agent's full data and returns the training `Dict[str, Tensor]`. Filter, derive features, join, or synthesize there:
 
 ```python
-class Features(Dataset):
-  features = field(float, size=4)
-  label = field(int)
-
-  accepted = state(int)   # persists across make() calls
-
-  def make(self, r: "Iris.Record") -> "Optional[Features.Record]":
-    if r.sepal_length.item() < 4.5:
-      return None    # filter this record out
-    self.accepted += 1
-    return Features.Record(
-      features=torch.stack([r.sepal_length, r.sepal_width, r.petal_length, r.petal_width]),
-      label=r.species,
-    )
+def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
+  keep = iris.sepal_length.value() >= 4.5         # filter
+  feats = torch.stack([
+    iris.sepal_length.value(), iris.sepal_width.value(),
+    iris.petal_length.value(), iris.petal_width.value(),
+  ], dim=1)
+  return {"features": feats[keep], "label": iris.species.value()[keep]}
 ```
 
-Generator — `make(self)`:
+To train on synthetic data, drop the `Dataset` parameter and build the tensors directly. The returned dict's first dimension sets the record count:
 
 ```python
-class Synthetic(Dataset):
-  x = field(float, size=4)
-  label = field(int)
-  counter = state(int)
-
-  def make(self) -> "Optional[Synthetic.Record]":
-    if self.counter >= 50:
-      return None
-    self.counter += 1
-    x = torch.randn(4)
-    return Synthetic.Record(x=x, label=torch.tensor(1 if x.sum().item() > 0 else 0))
+def source(self) -> Dict[str, torch.Tensor]:
+  n = 50
+  x = torch.randn(n, 4)
+  label = (x.sum(dim=1) > 0).long()
+  return {"features": x, "label": label}
 ```
+
+See [transforming data in `source()`](../tasks/pytorch/virtual-datasets.md) for the full column API (joins, scaling, categorical encoding).
 
 ### Kotlin
+
+A virtual dataset is a `Dataset` subclass with a `make()` builder. Two flavors: **transformers** read records from a base dataset and emit derived ones; **generators** synthesize records from scratch. Both can carry persistent state across calls. Returning `null` filters (transformer) or stops (generator). Total generated records are capped at `IFED_GENERATOR_LIMIT` (default `10000`) — set the env var on the agent to change it.
 
 `companion object { fun make(...): XxxRecord? }` — transformer:
 
@@ -83,18 +72,16 @@ data class SyntheticRecord(val x: DoubleArray, val label: Int) {
 
 ## Examples
 
-- PyTorch transformer: [pytorch-transformer](../../examples/pytorch-transformer/README.md).
-- PyTorch generator: [pytorch-generator](../../examples/pytorch-generator/README.md).
 - Kotlin transformer: [kotlin-transformer](../../examples/kotlin-transformer/README.md).
 - Kotlin generator: [kotlin-generator](../../examples/kotlin-generator/README.md).
 
 ## Reference
 
-- [Virtual datasets (PyTorch)](../tasks/pytorch/virtual-datasets.md) — full reference, builder compilation.
-- [Virtual datasets (Kotlin)](../tasks/kotlin/virtual-datasets.md) — Kotlin equivalent.
+- [Transforming data in `source()` (PyTorch)](../tasks/pytorch/virtual-datasets.md) — feature engineering, filtering, joins, synthesis.
+- [Virtual datasets (Kotlin)](../tasks/kotlin/virtual-datasets.md) — `make()` builders.
 
 ## See also
 
-- [Multi-dataset](multi-dataset.md) — virtual datasets compose with multiple typed parameters.
+- [Multi-dataset](multi-dataset.md) — combine multiple datasets in `source()`.
 - [Dataset slicing](dataset-slicing.md) — to limit a transformer, slice its base.
-- [Reinforcement learning](reinforcement-learning.md) — generators are common for replay buffers.
+- [Reinforcement learning](reinforcement-learning.md) — build per-record auxiliary tensors in `source()`.

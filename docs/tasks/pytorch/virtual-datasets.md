@@ -1,112 +1,77 @@
-# Virtual datasets
+# Transforming data in `source()`
 
-[IFED](../../../README.md) / [Docs](../../README.md) / [Tasks](../README.md) / [PyTorch](README.md) / Virtual datasets
+[IFED](../../../README.md) / [Docs](../../README.md) / [Tasks](../README.md) / [PyTorch](README.md) / Transforming data
 
-A virtual dataset is a `Dataset` subclass with a `make()` method that produces records on the fly. Two flavors:
+All per-agent data transformation happens in the model's `source()` method: feature engineering, filtering, joins, scaling, categorical encoding, and synthetic-record generation. `source()` runs once per round over the agent's full local data and returns the `Dict[str, Tensor]` the model trains on.
 
-- **Transformer** — `make(self, r: Source.Record)` reads a base dataset record by record and emits a derived one.
-- **Generator** — `make(self)` produces records out of thin air; no base dataset needed.
+## Transforming
 
-In both cases, returning `None` filters / stops emission.
-
-## Transformer
-
-From [`examples/pytorch-transformer/plan.py`](../../../examples/pytorch-transformer/README.md):
+Read raw columns, derive features, filter rows, and return the training dict. `source()` runs under `no_grad` in `eval()` mode, so you may even use the current model weights to derive auxiliary tensors.
 
 ```python
-from ifed import Dataset, field, state
+class Features(FederatedModel):
+  def __init__(self):
+    super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)), batch_size=32)
+    self.fc = nn.Linear(4, 3)
 
-class Iris(Dataset):
-  sepal_length = field(float)
-  sepal_width = field(float)
-  petal_length = field(float)
-  petal_width = field(float)
-  species = field(int)
-
-class Features(Dataset):
-  features = field(float, size=4)
-  label = field(int)
-
-  accepted = state(int)   # persists across make() calls
-
-  def make(self, r: "Iris.Record") -> "Optional[Features.Record]":
-    if r.sepal_length.item() < 4.5:
-      return None    # filter this record out
-
-    self.accepted += 1
-    return Features.Record(
-      features=torch.stack([r.sepal_length, r.sepal_width, r.petal_length, r.petal_width]),
-      label=r.species,
-    )
+  def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
+    # filter: keep only rows with sepal_length >= 4.5
+    keep = iris.sepal_length.value() >= 4.5
+    feats = torch.stack([
+      iris.sepal_length.value(), iris.sepal_width.value(),
+      iris.petal_length.value(), iris.petal_width.value(),
+    ], dim=1)
+    return {"features": feats[keep], "label": iris.species.value()[keep]}
 ```
 
-Key points:
-
-- Parameter `r` is annotated `"Iris.Record"` (string-quoted forward reference). The compiler picks up `Iris` from the dataset name, NOT the class.
-- Return type is `"Optional[Features.Record]"`.
-- Record construction uses `Features.Record(...)` — the auto-generated NamedTuple.
-- `self.<state>` reads/writes builder state. The compiler rewrites `self.accepted` to a TorchScript-compatible attribute.
-
-## Generator
-
-From [`examples/pytorch-generator/plan.py`](../../../examples/pytorch-generator/README.md):
+Equivalent row-wise filtering with `data.filter(mask)` keeps every column aligned:
 
 ```python
-class Synthetic(Dataset):
-  x = field(float, size=4)
-  label = field(int)
-
-  counter = state(int)
-  limit = state(int)
-
-  def make(self) -> "Optional[Synthetic.Record]":
-    if self.counter >= 50:
-      return None    # stop generating
-
-    self.counter += 1
-    x = torch.randn(4)
-    label = torch.tensor(1 if x.sum().item() > 0 else 0)
-    return Synthetic.Record(x=x, label=label)
+def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
+  kept = iris.filter(iris.sepal_length.value() >= 4.5)
+  return {"features": kept.floats().values(), "label": kept.get_integer("species").value()}
 ```
 
-Key points:
+See [datasets](datasets.md#column-methods) for the full column API (`robust_scale`, `to_categorical`, `is_null`, `percentile`, joins, …).
 
-- No source-record parameter — `make(self)` only.
-- Returning `None` stops generation for that agent.
-- The generator runs to completion (or to the safety cap) before training starts.
+## Generating
 
-### Generator hard limit
+To train on synthetic data, drop the `Dataset` parameter and build the tensors in `source()` directly — the analog of a no-argument Kotlin generator. The record count is whatever first dimension you produce:
 
-To prevent a runaway generator from filling memory, IFED caps the total number of generated records at `IFED_GENERATOR_LIMIT` (default `10000`). Set the env var on the agent to change this:
-
-```bash
-IFED_GENERATOR_LIMIT=100000 ifed agent http://localhost:8080 ./store
+```python
+def source(self) -> Dict[str, torch.Tensor]:
+  n = 50
+  x = torch.randn(n, 4)
+  label = (x.sum(dim=1) > 0).long()
+  return {"features": x, "label": label}
 ```
+
+## Joining multiple datasets
+
+`source()` can take several datasets, but they arrive independently — IFED does not pair their rows. You combine them yourself, normally with a key join:
+
+```python
+def source(self, events: Events, labels: Labels) -> Dict[str, torch.Tensor]:
+  merged = events.join(labels, on="request_id", how="inner")
+  return {"features": merged.floats().values(), "target": merged.get_boolean("clicked").value().float()}
+```
+
+A join pairs rows explicitly on the key. Index-wise combination (slicing both to the same length) is only safe when you can guarantee `events[i]` already corresponds to `labels[i]` — see [pitfalls](pitfalls.md#multi-dataset-alignment).
 
 ## Constraints
 
-Builders are compiled to TorchScript, so the same constraints as `forward()`/`loss()` apply: tensor ops only, no Python distributions, no helper imports. Returning `None` from `make()` filters out a record (transformers) or signals end-of-stream (generators).
+`source()` is compiled to TorchScript (extended with IFED column ops), so the same constraints as `forward()`/`loss()` apply: tensor ops only, no Python distributions, no helper imports. See [pitfalls](pitfalls.md) and [model — TorchScript constraints](model.md#torchscript-constraints).
 
-## Wiring into the plan
+## Wiring into `task.yaml`
 
-A virtual dataset is referenced in `forward()`/`loss()` by its class name, just like a physical dataset:
+Declare the **physical** dataset(s) your `source()` consumes in `task.yaml`. There is no separate declaration for derived data — it only exists inside `source()` on the agent.
 
-```python
-class FeatureModel(nn.Module):
-  def forward(self, data: Features) -> torch.Tensor: ...
-  def loss(self, output, data: Features) -> torch.Tensor: ...
-```
-
-In `task.yaml`, you typically only declare the **base** physical dataset(s); the virtual dataset is computed on each agent automatically.
-
-## Slicing physical sources
-
-`slice` in `task.yaml` truncates a **physical** dataset to its first N records. Virtual datasets are not sliceable — to limit a transformer's input, slice its base; to limit a generator, return `None` from `make()`.
+`slice` in `task.yaml` truncates a physical dataset to its first N records before `source()` runs.
 
 ## See also
 
-- [Datasets](datasets.md) — base class, `field()`, `state()`.
-- [Model](model.md) — signature-driven binding picks up virtual datasets transparently.
-- [Pitfalls](pitfalls.md) — name shadowing of `state()`, multi-dataset alignment.
-- [task.yaml](../task-yaml.md#datasets) — `datasets:` requirements.
-- Example: [`examples/pytorch-transformer/`](../../../examples/pytorch-transformer/README.md), [`examples/pytorch-generator/`](../../../examples/pytorch-generator/README.md).
+- [Datasets](datasets.md) — column descriptors and the full `source()` column API.
+- [Model](model.md) — where `source()` fits in the agent training loop.
+- [RL recipes](rl-recipes.md) — building per-record auxiliary tensors in `source()`.
+- [Pitfalls](pitfalls.md) — multi-dataset alignment, TorchScript gotchas.
+- [task.yaml](../task-yaml.md#datasets) — `datasets:` requirements and `slice`.

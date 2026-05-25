@@ -2,35 +2,25 @@
 DPO — Direct Preference Optimization (Federated PyTorch Example)
 ================================================================
 Two-agent DPO over a synthetic preference dataset. Each agent generates
-its own (prompt, chosen, rejected) triples on-the-fly via the `make()`
-generator. The synthetic distribution rewards responses that match the
-prompt direction — a trivial but learnable preference signal.
+(prompt, chosen, rejected) triples on-the-fly inside `source()`. The
+synthetic distribution rewards responses that match the prompt
+direction — a trivial but learnable preference signal.
 
 Demonstrates:
 - DPO log-sigmoid objective with a frozen reference policy
-- `preprocess_cache=True` — ref weights are frozen, so per-record
-  `ref_chosen_logprob` / `ref_rejected_logprob` can be cached on the agent
-  disk across iterations
+- Generator `source()` that synthesizes preference triples and computes
+  reference log-probs under the frozen ref policy, returned as extra keys
 - `prepare/finalize` thread `ref_params` through `InterState` so the
   server preserves the reference across rounds — IFED auto-excludes the
   frozen `ref_*` submodules from the federated state, so agents only
   upload trainable policy weights
-- Generator dataset (`Preference.make`) — no physical dataset file
-
-TorchScript workarounds:
-- Flat `nn.Linear` layers (`policy_fc1`, `policy_fc2`, `ref_fc1`,
-  `ref_fc2`) instead of nested submodules — the scripted wrapper that
-  `torch.jit.script` consumes only sees top-level `nn.Module` attributes.
-- `self.beta: float = 0.1` set in `__init__` (instance attribute) — class
-  constants don't round-trip through `torch.jit.script`.
 """
 
 import torch
 import torch.nn as nn
-from dataclasses import dataclass
-from typing import Dict, NamedTuple, Optional
+from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import FederatedModel, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -55,46 +45,15 @@ class InterState(NamedTuple):
 
 
 # ---------------------------------------------------------------------------
-# Dataset + context
-# ---------------------------------------------------------------------------
-
-class Preference(Dataset):
-  prompt = field(float, size=8)
-  chosen = field(float, size=8)
-  rejected = field(float, size=8)
-
-  # Generator state — `counter` persists across make() calls and stops
-  # the stream at 200 records per agent.
-  counter = state(int)
-
-  def make(self) -> "Optional[Preference.Record]":
-    if self.counter >= 200:
-      return None
-    self.counter += 1
-    # Synthetic preference signal:
-    # - prompt ~ N(0, I_8)
-    # - chosen   = prompt + small noise   (aligned)
-    # - rejected = -prompt + small noise  (anti-aligned)
-    # An ideal scorer learns to rank `prompt . response > 0` higher.
-    p = torch.randn(8)
-    c = p + 0.1 * torch.randn(8)
-    rj = -p + 0.1 * torch.randn(8)
-    return Preference.Record(prompt=p, chosen=c, rejected=rj)
-
-
-@dataclass
-class DPOContext:
-  ref_chosen_logprob: torch.Tensor
-  ref_rejected_logprob: torch.Tensor
-
-
-# ---------------------------------------------------------------------------
 # DPO Model — policy + frozen reference, kept flat for TorchScript
 # ---------------------------------------------------------------------------
 
-class DPOModel(nn.Module):
+class DPOModel(FederatedModel):
   def __init__(self):
-    super().__init__()
+    super().__init__(
+      flow=Flow.Train(optimizer=Optimizer.AdamW(lr=1e-3), local_epochs=2),
+      batch_size=32,
+    )
     # DPO temperature coefficient (instance attribute -> module constant).
     self.beta: float = 0.1
 
@@ -103,11 +62,9 @@ class DPOModel(nn.Module):
     self.policy_fc1 = nn.Linear(16, 16)
     self.policy_fc2 = nn.Linear(16, 1)
 
-    # Frozen reference (same architecture, loaded from external weights).
+    # Frozen reference (same architecture, independent random init).
     self.ref_fc1 = nn.Linear(16, 16)
     self.ref_fc2 = nn.Linear(16, 1)
-    self.ref_fc1.load_state_dict(torch.load("ref_fc1.pt", weights_only=True))
-    self.ref_fc2.load_state_dict(torch.load("ref_fc2.pt", weights_only=True))
     for p in self.ref_fc1.parameters():
       p.requires_grad_(False)
     for p in self.ref_fc2.parameters():
@@ -129,42 +86,40 @@ class DPOModel(nn.Module):
     h = torch.relu(self.ref_fc1(x))
     return self.ref_fc2(h).squeeze(-1)
 
-  def preprocess(self, data: Preference) -> DPOContext:
-    """Capture ref log-probs for both chosen and rejected (no_grad)."""
-    return DPOContext(
-      ref_chosen_logprob=self._ref_score(data.prompt, data.chosen),
-      ref_rejected_logprob=self._ref_score(data.prompt, data.rejected),
-    )
+  def source(self) -> Dict[str, torch.Tensor]:
+    # Synthetic preferences: chosen aligns with the prompt, rejected opposes it.
+    n = 128
+    prompt = torch.randn(n, 8)
+    chosen = prompt + 0.1 * torch.randn(n, 8)
+    rejected = -prompt + 0.1 * torch.randn(n, 8)
+    dev = self.policy_fc1.weight.device
+    ref_chosen = self._ref_score(prompt.to(dev), chosen.to(dev))
+    ref_rejected = self._ref_score(prompt.to(dev), rejected.to(dev))
+    return {
+      "prompt": prompt,
+      "chosen": chosen,
+      "rejected": rejected,
+      "ref_chosen_logprob": ref_chosen.cpu(),
+      "ref_rejected_logprob": ref_rejected.cpu(),
+    }
 
-  def forward(self, data: Preference) -> torch.Tensor:
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     """Return policy log-prob score for the CHOSEN response."""
-    return self._policy_score(data.prompt, data.chosen)
+    return self._policy_score(data['prompt'], data['chosen'])
 
   # noinspection PyMethodMayBeStatic
-  def loss(self, output: torch.Tensor, ctx: DPOContext, data: Preference) -> torch.Tensor:
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     """DPO preference loss:
 
       -log sigmoid(beta * (log pi_theta(chosen)/pi_theta(rejected)
                            - log pi_ref(chosen)/pi_ref(rejected)))
     """
-    # Run policy on rejected inside loss() — this second forward pass is
-    # within the autograd tape, adding the rejected gradient path.
-    policy_rejected = self._policy_score(data.prompt, data.rejected)
+    policy_rejected = self._policy_score(data['prompt'], data['rejected'])
 
     policy_log_ratio = output - policy_rejected
-    ref_log_ratio = ctx.ref_chosen_logprob - ctx.ref_rejected_logprob
+    ref_log_ratio = data['ref_chosen_logprob'] - data['ref_rejected_logprob']
 
     return -torch.nn.functional.logsigmoid(self.beta * (policy_log_ratio - ref_log_ratio)).mean()
-
-  @staticmethod
-  def federate() -> FederateConfig:
-    return FederateConfig(
-      flow=Flow.Train(optimizer=Optimizer.AdamW(lr=1e-3), local_epochs=2),
-      batch_size=32,
-      # ref_* layers are frozen for the lifetime of the task — cache
-      # preprocess output across iterations on local agent disk.
-      preprocess_cache=True,
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -182,12 +137,6 @@ def _split_params(params: Dict[str, torch.Tensor]) -> tuple[dict, dict]:
 
 
 def init(model: DPOModel) -> ServerState:
-  """Initial server state: random policy and same-arch frozen reference.
-
-  At init time, reference and policy weights are independent random
-  init — in a real DPO setup the reference would be loaded from a
-  pretrained model.
-  """
   return ServerState(model_params=dict(model.state_dict()), round=0)
 
 

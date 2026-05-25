@@ -1,0 +1,20 @@
+[project]
+name = "ifed-diag-task"
+version = "0.0.0"
+requires-python = ">=3.10"
+dependencies = [
+    "ifed-player==2.0.4",
+]
+
+# Standalone (excluded from the dev workspace): the diagnostic plan is compiled
+# against the PUBLISHED ifed packages, while plan.py itself is used from source.
+[[tool.uv.index]]
+name = "jetbrains"
+url = "https://packages.jetbrains.team/pypi/p/fed/python/simple/"
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+
+[tool.uv]
+index-strategy = "unsafe-first-match"

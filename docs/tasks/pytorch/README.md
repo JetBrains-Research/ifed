@@ -2,7 +2,7 @@
 
 [IFED](../../../README.md) / [Docs](../../README.md) / [Tasks](../README.md) / PyTorch
 
-A PyTorch plan is `plan.py` containing exactly one `nn.Module` subclass plus server-side callbacks. Agent-side training runs in a C++ libtorch sandbox; server-side callbacks run in embedded CPython on the executor.
+A PyTorch plan is `plan.py` containing exactly one `FederatedModel` subclass plus server-side callbacks. Agent-side training runs in a C++ libtorch sandbox; server-side callbacks run in embedded CPython on the executor.
 
 ## Create
 
@@ -14,7 +14,7 @@ The scaffolded `my_task/` directory contains:
 
 | File | Role |
 |---|---|
-| `plan.py` | One `nn.Module` subclass (with `forward`, `loss`, `federate()` config) plus optional server callbacks (`init`, `prepare`, `aggregate`, `finalize`) and `Dataset` subclasses. |
+| `plan.py` | One `FederatedModel` subclass (with `source`, `forward`, `loss`, `load`, `dump`) plus server callbacks (`init`, `prepare`, `aggregate`, `finalize`) and `Dataset` subclasses. |
 | `task.yaml` | Task config — iterations, agent population, dataset declarations, GPU requirements. |
 | `simulation.yaml` | Per-agent dataset bindings used by `ifed task run` to feed simulated agents. |
 | `pyproject.toml` | Python deps for `plan.py` — catalog packages plus any extras you add. See [dependencies](dependencies.md). |
@@ -24,135 +24,158 @@ Walkthrough with sample data and assertions: [quickstart](../quickstart.md#pytor
 
 ## Example
 
-A minimal `plan.py` that classifies Iris flowers using federated SGD with FedAvg ([full source](../../../examples/pytorch-iris-classification/README.md)):
+A minimal `plan.py` that classifies Iris flowers using federated SGD with FedAvg:
 
 ```python
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, EvalStage, load_params, dump_params
+from ifed import (
+  Dataset, Float, Integer, FederatedModel, Flow, Optimizer,
+  TrainEvaluate, EvalStage, EvalContext, MulticlassMetrics,
+  load_params, dump_params, aggregate_metrics, derive_multiclass, weighted_fedavg,
+)
 
+# --- State types: you define these NamedTuples; IFED serializes them between phases ---
+
+# Crosses the privacy boundary: shipped to each agent, then back with trained weights + metrics.
 class AgentState(NamedTuple):
-  params: Dict[str, torch.Tensor]
-  metrics: Dict[str, float]
+  params: Dict[str, torch.Tensor]   # model weights
+  metrics: Dict[str, float]         # per-agent eval metrics (empty on the way out)
 
+# Server-side result of combining one round's agent contributions.
 class AggrState(NamedTuple):
-  params: Dict[str, torch.Tensor]
-  metrics: Dict[str, float]
+  params: Dict[str, torch.Tensor]   # averaged weights
+  metrics: Dict[str, float]         # aggregated metrics
 
+# Persistent global state threaded from one iteration to the next.
 class ServerState(NamedTuple):
   model_params: Dict[str, torch.Tensor]
   round: int
 
+# Server-only scratch for a single iteration — never sent to agents.
 class InterState(NamedTuple):
   round: int
 
+# --- Dataset: the schema of the physical data each agent holds locally ---
 class Iris(Dataset):
-  sepal_length = field(float)
-  sepal_width = field(float)
-  petal_length = field(float)
-  petal_width = field(float)
-  species = field(int)
+  sepal_length = Float()
+  sepal_width = Float()
+  petal_length = Float()
+  petal_width = Float()
+  species = Integer()               # class label (stored as int64)
 
-class IrisClassifier(nn.Module):
+# --- The model: exactly one FederatedModel subclass per plan ---
+class IrisClassifier(FederatedModel):
   def __init__(self):
-    super().__init__()
-    self.fc1 = nn.Linear(4, 16)
-    self.fc2 = nn.Linear(16, 3)
-    self.register_buffer("acc_sum", torch.zeros(1))
-    self.register_buffer("n", torch.zeros(1))
-
-  def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
-    self.acc_sum.zero_()
-    self.n.zero_()
-
-  def dump(self) -> AgentState:
-    accuracy = float((self.acc_sum / self.n.clamp_min(1.0)).item())
-    return AgentState(
-      params=dump_params(self),
-      metrics={"accuracy": accuracy},
-    )
-
-  def forward(self, data: Iris) -> torch.Tensor:
-    x = torch.cat([
-      data.sepal_length.unsqueeze(1), data.sepal_width.unsqueeze(1),
-      data.petal_length.unsqueeze(1), data.petal_width.unsqueeze(1),
-    ], dim=1)
-    return self.fc2(torch.relu(self.fc1(x)))
-
-  def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
-    return torch.nn.functional.cross_entropy(output, data.species.long())
-
-  def evaluate(self, output: torch.Tensor, data: Iris, stage: EvalStage) -> None:
-    pred = output.argmax(dim=-1)
-    self.acc_sum += (pred == data.species.long()).sum().float()
-    self.n += float(data.species.numel())
-
-  @staticmethod
-  def federate() -> FederateConfig:
-    return FederateConfig(
+    # Declare the training config (runs on the agent each round) by calling super().__init__.
+    super().__init__(
       flow=Flow.Train(
         optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
-        evaluate=Flow.Train.Evaluate(
-          stage=EvalStage.AFTER_TRAIN,
-          dataset_frac=0.2,
-        ),
+        # Hold out 20% of local data and run evaluate() after training each round.
+        evaluate=TrainEvaluate(stage=EvalStage.AFTER_TRAIN, dataset_frac=0.2),
       ),
       batch_size=32,
     )
+    self.fc1 = nn.Linear(4, 16)     # layers must be flat on the model (TorchScript)
+    self.fc2 = nn.Linear(16, 3)
+    self.metrics = MulticlassMetrics(num_classes=3)   # accumulator filled by evaluate()
 
+  # Runs once per round, under no_grad, over the agent's full data: raw Iris -> training dict.
+  def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
+    features = torch.stack([
+      iris.sepal_length.value(), iris.sepal_width.value(),   # .value() -> [N] tensor per column
+      iris.petal_length.value(), iris.petal_width.value(),
+    ], dim=1)                                                # -> [N, 4]
+    return {"features": features, "label": iris.species.value()}
+
+  # Forward pass on one batch dict (the same keys source() returned, sliced to the batch).
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return self.fc2(torch.relu(self.fc1(data["features"])))
+
+  # Training loss for one batch; cross-entropy needs int64 targets.
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return torch.nn.functional.cross_entropy(output, data["label"].long())
+
+  # Called on the held-out split at the configured stage; feed predictions to the accumulator.
+  def evaluate(self, output: torch.Tensor, data: Dict[str, torch.Tensor],
+               stage: EvalStage, epoch: int = -1) -> None:
+    self.metrics.update(output, data["label"].long(), EvalContext(stage, epoch))
+
+  # Restore weights received from the server at the start of a round.
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  # Export trained weights + collected metrics back to the server at the end of a round.
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics=self.metrics.collect())
+
+# --- Server callbacks: module-level functions forming the FedAvg loop ---
+
+# Compile time, in the tool: seed the first ServerState from the freshly built model.
 def init(model: IrisClassifier) -> ServerState:
   return ServerState(model_params=model.state_dict(), round=0)
 
+# Start of each iteration: split ServerState into what agents get vs. server-only scratch.
 def prepare(server_state: ServerState):
   return (
-    AgentState(params=server_state.model_params, metrics={}),
-    InterState(round=server_state.round),
+    AgentState(params=server_state.model_params, metrics={}),   # -> sent to agents
+    InterState(round=server_state.round),                       # -> stays on server
   )
 
+# Combine all agents' returned states into one AggrState.
 def aggregate(agent_states: list[AgentState]) -> AggrState:
+  # Merge per-agent metrics and get the sample-count weights for weighted averaging.
+  metrics, weights = aggregate_metrics(
+    [s.metrics for s in agent_states],
+    derive=derive_multiclass(3),
+  )
   return AggrState(
-    params={
-      key: torch.stack([s.params[key] for s in agent_states]).mean(dim=0)
-      for key in agent_states[0].params
-    },
-    metrics={},
+    params=weighted_fedavg([s.params for s in agent_states], weights),   # FedAvg
+    metrics=metrics,
   )
 
+# End of each iteration: produce the next round's ServerState.
 def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
-  return ServerState(
-    model_params=aggr_state.params,
-    round=inter_state.round + 1,
-  )
+  return ServerState(model_params=aggr_state.params, round=inter_state.round + 1)
 ```
 
-The model declares its dataset via the `data: Iris` type annotation — IFED auto-wires fields by name. `loss()` receives the same dataset (so `data.species` is the label). `evaluate()` accumulates accuracy on a 20% held-out test split using `register_buffer` accumulators that are zeroed in `load()` and packed into metrics in `dump()`. `federate()` returns the per-iteration training config. The server-side callbacks (`init` → `prepare` → `aggregate` → `finalize`) form the FedAvg loop: ship weights to agents, average the trained weights, fold them back into the next `ServerState`.
+What's happening:
+
+- `source()` turns the raw `Iris` dataset into the `Dict[str, Tensor]` your model trains on. It runs **once per round** (before training), under `no_grad`, over the agent's full local data. `forward()`, `loss()`, and `evaluate()` all receive a batch sliced from that dict — not the `Iris` object.
+- `forward()` / `loss()` are TorchScript-compiled and run every training batch. `evaluate()` runs on the held-out test split at the configured stage and feeds a `MulticlassMetrics` accumulator.
+- `load()` / `dump()` move weights (and metrics) between the agent and the server. `dump_params(self)` returns the trainable weights; `load_params(self, ...)` restores them.
+- The constructor declares the training config — optimizer, batch size, evaluation — by calling `super().__init__(flow=..., batch_size=...)`.
+- The server callbacks (`init` → `prepare` → `aggregate` → `finalize`) form the FedAvg loop: ship weights to agents, average the trained weights (weighted by sample count via `weighted_fedavg`), fold the averaged metrics into `AggrState`, and produce the next `ServerState`.
 
 ## Reading order
 
-1. [Model](model.md) — the `nn.Module`, signature-driven binding, `loss()` method, TorchScript constraints.
-2. [Datasets](datasets.md) — `Dataset` subclasses, `field()`, `Iris.Record` NamedTuple.
-3. [Virtual datasets](virtual-datasets.md) — transformers and generators with `make()`.
-4. [Federate config](federate-config.md) — optimizers, batch size, local epochs.
-5. [Server callbacks](server-callbacks.md) — `init`, `prepare`, `aggregate`, `finalize`.
-6. [GPU support](gpu.md) — `require.gpu`, CUDA, MPS.
-7. [External weights](external-weights.md) — `torch.load(...)` in `__init__` baking pretrained / frozen weights into the scripted artifact.
-8. [RL recipes](rl-recipes.md) — PPO, DPO, DRPO, KTO with `preprocess()` and a typed context dataclass.
-9. [Pitfalls](pitfalls.md) — TorchScript flat layers, name shadowing, batch alignment.
+1. [Model](model.md) — the `FederatedModel`, `source()`, `forward`/`loss`/`evaluate` on `Dict[str, Tensor]`, TorchScript constraints.
+2. [Datasets](datasets.md) — `Dataset` subclasses, column descriptors (`Float()`, `Integer()`, …), the column API used inside `source()`.
+3. [Transforming data in `source()`](virtual-datasets.md) — filtering, joins, scaling, categorical encoding, building auxiliary tensors.
+4. [Federate config](federate-config.md) — `Flow`, optimizers, batch size, local epochs, evaluation.
+5. [Metrics](metrics.md) — the metrics accumulators and server-side aggregation helpers.
+6. [Server callbacks](server-callbacks.md) — `init`, `prepare`, `aggregate`, `finalize`, and `test()`.
+7. [GPU support](gpu.md) — `require.gpu`, CUDA, MPS.
+8. [External weights](external-weights.md) — `torch.load(...)` in `__init__` baking pretrained / frozen weights into the scripted artifact.
+9. [RL recipes](rl-recipes.md) — PPO, DPO, DRPO, KTO with auxiliary tensors built in `source()`.
+10. [Pitfalls](pitfalls.md) — TorchScript flat layers, multi-dataset alignment, dtype casts.
+
+Lookup reference: [SDK reference](sdk-reference.md) — every public `ifed` class/method with a one-line description and example.
 
 ## Training features
 
-PyTorch-specific knobs in `FederateConfig`:
+PyTorch-specific knobs in the model constructor / `Flow`:
 
-- [Evaluation](../../features/evaluation.md) — hold out a test split and compute metrics (accuracy, loss, etc.) at configurable stages.
+- [Evaluation](../../features/evaluation.md) — hold out a test split and compute metrics at configurable stages.
 - [Optimizers](../../features/optimizers.md) — `Optimizer.Sgd` / `Adam` / `AdamW`.
 - [Multi-epoch local training](../../features/multi-epoch.md) — `local_epochs=N` to trade communication for compute.
-- [Reinforcement learning](../../features/reinforcement-learning.md) — PPO, DPO, DRPO, KTO with `preprocess()` and auto-detected frozen reference policies.
+- [Reinforcement learning](../../features/reinforcement-learning.md) — PPO, DPO, DRPO, KTO with auxiliary tensors and auto-detected frozen reference policies.
 
 ## See also
 
+- [SDK reference](sdk-reference.md) — every public `ifed` class/method.
 - [Concepts](../../concepts.md) — federated lifecycle.
 - [Examples](../../examples/README.md) — runnable PyTorch plans.
 - [Troubleshooting](../troubleshooting.md) — error categories and remediation.

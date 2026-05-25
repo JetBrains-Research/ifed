@@ -1,0 +1,292 @@
+from typing import Callable, Dict, Optional
+
+import torch
+import torch.nn as nn
+
+from ifed.config import EvalContext
+
+
+_SUFFIXES = ("_avg", "_sum", "_min", "_max")
+
+
+def _stage_prefix(ctx: EvalContext) -> str:
+  if ctx.stage == 1:
+    return "before_train_"
+  elif ctx.stage == 2:
+    if ctx.epoch >= 0:
+      return "after_epoch_" + str(ctx.epoch) + "_"
+    return "after_epoch_"
+  elif ctx.stage == 4:
+    return "after_train_"
+  return ""
+
+
+class Metrics(nn.Module):
+  """Generic TorchScript-compatible metrics accumulator with ``track_avg``/``track_sum``/``track_min``/``track_max``."""
+  _sums: Dict[str, float]
+  _counts: Dict[str, float]
+  _mins: Dict[str, float]
+  _maxs: Dict[str, float]
+
+  def __init__(self):
+    super().__init__()
+    self._sums: Dict[str, float] = {}
+    self._counts: Dict[str, float] = {}
+    self._mins: Dict[str, float] = {}
+    self._maxs: Dict[str, float] = {}
+
+  def track_avg(self, name: str, value: float, ctx: EvalContext) -> None:
+    key = _stage_prefix(ctx) + name + "_avg"
+    if key in self._sums:
+      self._sums[key] = self._sums[key] + value
+      self._counts[key] = self._counts[key] + 1.0
+    else:
+      self._sums[key] = value
+      self._counts[key] = 1.0
+
+  def track_sum(self, name: str, value: float, ctx: EvalContext) -> None:
+    key = _stage_prefix(ctx) + name + "_sum"
+    if key in self._sums:
+      self._sums[key] = self._sums[key] + value
+    else:
+      self._sums[key] = value
+
+  def track_min(self, name: str, value: float, ctx: EvalContext) -> None:
+    key = _stage_prefix(ctx) + name + "_min"
+    if key in self._mins:
+      if value < self._mins[key]:
+        self._mins[key] = value
+    else:
+      self._mins[key] = value
+
+  def track_max(self, name: str, value: float, ctx: EvalContext) -> None:
+    key = _stage_prefix(ctx) + name + "_max"
+    if key in self._maxs:
+      if value > self._maxs[key]:
+        self._maxs[key] = value
+    else:
+      self._maxs[key] = value
+
+  def _collect_tracked(self, out: Dict[str, float]) -> None:
+    for key in self._sums:
+      if key in self._counts:
+        out[key] = self._sums[key] / self._counts[key]
+      else:
+        out[key] = self._sums[key]
+    for key in self._mins:
+      out[key] = self._mins[key]
+    for key in self._maxs:
+      out[key] = self._maxs[key]
+
+  def collect(self) -> Dict[str, float]:
+    result: Dict[str, float] = {}
+    self._collect_tracked(result)
+    return result
+
+
+class BinaryMetrics(Metrics):
+  """Binary classification metrics: confusion matrix via ``update()`` plus generic tracking from ``Metrics``."""
+  _sums: Dict[str, float]
+  _counts: Dict[str, float]
+  _mins: Dict[str, float]
+  _maxs: Dict[str, float]
+
+  def __init__(self, threshold: float = 0.0):
+    super().__init__()
+    self.threshold = threshold
+
+  def update(self, logits: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None:
+    pred = (logits > self.threshold).float()
+    n = float(targets.numel())
+    self.track_sum("n", n, ctx)
+    self.track_sum("tp", float(((pred == 1) & (targets == 1)).sum().item()), ctx)
+    self.track_sum("fp", float(((pred == 1) & (targets == 0)).sum().item()), ctx)
+    self.track_sum("tn", float(((pred == 0) & (targets == 0)).sum().item()), ctx)
+    self.track_sum("fn", float(((pred == 0) & (targets == 1)).sum().item()), ctx)
+
+
+class MulticlassMetrics(Metrics):
+  """Multiclass classification metrics: per-class TP/FP/FN via ``update()`` plus generic tracking from ``Metrics``."""
+  _sums: Dict[str, float]
+  _counts: Dict[str, float]
+  _mins: Dict[str, float]
+  _maxs: Dict[str, float]
+
+  def __init__(self, num_classes: int):
+    super().__init__()
+    self.num_classes = num_classes
+
+  def update(self, logits: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None:
+    pred = logits.argmax(dim=1)
+    n = float(targets.numel())
+    correct = float((pred == targets).sum().item())
+    self.track_sum("n", n, ctx)
+    self.track_sum("correct", correct, ctx)
+    for c in range(self.num_classes):
+      self.track_sum("tp_" + str(c), float(((pred == c) & (targets == c)).sum().item()), ctx)
+      self.track_sum("fp_" + str(c), float(((pred == c) & (targets != c)).sum().item()), ctx)
+      self.track_sum("fn_" + str(c), float(((pred != c) & (targets == c)).sum().item()), ctx)
+
+
+class RegressionMetrics(Metrics):
+  """Regression metrics: squared/absolute error via ``update()`` plus generic tracking from ``Metrics``."""
+  _sums: Dict[str, float]
+  _counts: Dict[str, float]
+  _mins: Dict[str, float]
+  _maxs: Dict[str, float]
+
+  def update(self, predictions: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None:
+    diff = predictions - targets
+    n = float(targets.numel())
+    self.track_sum("n", n, ctx)
+    self.track_sum("se", float((diff ** 2).sum().item()), ctx)
+    self.track_sum("ae", float(diff.abs().sum().item()), ctx)
+    self.track_sum("target_sum", float(targets.sum().item()), ctx)
+    self.track_sum("target_sq_sum", float((targets ** 2).sum().item()), ctx)
+
+
+def _precision_recall_f1(tp: float, fp: float, fn: float) -> tuple[float, float, float]:
+  precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+  recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+  f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
+  return precision, recall, f1
+
+
+def _prefixes_with(metrics: dict[str, float], marker: str) -> list[str]:
+  suffix = "_" + marker
+  return sorted({k[: -len(suffix)] for k in metrics if k.endswith(suffix)})
+
+
+def derive_classification(metrics: dict[str, float]) -> dict[str, float]:
+  result = dict(metrics)
+  for prefix in _prefixes_with(metrics, "n"):
+    n = metrics.get(prefix + "_n", 0.0)
+    if n == 0.0:
+      continue
+    tp = metrics.get(prefix + "_tp", 0.0)
+    fp = metrics.get(prefix + "_fp", 0.0)
+    tn = metrics.get(prefix + "_tn", 0.0)
+    fn = metrics.get(prefix + "_fn", 0.0)
+    precision, recall, f1 = _precision_recall_f1(tp, fp, fn)
+    result[prefix + "_accuracy"] = (tp + tn) / n
+    result[prefix + "_precision"] = precision
+    result[prefix + "_recall"] = recall
+    result[prefix + "_f1"] = f1
+  return result
+
+
+def derive_multiclass(num_classes: int) -> Callable[[dict[str, float]], dict[str, float]]:
+  def derive(metrics: dict[str, float]) -> dict[str, float]:
+    result = dict(metrics)
+    for prefix in _prefixes_with(metrics, "n"):
+      n = metrics.get(prefix + "_n", 0.0)
+      if n == 0.0:
+        continue
+      correct = metrics.get(prefix + "_correct", 0.0)
+      result[prefix + "_accuracy"] = correct / n
+      prec_sum, rec_sum, f1_sum = 0.0, 0.0, 0.0
+      valid = 0
+      for c in range(num_classes):
+        tp = metrics.get(prefix + "_tp_" + str(c), 0.0)
+        fp = metrics.get(prefix + "_fp_" + str(c), 0.0)
+        fn = metrics.get(prefix + "_fn_" + str(c), 0.0)
+        precision, recall, f1 = _precision_recall_f1(tp, fp, fn)
+        result[prefix + "_precision_" + str(c)] = precision
+        result[prefix + "_recall_" + str(c)] = recall
+        result[prefix + "_f1_" + str(c)] = f1
+        if (tp + fp + fn) > 0:
+          prec_sum += precision
+          rec_sum += recall
+          f1_sum += f1
+          valid += 1
+      if valid > 0:
+        result[prefix + "_macro_precision"] = prec_sum / valid
+        result[prefix + "_macro_recall"] = rec_sum / valid
+        result[prefix + "_macro_f1"] = f1_sum / valid
+    return result
+  return derive
+
+
+def derive_regression(metrics: dict[str, float]) -> dict[str, float]:
+  result = dict(metrics)
+  for prefix in _prefixes_with(metrics, "n"):
+    n = metrics.get(prefix + "_n", 0.0)
+    if n == 0.0:
+      continue
+    se = metrics.get(prefix + "_se", 0.0)
+    ae = metrics.get(prefix + "_ae", 0.0)
+    target_sum = metrics.get(prefix + "_target_sum", 0.0)
+    target_sq_sum = metrics.get(prefix + "_target_sq_sum", 0.0)
+    result[prefix + "_mse"] = se / n
+    result[prefix + "_mae"] = ae / n
+    ss_tot = target_sq_sum - target_sum ** 2 / n
+    result[prefix + "_r2"] = 1.0 - se / ss_tot if ss_tot > 0 else 0.0
+  return result
+
+
+def aggregate_metrics(
+    metrics_list: list[dict[str, float]],
+    derive: Optional[Callable[[dict[str, float]], dict[str, float]]] = None,
+) -> tuple[dict[str, float], list[float]]:
+  all_keys: set[str] = set()
+  for m in metrics_list:
+    all_keys.update(m.keys())
+
+  base_names: dict[str, str] = {}
+  for key in all_keys:
+    for suffix in _SUFFIXES:
+      if key.endswith(suffix):
+        base = key[: -len(suffix)]
+        if base in base_names and base_names[base] != suffix:
+          raise ValueError(
+            f"Metric '{base}' has conflicting reductions: "
+            f"'{base_names[base]}' and '{suffix}'"
+          )
+        base_names[base] = suffix
+        break
+
+  result: dict[str, float] = {}
+  for base, suffix in base_names.items():
+    key = base + suffix
+    if suffix == "_sum":
+      result[base] = sum(m.get(key, 0.0) for m in metrics_list)
+    elif suffix == "_avg":
+      values = [m[key] for m in metrics_list if key in m]
+      result[base] = sum(values) / len(values) if values else 0.0
+    elif suffix == "_min":
+      values = [m[key] for m in metrics_list if key in m]
+      result[base] = min(values) if values else 0.0
+    elif suffix == "_max":
+      values = [m[key] for m in metrics_list if key in m]
+      result[base] = max(values) if values else 0.0
+
+  if derive is not None:
+    result = derive(result)
+
+  _STAGE_ORDER = ("before_train", "after_epoch", "after_train")
+  latest_n_key = ""
+  for prefix in _STAGE_ORDER:
+    key = prefix + "_n"
+    if key in result:
+      latest_n_key = key
+  if latest_n_key:
+    weights = [m.get(latest_n_key + "_sum", 1.0) for m in metrics_list]
+  else:
+    weights = [1.0] * len(metrics_list)
+
+  return result, weights
+
+
+def weighted_fedavg(
+    param_dicts: list[dict[str, torch.Tensor]],
+    weights: list[float],
+) -> dict[str, torch.Tensor]:
+  total = sum(weights) or 1.0
+  w = [n / total for n in weights]
+  result: dict[str, torch.Tensor] = {}
+  for k in param_dicts[0]:
+    acc = param_dicts[0][k] * w[0]
+    for i in range(1, len(param_dicts)):
+      acc = acc + param_dicts[i][k] * w[i]
+    result[k] = acc
+  return result

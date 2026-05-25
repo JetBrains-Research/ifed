@@ -2,60 +2,43 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Reinforcement learning
 
-RL plans need a per-record auxiliary tensor — advantages, reference log-probs — that depends on model state but is consumed by `loss()` on every batch. IFED provides this via a `preprocess(...) -> Ctx` method whose return type IS the context class. For DPO/DRPO/KTO, freezing reference layers with `requires_grad_(False)` is auto-detected: the agent excludes those params from its upload, and `preprocess_cache=True` caches the reference output across iterations.
+RL plans need a per-record auxiliary tensor — advantages, reference log-probs — that depends on model state but is consumed by `loss()` on every batch. IFED computes these in `source()`, which runs once per round under `torch.no_grad()` over the agent's full local data, and returns them as extra keys in the training dict. For DPO/DRPO/KTO, freezing reference layers with `requires_grad_(False)` is auto-detected: the agent excludes those params from its upload.
 
 ## How to use
 
-Add a `preprocess(self, data: ...) -> SomeContext` method whose return annotation is a plain `@dataclass` with `torch.Tensor` fields, and accept that context as a parameter on `loss()`:
+Compute the auxiliary tensors in `source()` and read them from the batch dict in `loss()`:
 
 ```python
-from dataclasses import dataclass
-
-@dataclass
-class DPOContext:
-  ref_chosen_logprob: torch.Tensor
-  ref_rejected_logprob: torch.Tensor
-
-class DPOModel(nn.Module):
+class PPOModel(FederatedModel):
   def __init__(self):
-    super().__init__()
-    # ... policy_* and ref_* layers; ref_* layers call requires_grad_(False)
-    # so compile_plan auto-emits exclude_param_prefixes. See examples/pytorch-dpo.
+    super().__init__(flow=Flow.Train(optimizer=Optimizer.Adam(lr=3e-3), local_epochs=3), batch_size=16)
+    self.shared = nn.Linear(4, 32)
+    self.actor = nn.Linear(32, 2)
+    self.critic = nn.Linear(32, 1)
 
-  def preprocess(self, data: Preference) -> DPOContext:
-    return DPOContext(
-      ref_chosen_logprob=self._ref_score(data.prompt, data.chosen),
-      ref_rejected_logprob=self._ref_score(data.prompt, data.rejected),
-    )
+  def source(self, exp: Experience) -> Dict[str, torch.Tensor]:
+    obs = exp.obs.value()
+    reward = exp.reward.value()
+    h = torch.relu(self.shared(obs))            # under no_grad: pre-update baseline
+    advantage = reward - self.critic(h).squeeze(-1)
+    return {"obs": obs, "action": exp.action.value(),
+            "reward": reward, "old_log_prob": exp.old_log_prob.value(),
+            "advantage": advantage}
 
-  def loss(self, output, ctx: DPOContext, data: Preference) -> torch.Tensor: ...
-
-  @staticmethod
-  def federate() -> FederateConfig:
-    return FederateConfig(
-      flow=Flow.Train(optimizer=Optimizer.AdamW(lr=1e-3), local_epochs=2),
-      preprocess_cache=True,   # ref weights frozen → safe to cache across iterations
-    )
+  def loss(self, output, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    ...  # uses data["advantage"], data["old_log_prob"], etc.
 ```
 
-`preprocess()` runs once per round under `torch.no_grad()` over the full local dataset; the returned tensors are sliced batch-by-batch and passed to `loss()`. `preprocess_cache` defaults to `False` (recompute every iteration); set it to `True` only when the cached values depend on **frozen** weights.
-
-## Example
-
-[pytorch-dpo](../../examples/pytorch-dpo/README.md) — DPO with frozen reference and `preprocess_cache=True`.
-[pytorch-ppo](../../examples/pytorch-ppo/README.md) — PPO with `preprocess_cache=False` (value baseline depends on current weights).
-[pytorch-drpo](../../examples/pytorch-drpo/README.md) — DRPO with KL penalty.
-[pytorch-kto](../../examples/pytorch-kto/README.md) — KTO with unpaired preferences, asymmetric prospect-theoretic loss, batch-rolled `z_0` KL anchor, and federated lambda broadcast through the state-dict.
-[pytorch-ppo-multi-ds](../../examples/pytorch-ppo-multi-ds/README.md) — multi-dataset preprocess.
+For frozen-reference methods (DPO/DRPO/KTO), bake the reference weights into the artifact in `__init__` with `torch.load(...)` and freeze them with `requires_grad_(False)`; compute the reference scores in `source()`. There is no cross-round cache — `source()` recomputes every round.
 
 ## Reference
 
-- [RL recipes](../tasks/pytorch/rl-recipes.md) — full `preprocess()` / context-dataclass / frozen-reference reference.
-- [Federate config](../tasks/pytorch/federate-config.md) — `preprocess_cache`, `preprocess_context_size_limit_bytes`.
+- [RL recipes](../tasks/pytorch/rl-recipes.md) — full PPO / DPO / DRPO / KTO patterns built in `source()`.
 - [External weights](../tasks/pytorch/external-weights.md) — baking frozen reference weights into `model.pt` via `__init__`.
+- [Federate config](../tasks/pytorch/federate-config.md) — frozen-parameter auto-detection.
 
 ## See also
 
-- [Multi-dataset](multi-dataset.md) — `preprocess()` accepts the same signature-driven binding.
-- [Aggregation](aggregation.md) — RL plans bake frozen reference weights into `model.pt` via `__init__`; the user's `init(model)` extracts the policy keys and ServerState carries only those.
-- [Virtual datasets](virtual-datasets.md) — RL replay buffers are a common generator use case.
+- [Multi-dataset](multi-dataset.md) — `source()` accepts multiple datasets for trajectory + baseline.
+- [Aggregation](aggregation.md) — RL plans bake frozen reference weights into `model.pt`; the user's `init(model)` extracts the policy keys and `ServerState` carries only those.
+- [Transforming data in `source()`](../tasks/pytorch/virtual-datasets.md) — building auxiliary tensors.

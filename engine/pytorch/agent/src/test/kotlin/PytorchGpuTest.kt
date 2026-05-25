@@ -35,28 +35,34 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Train(Dataset):
-    x0 = field(float)
-    x1 = field(float)
-    y = field(float)
+    x0 = Float()
+    x1 = Float()
+    y = Float()
 
-class TrivialModel(nn.Module):
+class TrivialModel(FederatedModel):
     def __init__(self):
-        super().__init__()
+        super().__init__(
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1), local_epochs=1),
+            batch_size=4,
+        )
         self.linear = nn.Linear(2, 1)
 
-    def forward(self, data: Train) -> torch.Tensor:
-        x = torch.stack([data.x0, data.x1], dim=1)
+    def source(self, train: Train) -> Dict[str, torch.Tensor]:
+        return train.values()
+
+    def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        x = torch.stack([data['x0'], data['x1']], dim=1)
         return self.linear(x)
 
-    def loss(self, output: torch.Tensor, data: Train) -> torch.Tensor:
-        return F.mse_loss(output.squeeze(), data.y.float())
+    def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return F.mse_loss(output.squeeze(), data['y'].float())
 
     def load(self, state: AgentState) -> None:
         load_params(self, state.params)
@@ -64,12 +70,8 @@ class TrivialModel(nn.Module):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-    @staticmethod
-    def federate() -> FederateConfig:
-        return FederateConfig(
-            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1), local_epochs=1),
-            batch_size=4,
-        )
+def init(model: TrivialModel) -> AgentState:
+    return model.dump()
 """
   }
 
@@ -98,7 +100,7 @@ class TrivialModel(nn.Module):
   fun `federate on gpu produces valid output and logs device usage`() = runTest {
     assumeTrue(bridge.isGpuAvailable(), "No GPU available, skipping GPU training test")
     val expectedDevice = bridge.detectDevice()
-    val (ctx, inputWeightsFile) = prepareFederateContext(device = expectedDevice)
+    val (ctx, inputState) = prepareFederateContext(device = expectedDevice)
 
     val logMessages = captureEngineLog {
       PytorchAgentEngine(ctx.storage, bridge).federate(ctx.context)
@@ -109,7 +111,7 @@ class TrivialModel(nn.Module):
     assertTrue(deviceLog.contains("device=$expectedDevice"), "Expected device=$expectedDevice in log, got: $deviceLog")
     assertTrue(deviceLog.contains("requested=$expectedDevice"), "Expected requested=$expectedDevice in log, got: $deviceLog")
 
-    verifyOutputState(ctx.context.output, inputWeightsFile)
+    verifyOutputState(ctx.context.output, inputState)
   }
 
   @Test
@@ -155,11 +157,11 @@ class TrivialModel(nn.Module):
     Files.writeString(planPy, PLAN_PY)
 
     val fixtureDir = tmpDir.resolve("fixtures")
-    val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir, exportWeights = true, extractConfig = true)
-    val config = requireNotNull(compileResult.federateConfig) { "extractConfig=true must produce federateConfig" }
+    val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir)
+    val config = compileResult.federateConfig
 
     val ptplanPath = tmpDir.resolve("plan.ptplan")
-    PytorchAgentPlanBundle(fixtureDir.resolve("model.pt"), config).save(ptplanPath)
+    PytorchAgentPlanBundle(compileResult.modelPt, config).save(ptplanPath)
 
     val records = (0 until 8).map { i ->
       DatasetRecord(
@@ -172,9 +174,7 @@ class TrivialModel(nn.Module):
     }
     val storage = GpuTestDatasetStorage(mapOf("Train:v1" to records))
 
-    val inputWeightsFile = fixtureDir.resolve("input_weights.safetensors")
-    val inputState = tmpDir.resolve("input_$device.state")
-    StateArchiveTestUtil.buildAgentStateArchive(venvDir, inputWeightsFile, inputState, tmpDir)
+    val inputState = requireNotNull(compileResult.initState) { "Test plan must produce init_state.pt" }
 
     val outputState = tmpDir.resolve("output_$device.state").toString()
     val ctx = FederateContext(
@@ -185,7 +185,7 @@ class TrivialModel(nn.Module):
       device = device,
     )
 
-    return FederateFixture(ctx, storage) to inputWeightsFile
+    return FederateFixture(ctx, storage) to inputState
   }
 
   private suspend fun captureEngineLog(block: suspend () -> Unit): List<String> {
@@ -248,17 +248,11 @@ print(json.dumps(result))
     return entries.map { it["name"]!! to it["device"]!! }
   }
 
-  private fun verifyOutputState(outputStatePath: String, inputWeightsFile: Path) {
+  private fun verifyOutputState(outputStatePath: String, inputStatePath: Path) {
     assertTrue(Files.exists(Path.of(outputStatePath)), "Output state should exist")
     assertTrue(Files.size(Path.of(outputStatePath)) > 0, "Output state should not be empty")
     val outStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputStatePath), tmpDir)
-    // Compare against initial weights via per-tensor SHA-256 — the on-disk
-    // wire format makes raw byte equality meaningless.
-    val initStatePath = tmpDir.resolve("init_state_for_check.state")
-    if (!Files.exists(initStatePath)) {
-      StateArchiveTestUtil.buildAgentStateArchive(venvDir, inputWeightsFile, initStatePath, tmpDir)
-    }
-    val initStats = StateArchiveTestUtil.readStateArchive(venvDir, initStatePath, tmpDir)
+    val initStats = StateArchiveTestUtil.readStateArchive(venvDir, inputStatePath, tmpDir)
     val inH = initStats.tensorStats.associate { it.name to it.sha256 }
     val outH = outStats.tensorStats.associate { it.name to it.sha256 }
     assertTrue(

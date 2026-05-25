@@ -17,7 +17,7 @@ function __ifed_task_dirs
 end
 
 set -l commands task data server agent upgrade
-set -l task_commands kotlin pytorch sync run wait status test view logs
+set -l task_commands kotlin pytorch run wait status test view logs
 set -l data_commands new store list info read
 
 # Disable file completions by default
@@ -34,7 +34,6 @@ complete -c ifed -n "not __fish_seen_subcommand_from $commands" -l info -d "Show
 # task subcommands
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a kotlin -d "Create new Kotlin task"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a pytorch -d "Create new PyTorch task"
-complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a sync -d "Reconcile pyproject.toml and venv with server catalog"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a run -d "Run federated compute task"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a wait -d "Wait for task result"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a status -d "Get task status"
@@ -45,17 +44,12 @@ complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subco
 # task kotlin/pytorch
 complete -c ifed -n "__fish_seen_subcommand_from kotlin pytorch" -F
 
-# task env
-complete -c ifed -n "__fish_seen_subcommand_from sync" -f -a '(__ifed_task_dirs)'
-complete -c ifed -n "__fish_seen_subcommand_from sync" -l server -d "IFED server endpoint"
-
 # task run
 complete -c ifed -n "__fish_seen_subcommand_from run" -l server -d "IFED server endpoint"
 complete -c ifed -n "__fish_seen_subcommand_from run" -l wait -d "Wait for completion"
 complete -c ifed -n "__fish_seen_subcommand_from run" -l no-cleanup -d "Keep temporary files"
 complete -c ifed -n "__fish_seen_subcommand_from run" -s i -l in -d "Init state file" -F
 complete -c ifed -n "__fish_seen_subcommand_from run" -s o -l out -d "Result state file" -F
-complete -c ifed -n "__fish_seen_subcommand_from run" -l deps-dir -d "Local dependencies directory" -F
 complete -c ifed -n "__fish_seen_subcommand_from run" -f -a '(__ifed_task_dirs)'
 
 # task wait
@@ -102,7 +96,6 @@ complete -c ifed -n "__fish_seen_subcommand_from read" -s n -l limit -d "Max rec
 complete -c ifed -n "__fish_seen_subcommand_from server" -s p -l port -d "HTTP port"
 complete -c ifed -n "__fish_seen_subcommand_from server" -l work-dir -d "Working directory" -F
 complete -c ifed -n "__fish_seen_subcommand_from server" -l debug -d "Enable debug logging"
-complete -c ifed -n "__fish_seen_subcommand_from server" -l deps-dir -d "Local dependencies directory" -F
 
 # agent
 complete -c ifed -n "__fish_seen_subcommand_from agent" -l population -d "Population name"

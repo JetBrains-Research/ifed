@@ -4,10 +4,10 @@ Four standalone Python packages that implement the IFED PyTorch pipeline.
 
 | Package | pip name | import | Purpose |
 |---------|----------|--------|---------|
-| `sdk/` | `ifed-pytorch-sdk` | `import ifed` | User-facing types and configuration DSL for task plans |
-| `compiler/` | `ifed-pytorch-compiler` | `import ifed_compiler` | Compiles `plan.py` into TorchScript artifacts + config JSON |
-| `runtime/server/` | `ifed-pytorch-server-runtime` | `import ifed_server` | Runs server phases (init / prepare / aggregate / finalize) |
-| `runtime/agent/` | `ifed-pytorch-agent-runtime` | `import ifed_agent` | Python bindings over the C++ libtorch training loop (skeleton) |
+| `sdk/` | `ifed-sdk` | `import ifed` | User-facing types and configuration DSL for task plans |
+| `compiler/` | `ifed-compiler` | `import ifed_compiler` | Compiles `plan.py` into TorchScript artifacts + config JSON |
+| `runtime/server/` | `ifed-server` | `import ifed_server` | Runs server phases (init / prepare / aggregate / finalize) |
+| `runtime/agent/` | `ifed-agent` | `import ifed_agent` | Python bindings over the C++ libtorch training loop (skeleton) |
 
 No package declares a dependency on another. They are co-installed in the same
 venv but remain independently buildable and testable.
@@ -62,9 +62,9 @@ independently versionable.
 pip install -e sdk -e compiler -e playground
 
 # Run in eager mode
-python playground/plan.py
+python playground/server.py
 
 # Compile to TorchScript
-python -m ifed_compiler playground/plan.py /tmp/model.pt /tmp/model_class.txt \
+python -m ifed_compiler playground/server.py /tmp/model.pt /tmp/model_class.txt \
     --extract-config /tmp/config.json
 ```

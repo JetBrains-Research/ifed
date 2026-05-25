@@ -55,23 +55,28 @@ class ExecutorClientTest {
   @Test
   fun `fetch returns parsed catalog when server responds with valid catalog json`() {
     val expected = Catalog(
-      pytorch = mapOf("torch" to "2.11.0", "safetensors" to "0.7.0"),
+      dependencies = mapOf(
+        "pytorch" to mapOf("torch" to "2.11.0", "safetensors" to "0.7.0"),
+        "kotlin" to mapOf("stdlib" to "2.2.0"),
+      ),
     )
     handler = {
       respondText(catalogJson(expected), io.ktor.http.ContentType.Application.Json)
     }
     val result = fetchCatalog(serverUrl())
-    assertEquals(expected.pytorch, result.pytorch)
+    assertEquals(expected.dependencies, result.dependencies)
   }
 
   @Test
   fun `fetch returns catalog with empty pytorch section`() {
-    val expected = Catalog(pytorch = emptyMap())
+    val expected = Catalog(
+      dependencies = mapOf("pytorch" to emptyMap()),
+    )
     handler = {
       respondText(catalogJson(expected), io.ktor.http.ContentType.Application.Json)
     }
     val result = fetchCatalog(serverUrl())
-    assertTrue(result.pytorch.isEmpty())
+    assertTrue(result.dependencies["pytorch"].orEmpty().isEmpty())
   }
 
   // --- HTTP error responses ---
@@ -81,7 +86,7 @@ class ExecutorClientTest {
     handler = {
       respondText("not found", status = io.ktor.http.HttpStatusCode.NotFound)
     }
-    val ex = assertFailsWith<CatalogFetchException> {
+    val ex = assertFailsWith<ExecutorClientException> {
       fetchCatalog(serverUrl())
     }
     assertTrue(
@@ -99,7 +104,7 @@ class ExecutorClientTest {
     handler = {
       respondText("server error", status = io.ktor.http.HttpStatusCode.InternalServerError)
     }
-    val ex = assertFailsWith<CatalogFetchException> {
+    val ex = assertFailsWith<ExecutorClientException> {
       fetchCatalog(serverUrl())
     }
     assertTrue(
@@ -119,7 +124,7 @@ class ExecutorClientTest {
     handler = {
       respondText("{this is not json}", io.ktor.http.ContentType.Application.Json)
     }
-    val ex = assertFailsWith<CatalogFetchException> {
+    val ex = assertFailsWith<ExecutorClientException> {
       fetchCatalog(serverUrl())
     }
     assertTrue(
@@ -135,7 +140,7 @@ class ExecutorClientTest {
     // Use a port where no server is listening; the server is started on a different port
     // so we purposefully use an arbitrary closed port
     val unreachableUrl = "http://localhost:1"
-    val ex = assertFailsWith<CatalogFetchException> {
+    val ex = assertFailsWith<ExecutorClientException> {
       fetchCatalog(unreachableUrl)
     }
     assertTrue(

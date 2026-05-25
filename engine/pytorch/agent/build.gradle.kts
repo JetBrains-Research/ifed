@@ -181,7 +181,11 @@ val copyLibtorchDeps = if (cmakeBuild != null) {
     libtorchLibDir = layout.dir(provider { File(libtorchDir.get().asFile, "libtorch/lib") })
     outputDir = nativeOutDir
   }
-} else null
+} else {
+  // No prebuilt libtorch for this platform (e.g. linux-aarch64): the agent
+  // downloads the bridge at runtime, so this is a no-op the consumers can still depend on.
+  tasks.register("copyLibtorchDeps")
+}
 
 // Hash inputs: every C++ source file (sorted by relative path), CMakeLists.txt,
 // the full set of libtorch download URLs (sorted). 8-char hex prefix of SHA-256.

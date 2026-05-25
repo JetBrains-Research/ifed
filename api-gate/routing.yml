@@ -44,29 +44,37 @@ http:
       service: assigner
       entryPoints: [ web ]
       priority: 100
+{{- if ne (env "AUTH_DISABLED") "true" }}
       middlewares:
         - auth-apikey
+{{- end }}
 
     assigner-route:
       rule: "PathPrefix(`/assigner/`)"
       service: assigner
       entryPoints: [ web ]
+{{- if ne (env "AUTH_DISABLED") "true" }}
       middlewares:
         - auth-agent
+{{- end }}
 
     driver-route:
       rule: "PathPrefix(`/driver/`)"
       service: driver
       entryPoints: [ web ]
+{{- if ne (env "AUTH_DISABLED") "true" }}
       middlewares:
         - auth-bearer
+{{- end }}
 
     executor-route:
       rule: "PathPrefix(`/executor/`)"
       service: executor
       entryPoints: [ web ]
+{{- if ne (env "AUTH_DISABLED") "true" }}
       middlewares:
         - auth-bearer
+{{- end }}
 
     temporal-route:
       rule: "PathPrefix(`/temporal/`)"

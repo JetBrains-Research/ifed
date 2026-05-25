@@ -98,22 +98,18 @@ The sandbox system has several layers: `engine/sandbox/api/` (protobuf definitio
 
 ### PyTorch Engine
 
-**Package catalog**. The set of Python packages allowed for tasks lives in
-`executor/server/src/main/resources/catalog.json` (`{pytorch: {name: version}}`)
-and is exposed at `GET /executor/v1/catalog`. The same catalog drives both the
-executor's Docker venv and the client's shared `~/.ifed/pytorch/venv`.
-`ifed task init <dir> [--server prod]` defaults to prod; reinit happens when the
-recorded `~/.ifed/pytorch/.source` differs from the current `--server`. Install
-flow: `pip download` every catalog entry into a temp wheel cache, then
-`pip install --no-index --find-links=$tmp` in a single batch, delete the cache,
-and write `pip.conf` with `no-index = true` so further `pip install <X>` inside
-the venv has no index to resolve. `<task-dir>/.venv` is symlinked to the shared
-venv for IDE auto-detection. `pyproject.toml` is an IDE marker only — the tool
-does not parse it. Drift detection at `ifed task run --server X`: a Python
-subprocess imports `plan.py` in the venv, reports actual `(name, version)`
-deps; mismatch with X's catalog aborts with a message pointing at
-`ifed task init <dir> --server X`. Kotlin tasks have no dependency management
-yet (deferred).
+**Package catalog and simulation service envs**. The set of Python packages
+allowed for tasks is exposed at `GET /executor/v1/catalog`. `ifed task run`
+uses the task-local `<task-dir>/.venv`, created or reused with `uv sync
+--project <task-dir>`, for PyTorch task compilation. Local simulation prepares
+service-owned files under `~/.ifed/pytorch/env/sim`: `executor/venv`,
+and `executor/catalog.json`. Remote task runs fetch the executor catalog and do
+not create `~/.ifed/pytorch/env/<server>`.
+Agent-side native dependency resolution uses the agent build's bundled
+`bridge-version.txt`, not the executor catalog. `pyproject.toml` dependencies
+are parsed and checked against the selected catalog before the task runs.
+`ifed task pytorch` and `ifed upgrade` do not download PyTorch native libs.
+Kotlin tasks have no dependency management yet (deferred).
 
 The PyTorch engine (`engine/pytorch/`) compiles Python `plan.py` files into TorchScript artifacts:
 

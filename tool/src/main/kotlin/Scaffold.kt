@@ -1,21 +1,18 @@
 package org.jetbrains.ifed.tool
 
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
-import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
-import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironment
-import org.slf4j.LoggerFactory
 import java.io.File
-import kotlin.io.path.readText
-
-private val log = LoggerFactory.getLogger("org.jetbrains.ifed.tool.TaskNewCmd")
+import java.nio.file.Files
+import java.nio.file.Paths
 
 private object ResourceAnchor
 
 private val SAFE_NAME_PATTERN = Regex("[a-zA-Z0-9._-]+")
 
-fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
+suspend fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
   val taskDir = File(taskName)
   val projectName = taskDir.name
   require(SAFE_NAME_PATTERN.matches(projectName) && projectName != "." && projectName != "..") {
@@ -28,11 +25,7 @@ fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
   for (filename in listOf("task.yaml", "simulation.yaml")) {
     val file = File(taskDir, filename)
     // Use engine-specific template if available, fall back to default
-    val template = try {
-      resource(ResourceAnchor, "templates/$engineDir/$filename")
-    } catch (_: Exception) {
-      resource(ResourceAnchor, "templates/$filename")
-    }
+    val template = resource(ResourceAnchor, "templates/$engineDir/$filename")
     file.writeText(template)
     val description = when (filename) {
       "task.yaml" -> "Task configuration (population, iterations, policies...)"
@@ -71,32 +64,15 @@ fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
     else -> {}
   }
 
-  if (taskType == ExecutionEngineType.PYTORCH) {
-    try {
-      (taskPlan as? PytorchTaskPlan)?.ensureNativeLibs()
-    } catch (e: Exception) {
-      log.debug("Native libs not pre-downloaded during scaffold: {}", e.message)
-    }
-    try {
-      val cacheVenv = PytorchPaths.cacheVenv("prod")
-      if (cacheVenv.resolve("bin/python").toFile().exists()) {
-        val pyprojectContent = taskDir.toPath().resolve("pyproject.toml").readText()
-        PytorchVenvCache.ensureTaskVenv(taskDir.toPath(), cacheVenv, pyprojectContent, PytorchTaskEnvironment.catalog)
-      } else {
-        val serverUrl = resolveServer("prod")
-        val catalog = runBlocking { fetchAuthenticatedCatalog(serverUrl) }
-        PytorchVenvCache.ensureCache("prod", serverUrl)
-        val pyprojectContent = taskDir.toPath().resolve("pyproject.toml").readText()
-        PytorchVenvCache.ensureTaskVenv(taskDir.toPath(), cacheVenv, pyprojectContent, catalog.pytorch)
-      }
-    } catch (e: Exception) {
-      println("Warning: could not provision PyTorch venv: ${e.message}")
-      println("Run `ifed task env $taskName` manually to set up the environment.")
-    }
-  }
-
   val typeFile = File(taskDir, "type")
   typeFile.writeText(taskType.name)
+
+  val tempDir = withContext(Dispatchers.IO) { Files.createTempDirectory("ifed-task-new-") }
+  val taskPath = Paths.get(taskName)
+  val plan = TaskPlan.create(taskPath, taskType, tempDir)
+  println("Preparing environment...")
+  plan.prepare()
+
   println("Task successfully created!")
   println("$taskName/")
   val targetColumn = "   ifed task run $taskName               ".length
@@ -110,6 +86,7 @@ fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
 
   printIdeHints(taskType, taskName)
 
+  // ytodo: move plan specifics to TaskPlan impl
   val planFile = when (taskType) {
     ExecutionEngineType.PYTORCH -> "plan.py"
     ExecutionEngineType.KOTLIN -> "Plan.kt"
@@ -140,4 +117,3 @@ fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
   println("\nDocumentation:")
   println("   https://github.com/JetBrains-Research/ifed/blob/main/README.md#using-the-ifed-tool")
 }
-

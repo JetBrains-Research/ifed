@@ -1,0 +1,745 @@
+from typing import Dict, List
+
+import torch
+
+
+class StringColumn:
+  """A single column of variable-length strings."""
+  def __str__(self) -> str: ...
+  def len(self) -> int:
+    """Number of strings.
+
+    Example::
+
+      n = raw.get_string("lang").len()  # 1000
+    """
+    ...
+  def get(self, index: int) -> str:
+    """String at index.
+
+    Example::
+
+      first = raw.get_string("lang").get(0)  # "Python"
+    """
+    ...
+  def eq(self, value: str) -> torch.Tensor:
+    """Bool tensor: True where element equals value.
+
+    Example::
+
+      mask = raw.get_string("lang").eq("Python")
+      python_data = raw.filter(mask)
+    """
+    ...
+  def contains(self, substring: str) -> torch.Tensor:
+    """Bool tensor: True where element contains substring.
+
+    Example::
+
+      mask = raw.get_string("msg").contains("error")
+    """
+    ...
+  def starts_with(self, prefix: str) -> torch.Tensor:
+    """Bool tensor: True where element starts with prefix.
+
+    Example::
+
+      mask = raw.get_string("path").starts_with("/api/")
+    """
+    ...
+  def match(self, pattern: str) -> torch.Tensor:
+    """Bool tensor: True where element matches regex pattern.
+
+    Example::
+
+      mask = raw.get_string("email").match(r"@company\\.com$")
+    """
+    ...
+  def unique(self, min_count: int = 1) -> List[str]:
+    """Sorted unique non-empty strings. min_count filters by occurrence.
+
+    Example::
+
+      vocab = raw.get_string("lang").unique()        # all unique
+      vocab = raw.get_string("lang").unique(10)       # only values appearing 10+ times
+    """
+    ...
+  def hash(self) -> "IntegerColumn":
+    """FNV-1a hash of each string as int64. Use for join keys.
+
+    Example::
+
+      hashes = raw.get_string("request_id").hash()
+    """
+    ...
+  def to_categorical(self, vocab: List[str]) -> "CategoricalColumn":
+    """Encode to categorical indices: 0=UNK, 1=NULL, 2+=known.
+
+    Example::
+
+      cat = raw.get_string("lang").to_categorical(["Python", "Java", "Go"])
+      indices = cat.value()  # tensor([2, 0, 3, ...])
+    """
+    ...
+  def filter(self, mask: torch.Tensor) -> "StringColumn":
+    """Filter rows by bool mask.
+
+    Example::
+
+      non_empty = raw.get_string("name").filter(~raw.get_string("name").eq(""))
+    """
+    ...
+  def show(self) -> None:
+    """Print column contents to stdout."""
+    ...
+
+
+# --- Singular column types (single column, 1D data) ---
+
+class FloatColumn:
+  """A single float column with optional null mask."""
+  def value(self) -> torch.Tensor:
+    """Raw 1D float tensor.
+
+    Example::
+
+      tensor = raw.get_float("score").value()  # tensor([1.5, 2.0, ...])
+    """
+    ...
+  def len(self) -> int:
+    """Number of rows.
+
+    Example::
+
+      n = raw.get_float("score").len()
+    """
+    ...
+  def is_null(self) -> torch.Tensor:
+    """Bool tensor: True where value is null/missing.
+
+    Example::
+
+      mask = raw.get_float("score").is_null()
+      valid = raw.filter(~mask)
+    """
+    ...
+  def name(self) -> str:
+    """Column name.
+
+    Example::
+
+      col = raw.get_float("score")
+      print(col.name())  # "score"
+    """
+    ...
+  def percentile(self, q: float) -> float:
+    """q-th percentile (0-100), ignoring NaN/Inf/null.
+
+    Example::
+
+      median = raw.get_float("score").percentile(50.0)
+      q95 = raw.get_float("score").percentile(95.0)
+    """
+    ...
+  def iqr(self) -> float:
+    """Interquartile range (Q75 - Q25), ignoring NaN/Inf/null.
+
+    Example::
+
+      spread = raw.get_float("score").iqr()
+      factor = 1.0 / spread if spread > 0 else 0.0
+    """
+    ...
+  def min(self) -> float:
+    """Minimum value, ignoring NaN/Inf/null.
+
+    Example::
+
+      lo = raw.get_float("score").min()
+    """
+    ...
+  def max(self) -> float:
+    """Maximum value, ignoring NaN/Inf/null.
+
+    Example::
+
+      hi = raw.get_float("score").max()
+    """
+    ...
+  def robust_scale(self, median: float, factor: float, clip_radius: float) -> "FloatColumn":
+    """Robust-scale + smooth-clip. NaN/Inf/null become 0.
+
+    Formula: ``scaled = factor * (x - median); result = scaled / sqrt(1 + (scaled / clip_radius)^2)``
+
+    Example::
+
+      col = raw.get_float("score")
+      scaled = col.robust_scale(col.percentile(50.0), 1.0 / col.iqr(), 3.0)
+    """
+    ...
+  def show(self) -> None:
+    """Print column contents to stdout (pandas-style)."""
+    ...
+  def __str__(self) -> str: ...
+
+
+class IntegerColumn:
+  """A single integer column with optional null mask."""
+  def value(self) -> torch.Tensor:
+    """Raw 1D int64 tensor.
+
+    Example::
+
+      tensor = raw.get_integer("age").value()
+    """
+    ...
+  def len(self) -> int:
+    """Number of rows.
+
+    Example::
+
+      n = raw.get_integer("age").len()
+    """
+    ...
+  def is_null(self) -> torch.Tensor:
+    """Bool tensor: True where null.
+
+    Example::
+
+      valid_age = torch.where(raw.get_integer("age").is_null(), torch.tensor(0), raw.get_integer("age").value())
+    """
+    ...
+  def name(self) -> str:
+    """Column name."""
+    ...
+  def to_float(self) -> FloatColumn:
+    """Cast to FloatColumn (float32). Enables percentile/iqr/robust_scale.
+
+    Example::
+
+      raw.get_integer("age").to_float().robust_scale(median, factor, 3.0)
+    """
+    ...
+  def show(self) -> None:
+    """Print column contents to stdout."""
+    ...
+  def __str__(self) -> str: ...
+
+
+class BooleanColumn:
+  """A single boolean column with optional null mask."""
+  def value(self) -> torch.Tensor:
+    """Raw 1D bool tensor.
+
+    Example::
+
+      mask = raw.get_boolean("active").value()
+    """
+    ...
+  def len(self) -> int:
+    """Number of rows."""
+    ...
+  def is_null(self) -> torch.Tensor:
+    """Bool tensor: True where null."""
+    ...
+  def name(self) -> str:
+    """Column name."""
+    ...
+  def to_signed(self) -> IntegerColumn:
+    """True->1, False->-1, Null->0.
+
+    Example::
+
+      signed = raw.get_boolean("active").to_signed()
+      features = signed.value().float()  # tensor([1., -1., 0., ...])
+    """
+    ...
+  def show(self) -> None:
+    """Print column contents to stdout."""
+    ...
+  def __str__(self) -> str: ...
+
+
+class CategoricalColumn:
+  """A single categorical column (int64 indices) with optional null mask."""
+  def value(self) -> torch.Tensor:
+    """Raw 1D int64 tensor. 0=UNK, 1=NULL, 2+=known categories.
+
+    Example::
+
+      indices = raw.get_string("lang").to_categorical(vocab).value()
+    """
+    ...
+  def len(self) -> int:
+    """Number of rows."""
+    ...
+  def is_null(self) -> torch.Tensor:
+    """Bool tensor: True where null."""
+    ...
+  def name(self) -> str:
+    """Column name."""
+    ...
+  def show(self) -> None:
+    """Print column contents to stdout."""
+    ...
+  def __str__(self) -> str: ...
+
+
+# --- Plural column types (multiple columns, 2D data) ---
+
+class FloatColumns:
+  """All float columns stacked as [N, K] tensor."""
+  def values(self) -> torch.Tensor:
+    """Stacked [N, K] float tensor.
+
+    Example::
+
+      all_floats = raw.floats().values()  # shape [N, 20]
+    """
+    ...
+  def len(self) -> int:
+    """Number of rows.
+
+    Example::
+
+      n = raw.floats().len()
+    """
+    ...
+  def is_null(self) -> torch.Tensor:
+    """[N, K] bool tensor: True where null.
+
+    Example::
+
+      null_count = raw.floats().is_null().sum()
+    """
+    ...
+  def names(self) -> List[str]:
+    """Column names, sorted alphabetically.
+
+    Example::
+
+      for name in raw.floats().names():
+        col = raw.get_float(name)
+    """
+    ...
+  def get(self, name: str) -> FloatColumn:
+    """Extract single column by name.
+
+    Example::
+
+      score = raw.floats().get("score")
+    """
+    ...
+  def select(self, columns: List[str]) -> "FloatColumns":
+    """Subset to named columns.
+
+    Example::
+
+      speeds = raw.floats().select(["speed_1s", "speed_5s", "speed_30s"])
+    """
+    ...
+  def filter(self, mask: torch.Tensor) -> "FloatColumns":
+    """Filter rows by bool mask.
+
+    Example::
+
+      valid = raw.floats().filter(~raw.get_boolean("target").is_null())
+    """
+    ...
+  def concat(self, other: "FloatColumns") -> "FloatColumns":
+    """Concatenate columns from another FloatColumns. Same row count required.
+
+    Example::
+
+      features = raw.floats().concat(raw.integers().to_floats())
+    """
+    ...
+  def show(self) -> None:
+    """Print all columns as a pandas-style table."""
+    ...
+  def __str__(self) -> str: ...
+
+
+class IntegerColumns:
+  """All integer columns (non-categorical) stacked as [N, K] tensor."""
+  def values(self) -> torch.Tensor:
+    """Stacked [N, K] float tensor (cast from int).
+
+    Example::
+
+      ints = raw.integers().values()
+    """
+    ...
+  def len(self) -> int:
+    """Number of rows."""
+    ...
+  def is_null(self) -> torch.Tensor:
+    """[N, K] bool tensor: True where null."""
+    ...
+  def names(self) -> List[str]:
+    """Column names, sorted alphabetically."""
+    ...
+  def get(self, name: str) -> IntegerColumn:
+    """Extract single column by name.
+
+    Example::
+
+      age = raw.integers().get("age")
+    """
+    ...
+  def select(self, columns: List[str]) -> "IntegerColumns":
+    """Subset to named columns."""
+    ...
+  def filter(self, mask: torch.Tensor) -> "IntegerColumns":
+    """Filter rows by bool mask."""
+    ...
+  def to_floats(self) -> FloatColumns:
+    """Cast all columns to FloatColumns (float32).
+
+    Example::
+
+      all_numeric = raw.floats().concat(raw.integers().to_floats())
+    """
+    ...
+  def show(self) -> None:
+    """Print all columns as a pandas-style table."""
+    ...
+  def __str__(self) -> str: ...
+
+
+class BooleanColumns:
+  """All boolean columns stacked as [N, K] tensor."""
+  def values(self) -> torch.Tensor:
+    """Stacked [N, K] bool tensor."""
+    ...
+  def len(self) -> int:
+    """Number of rows."""
+    ...
+  def is_null(self) -> torch.Tensor:
+    """[N, K] bool tensor: True where null."""
+    ...
+  def names(self) -> List[str]:
+    """Column names, sorted alphabetically."""
+    ...
+  def get(self, name: str) -> BooleanColumn:
+    """Extract single column by name."""
+    ...
+  def select(self, columns: List[str]) -> "BooleanColumns":
+    """Subset to named columns."""
+    ...
+  def filter(self, mask: torch.Tensor) -> "BooleanColumns":
+    """Filter rows by bool mask."""
+    ...
+  def to_signed(self) -> IntegerColumns:
+    """True->1, False->-1, Null->0 for all columns.
+
+    Example::
+
+      bv = raw.booleans().to_signed().values().float()
+    """
+    ...
+  def show(self) -> None:
+    """Print all columns as a pandas-style table."""
+    ...
+  def __str__(self) -> str: ...
+
+
+class CategoricalColumns:
+  """All categorical columns stacked as [N, K] int64 tensor."""
+  def values(self) -> torch.Tensor:
+    """Stacked [N, K] int64 tensor."""
+    ...
+  def len(self) -> int:
+    """Number of rows."""
+    ...
+  def is_null(self) -> torch.Tensor:
+    """[N, K] bool tensor: True where null."""
+    ...
+  def names(self) -> List[str]:
+    """Column names, sorted alphabetically."""
+    ...
+  def get(self, name: str) -> CategoricalColumn:
+    """Extract single column by name."""
+    ...
+  def select(self, columns: List[str]) -> "CategoricalColumns":
+    """Subset to named columns."""
+    ...
+  def filter(self, mask: torch.Tensor) -> "CategoricalColumns":
+    """Filter rows by bool mask."""
+    ...
+  def show(self) -> None:
+    """Print all columns as a pandas-style table."""
+    ...
+  def __str__(self) -> str: ...
+
+
+class StringColumns:
+  """Multiple string columns selected by name."""
+  def names(self) -> List[str]:
+    """Column names.
+
+    Example::
+
+      for name in raw.strings().names():
+        print(name)
+    """
+    ...
+  def get(self, name: str) -> StringColumn:
+    """Extract single column by name.
+
+    Example::
+
+      lang = raw.strings().get("language")
+    """
+    ...
+  def select(self, columns: List[str]) -> "StringColumns":
+    """Subset to named columns.
+
+    Example::
+
+      cat_strings = raw.strings().select(["lang", "editor"])
+    """
+    ...
+  def filter(self, mask: torch.Tensor) -> "StringColumns":
+    """Filter rows by bool mask.
+
+    Example::
+
+      valid = raw.strings().filter(~raw.get_boolean("target").is_null())
+    """
+    ...
+  def to_categorical(self, vocabs: Dict[str, List[str]]) -> CategoricalColumns:
+    """Encode all columns to categorical. vocabs keys must match column names.
+
+    Example::
+
+      cat = raw.strings().select(cat_cols).to_categorical(self.vocabs)
+      indices = cat.values()  # [N, K] int64
+    """
+    ...
+  def show(self) -> None:
+    """Print all columns as a table."""
+    ...
+  def __str__(self) -> str: ...
+
+
+class _FieldDescriptor:
+  dtype: str
+  shape: tuple
+  bits: int | None
+  tags: List[str]
+  name: str
+
+class Integer(_FieldDescriptor):
+  def __init__(self, bits: int = 64, tags: List[str] | None = None) -> None:
+    """Integer field. bits: 8, 16, 32, or 64. tags: user-defined labels.
+
+    Example::
+
+      age = Integer()
+      small_id = Integer(bits=32)
+      request_id = Integer(tags=["key"])
+    """
+    ...
+  def __get__(self, obj: object, objtype: type = ...) -> IntegerColumn: ...
+
+class Float(_FieldDescriptor):
+  def __init__(self, *shape: int, bits: int = 32, tags: List[str] | None = None) -> None:
+    """Float field. bits: 16, 32, or 64. shape: per-record dimensions. tags: user-defined labels.
+
+    Example::
+
+      score = Float()
+      embedding = Float(128)
+      speed = Float(tags=["feature"])
+    """
+    ...
+  def __get__(self, obj: object, objtype: type = ...) -> FloatColumn: ...
+
+class Boolean(_FieldDescriptor):
+  def __init__(self, *shape: int, tags: List[str] | None = None) -> None:
+    """Boolean field. tags: user-defined labels.
+
+    Example::
+
+      active = Boolean()
+      target = Boolean(tags=["target"])
+    """
+    ...
+  def __get__(self, obj: object, objtype: type = ...) -> BooleanColumn: ...
+
+class String(_FieldDescriptor):
+  def __init__(self, tags: List[str] | None = None) -> None:
+    """String field. tags: user-defined labels.
+
+    Example::
+
+      name = String()
+      language = String(tags=["categorical"])
+    """
+    ...
+  def __get__(self, obj: object, objtype: type = ...) -> StringColumn: ...
+
+class Categorical(_FieldDescriptor):
+  def __init__(self, tags: List[str] | None = None) -> None:
+    """Categorical integer field for embedding lookup. Stored as int64.
+
+    Example::
+
+      group = Categorical()
+    """
+    ...
+  def __get__(self, obj: object, objtype: type = ...) -> CategoricalColumn: ...
+
+
+class Dataset:
+  """Base class for dataset schema declarations.
+
+  Example::
+
+    class MyData(Dataset):
+      score = Float(tags=["feature"])
+      language = String(tags=["categorical"])
+      target = Boolean(tags=["target"])
+  """
+  schema: List[_FieldDescriptor]
+  """Field descriptors. Filter by dtype or tags::
+
+    float_names = [f.name for f in MyData.schema if "float" in f.dtype]
+    cat_names = [f.name for f in MyData.schema if "categorical" in f.tags]
+  """
+  def values(self) -> Dict[str, torch.Tensor]:
+    """All non-string fields as Dict[str, Tensor].
+
+    Example::
+
+      return raw.values()  # quick passthrough in source()
+    """
+    ...
+  def filter(self, mask: torch.Tensor) -> "Dataset":
+    """Filter rows by bool mask.
+
+    Example::
+
+      valid = raw.filter(raw.get_float("score").value() > 0)
+    """
+    ...
+  def select(self, columns: List[str]) -> "Dataset":
+    """Select columns by name. Returns new Dataset.
+
+    Example::
+
+      subset = raw.select(["score", "age", "target"])
+    """
+    ...
+  def join(self, other: "Dataset", on: str, how: str) -> "Dataset":
+    """Join two datasets on a shared key column. how: inner/left/right/outer.
+
+    Example::
+
+      merged = raw.join(labels, "request_id", "inner")
+    """
+    ...
+  def join_on(self, other: "Dataset", left_on: str, right_on: str, how: str) -> "Dataset":
+    """Join on differently-named key columns.
+
+    Example::
+
+      merged = raw.join_on(labels, "request_id", "id", "left")
+    """
+    ...
+  def len(self) -> int:
+    """Number of rows.
+
+    Example::
+
+      n = raw.len()
+    """
+    ...
+  def get_float(self, name: str) -> FloatColumn:
+    """Single float column by name.
+
+    Example::
+
+      score = raw.get_float("score")
+      median = score.percentile(50.0)
+    """
+    ...
+  def get_integer(self, name: str) -> IntegerColumn:
+    """Single integer column by name.
+
+    Example::
+
+      age = raw.get_integer("age")
+    """
+    ...
+  def get_boolean(self, name: str) -> BooleanColumn:
+    """Single boolean column by name.
+
+    Example::
+
+      active = raw.get_boolean("is_active")
+    """
+    ...
+  def get_categorical(self, name: str) -> CategoricalColumn:
+    """Single categorical column by name.
+
+    Example::
+
+      group = raw.get_categorical("experiment_group")
+    """
+    ...
+  def get_string(self, name: str) -> StringColumn:
+    """Single string column by name.
+
+    Example::
+
+      lang = raw.get_string("language")
+      vocab = lang.unique()
+    """
+    ...
+  def strings(self) -> StringColumns:
+    """All string columns.
+
+    Example::
+
+      cat = raw.strings().select(cat_cols).to_categorical(vocabs)
+    """
+    ...
+  def floats(self) -> FloatColumns:
+    """All float columns, sorted by name.
+
+    Example::
+
+      for name in raw.floats().names():
+        median = raw.get_float(name).percentile(50.0)
+    """
+    ...
+  def integers(self) -> IntegerColumns:
+    """All integer columns (non-categorical), sorted by name.
+
+    Example::
+
+      ints = raw.integers().to_floats()  # cast for linear input
+    """
+    ...
+  def categoricals(self) -> CategoricalColumns:
+    """All categorical columns, sorted by name.
+
+    Example::
+
+      cat_indices = raw.categoricals().values()  # [N, K] int64
+    """
+    ...
+  def booleans(self) -> BooleanColumns:
+    """All boolean columns, sorted by name.
+
+    Example::
+
+      bv = raw.booleans().to_signed().values().float()
+    """
+    ...
+  def show(self) -> None:
+    """Print dataset as a pandas-style table."""
+    ...
+  def __str__(self) -> str: ...

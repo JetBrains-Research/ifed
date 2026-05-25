@@ -1,40 +1,61 @@
+import json
 import os
 import sys
 
 
-def main():
-  if len(sys.argv) < 4:
+def _cmd_compile():
+  if len(sys.argv) < 3:
     print(
-      f"Usage: {sys.argv[0]} <plan.py> <model_output.pt> <model_class_output.txt> "
-      f"[--export-weights <path>] [--extract-config <path>]",
+      f"Usage: {sys.argv[0]} <plan_dir_or_file> <output_dir>",
       file=sys.stderr,
     )
     sys.exit(1)
 
-  for i in range(1, len(sys.argv)):
-    if sys.argv[i].startswith("-"):
-      continue
-    if i > 1 and sys.argv[i - 1].startswith("-"):
-      sys.argv[i] = os.path.abspath(sys.argv[i])
-      continue
-    sys.argv[i] = os.path.abspath(sys.argv[i])
-
-  plan_path = sys.argv[1]
-  model_output = sys.argv[2]
-  model_class_output = sys.argv[3]
-
-  export_weights = None
-  extract_config = None
-  if "--export-weights" in sys.argv:
-    idx = sys.argv.index("--export-weights")
-    export_weights = sys.argv[idx + 1]
-  if "--extract-config" in sys.argv:
-    idx = sys.argv.index("--extract-config")
-    extract_config = sys.argv[idx + 1]
+  plan_path = os.path.abspath(sys.argv[1])
+  output_dir = os.path.abspath(sys.argv[2])
 
   from ifed_compiler import compile_plan
-  compile_plan(plan_path, model_output, model_class_output,
-               extract_config=extract_config, export_weights=export_weights)
+  compile_plan(plan_path, output_dir=output_dir)
+
+
+def _cmd_extract():
+  if len(sys.argv) < 4:
+    print(f"Usage: {sys.argv[0]} extract <plan_dir_or_file> <output_dir>", file=sys.stderr)
+    sys.exit(1)
+
+  plan_path = os.path.abspath(sys.argv[2])
+  output_dir = os.path.abspath(sys.argv[3])
+
+  from ifed_compiler.extract import extract_server
+  extract_server(plan_path, output_dir=output_dir)
+
+
+def _cmd_analyze():
+  if len(sys.argv) < 3:
+    print(f"Usage: {sys.argv[0]} analyze <plan_dir_or_file>", file=sys.stderr)
+    sys.exit(1)
+
+  plan_path = os.path.abspath(sys.argv[2])
+
+  from ifed_compiler.analyze import analyze
+  import dataclasses
+  result = analyze(plan_path)
+  print(json.dumps(dataclasses.asdict(result), indent=2, default=_json_default))
+
+
+def _json_default(obj):
+  if isinstance(obj, set):
+    return sorted(obj)
+  raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
+
+
+def main():
+  if len(sys.argv) >= 2 and sys.argv[1] == "extract":
+    _cmd_extract()
+  elif len(sys.argv) >= 2 and sys.argv[1] == "analyze":
+    _cmd_analyze()
+  else:
+    _cmd_compile()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,183 @@
+{
+  "vocabs": {
+    "inline_api_starting_parent_scope_type": [
+      "Arguments",
+      "Block",
+      "Call",
+      "Case",
+      "CatchPart",
+      "Class",
+      "Constructor",
+      "ElsePart",
+      "File",
+      "FinallyPart",
+      "ForPart",
+      "Func",
+      "If",
+      "IfPart",
+      "Lambda",
+      "Parameters",
+      "Property",
+      "Switch",
+      "TryCatch",
+      "TryPart",
+      "WhilePart"
+    ],
+    "inline_api_starting_caret_scope_type": [
+      "Arguments",
+      "Block",
+      "Call",
+      "Case",
+      "Class",
+      "Constructor",
+      "ElsePart",
+      "File",
+      "For",
+      "Func",
+      "If",
+      "IfPart",
+      "Lambda",
+      "Parameters",
+      "Property",
+      "Switch",
+      "TryCatch",
+      "TryPart",
+      "While"
+    ],
+    "inline_api_starting_non_space_symbol_after_caret": [
+      "CAPITAL_LETTER",
+      "CLOSING_BRACKET",
+      "LETTER",
+      "NUMBER",
+      "OPENING_BRACKET",
+      "PUNCTUATION",
+      "QUOTE",
+      "SIGN",
+      "SYMBOL",
+      "UNDERSCORE"
+    ],
+    "inline_api_starting_grand_parent_scope_type": [
+      "Arguments",
+      "Block",
+      "Call",
+      "Case",
+      "Class",
+      "Constructor",
+      "ElsePart",
+      "File",
+      "For",
+      "ForPart",
+      "Func",
+      "If",
+      "IfPart",
+      "Lambda",
+      "Parameters",
+      "Property",
+      "Switch",
+      "TryCatch",
+      "TryPart",
+      "While",
+      "WhilePart"
+    ],
+    "inline_api_starting_request_event": [
+      "com.intellij.codeInsight.inline.completion.InlineCompletionEvent$Backspace",
+      "com.intellij.codeInsight.inline.completion.InlineCompletionEvent$DocumentChange",
+      "com.intellij.codeInsight.inline.completion.InlineCompletionEvent$ManualCall",
+      "com.intellij.codeInsight.inline.completion.InlineCompletionEvent$TemplateInserted"
+    ],
+    "inline_api_starting_non_space_symbol_before_caret": [
+      "CAPITAL_LETTER",
+      "CLOSING_BRACKET",
+      "LETTER",
+      "NUMBER",
+      "OPENING_BRACKET",
+      "PUNCTUATION",
+      "QUOTE",
+      "SIGN",
+      "SYMBOL",
+      "UNDERSCORE"
+    ]
+  },
+  "scale": {
+    "inline_api_starting_library_imports_ratio": {
+      "median": 1.0,
+      "factor": 0.0
+    },
+    "inline_api_starting_acceptance_rate_smoothed_by_7d": {
+      "median": 0.2878715395927429,
+      "factor": 6.818552711017508
+    },
+    "inline_api_starting_average_time_between_typing": {
+      "median": 792.8937377929688,
+      "factor": 0.0045240872300569045
+    },
+    "inline_api_starting_acceptance_rate_smoothed_by_1h": {
+      "median": 0.3247085511684418,
+      "factor": 8.035376851305056
+    },
+    "inline_api_starting_typing_speed_30s": {
+      "median": 33.08054733276367,
+      "factor": 0.03175122938904858
+    },
+    "inline_api_starting_typing_speed_2s": {
+      "median": 80.40230560302734,
+      "factor": 0.011261263293073235
+    },
+    "inline_api_starting_showup_decayed_by_1h": {
+      "median": 22.024149894714355,
+      "factor": 0.031450738167834245
+    },
+    "inline_api_starting_selection_decayed_by_1h": {
+      "median": 7.0457282066345215,
+      "factor": 0.08365685019165285
+    },
+    "inline_api_starting_showup_decayed_by_7d": {
+      "median": 670.32763671875,
+      "factor": 0.0021270442892969777
+    },
+    "inline_api_starting_selection_decayed_by_7d": {
+      "median": 192.3805389404297,
+      "factor": 0.004973337821803096
+    },
+    "inline_api_starting_popular_library_imports_ratio": {
+      "median": 0.0,
+      "factor": 0.0
+    },
+    "inline_api_starting_showup_decayed_by_1d": {
+      "median": 148.5032501220703,
+      "factor": 0.006577790152174128
+    },
+    "inline_api_starting_invalidated_ratio": {
+      "median": 0.4579579532146454,
+      "factor": 8.046948642787372
+    },
+    "inline_api_starting_selection_decayed_by_1d": {
+      "median": 46.900386810302734,
+      "factor": 0.015532912871488943
+    },
+    "inline_api_starting_acceptance_rate_smoothed_by_1d": {
+      "median": 0.31934842467308044,
+      "factor": 6.351030652214854
+    },
+    "inline_api_starting_average_prefix_length": {
+      "median": 4.037036895751953,
+      "factor": 0.6093975247526191
+    },
+    "inline_api_starting_typing_speed_5s": {
+      "median": 58.62482452392578,
+      "factor": 0.016157092817920035
+    },
+    "inline_api_starting_typing_speed_1s": {
+      "median": 103.43011474609375,
+      "factor": 0.008368504842926129
+    },
+    "inline_api_starting_selected_ratio": {
+      "median": 0.29232802987098694,
+      "factor": 6.48366881968178
+    },
+    "inline_api_starting_explicit_cancel_ratio": {
+      "median": 0.13675741851329803,
+      "factor": 55.035505103438325
+    }
+  }
+}

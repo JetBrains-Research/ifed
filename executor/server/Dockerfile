@@ -67,19 +67,17 @@ EXPOSE 8000
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tini util-linux iproute2 python3 python3-venv python3-pip libpython3.12 && \
     rm -rf /var/lib/apt/lists/*
+# uv is not packaged in apt; pull the static binary from the official image.
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 # Provision the pytorch venv from the engine's pyproject.toml dependencies.
 # The single source of truth is engine/pytorch/server/src/main/resources/pyproject.toml.
 # Adding/upgrading a package = edit that pyproject.toml only.
 COPY engine/pytorch/server/src/main/resources/pyproject.toml /tmp/pyproject.toml
-COPY executor/server/build-requirements.py /tmp/build-requirements.py
-RUN python3 /tmp/build-requirements.py && \
-    python3 -m venv /opt/pytorch-venv && \
-    /opt/pytorch-venv/bin/pip install --no-cache-dir \
-      --extra-index-url https://download.pytorch.org/whl/cpu \
-      --extra-index-url https://packages.jetbrains.team/pypi/p/fed/python/simple/ \
-      -r /tmp/requirements.txt && \
+# netrc secret authenticates uv to the private index for the published ifed packages.
+RUN --mount=type=secret,id=netrc,target=/root/.netrc \
+    UV_PROJECT_ENVIRONMENT=/opt/pytorch-venv uv sync --project /tmp && \
     chmod -R a+rX /opt/pytorch-venv && \
-    rm /tmp/pyproject.toml /tmp/requirements.txt /tmp/build-requirements.py
+    rm /tmp/pyproject.toml
 ENV PYTORCH_VENV_DIR=/opt/pytorch-venv
 WORKDIR /app
 COPY --from=build /workspace/executor/server/build/libs/*-all.jar /app/app.jar

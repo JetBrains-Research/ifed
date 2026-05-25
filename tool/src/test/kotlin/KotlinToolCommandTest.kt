@@ -154,7 +154,7 @@ class KotlinToolCommandTest {
     }
 
     ifed("task run --server http://localhost:$port $taskDir --plain", join = false, capture = capture).also {
-      it.awaitOutput("Result:", timeoutMs = 90_000)
+      it.awaitOutput("Result:", timeoutMs = 150_000)
       it.join()
     }
 

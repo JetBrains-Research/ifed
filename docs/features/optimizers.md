@@ -2,20 +2,21 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Optimizers
 
-PyTorch tasks pick an optimizer in their `federate()` config. Three are built in: `Sgd`, `Adam`, `AdamW`.
+PyTorch tasks pick an optimizer in the model constructor. Three are built in: `Sgd`, `Adam`, `AdamW`.
 
 ## How to use
 
-Return one from `Model.federate()`:
+Pass one to `super().__init__()`:
 
 ```python
-from ifed import FederateConfig, Flow, Optimizer
+from ifed import FederatedModel, Flow, Optimizer
 
-@staticmethod
-def federate() -> FederateConfig:
-  return FederateConfig(
-    flow=Flow.Train(optimizer=Optimizer.AdamW(lr=0.001, weight_decay=0.01)),
-  )
+class MyModel(FederatedModel):
+  def __init__(self):
+    super().__init__(
+      flow=Flow.Train(optimizer=Optimizer.AdamW(lr=0.001, weight_decay=0.01)),
+    )
+    ...
 ```
 
 Constructors and defaults:
@@ -34,8 +35,8 @@ All three accept `weight_decay`. `AdamW` decouples it (decoupled weight decay re
 
 ## Reference
 
-- [Federate config](../tasks/pytorch/federate-config.md) — full `FederateConfig` reference.
-- [`engine/pytorch/common/src/main/resources/ifed.py`](../../engine/pytorch/common/src/main/resources/ifed.py) — source of truth.
+- [Federate config](../tasks/pytorch/federate-config.md) — full training-config reference.
+- [`engine/pytorch/python/sdk/src/ifed/config.py`](../../engine/pytorch/python/sdk/src/ifed/config.py) — source of truth.
 
 ## See also
 

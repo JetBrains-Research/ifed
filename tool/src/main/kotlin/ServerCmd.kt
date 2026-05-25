@@ -4,7 +4,6 @@ import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.cli.default
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.common.std.awaitTermSignal
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
@@ -35,12 +34,6 @@ class ServerCmd : Subcommand("server", "Start IFED server") {
     description = "Enable debug logging",
   ).default(false)
 
-  private val depsDir by option(
-    ArgType.String,
-    fullName = "deps-dir",
-    description = "Local directory for agent dependencies (bypasses remote download)",
-  )
-
   override fun execute() {
     configureStdoutLogging(debug)
     val workDir = workDirPath?.let { Path.of(it).toAbsolutePath().normalize() }
@@ -49,9 +42,7 @@ class ServerCmd : Subcommand("server", "Start IFED server") {
     Files.createDirectories(workDir)
     log.info("Work directory: $workDir")
 
-    val depsStorage = depsDir?.let { ArtifactStorageSpec.Fs(rootDir = Path.of(it)) }
-
-    Simulator(workDir, depsStorage = depsStorage).use { simulator ->
+    Simulator(workDir).use { simulator ->
       simulator.start()
       simulator.startHttpServer(port)
       println("Server running at http://localhost:${simulator.resolvedPort}")

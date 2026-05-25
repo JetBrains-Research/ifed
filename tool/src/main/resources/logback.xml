@@ -2,7 +2,7 @@
   <statusListener class="ch.qos.logback.core.status.NopStatusListener"/>
 
   <appender name="FILE" class="ch.qos.logback.core.FileAppender">
-    <file>${java.io.tmpdir}/ifed/ifed.log</file>
+    <file>${java.io.tmpdir}ifed/ifed.log</file>
     <encoder>
       <pattern>%d{HH:mm:ss.SSS} %-5level %logger{36} - %msg%n</pattern>
     </encoder>

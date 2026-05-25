@@ -1,8 +1,9 @@
 package org.jetbrains.ifed.tool
 
-import org.jetbrains.ifed.executor.api.Catalog
-import org.jetbrains.ifed.executor.client.CatalogFetchException
+import io.ktor.http.*
+import org.jetbrains.ifed.executor.api.ExecutorApi
 import org.jetbrains.ifed.executor.client.ExecutorClient
+import org.jetbrains.ifed.executor.client.ExecutorClientException
 
 /**
  * Fetches the catalog, only attaching a bearer token if the server demands it.
@@ -12,23 +13,23 @@ import org.jetbrains.ifed.executor.client.ExecutorClient
  * that don't require auth (local Simulator, dev/test fakes), while still
  * supporting the prod/stgn api-gate which mandates a token.
  */
-suspend fun fetchAuthenticatedCatalog(serverUrl: String): Catalog {
-  return ExecutorClient(serverUrl).use { client ->
-    try {
-      client.catalog()
-    } catch (e: CatalogFetchException) {
-      if (!e.isUnauthorized()) throw e
+
+class AuthenticatingExecutor(val client: ExecutorClient) : ExecutorApi {
+  override suspend fun catalog() = withAuth { it.catalog() }
+
+  private suspend fun <T> withAuth(action: suspend (ExecutorApi) -> T): T {
+    return try {
+      action(client)
+    } catch (e: ExecutorClientException) {
+      if (e.status != HttpStatusCode.Unauthorized) throw e
       client.token = Authenticator.getCredentials().idToken
       try {
-        client.catalog()
-      } catch (e2: CatalogFetchException) {
-        if (!e2.isUnauthorized()) throw e2
+        action(client)
+      } catch (e2: ExecutorClientException) {
+        if (e2.status != HttpStatusCode.Unauthorized) throw e2
         client.token = Authenticator.forceReauthenticate().idToken
-        client.catalog()
+        action(client)
       }
     }
   }
 }
-
-private fun CatalogFetchException.isUnauthorized(): Boolean =
-  message?.let { it.contains("401") || it.contains("Unauthorized") } == true

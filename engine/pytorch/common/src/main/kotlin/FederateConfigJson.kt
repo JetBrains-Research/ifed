@@ -11,19 +11,10 @@ data class FederateConfigJson(
   val flow: FlowJson = FlowJson(),
   @JsonProperty("batch_size") val batchSize: Int = 32,
   val datasets: Map<String, DatasetJson> = emptyMap(),
-  val builders: Map<String, BuilderJson>? = null,
-  @JsonProperty("forward_params") val forwardParams: List<String> = emptyList(),
-  @JsonProperty("loss_params") val lossParams: List<String> = emptyList(),
-  @JsonProperty("has_context") val hasContext: Boolean = false,
-  @JsonProperty("preprocess_params") val preprocessParams: List<String> = emptyList(),
-  @JsonProperty("preprocess_cache") val preprocessCache: Boolean = false,
-  /** Default 4 GiB cap on accumulated preprocess() context; throws before silent OOM. */
-  @JsonProperty("preprocess_context_size_limit_bytes")
-  val preprocessContextSizeLimitBytes: Long = 4_000_000_000L,
 ) {
   init {
-    require(flow.kind == "train" || flow.kind == "evaluate") {
-      "flow.kind must be 'train' or 'evaluate'; got: '${flow.kind}'"
+    require(flow.kind in setOf("train", "evaluate", "collect")) {
+      "flow.kind must be 'train', 'evaluate', or 'collect'; got: '${flow.kind}'"
     }
     if (flow.kind == "evaluate") {
       require(flow.optimizer == null) {
@@ -52,30 +43,12 @@ data class FederateConfigJson(
   fun toJsonString(): String = objectMapper.writeValueAsString(this)
 
   fun toPlanConfig(): PlanConfig {
-    val parsedBuilders = mutableMapOf<String, BuilderDescriptor>()
-    val parsedDatasets = datasets.mapValues { (dsName, ds) ->
-      val fields = mutableMapOf<String, FieldDescriptor>()
-      for (field in ds.fields) {
-        fields[field.name] = field.toFieldDescriptor()
-      }
-
-      val builder = builders?.get(dsName)
-      if (builder != null && (builder.kind == "transformer" || builder.kind == "generator")) {
-        val baseSchema = builder.baseSchema?.associate { it.name to it.toFieldDescriptor() } ?: emptyMap()
-        parsedBuilders[dsName] = BuilderDescriptor(builder.baseDataset, fields.toMap(), baseSchema)
-      }
-      fields.toMap()
+    val parsedDatasets = datasets.mapValues { (_, ds) ->
+      ds.fields.associate { it.name to it.toFieldDescriptor() }
     }
     return PlanConfig(
       modelClass = modelClass,
       datasets = parsedDatasets,
-      builders = parsedBuilders,
-      forwardParams = forwardParams,
-      lossParams = lossParams,
-      hasContext = hasContext,
-      preprocessParams = preprocessParams,
-      preprocessCache = preprocessCache,
-      preprocessContextSizeLimitBytes = preprocessContextSizeLimitBytes,
     )
   }
 }
@@ -106,8 +79,8 @@ data class DatasetJson(
 
 data class FieldJson(
   val name: String = "",
-  val dtype: String = "float32",
-  val dims: List<Int>? = null,
+  @JsonProperty("type") val dtype: String = "float32",
+  @JsonProperty("shape") val dims: List<Int>? = null,
 ) {
   fun toFieldDescriptor(): FieldDescriptor {
     val dataType = when (dtype.uppercase()) {
@@ -122,8 +95,3 @@ data class FieldJson(
   }
 }
 
-data class BuilderJson(
-  val kind: String = "",
-  @JsonProperty("base_dataset") val baseDataset: String? = null,
-  @JsonProperty("base_schema") val baseSchema: List<FieldJson>? = null,
-)

@@ -58,11 +58,11 @@ When `federate()` takes a `Sequence<ScaledRecord>` parameter, IFED:
 
 | Aspect | Kotlin | PyTorch |
 |--------|--------|---------|
-| Definition | `companion object { fun make() }` | `def make(self)` on `Dataset` subclass |
-| State | `var` in companion object | `state()` descriptor on `Dataset` |
-| Filtering | Return `null` | Return `None` |
-| Construction | `ScaledRecord(...)` | `Dataset.Record(...)` |
-| Discovery | Reflection on companion | `_get_fields()` / `_get_states()` |
+| Where transforms live | `companion object { fun make() }` on a derived `data class` | `source(self, ds)` method on the model |
+| Output | derived record type (`ScaledRecord`) | `Dict[str, torch.Tensor]` |
+| State | `var` in companion object | none — `source()` works over the whole batch |
+| Filtering | Return `null` from `make()` | mask/select rows inside `source()` |
+| Discovery | Reflection on companion | model's `source()` method |
 
 ## Data Flow
 

@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.tool
 
 import kotlinx.cli.ExperimentalCli
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
@@ -35,12 +36,11 @@ class PytorchToolCommandTest {
   @Test
   fun `pytorch new, test, run, view`() {
     val taskDir = tmpDir.resolve("pytorch-task")
-    val depsDir = createLocalDeps(tmpDir.resolve("deps"))
     ifed("task pytorch $taskDir")
 
     ifed("task test $taskDir")
 
-    ifed("task run --deps-dir $depsDir $taskDir")
+    ifed("task run $taskDir")
     val runDir = taskDir.resolve("runs").toFile().listFiles()?.first { it.isDirectory }!!
     val stateFile = runDir.listFiles()?.first { it.name.endsWith(".state") }!!
     assertTrue(stateFile.length() > 0)
@@ -49,7 +49,6 @@ class PytorchToolCommandTest {
   @Test
   fun `pytorch print trace works in forward (TorchScript via C++ subprocess)`() {
     val taskDir = tmpDir.resolve("pytorch-task")
-    val depsDir = createLocalDeps(tmpDir.resolve("deps"))
     ifed("task pytorch $taskDir")
 
     // Two prints cover plain (non-JSON filter) and '#'-prefixed (legacy convention).
@@ -59,14 +58,14 @@ class PytorchToolCommandTest {
     planFile.writeText(
       planFile.readText()
         .replace(
-          "def forward(self, data: Iris) -> torch.Tensor:",
-          "def forward(self, data: Iris) -> torch.Tensor:\n" +
+          "def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:",
+          "def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:\n" +
             "    print(\"user-trace-forward-plain\")\n" +
             "    print(\"#user-trace-forward-hash\")"
         )
     )
 
-    val out = ifed("task run --deps-dir $depsDir $taskDir").output()
+    val out = ifed("task run $taskDir").output()
     assertContains(out, "user-trace-forward-plain", message = "plain forward() trace must appear; output: $out")
     assertContains(out, "#user-trace-forward-hash", message = "#-prefixed forward() trace must appear; output: $out")
     assertFalse(out.contains("\"severity\""), "logback JSON must not leak to user terminal; output: $out")
@@ -75,7 +74,6 @@ class PytorchToolCommandTest {
   @Test
   fun `pytorch server, new, data, agent, run, view`() {
     val taskDir = tmpDir.resolve("pytorch-task")
-    val depsDir = createLocalDeps(tmpDir.resolve("deps"))
     val store = tmpDir.resolve("store").apply { toFile().mkdirs() }
 
     ifed("task pytorch $taskDir")
@@ -98,7 +96,7 @@ class PytorchToolCommandTest {
 
     ifed("data store ${specFile.absolutePath} -s $store --force")
     capture.clear()
-    val server = ifed("server --deps-dir $depsDir", join = false, capture = capture).also {
+    val server = ifed("server", join = false, capture = capture).also {
       tracked(it)
       it.awaitOutput("Server running at")
     }
@@ -133,140 +131,7 @@ class PytorchToolCommandTest {
   }
 
   @Test
-  fun `pytorch transformer dataset with state - test and run`() {
-    val taskDir = tmpDir.resolve("pt-transformer")
-    ifed("task pytorch $taskDir")
-
-    taskDir.resolve("plan.py").toFile().writeText(
-      """
-import torch
-import torch.nn as nn
-from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
-
-
-class AgentState(NamedTuple):
-  params: Dict[str, torch.Tensor]
-  metrics: Dict[str, float]
-
-
-class AggrState(NamedTuple):
-  params: Dict[str, torch.Tensor]
-  metrics: Dict[str, float]
-
-
-class ServerState(NamedTuple):
-  model_params: Dict[str, torch.Tensor]
-  round: int
-
-
-class InterState(NamedTuple):
-  round: int
-
-
-class Raw(Dataset):
-  x0 = field(float)
-  x1 = field(float)
-  y = field(float)
-
-
-class Transformed(Dataset):
-  feature = field(float)
-  target = field(float)
-  accepted = state(int)
-
-  def make(self, record: Raw.Record) -> "Optional[Transformed.Record]":
-    self.accepted += 1
-    return Transformed.Record(
-      feature=record.x0 + record.x1,
-      target=record.y,
-    )
-
-
-class SimpleModel(nn.Module):
-  def __init__(self):
-    super().__init__()
-    self.fc = nn.Linear(1, 1)
-
-  def forward(self, data: Transformed) -> torch.Tensor:
-    return self.fc(data.feature.unsqueeze(-1)).squeeze(-1)
-
-  def loss(self, output: torch.Tensor, data: Transformed) -> torch.Tensor:
-    return torch.nn.functional.mse_loss(output.squeeze(), data.target.float())
-
-  def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
-
-  def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics={"_": 0.0})
-
-  @staticmethod
-  def federate() -> FederateConfig:
-    return FederateConfig(
-      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1),
-      batch_size=4,
-    )
-
-
-def init(model: SimpleModel) -> ServerState:
-  return ServerState(model_params=model.state_dict(), round=0)
-
-
-def prepare(server_state: ServerState):
-  return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
-
-
-def aggregate(agent_states: list[AgentState]) -> AggrState:
-  return AggrState(
-    params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
-    metrics={},
-  )
-
-
-def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
-  return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
-
-
-def test():
-  from ifed_player import play
-  data = [Transformed.Record(feature=torch.tensor(1.0), target=torch.tensor(2.0)) for _ in range(4)]
-  result = play(__file__, datasets=[{"Transformed": data}, {"Transformed": data}])
-  print(f"finalize() => round={result.round}")
-
-
-if __name__ == "__main__":
-  test()
-      """.trimIndent()
-    )
-
-    taskDir.resolve("simulation.yaml").toFile().writeText(
-      """
-- datasets:
-    - name: Raw
-      schema: { x0: float32, x1: float32, y: float32 }
-      values:
-        - { x0: 1.0, x1: 2.0, y: 3.0 }
-        - { x0: 4.0, x1: 5.0, y: 9.0 }
-  split: true
-  instances: 2
-      """.trimIndent()
-    )
-
-    ifed("task test $taskDir")
-
-    val planBundle = tmpDir.resolve("pt-check")
-    planBundle.toFile().mkdirs()
-    val plan = PytorchTaskPlan(taskDir, planBundle)
-    val artifacts = plan.serialize()
-    val zip = java.util.zip.ZipFile(artifacts.agentPlan.toFile())
-    val builderEntry = zip.getEntry("builders/Transformed.pt")
-    assertTrue(builderEntry != null, "Agent plan must contain builders/Transformed.pt")
-    assertTrue(builderEntry.size > 0, "Builder .pt must not be empty")
-    zip.close()
-  }
-
-  @Test
-  fun `pytorch Dataset API - compile fails when Dataset class is missing from model`() {
+  fun `pytorch Dataset API - compile fails when Dataset class is missing from model`() = runTest {
     val taskDir = tmpDir.resolve("pt-nomodel")
 
     ifed("task pytorch $taskDir")
@@ -274,11 +139,11 @@ if __name__ == "__main__":
     taskDir.resolve("plan.py").toFile().writeText(
       """
 import torch
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer
+from ifed import Dataset, Float, FederateConfig, Flow, Optimizer
 
 class Data(Dataset):
-    x = field(float)
-    y = field(float)
+    x = Float()
+    y = Float()
 
 # No nn.Module subclass defined — compile_plan.py must raise ValueError
 def test():
@@ -293,7 +158,7 @@ if __name__ == "__main__":
     planBundle.toFile().mkdirs()
     val plan = PytorchTaskPlan(taskDir, planBundle)
     try {
-      plan.serialize()
+      plan.compile()
       throw AssertionError("Expected compilation to fail when no nn.Module is defined")
     } catch (e: Exception) {
       val msg = e.message ?: ""
@@ -302,7 +167,7 @@ if __name__ == "__main__":
   }
 
   @Test
-  fun `pytorch Dataset API - compile succeeds for multidim field Dataset model`() {
+  fun `pytorch Dataset API - compile succeeds for multidim field Dataset model`() = runTest {
     val taskDir = tmpDir.resolve("pt-shape-multidim")
 
     ifed("task pytorch $taskDir")
@@ -313,7 +178,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -336,30 +201,29 @@ class InterState(NamedTuple):
 
 
 class MyData(Dataset):
-  features = field(float, size=4)
-  label = field(int)
+  features = Float(4)
+  label = Integer()
 
 
-class Model(nn.Module):
+class Model(FederatedModel):
   def __init__(self):
-    super().__init__()
+    super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
     self.fc = nn.Linear(4, 3)
 
-  def forward(self, data: MyData) -> torch.Tensor:
-    return self.fc(data["features"])
+  def source(self, data: MyData) -> Dict[str, torch.Tensor]:
+    return data.values()
 
-  def loss(self, output: torch.Tensor, data: MyData) -> torch.Tensor:
-    return F.cross_entropy(output, data["label"].long())
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return self.fc(data['features'])
+
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return F.cross_entropy(output, data['label'].long())
 
   def load(self, state: AgentState) -> None:
     load_params(self, state.params)
 
   def dump(self) -> AgentState:
     return AgentState(params=dump_params(self), metrics={"_": 0.0})
-
-  @staticmethod
-  def federate() -> FederateConfig:
-    return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
 
 
 def init(model: Model) -> ServerState:
@@ -385,11 +249,11 @@ def test():
     val planBundle = tmpDir.resolve("pt-shape-multidim-check")
     planBundle.toFile().mkdirs()
     val plan = PytorchTaskPlan(taskDir, planBundle)
-    plan.serialize()
+    plan.compile()
   }
 
   @Test
-  fun `pytorch Dataset API - compile succeeds for scalar fields Dataset model`() {
+  fun `pytorch Dataset API - compile succeeds for scalar fields Dataset model`() = runTest {
     val taskDir = tmpDir.resolve("pt-shape-scalars")
 
     ifed("task pytorch $taskDir")
@@ -400,7 +264,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -423,34 +287,33 @@ class InterState(NamedTuple):
 
 
 class MyData(Dataset):
-  x0 = field(float)
-  x1 = field(float)
-  x2 = field(float)
-  x3 = field(float)
-  label = field(int)
+  x0 = Float()
+  x1 = Float()
+  x2 = Float()
+  x3 = Float()
+  label = Integer()
 
 
-class Model(nn.Module):
+class Model(FederatedModel):
   def __init__(self):
-    super().__init__()
+    super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
     self.fc = nn.Linear(4, 3)
 
-  def forward(self, data: MyData) -> torch.Tensor:
-    x = torch.stack([data["x0"], data["x1"], data["x2"], data["x3"]], dim=1)
+  def source(self, data: MyData) -> Dict[str, torch.Tensor]:
+    return data.values()
+
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    x = torch.stack([data['x0'], data['x1'], data['x2'], data['x3']], dim=1)
     return self.fc(x)
 
-  def loss(self, output: torch.Tensor, data: MyData) -> torch.Tensor:
-    return F.cross_entropy(output, data["label"].long())
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return F.cross_entropy(output, data['label'].long())
 
   def load(self, state: AgentState) -> None:
     load_params(self, state.params)
 
   def dump(self) -> AgentState:
     return AgentState(params=dump_params(self), metrics={"_": 0.0})
-
-  @staticmethod
-  def federate() -> FederateConfig:
-    return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
 
 
 def init(model: Model) -> ServerState:
@@ -476,113 +339,7 @@ def test():
     val planBundle = tmpDir.resolve("pt-shape-scalars-check")
     planBundle.toFile().mkdirs()
     val plan = PytorchTaskPlan(taskDir, planBundle)
-    plan.serialize()
+    plan.compile()
   }
 
-  @Test
-  fun `pytorch generator dataset with state - test`() {
-    val taskDir = tmpDir.resolve("pt-generator")
-
-    ifed("task pytorch $taskDir")
-
-    taskDir.resolve("plan.py").toFile().writeText(
-      """
-import torch
-import torch.nn as nn
-from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
-
-
-class AgentState(NamedTuple):
-  params: Dict[str, torch.Tensor]
-  metrics: Dict[str, float]
-
-
-class AggrState(NamedTuple):
-  params: Dict[str, torch.Tensor]
-  metrics: Dict[str, float]
-
-
-class ServerState(NamedTuple):
-  model_params: Dict[str, torch.Tensor]
-  round: int
-
-
-class InterState(NamedTuple):
-  round: int
-
-
-class Synthetic(Dataset):
-  x = field(float)
-  y = field(float)
-  counter = state(int)
-  limit = state(int)
-
-  def make(self) -> "Optional[Synthetic.Record]":
-    if self.counter >= 10:
-      return None
-    self.counter += 1
-    return Synthetic.Record(
-      x=torch.randn(1).squeeze(),
-      y=torch.randint(0, 2, (1,)).squeeze().float(),
-    )
-
-
-class SimpleModel(nn.Module):
-  def __init__(self):
-    super().__init__()
-    self.fc = nn.Linear(1, 1)
-
-  def forward(self, data: Synthetic) -> torch.Tensor:
-    return self.fc(data.x.unsqueeze(-1)).squeeze(-1)
-
-  def loss(self, output: torch.Tensor, data: Synthetic) -> torch.Tensor:
-    return torch.nn.functional.mse_loss(output.squeeze(), data.y.float())
-
-  def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
-
-  def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics={"_": 0.0})
-
-  @staticmethod
-  def federate() -> FederateConfig:
-    return FederateConfig(
-      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1),
-      batch_size=4,
-    )
-
-
-def init(model: SimpleModel) -> ServerState:
-  return ServerState(model_params=model.state_dict(), round=0)
-
-
-def prepare(server_state: ServerState):
-  return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
-
-
-def aggregate(agent_states: list[AgentState]) -> AggrState:
-  return AggrState(
-    params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
-    metrics={},
-  )
-
-
-def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
-  return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
-
-
-def test():
-  from ifed_player import play
-  result = play(__file__, agents=2)
-  print(f"finalize() => round={result.round}")
-
-
-if __name__ == "__main__":
-  test()
-      """.trimIndent()
-    )
-
-    ifed("task test $taskDir")
-  }
 }

@@ -1,7 +1,9 @@
 package org.jetbrains.ifed.tool
 
 import org.jetbrains.ifed.common.serialize.yamlMapper
+import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.executor.api.ExecutorApi
 import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.io.path.readLines
@@ -11,6 +13,7 @@ private val sharedYamlMapper = yamlMapper()
 data class PlanArtifacts(
   val serverPlan: Path,
   val agentPlan: Path,
+  val initialState: Path? = null,
 )
 
 interface TaskPlan {
@@ -35,13 +38,13 @@ interface TaskPlan {
     }
   }
 
-  fun ensureEnvironment(serverAlias: String? = null) {}
-  fun serialize(): PlanArtifacts
+  suspend fun prepare()
+  suspend fun validate(executor: ExecutorApi, server: String)
+  suspend fun compile(): PlanArtifacts
   fun template(): Path
-  fun view(stateFile: Path): String
+  suspend fun view(stateFile: Path): String
   fun datasetFields(): Map<String, Map<String, String>>
   suspend fun test()
-  fun prepareInitState(statePath: Path): Path
 
   val simulationHint: String
   val engine: ExecutionEngineType
@@ -56,4 +59,3 @@ fun parseTaskSpec(taskDir: Path): TaskSpec {
   if (!taskYaml.exists() || isAllComments(taskYaml)) return TaskSpec()
   return sharedYamlMapper.readValue(taskYaml.toFile(), TaskSpec::class.java) ?: TaskSpec()
 }
-

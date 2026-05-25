@@ -30,7 +30,7 @@ class TaskRunCatalogValidationTest {
   }
 
   @Test
-  fun `version mismatch throws with server alias and sync suggestion`() {
+  fun `version mismatch throws with server alias and pyproject suggestion`() {
     val deps = TaskDependencies(
       catalogPins = mapOf("torch" to "==2.10.0", "numpy" to "==2.4.4"),
       extras = emptyList(),
@@ -40,7 +40,7 @@ class TaskRunCatalogValidationTest {
     }
     assertContains(ex.message!!, "torch")
     assertContains(ex.message!!, "prod")
-    assertContains(ex.message!!, "ifed task env")
+    assertContains(ex.message!!, "Update pyproject.toml")
   }
 
   @Test
@@ -66,7 +66,7 @@ class TaskRunCatalogValidationTest {
       Pyproject.validateAgainstCatalog(deps, catalog, "prod")
     }
     assertContains(ex.message!!, "torch")
-    assertContains(ex.message!!, "ifed task env")
+    assertContains(ex.message!!, "Update pyproject.toml")
   }
 
   @Test

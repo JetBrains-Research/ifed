@@ -29,41 +29,47 @@ This creates a `my_task/` directory with `plan.py`, `task.yaml`, `simulation.yam
 `plan.py` defines:
 
 ```python
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class Iris(Dataset):
-  sepal_length = field(float)
-  sepal_width = field(float)
-  petal_length = field(float)
-  petal_width = field(float)
-  species = field(int)
+  sepal_length = Float()
+  sepal_width = Float()
+  petal_length = Float()
+  petal_width = Float()
+  species = Integer()
 
-class IrisClassifier(nn.Module):
+class IrisClassifier(FederatedModel):
   def __init__(self):
-    super().__init__()
+    super().__init__(
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9)),
+      batch_size=32,
+    )
     self.fc1 = nn.Linear(4, 16)
     self.fc2 = nn.Linear(16, 3)
 
-  def forward(self, data: Iris) -> torch.Tensor:
-    x = torch.cat([
-      data.sepal_length.unsqueeze(1), data.sepal_width.unsqueeze(1),
-      data.petal_length.unsqueeze(1), data.petal_width.unsqueeze(1),
+  def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
+    features = torch.stack([
+      iris.sepal_length.value(), iris.sepal_width.value(),
+      iris.petal_length.value(), iris.petal_width.value(),
     ], dim=1)
-    return self.fc2(torch.relu(self.fc1(x)))
+    return {"features": features, "label": iris.species.value()}
 
-  def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
-    return torch.nn.functional.cross_entropy(output, data.species.long())
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return self.fc2(torch.relu(self.fc1(data["features"])))
 
-  @staticmethod
-  def federate() -> FederateConfig:
-    return FederateConfig(
-      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9)),
-    )
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return torch.nn.functional.cross_entropy(output, data["label"].long())
+
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={})
 ```
 
 Plus the four server callbacks `init`, `prepare`, `aggregate`, `finalize` (see [PyTorch server callbacks](pytorch/server-callbacks.md)).
 
-The model receives the dataset by typed parameter — `data: Iris` — and the compiler wires that automatically. No `inputs=[...]` lists.
+The model subclasses `FederatedModel` and declares its training config in `__init__`. `source()` turns the raw `Iris` dataset into the `Dict[str, Tensor]` the model trains on; `forward()`/`loss()` consume that dict.
 
 ### Smoke test (no infrastructure)
 
@@ -79,8 +85,8 @@ ifed task run my_task      # spins up local Temporal + agents
 
 ### Next steps
 
-- [PyTorch model](pytorch/model.md) — TorchScript constraints, signature-driven binding, loss method.
-- [Datasets](pytorch/datasets.md) — `Dataset` subclasses with `field()` and `state()`.
+- [PyTorch model](pytorch/model.md) — `FederatedModel`, `source()`, TorchScript constraints, loss method.
+- [Datasets](pytorch/datasets.md) — `Dataset` subclasses with column descriptors and the `source()` column API.
 - [Federate config](pytorch/federate-config.md) — optimizers, batch size, epochs.
 - Hello-world example: [`examples/pytorch-iris-classification/`](../../examples/pytorch-iris-classification/README.md).
 

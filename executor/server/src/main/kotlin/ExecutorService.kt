@@ -6,18 +6,17 @@ import io.ktor.server.routing.*
 import io.temporal.worker.Worker
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.common.worker.WorkerService
-import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.api.server.ServerEngineFactory
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineFactory
-import org.jetbrains.ifed.executor.api.Catalog
 import org.jetbrains.ifed.executor.api.Constants
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
+import org.jetbrains.ifed.executor.core.ExecutorCore
 import org.slf4j.LoggerFactory
 
-fun Routing.executorCatalogRoutes(catalog: Map<String, Map<String, String>>) {
+fun Routing.executorCatalogRoutes(core: ExecutorCore) {
   route("/executor/v1") {
     get("/catalog") {
-      call.respond(catalog)
+      call.respond(core.catalog())
     }
   }
 }
@@ -33,12 +32,11 @@ class ExecutorService(private val ctx: ExecutorContext) : WorkerService(
 
   private var engines: ServerEngineFactory? = null
   private var activity: ExecutionActivityImpl? = null
-
-  private val catalog = ctx.sandbox.envFactory.dependencies()
+  private val core = ExecutorCore(ctx.sandbox.envFactory)
 
   override fun Application.httpRoutes() {
     routing {
-      executorCatalogRoutes(catalog)
+      executorCatalogRoutes(core)
     }
   }
 

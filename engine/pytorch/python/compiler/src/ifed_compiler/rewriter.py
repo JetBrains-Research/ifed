@@ -1,55 +1,122 @@
-"""AST transformation logic for the plan compiler."""
+"""CST transformation logic for the plan compiler."""
 
-import ast
 import importlib.util
 import inspect
 import os
 import sys
 import textwrap
 
+import libcst
 import torch
 
-from ifed_compiler.duck import is_flow_train
+from ifed_compiler.duck import is_flow_train, is_dataset_meta
 from ifed_compiler.frozen import _detect_frozen_param_prefixes, _is_frozen
 from ifed_compiler.plan import (
   _collect_user_named_tuple_sources,
+  _dataset_field_types,
   _detect_ifed_import_context,
   _discover_enums,
   _is_field_bearing,
   _is_foldable_enum,
+  _topo_sort,
+)
+from ifed_compiler.symbols import (
+  AnalysisResult, DatasetSymbol, EnumSymbol, FreeFunctionSymbols,
+  MacroInfo, MethodSymbols, SymbolTable,
 )
 
 
-def _dict_tensor_ann() -> ast.AST:
-  return ast.Subscript(
-    value=ast.Name(id="Dict", ctx=ast.Load()),
-    slice=ast.Tuple(
-      elts=[
-        ast.Name(id="str", ctx=ast.Load()),
-        ast.Attribute(
-          value=ast.Name(id="torch", ctx=ast.Load()),
-          attr="Tensor", ctx=ast.Load(),
-        ),
-      ],
-      ctx=ast.Load(),
-    ),
-    ctx=ast.Load(),
+def _dict_tensor_ann() -> libcst.BaseExpression:
+  return libcst.Subscript(
+    value=libcst.Name("Dict"),
+    slice=[
+      libcst.SubscriptElement(libcst.Index(
+        libcst.Tuple(elements=[
+          libcst.Element(libcst.Name("str")),
+          libcst.Element(libcst.Attribute(
+            value=libcst.Name("torch"),
+            attr=libcst.Name("Tensor"),
+          )),
+        ]),
+      )),
+    ],
   )
 
 
-def _validate_self_arg(call: ast.Call, label: str) -> None:
+def _dataset_class_ann() -> libcst.BaseExpression:
+  return libcst.Attribute(
+    value=libcst.Attribute(
+      value=libcst.Attribute(
+        value=libcst.Name("torch"),
+        attr=libcst.Name("classes"),
+      ),
+      attr=libcst.Name("ifed"),
+    ),
+    attr=libcst.Name("Dataset"),
+  )
+
+
+_DATASET_PASSTHROUGH = frozenset({"values", "filter", "select", "join", "join_on", "len", "get_float", "get_integer", "get_boolean", "get_categorical", "get_string", "strings", "floats", "integers", "categoricals", "booleans", "show", "__str__"})
+
+
+def _rewrite_dataset_field(node, field_types, source_path=None):
+  if not isinstance(node.value, libcst.Name) or node.value.value not in field_types:
+    return None
+  name_id = node.value.value
+  attr_name = node.attr.value if isinstance(node.attr, libcst.Name) else str(node.attr)
+  ft = field_types[name_id]
+  if attr_name in ft:
+    _DTYPE_TO_ACCESSOR = {
+      "string": "get_string",
+      "bool": "get_boolean",
+      "categorical": "get_categorical",
+    }
+    method = _DTYPE_TO_ACCESSOR.get(ft[attr_name])
+    if method is None:
+      method = "get_float" if "float" in ft[attr_name] else "get_integer"
+    return libcst.Call(
+      func=libcst.Attribute(
+        value=libcst.Name(name_id),
+        attr=libcst.Name(method),
+      ),
+      args=[libcst.Arg(value=libcst.SimpleString(f'"{attr_name}"'))],
+    )
+  if attr_name not in _DATASET_PASSTHROUGH:
+    loc = f'  File "{source_path}"\n' if source_path else ""
+    raise ValueError(f"{loc}Field '{attr_name}' not declared in {name_id}'s schema")
+  return None
+
+
+def _validate_self_arg(call: libcst.Call, label: str) -> None:
   if not call.args:
     raise ValueError(f"{label} must take `self` as first arg; got no args")
   first = call.args[0]
-  if not (isinstance(first, ast.Name) and first.id == "self"):
+  if not (isinstance(first.value, libcst.Name) and first.value.value == "self"):
     raise ValueError(
       f"{label} can only be called inline as `{label}(self, ...)` from a "
-      f"method of the model class — this call site has a non-`self` "
-      f"first argument: {ast.unparse(first)}"
+      f"method of the model class -- this call site has a non-`self` "
+      f"first argument"
     )
 
 
-class PlanRewriter(ast.NodeTransformer):
+def _cst_constant(value) -> libcst.BaseExpression:
+  if isinstance(value, str):
+    return libcst.SimpleString(f'"{value}"')
+  if isinstance(value, float):
+    return libcst.Float(str(value))
+  if isinstance(value, bool):
+    return libcst.Name("True" if value else "False")
+  if isinstance(value, int):
+    if value < 0:
+      return libcst.UnaryOperation(
+        operator=libcst.Minus(),
+        expression=libcst.Integer(str(-value)),
+      )
+    return libcst.Integer(str(value))
+  return libcst.Name("None")
+
+
+class PlanRewriter(libcst.CSTTransformer):
 
   def __init__(
     self,
@@ -60,6 +127,8 @@ class PlanRewriter(ast.NodeTransformer):
     qualifiers: set[str],
     macros: dict[str, object],
     macro_bare: set[str],
+    method_symbols: dict[str, MethodSymbols] | None = None,
+    source_path: str | None = None,
   ):
     super().__init__()
     self._erased = erased_params
@@ -69,125 +138,234 @@ class PlanRewriter(ast.NodeTransformer):
     self._qualifiers = qualifiers
     self._macros = macros
     self._macro_bare = macro_bare
+    self._method_symbols = method_symbols or {}
+    self._source_path = source_path
+    self._dataset_names: dict[str, dict[str, str]] = {}
+    self._current_datasets: dict[str, object] = {}
     self._method: str | None = None
     self._depth = 0
+    self._state_stack: list[tuple] = []
 
-  def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST | None:
-    for dec in node.decorator_list:
-      name = dec.id if isinstance(dec, ast.Name) else getattr(dec, 'attr', None)
+  def visit_FunctionDef(self, node: libcst.FunctionDef) -> bool:
+    for dec in node.decorators:
+      dec_node = dec.decorator
+      name = None
+      if isinstance(dec_node, libcst.Name):
+        name = dec_node.value
+      elif isinstance(dec_node, libcst.Attribute):
+        name = dec_node.attr.value
       if name in ("staticmethod", "classmethod"):
-        return None
+        self._remove_current = True
+        return False
 
-    prev, top = self._method, self._depth == 0
+    self._remove_current = False
+    self._state_stack.append((
+      self._method, self._depth,
+      dict(self._dataset_names), dict(self._current_datasets),
+    ))
+    top = self._depth == 0
     self._depth += 1
     if top:
-      self._method = node.name
-    try:
-      for arg in node.args.args:
-        if arg.annotation is not None:
-          arg.annotation = self._rewrite_ann(arg.arg, arg.annotation)
-      if top and node.name in self._ret_erased and node.returns:
-        node.returns = _dict_tensor_ann()
+      self._method = node.name.value
+      method_sym = self._method_symbols.get(node.name.value)
+      if method_sym and method_sym.datasets:
+        self._dataset_names = {
+          p: ds.field_types for p, ds in method_sym.datasets.items()
+        }
+        self._current_datasets = dict(method_sym.datasets)
+      else:
+        self._dataset_names = {}
+        self._current_datasets = {}
+    return True
 
-      node.body = self._expand_body(node.body)
-      self.generic_visit(node)
-      return node
-    finally:
-      self._depth -= 1
-      if top:
-        self._method = prev
+  def leave_FunctionDef(
+    self, original_node: libcst.FunctionDef, updated_node: libcst.FunctionDef,
+  ) -> libcst.FunctionDef | libcst.RemovalSentinel:
+    if getattr(self, '_remove_current', False):
+      self._remove_current = False
+      return libcst.RemovalSentinel.REMOVE
 
-  def _rewrite_ann(self, param: str, ann: ast.AST) -> ast.AST:
+    prev_method, prev_depth, prev_ds, prev_cur = self._state_stack.pop()
+    top = self._depth == prev_depth + 1
+    self._depth = prev_depth
+
+    new_params = list(updated_node.params.params)
+    for i, param in enumerate(new_params):
+      if param.annotation is not None:
+        new_ann = self._rewrite_ann(param.name.value, param.annotation.annotation)
+        if new_ann is not param.annotation.annotation:
+          new_params[i] = param.with_changes(
+            annotation=param.annotation.with_changes(annotation=new_ann)
+          )
+
+    new_returns = updated_node.returns
+    if top and updated_node.name.value in self._ret_erased and updated_node.returns:
+      new_returns = updated_node.returns.with_changes(annotation=_dict_tensor_ann())
+
+    body = updated_node.body
+    if isinstance(body, libcst.IndentedBlock):
+      new_stmts = self._expand_body(list(body.body))
+      if new_stmts is not None:
+        body = body.with_changes(body=new_stmts)
+    elif isinstance(body, libcst.SimpleStatementSuite):
+      wrapped = [libcst.SimpleStatementLine(body=list(body.body))]
+      new_stmts = self._expand_body(wrapped)
+      if new_stmts is not None:
+        body = libcst.IndentedBlock(body=new_stmts)
+
+    result = updated_node.with_changes(
+      params=updated_node.params.with_changes(params=new_params),
+      returns=new_returns,
+      body=body,
+    )
+
+    self._method = prev_method
+    self._dataset_names = prev_ds
+    self._current_datasets = prev_cur
+
+    return result
+
+  def leave_Assign(
+    self, original_node: libcst.Assign, updated_node: libcst.Assign,
+  ) -> libcst.Assign:
+    if (isinstance(updated_node.value, libcst.Name)
+        and updated_node.value.value in self._dataset_names
+        and len(updated_node.targets) == 1):
+      target = updated_node.targets[0].target
+      if isinstance(target, libcst.Name):
+        self._dataset_names[target.value] = self._dataset_names[updated_node.value.value]
+    return updated_node
+
+  def _rewrite_ann(self, param: str, ann: libcst.BaseExpression) -> libcst.BaseExpression:
     if param in self._erased:
       return _dict_tensor_ann()
-    if isinstance(ann, ast.Name) and ann.id in self._const_types:
-      return ast.Name(id=self._const_types[ann.id], ctx=ast.Load())
-    if (isinstance(ann, ast.Attribute)
-        and isinstance(ann.value, ast.Name)
-        and ann.value.id in self._qualifiers
-        and ann.attr in self._const_types):
-      return ast.Name(id=self._const_types[ann.attr], ctx=ast.Load())
+    if param in self._current_datasets:
+      return _dataset_class_ann()
+    if isinstance(ann, libcst.Name) and ann.value in self._const_types:
+      return libcst.Name(self._const_types[ann.value])
+    if (isinstance(ann, libcst.Attribute)
+        and isinstance(ann.value, libcst.Name)
+        and ann.value.value in self._qualifiers
+        and ann.attr.value in self._const_types):
+      return libcst.Name(self._const_types[ann.attr.value])
     return ann
 
-  def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
-    self.generic_visit(node)
-    if isinstance(node.value, ast.Name):
-      fields = self._erased.get(node.value.id)
-      if fields and node.attr in fields:
-        return ast.Subscript(
-          value=node.value, slice=ast.Constant(value=node.attr), ctx=node.ctx,
+  def leave_Attribute(
+    self, original_node: libcst.Attribute, updated_node: libcst.Attribute,
+  ) -> libcst.BaseExpression:
+    attr_name = updated_node.attr.value if isinstance(updated_node.attr, libcst.Name) else str(updated_node.attr)
+    if isinstance(updated_node.value, libcst.Name):
+      name_id = updated_node.value.value
+      if name_id in self._dataset_names:
+        rewritten = _rewrite_dataset_field(updated_node, self._dataset_names, self._source_path)
+        if rewritten is not None:
+          return rewritten
+      fields = self._erased.get(name_id)
+      if fields and attr_name in fields:
+        return libcst.Subscript(
+          value=updated_node.value,
+          slice=[libcst.SubscriptElement(libcst.Index(libcst.SimpleString(f'"{attr_name}"')))],
         )
-      members = self._constants.get(node.value.id)
-      if members and node.attr in members:
-        return ast.Constant(value=members[node.attr])
-    if (isinstance(node.value, ast.Attribute)
-        and isinstance(node.value.value, ast.Name)
-        and node.value.value.id in self._qualifiers):
-      members = self._constants.get(node.value.attr)
-      if members and node.attr in members:
-        return ast.Constant(value=members[node.attr])
-    return node
+      members = self._constants.get(name_id)
+      if members and attr_name in members:
+        return _cst_constant(members[attr_name])
+    if (isinstance(updated_node.value, libcst.Attribute)
+        and isinstance(updated_node.value.value, libcst.Name)
+        and updated_node.value.value.value in self._qualifiers):
+      inner_attr = updated_node.value.attr.value if isinstance(updated_node.value.attr, libcst.Name) else str(updated_node.value.attr)
+      members = self._constants.get(inner_attr)
+      if members and attr_name in members:
+        return _cst_constant(members[attr_name])
+    return updated_node
 
-  def visit_Return(self, node: ast.Return) -> ast.AST:
-    self.generic_visit(node)
+  def leave_Return(
+    self, original_node: libcst.Return, updated_node: libcst.Return,
+  ) -> libcst.Return:
     cls_name = self._ret_erased.get(self._method)
-    if (cls_name and node.value
-        and isinstance(node.value, ast.Call)
-        and isinstance(node.value.func, ast.Name)
-        and node.value.func.id == cls_name):
-      call = node.value
-      if call.args:
+    if (cls_name and updated_node.value
+        and isinstance(updated_node.value, libcst.Call)
+        and isinstance(updated_node.value.func, libcst.Name)
+        and updated_node.value.func.value == cls_name):
+      call = updated_node.value
+      if any(a.star == "**" for a in call.args):
+        return updated_node
+      positional = [a for a in call.args if a.keyword is None and a.star == ""]
+      if positional:
         raise ValueError(
-          f"preprocess() must construct {cls_name} with keyword arguments only."
+          f"Return of {cls_name}(...) must use keyword arguments only."
         )
-      if any(kw.arg is None for kw in call.keywords):
-        return node
-      keys = [ast.Constant(value=kw.arg) for kw in call.keywords]
-      vals = [kw.value for kw in call.keywords]
-      return ast.copy_location(ast.Return(value=ast.Dict(keys=keys, values=vals)), node)
-    return node
+      kw_args = [a for a in call.args if a.keyword is not None]
+      elements = []
+      for i, kw in enumerate(kw_args):
+        el = libcst.DictElement(
+          key=libcst.SimpleString(f'"{kw.keyword.value}"'),
+          value=kw.value,
+        )
+        if i < len(kw_args) - 1:
+          el = el.with_changes(comma=libcst.Comma(whitespace_after=libcst.SimpleWhitespace(" ")))
+        elements.append(el)
+      return updated_node.with_changes(
+        value=libcst.Dict(elements),
+      )
+    return updated_node
 
-  def _is_macro(self, call: ast.Call, name: str) -> bool:
-    if isinstance(call.func, ast.Name) and call.func.id == name:
+  def _is_macro(self, call: libcst.Call, name: str) -> bool:
+    if isinstance(call.func, libcst.Name) and call.func.value == name:
       return name in self._macro_bare
-    if (isinstance(call.func, ast.Attribute)
-        and isinstance(call.func.value, ast.Name)
-        and call.func.value.id in self._qualifiers
-        and call.func.attr == name):
+    if (isinstance(call.func, libcst.Attribute)
+        and isinstance(call.func.value, libcst.Name)
+        and call.func.value.value in self._qualifiers
+        and call.func.attr.value == name):
       return True
     return False
 
-  def _expand_body(self, body: list[ast.stmt]) -> list[ast.stmt]:
-    out: list[ast.stmt] = []
+  def _expand_body(self, body: list) -> list | None:
+    out = []
+    changed = False
     for stmt in body:
-      if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+      call = self._extract_expr_call(stmt)
+      if call is not None:
+        expanded = False
         for name, macro in self._macros.items():
-          if hasattr(macro, 'expand_stmt') and self._is_macro(stmt.value, name):
-            out.extend(macro.expand_stmt(stmt.value))
+          if hasattr(macro, 'expand_stmt') and self._is_macro(call, name):
+            expanded_stmts = macro.expand_stmt(call)
+            out.extend(expanded_stmts)
+            changed = True
+            expanded = True
             break
-        else:
-          out.append(self.visit(stmt))
+        if not expanded:
+          out.append(stmt)
       else:
-        out.append(self.visit(stmt))
-    return out
+        out.append(stmt)
+    return out if changed else None
 
-  def visit_Call(self, node: ast.Call) -> ast.AST:
-    self.generic_visit(node)
+  def _extract_expr_call(self, stmt) -> libcst.Call | None:
+    if isinstance(stmt, libcst.SimpleStatementLine):
+      if len(stmt.body) == 1 and isinstance(stmt.body[0], libcst.Expr):
+        val = stmt.body[0].value
+        if isinstance(val, libcst.Call):
+          return val
+    return None
+
+  def leave_Call(
+    self, original_node: libcst.Call, updated_node: libcst.Call,
+  ) -> libcst.BaseExpression:
     for name, macro in self._macros.items():
-      if hasattr(macro, 'expand_expr') and self._is_macro(node, name):
-        return macro.expand_expr(node)
-    return node
+      if hasattr(macro, 'expand_expr') and self._is_macro(updated_node, name):
+        return macro.expand_expr(updated_node)
+    return updated_node
 
 
 class _LoadMacro:
   def __init__(self, param_paths: list[str]):
     self._paths = param_paths
 
-  def expand_stmt(self, call: ast.Call) -> list[ast.stmt]:
+  def expand_stmt(self, call: libcst.Call) -> list:
     _validate_self_arg(call, "load_params")
     if len(call.args) < 2:
       raise ValueError("load_params(self, X) requires 2 args")
-    return [_load_stmt(path, call.args[1]) for path in self._paths]
+    arg_expr = call.args[1].value
+    return [_load_stmt(path, arg_expr) for path in self._paths]
 
 
 class _DumpMacro:
@@ -195,193 +373,359 @@ class _DumpMacro:
     self._paths = param_paths
     self._grads = use_grads
 
-  def expand_expr(self, call: ast.Call) -> ast.AST:
+  def expand_expr(self, call: libcst.Call) -> libcst.BaseExpression:
     _validate_self_arg(call, "dump_params")
     return _dump_dict_expr(self._paths, self._grads)
 
 
-def _get_class_source(cls):
-  return inspect.getsource(cls)
+class _FreeFunctionRewriter(libcst.CSTTransformer):
+
+  def __init__(self, symbols: FreeFunctionSymbols, source_path: str | None = None):
+    super().__init__()
+    self._ds_params = set(symbols.datasets.keys())
+    self._dataset_names: dict[str, dict[str, str]] = {
+      p: ds.field_types for p, ds in symbols.datasets.items()
+    }
+    self._source_path = source_path
+
+  def leave_FunctionDef(
+    self, original_node: libcst.FunctionDef, updated_node: libcst.FunctionDef,
+  ) -> libcst.FunctionDef:
+    new_params = list(updated_node.params.params)
+    changed = False
+    for i, param in enumerate(new_params):
+      if param.name.value in self._ds_params and param.annotation is not None:
+        new_params[i] = param.with_changes(
+          annotation=param.annotation.with_changes(annotation=_dataset_class_ann())
+        )
+        changed = True
+    if changed:
+      return updated_node.with_changes(
+        params=updated_node.params.with_changes(params=new_params)
+      )
+    return updated_node
+
+  def leave_Assign(
+    self, original_node: libcst.Assign, updated_node: libcst.Assign,
+  ) -> libcst.Assign:
+    if (isinstance(updated_node.value, libcst.Name)
+        and updated_node.value.value in self._dataset_names
+        and len(updated_node.targets) == 1):
+      target = updated_node.targets[0].target
+      if isinstance(target, libcst.Name):
+        self._dataset_names[target.value] = self._dataset_names[updated_node.value.value]
+    return updated_node
+
+  def leave_Attribute(
+    self, original_node: libcst.Attribute, updated_node: libcst.Attribute,
+  ) -> libcst.BaseExpression:
+    if isinstance(updated_node.value, libcst.Name):
+      rewritten = _rewrite_dataset_field(updated_node, self._dataset_names, self._source_path)
+      if rewritten is not None:
+        return rewritten
+    return updated_node
 
 
-def _generate_wrapper(model_class, forward_bindings, loss_bindings, preprocess_info=None,
-                       config=None, evaluate_bindings=None, evaluate_present=False,
-                       output_dir=None):
-  class_source = textwrap.dedent(_get_class_source(model_class))
-  tree = ast.parse(class_source)
+class _CalledNameCollector(libcst.CSTVisitor):
+  def __init__(self):
+    self.names: set[str] = set()
+
+  def visit_Call(self, node: libcst.Call) -> None:
+    if isinstance(node.func, libcst.Name):
+      self.names.add(node.func.value)
+
+
+def _collect_called_names(tree: libcst.Module) -> set[str]:
+  collector = _CalledNameCollector()
+  tree.visit(collector)
+  return collector.names
+
+
+def _is_local_path(path: str, plan_dir: str) -> bool:
+  try:
+    return os.path.commonpath([plan_dir, os.path.realpath(path)]) == plan_dir
+  except ValueError:
+    return False
+
+
+def _is_plan_local(fn, plan_dir: str) -> bool:
+  src_file = inspect.getsourcefile(fn)
+  if not src_file:
+    return False
+  return _is_local_path(src_file, plan_dir)
+
+
+def _scan_local_functions(plan_dir: str) -> dict[str, dict[str, object]]:
+  funcs_by_mod: dict[str, dict[str, object]] = {}
+  for mod in set(sys.modules.values()):
+    src = getattr(mod, '__file__', None)
+    if not src or not _is_local_path(src, plan_dir):
+      continue
+    mod_funcs: dict[str, object] = {}
+    for name in dir(mod):
+      obj = getattr(mod, name, None)
+      if (callable(obj) and not isinstance(obj, type)
+          and inspect.isfunction(obj)
+          and _is_plan_local(obj, plan_dir)):
+        mod_funcs[name] = obj
+    if mod_funcs:
+      funcs_by_mod[mod.__name__] = mod_funcs
+  return funcs_by_mod
+
+
+def _resolve_function(name: str, caller_mod: str, funcs_by_mod: dict[str, dict[str, object]]) -> object | None:
+  mf = funcs_by_mod.get(caller_mod, {})
+  if name in mf:
+    return mf[name]
+  for mf in funcs_by_mod.values():
+    if name in mf:
+      return mf[name]
+  return None
+
+
+def _discover_functions(
+  entry_fns: list[object],
+  plan_dir: str,
+  caller_module: str | None = None,
+  exclude_names: set[str] | None = None,
+) -> list[tuple[str, object]]:
+  funcs_by_mod = _scan_local_functions(plan_dir)
+  if not funcs_by_mod:
+    return []
+
+  exclude = exclude_names or set()
+  queue: list[tuple[str, str]] = []
+  for fn in entry_fns:
+    try:
+      fn_source = textwrap.dedent(inspect.getsource(fn))
+      fn_tree = libcst.parse_module(fn_source)
+    except (OSError, TypeError):
+      continue
+    fn_mod = caller_module or getattr(fn, '__module__', '')
+    for called in _collect_called_names(fn_tree):
+      if called not in exclude:
+        queue.append((called, fn_mod))
+
+  needed: dict[str, object] = {}
+  called_cache: dict[str, set[str]] = {}
+  while queue:
+    name, caller_mod = queue.pop()
+    if name in needed:
+      continue
+    fn = _resolve_function(name, caller_mod, funcs_by_mod)
+    if fn is None:
+      continue
+    needed[name] = fn
+    try:
+      fn_source = textwrap.dedent(inspect.getsource(fn))
+      fn_tree = libcst.parse_module(fn_source)
+    except (OSError, TypeError):
+      called_cache[name] = set()
+      continue
+    calls = _collect_called_names(fn_tree)
+    called_cache[name] = calls
+    for child_name in calls:
+      if child_name not in needed:
+        queue.append((child_name, fn.__module__))
+
+  if not needed:
+    return []
+
+  def _deps(name):
+    return (called_cache.get(name, set()) & needed.keys()) - {name}
+
+  return _topo_sort(
+    {name: (name, fn) for name, fn in needed.items()},
+    _deps,
+  )
+
+
+def _discover_free_functions(model_class, plan_module, plan_dir: str | None = None) -> list[tuple[str, object]]:
+  if plan_module is None or not plan_dir:
+    return []
+  return _discover_functions(
+    entry_fns=[model_class],
+    plan_dir=plan_dir,
+    caller_module=model_class.__module__,
+  )
+
+
+def _rewrite_free_function(fn, symbols: FreeFunctionSymbols | None = None) -> str:
+  fn_source = textwrap.dedent(inspect.getsource(fn))
+
+  if symbols is None:
+    from typing import get_type_hints
+    try:
+      hints = get_type_hints(fn)
+    except Exception:
+      hints = {}
+
+    ds: dict[str, DatasetSymbol] = {}
+    sig = inspect.signature(fn)
+    for pname in sig.parameters:
+      hint = hints.get(pname)
+      if hint is not None and is_dataset_meta(hint):
+        ft = _dataset_field_types(hint)
+        ds[pname] = DatasetSymbol(field_types=ft)
+    symbols = FreeFunctionSymbols(datasets=ds)
+
+  if not symbols.datasets:
+    return fn_source
+
+  fn_tree = libcst.parse_module(fn_source)
+  fn_tree = fn_tree.visit(_FreeFunctionRewriter(symbols, source_path=inspect.getsourcefile(fn)))
+  return fn_tree.code
+
+
+def _generate_wrapper_from_analysis(model_class, analysis: AnalysisResult,
+                                     plan_dir: str | None = None,
+                                     compile_dir: str | None = None):
+  import pathlib
+  import shutil
+
+  st = analysis.symbol_table
+
+  if compile_dir is None:
+    compile_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".compile")
+  os.makedirs(compile_dir, exist_ok=True)
 
   erased_params: dict[str, set[str]] = {}
   erased_returns: dict[str, str] = {}
-  from typing import get_type_hints
-  for attr_name in vars(model_class):
-    method = getattr(model_class, attr_name, None)
-    if not callable(method) or attr_name.startswith("_"):
-      continue
-    try:
-      hints = get_type_hints(method)
-    except Exception:
-      continue
-    sig = inspect.signature(method)
-    for pname in sig.parameters:
-      if pname == "self":
-        continue
-      hint = hints.get(pname)
-      if hint is None:
-        continue
-      fields = _is_field_bearing(hint)
-      if fields is not None:
-        erased_params.setdefault(pname, set()).update(fields)
+  for method_name, msym in st.methods.items():
+    for pname, dc in msym.dataclasses.items():
+      erased_params.setdefault(pname, set()).update(dc.field_names)
+    if msym.return_dataclass is not None:
+      erased_returns[method_name] = msym.return_dataclass
 
-    ret = hints.get("return")
-    if ret is not None:
-      fields = _is_field_bearing(ret)
-      if fields is not None:
-        erased_returns[attr_name] = ret.__name__
+  constants: dict[str, dict[str, object]] = {
+    name: es.members for name, es in st.enums.items()
+  }
 
-  plan_module = sys.modules.get("plan")
-  constants, const_types = _discover_enums(plan_module)
+  macros: dict[str, object] = {}
+  if st.macro_info is not None:
+    macros["load_params"] = _LoadMacro(st.macro_info.param_paths)
+    macros["dump_params"] = _DumpMacro(st.macro_info.param_paths, st.macro_info.use_grads)
 
-  helper_model = model_class()
-  prefixes, exacts = _detect_frozen_param_prefixes(helper_model)
-  param_paths = [
-    name for name, _ in helper_model.named_parameters()
-    if not _is_frozen(name, prefixes, exacts)
-  ]
-  if config is None:
-    config = model_class.federate()
-  use_grads = is_flow_train(config.flow) and config.flow.optimizer is None
+  model_file = os.path.realpath(inspect.getsourcefile(model_class) or "")
 
-  named_tuple_sources = _collect_user_named_tuple_sources(model_class)
-
-  ifed_aliases, bare_imported = _detect_ifed_import_context(model_class)
-
-  tree = PlanRewriter(
+  rewriter_args = dict(
     erased_params=erased_params,
     erased_returns=erased_returns,
     constants=constants,
-    const_types=const_types,
-    qualifiers=ifed_aliases | {"ifed"},
-    macros={
-      "load_params": _LoadMacro(param_paths),
-      "dump_params": _DumpMacro(param_paths, use_grads),
-    },
-    macro_bare=bare_imported,
-  ).visit(tree)
-  ast.fix_missing_locations(tree)
-
-  new_source = ast.unparse(tree)
-
-  preamble = (
-    "import torch\n"
-    "import torch.nn as nn\n"
-    "import torch.nn.functional as F\n"
-    "from typing import Dict, NamedTuple\n"
-    "\n"
+    const_types=st.enum_types,
+    qualifiers=st.qualifiers,
+    macros=macros,
+    macro_bare=st.macro_bare,
+    method_symbols=st.methods,
   )
+  dataset_fn_syms = [s for s in analysis.free_functions.values() if s.datasets]
 
-  for cls_name, members in constants.items():
-    for member_name, value in members.items():
-      preamble += f"{member_name}: int = {value}\n"
-  if constants:
-    preamble += "\n"
+  for py_file in sorted(pathlib.Path(plan_dir).glob("*.py")):
+    if py_file.name.startswith("_"):
+      continue
+    out_path = os.path.join(compile_dir, py_file.name)
+    with open(str(py_file), "r") as f:
+      tree = libcst.parse_module(f.read())
+    src_path = str(py_file.resolve())
+    tree = tree.visit(PlanRewriter(**rewriter_args, source_path=src_path))
+    for sym in dataset_fn_syms:
+      tree = tree.visit(_FreeFunctionRewriter(sym, source_path=src_path))
+    with open(out_path, "w") as f:
+      f.write(tree.code)
 
-  if named_tuple_sources:
-    preamble = preamble + "\n\n".join(named_tuple_sources) + "\n\n"
-  full_source = preamble + new_source
-
-  if output_dir is None:
-    output_dir = os.path.dirname(os.path.abspath(__file__))
-  os.makedirs(output_dir, exist_ok=True)
-  wrapper_path = os.path.join(output_dir, ".ifed_compiled_plan.py")
-  with open(wrapper_path, "w") as f:
-    f.write(full_source)
-
-  spec = importlib.util.spec_from_file_location("_wrapper", wrapper_path)
+  model_mod_name = os.path.splitext(os.path.basename(model_file))[0]
+  if compile_dir not in sys.path:
+    sys.path.insert(0, compile_dir)
+  wrapper_mod_name = f"_ifed_work_{model_mod_name}"
+  spec = importlib.util.spec_from_file_location(
+    wrapper_mod_name, os.path.join(compile_dir, os.path.basename(model_file)))
   mod = importlib.util.module_from_spec(spec)
+  sys.modules[wrapper_mod_name] = mod
   spec.loader.exec_module(mod)
   wrapper_cls = getattr(mod, model_class.__name__)
 
-  if hasattr(wrapper_cls, 'loss'):
-    method = getattr(wrapper_cls, 'loss')
-    if callable(method) and not getattr(method, '_torchscript_modifier', None):
-      setattr(wrapper_cls, 'loss', torch.jit.export(method))
+  is_collect = analysis.config_json.get("flow", {}).get("kind") == "collect"
+  if is_collect and 'forward' not in vars(wrapper_cls):
+    def _dummy_forward(self) -> torch.Tensor:
+      return torch.tensor(0)
+    wrapper_cls.forward = _dummy_forward
+  required_methods = ['source', 'load', 'dump'] if is_collect else ['source', 'loss', 'load', 'dump']
+  for method_name in required_methods:
+    assert hasattr(wrapper_cls, method_name), f"Generated wrapper missing required '{method_name}' method"
+    method = getattr(wrapper_cls, method_name)
+    if not getattr(method, '_torchscript_modifier', None):
+      setattr(wrapper_cls, method_name, torch.jit.export(method))
 
-  if preprocess_info is not None and hasattr(wrapper_cls, 'preprocess'):
-    method = getattr(wrapper_cls, 'preprocess')
-    if callable(method) and not getattr(method, '_torchscript_modifier', None):
-      setattr(wrapper_cls, 'preprocess', torch.jit.export(method))
+  for method_name, msym in st.methods.items():
+    if msym.datasets and hasattr(wrapper_cls, method_name):
+      method = getattr(wrapper_cls, method_name)
+      if not getattr(method, '_torchscript_modifier', None):
+        setattr(wrapper_cls, method_name, torch.jit.export(method))
 
-  if hasattr(wrapper_cls, 'load'):
-    method = getattr(wrapper_cls, 'load')
-    if callable(method) and not getattr(method, '_torchscript_modifier', None):
-      setattr(wrapper_cls, 'load', torch.jit.export(method))
-  if hasattr(wrapper_cls, 'dump'):
-    method = getattr(wrapper_cls, 'dump')
-    if callable(method) and not getattr(method, '_torchscript_modifier', None):
-      setattr(wrapper_cls, 'dump', torch.jit.export(method))
-  if evaluate_present and hasattr(wrapper_cls, 'evaluate'):
+  if analysis.evaluate_present:
+    assert hasattr(wrapper_cls, 'evaluate'), "Generated wrapper missing required 'evaluate' method"
     method = getattr(wrapper_cls, 'evaluate')
-    if callable(method) and not getattr(method, '_torchscript_modifier', None):
+    if not getattr(method, '_torchscript_modifier', None):
       setattr(wrapper_cls, 'evaluate', torch.jit.export(method))
 
   return wrapper_cls()
 
 
-def _attr_chain(path: str) -> ast.AST:
-  node: ast.AST = ast.Name(id="self", ctx=ast.Load())
+def _attr_chain(path: str) -> libcst.BaseExpression:
+  node: libcst.BaseExpression = libcst.Name("self")
   for part in path.split("."):
     if part.isdigit():
-      node = ast.Subscript(
+      node = libcst.Subscript(
         value=node,
-        slice=ast.Constant(value=int(part)),
-        ctx=ast.Load(),
+        slice=[libcst.SubscriptElement(libcst.Index(libcst.Integer(part)))],
       )
     else:
-      node = ast.Attribute(value=node, attr=part, ctx=ast.Load())
+      node = libcst.Attribute(value=node, attr=libcst.Name(part))
   return node
 
 
-def _load_stmt(path: str, arg_expr: ast.AST) -> ast.stmt:
+def _load_stmt(path: str, arg_expr: libcst.BaseExpression) -> libcst.SimpleStatementLine:
   target = _attr_chain(path)
-  return ast.Expr(value=ast.Call(
-    func=ast.Attribute(
-      value=ast.Attribute(value=target, attr="data", ctx=ast.Load()),
-      attr="copy_",
-      ctx=ast.Load(),
-    ),
-    args=[ast.Subscript(
-      value=arg_expr,
-      slice=ast.Constant(value=path),
-      ctx=ast.Load(),
-    )],
-    keywords=[],
-  ))
-
-
-def _detach_clone(expr: ast.AST) -> ast.AST:
-  return ast.Call(
-    func=ast.Attribute(
-      value=ast.Call(
-        func=ast.Attribute(value=expr, attr="detach", ctx=ast.Load()),
-        args=[], keywords=[],
+  return libcst.SimpleStatementLine(body=[
+    libcst.Expr(value=libcst.Call(
+      func=libcst.Attribute(
+        value=libcst.Attribute(value=target, attr=libcst.Name("data")),
+        attr=libcst.Name("copy_"),
       ),
-      attr="clone",
-      ctx=ast.Load(),
+      args=[libcst.Arg(value=libcst.Subscript(
+        value=arg_expr,
+        slice=[libcst.SubscriptElement(libcst.Index(libcst.SimpleString(f'"{path}"')))],
+      ))],
+    )),
+  ])
+
+
+def _detach_clone(expr: libcst.BaseExpression) -> libcst.BaseExpression:
+  return libcst.Call(
+    func=libcst.Attribute(
+      value=libcst.Call(
+        func=libcst.Attribute(value=expr, attr=libcst.Name("detach")),
+        args=[],
+      ),
+      attr=libcst.Name("clone"),
     ),
-    args=[], keywords=[],
+    args=[],
   )
 
 
-def _dump_dict_expr(param_paths: list[str], use_grads: bool) -> ast.AST:
-  values: list[ast.AST] = []
-  for path in param_paths:
+def _dump_dict_expr(param_paths: list[str], use_grads: bool) -> libcst.BaseExpression:
+  elements: list[libcst.DictElement] = []
+  for i, path in enumerate(param_paths):
     base = _attr_chain(path)
     if use_grads:
-      target = ast.Attribute(value=base, attr="grad", ctx=ast.Load())
+      target = libcst.Attribute(value=base, attr=libcst.Name("grad"))
     else:
       target = base
-    values.append(_detach_clone(target))
-  return ast.Dict(
-    keys=[ast.Constant(value=p) for p in param_paths],
-    values=values,
-  )
+    el = libcst.DictElement(
+      key=libcst.SimpleString(f'"{path}"'),
+      value=_detach_clone(target),
+    )
+    if i < len(param_paths) - 1:
+      el = el.with_changes(comma=libcst.Comma(whitespace_after=libcst.SimpleWhitespace(" ")))
+    elements.append(el)
+  return libcst.Dict(elements)

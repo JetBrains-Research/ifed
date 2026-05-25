@@ -1,0 +1,12 @@
+ 0    cat
+ 1    dog
+ 2    fish
+ 3    ant
+ 4    bee
+      ...
+ 7    rat
+ 8    yak
+ 9    emu
+10    cow
+11    hen
+Length: 12, dtype: string

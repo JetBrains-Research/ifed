@@ -8,16 +8,13 @@ hyperparameters for better convergence.
 
 ## Setup
 
-Run `ifed task init .` to install the IFED PyTorch environment from your default
-server (prod). Use `ifed task init . --server stgn` to target staging instead.
+For editor support, run `uv sync` to create a user-managed `.venv`.
 
-The tool installs a server-defined set of allowed PyTorch packages into a shared
-venv at `~/.ifed/pytorch/venv`. Your `<task>/.venv` is a symlink to it for IDE
-auto-detection. Switching between prod and stgn re-initializes the shared venv.
+`ifed task run .` creates or reuses the task-local `.venv` for tool execution.
+For local simulation, service files live under `~/.ifed/pytorch/env/sim/`.
+Use `ifed task run . --server stgn` to run against staging.
 
-`pyproject.toml` exists only for IDE auto-detection. Dependencies are managed
-by the tool via the server's catalog — do not add a `[project.dependencies]`
-section here.
+Dependencies in `pyproject.toml` are checked against the target catalog when the task runs.
 
 ## What This Demonstrates
 
@@ -39,15 +36,17 @@ AdamW applies weight decay directly to the parameters rather than through the
 gradient (as L2 regularization would). This produces better generalization,
 especially with larger models.
 
-Configure the optimizer in the model's `federate()` staticmethod:
+Configure the optimizer in the model's `__init__`, via the `flow` passed to
+`super().__init__`:
 
 ```python
-class DeeperClassifier(nn.Module):
-  @staticmethod
-  def federate() -> FederateConfig:
-    return FederateConfig(
-      optimizer=Optimizer.AdamW(lr=0.001, weight_decay=0.01),
-      local_epochs=3,
+class DeeperClassifier(FederatedModel):
+  def __init__(self):
+    super().__init__(
+      flow=Flow.Train(
+        optimizer=Optimizer.AdamW(lr=0.001, weight_decay=0.01),
+        local_epochs=3,
+      ),
       batch_size=16,
     )
 
@@ -96,5 +95,5 @@ ifed task run .
 ## See also
 
 - [Federate config](../../docs/tasks/pytorch/federate-config.md) — AdamW, weight decay, `local_epochs`.
-- [PyTorch model](../../docs/tasks/pytorch/model.md) — custom `loss()` method.
+- [PyTorch model](../../docs/tasks/pytorch/model.md) — `source()`, `forward()`, and `loss()` methods.
 - [pytorch-iris-classification](../pytorch-iris-classification/) — simpler counterpart.

@@ -69,7 +69,6 @@ class SandboxAgentEngineTest {
         readablePaths = listOf(datasetDir),
         writablePaths = listOf(preprocCacheDir),
       ),
-      preprocessCacheDir = preprocCacheDir,
     )
     factory = SandboxAgentEngineFactory(config)
     factory.start()
@@ -147,7 +146,6 @@ class SandboxAgentEngineTest {
       datasetDir = datasetDir.toString(),
       dependencyDir = shareDir,
       libraryDir = shareDir,
-      preprocessCacheDir = preprocCacheDir,
       pool = WorkerPoolConfig(workerCount = 2, idleTimeout = Duration.ofSeconds(5)),
       isolation = IsolationConfig(
         memoryLimitMb = 512,

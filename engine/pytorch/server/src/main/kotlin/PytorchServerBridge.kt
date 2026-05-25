@@ -41,13 +41,18 @@ class PytorchServerBridge(private val venvDir: Path) {
 
     private const val runnerCode = "from ifed_server.phases import run_phase"
 
+    // Supplied by the launcher (executor/Simulator/tests), which probes the venv
+    // OUTSIDE the sandbox and sets PYTHONHOME. The bridge never probes — it cannot
+    // spawn python3 once running inside the seccomp-locked worker.
+    var pythonHome: String = System.getenv("PYTHONHOME") ?: ""
+
     @JvmStatic
     private external fun nativePreloadLibpython(path: String)
 
     @JvmStatic
     private external fun nativeRunPhase(
       phase: String, serverPyPath: String, contextJson: String,
-      venvPath: String, runnerCode: String,
+      venvPath: String, runnerCode: String, pythonHome: String,
     )
   }
 
@@ -57,6 +62,6 @@ class PytorchServerBridge(private val venvDir: Path) {
   }
 
   suspend fun runPhase(phase: String, serverPyPath: String, contextJson: String) = withContext(Dispatchers.IO) {
-    nativeRunPhase(phase, serverPyPath, contextJson, venvDir.toString(), runnerCode)
+    nativeRunPhase(phase, serverPyPath, contextJson, venvDir.toString(), runnerCode, pythonHome)
   }
 }

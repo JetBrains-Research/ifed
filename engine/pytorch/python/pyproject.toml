@@ -1,35 +1,59 @@
 [project]
-name = "ifed-pytorch-workspace"
+name = "ifed-workspace"
 version = "0.0.0"
 requires-python = ">=3.10"
 dependencies = [
-    "ifed-pytorch-sdk",
-    "ifed-pytorch-compiler",
-    "ifed-pytorch-server-runtime",
-    "ifed-pytorch-agent-runtime",
-    "ifed-pytorch-player",
+    "ifed-sdk",
+    "ifed-compiler",
+    "ifed-server",
+    "ifed-agent",
+    "ifed-player",
+    "ifed-native",
     "pytest>=7.0",
     "twine>=5.0,<6",
+    "hatchling>=1.30.1",
 ]
 
 [tool.uv.workspace]
 members = [
     "sdk",
     "compiler",
-    "runtime/server",
-    "runtime/agent",
+    "server",
+    "agent",
     "player",
     "playground",
+    "native",
+    "scaffold-task",
 ]
+# diag-task is a standalone consumer project: it compiles its plan against the
+# PUBLISHED ifed packages, so it must not be a workspace member (which would
+# force local source resolution of ifed-native et al.).
+exclude = ["diag-task"]
 
 [tool.uv.sources]
-ifed-pytorch-sdk = { workspace = true }
-ifed-pytorch-compiler = { workspace = true }
-ifed-pytorch-server-runtime = { workspace = true }
-ifed-pytorch-agent-runtime = { workspace = true }
-ifed-pytorch-player = { workspace = true }
+ifed-sdk = { workspace = true }
+ifed-compiler = { workspace = true }
+ifed-server = { workspace = true }
+ifed-agent = { workspace = true }
+ifed-player = { workspace = true }
+ifed-native = { workspace = true }
+
+# Resolve torch from the CPU index (avoids the multi-GB CUDA wheel and keeps the
+# build-host bridge ABI-compatible with the resolved torch).
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+
+[tool.uv]
+index-strategy = "unsafe-first-match"
 
 [tool.pytest.ini_options]
+addopts = ["--import-mode=importlib"]
 filterwarnings = [
     "ignore::DeprecationWarning:torch.jit",
 ]

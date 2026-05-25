@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.tool
 
 import kotlinx.cli.ExperimentalCli
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.io.TempDir
@@ -23,104 +24,6 @@ class FlowFederateConfigTest {
 
   private fun runPythonWithCompilePlan(python: Path, scriptContent: String): Pair<Int, String> =
     org.jetbrains.ifed.tool.runPythonWithCompilePlan(python, scriptContent, tmpDir, this)
-
-  @Test
-  fun `_validate_flow accepts Flow Train with optimizer and local_epochs=1`() {
-    val taskDir = tmpDir.resolve("vf-train-opt-1")
-    val python = scaffoldAndGetPython(taskDir)
-
-    val (exitCode, output) = runPython(python, """
-from ifed import _validate_flow, Flow, Optimizer
-flow = Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1)
-_validate_flow(flow)
-print("PASS")
-    """.trimIndent())
-
-    assertEquals(0, exitCode, "Script failed:\n$output")
-    assertContains(output, "PASS")
-  }
-
-  @Test
-  fun `_validate_flow accepts Flow Train with optimizer and local_epochs=3`() {
-    val taskDir = tmpDir.resolve("vf-train-opt-3")
-    val python = scaffoldAndGetPython(taskDir)
-
-    val (exitCode, output) = runPython(python, """
-from ifed import _validate_flow, Flow, Optimizer
-flow = Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=3)
-_validate_flow(flow)
-print("PASS")
-    """.trimIndent())
-
-    assertEquals(0, exitCode, "Script failed:\n$output")
-    assertContains(output, "PASS")
-  }
-
-  @Test
-  fun `_validate_flow rejects Flow Train optimizer=None with local_epochs=2 (FedSGD multi-epoch)`() {
-    val taskDir = tmpDir.resolve("vf-fedsgd-multi")
-    val python = scaffoldAndGetPython(taskDir)
-
-    val (exitCode, output) = runPython(python, """
-from ifed import _validate_flow, Flow
-try:
-    _validate_flow(Flow.Train(optimizer=None, local_epochs=2))
-    print("FAIL: expected ValueError")
-except ValueError as e:
-    print(f"PASS: {e}")
-    """.trimIndent())
-
-    assertEquals(0, exitCode, "Script failed:\n$output")
-    assertContains(output, "PASS")
-  }
-
-  @Test
-  fun `_validate_flow accepts Flow Train optimizer=None with local_epochs=1`() {
-    val taskDir = tmpDir.resolve("vf-fedsgd-1")
-    val python = scaffoldAndGetPython(taskDir)
-
-    val (exitCode, output) = runPython(python, """
-from ifed import _validate_flow, Flow
-_validate_flow(Flow.Train(optimizer=None, local_epochs=1))
-print("PASS")
-    """.trimIndent())
-
-    assertEquals(0, exitCode, "Script failed:\n$output")
-    assertContains(output, "PASS")
-  }
-
-  @Test
-  fun `Flow Evaluate has no local_epochs field (rejects unexpected kwarg)`() {
-    val taskDir = tmpDir.resolve("vf-eval-no-le")
-    val python = scaffoldAndGetPython(taskDir)
-
-    val (exitCode, output) = runPython(python, """
-from ifed import Flow
-try:
-    Flow.Evaluate(local_epochs=2)
-    print("FAIL: expected TypeError")
-except TypeError as e:
-    print(f"PASS: {e}")
-    """.trimIndent())
-
-    assertEquals(0, exitCode, "Script failed:\n$output")
-    assertContains(output, "PASS")
-  }
-
-  @Test
-  fun `_validate_flow accepts Flow Evaluate`() {
-    val taskDir = tmpDir.resolve("vf-eval-1")
-    val python = scaffoldAndGetPython(taskDir)
-
-    val (exitCode, output) = runPython(python, """
-from ifed import _validate_flow, Flow
-_validate_flow(Flow.Evaluate())
-print("PASS")
-    """.trimIndent())
-
-    assertEquals(0, exitCode, "Script failed:\n$output")
-    assertContains(output, "PASS")
-  }
 
   @Test
   fun `_validate_agent_state_class accepts NamedTuple with params only`() {
@@ -352,7 +255,7 @@ print("PASS")
   }
 
   @Test
-  fun `_reject_reserved_method_names rejects model class with a save method`() {
+  fun `_reject_reserved_method_names rejects model class with a save method`() = runTest {
     val taskDir = tmpDir.resolve("rrmn-save")
     val planBundle = tmpDir.resolve("rrmn-save-bundle")
     planBundle.toFile().mkdirs()
@@ -363,26 +266,31 @@ print("PASS")
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float()
+    y = Integer()
 
-class BadModel(nn.Module):
+class BadModel(FederatedModel):
     def __init__(self):
-        super().__init__()
+        super().__init__(
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)),
+        )
         self.fc = nn.Linear(1, 2)
 
-    def forward(self, data: Xs) -> torch.Tensor:
-        return self.fc(data.x.unsqueeze(-1))
+    def source(self, xs: Xs) -> Dict[str, torch.Tensor]:
+        return xs.values()
 
-    def loss(self, output: torch.Tensor, data: Xs) -> torch.Tensor:
-        return torch.nn.functional.cross_entropy(output, data.y.long())
+    def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return self.fc(data['x'].unsqueeze(-1))
+
+    def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return torch.nn.functional.cross_entropy(output, data['y'].long())
 
     def load(self, state: AgentState) -> None:
         load_params(self, state.params)
@@ -392,10 +300,6 @@ class BadModel(nn.Module):
 
     def save(self) -> None:
         pass
-
-    @staticmethod
-    def federate() -> FederateConfig:
-        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
 
 def init(): pass
 def prepare(s): pass
@@ -407,7 +311,7 @@ def test(): pass
 
     val plan = PytorchTaskPlan(taskDir, planBundle)
     try {
-      plan.serialize()
+      plan.compile()
       throw AssertionError("Expected compilation to fail for model with 'save' method")
     } catch (e: Exception) {
       val msg = e.message ?: ""
@@ -423,7 +327,7 @@ def test(): pass
   }
 
   @Test
-  fun `_reject_reserved_method_names accepts a model class with a dump method`() {
+  fun `_reject_reserved_method_names accepts a model class with a dump method`() = runTest {
     val taskDir = tmpDir.resolve("rrmn-dump-ok")
     val planBundle = tmpDir.resolve("rrmn-dump-ok-bundle")
     planBundle.toFile().mkdirs()
@@ -434,26 +338,31 @@ def test(): pass
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float()
+    y = Integer()
 
-class GoodModel(nn.Module):
+class GoodModel(FederatedModel):
     def __init__(self):
-        super().__init__()
+        super().__init__(
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)),
+        )
         self.fc = nn.Linear(1, 2)
 
-    def forward(self, data: Xs) -> torch.Tensor:
-        return self.fc(data.x.unsqueeze(-1))
+    def source(self, xs: Xs) -> Dict[str, torch.Tensor]:
+        return xs.values()
 
-    def loss(self, output: torch.Tensor, data: Xs) -> torch.Tensor:
-        return torch.nn.functional.cross_entropy(output, data.y.long())
+    def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return self.fc(data['x'].unsqueeze(-1))
+
+    def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return torch.nn.functional.cross_entropy(output, data['y'].long())
 
     def load(self, state: AgentState) -> None:
         load_params(self, state.params)
@@ -461,11 +370,9 @@ class GoodModel(nn.Module):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-    @staticmethod
-    def federate() -> FederateConfig:
-        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
+def init(model: GoodModel) -> AgentState:
+    return model.dump()
 
-def init(): pass
 def prepare(s): pass
 def aggregate(states): pass
 def finalize(a, i): pass
@@ -474,11 +381,11 @@ def test(): pass
     )
 
     val plan = PytorchTaskPlan(taskDir, planBundle)
-    plan.serialize()
+    plan.compile()
   }
 
   @Test
-  fun `_prepare_load_dump_methods rejects model class missing load method`() {
+  fun `_prepare_load_dump_methods rejects model class missing load method`() = runTest {
     val taskDir = tmpDir.resolve("pldm-no-load")
     val planBundle = tmpDir.resolve("pldm-no-load-bundle")
     planBundle.toFile().mkdirs()
@@ -489,35 +396,36 @@ def test(): pass
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float()
+    y = Integer()
 
-class NoLoadModel(nn.Module):
+class NoLoadModel(FederatedModel):
     def __init__(self):
-        super().__init__()
+        super().__init__(
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)),
+        )
         self.fc = nn.Linear(1, 2)
 
-    def forward(self, data: Xs) -> torch.Tensor:
-        return self.fc(data.x.unsqueeze(-1))
+    def source(self, xs: Xs) -> Dict[str, torch.Tensor]:
+        return xs.values()
 
-    def loss(self, output: torch.Tensor, data: Xs) -> torch.Tensor:
-        return torch.nn.functional.cross_entropy(output, data.y.long())
+    def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return self.fc(data['x'].unsqueeze(-1))
+
+    def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return torch.nn.functional.cross_entropy(output, data['y'].long())
 
     # load() is intentionally absent
 
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
-
-    @staticmethod
-    def federate() -> FederateConfig:
-        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
 
 def init(): pass
 def prepare(s): pass
@@ -529,7 +437,7 @@ def test(): pass
 
     val plan = PytorchTaskPlan(taskDir, planBundle)
     try {
-      plan.serialize()
+      plan.compile()
       throw AssertionError("Expected compilation to fail when load() is missing")
     } catch (e: Exception) {
       val msg = e.message ?: ""
@@ -541,7 +449,7 @@ def test(): pass
   }
 
   @Test
-  fun `_prepare_load_dump_methods rejects model class missing dump method`() {
+  fun `_prepare_load_dump_methods rejects model class missing dump method`() = runTest {
     val taskDir = tmpDir.resolve("pldm-no-dump")
     val planBundle = tmpDir.resolve("pldm-no-dump-bundle")
     planBundle.toFile().mkdirs()
@@ -552,35 +460,36 @@ def test(): pass
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float()
+    y = Integer()
 
-class NoDumpModel(nn.Module):
+class NoDumpModel(FederatedModel):
     def __init__(self):
-        super().__init__()
+        super().__init__(
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)),
+        )
         self.fc = nn.Linear(1, 2)
 
-    def forward(self, data: Xs) -> torch.Tensor:
-        return self.fc(data.x.unsqueeze(-1))
+    def source(self, xs: Xs) -> Dict[str, torch.Tensor]:
+        return xs.values()
 
-    def loss(self, output: torch.Tensor, data: Xs) -> torch.Tensor:
-        return torch.nn.functional.cross_entropy(output, data.y.long())
+    def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return self.fc(data['x'].unsqueeze(-1))
+
+    def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return torch.nn.functional.cross_entropy(output, data['y'].long())
 
     def load(self, state: AgentState) -> None:
         load_params(self, state.params)
 
     # dump() is intentionally absent
-
-    @staticmethod
-    def federate() -> FederateConfig:
-        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
 
 def init(): pass
 def prepare(s): pass
@@ -592,7 +501,7 @@ def test(): pass
 
     val plan = PytorchTaskPlan(taskDir, planBundle)
     try {
-      plan.serialize()
+      plan.compile()
       throw AssertionError("Expected compilation to fail when dump() is missing")
     } catch (e: Exception) {
       val msg = e.message ?: ""
@@ -604,7 +513,7 @@ def test(): pass
   }
 
   @Test
-  fun `_prepare_load_dump_methods accepts well-formed model with both load and dump`() {
+  fun `_prepare_load_dump_methods accepts well-formed model with both load and dump`() = runTest {
     val taskDir = tmpDir.resolve("pldm-both-ok")
     val planBundle = tmpDir.resolve("pldm-both-ok-bundle")
     planBundle.toFile().mkdirs()
@@ -615,26 +524,31 @@ def test(): pass
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float()
+    y = Integer()
 
-class GoodModel(nn.Module):
+class GoodModel(FederatedModel):
     def __init__(self):
-        super().__init__()
+        super().__init__(
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)),
+        )
         self.fc = nn.Linear(1, 2)
 
-    def forward(self, data: Xs) -> torch.Tensor:
-        return self.fc(data.x.unsqueeze(-1))
+    def source(self, xs: Xs) -> Dict[str, torch.Tensor]:
+        return xs.values()
 
-    def loss(self, output: torch.Tensor, data: Xs) -> torch.Tensor:
-        return torch.nn.functional.cross_entropy(output, data.y.long())
+    def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return self.fc(data['x'].unsqueeze(-1))
+
+    def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return torch.nn.functional.cross_entropy(output, data['y'].long())
 
     def load(self, state: AgentState) -> None:
         load_params(self, state.params)
@@ -642,11 +556,9 @@ class GoodModel(nn.Module):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-    @staticmethod
-    def federate() -> FederateConfig:
-        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
+def init(model: GoodModel) -> AgentState:
+    return model.dump()
 
-def init(): pass
 def prepare(s): pass
 def aggregate(states): pass
 def finalize(a, i): pass
@@ -655,55 +567,11 @@ def test(): pass
     )
 
     val plan = PytorchTaskPlan(taskDir, planBundle)
-    plan.serialize()
+    plan.compile()
   }
 
   @Test
-  fun `_prepare_load_dump_methods marks load and dump with torchscript_modifier (export)`() {
-    val taskDir = tmpDir.resolve("pldm-export-attr")
-    val python = scaffoldAndGetPython(taskDir)
-
-    val (exitCode, output) = runPythonWithCompilePlan(python, """
-import torch
-import torch.nn as nn
-from typing import Dict, NamedTuple
-from ifed import Dataset, load_params, dump_params
-
-class AgentState(NamedTuple):
-    params: Dict[str, torch.Tensor]
-    metrics: Dict[str, float]
-
-class MyModel(nn.Module):
-    def __init__(self):
-        super().__init__()
-        self.fc = nn.Linear(1, 2)
-
-    def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
-
-    def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
-
-import importlib.util, os
-
-from ifed_compiler.plan import _prepare_load_dump_methods; _prepare_load_dump_methods(MyModel)
-
-load_method = getattr(MyModel, 'load')
-dump_method = getattr(MyModel, 'dump')
-
-assert getattr(load_method, '_torchscript_modifier', None) is not None, \
-    "load method must have _torchscript_modifier set (torch.jit.export)"
-assert getattr(dump_method, '_torchscript_modifier', None) is not None, \
-    "dump method must have _torchscript_modifier set (torch.jit.export)"
-print("PASS")
-    """.trimIndent())
-
-    assertEquals(0, exitCode, "Script failed:\n$output")
-    assertContains(output, "PASS")
-  }
-
-  @Test
-  fun `_prepare_load_dump_methods does not mutate method bodies (no AST rewrite in Phase 1A)`() {
+  fun `_prepare_load_dump_methods does not mutate method bodies (no AST rewrite in Phase 1A)`() = runTest {
     val taskDir = tmpDir.resolve("pldm-no-mutation")
     val python = scaffoldAndGetPython(taskDir)
 
@@ -753,7 +621,7 @@ print("PASS")
   }
 
   @Test
-  fun `_validate_federate_config rejects old FederateConfig(optimizer=) shape (raises in __init__)`() {
+  fun `_validate_federate_config rejects old FederateConfig(optimizer=) shape (raises in __init__)`() = runTest {
     val taskDir = tmpDir.resolve("vfc-old-shape")
     val planBundle = tmpDir.resolve("vfc-old-shape-bundle")
     planBundle.toFile().mkdirs()
@@ -765,15 +633,15 @@ import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
 import ifed
-from ifed import Dataset, field, FederateConfig, Optimizer
+from ifed import Dataset, Float, Integer, FederateConfig, Optimizer
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float()
+    y = Integer()
 
 class OldShapeModel(nn.Module):
     def __init__(self):
@@ -806,7 +674,7 @@ def test(): pass
 
     val plan = PytorchTaskPlan(taskDir, planBundle)
     try {
-      plan.serialize()
+      plan.compile()
       throw AssertionError("Expected compilation to fail for old FederateConfig(optimizer=...) shape")
     } catch (e: Exception) {
       val msg = e.message ?: ""
@@ -818,7 +686,7 @@ def test(): pass
   }
 
   @Test
-  fun `_validate_federate_config rejects dump() without return type annotation`() {
+  fun `_validate_federate_config rejects dump() without return type annotation`() = runTest {
     val taskDir = tmpDir.resolve("vfc-no-return")
     val planBundle = tmpDir.resolve("vfc-no-return-bundle")
     planBundle.toFile().mkdirs()
@@ -829,36 +697,37 @@ def test(): pass
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float()
+    y = Integer()
 
-class MissingReturnAnnotation(nn.Module):
+class MissingReturnAnnotation(FederatedModel):
     def __init__(self):
-        super().__init__()
+        super().__init__(
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)),
+        )
         self.fc = nn.Linear(1, 2)
 
-    def forward(self, data: Xs) -> torch.Tensor:
-        return self.fc(data.x.unsqueeze(-1))
+    def source(self, xs: Xs) -> Dict[str, torch.Tensor]:
+        return xs.values()
 
-    def loss(self, output: torch.Tensor, data: Xs) -> torch.Tensor:
-        return torch.nn.functional.cross_entropy(output, data.y.long())
+    def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return self.fc(data['x'].unsqueeze(-1))
+
+    def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return torch.nn.functional.cross_entropy(output, data['y'].long())
 
     def load(self, state: AgentState) -> None:
         load_params(self, state.params)
 
     def dump(self):  # no return annotation!
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
-
-    @staticmethod
-    def federate() -> FederateConfig:
-        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
 
 def init(): pass
 def prepare(s): pass
@@ -870,7 +739,7 @@ def test(): pass
 
     val plan = PytorchTaskPlan(taskDir, planBundle)
     try {
-      plan.serialize()
+      plan.compile()
       throw AssertionError("Expected compilation to fail when dump() has no return annotation")
     } catch (e: Exception) {
       val msg = e.message ?: ""
@@ -882,7 +751,7 @@ def test(): pass
   }
 
   @Test
-  fun `_validate_federate_config rejects dump() returning a non-NamedTuple class`() {
+  fun `_validate_federate_config rejects dump() returning a non-NamedTuple class`() = runTest {
     val taskDir = tmpDir.resolve("vfc-bad-state-class")
     val planBundle = tmpDir.resolve("vfc-bad-state-class-bundle")
     planBundle.toFile().mkdirs()
@@ -894,36 +763,37 @@ import torch
 import torch.nn as nn
 from dataclasses import dataclass
 from typing import Dict
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 @dataclass
 class NotANamedTuple:
     params: Dict[str, torch.Tensor]
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float()
+    y = Integer()
 
-class BadDumpAnnotation(nn.Module):
+class BadDumpAnnotation(FederatedModel):
     def __init__(self):
-        super().__init__()
+        super().__init__(
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)),
+        )
         self.fc = nn.Linear(1, 2)
 
-    def forward(self, data: Xs) -> torch.Tensor:
-        return self.fc(data.x.unsqueeze(-1))
+    def source(self, xs: Xs) -> Dict[str, torch.Tensor]:
+        return xs.values()
 
-    def loss(self, output: torch.Tensor, data: Xs) -> torch.Tensor:
-        return torch.nn.functional.cross_entropy(output, data.y.long())
+    def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return self.fc(data['x'].unsqueeze(-1))
+
+    def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return torch.nn.functional.cross_entropy(output, data['y'].long())
 
     def load(self, state: NotANamedTuple) -> None:
         load_params(self, state.params)
 
     def dump(self) -> NotANamedTuple:  # dataclass, not NamedTuple
         return NotANamedTuple(params=dump_params(self))
-
-    @staticmethod
-    def federate() -> FederateConfig:
-        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)))
 
 def init(): pass
 def prepare(s): pass
@@ -935,7 +805,7 @@ def test(): pass
 
     val plan = PytorchTaskPlan(taskDir, planBundle)
     try {
-      plan.serialize()
+      plan.compile()
       throw AssertionError("Expected compilation to fail when dump() returns a dataclass (not NamedTuple)")
     } catch (e: Exception) {
       val msg = e.message ?: ""
@@ -947,7 +817,7 @@ def test(): pass
   }
 
   @Test
-  fun `_validate_federate_config rejects FedSGD plan with local_epochs=2`() {
+  fun `_validate_federate_config rejects FedSGD plan with local_epochs=2`() = runTest {
     val taskDir = tmpDir.resolve("vfc-fedsgd-multi")
     val planBundle = tmpDir.resolve("vfc-fedsgd-multi-bundle")
     planBundle.toFile().mkdirs()
@@ -958,38 +828,37 @@ def test(): pass
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float()
+    y = Integer()
 
-class FedSGDMultiEpoch(nn.Module):
+class FedSGDMultiEpoch(FederatedModel):
     def __init__(self):
-        super().__init__()
+        super().__init__(
+            flow=Flow.Train(optimizer=None, local_epochs=2),
+        )
         self.fc = nn.Linear(1, 2)
 
-    def forward(self, data: Xs) -> torch.Tensor:
-        return self.fc(data.x.unsqueeze(-1))
+    def source(self, xs: Xs) -> Dict[str, torch.Tensor]:
+        return xs.values()
 
-    def loss(self, output: torch.Tensor, data: Xs) -> torch.Tensor:
-        return torch.nn.functional.cross_entropy(output, data.y.long())
+    def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return self.fc(data['x'].unsqueeze(-1))
+
+    def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return torch.nn.functional.cross_entropy(output, data['y'].long())
 
     def load(self, state: AgentState) -> None:
         load_params(self, state.params)
 
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
-
-    @staticmethod
-    def federate() -> FederateConfig:
-        return FederateConfig(
-            flow=Flow.Train(optimizer=None, local_epochs=2),  # FedSGD with multi-epoch — rejected
-        )
 
 def init(): pass
 def prepare(s): pass
@@ -1001,7 +870,7 @@ def test(): pass
 
     val plan = PytorchTaskPlan(taskDir, planBundle)
     try {
-      plan.serialize()
+      plan.compile()
       throw AssertionError("Expected compilation to fail for FedSGD + local_epochs=2")
     } catch (e: Exception) {
       val msg = e.message ?: ""
@@ -1022,7 +891,7 @@ def test(): pass
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
@@ -1040,19 +909,25 @@ class InterState(NamedTuple):
     round: int
 
 class Xs(Dataset):
-    x = field(float)
-    y = field(int)
+    x = Float()
+    y = Integer()
 
-class LinearModel(nn.Module):
+class LinearModel(FederatedModel):
     def __init__(self):
-        super().__init__()
+        super().__init__(
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)),
+            batch_size=16,
+        )
         self.fc = nn.Linear(1, 2)
 
-    def forward(self, data: Xs) -> torch.Tensor:
-        return self.fc(data.x.unsqueeze(-1))
+    def source(self, xs: Xs) -> Dict[str, torch.Tensor]:
+        return xs.values()
 
-    def loss(self, output: torch.Tensor, data: Xs) -> torch.Tensor:
-        return torch.nn.functional.cross_entropy(output, data.y.long())
+    def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return self.fc(data['x'].unsqueeze(-1))
+
+    def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return torch.nn.functional.cross_entropy(output, data['y'].long())
 
     def load(self, state: AgentState) -> None:
         load_params(self, state.params)
@@ -1060,15 +935,8 @@ class LinearModel(nn.Module):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-    @staticmethod
-    def federate() -> FederateConfig:
-        return FederateConfig(
-            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)),
-            batch_size=16,
-        )
-
-def init() -> ServerState:
-    return ServerState(model_params=LinearModel().state_dict(), round=0)
+def init(model: LinearModel) -> ServerState:
+    return ServerState(model_params=model.state_dict(), round=0)
 
 def prepare(server_state: ServerState):
     return AgentState(params=server_state.model_params, metrics={}), InterState(round=server_state.round)
@@ -1092,17 +960,14 @@ def test(): pass
     // is the Python-emitted authoritative source for the new `flow` shape.
     val (exitCode, output) = runPythonWithCompilePlan(python, """
 from ifed_compiler import compile_plan
-import os, json
-
-# Import compile_plan from the working directory (extracted by runPythonWithCompilePlan).
+import os, json, tempfile
 
 plan_path = "${pyEscape(taskDir.resolve("plan.py").toAbsolutePath())}"
-model_pt = "model.pt"
-model_class_txt = "model_class.txt"
-config_json_path = "federate_config.json"
+output_dir = tempfile.mkdtemp()
 
-compile_plan(plan_path, model_pt, model_class_txt, extract_config=config_json_path)
+compile_plan(plan_path, output_dir=output_dir)
 
+config_json_path = os.path.join(output_dir, "agent", "config.json")
 with open(config_json_path) as f:
     cfg = json.load(f)
 

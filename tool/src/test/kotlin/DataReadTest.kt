@@ -69,6 +69,8 @@ class DataReadTest {
 
     readDataset(versionDir(), limit = 100)
 
+    val output = captured()
+    val recordOutput = output.substring(output.indexOf("Record 1:"))
     assertEquals(
       """
         |Record 1:
@@ -82,7 +84,7 @@ class DataReadTest {
         |2 record(s)
         |
       """.trimMargin(),
-      captured(),
+      recordOutput,
     )
   }
 

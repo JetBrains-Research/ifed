@@ -24,7 +24,7 @@ class PytorchTaskEnvironment(
     }
 
     val ifedVersion: String by lazy {
-      catalog["ifed_pytorch_sdk"] ?: error("ifed_pytorch_sdk not found in catalog")
+      catalog["ifed_sdk"] ?: error("ifed_sdk not found in catalog")
     }
   }
 
@@ -41,7 +41,7 @@ class PytorchTaskEnvironment(
       val runtime = PytorchServerRuntimeProbe.probe(baseVenvDir)
       return LaunchConfig(
         args = mapOf("--venv-dir" to baseVenvDir.toString()),
-        env = mapOf("IFED_LIBPYTHON_PATH" to runtime.libpython.toAbsolutePath().toString()),
+        env = workerEnv(runtime),
       )
     }
     val builder = PerTaskVenvBuilder(baseVenvDir, targetDir.parent, pipPolicy, catalog)
@@ -50,9 +50,16 @@ class PytorchTaskEnvironment(
     val runtime = PytorchServerRuntimeProbe.probe(venvPath)
     return LaunchConfig(
       args = mapOf("--venv-dir" to venvPath.toString()),
-      env = mapOf("IFED_LIBPYTHON_PATH" to runtime.libpython.toAbsolutePath().toString()),
+      env = workerEnv(runtime),
     )
   }
+
+  // The worker cannot probe (posix_spawn is sandbox-blocked), so pass the
+  // already-probed libpython + home explicitly.
+  private fun workerEnv(runtime: PytorchPythonRuntime): Map<String, String> = mapOf(
+    "IFED_LIBPYTHON_PATH" to runtime.libpython.toAbsolutePath().toString(),
+    "PYTHONHOME" to runtime.basePrefix.toAbsolutePath().toString(),
+  )
 
   override fun close() {
     installedDir?.let {
