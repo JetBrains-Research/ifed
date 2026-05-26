@@ -50,18 +50,14 @@ internal suspend fun readDataset(versionDir: Path, limit: Int) {
         return
       }
 
-      val widths = fieldNames.map { name ->
-        maxOf(name.length, collected.maxOf { (it.fields[name]?.toString() ?: "null").length })
-      }
-
-      val header = fieldNames.mapIndexed { i, name -> "%-${widths[i]}s".format(name) }.joinToString("  ")
-      println(header)
-      println("-".repeat(header.length))
-      for (record in collected) {
-        val row = fieldNames.mapIndexed { i, name ->
-          "%-${widths[i]}s".format(record.fields[name]?.toString() ?: "null")
-        }.joinToString("  ")
-        println(row)
+      val maxNameLen = fieldNames.maxOf { it.length }
+      for ((index, record) in collected.withIndex()) {
+        if (index > 0) println()
+        println("Record ${index + 1}:")
+        for (name in fieldNames) {
+          val value = record.fields[name]?.toString() ?: "null"
+          println("  %-${maxNameLen}s  %s".format(name, value))
+        }
       }
       println()
       println("${collected.size} record(s)")
