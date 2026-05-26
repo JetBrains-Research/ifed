@@ -35,7 +35,7 @@ class LinuxOnMacOsProcessIsolationTest {
     // used in production.
     @Container
     @JvmStatic
-    val container: GenericContainer<*> = GenericContainer(DockerImageName.parse("eclipse-temurin:17-jdk"))
+    val container: GenericContainer<*> = GenericContainer(DockerImageName.parse("eclipse-temurin:17-jdk-noble"))
       .withPrivilegedMode(true)
       .withFileSystemBind(projectRoot, "/project", BindMode.READ_ONLY)
       .withFileSystemBind(gradleHome, "/gradle", BindMode.READ_ONLY)

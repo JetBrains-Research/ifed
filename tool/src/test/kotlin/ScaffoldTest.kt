@@ -292,7 +292,7 @@ class ScaffoldTest {
   }
 
   @Test
-  fun `scaffold pytorch task pyproject toml has dependencies list with torch`() {
+  fun `scaffold pytorch task pyproject toml has dependencies list with sdk`() {
     assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("real-task-name")
     val content = taskDir.resolve("pyproject.toml").toFile().readText()
@@ -301,8 +301,8 @@ class ScaffoldTest {
       "pyproject.toml must declare [project.dependencies]"
     )
     assertTrue(
-      content.contains("torch=="),
-      "pyproject.toml must pin torch"
+      content.contains("ifed-pytorch-sdk=="),
+      "pyproject.toml must pin ifed-pytorch-sdk"
     )
   }
 
