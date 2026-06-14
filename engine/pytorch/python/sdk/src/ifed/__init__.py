@@ -40,12 +40,7 @@ def dump_params(model: nn.Module) -> Dict[str, torch.Tensor]:
   """
   from ifed.config import _federated_configs
   config = _federated_configs.get(type(model))
-  if config is not None:
-    flow = config.flow
-  elif hasattr(type(model), 'federate'):
-    flow = type(model).federate().flow
-  else:
-    flow = None
+  flow = config.flow if config is not None else None
   if isinstance(flow, Flow.Train) and flow.optimizer is None:
     return {n: p.grad.detach().clone()
             for n, p in model.named_parameters() if p.grad is not None}

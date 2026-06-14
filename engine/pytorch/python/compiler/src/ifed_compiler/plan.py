@@ -175,11 +175,14 @@ def _prepare_load_dump_methods(model_class):
 
 
 def _get_config(model_class):
-  instance = model_class()
+  model_class()
   from ifed.config import _federated_configs
   config = _federated_configs.get(model_class)
   if config is None:
-    config = model_class.federate()
+    raise ValueError(
+      f"Model '{model_class.__name__}' has no registered FederateConfig. "
+      f"Subclass ifed.FederatedModel and call super().__init__(flow=...) in __init__."
+    )
   return config
 
 

@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -22,22 +21,6 @@ class PyprojectTest {
       requires-python = ">=3.10"
       dependencies = [
       $depsBlock
-      ]
-    """.trimIndent()
-  }
-
-  private fun pyprojectWithMarkers(catalogDeps: List<String>, extraDeps: List<String>): String {
-    val catalogBlock = catalogDeps.joinToString("\n") { "    \"$it\"," }
-    val extraBlock = extraDeps.joinToString("\n") { "    \"$it\"," }
-    return """
-      [project]
-      name = "test-task"
-      requires-python = ">=3.10"
-      dependencies = [
-      # IFED:CATALOG-START
-      $catalogBlock
-      # IFED:CATALOG-END
-      $extraBlock
       ]
     """.trimIndent()
   }
@@ -112,43 +95,6 @@ class PyprojectTest {
 
     assertTrue(result.catalogPins.isEmpty())
     assertEquals(2, result.extras.size)
-  }
-
-  // ---------------------------------------------------------------------------
-  // reconcile()
-  // ---------------------------------------------------------------------------
-
-  @Test
-  fun `reconcile updates catalog dep versions and preserves extras`() {
-    val content = pyproject("torch==2.10.0", "requests>=2.32")
-    val result = Pyproject.reconcile(content, baseCatalog)
-    assertTrue(result.contains("torch==2.11.0"))
-    assertFalse(result.contains("torch==2.10.0"))
-    assertTrue(result.contains("requests>=2.32"))
-  }
-
-  @Test
-  fun `reconcile does not inject catalog entries not in pyproject`() {
-    val content = pyproject("torch==2.10.0")
-    val result = Pyproject.reconcile(content, baseCatalog)
-    assertTrue(result.contains("torch==2.11.0"))
-    assertFalse(result.contains("numpy"))
-  }
-
-  @Test
-  fun `reconcile preserves non-catalog deps unchanged`() {
-    val content = pyproject("requests>=2.32", "tabulate>=0.9")
-    val result = Pyproject.reconcile(content, baseCatalog)
-    assertTrue(result.contains("requests>=2.32"))
-    assertTrue(result.contains("tabulate>=0.9"))
-  }
-
-  @Test
-  fun `reconcile with no deps is no-op`() {
-    val content = pyproject()
-    val result = Pyproject.reconcile(content, baseCatalog)
-    assertFalse(result.contains("torch"))
-    assertFalse(result.contains("numpy"))
   }
 
   // ---------------------------------------------------------------------------

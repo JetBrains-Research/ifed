@@ -18,8 +18,7 @@ Java_org_jetbrains_ifed_engine_pytorch_agent_LibtorchBridge_nativeTrain(
     JNIEnv* env, jclass cls,
     jstring modelPath, jstring configPath,
     jstring inputStatePath, jstring datasetDir,
-    jstring outputStatePath, jstring device,
-    jstring cacheDir
+    jstring outputStatePath, jstring device
 ) {
     const auto model = jstring_to_string(env, modelPath);
     const auto config = jstring_to_string(env, configPath);
@@ -27,12 +26,10 @@ Java_org_jetbrains_ifed_engine_pytorch_agent_LibtorchBridge_nativeTrain(
     const auto ds_dir = jstring_to_string(env, datasetDir);
     const auto output = jstring_to_string(env, outputStatePath);
     const auto dev = jstring_to_string(env, device);
-    const auto cache = jstring_to_string(env, cacheDir);
 
     const int result = pytorch_train(
         model.c_str(), config.c_str(), input.c_str(),
-        ds_dir.c_str(), output.c_str(), dev.c_str(),
-        cache.c_str()
+        ds_dir.c_str(), output.c_str(), dev.c_str()
     );
 
     if (result != 0) {

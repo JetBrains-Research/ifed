@@ -10,6 +10,7 @@ object PytorchCompiler {
   data class CompileResult(
     val modelPt: Path,
     val federateConfig: FederateConfigJson,
+    val configJson: Path,
     val initState: Path?,
   )
 
@@ -53,6 +54,6 @@ object PytorchCompiler {
 
     val initState = outputDir.resolve("init_state.pt").takeIf { it.toFile().exists() }
     log.debug("Compiled model: class={}, output={}, initState={}", federateConfig.modelClass, modelPt, initState)
-    return CompileResult(modelPt, federateConfig, initState)
+    return CompileResult(modelPt, federateConfig, configJson, initState)
   }
 }

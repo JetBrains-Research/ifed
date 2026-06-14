@@ -25,21 +25,6 @@ object Pyproject {
     return TaskDependencies(catalogPins, extras)
   }
 
-  fun reconcile(content: String, catalog: Map<String, String>): String {
-    val deps = extractDependencies(content)
-    var result = content
-    for (raw in deps) {
-      val spec = parsePep508(raw)
-      val catalogVersion = catalog[spec.name] ?: continue
-      val originalName = raw.substring(0, raw.length - spec.constraint.length).trim()
-      val updated = "$originalName==$catalogVersion"
-      if (updated != raw) {
-        result = result.replace("\"$raw\"", "\"$updated\"")
-      }
-    }
-    return result
-  }
-
   fun validateAgainstCatalog(
     deps: TaskDependencies,
     catalog: Map<String, String>,

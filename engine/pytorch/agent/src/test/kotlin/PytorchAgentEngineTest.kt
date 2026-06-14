@@ -227,10 +227,8 @@ def init(model: MultiDatasetModel) -> AgentState:
 
     val fixtureDir = tmpDir.resolve("fixtures")
     val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir)
-    val config = compileResult.federateConfig
-
     val ptplanPath = tmpDir.resolve("plan.ptplan")
-    PytorchAgentPlanBundle(compileResult.modelPt, config).save(ptplanPath)
+    PytorchAgentPlanBundle(compileResult.modelPt, compileResult.configJson).save(ptplanPath)
 
     val records = (0 until 8).map { i ->
       DatasetRecord(
@@ -334,7 +332,7 @@ def init(model: GenModel) -> AgentState:
     assertTrue(compileResult.federateConfig.datasets.isEmpty(), "Generator plan must compile with no datasets")
 
     val ptplanPath = tmpDir.resolve("plan_gen.ptplan")
-    PytorchAgentPlanBundle(compileResult.modelPt, compileResult.federateConfig).save(ptplanPath)
+    PytorchAgentPlanBundle(compileResult.modelPt, compileResult.configJson).save(ptplanPath)
 
     val inputState = requireNotNull(compileResult.initState) { "Test plan must produce init_state.pt" }
     val outputState = tmpDir.resolve("output_gen.state").toString()
@@ -492,10 +490,8 @@ def init(model: L1RegModel) -> AgentState:
 
     val fixtureDir = tmpDir.resolve("fixtures_l1")
     val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir)
-    val config = compileResult.federateConfig
-
     val ptplanPath = tmpDir.resolve("plan_l1.ptplan")
-    PytorchAgentPlanBundle(compileResult.modelPt, config).save(ptplanPath)
+    PytorchAgentPlanBundle(compileResult.modelPt, compileResult.configJson).save(ptplanPath)
 
     val records = (0 until 8).map { i ->
       DatasetRecord(
@@ -585,10 +581,8 @@ def init(model: ClassifierModel) -> AgentState:
 
     val fixtureDir = tmpDir.resolve("fixtures_ce")
     val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir)
-    val config = compileResult.federateConfig
-
     val ptplanPath = tmpDir.resolve("plan_ce.ptplan")
-    PytorchAgentPlanBundle(compileResult.modelPt, config).save(ptplanPath)
+    PytorchAgentPlanBundle(compileResult.modelPt, compileResult.configJson).save(ptplanPath)
 
     val records = (0 until 9).map { i ->
       DatasetRecord(
@@ -678,27 +672,31 @@ torch.jit.save(scripted, sys.argv[1])
     val exitCode = proc.waitFor()
     check(exitCode == 0) { "Failed to compile no-loss model: $procOutput" }
 
-    val config = FederateConfigJson(
-      modelClass = "NoLossModel",
-      flow = FlowJson(
-        kind = "train",
-        optimizer = OptimizerJson(type = "sgd", lr = 0.01, params = mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
-        localEpochs = 1,
-      ),
-      batchSize = 4,
-      datasets = mapOf(
-        "Train" to DatasetJson(
-          fields = listOf(
-            FieldJson(name = "x0", dtype = "float32"),
-            FieldJson(name = "x1", dtype = "float32"),
-            FieldJson(name = "y", dtype = "float32"),
-          ),
-        )
-      ),
+    // Hand-written config.json (this model bypasses the Python compiler) with a
+    // real flow block so the C++ bridge reaches its source/loss rejection path.
+    val configPath = tmpDir.resolve("config_noloss.json")
+    Files.writeString(
+      configPath,
+      """
+      {
+        "flow": { "kind": "train", "optimizer": { "type": "sgd", "lr": 0.01 }, "local_epochs": 1, "shuffle": true },
+        "batch_size": 4,
+        "model_class": "NoLossModel",
+        "datasets": {
+          "Train": {
+            "fields": [
+              { "name": "x0", "type": "float32" },
+              { "name": "x1", "type": "float32" },
+              { "name": "y", "type": "float32" }
+            ]
+          }
+        }
+      }
+      """.trimIndent(),
     )
 
     val ptplanPath = tmpDir.resolve("plan_noloss.ptplan")
-    PytorchAgentPlanBundle(noLossModelPt, config).save(ptplanPath)
+    PytorchAgentPlanBundle(noLossModelPt, configPath).save(ptplanPath)
 
     val records = (0 until 4).map { i ->
       DatasetRecord(
@@ -746,14 +744,12 @@ torch.jit.save(scripted, sys.argv[1])
 
     val fixtureDir = tmpDir.resolve("fixtures_dataset_api")
     val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir)
-
-    val config = compileResult.federateConfig
-    val trainDs = config.datasets["Train"]
+    val trainDs = compileResult.federateConfig.datasets["Train"]
     requireNotNull(trainDs) { "Expected 'Train' dataset in compiled config" }
     assertTrue(trainDs.fields.isNotEmpty(), "New format: 'fields' list must be non-empty")
 
     val ptplanPath = tmpDir.resolve("plan_dataset_api.ptplan")
-    PytorchAgentPlanBundle(compileResult.modelPt, config).save(ptplanPath)
+    PytorchAgentPlanBundle(compileResult.modelPt, compileResult.configJson).save(ptplanPath)
 
     val records = (0 until 8).map { i ->
       DatasetRecord(
@@ -801,18 +797,16 @@ torch.jit.save(scripted, sys.argv[1])
     val fixtureDir = tmpDir.resolve("fixtures_multi_dataset_api")
     val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir)
 
-    val config = compileResult.federateConfig
-
-    assertFalse(config.datasets.isEmpty(), "Compiled config should have datasets")
-    val featDs = config.datasets["Features"]
-    val extraDs = config.datasets["Extra"]
+    assertFalse(compileResult.federateConfig.datasets.isEmpty(), "Compiled config should have datasets")
+    val featDs = compileResult.federateConfig.datasets["Features"]
+    val extraDs = compileResult.federateConfig.datasets["Extra"]
     requireNotNull(featDs) { "Expected 'Features' dataset in compiled config" }
     requireNotNull(extraDs) { "Expected 'Extra' dataset in compiled config" }
     assertTrue(featDs.fields.isNotEmpty(), "'Features' must have non-empty fields list")
     assertTrue(extraDs.fields.isNotEmpty(), "'Extra' must have non-empty fields list")
 
     val ptplanPath = tmpDir.resolve("plan_multi_dataset_api.ptplan")
-    PytorchAgentPlanBundle(compileResult.modelPt, config).save(ptplanPath)
+    PytorchAgentPlanBundle(compileResult.modelPt, compileResult.configJson).save(ptplanPath)
 
     val records = mapOf(
       "Features:v1" to (0 until 8).map { i ->
@@ -908,13 +902,11 @@ def init(model: IrisClassifier) -> AgentState:
 
     val fixtureDir = tmpDir.resolve("fixtures_iris_api")
     val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir)
-
-    val config = compileResult.federateConfig
-    val irisDs = requireNotNull(config.datasets["Iris"]) { "Expected 'Iris' dataset in compiled config" }
+    val irisDs = requireNotNull(compileResult.federateConfig.datasets["Iris"]) { "Expected 'Iris' dataset in compiled config" }
     assertEquals(5, irisDs.fields.size, "Iris dataset should have 5 fields")
 
     val ptplanPath = tmpDir.resolve("plan_iris_api.ptplan")
-    PytorchAgentPlanBundle(compileResult.modelPt, config).save(ptplanPath)
+    PytorchAgentPlanBundle(compileResult.modelPt, compileResult.configJson).save(ptplanPath)
 
     val records = (0 until 9).map { i ->
       DatasetRecord(
@@ -953,15 +945,9 @@ def init(model: IrisClassifier) -> AgentState:
   }
 
   @Test
-  fun `new Dataset API - FederateConfigJson toPlanConfig reads fields format correctly`() = runTest {
+  fun `new Dataset API - FederateConfigJson datasetSchemas reads fields format correctly`() = runTest {
     val config = FederateConfigJson(
       modelClass = "IrisModel",
-      flow = FlowJson(
-        kind = "train",
-        optimizer = OptimizerJson(type = "sgd", lr = 0.01, params = mapOf("momentum" to 0.0, "weight_decay" to 0.0)),
-        localEpochs = 2,
-      ),
-      batchSize = 8,
       datasets = mapOf(
         "Iris" to DatasetJson(
           fields = listOf(
@@ -975,12 +961,11 @@ def init(model: IrisClassifier) -> AgentState:
       ),
     )
 
-    val planConfig = config.toPlanConfig()
-    assertEquals("IrisModel", planConfig.modelClass)
+    assertEquals("IrisModel", config.modelClass)
 
-    val irisFields = planConfig.datasets["Iris"]
-    requireNotNull(irisFields) { "PlanConfig must contain 'Iris' dataset fields" }
-    assertEquals(5, irisFields.size, "PlanConfig should have 5 fields for Iris dataset")
+    val irisFields = config.datasetSchemas()["Iris"]
+    requireNotNull(irisFields) { "datasetSchemas must contain 'Iris' dataset fields" }
+    assertEquals(5, irisFields.size, "Iris dataset should have 5 fields")
     assertTrue(irisFields.containsKey("sepal_length"))
     assertTrue(irisFields.containsKey("species"))
     assertEquals(DataType.INT64, irisFields["species"]?.dtype, "species field should be INT64")
@@ -1055,14 +1040,9 @@ def init(model: EvalModel) -> AgentState:
 
     val fixtureDir = tmpDir.resolve("fixtures_eval_split")
     val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir)
-    val config = compileResult.federateConfig
-
-    val evalJson = requireNotNull(config.flow.evaluate) { "evaluate block must be present in compiled config" }
-    assertEquals(4, evalJson.stage, "stage=AFTER_TRAIN is bitmask value 4")
-    assertTrue(Math.abs(evalJson.datasetFrac - 0.2) < 1e-9, "dataset_frac must round-trip through JSON")
 
     val ptplanPath = tmpDir.resolve("plan_eval_split.ptplan")
-    PytorchAgentPlanBundle(compileResult.modelPt, config).save(ptplanPath)
+    PytorchAgentPlanBundle(compileResult.modelPt, compileResult.configJson).save(ptplanPath)
 
     // 10 records: first 8 for training (80%), last 2 for eval (20%)
     val records = (0 until 10).map { i ->
@@ -1155,13 +1135,9 @@ def init(model: NoShuffleModel) -> AgentState:
 
     val fixtureDir = tmpDir.resolve("fixtures_no_shuffle")
     val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir)
-    val config = compileResult.federateConfig
-
-    // Verify the shuffle=false round-trips through the config
-    assertEquals(false, config.flow.shuffle, "shuffle=False must be preserved in compiled config")
 
     val ptplanPath = tmpDir.resolve("plan_no_shuffle.ptplan")
-    PytorchAgentPlanBundle(compileResult.modelPt, config).save(ptplanPath)
+    PytorchAgentPlanBundle(compileResult.modelPt, compileResult.configJson).save(ptplanPath)
 
     val records = (0 until 8).map { i ->
       DatasetRecord(
@@ -1213,10 +1189,8 @@ def init(model: NoShuffleModel) -> AgentState:
 
     val fixtureDir = tmpDir.resolve("fixtures_$suffix")
     val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir)
-    val config = compileResult.federateConfig
-
     val ptplanPath = tmpDir.resolve("plan_$suffix.ptplan")
-    PytorchAgentPlanBundle(compileResult.modelPt, config).save(ptplanPath)
+    PytorchAgentPlanBundle(compileResult.modelPt, compileResult.configJson).save(ptplanPath)
 
     val storage = ListDatasetStorageView(records)
 

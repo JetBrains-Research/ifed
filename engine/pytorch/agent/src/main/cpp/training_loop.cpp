@@ -273,8 +273,7 @@ extern "C" int pytorch_train(
   const char* input_state_path,
   const char* dataset_dir,
   const char* output_state_path,
-  const char* device_str,
-  const char* cache_dir
+  const char* device_str
 ) {
   try {
     const torch::Device dev(device_str);

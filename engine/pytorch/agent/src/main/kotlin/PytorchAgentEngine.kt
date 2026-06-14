@@ -28,13 +28,13 @@ class PytorchAgentEngine(
     require(device in VALID_DEVICES) { "Invalid device: '$device'. Must be one of: $VALID_DEVICES" }
     log.info("PyTorch federate phase (device={}, requested={})", device, ctx.device)
     PytorchAgentPlanBundle.load(Path.of(ctx.plan)).use { plan ->
-      val config = plan.config.toPlanConfig()
+      val datasetSchemas = plan.config.datasetSchemas()
       // No datasets is valid: a generator source() synthesizes its own training data.
 
       val datasetsDir = plan.modelPtPath.parent.resolve("datasets")
       Files.createDirectories(datasetsDir)
       try {
-        for ((datasetName, schema) in config.datasets) {
+        for ((datasetName, schema) in datasetSchemas) {
           val datasetOutputPath = datasetsDir.resolve("$datasetName.safetensors")
           val slice = ctx.datasetSlice[datasetName]
           val versions = ctx.datasets[datasetName]
@@ -53,7 +53,6 @@ class PytorchAgentEngine(
           datasetDir = datasetsDir.toString(),
           outputStatePath = ctx.output,
           device = device,
-          cacheDir = "", // vestigial JNI param; remove when cleaning up C++ bridge
         )
       } finally {
         datasetsDir.toFile().deleteRecursively()

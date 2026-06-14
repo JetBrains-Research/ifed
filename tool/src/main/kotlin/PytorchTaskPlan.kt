@@ -33,14 +33,13 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
     val result = compiled
     val serverPlanOutput = tmpDir.resolve("server_plan.pt")
     val agentPlanOutput = tmpDir.resolve("agent_plan.pt")
-    val config = result.federateConfig
     val serverDir = tmpDir.resolve("server")
     val serverPy = serverDir.resolve("plan.py")
     val siblings = collectPlanSiblings(serverDir, serverPy)
     val pyprojectPath = taskDir.resolve("pyproject.toml")
     require(pyprojectPath.exists()) { "pyproject.toml not found in $taskDir" }
     PytorchServerPlanBundle(serverPy, siblings, pyprojectPath).save(serverPlanOutput)
-    PytorchAgentPlanBundle(result.modelPt, config).save(agentPlanOutput)
+    PytorchAgentPlanBundle(result.modelPt, result.configJson).save(agentPlanOutput)
     return PlanArtifacts(serverPlanOutput, agentPlanOutput, initialState = result.initState)
   }
 

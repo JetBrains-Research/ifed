@@ -1,6 +1,6 @@
 """IFED plan compiler — transforms plan.py into TorchScript artifacts."""
 
-from ifed_compiler.plan import _load_plan, _find_local_packages, detect
+from ifed_compiler.plan import _load_plan, _find_local_packages, detect, _collect_user_named_tuple_sources
 
 def compile_plan(*sources: str, output_dir: str):
   import io
@@ -72,34 +72,20 @@ def compile_plan(*sources: str, output_dir: str):
   if init_fn is not None:
     state = init_fn(model_class())
     init_state_path = os.path.join(output_dir, "init_state.pt")
-    _save_init_state(state, init_state_path, loaded)
+    _save_init_state(state, init_state_path, plan_dir, model_class)
     print(f"Output init state: {init_state_path}")
 
   print("Compilation successful!")
 
 
-# todo: deduplicate with ifed_server.state._make_wrapper_class — extract to shared package
-def _save_init_state(state, path, loaded_modules):
+def _save_init_state(state, path, plan_dir, model_class):
   import importlib.util
-  import inspect
   import sys
   import tempfile
-  import textwrap
   import torch
 
   cls_name = type(state).__name__
-  nt_sources = []
-  seen = set()
-  for mod in loaded_modules:
-    for name in dir(mod):
-      obj = getattr(mod, name, None)
-      if (isinstance(obj, type) and issubclass(obj, tuple)
-          and hasattr(obj, '_fields') and id(obj) not in seen):
-        seen.add(id(obj))
-        try:
-          nt_sources.append(textwrap.dedent(inspect.getsource(obj)))
-        except (OSError, TypeError):
-          pass
+  nt_sources = _collect_user_named_tuple_sources(model_class, plan_dir)
 
   preamble = (
     "import torch\nimport torch.nn as nn\n"

@@ -82,10 +82,9 @@ def init(model: FrozenRefModel) -> AgentState:
 
     val fixtureDir = tmpDir.resolve("fixtures_frozen_ref")
     val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir)
-    val config = compileResult.federateConfig
 
     val ptplanPath = tmpDir.resolve("plan_frozen_ref.ptplan")
-    PytorchAgentPlanBundle(compileResult.modelPt, config).save(ptplanPath)
+    PytorchAgentPlanBundle(compileResult.modelPt, compileResult.configJson).save(ptplanPath)
 
     val records = (0 until 8).map { i ->
       DatasetRecord(

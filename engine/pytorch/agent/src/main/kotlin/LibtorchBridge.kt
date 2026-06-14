@@ -48,7 +48,6 @@ class LibtorchBridge private constructor() {
       datasetDir: String,
       outputStatePath: String,
       device: String,
-      cacheDir: String,
     ): Int
 
     @JvmStatic
@@ -81,9 +80,8 @@ class LibtorchBridge private constructor() {
     datasetDir: String,
     outputStatePath: String,
     device: String = "cpu",
-    cacheDir: String = "",
   ) {
-    nativeTrain(modelPath, configPath, inputStatePath, datasetDir, outputStatePath, device, cacheDir)
+    nativeTrain(modelPath, configPath, inputStatePath, datasetDir, outputStatePath, device)
   }
 
   fun runBuilderRecordByRecord(

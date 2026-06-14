@@ -149,12 +149,6 @@ def analyze(*sources: str) -> AnalysisResult:
   config_json = _extract_config(config, source_datasets)
   config_json["model_class"] = model_class.__name__
 
-  dataset_schemas: dict[str, dict] = {}
-  for _, ds_class_name, ds_class in source_datasets:
-    from ifed_compiler.plan import _extract_dataset_schema
-    schema = _extract_dataset_schema(ds_class)
-    dataset_schemas[ds_class_name] = {"fields": schema}
-
   enums = {name: EnumSymbol(members=members) for name, members in constants.items()}
   enum_types = const_types
 
@@ -170,8 +164,6 @@ def analyze(*sources: str) -> AnalysisResult:
   return AnalysisResult(
     symbol_table=symbol_table,
     free_functions=free_function_syms,
-    dataset_schemas=dataset_schemas,
     config_json=config_json,
     evaluate_present=evaluate_present,
-    model_class_name=model_class.__name__,
   )

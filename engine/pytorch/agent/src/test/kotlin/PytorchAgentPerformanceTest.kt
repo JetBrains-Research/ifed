@@ -148,11 +148,10 @@ def init(model: MediumModel) -> AgentState:
   private lateinit var trivialPlanPath: Path
   private lateinit var trivialModelPt: Path
   private lateinit var trivialInputState: String
-  private lateinit var trivialConfig: FederateConfigJson
+  private lateinit var trivialConfigJson: Path
 
   private lateinit var mediumPlanPath: Path
   private lateinit var mediumInputState: String
-  private lateinit var mediumConfig: FederateConfigJson
 
   @BeforeEach
   fun setUp() {
@@ -162,11 +161,11 @@ def init(model: MediumModel) -> AgentState:
     Files.writeString(trivialPlanPy, TRIVIAL_PLAN_PY)
     val trivialFixtures = trivialDir.resolve("fixtures")
     val trivialResult = PytorchCompiler.compile(venvDir, trivialPlanPy, trivialFixtures)
-    trivialConfig = trivialResult.federateConfig
+    trivialConfigJson = trivialResult.configJson
 
     trivialModelPt = trivialResult.modelPt
     trivialPlanPath = trivialDir.resolve("plan.ptplan")
-    PytorchAgentPlanBundle(trivialModelPt, trivialConfig).save(trivialPlanPath)
+    PytorchAgentPlanBundle(trivialModelPt, trivialResult.configJson).save(trivialPlanPath)
 
     trivialInputState = requireNotNull(trivialResult.initState) { "Test plan must produce init_state.pt" }.toString()
 
@@ -176,10 +175,9 @@ def init(model: MediumModel) -> AgentState:
     Files.writeString(mediumPlanPy, MEDIUM_PLAN_PY)
     val mediumFixtures = mediumDir.resolve("fixtures")
     val mediumResult = PytorchCompiler.compile(venvDir, mediumPlanPy, mediumFixtures)
-    mediumConfig = mediumResult.federateConfig
 
     mediumPlanPath = mediumDir.resolve("plan.ptplan")
-    PytorchAgentPlanBundle(mediumResult.modelPt, mediumConfig).save(mediumPlanPath)
+    PytorchAgentPlanBundle(mediumResult.modelPt, mediumResult.configJson).save(mediumPlanPath)
 
     mediumInputState = requireNotNull(mediumResult.initState) { "Test plan must produce init_state.pt" }.toString()
   }
@@ -317,9 +315,12 @@ def init(model: MediumModel) -> AgentState:
     val records = generateTrivialDataset(200, rng)
 
     for (epochs in listOf(1, 3, 5)) {
-      val config = trivialConfig.copy(flow = trivialConfig.flow.copy(localEpochs = epochs))
+      val configText = Files.readString(trivialConfigJson)
+        .replace(Regex(""""local_epochs"\s*:\s*\d+"""), "\"local_epochs\": $epochs")
+      val configPath = tmpDir.resolve("config_epochs_$epochs.json")
+      Files.writeString(configPath, configText)
       val planPath = tmpDir.resolve("plan_epochs_$epochs.ptplan")
-      PytorchAgentPlanBundle(trivialModelPt, config).save(planPath)
+      PytorchAgentPlanBundle(trivialModelPt, configPath).save(planPath)
 
       runBenchmark(
         label = "TrivialModel(epochs=$epochs, 200 records)",

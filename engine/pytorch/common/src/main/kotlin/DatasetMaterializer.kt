@@ -10,8 +10,6 @@ import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
-import kotlin.io.path.exists
-import kotlin.io.path.readText
 
 enum class DataType(val safetensorsName: String, val byteSize: Int) {
   FLOAT32("F32", 4),
@@ -28,19 +26,6 @@ data class FieldDescriptor(
     require(elementsPerRecord >= 1) { "elementsPerRecord must be >= 1" }
   }
 }
-
-data class PlanConfig(
-  val modelClass: String,
-  val datasets: Map<String, Map<String, FieldDescriptor>>,
-)
-
-fun parsePlanConfig(configJsonPath: Path): PlanConfig {
-  require(configJsonPath.exists()) { "config.json not found: $configJsonPath" }
-  return FederateConfigJson.parse(configJsonPath).toPlanConfig()
-}
-
-fun parsePlanConfigFromJson(jsonText: String): PlanConfig =
-  FederateConfigJson.parse(jsonText).toPlanConfig()
 
 /**
  * Materializes a DatasetReader into safetensors format.

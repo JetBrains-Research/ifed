@@ -18,7 +18,8 @@ object Shell {
     val builder = StringBuilder()
     process.inputStream.bufferedReader().use { reader ->
       reader.lineSequence().forEach { line ->
-        onOutput?.invoke(line) ?: builder.append(line).append("\n")
+        builder.append(line).append("\n")
+        onOutput?.invoke(line)
       }
     }
 

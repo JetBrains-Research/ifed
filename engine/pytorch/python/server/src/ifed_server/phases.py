@@ -1,5 +1,6 @@
-"""Server-side phase runner. Writes state as IFED archive (magic + pickle_save).
-Reads both IFED archives and legacy zip archives (torch.jit.save)."""
+"""Server-side phase runner. Writes server state as a torch.jit zip archive
+(scripted _StateWrapper); reads both that and the agent's IFED single-blob
+archive (magic + pickle) produced by the C++ bridge."""
 import importlib.util
 import inspect
 import json

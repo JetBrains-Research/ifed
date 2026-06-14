@@ -86,4 +86,8 @@ examples/*/*.pt
 # Generated at build time from engine/pytorch/python/templates/
 tool/src/main/resources/templates/pytorch/plan.py
 engine/pytorch/python/native/src/ifed_native/_native/*
-engine/pytorch/python/diag-task/ifed_diag_task.egg-info
+
+# Generated egg-info and run-output artifacts
+**/*.egg-info/
+engine/pytorch/python/playground/stats.json
+engine/pytorch/python/examples/trigger/train/stats.json

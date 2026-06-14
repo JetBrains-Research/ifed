@@ -158,10 +158,9 @@ def init(model: TrivialModel) -> AgentState:
 
     val fixtureDir = tmpDir.resolve("fixtures")
     val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir)
-    val config = compileResult.federateConfig
 
     val ptplanPath = tmpDir.resolve("plan.ptplan")
-    PytorchAgentPlanBundle(compileResult.modelPt, config).save(ptplanPath)
+    PytorchAgentPlanBundle(compileResult.modelPt, compileResult.configJson).save(ptplanPath)
 
     val records = (0 until 8).map { i ->
       DatasetRecord(

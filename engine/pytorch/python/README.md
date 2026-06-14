@@ -1,70 +1,48 @@
 # IFED PyTorch Python Packages
 
-Four standalone Python packages that implement the IFED PyTorch pipeline.
+Six packages that implement the IFED PyTorch pipeline, developed together as a
+[uv](https://docs.astral.sh/uv/) workspace.
 
 | Package | pip name | import | Purpose |
 |---------|----------|--------|---------|
 | `sdk/` | `ifed-sdk` | `import ifed` | User-facing types and configuration DSL for task plans |
 | `compiler/` | `ifed-compiler` | `import ifed_compiler` | Compiles `plan.py` into TorchScript artifacts + config JSON |
-| `runtime/server/` | `ifed-server` | `import ifed_server` | Runs server phases (init / prepare / aggregate / finalize) |
-| `runtime/agent/` | `ifed-agent` | `import ifed_agent` | Python bindings over the C++ libtorch training loop (skeleton) |
+| `server/` | `ifed-server` | `import ifed_server` | Runs server phases (init / prepare / aggregate / finalize) |
+| `agent/` | `ifed-agent` | `import ifed_agent` | Agent-side training over the C++ libtorch bridge |
+| `native/` | `ifed-native` | `import ifed_native` | Ships the per-platform compiled C++ bridge |
+| `player/` | `ifed-player` | `import ifed_player` | Runs the full federated pipeline locally, end-to-end |
 
-No package declares a dependency on another. They are co-installed in the same
-venv but remain independently buildable and testable.
+Dependency graph (`sdk`, `server`, and `native` are otherwise standalone):
 
-## Build
+```
+player ─┬─ sdk
+        ├─ compiler ─ native
+        ├─ server
+        └─ agent ──── native
+```
 
-Each package uses [Hatch](https://hatch.pypa.io/) as the build backend.
-Requires Python ≥ 3.10 and PyTorch ≥ 2.0.
+## Build & test
+
+The packages form a uv workspace; one sync installs them all in editable mode:
 
 ```bash
-# Install all four in editable mode into a venv that already has torch
-pip install -e sdk -e compiler -e runtime/server -e runtime/agent
+uv sync --all-packages
+uv run python -m pytest sdk/tests compiler/tests server/tests
 ```
 
-Build wheels:
+Wheels are built via the `Makefile` (`make wheels`): platform-independent wheels
+for `sdk`/`compiler`/`server`/`agent`/`player`, plus a per-platform `ifed-native`
+wheel carrying the compiled C++ bridge.
+
+## Compiling a plan
 
 ```bash
-pip wheel --no-deps -w dist/ sdk compiler runtime/server runtime/agent
+python -m ifed_compiler <plan_dir_or_file> <output_dir>
 ```
 
-## Test
+This writes `<output_dir>/agent/{model.pt,config.json}`, the extracted server
+plan, and — when the plan defines `init` — `<output_dir>/init_state.pt`.
 
-```bash
-pip install pytest
-pytest sdk/tests compiler/tests runtime/server/tests runtime/agent/tests
-```
-
-## Architecture
-
-```
-             ifed (SDK)
-            ╱     |     ╲
-     compiler  server-   agent-
-               runtime   runtime
-```
-
-Task writers import only from `ifed`. The SDK's `federate()` function
-discovers the other three packages at runtime (lazy import) and orchestrates
-the honest production pipeline: compile → server phases → C++ training.
-When the native packages are not installed it falls back to a pure-Python
-eager loop.
-
-The compiler and server-runtime inspect plan objects via duck-typing — they
-never `from ifed import` anything. This keeps packages decoupled and
-independently versionable.
-
-## Playground
-
-`playground/` contains a sample plan that exercises the SDK and compiler.
-
-```bash
-pip install -e sdk -e compiler -e playground
-
-# Run in eager mode
-python playground/server.py
-
-# Compile to TorchScript
-python -m ifed_compiler playground/server.py /tmp/model.pt /tmp/model_class.txt \
-    --extract-config /tmp/config.json
-```
+Task writers import only from `ifed`; the compiler and server inspect plan
+objects structurally (duck-typed) rather than importing the SDK, keeping the
+packages decoupled and independently versionable.

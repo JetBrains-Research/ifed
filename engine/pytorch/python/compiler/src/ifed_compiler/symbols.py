@@ -50,7 +50,5 @@ class FreeFunctionSymbols:
 class AnalysisResult:
   symbol_table: SymbolTable
   free_functions: dict[str, FreeFunctionSymbols]
-  dataset_schemas: dict[str, dict]
   config_json: dict
   evaluate_present: bool
-  model_class_name: str

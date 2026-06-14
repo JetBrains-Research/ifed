@@ -9,21 +9,8 @@ import textwrap
 import libcst
 import torch
 
-from ifed_compiler.duck import is_flow_train, is_dataset_meta
-from ifed_compiler.frozen import _detect_frozen_param_prefixes, _is_frozen
-from ifed_compiler.plan import (
-  _collect_user_named_tuple_sources,
-  _dataset_field_types,
-  _detect_ifed_import_context,
-  _discover_enums,
-  _is_field_bearing,
-  _is_foldable_enum,
-  _topo_sort,
-)
-from ifed_compiler.symbols import (
-  AnalysisResult, DatasetSymbol, EnumSymbol, FreeFunctionSymbols,
-  MacroInfo, MethodSymbols, SymbolTable,
-)
+from ifed_compiler.plan import _topo_sort
+from ifed_compiler.symbols import AnalysisResult, FreeFunctionSymbols, MethodSymbols
 
 
 def _dict_tensor_ann() -> libcst.BaseExpression:
@@ -548,33 +535,6 @@ def _discover_free_functions(model_class, plan_module, plan_dir: str | None = No
     plan_dir=plan_dir,
     caller_module=model_class.__module__,
   )
-
-
-def _rewrite_free_function(fn, symbols: FreeFunctionSymbols | None = None) -> str:
-  fn_source = textwrap.dedent(inspect.getsource(fn))
-
-  if symbols is None:
-    from typing import get_type_hints
-    try:
-      hints = get_type_hints(fn)
-    except Exception:
-      hints = {}
-
-    ds: dict[str, DatasetSymbol] = {}
-    sig = inspect.signature(fn)
-    for pname in sig.parameters:
-      hint = hints.get(pname)
-      if hint is not None and is_dataset_meta(hint):
-        ft = _dataset_field_types(hint)
-        ds[pname] = DatasetSymbol(field_types=ft)
-    symbols = FreeFunctionSymbols(datasets=ds)
-
-  if not symbols.datasets:
-    return fn_source
-
-  fn_tree = libcst.parse_module(fn_source)
-  fn_tree = fn_tree.visit(_FreeFunctionRewriter(symbols, source_path=inspect.getsourcefile(fn)))
-  return fn_tree.code
 
 
 def _generate_wrapper_from_analysis(model_class, analysis: AnalysisResult,
