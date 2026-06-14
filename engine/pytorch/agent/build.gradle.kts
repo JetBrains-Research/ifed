@@ -103,8 +103,12 @@ abstract class CmakeBuildTask : DefaultTask() {
         "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${outDir.absolutePath}",
       )
     }
+    val jobs = System.getenv("IFED_CMAKE_JOBS")?.takeIf { it.isNotBlank() }
     execOps.exec {
-      commandLine("cmake", "--build", buildDir.absolutePath, "--config", "Release", "-j")
+      commandLine(buildList {
+        addAll(listOf("cmake", "--build", buildDir.absolutePath, "--config", "Release", "-j"))
+        if (jobs != null) add(jobs)
+      })
     }
   }
 }
