@@ -141,6 +141,7 @@ class PlanRewriter(libcst.CSTTransformer):
     self._method: str | None = None
     self._depth = 0
     self._state_stack: list[tuple] = []
+    self._remove_current = False
 
   def visit_FunctionDef(self, node: libcst.FunctionDef) -> bool:
     for dec in node.decorators:
@@ -177,7 +178,7 @@ class PlanRewriter(libcst.CSTTransformer):
   def leave_FunctionDef(
     self, original_node: libcst.FunctionDef, updated_node: libcst.FunctionDef,
   ) -> libcst.FunctionDef | libcst.RemovalSentinel:
-    if getattr(self, '_remove_current', False):
+    if self._remove_current:
       self._remove_current = False
       return libcst.RemovalSentinel.REMOVE
 
@@ -548,6 +549,12 @@ def _discover_free_functions(model_class, plan_module, plan_dir: str | None = No
   )
 
 
+def _export_method(cls, method_name: str) -> None:
+  method = getattr(cls, method_name)
+  if not getattr(method, '_torchscript_modifier', None):
+    setattr(cls, method_name, torch.jit.export(method))
+
+
 def _generate_wrapper_from_analysis(model_class, analysis: AnalysisResult,
                                      plan_dir: str | None = None,
                                      compile_dir: str | None = None):
@@ -623,21 +630,15 @@ def _generate_wrapper_from_analysis(model_class, analysis: AnalysisResult,
   required_methods = ['source', 'load', 'dump'] if is_collect else ['source', 'loss', 'load', 'dump']
   for method_name in required_methods:
     assert hasattr(wrapper_cls, method_name), f"Generated wrapper missing required '{method_name}' method"
-    method = getattr(wrapper_cls, method_name)
-    if not getattr(method, '_torchscript_modifier', None):
-      setattr(wrapper_cls, method_name, torch.jit.export(method))
+    _export_method(wrapper_cls, method_name)
 
   for method_name, msym in st.methods.items():
     if msym.datasets and hasattr(wrapper_cls, method_name):
-      method = getattr(wrapper_cls, method_name)
-      if not getattr(method, '_torchscript_modifier', None):
-        setattr(wrapper_cls, method_name, torch.jit.export(method))
+      _export_method(wrapper_cls, method_name)
 
   if analysis.evaluate_present:
     assert hasattr(wrapper_cls, 'evaluate'), "Generated wrapper missing required 'evaluate' method"
-    method = getattr(wrapper_cls, 'evaluate')
-    if not getattr(method, '_torchscript_modifier', None):
-      setattr(wrapper_cls, 'evaluate', torch.jit.export(method))
+    _export_method(wrapper_cls, 'evaluate')
 
   return wrapper_cls()
 

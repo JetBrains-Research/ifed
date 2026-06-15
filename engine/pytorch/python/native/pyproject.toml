@@ -8,7 +8,6 @@ dynamic = ["version"]
 description = "IFED agent-side federated training runtime for PyTorch (ctypes bridge to C++ libtorch)"
 requires-python = ">=3.10"
 dependencies = [
-    "hatchling>=1.30.1",
     "torch==2.11.0",
 ]
 

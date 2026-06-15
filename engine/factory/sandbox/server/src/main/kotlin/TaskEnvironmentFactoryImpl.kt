@@ -18,7 +18,6 @@ class TaskEnvironmentFactoryImpl(
     else -> NoopTaskEnvironment
   }
 
-  // ytodo: bad, need to create heavy object for just get dependencies
   override fun dependencies(): Map<String, Map<String, String>> = mapOf(
     "pytorch" to PytorchTaskEnvironment.catalog,
   )
