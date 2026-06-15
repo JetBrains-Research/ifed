@@ -23,7 +23,7 @@ Dependencies in `pyproject.toml` are checked against the target catalog when the
 - **Record filtering**: a boolean mask (`sepal_length >= 4.5`) drops rows before training
 - **Feature stacking**: four scalar columns become one `[N, 4]` feature tensor
 - **Typed columns**: `Float()` and `Integer()` declare the dataset schema; column
-  access uses `.value()` to get the underlying tensor
+  access uses `.tensor()` to get the underlying tensor
 
 ## How `source()` Works
 
@@ -33,22 +33,22 @@ keys `forward()` and `loss()` read by name:
 
 ```python
 def source(self, data: Iris) -> Dict[str, torch.Tensor]:
-  sepal_length = data.sepal_length.value()
+  sepal_length = data.sepal_length.tensor()
   keep = sepal_length >= 4.5
   features = torch.stack([
     sepal_length,
-    data.sepal_width.value(),
-    data.petal_length.value(),
-    data.petal_width.value(),
+    data.sepal_width.tensor(),
+    data.petal_length.tensor(),
+    data.petal_width.tensor(),
   ], dim=1)
   return {
     "features": features[keep],
-    "label": data.species.value()[keep],
+    "label": data.species.tensor()[keep],
   }
 ```
 
 Key rules:
-- Column access (`data.sepal_length`) returns a column object; call `.value()`
+- Column access (`data.sepal_length`) returns a column object; call `.tensor()`
   to get the 1-D tensor
 - Filter by building a boolean mask and indexing the tensors with it
 - The returned dict keys (`"features"`, `"label"`) are how `forward()` and

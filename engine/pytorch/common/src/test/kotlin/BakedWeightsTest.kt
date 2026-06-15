@@ -44,7 +44,7 @@ class TestModel(FederatedModel):
             p.requires_grad_(False)
 
     def source(self, tiny: Tiny) -> Dict[str, torch.Tensor]:
-        return tiny.values()
+        return tiny.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         return self.policy(data['x'].unsqueeze(1))

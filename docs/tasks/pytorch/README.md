@@ -85,10 +85,10 @@ class IrisClassifier(FederatedModel):
   # Runs once per round, under no_grad, over the agent's full data: raw Iris -> training dict.
   def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
     features = torch.stack([
-      iris.sepal_length.value(), iris.sepal_width.value(),   # .value() -> [N] tensor per column
-      iris.petal_length.value(), iris.petal_width.value(),
+      iris.sepal_length.tensor(), iris.sepal_width.tensor(),   # .tensor() -> [N] tensor per column
+      iris.petal_length.tensor(), iris.petal_width.tensor(),
     ], dim=1)                                                # -> [N, 4]
-    return {"features": features, "label": iris.species.value()}
+    return {"features": features, "label": iris.species.tensor()}
 
   # Forward pass on one batch dict (the same keys source() returned, sliced to the batch).
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:

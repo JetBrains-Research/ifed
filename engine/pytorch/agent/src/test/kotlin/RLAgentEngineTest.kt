@@ -52,7 +52,7 @@ class FrozenRefModel(FederatedModel):
         self.ref_model.requires_grad_(False)
 
     def source(self, train: Train) -> Dict[str, torch.Tensor]:
-        return train.values()
+        return train.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         x = torch.stack([data['x0'], data['x1']], dim=1)

@@ -78,7 +78,7 @@ class IrisClassifier(FederatedModel):
     )
 
   def source(self, data: Iris) -> Dict[str, torch.Tensor]:
-    return data.values()
+    return data.tensors()
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     x = torch.cat([

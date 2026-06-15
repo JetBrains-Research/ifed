@@ -11,7 +11,7 @@ namespace {
 // (unregistered) base — register via lambdas typed on the derived class instead.
 template <class T>
 void def_singular_common(torch::class_<T>& c) {
-  c.def("value", [](const c10::intrusive_ptr<T>& s) { return s->value(); });
+  c.def("tensor", [](const c10::intrusive_ptr<T>& s) { return s->value(); });
   c.def("len", [](const c10::intrusive_ptr<T>& s) { return s->len(); });
   c.def("is_null", [](const c10::intrusive_ptr<T>& s) { return s->is_null(); });
   c.def("name", [](const c10::intrusive_ptr<T>& s) { return s->name(); });
@@ -21,7 +21,7 @@ void def_singular_common(torch::class_<T>& c) {
 
 template <class T>
 void def_plural_common(torch::class_<T>& c) {
-  c.def("values", [](const c10::intrusive_ptr<T>& s) { return s->value(); });
+  c.def("tensors", [](const c10::intrusive_ptr<T>& s) { return s->value(); });
   c.def("len", [](const c10::intrusive_ptr<T>& s) { return s->len(); });
   c.def("is_null", [](const c10::intrusive_ptr<T>& s) { return s->is_null(); });
   c.def("names", [](const c10::intrusive_ptr<T>& s) { return s->names(); });
@@ -104,7 +104,7 @@ TORCH_LIBRARY(ifed, m) {
     .def("get_categorical", &DatasetClass::cat_col_fn)
     .def("get_string", &DatasetClass::string_col)
     .def("strings", &DatasetClass::strings_fn)
-    .def("values", &DatasetClass::values)
+    .def("tensors", &DatasetClass::values)
     .def("filter", &DatasetClass::filter)
     .def("select", &DatasetClass::select)
     .def("join", &DatasetClass::join)

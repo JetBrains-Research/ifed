@@ -27,7 +27,7 @@ class DiagModel(FederatedModel):
     self.w = nn.Parameter(torch.ones(1))
     self.b = nn.Parameter(torch.zeros(1))
 
-  def source(self, diag: Diag) -> Dict[str, torch.Tensor]: return diag.values()
+  def source(self, diag: Diag) -> Dict[str, torch.Tensor]: return diag.tensors()
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor: return data['x'].float() * self.w + self.b
   def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     return torch.nn.functional.mse_loss(output, data['y'])

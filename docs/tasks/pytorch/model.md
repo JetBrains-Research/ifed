@@ -36,10 +36,10 @@ class IrisClassifier(FederatedModel):
 
   def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
     features = torch.stack([
-      iris.sepal_length.value(), iris.sepal_width.value(),
-      iris.petal_length.value(), iris.petal_width.value(),
+      iris.sepal_length.tensor(), iris.sepal_width.tensor(),
+      iris.petal_length.tensor(), iris.petal_width.tensor(),
     ], dim=1)
-    return {"features": features, "label": iris.species.value()}
+    return {"features": features, "label": iris.species.tensor()}
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     return self.fc2(torch.relu(self.fc1(data["features"])))
@@ -85,7 +85,7 @@ Key properties:
 - Returns a `Dict[str, Tensor]` where every value has the same first dimension `N` (the record count). The dict is then split into train/test (when evaluation is configured) and sliced batch-by-batch.
 - Each batch dict — the same keys, sliced to the batch indices — is what `forward()`, `loss()`, and `evaluate()` receive.
 
-Inside `source()` you work with **typed columns**, not raw tensors. Annotating a parameter with a `Dataset` subclass (`iris: Iris`) makes `iris.<field>` a column object; call `.value()` for the underlying tensor. The column API supports null handling, scaling, categorical encoding, joins, and filtering — see [datasets](datasets.md) and [transforming data in `source()`](virtual-datasets.md).
+Inside `source()` you work with **typed columns**, not raw tensors. Annotating a parameter with a `Dataset` subclass (`iris: Iris`) makes `iris.<field>` a column object; call `.tensor()` for the underlying tensor. The column API supports null handling, scaling, categorical encoding, joins, and filtering — see [datasets](datasets.md) and [transforming data in `source()`](virtual-datasets.md).
 
 You can declare multiple datasets — `source(self, traj: Trajectory, aux: Baseline)` — and each is bound by name as its own column object. IFED does **not** align them for you: each arrives with its own independent row count and ordering. It is your job to reconcile them inside `source()` — typically `traj.join(aux, on="id", how="inner")`, or index-wise slicing only if you can guarantee row `i` corresponds across datasets — and return a single `Dict[str, Tensor]` whose values share one first dimension `N`. See [pitfalls](pitfalls.md#multi-dataset-alignment).
 
@@ -124,7 +124,7 @@ The loaded values become part of the compiled `model.pt` artifact. The `init(mod
 - Plain tensor ops, `torch.nn.functional` calls, control flow with explicit types.
 - No `torch.distributions`. No external Python imports. No mutable Python lists in hot paths.
 - Submodules are `nn.Linear`, `nn.Conv*`, etc. — no custom `nn.Module` helpers (see [pitfalls](pitfalls.md#flat-layers)).
-- Inside `source()` you may additionally call the IFED column methods (`.value()`, `.to_categorical()`, `.robust_scale()`, `raw.filter(...)`, …) — these are registered libtorch ops.
+- Inside `source()` you may additionally call the IFED column methods (`.tensor()`, `.to_categorical()`, `.robust_scale()`, `raw.filter(...)`, …) — these are registered libtorch ops.
 
 If a method fails to script, the error surfaces on `ifed task play`. Fix the body until `test()` runs cleanly.
 

@@ -14,13 +14,13 @@ Type-annotate each `source()` parameter with a `Dataset` subclass and combine th
 class MultiInputModel(FederatedModel):
   def source(self, iris: Iris, counts: Counts) -> Dict[str, torch.Tensor]:
     features = torch.stack([
-      iris.sepal_length.value(), iris.sepal_width.value(),
-      iris.petal_length.value(), iris.petal_width.value(),
+      iris.sepal_length.tensor(), iris.sepal_width.tensor(),
+      iris.petal_length.tensor(), iris.petal_width.tensor(),
     ], dim=1)
     return {
       "features": features,
-      "label": iris.species.value(),
-      "weight": counts.get_integer("count").value().float(),
+      "label": iris.species.tensor(),
+      "weight": counts.get_integer("count").tensor().float(),
     }
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:

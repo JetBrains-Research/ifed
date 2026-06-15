@@ -86,8 +86,8 @@ class PPOModel(FederatedModel):
     self.critic = nn.Linear(32, 1)
 
   def source(self, trajectory: Trajectory, baseline: Baseline) -> Dict[str, torch.Tensor]:
-    d = trajectory.values()
-    d.update(baseline.values())
+    d = trajectory.tensors()
+    d.update(baseline.tensors())
     d["advantage"] = d["reward"] - d["state_value"]
     d["old_value"] = d["state_value"]
     return d
@@ -101,7 +101,7 @@ tensors that `forward()` and `loss()` consume in batches:
 
 - It declares two `Dataset`-typed parameters, so both `Trajectory` and
   `Baseline` are loaded and paired row-by-row.
-- `trajectory.values()` / `baseline.values()` return each dataset's
+- `trajectory.tensors()` / `baseline.tensors()` return each dataset's
   columns as a `Dict[str, torch.Tensor]`; merging them gives one Dict
   keyed by column name.
 - Derived tensors (`advantage`, `old_value`) are added as extra keys.

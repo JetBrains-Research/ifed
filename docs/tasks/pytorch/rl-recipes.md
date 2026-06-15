@@ -41,17 +41,17 @@ class PPOModel(FederatedModel):
     self.critic = nn.Linear(32, 1)
 
   def source(self, exp: Experience) -> Dict[str, torch.Tensor]:
-    obs = exp.obs.value()
-    reward = exp.reward.value()
+    obs = exp.obs.tensor()
+    reward = exp.reward.tensor()
     # Baseline + advantage under the pre-update policy (source runs under no_grad).
     h = torch.relu(self.shared(obs))
     old_value = self.critic(h).squeeze(-1)
     advantage = reward - old_value
     return {
       "obs": obs,
-      "action": exp.action.value(),
+      "action": exp.action.tensor(),
       "reward": reward,
-      "old_log_prob": exp.old_log_prob.value(),
+      "old_log_prob": exp.old_log_prob.tensor(),
       "advantage": advantage,
       "old_value": old_value,
     }
@@ -98,9 +98,9 @@ class DPOModel(FederatedModel):
       p.requires_grad_(False)
 
   def source(self, pref: Preference) -> Dict[str, torch.Tensor]:
-    prompt = pref.prompt.value()
-    chosen = pref.chosen.value()
-    rejected = pref.rejected.value()
+    prompt = pref.prompt.tensor()
+    chosen = pref.chosen.tensor()
+    rejected = pref.rejected.tensor()
     return {
       "prompt": prompt,
       "chosen": chosen,

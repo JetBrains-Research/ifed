@@ -74,7 +74,7 @@ class String(_FieldDescriptor):
       name = String()
 
     def source(self, data: MyData) -> Dict[str, Tensor]:
-      cat = data.name.to_categorical(["cat", "dog"]).value()
+      cat = data.name.to_categorical(["cat", "dog"]).tensor()
       return {"cat": cat}
   """
   def __init__(self, tags: list[str] | None = None):
@@ -114,7 +114,7 @@ class Dataset(metaclass=_DatasetMeta):
   Declare fields using descriptors — ``Integer()``, ``Float()``, ``Boolean()``, ``String()``.
   The schema serves as a contract: agents must provide datasets with at least these fields.
 
-  In ``source()``, numeric/boolean fields return ``TensorColumn`` (call ``.value()`` for raw Tensor),
+  In ``source()``, numeric/boolean fields return ``TensorColumn`` (call ``.tensor()`` for raw Tensor),
   string fields return ``StringColumn``.
 
   Methods available in ``source()`` (via C++ engine):
@@ -132,7 +132,7 @@ class Dataset(metaclass=_DatasetMeta):
 
     class Model(FederatedModel):
       def source(self, iris: Iris) -> Dict[str, Tensor]:
-        label = iris.species.to_categorical(["setosa", "versicolor", "virginica"]).value()
-        return {"features": iris.sepal_length.value(), "label": label}
+        label = iris.species.to_categorical(["setosa", "versicolor", "virginica"]).tensor()
+        return {"features": iris.sepal_length.tensor(), "label": label}
   """
   pass

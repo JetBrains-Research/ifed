@@ -198,7 +198,7 @@ class TinyModel(FederatedModel):
         self.fc = nn.Linear(2, 1)
 
     def source(self, stub: Stub) -> Dict[str, torch.Tensor]:
-        return stub.values()
+        return stub.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         return self.fc(data['x'].unsqueeze(-1))

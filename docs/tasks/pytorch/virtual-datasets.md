@@ -16,20 +16,20 @@ class Features(FederatedModel):
 
   def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
     # filter: keep only rows with sepal_length >= 4.5
-    keep = iris.sepal_length.value() >= 4.5
+    keep = iris.sepal_length.tensor() >= 4.5
     feats = torch.stack([
-      iris.sepal_length.value(), iris.sepal_width.value(),
-      iris.petal_length.value(), iris.petal_width.value(),
+      iris.sepal_length.tensor(), iris.sepal_width.tensor(),
+      iris.petal_length.tensor(), iris.petal_width.tensor(),
     ], dim=1)
-    return {"features": feats[keep], "label": iris.species.value()[keep]}
+    return {"features": feats[keep], "label": iris.species.tensor()[keep]}
 ```
 
 Equivalent row-wise filtering with `data.filter(mask)` keeps every column aligned:
 
 ```python
 def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
-  kept = iris.filter(iris.sepal_length.value() >= 4.5)
-  return {"features": kept.floats().values(), "label": kept.get_integer("species").value()}
+  kept = iris.filter(iris.sepal_length.tensor() >= 4.5)
+  return {"features": kept.floats().tensors(), "label": kept.get_integer("species").tensor()}
 ```
 
 See [datasets](datasets.md#column-methods) for the full column API (`robust_scale`, `to_categorical`, `is_null`, `percentile`, joins, …).
@@ -53,7 +53,7 @@ def source(self) -> Dict[str, torch.Tensor]:
 ```python
 def source(self, events: Events, labels: Labels) -> Dict[str, torch.Tensor]:
   merged = events.join(labels, on="request_id", how="inner")
-  return {"features": merged.floats().values(), "target": merged.get_boolean("clicked").value().float()}
+  return {"features": merged.floats().tensors(), "target": merged.get_boolean("clicked").tensor().float()}
 ```
 
 A join pairs rows explicitly on the key. Index-wise combination (slicing both to the same length) is only safe when you can guarantee `events[i]` already corresponds to `labels[i]` — see [pitfalls](pitfalls.md#multi-dataset-alignment).

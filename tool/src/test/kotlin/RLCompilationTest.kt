@@ -75,7 +75,7 @@ class PPOModel(FederatedModel):
     self.value_head = nn.Linear(4, 1)
 
   def source(self, exp: Experience) -> Dict[str, torch.Tensor]:
-    return exp.values()
+    return exp.tensors()
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     return self.fc(data['state'])

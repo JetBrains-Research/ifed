@@ -43,7 +43,7 @@ def _dataset_class_ann() -> libcst.BaseExpression:
   )
 
 
-_DATASET_PASSTHROUGH = frozenset({"values", "filter", "select", "join", "join_on", "len", "get_float", "get_integer", "get_boolean", "get_categorical", "get_string", "strings", "floats", "integers", "categoricals", "booleans", "show", "__str__"})
+_DATASET_PASSTHROUGH = frozenset({"tensors", "filter", "select", "join", "join_on", "len", "get_float", "get_integer", "get_boolean", "get_categorical", "get_string", "strings", "floats", "integers", "categoricals", "booleans", "show", "__str__"})
 
 
 def _rewrite_dataset_field(node, field_types, source_path=None):

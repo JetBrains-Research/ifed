@@ -41,12 +41,12 @@ def test_dataset_len():
 def test_dataset_float_col():
   ds = _ds({"x": torch.tensor([1.0, 2.0])})
   col = ds.get_float("x")
-  assert torch.equal(col.value(), torch.tensor([1.0, 2.0]))
+  assert torch.equal(col.tensor(), torch.tensor([1.0, 2.0]))
 
 
 def test_dataset_tensors():
   ds = _ds({"a": torch.tensor([1.0]), "b": torch.tensor([2.0])})
-  t = ds.values()
+  t = ds.tensors()
   assert "a" in t and "b" in t
 
 
@@ -54,8 +54,8 @@ def test_dataset_filter():
   ds = _ds({"x": torch.tensor([1.0, 2.0, 3.0]), "y": torch.tensor([4.0, 5.0, 6.0])})
   filtered = ds.filter(torch.tensor([True, False, True]))
   assert filtered.len() == 2
-  assert torch.equal(filtered.get_float("x").value(), torch.tensor([1.0, 3.0]))
-  assert torch.equal(filtered.get_float("y").value(), torch.tensor([4.0, 6.0]))
+  assert torch.equal(filtered.get_float("x").tensor(), torch.tensor([1.0, 3.0]))
+  assert torch.equal(filtered.get_float("y").tensor(), torch.tensor([4.0, 6.0]))
 
 
 def test_dataset_filter_with_strings():
@@ -112,21 +112,21 @@ def test_string_column_match_full():
 def test_string_column_to_categorical():
   sc = _sc(["cat", "dog", "fish", "cat"])
   col = sc.to_categorical(["cat", "dog", "fish"])
-  assert col.value().dtype == torch.int64
-  assert torch.equal(col.value(), torch.tensor([2, 3, 4, 2]))
+  assert col.tensor().dtype == torch.int64
+  assert torch.equal(col.tensor(), torch.tensor([2, 3, 4, 2]))
   assert not col.is_null().any().item()
 
 
 def test_string_column_to_categorical_unknown():
   sc = _sc(["cat", "unknown", "dog"])
   col = sc.to_categorical(["cat", "dog"])
-  assert torch.equal(col.value(), torch.tensor([2, 0, 3]))
+  assert torch.equal(col.tensor(), torch.tensor([2, 0, 3]))
 
 
 def test_string_column_to_categorical_null():
   sc = _sc(["cat", "", "dog"])
   col = sc.to_categorical(["cat", "dog"])
-  assert torch.equal(col.value(), torch.tensor([2, 1, 3]))
+  assert torch.equal(col.tensor(), torch.tensor([2, 1, 3]))
   assert col.is_null().any()
   assert torch.equal(col.is_null(), torch.tensor([False, True, False]))
 
@@ -144,9 +144,9 @@ def test_string_column_filter():
 def test_floats_returns_float_columns():
   ds = _ds({"a": torch.tensor([1.0, 2.0]), "b": torch.tensor([3.0, 4.0]), "i": torch.tensor([5, 6])})
   col = ds.floats()
-  assert col.values().dtype == torch.float32
-  assert col.values().shape == (2, 2)
-  assert torch.equal(col.values(), torch.tensor([[1.0, 3.0], [2.0, 4.0]]))
+  assert col.tensors().dtype == torch.float32
+  assert col.tensors().shape == (2, 2)
+  assert torch.equal(col.tensors(), torch.tensor([[1.0, 3.0], [2.0, 4.0]]))
 
 
 def test_floats_has_nulls():
@@ -157,8 +157,8 @@ def test_floats_has_nulls():
   col = ds.floats()
   assert col.is_null().any()
   assert torch.equal(col.is_null(), torch.tensor([[False], [True], [False]]))
-  assert col.values()[0, 0] == 1.0
-  assert col.values()[2, 0] == 3.0
+  assert col.tensors()[0, 0] == 1.0
+  assert col.tensors()[2, 0] == 3.0
 
 
 def test_integers_excludes_categoricals():
@@ -167,9 +167,9 @@ def test_integers_excludes_categoricals():
     categoricals=["group"],
   )
   col = ds.integers()
-  assert col.values().shape == (2, 1)
-  assert col.values().dtype == torch.int64
-  assert torch.equal(col.values(), torch.tensor([[25], [30]], dtype=torch.int64))
+  assert col.tensors().shape == (2, 1)
+  assert col.tensors().dtype == torch.int64
+  assert torch.equal(col.tensors(), torch.tensor([[25], [30]], dtype=torch.int64))
 
 
 def test_integers_has_nulls():
@@ -188,17 +188,17 @@ def test_categoricals_returns_int64():
     categoricals=["group"],
   )
   col = ds.categoricals()
-  assert col.values().dtype == torch.int64
-  assert col.values().shape == (2, 1)
-  assert torch.equal(col.values(), torch.tensor([[1], [2]]))
+  assert col.tensors().dtype == torch.int64
+  assert col.tensors().shape == (2, 1)
+  assert torch.equal(col.tensors(), torch.tensor([[1], [2]]))
 
 
 def test_booleans_returns_bool():
   ds = _ds({"flag": torch.tensor([True, False, True]), "x": torch.tensor([1.0, 2.0, 3.0])})
   col = ds.booleans()
-  assert col.values().dtype == torch.bool
-  assert col.values().shape == (3, 1)
-  assert torch.equal(col.values(), torch.tensor([[True], [False], [True]]))
+  assert col.tensors().dtype == torch.bool
+  assert col.tensors().shape == (3, 1)
+  assert torch.equal(col.tensors(), torch.tensor([[True], [False], [True]]))
 
 
 def test_booleans_has_nulls():
@@ -208,15 +208,15 @@ def test_booleans_has_nulls():
   )
   col = ds.booleans()
   assert col.is_null().any()
-  assert col.values()[0, 0] == 1.0
+  assert col.tensors()[0, 0] == 1.0
   assert col.is_null()[1, 0].item()
-  assert col.values()[2, 0] == 1.0
+  assert col.tensors()[2, 0] == 1.0
 
 
 def test_to_signed():
   col = _ds({"f": torch.tensor([True, False, True])}).booleans().to_signed()
-  assert col.values().dtype == torch.int64
-  assert torch.equal(col.values(), torch.tensor([[1, -1, 1]]).T)
+  assert col.tensors().dtype == torch.int64
+  assert torch.equal(col.tensors(), torch.tensor([[1, -1, 1]]).T)
 
 
 def test_to_signed_with_nulls():
@@ -225,21 +225,21 @@ def test_to_signed_with_nulls():
     null_masks={"f": torch.tensor([False, True, False])},
   )
   col = ds.booleans().to_signed()
-  assert torch.equal(col.values(), torch.tensor([[1, 0, 1]]).T)
+  assert torch.equal(col.tensors(), torch.tensor([[1, 0, 1]]).T)
   assert col.is_null().any()
   assert col.is_null()[1, 0].item()
 
 
 def test_batch_getters_empty_when_no_matching_columns():
   ds = _ds({"x": torch.tensor([1.0, 2.0])})
-  assert ds.integers().values().shape == (2, 0)
-  assert ds.booleans().values().shape == (2, 0)
-  assert ds.categoricals().values().shape == (2, 0)
+  assert ds.integers().tensors().shape == (2, 0)
+  assert ds.booleans().tensors().shape == (2, 0)
+  assert ds.categoricals().tensors().shape == (2, 0)
 
 
 def test_batch_getters_sorted_by_name():
   ds = _ds({"z": torch.tensor([3.0]), "a": torch.tensor([1.0]), "m": torch.tensor([2.0])})
-  assert torch.equal(ds.floats().values(), torch.tensor([[1.0, 2.0, 3.0]]))
+  assert torch.equal(ds.floats().tensors(), torch.tensor([[1.0, 2.0, 3.0]]))
 
 
 def test_filter_preserves_categoricals():
@@ -249,8 +249,8 @@ def test_filter_preserves_categoricals():
   )
   filtered = ds.filter(torch.tensor([True, False, True]))
   col = filtered.categoricals()
-  assert col.values().shape == (2, 1)
-  assert torch.equal(col.values(), torch.tensor([[10], [30]]))
+  assert col.tensors().shape == (2, 1)
+  assert torch.equal(col.tensors(), torch.tensor([[10], [30]]))
 
 
 def test_filter_preserves_null_masks():
@@ -267,7 +267,7 @@ def test_filter_preserves_null_masks():
 def test_select_keeps_listed_columns():
   ds = _ds({"a": torch.tensor([1.0]), "b": torch.tensor([2.0]), "c": torch.tensor([3.0])})
   sub = ds.select(["a", "c"])
-  t = sub.values()
+  t = sub.tensors()
   assert "a" in t and "c" in t and "b" not in t
 
 
@@ -277,7 +277,7 @@ def test_select_preserves_categoricals():
     categoricals=["g"],
   )
   sub = ds.select(["g"])
-  assert sub.categoricals().values().shape == (1, 1)
+  assert sub.categoricals().tensors().shape == (1, 1)
 
 
 def test_select_preserves_null_masks():
@@ -315,14 +315,14 @@ def test_float_columns_select():
   ds = _ds({"a": torch.tensor([1.0]), "b": torch.tensor([2.0]), "c": torch.tensor([3.0])})
   col = ds.floats().select(["a", "c"])
   assert col.names() == ["a", "c"]
-  assert col.values().shape == (1, 2)
+  assert col.tensors().shape == (1, 2)
 
 
 def test_float_columns_filter():
   ds = _ds({"x": torch.tensor([1.0, 2.0, 3.0]), "y": torch.tensor([4.0, 5.0, 6.0])})
   col = ds.floats().filter(torch.tensor([True, False, True]))
   assert col.len() == 2
-  assert col.values().shape == (2, 2)
+  assert col.tensors().shape == (2, 2)
 
 
 def test_string_columns_select():
@@ -353,26 +353,26 @@ def test_plural_column_len():
 def test_individual_get_float():
   ds = _ds({"x": torch.tensor([1.0, 2.0]), "i": torch.tensor([3, 4])})
   col = ds.get_float("x")
-  assert torch.equal(col.value(), torch.tensor([1.0, 2.0]))
+  assert torch.equal(col.tensor(), torch.tensor([1.0, 2.0]))
   assert col.name() == "x"
 
 
 def test_individual_get_integer():
   ds = _ds({"x": torch.tensor([1.0]), "i": torch.tensor([3, 4], dtype=torch.int64)})
   col = ds.get_integer("i")
-  assert torch.equal(col.value(), torch.tensor([3, 4], dtype=torch.int64))
+  assert torch.equal(col.tensor(), torch.tensor([3, 4], dtype=torch.int64))
 
 
 def test_individual_get_boolean():
   ds = _ds({"x": torch.tensor([1.0]), "flag": torch.tensor([True, False])})
   col = ds.get_boolean("flag")
-  assert torch.equal(col.value(), torch.tensor([True, False]))
+  assert torch.equal(col.tensor(), torch.tensor([True, False]))
 
 
 def test_individual_get_categorical():
   ds = _ds({"g": torch.tensor([1, 2], dtype=torch.int64)}, categoricals=["g"])
   col = ds.get_categorical("g")
-  assert torch.equal(col.value(), torch.tensor([1, 2], dtype=torch.int64))
+  assert torch.equal(col.tensor(), torch.tensor([1, 2], dtype=torch.int64))
 
 
 # --- typed column names ---
@@ -387,7 +387,7 @@ def test_typed_column_names():
 def test_robust_scale_basic():
   ds = _ds({"x": torch.tensor([1.0, 2.0, 3.0, 4.0, 5.0])})
   col = ds.get_float("x").robust_scale(3.0, 1.0, 3.0)
-  v = col.value()
+  v = col.tensor()
   expected = torch.tensor([-2.0, -1.0, 0.0, 1.0, 2.0])
   expected = expected / torch.sqrt(1 + (expected / 3.0) ** 2)
   assert torch.allclose(v.squeeze(), expected, atol=1e-5)
@@ -399,14 +399,14 @@ def test_robust_scale_nulls_to_zero():
     null_masks={"x": torch.tensor([False, True, False])},
   )
   col = ds.get_float("x").robust_scale(2.0, 1.0, 3.0)
-  assert col.value()[1].item() == 0.0
+  assert col.tensor()[1].item() == 0.0
   assert col.is_null().any()
 
 
 def test_robust_scale_nan_inf_to_zero():
   ds = _ds({"x": torch.tensor([1.0, float('nan'), float('inf'), float('-inf'), 2.0])})
   col = ds.get_float("x").robust_scale(1.5, 1.0, 3.0)
-  v = col.value().squeeze()
+  v = col.tensor().squeeze()
   assert v[1].item() == 0.0
   assert v[2].item() == 0.0
   assert v[3].item() == 0.0
@@ -418,8 +418,8 @@ def test_robust_scale_clip_radius():
   ds = _ds({"x": torch.tensor([100.0])})
   col3 = ds.get_float("x").robust_scale(0.0, 1.0, 3.0)
   col1 = ds.get_float("x").robust_scale(0.0, 1.0, 1.0)
-  assert abs(col3.value().item()) < 3.1
-  assert abs(col1.value().item()) < 1.1
+  assert abs(col3.tensor().item()) < 3.1
+  assert abs(col1.tensor().item()) < 1.1
 
 
 # --- to_float / to_floats ---
@@ -427,8 +427,8 @@ def test_robust_scale_clip_radius():
 def test_integer_column_to_float():
   ds = _ds({"x": torch.tensor([1, 2, 3], dtype=torch.int64)})
   col = ds.get_integer("x").to_float()
-  assert col.value().dtype == torch.float32
-  assert torch.equal(col.value(), torch.tensor([1.0, 2.0, 3.0]))
+  assert col.tensor().dtype == torch.float32
+  assert torch.equal(col.tensor(), torch.tensor([1.0, 2.0, 3.0]))
   assert col.name() == "x"
 
 
@@ -444,7 +444,7 @@ def test_integer_column_to_float_preserves_nulls():
 def test_integer_columns_to_floats():
   ds = _ds({"a": torch.tensor([1, 2], dtype=torch.int64), "b": torch.tensor([3, 4], dtype=torch.int64)})
   fc = ds.integers().to_floats()
-  assert fc.values().dtype == torch.float32
+  assert fc.tensors().dtype == torch.float32
   assert fc.names() == ["a", "b"]
 
 
@@ -457,7 +457,7 @@ def test_to_float_enables_percentile():
 def test_to_float_enables_robust_scale():
   ds = _ds({"x": torch.tensor([1, 2, 3, 4, 5], dtype=torch.int64)})
   col = ds.get_integer("x").to_float().robust_scale(3.0, 1.0, 3.0)
-  assert col.value()[2].item() == 0.0
+  assert col.tensor()[2].item() == 0.0
 
 
 # --- min / max ---
@@ -544,13 +544,13 @@ def test_concat_with_nulls():
 def test_string_column_hash_deterministic():
   sc = _sc(["hello", "world", "hello"])
   h = sc.hash()
-  assert h.value()[0].item() == h.value()[2].item()
+  assert h.tensor()[0].item() == h.tensor()[2].item()
 
 
 def test_string_column_hash_different():
   sc = _sc(["aaa", "bbb"])
   h = sc.hash()
-  assert h.value()[0].item() != h.value()[1].item()
+  assert h.tensor()[0].item() != h.tensor()[1].item()
 
 
 # --- join ---
@@ -560,7 +560,7 @@ def test_join_inner_int_key():
   right = _ds({"key": torch.tensor([2, 3, 4], dtype=torch.int64), "b": torch.tensor([200.0, 300.0, 400.0])})
   merged = left.join(right, "key", "inner")
   assert merged.len() == 2
-  keys = merged.get_integer("key").value()
+  keys = merged.get_integer("key").tensor()
   assert set(keys.tolist()) == {2, 3}
 
 
@@ -611,8 +611,8 @@ def test_join_column_collision_adds_right_suffix():
   left = _ds({"key": torch.tensor([1], dtype=torch.int64), "x": torch.tensor([1.0])})
   right = _ds({"key": torch.tensor([1], dtype=torch.int64), "x": torch.tensor([2.0])})
   joined = left.join(right, "key", "inner")
-  assert torch.equal(joined.values()["x"], torch.tensor([1.0]))
-  assert torch.equal(joined.values()["x_right"], torch.tensor([2.0]))
+  assert torch.equal(joined.tensors()["x"], torch.tensor([1.0]))
+  assert torch.equal(joined.tensors()["x_right"], torch.tensor([2.0]))
 
 
 def test_join_invalid_column_name():
@@ -646,8 +646,8 @@ def test_join_different_key_names():
   right = _ds({"uid": torch.tensor([2, 3], dtype=torch.int64), "b": torch.tensor([200.0, 300.0])})
   merged = left.join_on(right, "id", "uid", "inner")
   assert merged.len() == 2
-  assert "a" in merged.values()
-  assert "b" in merged.values()
+  assert "a" in merged.tensors()
+  assert "b" in merged.tensors()
 
 
 # --- error / edge cases ---
@@ -795,7 +795,7 @@ def test_compile_tensors():
   def plan():
     class D(Dataset):
       x = Float()
-    def source(self, d: D) -> Dict[str, torch.Tensor]: return d.values()
+    def source(self, d: D) -> Dict[str, torch.Tensor]: return d.tensors()
   _compile_and_run(plan, '[{"D": [{"x": 1.0}, {"x": 2.0}, {"x": 3.0}]}]')
 
 
@@ -804,7 +804,7 @@ def test_compile_field_access():
     class D(Dataset):
       a = Float()
       b = Integer()
-    def source(self, d: D) -> Dict[str, torch.Tensor]: return {"a": d.a.value(), "b": d.b.value()}
+    def source(self, d: D) -> Dict[str, torch.Tensor]: return {"a": d.a.tensor(), "b": d.b.tensor()}
   _compile_and_run(plan, '[{"D": [{"a": 1.0, "b": 1}, {"a": 2.0, "b": 2}]}]')
 
 
@@ -813,7 +813,7 @@ def test_compile_filter():
     class D(Dataset):
       x = Float()
       ok = Boolean()
-    def source(self, d: D) -> Dict[str, torch.Tensor]: return d.filter(d.ok.value()).values()
+    def source(self, d: D) -> Dict[str, torch.Tensor]: return d.filter(d.ok.tensor()).tensors()
   _compile_and_run(plan, '[{"D": [{"x": 1.0, "ok": True}, {"x": 2.0, "ok": False}, {"x": 3.0, "ok": True}]}]')
 
 
@@ -822,7 +822,7 @@ def test_compile_string_to_categorical():
     class D(Dataset):
       w = Float()
       s = String()
-    def source(self, d: D) -> Dict[str, torch.Tensor]: return {"w": d.w.value(), "label": d.s.to_categorical(["a", "b"]).value()}
+    def source(self, d: D) -> Dict[str, torch.Tensor]: return {"w": d.w.tensor(), "label": d.s.to_categorical(["a", "b"]).tensor()}
   _compile_and_run(plan, '[{"D": [{"w": 1.0, "s": "a"}, {"w": 2.0, "s": "b"}]}]')
 
 
@@ -831,7 +831,7 @@ def test_compile_string_eq():
     class D(Dataset):
       x = Float()
       c = String()
-    def source(self, d: D) -> Dict[str, torch.Tensor]: return {"x": d.x.value(), "flag": d.c.eq("a")}
+    def source(self, d: D) -> Dict[str, torch.Tensor]: return {"x": d.x.tensor(), "flag": d.c.eq("a")}
   _compile_and_run(plan, '[{"D": [{"x": 1.0, "c": "a"}, {"x": 2.0, "c": "b"}]}]')
 
 
@@ -840,7 +840,7 @@ def test_compile_categorical():
     class D(Dataset):
       x = Float()
       g = Categorical()
-    def source(self, d: D) -> Dict[str, torch.Tensor]: return {"x": d.x.value(), "g": d.g.value()}
+    def source(self, d: D) -> Dict[str, torch.Tensor]: return {"x": d.x.tensor(), "g": d.g.tensor()}
   _compile_and_run(plan, '[{"D": [{"x": 1.0, "g": 0}, {"x": 2.0, "g": 1}]}]')
 
 
@@ -850,7 +850,7 @@ def test_compile_batch_getters():
       x = Float()
       n = Integer()
       ok = Boolean()
-    def source(self, d: D) -> Dict[str, torch.Tensor]: return {"f": d.floats().values(), "i": d.integers().values(), "b": d.booleans().values()}
+    def source(self, d: D) -> Dict[str, torch.Tensor]: return {"f": d.floats().tensors(), "i": d.integers().tensors(), "b": d.booleans().tensors()}
   _compile_and_run(plan, '[{"D": [{"x": 1.0, "n": 5, "ok": True}, {"x": 2.0, "n": 10, "ok": False}]}]')
 
 
@@ -883,7 +883,7 @@ def test_compile_free_function():
       def __init__(self): super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd()), batch_size=2); self.w = nn.Parameter(torch.randn(1))
       def source(self, d: D) -> Dict[str, torch.Tensor]:
         show_data(d)
-        return d.values()
+        return d.tensors()
       def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0) * self.w
       def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
       def load(self, s: S) -> None: load_params(self, s.p)
@@ -899,7 +899,7 @@ def test_compile_alias():
       def __init__(self): super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd()), batch_size=2); self.w = nn.Parameter(torch.randn(1))
       def source(self, d: D) -> Dict[str, torch.Tensor]:
         alias = d
-        return alias.values()
+        return alias.tensors()
       def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0) * self.w
       def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
       def load(self, s: S) -> None: load_params(self, s.p)
@@ -919,7 +919,7 @@ def test_compile_free_function_transitive():
       def __init__(self): super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd()), batch_size=2); self.w = nn.Parameter(torch.randn(1))
       def source(self, d: D) -> Dict[str, torch.Tensor]:
         outer(d)
-        return d.values()
+        return d.tensors()
       def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0) * self.w
       def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
       def load(self, s: S) -> None: load_params(self, s.p)
@@ -970,7 +970,7 @@ def test_server_constant_preserved():
 
         class M(FederatedModel):
           def __init__(self): super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd()), batch_size=2); self.w = nn.Parameter(torch.randn(1))
-          def source(self, d: D) -> Dict[str, torch.Tensor]: return d.values()
+          def source(self, d: D) -> Dict[str, torch.Tensor]: return d.tensors()
           def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0) * self.w
           def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
           def load(self, s: S) -> None: load_params(self, s.p)
@@ -1017,7 +1017,7 @@ def test_server_named_tuple_with_nested_dict_type():
 
         class M(FederatedModel):
           def __init__(self): super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd()), batch_size=2); self.w = nn.Parameter(torch.randn(1))
-          def source(self, d: D) -> Dict[str, torch.Tensor]: return d.values()
+          def source(self, d: D) -> Dict[str, torch.Tensor]: return d.tensors()
           def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0) * self.w
           def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
           def load(self, s: AgentState) -> None: load_params(self, s.tensors)
@@ -1063,7 +1063,7 @@ def test_server_aggregate_in_separate_file():
 
         class M(FederatedModel):
           def __init__(self): super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd()), batch_size=2); self.w = nn.Parameter(torch.randn(1))
-          def source(self, d: D) -> Dict[str, torch.Tensor]: return d.values()
+          def source(self, d: D) -> Dict[str, torch.Tensor]: return d.tensors()
           def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0) * self.w
           def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
           def load(self, s: S) -> None: load_params(self, s.p)
@@ -1110,7 +1110,7 @@ def test_server_helper_class_used_by_phase():
 
         class M(FederatedModel):
           def __init__(self): super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd()), batch_size=2); self.w = nn.Parameter(torch.randn(1))
-          def source(self, d: D) -> Dict[str, torch.Tensor]: return d.values()
+          def source(self, d: D) -> Dict[str, torch.Tensor]: return d.tensors()
           def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0) * self.w
           def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
           def load(self, s: S) -> None: load_params(self, s.p)
@@ -1158,7 +1158,7 @@ def test_server_module_level_comprehension_used_by_aggregate():
 
         class M(FederatedModel):
           def __init__(self): super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd()), batch_size=2); self.w = nn.Parameter(torch.randn(1))
-          def source(self, d: D) -> Dict[str, torch.Tensor]: return d.values()
+          def source(self, d: D) -> Dict[str, torch.Tensor]: return d.tensors()
           def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0) * self.w
           def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
           def load(self, s: S) -> None: load_params(self, s.p)
@@ -1207,7 +1207,7 @@ def test_compile_name_collision():
 
         class M(FederatedModel):
           def __init__(self): super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd()), batch_size=2); self.w = nn.Parameter(torch.randn(1))
-          def source(self, d: D) -> Dict[str, torch.Tensor]: return d.values()
+          def source(self, d: D) -> Dict[str, torch.Tensor]: return d.tensors()
           def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0) * self.w
           def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.square().sum()
           def load(self, s: S) -> None: load_params(self, s.p)
@@ -1262,7 +1262,7 @@ def test_compile_collect_flow():
             self.count: int = 0
           def source(self, d: D) -> Dict[str, torch.Tensor]:
             self.count = d.len()
-            return {"x": d.get_float("x").value()}
+            return {"x": d.get_float("x").tensor()}
           def load(self, s: S) -> None: load_params(self, s.p)
           def dump(self) -> S:
             return S(p=dump_params(self), stats={"count": torch.tensor([self.count])})
@@ -1326,7 +1326,7 @@ def test_collect_rejects_forward():
           def __init__(self):
             super().__init__(flow=Flow.Collect())
             self.w = nn.Parameter(torch.randn(1))
-          def source(self, d: D) -> Dict[str, torch.Tensor]: return d.values()
+          def source(self, d: D) -> Dict[str, torch.Tensor]: return d.tensors()
           def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor: return d["x"].sum().unsqueeze(0)
           def load(self, s: S) -> None: load_params(self, s.p)
           def dump(self) -> S: return S(p=dump_params(self))
@@ -1370,7 +1370,7 @@ def test_collect_rejects_loss():
           def __init__(self):
             super().__init__(flow=Flow.Collect())
             self.w = nn.Parameter(torch.randn(1))
-          def source(self, d: D) -> Dict[str, torch.Tensor]: return d.values()
+          def source(self, d: D) -> Dict[str, torch.Tensor]: return d.tensors()
           def loss(self, o: torch.Tensor, d: Dict[str, torch.Tensor]) -> torch.Tensor: return o.sum()
           def load(self, s: S) -> None: load_params(self, s.p)
           def dump(self) -> S: return S(p=dump_params(self))
@@ -1404,7 +1404,7 @@ def test_error_points_to_original_source():
       x = Float()
     class M(FederatedModel):
       def __init__(self): super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd()), batch_size=2); self.w = nn.Parameter(torch.randn(1))
-      def source(self, d: D) -> Dict[str, torch.Tensor]: return d.values()
+      def source(self, d: D) -> Dict[str, torch.Tensor]: return d.tensors()
       def forward(self, d: Dict[str, torch.Tensor]) -> torch.Tensor:
         bogus_undefined_var
         return d["x"].sum().unsqueeze(0) * self.w

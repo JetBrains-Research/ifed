@@ -17,12 +17,12 @@ class PPOModel(FederatedModel):
     self.critic = nn.Linear(32, 1)
 
   def source(self, exp: Experience) -> Dict[str, torch.Tensor]:
-    obs = exp.obs.value()
-    reward = exp.reward.value()
+    obs = exp.obs.tensor()
+    reward = exp.reward.tensor()
     h = torch.relu(self.shared(obs))            # under no_grad: pre-update baseline
     advantage = reward - self.critic(h).squeeze(-1)
-    return {"obs": obs, "action": exp.action.value(),
-            "reward": reward, "old_log_prob": exp.old_log_prob.value(),
+    return {"obs": obs, "action": exp.action.tensor(),
+            "reward": reward, "old_log_prob": exp.old_log_prob.tensor(),
             "advantage": advantage}
 
   def loss(self, output, data: Dict[str, torch.Tensor]) -> torch.Tensor:

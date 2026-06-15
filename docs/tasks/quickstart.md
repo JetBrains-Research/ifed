@@ -49,10 +49,10 @@ class IrisClassifier(FederatedModel):
 
   def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
     features = torch.stack([
-      iris.sepal_length.value(), iris.sepal_width.value(),
-      iris.petal_length.value(), iris.petal_width.value(),
+      iris.sepal_length.tensor(), iris.sepal_width.tensor(),
+      iris.petal_length.tensor(), iris.petal_width.tensor(),
     ], dim=1)
-    return {"features": features, "label": iris.species.value()}
+    return {"features": features, "label": iris.species.tensor()}
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     return self.fc2(torch.relu(self.fc1(data["features"])))

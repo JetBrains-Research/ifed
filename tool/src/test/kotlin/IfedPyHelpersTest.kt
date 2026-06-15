@@ -496,7 +496,7 @@ class M(FederatedModel):
         self.fc = nn.Linear(1, 1)
 
     def source(self, data: Xs) -> Dict[str, torch.Tensor]:
-        return data.values()
+        return data.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         return self.fc(data['x'].unsqueeze(-1))
@@ -583,7 +583,7 @@ class M(FederatedModel):
         self.fc = nn.Linear(1, 1)
 
     def source(self, data: Xs) -> Dict[str, torch.Tensor]:
-        return data.values()
+        return data.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         return self.fc(data['x'].unsqueeze(-1))
@@ -793,7 +793,7 @@ class M(FederatedModel):
         self.fc = nn.Linear(1, 1)
 
     def source(self, data: Xs) -> Dict[str, torch.Tensor]:
-        return data.values()
+        return data.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         return self.fc(data['x'].unsqueeze(-1))

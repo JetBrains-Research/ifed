@@ -71,17 +71,17 @@ the model trains on, adding the PPO baseline:
 
 ```python
 def source(self, exp: Experience) -> Dict[str, torch.Tensor]:
-  obs = exp.obs.value()
-  reward = exp.reward.value()
+  obs = exp.obs.tensor()
+  reward = exp.reward.tensor()
   dev = self.shared.weight.device
   h = torch.relu(self.shared(obs.to(dev)))
   old_value = self.critic(h).squeeze(-1)
   advantage = reward - old_value.cpu()
   return {
     "obs": obs,
-    "action": exp.action.value(),
+    "action": exp.action.tensor(),
     "reward": reward,
-    "old_log_prob": exp.old_log_prob.value(),
+    "old_log_prob": exp.old_log_prob.tensor(),
     "advantage": advantage,
     "old_value": old_value.cpu(),
   }

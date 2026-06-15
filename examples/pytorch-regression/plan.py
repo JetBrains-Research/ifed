@@ -54,7 +54,7 @@ class LinearModel(FederatedModel):
     return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
   def source(self, data: Iris) -> Dict[str, torch.Tensor]:
-    return data.values()
+    return data.tensors()
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     return self.linear(data['sepal_length'].unsqueeze(1)).squeeze(-1)

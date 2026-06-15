@@ -284,7 +284,7 @@ class BadModel(FederatedModel):
         self.fc = nn.Linear(1, 2)
 
     def source(self, xs: Xs) -> Dict[str, torch.Tensor]:
-        return xs.values()
+        return xs.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         return self.fc(data['x'].unsqueeze(-1))
@@ -356,7 +356,7 @@ class GoodModel(FederatedModel):
         self.fc = nn.Linear(1, 2)
 
     def source(self, xs: Xs) -> Dict[str, torch.Tensor]:
-        return xs.values()
+        return xs.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         return self.fc(data['x'].unsqueeze(-1))
@@ -414,7 +414,7 @@ class NoLoadModel(FederatedModel):
         self.fc = nn.Linear(1, 2)
 
     def source(self, xs: Xs) -> Dict[str, torch.Tensor]:
-        return xs.values()
+        return xs.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         return self.fc(data['x'].unsqueeze(-1))
@@ -478,7 +478,7 @@ class NoDumpModel(FederatedModel):
         self.fc = nn.Linear(1, 2)
 
     def source(self, xs: Xs) -> Dict[str, torch.Tensor]:
-        return xs.values()
+        return xs.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         return self.fc(data['x'].unsqueeze(-1))
@@ -542,7 +542,7 @@ class GoodModel(FederatedModel):
         self.fc = nn.Linear(1, 2)
 
     def source(self, xs: Xs) -> Dict[str, torch.Tensor]:
-        return xs.values()
+        return xs.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         return self.fc(data['x'].unsqueeze(-1))
@@ -715,7 +715,7 @@ class MissingReturnAnnotation(FederatedModel):
         self.fc = nn.Linear(1, 2)
 
     def source(self, xs: Xs) -> Dict[str, torch.Tensor]:
-        return xs.values()
+        return xs.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         return self.fc(data['x'].unsqueeze(-1))
@@ -781,7 +781,7 @@ class BadDumpAnnotation(FederatedModel):
         self.fc = nn.Linear(1, 2)
 
     def source(self, xs: Xs) -> Dict[str, torch.Tensor]:
-        return xs.values()
+        return xs.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         return self.fc(data['x'].unsqueeze(-1))
@@ -846,7 +846,7 @@ class FedSGDMultiEpoch(FederatedModel):
         self.fc = nn.Linear(1, 2)
 
     def source(self, xs: Xs) -> Dict[str, torch.Tensor]:
-        return xs.values()
+        return xs.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         return self.fc(data['x'].unsqueeze(-1))
@@ -921,7 +921,7 @@ class LinearModel(FederatedModel):
         self.fc = nn.Linear(1, 2)
 
     def source(self, xs: Xs) -> Dict[str, torch.Tensor]:
-        return xs.values()
+        return xs.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         return self.fc(data['x'].unsqueeze(-1))

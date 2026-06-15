@@ -64,20 +64,20 @@ Note this is a `source()`-level concern, not a per-batch one: you align the data
 
 ## Tensor shapes in `source()`
 
-A scalar field's `.value()` is a `[N]` tensor, not `[N, 1]`. If your model wants a feature column, `unsqueeze(1)` (or build the matrix with `torch.stack([...], dim=1)`) inside `source()`:
+A scalar field's `.tensor()` is a `[N]` tensor, not `[N, 1]`. If your model wants a feature column, `unsqueeze(1)` (or build the matrix with `torch.stack([...], dim=1)`) inside `source()`:
 
 ```python
 def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
   features = torch.stack([
-    iris.sepal_length.value(),   # [N]
-    iris.sepal_width.value(),
-    iris.petal_length.value(),
-    iris.petal_width.value(),
+    iris.sepal_length.tensor(),   # [N]
+    iris.sepal_width.tensor(),
+    iris.petal_length.tensor(),
+    iris.petal_width.tensor(),
   ], dim=1)                      # [N, 4]
-  return {"features": features, "label": iris.species.value()}
+  return {"features": features, "label": iris.species.tensor()}
 ```
 
-For vector fields declared with `Float(N)`, `.value()` is already `[N_records, N]` — no stacking needed.
+For vector fields declared with `Float(N)`, `.tensor()` is already `[N_records, N]` — no stacking needed.
 
 ## `int64` for class labels
 

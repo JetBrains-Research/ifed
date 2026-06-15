@@ -35,12 +35,12 @@ class Noise(Dataset):
 ```
 
 The model's `source(self, ds)` method turns that raw input into the tensors the
-model trains on. It reads the column with `.value()`, derives the label, and
+model trains on. It reads the column with `.tensor()`, derives the label, and
 returns a dict keyed by the names `forward()` and `loss()` expect:
 
 ```python
 def source(self, ds: Noise) -> Dict[str, torch.Tensor]:
-  x = ds.x.value()
+  x = ds.x.tensor()
   label = (x.sum(dim=1) > 0).long()
   return {"x": x, "label": label}
 ```
@@ -51,7 +51,7 @@ stored.
 
 Key points:
 - `source()` runs once per round, per agent, before training.
-- Field access returns a column object — call `.value()` to get the tensor.
+- Field access returns a column object — call `.tensor()` to get the tensor.
 - The returned dict keys (`"x"`, `"label"`) are how `forward()` and `loss()` read the data.
 - Any feature engineering, filtering, or synthesis happens here — there is no separate transform step.
 

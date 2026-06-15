@@ -49,8 +49,8 @@ capture each record's reference log-prob:
 
 ```python
 def source(self, exp: Experience) -> Dict[str, torch.Tensor]:
-  obs = exp.obs.value()
-  action = exp.action.value()
+  obs = exp.obs.tensor()
+  action = exp.action.tensor()
   dev = self.ref_model.weight.device
   ref_logits = self.ref_model(obs.to(dev))
   ref_log_probs = torch.nn.functional.log_softmax(ref_logits, dim=-1)
@@ -58,7 +58,7 @@ def source(self, exp: Experience) -> Dict[str, torch.Tensor]:
   return {
     "obs": obs,
     "action": action,
-    "reward": exp.reward.value(),
+    "reward": exp.reward.tensor(),
     "ref_log_prob": ref_log_prob.cpu(),
   }
 ```
