@@ -82,17 +82,26 @@ class Metrics(nn.Module):
 class BinaryMetrics(Metrics):
   """Binary classification metrics (TorchScript-compatible).
 
-  Tracks per-stage confusion matrix via ``update()``.
+  Tracks per-stage confusion matrix via ``update()``. With ``auc_bins > 0``,
+  also tracks a score histogram for federated ROC-AUC and PR-AUC.
 
   Raw metrics in ``collect()``:
     ``n_sum``, ``tp_sum``, ``fp_sum``, ``tn_sum``, ``fn_sum``
+    and, when ``auc_bins > 0``, ``roc_pos_{j}_sum`` / ``roc_neg_{j}_sum`` per bin.
 
   Derived via ``derive_classification``:
     ``accuracy``, ``precision``, ``recall``, ``f1``
+    and ``roc_auc`` + ``pr_auc`` when the histogram is present (the raw bins are
+    dropped from the derived output).
+
+  The histogram bins ``sigmoid(logit)`` by label; because the bins sum across
+  agents, both pooled AUCs are exact up to bin resolution (≈1e-3 at 100, ≈1e-4
+  at 500) — not per-agent averages. It adds ``2 * auc_bins`` transfer keys per
+  evaluation stage, so leave ``auc_bins=0`` unless you want AUC.
 
   Example::
 
-    self.metrics = BinaryMetrics()
+    self.metrics = BinaryMetrics(auc_bins=100)
 
     def evaluate(self, output, data, stage, epoch=-1):
       ctx = EvalContext(stage, epoch)
@@ -103,12 +112,14 @@ class BinaryMetrics(Metrics):
     def dump(self):
       return AgentState(params=dump_params(self), metrics=self.metrics.collect())
   """
-  def __init__(self, threshold: float = 0.0) -> None: ...
+  auc_bins: int
+  def __init__(self, threshold: float = 0.0, auc_bins: int = 0) -> None: ...
   def update(self, logits: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None:
-    """Accumulate confusion matrix (TP/FP/TN/FN/N).
+    """Accumulate confusion matrix (TP/FP/TN/FN/N), and the score histogram if ``auc_bins > 0``.
 
-    ``logits`` are raw model outputs (before sigmoid). Predictions
-    thresholded at ``threshold`` (default 0.0 = probability 0.5).
+    ``logits`` are raw model outputs (before sigmoid). Predictions are
+    thresholded at ``threshold`` (default 0.0 = probability 0.5); the histogram
+    bins ``sigmoid(logits)`` independently of ``threshold``.
 
     Example::
 
@@ -199,6 +210,11 @@ def derive_classification(metrics: dict[str, float]) -> dict[str, float]:
 
   For each prefix with ``tp``, ``fp``, ``tn``, ``fn``, ``n`` keys, adds:
     ``accuracy``, ``precision``, ``recall``, ``f1``
+
+  When a score histogram is present (``BinaryMetrics(auc_bins>0)``:
+  ``roc_pos_{j}`` / ``roc_neg_{j}`` keys), also adds ``roc_auc`` (trapezoidal ROC)
+  and ``pr_auc`` (average precision) from the pooled curves, then drops the raw
+  bins from the output. Both are ``0.0`` if a stage saw only one class.
 
   Use with ``BinaryMetrics`` and ``aggregate_metrics(derive=derive_classification)``.
   """

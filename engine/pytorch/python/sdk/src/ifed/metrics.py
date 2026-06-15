@@ -85,15 +85,23 @@ class Metrics(nn.Module):
 
 
 class BinaryMetrics(Metrics):
-  """Binary classification metrics: confusion matrix via ``update()`` plus generic tracking from ``Metrics``."""
+  """Binary classification metrics: confusion matrix via ``update()`` plus generic tracking from ``Metrics``.
+
+  With ``auc_bins > 0``, ``update()`` also accumulates a per-bin histogram of
+  positives/negatives over ``sigmoid(logit)``. The histogram sums across agents,
+  so ``derive_classification`` adds pooled ``roc_auc`` and ``pr_auc`` (and drops
+  the raw bins). Default ``auc_bins=0`` tracks only the confusion matrix.
+  """
   _sums: Dict[str, float]
   _counts: Dict[str, float]
   _mins: Dict[str, float]
   _maxs: Dict[str, float]
+  auc_bins: int
 
-  def __init__(self, threshold: float = 0.0):
+  def __init__(self, threshold: float = 0.0, auc_bins: int = 0):
     super().__init__()
     self.threshold = threshold
+    self.auc_bins = auc_bins
 
   def update(self, logits: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None:
     pred = (logits > self.threshold).float()
@@ -103,6 +111,19 @@ class BinaryMetrics(Metrics):
     self.track_sum("fp", float(((pred == 1) & (targets == 0)).sum().item()), ctx)
     self.track_sum("tn", float(((pred == 0) & (targets == 0)).sum().item()), ctx)
     self.track_sum("fn", float(((pred == 0) & (targets == 1)).sum().item()), ctx)
+    if self.auc_bins > 0:
+      probs = torch.sigmoid(logits).flatten()
+      targ = targets.flatten()
+      pos = targ > 0.5
+      neg = targ <= 0.5
+      for j in range(self.auc_bins):
+        lo = float(j) / float(self.auc_bins)
+        if j == self.auc_bins - 1:
+          in_bin = probs >= lo
+        else:
+          in_bin = (probs >= lo) & (probs < float(j + 1) / float(self.auc_bins))
+        self.track_sum("roc_pos_" + str(j), float((in_bin & pos).sum().item()), ctx)
+        self.track_sum("roc_neg_" + str(j), float((in_bin & neg).sum().item()), ctx)
 
 
 class MulticlassMetrics(Metrics):
@@ -157,6 +178,47 @@ def _prefixes_with(metrics: dict[str, float], marker: str) -> list[str]:
   return sorted({k[: -len(suffix)] for k in metrics if k.endswith(suffix)})
 
 
+def _roc_bin_count(metrics: dict[str, float], prefix: str) -> int:
+  j = 0
+  while prefix + "_roc_pos_" + str(j) in metrics:
+    j += 1
+  return j
+
+
+def _roc_auc(metrics: dict[str, float], prefix: str, bins: int) -> float:
+  # Trapezoidal ROC AUC over the pooled per-bin histogram, threshold sweeping high→low.
+  total_pos = sum(metrics.get(prefix + "_roc_pos_" + str(j), 0.0) for j in range(bins))
+  total_neg = sum(metrics.get(prefix + "_roc_neg_" + str(j), 0.0) for j in range(bins))
+  if total_pos == 0.0 or total_neg == 0.0:
+    return 0.0
+  tp, fp, prev_fpr, prev_tpr, auc = 0.0, 0.0, 0.0, 0.0, 0.0
+  for k in range(bins - 1, -1, -1):
+    tp += metrics.get(prefix + "_roc_pos_" + str(k), 0.0)
+    fp += metrics.get(prefix + "_roc_neg_" + str(k), 0.0)
+    tpr, fpr = tp / total_pos, fp / total_neg
+    auc += (fpr - prev_fpr) * (tpr + prev_tpr) / 2.0
+    prev_fpr, prev_tpr = fpr, tpr
+  return auc
+
+
+def _pr_auc(metrics: dict[str, float], prefix: str, bins: int) -> float:
+  # Average precision over the pooled per-bin histogram, threshold sweeping high→low.
+  total_pos = sum(metrics.get(prefix + "_roc_pos_" + str(j), 0.0) for j in range(bins))
+  total_neg = sum(metrics.get(prefix + "_roc_neg_" + str(j), 0.0) for j in range(bins))
+  if total_pos == 0.0 or total_neg == 0.0:
+    return 0.0
+  tp, fp, prev_recall, ap = 0.0, 0.0, 0.0, 0.0
+  for k in range(bins - 1, -1, -1):
+    tp += metrics.get(prefix + "_roc_pos_" + str(k), 0.0)
+    fp += metrics.get(prefix + "_roc_neg_" + str(k), 0.0)
+    if tp + fp == 0.0:
+      continue
+    recall, precision = tp / total_pos, tp / (tp + fp)
+    ap += (recall - prev_recall) * precision
+    prev_recall = recall
+  return ap
+
+
 def derive_classification(metrics: dict[str, float]) -> dict[str, float]:
   result = dict(metrics)
   for prefix in _prefixes_with(metrics, "n"):
@@ -172,6 +234,13 @@ def derive_classification(metrics: dict[str, float]) -> dict[str, float]:
     result[prefix + "_precision"] = precision
     result[prefix + "_recall"] = recall
     result[prefix + "_f1"] = f1
+    bins = _roc_bin_count(metrics, prefix)
+    if bins > 0:
+      result[prefix + "_roc_auc"] = _roc_auc(metrics, prefix, bins)
+      result[prefix + "_pr_auc"] = _pr_auc(metrics, prefix, bins)
+      for j in range(bins):  # raw histogram is a sufficient statistic, not a user metric
+        result.pop(prefix + "_roc_pos_" + str(j), None)
+        result.pop(prefix + "_roc_neg_" + str(j), None)
   return result
 
 

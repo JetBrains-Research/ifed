@@ -30,10 +30,20 @@ The accumulator is a submodule with no trainable parameters, so it stays out of 
 
 | Class | `update(...)` signature | Tracks |
 |---|---|---|
-| `BinaryMetrics(threshold=0.0)` | `update(logits, targets, ctx)` | TP/FP/TN/FN counts |
+| `BinaryMetrics(threshold=0.0, auc_bins=0)` | `update(logits, targets, ctx)` | TP/FP/TN/FN counts (+ score histogram if `auc_bins > 0`) |
 | `MulticlassMetrics(num_classes)` | `update(logits, targets, ctx)` | per-class TP/FP/FN + correct count |
 | `RegressionMetrics()` | `update(predictions, targets, ctx)` | squared/absolute error + target moments |
 | `Metrics` | — | base class; generic tracking only |
+
+#### Binary ROC-AUC & PR-AUC
+
+Pass `auc_bins > 0` to `BinaryMetrics` to also accumulate a score histogram. Each agent bins `sigmoid(logit)` into `auc_bins` equal-width buckets split by label; because the buckets sum across agents, the server reconstructs the *pooled* ROC and precision–recall curves, and `derive_classification` adds `roc_auc` (trapezoidal ROC area) and `pr_auc` (average precision) — exact up to bin resolution (≈1e-3 at 100 bins, ≈1e-4 at 500), not a per-agent average.
+
+```python
+self.metrics = BinaryMetrics(auc_bins=100)   # accuracy/precision/recall/f1 + roc_auc + pr_auc
+```
+
+The histogram is a sufficient statistic, not a user-facing metric: it travels agent→server as `2 * auc_bins` `roc_pos_{j}`/`roc_neg_{j}` keys, but `derive_classification` drops those bins from the derived output, leaving just the two AUC scalars. Both are `0.0` when a stage saw only one class (AUC needs both positives and negatives). Prefer `pr_auc` over `roc_auc` on heavily imbalanced data, where ROC-AUC looks deceptively high.
 
 ### Generic tracking
 
@@ -85,7 +95,7 @@ Merges the per-agent dicts by reduction suffix (`_sum` adds, `_avg` averages, `_
 
 | Function | Computes from counts |
 |---|---|
-| `derive_classification` | accuracy, precision, recall, f1 (binary) |
+| `derive_classification` | accuracy, precision, recall, f1 (binary); `roc_auc` + `pr_auc` when a score histogram is present |
 | `derive_multiclass(num_classes)` | accuracy + per-class & macro precision/recall/f1 |
 | `derive_regression` | MSE, MAE, R² |
 
