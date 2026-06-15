@@ -51,15 +51,6 @@ class LibtorchBridge private constructor() {
     ): Int
 
     @JvmStatic
-    private external fun nativeRunBuilderRecordByRecord(
-      builderPath: String,
-      baseDatasetPath: String,
-      outputPath: String,
-      generatorLimit: Long,
-      device: String,
-    ): Int
-
-    @JvmStatic
     private external fun nativeGpuDevice(): String
 
     @JvmStatic
@@ -82,15 +73,5 @@ class LibtorchBridge private constructor() {
     device: String = "cpu",
   ) {
     nativeTrain(modelPath, configPath, inputStatePath, datasetDir, outputStatePath, device)
-  }
-
-  fun runBuilderRecordByRecord(
-    builderPtPath: String,
-    baseDatasetPath: String,
-    outputPath: String,
-    generatorLimit: Long,
-    device: String = "cpu",
-  ) {
-    nativeRunBuilderRecordByRecord(builderPtPath, baseDatasetPath, outputPath, generatorLimit, device)
   }
 }

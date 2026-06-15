@@ -18,6 +18,8 @@ public:
   c10::intrusive_ptr<class IntegerColumn> hash() const;
   c10::intrusive_ptr<class CategoricalColumn> to_categorical(const std::vector<std::string>& vocab) const;
   c10::intrusive_ptr<StringColumn> filter(torch::Tensor mask) const;
+  // Row gather; idx < 0 yields an empty string (used for unmatched join rows).
+  c10::intrusive_ptr<StringColumn> gather(const std::vector<int64_t>& idx) const;
   std::string __str__() const;
   void show() const;
 

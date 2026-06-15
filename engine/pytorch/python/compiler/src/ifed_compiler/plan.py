@@ -253,9 +253,15 @@ def _inspect_source(model_class) -> list[tuple[str, str, type]]:
 
 def _is_local_path(path: str, plan_dir: str) -> bool:
   try:
-    return os.path.commonpath([plan_dir, os.path.realpath(path)]) == plan_dir
+    rp = os.path.realpath(path)
+    if os.path.commonpath([plan_dir, rp]) != plan_dir:
+      return False
   except ValueError:
     return False
+  # A task's own virtualenv lives inside plan_dir; its installed packages
+  # (site-packages) are dependencies, not plan source.
+  parts = rp.split(os.sep)
+  return "site-packages" not in parts and ".venv" not in parts
 
 
 def _is_user_named_tuple(cls, plan_dir: str | None = None) -> bool:

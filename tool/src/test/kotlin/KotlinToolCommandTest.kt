@@ -139,7 +139,8 @@ class KotlinToolCommandTest {
     capture.clear()
     val server = ifed("server --work-dir $workDir", join = false, capture = capture).also {
       tracked(it)
-      it.awaitOutput("Server running at")
+      // Server startup includes a cold executor-venv `uv sync`, which can take ~30s.
+      it.awaitOutput("Server running at", timeoutMs = 120_000)
     }
     val port = Regex("http://localhost:(\\d+)").find(server.output())!!.groupValues[1]
     val agent1Capture = OutputCapture()

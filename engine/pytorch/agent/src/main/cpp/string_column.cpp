@@ -206,40 +206,39 @@ void StringColumn::show() const {
   std::cout << __str__() << std::endl;
 }
 
-c10::intrusive_ptr<StringColumn> StringColumn::filter(
-    torch::Tensor mask) const {
+c10::intrusive_ptr<StringColumn> StringColumn::gather(const std::vector<int64_t>& idx) const {
+  const auto* o = offsets_.data_ptr<int64_t>();
+  const auto* d = data_.data_ptr<uint8_t>();
+  std::vector<int64_t> new_offsets;
+  new_offsets.reserve(idx.size() + 1);
+  new_offsets.push_back(0);
+  std::vector<uint8_t> new_data;
+  for (const int64_t row : idx) {
+    if (row >= 0) {
+      new_data.insert(new_data.end(), d + o[row], d + o[row + 1]);
+    }
+    new_offsets.push_back(static_cast<int64_t>(new_data.size()));
+  }
+  auto off_tensor = torch::tensor(new_offsets, torch::kInt64);
+  auto dat_tensor = new_data.empty()
+      ? torch::empty({0}, torch::kUInt8)
+      : torch::from_blob(
+            new_data.data(), {static_cast<int64_t>(new_data.size())},
+            torch::kUInt8).clone();
+  return StringColumn::from_raw(std::move(off_tensor), std::move(dat_tensor));
+}
+
+c10::intrusive_ptr<StringColumn> StringColumn::filter(torch::Tensor mask) const {
   mask = mask.contiguous().cpu();
   TORCH_CHECK(mask.dtype() == torch::kBool,
               "StringColumn filter mask must be bool");
   const int64_t n = len();
   TORCH_CHECK(mask.size(0) == n,
               "StringColumn filter mask length mismatch");
-
   const auto* m = mask.data_ptr<bool>();
-  const auto* o = offsets_.data_ptr<int64_t>();
-  const auto* d = data_.data_ptr<uint8_t>();
-
-  std::vector<int64_t> new_offsets;
-  new_offsets.push_back(0);
-  std::vector<uint8_t> new_data;
-
+  std::vector<int64_t> idx;
   for (int64_t i = 0; i < n; ++i) {
-    if (m[i]) {
-      const int64_t start = o[i];
-      const int64_t end = o[i + 1];
-      new_data.insert(new_data.end(), d + start, d + end);
-      new_offsets.push_back(static_cast<int64_t>(new_data.size()));
-    }
+    if (m[i]) idx.push_back(i);
   }
-
-  auto off_tensor = torch::from_blob(
-      new_offsets.data(), {static_cast<int64_t>(new_offsets.size())},
-      torch::kInt64).clone();
-  auto dat_tensor = new_data.empty()
-      ? torch::empty({0}, torch::kUInt8)
-      : torch::from_blob(
-            new_data.data(), {static_cast<int64_t>(new_data.size())},
-            torch::kUInt8).clone();
-
-  return StringColumn::from_raw(std::move(off_tensor), std::move(dat_tensor));
+  return gather(idx);
 }

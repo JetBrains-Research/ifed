@@ -12,7 +12,6 @@ from ifed_server.state import (
   _make_wrapper_class,
   _validate_identifier,
 )
-import ifed_server.state as _state_mod
 
 
 @pytest.fixture(autouse=True)
@@ -21,7 +20,6 @@ def restore_plan_module_state():
     name: module for name, module in sys.modules.items()
     if name == "plan" or name.startswith("_ifed_test_")
   }
-  plan_dir = _state_mod._plan_dir
   yield
   for name in list(sys.modules):
     if name == "plan" or name.startswith("_ifed_test_"):
@@ -29,7 +27,6 @@ def restore_plan_module_state():
         sys.modules.pop(name, None)
   for name, module in tracked.items():
     sys.modules[name] = module
-  _state_mod._plan_dir = plan_dir
 
 
 # ---------------------------------------------------------------------------
@@ -99,8 +96,7 @@ def test_is_user_named_tuple_plan_named_tuple_returns_true(tmp_path):
     "class AgentState(NamedTuple):\n  x: torch.Tensor\n",
     tmp_path,
   )
-  _state_mod._plan_dir = str(tmp_path)
-  assert _is_user_named_tuple(mod.AgentState) is True
+  assert _is_user_named_tuple(mod.AgentState, str(tmp_path)) is True
 
 
 def test_is_user_named_tuple_dot_record_qualname_returns_false(tmp_path):
@@ -110,8 +106,7 @@ def test_is_user_named_tuple_dot_record_qualname_returns_false(tmp_path):
     "  class Record(NamedTuple):\n    x: torch.Tensor\n",
     tmp_path,
   )
-  _state_mod._plan_dir = str(tmp_path)
-  assert _is_user_named_tuple(mod.Dataset.Record) is False
+  assert _is_user_named_tuple(mod.Dataset.Record, str(tmp_path)) is False
 
 
 def test_is_user_named_tuple_regular_class_returns_false():
@@ -132,8 +127,7 @@ def test_is_user_named_tuple_different_dir_returns_false(tmp_path):
     "class SomeState(NamedTuple):\n  x: torch.Tensor\n",
     other_dir,
   )
-  _state_mod._plan_dir = str(tmp_path / "plan_dir")
-  assert _is_user_named_tuple(mod.SomeState) is False
+  assert _is_user_named_tuple(mod.SomeState, str(tmp_path / "plan_dir")) is False
 
 
 def test_is_user_named_tuple_non_type_returns_false():
@@ -156,15 +150,13 @@ def test_collect_user_named_tuples_returns_only_plan_named_tuples(tmp_path):
     "not_a_tuple = 'hello'\n",
     tmp_path,
   )
-  _state_mod._plan_dir = str(tmp_path)
-  result = _collect_user_named_tuples(mod)
+  result = _collect_user_named_tuples(mod, str(tmp_path))
   assert set(result) == {mod.A, mod.B}
 
 
 def test_collect_user_named_tuples_empty_module_returns_empty(tmp_path):
   mod = _build_module("x = 1\n", tmp_path)
-  _state_mod._plan_dir = str(tmp_path)
-  result = _collect_user_named_tuples(mod)
+  result = _collect_user_named_tuples(mod, str(tmp_path))
   assert result == []
 
 
@@ -178,8 +170,7 @@ def test_collect_user_named_tuples_excludes_foreign_dir(tmp_path):
     other_dir,
   )
   plan_mod = _build_module("x = 1\n", plan_dir, "plan.py")
-  _state_mod._plan_dir = str(plan_dir)
-  result = _collect_user_named_tuples(plan_mod)
+  result = _collect_user_named_tuples(plan_mod, str(plan_dir))
   assert result == []
 
 
@@ -190,8 +181,7 @@ def test_collect_user_named_tuples_no_duplicates_when_attr_aliased(tmp_path):
     "A_alias = A\n",
     tmp_path,
   )
-  _state_mod._plan_dir = str(tmp_path)
-  result = _collect_user_named_tuples(mod)
+  result = _collect_user_named_tuples(mod, str(tmp_path))
   assert result.count(mod.A) == 1
 
 
@@ -201,8 +191,7 @@ def test_collect_user_named_tuples_single_class_returned(tmp_path):
     "class S(NamedTuple):\n  v: torch.Tensor\n",
     tmp_path,
   )
-  _state_mod._plan_dir = str(tmp_path)
-  result = _collect_user_named_tuples(mod)
+  result = _collect_user_named_tuples(mod, str(tmp_path))
   assert result == [mod.S]
 
 
@@ -213,8 +202,7 @@ def test_collect_user_named_tuples_topological_dep_before_dependent(tmp_path):
     "class Dependent(NamedTuple):\n  dep: Dep\n",
     tmp_path,
   )
-  _state_mod._plan_dir = str(tmp_path)
-  result = _collect_user_named_tuples(mod)
+  result = _collect_user_named_tuples(mod, str(tmp_path))
   assert result.index(mod.Dep) < result.index(mod.Dependent)
 
 

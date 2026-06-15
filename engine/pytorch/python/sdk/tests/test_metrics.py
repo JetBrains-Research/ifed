@@ -277,6 +277,15 @@ def test_aggregate_weights_from_latest_stage():
   assert weights == [20.0, 30.0]
 
 
+def test_aggregate_weights_from_per_epoch_n():
+  # n tracked at AFTER_EPOCH is epoch-indexed (after_epoch_{i}_n); the aggregator
+  # must still derive FedAvg weights from it instead of falling back to uniform.
+  m1 = {"after_epoch_0_n_sum": 8.0, "after_epoch_1_n_sum": 8.0}
+  m2 = {"after_epoch_0_n_sum": 12.0, "after_epoch_1_n_sum": 12.0}
+  _, weights = aggregate_metrics([m1, m2])
+  assert weights == [8.0, 12.0]
+
+
 def test_aggregate_strips_suffixes():
   m = {"x_sum": 5.0, "y_avg": 0.5}
   result, _ = aggregate_metrics([m])

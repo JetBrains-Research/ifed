@@ -224,6 +224,25 @@ def derive_regression(metrics: dict[str, float]) -> dict[str, float]:
   return result
 
 
+def _weight_n_base(keys) -> str:
+  # Sample-count base for FedAvg weights, latest stage first. AFTER_EPOCH counts
+  # are epoch-indexed (after_epoch_{i}_n), so match those rather than a literal.
+  if "after_train_n" in keys:
+    return "after_train_n"
+  epoch_ns = [
+    (int(k[len("after_epoch_"):-len("_n")]), k)
+    for k in keys
+    if k.startswith("after_epoch_") and k.endswith("_n")
+    and k[len("after_epoch_"):-len("_n")].isdigit()
+  ]
+  if epoch_ns:
+    return max(epoch_ns)[1]
+  for base in ("after_epoch_n", "before_train_n", "n"):
+    if base in keys:
+      return base
+  return ""
+
+
 def aggregate_metrics(
     metrics_list: list[dict[str, float]],
     derive: Optional[Callable[[dict[str, float]], dict[str, float]]] = None,
@@ -263,14 +282,9 @@ def aggregate_metrics(
   if derive is not None:
     result = derive(result)
 
-  _STAGE_ORDER = ("before_train", "after_epoch", "after_train")
-  latest_n_key = ""
-  for prefix in _STAGE_ORDER:
-    key = prefix + "_n"
-    if key in result:
-      latest_n_key = key
-  if latest_n_key:
-    weights = [m.get(latest_n_key + "_sum", 1.0) for m in metrics_list]
+  weight_base = _weight_n_base(result.keys())
+  if weight_base:
+    weights = [m.get(weight_base + "_sum", 1.0) for m in metrics_list]
   else:
     weights = [1.0] * len(metrics_list)
 

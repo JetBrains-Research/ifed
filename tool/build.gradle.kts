@@ -12,10 +12,6 @@ val bridgeVersion: Configuration by configurations.creating {
   isCanBeResolved = true
 }
 
-tasks.processResources {
-  from(bridgeVersion)
-}
-
 dependencies {
   implementation(libs.kotlinxCli)
   implementation(libs.kotlinxCoroutines)
@@ -191,13 +187,25 @@ val generateBuildInfo by tasks.registering {
 }
 
 val syncPytorchTemplates by tasks.registering(Copy::class) {
-  from(rootProject.file("engine/pytorch/python/scaffold-task"))
+  from(rootProject.file("engine/pytorch/python/scaffold-task")) {
+    exclude("__pycache__/**")
+  }
   into(layout.projectDirectory.dir("src/main/resources/templates/pytorch"))
 }
 
 tasks.processResources {
   dependsOn(generateBuildInfo, syncPytorchTemplates)
   from(generateBuildInfo)
+  from(bridgeVersion)
+}
+
+// logback.xml is excluded from the fat jar, then re-added afterwards.
+val addLogbackToShadowJar by tasks.registering(Exec::class) {
+  dependsOn(tasks.shadowJar)
+  val jarFile = tasks.shadowJar.get().archiveFile.get().asFile
+  val logbackDir = file("src/main/resources")
+  workingDir = logbackDir
+  commandLine("jar", "uf", jarFile.absolutePath, "logback.xml")
 }
 
 tasks.shadowJar {
@@ -220,18 +228,7 @@ tasks.shadowJar {
       )
     )
   }
-}
 
-// Task to add logback.xml after shadowJar is built
-val addLogbackToShadowJar by tasks.registering(Exec::class) {
-  dependsOn(tasks.shadowJar)
-  val jarFile = tasks.shadowJar.get().archiveFile.get().asFile
-  val logbackDir = file("src/main/resources")
-  workingDir = logbackDir
-  commandLine("jar", "uf", jarFile.absolutePath, "logback.xml")
-}
-
-tasks.shadowJar {
   finalizedBy(addLogbackToShadowJar)
 }
 

@@ -168,7 +168,8 @@ def test_integers_excludes_categoricals():
   )
   col = ds.integers()
   assert col.values().shape == (2, 1)
-  assert torch.equal(col.values(), torch.tensor([[25.0], [30.0]]))
+  assert col.values().dtype == torch.int64
+  assert torch.equal(col.values(), torch.tensor([[25], [30]], dtype=torch.int64))
 
 
 def test_integers_has_nulls():

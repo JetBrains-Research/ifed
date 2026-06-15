@@ -9,7 +9,7 @@ import textwrap
 import libcst
 import torch
 
-from ifed_compiler.plan import _topo_sort
+from ifed_compiler.plan import _topo_sort, _is_local_path
 from ifed_compiler.symbols import AnalysisResult, FreeFunctionSymbols, MethodSymbols
 
 
@@ -101,6 +101,15 @@ def _cst_constant(value) -> libcst.BaseExpression:
       )
     return libcst.Integer(str(value))
   return libcst.Name("None")
+
+
+def _propagate_dataset_alias(dataset_names: dict[str, dict[str, str]], node: libcst.Assign) -> None:
+  if (isinstance(node.value, libcst.Name)
+      and node.value.value in dataset_names
+      and len(node.targets) == 1):
+    target = node.targets[0].target
+    if isinstance(target, libcst.Name):
+      dataset_names[target.value] = dataset_names[node.value.value]
 
 
 class PlanRewriter(libcst.CSTTransformer):
@@ -215,12 +224,7 @@ class PlanRewriter(libcst.CSTTransformer):
   def leave_Assign(
     self, original_node: libcst.Assign, updated_node: libcst.Assign,
   ) -> libcst.Assign:
-    if (isinstance(updated_node.value, libcst.Name)
-        and updated_node.value.value in self._dataset_names
-        and len(updated_node.targets) == 1):
-      target = updated_node.targets[0].target
-      if isinstance(target, libcst.Name):
-        self._dataset_names[target.value] = self._dataset_names[updated_node.value.value]
+    _propagate_dataset_alias(self._dataset_names, updated_node)
     return updated_node
 
   def _rewrite_ann(self, param: str, ann: libcst.BaseExpression) -> libcst.BaseExpression:
@@ -366,14 +370,30 @@ class _DumpMacro:
 
 
 class _FreeFunctionRewriter(libcst.CSTTransformer):
+  """Single pass over the module; dataset scope is keyed by function name."""
 
-  def __init__(self, symbols: FreeFunctionSymbols, source_path: str | None = None):
+  def __init__(self, free_functions: dict[str, FreeFunctionSymbols], source_path: str | None = None):
     super().__init__()
-    self._ds_params = set(symbols.datasets.keys())
-    self._dataset_names: dict[str, dict[str, str]] = {
-      p: ds.field_types for p, ds in symbols.datasets.items()
-    }
+    self._free_functions = free_functions
     self._source_path = source_path
+    self._ds_params: set[str] = set()
+    self._dataset_names: dict[str, dict[str, str]] = {}
+    self._depth = 0
+    self._state_stack: list[tuple] = []
+
+  def visit_FunctionDef(self, node: libcst.FunctionDef) -> bool:
+    self._state_stack.append((self._ds_params, dict(self._dataset_names)))
+    top = self._depth == 0
+    self._depth += 1
+    if top:
+      sym = self._free_functions.get(node.name.value)
+      if sym is not None and sym.datasets:
+        self._ds_params = set(sym.datasets.keys())
+        self._dataset_names = {p: ds.field_types for p, ds in sym.datasets.items()}
+      else:
+        self._ds_params = set()
+        self._dataset_names = {}
+    return True
 
   def leave_FunctionDef(
     self, original_node: libcst.FunctionDef, updated_node: libcst.FunctionDef,
@@ -386,21 +406,19 @@ class _FreeFunctionRewriter(libcst.CSTTransformer):
           annotation=param.annotation.with_changes(annotation=_dataset_class_ann())
         )
         changed = True
+    result = updated_node
     if changed:
-      return updated_node.with_changes(
+      result = updated_node.with_changes(
         params=updated_node.params.with_changes(params=new_params)
       )
-    return updated_node
+    self._ds_params, self._dataset_names = self._state_stack.pop()
+    self._depth -= 1
+    return result
 
   def leave_Assign(
     self, original_node: libcst.Assign, updated_node: libcst.Assign,
   ) -> libcst.Assign:
-    if (isinstance(updated_node.value, libcst.Name)
-        and updated_node.value.value in self._dataset_names
-        and len(updated_node.targets) == 1):
-      target = updated_node.targets[0].target
-      if isinstance(target, libcst.Name):
-        self._dataset_names[target.value] = self._dataset_names[updated_node.value.value]
+    _propagate_dataset_alias(self._dataset_names, updated_node)
     return updated_node
 
   def leave_Attribute(
@@ -426,13 +444,6 @@ def _collect_called_names(tree: libcst.Module) -> set[str]:
   collector = _CalledNameCollector()
   tree.visit(collector)
   return collector.names
-
-
-def _is_local_path(path: str, plan_dir: str) -> bool:
-  try:
-    return os.path.commonpath([plan_dir, os.path.realpath(path)]) == plan_dir
-  except ValueError:
-    return False
 
 
 def _is_plan_local(fn, plan_dir: str) -> bool:
@@ -578,7 +589,7 @@ def _generate_wrapper_from_analysis(model_class, analysis: AnalysisResult,
     macro_bare=st.macro_bare,
     method_symbols=st.methods,
   )
-  dataset_fn_syms = [s for s in analysis.free_functions.values() if s.datasets]
+  dataset_fns = {name: s for name, s in analysis.free_functions.items() if s.datasets}
 
   for py_file in sorted(pathlib.Path(plan_dir).glob("*.py")):
     if py_file.name.startswith("_"):
@@ -588,8 +599,8 @@ def _generate_wrapper_from_analysis(model_class, analysis: AnalysisResult,
       tree = libcst.parse_module(f.read())
     src_path = str(py_file.resolve())
     tree = tree.visit(PlanRewriter(**rewriter_args, source_path=src_path))
-    for sym in dataset_fn_syms:
-      tree = tree.visit(_FreeFunctionRewriter(sym, source_path=src_path))
+    if dataset_fns:
+      tree = tree.visit(_FreeFunctionRewriter(dataset_fns, source_path=src_path))
     with open(out_path, "w") as f:
       f.write(tree.code)
 

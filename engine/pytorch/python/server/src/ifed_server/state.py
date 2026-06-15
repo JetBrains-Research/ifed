@@ -6,16 +6,13 @@ import re
 import sys
 import tempfile
 import textwrap
-from typing import Optional, get_type_hints
+from typing import get_type_hints
 
 
 _PY_IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
-_plan_dir: Optional[str] = None
-
-
-def _is_user_named_tuple(cls) -> bool:
+def _is_user_named_tuple(cls, plan_dir=None) -> bool:
   if not isinstance(cls, type):
     return False
   if cls is tuple:
@@ -25,7 +22,7 @@ def _is_user_named_tuple(cls) -> bool:
   module = getattr(cls, "__module__", None)
   if module == "__main__":
     return True
-  if _plan_dir is None:
+  if plan_dir is None:
     return False
   try:
     source_file = inspect.getsourcefile(cls)
@@ -35,7 +32,7 @@ def _is_user_named_tuple(cls) -> bool:
     return False
   try:
     is_plan_side = (
-      os.path.commonpath([_plan_dir, os.path.realpath(source_file)]) == _plan_dir
+      os.path.commonpath([plan_dir, os.path.realpath(source_file)]) == plan_dir
     )
   except ValueError:
     is_plan_side = False
@@ -47,31 +44,31 @@ def _is_user_named_tuple(cls) -> bool:
   return True
 
 
-def _named_tuple_field_classes(cls) -> list:
+def _named_tuple_field_classes(cls, plan_dir=None) -> list:
   try:
     hints = get_type_hints(cls)
   except Exception:
     return []
   out = []
   for hint in hints.values():
-    if isinstance(hint, type) and _is_user_named_tuple(hint):
+    if isinstance(hint, type) and _is_user_named_tuple(hint, plan_dir):
       out.append(hint)
       continue
     args = getattr(hint, "__args__", None)
     if args:
       for arg in args:
-        if isinstance(arg, type) and _is_user_named_tuple(arg):
+        if isinstance(arg, type) and _is_user_named_tuple(arg, plan_dir):
           out.append(arg)
   return out
 
 
-def _collect_user_named_tuples(plan_module) -> list:
+def _collect_user_named_tuples(plan_module, plan_dir=None) -> list:
   """User NamedTuples in topological order (deps first)."""
   collected: list = []
   seen: set = set()
   for name in dir(plan_module):
     obj = getattr(plan_module, name, None)
-    if not _is_user_named_tuple(obj):
+    if not _is_user_named_tuple(obj, plan_dir):
       continue
     if id(obj) in seen:
       continue
@@ -84,7 +81,7 @@ def _collect_user_named_tuples(plan_module) -> list:
   collected_ids = {id(c) for c in collected}
   deps: dict = {id(c): [] for c in collected}
   for c in collected:
-    for d in _named_tuple_field_classes(c):
+    for d in _named_tuple_field_classes(c, plan_dir):
       if id(d) in collected_ids and id(d) != id(c):
         deps[id(c)].append(id(d))
 
@@ -114,8 +111,8 @@ def _collect_user_named_tuples(plan_module) -> list:
   return ordered
 
 
-def _collect_user_named_tuple_sources(plan_module) -> list:
-  ordered = _collect_user_named_tuples(plan_module)
+def _collect_user_named_tuple_sources(plan_module, plan_dir=None) -> list:
+  ordered = _collect_user_named_tuples(plan_module, plan_dir)
   sources = []
   for c in ordered:
     try:
@@ -138,22 +135,20 @@ def _make_wrapper_class(state_cls, plan_module):
   import torch
   import torch.nn as nn
 
-  global _plan_dir
   plan_file = getattr(plan_module, "__file__", None)
-  if plan_file:
-    _plan_dir = os.path.dirname(os.path.realpath(plan_file))
+  plan_dir = os.path.dirname(os.path.realpath(plan_file)) if plan_file else None
 
   cls_name = state_cls.__name__
   _validate_identifier(cls_name)
 
-  if not _is_user_named_tuple(state_cls):
+  if not _is_user_named_tuple(state_cls, plan_dir):
     raise ValueError(
       f"Cannot serialize state of type {cls_name!r}: only user-defined "
       f"NamedTuple classes declared at module scope in plan.py are "
       f"supported as server-state types."
     )
 
-  nt_sources = _collect_user_named_tuple_sources(plan_module)
+  nt_sources = _collect_user_named_tuple_sources(plan_module, plan_dir)
 
   preamble = (
     "import torch\n"

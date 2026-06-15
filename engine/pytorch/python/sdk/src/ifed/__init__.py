@@ -1,9 +1,7 @@
 """IFED PyTorch SDK — user-facing types for federated learning plans."""
 
 from ifed.types import (
-  Dataset, StringColumn, _DatasetMeta,
-  FloatColumn, IntegerColumn, BooleanColumn, CategoricalColumn,
-  FloatColumns, IntegerColumns, BooleanColumns, CategoricalColumns,
+  Dataset, _DatasetMeta,
   Integer, Float, Boolean, String, Categorical,
 )
 from ifed.config import (
@@ -48,9 +46,7 @@ def dump_params(model: nn.Module) -> Dict[str, torch.Tensor]:
 
 
 __all__ = [
-  "Dataset", "StringColumn", "_DatasetMeta",
-  "FloatColumn", "IntegerColumn", "BooleanColumn", "CategoricalColumn",
-  "FloatColumns", "IntegerColumns", "BooleanColumns", "CategoricalColumns",
+  "Dataset", "_DatasetMeta",
   "Integer", "Float", "Boolean", "String", "Categorical",
   "EvalContext", "EvalStage", "FederateConfig", "FederatedModel", "Flow", "Optimizer", "TrainEvaluate",
   "load_params", "dump_params",

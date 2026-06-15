@@ -1,34 +1,4 @@
-from typing import Dict, List, Optional
-
 import torch
-
-
-class FloatColumn:
-  pass
-
-class IntegerColumn:
-  pass
-
-class BooleanColumn:
-  pass
-
-class CategoricalColumn:
-  pass
-
-class FloatColumns:
-  pass
-
-class IntegerColumns:
-  pass
-
-class BooleanColumns:
-  pass
-
-class CategoricalColumns:
-  pass
-
-class StringColumn:
-  pass
 
 
 class _FieldDescriptor:
@@ -40,10 +10,10 @@ class _FieldDescriptor:
     self.name = ""
 
 class Integer(_FieldDescriptor):
-  """Integer field descriptor. Stored as int64 (default) or int32.
+  """Integer field descriptor. Stored as int8/int16/int32/int64.
 
   Args:
-    bits: 64 (default) or 32.
+    bits: 8, 16, 32, or 64 (default 64).
 
   Example::
 

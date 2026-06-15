@@ -114,57 +114,6 @@ c10::intrusive_ptr<StringColumns> DatasetClass::strings_fn() const {
   return StringColumns::create(std::move(name_vec), std::move(sorted_cols));
 }
 
-namespace {
-
-torch::Tensor hash_string_column(const c10::intrusive_ptr<StringColumn>& col) {
-  constexpr uint64_t FNV_OFFSET = 14695981039346656037ULL;
-  constexpr uint64_t FNV_PRIME = 1099511628211ULL;
-  const int64_t n = col->len();
-  auto result = torch::empty({n}, torch::kInt64);
-  auto* out = result.data_ptr<int64_t>();
-  const auto* o = col->offsets().data_ptr<int64_t>();
-  const auto* d = col->data().data_ptr<uint8_t>();
-  for (int64_t i = 0; i < n; ++i) {
-    uint64_t h = FNV_OFFSET;
-    for (int64_t j = o[i]; j < o[i + 1]; ++j) {
-      h ^= d[j];
-      h *= FNV_PRIME;
-    }
-    out[i] = static_cast<int64_t>(h);
-  }
-  return result;
-}
-
-c10::intrusive_ptr<StringColumn> index_select_string(
-    const c10::intrusive_ptr<StringColumn>& col,
-    const torch::Tensor& indices) {
-  const int64_t n = indices.size(0);
-  const auto* idx = indices.data_ptr<int64_t>();
-  std::vector<int64_t> new_offsets;
-  new_offsets.push_back(0);
-  std::vector<uint8_t> new_data;
-  const auto* o = col->offsets().data_ptr<int64_t>();
-  const auto* d = col->data().data_ptr<uint8_t>();
-  for (int64_t i = 0; i < n; ++i) {
-    int64_t row = idx[i];
-    int64_t start = o[row];
-    int64_t end = o[row + 1];
-    new_data.insert(new_data.end(), d + start, d + end);
-    new_offsets.push_back(static_cast<int64_t>(new_data.size()));
-  }
-  auto off_t = torch::from_blob(
-      new_offsets.data(), {static_cast<int64_t>(new_offsets.size())},
-      torch::kInt64).clone();
-  auto dat_t = new_data.empty()
-      ? torch::empty({0}, torch::kUInt8)
-      : torch::from_blob(
-            new_data.data(), {static_cast<int64_t>(new_data.size())},
-            torch::kUInt8).clone();
-  return StringColumn::from_raw(std::move(off_t), std::move(dat_t));
-}
-
-}  // namespace
-
 c10::intrusive_ptr<DatasetClass> DatasetClass::join(
     c10::intrusive_ptr<DatasetClass> other,
     const std::string& on,
@@ -195,14 +144,14 @@ c10::intrusive_ptr<DatasetClass> DatasetClass::join_on(
     TORCH_CHECK(left_keys.dtype() == torch::kInt64,
                 "Join key '", left_on, "' must be int64 in left dataset");
   } else {
-    left_keys = hash_string_column(storage_->strings.at(left_on));
+    left_keys = storage_->strings.at(left_on)->hash()->value();
   }
   if (right_tensor) {
     right_keys = other->storage_->tensors.at(right_on).contiguous();
     TORCH_CHECK(right_keys.dtype() == torch::kInt64,
                 "Join key '", right_on, "' must be int64 in right dataset");
   } else {
-    right_keys = hash_string_column(other->storage_->strings.at(right_on));
+    right_keys = other->storage_->strings.at(right_on)->hash()->value();
   }
 
   const int64_t left_n = left_keys.size(0);
@@ -282,30 +231,6 @@ c10::intrusive_ptr<DatasetClass> DatasetClass::join_on(
     return any ? out : torch::Tensor();
   };
 
-  auto gather_string = [&](const c10::intrusive_ptr<StringColumn>& col,
-                           const std::vector<int64_t>& idx) {
-    std::vector<int64_t> safe_idx;
-    safe_idx.reserve(idx.size());
-    std::vector<int64_t> new_offsets;
-    new_offsets.push_back(0);
-    std::vector<uint8_t> new_data;
-    const auto* o = col->offsets().data_ptr<int64_t>();
-    const auto* d = col->data().data_ptr<uint8_t>();
-    for (int64_t i = 0; i < result_n; ++i) {
-      if (idx[i] >= 0) {
-        int64_t start = o[idx[i]];
-        int64_t end = o[idx[i] + 1];
-        new_data.insert(new_data.end(), d + start, d + end);
-      }
-      new_offsets.push_back(static_cast<int64_t>(new_data.size()));
-    }
-    auto off_t = torch::tensor(new_offsets, torch::kInt64);
-    auto dat_t = new_data.empty()
-        ? torch::empty({0}, torch::kUInt8)
-        : torch::from_blob(new_data.data(), {static_cast<int64_t>(new_data.size())}, torch::kUInt8).clone();
-    return StringColumn::from_raw(std::move(off_t), std::move(dat_t));
-  };
-
   c10::Dict<std::string, torch::Tensor> new_tensors;
   c10::Dict<std::string, torch::Tensor> new_null_masks;
 
@@ -324,14 +249,14 @@ c10::intrusive_ptr<DatasetClass> DatasetClass::join_on(
 
   c10::Dict<std::string, c10::intrusive_ptr<StringColumn>> new_strings;
   for (const auto& [name, col] : storage_->strings) {
-    new_strings.insert(name, gather_string(col, left_idx));
+    new_strings.insert(name, col->gather(left_idx));
     auto nm = gather_null(name, storage_->null_masks, left_idx);
     if (nm.defined()) new_null_masks.insert(name, nm);
   }
   for (const auto& [name, col] : other->storage_->strings) {
     auto out_name = right_col_name(name);
     if (out_name.empty()) continue;
-    new_strings.insert(out_name, gather_string(col, right_idx));
+    new_strings.insert(out_name, col->gather(right_idx));
     auto nm = gather_null(name, other->storage_->null_masks, right_idx);
     if (nm.defined()) new_null_masks.insert(out_name, nm);
   }
@@ -442,7 +367,7 @@ c10::intrusive_ptr<IntegerColumns> DatasetClass::integers_fn() const {
     return (st == torch::kInt64 || st == torch::kInt32)
         && storage_->categoricals.find(name) == storage_->categoricals.end();
   });
-  auto sc = stack_column(*storage_, names, len(), torch::kFloat);
+  auto sc = stack_column(*storage_, names, len(), torch::kLong);
   return IntegerColumns::create(std::move(sc.names), std::move(sc.data), std::move(sc.null_mask));
 }
 
