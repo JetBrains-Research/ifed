@@ -5,11 +5,5 @@ import buildsrc.convention.SetupPytorchVenv
 //   tasks.test { dependsOn(rootProject.tasks.named("setupPytorchVenv")) }
 tasks.register<SetupPytorchVenv>("setupPytorchVenv") {
   venvDir = layout.buildDirectory.dir("pytorch-test-venv")
-  pythonPackageRoot = layout.projectDirectory.dir("engine/pytorch/python")
-  // Re-run (and refresh the venv) whenever the pure-Python IFED sources change.
-  ifedSources.from(
-    listOf("sdk", "compiler", "server").map {
-      layout.projectDirectory.dir("engine/pytorch/python/$it/src")
-    }
-  )
+  pythonPackagesDir = layout.projectDirectory.dir("engine/pytorch/python")
 }

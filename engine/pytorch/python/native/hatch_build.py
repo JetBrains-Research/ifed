@@ -18,7 +18,8 @@ class CustomBuildHook(BuildHookInterface):
     def initialize(self, version, build_data):
         repo_root = Path(self.root) / "../../../.."
         native_libs = repo_root / "engine/pytorch/agent/build/native-libs"
-        bridge = os.environ.get("IFED_BRIDGE_PATH", str(native_libs))
+        # Empty (not just unset) IFED_BRIDGE_PATH falls back to the default build output.
+        bridge = os.environ.get("IFED_BRIDGE_PATH") or str(native_libs)
         assert bridge and os.path.isdir(bridge), f"bridge dir not found: {bridge}"
         libname = _bridge_lib_name()
         dest = Path(self.root) / "src" / "ifed_native" / "_native"

@@ -1,13 +1,9 @@
 package buildsrc.convention
 
 import org.gradle.api.DefaultTask
-import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
-import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.OutputDirectory
-import org.gradle.api.tasks.PathSensitive
-import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 
 /**
@@ -18,49 +14,51 @@ import org.gradle.api.tasks.TaskAction
 abstract class SetupPytorchVenv : DefaultTask() {
   companion object {
     val REQUIRED_PACKAGES = listOf("torch>=2.0", "safetensors>=0.4", "pyyaml>=6.0", "packaging", "numpy")
-    val COMPILER_DEPS = listOf("jinja2>=3.0", "autoflake>=2.0", "libcst>=1.0")
-    // Pure-Python IFED packages reinstalled from source on every run so the venv never
-    // serves stale compiler/sdk/server code. `native` ships a prebuilt bridge and is
-    // installed only on first creation.
-    val REFRESH_PACKAGES = listOf("sdk", "compiler", "server")
-    val BOOTSTRAP_PACKAGES = listOf("sdk", "native", "compiler", "server")
+    val IFED_PACKAGES = listOf("sdk", "native", "compiler", "server")
+    val IFED_IMPORTS = listOf("ifed", "ifed_native", "ifed_compiler", "ifed_server")
   }
 
   @get:OutputDirectory
   abstract val venvDir: DirectoryProperty
 
-  /** IFED Python sources whose changes must invalidate the venv. */
-  @get:InputFiles
-  @get:PathSensitive(PathSensitivity.RELATIVE)
-  abstract val ifedSources: ConfigurableFileCollection
-
-  /** Root of the IFED Python packages (`engine/pytorch/python`); configured at registration. */
+  // Captured at configuration time; touching `project` in the action is illegal under the configuration cache.
   @get:Internal
-  abstract val pythonPackageRoot: DirectoryProperty
+  abstract val pythonPackagesDir: DirectoryProperty
+
+  init {
+    outputs.upToDateWhen { venvComplete(venvDir.get().asFile) }
+  }
 
   @TaskAction
   fun setup() {
     val dir = venvDir.get().asFile
-    val pip = dir.resolve("bin/pip").absolutePath
-    val pythonPkgDir = pythonPackageRoot.get().asFile
+    if (venvComplete(dir)) return
+    // A half-built venv (python present, packages missing) must be rebuilt:
+    // leaving it would make every future run no-op against a broken venv.
+    if (dir.exists()) dir.deleteRecursively()
 
-    if (!dir.resolve("bin/python").exists()) {
-      val python = findSystemPython()
-      logger.lifecycle("Creating PyTorch test venv at $dir")
-      exec(python, "-m", "venv", dir.absolutePath)
-      logger.lifecycle("Installing packages: $REQUIRED_PACKAGES")
-      exec(pip, "install", "-q", *REQUIRED_PACKAGES.toTypedArray())
-      exec(pip, "install", "-q", *COMPILER_DEPS.toTypedArray())
-      for (pkg in BOOTSTRAP_PACKAGES) {
-        exec(pip, "install", "-q", "--no-deps", pythonPkgDir.resolve(pkg).absolutePath)
-      }
-    }
+    val python = findSystemPython()
+    logger.lifecycle("Creating PyTorch test venv at $dir")
+    exec(python, "-m", "venv", dir.absolutePath)
+    logger.lifecycle("Installing packages: $REQUIRED_PACKAGES")
+    exec(dir.resolve("bin/pip").absolutePath, "install", "-q", *REQUIRED_PACKAGES.toTypedArray())
 
-    logger.lifecycle("Refreshing IFED packages from source: $REFRESH_PACKAGES")
-    for (pkg in REFRESH_PACKAGES) {
-      exec(pip, "install", "-q", "--no-deps", "--force-reinstall", pythonPkgDir.resolve(pkg).absolutePath)
+    val compilerDeps = listOf("jinja2>=3.0", "autoflake>=2.0", "libcst>=1.0")
+    exec(dir.resolve("bin/pip").absolutePath, "install", "-q", *compilerDeps.toTypedArray())
+
+    val pythonPkgDir = pythonPackagesDir.get().asFile
+    logger.lifecycle("Installing IFED packages: $IFED_PACKAGES")
+    for (pkg in IFED_PACKAGES) {
+      exec(dir.resolve("bin/pip").absolutePath, "install", "-q", "--no-deps", pythonPkgDir.resolve(pkg).absolutePath)
     }
     logger.lifecycle("PyTorch test venv ready")
+  }
+
+  private fun venvComplete(dir: java.io.File): Boolean {
+    val python = dir.resolve("bin/python")
+    return python.exists()
+      && ProcessBuilder(python.absolutePath, "-c", "import ${IFED_IMPORTS.joinToString(", ")}")
+        .redirectErrorStream(true).start().waitFor() == 0
   }
 
   private fun findSystemPython(): String {

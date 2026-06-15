@@ -48,19 +48,10 @@ add_library(pytorch_agent_bridge_play SHARED ${CORE_SOURCES})
 target_include_directories(pytorch_agent_bridge_play PRIVATE src/main/cpp)
 target_link_libraries(pytorch_agent_bridge_play PRIVATE ${TORCH_LIBRARIES} nlohmann_json::nlohmann_json)
 
-# CLI executable — for Python subprocess (ifed test)
-# Only built on macOS; Linux agents use the JNI bridge directly.
-if(APPLE)
-    add_executable(pytorch_train src/main/cpp/train_cli.cpp ${CORE_SOURCES})
-    target_include_directories(pytorch_train PRIVATE src/main/cpp)
-    target_link_libraries(pytorch_train PRIVATE ${TORCH_LIBRARIES} nlohmann_json::nlohmann_json)
-endif()
-
 set_property(TARGET pytorch_agent_bridge PROPERTY CXX_STANDARD 17)
 set_property(TARGET pytorch_agent_bridge_play PROPERTY CXX_STANDARD 17)
 
 if(APPLE)
-    set_property(TARGET pytorch_train PROPERTY CXX_STANDARD 17)
     set_target_properties(pytorch_agent_bridge PROPERTIES
         OUTPUT_NAME "pytorch_agent_bridge-osx-aarch64"
         SUFFIX ".dylib"
@@ -70,11 +61,6 @@ if(APPLE)
     set_target_properties(pytorch_agent_bridge_play PROPERTIES
         OUTPUT_NAME "pytorch_agent_bridge_play-osx-aarch64"
         SUFFIX ".dylib"
-        INSTALL_RPATH "@loader_path"
-        BUILD_WITH_INSTALL_RPATH TRUE
-    )
-    set_target_properties(pytorch_train PROPERTIES
-        OUTPUT_NAME "pytorch_train-osx-aarch64"
         INSTALL_RPATH "@loader_path"
         BUILD_WITH_INSTALL_RPATH TRUE
     )
