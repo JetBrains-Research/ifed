@@ -62,17 +62,17 @@ class FeatureModel(FederatedModel):
     return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
   def source(self, data: Iris) -> Dict[str, torch.Tensor]:
-    sepal_length = data.sepal_length.value()
+    sepal_length = data.sepal_length.tensor()
     keep = sepal_length >= 4.5
     features = torch.stack([
       sepal_length,
-      data.sepal_width.value(),
-      data.petal_length.value(),
-      data.petal_width.value(),
+      data.sepal_width.tensor(),
+      data.petal_length.tensor(),
+      data.petal_width.tensor(),
     ], dim=1)
     return {
       "features": features[keep],
-      "label": data.species.value()[keep],
+      "label": data.species.tensor()[keep],
     }
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:

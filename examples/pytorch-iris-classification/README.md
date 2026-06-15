@@ -32,7 +32,7 @@ Input (4 features) → Linear(4, 16) → ReLU → Linear(16, 3) → Output (3 cl
 ```
 
 `source(self, data: Iris)` turns the `Iris` dataset into a tensor dict; here it
-just returns `data.values()`. `forward(self, data: Dict[str, torch.Tensor])`
+just returns `data.tensors()`. `forward(self, data: Dict[str, torch.Tensor])`
 reads each field as `data['sepal_length']`, `data['sepal_width']`, etc.
 `loss(self, output, data: Dict[str, torch.Tensor])` reads `data['species']` for
 the target labels. Training config (flow, optimizer, evaluation, batch size) is

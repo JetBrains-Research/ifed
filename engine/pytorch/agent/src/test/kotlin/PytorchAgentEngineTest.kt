@@ -53,7 +53,7 @@ class TrivialModel(FederatedModel):
         self.linear = nn.Linear(2, 1)
 
     def source(self, train: Train) -> Dict[str, torch.Tensor]:
-        return train.values()
+        return train.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         x = torch.stack([data['x0'], data['x1']], dim=1)
@@ -97,7 +97,7 @@ class IrisModel(FederatedModel):
         self.linear = nn.Linear(2, 1)
 
     def source(self, train: Train) -> Dict[str, torch.Tensor]:
-        return train.values()
+        return train.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         x = torch.stack([data['x0'], data['x1']], dim=1)
@@ -145,8 +145,8 @@ class MultiModel(FederatedModel):
         self.linear = nn.Linear(4, 1)
 
     def source(self, features: Features, extra: Extra) -> Dict[str, torch.Tensor]:
-        d = features.values()
-        d.update(extra.values())
+        d = features.tensors()
+        d.update(extra.tensors())
         return d
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
@@ -195,8 +195,8 @@ class MultiDatasetModel(FederatedModel):
         self.linear = nn.Linear(4, 1)
 
     def source(self, features: Features, extra: Extra) -> Dict[str, torch.Tensor]:
-        d = features.values()
-        d.update(extra.values())
+        d = features.tensors()
+        d.update(extra.tensors())
         return d
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
@@ -466,7 +466,7 @@ class L1RegModel(FederatedModel):
         self.linear = nn.Linear(2, 1)
 
     def source(self, train: Train) -> Dict[str, torch.Tensor]:
-        return train.values()
+        return train.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         x = torch.stack([data['x0'], data['x1']], dim=1)
@@ -559,7 +559,7 @@ class ClassifierModel(FederatedModel):
         self.linear = nn.Linear(4, 3)
 
     def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
-        return iris.values()
+        return iris.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         x = torch.stack([data['f0'], data['f1'], data['f2'], data['f3']], dim=1)
@@ -877,7 +877,7 @@ class IrisClassifier(FederatedModel):
         self.fc = nn.Linear(4, 3)
 
     def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
-        return iris.values()
+        return iris.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         x = torch.stack([
@@ -1010,7 +1010,7 @@ class EvalModel(FederatedModel):
         self.register_buffer("n", torch.zeros(1))
 
     def source(self, train: Train) -> Dict[str, torch.Tensor]:
-        return train.values()
+        return train.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         x = torch.stack([data['x0'], data['x1']], dim=1)
@@ -1113,7 +1113,7 @@ class NoShuffleModel(FederatedModel):
         self.linear = nn.Linear(2, 1)
 
     def source(self, train: Train) -> Dict[str, torch.Tensor]:
-        return train.values()
+        return train.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         x = torch.stack([data['x0'], data['x1']], dim=1)

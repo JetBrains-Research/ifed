@@ -57,15 +57,15 @@ class TriggerModel(FederatedModel):
   def source(self, raw: TelemetryRaw) -> Dict[str, torch.Tensor]:
     valid = ~raw.target.is_null()
     num = torch.stack([
-      raw.get_float(name).robust_scale(self.median[name], self.factor[name], 3.0).value()
+      raw.get_float(name).robust_scale(self.median[name], self.factor[name], 3.0).tensor()
       for name in raw.floats().names()
     ], dim=1)
     ints = raw.integers()
-    iv = torch.where(ints.is_null(), torch.tensor(0.0), ints.values())
-    bv = raw.booleans().to_signed().values().float()
-    cat = raw.strings().select(self.cat_columns).to_categorical(self.vocabs).values()
+    iv = torch.where(ints.is_null(), torch.tensor(0.0), ints.tensors())
+    bv = raw.booleans().to_signed().tensors().float()
+    cat = torch.stack([raw.get_string(name).to_categorical(self.vocabs[name]).tensor() for name in self.cat_columns], dim=1)
     features = torch.cat([num, iv, bv], dim=1)
-    target = raw.target.value().float()
+    target = raw.target.tensor().float()
     return {"features": features[valid], "cat": cat[valid], "target": target[valid]}
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:

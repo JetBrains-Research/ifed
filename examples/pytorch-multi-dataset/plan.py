@@ -66,8 +66,8 @@ class MultiInputModel(FederatedModel):
     return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
   def source(self, iris: Iris, counts: Counts) -> Dict[str, torch.Tensor]:
-    d = iris.values()
-    d.update(counts.values())
+    d = iris.tensors()
+    d.update(counts.tensors())
     return d
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:

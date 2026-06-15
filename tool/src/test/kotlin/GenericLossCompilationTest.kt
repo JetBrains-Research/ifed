@@ -69,7 +69,7 @@ class NoLossModel(FederatedModel):
     self.fc = nn.Linear(1, 1)
 
   def source(self, data: MyData) -> Dict[str, torch.Tensor]:
-    return data.values()
+    return data.tensors()
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     return self.fc(data['x'].unsqueeze(-1)).squeeze(-1)
@@ -160,7 +160,7 @@ class ClassifierModel(FederatedModel):
     self.fc2 = nn.Linear(16, 3)
 
   def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
-    return iris.values()
+    return iris.tensors()
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     x = torch.cat([
@@ -264,7 +264,7 @@ class SimpleModel(FederatedModel):
     self.fc = nn.Linear(1, 3)
 
   def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
-    return iris.values()
+    return iris.tensors()
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     return self.fc(data['sepal_length'].unsqueeze(1))
@@ -364,7 +364,7 @@ class ClassifierModel(FederatedModel):
     self.fc = nn.Linear(1, 3)
 
   def source(self, data: MyData) -> Dict[str, torch.Tensor]:
-    return data.values()
+    return data.tensors()
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     return self.fc(data['x'].unsqueeze(-1))
@@ -461,7 +461,7 @@ class SimpleModel(FederatedModel):
     self.fc2 = nn.Linear(16, 3)
 
   def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
-    return iris.values()
+    return iris.tensors()
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     x = torch.cat([

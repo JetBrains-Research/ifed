@@ -25,9 +25,9 @@ The dataset name in `task.yaml` and `simulation.yaml` is the class name verbatim
 |---|---|---|---|
 | `Float()` | `float32` | scalar | `Float(bits=16/32/64)` for half/double. |
 | `Float(N)` | `float32` | `[N]` vector | `Float(3, 32, 32)` for a 3×32×32 tensor per record. |
-| `Integer()` | `int64` | scalar | `Integer(bits=8/16/32/64)`. |
+| `Integer()` | `int64` | scalar | `Integer(bits=8/16/32/64)`; `Integer(N)` for a vector. |
 | `Boolean()` | `bool` | scalar | `Boolean(N)` for a vector. |
-| `Categorical()` | `int64` | scalar | Integer category indices for embedding lookup. |
+| `Categorical()` | `int64` | scalar | Integer category indices for embedding lookup; `Categorical(N)` for a sequence. |
 | `String()` | (string column) | variable-length UTF-8 | Read via `StringColumn` methods in `source()`. |
 
 All descriptors accept `tags=[...]` — arbitrary string labels you can use to group columns programmatically:
@@ -52,15 +52,15 @@ class Model(FederatedModel):
 
   def source(self, raw: Telemetry) -> Dict[str, torch.Tensor]:
     # Select the whole "feature" group in one call, stacked as [N, K].
-    features = raw.floats().select(self.feature_names).values()
-    return {"features": features, "target": raw.clicked.value().float()}
+    features = raw.floats().select(self.feature_names).tensors()
+    return {"features": features, "target": raw.clicked.tensor().float()}
 ```
 
 `select([...])` takes the tag-derived name list and returns just those columns, keeping every row aligned. The same list reused in `__init__` sizes the model layers. It also works with literal names — pick a subset and reorder in one call:
 
 ```python
 # Telemetry has speed, latency, language, clicked.
-raw.floats().select(["latency", "speed"]).values()  # -> [N, 2], columns in this order
+raw.floats().select(["latency", "speed"]).tensors()  # -> [N, 2], columns in this order
 ```
 
 ### The `schema` attribute
@@ -79,13 +79,13 @@ cat_columns = [f.name for f in Telemetry.schema if "categorical" in f.tags]
 ```python
 def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
   # 1. attribute sugar — the compiler rewrites iris.sepal_length to the right accessor
-  sl = iris.sepal_length.value()
+  sl = iris.sepal_length.tensor()
   # 2. explicit accessor (useful for dynamic names)
-  sw = iris.get_float("sepal_width").value()
-  return {"features": torch.stack([sl, sw], dim=1), "label": iris.species.value()}
+  sw = iris.get_float("sepal_width").tensor()
+  return {"features": torch.stack([sl, sw], dim=1), "label": iris.species.tensor()}
 ```
 
-Field access returns a **column object**, not a tensor — call `.value()` (singular columns) or `.values()` (plural/grouped columns) to get the tensor.
+Field access returns a **column object**, not a tensor — call `.tensor()` (singular columns) or `.tensors()` (plural/grouped columns) to get the tensor.
 
 ### Per-field accessors
 
@@ -101,7 +101,7 @@ Field access returns a **column object**, not a tensor — call `.value()` (sing
 
 Operate on every column of a kind at once (sorted by name):
 
-| Accessor | Returns | `.values()` shape |
+| Accessor | Returns | `.tensors()` shape |
 |---|---|---|
 | `data.floats()` | `FloatColumns` | `[N, K]` float |
 | `data.integers()` | `IntegerColumns` | `[N, K]` (cast to float) |
@@ -115,7 +115,7 @@ Grouped columns support `.names()`, `.get(name)`, `.select([names])`, `.filter(m
 
 Singular numeric columns (`FloatColumn`, `IntegerColumn`, …) expose:
 
-- `.value()` — the raw 1-D tensor; `.len()` — row count; `.name()`.
+- `.tensor()` — the raw 1-D tensor; `.len()` — row count; `.name()`.
 - `.is_null()` — bool mask of missing values.
 - `FloatColumn.percentile(q)`, `.iqr()`, `.min()`, `.max()` — robust statistics (ignore NaN/Inf/null).
 - `FloatColumn.robust_scale(median, factor, clip_radius)` — robust-scale + smooth-clip (NaN/null → 0).
@@ -127,7 +127,7 @@ Singular numeric columns (`FloatColumn`, `IntegerColumn`, …) expose:
 
 The dataset object itself supports row-wise reshaping that keeps all columns aligned:
 
-- `data.values()` — all non-string fields as `Dict[str, Tensor]` (a quick passthrough in `source()`).
+- `data.tensors()` — all non-string fields as `Dict[str, Tensor]` (a quick passthrough in `source()`).
 - `data.filter(mask)` — keep rows where `mask` is true; returns a new dataset.
 - `data.select([names])` — subset of columns.
 - `data.join(other, on, how)` / `data.join_on(other, left_on, right_on, how)` — join two datasets on a key (`inner`/`left`/`right`/`outer`).
@@ -139,12 +139,12 @@ A full preprocessing example:
 def source(self, raw: Telemetry) -> Dict[str, torch.Tensor]:
   valid = ~raw.get_boolean("clicked").is_null()
   speed = raw.get_float("speed")
-  scaled = speed.robust_scale(speed.percentile(50.0), 1.0 / speed.iqr(), 3.0).value()
-  lang = raw.get_string("language").to_categorical(["Python", "Java", "Go"]).value()
+  scaled = speed.robust_scale(speed.percentile(50.0), 1.0 / speed.iqr(), 3.0).tensor()
+  lang = raw.get_string("language").to_categorical(["Python", "Java", "Go"]).tensor()
   return {
     "speed": scaled[valid],
     "lang": lang[valid],
-    "target": raw.get_boolean("clicked").value().float()[valid],
+    "target": raw.get_boolean("clicked").tensor().float()[valid],
   }
 ```
 

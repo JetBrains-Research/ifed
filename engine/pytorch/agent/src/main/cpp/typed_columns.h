@@ -207,8 +207,6 @@ public:
   c10::intrusive_ptr<class StringColumn> get(const std::string& name) const;
   c10::intrusive_ptr<StringColumns> select(c10::List<std::string> columns) const;
   c10::intrusive_ptr<StringColumns> filter(torch::Tensor mask) const;
-  c10::intrusive_ptr<CategoricalColumns> to_categorical(
-    c10::Dict<std::string, c10::List<std::string>> vocabs) const;
   void show() const;
   std::string __str__() const;
 private:

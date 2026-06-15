@@ -10,9 +10,10 @@ class _FieldDescriptor:
     self.name = ""
 
 class Integer(_FieldDescriptor):
-  """Integer field descriptor. Stored as int8/int16/int32/int64.
+  """Integer field descriptor. Stored as int8/int16/int32/int64. Optional shape for vectors/matrices.
 
   Args:
+    *shape: Dimensions per record. No args = scalar. ``Integer(128)`` = vector of 128.
     bits: 8, 16, 32, or 64 (default 64).
 
   Example::
@@ -20,11 +21,12 @@ class Integer(_FieldDescriptor):
     class MyData(Dataset):
       age = Integer()
       small_id = Integer(bits=32)
+      token_ids = Integer(64)
   """
-  def __init__(self, bits: int = 64, tags: list[str] | None = None):
+  def __init__(self, *shape: int, bits: int = 64, tags: list[str] | None = None):
     if bits not in (8, 16, 32, 64):
       raise ValueError(f"Integer bits must be 8, 16, 32, or 64, got {bits}")
-    super().__init__(f"int{bits}", shape=(), bits=bits, tags=tags)
+    super().__init__(f"int{bits}", shape=shape, bits=bits, tags=tags)
 
 class Float(_FieldDescriptor):
   """Float field descriptor. Stored as float32. Optional shape for vectors/matrices.
@@ -72,22 +74,26 @@ class String(_FieldDescriptor):
       name = String()
 
     def source(self, data: MyData) -> Dict[str, Tensor]:
-      cat = data.name.to_categorical(["cat", "dog"]).value()
+      cat = data.name.to_categorical(["cat", "dog"]).tensor()
       return {"cat": cat}
   """
   def __init__(self, tags: list[str] | None = None):
     super().__init__("string", tags=tags)
 
 class Categorical(_FieldDescriptor):
-  """Categorical field descriptor. Stored as int64.
+  """Categorical field descriptor. Stored as int64. Optional shape for sequences of category indices.
+
+  Args:
+    *shape: Dimensions per record. No args = scalar. ``Categorical(32)`` = sequence of 32 indices.
 
   Example::
 
     class MyData(Dataset):
       group = Categorical()
+      token_seq = Categorical(32)
   """
-  def __init__(self, tags: list[str] | None = None):
-    super().__init__("categorical", shape=(), bits=64, tags=tags)
+  def __init__(self, *shape: int, tags: list[str] | None = None):
+    super().__init__("categorical", shape=shape, bits=64, tags=tags)
 
 
 class _DatasetMeta(type):
@@ -108,7 +114,7 @@ class Dataset(metaclass=_DatasetMeta):
   Declare fields using descriptors — ``Integer()``, ``Float()``, ``Boolean()``, ``String()``.
   The schema serves as a contract: agents must provide datasets with at least these fields.
 
-  In ``source()``, numeric/boolean fields return ``TensorColumn`` (call ``.value()`` for raw Tensor),
+  In ``source()``, numeric/boolean fields return ``TensorColumn`` (call ``.tensor()`` for raw Tensor),
   string fields return ``StringColumn``.
 
   Methods available in ``source()`` (via C++ engine):
@@ -126,7 +132,7 @@ class Dataset(metaclass=_DatasetMeta):
 
     class Model(FederatedModel):
       def source(self, iris: Iris) -> Dict[str, Tensor]:
-        label = iris.species.to_categorical(["setosa", "versicolor", "virginica"]).value()
-        return {"features": iris.sepal_length.value(), "label": label}
+        label = iris.species.to_categorical(["setosa", "versicolor", "virginica"]).tensor()
+        return {"features": iris.sepal_length.tensor(), "label": label}
   """
   pass

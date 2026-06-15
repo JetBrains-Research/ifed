@@ -12,12 +12,12 @@ All transformation happens in the model's `source()` method, which runs once per
 
 ```python
 def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
-  keep = iris.sepal_length.value() >= 4.5         # filter
+  keep = iris.sepal_length.tensor() >= 4.5         # filter
   feats = torch.stack([
-    iris.sepal_length.value(), iris.sepal_width.value(),
-    iris.petal_length.value(), iris.petal_width.value(),
+    iris.sepal_length.tensor(), iris.sepal_width.tensor(),
+    iris.petal_length.tensor(), iris.petal_width.tensor(),
   ], dim=1)
-  return {"features": feats[keep], "label": iris.species.value()[keep]}
+  return {"features": feats[keep], "label": iris.species.tensor()[keep]}
 ```
 
 To train on synthetic data, drop the `Dataset` parameter and build the tensors directly. The returned dict's first dimension sets the record count:

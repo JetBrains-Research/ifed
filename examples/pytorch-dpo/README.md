@@ -45,9 +45,9 @@ scores `chosen` / `rejected` under the frozen reference, then returns:
 
 ```python
 def source(self, pref: Preference) -> Dict[str, torch.Tensor]:
-    prompt   = pref.prompt.value()
-    chosen   = pref.chosen.value()
-    rejected = pref.rejected.value()
+    prompt   = pref.prompt.tensor()
+    chosen   = pref.chosen.tensor()
+    rejected = pref.rejected.tensor()
     dev      = self.policy_fc1.weight.device
     ref_chosen   = self._ref_score(prompt.to(dev), chosen.to(dev))
     ref_rejected = self._ref_score(prompt.to(dev), rejected.to(dev))

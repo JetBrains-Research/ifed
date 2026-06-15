@@ -49,7 +49,7 @@ The methods below are **not** defined by the SDK — you implement them on your 
 
 ```python
 def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
-  return {"features": iris.floats().values(), "label": iris.species.value()}
+  return {"features": iris.floats().tensors(), "label": iris.species.tensor()}
 ```
 
 **`forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor`** — forward pass on one batch dict. TorchScript-compiled.
@@ -241,7 +241,7 @@ n = raw.len()
 
 ```python
 def source(self, raw: Iris) -> Dict[str, torch.Tensor]:
-  return raw.values()
+  return raw.tensors()
 ```
 
 **`filter(self, mask: torch.Tensor) -> Dataset`** — keep only the rows where `mask` is true; every column stays aligned to the surviving rows.
@@ -250,13 +250,13 @@ def source(self, raw: Iris) -> Dict[str, torch.Tensor]:
 
 Build the mask from column comparisons and combine with boolean operators:
 
-- from a value: `col.value() > 0`
+- from a value: `col.tensor() > 0`
 - from null state: `~col.is_null()`
 - from a string: `str_col.eq("x")`, `str_col.contains("err")`
 - combine: `&` (and), `|` (or), `~` (not)
 
 ```python
-score = raw.get_float("score").value()                  # [N] float tensor
+score = raw.get_float("score").tensor()                  # [N] float tensor
 mask = (score > 0) & ~raw.get_float("score").is_null()  # [N] bool tensor
 valid = raw.filter(mask)                                # rows where mask is True
 ```
@@ -315,7 +315,7 @@ All-columns-of-a-type getters — none take arguments:
 | `strings(self)` | [`StringColumns`](#stringcolumns) |
 
 ```python
-features = raw.floats().values()   # [N, K]
+features = raw.floats().tensors()   # [N, K]
 ```
 
 **`show(self) -> None`** — print the dataset as a pandas-style table (debugging).
@@ -324,7 +324,7 @@ features = raw.floats().values()   # [N, K]
 
 ## Field descriptors
 
-Declare columns inside a `Dataset`. All accept `tags` (user labels for grouping via `schema`). Only `Float` and `Boolean` take a per-record `*shape` (vectors/matrices); `Integer`, `String`, and `Categorical` are scalar-only.
+Declare columns inside a `Dataset`. All accept `tags` (user labels for grouping via `schema`). `Float`, `Boolean`, `Integer`, and `Categorical` take a per-record `*shape` (vectors/matrices); `String` is scalar-only (variable-length).
 
 **`Float(*shape: int, bits: int = 32, tags: List[str] | None = None)`** — float column.
 
@@ -338,13 +338,15 @@ embedding = Float(128)            # [N, 128]
 speed = Float(tags=["feature"])
 ```
 
-**`Integer(bits: int = 64, tags: List[str] | None = None)`** — integer column.
+**`Integer(*shape: int, bits: int = 64, tags: List[str] | None = None)`** — integer column.
 
+- `*shape` — per-record dimensions for vector/matrix columns; omit for a scalar.
 - `bits` — integer width (`8` / `16` / `32` / `64`).
 - `tags` — user labels for grouping via `schema`.
 
 ```python
 age = Integer()
+token_ids = Integer(64)           # [N, 64]
 request_id = Integer(tags=["key"])
 ```
 
@@ -365,12 +367,14 @@ clicked = Boolean(tags=["target"])
 language = String(tags=["categorical"])
 ```
 
-**`Categorical(tags: List[str] | None = None)`** — integer category index for embedding lookup (int64).
+**`Categorical(*shape: int, tags: List[str] | None = None)`** — integer category index for embedding lookup (int64).
 
+- `*shape` — per-record dimensions for sequences of category indices; omit for a scalar.
 - `tags` — user labels for grouping via `schema`.
 
 ```python
 group = Categorical()
+token_seq = Categorical(32)       # [N, 32]
 ```
 
 ### Descriptor objects
@@ -434,7 +438,7 @@ raw.get_float("score").show()
 **`value(self) -> Tensor`** — the values as a 1-D float tensor.
 
 ```python
-x = raw.get_float("score").value()   # [N]
+x = raw.get_float("score").tensor()   # [N]
 ```
 
 **`percentile(self, q: float) -> float`** — q-th percentile, ignoring NaN/Inf/null.
@@ -479,7 +483,7 @@ scaled = col.robust_scale(col.percentile(50.0), 1.0 / col.iqr(), 3.0)
 **`value(self) -> Tensor`** — the values as a 1-D int64 tensor.
 
 ```python
-ages = raw.get_integer("age").value()
+ages = raw.get_integer("age").tensor()
 ```
 
 **`to_float(self) -> FloatColumn`** — cast to a `FloatColumn` (enables `percentile`/`iqr`/`robust_scale`).
@@ -493,13 +497,13 @@ raw.get_integer("age").to_float().robust_scale(m, f, 3.0)
 **`value(self) -> Tensor`** — the values as a 1-D bool tensor.
 
 ```python
-active = raw.get_boolean("active").value()
+active = raw.get_boolean("active").tensor()
 ```
 
 **`to_signed(self) -> IntegerColumn`** — map True→1, False→−1, Null→0.
 
 ```python
-feat = raw.get_boolean("active").to_signed().value().float()
+feat = raw.get_boolean("active").to_signed().tensor().float()
 ```
 
 ### `CategoricalColumn`
@@ -507,7 +511,7 @@ feat = raw.get_boolean("active").to_signed().value().float()
 **`value(self) -> Tensor`** — the indices as a 1-D int64 tensor; `0`=UNK, `1`=NULL, `2+`=known categories.
 
 ```python
-idx = raw.get_categorical("group").value()
+idx = raw.get_categorical("group").tensor()
 ```
 
 ### `StringColumn`
@@ -605,7 +609,7 @@ raw.get_string("lang").show()
 **`values(self) -> Tensor`** — `[N, K]` stacked tensor (the common way to build a feature matrix).
 
 ```python
-features = raw.floats().values()   # [N, K]
+features = raw.floats().tensors()   # [N, K]
 ```
 
 **`names(self) -> List[str]`** — the column names (alphabetical).
@@ -645,7 +649,7 @@ score = raw.floats().get("score")
 - `names` — the column names to keep, in the desired output order.
 
 ```python
-raw.floats().select(["latency", "speed"]).values()   # [N, 2]
+raw.floats().select(["latency", "speed"]).tensors()   # [N, 2]
 ```
 
 **`filter(self, mask: torch.Tensor) -> <same plural type>`** — keep rows where `mask` is true.
@@ -671,7 +675,7 @@ allf = raw.floats().concat(raw.integers().to_floats())
 **`to_signed(self) -> IntegerColumns`** (`BooleanColumns` only) — map True→1, False→−1, Null→0.
 
 ```python
-bv = raw.booleans().to_signed().values().float()
+bv = raw.booleans().to_signed().tensors().float()
 ```
 
 ### `StringColumns`
@@ -703,7 +707,7 @@ subset = raw.strings().select(["lang", "editor"])
 - `mask` — a 1-D boolean tensor selecting the rows to keep.
 
 ```python
-kept = raw.strings().filter(raw.get_boolean("active").value())
+kept = raw.strings().filter(raw.get_boolean("active").tensor())
 ```
 
 **`show(self) -> None`** — print the columns to stdout (debugging).
@@ -712,13 +716,10 @@ kept = raw.strings().filter(raw.get_boolean("active").value())
 raw.strings().show()
 ```
 
-**`to_categorical(self, vocabs: Dict[str, List[str]]) -> CategoricalColumns`** — encode all columns at once.
-
-- `vocabs` — dict mapping each column name to its ordered vocabulary list; keys must match the column names.
+To encode several string columns, stack the per-column `to_categorical` results:
 
 ```python
-cat = raw.strings().select(["lang", "editor"]).to_categorical(self.vocabs)
-indices = cat.values()   # [N, K] int64
+cat = torch.stack([raw.get_string(n).to_categorical(self.vocabs[n]).tensor() for n in cat_cols], dim=1)  # [N, K] int64
 ```
 
 ---

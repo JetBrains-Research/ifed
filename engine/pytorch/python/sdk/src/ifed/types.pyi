@@ -508,15 +508,6 @@ class StringColumns:
       valid = raw.strings().filter(~raw.get_boolean("target").is_null())
     """
     ...
-  def to_categorical(self, vocabs: Dict[str, List[str]]) -> CategoricalColumns:
-    """Encode all columns to categorical. vocabs keys must match column names.
-
-    Example::
-
-      cat = raw.strings().select(cat_cols).to_categorical(self.vocabs)
-      indices = cat.values()  # [N, K] int64
-    """
-    ...
   def show(self) -> None:
     """Print all columns as a table."""
     ...
@@ -531,13 +522,14 @@ class _FieldDescriptor:
   name: str
 
 class Integer(_FieldDescriptor):
-  def __init__(self, bits: int = 64, tags: List[str] | None = None) -> None:
-    """Integer field. bits: 8, 16, 32, or 64. tags: user-defined labels.
+  def __init__(self, *shape: int, bits: int = 64, tags: List[str] | None = None) -> None:
+    """Integer field. bits: 8, 16, 32, or 64. shape: per-record dimensions. tags: user-defined labels.
 
     Example::
 
       age = Integer()
       small_id = Integer(bits=32)
+      token_ids = Integer(64)
       request_id = Integer(tags=["key"])
     """
     ...
@@ -581,12 +573,13 @@ class String(_FieldDescriptor):
   def __get__(self, obj: object, objtype: type = ...) -> StringColumn: ...
 
 class Categorical(_FieldDescriptor):
-  def __init__(self, tags: List[str] | None = None) -> None:
-    """Categorical integer field for embedding lookup. Stored as int64.
+  def __init__(self, *shape: int, tags: List[str] | None = None) -> None:
+    """Categorical integer field for embedding lookup. Stored as int64. shape: per-record dimensions.
 
     Example::
 
       group = Categorical()
+      token_seq = Categorical(32)
     """
     ...
   def __get__(self, obj: object, objtype: type = ...) -> CategoricalColumn: ...
@@ -703,7 +696,7 @@ class Dataset:
 
     Example::
 
-      cat = raw.strings().select(cat_cols).to_categorical(vocabs)
+      cat = torch.stack([raw.get_string(n).to_categorical(vocabs[n]).value() for n in cat_cols], dim=1)
     """
     ...
   def floats(self) -> FloatColumns:

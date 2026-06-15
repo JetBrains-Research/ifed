@@ -212,7 +212,7 @@ class Model(FederatedModel):
     self.fc = nn.Linear(4, 3)
 
   def source(self, data: MyData) -> Dict[str, torch.Tensor]:
-    return data.values()
+    return data.tensors()
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     return self.fc(data['features'])
@@ -301,7 +301,7 @@ class Model(FederatedModel):
     self.fc = nn.Linear(4, 3)
 
   def source(self, data: MyData) -> Dict[str, torch.Tensor]:
-    return data.values()
+    return data.tensors()
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     x = torch.stack([data['x0'], data['x1'], data['x2'], data['x3']], dim=1)

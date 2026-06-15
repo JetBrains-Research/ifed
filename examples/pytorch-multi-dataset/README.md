@@ -42,8 +42,8 @@ class Counts(Dataset):
 
 class MultiInputModel(FederatedModel):
   def source(self, iris: Iris, counts: Counts) -> Dict[str, torch.Tensor]:
-    d = iris.values()
-    d.update(counts.values())
+    d = iris.tensors()
+    d.update(counts.tensors())
     return d
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
@@ -67,8 +67,8 @@ class MultiInputModel(FederatedModel):
 Datasets are bound to `source()` parameters by type annotation. At training
 time, records are aligned by index: the i-th Iris record is paired with the
 i-th Counts record. If the datasets have different sizes, they are truncated to
-the smallest. `iris.values()` returns a `{column: tensor}` dict, and
-`d.update(counts.values())` merges the `count` column in.
+the smallest. `iris.tensors()` returns a `{column: tensor}` dict, and
+`d.update(counts.tensors())` merges the `count` column in.
 
 In the `test()` function, pass one dict per agent to `play()`, keyed by dataset
 class name, with each row as a plain dict:

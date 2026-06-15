@@ -55,7 +55,7 @@ class TrivialModel(FederatedModel):
         self.linear = nn.Linear(2, 1)
 
     def source(self, train: Train) -> Dict[str, torch.Tensor]:
-        return train.values()
+        return train.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         x = torch.stack([data['x0'], data['x1']], dim=1)

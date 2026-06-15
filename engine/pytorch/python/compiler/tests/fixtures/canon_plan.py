@@ -33,7 +33,7 @@ class IrisModel(FederatedModel):
     return AgentState(params=dump_params(self))
 
   def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
-    return iris.values()
+    return iris.tensors()
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     x = torch.stack([data['sepal_length'], data['sepal_width'],

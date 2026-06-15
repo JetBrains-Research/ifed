@@ -65,7 +65,7 @@ class TrivialModel(FederatedModel):
         self.linear = nn.Linear(2, 1)
 
     def source(self, train: Train) -> Dict[str, torch.Tensor]:
-        return train.values()
+        return train.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         x = torch.stack([data['x0'], data['x1']], dim=1)
@@ -120,7 +120,7 @@ class MediumModel(FederatedModel):
         self.relu = nn.ReLU()
 
     def source(self, train: Train) -> Dict[str, torch.Tensor]:
-        return train.values()
+        return train.tensors()
 
     def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         x = torch.stack([data['f0'], data['f1'], data['f2'], data['f3'], data['f4'], data['f5'], data['f6'], data['f7'], data['f8'], data['f9']], dim=1)
