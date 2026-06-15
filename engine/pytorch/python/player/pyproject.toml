@@ -8,10 +8,10 @@ dynamic = ["version"]
 description = "IFED local player — runs the full federated pipeline on a single machine"
 requires-python = ">=3.10"
 dependencies = [
-    "ifed-sdk==2.0.4",
-    "ifed-compiler==2.0.4",
-    "ifed-server==2.0.4",
-    "ifed-agent==2.0.4",
+    "ifed-sdk==2.0.5",
+    "ifed-compiler==2.0.5",
+    "ifed-server==2.0.5",
+    "ifed-agent==2.0.5",
     "safetensors>=0.4",
     "packaging",
     "pyarrow",
