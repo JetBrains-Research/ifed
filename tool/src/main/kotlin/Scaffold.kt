@@ -1,12 +1,8 @@
 package org.jetbrains.ifed.tool
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.Paths
 
 private object ResourceAnchor
 
@@ -67,11 +63,8 @@ suspend fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
   val typeFile = File(taskDir, "type")
   typeFile.writeText(taskType.name)
 
-  val tempDir = withContext(Dispatchers.IO) { Files.createTempDirectory("ifed-task-new-") }
-  val taskPath = Paths.get(taskName)
-  val plan = TaskPlan.create(taskPath, taskType, tempDir)
   println("Preparing environment...")
-  plan.prepare()
+  taskPlan.prepare()
 
   println("Task successfully created!")
   println("$taskName/")
@@ -86,12 +79,7 @@ suspend fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
 
   printIdeHints(taskType, taskName)
 
-  // ytodo: move plan specifics to TaskPlan impl
-  val planFile = when (taskType) {
-    ExecutionEngineType.PYTORCH -> "plan.py"
-    ExecutionEngineType.KOTLIN -> "Plan.kt"
-    else -> error("Unsupported task type: $taskType")
-  }
+  val planFile = taskPlan.sourceName
 
   val steps = mutableListOf(
     "ifed task play $taskName" to "Run test() function from $planFile",

@@ -49,6 +49,7 @@ interface TaskPlan {
   val simulationHint: String
   val engine: ExecutionEngineType
   val filename: String
+  val sourceName: String
 }
 
 fun isAllComments(path: Path): Boolean =

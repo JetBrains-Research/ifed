@@ -15,6 +15,7 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
   private val venvDir = taskDir.resolve(".venv")
   override val engine = ExecutionEngineType.PYTORCH
   override val filename = "plan.pt"   // ytodo: remove
+  override val sourceName = "plan.py"
   override val simulationHint = "Hint: 'print(\"your message\")' in sources for tracing"
   private val spec by lazy { parseTaskSpec(taskDir) }
   private val compiled by lazy { PytorchCompiler.compile(venvDir, taskDir, tmpDir) }

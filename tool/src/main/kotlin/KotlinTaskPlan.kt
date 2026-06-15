@@ -19,6 +19,7 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
 
   override val engine = ExecutionEngineType.KOTLIN
   override val filename = "plan.jar"
+  override val sourceName = "Plan.kt"
 
   private val jsonMapper = jsonMapper()
 

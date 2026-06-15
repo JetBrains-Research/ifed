@@ -48,6 +48,17 @@ def _read_dataset_meta(config_json_path: str) -> dict[str, _DatasetMeta]:
   return result
 
 
+def _encode_string_column(values: list[str]) -> tuple[torch.Tensor, torch.Tensor]:
+  encoded = [v.encode("utf-8") for v in values]
+  offsets = [0]
+  for b in encoded:
+    offsets.append(offsets[-1] + len(b))
+  flat = b"".join(encoded)
+  offsets_t = torch.tensor(offsets, dtype=torch.int64)
+  data_t = torch.frombuffer(bytearray(flat), dtype=torch.uint8).clone() if flat else torch.empty(0, dtype=torch.uint8)
+  return offsets_t, data_t
+
+
 def _materialize_parquet(ds_name: str, parquet_path: str, out_dir: str, meta: _DatasetMeta | None = None):
   import pyarrow.parquet as pq
   table = pq.ParquetFile(parquet_path).read()
@@ -65,13 +76,7 @@ def _materialize_parquet(ds_name: str, parquet_path: str, out_dir: str, meta: _D
       null_col_names.append(col_name)
     if col.type in ('string', 'large_string', 'utf8', 'large_utf8') or (hasattr(col.type, 'value_type') and str(col.type.value_type) in ('string', 'utf8')):
       values = [str(v) if v is not None else "" for v in arr]
-      encoded = [v.encode("utf-8") for v in values]
-      offsets = [0]
-      for b in encoded:
-        offsets.append(offsets[-1] + len(b))
-      flat = b"".join(encoded)
-      tensors[f"{col_name}.__offsets__"] = torch.tensor(offsets, dtype=torch.int64)
-      tensors[f"{col_name}.__data__"] = torch.frombuffer(bytearray(flat), dtype=torch.uint8).clone() if flat else torch.empty(0, dtype=torch.uint8)
+      tensors[f"{col_name}.__offsets__"], tensors[f"{col_name}.__data__"] = _encode_string_column(values)
       string_col_names.append(col_name)
     elif str(col.type) == 'bool':
       tensors[col_name] = torch.tensor([bool(v) if v is not None else False for v in arr], dtype=torch.bool)
@@ -118,13 +123,7 @@ def _materialize_agent(agent_data: dict[str, list], out_dir: str, meta_map: dict
     string_col_names = []
     for name, values in columns.items():
       if isinstance(values[0], str):
-        encoded = [v.encode("utf-8") for v in values]
-        offsets = [0]
-        for b in encoded:
-          offsets.append(offsets[-1] + len(b))
-        flat = b"".join(encoded)
-        tensors[f"{name}.__offsets__"] = torch.tensor(offsets, dtype=torch.int64)
-        tensors[f"{name}.__data__"] = torch.frombuffer(bytearray(flat), dtype=torch.uint8).clone() if flat else torch.empty(0, dtype=torch.uint8)
+        tensors[f"{name}.__offsets__"], tensors[f"{name}.__data__"] = _encode_string_column(values)
         string_col_names.append(name)
       elif isinstance(values[0], torch.Tensor):
         tensors[name] = torch.stack(values)
