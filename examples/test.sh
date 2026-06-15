@@ -310,6 +310,8 @@ for mode in "${MODES[@]}"; do
       docker_start || continue
     fi
     run_remote docker "$DOCKER_SERVER"
+    # Don't let docker_start's local-storage override leak into later modes (e.g. stgn).
+    unset IFED_STORAGE_TYPE IFED_STORAGE_HTTP_ENDPOINT
   elif [[ "$mode" == "stgn" ]]; then
     run_remote stgn "stgn"
   elif [[ "$mode" == "prod" ]]; then
