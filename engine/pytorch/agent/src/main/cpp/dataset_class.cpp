@@ -464,100 +464,21 @@ c10::intrusive_ptr<BooleanColumns> DatasetClass::booleans_fn() const {
 
 std::string DatasetClass::__str__() const {
   const int64_t n = len();
-  const auto ncols = storage_->tensors.size() + storage_->strings.size();
+  const int64_t ncols = static_cast<int64_t>(storage_->tensors.size() + storage_->strings.size());
   if (n == 0 || ncols == 0) return "Empty Dataset";
-
-  constexpr int64_t HEAD = 5;
-  constexpr int64_t TAIL = 5;
-  const bool truncated = n > HEAD + TAIL;
 
   std::vector<std::string> col_names;
   for (const auto& [name, _] : storage_->tensors) col_names.push_back(name);
   for (const auto& [name, _] : storage_->strings) col_names.push_back(name);
 
-  auto row_indices = [&]() {
-    std::vector<int64_t> idx;
-    if (truncated) {
-      for (int64_t i = 0; i < HEAD; ++i) idx.push_back(i);
-      idx.push_back(-1);
-      for (int64_t i = n - TAIL; i < n; ++i) idx.push_back(i);
-    } else {
-      for (int64_t i = 0; i < n; ++i) idx.push_back(i);
-    }
-    return idx;
-  }();
-
-  auto fmt_cell = [&](const std::string& col, int64_t row) -> std::string {
-    auto ti = storage_->tensors.find(col);
-    if (ti != storage_->tensors.end()) {
-      const auto& t = ti->second;
-      if (t.scalar_type() == torch::kBool) return t[row].item<bool>() ? "True" : "False";
-      if (t.scalar_type() == torch::kInt64) return std::to_string(t[row].item<int64_t>());
-      if (t.scalar_type() == torch::kInt32) return std::to_string(t[row].item<int32_t>());
-      std::ostringstream v;
-      v << std::fixed << std::setprecision(6) << t[row].item<double>();
-      auto s = v.str();
-      auto dot = s.find('.');
-      if (dot != std::string::npos) {
-        auto last = s.find_last_not_of('0');
-        if (last != std::string::npos && last > dot) s.erase(last + 1);
-        else if (last == dot) s.erase(dot + 2);
-      }
-      return s;
-    }
-    auto si = storage_->strings.find(col);
+  return format_table(col_names, n, ncols, [&](int64_t row, int64_t col) -> std::string {
+    const auto& name = col_names[col];
+    auto ti = storage_->tensors.find(name);
+    if (ti != storage_->tensors.end()) return fmt_scalar(ti->second[row]);
+    auto si = storage_->strings.find(name);
     if (si != storage_->strings.end()) return si->second->get(row);
     return "";
-  };
-
-  std::vector<std::vector<std::string>> cells(col_names.size());
-  for (size_t c = 0; c < col_names.size(); ++c) {
-    for (auto idx : row_indices) {
-      if (idx == -1) cells[c].push_back("...");
-      else cells[c].push_back(fmt_cell(col_names[c], idx));
-    }
-  }
-
-  std::string idx_label;
-  size_t idx_width = 0;
-  for (auto idx : row_indices) {
-    auto s = (idx == -1) ? "..." : std::to_string(idx);
-    idx_width = std::max(idx_width, s.size());
-  }
-
-  std::vector<size_t> col_widths(col_names.size());
-  for (size_t c = 0; c < col_names.size(); ++c) {
-    col_widths[c] = col_names[c].size();
-    for (const auto& cell : cells[c])
-      col_widths[c] = std::max(col_widths[c], cell.size());
-  }
-
-  auto rpad = [](const std::string& s, size_t w) {
-    return s.size() >= w ? s : s + std::string(w - s.size(), ' ');
-  };
-  auto lpad = [](const std::string& s, size_t w) {
-    return s.size() >= w ? s : std::string(w - s.size(), ' ') + s;
-  };
-
-  std::ostringstream os;
-
-  os << std::string(idx_width, ' ');
-  for (size_t c = 0; c < col_names.size(); ++c)
-    os << "  " << rpad(col_names[c], col_widths[c]);
-  os << "\n";
-
-  for (size_t r = 0; r < row_indices.size(); ++r) {
-    auto idx_str = (row_indices[r] == -1) ? "..." : std::to_string(row_indices[r]);
-    os << lpad(idx_str, idx_width);
-    for (size_t c = 0; c < col_names.size(); ++c)
-      os << "  " << rpad(cells[c][r], col_widths[c]);
-    os << "\n";
-  }
-
-  if (truncated)
-    os << "\n[" << n << " rows x " << ncols << " columns]";
-
-  return os.str();
+  });
 }
 
 void DatasetClass::show() const {

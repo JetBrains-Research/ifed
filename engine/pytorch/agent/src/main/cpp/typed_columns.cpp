@@ -3,38 +3,8 @@
 #include <iomanip>
 #include <iostream>
 #include <sstream>
+#include <unordered_map>
 #include <unordered_set>
-
-namespace {
-
-c10::List<std::string> to_list(const std::vector<std::string>& names) {
-  c10::List<std::string> result;
-  for (const auto& n : names) result.push_back(n);
-  return result;
-}
-
-int64_t find_col_index(const std::vector<std::string>& names, const std::string& name) {
-  for (int64_t i = 0; i < static_cast<int64_t>(names.size()); ++i) {
-    if (names[i] == name) return i;
-  }
-  TORCH_CHECK(false, "Column not found: ", name);
-}
-
-struct ExtractedColumn {
-  torch::Tensor data;
-  torch::Tensor null_mask;
-};
-
-ExtractedColumn extract_column(
-    const torch::Tensor& data, const torch::Tensor& null_mask, int64_t col_idx) {
-  auto col_data = data.select(1, col_idx).contiguous();
-  torch::Tensor col_mask;
-  if (null_mask.defined()) {
-    col_mask = null_mask.select(1, col_idx).contiguous();
-    if (!col_mask.any().item<bool>()) col_mask = torch::Tensor();
-  }
-  return {col_data, col_mask};
-}
 
 std::string fmt_scalar(const torch::Tensor& s) {
   if (s.scalar_type() == torch::kBool) return s.item<bool>() ? "True" : "False";
@@ -52,48 +22,6 @@ std::string fmt_scalar(const torch::Tensor& s) {
   return str;
 }
 
-struct SelectedColumns {
-  std::vector<std::string> names;
-  torch::Tensor data;
-  torch::Tensor null_mask;
-};
-
-SelectedColumns select_from_stacked(
-    const std::vector<std::string>& all_names,
-    const torch::Tensor& data, const torch::Tensor& null_mask,
-    const c10::List<std::string>& columns) {
-  std::vector<int64_t> indices;
-  std::vector<std::string> out_names;
-  for (const auto& name : columns) {
-    auto idx = find_col_index(all_names, name);
-    indices.push_back(idx);
-    out_names.push_back(name);
-  }
-  auto idx_tensor = torch::tensor(indices, torch::kLong);
-  auto new_data = data.index_select(1, idx_tensor);
-  torch::Tensor new_mask;
-  if (null_mask.defined()) {
-    new_mask = null_mask.index_select(1, idx_tensor);
-  }
-  return {std::move(out_names), new_data, new_mask};
-}
-
-struct FilteredColumn {
-  torch::Tensor data;
-  torch::Tensor null_mask;
-};
-
-FilteredColumn filter_stacked(const torch::Tensor& data, const torch::Tensor& null_mask, torch::Tensor mask) {
-  mask = mask.contiguous().cpu();
-  TORCH_CHECK(mask.dtype() == torch::kBool, "filter mask must be bool");
-  auto new_data = data.index({mask});
-  torch::Tensor new_mask;
-  if (null_mask.defined()) new_mask = null_mask.index({mask});
-  return {new_data, new_mask};
-}
-
-}  // namespace
-
 torch::Tensor col_value(const torch::Tensor& data) { return data; }
 
 torch::Tensor col_is_null(const torch::Tensor& data, const torch::Tensor& null_mask) {
@@ -106,12 +34,8 @@ torch::Tensor col_is_null(const torch::Tensor& data, const torch::Tensor& null_m
   return null_mask;
 }
 
-
-
-std::string format_table(const std::vector<std::string>& col_names,
-                         const torch::Tensor& data, int64_t n) {
-  const int64_t ncols = data.dim() >= 2 ? data.size(1) : 1;
-  const auto flat = data.dim() >= 2 ? data : data.unsqueeze(1);
+std::string format_table(const std::vector<std::string>& col_names, int64_t n, int64_t ncols,
+                         const std::function<std::string(int64_t, int64_t)>& cell) {
   constexpr int64_t HEAD = 5;
   constexpr int64_t TAIL = 5;
   const bool truncated = n > HEAD + TAIL;
@@ -131,7 +55,7 @@ std::string format_table(const std::vector<std::string>& col_names,
     if (c < static_cast<int64_t>(col_names.size()))
       col_widths[c] = col_names[c].size();
     for (auto idx : row_indices) {
-      auto s = (idx == -1) ? "..." : fmt_scalar(flat[idx][c]);
+      auto s = (idx == -1) ? std::string("...") : cell(idx, c);
       col_widths[c] = std::max(col_widths[c], s.size());
       cells[c].push_back(s);
     }
@@ -171,23 +95,18 @@ std::string format_table(const std::vector<std::string>& col_names,
   return os.str();
 }
 
-// =====================================================================
-// Singular: FloatColumn
-// =====================================================================
-
-c10::intrusive_ptr<FloatColumn> FloatColumn::create(
-    std::string name, torch::Tensor data, torch::Tensor null_mask) {
-  auto col = c10::make_intrusive<FloatColumn>();
-  col->name_ = std::move(name);
-  col->data_ = std::move(data);
-  col->null_mask_ = std::move(null_mask);
-  return col;
+std::string format_table(const std::vector<std::string>& col_names,
+                         const torch::Tensor& data, int64_t n) {
+  const int64_t ncols = data.dim() >= 2 ? data.size(1) : 1;
+  const auto flat = data.dim() >= 2 ? data : data.unsqueeze(1);
+  return format_table(col_names, n, ncols,
+                      [&](int64_t row, int64_t col) { return fmt_scalar(flat[row][col]); });
 }
 
-torch::Tensor FloatColumn::value() const { return col_value(data_); }
-int64_t FloatColumn::len() const { return data_.size(0); }
-torch::Tensor FloatColumn::is_null() const { return col_is_null(data_, null_mask_); }
-std::string FloatColumn::name() const { return name_; }
+// =====================================================================
+// Type-specific column methods (common boilerplate lives in the CRTP
+// bases SingularColumnBase / PluralColumnBase in typed_columns.h)
+// =====================================================================
 
 double FloatColumn::iqr() const {
   auto valid = ~(torch::isnan(data_) | torch::isinf(data_));
@@ -247,56 +166,9 @@ c10::intrusive_ptr<FloatColumn> FloatColumn::robust_scale(
   return FloatColumn::create(name_, result, null_mask_);
 }
 
-void FloatColumn::show() const { std::cout << __str__() << std::endl; }
-
-std::string FloatColumn::__str__() const {
-  return format_table({name_}, data_, data_.size(0));
-}
-
-// =====================================================================
-// Singular: IntegerColumn
-// =====================================================================
-
-c10::intrusive_ptr<IntegerColumn> IntegerColumn::create(
-    std::string name, torch::Tensor data, torch::Tensor null_mask) {
-  auto col = c10::make_intrusive<IntegerColumn>();
-  col->name_ = std::move(name);
-  col->data_ = std::move(data);
-  col->null_mask_ = std::move(null_mask);
-  return col;
-}
-
-torch::Tensor IntegerColumn::value() const { return col_value(data_); }
-int64_t IntegerColumn::len() const { return data_.size(0); }
-torch::Tensor IntegerColumn::is_null() const { return col_is_null(data_, null_mask_); }
-std::string IntegerColumn::name() const { return name_; }
 c10::intrusive_ptr<FloatColumn> IntegerColumn::to_float() const {
   return FloatColumn::create(name_, data_.to(torch::kFloat), null_mask_);
 }
-
-void IntegerColumn::show() const { std::cout << __str__() << std::endl; }
-
-std::string IntegerColumn::__str__() const {
-  return format_table({name_}, data_, data_.size(0));
-}
-
-// =====================================================================
-// Singular: BooleanColumn
-// =====================================================================
-
-c10::intrusive_ptr<BooleanColumn> BooleanColumn::create(
-    std::string name, torch::Tensor data, torch::Tensor null_mask) {
-  auto col = c10::make_intrusive<BooleanColumn>();
-  col->name_ = std::move(name);
-  col->data_ = std::move(data);
-  col->null_mask_ = std::move(null_mask);
-  return col;
-}
-
-torch::Tensor BooleanColumn::value() const { return col_value(data_); }
-int64_t BooleanColumn::len() const { return data_.size(0); }
-torch::Tensor BooleanColumn::is_null() const { return col_is_null(data_, null_mask_); }
-std::string BooleanColumn::name() const { return name_; }
 
 c10::intrusive_ptr<IntegerColumn> BooleanColumn::to_signed() const {
   TORCH_CHECK(data_.scalar_type() == torch::kBool,
@@ -306,75 +178,6 @@ c10::intrusive_ptr<IntegerColumn> BooleanColumn::to_signed() const {
     result = torch::where(null_mask_, torch::zeros_like(result), result);
   }
   return IntegerColumn::create(name_, result, null_mask_);
-}
-
-void BooleanColumn::show() const { std::cout << __str__() << std::endl; }
-
-std::string BooleanColumn::__str__() const {
-  return format_table({name_}, data_, data_.size(0));
-}
-
-// =====================================================================
-// Singular: CategoricalColumn
-// =====================================================================
-
-c10::intrusive_ptr<CategoricalColumn> CategoricalColumn::create(
-    std::string name, torch::Tensor data, torch::Tensor null_mask) {
-  auto col = c10::make_intrusive<CategoricalColumn>();
-  col->name_ = std::move(name);
-  col->data_ = std::move(data);
-  col->null_mask_ = std::move(null_mask);
-  return col;
-}
-
-torch::Tensor CategoricalColumn::value() const { return col_value(data_); }
-int64_t CategoricalColumn::len() const { return data_.size(0); }
-torch::Tensor CategoricalColumn::is_null() const { return col_is_null(data_, null_mask_); }
-std::string CategoricalColumn::name() const { return name_; }
-void CategoricalColumn::show() const { std::cout << __str__() << std::endl; }
-
-std::string CategoricalColumn::__str__() const {
-  return format_table({name_}, data_, data_.size(0));
-}
-
-// =====================================================================
-// Plural: FloatColumns
-// =====================================================================
-
-c10::intrusive_ptr<FloatColumns> FloatColumns::create(
-    std::vector<std::string> names, torch::Tensor data, torch::Tensor null_mask) {
-  auto col = c10::make_intrusive<FloatColumns>();
-  col->names_ = std::move(names);
-  col->data_ = std::move(data);
-  col->null_mask_ = std::move(null_mask);
-  return col;
-}
-
-torch::Tensor FloatColumns::value() const { return col_value(data_); }
-int64_t FloatColumns::len() const { return data_.size(0); }
-torch::Tensor FloatColumns::is_null() const { return col_is_null(data_, null_mask_); }
-c10::List<std::string> FloatColumns::names() const { return to_list(names_); }
-
-void FloatColumns::show() const { std::cout << __str__() << std::endl; }
-
-std::string FloatColumns::__str__() const {
-  return format_table(names_, data_, data_.size(0));
-}
-
-c10::intrusive_ptr<FloatColumn> FloatColumns::get(const std::string& name) const {
-  auto idx = find_col_index(names_, name);
-  auto ec = extract_column(data_, null_mask_, idx);
-  return FloatColumn::create(name, ec.data, ec.null_mask);
-}
-
-c10::intrusive_ptr<FloatColumns> FloatColumns::select(c10::List<std::string> columns) const {
-  auto sc = select_from_stacked(names_, data_, null_mask_, columns);
-  return FloatColumns::create(std::move(sc.names), std::move(sc.data), std::move(sc.null_mask));
-}
-
-c10::intrusive_ptr<FloatColumns> FloatColumns::filter(torch::Tensor mask) const {
-  auto fc = filter_stacked(data_, null_mask_, mask);
-  return FloatColumns::create(std::vector<std::string>(names_), fc.data, fc.null_mask);
 }
 
 c10::intrusive_ptr<FloatColumns> FloatColumns::concat(c10::intrusive_ptr<FloatColumns> other) const {
@@ -401,66 +204,9 @@ c10::intrusive_ptr<FloatColumns> FloatColumns::concat(c10::intrusive_ptr<FloatCo
   return FloatColumns::create(std::move(new_names), new_data, new_mask);
 }
 
-// =====================================================================
-// Plural: IntegerColumns
-// =====================================================================
-
-c10::intrusive_ptr<IntegerColumns> IntegerColumns::create(
-    std::vector<std::string> names, torch::Tensor data, torch::Tensor null_mask) {
-  auto col = c10::make_intrusive<IntegerColumns>();
-  col->names_ = std::move(names);
-  col->data_ = std::move(data);
-  col->null_mask_ = std::move(null_mask);
-  return col;
-}
-
-torch::Tensor IntegerColumns::value() const { return col_value(data_); }
-int64_t IntegerColumns::len() const { return data_.size(0); }
-torch::Tensor IntegerColumns::is_null() const { return col_is_null(data_, null_mask_); }
-c10::List<std::string> IntegerColumns::names() const { return to_list(names_); }
 c10::intrusive_ptr<FloatColumns> IntegerColumns::to_floats() const {
   return FloatColumns::create(std::vector<std::string>(names_), data_.to(torch::kFloat), null_mask_);
 }
-
-void IntegerColumns::show() const { std::cout << __str__() << std::endl; }
-
-std::string IntegerColumns::__str__() const {
-  return format_table(names_, data_, data_.size(0));
-}
-
-c10::intrusive_ptr<IntegerColumn> IntegerColumns::get(const std::string& name) const {
-  auto idx = find_col_index(names_, name);
-  auto ec = extract_column(data_, null_mask_, idx);
-  return IntegerColumn::create(name, ec.data, ec.null_mask);
-}
-
-c10::intrusive_ptr<IntegerColumns> IntegerColumns::select(c10::List<std::string> columns) const {
-  auto sc = select_from_stacked(names_, data_, null_mask_, columns);
-  return IntegerColumns::create(std::move(sc.names), std::move(sc.data), std::move(sc.null_mask));
-}
-
-c10::intrusive_ptr<IntegerColumns> IntegerColumns::filter(torch::Tensor mask) const {
-  auto fc = filter_stacked(data_, null_mask_, mask);
-  return IntegerColumns::create(std::vector<std::string>(names_), fc.data, fc.null_mask);
-}
-
-// =====================================================================
-// Plural: BooleanColumns
-// =====================================================================
-
-c10::intrusive_ptr<BooleanColumns> BooleanColumns::create(
-    std::vector<std::string> names, torch::Tensor data, torch::Tensor null_mask) {
-  auto col = c10::make_intrusive<BooleanColumns>();
-  col->names_ = std::move(names);
-  col->data_ = std::move(data);
-  col->null_mask_ = std::move(null_mask);
-  return col;
-}
-
-torch::Tensor BooleanColumns::value() const { return col_value(data_); }
-int64_t BooleanColumns::len() const { return data_.size(0); }
-torch::Tensor BooleanColumns::is_null() const { return col_is_null(data_, null_mask_); }
-c10::List<std::string> BooleanColumns::names() const { return to_list(names_); }
 
 c10::intrusive_ptr<IntegerColumns> BooleanColumns::to_signed() const {
   TORCH_CHECK(data_.scalar_type() == torch::kBool,
@@ -472,69 +218,8 @@ c10::intrusive_ptr<IntegerColumns> BooleanColumns::to_signed() const {
   return IntegerColumns::create(names_, result, null_mask_);
 }
 
-void BooleanColumns::show() const { std::cout << __str__() << std::endl; }
-
-std::string BooleanColumns::__str__() const {
-  return format_table(names_, data_, data_.size(0));
-}
-
-c10::intrusive_ptr<BooleanColumn> BooleanColumns::get(const std::string& name) const {
-  auto idx = find_col_index(names_, name);
-  auto ec = extract_column(data_, null_mask_, idx);
-  return BooleanColumn::create(name, ec.data, ec.null_mask);
-}
-
-c10::intrusive_ptr<BooleanColumns> BooleanColumns::select(c10::List<std::string> columns) const {
-  auto sc = select_from_stacked(names_, data_, null_mask_, columns);
-  return BooleanColumns::create(std::move(sc.names), std::move(sc.data), std::move(sc.null_mask));
-}
-
-c10::intrusive_ptr<BooleanColumns> BooleanColumns::filter(torch::Tensor mask) const {
-  auto fc = filter_stacked(data_, null_mask_, mask);
-  return BooleanColumns::create(std::vector<std::string>(names_), fc.data, fc.null_mask);
-}
-
 // =====================================================================
-// Plural: CategoricalColumns
-// =====================================================================
-
-c10::intrusive_ptr<CategoricalColumns> CategoricalColumns::create(
-    std::vector<std::string> names, torch::Tensor data, torch::Tensor null_mask) {
-  auto col = c10::make_intrusive<CategoricalColumns>();
-  col->names_ = std::move(names);
-  col->data_ = std::move(data);
-  col->null_mask_ = std::move(null_mask);
-  return col;
-}
-
-torch::Tensor CategoricalColumns::value() const { return col_value(data_); }
-int64_t CategoricalColumns::len() const { return data_.size(0); }
-torch::Tensor CategoricalColumns::is_null() const { return col_is_null(data_, null_mask_); }
-c10::List<std::string> CategoricalColumns::names() const { return to_list(names_); }
-void CategoricalColumns::show() const { std::cout << __str__() << std::endl; }
-
-std::string CategoricalColumns::__str__() const {
-  return format_table(names_, data_, data_.size(0));
-}
-
-c10::intrusive_ptr<CategoricalColumn> CategoricalColumns::get(const std::string& name) const {
-  auto idx = find_col_index(names_, name);
-  auto ec = extract_column(data_, null_mask_, idx);
-  return CategoricalColumn::create(name, ec.data, ec.null_mask);
-}
-
-c10::intrusive_ptr<CategoricalColumns> CategoricalColumns::select(c10::List<std::string> columns) const {
-  auto sc = select_from_stacked(names_, data_, null_mask_, columns);
-  return CategoricalColumns::create(std::move(sc.names), std::move(sc.data), std::move(sc.null_mask));
-}
-
-c10::intrusive_ptr<CategoricalColumns> CategoricalColumns::filter(torch::Tensor mask) const {
-  auto fc = filter_stacked(data_, null_mask_, mask);
-  return CategoricalColumns::create(std::vector<std::string>(names_), fc.data, fc.null_mask);
-}
-
-// =====================================================================
-// StringColumns
+// StringColumns (not tensor-backed; holds StringColumn pointers)
 // =====================================================================
 
 c10::intrusive_ptr<StringColumns> StringColumns::create(
@@ -546,65 +231,18 @@ c10::intrusive_ptr<StringColumns> StringColumns::create(
   return sc;
 }
 
-c10::List<std::string> StringColumns::names() const { return to_list(names_); }
+c10::List<std::string> StringColumns::names() const { return ifed_cols::to_list(names_); }
 void StringColumns::show() const { std::cout << __str__() << std::endl; }
 
 std::string StringColumns::__str__() const {
   if (names_.empty() || columns_.empty()) return "Empty StringColumns";
   const int64_t n = columns_[0]->len();
-  constexpr int64_t HEAD = 5;
-  constexpr int64_t TAIL = 5;
-  const bool truncated = n > HEAD + TAIL;
-
-  std::vector<int64_t> row_indices;
-  if (truncated) {
-    for (int64_t i = 0; i < HEAD; ++i) row_indices.push_back(i);
-    row_indices.push_back(-1);
-    for (int64_t i = n - TAIL; i < n; ++i) row_indices.push_back(i);
-  } else {
-    for (int64_t i = 0; i < n; ++i) row_indices.push_back(i);
-  }
-
-  std::vector<std::vector<std::string>> cells(names_.size());
-  std::vector<size_t> col_widths(names_.size());
-  for (size_t c = 0; c < names_.size(); ++c) {
-    col_widths[c] = names_[c].size();
-    for (auto idx : row_indices) {
-      auto s = (idx == -1) ? "..." : columns_[c]->get(idx);
-      col_widths[c] = std::max(col_widths[c], s.size());
-      cells[c].push_back(s);
-    }
-  }
-
-  size_t idx_width = std::to_string(n - 1).size();
-  auto lpad = [](const std::string& s, size_t w) {
-    return s.size() >= w ? s : std::string(w - s.size(), ' ') + s;
-  };
-  auto rpad = [](const std::string& s, size_t w) {
-    return s.size() >= w ? s : s + std::string(w - s.size(), ' ');
-  };
-
-  std::ostringstream os;
-  os << std::string(idx_width, ' ');
-  for (size_t c = 0; c < names_.size(); ++c)
-    os << "  " << rpad(names_[c], col_widths[c]);
-  os << "\n";
-
-  for (size_t r = 0; r < row_indices.size(); ++r) {
-    auto idx_str = (row_indices[r] == -1) ? "..." : std::to_string(row_indices[r]);
-    os << lpad(idx_str, idx_width);
-    for (size_t c = 0; c < names_.size(); ++c)
-      os << "  " << (c + 1 < names_.size() ? rpad(cells[c][r], col_widths[c]) : cells[c][r]);
-    os << "\n";
-  }
-
-  if (truncated)
-    os << "\n[" << n << " rows x " << names_.size() << " columns]";
-  return os.str();
+  return format_table(names_, n, static_cast<int64_t>(names_.size()),
+                      [&](int64_t row, int64_t col) { return columns_[col]->get(row); });
 }
 
 c10::intrusive_ptr<StringColumn> StringColumns::get(const std::string& name) const {
-  auto idx = find_col_index(names_, name);
+  auto idx = ifed_cols::find_col_index(names_, name);
   return columns_[idx];
 }
 
@@ -612,7 +250,7 @@ c10::intrusive_ptr<StringColumns> StringColumns::select(c10::List<std::string> c
   std::vector<std::string> out_names;
   std::vector<c10::intrusive_ptr<StringColumn>> out_cols;
   for (const auto& name : columns) {
-    auto idx = find_col_index(names_, name);
+    auto idx = ifed_cols::find_col_index(names_, name);
     out_names.push_back(name);
     out_cols.push_back(columns_[idx]);
   }

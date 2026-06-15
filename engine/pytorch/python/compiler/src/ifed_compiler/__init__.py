@@ -14,10 +14,10 @@ def compile_plan(*sources: str, output_dir: str):
   from ifed_compiler.extract import extract_server
   from ifed_compiler.transpile import transpile
 
-  first = os.path.realpath(sources[0])
-  plan_dir = os.path.dirname(first) if os.path.isfile(first) else first
-
   output_dir = os.path.realpath(output_dir)
+  loaded, plan_dir = _load_plan(*sources)
+  model_class = detect(loaded)
+
   shutil.rmtree(output_dir, ignore_errors=True)
   agent_dir = os.path.join(output_dir, "agent")
   server_dir = os.path.join(output_dir, "server")
@@ -39,9 +39,9 @@ def compile_plan(*sources: str, output_dir: str):
         if not os.path.exists(dst):
           os.symlink(str(entry.resolve()), dst)
 
-  extract_server(*sources, output_dir=server_dir)
-  analysis = analyze(*sources)
-  wrapper = transpile(*sources, analysis=analysis, compile_dir=work_dir)
+  extract_server(plan_dir, model_class, output_dir=server_dir)
+  analysis = analyze(loaded, plan_dir, model_class)
+  wrapper = transpile(plan_dir, model_class, analysis=analysis, compile_dir=work_dir)
   try:
     scripted = torch.jit.script(wrapper)
   except RuntimeError as e:
@@ -61,8 +61,6 @@ def compile_plan(*sources: str, output_dir: str):
   print(f"Output model path: {output_model_path}")
   print(f"Output config path: {output_config_path}")
 
-  loaded, _ = _load_plan(*sources)
-  model_class = detect(loaded)
   init_fn = None
   for mod in loaded:
     fn = getattr(mod, 'init', None)

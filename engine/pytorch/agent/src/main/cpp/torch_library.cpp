@@ -3,94 +3,74 @@
 #include "dataset_class.h"
 #include <torch/library.h>
 
+namespace {
+
+// The common column methods live on the CRTP bases (SingularColumnBase /
+// PluralColumnBase). torch infers a method's self type from the pointer's
+// declaring class, so a base method pointer would register against the
+// (unregistered) base — register via lambdas typed on the derived class instead.
+template <class T>
+void def_singular_common(torch::class_<T>& c) {
+  c.def("value", [](const c10::intrusive_ptr<T>& s) { return s->value(); });
+  c.def("len", [](const c10::intrusive_ptr<T>& s) { return s->len(); });
+  c.def("is_null", [](const c10::intrusive_ptr<T>& s) { return s->is_null(); });
+  c.def("name", [](const c10::intrusive_ptr<T>& s) { return s->name(); });
+  c.def("show", [](const c10::intrusive_ptr<T>& s) { s->show(); });
+  c.def("__str__", [](const c10::intrusive_ptr<T>& s) { return s->__str__(); });
+}
+
+template <class T>
+void def_plural_common(torch::class_<T>& c) {
+  c.def("values", [](const c10::intrusive_ptr<T>& s) { return s->value(); });
+  c.def("len", [](const c10::intrusive_ptr<T>& s) { return s->len(); });
+  c.def("is_null", [](const c10::intrusive_ptr<T>& s) { return s->is_null(); });
+  c.def("names", [](const c10::intrusive_ptr<T>& s) { return s->names(); });
+  c.def("get", [](const c10::intrusive_ptr<T>& s, const std::string& n) { return s->get(n); });
+  c.def("select", [](const c10::intrusive_ptr<T>& s, c10::List<std::string> cols) { return s->select(cols); });
+  c.def("filter", [](const c10::intrusive_ptr<T>& s, torch::Tensor m) { return s->filter(m); });
+  c.def("show", [](const c10::intrusive_ptr<T>& s) { s->show(); });
+  c.def("__str__", [](const c10::intrusive_ptr<T>& s) { return s->__str__(); });
+}
+
+}  // namespace
+
 TORCH_LIBRARY(ifed, m) {
   // Singular column types
-  m.class_<FloatColumn>("FloatColumn")
-    .def("value", &FloatColumn::value)
-    .def("len", &FloatColumn::len)
-    .def("is_null", &FloatColumn::is_null)
-    .def("name", &FloatColumn::name)
+  auto float_col = m.class_<FloatColumn>("FloatColumn");
+  def_singular_common(float_col);
+  float_col
     .def("percentile", &FloatColumn::percentile)
     .def("iqr", &FloatColumn::iqr)
     .def("min", &FloatColumn::min)
     .def("max", &FloatColumn::max)
-    .def("robust_scale", &FloatColumn::robust_scale)
-    .def("show", &FloatColumn::show)
-    .def("__str__", &FloatColumn::__str__);
+    .def("robust_scale", &FloatColumn::robust_scale);
 
-  m.class_<IntegerColumn>("IntegerColumn")
-    .def("value", &IntegerColumn::value)
-    .def("len", &IntegerColumn::len)
-    .def("is_null", &IntegerColumn::is_null)
-    .def("name", &IntegerColumn::name)
-    .def("to_float", &IntegerColumn::to_float)
-    .def("show", &IntegerColumn::show)
-    .def("__str__", &IntegerColumn::__str__);
+  auto int_col = m.class_<IntegerColumn>("IntegerColumn");
+  def_singular_common(int_col);
+  int_col.def("to_float", &IntegerColumn::to_float);
 
-  m.class_<BooleanColumn>("BooleanColumn")
-    .def("value", &BooleanColumn::value)
-    .def("len", &BooleanColumn::len)
-    .def("is_null", &BooleanColumn::is_null)
-    .def("name", &BooleanColumn::name)
-    .def("to_signed", &BooleanColumn::to_signed)
-    .def("show", &BooleanColumn::show)
-    .def("__str__", &BooleanColumn::__str__);
+  auto bool_col = m.class_<BooleanColumn>("BooleanColumn");
+  def_singular_common(bool_col);
+  bool_col.def("to_signed", &BooleanColumn::to_signed);
 
-  m.class_<CategoricalColumn>("CategoricalColumn")
-    .def("value", &CategoricalColumn::value)
-    .def("len", &CategoricalColumn::len)
-    .def("is_null", &CategoricalColumn::is_null)
-    .def("name", &CategoricalColumn::name)
-    .def("show", &CategoricalColumn::show)
-    .def("__str__", &CategoricalColumn::__str__);
+  auto cat_col = m.class_<CategoricalColumn>("CategoricalColumn");
+  def_singular_common(cat_col);
 
   // Plural column types
-  m.class_<FloatColumns>("FloatColumns")
-    .def("values", &FloatColumns::value)
-    .def("len", &FloatColumns::len)
-    .def("is_null", &FloatColumns::is_null)
-    .def("names", &FloatColumns::names)
-    .def("get", &FloatColumns::get)
-    .def("select", &FloatColumns::select)
-    .def("filter", &FloatColumns::filter)
-    .def("concat", &FloatColumns::concat)
-    .def("show", &FloatColumns::show)
-    .def("__str__", &FloatColumns::__str__);
+  auto float_cols = m.class_<FloatColumns>("FloatColumns");
+  def_plural_common(float_cols);
+  float_cols.def("concat", &FloatColumns::concat);
 
-  m.class_<IntegerColumns>("IntegerColumns")
-    .def("values", &IntegerColumns::value)
-    .def("len", &IntegerColumns::len)
-    .def("is_null", &IntegerColumns::is_null)
-    .def("names", &IntegerColumns::names)
-    .def("get", &IntegerColumns::get)
-    .def("select", &IntegerColumns::select)
-    .def("filter", &IntegerColumns::filter)
-    .def("to_floats", &IntegerColumns::to_floats)
-    .def("show", &IntegerColumns::show)
-    .def("__str__", &IntegerColumns::__str__);
+  auto int_cols = m.class_<IntegerColumns>("IntegerColumns");
+  def_plural_common(int_cols);
+  int_cols.def("to_floats", &IntegerColumns::to_floats);
 
-  m.class_<BooleanColumns>("BooleanColumns")
-    .def("values", &BooleanColumns::value)
-    .def("len", &BooleanColumns::len)
-    .def("is_null", &BooleanColumns::is_null)
-    .def("names", &BooleanColumns::names)
-    .def("get", &BooleanColumns::get)
-    .def("select", &BooleanColumns::select)
-    .def("filter", &BooleanColumns::filter)
-    .def("to_signed", &BooleanColumns::to_signed)
-    .def("show", &BooleanColumns::show)
-    .def("__str__", &BooleanColumns::__str__);
+  auto bool_cols = m.class_<BooleanColumns>("BooleanColumns");
+  def_plural_common(bool_cols);
+  bool_cols.def("to_signed", &BooleanColumns::to_signed);
 
-  m.class_<CategoricalColumns>("CategoricalColumns")
-    .def("values", &CategoricalColumns::value)
-    .def("len", &CategoricalColumns::len)
-    .def("is_null", &CategoricalColumns::is_null)
-    .def("names", &CategoricalColumns::names)
-    .def("get", &CategoricalColumns::get)
-    .def("select", &CategoricalColumns::select)
-    .def("filter", &CategoricalColumns::filter)
-    .def("show", &CategoricalColumns::show)
-    .def("__str__", &CategoricalColumns::__str__);
+  auto cat_cols = m.class_<CategoricalColumns>("CategoricalColumns");
+  def_plural_common(cat_cols);
 
   // String types
   m.class_<StringColumn>("StringColumn")

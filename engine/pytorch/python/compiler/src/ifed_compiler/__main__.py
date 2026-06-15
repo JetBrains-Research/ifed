@@ -27,7 +27,9 @@ def _cmd_extract():
   output_dir = os.path.abspath(sys.argv[3])
 
   from ifed_compiler.extract import extract_server
-  extract_server(plan_path, output_dir=output_dir)
+  from ifed_compiler.plan import _load_plan, detect
+  loaded, plan_dir = _load_plan(plan_path)
+  extract_server(plan_dir, detect(loaded), output_dir=output_dir)
 
 
 def _cmd_analyze():
@@ -38,8 +40,10 @@ def _cmd_analyze():
   plan_path = os.path.abspath(sys.argv[2])
 
   from ifed_compiler.analyze import analyze
+  from ifed_compiler.plan import _load_plan, detect
   import dataclasses
-  result = analyze(plan_path)
+  loaded, plan_dir = _load_plan(plan_path)
+  result = analyze(loaded, plan_dir, detect(loaded))
   print(json.dumps(dataclasses.asdict(result), indent=2, default=_json_default))
 
 

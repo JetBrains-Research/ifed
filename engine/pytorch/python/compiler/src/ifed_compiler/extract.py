@@ -7,12 +7,10 @@ import shutil
 
 import libcst
 
-from ifed_compiler.plan import _load_plan, _find_local_packages, detect
+from ifed_compiler.plan import _find_local_packages
 
 
-def extract_server(*sources: str, output_dir: str) -> None:
-  loaded, plan_dir = _load_plan(*sources)
-  model_class = detect(loaded)
+def extract_server(plan_dir, model_class, *, output_dir: str) -> None:
   model_file = os.path.realpath(inspect.getsourcefile(model_class) or "")
 
   os.makedirs(output_dir, exist_ok=True)

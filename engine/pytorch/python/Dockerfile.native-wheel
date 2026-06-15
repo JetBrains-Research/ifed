@@ -20,7 +20,7 @@ RUN cmake -B /tmp/bridge -S engine/pytorch/agent \
       -DCMAKE_PREFIX_PATH="$(python3 -c 'import torch; print(torch.utils.cmake_prefix_path)')" \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=/workspace/engine/pytorch/agent/build/native-libs && \
-    cmake --build /tmp/bridge --target pytorch_agent_bridge_play -j && \
+    cmake --build /tmp/bridge --target pytorch_agent_bridge_play -j 4 && \
     rm -rf /tmp/bridge
 
 # Cheap layer: only the wheel packaging depends on the python sources.

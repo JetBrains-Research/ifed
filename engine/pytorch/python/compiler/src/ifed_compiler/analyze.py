@@ -7,8 +7,6 @@ from typing import get_type_hints
 from ifed_compiler.duck import is_dataset_meta, is_flow_collect, is_flow_train
 from ifed_compiler.frozen import _detect_frozen_param_prefixes, _is_frozen
 from ifed_compiler.plan import (
-  _load_plan,
-  detect,
   _validate_federate_config,
   _validate_collect_flow,
   _validate_evaluate_method,
@@ -110,10 +108,7 @@ def _validate_server_state(loaded):
       break
 
 
-def analyze(*sources: str) -> AnalysisResult:
-  loaded, plan_dir = _load_plan(*sources)
-  model_class = detect(loaded)
-
+def analyze(loaded, plan_dir, model_class) -> AnalysisResult:
   _reject_reserved_method_names(model_class)
   _prepare_load_dump_methods(model_class)
   config = _validate_federate_config(model_class)
