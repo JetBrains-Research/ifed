@@ -21,10 +21,10 @@ val ifed = providers.gradleProperty("ifed").orElse(
     }
 ).get()
 
-tasks.register<Exec>("test_") {
+tasks.register<Exec>("play") {
     group = "ifed"
     description = "Run test() function from Plan.kt"
-    commandLine(ifed, "task", "test", ".")
+    commandLine(ifed, "task", "play", ".")
 }
 
 tasks.register<Exec>("simulate") {
