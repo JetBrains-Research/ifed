@@ -1,9 +1,9 @@
 #!/bin/sh
 set -eu
 
-BUCKET="${BUCKET_NAME:?}"
-STORAGE_URL="${STORAGE_ENDPOINT:?}"
-PREFIX="${STORAGE_PREFIX:-ifed}"
+BUCKET="${IFED_BUCKET_NAME:?}"
+STORAGE_URL="${IFED_STORAGE_ENDPOINT:?}"
+PREFIX="${IFED_STORAGE_PREFIX:-ifed}"
 VERSION=$(cat /seed/bridge-version.txt)
 ARCH=$(uname -m)
 PLATFORM="linux-${ARCH}"

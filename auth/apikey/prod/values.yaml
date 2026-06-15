@@ -9,4 +9,4 @@ resources:
     memory: 256Mi
 env:
   PORT: "4183"
-  CACHE_TTL_SEC: "300"
+  IFED_CACHE_TTL_SEC: "300"

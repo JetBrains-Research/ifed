@@ -10,12 +10,12 @@ import java.time.temporal.ChronoUnit
 fun main() {
 
   val ctx = DriverContext(
-    temporalEndpoint = requireEnv("TEMPORAL_ENDPOINT"),
+    temporalEndpoint = requireEnv("IFED_TEMPORAL_ENDPOINT"),
     port = requireEnv("PORT").toInt(),
     tls = TlsContext.fromEnv(),
-    temporalUiUrl = System.getenv("TEMPORAL_UI_URL"),
+    temporalUiUrl = System.getenv("IFED_TEMPORAL_UI_URL"),
     storage = parseStorageFromEnv() ?: throw IllegalArgumentException("Storage configuration is required"),
-    accessTtl = durationEnv("ACCESS_REF_TTL_MINUTES", 15, ChronoUnit.MINUTES),
+    accessTtl = durationEnv("IFED_ACCESS_REF_TTL_MINUTES", 15, ChronoUnit.MINUTES),
   )
 
   DriverService(ctx).use {

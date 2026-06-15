@@ -9,15 +9,15 @@ resources:
     memory: 2Gi
 env:
   PORT: "8000"
-  TEMPORAL_ENDPOINT: temporal-frontend:7233
-  TEMPORAL_UI_URL: https://ifed.jbf.app/temporal
-  TEMPORAL_TLS_CERT: /etc/temporal/certs/tls.crt
-  TEMPORAL_TLS_KEY: /etc/temporal/certs/tls.key
-  TEMPORAL_TLS_CA: /etc/temporal/certs/ca.crt
-  REQUIRE_TLS: "true"
-  STORAGE_TYPE: gcs
-  STORAGE_GCS_BUCKET: ifed-prod-artifacts
-  STORAGE_GCS_PROJECT: jetbrains-fed-compute
-  STORAGE_GCS_ENDPOINT: https://storage.googleapis.com
+  IFED_TEMPORAL_ENDPOINT: temporal-frontend:7233
+  IFED_TEMPORAL_UI_URL: https://ifed.jbf.app/temporal
+  IFED_TEMPORAL_TLS_CERT: /etc/temporal/certs/tls.crt
+  IFED_TEMPORAL_TLS_KEY: /etc/temporal/certs/tls.key
+  IFED_TEMPORAL_TLS_CA: /etc/temporal/certs/ca.crt
+  IFED_REQUIRE_TLS: "true"
+  IFED_STORAGE_TYPE: gcs
+  IFED_STORAGE_GCS_BUCKET: ifed-prod-artifacts
+  IFED_STORAGE_GCS_PROJECT: jetbrains-fed-compute
+  IFED_STORAGE_GCS_ENDPOINT: https://storage.googleapis.com
 temporalTls:
   secretName: temporal-client-tls

@@ -268,8 +268,8 @@ docker_start() {
     if [[ "$healthy" -ge 5 ]]; then
       printf " ready\n"
       DOCKER_UP=true
-      export STORAGE_TYPE=http
-      export STORAGE_HTTP_ENDPOINT=http://localhost:15003
+      export IFED_STORAGE_TYPE=http
+      export IFED_STORAGE_HTTP_ENDPOINT=http://localhost:15003
       return 0
     fi
     docker compose up -d >/dev/null 2>&1 || true
@@ -289,7 +289,7 @@ docker_stop() {
     cd "$REPO_ROOT"
     docker compose down >/dev/null 2>&1
     DOCKER_UP=false
-    unset STORAGE_TYPE STORAGE_HTTP_ENDPOINT
+    unset IFED_STORAGE_TYPE IFED_STORAGE_HTTP_ENDPOINT
   fi
 }
 
@@ -310,6 +310,8 @@ for mode in "${MODES[@]}"; do
       docker_start || continue
     fi
     run_remote docker "$DOCKER_SERVER"
+    # Don't let docker_start's local-storage override leak into later modes (e.g. stgn).
+    unset IFED_STORAGE_TYPE IFED_STORAGE_HTTP_ENDPOINT
   elif [[ "$mode" == "stgn" ]]; then
     run_remote stgn "stgn"
   elif [[ "$mode" == "prod" ]]; then

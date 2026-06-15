@@ -17,7 +17,7 @@ private val log = LoggerFactory.getLogger("org.jetbrains.ifed.executor.service.M
 
 fun main() {
   val cpuCount = Runtime.getRuntime().availableProcessors()
-  val venvDir = Path.of(requireEnv("PYTORCH_VENV_DIR"))
+  val venvDir = Path.of(requireEnv("IFED_PYTORCH_VENV_DIR"))
 
   val runtime = PytorchServerRuntimeProbe.probe(venvDir)
   val extraReadablePaths = buildList {
@@ -25,7 +25,7 @@ fun main() {
     addAll(runtime.extraReadablePaths)
   }
 
-  val tmpDir = Path.of(System.getenv("WORK_DIR") ?: System.getProperty("java.io.tmpdir"))
+  val tmpDir = Path.of(System.getenv("IFED_WORK_DIR") ?: System.getProperty("java.io.tmpdir"))
 
   val envFactory = TaskEnvironmentFactoryImpl(
     baseVenvDir = venvDir,
@@ -38,21 +38,21 @@ fun main() {
   )
 
   val ctx = ExecutorContext(
-    temporalEndpoint = requireEnv("TEMPORAL_ENDPOINT"),
+    temporalEndpoint = requireEnv("IFED_TEMPORAL_ENDPOINT"),
     port = requireEnv("PORT").toInt(),
     tls = TlsContext.fromEnv(),
     tmpDir = tmpDir,
     sandbox = SandboxServerEngineConfig(
-      tffBatchSize = System.getenv("ENGINE_BATCH_SIZE")?.toInt() ?: 1,
+      tffBatchSize = System.getenv("IFED_ENGINE_BATCH_SIZE")?.toInt() ?: 1,
       venvDir = venvDir.toString(),
       pool = WorkerPoolConfig(
-        workerCount = System.getenv("SANDBOX_WORKER_COUNT")?.toInt() ?: (cpuCount * 2),
+        workerCount = System.getenv("IFED_SANDBOX_WORKER_COUNT")?.toInt() ?: (cpuCount * 2),
         idleTimeout = Duration.ofMinutes(10),
       ),
       isolation = IsolationConfig(
-        memoryLimitMb = System.getenv("SANDBOX_MEMORY_LIMIT_MB")?.toInt() ?: 512,
-        cpuLimit = System.getenv("SANDBOX_CPU_LIMIT")?.toInt() ?: cpuCount,
-        pidsLimit = System.getenv("SANDBOX_PIDS_LIMIT")?.toInt() ?: 128,
+        memoryLimitMb = System.getenv("IFED_SANDBOX_MEMORY_LIMIT_MB")?.toInt() ?: 512,
+        cpuLimit = System.getenv("IFED_SANDBOX_CPU_LIMIT")?.toInt() ?: cpuCount,
+        pidsLimit = System.getenv("IFED_SANDBOX_PIDS_LIMIT")?.toInt() ?: 128,
         readablePaths = extraReadablePaths,
       ),
       extraEnv = mapOf(

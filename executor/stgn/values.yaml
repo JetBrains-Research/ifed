@@ -9,15 +9,15 @@ resources:
     memory: 2Gi
 env:
   PORT: "8000"
-  TEMPORAL_ENDPOINT: temporal-frontend:7233
-  TEMPORAL_TLS_CERT: /etc/temporal/certs/tls.crt
-  TEMPORAL_TLS_KEY: /etc/temporal/certs/tls.key
-  TEMPORAL_TLS_CA: /etc/temporal/certs/ca.crt
-  REQUIRE_TLS: "true"
-  WORK_DIR: /tmp/ifed/executor
-  PYTORCH_VENV_DIR: /opt/pytorch-venv
-  SANDBOX_WORKER_COUNT: 2
-  SANDBOX_MEMORY_LIMIT_MB: 900
-  SANDBOX_CPU_LIMIT: 1
+  IFED_TEMPORAL_ENDPOINT: temporal-frontend:7233
+  IFED_TEMPORAL_TLS_CERT: /etc/temporal/certs/tls.crt
+  IFED_TEMPORAL_TLS_KEY: /etc/temporal/certs/tls.key
+  IFED_TEMPORAL_TLS_CA: /etc/temporal/certs/ca.crt
+  IFED_REQUIRE_TLS: "true"
+  IFED_WORK_DIR: /tmp/ifed/executor
+  IFED_PYTORCH_VENV_DIR: /opt/pytorch-venv
+  IFED_SANDBOX_WORKER_COUNT: 2
+  IFED_SANDBOX_MEMORY_LIMIT_MB: 900
+  IFED_SANDBOX_CPU_LIMIT: 1
 temporalTls:
   secretName: temporal-client-tls

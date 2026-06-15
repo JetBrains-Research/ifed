@@ -2,15 +2,15 @@
   <configuration default="false" name="Driver [dev]" type="JetRunConfigurationType">
     <envs>
       <env name="PORT" value="55004"/>
-      <env name="TEMPORAL_ENDPOINT" value="127.0.0.1:50000"/>
-      <env name="TEMPORAL_TLS_CERT" value="temporal/certs/client.pem"/>
-      <env name="TEMPORAL_TLS_KEY" value="temporal/certs/client.key"/>
-      <env name="TEMPORAL_TLS_CA" value="temporal/certs/ca.cert"/>
-      <env name="STORAGE_TYPE" value="gcs"/>
-      <env name="STORAGE_GCS_BUCKET" value="test-bucket"/>
-      <env name="STORAGE_GCS_PROJECT" value="test-project"/>
-      <env name="STORAGE_GCS_PREFIX" value="ifed"/>
-      <env name="STORAGE_GCS_ENDPOINT" value="http://127.0.0.1:50003"/>
+      <env name="IFED_TEMPORAL_ENDPOINT" value="127.0.0.1:50000"/>
+      <env name="IFED_TEMPORAL_TLS_CERT" value="temporal/certs/client.pem"/>
+      <env name="IFED_TEMPORAL_TLS_KEY" value="temporal/certs/client.key"/>
+      <env name="IFED_TEMPORAL_TLS_CA" value="temporal/certs/ca.cert"/>
+      <env name="IFED_STORAGE_TYPE" value="gcs"/>
+      <env name="IFED_STORAGE_GCS_BUCKET" value="test-bucket"/>
+      <env name="IFED_STORAGE_GCS_PROJECT" value="test-project"/>
+      <env name="IFED_STORAGE_GCS_PREFIX" value="ifed"/>
+      <env name="IFED_STORAGE_GCS_ENDPOINT" value="http://127.0.0.1:50003"/>
     </envs>
     <option name="MAIN_CLASS_NAME" value="org.jetbrains.ifed.driver.service.MainKt"/>
     <module name="ifed.driver.server.main"/>

@@ -45,10 +45,10 @@ private fun ApplicationCall.bearerToken(): String? {
 
 fun main() {
   val port = System.getenv("PORT")?.toIntOrNull() ?: 4183
-  val cacheTtlSec = System.getenv("CACHE_TTL_SEC")?.toLongOrNull() ?: 300L
+  val cacheTtlSec = System.getenv("IFED_CACHE_TTL_SEC")?.toLongOrNull() ?: 300L
   val cache = KeyCache(cacheTtlSec * 1000)
 
-  val jwtValidator = System.getenv("AUTH_PROOF_KEY_SPEC")
+  val jwtValidator = System.getenv("IFED_AUTH_PROOF_KEY_SPEC")
     ?.takeIf { it.isNotEmpty() }?.let { JwtValidator(it) }
 
   val credentials = try {

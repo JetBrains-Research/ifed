@@ -13,10 +13,10 @@ data class TlsContext(
     val DISABLED = TlsContext(required = false)
 
     fun fromEnv(): TlsContext = TlsContext(
-      certPath = System.getenv("TEMPORAL_TLS_CERT"),
-      keyPath = System.getenv("TEMPORAL_TLS_KEY"),
-      caPath = System.getenv("TEMPORAL_TLS_CA"),
-      required = System.getenv("REQUIRE_TLS")?.toBoolean() ?: true,
+      certPath = System.getenv("IFED_TEMPORAL_TLS_CERT"),
+      keyPath = System.getenv("IFED_TEMPORAL_TLS_KEY"),
+      caPath = System.getenv("IFED_TEMPORAL_TLS_CA"),
+      required = System.getenv("IFED_REQUIRE_TLS")?.toBoolean() ?: true,
     )
   }
 }

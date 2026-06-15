@@ -16,7 +16,7 @@ class TaskCmd : Subcommand("task", "Federated task commands") {
       println("  production:      https://ifed.jbf.app")
       println("  staging:         https://stgn.ifed.jbf.app")
       println("  development:")
-      println("    env:           STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:50003")
+      println("    env:           IFED_STORAGE_TYPE=http IFED_STORAGE_HTTP_ENDPOINT=http://localhost:50003")
       println("    docker:        http://localhost:50004")
       println("    docker/auth:   http://localhost:50080")
       println("    local:         http://localhost:55004")

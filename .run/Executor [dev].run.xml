@@ -2,12 +2,12 @@
   <configuration default="false" name="Executor [dev]" type="JetRunConfigurationType">
     <envs>
       <env name="PORT" value="55006"/>
-      <env name="TEMPORAL_ENDPOINT" value="127.0.0.1:50000"/>
-      <env name="ARTIFACT_STORAGE_MIRROR" value="http://127.0.0.1:50003"/>
-      <env name="WORK_DIR" value="/tmp/ifed/executor"/>
-      <env name="TEMPORAL_TLS_CERT" value="temporal/certs/client.pem"/>
-      <env name="TEMPORAL_TLS_KEY" value="temporal/certs/client.key"/>
-      <env name="TEMPORAL_TLS_CA" value="temporal/certs/ca.cert"/>
+      <env name="IFED_TEMPORAL_ENDPOINT" value="127.0.0.1:50000"/>
+      <env name="IFED_ARTIFACT_STORAGE_MIRROR" value="http://127.0.0.1:50003"/>
+      <env name="IFED_WORK_DIR" value="/tmp/ifed/executor"/>
+      <env name="IFED_TEMPORAL_TLS_CERT" value="temporal/certs/client.pem"/>
+      <env name="IFED_TEMPORAL_TLS_KEY" value="temporal/certs/client.key"/>
+      <env name="IFED_TEMPORAL_TLS_CA" value="temporal/certs/ca.cert"/>
     </envs>
     <option name="MAIN_CLASS_NAME" value="org.jetbrains.ifed.executor.service.MainKt"/>
     <module name="ifed.executor.server.main"/>

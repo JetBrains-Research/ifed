@@ -78,7 +78,7 @@ RUN --mount=type=secret,id=netrc,target=/root/.netrc \
     UV_PROJECT_ENVIRONMENT=/opt/pytorch-venv uv sync --project /tmp && \
     chmod -R a+rX /opt/pytorch-venv && \
     rm /tmp/pyproject.toml
-ENV PYTORCH_VENV_DIR=/opt/pytorch-venv
+ENV IFED_PYTORCH_VENV_DIR=/opt/pytorch-venv
 WORKDIR /app
 COPY --from=build /workspace/executor/server/build/libs/*-all.jar /app/app.jar
 COPY executor/server/entrypoint.sh /app/entrypoint.sh

@@ -34,7 +34,7 @@ Start:
 
 ```bash
 export POPULATION_BASE_DIR="/path/to/populations"
-export SERVER_ENDPOINT="http://localhost:1234"
+export IFED_SERVER_ENDPOINT="http://localhost:1234"
 java -jar ./agent/hive/build/libs/agent-hive-shadowJar-1.0.0-all.jar start agent-bin
 ```
 
