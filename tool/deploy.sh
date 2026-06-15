@@ -161,6 +161,11 @@ deploy_deps() {
   fi
 }
 
+# stable = promote deps validated on stgn (stgn -> prod) before deploying.
+if [[ "$channel" == "stable" ]]; then
+  "$REPO_ROOT/script/common/promote-deps.sh"
+fi
+
 echo "Deploying deps..."
 deploy_deps macos
 deploy_deps linux-x86_64

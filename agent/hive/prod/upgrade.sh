@@ -10,8 +10,7 @@ RELEASE_NAME=agent-hive
 POD_SELECTOR="app=agent-hive"
 resolve_promotion_tag "$1"
 trap 'show_debug_info' ERR
-echo "Promoting pytorch native deps: gs://ifed-stgn-deps/ -> gs://ifed-prod-deps/ ..."
-gsutil -m rsync -r gs://ifed-stgn-deps/ gs://ifed-prod-deps/
+"$REPO_ROOT/script/common/promote-deps.sh"
 require_image
 helm_deploy
 show_success
