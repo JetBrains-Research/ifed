@@ -63,7 +63,7 @@ class TriggerModel(FederatedModel):
     ints = raw.integers()
     iv = torch.where(ints.is_null(), torch.tensor(0.0), ints.values())
     bv = raw.booleans().to_signed().values().float()
-    cat = raw.strings().select(self.cat_columns).to_categorical(self.vocabs).values()
+    cat = torch.stack([raw.get_string(name).to_categorical(self.vocabs[name]).value() for name in self.cat_columns], dim=1)
     features = torch.cat([num, iv, bv], dim=1)
     target = raw.target.value().float()
     return {"features": features[valid], "cat": cat[valid], "target": target[valid]}

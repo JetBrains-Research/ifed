@@ -716,13 +716,10 @@ kept = raw.strings().filter(raw.get_boolean("active").value())
 raw.strings().show()
 ```
 
-**`to_categorical(self, vocabs: Dict[str, List[str]]) -> CategoricalColumns`** — encode all columns at once.
-
-- `vocabs` — dict mapping each column name to its ordered vocabulary list; keys must match the column names.
+To encode several string columns, stack the per-column `to_categorical` results:
 
 ```python
-cat = raw.strings().select(["lang", "editor"]).to_categorical(self.vocabs)
-indices = cat.values()   # [N, K] int64
+cat = torch.stack([raw.get_string(n).to_categorical(self.vocabs[n]).value() for n in cat_cols], dim=1)  # [N, K] int64
 ```
 
 ---

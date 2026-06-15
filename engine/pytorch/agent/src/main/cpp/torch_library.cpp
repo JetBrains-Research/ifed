@@ -93,7 +93,6 @@ TORCH_LIBRARY(ifed, m) {
     .def("get", &StringColumns::get)
     .def("select", &StringColumns::select)
     .def("filter", &StringColumns::filter)
-    .def("to_categorical", &StringColumns::to_categorical)
     .def("show", &StringColumns::show)
     .def("__str__", &StringColumns::__str__);
 

@@ -508,15 +508,6 @@ class StringColumns:
       valid = raw.strings().filter(~raw.get_boolean("target").is_null())
     """
     ...
-  def to_categorical(self, vocabs: Dict[str, List[str]]) -> CategoricalColumns:
-    """Encode all columns to categorical. vocabs keys must match column names.
-
-    Example::
-
-      cat = raw.strings().select(cat_cols).to_categorical(self.vocabs)
-      indices = cat.values()  # [N, K] int64
-    """
-    ...
   def show(self) -> None:
     """Print all columns as a table."""
     ...
@@ -705,7 +696,7 @@ class Dataset:
 
     Example::
 
-      cat = raw.strings().select(cat_cols).to_categorical(vocabs)
+      cat = torch.stack([raw.get_string(n).to_categorical(vocabs[n]).value() for n in cat_cols], dim=1)
     """
     ...
   def floats(self) -> FloatColumns:

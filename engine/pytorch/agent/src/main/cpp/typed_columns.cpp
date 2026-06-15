@@ -3,7 +3,6 @@
 #include <iomanip>
 #include <iostream>
 #include <sstream>
-#include <unordered_map>
 #include <unordered_set>
 
 std::string fmt_scalar(const torch::Tensor& s) {
@@ -265,53 +264,4 @@ c10::intrusive_ptr<StringColumns> StringColumns::filter(torch::Tensor mask) cons
     out_cols.push_back(col->filter(mask));
   }
   return StringColumns::create(std::vector<std::string>(names_), std::move(out_cols));
-}
-
-c10::intrusive_ptr<CategoricalColumns> StringColumns::to_categorical(
-    c10::Dict<std::string, c10::List<std::string>> vocabs) const {
-  TORCH_CHECK(!names_.empty(), "StringColumns is empty");
-  for (const auto& name : names_) {
-    TORCH_CHECK(vocabs.contains(name), "Missing vocab for column '", name, "'");
-  }
-  for (const auto& entry : vocabs) {
-    bool found = false;
-    for (const auto& name : names_) {
-      if (name == entry.key()) { found = true; break; }
-    }
-    TORCH_CHECK(found, "Extra vocab key '", entry.key(), "' not in column names");
-  }
-
-  const int64_t n = columns_[0]->len();
-  const int64_t k = static_cast<int64_t>(names_.size());
-  auto data = torch::empty({n, k}, torch::kInt64);
-  auto null_mask = torch::empty({n, k}, torch::kBool);
-  bool has_any_null = false;
-
-  for (int64_t c = 0; c < k; ++c) {
-    const auto& vocab_list = vocabs.at(names_[c]);
-    std::unordered_map<std::string, int64_t> lookup;
-    for (int64_t i = 0; i < static_cast<int64_t>(vocab_list.size()); ++i) {
-      lookup.emplace(std::string(vocab_list.get(i)), i + 2);
-    }
-
-    auto* out = data.data_ptr<int64_t>() + c;
-    auto* nm = null_mask.data_ptr<bool>() + c;
-    for (int64_t i = 0; i < n; ++i) {
-      const auto s = columns_[c]->get(i);
-      if (s.empty()) {
-        out[i * k] = 1;
-        nm[i * k] = true;
-        has_any_null = true;
-      } else {
-        const auto it = lookup.find(s);
-        out[i * k] = (it != lookup.end()) ? it->second : 0;
-        nm[i * k] = false;
-      }
-    }
-  }
-
-  return CategoricalColumns::create(
-    std::vector<std::string>(names_),
-    data,
-    has_any_null ? null_mask : torch::Tensor());
 }
