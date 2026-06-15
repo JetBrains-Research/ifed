@@ -19,14 +19,17 @@ public:
   c10::intrusive_ptr<class CategoricalColumn> to_categorical(const std::vector<std::string>& vocab) const;
   c10::intrusive_ptr<StringColumn> filter(torch::Tensor mask) const;
   // Row gather; idx < 0 yields an empty string (used for unmatched join rows).
+  // Shares the byte buffer with the source column — no payload copy.
   c10::intrusive_ptr<StringColumn> gather(const std::vector<int64_t>& idx) const;
   std::string __str__() const;
   void show() const;
 
-  const torch::Tensor& offsets() const { return offsets_; }
-  const torch::Tensor& data() const { return data_; }
-
 private:
-  torch::Tensor offsets_;
-  torch::Tensor data_;
+  // View layout: row i is data_[starts_[i] : starts_[i] + lengths_[i]].
+  static c10::intrusive_ptr<StringColumn> make_view(
+      torch::Tensor starts, torch::Tensor lengths, torch::Tensor data);
+
+  torch::Tensor starts_;   // int64 [n]
+  torch::Tensor lengths_;  // int64 [n]
+  torch::Tensor data_;     // uint8, shared across views
 };
