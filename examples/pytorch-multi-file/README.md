@@ -42,7 +42,7 @@ when:
 ## Running
 
 ```bash
-ifed task test .          # eager smoke test (runs plan.py:test())
+ifed task play .          # eager smoke test (runs plan.py:test())
 ifed task run .           # simulate locally
 ifed task run . --server stgn   # run against staging
 ```

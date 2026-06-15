@@ -10,7 +10,7 @@ A federated learning task using the IFED PyTorch engine. Agent-side training run
 | `task.yaml`       | Task config: population, iterations, datasets, GPU.     |
 | `simulation.yaml` | Simulation agents config.                               |
 | `pyproject.toml`  | Python deps (for IDE support; runtime uses sandbox libtorch). |
-| `Makefile`        | `make test` / `make simulate` / `make stgn` / `make prod`. |
+| `Makefile`        | `make play` / `make simulate` / `make stgn` / `make prod`. |
 
 ## Setup
 
@@ -21,7 +21,7 @@ Local simulator service files live under `~/.ifed/pytorch/env/sim/`.
 ## Quick start
 
 ```bash
-make test       # eager-mode smoke test of plan.py's test()
+make play       # eager-mode smoke test of plan.py's test()
 make simulate   # full local simulation with synthetic agents
 make stgn       # run against staging
 make prod       # run against production
@@ -30,7 +30,7 @@ make prod       # run against production
 Equivalent CLI commands:
 
 ```bash
-ifed task test .
+ifed task play .
 ifed task run .
 ifed task run . --server URL
 ```

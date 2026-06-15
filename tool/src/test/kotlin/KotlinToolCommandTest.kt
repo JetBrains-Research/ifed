@@ -78,11 +78,11 @@ class KotlinToolCommandTest {
     val typeContent = taskDir.resolve("type").toFile().readText().trim()
     assertTrue(typeContent == "KOTLIN", "type file must contain 'KOTLIN', got '$typeContent'")
 
-    // ifed task test must compile src/main/kotlin/ and run the test() function from the Gradle layout
-    ifed("task test $taskDir").also { proc ->
+    // ifed task play must compile src/main/kotlin/ and run the test() function from the Gradle layout
+    ifed("task play $taskDir").also { proc ->
       val out = proc.output()
-      assertTrue(out.contains("init()"), "task test output must show init() trace; output: $out")
-      assertTrue(out.contains("finalize()"), "task test output must show finalize() trace; output: $out")
+      assertTrue(out.contains("init()"), "task play output must show init() trace; output: $out")
+      assertTrue(out.contains("finalize()"), "task play output must show finalize() trace; output: $out")
     }
   }
 
@@ -93,10 +93,10 @@ class KotlinToolCommandTest {
     ifed("task kotlin $taskDir")
     assertTrue(Files.exists(taskDir.resolve("src/main/kotlin/Plan.kt")))
 
-    ifed("task test $taskDir").also {
+    ifed("task play $taskDir").also {
       val out = it.output()
-      assertTrue(out.contains("init()"), "task test output: $out")
-      assertTrue(out.contains("finalize()"), "task test output: $out")
+      assertTrue(out.contains("init()"), "task play output: $out")
+      assertTrue(out.contains("finalize()"), "task play output: $out")
     }
 
     patchPlan(taskDir, "  println(\"#user-trace-init\")\n  println(\"plain-kotlin-trace\")")
@@ -225,7 +225,7 @@ class KotlinToolCommandTest {
     taskDir.resolve("task.yaml").toFile().writeText("# all inferred from plan")
     taskDir.resolve("type").toFile().writeText("KOTLIN")
 
-    ifed("task test $taskDir").also {
+    ifed("task play $taskDir").also {
       assertTrue(it.output().contains("finalize()"), "test must succeed: ${it.output()}")
     }
 
@@ -283,7 +283,7 @@ class KotlinToolCommandTest {
     taskDir.resolve("task.yaml").toFile().writeText("# generator only - no datasets needed")
     taskDir.resolve("type").toFile().writeText("KOTLIN")
 
-    ifed("task test $taskDir").also {
+    ifed("task play $taskDir").also {
       assertTrue(it.output().contains("finalize()"), "test must succeed: ${it.output()}")
     }
 

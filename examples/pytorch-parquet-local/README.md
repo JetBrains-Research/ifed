@@ -112,7 +112,7 @@ df.write.parquet('data.parquet')
 curl -L -o iris.parquet 'https://huggingface.co/datasets/hitorilabs/iris/resolve/main/data/train-00000-of-00001-e6f8777399c691a5.parquet'
 
 # Then run
-ifed task test .
+ifed task play .
 ifed task run .
 ```
 

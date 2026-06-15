@@ -57,7 +57,7 @@ suspend fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
       File(taskDir, "Makefile").writeText(makefile)
       createdFiles.add("plan.py" to "Federated computation plan (model + server callbacks)")
       createdFiles.add("pyproject.toml" to "Python dependencies (for IDE support)")
-      createdFiles.add("Makefile" to "Run shortcuts: make test | simulate | stgn | prod")
+      createdFiles.add("Makefile" to "Run shortcuts: make play | simulate | stgn | prod")
       createdFiles.add("README.md" to "Documentation")
     }
 
@@ -94,14 +94,14 @@ suspend fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
   }
 
   val steps = mutableListOf(
-    "ifed task test $taskName" to "Run test() function from $planFile",
+    "ifed task play $taskName" to "Run test() function from $planFile",
     "ifed task run $taskName" to "Run task in simulated environment",
     "ifed task run $taskName --server URL" to "Run task in remote environment",
     "ifed task view $taskName PATH" to "View task result",
   )
   if (taskType == ExecutionEngineType.PYTORCH) {
     steps.add("" to "")
-    steps.add("make test" to "Run test() function from plan.py")
+    steps.add("make play" to "Run test() function from plan.py")
     steps.add("make simulate" to "Run task in simulated environment")
     steps.add("make stgn" to "Run task against staging server")
     steps.add("make prod" to "Run task against production server")

@@ -33,7 +33,7 @@ while [[ $# -gt 0 ]]; do
       echo "Usage: $0 [test] [simulation] [stgn] [prod] [docker] [--filter <pattern>]"
       echo ""
       echo "Modes (default: test, simulation, stgn — 'prod' and 'docker' must be opted in):"
-      echo "  test         Run ifed task test for each example"
+      echo "  test         Run ifed task play for each example"
       echo "  simulation   Run ifed task run (local simulation)"
       echo "  stgn         Run ifed task run on staging (parallel, polled)"
       echo "  prod         Run ifed task run on production (parallel, polled)"
@@ -114,7 +114,7 @@ run_one() {
   start=$(date +%s)
 
   case "$mode" in
-    test)  timeout --foreground "$t" ifed task test . >"$outfile" 2>&1 && status="PASS" || status="FAIL" ;;
+    test)  timeout --foreground "$t" ifed task play . >"$outfile" 2>&1 && status="PASS" || status="FAIL" ;;
     simulation) timeout --foreground "$t" ifed task run . --plain >"$outfile" 2>&1 || true
       # Success marker in plain mode is the `Result: <path>` line printed after the
       # task finishes and the result state is downloaded. Only emitted on success.

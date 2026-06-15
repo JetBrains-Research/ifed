@@ -98,7 +98,7 @@ kotlin-weighted-average/
 ## Running
 
 ```bash
-ifed task test .
+ifed task play .
 ifed task run .
 ```
 

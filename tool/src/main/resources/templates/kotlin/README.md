@@ -16,19 +16,19 @@ A federated learning task using the IFED Kotlin DSL engine.
 
 ```bash
 # Run the Plan.kt test() function (smoke test, no infra)
-./gradlew ifedTest
+./gradlew play
 
 # Run end-to-end in a local simulation
-./gradlew ifedSimulate
+./gradlew simulate
 
 # Run against staging
-./gradlew ifedStgn
+./gradlew stgn
 ```
 
 Equivalent CLI commands:
 
 ```bash
-ifed task test .
+ifed task play .
 ifed task run .
 ifed task run . --server URL
 ifed task view . PATH

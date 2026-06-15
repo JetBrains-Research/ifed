@@ -29,7 +29,7 @@ Every task has two YAML files. References:
 
 Test, run, inspect, adjust, repeat.
 
-- [Running tasks](running.md) — `ifed task test` (single iteration), `ifed task run` (full task), `--server` (real cluster).
+- [Running tasks](running.md) — `ifed task play` (single iteration), `ifed task run` (full task), `--server` (real cluster).
 - [Viewing results](viewing-results.md) — `ifed task view`, `wait`, `status`.
 - [Troubleshooting](troubleshooting.md) — every error category with the most likely fix.
 

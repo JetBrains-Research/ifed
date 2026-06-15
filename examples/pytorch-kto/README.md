@@ -136,7 +136,7 @@ practice.
 
 ```bash
 # Local eager test (no TorchScript compile)
-ifed task test .
+ifed task play .
 
 # Full simulation with hive agents (compiles plan, runs Temporal workflow)
 ifed task run .
@@ -144,7 +144,7 @@ ifed task run .
 
 ## Expected Output
 
-`ifed task test .` runs the `init -> prepare -> federate -> aggregate
+`ifed task play .` runs the `init -> prepare -> federate -> aggregate
 -> finalize` cycle. The federated counts accumulated in `source()` are
 summed by `aggregate()`, and the next `prepare()` broadcasts the new
 `lambda_U`:

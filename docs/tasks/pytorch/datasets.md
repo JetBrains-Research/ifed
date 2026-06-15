@@ -156,7 +156,7 @@ Schema is `(field name → dtype)`. When `task.yaml` does not pin `version` for 
 
 ## Test data in `test()`
 
-When you smoke-test a plan with `ifed task test`, you supply records as plain dicts keyed by field name (one dict per record), grouped per agent:
+When you smoke-test a plan with `ifed task play`, you supply records as plain dicts keyed by field name (one dict per record), grouped per agent:
 
 ```python
 def test():

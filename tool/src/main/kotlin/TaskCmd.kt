@@ -8,7 +8,7 @@ class TaskCmd : Subcommand("task", "Federated task commands") {
   companion object {
     fun children() = listOf(
       TaskKotlinCmd(), TaskPytorchCmd(),
-      TaskRunCmd(), TaskWaitCmd(), TaskStatusCmd(), TaskTestCmd(), TaskViewCmd(), TaskLogsCmd(),
+      TaskRunCmd(), TaskWaitCmd(), TaskStatusCmd(), TaskPlayCmd(), TaskViewCmd(), TaskLogsCmd(),
     )
 
     private fun printServerEndpoints() {

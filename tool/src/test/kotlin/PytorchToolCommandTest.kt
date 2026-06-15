@@ -38,7 +38,7 @@ class PytorchToolCommandTest {
     val taskDir = tmpDir.resolve("pytorch-task")
     ifed("task pytorch $taskDir")
 
-    ifed("task test $taskDir")
+    ifed("task play $taskDir")
 
     ifed("task run $taskDir")
     val runDir = taskDir.resolve("runs").toFile().listFiles()?.first { it.isDirectory }!!

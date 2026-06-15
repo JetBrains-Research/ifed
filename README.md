@@ -67,7 +67,7 @@ After installing the CLI (see [Tool ifed](#tool-ifed)), scaffold and run a task:
 2. **Smoke-test the plan** in a single process, no Temporal or Docker — fastest way to catch logic bugs:
 
    ```bash
-   ifed task test my_task
+   ifed task play my_task
    ```
 
 3. **Run a full local simulation** with embedded Temporal and the agents declared in `simulation.yaml`:

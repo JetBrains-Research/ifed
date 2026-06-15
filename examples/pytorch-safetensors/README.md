@@ -138,7 +138,7 @@ ds.save_to_disk("my_dataset", storage_options={"format": "safetensors"})
 ./setup.sh
 
 # Then run
-ifed task test .
+ifed task play .
 ifed task run .
 ```
 

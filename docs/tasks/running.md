@@ -7,7 +7,7 @@ Three modes, fastest feedback first.
 ## Smoke test (no infrastructure)
 
 ```bash
-ifed task test <task>
+ifed task play <task>
 ```
 
 Compiles the plan and runs `test()` in a single process. PyTorch's `test()` runs an eager-mode `federate()` that mirrors the C++ training loop closely enough to catch logic bugs. Kotlin's `test()` invokes your callbacks directly.

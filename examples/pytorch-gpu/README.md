@@ -84,13 +84,13 @@ When running in sandbox mode:
 
 ```bash
 # Local smoke test (runs on CPU regardless of task.yaml requirements)
-ifed task test .
+ifed task play .
 
 # Simulation — requires GPU hardware on the machine
 ifed task run .
 ```
 
-> **Note**: `ifed task test` runs the `test()` function directly in Python,
+> **Note**: `ifed task play` runs the `test()` function directly in Python,
 > which does not enforce the `require.gpu` constraint. The GPU requirement
 > is only enforced when running with real or simulated agents.
 

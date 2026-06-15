@@ -97,7 +97,7 @@ kotlin-counter/
 ## Running
 
 ```bash
-ifed task test .
+ifed task play .
 ifed task run .
 ```
 

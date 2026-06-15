@@ -81,12 +81,46 @@ echo "Version: $VERSION"
 # Skipping when only one side has it leaves the other stale and the agents
 # downstream see "Assigner returned 0 dependencies" — see the 161c1c8c incident.
 ARTIFACT_REL_PATH="deps/$NAME/$VERSION/$PLATFORM-$VARIANT.tar.gz"
-HTTP_SHA_URL="$BASE_URL/$ARTIFACT_REL_PATH.sha256"
+HTTP_TARBALL_URL="$BASE_URL/$ARTIFACT_REL_PATH"
+HTTP_SHA_URL="$HTTP_TARBALL_URL.sha256"
 if [[ -n "${IFED_DEPS_GCS_PREFIX:-}" ]]; then
-  GCS_SHA_URI="gs://$IFED_DEPS_GCS_BUCKET/$IFED_DEPS_GCS_PREFIX/$ARTIFACT_REL_PATH.sha256"
+  GCS_TARBALL_URI="gs://$IFED_DEPS_GCS_BUCKET/$IFED_DEPS_GCS_PREFIX/$ARTIFACT_REL_PATH"
 else
-  GCS_SHA_URI="gs://$IFED_DEPS_GCS_BUCKET/$ARTIFACT_REL_PATH.sha256"
+  GCS_TARBALL_URI="gs://$IFED_DEPS_GCS_BUCKET/$ARTIFACT_REL_PATH"
 fi
+GCS_SHA_URI="$GCS_TARBALL_URI.sha256"
+
+# Promote an existing copy across stores instead of rebuilding: the version is source-derived, so either store holds bit-for-bit what a rebuild would produce.
+mirror_http_to_gcs() {
+  echo "Promoting HTTP repo -> GCS (no rebuild) ..."
+  local tmp; tmp=$(mktemp -d /tmp/dep-mirror-XXXXXX)
+  if curl -sfL "$HTTP_TARBALL_URL" -o "$tmp/tarball" \
+    && curl -sfL "$HTTP_SHA_URL" -o "$tmp/sha256" \
+    && gsutil -q cp "$tmp/tarball" "$GCS_TARBALL_URI" \
+    && gsutil -q cp "$tmp/sha256" "$GCS_SHA_URI"; then
+    rm -rf "$tmp"
+    echo "Mirrored: $NAME $VERSION ($PLATFORM-$VARIANT) HTTP -> GCS"
+  else
+    rm -rf "$tmp"
+    echo "Error: HTTP -> GCS mirror failed" >&2; exit 1
+  fi
+}
+mirror_gcs_to_http() {
+  [[ -n "${FEDOR_PUBLISH_TOKEN:-}" ]] || { echo "Error: FEDOR_PUBLISH_TOKEN is not set" >&2; exit 1; }
+  echo "Promoting GCS -> HTTP repo (no rebuild) ..."
+  local tmp; tmp=$(mktemp -d /tmp/dep-mirror-XXXXXX)
+  if gsutil -q cp "$GCS_TARBALL_URI" "$tmp/tarball" \
+    && gsutil -q cp "$GCS_SHA_URI" "$tmp/sha256" \
+    && curl -Ssf -H "Authorization: Bearer $FEDOR_PUBLISH_TOKEN" "$HTTP_TARBALL_URL" -T "$tmp/tarball" \
+    && curl -Ssf -H "Authorization: Bearer $FEDOR_PUBLISH_TOKEN" "$HTTP_SHA_URL" -T "$tmp/sha256"; then
+    rm -rf "$tmp"
+    echo "Mirrored: $NAME $VERSION ($PLATFORM-$VARIANT) GCS -> HTTP"
+  else
+    rm -rf "$tmp"
+    echo "Error: GCS -> HTTP mirror failed" >&2; exit 1
+  fi
+}
+
 if [[ "$FORCE" != true ]]; then
   http_ok=false
   gcs_ok=false
@@ -97,9 +131,13 @@ if [[ "$FORCE" != true ]]; then
     exit 0
   fi
   if $http_ok && ! $gcs_ok; then
-    echo "Found in HTTP repo but missing from GCS ($GCS_SHA_URI). Will rebuild and re-upload."
+    echo "Found in HTTP repo but missing from GCS ($GCS_SHA_URI)."
+    mirror_http_to_gcs
+    exit 0
   elif ! $http_ok && $gcs_ok; then
-    echo "Found in GCS but missing from HTTP repo ($HTTP_SHA_URL). Will rebuild and re-upload."
+    echo "Found in GCS but missing from HTTP repo ($HTTP_SHA_URL)."
+    mirror_gcs_to_http
+    exit 0
   fi
 fi
 
@@ -126,11 +164,22 @@ case "$TARGET" in
       IMAGE_TAG="ifed-pytorch-linux-build"
     fi
     echo "Building native libs for $PLATFORM ($VARIANT) in Docker ..."
-    docker build \
-      --platform linux/amd64 \
-      -f "$DOCKERFILE" \
-      -t "$IMAGE_TAG" \
-      "$REPO_ROOT"
+    # Retry once on transient buildkit failures (e.g. snapshot corruption), pruning the cache first.
+    build_attempt=1
+    max_build_attempts=2
+    until docker build \
+        --platform linux/amd64 \
+        -f "$DOCKERFILE" \
+        -t "$IMAGE_TAG" \
+        "$REPO_ROOT"; do
+      if [[ $build_attempt -ge $max_build_attempts ]]; then
+        echo "Error: docker build failed after $build_attempt attempts" >&2
+        exit 1
+      fi
+      build_attempt=$((build_attempt + 1))
+      echo "docker build failed — pruning buildkit cache, retrying (attempt $build_attempt/$max_build_attempts) ..."
+      docker buildx prune -af > /dev/null 2>&1 || docker builder prune -af > /dev/null 2>&1 || true
+    done
     BUILD_DIR=$(mktemp -d /tmp/pytorch-linux-build-XXXXXX)
     trap 'rm -rf "$BUILD_DIR"' EXIT
     CONTAINER_ID=$(docker create --platform linux/amd64 "$IMAGE_TAG")

@@ -91,7 +91,7 @@ across 2 simulated agents (~75 records each). The `Iris` dataset declares its sc
 
 ```bash
 # Local smoke test
-ifed task test .
+ifed task play .
 
 # Simulation with hive agents
 ifed task run .

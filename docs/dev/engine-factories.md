@@ -11,7 +11,7 @@ An **engine** is a backend that compiles and executes a plan. Two factory strate
 | `InprocServerEngineFactory`      | [`engine/factory/inproc/`](../../engine/factory/) | Runs the engine in the same JVM process. No isolation.       |
 | `SandboxServerEngineFactory`     | [`engine/factory/sandbox/`](../../engine/factory/) | Spawns isolated worker processes from an embedded JAR. Talks to them via protobuf RPC (`SandboxEngine` gRPC service). |
 
-Same interface (`ServerEngineFactory`) — the choice is wired at service startup. In production, the executor uses the sandbox factory; tests and `task test` use inproc.
+Same interface (`ServerEngineFactory`) — the choice is wired at service startup. In production, the executor uses the sandbox factory; tests and `task play` use inproc.
 
 The agent has the same split: `InprocAgentEngineFactory` vs `SandboxAgentEngineFactory`.
 

@@ -124,7 +124,7 @@ super().__init__(
 
 ```bash
 # Local smoke test (eager mode, no TorchScript compile)
-ifed task test .
+ifed task play .
 
 # Full simulation with hive agents (compiles plan, runs Temporal workflow)
 ifed task run .
@@ -142,7 +142,7 @@ play(__file__, datasets=[
 
 ## Expected Output
 
-`ifed task test .` prints the full `init -> prepare -> federate ->
+`ifed task play .` prints the full `init -> prepare -> federate ->
 aggregate -> finalize` cycle. After running, only the policy weights
 (`policy.*`) change — the `ref_model.*` weights remain at their
 `init()` values.

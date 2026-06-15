@@ -74,7 +74,7 @@ The model subclasses `FederatedModel` and declares its training config in `__ini
 ### Smoke test (no infrastructure)
 
 ```bash
-ifed task test my_task     # runs plan.py's test() in eager mode
+ifed task play my_task     # runs plan.py's test() in eager mode
 ```
 
 ### Run in simulation
@@ -142,7 +142,7 @@ Record class names follow the `<Name>Record` convention; the dataset name is the
 ### Smoke test
 
 ```bash
-ifed task test my_task     # compiles Plan.kt and runs test()
+ifed task play my_task     # compiles Plan.kt and runs test()
 ```
 
 ### Run in simulation

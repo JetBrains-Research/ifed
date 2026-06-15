@@ -126,13 +126,13 @@ The loaded values become part of the compiled `model.pt` artifact. The `init(mod
 - Submodules are `nn.Linear`, `nn.Conv*`, etc. — no custom `nn.Module` helpers (see [pitfalls](pitfalls.md#flat-layers)).
 - Inside `source()` you may additionally call the IFED column methods (`.value()`, `.to_categorical()`, `.robust_scale()`, `raw.filter(...)`, …) — these are registered libtorch ops.
 
-If a method fails to script, the error surfaces on `ifed task test`. Fix the body until `test()` runs cleanly.
+If a method fails to script, the error surfaces on `ifed task play`. Fix the body until `test()` runs cleanly.
 
 ## Method lifecycle
 
 Model methods run at different phases — some on the task creator's machine, some on the server, some on agents.
 
-### Compile time (`ifed task run` / `ifed task test`)
+### Compile time (`ifed task run` / `ifed task play`)
 
 Runs locally on the task creator's machine.
 
@@ -153,7 +153,7 @@ Plain Python — no TorchScript constraints. `prepare`, `aggregate`, and `finali
 
 ### Agent side (each iteration)
 
-Runs in the C++ training loop (or Python eager mode during `ifed task test`). All model methods below are TorchScript-compiled.
+Runs in the C++ training loop (or Python eager mode during `ifed task play`). All model methods below are TorchScript-compiled.
 
 ```
 load(agent_state)                        ← restore weights from server

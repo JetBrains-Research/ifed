@@ -121,11 +121,11 @@ class ScaffoldTest {
   }
 
   @Test
-  fun `build gradle kts contains ifed task test shortcut`() {
+  fun `build gradle kts contains ifed task play shortcut`() {
     val taskDir = scaffoldKotlin("my-task")
     val content = taskDir.resolve("build.gradle.kts").toFile().readText()
     assertContains(content, "\"task\"")
-    assertContains(content, "\"test\"")
+    assertContains(content, "\"play\"")
   }
 
   // --- Plan.kt template content ---

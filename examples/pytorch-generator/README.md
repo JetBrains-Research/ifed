@@ -121,7 +121,7 @@ raw input comes from `test()`, and the labels are derived in `source()`.
 ## Running
 
 ```bash
-ifed task test .
+ifed task play .
 ifed task run .
 ```
 
