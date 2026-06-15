@@ -50,7 +50,7 @@ ifed data read datasets/Iris --rows 5
 ### Run the Task
 
 ```bash
-ifed task test .
+ifed task play .
 ifed task run .
 ```
 
@@ -151,7 +151,7 @@ ifed data list datasets
 ifed data read datasets/Iris --rows 5
 
 # Run the task
-ifed task test .
+ifed task play .
 ifed task run .
 ```
 

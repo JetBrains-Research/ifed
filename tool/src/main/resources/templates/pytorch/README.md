@@ -30,7 +30,7 @@ make prod       # run against production
 Equivalent CLI commands:
 
 ```bash
-ifed task test .
+ifed task play .
 ifed task run .
 ifed task run . --server URL
 ```

@@ -36,7 +36,7 @@ For platform-side internals, see [error reporting](../dev/error-reporting.md).
 
 **Remediation.**
 
-- Re-run with `ifed task test <task>` to surface the error in eager mode.
+- Re-run with `ifed task play <task>` to surface the error in eager mode.
 - Inspect the agent's local logs (or share them via `--share-log`).
 
 ### `NETWORK`

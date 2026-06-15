@@ -17,7 +17,7 @@ Optional:
 
 | Function | Signature | Description |
 |---|---|---|
-| `test` | `() -> None` | Eager-mode smoke test for `ifed task test`. |
+| `test` | `() -> None` | Eager-mode smoke test for `ifed task play`. |
 
 ## State flow
 
@@ -162,7 +162,7 @@ The `init(model)` callback receives the same model, so you can seed `ServerState
 
 ## The `test()` helper
 
-`test()` compiles the plan and runs the full federated pipeline (`init` → `prepare` → agent training → `aggregate` → `finalize`) end-to-end against synthetic data, in a single process. Used by `ifed task test <task>`. Drive it with `play()` from `ifed_player`:
+`test()` compiles the plan and runs the full federated pipeline (`init` → `prepare` → agent training → `aggregate` → `finalize`) end-to-end against synthetic data, in a single process. Used by `ifed task play <task>`. Drive it with `play()` from `ifed_player`:
 
 ```python
 def test():

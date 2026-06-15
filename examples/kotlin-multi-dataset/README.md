@@ -85,7 +85,7 @@ Both are split across 2 agents (2 records each).
 ## Running
 
 ```bash
-ifed task test .
+ifed task play .
 ifed task run .
 ```
 

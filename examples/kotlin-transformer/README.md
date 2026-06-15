@@ -76,7 +76,7 @@ Counts records                ScaledRecord (transformed)
 ## Running
 
 ```bash
-ifed task test .
+ifed task play .
 ifed task run .
 ```
 

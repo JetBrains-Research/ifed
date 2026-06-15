@@ -110,7 +110,7 @@ For larger datasets, use `path:` (local file) or `url:` (remote) instead.
 ## Running
 
 ```bash
-ifed task test .
+ifed task play .
 ifed task run .
 ```
 

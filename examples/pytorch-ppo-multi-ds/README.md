@@ -130,7 +130,7 @@ return them as extra Dict keys for `loss()` to read.
 
 ```bash
 # Local smoke test (eager mode, no TorchScript compile)
-ifed task test .
+ifed task play .
 
 # Full simulation with hive agents (compiles plan, runs Temporal workflow)
 ifed task run .

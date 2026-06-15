@@ -34,7 +34,7 @@ _ifed() {
     'run:Run federated compute task'
     'wait:Wait for task result'
     'status:Get task status'
-    'test:Run test() from plan'
+    'play:Run test() from plan'
     'view:View deserialized state'
     'logs:View agent logs for a task'
   )
@@ -88,7 +88,7 @@ _ifed() {
             '--server[IFED server endpoint]:url:' \
             '--help[Show help]'
           ;;
-        test)
+        play)
           _arguments \
             '1:task-dir:_ifed_task_dir' \
             '--help[Show help]'

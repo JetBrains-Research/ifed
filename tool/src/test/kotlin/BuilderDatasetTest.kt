@@ -139,7 +139,7 @@ class BuilderDatasetTest {
     assertTrue(buildersContent.contains("Base"), "builders.json should reference base dataset: $buildersContent")
     zip.close()
 
-    ifed("task test $taskDir").also {
+    ifed("task play $taskDir").also {
       assertTrue(it.output().contains("finalize()"), "test must succeed: ${it.output()}")
     }
   }
@@ -194,7 +194,7 @@ class BuilderDatasetTest {
     assertNotNull(buildersEntry, "JAR should contain builders.json")
     zip.close()
 
-    ifed("task test $taskDir").also {
+    ifed("task play $taskDir").also {
       assertTrue(it.output().contains("finalize()"), "test must succeed: ${it.output()}")
     }
   }

@@ -20,7 +20,7 @@ callback on the same model, so it can seed `ServerState` from the same weights.
 ## Loading weights
 
 Load inside `__init__`. Bare relative paths resolve to the plan
-directory in both `ifed task test` and compilation:
+directory in both `ifed task play` and compilation:
 
 ```python
 import torch

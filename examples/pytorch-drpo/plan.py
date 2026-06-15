@@ -159,7 +159,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
 
 # ---------------------------------------------------------------------------
-# Local eager test — `ifed task test .`
+# Local eager test — `ifed task play .`
 # ---------------------------------------------------------------------------
 
 def test():

@@ -88,7 +88,7 @@ across 2 agents.
 ## Running
 
 ```bash
-ifed task test .
+ifed task play .
 ifed task run .
 ```
 

@@ -89,7 +89,11 @@ compute_jar_version() {
 }
 
 build_package() {
-  echo "Building..."
+  if [[ "$channel" == "stable" ]]; then
+    echo "Promoting..."
+  else
+    echo "Building..."
+  fi
   cd "$REPO_ROOT"
   ensure_gradle_wrapper
   ./gradlew :tool:shadowJar --no-configuration-cache > /dev/null

@@ -18,7 +18,7 @@ Optional:
 
 | Function | Signature      | Description                                       |
 |----------|----------------|---------------------------------------------------|
-| `test`   | `() -> Unit`   | Smoke test executed by `ifed task test <task>`.   |
+| `test`   | `() -> Unit`   | Smoke test executed by `ifed task play <task>`.   |
 
 ## State types
 

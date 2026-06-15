@@ -9,7 +9,7 @@ import java.nio.file.Files
 import java.nio.file.Paths
 
 @OptIn(ExperimentalCli::class)
-class TaskTestCmd : Subcommand("test", "Compile and run test() function from Kotlin files in directory") {
+class TaskPlayCmd : Subcommand("play", "Compile and run test() function from Kotlin files in directory") {
   private val taskDir by argument(
     ArgType.String,
     fullName = "task-dir",
@@ -22,7 +22,7 @@ class TaskTestCmd : Subcommand("test", "Compile and run test() function from Kot
       error("Directory '$taskDir' does not exist or is not a directory")
     }
 
-    val tempDir = Files.createTempDirectory("ifed-test-")
+    val tempDir = Files.createTempDirectory("ifed-play-")
     try {
       val taskPath = Paths.get(taskDir)
       val plan = TaskPlan.create(taskPath, TaskPlan.parseEngineType(taskPath), tempDir)

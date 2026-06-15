@@ -8,7 +8,7 @@ The [`examples/`](../../examples/) directory contains self-contained federated t
 
 ```bash
 # Smoke test (runs the plan's test() function)
-ifed task test <example-dir>
+ifed task play <example-dir>
 
 # Run in simulation
 ifed task run <example-dir>

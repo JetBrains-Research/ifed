@@ -106,7 +106,7 @@ memory via `make_prefs()`.
 
 ```bash
 # Local eager test (no TorchScript compile)
-ifed task test .
+ifed task play .
 
 # Full simulation with hive agents (compiles plan, runs Temporal workflow)
 ifed task run .
@@ -114,7 +114,7 @@ ifed task run .
 
 ## Expected Output
 
-`ifed task test .` runs the full `init -> prepare -> federate -> aggregate
+`ifed task play .` runs the full `init -> prepare -> federate -> aggregate
 -> finalize` cycle on two in-memory agent datasets. Only the policy weights
 (`policy_fc1.*`, `policy_fc2.*`) change across rounds — the `ref_fc1.*` /
 `ref_fc2.*` weights stay at their `init()` values, because they are excluded

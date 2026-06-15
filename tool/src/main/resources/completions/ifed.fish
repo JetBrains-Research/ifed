@@ -17,7 +17,7 @@ function __ifed_task_dirs
 end
 
 set -l commands task data server agent upgrade
-set -l task_commands kotlin pytorch run wait status test view logs
+set -l task_commands kotlin pytorch run wait status play view logs
 set -l data_commands new store list info read
 
 # Disable file completions by default
@@ -37,7 +37,7 @@ complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subco
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a run -d "Run federated compute task"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a wait -d "Wait for task result"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a status -d "Get task status"
-complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a test -d "Run test() from plan"
+complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a play -d "Run test() from plan"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a view -d "View deserialized state"
 complete -c ifed -n "__fish_seen_subcommand_from task; and not __fish_seen_subcommand_from $task_commands" -a logs -d "View agent logs for a task"
 
@@ -59,8 +59,8 @@ complete -c ifed -n "__fish_seen_subcommand_from wait" -l out -d "Result file pa
 # task status
 complete -c ifed -n "__fish_seen_subcommand_from status" -l server -d "IFED server endpoint"
 
-# task test
-complete -c ifed -n "__fish_seen_subcommand_from test" -f -a '(__ifed_task_dirs)'
+# task play
+complete -c ifed -n "__fish_seen_subcommand_from play" -f -a '(__ifed_task_dirs)'
 
 # task view
 complete -c ifed -n "__fish_seen_subcommand_from view" -F

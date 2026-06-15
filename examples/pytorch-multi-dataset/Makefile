@@ -4,7 +4,7 @@ IFED := $(shell test -x ~/.local/ifed/ifed && echo ~/.local/ifed/ifed || echo if
 .PHONY: test simulate stgn prod
 
 test:
-	$(IFED) task test .
+	$(IFED) task play .
 
 simulate:
 	$(IFED) task run .

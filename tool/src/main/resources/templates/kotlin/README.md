@@ -28,7 +28,7 @@ A federated learning task using the IFED Kotlin DSL engine.
 Equivalent CLI commands:
 
 ```bash
-ifed task test .
+ifed task play .
 ifed task run .
 ifed task run . --server URL
 ifed task view . PATH

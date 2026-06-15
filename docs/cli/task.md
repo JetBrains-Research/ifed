@@ -50,12 +50,12 @@ ifed task run my_task --no-cleanup
 ifed task run my_task --plain
 ```
 
-## `task test`
+## `task play`
 
 Compile the plan and run its `test()` function in a single process. No infrastructure.
 
 ```bash
-ifed task test my_task
+ifed task play my_task
 ```
 
 PyTorch's eager `federate()` runs end-to-end against synthetic data; Kotlin's `test()` invokes your callbacks directly.

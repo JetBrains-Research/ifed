@@ -9,7 +9,7 @@ Artifact storage holds plans, agent states, inter states, and aggregate states a
 | Backend | Module                                        | Use                                                                |
 |---------|-----------------------------------------------|--------------------------------------------------------------------|
 | `Gcs`   | [`artifactStorage/gcp/`](../../artifactStorage/gcp/) | Google Cloud Storage. Production deployments.               |
-| `Fs`    | [`artifactStorage/factory/`](../../artifactStorage/factory/) | Local filesystem. Tests, `task test`, simulation.    |
+| `Fs`    | [`artifactStorage/factory/`](../../artifactStorage/factory/) | Local filesystem. Tests, `task play`, simulation.    |
 | `Http`  | [`artifactStorage/factory/`](../../artifactStorage/factory/) | HTTP API with signed URLs. Used when an external storage service exposes only HTTP. |
 
 `ArtifactStorageSpec` is a sealed Kotlin class with three subclasses (`Gcs`, `Fs`, `Http`). Every service consumer takes the spec, calls `createArtifactStorage(spec)` (in [`artifactStorage/factory/`](../../artifactStorage/factory/)), and gets a backend-agnostic `ArtifactStorage` interface.
