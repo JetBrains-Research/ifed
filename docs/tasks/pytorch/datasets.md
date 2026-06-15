@@ -25,9 +25,9 @@ The dataset name in `task.yaml` and `simulation.yaml` is the class name verbatim
 |---|---|---|---|
 | `Float()` | `float32` | scalar | `Float(bits=16/32/64)` for half/double. |
 | `Float(N)` | `float32` | `[N]` vector | `Float(3, 32, 32)` for a 3×32×32 tensor per record. |
-| `Integer()` | `int64` | scalar | `Integer(bits=8/16/32/64)`. |
+| `Integer()` | `int64` | scalar | `Integer(bits=8/16/32/64)`; `Integer(N)` for a vector. |
 | `Boolean()` | `bool` | scalar | `Boolean(N)` for a vector. |
-| `Categorical()` | `int64` | scalar | Integer category indices for embedding lookup. |
+| `Categorical()` | `int64` | scalar | Integer category indices for embedding lookup; `Categorical(N)` for a sequence. |
 | `String()` | (string column) | variable-length UTF-8 | Read via `StringColumn` methods in `source()`. |
 
 All descriptors accept `tags=[...]` — arbitrary string labels you can use to group columns programmatically:

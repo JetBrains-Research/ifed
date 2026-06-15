@@ -531,13 +531,14 @@ class _FieldDescriptor:
   name: str
 
 class Integer(_FieldDescriptor):
-  def __init__(self, bits: int = 64, tags: List[str] | None = None) -> None:
-    """Integer field. bits: 8, 16, 32, or 64. tags: user-defined labels.
+  def __init__(self, *shape: int, bits: int = 64, tags: List[str] | None = None) -> None:
+    """Integer field. bits: 8, 16, 32, or 64. shape: per-record dimensions. tags: user-defined labels.
 
     Example::
 
       age = Integer()
       small_id = Integer(bits=32)
+      token_ids = Integer(64)
       request_id = Integer(tags=["key"])
     """
     ...
@@ -581,12 +582,13 @@ class String(_FieldDescriptor):
   def __get__(self, obj: object, objtype: type = ...) -> StringColumn: ...
 
 class Categorical(_FieldDescriptor):
-  def __init__(self, tags: List[str] | None = None) -> None:
-    """Categorical integer field for embedding lookup. Stored as int64.
+  def __init__(self, *shape: int, tags: List[str] | None = None) -> None:
+    """Categorical integer field for embedding lookup. Stored as int64. shape: per-record dimensions.
 
     Example::
 
       group = Categorical()
+      token_seq = Categorical(32)
     """
     ...
   def __get__(self, obj: object, objtype: type = ...) -> CategoricalColumn: ...

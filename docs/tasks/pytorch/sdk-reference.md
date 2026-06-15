@@ -324,7 +324,7 @@ features = raw.floats().values()   # [N, K]
 
 ## Field descriptors
 
-Declare columns inside a `Dataset`. All accept `tags` (user labels for grouping via `schema`). Only `Float` and `Boolean` take a per-record `*shape` (vectors/matrices); `Integer`, `String`, and `Categorical` are scalar-only.
+Declare columns inside a `Dataset`. All accept `tags` (user labels for grouping via `schema`). `Float`, `Boolean`, `Integer`, and `Categorical` take a per-record `*shape` (vectors/matrices); `String` is scalar-only (variable-length).
 
 **`Float(*shape: int, bits: int = 32, tags: List[str] | None = None)`** — float column.
 
@@ -338,13 +338,15 @@ embedding = Float(128)            # [N, 128]
 speed = Float(tags=["feature"])
 ```
 
-**`Integer(bits: int = 64, tags: List[str] | None = None)`** — integer column.
+**`Integer(*shape: int, bits: int = 64, tags: List[str] | None = None)`** — integer column.
 
+- `*shape` — per-record dimensions for vector/matrix columns; omit for a scalar.
 - `bits` — integer width (`8` / `16` / `32` / `64`).
 - `tags` — user labels for grouping via `schema`.
 
 ```python
 age = Integer()
+token_ids = Integer(64)           # [N, 64]
 request_id = Integer(tags=["key"])
 ```
 
@@ -365,12 +367,14 @@ clicked = Boolean(tags=["target"])
 language = String(tags=["categorical"])
 ```
 
-**`Categorical(tags: List[str] | None = None)`** — integer category index for embedding lookup (int64).
+**`Categorical(*shape: int, tags: List[str] | None = None)`** — integer category index for embedding lookup (int64).
 
+- `*shape` — per-record dimensions for sequences of category indices; omit for a scalar.
 - `tags` — user labels for grouping via `schema`.
 
 ```python
 group = Categorical()
+token_seq = Categorical(32)       # [N, 32]
 ```
 
 ### Descriptor objects

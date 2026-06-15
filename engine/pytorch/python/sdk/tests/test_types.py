@@ -37,6 +37,18 @@ def test_integer_32bit():
   assert f.bits == 32
 
 
+def test_integer_vector():
+  f = Integer(64)
+  assert f.shape == (64,)
+  assert f.bits == 64
+
+
+def test_integer_vector_32bit():
+  f = Integer(64, bits=32)
+  assert f.shape == (64,)
+  assert f.dtype == "int32"
+
+
 def test_float_default():
   f = Float()
   assert f.dtype == "float32"
@@ -150,6 +162,13 @@ def test_categorical_default():
   f = Categorical()
   assert f.dtype == "categorical"
   assert f.shape == ()
+  assert f.bits == 64
+
+
+def test_categorical_vector():
+  f = Categorical(32)
+  assert f.dtype == "categorical"
+  assert f.shape == (32,)
   assert f.bits == 64
 
 

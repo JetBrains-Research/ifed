@@ -10,9 +10,10 @@ class _FieldDescriptor:
     self.name = ""
 
 class Integer(_FieldDescriptor):
-  """Integer field descriptor. Stored as int8/int16/int32/int64.
+  """Integer field descriptor. Stored as int8/int16/int32/int64. Optional shape for vectors/matrices.
 
   Args:
+    *shape: Dimensions per record. No args = scalar. ``Integer(128)`` = vector of 128.
     bits: 8, 16, 32, or 64 (default 64).
 
   Example::
@@ -20,11 +21,12 @@ class Integer(_FieldDescriptor):
     class MyData(Dataset):
       age = Integer()
       small_id = Integer(bits=32)
+      token_ids = Integer(64)
   """
-  def __init__(self, bits: int = 64, tags: list[str] | None = None):
+  def __init__(self, *shape: int, bits: int = 64, tags: list[str] | None = None):
     if bits not in (8, 16, 32, 64):
       raise ValueError(f"Integer bits must be 8, 16, 32, or 64, got {bits}")
-    super().__init__(f"int{bits}", shape=(), bits=bits, tags=tags)
+    super().__init__(f"int{bits}", shape=shape, bits=bits, tags=tags)
 
 class Float(_FieldDescriptor):
   """Float field descriptor. Stored as float32. Optional shape for vectors/matrices.
@@ -79,15 +81,19 @@ class String(_FieldDescriptor):
     super().__init__("string", tags=tags)
 
 class Categorical(_FieldDescriptor):
-  """Categorical field descriptor. Stored as int64.
+  """Categorical field descriptor. Stored as int64. Optional shape for sequences of category indices.
+
+  Args:
+    *shape: Dimensions per record. No args = scalar. ``Categorical(32)`` = sequence of 32 indices.
 
   Example::
 
     class MyData(Dataset):
       group = Categorical()
+      token_seq = Categorical(32)
   """
-  def __init__(self, tags: list[str] | None = None):
-    super().__init__("categorical", shape=(), bits=64, tags=tags)
+  def __init__(self, *shape: int, tags: list[str] | None = None):
+    super().__init__("categorical", shape=shape, bits=64, tags=tags)
 
 
 class _DatasetMeta(type):
