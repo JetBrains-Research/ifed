@@ -244,7 +244,7 @@ if __name__ == "__main__":
 
     val compileTmpDir = Files.createDirectories(tempDir.resolve("compile-tmp-multi"))
     val plan = PytorchTaskPlan(taskDir, compileTmpDir)
-    val planArtifacts = plan.serialize()
+    val planArtifacts = plan.compile()
     log.info("Compiled multi-dataset pytorch plan: server={}, agent={}", planArtifacts.serverPlan, planArtifacts.agentPlan)
 
     val client = DriverClient("http://localhost:${driver.port()}")
@@ -287,7 +287,7 @@ if __name__ == "__main__":
 
       val compileTmpDir = Files.createDirectories(tempDir.resolve("compile-tmp-mixed"))
       val plan = PytorchTaskPlan(taskDir, compileTmpDir)
-      val planArtifacts = plan.serialize()
+      val planArtifacts = plan.compile()
       log.info("Compiled mixed-size pytorch plan: server={}, agent={}", planArtifacts.serverPlan, planArtifacts.agentPlan)
 
       val client = DriverClient("http://localhost:${driver.port()}")

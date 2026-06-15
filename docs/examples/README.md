@@ -20,14 +20,14 @@ ifed task run <example-dir>
 |---------|-------------|
 | [pytorch-iris-classification](../../examples/pytorch-iris-classification/README.md) | Hello world — 3-class Iris classification with SGD and FedAvg |
 | [pytorch-regression](../../examples/pytorch-regression/README.md) | Linear regression with Adam optimizer and MSE loss |
-| [pytorch-transformer](../../examples/pytorch-transformer/README.md) | Virtual dataset transformer with record filtering and state |
-| [pytorch-generator](../../examples/pytorch-generator/README.md) | Generator virtual dataset — no physical dataset needed |
+| [pytorch-transformer](../../examples/pytorch-transformer/README.md) | Feature engineering and row filtering in `source()` |
+| [pytorch-generator](../../examples/pytorch-generator/README.md) | Deriving training tensors from raw inputs in `source()` |
 | [pytorch-multi-dataset](../../examples/pytorch-multi-dataset/README.md) | Training on fields from multiple datasets |
 | [pytorch-adamw](../../examples/pytorch-adamw/README.md) | AdamW with weight decay, deeper model, tuned hyperparameters |
 | [pytorch-gpu](../../examples/pytorch-gpu/README.md) | GPU-accelerated training (CUDA or MPS) |
-| [pytorch-ppo](../../examples/pytorch-ppo/README.md) | Proximal Policy Optimization (`preprocess()` + typed context dataclass, `preprocess_cache=False`) |
-| [pytorch-ppo-multi-ds](../../examples/pytorch-ppo-multi-ds/README.md) | PPO with `preprocess()` over multiple datasets |
-| [pytorch-dpo](../../examples/pytorch-dpo/README.md) | Direct Preference Optimization (frozen reference, `preprocess_cache=True`) |
+| [pytorch-ppo](../../examples/pytorch-ppo/README.md) | Proximal Policy Optimization (advantages computed in `source()`) |
+| [pytorch-ppo-multi-ds](../../examples/pytorch-ppo-multi-ds/README.md) | PPO with advantages in `source()` over multiple datasets |
+| [pytorch-dpo](../../examples/pytorch-dpo/README.md) | Direct Preference Optimization (frozen reference policy) |
 | [pytorch-drpo](../../examples/pytorch-drpo/README.md) | Direct Reward Policy Optimization (KL penalty against frozen ref) |
 | [pytorch-kto](../../examples/pytorch-kto/README.md) | Kahneman-Tversky Optimization (unpaired preferences, batch-rolled `z_0`, federated lambda broadcast via state-dict) |
 
@@ -64,17 +64,16 @@ ifed task run <example-dir>
 | Cross-entropy loss | pytorch-iris-classification, pytorch-adamw |
 | MSE loss | pytorch-regression |
 | Custom loss | pytorch-adamw |
-| Dataset transformer | pytorch-transformer, kotlin-transformer |
-| Dataset generator | pytorch-generator, kotlin-generator, pytorch-ppo, pytorch-dpo, pytorch-drpo, pytorch-kto |
+| Transform / feature-engineer in `source()` | pytorch-transformer, pytorch-generator, kotlin-transformer |
+| Synthetic data generator | kotlin-generator |
 | Multiple datasets | pytorch-multi-dataset, kotlin-multi-dataset, pytorch-ppo-multi-ds |
 | Dataset truncation (`slice`) | kotlin-slice |
 | GPU requirement | pytorch-gpu |
 | `local_epochs > 1` | pytorch-adamw, pytorch-ppo, pytorch-dpo, pytorch-kto |
 | Batch size tuning | pytorch-adamw |
 | Weighted aggregation | kotlin-weighted-average |
-| `preprocess()` + context dataclass (RL) | pytorch-ppo, pytorch-ppo-multi-ds, pytorch-dpo, pytorch-drpo, pytorch-kto |
-| Frozen reference + `exclude_param_prefixes` | pytorch-dpo, pytorch-drpo, pytorch-kto |
-| `preprocess_cache=True` | pytorch-dpo, pytorch-drpo |
+| Auxiliary RL tensors in `source()` (advantages, ref log-probs) | pytorch-ppo, pytorch-ppo-multi-ds, pytorch-dpo, pytorch-drpo, pytorch-kto |
+| Frozen reference policy (auto-excluded from federated state) | pytorch-dpo, pytorch-drpo, pytorch-kto |
 | Per-key aggregation (SUM vs MEAN) | pytorch-kto |
 | Inline values (`values`) | pytorch-multi-dataset, pytorch-inline-values, kotlin-counter, kotlin-weighted-average, kotlin-inline-values |
 | Local file (`path`) | pytorch-regression, pytorch-parquet-local, pytorch-safetensors |

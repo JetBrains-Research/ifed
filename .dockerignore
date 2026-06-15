@@ -7,3 +7,9 @@
 **/.env*
 **/credentials*
 temporal/certs/
+# Dev/build artifacts that no image needs from the context (they bloat it badly).
+**/.venv
+**/dist
+**/runs
+**/__pycache__
+**/.pytest_cache

@@ -9,7 +9,7 @@ import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -32,16 +32,19 @@ class InterState(NamedTuple):
 
 
 class Iris(Dataset):
-  sepal_length = field(float)
-  sepal_width = field(float)
-  petal_length = field(float)
-  petal_width = field(float)
-  species = field(int)
+  sepal_length = Float()
+  sepal_width = Float()
+  petal_length = Float()
+  petal_width = Float()
+  species = Integer()
 
 
-class LinearModel(nn.Module):
+class LinearModel(FederatedModel):
   def __init__(self):
-    super().__init__()
+    super().__init__(
+      flow=Flow.Train(optimizer=Optimizer.Adam(lr=0.01), local_epochs=2),
+      batch_size=32,
+    )
     self.linear = nn.Linear(1, 1)
 
   def load(self, state: AgentState) -> None:
@@ -50,19 +53,15 @@ class LinearModel(nn.Module):
   def dump(self) -> AgentState:
     return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-  def forward(self, data: Iris) -> torch.Tensor:
-    return self.linear(data.sepal_length.unsqueeze(1)).squeeze(-1)
+  def source(self, data: Iris) -> Dict[str, torch.Tensor]:
+    return data.values()
+
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return self.linear(data['sepal_length'].unsqueeze(1)).squeeze(-1)
 
   # noinspection PyMethodMayBeStatic
-  def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
-    return torch.nn.functional.mse_loss(output, data.sepal_width)
-
-  @staticmethod
-  def federate() -> FederateConfig:
-    return FederateConfig(
-      flow=Flow.Train(optimizer=Optimizer.Adam(lr=0.01), local_epochs=2),
-      batch_size=32,
-    )
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return torch.nn.functional.mse_loss(output, data['sepal_width'])
 
 
 def init(model: LinearModel) -> ServerState:
@@ -98,13 +97,13 @@ def test():
 
   def make_iris():
     return [
-      Iris.Record(
-        sepal_length=torch.tensor(5.0 + i * 0.2),
-        sepal_width=torch.tensor(3.0 + i * 0.1),
-        petal_length=torch.tensor(1.5),
-        petal_width=torch.tensor(0.2),
-        species=torch.tensor(0),
-      )
+      {
+        "sepal_length": torch.tensor(5.0 + i * 0.2),
+        "sepal_width": torch.tensor(3.0 + i * 0.1),
+        "petal_length": torch.tensor(1.5),
+        "petal_width": torch.tensor(0.2),
+        "species": torch.tensor(0),
+      }
       for i in range(10)
     ]
 

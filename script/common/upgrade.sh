@@ -35,7 +35,12 @@ ensure_image() {
   if ! gcloud container images describe "$IMAGE_URL" >/dev/null 2>&1; then
     echo "Image not found in registry. Building and pushing: $IMAGE_URL"
     cd "$REPO_ROOT" || exit 1
-    docker build --platform linux/amd64 -t "$IMAGE_URL" -f "$dockerfile" .
+    # Pass ~/.netrc as a build secret so image builds that pull the published
+    # ifed packages (executor venv, agent-hive diag-plan compile) can auth to
+    # the private index. Unused by services that don't mount it.
+    local secret_args=()
+    [ -f "${HOME}/.netrc" ] && secret_args+=(--secret "id=netrc,src=${HOME}/.netrc")
+    DOCKER_BUILDKIT=1 docker build "${secret_args[@]}" --platform linux/amd64 -t "$IMAGE_URL" -f "$dockerfile" .
     docker push "$IMAGE_URL"
     echo "Image built and pushed successfully"
     cd - >/dev/null || exit 1

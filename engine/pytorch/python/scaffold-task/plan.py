@@ -1,0 +1,113 @@
+import torch
+import torch.nn as nn
+from typing import Dict, NamedTuple
+
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
+
+
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
+
+
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
+
+
+class ServerState(NamedTuple):
+  model_params: Dict[str, torch.Tensor]
+  round: int
+
+
+class InterState(NamedTuple):
+  round: int
+
+
+class Iris(Dataset):
+  sepal_length = Float()
+  sepal_width = Float()
+  petal_length = Float()
+  petal_width = Float()
+  species = Integer()
+
+
+class SimpleModel(FederatedModel):
+  def __init__(self):
+    super().__init__(
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9)),
+      batch_size=32,
+    )
+    self.fc1 = nn.Linear(4, 16)
+    self.fc2 = nn.Linear(16, 3)
+
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
+  def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
+    return iris.values()
+
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    x = torch.stack([data['sepal_length'], data['sepal_width'],
+                     data['petal_length'], data['petal_width']], dim=1)
+    x = torch.relu(self.fc1(x))
+    return self.fc2(x)
+
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return torch.nn.functional.cross_entropy(output, data['species'].long())
+
+
+def init(model: SimpleModel) -> ServerState:
+  return ServerState(model_params=model.state_dict(), round=0)
+
+
+def prepare(server_state: ServerState) -> tuple[AgentState, InterState]:
+  return (
+    AgentState(params=server_state.model_params, metrics={}),
+    InterState(round=server_state.round),
+  )
+
+
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState(
+    params={
+      key: torch.stack([s.params[key] for s in agent_states]).mean(dim=0)
+      for key in agent_states[0].params
+    },
+    metrics={},
+  )
+
+
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+  return ServerState(
+    model_params=aggr_state.params,
+    round=inter_state.round + 1,
+  )
+
+
+def test():
+  from ifed_player import play
+
+  def random_iris(n: int) -> list[dict]:
+    return [
+      {
+        "sepal_length": torch.randn(1).squeeze(),
+        "sepal_width": torch.randn(1).squeeze(),
+        "petal_length": torch.randn(1).squeeze(),
+        "petal_width": torch.randn(1).squeeze(),
+        "species": torch.randint(0, 3, (1,)).squeeze(),
+      }
+      for _ in range(n)
+    ]
+
+  play(__file__, datasets=[
+    {"Iris": random_iris(30)},
+    {"Iris": random_iris(20)},
+  ])
+
+
+if __name__ == "__main__":
+  test()

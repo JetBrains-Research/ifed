@@ -2,10 +2,10 @@
 
 [IFED](../../../README.md) / [Docs](../../README.md) / [Tasks](../README.md) / [PyTorch](README.md) / External weights
 
-Load pretrained or frozen weights directly inside `nn.Module.__init__`
+Load pretrained or frozen weights directly inside the model's `__init__`
 with plain `torch.load(...)`. The values become part of the compiled
-`model.pt` artifact. The server's `init(model)` callback receives the
-same model so it can seed `ServerState` from the same weights.
+`model.pt` artifact. At compile time the tool also runs your `init(model)`
+callback on the same model, so it can seed `ServerState` from the same weights.
 
 ## When to use
 
@@ -25,10 +25,11 @@ directory in both `ifed task test` and compilation:
 ```python
 import torch
 import torch.nn as nn
+from ifed import FederatedModel, Flow, Optimizer
 
-class MyModel(nn.Module):
+class MyModel(FederatedModel):
   def __init__(self):
-    super().__init__()
+    super().__init__(flow=Flow.Train(optimizer=Optimizer.AdamW(lr=1e-3)))
     self.policy = nn.Linear(16, 1)
     self.reference = nn.Linear(16, 1)
     self.reference.load_state_dict(
@@ -44,7 +45,7 @@ submodules, save one file per submodule:
 
 ```python
 def __init__(self):
-  super().__init__()
+  super().__init__(flow=Flow.Train(optimizer=Optimizer.AdamW(lr=1e-3)))
   self.ref_fc1 = nn.Linear(16, 16)
   self.ref_fc2 = nn.Linear(16, 1)
   self.ref_fc1.load_state_dict(torch.load("ref_fc1.pt", weights_only=True))
@@ -62,10 +63,11 @@ Python objects.
 2. Frozen parameters are excluded from the federated state — agents
    only upload trainable params.
 
-## Server-side `init(model)`
+## Seeding `ServerState` in `init(model)`
 
-`init(model)` receives the compiled model with all baked-in weights.
-Filter out frozen keys so only trainable params enter `ServerState`:
+`init(model)` runs at compile time and receives the model with all
+baked-in weights. Filter out frozen keys so only trainable params enter
+`ServerState`:
 
 ```python
 def init(model: MyModel) -> ServerState:
@@ -105,6 +107,6 @@ ships each iteration.
 
 ## See also
 
-- [Model](model.md) — `nn.Module` contract and TorchScript constraints.
+- [Model](model.md) — `FederatedModel` contract and TorchScript constraints.
 - [RL recipes](rl-recipes.md) — DPO / DRPO / KTO use frozen ref models.
 - Examples: [`pytorch-dpo`](../../../examples/pytorch-dpo/README.md), [`pytorch-drpo`](../../../examples/pytorch-drpo/README.md), [`pytorch-kto`](../../../examples/pytorch-kto/README.md).

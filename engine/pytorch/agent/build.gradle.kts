@@ -103,8 +103,12 @@ abstract class CmakeBuildTask : DefaultTask() {
         "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${outDir.absolutePath}",
       )
     }
+    val jobs = System.getenv("IFED_CMAKE_JOBS")?.takeIf { it.isNotBlank() }
     execOps.exec {
-      commandLine("cmake", "--build", buildDir.absolutePath, "--config", "Release", "-j")
+      commandLine(buildList {
+        addAll(listOf("cmake", "--build", buildDir.absolutePath, "--config", "Release", "-j"))
+        if (jobs != null) add(jobs)
+      })
     }
   }
 }
@@ -181,7 +185,11 @@ val copyLibtorchDeps = if (cmakeBuild != null) {
     libtorchLibDir = layout.dir(provider { File(libtorchDir.get().asFile, "libtorch/lib") })
     outputDir = nativeOutDir
   }
-} else null
+} else {
+  // No prebuilt libtorch for this platform (e.g. linux-aarch64): the agent
+  // downloads the bridge at runtime, so this is a no-op the consumers can still depend on.
+  tasks.register("copyLibtorchDeps")
+}
 
 // Hash inputs: every C++ source file (sorted by relative path), CMakeLists.txt,
 // the full set of libtorch download URLs (sorted). 8-char hex prefix of SHA-256.

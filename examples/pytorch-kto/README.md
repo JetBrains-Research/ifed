@@ -9,23 +9,20 @@ averages policy weights via FedAvg. Unlike DPO, records are NOT paired
 (no `chosen` / `rejected`); the KL anchor `z_0` is estimated batch-wise
 from rolled mismatched (prompt, completion) pairs.
 
-The example also demonstrates a **new federated communication pattern**:
+The example also demonstrates a **federated communication pattern**:
 per-agent label counts are uploaded as state-dict tensors, the server
 SUMs them across the federation, and BROADCASTs a globally-balanced
 `lambda_U` back to every agent for the next iteration.
 
 ## Setup
 
-Run `ifed task init .` to install the IFED PyTorch environment from your default
-server (prod). Use `ifed task init . --server stgn` to target staging instead.
+For editor support, run `uv sync` to create a user-managed `.venv`.
 
-The tool installs a server-defined set of allowed PyTorch packages into a shared
-venv at `~/.ifed/pytorch/venv`. Your `<task>/.venv` is a symlink to it for IDE
-auto-detection. Switching between prod and stgn re-initializes the shared venv.
+`ifed task run .` creates or reuses the task-local `.venv` for tool execution.
+For local simulation, service files live under `~/.ifed/pytorch/env/sim/`.
+Use `ifed task run . --server stgn` to run against staging.
 
-`pyproject.toml` exists only for IDE auto-detection. Dependencies are managed
-by the tool via the server's catalog — do not add a `[project.dependencies]`
-section here.
+Dependencies in `pyproject.toml` are checked against the target catalog when the task runs.
 
 ## What This Demonstrates
 
@@ -34,13 +31,20 @@ section here.
   - undesirable: `lambda_U * (1 - sigmoid(z_0 - r))`
   - where `r = beta * (log pi_theta(y|x) - log pi_ref(y|x))` and `z_0`
     is the detached batch-mean over rolled completions
-    (`torch.roll(data.completion, shifts=1, dim=0)`).
-- **Federated lambda computation** — the substantive new pattern in this
-  example. Four `nn.Parameter` scalars flow through the federated
+    (`torch.roll(data['completion'], shifts=1, dims=0)`).
+- **Reference log-probs computed in `source()`** — the model's
+  `source(self, ds) -> Dict[str, torch.Tensor]` runs once per round,
+  before training, under `torch.no_grad()` in `eval()` mode. It scores
+  every record against the frozen reference and returns `ref_logprob` as
+  an extra key in the training dict. `loss()` reads it back as
+  `data['ref_logprob']`. Because the reference is frozen (see below) its
+  log-probs are stable across the whole round.
+- **Federated lambda computation** — the substantive federated pattern in
+  this example. Four `nn.Parameter` scalars flow through the federated
   state-dict:
-  - `count_d` / `count_u` — per-agent label counts. `preprocess()`
-    accumulates them across batches; `aggregate()` SUMS them across
-    agents (not the usual FedAvg mean).
+  - `count_d` / `count_u` — per-agent label counts. `source()`
+    accumulates them across the agent's full data; `aggregate()` SUMS
+    them across agents (not the usual FedAvg mean).
   - `lambda_d` / `lambda_u` — broadcast from server to agent via
     `prepare()` overwriting the parameter values. Iteration 1 defaults
     to 1.0/1.0; from iteration 2 they reflect `lambda_U = sum(n_D) / sum(n_U)`.
@@ -51,25 +55,18 @@ section here.
   frozen and excluded from the upload; the optimizer never updates them
   because `.grad` stays None (no gradient path through the loss).
   `Optimizer.Adam(weight_decay=0)` keeps them stable.
-- **Frozen reference policy**: `ref_fc1` / `ref_fc2` layers have
-  `requires_grad_(False)` — IFED auto-excludes the frozen submodules
-  from the federated state, so only trainable policy_* params travel
-  between agent and server.
+- **Frozen reference policy**: `ref_fc1` / `ref_fc2` are loaded from
+  `ref_fc1.pt` / `ref_fc2.pt` in `__init__` and set to
+  `requires_grad_(False)`. IFED auto-excludes the frozen submodules from
+  the federated state, so only trainable `policy_*` params travel between
+  agent and server. The reference never changes, so the `ref_logprob`
+  values `source()` computes are consistent every round.
 - **Server callback wiring for ref weights**: `prepare()` stashes
   `ref_params` in `InterState`, `finalize()` re-attaches them to the
   averaged policy. Same pattern as DPO/DRPO.
-- **Generator dataset** — each agent produces 200 synthetic preferences
-  with a 70/30 desirable/undesirable split, so the federation total is
-  meaningfully imbalanced and `lambda_U` settles around 2.33.
-
-## Why `preprocess_cache=False` here
-
-The matched `ref_logprob` IS frozen and would be safe to cache — see
-[pytorch-dpo](../pytorch-dpo/README.md) for the cached variant. We keep
-caching off in this example to avoid stacking two unfamiliar mechanisms
-(rolled-batch z_0 + cache invalidation rules + lambda broadcast) in one
-file. KTO with caching enabled is mechanically a one-line change to
-`federate()` if you want it.
+- **Synthetic dataset** — each agent's `test()` produces 200 synthetic
+  preferences with a 70/30 desirable/undesirable split, so the federation
+  total is meaningfully imbalanced and `lambda_U` settles around 2.33.
 
 ## Architecture
 
@@ -87,22 +84,23 @@ file. KTO with caching enabled is mechanically a one-line change to
 
 ```
 iter N:
-  prepare()        # server reads count_d/count_u from prior iter,
-                   # writes new lambda_U into agent state, resets counts.
+  prepare()      # server reads count_d/count_u from prior iter,
+                 # writes new lambda_U into agent state, resets counts.
   agent runs
-    preprocess()   # accumulates count_d += label.sum(),
-                   #            count_u += (1-label).sum().
-    forward+loss   # uses self.lambda_d / self.lambda_u for asymmetric
-                   #   weighting, plus rolled z_0.
-  aggregate()      # SUM over count_d/count_u, MEAN over everything else.
-  finalize()       # re-attach frozen ref_*.
+    source()     # scores records against the frozen reference, returns
+                 #   ref_logprob; accumulates count_d += label.sum(),
+                 #   count_u += (1-label).sum().
+    forward+loss # uses self.lambda_d / self.lambda_u for asymmetric
+                 #   weighting, plus rolled z_0 and data['ref_logprob'].
+  aggregate()    # SUM over count_d/count_u, MEAN over everything else.
+  finalize()     # re-attach frozen ref_*.
 
 iter N+1: prepare() now has accumulated counts -> broadcasts new lambda_U.
 ```
 
 ## Synthetic Distribution
 
-Each `KTOPreference.make()` call produces:
+Each record produced by `test()` is:
 - `prompt` — 8-dim Gaussian sample
 - `completion` — `prompt + 0.1 * noise` (aligned, label=1) with probability
   0.7, or `-prompt + 0.1 * noise` (anti-aligned, label=0) with probability 0.3
@@ -121,24 +119,23 @@ two agents).
 | `population` | `/` | Matches any agent |
 | `cardinality` | 2 | Two agents per round |
 | `iterations` | 3 | Three federated rounds — exercises the lambda broadcast (iter 1: defaults; iter 2+: federated counts) |
+| `flow` | `Flow.Train` | Standard train flow |
 | `optimizer` | Adam (lr=1e-3) | `weight_decay=0` so the bookkeeping count_*/lambda_* parameters don't drift |
 | `local_epochs` | 2 | Two passes over the agent batch |
 | `batch_size` | 32 | Large enough for the rolled-batch `z_0` mean to be meaningful |
 | `beta` | 0.1 | KTO temperature |
 | `lambda_D` (initial) | 1.0 | Balanced default; updated by federation each round |
 | `lambda_U` (initial) | 1.0 | Balanced default; updated by federation each round |
-| `preprocess_cache` | false | See [Why preprocess_cache=False here](#why-preprocess_cachefalse-here) |
-| Generator limit | 200 records / agent | Controlled by `counter` state |
 
 **`batch_size` warning**: with `batch_size=1`, `torch.roll(completion,
-shifts=1, dim=0)` returns the input unchanged, so `z_0` collapses to 0
+shifts=1, dims=0)` returns the input unchanged, so `z_0` collapses to 0
 and the loss reduces to a one-armed sigmoid. Keep `batch_size` ≥ 4 in
 practice.
 
 ## Running
 
 ```bash
-# Local smoke test (eager mode, no TorchScript compile)
+# Local eager test (no TorchScript compile)
 ifed task test .
 
 # Full simulation with hive agents (compiles plan, runs Temporal workflow)
@@ -147,17 +144,16 @@ ifed task run .
 
 ## Expected Output
 
-`ifed task test .` prints the `init -> prepare -> federate -> aggregate
--> finalize` cycle plus a SECOND `prepare()` call to demonstrate the
-lambda broadcast:
+`ifed task test .` runs the `init -> prepare -> federate -> aggregate
+-> finalize` cycle. The federated counts accumulated in `source()` are
+summed by `aggregate()`, and the next `prepare()` broadcasts the new
+`lambda_U`:
 
 ```
 init() => round=0, params=12 tensors, lambda_D=1.000, lambda_U=1.000
 prepare() iter 1 => lambda_D=1.000, lambda_U=1.000
-agent 1: generated 200 preferences (~140 desirable, ~60 undesirable)
-agent 1: federate() => 8 tensors (local count_d=~140, count_u=~60)
-agent 2: generated 200 preferences (~140 desirable, ~60 undesirable)
-agent 2: federate() => 8 tensors (local count_d=~140, count_u=~60)
+agent 1: source() => count_d=~140, count_u=~60, ref_logprob computed
+agent 2: source() => count_d=~140, count_u=~60, ref_logprob computed
 aggregate() => federation count_d=~280, count_u=~120 (SUM, not MEAN)
 finalize() => round=1, total params=12
 prepare() iter 2 => lambda_D=1.000, lambda_U=~2.33 (federated count broadcast)
@@ -173,14 +169,11 @@ signal.
 ## Extending
 
 For a real KTO workflow:
-- Replace `KTOPreference.make()` with a loader for your
+- Replace the synthetic data in `test()` with a loader for your
   `(prompt, completion, label)` dataset (e.g. AlpacaEval-style binary
   feedback, thumbs-up/thumbs-down logs).
-- Initialize `ref_fc1` / `ref_fc2` from a pretrained checkpoint inside
-  `init()` instead of leaving them at random.
-- Enable `preprocess_cache=True` if you only need the matched `ref_logprob`
-  cached and trust the ref to remain frozen — see
-  [pytorch-dpo](../pytorch-dpo/README.md) for that pattern.
+- Initialize `ref_fc1` / `ref_fc2` from a real pretrained checkpoint
+  instead of the small `ref_fc*.pt` weights shipped here.
 - Tune the lambda heuristic. The paper recommends keeping
   `lambda_D * n_D / (lambda_U * n_U)` in [1, 4/3]. The `prepare()` body
   currently uses the simplest `lambda_U = n_D / n_U`; clamp or scale
@@ -192,7 +185,7 @@ For a real KTO workflow:
 
 ## See also
 
-- [RL recipes](../../docs/tasks/pytorch/rl-recipes.md) — frozen reference + `preprocess()` pattern.
+- [RL recipes](../../docs/tasks/pytorch/rl-recipes.md) — computing frozen-reference log-probs in `source()`.
 - [Server callbacks](../../docs/tasks/pytorch/server-callbacks.md#threading-frozen-weights-through-interstate) — threading frozen weights through `InterState`.
 - [pytorch-dpo](../pytorch-dpo/) — paired DPO counterpart.
 - [pytorch-drpo](../pytorch-drpo/) — KL-penalty RL counterpart.

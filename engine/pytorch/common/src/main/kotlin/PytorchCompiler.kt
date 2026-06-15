@@ -9,42 +9,20 @@ object PytorchCompiler {
 
   data class CompileResult(
     val modelPt: Path,
-    val modelClass: String,
-    val builderPts: Map<String, Path>,
-    val federateConfig: FederateConfigJson?,
+    val federateConfig: FederateConfigJson,
+    val configJson: Path,
+    val initState: Path?,
   )
 
-  /**
-   * Compile plan.py into a TorchScript model.pt and extract the model class name.
-   * If [exportWeights] is true, also exports initial model weights as safetensors.
-   * If [builders] is non-empty, also compiles builder functions to TorchScript .pt files.
-   * If [extractConfig] is true, also extracts federate config from plan.py.
-   */
   fun compile(
     venvDir: Path,
-    planPy: Path,
+    planDir: Path,
     outputDir: Path,
-    exportWeights: Boolean = false,
-    extractConfig: Boolean = false,
   ): CompileResult {
     Files.createDirectories(outputDir)
     val python = venvDir.resolve("bin/python").toString()
-    val modelPtOutput = outputDir.resolve("model.pt")
-    val modelClassOutput = outputDir.resolve("model_class.txt")
-    val configOutput = outputDir.resolve("federate_config.json")
 
-    val command = mutableListOf(
-      python, "-m", "ifed_compiler", planPy.toString(),
-      modelPtOutput.toString(), modelClassOutput.toString(),
-    )
-    if (exportWeights) {
-      command.add("--export-weights")
-      command.add(outputDir.resolve("input_weights.safetensors").toString())
-    }
-    if (extractConfig) {
-      command.add("--extract-config")
-      command.add(configOutput.toString())
-    }
+    val command = listOf(python, "-m", "ifed_compiler", planDir.toString(), outputDir.toString())
 
     log.debug("Running ifed_compiler: {}", command)
     val process = ProcessBuilder(command)
@@ -54,9 +32,9 @@ object PytorchCompiler {
     val exitCode = process.waitFor()
     if (exitCode != 0) {
       log.error("ifed_compiler failed:\n{}", processOutput)
-      if (processOutput.contains("No module named 'ifed_compiler'") ||
+      if (processOutput.contains("No module named 'ifed_compiler'") || // ytodo: very brittle error check
           processOutput.contains("No module named 'ifed'")) {
-        error("IFED Python packages not installed in venv. Run: ifed task env <task-dir>")
+        error("IFED Python packages not installed in venv. Re-run ifed task run/test so the PyTorch env can be prepared.")
       }
       val errorLine = processOutput.lines()
         .lastOrNull { it.isNotBlank() && it.contains(": ") && !it.startsWith(" ") && !it.startsWith("\t") }
@@ -68,25 +46,14 @@ object PytorchCompiler {
       log.debug("ifed_compiler output:\n{}", processOutput)
     }
 
-    val modelClass = modelClassOutput.toFile().readText().trim()
-    val buildersDir = outputDir.resolve("builders")
-    val builderPts = if (buildersDir.toFile().isDirectory) {
-      buildersDir.toFile().listFiles { f -> f.extension == "pt" }
-        ?.associate { it.nameWithoutExtension to it.toPath() } ?: emptyMap()
-    } else emptyMap()
+    val agentDir = outputDir.resolve("agent")
+    val modelPt = agentDir.resolve("model.pt")
+    val configJson = agentDir.resolve("config.json")
 
-    val federateConfig = if (extractConfig && configOutput.toFile().exists()) {
-      FederateConfigJson.parse(configOutput)
-    } else null
+    val federateConfig = FederateConfigJson.parse(configJson)
 
-    log.debug(
-      "Compiled model: class={}, output={}, builders={}, config={}",
-      modelClass,
-      modelPtOutput,
-      builderPts.keys,
-      federateConfig != null
-    )
-    return CompileResult(modelPtOutput, modelClass, builderPts, federateConfig)
+    val initState = outputDir.resolve("init_state.pt").takeIf { it.toFile().exists() }
+    log.debug("Compiled model: class={}, output={}, initState={}", federateConfig.modelClass, modelPt, initState)
+    return CompileResult(modelPt, federateConfig, configJson, initState)
   }
-
 }

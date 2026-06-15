@@ -9,8 +9,7 @@
 namespace ifed::pytorch {
 
 enum class OptimizerType { SGD, ADAM, ADAMW };
-enum class DType { FLOAT32, FLOAT64, INT32, INT64 };
-enum class FlowKind { TRAIN, EVALUATE };
+enum class FlowKind { TRAIN, EVALUATE, COLLECT };
 
 struct SgdParams {
   double momentum = 0.0;
@@ -31,37 +30,19 @@ struct OptimizerConfig {
   AdamParams adamw;
 };
 
-struct Field {
-  std::string name;
-  DType dtype = DType::FLOAT32;
-  std::vector<int> dims;
-};
-
-struct DatasetConfig {
-  std::vector<Field> fields;
-};
-
 struct FederateConfig {
   FlowKind flow_kind = FlowKind::TRAIN;
   bool optimizer_present = false;
   OptimizerConfig optimizer;
   int local_epochs = 1;
   bool shuffle = true;
-  // Bitmask: BEFORE_TRAIN=1, AFTER_EPOCH=2, AFTER_TRAIN=4
   int evaluate_stage = 0;
   double dataset_frac = 0.0;
   int batch_size = 32;
-  std::unordered_map<std::string, DatasetConfig> datasets;
-  std::vector<std::string> forward_params;
-  std::vector<std::string> loss_params;
   std::string model_class;
-  bool has_context = false;
-  std::vector<std::string> preprocess_params;
-  bool preprocess_cache = false;
-  int64_t preprocess_context_size_limit_bytes = 4'000'000'000;
+  std::vector<std::string> dataset_names;
 };
 
 FederateConfig load_config(const std::string& path);
-torch::ScalarType to_scalar_type(DType dtype);
 
 } // namespace ifed::pytorch

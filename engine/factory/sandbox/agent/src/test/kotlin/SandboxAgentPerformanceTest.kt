@@ -98,7 +98,6 @@ class SandboxAgentPerformanceTest {
         readablePaths = listOf(datasetDir),
         writablePaths = listOf(preprocCacheDir),
       ),
-      preprocessCacheDir = preprocCacheDir,
     )
     factory = SandboxAgentEngineFactory(config)
     factory.start()

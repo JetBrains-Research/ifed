@@ -40,7 +40,7 @@ _ifed_task_dir() {
 _ifed() {
   local cur="${COMP_WORDS[COMP_CWORD]}"
   local commands="task data server agent upgrade"
-  local task_commands="kotlin pytorch env run wait status test view logs"
+  local task_commands="kotlin pytorch run wait status test view logs"
   local data_commands="new store list info read"
 
   COMPREPLY=()
@@ -54,15 +54,9 @@ _ifed() {
             *)  _ifed_dirs ;;
           esac
           ;;
-        env)
-          case "$cur" in
-            -*) _ifed_words "--server --help" ;;
-            *)  _ifed_task_dir ;;
-          esac
-          ;;
         run)
           case "$cur" in
-            -*) _ifed_words "--server --wait --no-cleanup -i --in -o --out --deps-dir --help" ;;
+            -*) _ifed_words "--server --wait --no-cleanup -i --in -o --out --help" ;;
             *)  _ifed_task_dir ;;
           esac
           ;;
@@ -132,7 +126,7 @@ _ifed() {
       ;;
     server)
       case "$cur" in
-        -*) _ifed_words "-p --port --work-dir --debug --deps-dir --help" ;;
+        -*) _ifed_words "-p --port --work-dir --debug --help" ;;
         *)  _ifed_dirs ;;
       esac
       ;;

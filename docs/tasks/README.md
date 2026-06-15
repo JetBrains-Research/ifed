@@ -12,7 +12,7 @@ This track is for data scientists and ML engineers writing federated plans. Assu
 
 ## Engine
 
-- **[PyTorch](pytorch/README.md)** — `plan.py` with one `nn.Module` subclass. Type-annotate `forward()` and `loss()` with your dataset class; the compiler does the wiring. Includes server-side callbacks, virtual datasets, GPU, RL recipes.
+- **[PyTorch](pytorch/README.md)** — `plan.py` with one `FederatedModel` subclass. A `source()` method turns raw datasets into training tensors; `forward()`/`loss()` consume them. Includes server-side callbacks, metrics, GPU, RL recipes.
 - **[Kotlin](kotlin/README.md)** — `Plan.kt` with top-level functions and `data class`es. No compilation step. Integrates with JVM agent infrastructure.
 
 The two engines share the lifecycle but differ in API surface.

@@ -2,80 +2,109 @@
 
 [IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Dataset Generator
 
-Demonstrates **generator virtual datasets** — agents produce synthetic training
-data on-the-fly without needing any physical dataset. This is useful when
-training data can be algorithmically generated (e.g., synthetic augmentation,
-mathematical functions, procedural data).
+Demonstrates **deriving training data in `source()`** — agents take raw input
+columns and compute the features and labels the model needs, without storing a
+pre-labeled dataset. This is useful when labels follow a known rule, or when
+training data is synthetic (e.g. mathematical functions, procedural data).
 
 ## Setup
 
-Run `ifed task init .` to install the IFED PyTorch environment from your default
-server (prod). Use `ifed task init . --server stgn` to target staging instead.
+For editor support, run `uv sync` to create a user-managed `.venv`.
 
-The tool installs a server-defined set of allowed PyTorch packages into a shared
-venv at `~/.ifed/pytorch/venv`. Your `<task>/.venv` is a symlink to it for IDE
-auto-detection. Switching between prod and stgn re-initializes the shared venv.
+`ifed task run .` creates or reuses the task-local `.venv` for tool execution.
+For local simulation, service files live under `~/.ifed/pytorch/env/sim/`.
+Use `ifed task run . --server stgn` to run against staging.
 
-`pyproject.toml` exists only for IDE auto-detection. Dependencies are managed
-by the tool via the server's catalog — do not add a `[project.dependencies]`
-section here.
+Dependencies in `pyproject.toml` are checked against the target catalog when the task runs.
 
 ## What This Demonstrates
 
-- **Generator virtual dataset**: `Synthetic.make(self)` produces records from scratch (no base dataset)
-- **Stopping condition**: returning `None` from `make()` signals end of data
-- **Counter/limit pattern**: state fields control how many records are generated
-- **No physical dataset**: `simulation.yaml` has no `datasets` section — agents rely entirely on the generator
+- **Label derivation in `source()`**: the model reads a raw `Noise` column and computes the label from it
+- **Synthetic input**: `test()` feeds random noise to each agent — no pre-labeled dataset is needed
+- **Per-agent data**: `play(datasets=[...])` passes one dataset dict per agent
 - **Binary classification** on random features
 
-## How Generators Work
+## How `source()` Builds the Training Set
 
-A generator is a `Dataset` subclass with a no-argument `make(self)` method.
-At training time the IFED agent engine calls `make()` repeatedly until it
-returns `None`:
+The dataset declares only the raw input the agent holds — here, a 4-element
+vector `x`:
 
 ```python
-class Synthetic(Dataset):
-  x = field(float, size=4)        # data field
-  label = field(int)               # data field
-  counter = state(int)             # builder state (persists across calls)
-
-  def make(self) -> "Optional[Synthetic.Record]":
-    if self.counter >= 50:
-      return None                  # stop generating
-    self.counter += 1
-    x = torch.randn(4)
-    label = torch.tensor(1 if x.sum().item() > 0 else 0)
-    return Synthetic.Record(x=x, label=label)
+class Noise(Dataset):
+  x = Float(4)
 ```
 
-Key rules:
-- `make(self)` takes **no arguments** besides self (unlike transformers which take a base record)
-- Return `None` to stop generation
-- `state(dtype)` fields persist across calls and control generation
-- `field(dtype)` fields are data schema — used by the model
-- Use `DatasetName.Record(...)` to construct records
-- The `IFED_GENERATOR_LIMIT` env var caps the maximum records (default: 10,000)
+The model's `source(self, ds)` method turns that raw input into the tensors the
+model trains on. It reads the column with `.value()`, derives the label, and
+returns a dict keyed by the names `forward()` and `loss()` expect:
 
-## Generators vs Transformers
-
-| Aspect | Generator | Transformer |
-|--------|-----------|-------------|
-| `make()` signature | `make(self)` — no data argument | `make(self, r: Base.Record)` — takes a base record |
-| Data source | Produces data from scratch | Transforms an existing dataset |
-| Stopping | Returns `None` when done | Returns `None` to filter; stops when base is exhausted |
-| Physical dataset | Not required | Required (the base dataset) |
-| Use case | Synthetic data, augmentation | Feature engineering, filtering |
-
-## Architecture
-
-**Model** — A 2-layer binary classifier:
-```
-Input (4 random features) → Linear(4, 8) → ReLU → Linear(8, 2) → Output (2 classes)
+```python
+def source(self, ds: Noise) -> Dict[str, torch.Tensor]:
+  x = ds.x.value()
+  label = (x.sum(dim=1) > 0).long()
+  return {"x": x, "label": label}
 ```
 
-The label is `1` if the sum of the 4 random features is positive, `0` otherwise.
-This gives the model a learnable decision boundary.
+The label is `1` if the sum of the 4 features is positive, `0` otherwise. This
+gives the model a learnable decision boundary, computed on the fly rather than
+stored.
+
+Key points:
+- `source()` runs once per round, per agent, before training.
+- Field access returns a column object — call `.value()` to get the tensor.
+- The returned dict keys (`"x"`, `"label"`) are how `forward()` and `loss()` read the data.
+- Any feature engineering, filtering, or synthesis happens here — there is no separate transform step.
+
+## The Model
+
+`BinaryClassifier` subclasses `FederatedModel` and passes its training config to
+`super().__init__()`:
+
+```python
+class BinaryClassifier(FederatedModel):
+  def __init__(self):
+    super().__init__(
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1),
+      batch_size=16,
+    )
+    self.fc1 = nn.Linear(4, 8)
+    self.fc2 = nn.Linear(8, 2)
+
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    x = torch.relu(self.fc1(data['x']))
+    return self.fc2(x)
+
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return torch.nn.functional.cross_entropy(output, data['label'].long())
+```
+
+`forward()` and `loss()` take the dict produced by `source()` and read fields by
+key. The network is a 2-layer classifier:
+
+```
+Input (4 features) → Linear(4, 8) → ReLU → Linear(8, 2) → Output (2 classes)
+```
+
+## Local Testing
+
+`test()` synthesizes the raw input and runs the plan locally with `play()`. It
+passes one dataset dict per agent — each dict maps the dataset class name to a
+list of row dicts:
+
+```python
+def test():
+  from ifed_player import play
+
+  def make_noise(n=50):
+    return [{"x": torch.randn(4)} for _ in range(n)]
+
+  play(__file__, datasets=[
+    {"Noise": make_noise()},
+    {"Noise": make_noise()},
+  ])
+```
+
+Each agent receives 50 random rows; `source()` derives the labels.
 
 ## Configuration
 
@@ -83,8 +112,11 @@ This gives the model a learnable decision boundary.
 |-----------|-------|-----|
 | `iterations` | 2 | Two federated rounds |
 | `cardinality` | 2 | Two agents |
-| Generator limit | 50 records per agent | Controlled by the `limit` state field |
-| `batch_size` | 16 | Appropriate for 50 records |
+| `batch_size` | 16 | Set in `super().__init__()` |
+| Rows per agent | 50 | Set by `make_noise()` in `test()` |
+
+`simulation.yaml` declares two agent instances and no `datasets` section — the
+raw input comes from `test()`, and the labels are derived in `source()`.
 
 ## Running
 
@@ -95,6 +127,6 @@ ifed task run .
 
 ## See also
 
-- [Virtual datasets](../../docs/tasks/pytorch/virtual-datasets.md) — transformers and generators.
-- [pytorch-transformer](../pytorch-transformer/) — transformer counterpart.
-- [Pitfalls](../../docs/tasks/pytorch/pitfalls.md) — `state()` shadowing.
+- [Datasets](../../docs/tasks/pytorch/datasets.md) — declaring fields and reading them in `source()`.
+- [Model](../../docs/tasks/pytorch/model.md) — `FederatedModel`, `forward()`, and `loss()`.
+- [pytorch-transformer](../pytorch-transformer/) — deriving features from a richer dataset.

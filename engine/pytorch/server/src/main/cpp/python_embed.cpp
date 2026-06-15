@@ -148,10 +148,18 @@ int preload_libpython_explicit(const char* path) {
     return 0;
 }
 
-int ensure_python_initialized(const char* venv_path, const char* runner_code) {
+static wchar_t* python_home_wstr = nullptr;
+
+int ensure_python_initialized(const char* venv_path, const char* runner_code, const char* python_home) {
     std::call_once(python_init_flag, [&]() {
         if (!libpython_explicit_loaded) {
             preload_libpython_auto();
+        }
+        if (*python_home != '\0') {
+            python_home_wstr = Py_DecodeLocale(python_home, nullptr);
+            if (python_home_wstr) {
+                Py_SetPythonHome(python_home_wstr);
+            }
         }
         Py_Initialize();
         if (!Py_IsInitialized()) {

@@ -2,10 +2,10 @@
 KTO — Kahneman-Tversky Optimization (Federated PyTorch Example)
 ===============================================================
 Two-agent KTO over a synthetic UNPAIRED preference dataset. Each agent
-generates its own (prompt, completion, label) records — unlike DPO,
-records are NOT paired (chosen, rejected). Demonstrates the prospect-theoretic
-asymmetric loss plus a federated communication pattern that
-does not appear in any other IFED example: per-agent label COUNTS flow
+generates its own (prompt, completion, label) records inside `source()`
+— unlike DPO, records are NOT paired (chosen, rejected). Demonstrates the
+prospect-theoretic asymmetric loss plus a federated communication pattern
+that does not appear in any other IFED example: per-agent label COUNTS flow
 up through the state-dict, the server SUMS them across the federation,
 and BROADCASTS a globally balanced lambda_U back to every agent for the
 next iteration.
@@ -18,7 +18,7 @@ Demonstrates:
   detached batch-rolled KL anchor (uses torch.roll on the completion
   tensor to estimate KL(pi_theta || pi_ref) from mismatched pairs).
 - Federated lambda computation via state-dict buffers:
-    * count_d / count_u — accumulated in preprocess(), SUM-aggregated
+    * count_d / count_u — accumulated in source(), SUM-aggregated
       server-side via a per-key aggregation strategy (NEW pattern; all
       other keys still use FedAvg mean).
     * lambda_d / lambda_u — broadcast from server to agent via prepare()
@@ -28,10 +28,6 @@ Demonstrates:
 - Frozen reference policy: ref_fc1 / ref_fc2 layers have
   requires_grad_(False); IFED auto-excludes the frozen submodules from
   the federated state, so only trainable policy_* params are uploaded.
-- Preprocess_cache=False (intentional): the matched ref score IS frozen
-  and would be safe to cache (see pytorch-dpo for that). Keeping it
-  disabled here keeps the example focused on the lambda-broadcast
-  pattern — only one new idea per example.
 
 TorchScript workarounds:
 - Flat nn.Linear layers (policy_fc1/policy_fc2, ref_fc1/ref_fc2) instead
@@ -40,15 +36,14 @@ TorchScript workarounds:
 - self.beta: float = 0.1 set in __init__ (instance attribute) — class
   constants don't round-trip through torch.jit.script.
 - Count_*, lambda_* are 0-dim float nn.Parameter tensors; scalar-tensor
-  arithmetic broadcasts cleanly inside scripted preprocess()/loss().
+  arithmetic broadcasts cleanly inside scripted source()/loss().
 """
 
 import torch
 import torch.nn as nn
-from dataclasses import dataclass
-from typing import Dict, NamedTuple, Optional
+from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import FederatedModel, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -73,47 +68,18 @@ class InterState(NamedTuple):
 
 
 # ---------------------------------------------------------------------------
-# Dataset + context
-# ---------------------------------------------------------------------------
-
-class KTOPreference(Dataset):
-  prompt = field(float, size=8)
-  completion = field(float, size=8)
-  label = field(int)  # 0 = undesirable, 1 = desirable
-
-  # Generator state — `counter` persists across make() calls and bounds
-  # the stream at 200 records per agent.
-  counter = state(int)
-
-  def make(self) -> "Optional[KTOPreference.Record]":
-    if self.counter >= 200:
-      return None
-    self.counter += 1
-    # Synthetic IMBALANCED distribution: 70% desirable, 30% undesirable
-    # per agent. Across 2 agents x 200 records, the federation sees ~280
-    # desirable and ~120 undesirable, giving lambda_U ~ 2.33 once the
-    # server's count broadcast kicks in (iteration 2+).
-    p = torch.randn(8)
-    desirable = (torch.rand(1) < 0.7).long().squeeze()
-    sign = torch.where(desirable > 0, torch.tensor(1.0), torch.tensor(-1.0))
-    c = sign * p + 0.1 * torch.randn(8)
-    return KTOPreference.Record(prompt=p, completion=c, label=desirable)
-
-
-@dataclass
-class KTOContext:
-  """Matched-pair reference score (recomputed every iteration since
-  preprocess_cache=False — see plan docstring for rationale)."""
-  ref_logprob: torch.Tensor
-
-
-# ---------------------------------------------------------------------------
 # KTO Model — policy + frozen reference + federated count/lambda buffers
 # ---------------------------------------------------------------------------
 
-class KTOModel(nn.Module):
+class KTOModel(FederatedModel):
   def __init__(self):
-    super().__init__()
+    super().__init__(
+      # Adam (not AdamW) so weight_decay=0 leaves the count_* / lambda_*
+      # parameters untouched. They have no gradient path; Adam with
+      # weight_decay=0 is a no-op on parameters whose grad is None.
+      flow=Flow.Train(optimizer=Optimizer.Adam(lr=1e-3), local_epochs=2),
+      batch_size=32,
+    )
     # KTO temperature coefficient (instance attribute -> module constant).
     self.beta: float = 0.1
 
@@ -122,23 +88,21 @@ class KTOModel(nn.Module):
     self.policy_fc1 = nn.Linear(16, 16)
     self.policy_fc2 = nn.Linear(16, 1)
 
-    # Frozen reference (same architecture, loaded from external weights).
+    # Frozen reference (same architecture, independent random init).
     self.ref_fc1 = nn.Linear(16, 16)
     self.ref_fc2 = nn.Linear(16, 1)
-    self.ref_fc1.load_state_dict(torch.load("ref_fc1.pt", weights_only=True))
-    self.ref_fc2.load_state_dict(torch.load("ref_fc2.pt", weights_only=True))
     for p in self.ref_fc1.parameters():
       p.requires_grad_(False)
     for p in self.ref_fc2.parameters():
       p.requires_grad_(False)
 
     # === Federated lambda parameters =====================================
-    # count_d / count_u: per-agent label counts. preprocess() accumulates
-    # them across batches; the agent uploads them as part of its
-    # federated state; the server's aggregate() SUMS them (not averages);
-    # prepare() reads the prior round's totals, computes a new lambda_U,
-    # writes it into `lambda_u`, and RESETS the counts to zero before
-    # shipping.
+    # count_d / count_u: per-agent label counts. source() accumulates
+    # them across the agent's full data; the agent uploads them as part of
+    # its federated state; the server's aggregate() SUMS them (not
+    # averages); prepare() reads the prior round's totals, computes a new
+    # lambda_U, writes it into `lambda_u`, and RESETS the counts to zero
+    # before shipping.
     #
     # These MUST be nn.Parameter (not register_buffer): IFED's federated
     # state ships trainable parameters, while buffers stay agent-local.
@@ -168,27 +132,36 @@ class KTOModel(nn.Module):
     h = torch.relu(self.ref_fc1(x))
     return self.ref_fc2(h).squeeze(-1)
 
-  def preprocess(self, data: KTOPreference) -> KTOContext:
-    """Cache the matched reference score AND accumulate label counts.
+  def source(self) -> Dict[str, torch.Tensor]:
+    # Synthetic UNPAIRED preferences: completion aligned (desirable) or
+    # anti-aligned (undesirable) with the prompt direction; label ~ 70% desirable.
+    n = 200
+    prompt = torch.randn(n, 8)
+    desirable = (torch.rand(n) < 0.7)
+    label = desirable.long()
+    sign = torch.where(desirable, torch.tensor(1.0), torch.tensor(-1.0)).unsqueeze(-1)
+    completion = sign * prompt + 0.1 * torch.randn(n, 8)
 
-    preprocess() runs chunked under torch.no_grad(), so accumulating
-    into the count_* parameters across chunks is safe — they end the
-    iteration holding the agent's local total. prepare() resets them
-    to zero each iteration.
+    label_f = label.float()
+    self.count_d.add_(label_f.sum())
+    self.count_u.add_((1.0 - label_f).sum())
 
-    Counts are stored as float because nn.Parameter requires a floating
-    dtype (autograd-only). data.label is int64; .float() casts to float32.
-    """
-    self.count_d.add_(data.label.float().sum())
-    self.count_u.add_((1.0 - data.label.float()).sum())
-    return KTOContext(ref_logprob=self._ref_score(data.prompt, data.completion))
+    dev = self.policy_fc1.weight.device
+    ref_logprob = self._ref_score(prompt.to(dev), completion.to(dev))
 
-  def forward(self, data: KTOPreference) -> torch.Tensor:
+    return {
+      "prompt": prompt,
+      "completion": completion,
+      "label": label,
+      "ref_logprob": ref_logprob.cpu(),
+    }
+
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     """Policy log-prob score for the matched (prompt, completion) pair."""
-    return self._policy_score(data.prompt, data.completion)
+    return self._policy_score(data['prompt'], data['completion'])
 
   # noinspection PyMethodMayBeStatic
-  def loss(self, output: torch.Tensor, ctx: KTOContext, data: KTOPreference) -> torch.Tensor:
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     """KTO prospect-theoretic asymmetric loss with batch-rolled z_0.
 
     Per record:
@@ -202,33 +175,19 @@ class KTOModel(nn.Module):
     # The mean reward across these mismatches estimates beta * KL(pi_theta
     # || pi_ref); torch.clamp(min=0) caps it at the paper's max(0, *);
     # .detach() prevents z_0 from receiving gradient.
-    comp_rolled = torch.roll(data.completion, shifts=1, dims=0)
-    policy_rolled = self._policy_score(data.prompt, comp_rolled)
-    ref_rolled = self._ref_score(data.prompt, comp_rolled)
+    comp_rolled = torch.roll(data['completion'], shifts=1, dims=0)
+    policy_rolled = self._policy_score(data['prompt'], comp_rolled)
+    ref_rolled = self._ref_score(data['prompt'], comp_rolled)
     z_0 = torch.clamp(self.beta * (policy_rolled - ref_rolled).mean(), min=0.0).detach()
 
     # Implicit reward on the matched pair.
-    r = self.beta * (output - ctx.ref_logprob)
+    r = self.beta * (output - data['ref_logprob'])
 
     # Asymmetric loss masked by the int label (cast to float for math).
-    label_f = data.label.float()
+    label_f = data['label'].float()
     desirable_term = self.lambda_d * (1.0 - torch.sigmoid(r - z_0))
     undesirable_term = self.lambda_u * (1.0 - torch.sigmoid(z_0 - r))
     return (label_f * desirable_term + (1.0 - label_f) * undesirable_term).mean()
-
-  @staticmethod
-  def federate() -> FederateConfig:
-    return FederateConfig(
-      # Adam (not AdamW) so weight_decay=0 leaves the count_* / lambda_*
-      # parameters untouched. They have no gradient path; Adam with
-      # weight_decay=0 is a no-op on parameters whose grad is None.
-      flow=Flow.Train(optimizer=Optimizer.Adam(lr=1e-3), local_epochs=2),
-      batch_size=32,
-      # Disabled — see plan docstring. The matched ref score IS cacheable
-      # (see pytorch-dpo); we keep this off to keep the example focused
-      # on the federated lambda-broadcast pattern.
-      preprocess_cache=False,
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -270,7 +229,7 @@ def prepare(server_state: ServerState) -> tuple[AgentState, InterState]:
     params["lambda_u"] = torch.tensor(float(n_d) / float(n_u))
 
   # Reset count parameters — agents accumulate fresh counts in
-  # preprocess() this iteration. Without the reset, every iteration
+  # source() this iteration. Without the reset, every iteration
   # would SUM into stale state and lambda_U would drift away from the
   # true ratio.
   params["count_d"] = torch.tensor(0.0)

@@ -7,7 +7,7 @@ import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Tests for baking external weights into model.pt via torch.load in nn.Module.__init__. */
+/** Tests for baking external weights into model.pt via torch.load in FederatedModel.__init__. */
 class BakedWeightsTest {
 
   companion object {
@@ -22,41 +22,41 @@ class BakedWeightsTest {
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
 
 class Tiny(Dataset):
-    x = field(float)
-    y = field(float)
+    x = Float()
+    y = Float()
 
-class TestModel(nn.Module):
+class TestModel(FederatedModel):
     def __init__(self):
-        super().__init__()
+        super().__init__(
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1),
+            batch_size=1,
+        )
         self.policy = nn.Linear(1, 1)
         self.frozen = nn.Linear(1, 1)
-        # Loading via torch.load relative to plan.py's directory bakes the
-        # weights into model.pt at compile time.
         self.frozen.load_state_dict(torch.load("ref.pt", weights_only=True))
         for p in self.frozen.parameters():
             p.requires_grad_(False)
 
-    def forward(self, data: Tiny) -> torch.Tensor:
-        return self.policy(data.x.unsqueeze(1))
+    def source(self, tiny: Tiny) -> Dict[str, torch.Tensor]:
+        return tiny.values()
 
-    def loss(self, output: torch.Tensor, data: Tiny) -> torch.Tensor:
-        return ((output.squeeze() - data.y) ** 2).mean()
+    def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return self.policy(data['x'].unsqueeze(1))
+
+    def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return ((output.squeeze() - data['y']) ** 2).mean()
 
     def load(self, state: AgentState) -> None:
         load_params(self, state.params)
 
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self))
-
-    @staticmethod
-    def federate() -> FederateConfig:
-        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=1)
 """.trimIndent()
 
     private val MAKE_REF_PT = """
@@ -107,10 +107,8 @@ print("bias:", state["bias"].item())
     planDir.resolve("plan.py").writeText(PLAN_PY)
     return PytorchCompiler.compile(
       venvDir = venvDir,
-      planPy = planDir.resolve("plan.py"),
+      planDir = planDir,
       outputDir = outputDir,
-      exportWeights = false,
-      extractConfig = true,
     )
   }
 
@@ -127,7 +125,7 @@ print("bias:", state["bias"].item())
 
     assertTrue(result.modelPt.toFile().exists(), "model.pt must be produced")
     assertTrue(result.modelPt.toFile().length() > 100, "model.pt must be a non-trivial file")
-    assertEquals("TestModel", result.modelClass, "model class name must be TestModel")
+    assertEquals("TestModel", result.federateConfig.modelClass, "model class name must be TestModel")
   }
 
   @Test
@@ -145,6 +143,8 @@ print("bias:", state["bias"].item())
 
     val verifyScript = """
 import torch
+from ifed_native import get_library
+get_library()
 model = torch.jit.load("${result.modelPt.toAbsolutePath()}")
 state = dict(model.state_dict())
 expected_weight = ${refWeights["weight"]}

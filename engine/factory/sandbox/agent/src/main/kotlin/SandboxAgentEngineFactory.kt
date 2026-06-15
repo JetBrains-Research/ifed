@@ -30,13 +30,6 @@ data class SandboxAgentEngineConfig(
   val pool: WorkerPoolConfig,
   val isolation: IsolationConfig,
   val gpuEnabled: Boolean = false,
-  /**
-   * Agent-local directory used by the PyTorch engine to persist `preprocess()` output
-   * across federated iterations when a plan opts in via `preprocess_cache=true`
-   * (DPO/DRPO with a frozen reference model). Required by [PytorchAgentEngine] when
-   * any compiled plan in the task sets `preprocess_cache=true`.
-   */
-  val preprocessCacheDir: Path,
 )
 
 class SandboxAgentEngineFactory(
@@ -67,7 +60,6 @@ class SandboxAgentEngineFactory(
       args = mapOf(
         "--dataset-dir" to config.datasetDir,
         "--deps-dir" to config.dependencyDir.toString(),
-        "--preproc-cache-dir" to config.preprocessCacheDir.toString(),
       ),
       extraEnv = buildMap {
         put("LD_LIBRARY_PATH", config.libraryDir.toString())

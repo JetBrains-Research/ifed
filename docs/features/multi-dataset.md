@@ -2,27 +2,33 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Features](../../README.md#features) / Multi-dataset
 
-Models can declare more than one dataset by giving each its own typed parameter on `forward()` / `loss()`. The compiler inspects the signature and wires the per-dataset binding automatically — no `inputs=[...]` config.
+Models can consume more than one dataset by giving `source()` a typed parameter per dataset. Each parameter is bound to its dataset by name, and `source()` reconciles them into a single `Dict[str, Tensor]` that `forward()` / `loss()` then consume.
 
 ## How to use
 
 ### PyTorch
 
-Type-annotate each parameter with a `Dataset` subclass:
+Type-annotate each `source()` parameter with a `Dataset` subclass and combine them:
 
 ```python
-class MultiInputModel(nn.Module):
-  def forward(self, iris: Iris, counts: Counts) -> torch.Tensor:
-    x = torch.cat([
-      iris.sepal_length.unsqueeze(1),
-      iris.sepal_width.unsqueeze(1),
-      ...
+class MultiInputModel(FederatedModel):
+  def source(self, iris: Iris, counts: Counts) -> Dict[str, torch.Tensor]:
+    features = torch.stack([
+      iris.sepal_length.value(), iris.sepal_width.value(),
+      iris.petal_length.value(), iris.petal_width.value(),
     ], dim=1)
-    return self.fc2(torch.relu(self.fc1(x)))
+    return {
+      "features": features,
+      "label": iris.species.value(),
+      "weight": counts.get_integer("count").value().float(),
+    }
 
-  def loss(self, output, iris: Iris, counts: Counts) -> torch.Tensor:
-    weight = counts.count.float()
-    return (F.cross_entropy(output, iris.species.long(), reduction='none') * weight).mean()
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return self.fc2(torch.relu(self.fc1(data["features"])))
+
+  def loss(self, output, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    ce = F.cross_entropy(output, data["label"].long(), reduction='none')
+    return (ce * data["weight"]).mean()
 ```
 
 ### Kotlin
@@ -40,7 +46,7 @@ fun federate(
 }
 ```
 
-Records across datasets are matched index-wise — the agent must guarantee `iris[i]` corresponds to `counts[i]`.
+The datasets arrive independently — IFED does not pair their rows. Combine them inside `source()`, normally with a key join (`iris.join(counts, on="id", how="inner")`); index-wise combination is only safe if you can guarantee `iris[i]` already corresponds to `counts[i]`.
 
 ## Examples
 
@@ -55,5 +61,5 @@ Records across datasets are matched index-wise — the agent must guarantee `iri
 
 ## See also
 
-- [Virtual datasets](virtual-datasets.md) — derive one dataset from another.
-- [Reinforcement learning](reinforcement-learning.md) — `preprocess()` also accepts multiple datasets.
+- [Transforming data in `source()`](../tasks/pytorch/virtual-datasets.md) — derive one dataset from another.
+- [Reinforcement learning](reinforcement-learning.md) — `source()` also accepts multiple datasets.

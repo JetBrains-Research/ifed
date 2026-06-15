@@ -1,111 +1,132 @@
-from typing import Any, NamedTuple
-
 import torch
 
 
-class Field:
-  """Descriptor for Dataset fields. Use the ``field()`` factory."""
-
-  name: str
-  field_type: type
-  owner: type
-  size: int | None
-
-  def __init__(self, dtype: type = float, size: int | None = None):
+class _FieldDescriptor:
+  def __init__(self, dtype: str, shape: tuple = (), bits: int | None = None, tags: list[str] | None = None):
     self.dtype = dtype
-    self.size = size
-    self.field_type = Any  # bound by __set_name__
+    self.shape = shape
+    self.bits = bits
+    self.tags = tags or []
+    self.name = ""
 
-  def __set_name__(self, owner: type, name: str) -> None:
-    self.name = name
-    self.owner = owner
-    self.field_type = self.dtype
+class Integer(_FieldDescriptor):
+  """Integer field descriptor. Stored as int8/int16/int32/int64.
 
-  def __get__(self, obj: Any, objtype: type | None = None) -> Any:
-    if obj is None:
-      return self
-    return obj.__dict__.get(self.name)
+  Args:
+    bits: 8, 16, 32, or 64 (default 64).
 
-  def __set__(self, obj: Any, value: Any) -> None:
-    obj.__dict__[self.name] = value
+  Example::
 
-  @property
-  def width(self) -> int:
-    return self.size if self.size else 1
+    class MyData(Dataset):
+      age = Integer()
+      small_id = Integer(bits=32)
+  """
+  def __init__(self, bits: int = 64, tags: list[str] | None = None):
+    if bits not in (8, 16, 32, 64):
+      raise ValueError(f"Integer bits must be 8, 16, 32, or 64, got {bits}")
+    super().__init__(f"int{bits}", shape=(), bits=bits, tags=tags)
 
-  def __repr__(self) -> str:
-    size_str = f", size={self.size}" if self.size else ""
-    return f"field({self.owner.__name__}.{self.name}: {getattr(self.field_type, '__name__', self.field_type)}{size_str})"
+class Float(_FieldDescriptor):
+  """Float field descriptor. Stored as float32. Optional shape for vectors/matrices.
 
+  Args:
+    *shape: Dimensions per record. No args = scalar. ``Float(128)`` = vector of 128.
+      ``Float(3, 32, 32)`` = 3x32x32 matrix per record.
 
-class State:
-  """Descriptor for builder state variables (not data fields)."""
+  Example::
 
-  name: str
-  owner: type
+    class MyData(Dataset):
+      score = Float()
+      embedding = Float(128)
+      image = Float(3, 32, 32)
+  """
+  def __init__(self, *shape: int, bits: int = 32, tags: list[str] | None = None):
+    if bits not in (16, 32, 64):
+      raise ValueError(f"Float bits must be 16, 32, or 64, got {bits}")
+    super().__init__(f"float{bits}", shape=shape, bits=bits, tags=tags)
 
-  def __init__(self, dtype: type = int):
-    self.dtype = dtype
+class Boolean(_FieldDescriptor):
+  """Boolean field descriptor. Optional shape for vectors.
 
-  def __set_name__(self, owner: type, name: str) -> None:
-    self.name = name
-    self.owner = owner
+  Args:
+    *shape: Dimensions per record. No args = scalar.
 
-  def __get__(self, obj: Any, objtype: type | None = None) -> Any:
-    if obj is None:
-      return self
-    return obj.__dict__.get(self.name, self.dtype())
+  Example::
 
-  def __set__(self, obj: Any, value: Any) -> None:
-    obj.__dict__[self.name] = value
+    class MyData(Dataset):
+      active = Boolean()
+      flags = Boolean(32)
+  """
+  def __init__(self, *shape: int, tags: list[str] | None = None):
+    super().__init__("bool", shape=shape, tags=tags)
 
+class String(_FieldDescriptor):
+  """String field descriptor. Variable-length UTF-8 strings.
 
-def field(dtype: type = float, size: int | None = None) -> Any:
-  """Create a record field descriptor."""
-  return Field(dtype=dtype, size=size)
+  In ``source()``, accessing a String field returns a ``StringColumn``
+  with methods like ``to_categorical()``, ``eq()``, ``contains()``, etc.
 
+  Example::
 
-def state(dtype: type = int) -> Any:
-  """Create a builder state descriptor (not a data field)."""
-  return State(dtype=dtype)
+    class MyData(Dataset):
+      name = String()
+
+    def source(self, data: MyData) -> Dict[str, Tensor]:
+      cat = data.name.to_categorical(["cat", "dog"]).value()
+      return {"cat": cat}
+  """
+  def __init__(self, tags: list[str] | None = None):
+    super().__init__("string", tags=tags)
+
+class Categorical(_FieldDescriptor):
+  """Categorical field descriptor. Stored as int64.
+
+  Example::
+
+    class MyData(Dataset):
+      group = Categorical()
+  """
+  def __init__(self, tags: list[str] | None = None):
+    super().__init__("categorical", shape=(), bits=64, tags=tags)
 
 
 class _DatasetMeta(type):
-  """Auto-generates a ``.Record`` NamedTuple on Dataset subclasses."""
   def __new__(mcs, name, bases, namespace):
     cls = super().__new__(mcs, name, bases, namespace)
-    if name == "Dataset" and not any(isinstance(b, _DatasetMeta) for b in bases):
-      return cls
-    field_names = []
-    for attr_name, attr_val in namespace.items():
-      if isinstance(attr_val, Field):
-        field_names.append(attr_name)
-    if field_names:
-      record_cls = NamedTuple(name, [(fn, torch.Tensor) for fn in field_names])
-      record_cls.__qualname__ = f"{name}.Record"
-      record_cls.__module__ = namespace.get("__module__", __name__)
-      cls.Record = record_cls
+    fields = []
+    for attr_name, value in namespace.items():
+      if isinstance(value, _FieldDescriptor):
+        value.name = attr_name
+        fields.append(value)
+    cls.schema = fields
     return cls
 
 
 class Dataset(metaclass=_DatasetMeta):
-  """Base class for dataset definitions; metaclass synthesizes ``.Record``."""
-  Record = None
+  """Base class for dataset schema declarations.
 
-  @classmethod
-  def _get_fields(cls) -> list[Field]:
-    result = []
-    for name in vars(cls):
-      val = getattr(cls, name)
-      if isinstance(val, Field):
-        result.append(val)
-    return result
+  Declare fields using descriptors — ``Integer()``, ``Float()``, ``Boolean()``, ``String()``.
+  The schema serves as a contract: agents must provide datasets with at least these fields.
 
-  @classmethod
-  def _get_states(cls) -> list[State]:
-    result = []
-    for name in vars(cls):
-      val = getattr(cls, name)
-      if isinstance(val, State):
-        result.append(val)
-    return result
+  In ``source()``, numeric/boolean fields return ``TensorColumn`` (call ``.value()`` for raw Tensor),
+  string fields return ``StringColumn``.
+
+  Methods available in ``source()`` (via C++ engine):
+    - ``data.field_name`` — access a field (TensorColumn or StringColumn)
+    - ``data.tensors()`` — all non-string fields as ``Dict[str, Tensor]``
+    - ``data.filter(mask)`` — filter all columns by bool mask, returns a new Dataset
+    - ``data.show()`` — print dataset contents (pandas-style table)
+    - ``data.len()`` — number of rows
+
+  Example::
+
+    class Iris(Dataset):
+      sepal_length = Float()
+      species = String()
+
+    class Model(FederatedModel):
+      def source(self, iris: Iris) -> Dict[str, Tensor]:
+        label = iris.species.to_categorical(["setosa", "versicolor", "virginica"]).value()
+        return {"features": iris.sepal_length.value(), "label": label}
+  """
+  pass

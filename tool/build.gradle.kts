@@ -12,10 +12,6 @@ val bridgeVersion: Configuration by configurations.creating {
   isCanBeResolved = true
 }
 
-tasks.processResources {
-  from(bridgeVersion)
-}
-
 dependencies {
   implementation(libs.kotlinxCli)
   implementation(libs.kotlinxCoroutines)
@@ -68,16 +64,7 @@ dependencies {
   testRuntimeOnly(libs.junitPlatformLauncher)
 }
 
-// Lay out a test-only IFED pytorch home directory whose `venv` entry points
-// at the build-managed test venv. PytorchPaths.IFED_PYTORCH_HOME honors the
-// `ifed.pytorch.home` system property, which we set on the test task below.
-// This isolates tool tests from the developer's real `~/.ifed/pytorch/venv`.
-//
-// We also pre-populate `.source` with a sentinel URL so that PytorchVenvSetup,
-// when invoked by the scaffolding code under test (`task pytorch`), sees the
-// venv as up-to-date and skips the destructive reinstall path that would
-// otherwise wipe the test venv. ifed.py is also pre-staged into site-packages
-// so that the venv is fully self-sufficient without needing the catalog server.
+// Lay out a test-only IFED pytorch home whose executor venv points at the build venv.
 val setupPytorchTestHome by tasks.registering {
   dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   val testVenv = rootProject.layout.buildDirectory.dir("pytorch-test-venv")
@@ -86,37 +73,24 @@ val setupPytorchTestHome by tasks.registering {
   inputs.dir(testVenv)
   inputs.dir(pythonPackagesDir)
   outputs.dir(testHome)
+  outputs.file(testHome.map { it.file("env/sim/executor/venv/bin/python") })
   doLast {
     val homeDir = testHome.get().asFile
     homeDir.mkdirs()
-    val venvLink = homeDir.toPath().resolve("venv")
+    val venvLink = homeDir.toPath().resolve("env/sim/executor/venv")
+    venvLink.parent.toFile().mkdirs()
     val target = testVenv.get().asFile.toPath().toAbsolutePath()
     // Recreate the symlink so the link target stays correct even if directory paths shift.
-    Files.deleteIfExists(venvLink)
-    Files.createSymbolicLink(venvLink, target)
-    homeDir.toPath().resolve(".source").toFile().writeText("https://ifed.jbf.app")
-    // Stage cache/prod so PytorchVenvCache.ensureCache sees bin/python + matching
-    // .source and short-circuits (no network needed during tests).
-    val cacheDir = homeDir.toPath().resolve("cache").resolve("prod")
-    cacheDir.toFile().mkdirs()
-    // Symlink bin/ and lib/ from the test venv into cache/prod
-    for (name in listOf("bin", "lib", "include", "pyvenv.cfg")) {
-      val src = target.resolve(name)
-      if (src.toFile().exists()) {
-        val link = cacheDir.resolve(name)
-        Files.deleteIfExists(link)
-        Files.createSymbolicLink(link, src)
-      }
+    if (Files.isSymbolicLink(venvLink) || venvLink.toFile().isFile) {
+      Files.deleteIfExists(venvLink)
+    } else {
+      venvLink.toFile().deleteRecursively()
     }
-    cacheDir.resolve(".source").toFile().writeText("https://ifed.jbf.app")
-    // Stage tool venv as symlink to test venv (has jinja2 etc. pre-installed)
-    val toolLink = homeDir.toPath().resolve("tool")
-    Files.deleteIfExists(toolLink)
-    Files.createSymbolicLink(toolLink, target)
+    Files.createSymbolicLink(venvLink, target)
     val python = target.resolve("bin/python").toString()
     val pkgDir = pythonPackagesDir.absolutePath
-    for (pkg in listOf("sdk", "compiler", "runtime/server", "runtime/agent", "player")) {
-      val proc = ProcessBuilder(python, "-m", "pip", "install", "--no-deps", "-q", "$pkgDir/$pkg")
+    for (pkg in listOf("sdk", "compiler", "server", "agent", "player", "native")) {
+      val proc = ProcessBuilder("uv", "pip", "install", "--python", python, "--no-deps", "-q", "$pkgDir/$pkg")
         .redirectErrorStream(true).start()
       val out = proc.inputStream.bufferedReader().readText()
       if (proc.waitFor() != 0) error("pip install $pkg failed:\n$out")
@@ -135,7 +109,7 @@ tasks.withType<Test> {
   )
   // Production code resolves the venv via PytorchPaths.IFED_PYTORCH_HOME which
   // honors `ifed.pytorch.home`; pointing it at the test home isolates tests
-  // from the developer's real `~/.ifed/pytorch/venv` (which can have API drift).
+  // from the developer's real PyTorch tool cache, which can have API drift.
   systemProperty(
     "ifed.pytorch.home",
     layout.buildDirectory.dir("pytorch-test-home").get().asFile.absolutePath
@@ -213,14 +187,25 @@ val generateBuildInfo by tasks.registering {
 }
 
 val syncPytorchTemplates by tasks.registering(Copy::class) {
-  from(rootProject.file("engine/pytorch/python/templates/scaffold_plan.py"))
+  from(rootProject.file("engine/pytorch/python/scaffold-task")) {
+    exclude("__pycache__/**")
+  }
   into(layout.projectDirectory.dir("src/main/resources/templates/pytorch"))
-  rename("scaffold_plan.py", "plan.py")
 }
 
 tasks.processResources {
   dependsOn(generateBuildInfo, syncPytorchTemplates)
   from(generateBuildInfo)
+  from(bridgeVersion)
+}
+
+// logback.xml is excluded from the fat jar, then re-added afterwards.
+val addLogbackToShadowJar by tasks.registering(Exec::class) {
+  dependsOn(tasks.shadowJar)
+  val jarFile = tasks.shadowJar.get().archiveFile.get().asFile
+  val logbackDir = file("src/main/resources")
+  workingDir = logbackDir
+  commandLine("jar", "uf", jarFile.absolutePath, "logback.xml")
 }
 
 tasks.shadowJar {
@@ -243,18 +228,7 @@ tasks.shadowJar {
       )
     )
   }
-}
 
-// Task to add logback.xml after shadowJar is built
-val addLogbackToShadowJar by tasks.registering(Exec::class) {
-  dependsOn(tasks.shadowJar)
-  val jarFile = tasks.shadowJar.get().archiveFile.get().asFile
-  val logbackDir = file("src/main/resources")
-  workingDir = logbackDir
-  commandLine("jar", "uf", jarFile.absolutePath, "logback.xml")
-}
-
-tasks.shadowJar {
   finalizedBy(addLogbackToShadowJar)
 }
 

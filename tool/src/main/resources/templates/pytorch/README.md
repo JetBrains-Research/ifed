@@ -14,14 +14,9 @@ A federated learning task using the IFED PyTorch engine. Agent-side training run
 
 ## Setup
 
-Run `ifed task env .` to reconcile `pyproject.toml` and the task venv with the
-server catalog (defaults to prod). Use `ifed task env . --server stgn` to target
-staging instead.
-
-The tool maintains a per-server cache venv at `~/.ifed/pytorch/cache/<alias>/`
-with the catalog packages. Each task gets its own `.venv` (created with
-`--system-site-packages` inheriting from the cache) so extra deps from
-`pyproject.toml` are isolated per task.
+Run `uv sync` when you want to create the task-local `.venv` for editing or IDE support.
+`ifed task run` creates or reuses that `.venv` before compiling the plan.
+Local simulator service files live under `~/.ifed/pytorch/env/sim/`.
 
 ## Quick start
 
@@ -43,27 +38,31 @@ ifed task run . --server URL
 ## Plan structure (recap)
 
 ```python
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class Iris(Dataset):
-  sepal_length = field(float)
-  species = field(int)
+  sepal_length = Float()
+  species = Integer()
   # ...
 
-class IrisClassifier(nn.Module):
-  def forward(self, data: Iris) -> torch.Tensor: ...
-  def loss(self, output, data: Iris) -> torch.Tensor: ...
-  @staticmethod
-  def federate() -> FederateConfig:
-    return FederateConfig(
-      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)),
-    )
+class IrisClassifier(FederatedModel):
+  def __init__(self):
+    super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)), batch_size=32)
+    # ... layers ...
+
+  def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
+    return {"features": ..., "label": iris.species.value()}
+
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor: ...
+  def loss(self, output, data: Dict[str, torch.Tensor]) -> torch.Tensor: ...
+  def load(self, state): load_params(self, state.params)
+  def dump(self): return AgentState(params=dump_params(self), metrics={})
 ```
 
-The model declares its data inputs by **type annotation** — `data: Iris` — and the compiler wires it. There is no `inputs=[...]` list, no top-level `federate_config()`, no `Loss.CrossEntropy()` — define `loss()` as a method instead.
+The model subclasses `FederatedModel` and declares its training config in `__init__`. `source()` turns the raw dataset into the `Dict[str, Tensor]` the model trains on — `forward()`/`loss()` consume that dict. The loss is a method you define, not a config field.
 
 ## Documentation
 
-For the full PyTorch engine guide — model class, datasets, virtual datasets, GPU support, RL recipes, pitfalls — see `docs/tasks/pytorch/` in the IFED repository:
+For the full PyTorch engine guide — model class, datasets, data transformation in `source()`, metrics, GPU support, RL recipes, pitfalls — see `docs/tasks/pytorch/` in the IFED repository:
 
 https://github.com/JetBrains-Research/ifed/tree/main/docs/tasks/pytorch

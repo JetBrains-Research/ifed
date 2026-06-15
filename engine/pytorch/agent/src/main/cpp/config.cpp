@@ -5,31 +5,11 @@
 
 namespace ifed::pytorch {
 
-static DType parse_dtype(const std::string& s) {
-  if (s == "float32" || s == "FLOAT32") return DType::FLOAT32;
-  if (s == "float64" || s == "FLOAT64") return DType::FLOAT64;
-  if (s == "int32" || s == "INT32") return DType::INT32;
-  if (s == "int64" || s == "INT64") return DType::INT64;
-  throw std::runtime_error("Unknown dtype: " + s);
-}
-
 static OptimizerType parse_optimizer_type(const std::string& s) {
   if (s == "sgd" || s == "SGD") return OptimizerType::SGD;
   if (s == "adam" || s == "ADAM") return OptimizerType::ADAM;
   if (s == "adamw" || s == "ADAMW") return OptimizerType::ADAMW;
   throw std::runtime_error("Unknown optimizer type: " + s);
-}
-
-static Field parse_field(const nlohmann::json& j) {
-  Field f;
-  f.name = j.at("name").get<std::string>();
-  f.dtype = parse_dtype(j.at("dtype").get<std::string>());
-  if (j.contains("dims")) {
-    for (const auto& d : j["dims"]) {
-      f.dims.push_back(d.get<int>());
-    }
-  }
-  return f;
 }
 
 FederateConfig load_config(const std::string& path) {
@@ -98,8 +78,12 @@ FederateConfig load_config(const std::string& path) {
     config.flow_kind = FlowKind::EVALUATE;
     config.optimizer_present = false;
     config.local_epochs = 1;
+  } else if (kind == "collect") {
+    config.flow_kind = FlowKind::COLLECT;
+    config.optimizer_present = false;
+    config.local_epochs = 1;
   } else {
-    throw std::runtime_error("config.flow.kind must be 'train' or 'evaluate'; got '" + kind + "'");
+    throw std::runtime_error("config.flow.kind must be 'train', 'evaluate', or 'collect'; got '" + kind + "'");
   }
 
   config.batch_size = j.value("batch_size", 32);
@@ -108,71 +92,20 @@ FederateConfig load_config(const std::string& path) {
     config.model_class = j["model_class"].get<std::string>();
   }
 
-  if (j.contains("forward_params")) {
-    for (const auto& p : j["forward_params"]) {
-      config.forward_params.push_back(p.get<std::string>());
-    }
-  }
-
-  if (j.contains("loss_params")) {
-    for (const auto& p : j["loss_params"]) {
-      config.loss_params.push_back(p.get<std::string>());
-    }
-  }
-
-  config.has_context = j.value("has_context", false);
-  config.preprocess_cache = j.value("preprocess_cache", false);
-  config.preprocess_context_size_limit_bytes =
-      j.value("preprocess_context_size_limit_bytes",
-              static_cast<int64_t>(4'000'000'000));
-  if (config.preprocess_context_size_limit_bytes <= 0) {
-    throw std::runtime_error(
-        "preprocess_context_size_limit_bytes must be > 0 (got " +
-        std::to_string(config.preprocess_context_size_limit_bytes) + ")"
-    );
-  }
-
-  // preprocess_params names follow the dataset-name shape (W2).
   static const std::regex dataset_name_re("^[A-Za-z][A-Za-z0-9_]*$");
-  if (j.contains("preprocess_params")) {
-    for (const auto& p : j["preprocess_params"]) {
-      const auto s = p.get<std::string>();
-      if (!std::regex_match(s, dataset_name_re)) {
+  if (j.contains("datasets")) {
+    for (const auto& [name, _] : j["datasets"].items()) {
+      if (!std::regex_match(name, dataset_name_re)) {
         throw std::runtime_error(
-            "preprocess_params entry '" + s +
-            "' must match [A-Za-z][A-Za-z0-9_]* (same shape as a dataset name)"
+            "dataset name '" + name +
+            "' must match [A-Za-z][A-Za-z0-9_]*"
         );
       }
-      config.preprocess_params.push_back(s);
-    }
-  }
-
-  if (j.contains("datasets")) {
-    for (const auto& [name, ds_json] : j["datasets"].items()) {
-      if (!std::regex_match(name, dataset_name_re)) {
-        throw std::runtime_error("Invalid dataset name '" + name + "': must match [A-Za-z][A-Za-z0-9_]*");
-      }
-      DatasetConfig ds;
-      if (ds_json.contains("fields")) {
-        for (const auto& field_json : ds_json["fields"]) {
-          ds.fields.push_back(parse_field(field_json));
-        }
-      }
-      config.datasets[name] = std::move(ds);
+      config.dataset_names.push_back(name);
     }
   }
 
   return config;
-}
-
-torch::ScalarType to_scalar_type(DType dtype) {
-  switch (dtype) {
-    case DType::FLOAT32: return torch::kFloat32;
-    case DType::FLOAT64: return torch::kFloat64;
-    case DType::INT32: return torch::kInt32;
-    case DType::INT64: return torch::kInt64;
-    default: throw std::runtime_error("Unsupported DType");
-  }
 }
 
 } // namespace ifed::pytorch

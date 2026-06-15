@@ -5,7 +5,9 @@ import io.ktor.server.routing.*
 import io.temporal.client.WorkflowClient
 import io.temporal.worker.Worker
 import io.temporal.worker.WorkerFactory
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.agent.hive.AgentHiveControl
 import org.jetbrains.ifed.agent.hive.HiveAgentConfig
@@ -24,58 +26,40 @@ import org.jetbrains.ifed.driver.core.DriverCore
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl
 import org.jetbrains.ifed.driver.service.driverRoutes
-import org.jetbrains.ifed.engine.factory.sandbox.server.TaskEnvironmentFactoryImpl
-import org.jetbrains.ifed.engine.pytorch.server.PipInstallPolicy
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineFactory
-import org.jetbrains.ifed.engine.pytorch.common.PytorchPaths
-import org.jetbrains.ifed.engine.pytorch.server.PytorchPythonRuntime
+import org.jetbrains.ifed.engine.factory.sandbox.server.TaskEnvironmentFactoryImpl
+import org.jetbrains.ifed.engine.pytorch.server.PipInstallPolicy
 import org.jetbrains.ifed.engine.pytorch.server.PytorchServerRuntimeProbe
 import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironment
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
-import org.jetbrains.ifed.executor.api.Catalog
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
+import org.jetbrains.ifed.executor.api.ExecutorApi
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
+import org.jetbrains.ifed.executor.core.ExecutorCore
 import org.jetbrains.ifed.executor.service.executorCatalogRoutes
 import org.slf4j.LoggerFactory
+import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.createDirectories
+import kotlin.io.path.writeText
 
 class Simulator(
   private val workDir: Path,
   private val agentConfigs: List<HiveAgentConfig> = emptyList(),
-  private val depsStorage: ArtifactStorageSpec? = null,
-) : DriverApi, AutoCloseable {
+) : DriverApi, ExecutorApi, AutoCloseable {
   companion object {
     private val log = LoggerFactory.getLogger(Simulator::class.java)
     val DEFAULT_POOL_CONFIG = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofMinutes(1))
+    private val IFED_PYTORCH_HOME = System.getProperty("ifed.pytorch.home")?.let { Path.of(it) }
+      ?: Path.of(System.getProperty("user.home"), ".ifed", "pytorch")
 
-    private data class ServerSandboxSetup(
-      val isolation: IsolationConfig,
-      val extraEnv: Map<String, String>,
-    )
-
-    private fun serverSandboxSetup(): ServerSandboxSetup {
-      val readablePaths = mutableListOf<Path>()
-      val venvDir = PytorchPaths.VENV_DIR
-      readablePaths.add(venvDir)
-      val extraEnv = mutableMapOf<String, String>()
-      try {
-        val runtime: PytorchPythonRuntime = PytorchServerRuntimeProbe.probe(venvDir)
-        readablePaths.add(runtime.basePrefix)
-        readablePaths.addAll(runtime.extraReadablePaths)
-        extraEnv["IFED_LIBPYTHON_PATH"] = runtime.libpython.toAbsolutePath().toString()
-      } catch (e: Exception) {
-        log.warn("Failed to probe venv Python runtime; libpython will be resolved by fallback glob: ${e.message}")
-      }
-      return ServerSandboxSetup(
-        isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1, readablePaths = readablePaths),
-        extraEnv = extraEnv,
-      )
-    }
+    private val SIMULATION_ROOT = IFED_PYTORCH_HOME.resolve("env").resolve("sim")
+    private val EXECUTOR_BASE_DIR = SIMULATION_ROOT.resolve("executor")
+    private val EXECUTOR_VENV_DIR = EXECUTOR_BASE_DIR.resolve("venv")
 
     val DEFAULT_ASSIGNER_CONTEXT = AssignerCoreContext(
       longPollTimeout = Duration.ofSeconds(10),
@@ -83,29 +67,20 @@ class Simulator(
       contributionSizeLimitMb = 100,
       accessTtl = Duration.ofMinutes(15),
     )
-    private val DEPS_BASE_URL = System.getenv("IFED_DEPS_BASE_URL")
-      ?: "https://packages.jetbrains.team/files/p/fed/fedor/ifed"
   }
 
   private val execDir = workDir.resolve("exec")
-  private val serverSandbox = serverSandboxSetup()
-  private val catalog = mapOf("pytorch" to PytorchTaskEnvironment.catalog)
-  private val engineFactory = SandboxServerEngineFactory(
-    SandboxServerEngineConfig(
-      pool = DEFAULT_POOL_CONFIG,
-      venvDir = PytorchPaths.VENV_DIR.toString(),
-      isolation = serverSandbox.isolation,
-      extraEnv = serverSandbox.extraEnv,
-      envFactory = TaskEnvironmentFactoryImpl(
-        PytorchPaths.VENV_DIR,
-        PipInstallPolicy(
-          indexUrl = "https://pypi.org/simple/",
-          extraAllowedHosts = emptyList(),
-          timeoutSecs = 120,
-        ),
-      ),
-    )
+  private val taskEnvFactory = TaskEnvironmentFactoryImpl(
+    EXECUTOR_VENV_DIR,
+    PipInstallPolicy(
+      indexUrl = "https://pypi.org/simple/",
+      extraAllowedHosts = emptyList(),
+      timeoutSecs = 120,
+    ),
   )
+
+  private val executor = ExecutorCore(taskEnvFactory)
+  private lateinit var engineFactory: SandboxServerEngineFactory
 
   private val embeddedTemporal: EmbeddedTemporalServer = EmbeddedTemporalServer()
   private val workflowClient: WorkflowClient = embeddedTemporal.workflowClient
@@ -116,11 +91,12 @@ class Simulator(
   private val agents: MutableList<AgentApi> = mutableListOf()
   private val storageSpec = ArtifactStorageSpec.Fs(workDir)
   private val driver = DriverCore(workflowClient, storageSpec)
-  private val dependencyRegistry = DependencyRegistryOverStorage(
-    DependencyConfig(
-      storageSpec = depsStorage ?: ArtifactStorageSpec.Http(DEPS_BASE_URL),
-    )
-  )
+  // ytodo: use System.getProperty
+  private val dependencyStorage = System.getenv("IFED_DEPS_BASE_DIR")?.
+    let { ArtifactStorageSpec.Fs(Path.of(it)) }
+    ?: ArtifactStorageSpec.Http("https://packages.jetbrains.team/files/p/fed/fedor/ifed")
+
+  private val dependencyRegistry = DependencyRegistryOverStorage(DependencyConfig(dependencyStorage))
   private val assigner = AssignerCore(DEFAULT_ASSIGNER_CONTEXT, workflowClient, dependencyRegistry)
   private val hive = AgentHiveControl()
 
@@ -129,6 +105,27 @@ class Simulator(
     private set
 
   fun start() = runBlocking {
+    preparePytorchVenv()
+    val pytorchRuntime = PytorchServerRuntimeProbe.probe(EXECUTOR_VENV_DIR)
+    engineFactory = SandboxServerEngineFactory(
+      SandboxServerEngineConfig(
+        pool = DEFAULT_POOL_CONFIG,
+        venvDir = EXECUTOR_VENV_DIR.toString(),
+        isolation = IsolationConfig(
+          memoryLimitMb = 512,
+          cpuLimit = 1,
+          readablePaths = buildList {
+            add(pytorchRuntime.basePrefix)
+            addAll(pytorchRuntime.extraReadablePaths)
+          }),
+        extraEnv = buildMap {
+          put("IFED_LIBPYTHON_PATH", pytorchRuntime.libpython.toAbsolutePath().toString())
+          put("PYTHONHOME", pytorchRuntime.basePrefix.toAbsolutePath().toString())
+        },
+        envFactory = taskEnvFactory,
+      )
+    )
+
     engineFactory.start()
     driverWorker.registerWorkflowImplementationTypes(
       FederatedTaskWorkflowImpl::class.java,
@@ -148,7 +145,7 @@ class Simulator(
       routing {
         driverRoutes(driver)
         assignerRoutes(assigner)
-        executorCatalogRoutes(catalog)
+        executorCatalogRoutes(executor)
       }
     }
     httpServer!!.start(wait = false)
@@ -159,6 +156,27 @@ class Simulator(
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus = driver.createTask(task)
   override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus = driver.getTaskStatus(taskId)
   override suspend fun getUploads(targets: List<String>) = driver.getUploads(targets)
+
+  override suspend fun catalog() = executor.catalog()
+
+  private suspend fun preparePytorchVenv() {
+    EXECUTOR_BASE_DIR.createDirectories()
+    val projectDir = withContext(Dispatchers.IO) { Files.createTempDirectory("ifed-pytorch-executor-") }
+    try {
+      val pyproject = PytorchTaskEnvironment::class.java
+        .getResourceAsStream("/pyproject.toml")
+        ?.bufferedReader()
+        ?.use { it.readText() }
+        ?: error("pyproject.toml not found in engine:pytorch:server resources")
+      projectDir.resolve("pyproject.toml").writeText(pyproject)
+      Shell.run(
+        listOf("uv", "sync", "--project", projectDir.toString(), "--no-install-project"),
+        env = mapOf("UV_PROJECT_ENVIRONMENT" to EXECUTOR_VENV_DIR.toAbsolutePath().toString()),
+      )
+    } finally {
+      projectDir.toFile().deleteRecursively()
+    }
+  }
 
   private suspend fun createAgent(config: HiveAgentConfig, index: Int): AgentApi {
     val cacheDir = workDir.resolve("agents-$index").createDirectories()
@@ -185,6 +203,6 @@ class Simulator(
     }
     httpServer?.stop(1000, 5000)
     embeddedTemporal.close()
-    engineFactory.close()
+    if (::engineFactory.isInitialized) engineFactory.close()
   }
 }

@@ -1,6 +1,11 @@
 networks:
   local:
     driver: bridge
+secrets:
+  # Authenticates uv to the private package index during image builds that pull
+  # the published ifed packages (executor runtime venv, agent-hive diag-plan compile).
+  netrc:
+    file: ${HOME}/.netrc
 services:
   api-gate:
     networks:
@@ -64,6 +69,8 @@ services:
     build:
       context: .
       dockerfile: executor/server/Dockerfile
+      secrets:
+        - netrc
     env_file:
       - executor/server/config.docker.env
     volumes:
@@ -139,6 +146,8 @@ services:
     build:
       context: .
       dockerfile: agent/hive/Dockerfile
+      secrets:
+        - netrc
     env_file:
       - agent/hive/config.docker.env
     environment:

@@ -22,6 +22,7 @@ class PytorchServerBridgeTest {
       // fail to initialize. On Linux the auto-glob fallback in python_embed.cpp still
       // kicks in, but passing the path explicitly is harmless and more robust.
       val runtime = PytorchServerRuntimeProbe.probe(venvDir)
+      PytorchServerBridge.pythonHome = runtime.basePrefix.toString()
       PytorchServerBridge.setup(libpythonPath = runtime.libpython.toString())
     }
   }

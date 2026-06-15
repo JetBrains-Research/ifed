@@ -1,41 +1,37 @@
-# PPO with Auxiliary Baseline — Multi-Dataset `preprocess()`
+# PPO with Auxiliary Baseline — Multi-Dataset `source()`
 
-[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / PPO with Auxiliary Baseline — Multi-Dataset `preprocess()`
+[IFED](../../README.md) / [Examples](../../docs/examples/README.md) / PPO with Auxiliary Baseline — Multi-Dataset `source()`
 
-Federated PPO example showing **`preprocess()` consuming multiple
+Federated PPO example showing **`source()` consuming multiple
 datasets**. The trajectory rollout (`Trajectory`) carries the actor /
 critic targets, and a separate auxiliary dataset (`Baseline`) carries
-precomputed per-step value estimates plus return estimates. Both are
-fed into a single `preprocess()` pass, which folds them together into
-the per-record context used by `loss()`.
+precomputed per-step value estimates. Both are fed into a single
+`source()` pass, which folds them together into the per-record tensors
+used by `forward()` and `loss()`.
 
 ## Setup
 
-Run `ifed task init .` to install the IFED PyTorch environment from your default
-server (prod). Use `ifed task init . --server stgn` to target staging instead.
+For editor support, run `uv sync` to create a user-managed `.venv`.
 
-The tool installs a server-defined set of allowed PyTorch packages into a shared
-venv at `~/.ifed/pytorch/venv`. Your `<task>/.venv` is a symlink to it for IDE
-auto-detection. Switching between prod and stgn re-initializes the shared venv.
+`ifed task run .` creates or reuses the task-local `.venv` for tool execution.
+For local simulation, service files live under `~/.ifed/pytorch/env/sim/`.
+Use `ifed task run . --server stgn` to run against staging.
 
-`pyproject.toml` exists only for IDE auto-detection. Dependencies are managed
-by the tool via the server's catalog — do not add a `[project.dependencies]`
-section here.
+Dependencies in `pyproject.toml` are checked against the target catalog when the task runs.
 
 ## What This Demonstrates
 
-- **Multi-dataset `preprocess()`** — the model declares
-  `preprocess(self, traj: Trajectory, aux: Baseline) -> PPOContext`. The
-  compiler emits `preprocess_params: ["Trajectory", "Baseline"]` in
-  `config.json` and the C++ training loop slices BOTH datasets by the
-  same per-batch index tensor, keeping `traj[i]` and `aux[i]` aligned.
-- **Asymmetric dataset usage** — `forward()` and `loss()` only consume
-  `Trajectory`; `Baseline` is used purely as a `preprocess()` input.
-  The compiler still registers `Baseline` in the dataset section of
-  `config.json` because it is referenced by `preprocess()`.
-- **Generator builders for both datasets** — each agent synthesizes its
-  own `Trajectory` AND `Baseline` rolls on the fly (`make()`), so no
-  physical files are required.
+- **Multi-dataset `source()`** — the model declares
+  `source(self, trajectory: Trajectory, baseline: Baseline) -> Dict[str, torch.Tensor]`.
+  Both datasets are read in one pass; `source()` merges their columns and
+  derives extra tensors (`advantage`, `old_value`) from the combination.
+- **Asymmetric dataset usage** — `forward()` and `loss()` read only the
+  Dict that `source()` returns. The trajectory observations and actions
+  flow through to the model; the baseline never reaches `forward()`/`loss()`
+  except via the derived `advantage` and `old_value` keys.
+- **Synthesized data, no files** — the local `test()` generates both
+  `Trajectory` and `Baseline` rows in memory and hands them to `play()`,
+  so no physical files are required.
 - **Standard FedAvg** — the same aggregation pattern as the
   single-dataset PPO example.
 
@@ -45,21 +41,20 @@ In real RL pipelines the value baseline often comes from a different
 source than the trajectory rollout: a separate critic network, a moving
 average target, or a simulation oracle. Decoupling the baseline from
 the trajectory rollout lets you regenerate or backfill one without
-touching the other — and exposes the multi-dataset `preprocess()` plumbing.
+touching the other — and exposes the multi-dataset `source()` plumbing.
 
 ## Multi-Dataset Alignment (Same-N Constraint)
 
-When `preprocess()` (or `forward()` / `loss()`) reads multiple
-datasets, the training loop:
+When `source()` reads multiple datasets, the training loop pairs them
+row-by-row:
 
-1. Loads every referenced dataset on the agent.
+1. Loads every dataset declared as a `source()` parameter on the agent.
 2. Computes `min_records = min(N_traj, N_baseline, ...)` across them.
 3. Truncates each dataset to `min_records` rows (with a stderr warning
    on the rows it drops).
-4. Slices each dataset by the **same per-batch index tensor**, so the
-   i-th `Trajectory` row is paired with the i-th `Baseline` row.
+4. Pairs the i-th `Trajectory` row with the i-th `Baseline` row.
 
-In this example both generators emit exactly 64 records, so no
+In this example both datasets carry exactly 64 records, so no
 truncation happens. If you swap one for a real-world dataset, make sure
 the row order in the auxiliary file matches the trajectory order, or
 the alignment will be meaningless even though training will run.
@@ -68,50 +63,54 @@ the alignment will be meaningless even though training will run.
 
 ```python
 class Trajectory(Dataset):
-  obs = field(float, size=4)
-  action = field(int)
-  reward = field(float)
-  old_log_prob = field(float)
-  ...
+  obs = Float(4)
+  action = Integer()
+  reward = Float()
+  old_log_prob = Float()
+
 
 class Baseline(Dataset):
-  state_value = field(float)
-  return_estimate = field(float)
-  ...
-
-@context
-class PPOContext:
-  advantage: torch.Tensor
-  old_value: torch.Tensor
+  state_value = Float()
 
 
-class PPOModel(nn.Module):
-  # NOTE: preprocess() is declared BEFORE forward() per project convention.
-  def preprocess(self, traj: Trajectory, aux: Baseline) -> PPOContext:
-    advantage = aux.return_estimate - aux.state_value
-    old_value = aux.state_value
-    return PPOContext(advantage=advantage, old_value=old_value)
+class PPOModel(FederatedModel):
+  def __init__(self):
+    super().__init__(
+      flow=Flow.Train(optimizer=Optimizer.Adam(lr=3e-3), local_epochs=3),
+      batch_size=16,
+    )
+    self.clip_eps = 0.2
+    self.value_coef = 0.5
+    self.shared = nn.Linear(4, 32)
+    self.actor = nn.Linear(32, 2)
+    self.critic = nn.Linear(32, 1)
 
-  def forward(self, data: Trajectory) -> torch.Tensor: ...
-  def loss(self, output: torch.Tensor, ctx: PPOContext, data: Trajectory) -> torch.Tensor: ...
+  def source(self, trajectory: Trajectory, baseline: Baseline) -> Dict[str, torch.Tensor]:
+    d = trajectory.values()
+    d.update(baseline.values())
+    d["advantage"] = d["reward"] - d["state_value"]
+    d["old_value"] = d["state_value"]
+    return d
+
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor: ...
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor: ...
 ```
 
-The compiler inspects the type annotations on each method:
+`source()` runs once per round on the agent and returns the per-record
+tensors that `forward()` and `loss()` consume in batches:
 
-- `preprocess` declares two `Dataset`-typed parameters → both names go
-  into `preprocess_params`.
-- `forward` declares one (`Trajectory`) → that goes into `forward_params`.
-- `loss` declares one (`Trajectory`) plus the `@context PPOContext` →
-  that goes into `loss_params` (with the context wired through
-  `has_context: true`).
+- It declares two `Dataset`-typed parameters, so both `Trajectory` and
+  `Baseline` are loaded and paired row-by-row.
+- `trajectory.values()` / `baseline.values()` return each dataset's
+  columns as a `Dict[str, torch.Tensor]`; merging them gives one Dict
+  keyed by column name.
+- Derived tensors (`advantage`, `old_value`) are added as extra keys.
+  `loss()` reads them as `data['advantage']` and `data['old_value']`.
 
-## Why `preprocess_cache=False`
-
-Each round generates fresh `Baseline` rolls (the `counter` state on the
-generator resets between iterations), so caching the preprocess output
-across rounds would feed stale advantages into subsequent rounds. Set
-`preprocess_cache=True` only when the upstream context is genuinely
-constant across iterations (e.g. a frozen reference model in DPO/DRPO).
+When auxiliary RL signals depend on the current weights (for example
+reference log-probs or value targets from a critic), compute them inside
+`source()` — it runs once per round under `no_grad` in eval mode — and
+return them as extra Dict keys for `loss()` to read.
 
 ## Configuration
 
@@ -125,7 +124,7 @@ constant across iterations (e.g. a frozen reference model in DPO/DRPO).
 | `batch_size` | 16 | ~4 batches per epoch on 64 samples |
 | `clip_eps` | 0.2 | Standard PPO clip range |
 | `value_coef` | 0.5 | Weight on value loss term |
-| Generator limit | 64 records / dataset / agent | Controlled by `counter` state |
+| Records per dataset / agent | 64 | Synthesized in `test()` |
 
 ## Running
 
@@ -141,7 +140,7 @@ ifed task run .
 
 For a production-grade multi-dataset setup:
 
-- Replace the generator builders with real datasets — the trajectory
+- Replace the synthesized rows with real datasets — the trajectory
   source could be an experience replay buffer dumped to safetensors,
   and the baseline source could be the output of a separately-trained
   critic.
@@ -150,12 +149,12 @@ For a production-grade multi-dataset setup:
   the reward to do this. Either pre-aggregate them into the `Baseline`
   dataset (one row per timestep, with both values), or split them into
   three datasets (`Trajectory`, `BaselineCurrent`, `BaselineNext`) and
-  pass all three to `preprocess()`.
-- Add a clipped value-loss term inside `loss()` using `ctx.old_value`
+  pass all three to `source()`.
+- Add a clipped value-loss term inside `loss()` using `data['old_value']`
   for stability.
 
 ## See also
 
-- [RL recipes](../../docs/tasks/pytorch/rl-recipes.md) — multi-dataset `preprocess()`.
+- [RL recipes](../../docs/tasks/pytorch/rl-recipes.md) — multi-dataset `source()`.
 - [pytorch-ppo](../pytorch-ppo/) — single-dataset PPO.
 - [pytorch-multi-dataset](../pytorch-multi-dataset/) — supervised multi-dataset.

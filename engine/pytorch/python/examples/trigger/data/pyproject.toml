@@ -1,0 +1,10 @@
+[project]
+name = "trigger-data"
+version = "0.0.1"
+dependencies = ["ifed-sdk==2.0.4"]
+
+[tool.uv.sources]
+ifed-sdk = { path = "../../../sdk", editable = true }
+
+[tool.setuptools.packages.find]
+where = ["src"]

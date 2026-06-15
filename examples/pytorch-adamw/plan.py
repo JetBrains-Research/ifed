@@ -10,7 +10,7 @@ import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -33,16 +33,22 @@ class InterState(NamedTuple):
 
 
 class Iris(Dataset):
-  sepal_length = field(float)
-  sepal_width = field(float)
-  petal_length = field(float)
-  petal_width = field(float)
-  species = field(int)
+  sepal_length = Float()
+  sepal_width = Float()
+  petal_length = Float()
+  petal_width = Float()
+  species = Integer()
 
 
-class DeeperClassifier(nn.Module):
+class DeeperClassifier(FederatedModel):
   def __init__(self):
-    super().__init__()
+    super().__init__(
+      flow=Flow.Train(
+        optimizer=Optimizer.AdamW(lr=0.001, weight_decay=0.01),
+        local_epochs=3,
+      ),
+      batch_size=16,
+    )
     self.fc1 = nn.Linear(4, 32)
     self.fc2 = nn.Linear(32, 16)
     self.fc3 = nn.Linear(16, 3)
@@ -53,30 +59,23 @@ class DeeperClassifier(nn.Module):
   def dump(self) -> AgentState:
     return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-  def forward(self, data: Iris) -> torch.Tensor:
+  def source(self, data: Iris) -> Dict[str, torch.Tensor]:
+    return data.values()
+
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     x = torch.cat([
-      data.sepal_length.unsqueeze(1),
-      data.sepal_width.unsqueeze(1),
-      data.petal_length.unsqueeze(1),
-      data.petal_width.unsqueeze(1),
+      data['sepal_length'].unsqueeze(1),
+      data['sepal_width'].unsqueeze(1),
+      data['petal_length'].unsqueeze(1),
+      data['petal_width'].unsqueeze(1),
     ], dim=1)
     x = torch.relu(self.fc1(x))
     x = torch.relu(self.fc2(x))
     return self.fc3(x)
 
   # noinspection PyMethodMayBeStatic
-  def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
-    return torch.nn.functional.cross_entropy(output, data.species.long())
-
-  @staticmethod
-  def federate() -> FederateConfig:
-    return FederateConfig(
-      flow=Flow.Train(
-        optimizer=Optimizer.AdamW(lr=0.001, weight_decay=0.01),
-        local_epochs=3,
-      ),
-      batch_size=16,
-    )
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return torch.nn.functional.cross_entropy(output, data['species'].long())
 
 
 def init(model: DeeperClassifier) -> ServerState:
@@ -112,13 +111,13 @@ def test():
 
   def make_iris(n=20):
     return [
-      Iris.Record(
-        sepal_length=torch.randn(1).squeeze(),
-        sepal_width=torch.randn(1).squeeze(),
-        petal_length=torch.randn(1).squeeze(),
-        petal_width=torch.randn(1).squeeze(),
-        species=torch.randint(0, 3, (1,)).squeeze(),
-      )
+      {
+        "sepal_length": torch.randn(1).squeeze(),
+        "sepal_width": torch.randn(1).squeeze(),
+        "petal_length": torch.randn(1).squeeze(),
+        "petal_width": torch.randn(1).squeeze(),
+        "species": torch.randint(0, 3, (1,)).squeeze(),
+      }
       for _ in range(n)
     ]
 

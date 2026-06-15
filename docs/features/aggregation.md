@@ -6,32 +6,40 @@
 
 ## Canonical FedAvg
 
-Each agent runs local SGD; the server averages the resulting weights:
+Each agent runs local SGD; the server averages the resulting weights. The convention is an `AgentState` NamedTuple carrying a `params` dict:
 
 ```python
-def aggregate(agent_states):
-  return {
-    key: torch.stack([s[key] for s in agent_states]).mean(dim=0)
-    for key in agent_states[0]
-  }
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  return AggrState(
+    params={
+      key: torch.stack([s.params[key] for s in agent_states]).mean(dim=0)
+      for key in agent_states[0].params
+    },
+    metrics={},
+  )
 ```
 
-`agent_states` is a `list[dict[str, Tensor]]`. The comprehension stacks each parameter tensor across agents and averages along the agent dimension. `prepare()` ships the model weights as `AgentState`; `finalize()` wraps the averaged dict back into the next `ServerState`.
+The comprehension stacks each parameter tensor across agents and averages along the agent dimension. `prepare()` ships the model weights as `AgentState`; `finalize()` wraps the averaged dict back into the next `ServerState`.
 
 ## Sample-weighted FedAvg (PyTorch)
 
-When agents have asymmetric data sizes, include `n_samples` in `AgentState` and weight the per-key stacks by it:
+When agents have asymmetric data sizes, weight each agent's params by its sample count. The `weighted_fedavg` helper does this; pair it with the per-agent weights returned by `aggregate_metrics` (derived from the evaluation split's `n`):
 
 ```python
-def aggregate(agent_states):
-  total = sum(s["n_samples"] for s in agent_states)
-  out = {}
-  for key in agent_states[0]:
-    if key == "n_samples":
-      continue
-    out[key] = sum(s[key] * s["n_samples"] for s in agent_states) / total
-  return out
+from ifed import aggregate_metrics, derive_multiclass, weighted_fedavg
+
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+  metrics, weights = aggregate_metrics(
+    [s.metrics for s in agent_states],
+    derive=derive_multiclass(3),
+  )
+  return AggrState(
+    params=weighted_fedavg([s.params for s in agent_states], weights),
+    metrics=metrics,
+  )
 ```
+
+See [metrics](../tasks/pytorch/metrics.md) for `aggregate_metrics` / `weighted_fedavg`.
 
 ## Sample-weighted average (Kotlin)
 

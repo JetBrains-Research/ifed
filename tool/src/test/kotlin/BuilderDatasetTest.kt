@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.tool
 
 import kotlinx.cli.ExperimentalCli
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
@@ -33,7 +34,7 @@ class BuilderDatasetTest {
   // --- Kotlin make()-based converter ---
 
   @Test
-  fun `kotlin auto-discovery - make converter with no task yaml`() {
+  fun `kotlin auto-discovery - make converter with no task yaml`() = runTest {
     val taskDir = tmpDir.resolve("kt-ctor-converter").also { Files.createDirectories(it) }
     val srcDir = taskDir.resolve("src/main/kotlin").also { Files.createDirectories(it) }
 
@@ -70,7 +71,7 @@ class BuilderDatasetTest {
     assertFalse(fields.containsKey("Transformed"), "virtual 'Transformed' should not appear: $fields")
     assertEquals("kotlin.Int", fields["Data"]!!["count"], "base schema from DataRecord: $fields")
 
-    val artifacts = plan.serialize()
+    val artifacts = plan.compile()
     val zip = ZipFile(artifacts.serverPlan.toFile())
     val entry = zip.getEntry("builders.json")
     assertNotNull(entry, "must have builders.json with auto-discovered converter")
@@ -83,7 +84,7 @@ class BuilderDatasetTest {
   // --- Kotlin make()-based converter with task.yaml base override ---
 
   @Test
-  fun `kotlin make converter - serialize and test`() {
+  fun `kotlin make converter - serialize and test`() = runTest {
     val taskDir = tmpDir.resolve("kt-ctor-base").also { Files.createDirectories(it) }
     val srcDir = taskDir.resolve("src/main/kotlin").also { Files.createDirectories(it) }
 
@@ -128,7 +129,7 @@ class BuilderDatasetTest {
     assertFalse(fields.containsKey("Transformed"), "virtual 'Transformed' should not appear: $fields")
     assertTrue(fields["Base"]!!.containsKey("count"), "base schema inferred from BaseRecord: $fields")
 
-    val artifacts = plan.serialize()
+    val artifacts = plan.compile()
     assertTrue(artifacts.serverPlan.toFile().exists())
     val zip = ZipFile(artifacts.serverPlan.toFile())
     val buildersEntry = zip.getEntry("builders.json")
@@ -146,7 +147,7 @@ class BuilderDatasetTest {
   // --- Kotlin generator (make()-based) ---
 
   @Test
-  fun `kotlin generator - serialize and datasetFields`() {
+  fun `kotlin generator - serialize and datasetFields`() = runTest {
     val taskDir = tmpDir.resolve("kt-generator").also { Files.createDirectories(it) }
     val srcDir = taskDir.resolve("src/main/kotlin").also { Files.createDirectories(it) }
 
@@ -186,7 +187,7 @@ class BuilderDatasetTest {
     val fields = plan.datasetFields()
     assertTrue(fields.isEmpty(), "generator should be omitted from datasetFields: $fields")
 
-    val artifacts = plan.serialize()
+    val artifacts = plan.compile()
     assertTrue(artifacts.serverPlan.toFile().exists())
     val zip = ZipFile(artifacts.serverPlan.toFile())
     val buildersEntry = zip.getEntry("builders.json")
@@ -240,7 +241,7 @@ class BuilderDatasetTest {
   // --- Kotlin auto-discovery tests ---
 
   @Test
-  fun `kotlin auto-discovery - converter discovered without task yaml datasets`() {
+  fun `kotlin auto-discovery - converter discovered without task yaml datasets`() = runTest {
     val taskDir = tmpDir.resolve("kt-auto-converter").also { Files.createDirectories(it) }
     val srcDir = taskDir.resolve("src/main/kotlin").also { Files.createDirectories(it) }
 
@@ -276,7 +277,7 @@ class BuilderDatasetTest {
     assertFalse(fields.containsKey("Transformed"), "virtual 'Transformed' should not appear: $fields")
     assertTrue(fields["Raw"]!!.containsKey("count"), "base schema inferred from RawRecord: $fields")
 
-    val artifacts = plan.serialize()
+    val artifacts = plan.compile()
     val zip = ZipFile(artifacts.serverPlan.toFile())
     val entry = zip.getEntry("builders.json")
     assertNotNull(entry, "auto-discovered builders should produce builders.json")
@@ -286,7 +287,7 @@ class BuilderDatasetTest {
   }
 
   @Test
-  fun `kotlin auto-discovery - generator discovered without task yaml datasets`() {
+  fun `kotlin auto-discovery - generator discovered without task yaml datasets`() = runTest {
     val taskDir = tmpDir.resolve("kt-auto-gen").also { Files.createDirectories(it) }
     val srcDir = taskDir.resolve("src/main/kotlin").also { Files.createDirectories(it) }
 
@@ -318,7 +319,7 @@ class BuilderDatasetTest {
     val fields = plan.datasetFields()
     assertTrue(fields.isEmpty(), "generator should be omitted from datasetFields: $fields")
 
-    val artifacts = plan.serialize()
+    val artifacts = plan.compile()
     val zip = ZipFile(artifacts.serverPlan.toFile())
     val entry = zip.getEntry("builders.json")
     assertNotNull(entry, "auto-discovered generator should produce builders.json")
@@ -326,7 +327,7 @@ class BuilderDatasetTest {
   }
 
   @Test
-  fun `kotlin auto-discovery - physical dataset when no secondary constructor`() {
+  fun `kotlin auto-discovery - physical dataset when no secondary constructor`() = runTest {
     val taskDir = tmpDir.resolve("kt-auto-physical").also { Files.createDirectories(it) }
     val srcDir = taskDir.resolve("src/main/kotlin").also { Files.createDirectories(it) }
 
@@ -356,7 +357,7 @@ class BuilderDatasetTest {
     assertTrue(fields["My"]!!.containsKey("x"), "schema from MyRecord: $fields")
     assertTrue(fields["My"]!!.containsKey("y"), "schema from MyRecord: $fields")
 
-    val artifacts = plan.serialize()
+    val artifacts = plan.compile()
     val zip = ZipFile(artifacts.serverPlan.toFile())
     val entry = zip.getEntry("builders.json")
     assertEquals(entry, null, "no builders.json for physical-only datasets")

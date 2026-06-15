@@ -10,7 +10,7 @@ Terms are listed in roughly conceptual order, not alphabetical.
 
 **Iteration** — One pass of the prepare → federate → aggregate → finalize cycle. A task runs `iterations` of these (default 2). See [concepts](concepts.md).
 
-**Plan** — The user-authored program. For PyTorch this is `plan.py` containing one `nn.Module` subclass plus `init`/`prepare`/`aggregate`/`finalize`. For Kotlin this is `Plan.kt` with top-level functions and data classes.
+**Plan** — The user-authored program. For PyTorch this is `plan.py` containing one `FederatedModel` subclass plus `init`/`prepare`/`aggregate`/`finalize`. For Kotlin this is `Plan.kt` with top-level functions and data classes.
 
 **Population** — A namespace identifier used to scope agent assignment, e.g. `/jetbrains/nightly/intellij_idea`. Defaults to `/`. Set in `task.yaml`. The assigner only matches agents whose population matches.
 

@@ -6,17 +6,18 @@ By default each agent makes a single pass over its data per iteration (`local_ep
 
 ## How to use
 
-Set `local_epochs` in `FederateConfig`:
+Set `local_epochs` on `Flow.Train` in the model constructor:
 
 ```python
-@staticmethod
-def federate() -> FederateConfig:
-  return FederateConfig(
-    flow=Flow.Train(
-      optimizer=Optimizer.Sgd(lr=0.01),
-      local_epochs=3,
-    ),
-  )
+class MyModel(FederatedModel):
+  def __init__(self):
+    super().__init__(
+      flow=Flow.Train(
+        optimizer=Optimizer.Sgd(lr=0.01),
+        local_epochs=3,
+      ),
+    )
+    ...
 ```
 
 Higher values reduce the number of server rounds needed to converge but can amplify drift between agents (each agent runs longer in isolation before averaging). Tune with `batch_size` and the optimizer learning rate.

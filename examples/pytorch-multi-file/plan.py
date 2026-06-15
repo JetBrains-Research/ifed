@@ -1,11 +1,11 @@
 """
 Multi-File Plan — Federated PyTorch Plan
 ========================================
-Same logic as `pytorch-generator`, split across three source files to
-demonstrate that a plan can be modularized:
+A synthetic-data plan split across source files to demonstrate that a
+plan can be modularized:
 
-- `datasets.py` — `Dataset` subclasses (records and generators)
-- `model.py`    — the `nn.Module` (forward / loss / federate config) plus
+- `datasets.py` — `Dataset` subclasses (none here: `source()` generates data)
+- `model.py`    — the `FederatedModel` (source / forward / loss) plus
                   `AgentState` NamedTuple shape
 - `plan.py`     — this file: server callbacks (init / prepare / aggregate /
                   finalize) plus the `test()` smoke-test entry point
@@ -19,7 +19,6 @@ transparently from any module within the plan.
 import torch
 from typing import Dict, NamedTuple
 
-from datasets import Synthetic
 from model import AgentState, BinaryClassifier
 
 

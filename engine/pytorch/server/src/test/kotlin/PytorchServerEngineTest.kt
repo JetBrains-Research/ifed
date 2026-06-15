@@ -26,6 +26,7 @@ class PytorchServerEngineTest {
       // Required on macOS where the bridge dylib is built without baked-in libpython
       // linkage (-undefined dynamic_lookup). See PytorchServerBridgeTest for details.
       val runtime = PytorchServerRuntimeProbe.probe(venvDir)
+      PytorchServerBridge.pythonHome = runtime.basePrefix.toString()
       PytorchServerBridge.setup(libpythonPath = runtime.libpython.toString())
     }
   }
@@ -171,7 +172,7 @@ print(json.dumps({
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
@@ -189,17 +190,20 @@ class InterState(NamedTuple):
     round: int
 
 class Stub(Dataset):
-    x = field(float)
+    x = Float()
 
-class TinyModel(nn.Module):
+class TinyModel(FederatedModel):
     def __init__(self):
-        super().__init__()
+        super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=1)
         self.fc = nn.Linear(2, 1)
 
-    def forward(self, data: Stub) -> torch.Tensor:
-        return self.fc(data["x"].unsqueeze(-1))
+    def source(self, stub: Stub) -> Dict[str, torch.Tensor]:
+        return stub.values()
 
-    def loss(self, output: torch.Tensor, data: Stub) -> torch.Tensor:
+    def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return self.fc(data['x'].unsqueeze(-1))
+
+    def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         return output.sum()
 
     def load(self, state: AgentState) -> None:
@@ -207,10 +211,6 @@ class TinyModel(nn.Module):
 
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
-
-    @staticmethod
-    def federate() -> FederateConfig:
-        return FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=1)
 
 def init(model: TinyModel) -> ServerState:
     return ServerState(model_params=dict(model.state_dict()), round=0)

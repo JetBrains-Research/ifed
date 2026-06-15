@@ -1,6 +1,3 @@
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
-
 plugins {
   id("buildsrc.convention.kotlin-jvm")
   application
@@ -63,81 +60,29 @@ val compileDiagnosticPlan by tasks.registering(JavaExec::class) {
   }
 }
 
-val compilePytorchDiagnosticPlan by tasks.registering {
-  val planSource = rootProject.file("engine/pytorch/python/templates/diag_plan.py")
-  val workDir = layout.buildDirectory.dir("tmp/diag-compile")
+val compilePytorchDiagnosticPlan by tasks.registering(Exec::class) {
+  // diag-task is a standalone uv project: it resolves ifed-native (and the rest)
+  // from the published index — which bundles the per-platform bridge in the wheel —
+  // while plan.py is used from source. No local native build is needed.
+  val diagTaskDir = rootProject.file("engine/pytorch/python/diag-task")
+  val planSource = diagTaskDir.resolve("plan.py")
+  val diagPyproject = diagTaskDir.resolve("pyproject.toml")
   val outputDir = layout.buildDirectory.dir("generated-resources/diagnostic")
   val planZip = outputDir.map { it.file("pytorch-diag-plan.zip") }
   val statePt = outputDir.map { it.file("input-state.pt") }
 
   inputs.file(planSource)
+  inputs.file(diagPyproject)
   outputs.files(planZip, statePt)
 
-  val userVenv = file(System.getProperty("user.home") + "/.ifed/pytorch/venv")
-  val python = if (userVenv.resolve("bin/python").exists()) {
-    userVenv.resolve("bin/python").absolutePath
-  } else {
-    "python3"
-  }
+  workingDir = diagTaskDir
+  environment("UV_NO_PROGRESS", "1")
+  commandLine(
+    "uv", "run", "python", planSource.absolutePath, "compile", outputDir.get().asFile.absolutePath,
+  )
 
-  val pythonPackagesDir = rootProject.file("engine/pytorch/python")
-
-  fun py(vararg args: String): String {
-    val pb = ProcessBuilder(python, *args).redirectErrorStream(true)
-    pb.environment()["PIP_NO_INDEX"] = "false"
-    val proc = pb.start()
-    val output = proc.inputStream.bufferedReader().readText()
-    if (proc.waitFor() != 0) error("Python command failed:\n$output")
-    return output
-  }
-
-  doLast {
-    val pkgDir = pythonPackagesDir.absolutePath
-    for (pkg in listOf("sdk", "compiler", "runtime/server")) {
-      py("-m", "pip", "install", "--no-deps", "-q", "--break-system-packages", "$pkgDir/$pkg")
-    }
-
-    val work = workDir.get().asFile.also { it.mkdirs() }
-    val out = outputDir.get().asFile.also { it.mkdirs() }
-    val planCopy = File(work, "plan.py").also { planSource.copyTo(it, overwrite = true) }
-
-    val modelPt = File(work, "model.pt")
-    val modelClass = File(work, "model_class.txt")
-    val configJson = File(work, "config.json")
-    val weightsSt = File(work, "weights.safetensors")
-
-    // 1. Compile
-    py("-m", "ifed_compiler",
-      planCopy.absolutePath, modelPt.absolutePath, modelClass.absolutePath,
-      "--extract-config", configJson.absolutePath,
-      "--export-weights", weightsSt.absolutePath)
-
-    // 2. Zip model.pt + config.json (pure Kotlin)
-    val zipFile = planZip.get().asFile
-    ZipOutputStream(zipFile.outputStream()).use { zos ->
-      for ((name, src) in mapOf("model.pt" to modelPt, "config.json" to configJson)) {
-        zos.putNextEntry(ZipEntry(name))
-        src.inputStream().use { it.copyTo(zos) }
-        zos.closeEntry()
-      }
-    }
-
-    // 3. Create initial agent state from model weights
-    val stateFile = statePt.get().asFile
-    py("-c", """
-import torch, importlib.util, sys
-from safetensors.torch import load_file
-from ifed_server.state import _make_wrapper_class
-plan_spec = importlib.util.spec_from_file_location('plan', '${planCopy.absolutePath}')
-plan = importlib.util.module_from_spec(plan_spec)
-sys.modules['plan'] = plan
-plan_spec.loader.exec_module(plan)
-params = load_file('${weightsSt.absolutePath}')
-state = plan.AgentState(params=params, metrics={})
-wrapper_cls = _make_wrapper_class(plan.AgentState, plan)
-scripted = torch.jit.script(wrapper_cls(state))
-torch.jit.save(scripted, '${stateFile.absolutePath}')
-""".trimIndent())
+  doFirst {
+    outputDir.get().asFile.mkdirs()
   }
 }
 

@@ -1,14 +1,26 @@
 from dataclasses import dataclass
 from enum import IntFlag
-from typing import Optional, Union
+from typing import NamedTuple, Optional, Union
 
-import torch
+
+class EvalContext(NamedTuple):
+  stage: int
+  epoch: int = -1
 
 
 class EvalStage(IntFlag):
+  """Bitmask controlling when evaluation runs during training.
+
+  Combine stages with ``|``: ``EvalStage.BEFORE_TRAIN | EvalStage.AFTER_TRAIN``
+  """
+  NONE = 0
+  """No stage prefix. Use for metrics tracked outside ``evaluate()``."""
   BEFORE_TRAIN = 1
+  """Run evaluation before the first training epoch."""
   AFTER_EPOCH = 2
+  """Run evaluation after every training epoch."""
   AFTER_TRAIN = 4
+  """Run evaluation after the last training epoch."""
 
 
 class _OptimizerBase:
@@ -17,6 +29,14 @@ class _OptimizerBase:
 
 
 class _Sgd(_OptimizerBase):
+  """Stochastic Gradient Descent optimizer.
+
+  Args:
+    lr: Learning rate (default 0.01).
+    momentum: Momentum factor (default 0.0). Note: optimizer state (momentum buffer)
+      is not persisted across federated rounds — it resets each round.
+    weight_decay: L2 regularization coefficient (default 0.0).
+  """
   _type = "sgd"
 
   def __init__(self, lr: float = 0.01, momentum: float = 0.0, weight_decay: float = 0.0):
@@ -33,6 +53,18 @@ class _Sgd(_OptimizerBase):
 
 
 class _Adam(_OptimizerBase):
+  """Adam optimizer (adaptive learning rate with momentum).
+
+  Args:
+    lr: Learning rate (default 0.001).
+    beta1: Exponential decay rate for the first moment (default 0.9).
+    beta2: Exponential decay rate for the second moment (default 0.999).
+    weight_decay: L2 regularization coefficient (default 0.0).
+
+  Note: optimizer state (running mean/variance) is not persisted across
+  federated rounds — it resets each round. Adam still helps local convergence
+  within a single round's local epochs.
+  """
   _type = "adam"
 
   def __init__(self, lr: float = 0.001, beta1: float = 0.9, beta2: float = 0.999, weight_decay: float = 0.0):
@@ -50,6 +82,14 @@ class _Adam(_OptimizerBase):
 
 
 class _AdamW(_OptimizerBase):
+  """AdamW optimizer (Adam with decoupled weight decay).
+
+  Args:
+    lr: Learning rate (default 0.001).
+    beta1: Exponential decay rate for the first moment (default 0.9).
+    beta2: Exponential decay rate for the second moment (default 0.999).
+    weight_decay: Weight decay coefficient (default 0.01).
+  """
   _type = "adamw"
 
   def __init__(self, lr: float = 0.001, beta1: float = 0.9, beta2: float = 0.999, weight_decay: float = 0.01):
@@ -67,31 +107,60 @@ class _AdamW(_OptimizerBase):
 
 
 class Optimizer:
-  """Available optimizers. Usage: ``Optimizer.Sgd(lr=0.01)``."""
+  """Available optimizers for local training.
+
+  Usage::
+
+    Optimizer.Sgd(lr=0.01, momentum=0.9)
+    Optimizer.Adam(lr=0.001)
+    Optimizer.AdamW(lr=0.001, weight_decay=0.01)
+  """
   Sgd = _Sgd
   Adam = _Adam
   AdamW = _AdamW
 
 
-class Flow:
-  """Training flow selector for ``FederateConfig(flow=...)``.
+@dataclass
+class TrainEvaluate:
+  """Evaluation configuration for training flow.
 
-  ``federate()`` must be pure — the framework may invoke it more than once
-  per iteration; non-determinism desyncs trainer-vs-dump mode and corrupts
-  aggregated state.
+  Controls when and how the model is evaluated during training.
+
+  Args:
+    stage: When to evaluate — a bitmask of ``EvalStage`` values.
+      Example: ``EvalStage.BEFORE_TRAIN | EvalStage.AFTER_TRAIN``
+    dataset_frac: Fraction of data reserved for evaluation (0 < frac < 1).
+      The remaining ``1 - dataset_frac`` is used for training.
   """
+  stage: "EvalStage"
+  dataset_frac: float
 
+
+class Flow:
+  """Training or evaluation flow for a federated model.
+
+  Usage::
+
+    Flow.Train(optimizer=Optimizer.Adam(lr=0.001))
+    Flow.Train(optimizer=Optimizer.Sgd(), local_epochs=3)
+    Flow.Evaluate()
+  """
   @dataclass
   class Train:
+    """Training flow — each agent trains the model on its local data.
+
+    Args:
+      optimizer: Local optimizer. ``None`` means FedSGD (send raw gradients,
+        no local optimizer step). Note: optimizer state resets each round.
+      local_epochs: Number of local training epochs per round (default 1).
+        With ``optimizer=None`` (FedSGD), must be 1.
+      shuffle: Shuffle training data each epoch (default True).
+      evaluate: Optional evaluation during training. See ``TrainEvaluate``.
+    """
     optimizer: Optional[_OptimizerBase] = None
     local_epochs: int = 1
     shuffle: bool = True
-    evaluate: Optional["Flow.Train.Evaluate"] = None
-
-    @dataclass
-    class Evaluate:
-      stage: "EvalStage"
-      dataset_frac: float
+    evaluate: Optional["TrainEvaluate"] = None
 
     def _to_json(self) -> dict:
       result = {
@@ -109,27 +178,19 @@ class Flow:
 
   @dataclass
   class Evaluate:
-    """One no-grad forward pass; no SGD."""
-
+    """Evaluation-only flow — no training, just run the evaluate() method."""
     def _to_json(self) -> dict:
       return {"kind": "evaluate"}
 
-
-_DTYPE_MAP = {
-  torch.float32: "float32",
-  torch.float64: "float64",
-  torch.int32: "int32",
-  torch.int64: "int64",
-}
-
-_PYTHON_TYPE_TO_DTYPE = {
-  float: "float32",
-  int: "int64",
-}
+  @dataclass
+  class Collect:
+    """Collection flow — run source() and dump() only, no training or evaluation."""
+    def _to_json(self) -> dict:
+      return {"kind": "collect"}
 
 
-def _validate_flow(flow: Union["Flow.Train", "Flow.Evaluate"]) -> None:
-  if isinstance(flow, Flow.Evaluate):
+def _validate_flow(flow: Union["Flow.Train", "Flow.Evaluate", "Flow.Collect"]) -> None:
+  if isinstance(flow, (Flow.Evaluate, Flow.Collect)):
     return
   if flow.optimizer is None and flow.local_epochs != 1:
     raise ValueError(
@@ -141,73 +202,72 @@ def _validate_flow(flow: Union["Flow.Train", "Flow.Evaluate"]) -> None:
     ev = flow.evaluate
     if not (0.0 < ev.dataset_frac < 1.0):
       raise ValueError(
-        f"Flow.Train.Evaluate.dataset_frac must be in (0, 1); got {ev.dataset_frac}."
+        f"TrainEvaluate.dataset_frac must be in (0, 1); got {ev.dataset_frac}."
       )
     stage_int = int(ev.stage)
     if stage_int < 1 or stage_int > 7:
       raise ValueError(
-        f"Flow.Train.Evaluate.stage must be a bitmask in 1..7; got {stage_int}."
+        f"TrainEvaluate.stage must be a bitmask in 1..7; got {stage_int}."
       )
 
 
-def _field_to_json(f) -> dict:
-  ft = f.field_type
-  if ft == torch.Tensor:
-    dtype = "float32"
-  elif ft in _PYTHON_TYPE_TO_DTYPE:
-    dtype = _PYTHON_TYPE_TO_DTYPE[ft]
-  elif hasattr(ft, 'dtype'):
-    dtype = _DTYPE_MAP.get(ft.dtype, "float32")
-  else:
-    dtype = "float32"
-  result = {"name": f.name, "dtype": dtype}
-  if f.size:
-    result["dims"] = [f.size]
-  return result
-
-
 class FederateConfig:
-  """Training configuration for a federated task.
-
-  ``federate()`` must be pure: the framework may invoke it more than once
-  per iteration.
-  """
-
-  DEFAULT_PREPROCESS_CONTEXT_SIZE_LIMIT_BYTES = 4_000_000_000
-
+  """Internal config object — prefer using ``FederatedModel`` directly."""
   def __init__(
     self,
-    flow: Union["Flow.Train", "Flow.Evaluate"],
-    batch_size: int = 32,
-    preprocess_cache: bool = False,
-    preprocess_context_size_limit_bytes: int = DEFAULT_PREPROCESS_CONTEXT_SIZE_LIMIT_BYTES,
+    flow: Union["Flow.Train", "Flow.Evaluate", "Flow.Collect"],
+    batch_size: Optional[int] = None,
   ):
-    if not isinstance(flow, (Flow.Train, Flow.Evaluate)):
+    if not isinstance(flow, (Flow.Train, Flow.Evaluate, Flow.Collect)):
       raise TypeError(
-        f"FederateConfig.flow must be Flow.Train or Flow.Evaluate; got "
-        f"{type(flow).__name__}."
+        f"FederateConfig.flow must be Flow.Train, Flow.Evaluate, or "
+        f"Flow.Collect; got {type(flow).__name__}."
       )
     _validate_flow(flow)
     self.flow = flow
     self.batch_size = batch_size
-    self.preprocess_cache = preprocess_cache
-    self.preprocess_context_size_limit_bytes = preprocess_context_size_limit_bytes
 
-  def _to_json(
-    self,
-    datasets: dict = None,
-    forward_params: list = None,
-    loss_params: list = None,
-  ) -> dict:
-    flow_json = self.flow._to_json()
-    result = {
-      "flow": flow_json,
-      "batch_size": self.batch_size,
+  def _to_json(self) -> dict:
+    return {
+      "flow": self.flow._to_json(),
+      "batch_size": self.batch_size if self.batch_size is not None else -1,
     }
-    if datasets is not None:
-      result["datasets"] = datasets
-    if forward_params is not None:
-      result["forward_params"] = forward_params
-    if loss_params is not None:
-      result["loss_params"] = loss_params
-    return result
+
+
+import torch.nn as nn
+
+_federated_configs: dict[type, FederateConfig] = {}
+
+class FederatedModel(nn.Module):
+  """Base class for federated learning models.
+
+  Subclass this instead of ``nn.Module``. Declare the training flow and
+  batch size in the constructor::
+
+    class MyModel(FederatedModel):
+      def __init__(self):
+        super().__init__(
+          flow=Flow.Train(optimizer=Optimizer.Adam(lr=0.001)),
+          batch_size=64,
+        )
+        self.fc = nn.Linear(10, 1)
+
+  Required methods to implement:
+    - ``source(self, data: MyDataset) -> Dict[str, Tensor]`` — transform raw data to training tensors
+    - ``forward(self, data: Dict[str, Tensor]) -> Tensor`` — forward pass
+    - ``loss(self, output: Tensor, data: Dict[str, Tensor]) -> Tensor`` — compute loss
+    - ``load(self, state: AgentState) -> None`` — load state from server
+    - ``dump(self) -> AgentState`` — dump state to send back to server
+
+  Args:
+    flow: Training or evaluation flow (``Flow.Train(...)``, ``Flow.Evaluate()``, or ``Flow.Collect()``).
+    batch_size: Number of samples per batch. None = full dataset in one batch.
+  """
+  def __init__(
+    self,
+    flow: Union["Flow.Train", "Flow.Evaluate", "Flow.Collect"],
+    batch_size: Optional[int] = None,
+  ):
+    super().__init__()
+    _validate_flow(flow)
+    _federated_configs[type(self)] = FederateConfig(flow=flow, batch_size=batch_size)

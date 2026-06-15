@@ -10,8 +10,8 @@ agent runtime, so sibling-file imports work transparently.
 ```
 pytorch-multi-file/
 ├── plan.py        # entry point — server callbacks (init / prepare / aggregate / finalize) + test()
-├── model.py       # nn.Module with forward / loss / federate config
-├── datasets.py    # Dataset subclasses (records and generators)
+├── model.py       # FederatedModel with source / forward / loss
+├── datasets.py    # Dataset subclasses (none here: data is generated)
 ├── task.yaml
 ├── simulation.yaml
 └── type           # PYTORCH
@@ -20,8 +20,7 @@ pytorch-multi-file/
 `plan.py` does:
 
 ```python
-from datasets import Synthetic
-from model import BinaryClassifier
+from model import AgentState, BinaryClassifier
 ```
 
 Both modules live next to `plan.py` and are imported as plain Python
@@ -48,6 +47,6 @@ ifed task run .           # simulate locally
 ifed task run . --server stgn   # run against staging
 ```
 
-The `Synthetic` generator emits 50 binary-labelled 4-dim records per
+The model's `source()` generates 128 binary-labelled 4-dim records per
 agent; the model is a 2-layer MLP. Two agents per iteration, two
 iterations, FedAvg aggregation.

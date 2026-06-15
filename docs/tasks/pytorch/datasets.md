@@ -2,109 +2,191 @@
 
 [IFED](../../../README.md) / [Docs](../../README.md) / [Tasks](../README.md) / [PyTorch](README.md) / Datasets
 
-A dataset is declared by subclassing `ifed.Dataset` and listing its fields with `field()` descriptors. The metaclass auto-generates a sibling `Foo.Record` NamedTuple you use for inline data and tests.
+A dataset is declared by subclassing `ifed.Dataset` and listing its fields with **column descriptors** — `Float()`, `Integer()`, `Boolean()`, `String()`, `Categorical()`. The schema is a contract: agents must provide datasets with at least these fields. Inside `source()` you read those fields as typed columns.
 
 ## Declaring a dataset
 
 ```python
-from ifed import Dataset, field
+from ifed import Dataset, Float, Integer, String, Boolean, Categorical
 
 class Iris(Dataset):
-  sepal_length = field(float)
-  sepal_width = field(float)
-  petal_length = field(float)
-  petal_width = field(float)
-  species = field(int)
+  sepal_length = Float()
+  sepal_width = Float()
+  petal_length = Float()
+  petal_width = Float()
+  species = Integer()
 ```
-
-This single class definition gives you two things:
-
-- **`Iris`** — the batch-level type. When used as a parameter annotation (`forward(self, data: Iris)`), it represents the per-batch view: `data.sepal_length` is a `[batch_size]` tensor.
-- **`Iris.Record`** — an auto-generated NamedTuple with the same field names. Used in `make()` builders and for hand-written test data: `Iris.Record(sepal_length=..., species=...)`.
 
 The dataset name in `task.yaml` and `simulation.yaml` is the class name verbatim (`Iris`). It must be **PascalCase**.
 
-## Field types
+## Field descriptors
 
-| Form                    | Tensor dtype | Shape per record  |
-|-------------------------|--------------|-------------------|
-| `field(float)`          | `float32`    | scalar            |
-| `field(int)`            | `int64`      | scalar            |
-| `field(float, size=N)`  | `float32`    | `[N]` vector      |
-| `field(int, size=N)`    | `int64`      | `[N]` vector      |
+| Descriptor | Tensor dtype | Shape per record | Notes |
+|---|---|---|---|
+| `Float()` | `float32` | scalar | `Float(bits=16/32/64)` for half/double. |
+| `Float(N)` | `float32` | `[N]` vector | `Float(3, 32, 32)` for a 3×32×32 tensor per record. |
+| `Integer()` | `int64` | scalar | `Integer(bits=8/16/32/64)`. |
+| `Boolean()` | `bool` | scalar | `Boolean(N)` for a vector. |
+| `Categorical()` | `int64` | scalar | Integer category indices for embedding lookup. |
+| `String()` | (string column) | variable-length UTF-8 | Read via `StringColumn` methods in `source()`. |
 
-For multidimensional records, store as a flat vector and reshape inside `forward()`.
-
-> Use `field(...)` not `field(shape=[...])` — the older `shape=` form has been removed.
-
-## State variables
-
-If you need scratch state inside a builder (counters, limits, accumulators) that is **not** a data column, use `state(dtype)`. State is per-builder-instance and persists across `make()` calls within one agent's federate round.
+All descriptors accept `tags=[...]` — arbitrary string labels you can use to group columns programmatically:
 
 ```python
-from ifed import Dataset, field, state
-
-class Synthetic(Dataset):
-  x = field(float, size=4)
-  label = field(int)
-
-  counter = state(int)   # persists across make() calls; not a data field
-  limit = state(int)
+class Telemetry(Dataset):
+  speed = Float(tags=["feature"])
+  latency = Float(tags=["feature"])
+  language = String(tags=["categorical"])
+  clicked = Boolean(tags=["target"])
 ```
 
-`state()` does not appear in the schema, so the C++ training loop ignores it — agents do not ship state values back to the server.
+Tags pay off when you **group** columns by role instead of hard-coding their names. Read `schema` (see below) to collect every column carrying a tag, then drive `source()` from that group — adding a new `feature`-tagged column then needs no other code change:
 
-> **Naming gotcha:** if you write `state = field(float, size=4)` for an "obs" column you also need to count generation steps with `counter = state(int)` — the class-body name `state` collides with `ifed.state`. Pick a different name like `obs` for the column. See [pitfalls](pitfalls.md#shadowing-state).
+```python
+class Model(FederatedModel):
+  def __init__(self):
+    super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)), batch_size=32)
+    # Group columns by tag once, at construction time.
+    self.feature_names = [f.name for f in Telemetry.schema if "feature" in f.tags]
+    self.fc = nn.Linear(len(self.feature_names), 1)
+
+  def source(self, raw: Telemetry) -> Dict[str, torch.Tensor]:
+    # Select the whole "feature" group in one call, stacked as [N, K].
+    features = raw.floats().select(self.feature_names).values()
+    return {"features": features, "target": raw.clicked.value().float()}
+```
+
+`select([...])` takes the tag-derived name list and returns just those columns, keeping every row aligned. The same list reused in `__init__` sizes the model layers. It also works with literal names — pick a subset and reorder in one call:
+
+```python
+# Telemetry has speed, latency, language, clicked.
+raw.floats().select(["latency", "speed"]).values()  # -> [N, 2], columns in this order
+```
+
+### The `schema` attribute
+
+Each `Dataset` subclass exposes `schema`, the list of field descriptors. This is handy in `__init__` when you need to build layers from the data shape or pick columns by tag:
+
+```python
+float_names = [f.name for f in Telemetry.schema if "float" in f.dtype]
+cat_columns = [f.name for f in Telemetry.schema if "categorical" in f.tags]
+```
+
+## Reading fields in `source()`
+
+`source()` receives the dataset as a typed object. There are two equivalent ways to read a column:
+
+```python
+def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
+  # 1. attribute sugar — the compiler rewrites iris.sepal_length to the right accessor
+  sl = iris.sepal_length.value()
+  # 2. explicit accessor (useful for dynamic names)
+  sw = iris.get_float("sepal_width").value()
+  return {"features": torch.stack([sl, sw], dim=1), "label": iris.species.value()}
+```
+
+Field access returns a **column object**, not a tensor — call `.value()` (singular columns) or `.values()` (plural/grouped columns) to get the tensor.
+
+### Per-field accessors
+
+| Accessor | Returns |
+|---|---|
+| `data.<field>` / `data.get_float(name)` | `FloatColumn` |
+| `data.get_integer(name)` | `IntegerColumn` |
+| `data.get_boolean(name)` | `BooleanColumn` |
+| `data.get_categorical(name)` | `CategoricalColumn` |
+| `data.get_string(name)` | `StringColumn` |
+
+### Grouped accessors
+
+Operate on every column of a kind at once (sorted by name):
+
+| Accessor | Returns | `.values()` shape |
+|---|---|---|
+| `data.floats()` | `FloatColumns` | `[N, K]` float |
+| `data.integers()` | `IntegerColumns` | `[N, K]` (cast to float) |
+| `data.booleans()` | `BooleanColumns` | `[N, K]` bool |
+| `data.categoricals()` | `CategoricalColumns` | `[N, K]` int64 |
+| `data.strings()` | `StringColumns` | (string ops) |
+
+Grouped columns support `.names()`, `.get(name)`, `.select([names])`, `.filter(mask)`, and `.is_null()`.
+
+### Column methods
+
+Singular numeric columns (`FloatColumn`, `IntegerColumn`, …) expose:
+
+- `.value()` — the raw 1-D tensor; `.len()` — row count; `.name()`.
+- `.is_null()` — bool mask of missing values.
+- `FloatColumn.percentile(q)`, `.iqr()`, `.min()`, `.max()` — robust statistics (ignore NaN/Inf/null).
+- `FloatColumn.robust_scale(median, factor, clip_radius)` — robust-scale + smooth-clip (NaN/null → 0).
+- `IntegerColumn.to_float()`, `BooleanColumn.to_signed()` (True→1, False→−1, null→0).
+
+`StringColumn` exposes `.eq()`, `.contains()`, `.starts_with()`, `.match(regex)`, `.unique(min_count)`, `.hash()`, and `.to_categorical(vocab)` (encodes to indices: 0=UNK, 1=NULL, 2+=known).
+
+### Dataset-level operations
+
+The dataset object itself supports row-wise reshaping that keeps all columns aligned:
+
+- `data.values()` — all non-string fields as `Dict[str, Tensor]` (a quick passthrough in `source()`).
+- `data.filter(mask)` — keep rows where `mask` is true; returns a new dataset.
+- `data.select([names])` — subset of columns.
+- `data.join(other, on, how)` / `data.join_on(other, left_on, right_on, how)` — join two datasets on a key (`inner`/`left`/`right`/`outer`).
+- `data.len()`, `data.show()`.
+
+A full preprocessing example:
+
+```python
+def source(self, raw: Telemetry) -> Dict[str, torch.Tensor]:
+  valid = ~raw.get_boolean("clicked").is_null()
+  speed = raw.get_float("speed")
+  scaled = speed.robust_scale(speed.percentile(50.0), 1.0 / speed.iqr(), 3.0).value()
+  lang = raw.get_string("language").to_categorical(["Python", "Java", "Go"]).value()
+  return {
+    "speed": scaled[valid],
+    "lang": lang[valid],
+    "target": raw.get_boolean("clicked").value().float()[valid],
+  }
+```
+
+See [transforming data in `source()`](virtual-datasets.md) for filtering, joins, and building auxiliary tensors.
 
 ## Schema and version matching
 
-Schema is `(field name → dtype)`. When `task.yaml` does not pin `version` for a dataset, all stored versions whose schema is a superset of the plan's record class are concatenated. See [task.yaml: automatic version resolution](../task-yaml.md#automatic-version-resolution) for the canonical rules.
+Schema is `(field name → dtype)`. When `task.yaml` does not pin `version` for a dataset, all stored versions whose schema is a superset of the plan's schema are concatenated. See [task.yaml: automatic version resolution](../task-yaml.md#automatic-version-resolution) for the canonical rules.
 
-## `Foo.Record` for inline data and tests
+## Test data in `test()`
 
-The auto-generated `Iris.Record` NamedTuple is what you use to hand-craft records, e.g. inside `test()`:
-
-```python
-record = Iris.Record(
-  sepal_length=torch.tensor(5.1),
-  sepal_width=torch.tensor(3.5),
-  petal_length=torch.tensor(1.4),
-  petal_width=torch.tensor(0.2),
-  species=torch.tensor(0),
-)
-```
-
-Each field is a single-element tensor (or whatever dtype you declared with `size=N`).
-
-## Using a dataset in `forward()` / `loss()`
-
-Type-annotate the parameter with the `Dataset` subclass. The compiler does the rest:
+When you smoke-test a plan with `ifed task test`, you supply records as plain dicts keyed by field name (one dict per record), grouped per agent:
 
 ```python
-def forward(self, data: Iris) -> torch.Tensor:
-  return self.fc2(torch.relu(self.fc1(torch.cat([
-    data.sepal_length.unsqueeze(1),
-    data.sepal_width.unsqueeze(1),
-    data.petal_length.unsqueeze(1),
-    data.petal_width.unsqueeze(1),
-  ], dim=1))))
+def test():
+  from ifed_player import play
+
+  def random_iris(n: int) -> list[dict]:
+    return [
+      {
+        "sepal_length": torch.randn(1).squeeze(),
+        "sepal_width": torch.randn(1).squeeze(),
+        "petal_length": torch.randn(1).squeeze(),
+        "petal_width": torch.randn(1).squeeze(),
+        "species": torch.randint(0, 3, (1,)).squeeze(),
+      }
+      for _ in range(n)
+    ]
+
+  play(__file__, datasets=[{"Iris": random_iris(30)}, {"Iris": random_iris(20)}])
 ```
 
-For multiple datasets, declare multiple typed parameters in `forward()` and/or `loss()`:
-
-```python
-def forward(self, iris: Iris, weights: Counts) -> torch.Tensor: ...
-def loss(self, output, iris: Iris, weights: Counts) -> torch.Tensor: ...
-```
+There is no auto-generated `Record` class — values are plain Python scalars or tensors per field. See [server callbacks](server-callbacks.md#the-test-helper).
 
 ## Pushing data into datasets
 
-For real agents (not simulation), data is pushed into the typed datastore via the **JVM** agent SDK — there is no Python push API. PyTorch plans consume datasets that a JVM-based agent process has populated separately. See [agent SDK](../../dev/agent-sdk.md) for the `@Dataset` annotation and `agent.dataset<T>()` API. For simulation, see [data sources](../data-sources.md) instead.
+For real agents (not simulation), data is pushed into the typed datastore via the **JVM** agent SDK — there is no Python push API. PyTorch plans consume datasets that a JVM-based agent process has populated separately. See [agent SDK](../../dev/agent-sdk.md). For simulation, see [data sources](../data-sources.md).
 
 ## See also
 
-- [Model](model.md) — how `data: Iris` is wired by the compiler.
-- [Virtual datasets](virtual-datasets.md) — `make()` builders that produce a Dataset from another (or from scratch).
+- [Model](model.md) — how `source()` consumes datasets and feeds `forward()`/`loss()`.
+- [Transforming data in `source()`](virtual-datasets.md) — filtering, joins, scaling, auxiliary tensors.
 - [task.yaml](../task-yaml.md) — declaring `datasets:` requirements.
 - [Data sources](../data-sources.md) — populating datasets in simulation.
 - [Agent SDK](../../dev/agent-sdk.md) — pushing data into datasets from a real agent.

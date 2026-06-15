@@ -1,9 +1,12 @@
 package org.jetbrains.ifed.tool
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.common.serialize.jsonMapper
 import org.jetbrains.ifed.common.std.resource
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.kotlin.common.ParsedPlan
+import org.jetbrains.ifed.executor.api.ExecutorApi
 import java.nio.file.Path
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -33,10 +36,13 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
     return compile(sourceCode, tmpDir.toFile(), "Plan.kt")
   }
 
-  override fun serialize(): PlanArtifacts {
+  override suspend fun prepare() {}
+  override suspend fun validate(executor: ExecutorApi, server: String) {}
+
+  override suspend fun compile(): PlanArtifacts = withContext(Dispatchers.IO) {
     val jar = compileJar()
     val discovered = parsed.discoverBuilders()
-    if (discovered.isEmpty()) return PlanArtifacts(jar, jar)
+    if (discovered.isEmpty()) return@withContext PlanArtifacts(jar, jar)
 
     val buildersJson = discovered.entries.associate { (dsName, builder) ->
       dsName to mapOf(
@@ -58,7 +64,7 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
         out.closeEntry()
       }
     }
-    return PlanArtifacts(enrichedJar, enrichedJar)
+    return@withContext PlanArtifacts(enrichedJar, enrichedJar)
   }
 
   override fun template(): Path {
@@ -70,7 +76,7 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
     return planKt
   }
 
-  override fun view(stateFile: Path) = parsed.serverState(stateFile.toFile().readBytes())
+  override suspend fun view(stateFile: Path) = parsed.serverState(stateFile.toFile().readBytes())
 
   override fun datasetFields(): Map<String, Map<String, String>> {
     val inferredFields = parsed.getDatasetFields()
@@ -98,7 +104,6 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
     }
   }
 
-  override fun prepareInitState(statePath: Path) = statePath
   override suspend fun test() {
     parsed.test()
   }

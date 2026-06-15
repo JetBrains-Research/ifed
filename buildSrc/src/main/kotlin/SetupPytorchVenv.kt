@@ -19,7 +19,12 @@ abstract class SetupPytorchVenv : DefaultTask() {
   abstract val venvDir: DirectoryProperty
 
   init {
-    outputs.upToDateWhen { venvDir.get().asFile.resolve("bin/python").exists() }
+    outputs.upToDateWhen {
+      val dir = venvDir.get().asFile
+      dir.resolve("bin/python").exists()
+        && ProcessBuilder(dir.resolve("bin/python").absolutePath, "-c", "import ifed")
+          .redirectErrorStream(true).start().waitFor() == 0
+    }
   }
 
   @TaskAction
@@ -32,6 +37,16 @@ abstract class SetupPytorchVenv : DefaultTask() {
     exec(python, "-m", "venv", dir.absolutePath)
     logger.lifecycle("Installing packages: $REQUIRED_PACKAGES")
     exec(dir.resolve("bin/pip").absolutePath, "install", "-q", *REQUIRED_PACKAGES.toTypedArray())
+
+    val compilerDeps = listOf("jinja2>=3.0", "autoflake>=2.0", "libcst>=1.0")
+    exec(dir.resolve("bin/pip").absolutePath, "install", "-q", *compilerDeps.toTypedArray())
+
+    val pythonPkgDir = project.rootDir.resolve("engine/pytorch/python")
+    val ifedPackages = listOf("sdk", "native", "compiler", "server")
+    logger.lifecycle("Installing IFED packages: $ifedPackages")
+    for (pkg in ifedPackages) {
+      exec(dir.resolve("bin/pip").absolutePath, "install", "-q", "--no-deps", pythonPkgDir.resolve(pkg).absolutePath)
+    }
     logger.lifecycle("PyTorch test venv ready")
   }
 

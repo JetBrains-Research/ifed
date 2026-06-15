@@ -55,7 +55,12 @@ fun main() {
         pidsLimit = System.getenv("SANDBOX_PIDS_LIMIT")?.toInt() ?: 128,
         readablePaths = extraReadablePaths,
       ),
-      extraEnv = mapOf("IFED_LIBPYTHON_PATH" to runtime.libpython.toAbsolutePath().toString()),
+      extraEnv = mapOf(
+        "IFED_LIBPYTHON_PATH" to runtime.libpython.toAbsolutePath().toString(),
+        // Pass the probed home so the sandboxed worker never re-probes (it cannot
+        // spawn python3 — posix_spawn is blocked by the worker's seccomp policy).
+        "PYTHONHOME" to runtime.basePrefix.toAbsolutePath().toString(),
+      ),
       envFactory = envFactory,
     ),
   )

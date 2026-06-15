@@ -12,10 +12,11 @@ import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.serialization.jackson.*
 import org.jetbrains.ifed.executor.api.Catalog
+import org.jetbrains.ifed.executor.api.ExecutorApi
 
 class ExecutorClient(
   private val endpoint: String
-) : AutoCloseable {
+) : ExecutorApi, AutoCloseable {
   @Volatile
   var token: String? = null
 
@@ -33,32 +34,41 @@ class ExecutorClient(
   }
 
   /** Fetches the server's allowed-package catalog. Not cached. */
-  suspend fun catalog(): Catalog {
+  override suspend fun catalog(): Catalog {
     val url = "$endpoint/executor/v1/catalog"
     val response = try {
-      client.get(url) {
-        token?.let { header("Authorization", "Bearer $it") }
-      }
+      client.get(url) { applyAuth() }
     } catch (e: Exception) {
-      throw CatalogFetchException("Failed to connect to $url: ${e.message}", e)
+      throw ExecutorClientException("Request to $url failed: ${e.message}", e)
     }
-    if (!response.status.isSuccess()) {
-      val body = runCatching { response.bodyAsText() }.getOrDefault("")
-      throw CatalogFetchException(
-        "Catalog request failed: GET $url returned ${response.status}" +
-          if (body.isNotBlank()) "\nResponse body: $body" else ""
+    return response.bodyOrThrow(url)
+  }
+
+  override fun close() = client.close()
+
+  private fun HttpRequestBuilder.applyAuth() {
+    token?.let { header("Authorization", "Bearer $it") }
+  }
+
+  private suspend inline fun <reified T> HttpResponse.bodyOrThrow(url: String): T {
+    if (!status.isSuccess()) {
+      val errorBody = bodyAsText()
+      throw ExecutorClientException(
+        "Executor request failed: ${request.method} $url returned $status" +
+          if (errorBody.isNotBlank()) "\nResponse body: $errorBody" else "\nNo response body provided by server",
+        status = status,
       )
     }
     return try {
-      response.body<Catalog>()
+      body()
     } catch (e: Exception) {
-      throw CatalogFetchException("Failed to parse catalog from $url: ${e.message}", e)
+      throw ExecutorClientException("Failed to parse response from $url: ${e.message}", e)
     }
-  }
-
-  override fun close() {
-    client.close()
   }
 }
 
-class CatalogFetchException(message: String, cause: Throwable? = null) : Exception(message, cause)
+class ExecutorClientException(
+  message: String,
+  cause: Throwable? = null,
+  val status: HttpStatusCode? = null,
+) : Exception(message, cause)

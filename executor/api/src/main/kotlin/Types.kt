@@ -72,5 +72,5 @@ data class PreparationArgs(
 
 @NoArg
 data class Catalog(
-  val pytorch: Map<String, String>,
+  val dependencies: Map<String, Map<String, String>>,
 )

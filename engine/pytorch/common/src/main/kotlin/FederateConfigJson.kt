@@ -6,40 +6,16 @@ import org.jetbrains.ifed.common.serialize.jsonMapper
 import java.nio.file.Path
 import kotlin.io.path.readText
 
+/**
+ * The slice of the plan's config.json that Kotlin consumes: the model class
+ * name (logging) and dataset schemas (materialization). The full contract —
+ * flow, optimizer, evaluation — is validated by the Python SDK and forwarded
+ * to the C++ bridge as raw bytes; Kotlin neither models nor re-validates it.
+ */
 data class FederateConfigJson(
   @JsonProperty("model_class") val modelClass: String = "",
-  val flow: FlowJson = FlowJson(),
-  @JsonProperty("batch_size") val batchSize: Int = 32,
   val datasets: Map<String, DatasetJson> = emptyMap(),
-  val builders: Map<String, BuilderJson>? = null,
-  @JsonProperty("forward_params") val forwardParams: List<String> = emptyList(),
-  @JsonProperty("loss_params") val lossParams: List<String> = emptyList(),
-  @JsonProperty("has_context") val hasContext: Boolean = false,
-  @JsonProperty("preprocess_params") val preprocessParams: List<String> = emptyList(),
-  @JsonProperty("preprocess_cache") val preprocessCache: Boolean = false,
-  /** Default 4 GiB cap on accumulated preprocess() context; throws before silent OOM. */
-  @JsonProperty("preprocess_context_size_limit_bytes")
-  val preprocessContextSizeLimitBytes: Long = 4_000_000_000L,
 ) {
-  init {
-    require(flow.kind == "train" || flow.kind == "evaluate") {
-      "flow.kind must be 'train' or 'evaluate'; got: '${flow.kind}'"
-    }
-    if (flow.kind == "evaluate") {
-      require(flow.optimizer == null) {
-        "flow.kind='evaluate' must not carry an optimizer; got: ${flow.optimizer}"
-      }
-    }
-    if (flow.evaluate != null) {
-      require(flow.evaluate.stage in 1..7) {
-        "flow.evaluate.stage must be a bitmask in 1..7; got: ${flow.evaluate.stage}"
-      }
-      require(flow.evaluate.datasetFrac > 0.0 && flow.evaluate.datasetFrac < 1.0) {
-        "flow.evaluate.dataset_frac must be in (0, 1); got: ${flow.evaluate.datasetFrac}"
-      }
-    }
-  }
-
   companion object {
     private val objectMapper = jsonMapper()
 
@@ -51,53 +27,9 @@ data class FederateConfigJson(
 
   fun toJsonString(): String = objectMapper.writeValueAsString(this)
 
-  fun toPlanConfig(): PlanConfig {
-    val parsedBuilders = mutableMapOf<String, BuilderDescriptor>()
-    val parsedDatasets = datasets.mapValues { (dsName, ds) ->
-      val fields = mutableMapOf<String, FieldDescriptor>()
-      for (field in ds.fields) {
-        fields[field.name] = field.toFieldDescriptor()
-      }
-
-      val builder = builders?.get(dsName)
-      if (builder != null && (builder.kind == "transformer" || builder.kind == "generator")) {
-        val baseSchema = builder.baseSchema?.associate { it.name to it.toFieldDescriptor() } ?: emptyMap()
-        parsedBuilders[dsName] = BuilderDescriptor(builder.baseDataset, fields.toMap(), baseSchema)
-      }
-      fields.toMap()
-    }
-    return PlanConfig(
-      modelClass = modelClass,
-      datasets = parsedDatasets,
-      builders = parsedBuilders,
-      forwardParams = forwardParams,
-      lossParams = lossParams,
-      hasContext = hasContext,
-      preprocessParams = preprocessParams,
-      preprocessCache = preprocessCache,
-      preprocessContextSizeLimitBytes = preprocessContextSizeLimitBytes,
-    )
-  }
+  fun datasetSchemas(): Map<String, Map<String, FieldDescriptor>> =
+    datasets.mapValues { (_, ds) -> ds.fields.associate { it.name to it.toFieldDescriptor() } }
 }
-
-data class FlowJson(
-  val kind: String = "train",
-  val optimizer: OptimizerJson? = null,
-  @JsonProperty("local_epochs") val localEpochs: Int = 1,
-  val shuffle: Boolean = true,
-  val evaluate: EvaluateJson? = null,
-)
-
-data class EvaluateJson(
-  val stage: Int = 0,
-  @JsonProperty("dataset_frac") val datasetFrac: Double = 0.0,
-)
-
-data class OptimizerJson(
-  val type: String = "",
-  val lr: Double = 0.01,
-  val params: Map<String, Double>? = null,
-)
 
 @JsonInclude(JsonInclude.Include.NON_EMPTY)
 data class DatasetJson(
@@ -106,8 +38,8 @@ data class DatasetJson(
 
 data class FieldJson(
   val name: String = "",
-  val dtype: String = "float32",
-  val dims: List<Int>? = null,
+  @JsonProperty("type") val dtype: String = "float32",
+  @JsonProperty("shape") val dims: List<Int>? = null,
 ) {
   fun toFieldDescriptor(): FieldDescriptor {
     val dataType = when (dtype.uppercase()) {
@@ -121,9 +53,3 @@ data class FieldJson(
     return FieldDescriptor(dataType, totalElements)
   }
 }
-
-data class BuilderJson(
-  val kind: String = "",
-  @JsonProperty("base_dataset") val baseDataset: String? = null,
-  @JsonProperty("base_schema") val baseSchema: List<FieldJson>? = null,
-)

@@ -137,7 +137,7 @@ class PytorchDriverTest {
     val compileTmpDir = Files.createDirectories(tempDir.resolve("compile-tmp"))
     val plan = PytorchTaskPlan(taskDir, compileTmpDir)
     plan.template()
-    val planArtifacts = plan.serialize()
+    val planArtifacts = plan.compile()
     log.info("Compiled pytorch plan: server={}, agent={}", planArtifacts.serverPlan, planArtifacts.agentPlan)
 
     // Upload plans and create a task

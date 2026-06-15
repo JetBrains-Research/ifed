@@ -19,7 +19,7 @@ class LibtorchBridge private constructor() {
       // libtorch's cpuinfo SIGSEGVs on a missing/empty /proc/cpuinfo in some sandboxes.
       ensureCpuinfo()
 
-      val libFile = nativeLibDir.resolve("libpytorch_agent_bridge-${np.id}.${np.libExt}")
+      val libFile = nativeLibDir.resolve("libpytorch_agent_bridge-${np.id}.${np.libExt}") // todo: rename to pytorch_agent_jni
       // RPATH ($ORIGIN / @loader_path) resolves transitive libtorch deps from this dir.
       System.load(libFile.toString())
 
@@ -48,16 +48,6 @@ class LibtorchBridge private constructor() {
       datasetDir: String,
       outputStatePath: String,
       device: String,
-      cacheDir: String,
-    ): Int
-
-    @JvmStatic
-    private external fun nativeRunBuilderRecordByRecord(
-      builderPath: String,
-      baseDatasetPath: String,
-      outputPath: String,
-      generatorLimit: Long,
-      device: String,
     ): Int
 
     @JvmStatic
@@ -81,18 +71,7 @@ class LibtorchBridge private constructor() {
     datasetDir: String,
     outputStatePath: String,
     device: String = "cpu",
-    cacheDir: String = "",
   ) {
-    nativeTrain(modelPath, configPath, inputStatePath, datasetDir, outputStatePath, device, cacheDir)
-  }
-
-  fun runBuilderRecordByRecord(
-    builderPtPath: String,
-    baseDatasetPath: String,
-    outputPath: String,
-    generatorLimit: Long,
-    device: String = "cpu",
-  ) {
-    nativeRunBuilderRecordByRecord(builderPtPath, baseDatasetPath, outputPath, generatorLimit, device)
+    nativeTrain(modelPath, configPath, inputStatePath, datasetDir, outputStatePath, device)
   }
 }

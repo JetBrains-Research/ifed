@@ -8,16 +8,13 @@ pipelines, etc.).
 
 ## Setup
 
-Run `ifed task init .` to install the IFED PyTorch environment from your default
-server (prod). Use `ifed task init . --server stgn` to target staging instead.
+For editor support, run `uv sync` to create a user-managed `.venv`.
 
-The tool installs a server-defined set of allowed PyTorch packages into a shared
-venv at `~/.ifed/pytorch/venv`. Your `<task>/.venv` is a symlink to it for IDE
-auto-detection. Switching between prod and stgn re-initializes the shared venv.
+`ifed task run .` creates or reuses the task-local `.venv` for tool execution.
+For local simulation, service files live under `~/.ifed/pytorch/env/sim/`.
+Use `ifed task run . --server stgn` to run against staging.
 
-`pyproject.toml` exists only for IDE auto-detection. Dependencies are managed
-by the tool via the server's catalog — do not add a `[project.dependencies]`
-section here.
+Dependencies in `pyproject.toml` are checked against the target catalog when the task runs.
 
 ## What This Demonstrates
 

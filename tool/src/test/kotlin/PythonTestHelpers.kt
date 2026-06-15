@@ -1,21 +1,25 @@
 package org.jetbrains.ifed.tool
 
 import java.nio.file.Path
+import java.nio.file.Files
 
-/** Path-to-Python-string-literal escape (backslashes + double quotes). */
 internal fun pyEscape(p: Path): String =
   p.toString().replace("\\", "\\\\").replace("\"", "\\\"")
 
-/** Scaffold a pytorch task at [taskDir] and return its venv python path. */
 internal fun scaffoldAndGetPython(taskDir: Path): Path {
   ifed("task pytorch $taskDir")
-  return taskDir.resolve(".venv/bin/python")
+  val venv = taskDir.resolve(".venv").toAbsolutePath().normalize()
+  if (!venv.resolve("bin/python").toFile().exists()) {
+    val testVenv = Path.of(
+      requireNotNull(System.getProperty("pytorch.test.venv")) {
+        "pytorch.test.venv system property not set; run via Gradle `:tool:test`"
+      }
+    )
+    Files.createSymbolicLink(venv, testVenv)
+  }
+  return venv.resolve("bin/python")
 }
 
-/**
- * Write [scriptContent] to a uniquely-named .py file in [workDir], drop any
- * [extraFiles] alongside, then run via [python]. Stdout+stderr merged.
- */
 internal fun runPython(
   python: Path,
   scriptContent: String,
@@ -36,10 +40,6 @@ internal fun runPython(
   return exitCode to output
 }
 
-/**
- * Same as [runPython] — packages are installed in the venv, no extra files needed.
- * [anchor] kept for API compat.
- */
 internal fun runPythonWithCompilePlan(
   python: Path,
   scriptContent: String,

@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -10,16 +10,19 @@ class AgentState(NamedTuple):
 
 
 class Iris(Dataset):
-  sepal_length = field(float)
-  sepal_width = field(float)
-  petal_length = field(float)
-  petal_width = field(float)
-  species = field(int)
+  sepal_length = Float()
+  sepal_width = Float()
+  petal_length = Float()
+  petal_width = Float()
+  species = Integer()
 
 
-class IrisModel(nn.Module):
+class IrisModel(FederatedModel):
   def __init__(self):
-    super().__init__()
+    super().__init__(
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)),
+      batch_size=16,
+    )
     torch.manual_seed(42)
     self.fc = nn.Linear(4, 3)
 
@@ -29,21 +32,13 @@ class IrisModel(nn.Module):
   def dump(self) -> AgentState:
     return AgentState(params=dump_params(self))
 
-  def forward(self, data: Iris) -> torch.Tensor:
-    x = torch.cat([
-      data.sepal_length.unsqueeze(1),
-      data.sepal_width.unsqueeze(1),
-      data.petal_length.unsqueeze(1),
-      data.petal_width.unsqueeze(1),
-    ], dim=1)
+  def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
+    return iris.values()
+
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    x = torch.stack([data['sepal_length'], data['sepal_width'],
+                     data['petal_length'], data['petal_width']], dim=1)
     return self.fc(x)
 
-  def loss(self, output: torch.Tensor, data: Iris) -> torch.Tensor:
-    return torch.nn.functional.cross_entropy(output, data.species.long())
-
-  @staticmethod
-  def federate() -> FederateConfig:
-    return FederateConfig(
-      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)),
-      batch_size=16,
-    )
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return torch.nn.functional.cross_entropy(output, data['species'].long())

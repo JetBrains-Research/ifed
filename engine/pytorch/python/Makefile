@@ -1,54 +1,75 @@
-BUILD := playground/.build
+PLAYGROUND := playground
+OUTPUT := $(PLAYGROUND)/.build
 REPO_ROOT := $(realpath ../../..)
+DIST := dist
+VERSION := $(shell cat VERSION)
+# Pure-python packages: one platform-independent wheel each.
+PURE_PACKAGES := sdk compiler server agent player
+# ifed-native bundles the per-platform C++ bridge, so it ships one wheel per platform.
+NATIVE_WHEEL_DOCKERFILE := Dockerfile.native-wheel
+PYPI_URL := https://packages.jetbrains.team/pypi/p/fed/python/legacy/
+export IFED_BRIDGE_PATH := $(REPO_ROOT)/engine/pytorch/agent/build/native-libs
 
-.PHONY: sync compile run test clean
+.PHONY: sync compile play test clean clean-dist build-native wheels-pure wheel-native-host wheels-native-linux wheels publish
 
 sync:
 	uv sync --all-packages
 
 # playground
 compile:
-	@mkdir -p $(BUILD)
-	uv run python -m ifed_compiler playground/plan.py $(BUILD)/model.pt $(BUILD)/model_class.txt \
-		--extract-config $(BUILD)/config.json
+	uv run python -m ifed_compiler $(PLAYGROUND) $(OUTPUT)
 
 play:
-	uv run python playground/plan.py
+	uv run python $(PLAYGROUND)/main.py
 
 clean:
-	find $(BUILD) -mindepth 1 ! -name .gitkeep -delete
+	rm -rf $(OUTPUT)
 
 # testing
 test:
-	uv run python -m pytest sdk/tests compiler/tests runtime/server/tests templates/tests -v
+	uv run python -m pytest sdk/tests compiler/tests server/tests diag-task/plan.py scaffold-task/plan.py -v
 
 canonize:
 	uv run python compiler/tests/canonize.py
 
 # packaging
-DIST := dist
-VERSION := $(shell cat VERSION)
-PACKAGES := sdk compiler runtime/server runtime/agent player
-
 stamp-version:
-	@sed -i '' 's/^version = .*/version = "$(VERSION)"/' runtime/agent/pyproject.toml
 	@for f in $(REPO_ROOT)/engine/pytorch/server/src/main/resources/pyproject.toml \
-	          $(REPO_ROOT)/examples/pytorch-*/pyproject.toml; do \
-		sed -i '' \
-			-e 's/ifed-pytorch-sdk==[0-9.]*/ifed-pytorch-sdk==$(VERSION)/g' \
-			-e 's/ifed-pytorch-player==[0-9.]*/ifed-pytorch-player==$(VERSION)/g' \
-			-e 's/ifed-pytorch-compiler==[0-9.]*/ifed-pytorch-compiler==$(VERSION)/g' \
-			-e 's/ifed-pytorch-server-runtime==[0-9.]*/ifed-pytorch-server-runtime==$(VERSION)/g' \
-			-e 's/ifed-pytorch-agent-runtime==[0-9.]*/ifed-pytorch-agent-runtime==$(VERSION)/g' \
-			"$$f"; \
+	          $(REPO_ROOT)/examples/pytorch-*/pyproject.toml \
+	          */pyproject.toml \
+	          examples/*/*/pyproject.toml; do \
+		sed -i '' -E 's/(ifed-[a-z-]+)==[0-9.]+/\1=='"$(VERSION)"'/g' $$f; \
 	done
 
-wheels: stamp-version
+build-native:
+	$(REPO_ROOT)/gradlew -p $(REPO_ROOT) --console=plain :engine:pytorch:agent:copyLibtorchDeps --no-configuration-cache
+
+# Pure-python wheels — platform-independent, built once.
+wheels-pure: stamp-version
+	@mkdir -p $(DIST)
+	@for pkg in $(PURE_PACKAGES); do uv build $$pkg --out-dir $(DIST); done
+
+# ifed-native wheel for the host platform (the only way to produce a macOS wheel).
+wheel-native-host: stamp-version build-native
+	@mkdir -p $(DIST)
+	uv build native --out-dir $(DIST)
+
+# ifed-native wheels for linux x86_64 and aarch64. Docker layer caching keys on the
+# native layer only, so unchanged C++/native sources reuse the cached wheel.
+wheels-native-linux: stamp-version
+	@mkdir -p $(DIST)
+	docker buildx build --platform linux/amd64 -f $(NATIVE_WHEEL_DOCKERFILE) \
+		--output type=local,dest=$(DIST) $(REPO_ROOT)
+	docker buildx build --platform linux/arm64 -f $(NATIVE_WHEEL_DOCKERFILE) \
+		--output type=local,dest=$(DIST) $(REPO_ROOT)
+
+# All wheels for all platforms. Run on macOS to also produce the macOS wheel
+# (Docker covers the two linux arches; macOS cannot be cross-built in a container).
+wheels: clean-dist wheels-pure wheel-native-host wheels-native-linux
+
+clean-dist:
 	@rm -rf $(DIST)
 	@mkdir -p $(DIST)
-	@for pkg in $(PACKAGES); do uv build $$pkg --out-dir $(DIST); done
-
-PYPI_URL := https://packages.jetbrains.team/pypi/p/fed/python/legacy/
 
 publish: wheels
 ifndef UV_PUBLISH_USERNAME
@@ -58,4 +79,3 @@ ifndef UV_PUBLISH_PASSWORD
 	$(error UV_PUBLISH_PASSWORD is not set)
 endif
 	uv run twine upload $(DIST)/* --repository-url $(PYPI_URL) --username $(UV_PUBLISH_USERNAME) --password $(UV_PUBLISH_PASSWORD)
-

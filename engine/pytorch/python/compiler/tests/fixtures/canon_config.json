@@ -18,36 +18,26 @@
       "fields": [
         {
           "name": "sepal_length",
-          "dtype": "float32"
+          "type": "float32"
         },
         {
           "name": "sepal_width",
-          "dtype": "float32"
+          "type": "float32"
         },
         {
           "name": "petal_length",
-          "dtype": "float32"
+          "type": "float32"
         },
         {
           "name": "petal_width",
-          "dtype": "float32"
+          "type": "float32"
         },
         {
           "name": "species",
-          "dtype": "int64"
+          "type": "int64"
         }
       ]
     }
   },
-  "forward_params": [
-    "Iris"
-  ],
-  "loss_params": [
-    "Iris"
-  ],
-  "has_context": false,
-  "preprocess_params": [],
-  "preprocess_cache": false,
-  "preprocess_context_size_limit_bytes": 4000000000,
   "model_class": "IrisModel"
 }

@@ -8,78 +8,88 @@ dataset as a per-sample loss weight.
 
 ## Setup
 
-Run `ifed task init .` to install the IFED PyTorch environment from your default
-server (prod). Use `ifed task init . --server stgn` to target staging instead.
+For editor support, run `uv sync` to create a user-managed `.venv`.
 
-The tool installs a server-defined set of allowed PyTorch packages into a shared
-venv at `~/.ifed/pytorch/venv`. Your `<task>/.venv` is a symlink to it for IDE
-auto-detection. Switching between prod and stgn re-initializes the shared venv.
+`ifed task run .` creates or reuses the task-local `.venv` for tool execution.
+For local simulation, service files live under `~/.ifed/pytorch/env/sim/`.
+Use `ifed task run . --server stgn` to run against staging.
 
-`pyproject.toml` exists only for IDE auto-detection. Dependencies are managed
-by the tool via the server's catalog — do not add a `[project.dependencies]`
-section here.
+Dependencies in `pyproject.toml` are checked against the target catalog when the task runs.
 
 ## What This Demonstrates
 
-- **Multiple datasets**: model `forward()` and `loss()` receive multiple `Dataset`-typed parameters
-- **Signature-driven data binding**: model receives datasets as typed parameters in `forward()`/`loss()`
+- **Multiple datasets**: `source()` receives one typed parameter per dataset
+- **Merging in `source()`**: both datasets are combined into a single tensor dict
 - **Dataset alignment**: records are matched by index across datasets
 - **Inline data**: both datasets defined with `values` in `simulation.yaml`
 
 ## How Multi-Dataset Works
 
-Define multiple `Dataset` subclasses and reference them as typed parameters in
-the model's `forward()` and `loss()` methods:
+Define one `Dataset` subclass per source. The model declares one parameter per
+dataset in its `source()` method and merges them into a single `Dict[str,
+torch.Tensor]`. `forward()` and `loss()` then read columns from that dict:
 
 ```python
 class Iris(Dataset):
-  sepal_length = field(float)
-  sepal_width = field(float)
-  petal_length = field(float)
-  petal_width = field(float)
-  species = field(int)
+  sepal_length = Float()
+  sepal_width = Float()
+  petal_length = Float()
+  petal_width = Float()
+  species = Integer()
 
 class Counts(Dataset):
-  count = field(int)
+  count = Integer()
 
-class MultiInputModel(nn.Module):
-  def forward(self, iris: Iris, counts: Counts) -> torch.Tensor:
+class MultiInputModel(FederatedModel):
+  def source(self, iris: Iris, counts: Counts) -> Dict[str, torch.Tensor]:
+    d = iris.values()
+    d.update(counts.values())
+    return d
+
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     x = torch.cat([
-      iris.sepal_length.unsqueeze(1),
-      iris.sepal_width.unsqueeze(1),
-      iris.petal_length.unsqueeze(1),
-      iris.petal_width.unsqueeze(1),
+      data['sepal_length'].unsqueeze(1),
+      data['sepal_width'].unsqueeze(1),
+      data['petal_length'].unsqueeze(1),
+      data['petal_width'].unsqueeze(1),
+      data['count'].float().unsqueeze(1),
     ], dim=1)
     x = torch.relu(self.fc1(x))
     return self.fc2(x)
 
-  def loss(self, output: torch.Tensor, iris: Iris, counts: Counts) -> torch.Tensor:
-    ce = F.cross_entropy(output, iris.species.long(), reduction='none')
-    weights = counts.count.float().clamp(min=1.0)
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    ce = torch.nn.functional.cross_entropy(output, data['species'].long(), reduction='none')
+    weights = data['count'].float().clamp(min=1.0)
     weights = weights / weights.mean()
     return (ce * weights).mean()
 ```
 
-Datasets are bound to model parameters by type annotations. At training time,
-records are aligned by index: the i-th Iris record is paired with the i-th
-Counts record. If the datasets have different sizes, they are truncated to the
-smallest.
+Datasets are bound to `source()` parameters by type annotation. At training
+time, records are aligned by index: the i-th Iris record is paired with the
+i-th Counts record. If the datasets have different sizes, they are truncated to
+the smallest. `iris.values()` returns a `{column: tensor}` dict, and
+`d.update(counts.values())` merges the `count` column in.
 
-In the `test()` function, pass datasets as keyword arguments matching the
-dataset class names:
+In the `test()` function, pass one dict per agent to `play()`, keyed by dataset
+class name, with each row as a plain dict:
 ```python
-federate(MultiInputModel, agent_state, Iris=iris_data, Counts=counts_data)
+play(__file__, datasets=[
+  {"Iris": iris_rows, "Counts": counts_rows},  # agent 1
+  {"Iris": iris_rows, "Counts": counts_rows},  # agent 2
+])
 ```
 
 ## Architecture
 
-**Model** — A 2-layer classifier taking 4 Iris features, with Counts-weighted loss:
+**Model** — A 2-layer classifier taking 4 Iris features plus the `count` field,
+with Counts-weighted loss:
 ```
-Input (4 Iris features) → Linear(4, 8) → ReLU → Linear(8, 3) → Output (3 classes)
+Input (4 Iris features + count) → Linear(5, 8) → ReLU → Linear(8, 3) → Output (3 classes)
 ```
 
 The target label (`species`) comes from the Iris dataset. The Counts `count`
-field is used as a per-sample weight in the cross-entropy loss.
+field is fed into `forward()` as a fifth input feature and reused in `loss()`
+as a per-sample weight in the cross-entropy.
 
 ## Datasets
 
@@ -110,6 +120,6 @@ ifed task run .
 
 ## See also
 
-- [PyTorch model](../../docs/tasks/pytorch/model.md) — multiple `Dataset`-typed parameters.
+- [PyTorch model](../../docs/tasks/pytorch/model.md) — multiple `Dataset`-typed `source()` parameters.
 - [Pitfalls](../../docs/tasks/pytorch/pitfalls.md#multi-dataset-batch-alignment) — alignment caveats.
-- [pytorch-ppo-multi-ds](../pytorch-ppo-multi-ds/) — multi-dataset `preprocess()`.
+- [pytorch-ppo-multi-ds](../pytorch-ppo-multi-ds/) — multi-dataset `source()` for RL.

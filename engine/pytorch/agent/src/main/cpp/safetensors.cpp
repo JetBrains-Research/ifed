@@ -29,7 +29,11 @@ static void check_not_symlink(const std::string& path) {
   const std::filesystem::path p(path);
   std::error_code ec;
   const auto st = std::filesystem::symlink_status(p, ec);
-  if (ec) return;
+  if (!std::filesystem::exists(st)) return;
+  if (ec) {
+    throw std::runtime_error(
+        "Failed to check symlink status of '" + path + "': " + ec.message());
+  }
   if (std::filesystem::is_symlink(st)) {
     throw std::runtime_error(
         "Refusing to write through symlink at '" + path +

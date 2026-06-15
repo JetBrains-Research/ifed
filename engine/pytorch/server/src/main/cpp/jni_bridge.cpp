@@ -29,15 +29,16 @@ Java_org_jetbrains_ifed_engine_pytorch_server_PytorchServerBridge_nativePreloadL
 JNIEXPORT void JNICALL
 Java_org_jetbrains_ifed_engine_pytorch_server_PytorchServerBridge_nativeRunPhase(
     JNIEnv* env, jclass cls,
-    jstring phase, jstring serverPyPath, jstring contextJson, jstring venvPath, jstring runnerCode
+    jstring phase, jstring serverPyPath, jstring contextJson, jstring venvPath, jstring runnerCode, jstring pythonHome
 ) {
     auto p = jstring_to_string(env, phase);
     auto s = jstring_to_string(env, serverPyPath);
     auto c = jstring_to_string(env, contextJson);
     auto v = jstring_to_string(env, venvPath);
     auto r = jstring_to_string(env, runnerCode);
+    auto h = jstring_to_string(env, pythonHome);
 
-    int init_result = ensure_python_initialized(v.c_str(), r.c_str());
+    int init_result = ensure_python_initialized(v.c_str(), r.c_str(), h.empty() ? nullptr : h.c_str());
     if (init_result != 0) {
         env->ThrowNew(
             env->FindClass("java/lang/RuntimeException"),

@@ -31,6 +31,10 @@ set(CORE_SOURCES
     src/main/cpp/config.cpp
     src/main/cpp/dataset_reader.cpp
     src/main/cpp/safetensors.cpp
+    src/main/cpp/string_column.cpp
+    src/main/cpp/typed_columns.cpp
+    src/main/cpp/dataset_class.cpp
+    src/main/cpp/torch_library.cpp
 )
 
 # JNI bridge library — for JVM System.load()

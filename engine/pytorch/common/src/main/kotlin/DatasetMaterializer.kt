@@ -10,8 +10,6 @@ import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
-import kotlin.io.path.exists
-import kotlin.io.path.readText
 
 enum class DataType(val safetensorsName: String, val byteSize: Int) {
   FLOAT32("F32", 4),
@@ -28,37 +26,6 @@ data class FieldDescriptor(
     require(elementsPerRecord >= 1) { "elementsPerRecord must be >= 1" }
   }
 }
-
-data class BuilderDescriptor(
-  val baseDataset: String?,
-  val outputSchema: Map<String, FieldDescriptor>,
-  val baseSchema: Map<String, FieldDescriptor> = emptyMap(),
-)
-
-data class PlanConfig(
-  val modelClass: String,
-  val datasets: Map<String, Map<String, FieldDescriptor>>,
-  val builders: Map<String, BuilderDescriptor> = emptyMap(),
-  val forwardParams: List<String> = emptyList(),
-  val lossParams: List<String> = emptyList(),
-  val hasContext: Boolean = false,
-  val preprocessParams: List<String> = emptyList(),
-  val preprocessCache: Boolean = false,
-  /**
-   * Hard cap on the cumulative byte size of preprocess() context tensors
-   * held in CPU RAM. Both the C++ training loop and the eager `federate()`
-   * abort with a clear error before exceeding this limit. Default: 4 GiB.
-   */
-  val preprocessContextSizeLimitBytes: Long = 4_000_000_000L,
-)
-
-fun parsePlanConfig(configJsonPath: Path): PlanConfig {
-  require(configJsonPath.exists()) { "config.json not found: $configJsonPath" }
-  return FederateConfigJson.parse(configJsonPath).toPlanConfig()
-}
-
-fun parsePlanConfigFromJson(jsonText: String): PlanConfig =
-  FederateConfigJson.parse(jsonText).toPlanConfig()
 
 /**
  * Materializes a DatasetReader into safetensors format.

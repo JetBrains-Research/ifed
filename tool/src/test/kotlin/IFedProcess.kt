@@ -87,6 +87,7 @@ class IFedProcess private constructor(private val capture: OutputCapture?) : Aut
   fun awaitOutput(substring: String, timeoutMs: Long = 30_000) {
     val deadline = System.currentTimeMillis() + timeoutMs
     while (System.currentTimeMillis() < deadline) {
+      error?.let { throw IllegalStateException("ifed command failed while waiting for '$substring'", it) }
       if (output().contains(substring)) return
       Thread.sleep(100)
     }

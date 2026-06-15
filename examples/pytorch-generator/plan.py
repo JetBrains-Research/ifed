@@ -1,15 +1,15 @@
 """
 Dataset Generator — Federated PyTorch Plan
 ==========================================
-Demonstrates generator virtual datasets: agents produce synthetic training
-data on-the-fly without needing any physical dataset.
+Demonstrates generator data: agents produce synthetic training
+data on-the-fly in source() without needing any physical dataset.
 """
 
 import torch
 import torch.nn as nn
-from typing import Dict, NamedTuple, Optional
+from typing import Dict, NamedTuple
 
-from ifed import Dataset, field, state, FederateConfig, Flow, Optimizer, load_params, dump_params
+from ifed import FederatedModel, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -31,32 +31,12 @@ class InterState(NamedTuple):
   round: int
 
 
-# ---------------------------------------------------------------------------
-# Generator dataset — no base dataset, produces synthetic records
-# ---------------------------------------------------------------------------
-
-class Synthetic(Dataset):
-  x = field(float, size=4)
-  label = field(int)
-
-  # State fields control generation
-  counter = state(int)
-  limit = state(int)
-
-  def make(self) -> "Optional[Synthetic.Record]":
-    if self.counter >= 50:
-      return None  # stop generating
-
-    self.counter += 1
-    # Generate random features and a binary label based on feature sum
-    x = torch.randn(4)
-    label = torch.tensor(1 if x.sum().item() > 0 else 0)
-    return Synthetic.Record(x=x, label=label)
-
-
-class BinaryClassifier(nn.Module):
+class BinaryClassifier(FederatedModel):
   def __init__(self):
-    super().__init__()
+    super().__init__(
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1),
+      batch_size=16,
+    )
     self.fc1 = nn.Linear(4, 8)
     self.fc2 = nn.Linear(8, 2)
 
@@ -66,20 +46,19 @@ class BinaryClassifier(nn.Module):
   def dump(self) -> AgentState:
     return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-  def forward(self, data: Synthetic) -> torch.Tensor:
-    x = torch.relu(self.fc1(data.x))
+  def source(self) -> Dict[str, torch.Tensor]:
+    n = 128
+    x = torch.randn(n, 4)
+    label = (x.sum(dim=1) > 0).long()
+    return {"x": x, "label": label}
+
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    x = torch.relu(self.fc1(data['x']))
     return self.fc2(x)
 
   # noinspection PyMethodMayBeStatic
-  def loss(self, output: torch.Tensor, data: Synthetic) -> torch.Tensor:
-    return torch.nn.functional.cross_entropy(output, data.label.long())
-
-  @staticmethod
-  def federate() -> FederateConfig:
-    return FederateConfig(
-      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1),
-      batch_size=16,
-    )
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return torch.nn.functional.cross_entropy(output, data['label'].long())
 
 
 def init(model: BinaryClassifier) -> ServerState:

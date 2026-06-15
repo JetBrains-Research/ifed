@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.tool
 
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
@@ -20,11 +22,11 @@ class ScaffoldTest {
 
   // Helpers to suppress scaffoldTask println output in tests
 
-  private fun <T> silently(block: () -> T): T {
+  private fun <T> silently(block: suspend () -> T): T {
     val saved = System.out
     System.setOut(PrintStream(ByteArrayOutputStream()))
     return try {
-      block()
+      runBlocking { block() }
     } finally {
       System.setOut(saved)
     }
@@ -39,7 +41,7 @@ class ScaffoldTest {
   // --- Gradle file creation ---
 
   @Test
-  fun `scaffold kotlin task creates build gradle kts`() {
+  fun `scaffold kotlin task creates build gradle kts`() = runTest {
     val taskDir = scaffoldKotlin("my-task")
     assertTrue(Files.exists(taskDir.resolve("build.gradle.kts")),
       "build.gradle.kts should exist after scaffold")
@@ -301,8 +303,8 @@ class ScaffoldTest {
       "pyproject.toml must declare [project.dependencies]"
     )
     assertTrue(
-      content.contains("ifed-pytorch-sdk=="),
-      "pyproject.toml must pin ifed-pytorch-sdk"
+      content.contains("ifed-player=="),
+      "pyproject.toml must pin ifed-player"
     )
   }
 

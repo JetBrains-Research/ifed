@@ -89,33 +89,29 @@ class PytorchServerPlanBundle private constructor(
 
 class PytorchAgentPlanBundle private constructor(
   val modelPtPath: Path,
-  val config: FederateConfigJson,
-  val builderPts: Map<String, Path>,
+  private val configBytes: ByteArray,
   private val tmpDir: Path?,
 ) : AutoCloseable {
-  constructor(
-    modelPtPath: Path,
-    config: FederateConfigJson,
-    builderPts: Map<String, Path> = emptyMap(),
-  ) : this(modelPtPath, config, builderPts, null)
+  /** Forward the compiler's config.json verbatim — the full contract reaches the C++ bridge unchanged. */
+  constructor(modelPtPath: Path, configJson: Path) :
+    this(modelPtPath, Files.readAllBytes(configJson), null)
+
+  /** In-memory config for tests; serializes the modeled subset (model_class + datasets). */
+  constructor(modelPtPath: Path, config: FederateConfigJson) :
+    this(modelPtPath, config.toJsonString().toByteArray(), null)
+
+  val config: FederateConfigJson by lazy { FederateConfigJson.parse(String(configBytes)) }
 
   companion object {
     private const val MODEL_PT = "model.pt"
     private const val CONFIG_JSON = "config.json"
-    private const val BUILDERS_DIR = "builders/"
 
     suspend fun load(source: Path): PytorchAgentPlanBundle = withContext(Dispatchers.IO) {
       val targetDir = Files.createTempDirectory("agent-plan").toRealPath()
       Zip.extract(source, targetDir)
       val modelPt = targetDir.resolve(MODEL_PT)
-      val config = FederateConfigJson.parse(targetDir.resolve(CONFIG_JSON))
-      val buildersDir = targetDir.resolve("builders")
-      val builderPts = if (buildersDir.toFile().isDirectory) {
-        buildersDir.toFile().listFiles { f -> f.extension == "pt" }
-          ?.associate { it.nameWithoutExtension to it.toPath() }
-          ?: emptyMap()
-      } else emptyMap()
-      PytorchAgentPlanBundle(modelPt, config, builderPts, targetDir)
+      val configBytes = Files.readAllBytes(targetDir.resolve(CONFIG_JSON))
+      PytorchAgentPlanBundle(modelPt, configBytes, targetDir)
     }
   }
 
@@ -126,10 +122,7 @@ class PytorchAgentPlanBundle private constructor(
   fun save(target: Path) {
     Zip.create(target) {
       entry(MODEL_PT, modelPtPath)
-      entry(CONFIG_JSON, config.toJsonString().toByteArray())
-      for ((name, ptPath) in builderPts) {
-        entry("$BUILDERS_DIR$name.pt", ptPath)
-      }
+      entry(CONFIG_JSON, configBytes)
     }
   }
 

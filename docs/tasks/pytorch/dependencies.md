@@ -15,7 +15,7 @@ dependencies = [
 ]
 ```
 
-Packages that match the server's catalog must use the exact pinned version (`==`). Run `ifed task env` to update pins when switching servers.
+Packages that match the selected IFED catalog must use the exact pinned version (`==`). `ifed task run` validates those pins before compiling the plan.
 
 ## Adding extra packages
 
@@ -28,11 +28,11 @@ dependencies = [
 
 Packages not in the server catalog are installed into a per-task environment on the executor. Only binary wheels are accepted.
 
-## Syncing
+## Local IDE environment
 
 ```bash
-ifed task env my_task              # default server (prod)
-ifed task env my_task --server stgn
+cd my_task
+uv sync
 ```
 
-Updates catalog version pins in your `pyproject.toml` and rebuilds the local `.venv`.
+This creates the same task-local `.venv` that `ifed task run` creates or reuses before compiling the plan.

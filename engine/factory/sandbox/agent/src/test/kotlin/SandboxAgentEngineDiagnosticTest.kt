@@ -75,7 +75,6 @@ class SandboxAgentEngineDiagnosticTest {
       libraryDir = libDir,
       pool = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(10)),
       isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1, readablePaths = readablePaths, writablePaths = listOf(preprocCacheDir)),
-      preprocessCacheDir = preprocCacheDir,
     )
     factory = SandboxAgentEngineFactory(config)
     factory.start()

@@ -11,13 +11,9 @@ PLAN = os.path.join(FIXTURES, "canon_plan.py")
 
 if __name__ == "__main__":
   with tempfile.TemporaryDirectory() as tmp:
-    model_class = os.path.join(tmp, "model_class.txt")
-    config_json = os.path.join(tmp, "config.json")
-    compile_plan(PLAN, os.path.join(tmp, "model.pt"), model_class,
-                 extract_config=config_json)
-
-    shutil.copy(model_class, os.path.join(FIXTURES, "canon_model_class.txt"))
-    shutil.copy(config_json, os.path.join(FIXTURES, "canon_config.json"))
-
-  print(f"Updated {FIXTURES}/canon_model_class.txt")
+    compile_plan(PLAN, output_dir=tmp)
+    shutil.copy(
+      os.path.join(tmp, "agent", "config.json"),
+      os.path.join(FIXTURES, "canon_config.json"),
+    )
   print(f"Updated {FIXTURES}/canon_config.json")

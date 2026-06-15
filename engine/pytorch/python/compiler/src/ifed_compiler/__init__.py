@@ -1,81 +1,118 @@
 """IFED plan compiler — transforms plan.py into TorchScript artifacts."""
 
-from ifed_compiler.plan import (
-  _load_plan,
-  detect,
-  find_model_class,
-  _validate_federate_config,
-  _validate_evaluate_method,
-  _inspect_dataset_params,
-  _inspect_preprocess,
-  _validate_context_and_loss,
-  _extract_config,
-)
-from ifed_compiler.rewriter import _generate_wrapper
-from ifed_compiler.builders import _compile_builders
+from ifed_compiler.plan import _load_plan, _find_local_packages, detect, _collect_user_named_tuple_sources
 
-
-def compile_plan(plan_path: str, model_output: str, model_class_output: str,
-                 extract_config: str | None = None, export_weights: str | None = None):
+def compile_plan(*sources: str, output_dir: str):
   import io
   import json
+  import os
+  import pathlib
+  import shutil
   import torch
 
-  plan = _load_plan(plan_path)
-  model_class = detect(plan)
+  from ifed_compiler.analyze import analyze
+  from ifed_compiler.extract import extract_server
+  from ifed_compiler.transpile import transpile
 
-  from ifed_compiler.plan import (
-    _reject_reserved_method_names, _prepare_loss_method, _prepare_load_dump_methods,
-  )
-  _reject_reserved_method_names(model_class)
-  _prepare_loss_method(model_class)
-  _prepare_load_dump_methods(model_class)
-  config = _validate_federate_config(model_class)
-  evaluate_present = _validate_evaluate_method(model_class, config)
+  output_dir = os.path.realpath(output_dir)
+  loaded, plan_dir = _load_plan(*sources)
+  model_class = detect(loaded)
 
-  forward_bindings = _inspect_dataset_params(model_class.forward)
-  loss_bindings = _inspect_dataset_params(model_class.loss)
+  shutil.rmtree(output_dir, ignore_errors=True)
+  agent_dir = os.path.join(output_dir, "agent")
+  server_dir = os.path.join(output_dir, "server")
+  work_dir = os.path.join(output_dir, "work")
+  for d in (agent_dir, server_dir, work_dir):
+    os.makedirs(d, exist_ok=True)
 
-  preprocess_info = _inspect_preprocess(model_class)
-  _validate_context_and_loss(model_class, preprocess_info)
+  for f in pathlib.Path(plan_dir).iterdir():
+    if f.is_file() and f.suffix != ".py" and not f.name.startswith("_"):
+      dst = os.path.join(work_dir, f.name)
+      if os.path.islink(dst):
+        os.unlink(dst)
+      os.symlink(str(f.resolve()), dst)
 
-  evaluate_bindings = []
-  if evaluate_present:
-    evaluate_bindings = _inspect_dataset_params(model_class.evaluate)
+  for _, src_dir in _find_local_packages(plan_dir):
+    for entry in pathlib.Path(src_dir).iterdir():
+      if entry.is_dir() and not entry.name.startswith(("_", ".")):
+        dst = os.path.join(work_dir, entry.name)
+        if not os.path.exists(dst):
+          os.symlink(str(entry.resolve()), dst)
 
-  import os
-  plan_dir = os.path.dirname(os.path.abspath(plan_path))
-
-  wrapper = _generate_wrapper(
-    model_class, forward_bindings, loss_bindings, preprocess_info,
-    config=config, evaluate_bindings=evaluate_bindings,
-    evaluate_present=evaluate_present,
-    output_dir=plan_dir,
-  )
-  scripted = torch.jit.script(wrapper)
+  extract_server(plan_dir, model_class, output_dir=server_dir)
+  analysis = analyze(loaded, plan_dir, model_class)
+  wrapper = transpile(plan_dir, model_class, analysis=analysis, compile_dir=work_dir)
+  try:
+    scripted = torch.jit.script(wrapper)
+  except RuntimeError as e:
+    msg = str(e).replace(work_dir + os.sep, plan_dir + os.sep)
+    raise RuntimeError(msg) from None
 
   buf = io.BytesIO()
   torch.jit.save(scripted, buf)
-  with open(model_output, 'wb') as f:
+  output_model_path = os.path.join(agent_dir, "model.pt")
+  with open(output_model_path, 'wb') as f:
     f.write(buf.getvalue())
 
-  with open(model_class_output, 'w') as f:
-    f.write(model_class.__name__)
+  output_config_path = os.path.join(agent_dir, "config.json")
+  with open(output_config_path, 'w') as f:
+    json.dump(analysis.config_json, f, indent=2)
 
-  if export_weights is not None:
-    from safetensors.torch import save_file
-    model = model_class()
-    save_file(dict(model.state_dict()), export_weights)
+  print(f"Output model path: {output_model_path}")
+  print(f"Output config path: {output_config_path}")
 
-  if extract_config is not None:
-    config_json, record_classes, builders = _extract_config(
-      plan, model_class, forward_bindings, loss_bindings, preprocess_info,
-    )
-    config_json["model_class"] = model_class.__name__
+  init_fn = None
+  for mod in loaded:
+    fn = getattr(mod, 'init', None)
+    if callable(fn):
+      init_fn = fn
+      break
+  if init_fn is not None:
+    state = init_fn(model_class())
+    init_state_path = os.path.join(output_dir, "init_state.pt")
+    _save_init_state(state, init_state_path, plan_dir, model_class)
+    print(f"Output init state: {init_state_path}")
 
-    if builders:
-      output_dir = os.path.dirname(model_output)
-      _compile_builders(plan, record_classes, builders, output_dir)
+  print("Compilation successful!")
 
-    with open(extract_config, 'w') as f:
-      json.dump(config_json, f, indent=2)
+
+def _save_init_state(state, path, plan_dir, model_class):
+  import importlib.util
+  import sys
+  import tempfile
+  import torch
+
+  cls_name = type(state).__name__
+  nt_sources = _collect_user_named_tuple_sources(model_class, plan_dir)
+
+  preamble = (
+    "import torch\nimport torch.nn as nn\n"
+    "from typing import Dict, NamedTuple, List, Optional, Tuple\n\n"
+  )
+  body = (
+    f"class _StateWrapper(nn.Module):\n"
+    f"    state: {cls_name}\n"
+    f"    def __init__(self, state: {cls_name}):\n"
+    f"        super().__init__()\n"
+    f"        self.state = state\n"
+    f"    @torch.jit.export\n"
+    f"    def get_state(self) -> {cls_name}:\n"
+    f"        return self.state\n"
+  )
+  source = preamble + "\n\n".join(nt_sources) + "\n\n" + body
+
+  with tempfile.NamedTemporaryFile(mode='w', suffix='.py', delete=False) as f:
+    f.write(source)
+    tmp_py = f.name
+  import os as _os
+  mod_name = f"_ifed_init_wrapper_{id(state)}"
+  try:
+    spec = importlib.util.spec_from_file_location(mod_name, tmp_py)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = mod
+    spec.loader.exec_module(mod)
+    wrapper = torch.jit.script(mod._StateWrapper(state))
+    torch.jit.save(wrapper, path)
+  finally:
+    _os.unlink(tmp_py)
+    sys.modules.pop(mod_name, None)

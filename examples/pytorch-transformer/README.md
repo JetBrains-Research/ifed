@@ -2,88 +2,98 @@
 
 [IFED](../../README.md) / [Examples](../../docs/examples/README.md) / Dataset Transformer
 
-Demonstrates **virtual dataset transformers** — a builder that transforms raw
-Iris records into a derived dataset at training time, with record filtering and
-persistent state across builder calls.
+Demonstrates **whole-tensor transforms in `source()`** — filtering raw Iris
+records and deriving a stacked feature tensor that `forward()` and `loss()`
+consume.
 
 ## Setup
 
-Run `ifed task init .` to install the IFED PyTorch environment from your default
-server (prod). Use `ifed task init . --server stgn` to target staging instead.
+For editor support, run `uv sync` to create a user-managed `.venv`.
 
-The tool installs a server-defined set of allowed PyTorch packages into a shared
-venv at `~/.ifed/pytorch/venv`. Your `<task>/.venv` is a symlink to it for IDE
-auto-detection. Switching between prod and stgn re-initializes the shared venv.
+`ifed task run .` creates or reuses the task-local `.venv` for tool execution.
+For local simulation, service files live under `~/.ifed/pytorch/env/sim/`.
+Use `ifed task run . --server stgn` to run against staging.
 
-`pyproject.toml` exists only for IDE auto-detection. Dependencies are managed
-by the tool via the server's catalog — do not add a `[project.dependencies]`
-section here.
+Dependencies in `pyproject.toml` are checked against the target catalog when the task runs.
 
 ## What This Demonstrates
 
-- **Virtual dataset transformer**: `Features.make(self, r: Iris.Record)` builds a new dataset from an existing one
-- **Record filtering**: returning `None` from `make()` excludes the record
-- **State persistence**: the `accepted` counter persists across `make()` calls, tracking how many records pass the filter
-- **Sized field**: `field(float, size=4)` declares a 4-element tensor input
-- **State descriptor**: `state(int)` for builder state that persists across `make()` calls
-- **Automatic builder compilation**: `make()` is compiled to TorchScript via `torch.jit.script`
+- **`source()` transform**: the model's `source()` method turns a raw `Iris`
+  dataset into the tensors the model trains on
+- **Record filtering**: a boolean mask (`sepal_length >= 4.5`) drops rows before training
+- **Feature stacking**: four scalar columns become one `[N, 4]` feature tensor
+- **Typed columns**: `Float()` and `Integer()` declare the dataset schema; column
+  access uses `.value()` to get the underlying tensor
 
-## How Transformers Work
+## How `source()` Works
 
-A transformer is a `Dataset` subclass with a `make(self, r: Base.Record)` method.
-At training time, the IFED agent engine iterates over the base dataset (Iris)
-and calls `make()` for each record to produce the derived dataset (Features):
+`source(self, data: Iris)` runs once per round on each agent's local data. It
+receives the typed `Iris` dataset, and returns a `Dict[str, torch.Tensor]` whose
+keys `forward()` and `loss()` read by name:
 
 ```python
-class Features(Dataset):
-  features = field(float, size=4)     # data field
-  label = field(int)                   # data field
-  accepted = state(int)                # builder state (not a data field)
-
-  def make(self, r: "Iris.Record") -> "Optional[Features.Record]":
-    if r.sepal_length.item() < 4.5:    # filter small sepals
-      return None
-    self.accepted += 1                  # count accepted records
-    return Features.Record(
-      features=torch.stack([r.sepal_length, r.sepal_width,
-                            r.petal_length, r.petal_width]),
-      label=r.species,
-    )
+def source(self, data: Iris) -> Dict[str, torch.Tensor]:
+  sepal_length = data.sepal_length.value()
+  keep = sepal_length >= 4.5
+  features = torch.stack([
+    sepal_length,
+    data.sepal_width.value(),
+    data.petal_length.value(),
+    data.petal_width.value(),
+  ], dim=1)
+  return {
+    "features": features[keep],
+    "label": data.species.value()[keep],
+  }
 ```
 
 Key rules:
-- `field(dtype)` declares **data fields** — used by the model's `forward()`/`loss()`
-- `state(dtype)` declares **builder state** — persists across `make()` calls, not part of schema
-- Use `self.xxx` to access state, `DatasetName.Record(...)` to construct records
-- Return `None` to filter out a record
-- Return `Optional[Features.Record]` type hint is required
-
-## Under the Hood
-
-The IFED build system compiles `make()` into TorchScript:
-1. A `NamedTuple` is generated from the Dataset fields
-2. `Dataset.Record(...)` is rewritten to `Dataset(...)` (NamedTuple constructor)
-3. The method is wrapped in a `Builder(nn.Module)` with state as module attributes
-4. `torch.jit.script(Builder())` produces a `.pt` file
-5. The C++ bridge calls the builder record-by-record, checking `isNone()` for filtering
+- Column access (`data.sepal_length`) returns a column object; call `.value()`
+  to get the 1-D tensor
+- Filter by building a boolean mask and indexing the tensors with it
+- The returned dict keys (`"features"`, `"label"`) are how `forward()` and
+  `loss()` reach the data
 
 ## Architecture
 
-**Model** — Same 2-layer MLP as the Iris example, but operating on the
-4-element stacked feature tensor instead of 4 separate scalar inputs:
+**Model** — A 2-layer MLP operating on the 4-element stacked feature tensor:
+
 ```
 Input (features: [4]) → Linear(4, 16) → ReLU → Linear(16, 3) → Output (3 classes)
 ```
 
+`forward()` and `loss()` read the tensors `source()` produced:
+
+```python
+def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  x = torch.relu(self.fc1(data['features']))
+  return self.fc2(x)
+
+def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+  return torch.nn.functional.cross_entropy(output, data['label'].long())
+```
+
+Training hyperparameters are set in `__init__` via `super().__init__(flow=..., batch_size=...)`:
+
+```python
+super().__init__(
+  flow=Flow.Train(
+    optimizer=Optimizer.Sgd(lr=0.01, momentum=0.9),
+    local_epochs=1,
+  ),
+  batch_size=32,
+)
+```
+
 ## Dataset
 
-Raw Iris data from HuggingFace is transformed at training time:
+Raw Iris data is filtered at training time inside `source()`:
 
-| Stage | Records | Description |
-|-------|---------|-------------|
-| Raw Iris | ~150 | All Iris records from the parquet file |
-| After filter | ~130 | Records with `sepal_length >= 4.5` |
-| Split | ~65 per agent | Filtered records partitioned across 2 agents |
+| Stage        | Records       | Description                              |
+|--------------|---------------|------------------------------------------|
+| Raw Iris     | ~150          | All Iris records from the parquet file   |
+| After filter | ~130          | Rows with `sepal_length >= 4.5`          |
+| Split        | ~65 per agent | Filtered rows partitioned across 2 agents |
 
 ## Running
 
@@ -94,6 +104,5 @@ ifed task run .
 
 ## See also
 
-- [Virtual datasets](../../docs/tasks/pytorch/virtual-datasets.md) — transformers and generators.
-- [PyTorch datasets](../../docs/tasks/pytorch/datasets.md) — `field()` and `state()`.
-- [pytorch-generator](../pytorch-generator/) — generator counterpart.
+- [PyTorch datasets](../../docs/tasks/pytorch/datasets.md) — schema columns and `source()`.
+- [PyTorch model](../../docs/tasks/pytorch/model.md) — `FederatedModel`, `forward()`, `loss()`.

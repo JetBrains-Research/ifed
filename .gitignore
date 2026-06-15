@@ -78,11 +78,17 @@ examples/*/gradlew.bat
 # Generated ref-model weights (setup.sh recreates them)
 examples/*/*.pt
 
-# compile_plan.py wrapper output (one per plan dir, regenerated each compile)
-**/wrapper.py
-**/.ifed_compiled_plan.py
+# compiler intermediate output
+**/.compile/
 **/uv.lock
 **/dist/
 
-# Generated at build time from engine/pytorch/python/templates/
+# Synced at build time from engine/pytorch/python/scaffold-task/ (single source of truth)
 tool/src/main/resources/templates/pytorch/plan.py
+tool/src/main/resources/templates/pytorch/pyproject.toml
+engine/pytorch/python/native/src/ifed_native/_native/*
+
+# Generated egg-info and run-output artifacts
+**/*.egg-info/
+engine/pytorch/python/playground/stats.json
+engine/pytorch/python/examples/trigger/train/stats.json

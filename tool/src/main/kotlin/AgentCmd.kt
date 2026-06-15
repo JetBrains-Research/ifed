@@ -125,7 +125,7 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
           shareLogLevel = shareLogLevel,
           shareLogToken = effectiveLogKey,
           allowPytorchCuda = withCuda,
-          accessToken = effectiveAccessToken
+          accessToken = effectiveAccessToken,
         )
       )
     }

@@ -3,38 +3,9 @@
 import torch.nn as nn
 
 
-def _dedup(items: list[str]) -> list[str]:
-  seen: set[str] = set()
-  out: list[str] = []
-  for x in items:
-    if x not in seen:
-      seen.add(x)
-      out.append(x)
-  return out
-
-
 def _coalesce_prefixes(
   frozen_names: list[str], all_names: list[str]
 ) -> tuple[list[str], list[str]]:
-  """Group frozen param names into the smallest set of submodule prefixes.
-
-  Returns ``(prefixes, exacts)``: ``prefixes`` covers fully-frozen submodules
-  (``"ref_model."``); ``exacts`` are full param paths that could not be
-  coalesced. Exact match on the C++ side prevents top-level ``w`` from
-  shadowing trainable ``weight``. Empty/blank names raise ``ValueError`` so
-  a malicious plan cannot smuggle a universal match.
-  """
-  for n in frozen_names:
-    if not isinstance(n, str) or n == "" or n.strip() == "":
-      raise ValueError(
-        f"Frozen parameter name must be a non-empty, non-blank string; got {n!r}."
-      )
-  for n in all_names:
-    if not isinstance(n, str) or n == "" or n.strip() == "":
-      raise ValueError(
-        f"Model parameter name must be a non-empty, non-blank string; got {n!r}."
-      )
-
   if not frozen_names:
     return [], []
 
@@ -51,13 +22,7 @@ def _coalesce_prefixes(
     if all(n in frozen_set for n in names):
       coalesced_tops.add(top)
 
-  prefixes: list[str] = []
-  for top in sorted(coalesced_tops):
-    if top == "" or top.strip() == "":
-      raise ValueError(
-        "Refusing to emit an empty prefix — this would match every parameter."
-      )
-    prefixes.append(f"{top}.")
+  prefixes: list[str] = [f"{top}." for top in sorted(coalesced_tops)]
 
   exacts: list[str] = []
   for name in frozen_names:
@@ -69,8 +34,8 @@ def _coalesce_prefixes(
     else:
       exacts.append(name)
 
-  prefixes = _dedup(prefixes)
-  exacts = _dedup(exacts)
+  prefixes = list(dict.fromkeys(prefixes))
+  exacts = list(dict.fromkeys(exacts))
   return prefixes, exacts
 
 

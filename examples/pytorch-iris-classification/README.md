@@ -7,16 +7,13 @@ Iris flowers into 3 species using Federated Averaging (FedAvg).
 
 ## Setup
 
-Run `ifed task init .` to install the IFED PyTorch environment from your default
-server (prod). Use `ifed task init . --server stgn` to target staging instead.
+For editor support, run `uv sync` to create a user-managed `.venv`.
 
-The tool installs a server-defined set of allowed PyTorch packages into a shared
-venv at `~/.ifed/pytorch/venv`. Your `<task>/.venv` is a symlink to it for IDE
-auto-detection. Switching between prod and stgn re-initializes the shared venv.
+`ifed task run .` creates or reuses the task-local `.venv` for tool execution.
+For local simulation, service files live under `~/.ifed/pytorch/env/sim/`.
+Use `ifed task run . --server stgn` to run against staging.
 
-`pyproject.toml` exists only for IDE auto-detection. Dependencies are managed
-by the tool via the server's catalog — do not add a `[project.dependencies]`
-section here.
+Dependencies in `pyproject.toml` are checked against the target catalog when the task runs.
 
 ## What This Demonstrates
 
@@ -24,19 +21,22 @@ section here.
 - **FedAvg aggregation**: model weights from multiple agents are averaged each round
 - **SGD optimizer** with momentum for local training
 - **Cross-entropy loss** for multi-class classification
-- **Remote dataset**: Iris data loaded from a HuggingFace URL
+- **Per-round metrics**: accuracy tracked in agent-local buffers and reported via `dump()`
+- **Local parquet dataset**: `iris.parquet`, fetched once by `setup.sh`
 
 ## Architecture
 
-**Model** — A 2-layer MLP (`IrisClassifier`):
+**Model** — A 2-layer MLP (`IrisClassifier`), a subclass of `FederatedModel`:
 ```
-Input (4 features via data: Iris) → Linear(4, 16) → ReLU → Linear(16, 3) → Output (3 classes)
+Input (4 features) → Linear(4, 16) → ReLU → Linear(16, 3) → Output (3 classes)
 ```
 
-The model's `forward(self, data: Iris)` receives the Iris dataset as a typed
-parameter. Fields are accessed as `data.sepal_length`, `data.sepal_width`, etc.
-The `loss(self, output, data: Iris)` method accesses `data.species` for the
-target labels.
+`source(self, data: Iris)` turns the `Iris` dataset into a tensor dict; here it
+just returns `data.values()`. `forward(self, data: Dict[str, torch.Tensor])`
+reads each field as `data['sepal_length']`, `data['sepal_width']`, etc.
+`loss(self, output, data: Dict[str, torch.Tensor])` reads `data['species']` for
+the target labels. Training config (flow, optimizer, evaluation, batch size) is
+passed to `super().__init__(...)`.
 
 ## Federated Flow
 
@@ -75,16 +75,17 @@ Server                          Agents (×2)
 ## Dataset
 
 The [Iris dataset](https://huggingface.co/datasets/hitorilabs/iris) (150 records)
-is loaded from HuggingFace and split evenly across 2 simulated agents (~75
-records each).
+is downloaded once by `setup.sh` into a local `iris.parquet`, then split evenly
+across 2 simulated agents (~75 records each). The `Iris` dataset declares its schema with field descriptors:
+`Float()` for the four measurements, `Integer()` for the label.
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `sepal_length` | float32 | Sepal length in cm |
-| `sepal_width` | float32 | Sepal width in cm |
-| `petal_length` | float32 | Petal length in cm |
-| `petal_width` | float32 | Petal width in cm |
-| `species` | int64 | Class label (0, 1, or 2) |
+| Field | Descriptor | Type | Description |
+|-------|------------|------|-------------|
+| `sepal_length` | `Float()` | float32 | Sepal length in cm |
+| `sepal_width` | `Float()` | float32 | Sepal width in cm |
+| `petal_length` | `Float()` | float32 | Petal length in cm |
+| `petal_width` | `Float()` | float32 | Petal width in cm |
+| `species` | `Integer()` | int64 | Class label (0, 1, or 2) |
 
 ## Running
 
@@ -98,7 +99,7 @@ ifed task run .
 
 ## See also
 
-- [PyTorch model](../../docs/tasks/pytorch/model.md) — signature-driven binding, `loss()` method.
-- [PyTorch datasets](../../docs/tasks/pytorch/datasets.md) — `Dataset` subclasses with `field()`.
+- [PyTorch model](../../docs/tasks/pytorch/model.md) — `FederatedModel`, `source()`/`forward()`/`loss()`.
+- [PyTorch datasets](../../docs/tasks/pytorch/datasets.md) — `Dataset` subclasses with field descriptors.
 - [Federate config](../../docs/tasks/pytorch/federate-config.md) — optimizer choices.
 - [Concepts](../../docs/concepts.md) — federated lifecycle.

@@ -50,7 +50,7 @@ For PyTorch plans these are dataclasses or `dict[str, Tensor]`. For Kotlin plans
 
 A **plan** is the program. It defines the per-task callbacks (`init`, `prepare`, `aggregate`, `finalize`) and the local computation each agent runs. Two engines:
 
-- **PyTorch** (`plan.py`) — a single `nn.Module` subclass plus server-side Python callbacks. The model compiles to TorchScript and runs in a sandboxed C++ libtorch loop on the agent. See [PyTorch plans](tasks/pytorch/README.md).
+- **PyTorch** (`plan.py`) — a single `FederatedModel` subclass plus server-side Python callbacks. The model compiles to TorchScript and runs in a sandboxed C++ libtorch loop on the agent. See [PyTorch plans](tasks/pytorch/README.md).
 - **Kotlin** (`Plan.kt`) — top-level functions and `data class`es. Pure JVM. See [Kotlin plans](tasks/kotlin/README.md).
 
 The plan is compiled when the task is created and shipped to agents via artifact storage. Agents fetch on demand and discard when the task completes.

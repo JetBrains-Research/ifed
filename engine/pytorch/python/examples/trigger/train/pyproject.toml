@@ -1,0 +1,15 @@
+[project]
+name = "trigger-train"
+version = "0.0.1"
+dependencies = [
+  "trigger-data",
+  "ifed-sdk==2.0.4",
+  "ifed-compiler==2.0.4",
+  "ifed-player==2.0.4"
+]
+
+[tool.uv.sources]
+trigger-data = { path = "../data", editable = true }
+ifed-sdk = { path = "../../../sdk", editable = true }
+ifed-compiler = { path = "../../../compiler", editable = true }
+ifed-player = { path = "../../../player", editable = true }
