@@ -1,6 +1,7 @@
 """Plan loading, detection, validation, and config extraction."""
 
 import enum
+import glob
 import importlib.util
 import inspect
 import os
@@ -27,6 +28,60 @@ from ifed_compiler.duck import (
 )
 
 
+def _normalize_dist(name: str) -> str:
+  return name.strip().lower().replace("-", "_")
+
+
+def _member_src_dir(dep_dir: str) -> str:
+  dep_pyproject = os.path.join(dep_dir, "pyproject.toml")
+  if os.path.exists(dep_pyproject):
+    with open(dep_pyproject, "rb") as f:
+      dep_cfg = tomllib.load(f)
+    where = dep_cfg.get("tool", {}).get("setuptools", {}).get("packages", {}).get("find", {}).get("where", [])
+    if where:
+      return os.path.join(dep_dir, where[0])
+  return dep_dir
+
+
+def _find_workspace_root(start_dir: str):
+  d = os.path.realpath(start_dir)
+  while True:
+    pp = os.path.join(d, "pyproject.toml")
+    if os.path.exists(pp):
+      with open(pp, "rb") as f:
+        cfg = tomllib.load(f)
+      if cfg.get("tool", {}).get("uv", {}).get("workspace"):
+        return d, cfg
+    parent = os.path.dirname(d)
+    if parent == d:
+      return None, None
+    d = parent
+
+
+def _resolve_workspace_member(plan_dir: str, dep_name: str):
+  root, cfg = _find_workspace_root(plan_dir)
+  if root is None:
+    return None
+  members = cfg.get("tool", {}).get("uv", {}).get("workspace", {}).get("members", [])
+  target = _normalize_dist(dep_name)
+  member_dirs = []
+  for m in members:
+    if any(c in m for c in "*?["):
+      member_dirs.extend(sorted(glob.glob(os.path.join(root, m))))
+    else:
+      member_dirs.append(os.path.join(root, m))
+  for member_dir in member_dirs:
+    member_pp = os.path.join(member_dir, "pyproject.toml")
+    if not os.path.exists(member_pp):
+      continue
+    with open(member_pp, "rb") as f:
+      mcfg = tomllib.load(f)
+    mname = mcfg.get("project", {}).get("name", "")
+    if mname and _normalize_dist(mname) == target:
+      return _member_src_dir(os.path.realpath(member_dir))
+  return None
+
+
 def _find_local_packages(plan_dir: str) -> list[tuple[str, str]]:
   pyproject = os.path.join(plan_dir, "pyproject.toml")
   if not os.path.exists(pyproject):
@@ -36,17 +91,14 @@ def _find_local_packages(plan_dir: str) -> list[tuple[str, str]]:
   uv_sources = cfg.get("tool", {}).get("uv", {}).get("sources", {})
   result = []
   for name, spec in uv_sources.items():
-    if isinstance(spec, dict) and "path" in spec:
-      dep_dir = os.path.realpath(os.path.join(plan_dir, spec["path"]))
-      dep_pyproject = os.path.join(dep_dir, "pyproject.toml")
-      src_dir = dep_dir
-      if os.path.exists(dep_pyproject):
-        with open(dep_pyproject, "rb") as f:
-          dep_cfg = tomllib.load(f)
-        where = dep_cfg.get("tool", {}).get("setuptools", {}).get("packages", {}).get("find", {}).get("where", [])
-        if where:
-          src_dir = os.path.join(dep_dir, where[0])
-      result.append((name, src_dir))
+    if not isinstance(spec, dict):
+      continue
+    if "path" in spec:
+      result.append((name, _member_src_dir(os.path.realpath(os.path.join(plan_dir, spec["path"])))))
+    elif spec.get("workspace") is True:
+      src_dir = _resolve_workspace_member(plan_dir, name)
+      if src_dir:
+        result.append((name, src_dir))
   return result
 
 

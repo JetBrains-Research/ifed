@@ -72,11 +72,7 @@ class Simulator(
   private val execDir = workDir.resolve("exec")
   private val taskEnvFactory = TaskEnvironmentFactoryImpl(
     EXECUTOR_VENV_DIR,
-    PipInstallPolicy(
-      indexUrl = "https://pypi.org/simple/",
-      extraAllowedHosts = emptyList(),
-      timeoutSecs = 120,
-    ),
+    PipInstallPolicy.fromEnv(timeoutSecs = 120),
   )
 
   private val executor = ExecutorCore(taskEnvFactory)

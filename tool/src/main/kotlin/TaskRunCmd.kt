@@ -48,6 +48,12 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     description = "IFED server alias or URL",
   )
 
+  private val workspace by option(
+    ArgType.String,
+    fullName = "workspace",
+    description = "uv workspace root directory (the task must be a member); .venv and uv run from here",
+  )
+
   private val noWait by option(
     ArgType.Boolean,
     fullName = "no-wait",
@@ -141,7 +147,8 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     if (!taskDir.exists() || !taskDir.isDirectory()) {
       error("Directory '$taskDirPath' does not exist or is not a directory")
     }
-    return TaskPlan.create(taskDir, TaskPlan.parseEngineType(taskDir), tmpDir)
+    val workspaceDir = resolveWorkspace(workspace, taskDir)
+    return TaskPlan.create(taskDir, TaskPlan.parseEngineType(taskDir), tmpDir, workspaceDir)
   }
 
   private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean, screen: TaskRunningScreen) {

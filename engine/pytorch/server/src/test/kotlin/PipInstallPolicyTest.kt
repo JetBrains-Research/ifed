@@ -1,31 +1,22 @@
 package org.jetbrains.ifed.engine.pytorch.server
 
+import org.jetbrains.ifed.engine.pytorch.common.Pyproject
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class PipInstallPolicyTest {
 
   @Test
-  fun `constructor sets all fields`() {
-    val policy = PipInstallPolicy(
-      indexUrl = "https://pypi.org/simple/",
-      extraAllowedHosts = listOf("host1.example.com"),
-      timeoutSecs = 300L,
-    )
-    assertEquals("https://pypi.org/simple/", policy.indexUrl)
-    assertEquals(listOf("host1.example.com"), policy.extraAllowedHosts)
-    assertEquals(300L, policy.timeoutSecs)
+  fun `default allow-list includes pypi and jetbrains fed`() {
+    assertTrue(PipInstallPolicy.DEFAULT_ALLOWED_INDEXES.contains(Pyproject.PYPI_INDEX))
+    assertTrue(PipInstallPolicy.DEFAULT_ALLOWED_INDEXES.contains(PipInstallPolicy.JETBRAINS_FED_INDEX))
   }
 
   @Test
-  fun `data class copy works`() {
-    val original = PipInstallPolicy(
-      indexUrl = "https://pypi.org/simple/",
-      extraAllowedHosts = emptyList(),
-      timeoutSecs = 300L,
-    )
-    val modified = original.copy(timeoutSecs = 600L)
-    assertEquals(600L, modified.timeoutSecs)
-    assertEquals(original.indexUrl, modified.indexUrl)
+  fun `fromEnv falls back to default allow-list`() {
+    val policy = PipInstallPolicy.fromEnv(timeoutSecs = 120L)
+    assertEquals(120L, policy.timeoutSecs)
+    assertEquals(PipInstallPolicy.DEFAULT_ALLOWED_INDEXES, policy.allowedIndexUrls)
   }
 }

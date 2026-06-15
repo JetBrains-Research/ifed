@@ -11,8 +11,12 @@ import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 
-class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : TaskPlan {
-  private val venvDir = taskDir.resolve(".venv")
+class PytorchTaskPlan(
+  private val taskDir: Path,
+  private val tmpDir: Path,
+  private val workspaceDir: Path? = null,
+) : TaskPlan {
+  private val venvDir = (workspaceDir ?: taskDir).resolve(".venv")
   override val engine = ExecutionEngineType.PYTORCH
   override val filename = "plan.pt"   // ytodo: remove
   override val sourceName = "plan.py"
@@ -46,12 +50,11 @@ class PytorchTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Tas
 
   private fun collectPlanSiblings(dir: Path, planPath: Path): List<Path> {
     val planAbs = planPath.toAbsolutePath().normalize()
-    val keep = setOf("py")
+    // Package directories are passed through verbatim; PlanBundle owns content exclusion.
     return Files.list(dir).use { stream ->
       stream.filter { p ->
-        p.toFile().isFile &&
-          p.fileName.toString().substringAfterLast('.', "") in keep &&
-          p.toAbsolutePath().normalize() != planAbs
+        if (p.toAbsolutePath().normalize() == planAbs) return@filter false
+        p.toFile().isDirectory || p.fileName.toString().substringAfterLast('.', "") == "py"
       }.sorted().toList()
     }
   }
@@ -130,10 +133,12 @@ for field in state:
       error("uv is required to prepare PyTorch task environments. Install uv and retry. ${e.message}")
     }
 
+    val cmd = if (workspaceDir != null) listOf("uv", "sync", "--all-packages") else listOf("uv", "sync")
+    val dir = workspaceDir ?: taskDir
     if (verbose) {
-      Shell.run(listOf("uv", "sync"), dir = taskDir) { line -> println(line) }
+      Shell.run(cmd, dir = dir) { line -> println(line) }
     } else {
-      Shell.run(listOf("uv", "sync"), dir = taskDir)
+      Shell.run(cmd, dir = dir)
     }
   }
 }

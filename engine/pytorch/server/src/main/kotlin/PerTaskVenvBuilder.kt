@@ -2,6 +2,7 @@ package org.jetbrains.ifed.engine.pytorch.server
 
 import org.jetbrains.ifed.engine.pytorch.common.Pyproject
 import org.slf4j.LoggerFactory
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
@@ -19,7 +20,8 @@ class PerTaskVenvBuilder(
   }
 
   fun build(workerId: String, pyprojectFile: Path): Path {
-    val deps = Pyproject.parse(pyprojectFile.readText(), catalog)
+    val pyproject = pyprojectFile.readText()
+    val deps = Pyproject.parse(pyproject, catalog)
     Pyproject.validateAgainstCatalog(deps, catalog, "server")
 
     val target = workRoot.resolve(workerId)
@@ -42,18 +44,21 @@ class PerTaskVenvBuilder(
     log.info("Created per-task venv: {}", target)
 
     if (deps.extras.isNotEmpty()) {
-      val targetPython = target.resolve("bin/python").toString()
+      val indexes = Pyproject.resolveAllowedIndexes(Pyproject.parseIndexes(pyproject), policy.allowedIndexUrls)
       val command = mutableListOf(
-        targetPython, "-m", "pip", "install", "--no-deps", "--only-binary", ":all:",
+        // --no-input: never block on an interactive auth prompt for a private index
+        // (e.g. jetbrains_fed without creds); pip skips that index and resolves from the rest.
+        targetPython, "-m", "pip", "install", "--no-input", "--no-deps", "--only-binary", ":all:",
       )
-      if (policy.indexUrl.isNotEmpty()) {
-        command.addAll(listOf("--index-url", policy.indexUrl))
-      }
-      for (host in policy.extraAllowedHosts) {
+      indexes.firstOrNull()?.let { command.addAll(listOf("--index-url", it)) }
+      for (extra in indexes.drop(1)) command.addAll(listOf("--extra-index-url", extra))
+      // https indexes need no --trusted-host; only http does.
+      for (host in indexes.mapNotNull { runCatching { URI(it) }.getOrNull() }
+        .filter { it.scheme == "http" }.mapNotNull { it.host }.distinct()) {
         command.addAll(listOf("--trusted-host", host))
       }
       command.addAll(deps.extras.map { it.raw })
-      log.info("Installing extras: {}", deps.extras.map { it.raw })
+      log.info("Installing extras {} from {}", deps.extras.map { it.raw }, indexes)
       exec(command, policy.timeoutSecs)
     }
 

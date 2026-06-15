@@ -22,15 +22,20 @@ class PytorchServerPlanBundle private constructor(
   companion object {
     private const val SERVER_PY = "server.py"
     private const val PYPROJECT_TOML = "pyproject.toml"
-    private const val ENV_PYPROJECT_TOML = "env/$PYPROJECT_TOML"
+    private const val ENV_PREFIX = "env/"
+    private const val ENV_PYPROJECT_TOML = "$ENV_PREFIX$PYPROJECT_TOML"
     private val RESERVED_NAMES = setOf(SERVER_PY, PYPROJECT_TOML)
     private val SIBLING_EXTS = setOf("py")
+
+    // Single source of bundle-exclusion rules, applied at every path depth.
+    private fun isIgnoredDir(name: String) = name == "__pycache__" || name.endsWith(".egg-info")
+    private fun isIgnoredFile(name: String) = name.endsWith(".pyc")
 
     suspend fun load(source: Path): PytorchServerPlanBundle =
       load(source, Files.createTempDirectory("server-plan").toRealPath())
 
     suspend fun load(source: Path, scratchDir: Path): PytorchServerPlanBundle = withContext(Dispatchers.IO) {
-      val targetDir = scratchDir
+      val targetDir = scratchDir.normalize()
       val serverPy = targetDir.resolve(SERVER_PY)
       val siblings = mutableListOf<Path>()
       val pyproject = targetDir.resolve(PYPROJECT_TOML)
@@ -50,13 +55,13 @@ class PytorchServerPlanBundle private constructor(
           val e = entries.nextElement()
           if (e.isDirectory) continue
           val name = e.name
-          if (name in RESERVED_NAMES) continue
-          if (name.contains('/')) continue
-          val ext = name.substringAfterLast('.', missingDelimiterValue = "")
-          if (ext !in SIBLING_EXTS) continue
-          val out = targetDir.resolve(name)
+          if (name == SERVER_PY || name == PYPROJECT_TOML || name.startsWith(ENV_PREFIX)) continue
+          // Preserve package directory structure so `import <pkg>` resolves against the plan dir.
+          val out = targetDir.resolve(name).normalize()
+          require(out.startsWith(targetDir)) { "Zip entry escapes target directory: $name" }
+          Files.createDirectories(out.parent)
           zip.getInputStream(e).use { it.copyTo(out.toFile().outputStream()) }
-          siblings.add(out)
+          if (!name.contains('/') && name.substringAfterLast('.', "") in SIBLING_EXTS) siblings.add(out)
         }
       }
       PytorchServerPlanBundle(serverPy, siblings, pyproject, targetDir)
@@ -64,21 +69,35 @@ class PytorchServerPlanBundle private constructor(
   }
 
   fun save(target: Path) {
-    val byName = mutableMapOf(SERVER_PY to serverPyPath)
-    for (p in siblingPaths) {
-      val name = p.fileName.toString()
-      require(name !in RESERVED_NAMES) {
-        "Sibling file '$name' collides with reserved name; rename or remove."
-      }
-      val ext = name.substringAfterLast('.', missingDelimiterValue = "")
-      require(ext in SIBLING_EXTS) {
-        "Sibling file '$p' has extension '.$ext'; only ${SIBLING_EXTS.joinToString { ".$it" }} are bundled."
-      }
-      require(byName.put(name, p) == null) { "Duplicate sibling file: $name" }
-    }
     Zip.create(target) {
-      for ((name, path) in byName) entry(name, path)
+      entry(SERVER_PY, serverPyPath)
+      for (p in siblingPaths) {
+        if (p.toFile().isDirectory) {
+          if (!isIgnoredDir(p.fileName.toString())) saveDir(p)
+        } else {
+          val name = p.fileName.toString()
+          require(name !in RESERVED_NAMES) { "Sibling file '$name' collides with reserved name; rename or remove." }
+          val ext = name.substringAfterLast('.', missingDelimiterValue = "")
+          require(ext in SIBLING_EXTS) {
+            "Sibling '$p' has extension '.$ext'; only ${SIBLING_EXTS.joinToString { ".$it" }} files or package directories are bundled."
+          }
+          entry(name, p)
+        }
+      }
       entry(ENV_PYPROJECT_TOML, pyprojectFile)
+    }
+  }
+
+  private fun Zip.ZipBuilder.saveDir(dir: Path) {
+    val base = dir.toAbsolutePath().normalize()
+    val dirName = dir.fileName.toString()
+    Files.walk(dir).use { stream ->
+      stream.filter { it.toFile().isFile }.forEach { f ->
+        val rel = base.relativize(f.toAbsolutePath().normalize())
+        val parts = (0 until rel.nameCount).map { rel.getName(it).toString() }
+        if (parts.dropLast(1).any { isIgnoredDir(it) } || isIgnoredFile(parts.last())) return@forEach
+        entry("$dirName/${parts.joinToString("/")}", f)
+      }
     }
   }
 

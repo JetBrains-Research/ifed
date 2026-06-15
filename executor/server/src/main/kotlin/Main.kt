@@ -29,10 +29,7 @@ fun main() {
 
   val envFactory = TaskEnvironmentFactoryImpl(
     baseVenvDir = venvDir,
-    pipPolicy = PipInstallPolicy(
-      indexUrl = System.getenv("IFED_PIP_INDEX_URL") ?: "https://pypi.org/simple/",
-      extraAllowedHosts = System.getenv("IFED_PIP_EXTRA_ALLOWED_HOSTS")
-        ?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList(),
+    pipPolicy = PipInstallPolicy.fromEnv(
       timeoutSecs = System.getenv("IFED_PIP_INSTALL_TIMEOUT_SECS")?.toLong() ?: 300L,
     ),
   )
