@@ -25,11 +25,11 @@ env:
   TRAEFIK_ACCESSLOG_FILEPATH: '/var/log/traefik/access.log'
   TRAEFIK_ACCESSLOG_FORMAT: 'json'
   TRAEFIK_ACCESSLOG_FILTERS_STATUSCODES: '200-299,400-599'
-  DRIVER_URL: http://driver:8000
-  EXECUTOR_URL: http://executor:8000
-  ASSIGNER_URL: http://assigner:8000
-  TEMPORAL_UI_URL: http://temporal-web:8080
-  AUTH_FORWARD_URL: http://oauth-forward:4181
-  AUTH_BEARER_URL: http://oauth-bearer:4182/oauth2/auth
-  AUTH_APIKEY_URL: http://oauth-apikey:4183
-  FORWARDED_PROTO: https
+  IFED_DRIVER_URL: http://driver:8000
+  IFED_EXECUTOR_URL: http://executor:8000
+  IFED_ASSIGNER_URL: http://assigner:8000
+  IFED_TEMPORAL_UI_URL: http://temporal-web:8080
+  IFED_AUTH_FORWARD_URL: http://oauth-forward:4181
+  IFED_AUTH_BEARER_URL: http://oauth-bearer:4182/oauth2/auth
+  IFED_AUTH_APIKEY_URL: http://oauth-apikey:4183
+  IFED_FORWARDED_PROTO: https

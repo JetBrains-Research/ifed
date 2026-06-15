@@ -23,7 +23,7 @@ import org.jetbrains.ifed.common.serialize.durationModule
 import org.slf4j.event.Level
 import java.util.*
 
-private val allowHeadersInLog = System.getenv("ALLOW_HEADERS_IN_LOG")?.toBoolean() ?: false
+private val allowHeadersInLog = System.getenv("IFED_ALLOW_HEADERS_IN_LOG")?.toBoolean() ?: false
 
 private fun ApplicationCall.diagnosticContext(): String {
   val remote = request.local.remoteAddress

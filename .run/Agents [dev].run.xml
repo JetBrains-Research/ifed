@@ -1,10 +1,10 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="Agents [dev]" type="JetRunConfigurationType">
     <envs>
-      <env name="SERVER_ENDPOINT" value="http://127.0.0.1:55005"/>
+      <env name="IFED_SERVER_ENDPOINT" value="http://127.0.0.1:55005"/>
       <env name="POPULATION_BASE_DIR" value="agent/hive/populations"/>
-      <env name="STORAGE_TYPE" value="http"/>
-      <env name="STORAGE_HTTP_ENDPOINT" value="http://127.0.0.1:50003"/>
+      <env name="IFED_STORAGE_TYPE" value="http"/>
+      <env name="IFED_STORAGE_HTTP_ENDPOINT" value="http://127.0.0.1:50003"/>
     </envs>
     <option name="MAIN_CLASS_NAME" value="org.jetbrains.ifed.agent.hive.MainKt"/>
     <module name="ifed.agent.hive.main"/>

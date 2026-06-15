@@ -44,8 +44,8 @@ Submits the task to a remote IFED server where real (non-simulated) agents parti
 For a local driver endpoint, set storage env vars:
 
 ```bash
-STORAGE_TYPE=http \
-STORAGE_HTTP_ENDPOINT=http://localhost:15003 \
+IFED_STORAGE_TYPE=http \
+IFED_STORAGE_HTTP_ENDPOINT=http://localhost:15003 \
 ifed task run my_task --server http://localhost:15004
 ```
 

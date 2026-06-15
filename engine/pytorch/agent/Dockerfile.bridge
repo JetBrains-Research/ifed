@@ -1,7 +1,7 @@
 # Builds the PyTorch agent bridge and publishes it to the artifact storage.
 # Uses pip torch's bundled libtorch so it works on any arch (x86_64, aarch64).
 #
-# Required env at runtime: BUCKET_NAME, STORAGE_ENDPOINT, STORAGE_PREFIX
+# Required env at runtime: IFED_BUCKET_NAME, IFED_STORAGE_ENDPOINT, IFED_STORAGE_PREFIX
 FROM gradle:jdk17 AS build
 
 RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ python3-pip && rm -rf /var/lib/apt/lists/*

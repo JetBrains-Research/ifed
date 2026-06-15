@@ -2,12 +2,12 @@
   <configuration default="false" name="Assigner [dev]" type="JetRunConfigurationType">
     <envs>
       <env name="PORT" value="55005"/>
-      <env name="TEMPORAL_ENDPOINT" value="127.0.0.1:50000"/>
-      <env name="TEMPORAL_TLS_CERT" value="temporal/certs/client.pem"/>
-      <env name="TEMPORAL_TLS_KEY" value="temporal/certs/client.key"/>
-      <env name="TEMPORAL_TLS_CA" value="temporal/certs/ca.cert"/>
-      <env name="LONG_POLL_TIMEOUT_SEC" value="600"/>
-      <env name="POLLER_INTERVAL_SEC" value="2"/>
+      <env name="IFED_TEMPORAL_ENDPOINT" value="127.0.0.1:50000"/>
+      <env name="IFED_TEMPORAL_TLS_CERT" value="temporal/certs/client.pem"/>
+      <env name="IFED_TEMPORAL_TLS_KEY" value="temporal/certs/client.key"/>
+      <env name="IFED_TEMPORAL_TLS_CA" value="temporal/certs/ca.cert"/>
+      <env name="IFED_LONG_POLL_TIMEOUT_SEC" value="600"/>
+      <env name="IFED_POLLER_INTERVAL_SEC" value="2"/>
     </envs>
     <option name="MAIN_CLASS_NAME" value="org.jetbrains.ifed.assigner.service.MainKt"/>
     <module name="ifed.assigner.server.main"/>

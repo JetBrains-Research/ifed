@@ -4,30 +4,30 @@ http:
     https-headers:
       headers:
         customRequestHeaders:
-          X-Forwarded-Proto: "{{env "FORWARDED_PROTO"}}"
+          X-Forwarded-Proto: "{{env "IFED_FORWARDED_PROTO"}}"
     auth-forward:
       forwardAuth:
-        address: {{env "AUTH_FORWARD_URL"}}
+        address: {{env "IFED_AUTH_FORWARD_URL"}}
         trustForwardHeader: true
         maxResponseBodySize: 4096
         authResponseHeaders:
           - X-Forwarded-User
     auth-bearer:
       forwardAuth:
-        address: {{env "AUTH_BEARER_URL"}}
+        address: {{env "IFED_AUTH_BEARER_URL"}}
         trustForwardHeader: true
         maxResponseBodySize: 4096
         authResponseHeaders:
           - X-Forwarded-User
     auth-apikey:
       forwardAuth:
-        address: {{env "AUTH_APIKEY_URL"}}
+        address: {{env "IFED_AUTH_APIKEY_URL"}}
         maxResponseBodySize: 4096
         authRequestHeaders:
           - Authorization
     auth-agent:
       forwardAuth:
-        address: {{env "AUTH_APIKEY_URL"}}/auth/v1/agent:validate
+        address: {{env "IFED_AUTH_APIKEY_URL"}}/auth/v1/agent:validate
         maxResponseBodySize: 4096
         authRequestHeaders:
           - Authorization
@@ -44,7 +44,7 @@ http:
       service: assigner
       entryPoints: [ web ]
       priority: 100
-{{- if ne (env "AUTH_DISABLED") "true" }}
+{{- if ne (env "IFED_AUTH_DISABLED") "true" }}
       middlewares:
         - auth-apikey
 {{- end }}
@@ -53,7 +53,7 @@ http:
       rule: "PathPrefix(`/assigner/`)"
       service: assigner
       entryPoints: [ web ]
-{{- if ne (env "AUTH_DISABLED") "true" }}
+{{- if ne (env "IFED_AUTH_DISABLED") "true" }}
       middlewares:
         - auth-agent
 {{- end }}
@@ -62,7 +62,7 @@ http:
       rule: "PathPrefix(`/driver/`)"
       service: driver
       entryPoints: [ web ]
-{{- if ne (env "AUTH_DISABLED") "true" }}
+{{- if ne (env "IFED_AUTH_DISABLED") "true" }}
       middlewares:
         - auth-bearer
 {{- end }}
@@ -71,7 +71,7 @@ http:
       rule: "PathPrefix(`/executor/`)"
       service: executor
       entryPoints: [ web ]
-{{- if ne (env "AUTH_DISABLED") "true" }}
+{{- if ne (env "IFED_AUTH_DISABLED") "true" }}
       middlewares:
         - auth-bearer
 {{- end }}
@@ -98,20 +98,20 @@ http:
       loadBalancer:
         serversTransport: assigner-transport
         servers:
-          - url: {{env "ASSIGNER_URL"}}
+          - url: {{env "IFED_ASSIGNER_URL"}}
     driver:
       loadBalancer:
         servers:
-          - url: {{env "DRIVER_URL"}}
+          - url: {{env "IFED_DRIVER_URL"}}
     executor:
       loadBalancer:
         servers:
-          - url: {{env "EXECUTOR_URL"}}
+          - url: {{env "IFED_EXECUTOR_URL"}}
     temporal:
       loadBalancer:
         servers:
-          - url: {{env "TEMPORAL_UI_URL"}}
+          - url: {{env "IFED_TEMPORAL_UI_URL"}}
     auth-forward:
       loadBalancer:
         servers:
-          - url: {{env "AUTH_FORWARD_URL"}}
+          - url: {{env "IFED_AUTH_FORWARD_URL"}}

@@ -31,9 +31,9 @@ class StorageEmulator(val projectId: String, val bucketName: String, rootDir: Pa
   init {
     addFixedExposedPort(hostPort, containerPort)
     withEnv("PORT", containerPort.toString())
-    withEnv("PROJECT_ID", projectId)
-    withEnv("BUCKET_NAME", bucketName)
-    withEnv("EXTERNAL_URL", endpoint)
+    withEnv("IFED_PROJECT_ID", projectId)
+    withEnv("IFED_BUCKET_NAME", bucketName)
+    withEnv("IFED_EXTERNAL_URL", endpoint)
     waitingFor(Wait.forLogMessage(".*Ready to serve!.*", 1))
     withStartupTimeout(Duration.ofMinutes(3))
     withLogConsumer {

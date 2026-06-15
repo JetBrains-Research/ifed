@@ -46,12 +46,12 @@ Every `/assigner/v2/*` request must carry `Authorization: Bearer <token>`. The g
 
 The `auth/apikey` service checks the bearer token in order:
 
-1. **JB JWT** — RS256-verified against the public keys from `AUTH_PROOF_KEY_SPEC`. Required claims: audience must contain `ide` or `toolbox`; payload must include a `user_id` claim. Expiry is checked by Nimbus automatically.
+1. **JB JWT** — RS256-verified against the public keys from `IFED_AUTH_PROOF_KEY_SPEC`. Required claims: audience must contain `ide` or `toolbox`; payload must include a `user_id` claim. Expiry is checked by Nimbus automatically.
 2. **GCP API key** — validated against the GCP API key service with TTL caching. Used by both log ingest agents and hive agents that do not have a JB license.
 
 ### Public key caching
 
-`JwtValidator` holds a single long-lived `JWKSource` instance (Nimbus JOSE `JWKSourceBuilder`). When `AUTH_PROOF_KEY_SPEC` is a JWKS URL (`https://…`), Nimbus fetches the key set on first use and refreshes it automatically on cache miss or TTL expiry — no service restart needed when keys rotate. When `AUTH_PROOF_KEY_SPEC` is a PEM-encoded RSA public key, the key is parsed once at startup.
+`JwtValidator` holds a single long-lived `JWKSource` instance (Nimbus JOSE `JWKSourceBuilder`). When `IFED_AUTH_PROOF_KEY_SPEC` is a JWKS URL (`https://…`), Nimbus fetches the key set on first use and refreshes it automatically on cache miss or TTL expiry — no service restart needed when keys rotate. When `IFED_AUTH_PROOF_KEY_SPEC` is a PEM-encoded RSA public key, the key is parsed once at startup.
 
 ### Configuration
 
@@ -59,10 +59,10 @@ All env vars are read at `auth/apikey` startup:
 
 | Variable              | Default | Purpose                                                             |
 | --------------------- | ------- | ------------------------------------------------------------------- |
-| `AUTH_PROOF_KEY_SPEC` | —       | JWKS URL (`https://…`) or PEM RSA public key for JB JWT validation. |
-| `CACHE_TTL_SEC`       | `300`   | TTL in seconds for the GCP API key lookup cache.                    |
+| `IFED_AUTH_PROOF_KEY_SPEC` | —       | JWKS URL (`https://…`) or PEM RSA public key for JB JWT validation. |
+| `IFED_CACHE_TTL_SEC`       | `300`   | TTL in seconds for the GCP API key lookup cache.                    |
 
-If `AUTH_PROOF_KEY_SPEC` is absent, only GCP API key validation is active.
+If `IFED_AUTH_PROOF_KEY_SPEC` is absent, only GCP API key validation is active.
 
 ### Client side
 

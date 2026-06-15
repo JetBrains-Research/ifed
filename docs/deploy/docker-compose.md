@@ -43,7 +43,7 @@ See [ports](../dev/ports.md).
 Direct service ports bypass the API gateway and auth — simplest path for local development:
 
 ```bash
-STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:15003 \
+IFED_STORAGE_TYPE=http IFED_STORAGE_HTTP_ENDPOINT=http://localhost:15003 \
   java -jar tool/build/libs/tool-*-all.jar task run examples/pytorch-iris-classification \
     --server http://localhost:15004
 ```
@@ -51,7 +51,7 @@ STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:15003 \
 Through the API gateway (exercises auth):
 
 ```bash
-STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:15003 \
+IFED_STORAGE_TYPE=http IFED_STORAGE_HTTP_ENDPOINT=http://localhost:15003 \
   java -jar tool/build/libs/tool-*-all.jar task run examples/pytorch-iris-classification \
     --server http://localhost:15080
 ```
@@ -106,11 +106,11 @@ Requires GCP application default credentials that can call `apikeys.googleapis.c
 Route agents through the gateway with an API key or JB access token:
 
 ```bash
-ACCESS_TOKEN=<your-api-key-or-jwt> \
-  AGENT_SERVER_ENDPOINT=http://api-gate:8000 docker compose up --build
+IFED_ACCESS_TOKEN=<your-api-key-or-jwt> \
+  IFED_SERVER_ENDPOINT=http://api-gate:8000 docker compose up --build
 ```
 
-The `auth-agent` middleware tries JB JWT validation first, then falls back to GCP API key lookup. Without `ACCESS_TOKEN`, agents connecting through the gateway get 401.
+The `auth-agent` middleware tries JB JWT validation first, then falls back to GCP API key lookup. Without `IFED_ACCESS_TOKEN`, agents connecting through the gateway get 401.
 
 ## Running all examples
 
@@ -123,10 +123,10 @@ The test suite has a `docker` mode that starts the stack, runs every example aga
 
 ## Testing auth locally
 
-Route agents through the API gateway by overriding `AGENT_SERVER_ENDPOINT`:
+Route agents through the API gateway by overriding `IFED_SERVER_ENDPOINT`:
 
 ```bash
-AGENT_SERVER_ENDPOINT=http://api-gate:8000 docker compose up --build
+IFED_SERVER_ENDPOINT=http://api-gate:8000 docker compose up --build
 ```
 
 This sends agent-hive traffic through Traefik's `auth-agent` middleware. The hive needs a valid access token — see [Testing agent auth](#testing-agent-auth).
@@ -134,7 +134,7 @@ This sends agent-hive traffic through Traefik's `auth-agent` middleware. The hiv
 Run a task through the gateway (triggers Google device flow on first use):
 
 ```bash
-STORAGE_TYPE=http STORAGE_HTTP_ENDPOINT=http://localhost:15003 \
+IFED_STORAGE_TYPE=http IFED_STORAGE_HTTP_ENDPOINT=http://localhost:15003 \
   java -jar tool/build/libs/tool-*-all.jar task run examples/pytorch-iris-classification \
     --server http://localhost:15080
 ```

@@ -27,13 +27,13 @@ class Start : Subcommand("start", "Start agents") {
   @OptIn(ExperimentalAtomicApi::class)
   override fun execute() {
     READY_MARKER.deleteIfExists()
-    val agentLimit = System.getenv("AGENT_LIMIT")?.toInt() ?: Int.MAX_VALUE
+    val agentLimit = System.getenv("IFED_AGENT_LIMIT")?.toInt() ?: Int.MAX_VALUE
     val agents = runBlocking {
       manager.prepareRuntimes(
-        serverEndpoint = requireEnv("SERVER_ENDPOINT"),
+        serverEndpoint = requireEnv("IFED_SERVER_ENDPOINT"),
         tmpDir = Path.of(System.getProperty("java.io.tmpdir")),
         storageOverride = parseStorageFromEnv(),
-        accessToken = System.getenv("ACCESS_TOKEN"),
+        accessToken = System.getenv("IFED_ACCESS_TOKEN"),
       )
     }.take(agentLimit)
 

@@ -129,9 +129,9 @@ services:
       context: .
       dockerfile: engine/pytorch/agent/Dockerfile.bridge
     environment:
-      BUCKET_NAME: test-bucket
-      STORAGE_ENDPOINT: http://artifact-storage:8000
-      STORAGE_PREFIX: ifed
+      IFED_BUCKET_NAME: test-bucket
+      IFED_STORAGE_ENDPOINT: http://artifact-storage:8000
+      IFED_STORAGE_PREFIX: ifed
     depends_on:
       artifact-storage:
         condition: service_healthy
@@ -151,8 +151,8 @@ services:
     env_file:
       - agent/hive/config.docker.env
     environment:
-      SERVER_ENDPOINT: ${AGENT_SERVER_ENDPOINT:-http://assigner:8000}
-      ACCESS_TOKEN: ${ACCESS_TOKEN:-}
+      IFED_SERVER_ENDPOINT: ${IFED_SERVER_ENDPOINT:-http://assigner:8000}
+      IFED_ACCESS_TOKEN: ${IFED_ACCESS_TOKEN:-}
     depends_on:
       assigner:
         condition: service_healthy

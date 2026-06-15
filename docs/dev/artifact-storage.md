@@ -32,10 +32,10 @@ Checksums are validated on read. Mismatches throw `ChecksumMismatchException`, w
 Service config (env or `config.{env-type}.env`) selects the backend:
 
 ```bash
-STORAGE_TYPE=gcs|fs|http
-STORAGE_FS_ROOT=/path/to/dir          # for fs
-STORAGE_GCS_BUCKET=my-bucket          # for gcs
-STORAGE_HTTP_ENDPOINT=https://...     # for http
+IFED_STORAGE_TYPE=gcs|fs|http
+IFED_STORAGE_FS_DIR=/path/to/dir          # for fs
+IFED_STORAGE_GCS_BUCKET=my-bucket          # for gcs
+IFED_STORAGE_HTTP_ENDPOINT=https://...     # for http
 ```
 
 The CLI sets these automatically for `task run` (simulation: `fs`; remote: `http` against the configured driver endpoint).
