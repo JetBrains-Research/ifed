@@ -5,5 +5,8 @@ import buildsrc.convention.SetupPytorchVenv
 //   tasks.test { dependsOn(rootProject.tasks.named("setupPytorchVenv")) }
 tasks.register<SetupPytorchVenv>("setupPytorchVenv") {
   venvDir = layout.buildDirectory.dir("pytorch-test-venv")
-  pythonPackagesDir = layout.projectDirectory.dir("engine/pytorch/python")
+  workspaceDir = layout.projectDirectory.dir("engine/pytorch/python")
+  lockFile = layout.projectDirectory.file("engine/pytorch/python/uv.lock")
+  bridgeLibsDir = project(":engine:pytorch:agent").layout.buildDirectory.dir("native-libs")
+  dependsOn(":engine:pytorch:agent:copyLibtorchDeps")
 }

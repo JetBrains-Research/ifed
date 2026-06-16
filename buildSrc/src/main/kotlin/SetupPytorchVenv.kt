@@ -2,82 +2,63 @@ package buildsrc.convention
 
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
+import java.io.File
 
 /**
- * Gradle task that creates a Python venv and installs PyTorch dependencies.
- * Registered once in the root build via the convention plugin and shared
- * across all test tasks that need it via `dependsOn` + system property.
+ * Creates the PyTorch test venv by syncing the engine/pytorch/python uv workspace.
+ * `uv.lock` is the single source of truth for contents; `uv sync` self-heals a
+ * partial venv, so there is no hand-maintained package list here. Registered once
+ * in the root build and shared via `dependsOn` + the `pytorch.test.venv` property.
  */
 abstract class SetupPytorchVenv : DefaultTask() {
-  companion object {
-    val REQUIRED_PACKAGES = listOf("torch>=2.0", "safetensors>=0.4", "pyyaml>=6.0", "packaging", "numpy")
-    val IFED_PACKAGES = listOf("sdk", "native", "compiler", "server")
-    val IFED_IMPORTS = listOf("ifed", "ifed_native", "ifed_compiler", "ifed_server")
-  }
-
   @get:OutputDirectory
   abstract val venvDir: DirectoryProperty
 
-  // Captured at configuration time; touching `project` in the action is illegal under the configuration cache.
   @get:Internal
-  abstract val pythonPackagesDir: DirectoryProperty
+  abstract val workspaceDir: DirectoryProperty
 
-  init {
-    outputs.upToDateWhen { venvComplete(venvDir.get().asFile) }
-  }
+  // Native bridge libs the editable ifed-native build hook copies into its wheel.
+  @get:Internal
+  abstract val bridgeLibsDir: DirectoryProperty
+
+  // Re-sync when the resolved set changes; cheap to track (one file, not the venv).
+  @get:InputFile
+  @get:PathSensitive(PathSensitivity.NONE)
+  abstract val lockFile: RegularFileProperty
 
   @TaskAction
   fun setup() {
-    val dir = venvDir.get().asFile
-    if (venvComplete(dir)) return
-    // A half-built venv (python present, packages missing) must be rebuilt:
-    // leaving it would make every future run no-op against a broken venv.
-    if (dir.exists()) dir.deleteRecursively()
-
-    val python = findSystemPython()
-    logger.lifecycle("Creating PyTorch test venv at $dir")
-    exec(python, "-m", "venv", dir.absolutePath)
-    logger.lifecycle("Installing packages: $REQUIRED_PACKAGES")
-    exec(dir.resolve("bin/pip").absolutePath, "install", "-q", *REQUIRED_PACKAGES.toTypedArray())
-
-    val compilerDeps = listOf("jinja2>=3.0", "autoflake>=2.0", "libcst>=1.0")
-    exec(dir.resolve("bin/pip").absolutePath, "install", "-q", *compilerDeps.toTypedArray())
-
-    val pythonPkgDir = pythonPackagesDir.get().asFile
-    logger.lifecycle("Installing IFED packages: $IFED_PACKAGES")
-    for (pkg in IFED_PACKAGES) {
-      exec(dir.resolve("bin/pip").absolutePath, "install", "-q", "--no-deps", pythonPkgDir.resolve(pkg).absolutePath)
+    val venv = venvDir.get().asFile
+    logger.lifecycle("uv sync PyTorch test venv at $venv")
+    var result = uvSync(venv)
+    if (result.first != 0 && venv.exists()) {
+      // Stale/incompatible env (e.g. migrated from the old pip venv) — rebuild clean.
+      logger.lifecycle("uv sync failed; rebuilding venv from scratch")
+      venv.deleteRecursively()
+      result = uvSync(venv)
     }
-    logger.lifecycle("PyTorch test venv ready")
+    if (result.first != 0) throw IllegalStateException("uv sync failed:\n${result.second}")
   }
 
-  private fun venvComplete(dir: java.io.File): Boolean {
-    val python = dir.resolve("bin/python")
-    return python.exists()
-      && ProcessBuilder(python.absolutePath, "-c", "import ${IFED_IMPORTS.joinToString(", ")}")
-        .redirectErrorStream(true).start().waitFor() == 0
-  }
-
-  private fun findSystemPython(): String {
-    for (candidate in listOf("python3", "python")) {
-      try {
-        val proc = ProcessBuilder(candidate, "--version").redirectErrorStream(true).start()
-        val version = proc.inputStream.bufferedReader().readText().trim()
-        if (proc.waitFor() == 0 && version.startsWith("Python 3.")) return candidate
-      } catch (_: Exception) { }
-    }
-    throw IllegalStateException("Python 3 not found. Please install Python 3.10 or later.")
-  }
-
-  private fun exec(vararg command: String) {
-    val proc = ProcessBuilder(*command).redirectErrorStream(true).start()
-    val output = proc.inputStream.bufferedReader().readText()
-    val exitCode = proc.waitFor()
-    if (exitCode != 0) {
-      throw IllegalStateException("Command failed: ${command.toList()}\n$output")
-    }
+  private fun uvSync(venv: File): Pair<Int, String> {
+    val proc = ProcessBuilder(
+      "uv", "sync", "--all-packages", "--frozen",
+      "--project", workspaceDir.get().asFile.absolutePath,
+    ).apply {
+      // Explicit env: keep the venv at the contracted path and never inherit an
+      // empty IFED_BRIDGE_PATH (which the native build hook would reject).
+      environment()["UV_PROJECT_ENVIRONMENT"] = venv.absolutePath
+      environment()["IFED_BRIDGE_PATH"] = bridgeLibsDir.get().asFile.absolutePath
+      redirectErrorStream(true)
+    }.start()
+    val text = proc.inputStream.bufferedReader().readText()
+    return proc.waitFor() to text
   }
 }
