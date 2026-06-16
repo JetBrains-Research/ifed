@@ -1,0 +1,17 @@
+[project]
+name = "iris-regression"
+version = "1.0.0"
+requires-python = ">=3.10"
+dependencies = [
+    "iris-shared",
+    "ifed-sdk==2.0.5",
+    "ifed-player==2.0.5",
+    "torch==2.11.0",
+]
+
+[tool.uv.sources]
+iris-shared = { workspace = true }
+
+[[tool.uv.index]]
+name = "jetbrains_fed"
+url = "https://packages.jetbrains.team/pypi/p/fed/python/simple/"

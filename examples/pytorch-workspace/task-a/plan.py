@@ -1,0 +1,65 @@
+"""Task A — regression: predict sepal_width from sepal_length.
+
+Uses the `Iris` schema and `fedavg` helper from the shared `iris_shared`
+workspace package, so this task carries no dataset definition of its own.
+"""
+
+import torch
+import torch.nn as nn
+from typing import Dict, NamedTuple
+
+from ifed import FederatedModel, Flow, Optimizer, load_params, dump_params
+from iris_shared import Iris, fedavg
+
+
+class AgentState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+
+
+class ServerState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  round: int
+
+
+class InterState(NamedTuple):
+  round: int
+
+
+class RegressionModel(FederatedModel):
+  def __init__(self):
+    super().__init__(
+      flow=Flow.Train(optimizer=Optimizer.Adam(lr=0.01), local_epochs=2),
+      batch_size=32,
+    )
+    self.linear = nn.Linear(1, 1)
+
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self))
+
+  def source(self, data: Iris) -> Dict[str, torch.Tensor]:
+    return data.tensors()
+
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return self.linear(data['sepal_length'].unsqueeze(1)).squeeze(-1)
+
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return torch.nn.functional.mse_loss(output, data['sepal_width'])
+
+
+def init(model: RegressionModel) -> ServerState:
+  return ServerState(params=model.state_dict(), round=0)
+
+
+def prepare(server_state: ServerState):
+  return AgentState(params=server_state.params), InterState(round=server_state.round)
+
+
+def aggregate(agent_states: list[AgentState]) -> AgentState:
+  return AgentState(params=fedavg([s.params for s in agent_states]))
+
+
+def finalize(aggr_state: AgentState, inter_state: InterState) -> ServerState:
+  return ServerState(params=aggr_state.params, round=inter_state.round + 1)

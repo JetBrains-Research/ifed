@@ -1,0 +1,18 @@
+[project]
+name = "pytorch-workspace"
+version = "1.0.0"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["shared", "task-a", "task-b"]
+
+[tool.uv.sources]
+iris-shared = { workspace = true }
+
+[[tool.uv.index]]
+name = "jetbrains_fed"
+url = "https://packages.jetbrains.team/pypi/p/fed/python/simple/"

@@ -24,6 +24,13 @@ class TaskViewCmd : Subcommand("view", "View deserialized state from a binary pr
     description = "Path to the binary state file to deserialize"
   )
 
+  private val workspace by option(
+    ArgType.String,
+    fullName = "workspace",
+    shortName = "w",
+    description = "workspace root directory",
+  )
+
   override fun execute() = runBlocking {
     val dir = File(taskDir)
     if (!dir.exists() || !dir.isDirectory) {
@@ -38,7 +45,7 @@ class TaskViewCmd : Subcommand("view", "View deserialized state from a binary pr
     val tempDir = Files.createTempDirectory("ifed-test-")
     try {
       val taskPath = Paths.get(taskDir)
-      val plan = TaskPlan.create(taskPath, TaskPlan.parseEngineType(taskPath), tempDir)
+      val plan = TaskPlan.create(taskPath, TaskPlan.parseEngineType(taskPath), tempDir, workspace)
       val result = plan.view(Paths.get(stateFile))
       println(result)
     } finally {

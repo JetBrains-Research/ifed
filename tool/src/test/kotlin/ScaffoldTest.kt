@@ -174,9 +174,9 @@ class ScaffoldTest {
   }
 
   @Test
-  fun `pytorch Makefile template contains test target`() {
+  fun `pytorch Makefile template contains play target`() {
     val content = pytorchMakefileTemplate()
-    assertTrue(content.contains("test:"), "Makefile template should declare a 'test' target")
+    assertTrue(content.contains("play:"), "Makefile template should declare a 'play' target")
   }
 
   @Test

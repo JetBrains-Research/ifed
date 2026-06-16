@@ -16,6 +16,13 @@ class TaskPlayCmd : Subcommand("play", "Compile and run test() function from Kot
     description = "Directory containing Kotlin files"
   )
 
+  private val workspace by option(
+    ArgType.String,
+    fullName = "workspace",
+    shortName = "w",
+    description = "workspace root directory",
+  )
+
   override fun execute() {
     val dir = File(taskDir)
     if (!dir.exists() || !dir.isDirectory) {
@@ -25,7 +32,7 @@ class TaskPlayCmd : Subcommand("play", "Compile and run test() function from Kot
     val tempDir = Files.createTempDirectory("ifed-play-")
     try {
       val taskPath = Paths.get(taskDir)
-      val plan = TaskPlan.create(taskPath, TaskPlan.parseEngineType(taskPath), tempDir)
+      val plan = TaskPlan.create(taskPath, TaskPlan.parseEngineType(taskPath), tempDir, workspace)
       runBlocking { plan.test() }
     } catch (e: Exception) {
       System.err.println("Error during execution:")

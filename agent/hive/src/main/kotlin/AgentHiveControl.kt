@@ -44,6 +44,9 @@ data class AgentYamlSpec(
 
 private val log: Logger = LoggerFactory.getLogger(AgentHiveControl::class.java)
 
+/** Anchor for relative dataset paths when the config has no backing file (CLI, in-memory, jar resource). */
+private fun cwd(): Path = Path.of("").toAbsolutePath()
+
 data class ResolvedDataset(
   val schema: Map<String, String>,
   val records: List<Map<String, Any>>,
@@ -53,7 +56,7 @@ data class ResolvedDataset(
  * Resolves dataset records from the appropriate source (values, path, or url).
  * Returns a [ResolvedDataset] with schema (explicit or inferred) and record maps.
  */
-fun resolveDatasetRecords(dataset: DatasetYamlSpec): ResolvedDataset {
+fun resolveDatasetRecords(dataset: DatasetYamlSpec, baseDir: Path = cwd()): ResolvedDataset {
   val hasValues = dataset.values != null
   val hasPath = dataset.path != null
   val hasUrl = dataset.url != null
@@ -73,7 +76,8 @@ fun resolveDatasetRecords(dataset: DatasetYamlSpec): ResolvedDataset {
     }
 
     hasPath -> {
-      val path = Path.of(dataset.path!!)
+      val raw = Path.of(dataset.path!!)
+      val path = if (raw.isAbsolute) raw else baseDir.resolve(raw)
       val format = dataset.format ?: inferFormat(dataset.path!!)
       ?: error("Dataset '${dataset.name}': 'format' is required when using 'path' (supported: safetensors, parquet, ifed)")
       val schema = dataset.schema.ifEmpty { inferSchemaFromPath(dataset.name, path, format) }
@@ -163,7 +167,7 @@ fun readFromPath(
   }
 }
 
-fun parseAgents(yamlStream: InputStream): List<HiveAgentConfig> {
+fun parseAgents(yamlStream: InputStream, baseDir: Path = cwd()): List<HiveAgentConfig> {
   val parser = ObjectMapper(YAMLFactory())
     .registerKotlinModule()
     .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
@@ -180,7 +184,7 @@ fun parseAgents(yamlStream: InputStream): List<HiveAgentConfig> {
     val shouldSplit = agentSpec.split ?: false
     require(instanceCount >= 1) { "instances must be >= 1, got: $instanceCount" }
     val datasets = agentSpec.datasets?.map { dataset ->
-      val resolved = resolveDatasetRecords(dataset)
+      val resolved = resolveDatasetRecords(dataset, baseDir)
       HiveDatasetConfig(
         name = dataset.name,
         schema = resolved.schema,
@@ -210,7 +214,7 @@ fun parseAgents(yamlStream: InputStream): List<HiveAgentConfig> {
 
 fun parseAgents(yamlFile: File): List<HiveAgentConfig> {
   return yamlFile.inputStream().use { stream ->
-    parseAgents(stream)
+    parseAgents(stream, yamlFile.absoluteFile.parentFile?.toPath() ?: cwd())
   }
 }
 
@@ -267,7 +271,7 @@ class AgentHiveControl {
     Files.walk(agentsDir).filter { it.isRegularFile() && it.extension == "yaml" }.toList()
   }.flatMap { configPath ->
     configPath.toFile().inputStream()
-      .use { parseAgents(it) }
+      .use { parseAgents(it, configPath.toAbsolutePath().parent ?: cwd()) }
       .mapIndexed { index, config ->
         val cacheDir = tmpDir
           .resolve(config.population)

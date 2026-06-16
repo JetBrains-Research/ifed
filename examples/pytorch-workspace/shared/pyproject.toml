@@ -1,0 +1,15 @@
+[project]
+name = "iris-shared"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "ifed-sdk==2.0.5",
+    "torch==2.11.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[[tool.uv.index]]
+name = "jetbrains_fed"
+url = "https://packages.jetbrains.team/pypi/p/fed/python/simple/"
