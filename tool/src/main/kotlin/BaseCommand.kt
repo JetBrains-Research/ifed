@@ -11,6 +11,7 @@ abstract class BaseCommand(name: String, description: String) : Subcommand(name,
   private val serverEndpoint by option(
     ArgType.String,
     fullName = "server",
+    shortName = "s",
     description = "IFED server endpoint"
   )
 

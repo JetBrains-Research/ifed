@@ -19,7 +19,8 @@ class TaskPlayCmd : Subcommand("play", "Compile and run test() function from Kot
   private val workspace by option(
     ArgType.String,
     fullName = "workspace",
-    description = "uv workspace root directory (the task must be a member); .venv and uv run from here",
+    shortName = "w",
+    description = "workspace root directory",
   )
 
   override fun execute() {
@@ -31,8 +32,7 @@ class TaskPlayCmd : Subcommand("play", "Compile and run test() function from Kot
     val tempDir = Files.createTempDirectory("ifed-play-")
     try {
       val taskPath = Paths.get(taskDir)
-      val workspaceDir = resolveWorkspace(workspace, taskPath)
-      val plan = TaskPlan.create(taskPath, TaskPlan.parseEngineType(taskPath), tempDir, workspaceDir)
+      val plan = TaskPlan.create(taskPath, TaskPlan.parseEngineType(taskPath), tempDir, workspace)
       runBlocking { plan.test() }
     } catch (e: Exception) {
       System.err.println("Error during execution:")

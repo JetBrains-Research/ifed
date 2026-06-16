@@ -7,14 +7,15 @@ data class PipInstallPolicy(
   val timeoutSecs: Long,
 ) {
   companion object {
-    const val JETBRAINS_FED_INDEX = "https://packages.jetbrains.team/pypi/p/fed/python/simple/"
-    val DEFAULT_ALLOWED_INDEXES = listOf(Pyproject.PYPI_INDEX, JETBRAINS_FED_INDEX)
+    /** PyPI is the only universal default; private indices are supplied by the operator
+     * via IFED_ALLOWED_PIP_INDEXES (or an explicit `default` from the caller). */
+    val DEFAULT_ALLOWED_INDEXES = listOf(Pyproject.PYPI_INDEX)
 
-    fun fromEnv(timeoutSecs: Long): PipInstallPolicy {
+    fun fromEnv(timeoutSecs: Long, default: List<String> = DEFAULT_ALLOWED_INDEXES): PipInstallPolicy {
       val allowed = System.getenv("IFED_ALLOWED_PIP_INDEXES")
         ?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
         ?.takeIf { it.isNotEmpty() }
-        ?: DEFAULT_ALLOWED_INDEXES
+        ?: default
       return PipInstallPolicy(allowed, timeoutSecs)
     }
   }

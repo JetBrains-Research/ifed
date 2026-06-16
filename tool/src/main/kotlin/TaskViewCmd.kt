@@ -27,7 +27,8 @@ class TaskViewCmd : Subcommand("view", "View deserialized state from a binary pr
   private val workspace by option(
     ArgType.String,
     fullName = "workspace",
-    description = "uv workspace root directory (the task must be a member); .venv and uv run from here",
+    shortName = "w",
+    description = "workspace root directory",
   )
 
   override fun execute() = runBlocking {
@@ -44,8 +45,7 @@ class TaskViewCmd : Subcommand("view", "View deserialized state from a binary pr
     val tempDir = Files.createTempDirectory("ifed-test-")
     try {
       val taskPath = Paths.get(taskDir)
-      val workspaceDir = resolveWorkspace(workspace, taskPath)
-      val plan = TaskPlan.create(taskPath, TaskPlan.parseEngineType(taskPath), tempDir, workspaceDir)
+      val plan = TaskPlan.create(taskPath, TaskPlan.parseEngineType(taskPath), tempDir, workspace)
       val result = plan.view(Paths.get(stateFile))
       println(result)
     } finally {

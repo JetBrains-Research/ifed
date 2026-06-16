@@ -9,13 +9,35 @@ import org.jetbrains.ifed.executor.api.ExecutorApi
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.exists
+import kotlin.io.path.isDirectory
 import kotlin.io.path.readText
+
+// Workspace support is a PyTorch concern; the generic commands forward the raw --workspace
+// string and this plan resolves it, keeping the uv-workspace details out of the command layer.
+private fun resolveWorkspace(workspace: String?, taskDir: Path): Path? {
+  if (workspace == null) return null
+  val root = Path.of(workspace).toAbsolutePath().normalize()
+  require(root.exists() && root.isDirectory()) {
+    "Workspace '$workspace' does not exist or is not a directory"
+  }
+  val pyproject = root.resolve("pyproject.toml")
+  require(pyproject.exists()) { "Workspace '$root' has no pyproject.toml" }
+  require(Pyproject.hasWorkspaceTable(pyproject.readText())) {
+    "Workspace '$root' pyproject.toml has no [tool.uv.workspace] table"
+  }
+  // Compare real paths so symlinked roots (e.g. /tmp -> /private/tmp) still match.
+  val rootReal = root.toRealPath()
+  val taskReal = taskDir.toAbsolutePath().toRealPath()
+  require(taskReal.startsWith(rootReal)) { "Task directory '$taskReal' is not inside workspace '$rootReal'" }
+  return rootReal
+}
 
 class PytorchTaskPlan(
   private val taskDir: Path,
   private val tmpDir: Path,
-  private val workspaceDir: Path? = null,
+  workspace: String? = null,
 ) : TaskPlan {
+  private val workspaceDir: Path? = resolveWorkspace(workspace, taskDir)
   private val venvDir = (workspaceDir ?: taskDir).resolve(".venv")
   override val engine = ExecutionEngineType.PYTORCH
   override val filename = "plan.pt"   // ytodo: remove

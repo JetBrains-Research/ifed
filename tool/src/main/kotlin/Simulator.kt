@@ -61,6 +61,13 @@ class Simulator(
     private val EXECUTOR_BASE_DIR = SIMULATION_ROOT.resolve("executor")
     private val EXECUTOR_VENV_DIR = EXECUTOR_BASE_DIR.resolve("venv")
 
+    // Local simulator permits PyPI + the IFED package index for per-task venv extras
+    // (override via IFED_ALLOWED_PIP_INDEXES).
+    private val LOCAL_ALLOWED_PIP_INDEXES = listOf(
+      "https://pypi.org/simple/",
+      "https://packages.jetbrains.team/pypi/p/fed/python/simple/",
+    )
+
     val DEFAULT_ASSIGNER_CONTEXT = AssignerCoreContext(
       longPollTimeout = Duration.ofSeconds(10),
       pollerInterval = Duration.ofMillis(500),
@@ -72,7 +79,7 @@ class Simulator(
   private val execDir = workDir.resolve("exec")
   private val taskEnvFactory = TaskEnvironmentFactoryImpl(
     EXECUTOR_VENV_DIR,
-    PipInstallPolicy.fromEnv(timeoutSecs = 120),
+    PipInstallPolicy.fromEnv(timeoutSecs = 120, default = LOCAL_ALLOWED_PIP_INDEXES),
   )
 
   private val executor = ExecutorCore(taskEnvFactory)
@@ -87,7 +94,6 @@ class Simulator(
   private val agents: MutableList<AgentApi> = mutableListOf()
   private val storageSpec = ArtifactStorageSpec.Fs(workDir)
   private val driver = DriverCore(workflowClient, storageSpec)
-  // ytodo: use System.getProperty
   private val dependencyStorage = System.getenv("IFED_DEPS_BASE_DIR")?.
     let { ArtifactStorageSpec.Fs(Path.of(it)) }
     ?: ArtifactStorageSpec.Http("https://packages.jetbrains.team/files/p/fed/fedor/ifed")

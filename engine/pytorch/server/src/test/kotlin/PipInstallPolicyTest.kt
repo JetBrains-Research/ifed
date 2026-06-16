@@ -3,20 +3,20 @@ package org.jetbrains.ifed.engine.pytorch.server
 import org.jetbrains.ifed.engine.pytorch.common.Pyproject
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class PipInstallPolicyTest {
 
   @Test
-  fun `default allow-list includes pypi and jetbrains fed`() {
-    assertTrue(PipInstallPolicy.DEFAULT_ALLOWED_INDEXES.contains(Pyproject.PYPI_INDEX))
-    assertTrue(PipInstallPolicy.DEFAULT_ALLOWED_INDEXES.contains(PipInstallPolicy.JETBRAINS_FED_INDEX))
+  fun `default allow-list is pypi only`() {
+    assertEquals(listOf(Pyproject.PYPI_INDEX), PipInstallPolicy.DEFAULT_ALLOWED_INDEXES)
   }
 
   @Test
-  fun `fromEnv falls back to default allow-list`() {
+  fun `fromEnv falls back to the given default`() {
     val policy = PipInstallPolicy.fromEnv(timeoutSecs = 120L)
     assertEquals(120L, policy.timeoutSecs)
     assertEquals(PipInstallPolicy.DEFAULT_ALLOWED_INDEXES, policy.allowedIndexUrls)
+    val custom = listOf("https://pypi.org/simple/", "https://example.com/simple/")
+    assertEquals(custom, PipInstallPolicy.fromEnv(timeoutSecs = 1L, default = custom).allowedIndexUrls)
   }
 }

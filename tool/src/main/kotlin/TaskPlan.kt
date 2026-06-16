@@ -18,10 +18,10 @@ data class PlanArtifacts(
 
 interface TaskPlan {
   companion object {
-    fun create(taskDir: Path, engine: ExecutionEngineType, tmpDir: Path, workspaceDir: Path? = null): TaskPlan {
+    fun create(taskDir: Path, engine: ExecutionEngineType, tmpDir: Path, workspace: String? = null): TaskPlan {
       return when (engine) {
         ExecutionEngineType.KOTLIN -> KotlinTaskPlan(taskDir, tmpDir)
-        ExecutionEngineType.PYTORCH -> PytorchTaskPlan(taskDir, tmpDir, workspaceDir)
+        ExecutionEngineType.PYTORCH -> PytorchTaskPlan(taskDir, tmpDir, workspace)
         else -> error("Unsupported task type: $engine")
       }
     }
