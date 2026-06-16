@@ -3,8 +3,8 @@ name = "pytorch-generator"
 version = "1.0.0"
 requires-python = ">=3.10"
 dependencies = [
-    "ifed-sdk==2.0.5",
-    "ifed-player==2.0.5",
+    "ifed-sdk==2.0.6",
+    "ifed-player==2.0.6",
     "torch==2.11.0",
 ]
 
