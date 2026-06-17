@@ -803,23 +803,24 @@ return AgentState(params=dump_params(self), metrics=self.metrics.collect())
 
 ### `BinaryMetrics`
 
-**`BinaryMetrics(threshold: float = 0.0)`** — binary classification confusion matrix. Subclass of `Metrics` (so `track_*`/`collect` are available).
+**`BinaryMetrics(threshold: float = 0.0, auc_bins: int = 0)`** — binary classification confusion matrix, optionally with a score histogram for ROC-AUC and PR-AUC. Subclass of `Metrics` (so `track_*`/`collect` are available).
 
 - `threshold` — decision boundary applied to the raw logits in `update()`: a row is predicted positive when `logit > threshold`. The default `0.0` corresponds to a sigmoid probability of 0.5 (since `sigmoid(0) = 0.5`); raise it to demand more confidence before predicting positive, lower it to predict positive more readily.
+- `auc_bins` — number of equal-width buckets over `sigmoid(logit)` for the score histogram. `0` (default) tracks only the confusion matrix. When `> 0`, `update()` also accumulates `roc_pos_{j}`/`roc_neg_{j}` per bucket, which sum across agents so [`derive_classification`](#server-side-aggregation) adds pooled `roc_auc` and `pr_auc` (exact up to bin resolution — ≈1e-3 at 100, ≈1e-4 at 500). The bins travel agent→server (`2 * auc_bins` keys per stage) but are dropped from the derived output.
 
-**`update(self, logits: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None`** — accumulate TP/FP/TN/FN/N.
+**`update(self, logits: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None`** — accumulate TP/FP/TN/FN/N, plus the score histogram when `auc_bins > 0`.
 
-- `logits` — raw pre-sigmoid model outputs; thresholded at `threshold`.
+- `logits` — raw pre-sigmoid model outputs; thresholded at `threshold` for the confusion matrix, binned through `sigmoid` for the histogram.
 - `targets` — ground-truth labels (`0`/`1`).
 - `ctx` — the `EvalContext` (stage/epoch) for this call.
 
 ```python
-self.metrics = BinaryMetrics()
+self.metrics = BinaryMetrics(auc_bins=100)   # omit auc_bins for confusion matrix only
 def evaluate(self, output, data, stage, epoch=-1):
   self.metrics.update(output, data["target"], EvalContext(stage, epoch))
 ```
 
-Derive `accuracy`/`precision`/`recall`/`f1` on the server with [`derive_classification`](#server-side-aggregation).
+Derive `accuracy`/`precision`/`recall`/`f1` (and `roc_auc` + `pr_auc` when `auc_bins > 0`) on the server with [`derive_classification`](#server-side-aggregation).
 
 ### `MulticlassMetrics`
 
@@ -887,9 +888,10 @@ metrics, weights = aggregate_metrics(
 params = weighted_fedavg([s.params for s in agent_states], weights)
 ```
 
-**`derive_classification(metrics: dict[str, float]) -> dict[str, float]`** — add `accuracy`/`precision`/`recall`/`f1` from binary confusion counts. Pass as `derive=`.
+**`derive_classification(metrics: dict[str, float]) -> dict[str, float]`** — add `accuracy`/`precision`/`recall`/`f1` from binary confusion counts, plus `roc_auc` (trapezoidal ROC area) and `pr_auc` (average precision) when a score histogram (`BinaryMetrics(auc_bins>0)`) is present. Pass as `derive=`.
 
 - `metrics` — the merged metric dict (passed automatically when used as `derive=`).
+- `roc_auc`/`pr_auc` are `0.0` if a stage saw only one class. The raw `roc_pos_{j}`/`roc_neg_{j}` bins are dropped from the output once the AUCs are computed.
 
 **`derive_multiclass(num_classes: int) -> Callable[[dict[str, float]], dict[str, float]]`** — factory; builds a derive function bound to the class count.
 

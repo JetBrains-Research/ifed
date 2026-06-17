@@ -294,6 +294,9 @@ extern "C" int pytorch_train(
     // arguments and synthesizes the training dict itself.
     auto datasets = load_datasets(dataset_dir, config.dataset_names);
     auto source_output = run_source(model, datasets, config.dataset_names);
+    // source() returns tensors only; free the (possibly large) string buffers
+    // before the training loop, which never touches strings.
+    for (auto& entry : datasets) entry.second.clear_strings();
 
     if (config.flow_kind != FlowKind::COLLECT) {
       if (source_output.size() == 0) {

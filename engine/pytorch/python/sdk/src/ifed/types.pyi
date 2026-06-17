@@ -78,7 +78,7 @@ class StringColumn:
     Example::
 
       cat = raw.get_string("lang").to_categorical(["Python", "Java", "Go"])
-      indices = cat.value()  # tensor([2, 0, 3, ...])
+      indices = cat.tensor()  # tensor([2, 0, 3, ...])
     """
     ...
   def filter(self, mask: torch.Tensor) -> "StringColumn":
@@ -98,12 +98,12 @@ class StringColumn:
 
 class FloatColumn:
   """A single float column with optional null mask."""
-  def value(self) -> torch.Tensor:
+  def tensor(self) -> torch.Tensor:
     """Raw 1D float tensor.
 
     Example::
 
-      tensor = raw.get_float("score").value()  # tensor([1.5, 2.0, ...])
+      tensor = raw.get_float("score").tensor()  # tensor([1.5, 2.0, ...])
     """
     ...
   def len(self) -> int:
@@ -185,12 +185,12 @@ class FloatColumn:
 
 class IntegerColumn:
   """A single integer column with optional null mask."""
-  def value(self) -> torch.Tensor:
+  def tensor(self) -> torch.Tensor:
     """Raw 1D int64 tensor.
 
     Example::
 
-      tensor = raw.get_integer("age").value()
+      tensor = raw.get_integer("age").tensor()
     """
     ...
   def len(self) -> int:
@@ -206,7 +206,7 @@ class IntegerColumn:
 
     Example::
 
-      valid_age = torch.where(raw.get_integer("age").is_null(), torch.tensor(0), raw.get_integer("age").value())
+      valid_age = torch.where(raw.get_integer("age").is_null(), torch.tensor(0), raw.get_integer("age").tensor())
     """
     ...
   def name(self) -> str:
@@ -228,12 +228,12 @@ class IntegerColumn:
 
 class BooleanColumn:
   """A single boolean column with optional null mask."""
-  def value(self) -> torch.Tensor:
+  def tensor(self) -> torch.Tensor:
     """Raw 1D bool tensor.
 
     Example::
 
-      mask = raw.get_boolean("active").value()
+      mask = raw.get_boolean("active").tensor()
     """
     ...
   def len(self) -> int:
@@ -251,7 +251,7 @@ class BooleanColumn:
     Example::
 
       signed = raw.get_boolean("active").to_signed()
-      features = signed.value().float()  # tensor([1., -1., 0., ...])
+      features = signed.tensor().float()  # tensor([1., -1., 0., ...])
     """
     ...
   def show(self) -> None:
@@ -262,12 +262,12 @@ class BooleanColumn:
 
 class CategoricalColumn:
   """A single categorical column (int64 indices) with optional null mask."""
-  def value(self) -> torch.Tensor:
+  def tensor(self) -> torch.Tensor:
     """Raw 1D int64 tensor. 0=UNK, 1=NULL, 2+=known categories.
 
     Example::
 
-      indices = raw.get_string("lang").to_categorical(vocab).value()
+      indices = raw.get_string("lang").to_categorical(vocab).tensor()
     """
     ...
   def len(self) -> int:
@@ -289,12 +289,12 @@ class CategoricalColumn:
 
 class FloatColumns:
   """All float columns stacked as [N, K] tensor."""
-  def values(self) -> torch.Tensor:
+  def tensors(self) -> torch.Tensor:
     """Stacked [N, K] float tensor.
 
     Example::
 
-      all_floats = raw.floats().values()  # shape [N, 20]
+      all_floats = raw.floats().tensors()  # shape [N, 20]
     """
     ...
   def len(self) -> int:
@@ -362,12 +362,12 @@ class FloatColumns:
 
 class IntegerColumns:
   """All integer columns (non-categorical) stacked as [N, K] tensor."""
-  def values(self) -> torch.Tensor:
+  def tensors(self) -> torch.Tensor:
     """Stacked [N, K] float tensor (cast from int).
 
     Example::
 
-      ints = raw.integers().values()
+      ints = raw.integers().tensors()
     """
     ...
   def len(self) -> int:
@@ -409,7 +409,7 @@ class IntegerColumns:
 
 class BooleanColumns:
   """All boolean columns stacked as [N, K] tensor."""
-  def values(self) -> torch.Tensor:
+  def tensors(self) -> torch.Tensor:
     """Stacked [N, K] bool tensor."""
     ...
   def len(self) -> int:
@@ -435,7 +435,7 @@ class BooleanColumns:
 
     Example::
 
-      bv = raw.booleans().to_signed().values().float()
+      bv = raw.booleans().to_signed().tensors().float()
     """
     ...
   def show(self) -> None:
@@ -446,7 +446,7 @@ class BooleanColumns:
 
 class CategoricalColumns:
   """All categorical columns stacked as [N, K] int64 tensor."""
-  def values(self) -> torch.Tensor:
+  def tensors(self) -> torch.Tensor:
     """Stacked [N, K] int64 tensor."""
     ...
   def len(self) -> int:
@@ -601,12 +601,12 @@ class Dataset:
     float_names = [f.name for f in MyData.schema if "float" in f.dtype]
     cat_names = [f.name for f in MyData.schema if "categorical" in f.tags]
   """
-  def values(self) -> Dict[str, torch.Tensor]:
+  def tensors(self) -> Dict[str, torch.Tensor]:
     """All non-string fields as Dict[str, Tensor].
 
     Example::
 
-      return raw.values()  # quick passthrough in source()
+      return raw.tensors()  # quick passthrough in source()
     """
     ...
   def filter(self, mask: torch.Tensor) -> "Dataset":
@@ -614,7 +614,7 @@ class Dataset:
 
     Example::
 
-      valid = raw.filter(raw.get_float("score").value() > 0)
+      valid = raw.filter(raw.get_float("score").tensor() > 0)
     """
     ...
   def select(self, columns: List[str]) -> "Dataset":
@@ -696,7 +696,7 @@ class Dataset:
 
     Example::
 
-      cat = torch.stack([raw.get_string(n).to_categorical(vocabs[n]).value() for n in cat_cols], dim=1)
+      cat = torch.stack([raw.get_string(n).to_categorical(vocabs[n]).tensor() for n in cat_cols], dim=1)
     """
     ...
   def floats(self) -> FloatColumns:
@@ -721,7 +721,7 @@ class Dataset:
 
     Example::
 
-      cat_indices = raw.categoricals().values()  # [N, K] int64
+      cat_indices = raw.categoricals().tensors()  # [N, K] int64
     """
     ...
   def booleans(self) -> BooleanColumns:
@@ -729,7 +729,7 @@ class Dataset:
 
     Example::
 
-      bv = raw.booleans().to_signed().values().float()
+      bv = raw.booleans().to_signed().tensors().float()
     """
     ...
   def show(self) -> None:

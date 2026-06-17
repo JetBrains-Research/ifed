@@ -25,6 +25,9 @@ public:
 
   const std::unordered_set<std::string>& categorical_columns() const { return categorical_columns_; }
 
+  // Releases string buffers once source() has consumed them.
+  void clear_strings() { string_fields_.clear(); }
+
 private:
   std::unordered_map<std::string, torch::Tensor> fields_;
   std::unordered_map<std::string, c10::intrusive_ptr<StringColumn>> string_fields_;

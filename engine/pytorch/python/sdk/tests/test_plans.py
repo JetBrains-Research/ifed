@@ -650,6 +650,17 @@ def test_join_different_key_names():
   assert "b" in merged.tensors()
 
 
+def test_join_outer_string_columns_unmatched_empty():
+  left = _ds({"key": torch.tensor([1, 2], dtype=torch.int64)}, {"s": _sc(["a", "b"])})
+  right = _ds({"key": torch.tensor([2, 3], dtype=torch.int64)}, {"t": _sc(["y", "z"])})
+  merged = left.join(right, "key", "outer")
+  assert merged.len() == 3
+  s = merged.get_string("s")
+  t = merged.get_string("t")
+  assert [s.get(i) for i in range(3)] == ["a", "b", ""]
+  assert [t.get(i) for i in range(3)] == ["", "y", "z"]
+
+
 # --- error / edge cases ---
 
 def test_get_float_invalid_name():
