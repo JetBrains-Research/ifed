@@ -4,7 +4,7 @@ IFED := $(shell test -x ~/.local/ifed/ifed && echo ~/.local/ifed/ifed || echo if
 .PHONY: play simulate stgn prod
 
 play:
-	$(IFED) task play .
+	uv run python plan.py
 
 simulate:
 	$(IFED) task run .

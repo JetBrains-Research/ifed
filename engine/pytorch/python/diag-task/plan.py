@@ -36,15 +36,6 @@ class DiagModel(FederatedModel):
   def dump(self) -> AgentState: return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
 
-def test():
-  from ifed_player import play_agent
-
-  state = AgentState(params=dict(DiagModel().state_dict()), metrics={})
-  data = [{"x": torch.randint(0, 10, (1,)).squeeze(), "y": torch.randn(1).squeeze()} for _ in range(20)]
-  result = play_agent(__file__, state, ("Diag", data))
-  print(f"params: {list(result.params.keys())}")
-
-
 def compile(output_dir: str):
   from ifed_compiler import compile_plan
   from ifed_server import save_state
@@ -68,7 +59,12 @@ def compile(output_dir: str):
 def main(argv: list[str] | None = None):
   args = sys.argv[1:] if argv is None else argv
   if not args:
-    test()
+    from ifed_player import play_agent
+
+    state = AgentState(params=dict(DiagModel().state_dict()), metrics={})
+    data = [{"x": torch.randint(0, 10, (1,)).squeeze(), "y": torch.randn(1).squeeze()} for _ in range(20)]
+    result = play_agent(__file__, state, ("Diag", data))
+    print(f"params: {list(result.params.keys())}")
     return
   if args[0] == "compile":
     if len(args) != 2:

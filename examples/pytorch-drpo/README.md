@@ -93,7 +93,7 @@ class Experience(Dataset):
 - `action` — discrete action in {0, 1}
 - `reward` — `+1` if action matches `sign(sum(obs))`, else `-1`
 
-For the eager test, `test()` synthesizes these rows directly (see
+For the eager test, play mode synthesizes these rows directly (see
 [Running](#running)); a real task would point at a physical dataset.
 A learnable policy converges toward "always take the action matching
 sign(sum(obs))" — a trivial but non-randomly-satisfied policy.
@@ -130,7 +130,7 @@ ifed task play .
 ifed task run .
 ```
 
-`test()` feeds one synthetic rollout per agent via `play(...)`, passing
+Play mode feeds one synthetic rollout per agent via `play(...)`, passing
 plain dicts (no `Record` construction):
 
 ```python

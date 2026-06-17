@@ -10,7 +10,7 @@ Three modes, fastest feedback first.
 ifed task play <task>
 ```
 
-Compiles the plan and runs `test()` in a single process. PyTorch's `test()` runs an eager-mode `federate()` that mirrors the C++ training loop closely enough to catch logic bugs. Kotlin's `test()` invokes your callbacks directly.
+Compiles the plan and runs it in a single process. PyTorch runs the plan's `__main__` block — an eager-mode `federate()` (driven by `play()`) that mirrors the C++ training loop closely enough to catch logic bugs. Kotlin's `test()` invokes your callbacks directly.
 
 ## Local simulation
 
@@ -51,11 +51,11 @@ ifed task run my_task --server http://localhost:15004
 
 ## TUI vs `--plain`
 
-`ifed task run --wait` (default) and `ifed task wait` render a Mordant-framed live-updating panel showing iteration progress and aggregated error categories. When `--plain` is set, or the terminal is non-interactive, it falls back to single-line carriage-return output plus a compact error summary at the end.
+`ifed task run` (and `ifed task run --resume <task-id>`) renders a Mordant-framed live-updating panel showing iteration progress and aggregated error categories while it waits. When `--plain` is set, or the terminal is non-interactive, it falls back to single-line carriage-return output plus a compact error summary at the end.
 
 ## See also
 
-- [Viewing results](viewing-results.md) — `export`/`--out`, `wait`, `status`.
+- [Viewing results](viewing-results.md) — `export`/`--out`, `--resume`, `status`.
 - [CLI: task](../cli/task.md) — every flag in detail.
 - [Troubleshooting](troubleshooting.md) — error categories and remediation.
 - [task.yaml](task-yaml.md) — `iterations`, `cardinality`, etc.

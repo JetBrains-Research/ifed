@@ -8,7 +8,7 @@ plan can be modularized:
 - `model.py`     — the `FederatedModel` (source / forward / loss) plus
                    `AgentState` NamedTuple shape
 - `callbacks.py` — this file: server callbacks (init / prepare / aggregate /
-                   finalize) plus the `test()` / `__main__` runner
+                   finalize) plus the `__main__` play-mode runner
 
 There is no required `plan.py`. IFED loads and merges every `.py` in the
 plan and puts the plan directory on `sys.path` for both the build step
@@ -65,11 +65,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   )
 
 
-def test():
+if __name__ == "__main__":
   from ifed_player import play
 
   play(__file__, agents=2)
-
-
-if __name__ == "__main__":
-  test()

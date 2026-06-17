@@ -37,7 +37,7 @@ stamp-version:
 	@for f in $(REPO_ROOT)/engine/pytorch/server/src/main/resources/pyproject.toml \
 	          $(REPO_ROOT)/examples/pytorch-*/pyproject.toml \
 	          */pyproject.toml \
-	          examples/*/*/pyproject.toml; do \
+	          ; do \
 		sed -i '' -E 's/(ifed-[a-z-]+)==[0-9.]+/\1=='"$(VERSION)"'/g' $$f; \
 	done
 

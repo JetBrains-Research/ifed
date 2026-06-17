@@ -910,7 +910,7 @@ metrics, weights = aggregate_metrics(ms, derive=derive_multiclass(10))
 
 ## Local testing
 
-From the `ifed_player` package — eager-mode helpers for `test()` and ad-hoc runs. See [server callbacks — the `test()` helper](server-callbacks.md#the-test-helper).
+From the `ifed_player` package — eager-mode helpers for play mode and ad-hoc runs. See [server callbacks — play mode](server-callbacks.md#play-mode).
 
 **`play(plan_dir_or_file: str, datasets: list[dict[str, list]] | None = None, parquets: list[dict[str, str]] | None = None, agents: int = 1, iterations: int = 1, work_dir: str | None = None) -> ServerState`** — compile the plan and run the full pipeline (`init` → `prepare` → agent training → `aggregate` → `finalize`) in one process.
 
@@ -920,10 +920,10 @@ From the `ifed_player` package — eager-mode helpers for `test()` and ad-hoc ru
 - `agents` — number of agents to simulate.
 - `iterations` — number of rounds to run.
 - `work_dir` — directory to keep artifacts in; a temp dir is used when `None`.
-- **Returns** — the final `ServerState` after the last iteration (inspect `.params`/`.metrics` in `test()`).
+- **Returns** — the final `ServerState` after the last iteration (inspect `.params`/`.metrics` at the call site).
 
 ```python
-def test():
+if __name__ == "__main__":
   play(__file__, datasets=[{"Iris": [
     {"sepal_length": 5.1, "sepal_width": 3.5, "petal_length": 1.4, "petal_width": 0.2, "species": 0},
   ]}], iterations=2)

@@ -90,7 +90,7 @@ ifed task play .
 ifed task run .
 ```
 
-> **Note**: `ifed task play` runs the `test()` function directly in Python,
+> **Note**: `ifed task play` runs the plan's `__main__` block directly in Python,
 > which does not enforce the `require.gpu` constraint. The GPU requirement
 > is only enforced when running with real or simulated agents.
 

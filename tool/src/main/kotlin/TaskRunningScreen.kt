@@ -17,7 +17,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 /**
- * Renders a running-task status screen for `ifed task wait`/`ifed task run`.
+ * Renders a running-task status screen for `ifed task run` (including `--resume`).
  *
  * Two modes:
  *   - Pretty (Mordant-framed panels, in-place refresh via ANSI cursor moves).

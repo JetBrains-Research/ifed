@@ -6,9 +6,9 @@ IFED := $(shell test -x ~/.local/ifed/ifed && echo ~/.local/ifed/ifed || echo if
 sync:
 	uv sync
 
-# Compile and run the test() entry point
+# Run test() function from plan.py
 play:
-	$(IFED) task play .
+	uv run python plan.py
 
 # Local run using full infrastructure, agents from simulation.yaml
 simulate:

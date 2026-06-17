@@ -20,7 +20,7 @@ Dependencies in `pyproject.toml` are checked against the target catalog when the
 ## What This Demonstrates
 
 - **Label derivation in `source()`**: the model reads a raw `Noise` column and computes the label from it
-- **Synthetic input**: `test()` feeds random noise to each agent — no pre-labeled dataset is needed
+- **Synthetic input**: play mode feeds random noise to each agent — no pre-labeled dataset is needed
 - **Per-agent data**: `play(datasets=[...])` passes one dataset dict per agent
 - **Binary classification** on random features
 
@@ -87,12 +87,12 @@ Input (4 features) → Linear(4, 8) → ReLU → Linear(8, 2) → Output (2 clas
 
 ## Local Testing
 
-`test()` synthesizes the raw input and runs the plan locally with `play()`. It
+The `__main__` block synthesizes the raw input and runs the plan locally with `play()`. It
 passes one dataset dict per agent — each dict maps the dataset class name to a
 list of row dicts:
 
 ```python
-def test():
+if __name__ == "__main__":
   from ifed_player import play
 
   def make_noise(n=50):
@@ -113,10 +113,10 @@ Each agent receives 50 random rows; `source()` derives the labels.
 | `iterations` | 2 | Two federated rounds |
 | `cardinality` | 2 | Two agents |
 | `batch_size` | 16 | Set in `super().__init__()` |
-| Rows per agent | 50 | Set by `make_noise()` in `test()` |
+| Rows per agent | 50 | Set by `make_noise()` in the `__main__` block |
 
 `simulation.yaml` declares two agent instances and no `datasets` section — the
-raw input comes from `test()`, and the labels are derived in `source()`.
+raw input comes from the `__main__` block, and the labels are derived in `source()`.
 
 ## Running
 

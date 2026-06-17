@@ -126,7 +126,7 @@ The loaded values become part of the compiled `model.pt` artifact. To capture th
 - Submodules are `nn.Linear`, `nn.Conv*`, etc. — no custom `nn.Module` helpers (see [pitfalls](pitfalls.md#flat-layers)).
 - Inside `source()` you may additionally call the IFED column methods (`.tensor()`, `.to_categorical()`, `.robust_scale()`, `raw.filter(...)`, …) — these are registered libtorch ops.
 
-If a method fails to script, the error surfaces on `ifed task play`. Fix the body until `test()` runs cleanly.
+If a method fails to script, the error surfaces on `ifed task play`. Fix the body until `ifed task play` runs cleanly.
 
 ## Method lifecycle
 

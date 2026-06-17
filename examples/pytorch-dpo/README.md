@@ -87,7 +87,7 @@ Each `Preference` row holds three 8-dim vectors:
 
 A learnable scorer converges toward "chosen scores higher when its dot
 product with the prompt is positive" — a trivial but non-randomly-satisfied
-preference. The local test (`test()`) builds 64 such rows per agent in
+preference. The local smoke test (play mode) builds 64 such rows per agent in
 memory via `make_prefs()`.
 
 ## Configuration

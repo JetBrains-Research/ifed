@@ -2,7 +2,7 @@
 
 [IFED](../../../README.md) / [Docs](../../README.md) / [Tasks](../README.md) / [PyTorch](README.md) / Server callbacks
 
-Server-side logic in `plan.py` is plain Python — it runs in embedded CPython, not TorchScript. Define three module-level functions plus optional `init`, `export`, and `test()` helpers. `prepare`, `aggregate`, and `finalize` run on the executor every iteration; `init` runs once at compile time in the tool and ships its result with the task; `export` runs in the tool after the task completes.
+Server-side logic in `plan.py` is plain Python — it runs in embedded CPython, not TorchScript. Define three module-level functions plus optional `init` and `export` helpers, and a `__main__` block for [play mode](#play-mode). `prepare`, `aggregate`, and `finalize` run on the executor every iteration; `init` runs once at compile time in the tool and ships its result with the task; `export` runs in the tool after the task completes.
 
 ## Required functions
 
@@ -172,12 +172,12 @@ def init(dir: Optional[Path]) -> ServerState:
 
 `init` no longer receives the model, so instantiate the model class directly to read its initial weights. The frozen ref still bakes into `model.pt` exactly as before. See [external weights](external-weights.md) and [RL recipes](rl-recipes.md).
 
-## The `test()` helper
+## Play mode
 
-`test()` compiles the plan and runs the full federated pipeline (`init` → `prepare` → agent training → `aggregate` → `finalize`) end-to-end against synthetic data, in a single process. Used by `ifed task play <task>`. Drive it with `play()` from `ifed_player`:
+`play()` compiles the plan and runs the full federated pipeline (`init` → `prepare` → agent training → `aggregate` → `finalize`) end-to-end against synthetic data, in a single process. Used by `ifed task play <task>`. Drive it from `__main__` with `play()` from `ifed_player`:
 
 ```python
-def test():
+if __name__ == "__main__":
   from ifed_player import play
 
   def random_iris(n: int) -> list[dict]:
