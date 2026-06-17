@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.tool
 
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
@@ -39,7 +40,7 @@ class TaskPlayCmd : Subcommand("play", "Compile and run test() function from Kot
       e.printStackTrace()
       throw e
     } finally {
-      tempDir.toFile().deleteRecursively()
+      deleteRecursivelyNoFollow(tempDir)
     }
   }
 }

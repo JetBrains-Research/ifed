@@ -4,6 +4,7 @@ plugins {
 }
 
 dependencies {
+  implementation(project(":common:std"))
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(project(":dataset:api"))
   implementation(project(":dataset:common"))

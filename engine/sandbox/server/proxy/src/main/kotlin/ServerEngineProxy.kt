@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.engine.sandbox.server.proxy
 
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.api.server.AggregateEngineContext
 import org.jetbrains.ifed.engine.api.server.FinalizeEngineContext
@@ -74,7 +75,7 @@ class ServerEngineProxy(
       val env = envFactory.create(engineType, tmpDir.resolve("env"))
       block(env)
     } finally {
-      tmpDir.toFile().deleteRecursively()
+      deleteRecursivelyNoFollow(tmpDir)
     }
   }
 

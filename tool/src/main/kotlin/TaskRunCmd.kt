@@ -19,6 +19,7 @@ import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.population.Population
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -99,7 +100,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     runDir.createDirectories()
     setLogDir(runDir)
     val tmpDir = taskDir.resolve(".build").also {
-      it.toFile().deleteRecursively()
+      deleteRecursivelyNoFollow(it)
       it.createDirectories()
     }
     val plan = makePlan(taskDir, tmpDir)

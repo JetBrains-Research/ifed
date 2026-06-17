@@ -16,6 +16,7 @@ val kotlinStdlibForDiag: Configuration by configurations.creating {
 }
 
 dependencies {
+  implementation(project(":common:std"))
   implementation(project(":engine:sandbox:api"))
   implementation(project(":engine:sandbox:worker"))
   implementation(project(":engine:sandbox:common"))

@@ -9,6 +9,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.common.temporal.nonRetryableIfPermanent
 import org.jetbrains.ifed.engine.api.server.*
 import org.jetbrains.ifed.executor.api.*
@@ -62,7 +63,7 @@ class ExecutionActivityImpl(
       log.error("Init failed", e)
       nonRetryableIfPermanent(e)
     } finally {
-      tmpDir.toFile().deleteRecursively()
+      deleteRecursivelyNoFollow(tmpDir)
     }
   }
 
@@ -103,7 +104,7 @@ class ExecutionActivityImpl(
       log.error("Prepare failed", e)
       nonRetryableIfPermanent(e)
     } finally {
-      tmpDir.toFile().deleteRecursively()
+      deleteRecursivelyNoFollow(tmpDir)
     }
   }
 
@@ -137,7 +138,7 @@ class ExecutionActivityImpl(
       log.error("Finalize failed", e)
       nonRetryableIfPermanent(e)
     } finally {
-      tmpDir.toFile().deleteRecursively()
+      deleteRecursivelyNoFollow(tmpDir)
     }
   }
 
@@ -173,7 +174,7 @@ class ExecutionActivityImpl(
       log.error("Aggregation failed", e)
       nonRetryableIfPermanent(e)
     } finally {
-      tmpDir.toFile().deleteRecursively()
+      deleteRecursivelyNoFollow(tmpDir)
     }
   }
 
@@ -204,7 +205,7 @@ class ExecutionActivityImpl(
 
   private fun createTmpDir(prefix: String) = tmpDir.resolve(prefix).toFile().apply {
     if (exists()) {
-      deleteRecursively()
+      deleteRecursivelyNoFollow(toPath())
     }
 
     require(mkdirs())

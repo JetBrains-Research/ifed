@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.engine.pytorch.agent
 
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetReader
 import org.jetbrains.ifed.dataset.api.DatasetRecord
@@ -55,7 +56,7 @@ class PytorchAgentEngine(
           device = device,
         )
       } finally {
-        datasetsDir.toFile().deleteRecursively()
+        deleteRecursivelyNoFollow(datasetsDir)
       }
     }
   }

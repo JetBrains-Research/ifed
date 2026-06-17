@@ -10,6 +10,8 @@ import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import java.io.File
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteRecursively
 
 /**
  * Creates the PyTorch test venv by syncing the engine/pytorch/python uv workspace.
@@ -33,6 +35,7 @@ abstract class SetupPytorchVenv : DefaultTask() {
   @get:PathSensitive(PathSensitivity.NONE)
   abstract val lockFile: RegularFileProperty
 
+  @OptIn(ExperimentalPathApi::class)
   @TaskAction
   fun setup() {
     val venv = venvDir.get().asFile
@@ -41,7 +44,7 @@ abstract class SetupPytorchVenv : DefaultTask() {
     if (result.first != 0 && venv.exists()) {
       // Stale/incompatible env (e.g. migrated from the old pip venv) — rebuild clean.
       logger.lifecycle("uv sync failed; rebuilding venv from scratch")
-      venv.deleteRecursively()
+      venv.toPath().deleteRecursively()
       result = uvSync(venv)
     }
     if (result.first != 0) throw IllegalStateException("uv sync failed:\n${result.second}")

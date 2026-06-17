@@ -16,6 +16,7 @@ tasks.processResources {
 }
 
 dependencies {
+  implementation(project(":common:std"))
   api(project(":agent:api"))
   implementation(project(":agent:core"))
   api(project(":dataset:api"))

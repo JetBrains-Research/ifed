@@ -10,6 +10,7 @@ import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.AssignerApi
 import org.jetbrains.ifed.assigner.api.http.DependencyResolveRequest
 import org.jetbrains.ifed.common.std.TarGz
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.common.types.SystemCapabilities
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
@@ -98,7 +99,7 @@ class DependencyResolver(
           storage.download(ref, tarball)
         }
         if (artifactDir.exists()) {
-          artifactDir.toFile().deleteRecursively()
+          deleteRecursivelyNoFollow(artifactDir)
         }
         artifactDir.createDirectories()
         TarGz.extract(tarball, artifactDir)

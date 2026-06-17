@@ -4,16 +4,16 @@ Multi-File Plan — Federated PyTorch Plan
 A synthetic-data plan split across source files to demonstrate that a
 plan can be modularized:
 
-- `datasets.py` — `Dataset` subclasses (none here: `source()` generates data)
-- `model.py`    — the `FederatedModel` (source / forward / loss) plus
-                  `AgentState` NamedTuple shape
-- `plan.py`     — this file: server callbacks (init / prepare / aggregate /
-                  finalize) plus the `test()` smoke-test entry point
+- `datasets.py`  — `Dataset` subclasses (none here: `source()` generates data)
+- `model.py`     — the `FederatedModel` (source / forward / loss) plus
+                   `AgentState` NamedTuple shape
+- `callbacks.py` — this file: server callbacks (init / prepare / aggregate /
+                   finalize) plus the `test()` / `__main__` runner
 
-`plan.py` is the framework's entry point. IFED places the plan directory
-on `sys.path` for both the build step and agent execution, so
-`from datasets import ...` and `from model import ...` resolve
-transparently from any module within the plan.
+There is no required `plan.py`. IFED loads and merges every `.py` in the
+plan and puts the plan directory on `sys.path` for both the build step
+and agent execution, so `from datasets import ...` and
+`from model import ...` resolve transparently from any module.
 """
 
 import torch

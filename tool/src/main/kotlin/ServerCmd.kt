@@ -5,6 +5,7 @@ import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.cli.default
 import org.jetbrains.ifed.common.std.awaitTermSignal
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
@@ -52,7 +53,7 @@ class ServerCmd : Subcommand("server", "Start IFED server") {
     }
 
     if (workDirPath == null) {
-      workDir.toFile().deleteRecursively()
+      deleteRecursivelyNoFollow(workDir)
     }
   }
 }

@@ -3,6 +3,7 @@ package org.jetbrains.ifed.agent.factory
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.agent.core.*
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.common.types.EngineCapabilities
 import org.jetbrains.ifed.common.types.HardwareCapabilities
 import org.jetbrains.ifed.dataset.api.DatasetStorage
@@ -232,7 +233,7 @@ object AgentFactory {
     // The Kotlin diagnostic expects diag.count()==1; leftover ChronicleQueue records cause mismatches.
     val diagDir = datastoreDir.resolve("Diag").resolve(writer.version)
     if (diagDir.toFile().exists()) {
-      diagDir.toFile().deleteRecursively()
+      deleteRecursivelyNoFollow(diagDir)
     }
     writer.use { it.write(DiagnosticRecord(x = 1, y = 2.0f)) }
     return writer.version
