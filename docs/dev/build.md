@@ -26,19 +26,13 @@
    java -jar tool/build/libs/tool-1.0.0-all.jar task kotlin .tmp/mytask
    ```
 
-5. Run the task:
+5. Run the task and write results to a directory (the plan's `export()` populates it):
 
    ```bash
-   java -jar tool/build/libs/tool-1.0.0-all.jar task run .tmp/mytask --server http://localhost:50004 --out .tmp/mytask/result.state
+   java -jar tool/build/libs/tool-1.0.0-all.jar task run .tmp/mytask --server http://localhost:50004 --out .tmp/mytask/results
    ```
 
-6. View the result:
-
-   ```bash
-   java -jar tool/build/libs/tool-1.0.0-all.jar task view .tmp/mytask .tmp/mytask/result.state
-   ```
-
-7. Open the Temporal UI:
+6. Open the Temporal UI:
    - [https://localhost:50007](https://localhost:50007) — HTTPS with self-signed cert; accept the warning.
 
 ## Build commands

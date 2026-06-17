@@ -44,7 +44,9 @@ class PytorchTaskPlan(
   override val sourceName = "plan.py"
   override val simulationHint = "Hint: 'print(\"your message\")' in sources for tracing"
   private val spec by lazy { parseTaskSpec(taskDir) }
-  private val compiled by lazy { PytorchCompiler.compile(venvDir, taskDir, tmpDir) }
+  private var compiledResult: PytorchCompiler.CompileResult? = null
+  private fun compiled(seedDir: Path? = null): PytorchCompiler.CompileResult =
+    compiledResult ?: PytorchCompiler.compile(venvDir, taskDir, tmpDir, seedDir).also { compiledResult = it }
 
   override suspend fun validate(executor: ExecutorApi, server: String) {
     val catalog = executor.catalog()
@@ -55,9 +57,9 @@ class PytorchTaskPlan(
     Pyproject.validateAgainstCatalog(deps, pytorchCatalog, server)
   }
 
-  override suspend fun compile(): PlanArtifacts {
+  override suspend fun compile(seedDir: Path?): PlanArtifacts {
     prepare(verbose = false)
-    val result = compiled
+    val result = compiled(seedDir)
     val serverPlanOutput = tmpDir.resolve("server_plan.pt")
     val agentPlanOutput = tmpDir.resolve("agent_plan.pt")
     val serverDir = tmpDir.resolve("server")
@@ -87,42 +89,38 @@ class PytorchTaskPlan(
     return taskDir.resolve("plan.py")
   }
 
-  override suspend fun view(stateFile: Path): String {
-    prepare()
+  override suspend fun export(stateFile: Path, outDir: Path) {
+    val serverDir = tmpDir.resolve("server")
+    if (!serverDir.exists()) return  // no compiled bundle (e.g. standalone wait) — leave raw blob
     val script = """
-import sys
-import torch
+import sys, os
+from ifed_server import load_plan_module, load_state, get_param_type
 
-state_path = sys.argv[1]
-m = torch.jit.load(state_path)
-state = m.get_state()  # plain Python tuple — NamedTuple typing strips at the IValue boundary
-
-for field in state:
-    if isinstance(field, dict) and field:
-        first_value = next(iter(field.values()))
-        if isinstance(first_value, torch.Tensor):
-            print(f"dict[str, Tensor] (size={len(field)}):")
-            for k, t in field.items():
-                print(f"  {k} -> {list(t.shape)}")
-        else:
-            print(repr(field))
-    else:
-        s = repr(field)
-        if len(s) > 120:
-            s = s[:117] + "..."
-        print(s)
+server_dir, state_file, out_dir = sys.argv[1], sys.argv[2], sys.argv[3]
+plan = load_plan_module(server_dir)
+if hasattr(plan, "export"):
+    state = load_state(state_file, get_param_type(plan, "prepare", 0))
+    os.makedirs(out_dir, exist_ok=True)
+    plan.export(state, out_dir)
+    print("exported result to " + out_dir)
+else:
+    print("plan defines no export(); raw state left at " + state_file)
 """
-    val scriptFile = tmpDir.resolve("view_state.py").toFile()
+    val scriptFile = tmpDir.resolve("export_state.py").toFile()
     scriptFile.parentFile.mkdirs()
     scriptFile.writeText(script)
-    return Shell.run(
-      listOf("uv", "run", "python", scriptFile.absolutePath, stateFile.toAbsolutePath().toString()),
+    val out = Shell.run(
+      listOf("uv", "run", "python", scriptFile.absolutePath,
+        serverDir.toAbsolutePath().toString(),
+        stateFile.toAbsolutePath().toString(),
+        outDir.toAbsolutePath().toString()),
       dir = taskDir,
     )
+    if (out.isNotBlank()) println(out.trim())
   }
 
   override fun datasetFields(): Map<String, Map<String, String>> {
-    val config = compiled.federateConfig
+    val config = compiled().federateConfig
     val taskDatasets = spec.datasets
     return buildMap {
       for ((dsName, ds) in config.datasets) {

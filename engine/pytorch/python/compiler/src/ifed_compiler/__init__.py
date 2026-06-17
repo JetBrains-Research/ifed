@@ -2,7 +2,7 @@
 
 from ifed_compiler.plan import _load_plan, _find_local_packages, detect, _collect_user_named_tuple_sources
 
-def compile_plan(*sources: str, output_dir: str):
+def compile_plan(*sources: str, output_dir: str, seed_dir: str | None = None):
   import io
   import json
   import os
@@ -68,7 +68,7 @@ def compile_plan(*sources: str, output_dir: str):
       init_fn = fn
       break
   if init_fn is not None:
-    state = init_fn(model_class())
+    state = init_fn(pathlib.Path(seed_dir) if seed_dir else None)
     init_state_path = os.path.join(output_dir, "init_state.pt")
     _save_init_state(state, init_state_path, plan_dir, model_class)
     print(f"Output init state: {init_state_path}")

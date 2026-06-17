@@ -41,13 +41,14 @@ TorchScript workarounds:
 
 import torch
 import torch.nn as nn
-from typing import Dict, NamedTuple
+from pathlib import Path
+from typing import Dict, NamedTuple, Optional
 
 from ifed import FederatedModel, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
-  params: Dict[str, torch.Tensor]
+  params: Optional[Dict[str, torch.Tensor]]
   metrics: Dict[str, float]
 
 
@@ -57,7 +58,7 @@ class AggrState(NamedTuple):
 
 
 class ServerState(NamedTuple):
-  model_params: Dict[str, torch.Tensor]
+  model_params: Optional[Dict[str, torch.Tensor]]
   round: int
 
 
@@ -205,10 +206,10 @@ def _split_params(params: Dict[str, torch.Tensor]) -> tuple[dict, dict]:
   return policy, ref
 
 
-def init(model: KTOModel) -> ServerState:
+def init(dir: Optional[Path]) -> ServerState:
   """Initial server state: random policy + same-arch frozen reference,
   zero counts, and lambda_D = lambda_U = 1.0 (balanced default)."""
-  return ServerState(model_params=dict(model.state_dict()), round=0)
+  return ServerState(model_params=dict(KTOModel().state_dict()), round=0)
 
 
 def prepare(server_state: ServerState) -> tuple[AgentState, InterState]:

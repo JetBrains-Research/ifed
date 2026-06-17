@@ -1,9 +1,12 @@
+from pathlib import Path
+from typing import Optional
+
 from ifed import aggregate_metrics, derive_classification, weighted_fedavg
 from agent import TriggerModel, AgentState
 
 
-def init(model: TriggerModel):
-  return AgentState(params=dict(model.state_dict()), metrics={})
+def init(dir: Optional[Path]):
+  return AgentState(params=None, metrics={})
 
 
 def prepare(server_state: AgentState):

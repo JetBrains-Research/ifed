@@ -357,7 +357,23 @@ class _LoadMacro:
     if len(call.args) < 2:
       raise ValueError("load_params(self, X) requires 2 args")
     arg_expr = call.args[1].value
-    return [_load_stmt(path, arg_expr) for path in self._paths]
+    if not self._paths:
+      return []
+    # Guard the copies on a non-None source so an Optional/absent params dict
+    # leaves the agent's compiled model weights untouched (iteration-1 seeding).
+    tmp = libcst.Name("__ifed_load_params")
+    assign = libcst.SimpleStatementLine(body=[
+      libcst.Assign(targets=[libcst.AssignTarget(target=tmp)], value=arg_expr),
+    ])
+    guard = libcst.If(
+      test=libcst.Comparison(
+        left=tmp,
+        comparisons=[libcst.ComparisonTarget(
+          operator=libcst.IsNot(), comparator=libcst.Name("None"))],
+      ),
+      body=libcst.IndentedBlock(body=[_load_stmt(path, tmp) for path in self._paths]),
+    )
+    return [assign, guard]
 
 
 class _DumpMacro:

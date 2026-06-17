@@ -17,7 +17,8 @@ and agent execution, so `from datasets import ...` and
 """
 
 import torch
-from typing import Dict, NamedTuple
+from pathlib import Path
+from typing import Dict, NamedTuple, Optional
 
 from model import AgentState, BinaryClassifier
 
@@ -28,7 +29,7 @@ class AggrState(NamedTuple):
 
 
 class ServerState(NamedTuple):
-  model_params: Dict[str, torch.Tensor]
+  model_params: Optional[Dict[str, torch.Tensor]]
   round: int
 
 
@@ -36,8 +37,8 @@ class InterState(NamedTuple):
   round: int
 
 
-def init(model: BinaryClassifier) -> ServerState:
-  return ServerState(model_params=model.state_dict(), round=0)
+def init(dir: Optional[Path]) -> ServerState:
+  return ServerState(model_params=None, round=0)
 
 
 def prepare(server_state: ServerState):

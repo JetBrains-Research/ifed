@@ -1,10 +1,10 @@
 import torch
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import Dataset, Integer, Float, Boolean, String
 
 
 class AgentState(NamedTuple):
-  params: Dict[str, torch.Tensor]
+  params: Optional[Dict[str, torch.Tensor]]
 
 
 class TelemetryRaw(Dataset):

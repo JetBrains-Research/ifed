@@ -199,8 +199,7 @@ def run_phase(phase, server_path, context_json_str):
   plan = load_plan_module(server_path)
 
   if phase == "init":
-    model = torch.jit.load(context["model_pt_path"])
-    state = plan.init(model)
+    state = plan.init(None)
     _save_state(state, context["server_state_path"], plan)
   elif phase == "prepare":
     server_state_type = _get_param_type(plan, "prepare", 0)

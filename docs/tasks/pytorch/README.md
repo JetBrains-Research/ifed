@@ -29,7 +29,8 @@ A minimal `plan.py` that classifies Iris flowers using federated SGD with FedAvg
 ```python
 import torch
 import torch.nn as nn
-from typing import Dict, NamedTuple
+from pathlib import Path
+from typing import Dict, NamedTuple, Optional
 
 from ifed import (
   Dataset, Float, Integer, FederatedModel, Flow, Optimizer,
@@ -41,8 +42,8 @@ from ifed import (
 
 # Crosses the privacy boundary: shipped to each agent, then back with trained weights + metrics.
 class AgentState(NamedTuple):
-  params: Dict[str, torch.Tensor]   # model weights
-  metrics: Dict[str, float]         # per-agent eval metrics (empty on the way out)
+  params: Optional[Dict[str, torch.Tensor]]   # None on round 0 -> load_params keeps model.pt's weights
+  metrics: Dict[str, float]                    # per-agent eval metrics (empty on the way out)
 
 # Server-side result of combining one round's agent contributions.
 class AggrState(NamedTuple):
@@ -51,7 +52,7 @@ class AggrState(NamedTuple):
 
 # Persistent global state threaded from one iteration to the next.
 class ServerState(NamedTuple):
-  model_params: Dict[str, torch.Tensor]
+  model_params: Optional[Dict[str, torch.Tensor]]   # None on round 0 keeps model.pt's weights
   round: int
 
 # Server-only scratch for a single iteration — never sent to agents.
@@ -113,9 +114,9 @@ class IrisClassifier(FederatedModel):
 
 # --- Server callbacks: module-level functions forming the FedAvg loop ---
 
-# Compile time, in the tool: seed the first ServerState from the freshly built model.
-def init(model: IrisClassifier) -> ServerState:
-  return ServerState(model_params=model.state_dict(), round=0)
+# Compile time, in the tool: seed the first ServerState (None keeps model.pt's weights).
+def init(dir: Optional[Path]) -> ServerState:
+  return ServerState(model_params=None, round=0)
 
 # Start of each iteration: split ServerState into what agents get vs. server-only scratch.
 def prepare(server_state: ServerState):

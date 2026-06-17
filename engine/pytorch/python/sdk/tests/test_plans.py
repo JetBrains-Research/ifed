@@ -745,12 +745,12 @@ def test_string_column_str_truncated():
 
 PREAMBLE = """\
 import torch, torch.nn as nn
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import Dataset, Float, Integer, Boolean, String, Categorical, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class S(NamedTuple):
-  p: Dict[str, torch.Tensor]
-def init(m): return S(p=dict(m.state_dict()))
+  p: Optional[Dict[str, torch.Tensor]]
+def init(d): return S(p=None)
 def prepare(s: S): return s, s
 def aggregate(ss: list[S]) -> S: return ss[0]
 def finalize(a: S, i: S) -> S: return a
@@ -962,13 +962,13 @@ def test_server_constant_preserved():
     files={
       "data.py": """\
         import torch
-        from typing import Dict, NamedTuple
+        from typing import Dict, NamedTuple, Optional
         from ifed import Dataset, Float, load_params, dump_params
 
         WEIGHTS = [0.5, 1.0, 1.5]
 
         class S(NamedTuple):
-          p: Dict[str, torch.Tensor]
+          p: Optional[Dict[str, torch.Tensor]]
 
         class D(Dataset):
           x = Float()
@@ -992,7 +992,7 @@ def test_server_constant_preserved():
         from data import S, D, WEIGHTS
         from agent import M
 
-        def init(m: M): return S(p=dict(m.state_dict()))
+        def init(d): return S(p=None)
         def prepare(s: S): return s, s
         def aggregate(ss: list[S]) -> S:
           _ = WEIGHTS[0]
@@ -1010,11 +1010,11 @@ def test_server_named_tuple_with_nested_dict_type():
     files={
       "data.py": """\
         import torch
-        from typing import Dict, NamedTuple
+        from typing import Dict, NamedTuple, Optional
         from ifed import Dataset, Float, load_params, dump_params
 
         class AgentState(NamedTuple):
-          tensors: Dict[str, torch.Tensor]
+          tensors: Optional[Dict[str, torch.Tensor]]
           counts: Dict[str, torch.Tensor]
 
         class D(Dataset):
@@ -1039,7 +1039,7 @@ def test_server_named_tuple_with_nested_dict_type():
         from data import AgentState, D
         from agent import M
 
-        def init(m: M): return AgentState(tensors=dict(m.state_dict()), counts={})
+        def init(d): return AgentState(tensors=None, counts={})
         def prepare(s: AgentState): return s, s
         def aggregate(ss: list[AgentState]) -> AgentState: return ss[0]
         def finalize(a: AgentState, i: AgentState) -> AgentState: return a
@@ -1055,11 +1055,11 @@ def test_server_aggregate_in_separate_file():
     files={
       "data.py": """\
         import torch
-        from typing import Dict, NamedTuple
+        from typing import Dict, NamedTuple, Optional
         from ifed import Dataset, Float, load_params, dump_params
 
         class S(NamedTuple):
-          p: Dict[str, torch.Tensor]
+          p: Optional[Dict[str, torch.Tensor]]
 
         class D(Dataset):
           x = Float()
@@ -1085,7 +1085,7 @@ def test_server_aggregate_in_separate_file():
         from data import S, D, aggregate
         from agent import M
 
-        def init(m: M): return S(p=dict(m.state_dict()))
+        def init(d): return S(p=None)
         def prepare(s: S): return s, s
         def finalize(a: S, i: S) -> S: return a
       """,
@@ -1100,11 +1100,11 @@ def test_server_helper_class_used_by_phase():
     files={
       "data.py": """\
         import torch
-        from typing import Dict, NamedTuple
+        from typing import Dict, NamedTuple, Optional
         from ifed import Dataset, Float, load_params, dump_params
 
         class S(NamedTuple):
-          p: Dict[str, torch.Tensor]
+          p: Optional[Dict[str, torch.Tensor]]
 
         class D(Dataset):
           x = Float()
@@ -1132,7 +1132,7 @@ def test_server_helper_class_used_by_phase():
         from data import S, D, Merger
         from agent import M
 
-        def init(m: M): return S(p=dict(m.state_dict()))
+        def init(d): return S(p=None)
         def prepare(s: S):
           _ = Merger()
           return s, s
@@ -1150,13 +1150,13 @@ def test_server_module_level_comprehension_used_by_aggregate():
     files={
       "data.py": """\
         import torch
-        from typing import Dict, NamedTuple
+        from typing import Dict, NamedTuple, Optional
         from ifed import Dataset, Float, load_params, dump_params
 
         LOOKUP = {k: v for k, v in enumerate(range(10))}
 
         class S(NamedTuple):
-          p: Dict[str, torch.Tensor]
+          p: Optional[Dict[str, torch.Tensor]]
 
         class D(Dataset):
           x = Float()
@@ -1180,7 +1180,7 @@ def test_server_module_level_comprehension_used_by_aggregate():
         from data import S, D, LOOKUP
         from agent import M
 
-        def init(m: M): return S(p=dict(m.state_dict()))
+        def init(d): return S(p=None)
         def prepare(s: S): return s, s
         def aggregate(ss: list[S]) -> S:
           _ = LOOKUP[0]
@@ -1198,11 +1198,11 @@ def test_compile_name_collision():
     files={
       "data.py": """\
         import torch
-        from typing import Dict, NamedTuple
+        from typing import Dict, NamedTuple, Optional
         from ifed import Dataset, Float, FederatedModel, Optimizer, load_params, dump_params
 
         class S(NamedTuple):
-          p: Dict[str, torch.Tensor]
+          p: Optional[Dict[str, torch.Tensor]]
 
         class D(Dataset):
           x = Float()
@@ -1229,10 +1229,10 @@ def test_compile_name_collision():
         from data import S, helper as helper2
         from agent import M
 
-        def helper(model):
-          return S(p=dict(model.state_dict()))
+        def helper():
+          return S(p=None)
 
-        def init(m: M): return helper(m)
+        def init(d): return helper()
         def prepare(s: S):
           helper2()
           return s, s
@@ -1250,11 +1250,11 @@ def test_compile_collect_flow():
     files={
       "data.py": """\
         import torch
-        from typing import Dict, NamedTuple
+        from typing import Dict, NamedTuple, Optional
         from ifed import Dataset, Float, load_params, dump_params
 
         class S(NamedTuple):
-          p: Dict[str, torch.Tensor]
+          p: Optional[Dict[str, torch.Tensor]]
           stats: Dict[str, torch.Tensor]
 
         class D(Dataset):
@@ -1283,7 +1283,7 @@ def test_compile_collect_flow():
         from data import S, D
         from agent import M
 
-        def init(m: M): return S(p=dict(m.state_dict()), stats={})
+        def init(d): return S(p=None, stats={})
         def prepare(s: S): return s, s
         def aggregate(ss: list[S]) -> S: return ss[0]
         def finalize(a: S, i: S) -> S: return a

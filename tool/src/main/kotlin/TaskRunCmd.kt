@@ -67,14 +67,14 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     ArgType.String,
     fullName = "in",
     shortName = "i",
-    description = "path to init state file",
+    description = "seed directory passed to the plan's init(dir)",
   )
 
   private val output by option(
     ArgType.String,
     fullName = "out",
     shortName = "o",
-    description = "path to result state file",
+    description = "result directory (receives the plan's export() output)",
   )
 
   private val noCleanup by option(
@@ -120,11 +120,11 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
         screen.toolPhase("Validating")
         plan.validate(env.executor, env.name)
         screen.toolPhase("Compiling")
-        val planArtifacts = plan.compile()
+        val planArtifacts = plan.compile(input?.let { Path.of(it) } ?: taskSpec.init)
         screen.toolPhase("Starting")
         env.start()
         val task = makeTask(taskSpec, plan, planArtifacts, env, screen)
-        runTask(env.driver, task, env.wait, screen)
+        runTask(env.driver, task, env.wait, plan, screen)
       } finally {
         env.close()
         Runtime.getRuntime().removeShutdownHook(shutdownHook)
@@ -153,12 +153,12 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     return TaskPlan.create(taskDir, TaskPlan.parseEngineType(taskDir), tmpDir, workspace)
   }
 
-  private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean, screen: TaskRunningScreen) {
+  private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean, plan: TaskPlan, screen: TaskRunningScreen) {
     val status = driver.createTask(task)
     screen.taskCreated(status.taskId, status.taskUrl)
     if (wait) {
-      val outPath = output ?: runDir.resolve("result.state").toString()
-      TaskWaitCmd.waitForTask(status.taskId, driver, outPath, storageOverride, screen)
+      val outDir = output ?: runDir.resolve("result").toString()
+      TaskWaitCmd.waitForTask(status.taskId, driver, outDir, storageOverride, screen, plan)
     }
   }
 
@@ -188,8 +188,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       else -> emptyList()
     }
 
-    val initPath = input?.let { Path.of(it) } ?: taskSpec.init ?: planArtifacts.initialState
-    val artifacts = uploadArtifacts(env.driver, planArtifacts, plan.filename, initPath, screen)
+    val artifacts = uploadArtifacts(env.driver, planArtifacts, plan.filename, planArtifacts.initialState, screen)
     return FederatedTask(
       population = Population(
         name = taskSpec.population,

@@ -1,13 +1,13 @@
 import json
 import torch
 import torch.nn as nn
-from typing import Dict, List, NamedTuple
+from typing import Dict, List, NamedTuple, Optional
 from ifed import FederatedModel, Flow, Optimizer, load_params, dump_params, TrainEvaluate, EvalStage, EvalContext, BinaryMetrics
 from trigger_data import TelemetryRaw
 
 
 class AgentState(NamedTuple):
-  params: Dict[str, torch.Tensor]
+  params: Optional[Dict[str, torch.Tensor]]
   metrics: Dict[str, float]
 
 

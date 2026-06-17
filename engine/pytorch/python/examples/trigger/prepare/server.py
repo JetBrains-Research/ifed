@@ -1,5 +1,7 @@
 import json
-from typing import Dict, List, NamedTuple
+import os
+from pathlib import Path
+from typing import Dict, List, NamedTuple, Optional
 from agent import StatsModel, LocalStats
 
 
@@ -7,17 +9,14 @@ class ServerState(NamedTuple):
   vocabs: Dict[str, List[str]]
   scale: Dict[str, Dict[str, float]]
 
-  def save(self, file):
-    json.dump({"vocabs": dict(self.vocabs), "scale": dict(self.scale)}, file, indent=2)
 
-  @classmethod
-  def load(cls, file) -> "ServerState":
-    data = json.load(file)
-    return cls(vocabs=data["vocabs"], scale=data["scale"])
-
-
-def init(model: StatsModel) -> ServerState:
+def init(dir: Optional[Path]) -> ServerState:
   return ServerState(vocabs={}, scale={})
+
+
+def export(state: ServerState, dir) -> None:
+  with open(os.path.join(str(dir), "stats.json"), "w") as f:
+    json.dump({"vocabs": dict(state.vocabs), "scale": dict(state.scale)}, f, indent=2)
 
 
 def prepare(server_state: ServerState):

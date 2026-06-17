@@ -144,12 +144,12 @@ def _materialize_agent(agent_data: dict[str, list], out_dir: str, meta_map: dict
     save_file(tensors, os.path.join(out_dir, f"{ds_name}.safetensors"), metadata=metadata)
 
 
-def _compile(plan_path: str, work_dir: str):
+def _compile(plan_path: str, work_dir: str, seed_dir: str | None = None):
   plan_path = os.path.realpath(plan_path)
   plan_dir = os.path.dirname(plan_path) if os.path.isfile(plan_path) else plan_path
   output_dir = os.path.join(work_dir, "build")
   print(f"Compiling {plan_path}")
-  compile_plan(plan_path, output_dir=output_dir)
+  compile_plan(plan_path, output_dir=output_dir, seed_dir=seed_dir)
   import sys
   venv_root = os.path.realpath(sys.prefix) + os.sep
   purge_root = plan_dir + os.sep
@@ -236,7 +236,8 @@ def play_agent(plan_dir_or_file: str, agent_state, dataset: tuple[str, list]):
 
 def play(plan_dir_or_file: str, datasets: list[dict[str, list]] | None = None,
          parquets: list[dict[str, str]] | None = None,
-         agents: int = 1, iterations: int = 1, work_dir: str | None = None):
+         agents: int = 1, iterations: int = 1, work_dir: str | None = None,
+         input_dir: str | None = None, output_dir: str | None = None):
   plan_path = os.path.abspath(plan_dir_or_file)
   if datasets is None and parquets is None:
     datasets = [{} for _ in range(agents)]
@@ -246,7 +247,7 @@ def play(plan_dir_or_file: str, datasets: list[dict[str, list]] | None = None,
   os.makedirs(work_dir, exist_ok=True)
 
   device = detect_device()
-  model_pt, config_json, server_py, init_state = _compile(plan_path, work_dir)
+  model_pt, config_json, server_py, init_state = _compile(plan_path, work_dir, seed_dir=input_dir)
   meta_map = _read_dataset_meta(config_json)
 
   agent_dirs = []
@@ -299,6 +300,11 @@ def play(plan_dir_or_file: str, datasets: list[dict[str, list]] | None = None,
 
   server_state_cls = get_param_type(plan_module, "prepare", 0)
   result = load_state(server_state_path, server_state_cls)
+
+  if output_dir is not None and hasattr(plan_module, "export"):
+    os.makedirs(output_dir, exist_ok=True)
+    plan_module.export(result, output_dir)
+    print(f"exported result to {output_dir}")
 
   print(f"done — {iterations} iteration(s), {len(agent_dirs)} agent(s), device={device}")
   if not cleanup:

@@ -7,13 +7,14 @@ Demonstrates regression with Adam optimizer and MSE loss.
 
 import torch
 import torch.nn as nn
-from typing import Dict, NamedTuple
+from pathlib import Path
+from typing import Dict, NamedTuple, Optional
 
 from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
-  params: Dict[str, torch.Tensor]
+  params: Optional[Dict[str, torch.Tensor]]
   metrics: Dict[str, float]
 
 
@@ -23,7 +24,7 @@ class AggrState(NamedTuple):
 
 
 class ServerState(NamedTuple):
-  model_params: Dict[str, torch.Tensor]
+  model_params: Optional[Dict[str, torch.Tensor]]
   round: int
 
 
@@ -64,8 +65,8 @@ class LinearModel(FederatedModel):
     return torch.nn.functional.mse_loss(output, data['sepal_width'])
 
 
-def init(model: LinearModel) -> ServerState:
-  return ServerState(model_params=model.state_dict(), round=0)
+def init(dir: Optional[Path]) -> ServerState:
+  return ServerState(model_params=None, round=0)
 
 
 def prepare(server_state: ServerState):
