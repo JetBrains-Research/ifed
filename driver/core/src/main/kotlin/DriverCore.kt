@@ -91,7 +91,8 @@ class DriverCore(
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING -> {
         val progress = queryProgress(workflowStub, taskId)
         val errors = queryErrorStats(workflowStub, taskId)
-        draft.copy(progress = progress, errors = errors)
+        val metrics = queryMetrics(workflowStub, taskId)
+        draft.copy(progress = progress, errors = errors, metrics = metrics)
       }
 
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_FAILED,
@@ -101,20 +102,21 @@ class DriverCore(
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED -> {
         val progress = queryProgress(workflowStub, taskId)
         val errors = queryErrorStats(workflowStub, taskId)
+        val metrics = queryMetrics(workflowStub, taskId)
         val stub = client.newUntypedWorkflowStub(taskId)
         try {
           val result = FederatedTaskResult(
             targetState = storage.readAccess(stub.getResult(FederatedTaskResult::class.java).targetState, accessTtl),
             storage = storage.accessStorage
           )
-          draft.copy(result = result, progress = progress, errors = errors)
+          draft.copy(result = result, progress = progress, errors = errors, metrics = metrics)
         } catch (e: WorkflowFailedException) {
           val failureMessage = extractDetailedErrorMessage(e)
           log.error("Workflow failed: $failureMessage", e)
-          draft.copy(error = failureMessage, progress = progress, errors = errors)
+          draft.copy(error = failureMessage, progress = progress, errors = errors, metrics = metrics)
         } catch (e: Exception) {
           log.error("Failed to get result for task $taskId: ${e.message}", e)
-          draft.copy(error = "Failed to get result for task $taskId: ${e.message}", progress = progress, errors = errors)
+          draft.copy(error = "Failed to get result for task $taskId: ${e.message}", progress = progress, errors = errors, metrics = metrics)
         }
       }
 
@@ -156,6 +158,15 @@ class DriverCore(
     } catch (e: Exception) {
       log.debug("Failed to query error stats for task {}: {}", taskId, e.message)
       null
+    }
+  }
+
+  private fun queryMetrics(stub: FederatedTaskWorkflow, taskId: String): TaskMetrics {
+    return try {
+      stub.getMetrics()
+    } catch (e: Exception) {
+      log.debug("Failed to query metrics for task {}: {}", taskId, e.message)
+      TaskMetrics(emptyList())
     }
   }
 

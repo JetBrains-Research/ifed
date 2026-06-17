@@ -1,3 +1,6 @@
+import json
+import os
+import warnings
 from typing import Callable, Dict, Optional
 
 import torch
@@ -7,6 +10,67 @@ from ifed.config import EvalContext
 
 
 _SUFFIXES = ("_avg", "_sum", "_min", "_max")
+
+_metrics_sink_path: Optional[str] = None
+
+_MAX_METRIC_KEYS = 256
+
+
+def _set_metrics_sink(path: Optional[str]) -> None:
+  global _metrics_sink_path
+  _metrics_sink_path = path
+
+
+def _coerce_metric_value(value) -> Optional[float]:
+  if isinstance(value, bool):
+    return float(value)
+  if isinstance(value, (int, float)):
+    return float(value)
+  if isinstance(value, torch.Tensor) and value.dim() == 0:
+    return float(value.item())
+  return None
+
+
+def send_metrics(mapping: Optional[Dict[str, object]] = None, **kwargs) -> None:
+  """Push scalar metrics to the live console sink (no-op outside a phase run)."""
+  merged: Dict[str, object] = {}
+  if mapping:
+    merged.update(mapping)
+  merged.update(kwargs)
+
+  if _metrics_sink_path is None:
+    return
+
+  coerced: Dict[str, float] = {}
+  skipped = False
+  for name, value in merged.items():
+    f = _coerce_metric_value(value)
+    if f is None:
+      skipped = True
+      continue
+    coerced[str(name)] = f
+  if skipped:
+    warnings.warn("send_metrics: skipped non-numeric metric value(s)")
+
+  existing: Dict[str, float] = {}
+  if os.path.exists(_metrics_sink_path):
+    try:
+      with open(_metrics_sink_path) as f:
+        existing = json.load(f)
+    except Exception:
+      existing = {}
+  existing.update(coerced)
+  if len(existing) > _MAX_METRIC_KEYS:
+    warnings.warn(f"send_metrics: more than {_MAX_METRIC_KEYS} keys; dropping extras")
+    existing = dict(list(existing.items())[:_MAX_METRIC_KEYS])
+
+  tmp = _metrics_sink_path + ".tmp"
+  for p in (_metrics_sink_path, tmp):
+    if os.path.islink(p):
+      raise ValueError(f"refusing to write through a symlink at {p}")
+  with open(tmp, "w") as f:
+    json.dump(existing, f)
+  os.replace(tmp, _metrics_sink_path)
 
 
 def _stage_prefix(ctx: EvalContext) -> str:

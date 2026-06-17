@@ -8,7 +8,9 @@ import org.jetbrains.ifed.assigner.api.http.ErrorPhase
 import org.jetbrains.ifed.assigner.api.http.IterationErrorStats
 import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
 import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
+import org.jetbrains.ifed.driver.api.http.IterationMetrics
 import org.jetbrains.ifed.driver.api.http.IterationPhase
+import org.jetbrains.ifed.driver.api.http.TaskMetrics
 import org.jetbrains.ifed.driver.api.temporal.*
 import org.jetbrains.ifed.executor.api.InitArgs
 import java.nio.file.Path
@@ -28,8 +30,12 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
   )
 
   private val iterationErrorStats = mutableMapOf<Long, IterationErrorStats>()
+  private val iterationMetrics = mutableMapOf<Long, Map<String, Double>>()
 
   override fun getProgress(): IterationProgress = progress
+
+  override fun getMetrics(): TaskMetrics =
+    TaskMetrics(iterationMetrics.entries.sortedBy { it.key }.map { IterationMetrics(it.key, it.value) })
 
   override fun reportIterationProgress(progress: IterationProgress) {
     if (progress.iteration != this.progress.iteration) {
@@ -123,6 +129,7 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       )
 
       currentState = iterationResult.targetState
+      iterationMetrics[i] = iterationResult.metrics
       log.info("Iteration completed: index=$i, task=$taskId")
     }
 

@@ -143,6 +143,7 @@ class SandboxServerPerformanceTest {
       serverStatePath = serverStatePath.toString(),
       agentStatePath = agentStatePath.toString(),
       interStatePath = interStatePath.toString(),
+      metricsPath = dir.resolve("${prefix}_prepare.metrics.json").toString(),
     ))
     return agentStatePath to interStatePath
   }
@@ -160,6 +161,7 @@ class SandboxServerPerformanceTest {
       planPath = planPath.toString(),
       agentStatePaths = agentStatePaths.map { it.toString() },
       aggrStatePath = aggrStatePath.toString(),
+      metricsPath = dir.resolve("${name}_aggregate.metrics.json").toString(),
     ))
     return aggrStatePath
   }
@@ -237,6 +239,7 @@ class SandboxServerPerformanceTest {
           serverStatePath = serverStatePath.toString(),
           agentStatePath = tempDir.resolve("warmup_agent_${label}_$i.bin").toString(),
           interStatePath = tempDir.resolve("warmup_inter_${label}_$i.bin").toString(),
+          metricsPath = tempDir.resolve("warmup_prepare_${label}_$i.metrics.json").toString(),
         ))
       }
 
@@ -248,6 +251,7 @@ class SandboxServerPerformanceTest {
             serverStatePath = serverStatePath.toString(),
             agentStatePath = tempDir.resolve("measured_agent_${label}_$i.bin").toString(),
             interStatePath = tempDir.resolve("measured_inter_${label}_$i.bin").toString(),
+            metricsPath = tempDir.resolve("measured_prepare_${label}_$i.metrics.json").toString(),
           ))
         }
       }
@@ -276,6 +280,7 @@ class SandboxServerPerformanceTest {
           planPath = planPath.toString(),
           agentStatePaths = agentStatePaths.map { it.toString() },
           aggrStatePath = tempDir.resolve("warmup_aggr_${agentCount}_$i.bin").toString(),
+          metricsPath = tempDir.resolve("warmup_aggregate_${agentCount}_$i.metrics.json").toString(),
         ))
       }
 
@@ -286,6 +291,7 @@ class SandboxServerPerformanceTest {
             planPath = planPath.toString(),
             agentStatePaths = agentStatePaths.map { it.toString() },
             aggrStatePath = tempDir.resolve("measured_aggr_${agentCount}_$i.bin").toString(),
+            metricsPath = tempDir.resolve("measured_aggregate_${agentCount}_$i.metrics.json").toString(),
           ))
         }
       }
@@ -310,6 +316,7 @@ class SandboxServerPerformanceTest {
         aggrStatePath = aggrStatePath.toString(),
         interStatePath = interStatePath.toString(),
         serverStatePath = tempDir.resolve("warmup_final_$i.bin").toString(),
+        metricsPath = tempDir.resolve("warmup_finalize_$i.metrics.json").toString(),
       ))
     }
 
@@ -321,6 +328,7 @@ class SandboxServerPerformanceTest {
           aggrStatePath = aggrStatePath.toString(),
           interStatePath = interStatePath.toString(),
           serverStatePath = tempDir.resolve("measured_final_$i.bin").toString(),
+          metricsPath = tempDir.resolve("measured_finalize_$i.metrics.json").toString(),
         ))
       }
     }
@@ -354,17 +362,20 @@ class SandboxServerPerformanceTest {
         serverStatePath = serverStatePath.toString(),
         agentStatePath = agentOut.toString(),
         interStatePath = interOut.toString(),
+        metricsPath = tempDir.resolve("warmup_cycle_prepare_$i.metrics.json").toString(),
       ))
       engine.aggregate(AggregateEngineContext(
         planPath = planPath.toString(),
         agentStatePaths = agentStatePaths.map { it.toString() },
         aggrStatePath = aggrOut.toString(),
+        metricsPath = tempDir.resolve("warmup_cycle_aggregate_$i.metrics.json").toString(),
       ))
       engine.finalize(FinalizeEngineContext(
         planPath = planPath.toString(),
         aggrStatePath = aggrOut.toString(),
         interStatePath = interOut.toString(),
         serverStatePath = finalOut.toString(),
+        metricsPath = tempDir.resolve("warmup_cycle_finalize_$i.metrics.json").toString(),
       ))
     }
 
@@ -381,17 +392,20 @@ class SandboxServerPerformanceTest {
           serverStatePath = serverStatePath.toString(),
           agentStatePath = agentOut.toString(),
           interStatePath = interOut.toString(),
+          metricsPath = tempDir.resolve("measured_cycle_prepare_$i.metrics.json").toString(),
         ))
         engine.aggregate(AggregateEngineContext(
           planPath = planPath.toString(),
           agentStatePaths = agentStatePaths.map { it.toString() },
           aggrStatePath = aggrOut.toString(),
+          metricsPath = tempDir.resolve("measured_cycle_aggregate_$i.metrics.json").toString(),
         ))
         engine.finalize(FinalizeEngineContext(
           planPath = planPath.toString(),
           aggrStatePath = aggrOut.toString(),
           interStatePath = interOut.toString(),
           serverStatePath = finalOut.toString(),
+          metricsPath = tempDir.resolve("measured_cycle_finalize_$i.metrics.json").toString(),
         ))
       }
     }

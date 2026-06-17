@@ -289,6 +289,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
         serverStatePath = serverStatePath.toString(),
         agentStatePath = agentStatePath.toString(),
         interStatePath = interStatePath.toString(),
+        metricsPath = tempDir.resolve("prepare.metrics.json").toString(),
       )
     )
     assertTrue(Files.isRegularFile(agentStatePath), "agent state should exist after prepare")
@@ -301,6 +302,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
         planPath = planPath.toString(),
         agentStatePaths = listOf(agentStatePath.toString()),
         aggrStatePath = aggrStatePath.toString(),
+        metricsPath = tempDir.resolve("aggregate.metrics.json").toString(),
       )
     )
     assertTrue(Files.isRegularFile(aggrStatePath), "aggr state should exist after aggregate")
@@ -313,6 +315,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
         aggrStatePath = aggrStatePath.toString(),
         interStatePath = interStatePath.toString(),
         serverStatePath = finalStatePath.toString(),
+        metricsPath = tempDir.resolve("finalize.metrics.json").toString(),
       )
     )
     assertTrue(Files.isRegularFile(finalStatePath), "final state should exist after finalize")

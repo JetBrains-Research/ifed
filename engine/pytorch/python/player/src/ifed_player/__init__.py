@@ -1,6 +1,7 @@
 """IFED local player — compiles a plan and runs the full federated pipeline."""
 
 import json
+import math
 import os
 import tempfile
 
@@ -15,6 +16,31 @@ from ifed_agent import train as agent_train, detect_device
 def _phase(name, plan_path, context):
   print(f"  {name}")
   run_phase(name, plan_path, json.dumps(context))
+
+
+def _format_metric(value: float) -> str:
+  if math.isnan(value) or math.isinf(value):
+    return str(value)
+  formatted = f"{value:.4g}"
+  if "e" in formatted or "E" in formatted:
+    return formatted
+  return formatted.rstrip("0").rstrip(".") if "." in formatted else formatted
+
+
+def _print_metrics(metrics_path: str, prev: dict[str, float]) -> dict[str, float]:
+  if not os.path.exists(metrics_path):
+    return prev
+  with open(metrics_path) as f:
+    metrics = json.load(f)
+  for name in sorted(metrics):
+    value = metrics[name]
+    if name in prev:
+      diff = value - prev[name]
+      sign = "+" if diff >= 0 else "-"
+      print(f"  {name}: {_format_metric(value)} ({sign}{_format_metric(abs(diff))})")
+    else:
+      print(f"  {name}: {_format_metric(value)}")
+  return metrics
 
 
 _SCHEMA_DTYPE_MAP = {
@@ -266,19 +292,25 @@ def play(plan_dir_or_file: str, datasets: list[dict[str, list]] | None = None,
   server_state_path = os.path.join(work_dir, "server_state.pt")
   inter_state_path = os.path.join(work_dir, "inter_state.pt")
   aggr_state_path = os.path.join(work_dir, "aggr_state.pt")
+  metrics_path = os.path.join(work_dir, "metrics.json")
 
   import shutil
   shutil.copy2(init_state, server_state_path)
   print("  init (from compiled state)")
 
+  prev_metrics: dict[str, float] = {}
   for i in range(iterations):
     print(f"iteration {i + 1}/{iterations}")
+
+    if os.path.exists(metrics_path):
+      os.remove(metrics_path)
 
     agent_state_path = os.path.join(work_dir, "agent_state.pt")
     _phase("prepare", server_py, {
       "server_state_path": server_state_path,
       "agent_state_path": agent_state_path,
       "inter_state_path": inter_state_path,
+      "metrics_path": metrics_path,
     })
 
     agent_result_paths = _run_agents(
@@ -288,13 +320,17 @@ def play(plan_dir_or_file: str, datasets: list[dict[str, list]] | None = None,
     _phase("aggregate", server_py, {
       "agent_state_paths": agent_result_paths,
       "aggr_state_path": aggr_state_path,
+      "metrics_path": metrics_path,
     })
 
     _phase("finalize", server_py, {
       "aggr_state_path": aggr_state_path,
       "inter_state_path": inter_state_path,
       "server_state_path": server_state_path,
+      "metrics_path": metrics_path,
     })
+
+    prev_metrics = _print_metrics(metrics_path, prev_metrics)
 
   plan_module = load_plan_module(server_py)
 

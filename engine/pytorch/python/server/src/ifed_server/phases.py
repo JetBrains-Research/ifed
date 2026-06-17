@@ -1,6 +1,7 @@
 """Server-side phase runner. Writes server state as a torch.jit zip archive
 (scripted _StateWrapper); reads both that and the agent's IFED single-blob
 archive (magic + pickle) produced by the C++ bridge."""
+import contextlib
 import importlib.util
 import inspect
 import json
@@ -208,6 +209,20 @@ def _resolve_agent_state_cls(plan):
   return args[0]
 
 
+@contextlib.contextmanager
+def _metrics_sink(context):
+  path = context.get("metrics_path")
+  if path is None:
+    yield
+    return
+  from ifed.metrics import _set_metrics_sink
+  _set_metrics_sink(path)
+  try:
+    yield
+  finally:
+    _set_metrics_sink(None)
+
+
 def run_phase(phase, server_path, context_json_str):
   context = json.loads(context_json_str)
   plan = load_plan_module(server_path)
@@ -218,20 +233,23 @@ def run_phase(phase, server_path, context_json_str):
   elif phase == "prepare":
     server_state_type = _get_param_type(plan, "prepare", 0)
     server_state = _load_state(context["server_state_path"], server_state_type)
-    agent_state, inter_state = plan.prepare(server_state)
+    with _metrics_sink(context):
+      agent_state, inter_state = plan.prepare(server_state)
     _save_state(agent_state, context["agent_state_path"], plan)
     _save_state(inter_state, context["inter_state_path"], plan)
   elif phase == "aggregate":
     agent_state_cls = _resolve_agent_state_cls(plan)
     agent_states = [_load_state(p, agent_state_cls) for p in context["agent_state_paths"]]
-    aggr_state = plan.aggregate(agent_states)
+    with _metrics_sink(context):
+      aggr_state = plan.aggregate(agent_states)
     _save_state(aggr_state, context["aggr_state_path"], plan)
   elif phase == "finalize":
     aggr_type = _get_param_type(plan, "finalize", 0)
     inter_type = _get_param_type(plan, "finalize", 1)
     aggr_state = _load_state(context["aggr_state_path"], aggr_type)
     inter_state = _load_state(context["inter_state_path"], inter_type)
-    server_state = plan.finalize(aggr_state, inter_state)
+    with _metrics_sink(context):
+      server_state = plan.finalize(aggr_state, inter_state)
     _save_state(server_state, context["server_state_path"], plan)
   else:
     raise ValueError(f"Unknown phase: {phase}")

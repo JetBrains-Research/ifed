@@ -90,7 +90,8 @@ class FullEngineTest {
       planPath = planPath.toString(),
       serverStatePath = ServerState(globalWeights = listOf(10.0, 20.0, 30.0), round = 0).save(tempDir).toString(),
       agentStatePath = agentStatePath.toString(),
-      interStatePath = interStatePath.toString()
+      interStatePath = interStatePath.toString(),
+      metricsPath = tempDir.toPath().resolve("prepare.metrics.json").toString(),
     )
 
     serverEngine.prepare(prepareCtx)
@@ -115,7 +116,8 @@ class FullEngineTest {
     val aggregateCtx = AggregateEngineContext(
       planPath = planPath.toString(),
       agentStatePaths = agentStatePaths,
-      aggrStatePath = aggrStatePath.toString()
+      aggrStatePath = aggrStatePath.toString(),
+      metricsPath = tempDir.toPath().resolve("aggregate.metrics.json").toString(),
     )
     serverEngine.aggregate(aggregateCtx)
 
@@ -124,7 +126,8 @@ class FullEngineTest {
       planPath = planPath.toString(),
       aggrStatePath = aggrStatePath.toString(),
       interStatePath = interStatePath.toString(),
-      serverStatePath = serverStatePath.toString()
+      serverStatePath = serverStatePath.toString(),
+      metricsPath = tempDir.toPath().resolve("finalize.metrics.json").toString(),
     )
 
     serverEngine.finalize(finalizeCtx)

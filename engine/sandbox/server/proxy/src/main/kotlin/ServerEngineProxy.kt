@@ -44,6 +44,7 @@ class ServerEngineProxy(
         serverStatePath = it.source(ctx.serverStatePath),
         agentStatePath = it.target(ctx.agentStatePath),
         interStatePath = it.target(ctx.interStatePath),
+        metricsPath = it.target(ctx.metricsPath),
       )
     }
   }
@@ -54,6 +55,7 @@ class ServerEngineProxy(
         planPath = it.source(ctx.planPath),
         agentStatePaths = ctx.agentStatePaths.map { path -> it.source(path) },
         aggrStatePath = it.target(ctx.aggrStatePath),
+        metricsPath = it.target(ctx.metricsPath),
       )
     }
   }
@@ -65,6 +67,7 @@ class ServerEngineProxy(
         aggrStatePath = it.source(ctx.aggrStatePath),
         interStatePath = it.source(ctx.interStatePath),
         serverStatePath = it.target(ctx.serverStatePath),
+        metricsPath = it.target(ctx.metricsPath),
       )
     }
   }

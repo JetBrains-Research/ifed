@@ -11,7 +11,7 @@ from ifed.config import (
 from ifed.metrics import (
   Metrics, BinaryMetrics, MulticlassMetrics, RegressionMetrics,
   aggregate_metrics, derive_classification, derive_multiclass, derive_regression,
-  weighted_fedavg,
+  weighted_fedavg, send_metrics,
 )
 
 from typing import Dict, Optional
@@ -55,5 +55,5 @@ __all__ = [
   "load_params", "dump_params",
   "Metrics", "BinaryMetrics", "MulticlassMetrics", "RegressionMetrics",
   "aggregate_metrics", "derive_classification", "derive_multiclass", "derive_regression",
-  "weighted_fedavg",
+  "weighted_fedavg", "send_metrics",
 ]

@@ -153,7 +153,7 @@ class FederatedTaskWorkflowTest {
           iterationReady.countDown()
           // Block the iteration for a short while so we can query progress
           io.temporal.workflow.Workflow.sleep(Duration.ofMinutes(1))
-          return FederatedIterationResult(ArtifactReference(iteration.targetState, "chk"))
+          return FederatedIterationResult(ArtifactReference(iteration.targetState, "chk"), metrics = emptyMap())
         }
         override fun propose(proposal: org.jetbrains.ifed.assigner.api.http.AgentProposal) {}
         override fun submit(submission: org.jetbrains.ifed.assigner.api.http.AgentSubmission) {}
@@ -222,7 +222,7 @@ class FederatedTaskWorkflowTest {
               )
             )
           }
-          return FederatedIterationResult(ArtifactReference(iteration.targetState, "chk"))
+          return FederatedIterationResult(ArtifactReference(iteration.targetState, "chk"), metrics = emptyMap())
         }
         override fun propose(proposal: org.jetbrains.ifed.assigner.api.http.AgentProposal) {}
         override fun submit(submission: org.jetbrains.ifed.assigner.api.http.AgentSubmission) {}
@@ -261,7 +261,7 @@ class FederatedTaskWorkflowTest {
         override fun execute(iteration: WorkflowIteration): FederatedIterationResult {
           // Block until workflow is sleeping
           io.temporal.workflow.Workflow.sleep(Duration.ofMinutes(5))
-          return FederatedIterationResult(ArtifactReference(iteration.targetState, "chk"))
+          return FederatedIterationResult(ArtifactReference(iteration.targetState, "chk"), metrics = emptyMap())
         }
         override fun propose(proposal: org.jetbrains.ifed.assigner.api.http.AgentProposal) {}
         override fun submit(submission: org.jetbrains.ifed.assigner.api.http.AgentSubmission) {}

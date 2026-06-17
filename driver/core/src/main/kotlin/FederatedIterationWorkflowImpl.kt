@@ -78,8 +78,10 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     log.debug("Aggregation finished, result: ${iteration.targetState}")
 
     signalProgress(IterationPhase.FINALIZE, submissions.size, expected)
+    val finalized = finalize(aggregated.aggrState, prepared.interState)
     val result = FederatedIterationResult(
-      targetState = finalize(aggregated.aggrState, prepared.interState)
+      targetState = finalized.serverState,
+      metrics = mergeMetrics(prepared.metrics, aggregated.metrics, finalized.metrics),
     )
     if (pendingParentSignal) {
       signalParentErrorStats(computeStats())
@@ -203,9 +205,9 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   private fun finalize(
     aggregatedState: ArtifactReference,
     interState: ArtifactReference
-  ): ArtifactReference {
+  ): FinalizationResult {
     log.info("Finalize phase: task=${iteration.taskId}, iteration=$iterationId")
-    val result = executor().finalize(
+    return executor().finalize(
       FinalizationArgs(
         taskId = iteration.taskId,
         storage = iteration.storage,
@@ -216,8 +218,27 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         serverState = iteration.targetState,
       )
     )
+  }
 
-    return result.serverState
+  private fun mergeMetrics(
+    prepareMetrics: Map<String, Double>,
+    aggregateMetrics: Map<String, Double>,
+    finalizeMetrics: Map<String, Double>,
+  ): Map<String, Double> {
+    val byPhase = linkedMapOf(
+      "prepare" to prepareMetrics,
+      "aggregate" to aggregateMetrics,
+      "finalize" to finalizeMetrics,
+    )
+    val keyCounts = byPhase.values.flatMap { it.keys }.groupingBy { it }.eachCount()
+    val merged = linkedMapOf<String, Double>()
+    for ((phase, metrics) in byPhase) {
+      for ((key, value) in metrics) {
+        val outKey = if (keyCounts.getValue(key) > 1) "$phase.$key" else key
+        merged[outKey] = value
+      }
+    }
+    return merged
   }
 
   private fun aggregate(submissions: Map<String, AgentSubmission>): AggregationResult {

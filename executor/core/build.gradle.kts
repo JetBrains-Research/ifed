@@ -5,6 +5,7 @@ plugins {
 
 dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
+  implementation(libs.jacksonModule)
   api(project(":executor:api"))
   implementation(project(":engine:api:server"))
   implementation(project(":artifactStorage:factory"))

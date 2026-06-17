@@ -40,6 +40,17 @@ data class TaskProgress(
 )
 
 @NoArg
+data class IterationMetrics(
+  val iteration: Long,
+  val metrics: Map<String, Double>,
+)
+
+@NoArg
+data class TaskMetrics(
+  val perIteration: List<IterationMetrics>,
+)
+
+@NoArg
 data class FederatedTaskStatus(
   val taskId: String,
   val result: FederatedTaskResult?,
@@ -47,6 +58,7 @@ data class FederatedTaskStatus(
   val taskUrl: String? = null,
   val progress: TaskProgress? = null,
   val errors: TaskErrorStats? = null,
+  val metrics: TaskMetrics = TaskMetrics(emptyList()),
 )
 
 fun FederatedTaskStatus.isFinished() = this.result != null || this.error != null
@@ -65,6 +77,7 @@ data class FederatedTaskResult(
 @NoArg
 data class FederatedIterationResult(
   val targetState: ArtifactReference,
+  val metrics: Map<String, Double>,
 )
 
 @NoArg

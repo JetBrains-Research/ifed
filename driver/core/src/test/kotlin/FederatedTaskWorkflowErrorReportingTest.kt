@@ -111,7 +111,7 @@ class FederatedTaskWorkflowErrorReportingTest {
                             parent.reportIterationAborts(stats)
                         }
                     }
-                    return FederatedIterationResult(ArtifactReference(iteration.targetState, "chk"))
+                    return FederatedIterationResult(ArtifactReference(iteration.targetState, "chk"), metrics = emptyMap())
                 }
 
                 override fun propose(proposal: AgentProposal) {}

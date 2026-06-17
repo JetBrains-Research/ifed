@@ -119,6 +119,9 @@ class TaskRunningScreen(
   // Iteration progress 0..100 maps onto the remaining (100 - TOOL_PHASE_BUDGET)%.
   private val TOOL_PHASE_BUDGET = 25
 
+  // Cap metric rows in the fixed-width panel so it doesn't overflow the terminal.
+  private val METRICS_DISPLAY_CAP = 8
+
   // Per-phase base percentages, matched by label prefix so upload's dynamic suffix works.
   private val TOOL_PHASE_BASES: Map<String, Int> = linkedMapOf(
     "Compiling plan" to 0,
@@ -186,6 +189,11 @@ class TaskRunningScreen(
       if (errors != null && errors.totalReports > 0) {
         printPlainErrorSummary(errors)
       }
+      val metricLines = renderMetricsLines(status.metrics)
+      if (metricLines.isNotEmpty()) {
+        println("Metrics:")
+        metricLines.forEach { println("  $it") }
+      }
     }
   }
 
@@ -233,6 +241,7 @@ class TaskRunningScreen(
 
   private fun renderPlain(status: FederatedTaskStatus) {
     val progress = status.progress
+    val metricLines = renderMetricsLines(status.metrics)
     val line = buildString {
       if (progress != null) append(progress.displayLine())
       val errors = status.errors
@@ -240,6 +249,10 @@ class TaskRunningScreen(
         if (isNotEmpty()) append(" | ")
         append("errors=").append(errors.totalReports)
         append(" agents=").append(errors.totalFailedAgents)
+      }
+      if (metricLines.isNotEmpty()) {
+        if (isNotEmpty()) append(" | ")
+        append(metricLines.joinToString("  "))
       }
     }
     if (line.isNotEmpty()) {
@@ -268,9 +281,16 @@ class TaskRunningScreen(
     val errors = status?.errors
     val hasErrors = errors != null && errors.totalReports > 0
     val title = "Task ${taskId ?: "<pending>"}"
+    val metricLines = status?.metrics?.let { renderMetricsLines(it) } ?: emptyList()
 
     val rawLines = buildList {
       addAll(buildActivityBlock(final).split('\n'))
+      if (metricLines.isNotEmpty()) {
+        metricLines.take(METRICS_DISPLAY_CAP).forEach { add(TextColors.cyan(it)) }
+        if (metricLines.size > METRICS_DISPLAY_CAP) {
+          add(TextColors.gray("… ${metricLines.size - METRICS_DISPLAY_CAP} more"))
+        }
+      }
       if (hasErrors) {
         addAll(buildCategoryLines(errors!!.countsByCategory).split('\n'))
       }

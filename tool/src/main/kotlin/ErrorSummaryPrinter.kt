@@ -2,6 +2,9 @@ package org.jetbrains.ifed.tool
 
 import org.jetbrains.ifed.assigner.api.http.ErrorCategory
 import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
+import org.jetbrains.ifed.driver.api.http.TaskMetrics
+import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Writes a plain-text error summary for a finished or running task using [out] for every line.
@@ -32,4 +35,28 @@ fun renderPlainErrorSummary(
     .forEach { (cat, count) ->
       out("  ${cat.name.padEnd(20)} $count")
     }
+}
+
+// Latest-iteration metric lines as `name: value (±diff)` vs the previous iteration.
+fun renderMetricsLines(metrics: TaskMetrics): List<String> {
+  val sorted = metrics.perIteration.sortedBy { it.iteration }
+  val latest = sorted.lastOrNull() ?: return emptyList()
+  val previous = sorted.getOrNull(sorted.size - 2)?.metrics ?: emptyMap()
+  return latest.metrics.entries.sortedBy { it.key }.map { (name, value) ->
+    val prev = previous[name]
+    if (prev == null) {
+      "$name: ${formatMetric(value)}"
+    } else {
+      val diff = value - prev
+      val sign = if (diff >= 0) "+" else "-"
+      "$name: ${formatMetric(value)} ($sign${formatMetric(abs(diff))})"
+    }
+  }
+}
+
+private fun formatMetric(value: Double): String {
+  if (value.isNaN() || value.isInfinite()) return value.toString()
+  val formatted = String.format(Locale.US, "%.4g", value)
+  if ('e' in formatted || 'E' in formatted) return formatted
+  return if ('.' in formatted) formatted.trimEnd('0').trimEnd('.') else formatted
 }

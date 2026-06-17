@@ -280,6 +280,11 @@ def aggregate_metrics(
   ...
 
 
+def send_metrics(mapping: Optional[Dict[str, object]] = None, **kwargs: object) -> None:
+  """Push scalar metrics to the live console sink (no-op outside a phase run)."""
+  ...
+
+
 def weighted_fedavg(
     param_dicts: list[dict[str, torch.Tensor]],
     weights: list[float],

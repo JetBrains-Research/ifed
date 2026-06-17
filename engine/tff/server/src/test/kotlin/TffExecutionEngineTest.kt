@@ -33,7 +33,8 @@ class TffExecutionEngineTest {
       AggregateEngineContext(
         planPath = plan.toString(),
         agentStatePaths = agentStatePaths.map { it.toString() },
-        aggrStatePath = aggrStatePath.toString()
+        aggrStatePath = aggrStatePath.toString(),
+        metricsPath = tempDir.resolve("aggregate.metrics.json").toString(),
       )
     )
 
@@ -55,7 +56,8 @@ class TffExecutionEngineTest {
       AggregateEngineContext(
         planPath = plan.toString(),
         agentStatePaths = agentStatePaths.map { it.toString() },
-        aggrStatePath = aggrStatePath.toString()
+        aggrStatePath = aggrStatePath.toString(),
+        metricsPath = tempDir.resolve("aggregate.metrics.json").toString(),
       )
     )
 

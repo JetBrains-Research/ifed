@@ -65,6 +65,7 @@ class PytorchServerEngine(venvPath: Path) : ServerEngine {
         "server_state_path" to ctx.serverStatePath,
         "agent_state_path" to ctx.agentStatePath,
         "inter_state_path" to ctx.interStatePath,
+        "metrics_path" to ctx.metricsPath,
       ))
     }
   }
@@ -75,6 +76,7 @@ class PytorchServerEngine(venvPath: Path) : ServerEngine {
       runPhase("aggregate", plan, mapOf(
         "agent_state_paths" to ctx.agentStatePaths,
         "aggr_state_path" to ctx.aggrStatePath,
+        "metrics_path" to ctx.metricsPath,
       ))
     }
   }
@@ -86,6 +88,7 @@ class PytorchServerEngine(venvPath: Path) : ServerEngine {
         "aggr_state_path" to ctx.aggrStatePath,
         "inter_state_path" to ctx.interStatePath,
         "server_state_path" to ctx.serverStatePath,
+        "metrics_path" to ctx.metricsPath,
       ))
     }
   }

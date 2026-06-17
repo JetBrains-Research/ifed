@@ -11,18 +11,19 @@ fun mockExecutionActivity(): ExecutionActivity {
 
   every { mock.aggregate(any()) } answers {
     val task = firstArg<AggregationArgs>()
-    AggregationResult(ArtifactReference(task.aggrState, "some"))
+    AggregationResult(ArtifactReference(task.aggrState, "some"), metrics = emptyMap())
   }
 
   every { mock.prepare(any()) } answers {
     PreparationResult(
       ArtifactReference(firstArg<PreparationArgs>().agentState, ""),
-      ArtifactReference(firstArg<PreparationArgs>().interState, "")
+      ArtifactReference(firstArg<PreparationArgs>().interState, ""),
+      metrics = emptyMap(),
     )
   }
 
   every { mock.finalize(any()) } answers {
-    FinalizationResult(ArtifactReference(firstArg<FinalizationArgs>().serverState, ""))
+    FinalizationResult(ArtifactReference(firstArg<FinalizationArgs>().serverState, ""), metrics = emptyMap())
   }
 
   every { mock.init(any()) } answers {

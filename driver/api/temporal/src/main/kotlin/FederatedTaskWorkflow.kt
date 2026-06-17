@@ -7,6 +7,7 @@ import io.temporal.workflow.WorkflowMethod
 import org.jetbrains.ifed.assigner.api.http.IterationErrorStats
 import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
 import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
+import org.jetbrains.ifed.driver.api.http.TaskMetrics
 
 @WorkflowInterface
 interface FederatedTaskWorkflow {
@@ -24,4 +25,7 @@ interface FederatedTaskWorkflow {
 
   @SignalMethod
   fun reportIterationAborts(stats: IterationErrorStats)
+
+  @QueryMethod
+  fun getMetrics(): TaskMetrics
 }
