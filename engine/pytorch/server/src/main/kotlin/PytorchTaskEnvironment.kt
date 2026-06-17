@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.engine.pytorch.server
 
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.engine.api.server.LaunchConfig
 import org.jetbrains.ifed.engine.api.server.TaskEnvironment
 import org.jetbrains.ifed.engine.pytorch.common.Pyproject
@@ -64,7 +65,7 @@ class PytorchTaskEnvironment(
   override fun close() {
     installedDir?.let {
       log.debug("Cleaning up per-task venv: {}", it)
-      it.toFile().deleteRecursively()
+      deleteRecursivelyNoFollow(it)
       installedDir = null
     }
   }

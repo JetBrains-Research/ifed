@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.engine.pytorch.server
 
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.engine.pytorch.common.Pyproject
 import org.slf4j.LoggerFactory
 import java.net.URI
@@ -27,7 +28,7 @@ class PerTaskVenvBuilder(
     val target = workRoot.resolve(workerId)
     if (target.exists()) {
       log.info("Removing existing worker venv: {}", target)
-      target.toFile().deleteRecursively()
+      deleteRecursivelyNoFollow(target)
     }
 
     val basePython = baseVenvDir.resolve("bin/python").toString()
@@ -68,7 +69,7 @@ class PerTaskVenvBuilder(
   fun delete(workerId: String) {
     val target = workRoot.resolve(workerId)
     if (target.exists()) {
-      target.toFile().deleteRecursively()
+      deleteRecursivelyNoFollow(target)
       log.info("Deleted worker venv: {}", target)
     }
   }
@@ -78,7 +79,7 @@ class PerTaskVenvBuilder(
     if (!dir.isDirectory) return
     val children = dir.listFiles() ?: return
     for (child in children) {
-      child.deleteRecursively()
+      deleteRecursivelyNoFollow(child.toPath())
       log.info("Swept orphan venv: {}", child)
     }
   }

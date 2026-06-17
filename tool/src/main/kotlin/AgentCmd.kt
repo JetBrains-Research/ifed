@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.agent.factory.AgentConfig
 import org.jetbrains.ifed.agent.factory.AgentFactory
 import org.jetbrains.ifed.common.std.awaitTermSignal
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.population.Version
 import java.io.File
 import java.net.URI
@@ -144,8 +145,8 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
       awaitTermSignal()
     } finally {
       agent.close()
-      cacheDir.toFile().deleteRecursively()
-      tmpDatastore?.toFile()?.deleteRecursively()
+      deleteRecursivelyNoFollow(cacheDir)
+      tmpDatastore?.let { deleteRecursivelyNoFollow(it) }
     }
   }
 }

@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.tool
 
 import org.jetbrains.ifed.common.serialize.yamlMapper
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
@@ -57,7 +58,7 @@ class DataStoreCmd : Subcommand("store", "Create datastore from dataset YAML") {
 
     if (storePath.toFile().exists()) {
       if (force) {
-        storePath.toFile().deleteRecursively()
+        deleteRecursivelyNoFollow(storePath)
       } else {
         error("Store directory already exists: ${storePath.toAbsolutePath()}. Use --force to replace it.")
       }

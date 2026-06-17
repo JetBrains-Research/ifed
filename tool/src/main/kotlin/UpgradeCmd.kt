@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.tool
 
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import io.ktor.client.*
 import io.ktor.client.engine.cio.*
 import io.ktor.client.plugins.HttpRequestTimeoutException
@@ -169,7 +170,7 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
 
       try {
         print("Installing new version...")
-        installDir.deleteRecursively()
+        deleteRecursivelyNoFollow(installDir.toPath())
         installDir.mkdirs()
         val extractedDir = File(tempDir, "ifed")
         if (!extractedDir.exists()) {
@@ -181,7 +182,7 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
         File(installDir, "version.txt").writeText(targetVersion)
         println(" done!")
 
-        backupDir.deleteRecursively()
+        deleteRecursivelyNoFollow(backupDir.toPath())
         try {
           // Read the completion file from the newly-installed JAR, NOT the
           // running JVM's classpath (which still has the old JAR loaded).
@@ -207,12 +208,12 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
       } catch (e: Exception) {
         println(" failed!")
         print("Restoring from backup...")
-        installDir.deleteRecursively()
+        deleteRecursivelyNoFollow(installDir.toPath())
         backupDir.copyRecursively(installDir)
         println(" done!")
         throw e
       } finally {
-        tempDir.deleteRecursively()
+        deleteRecursivelyNoFollow(tempDir.toPath())
       }
     } catch (e: Exception) {
       println("\nError during upgrade: ${e.message}")

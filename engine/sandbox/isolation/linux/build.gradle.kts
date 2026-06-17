@@ -99,6 +99,7 @@ tasks.processResources {
 }
 
 dependencies {
+  implementation(project(":common:std"))
   implementation(project(":engine:sandbox:isolation:api"))
   implementation(project(":engine:sandbox:common"))
   implementation(libs.bundles.logging)

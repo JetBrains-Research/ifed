@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.serializer
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.engine.api.agent.*
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
@@ -146,7 +147,7 @@ class AgentEngineService(
 
       log.info("Kotlin engine diagnostic passed: federate() with dataset produced correct output")
     } finally {
-      tempDir.toFile().deleteRecursively()
+      deleteRecursivelyNoFollow(tempDir)
     }
   }
 
@@ -172,7 +173,7 @@ class AgentEngineService(
 
       log.info("PyTorch engine diagnostic passed: federate() with dataset produced output")
     } finally {
-      tempDir.toFile().deleteRecursively()
+      deleteRecursivelyNoFollow(tempDir)
     }
   }
 

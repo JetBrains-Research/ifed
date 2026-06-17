@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.engine.sandbox.isolation.linux
 
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.isolation.api.ProcessIsolation
@@ -92,7 +93,7 @@ class LinuxProcessIsolationFactory(
     synchronized(this) {
       closed = true
       seccompDir?.let { dir ->
-        dir.toFile().deleteRecursively()
+        deleteRecursivelyNoFollow(dir)
         seccompDir = null
       }
     }

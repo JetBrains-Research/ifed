@@ -10,6 +10,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.agent.hive.AgentHiveControl
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.agent.hive.HiveAgentConfig
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.core.AssignerCore
@@ -176,7 +177,7 @@ class Simulator(
         env = mapOf("UV_PROJECT_ENVIRONMENT" to EXECUTOR_VENV_DIR.toAbsolutePath().toString()),
       )
     } finally {
-      projectDir.toFile().deleteRecursively()
+      deleteRecursivelyNoFollow(projectDir)
     }
   }
 

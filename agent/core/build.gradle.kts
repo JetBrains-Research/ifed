@@ -3,6 +3,7 @@ plugins {
 }
 
 dependencies {
+  implementation(project(":common:std"))
   api(project(":engine:api:agent"))
   api(project(":agent:api"))
   api(project(":population"))

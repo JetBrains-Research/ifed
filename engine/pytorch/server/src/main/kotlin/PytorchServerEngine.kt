@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.engine.pytorch.server
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.engine.api.server.*
 import org.jetbrains.ifed.engine.pytorch.common.PytorchServerPlanBundle
 import org.slf4j.LoggerFactory
@@ -98,7 +99,7 @@ class PytorchServerEngine(venvPath: Path) : ServerEngine {
     try {
       block(tmp)
     } finally {
-      tmp.toFile().deleteRecursively()
+      deleteRecursivelyNoFollow(tmp)
     }
   }
 

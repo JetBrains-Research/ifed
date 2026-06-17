@@ -3,6 +3,7 @@ package org.jetbrains.ifed.engine.pytorch.common
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.common.std.Zip
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.ZipFile
@@ -90,7 +91,7 @@ class PytorchServerPlanBundle private constructor(
   }
 
   override fun close() {
-    tmpDir?.toFile()?.deleteRecursively()
+    tmpDir?.let { deleteRecursivelyNoFollow(it) }
   }
 }
 
@@ -134,6 +135,6 @@ class PytorchAgentPlanBundle private constructor(
   }
 
   override fun close() {
-    tmpDir?.toFile()?.deleteRecursively()
+    tmpDir?.let { deleteRecursivelyNoFollow(it) }
   }
 }

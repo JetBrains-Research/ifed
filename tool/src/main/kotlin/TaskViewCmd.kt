@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.tool
 
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
@@ -49,7 +50,7 @@ class TaskViewCmd : Subcommand("view", "View deserialized state from a binary pr
       val result = plan.view(Paths.get(stateFile))
       println(result)
     } finally {
-      tempDir.toFile().deleteRecursively()
+      deleteRecursivelyNoFollow(tempDir)
     }
   }
 }

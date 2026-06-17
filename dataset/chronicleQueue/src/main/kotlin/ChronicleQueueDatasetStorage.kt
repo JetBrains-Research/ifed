@@ -9,6 +9,7 @@ import net.openhft.chronicle.queue.ChronicleQueue
 import net.openhft.chronicle.queue.RollCycle
 import net.openhft.chronicle.queue.RollCycles
 import net.openhft.chronicle.queue.impl.single.SingleChronicleQueueBuilder
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.dataset.api.*
 import org.jetbrains.ifed.dataset.common.RateLimitedDatasetWriter
 import org.slf4j.Logger
@@ -129,7 +130,7 @@ class ChronicleQueueDatasetStorage(private val ctx: ChronicleQueueDatasetStorage
       val hasVersions = datasetDir.listDirectoryEntries().any { it.isDirectory(LinkOption.NOFOLLOW_LINKS) }
       if (!hasVersions) {
         log.debug("Removing empty dataset '{}'", datasetDir)
-        datasetDir.toFile().deleteRecursively()
+        deleteRecursivelyNoFollow(datasetDir)
       }
     }
   }
@@ -243,7 +244,7 @@ class ChronicleQueueDatasetWriter(
     shrink(false)
     if (queuePath.exists() && queuePath.listDirectoryEntries("*.cq4").isEmpty()) {
       log.debug("Removing empty dataset version '{}'", queuePath)
-      queuePath.toFile().deleteRecursively()
+      deleteRecursivelyNoFollow(queuePath)
     }
   }
 }

@@ -3,6 +3,7 @@ package org.jetbrains.ifed.tool
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.LoggerContext
 import org.jetbrains.ifed.agent.hive.parseAgents
+import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
@@ -46,7 +47,7 @@ class SimulationEnvironment(
     driver.close()
 
     if (cleanup) {
-      workDir.toFile().deleteRecursively()
+      deleteRecursivelyNoFollow(workDir)
     } else {
       println("Temporary files preserved: $workDir")
     }
