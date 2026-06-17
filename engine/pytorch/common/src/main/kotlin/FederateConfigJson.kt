@@ -42,14 +42,22 @@ data class FieldJson(
   @JsonProperty("shape") val dims: List<Int>? = null,
 ) {
   fun toFieldDescriptor(): FieldDescriptor {
-    val dataType = when (dtype.uppercase()) {
-      "FLOAT32" -> DataType.FLOAT32
-      "FLOAT64" -> DataType.FLOAT64
-      "INT32" -> DataType.INT32
-      "INT64" -> DataType.INT64
+    val (dataType, categorical) = when (dtype.lowercase()) {
+      "float16" -> DataType.FLOAT16 to false
+      "bfloat16" -> DataType.BFLOAT16 to false
+      "float32" -> DataType.FLOAT32 to false
+      "float64" -> DataType.FLOAT64 to false
+      "int8" -> DataType.INT8 to false
+      "int16" -> DataType.INT16 to false
+      "int32" -> DataType.INT32 to false
+      "int64" -> DataType.INT64 to false
+      "uint8" -> DataType.UINT8 to false
+      "bool" -> DataType.BOOL to false
+      "categorical" -> DataType.INT64 to true
+      "string" -> DataType.STRING to false
       else -> error("Unsupported dtype: $dtype")
     }
     val totalElements = if (dims.isNullOrEmpty()) 1 else dims.reduce { a, b -> a * b }
-    return FieldDescriptor(dataType, totalElements)
+    return FieldDescriptor(dataType, totalElements, categorical)
   }
 }

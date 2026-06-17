@@ -6,10 +6,15 @@ import org.jetbrains.ifed.common.safetensors.SafetensorsInspector
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DatasetMaterializerTest {
@@ -197,5 +202,352 @@ class DatasetMaterializerTest {
     println("  file size: ${"%.1f".format(fileSize / 1_000_000.0)} MB")
 
     assertTrue(medianMs < 2000, "Materialization took ${medianMs}ms, expected < 2000ms")
+  }
+
+  @Test
+  fun `materialize writes int8 int16 uint8 columns`(@TempDir tempDir: Path) = runTest {
+    val outputPath = tempDir.resolve("out.safetensors")
+    val schema = mapOf(
+      "i8" to FieldDescriptor(DataType.INT8),
+      "i16" to FieldDescriptor(DataType.INT16),
+      "u8" to FieldDescriptor(DataType.UINT8),
+    )
+    val records = listOf(
+      DatasetRecord(mapOf("i8" to -128, "i16" to -32768, "u8" to 0)),
+      DatasetRecord(mapOf("i8" to 0, "i16" to 100, "u8" to 128)),
+      DatasetRecord(mapOf("i8" to 127, "i16" to 32767, "u8" to 255)),
+    )
+
+    DatasetMaterializer.materialize(records, schema, outputPath)
+
+    val headers = SafetensorsInspector.readHeader(outputPath).associateBy { it.name }
+    assertEquals("I8", headers["i8"]!!.dtype)
+    assertEquals(listOf(3), headers["i8"]!!.shape)
+    assertEquals("I16", headers["i16"]!!.dtype)
+    assertEquals("U8", headers["u8"]!!.dtype)
+
+    val stats = SafetensorsInspector.readStats(outputPath).associateBy { it.name }
+    assertEquals(-128.0, stats["i8"]!!.min!!, 1e-9)
+    assertEquals(127.0, stats["i8"]!!.max!!, 1e-9)
+    assertEquals(-32768.0, stats["i16"]!!.min!!, 1e-9)
+    assertEquals(32767.0, stats["i16"]!!.max!!, 1e-9)
+    assertEquals(0.0, stats["u8"]!!.min!!, 1e-9)
+    assertEquals(255.0, stats["u8"]!!.max!!, 1e-9)
+  }
+
+  @Test
+  fun `materialize writes vector columns for new dtypes`(@TempDir tempDir: Path) = runTest {
+    val outputPath = tempDir.resolve("out.safetensors")
+    val schema = mapOf(
+      "i8v" to FieldDescriptor(DataType.INT8, elementsPerRecord = 3),
+      "f16v" to FieldDescriptor(DataType.FLOAT16, elementsPerRecord = 2),
+      "boolv" to FieldDescriptor(DataType.BOOL, elementsPerRecord = 2),
+    )
+    val records = listOf(
+      DatasetRecord(
+        mapOf(
+          "i8v" to listOf(-1, 0, 127),
+          "f16v" to listOf(1.0f, -2.0f),
+          "boolv" to listOf(true, false),
+        ),
+      ),
+      DatasetRecord(
+        mapOf(
+          "i8v" to listOf(10, 20, 30),
+          "f16v" to listOf(0.5f, 0.25f),
+          "boolv" to listOf(false, true),
+        ),
+      ),
+    )
+
+    DatasetMaterializer.materialize(records, schema, outputPath)
+
+    val headers = SafetensorsInspector.readHeader(outputPath).associateBy { it.name }
+    assertEquals("I8", headers["i8v"]!!.dtype)
+    assertEquals(listOf(2, 3), headers["i8v"]!!.shape)
+    assertEquals("F16", headers["f16v"]!!.dtype)
+    assertEquals(listOf(2, 2), headers["f16v"]!!.shape)
+    assertEquals("BOOL", headers["boolv"]!!.dtype)
+    assertEquals(listOf(2, 2), headers["boolv"]!!.shape)
+
+    assertEquals(
+      listOf(1.0f, -2.0f, 0.5f, 0.25f),
+      readShorts(outputPath, "f16v").map { SafetensorsInspector.halfToFloat(it) },
+    )
+    assertEquals(
+      listOf<Byte>(-1, 0, 127, 10, 20, 30),
+      readBytes(outputPath, headers["i8v"]!!.dataStart, headers["i8v"]!!.dataEnd).toList(),
+    )
+  }
+
+  @Test
+  fun `materialize writes bool column as bytes`(@TempDir tempDir: Path) = runTest {
+    val outputPath = tempDir.resolve("out.safetensors")
+    val schema = mapOf("flag" to FieldDescriptor(DataType.BOOL))
+    val records = listOf(
+      DatasetRecord(mapOf("flag" to true)),
+      DatasetRecord(mapOf("flag" to false)),
+      DatasetRecord(mapOf("flag" to true)),
+    )
+
+    DatasetMaterializer.materialize(records, schema, outputPath)
+
+    val header = SafetensorsInspector.readHeader(outputPath).first { it.name == "flag" }
+    assertEquals("BOOL", header.dtype)
+    assertEquals(listOf(3), header.shape)
+    val bytes = readBytes(outputPath, header.dataStart, header.dataEnd)
+    assertEquals(listOf<Byte>(1, 0, 1), bytes.toList())
+  }
+
+  @Test
+  fun `materialize writes float16 and round-trips representable values`(@TempDir tempDir: Path) = runTest {
+    val outputPath = tempDir.resolve("out.safetensors")
+    val schema = mapOf("x" to FieldDescriptor(DataType.FLOAT16))
+    val values = listOf(1.0f, 0.5f, -2.0f, 0.25f, 100.0f, 3.5f)
+    val records = values.map { DatasetRecord(mapOf("x" to it)) }
+
+    DatasetMaterializer.materialize(records, schema, outputPath)
+
+    val header = SafetensorsInspector.readHeader(outputPath).first { it.name == "x" }
+    assertEquals("F16", header.dtype)
+    assertEquals(listOf(values.size), header.shape)
+
+    val shorts = readShorts(outputPath, "x")
+    for (i in values.indices) {
+      assertEquals(values[i], SafetensorsInspector.halfToFloat(shorts[i]), 0.0f, "value $i")
+    }
+  }
+
+  @Test
+  fun `materialize float16 handles zero inf nan and overflow`(@TempDir tempDir: Path) = runTest {
+    val outputPath = tempDir.resolve("out.safetensors")
+    val schema = mapOf("x" to FieldDescriptor(DataType.FLOAT16))
+    val records = listOf(
+      DatasetRecord(mapOf("x" to 0.0f)),
+      DatasetRecord(mapOf("x" to Float.POSITIVE_INFINITY)),
+      DatasetRecord(mapOf("x" to Float.NEGATIVE_INFINITY)),
+      DatasetRecord(mapOf("x" to Float.NaN)),
+      DatasetRecord(mapOf("x" to 70000.0f)),
+    )
+
+    DatasetMaterializer.materialize(records, schema, outputPath)
+
+    val d = readShorts(outputPath, "x").map { SafetensorsInspector.halfToFloat(it) }
+    assertEquals(0.0f, d[0])
+    assertEquals(Float.POSITIVE_INFINITY, d[1])
+    assertEquals(Float.NEGATIVE_INFINITY, d[2])
+    assertTrue(d[3].isNaN())
+    assertEquals(Float.POSITIVE_INFINITY, d[4])
+  }
+
+  @Test
+  fun `materialize float16 rounds non-representable value to nearest`(@TempDir tempDir: Path) = runTest {
+    val outputPath = tempDir.resolve("out.safetensors")
+    val schema = mapOf("x" to FieldDescriptor(DataType.FLOAT16))
+
+    DatasetMaterializer.materialize(listOf(DatasetRecord(mapOf("x" to 0.1f))), schema, outputPath)
+
+    val decoded = SafetensorsInspector.halfToFloat(readShorts(outputPath, "x")[0])
+    assertEquals(0.1f, decoded, 0.001f)
+  }
+
+  @Test
+  fun `materialize float16 encodes subnormals and rounds halfway to even`(@TempDir tempDir: Path) = runTest {
+    val outputPath = tempDir.resolve("out.safetensors")
+    val schema = mapOf("x" to FieldDescriptor(DataType.FLOAT16))
+    val smallest = 5.9604645e-8f      // 2^-24  -> smallest subnormal, bits 0x0001
+    val belowHalf = smallest / 2f     // 2^-25  -> exactly halfway to 0, rounds to even 0x0000
+    val aboveHalf = smallest * 1.5f   // 3*2^-25 -> exactly halfway, rounds to even 0x0002
+    val records = listOf(smallest, belowHalf, aboveHalf).map { DatasetRecord(mapOf("x" to it)) }
+
+    DatasetMaterializer.materialize(records, schema, outputPath)
+
+    val shorts = readShorts(outputPath, "x")
+    assertEquals(0x0001.toShort(), shorts[0])
+    assertEquals(0x0000.toShort(), shorts[1])
+    assertEquals(0x0002.toShort(), shorts[2])
+  }
+
+  @Test
+  fun `materialize writes bfloat16 and round-trips representable values`(@TempDir tempDir: Path) = runTest {
+    val outputPath = tempDir.resolve("out.safetensors")
+    val schema = mapOf("x" to FieldDescriptor(DataType.BFLOAT16))
+    val values = listOf(1.0f, -2.0f, 0.5f, 100.0f, 256.0f, 3.5f, 0.0f)
+    val records = values.map { DatasetRecord(mapOf("x" to it)) }
+
+    DatasetMaterializer.materialize(records, schema, outputPath)
+
+    val header = SafetensorsInspector.readHeader(outputPath).first { it.name == "x" }
+    assertEquals("BF16", header.dtype)
+
+    val shorts = readShorts(outputPath, "x")
+    for (i in values.indices) {
+      assertEquals(values[i], SafetensorsInspector.bfloat16ToFloat(shorts[i]), 0.0f, "value $i")
+    }
+  }
+
+  @Test
+  fun `materialize throws on int8 overflow`(@TempDir tempDir: Path) = runTest {
+    val schema = mapOf("x" to FieldDescriptor(DataType.INT8))
+    val ex = assertFailsWith<IllegalArgumentException> {
+      DatasetMaterializer.materialize(listOf(DatasetRecord(mapOf("x" to 200))), schema, tempDir.resolve("o.safetensors"))
+    }
+    assertTrue(ex.message.orEmpty().contains("overflows"))
+  }
+
+  @Test
+  fun `materialize throws on int16 overflow`(@TempDir tempDir: Path) = runTest {
+    val schema = mapOf("x" to FieldDescriptor(DataType.INT16))
+    val ex = assertFailsWith<IllegalArgumentException> {
+      DatasetMaterializer.materialize(listOf(DatasetRecord(mapOf("x" to 40000))), schema, tempDir.resolve("o.safetensors"))
+    }
+    assertTrue(ex.message.orEmpty().contains("overflows"))
+  }
+
+  @Test
+  fun `materialize throws on uint8 out of range`(@TempDir tempDir: Path) = runTest {
+    val schema = mapOf("x" to FieldDescriptor(DataType.UINT8))
+    assertTrue(
+      assertFailsWith<IllegalArgumentException> {
+        DatasetMaterializer.materialize(listOf(DatasetRecord(mapOf("x" to -1))), schema, tempDir.resolve("a.safetensors"))
+      }.message.orEmpty().contains("overflows"),
+    )
+    assertTrue(
+      assertFailsWith<IllegalArgumentException> {
+        DatasetMaterializer.materialize(listOf(DatasetRecord(mapOf("x" to 256))), schema, tempDir.resolve("b.safetensors"))
+      }.message.orEmpty().contains("overflows"),
+    )
+  }
+
+  @Test
+  fun `materialize accepts numeric and boolean values for bool column`(@TempDir tempDir: Path) = runTest {
+    val outputPath = tempDir.resolve("out.safetensors")
+    val schema = mapOf("flag" to FieldDescriptor(DataType.BOOL))
+    val records = listOf(
+      DatasetRecord(mapOf("flag" to 1)),
+      DatasetRecord(mapOf("flag" to 0)),
+    )
+
+    DatasetMaterializer.materialize(records, schema, outputPath)
+
+    val header = SafetensorsInspector.readHeader(outputPath).first { it.name == "flag" }
+    assertEquals(listOf<Byte>(1, 0), readBytes(outputPath, header.dataStart, header.dataEnd).toList())
+  }
+
+  @Test
+  fun `materialize writes string column with offsets data and metadata`(@TempDir tempDir: Path) = runTest {
+    val outputPath = tempDir.resolve("out.safetensors")
+    val schema = mapOf("name" to FieldDescriptor(DataType.STRING))
+    val values = listOf("alice", "bob", "héllo", "")
+    val records = values.map { DatasetRecord(mapOf("name" to it)) }
+
+    DatasetMaterializer.materialize(records, schema, outputPath)
+
+    val headers = SafetensorsInspector.readHeader(outputPath).associateBy { it.name }
+    val offsets = headers["name.__offsets__"]!!
+    assertEquals("I64", offsets.dtype)
+    assertEquals(listOf(values.size + 1), offsets.shape)
+    val data = headers["name.__data__"]!!
+    assertEquals("U8", data.dtype)
+    val expectedBytes = values.sumOf { it.toByteArray(Charsets.UTF_8).size }
+    assertEquals(listOf(expectedBytes), data.shape)
+
+    assertEquals("name", SafetensorsInspector.readMetadata(outputPath)["string_columns"])
+    assertEquals(values, decodeStringColumn(outputPath, "name", values.size))
+  }
+
+  @Test
+  fun `materialize writes empty string dataset`(@TempDir tempDir: Path) = runTest {
+    val outputPath = tempDir.resolve("out.safetensors")
+    val schema = mapOf("s" to FieldDescriptor(DataType.STRING))
+
+    DatasetMaterializer.materialize(emptyList(), schema, outputPath)
+
+    val headers = SafetensorsInspector.readHeader(outputPath).associateBy { it.name }
+    assertEquals(listOf(1), headers["s.__offsets__"]!!.shape)
+    assertEquals(listOf(0), headers["s.__data__"]!!.shape)
+    assertEquals("s", SafetensorsInspector.readMetadata(outputPath)["string_columns"])
+  }
+
+  @Test
+  fun `materialize writes categorical column as int64 with metadata`(@TempDir tempDir: Path) = runTest {
+    val outputPath = tempDir.resolve("out.safetensors")
+    val schema = mapOf(
+      "label" to FieldDescriptor(DataType.INT64, categorical = true),
+      "value" to FieldDescriptor(DataType.FLOAT32),
+    )
+    val records = listOf(
+      DatasetRecord(mapOf("label" to 0L, "value" to 1.0f)),
+      DatasetRecord(mapOf("label" to 2L, "value" to 2.0f)),
+    )
+
+    DatasetMaterializer.materialize(records, schema, outputPath)
+
+    val headers = SafetensorsInspector.readHeader(outputPath).associateBy { it.name }
+    assertEquals("I64", headers["label"]!!.dtype)
+    assertEquals("F32", headers["value"]!!.dtype)
+    val meta = SafetensorsInspector.readMetadata(outputPath)
+    assertEquals("label", meta["categorical_columns"])
+    assertFalse(meta.containsKey("string_columns"))
+  }
+
+  @Test
+  fun `materialize writes mixed numeric string and categorical schema`(@TempDir tempDir: Path) = runTest {
+    val outputPath = tempDir.resolve("out.safetensors")
+    val schema = mapOf(
+      "f" to FieldDescriptor(DataType.FLOAT32),
+      "flag" to FieldDescriptor(DataType.BOOL),
+      "cat" to FieldDescriptor(DataType.INT64, categorical = true),
+      "txt" to FieldDescriptor(DataType.STRING),
+    )
+    val records = listOf(
+      DatasetRecord(mapOf("f" to 1.0f, "flag" to true, "cat" to 3L, "txt" to "a")),
+      DatasetRecord(mapOf("f" to 2.0f, "flag" to false, "cat" to 5L, "txt" to "bb")),
+    )
+
+    DatasetMaterializer.materialize(records, schema, outputPath)
+
+    val headers = SafetensorsInspector.readHeader(outputPath).associateBy { it.name }
+    assertEquals("F32", headers["f"]!!.dtype)
+    assertEquals("BOOL", headers["flag"]!!.dtype)
+    assertEquals("I64", headers["cat"]!!.dtype)
+    assertTrue(headers.containsKey("txt.__offsets__"))
+    assertTrue(headers.containsKey("txt.__data__"))
+
+    val meta = SafetensorsInspector.readMetadata(outputPath)
+    assertEquals("txt", meta["string_columns"])
+    assertEquals("cat", meta["categorical_columns"])
+
+    assertEquals(listOf("a", "bb"), decodeStringColumn(outputPath, "txt", 2))
+  }
+
+  private fun readBytes(path: Path, start: Long, end: Long): ByteArray {
+    FileChannel.open(path, StandardOpenOption.READ).use { ch ->
+      val buf = ByteBuffer.allocate((end - start).toInt())
+      ch.position(start)
+      ch.read(buf)
+      return buf.array()
+    }
+  }
+
+  private fun readShorts(path: Path, field: String): ShortArray {
+    val header = SafetensorsInspector.readHeader(path).first { it.name == field }
+    val sb = ByteBuffer.wrap(readBytes(path, header.dataStart, header.dataEnd))
+      .order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+    return ShortArray(sb.remaining()).also { sb.get(it) }
+  }
+
+  private fun decodeStringColumn(path: Path, field: String, numRecords: Int): List<String> {
+    val headers = SafetensorsInspector.readHeader(path).associateBy { it.name }
+    val offHeader = headers["$field.__offsets__"]!!
+    val datHeader = headers["$field.__data__"]!!
+    val offsets = ByteBuffer.wrap(readBytes(path, offHeader.dataStart, offHeader.dataEnd))
+      .order(ByteOrder.LITTLE_ENDIAN).asLongBuffer()
+    val data = readBytes(path, datHeader.dataStart, datHeader.dataEnd)
+    return (0 until numRecords).map { i ->
+      val start = offsets.get(i).toInt()
+      val end = offsets.get(i + 1).toInt()
+      String(data, start, end - start, Charsets.UTF_8)
+    }
   }
 }

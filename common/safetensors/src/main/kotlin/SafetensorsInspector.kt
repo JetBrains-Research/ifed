@@ -78,6 +78,32 @@ object SafetensorsInspector {
     }
   }
 
+  fun readMetadata(path: Path): Map<String, String> {
+    FileChannel.open(path, StandardOpenOption.READ).use { channel ->
+      val sizeBuffer = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+      channel.read(sizeBuffer)
+      sizeBuffer.flip()
+      val headerSize = sizeBuffer.long
+      require(headerSize in 0..MAX_HEADER_SIZE) {
+        "Safetensors header size $headerSize exceeds maximum allowed ($MAX_HEADER_SIZE bytes)"
+      }
+
+      val headerBuffer = ByteBuffer.allocate(headerSize.toInt())
+      channel.read(headerBuffer)
+      headerBuffer.flip()
+
+      val root = objectMapper.readTree(String(headerBuffer.array(), Charsets.UTF_8))
+      val meta = root.get("__metadata__") ?: return emptyMap()
+      val result = LinkedHashMap<String, String>()
+      val names = meta.fieldNames()
+      while (names.hasNext()) {
+        val k = names.next()
+        result[k] = meta.get(k).asText()
+      }
+      return result
+    }
+  }
+
   fun readStats(path: Path): List<TensorStats> {
     val headers = readHeader(path)
     if (headers.isEmpty()) return emptyList()

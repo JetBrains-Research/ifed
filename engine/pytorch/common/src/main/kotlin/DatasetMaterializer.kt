@@ -12,25 +12,39 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 
 enum class DataType(val safetensorsName: String, val byteSize: Int) {
+  FLOAT16("F16", 2),
+  BFLOAT16("BF16", 2),
   FLOAT32("F32", 4),
   FLOAT64("F64", 8),
+  INT8("I8", 1),
+  INT16("I16", 2),
   INT32("I32", 4),
   INT64("I64", 8),
+  UINT8("U8", 1),
+  BOOL("BOOL", 1),
+  STRING("", 0), // variable-width: encoded as __offsets__/__data__ tensor pair
 }
 
 data class FieldDescriptor(
   val dtype: DataType,
   val elementsPerRecord: Int = 1,
+  val categorical: Boolean = false,
 ) {
   init {
     require(elementsPerRecord >= 1) { "elementsPerRecord must be >= 1" }
+    require(dtype != DataType.STRING || elementsPerRecord == 1) {
+      "string fields must be scalar (elementsPerRecord == 1)"
+    }
   }
 }
 
 /**
  * Materializes a DatasetReader into safetensors format.
- * Each field becomes a named tensor: shape numRecords for scalars,
- * [numRecords, elementsPerRecord] for vectors.
+ * Each numeric field becomes a named tensor: shape numRecords for scalars,
+ * [numRecords, elementsPerRecord] for vectors. String fields become a pair of
+ * `<name>.__offsets__` (I64, length numRecords+1) and `<name>.__data__` (U8)
+ * tensors, with the base name listed under the `string_columns` metadata key.
+ * Categorical fields are stored as I64 and listed under `categorical_columns`.
  *
  * Uses [DatasetReader.count] to pre-allocate column arrays, then streams
  * records via [DatasetReader.iterate]. The actual record count from iterate()
@@ -76,7 +90,7 @@ object DatasetMaterializer {
       for ((colIdx, entry) in sortedFields.withIndex()) {
         val (name, desc) = entry
         for (v in fieldValues(record, name, desc)) {
-          writeToColumn(columns[colIdx], indices[colIdx], desc.dtype, toNumber(v, name), name)
+          writeToColumn(columns[colIdx], indices[colIdx], desc.dtype, v, name)
           indices[colIdx]++
         }
       }
@@ -114,8 +128,11 @@ object DatasetMaterializer {
   private fun allocateColumn(dtype: DataType, totalElements: Int): Any = when (dtype) {
     DataType.FLOAT32 -> FloatArray(totalElements)
     DataType.FLOAT64 -> DoubleArray(totalElements)
+    DataType.FLOAT16, DataType.BFLOAT16, DataType.INT16 -> ShortArray(totalElements)
+    DataType.INT8, DataType.UINT8, DataType.BOOL -> ByteArray(totalElements)
     DataType.INT32 -> IntArray(totalElements)
     DataType.INT64 -> LongArray(totalElements)
+    DataType.STRING -> arrayOfNulls<String>(totalElements)
   }
 
   private fun resizeColumn(column: Any, desc: FieldDescriptor, newCapacity: Int): Any {
@@ -123,25 +140,31 @@ object DatasetMaterializer {
     return when (column) {
       is FloatArray -> column.copyOf(newSize)
       is DoubleArray -> column.copyOf(newSize)
+      is ShortArray -> column.copyOf(newSize)
+      is ByteArray -> column.copyOf(newSize)
       is IntArray -> column.copyOf(newSize)
       is LongArray -> column.copyOf(newSize)
+      is Array<*> -> column.copyOf(newSize)
       else -> error("Unknown column type: ${column::class}")
     }
   }
 
-  private fun writeToColumn(column: Any, index: Int, dtype: DataType, value: Number, fieldName: String) {
+  private fun writeToColumn(column: Any, index: Int, dtype: DataType, value: Any?, field: String) {
     when (dtype) {
-      DataType.FLOAT32 -> (column as FloatArray)[index] = value.toFloat()
-      DataType.FLOAT64 -> (column as DoubleArray)[index] = value.toDouble()
-      DataType.INT32 -> {
-        val long = value.toLong()
-        require(long in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) {
-          "Field '$fieldName': value $long overflows INT32"
-        }
-        (column as IntArray)[index] = long.toInt()
+      DataType.FLOAT32 -> (column as FloatArray)[index] = asNumber(value, field).toFloat()
+      DataType.FLOAT64 -> (column as DoubleArray)[index] = asNumber(value, field).toDouble()
+      DataType.FLOAT16 -> (column as ShortArray)[index] = floatToHalf(asNumber(value, field).toFloat())
+      DataType.BFLOAT16 -> (column as ShortArray)[index] = floatToBf16(asNumber(value, field).toFloat())
+      DataType.INT8 -> (column as ByteArray)[index] = intInRange(value, field, "INT8", Byte.MIN_VALUE.toLong(), Byte.MAX_VALUE.toLong()).toByte()
+      DataType.INT16 -> (column as ShortArray)[index] = intInRange(value, field, "INT16", Short.MIN_VALUE.toLong(), Short.MAX_VALUE.toLong()).toShort()
+      DataType.INT32 -> (column as IntArray)[index] = intInRange(value, field, "INT32", Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+      DataType.INT64 -> (column as LongArray)[index] = asNumber(value, field).toLong()
+      DataType.UINT8 -> (column as ByteArray)[index] = intInRange(value, field, "UINT8", 0, 255).toByte()
+      DataType.BOOL -> (column as ByteArray)[index] = if (asBoolean(value, field)) 1 else 0
+      DataType.STRING -> {
+        @Suppress("UNCHECKED_CAST")
+        (column as Array<String?>)[index] = asString(value, field)
       }
-
-      DataType.INT64 -> (column as LongArray)[index] = value.toLong()
     }
   }
 
@@ -151,19 +174,71 @@ object DatasetMaterializer {
     sortedFields: List<Map.Entry<String, FieldDescriptor>>,
     columns: List<Any>,
   ) {
-    val tmpPath = outputPath.resolveSibling("${outputPath.fileName}.tmp")
-    try {
-      // Build safetensors header
-      val headerEntries = mutableListOf<String>()
-      var dataOffset = 0L
-      for ((_, entry) in sortedFields.withIndex()) {
-        val (name, desc) = entry
+    val n = numRecords.toInt()
+    val outputs = mutableListOf<OutputTensor>()
+    val stringColumns = mutableListOf<String>()
+    val categoricalColumns = mutableListOf<String>()
+
+    for ((idx, entry) in sortedFields.withIndex()) {
+      val (name, desc) = entry
+      val column = columns[idx]
+      if (desc.dtype == DataType.STRING) {
+        stringColumns.add(name)
+        @Suppress("UNCHECKED_CAST")
+        val strings = column as Array<String?>
+        val encoded = ArrayList<ByteArray>(n)
+        var totalBytes = 0L
+        for (i in 0 until n) {
+          val bytes = (strings[i] ?: "").toByteArray(Charsets.UTF_8)
+          encoded.add(bytes)
+          totalBytes += bytes.size
+        }
+        outputs.add(
+          OutputTensor("$name.__offsets__", DataType.INT64.safetensorsName, "[${numRecords + 1}]", (numRecords + 1) * DataType.INT64.byteSize) { out, scratch ->
+            var offset = 0L
+            scratch.clear(); scratch.putLong(offset); out.write(scratch.array(), 0, 8)
+            for (bytes in encoded) {
+              offset += bytes.size
+              scratch.clear(); scratch.putLong(offset); out.write(scratch.array(), 0, 8)
+            }
+          },
+        )
+        outputs.add(
+          OutputTensor("$name.__data__", DataType.UINT8.safetensorsName, "[$totalBytes]", totalBytes) { out, _ ->
+            for (bytes in encoded) out.write(bytes)
+          },
+        )
+      } else {
+        if (desc.categorical) categoricalColumns.add(name)
         val nbytes = numRecords * desc.elementsPerRecord * desc.dtype.byteSize
         val shape = if (desc.elementsPerRecord == 1) "[$numRecords]" else "[$numRecords,${desc.elementsPerRecord}]"
-        headerEntries.add(
-          "\"$name\":{\"dtype\":\"${desc.dtype.safetensorsName}\",\"shape\":$shape,\"data_offsets\":[$dataOffset,${dataOffset + nbytes}]}"
+        outputs.add(
+          OutputTensor(name, desc.dtype.safetensorsName, shape, nbytes) { out, scratch ->
+            writeNumericColumn(out, column, desc.dtype, scratch)
+          },
         )
-        dataOffset += nbytes
+      }
+    }
+
+    val metadata = LinkedHashMap<String, String>()
+    if (stringColumns.isNotEmpty()) metadata["string_columns"] = stringColumns.sorted().joinToString(",")
+    if (categoricalColumns.isNotEmpty()) metadata["categorical_columns"] = categoricalColumns.sorted().joinToString(",")
+
+    val ordered = outputs.sortedBy { it.name }
+
+    val tmpPath = outputPath.resolveSibling("${outputPath.fileName}.tmp")
+    try {
+      val headerEntries = mutableListOf<String>()
+      if (metadata.isNotEmpty()) {
+        val metaJson = metadata.entries.joinToString(",") { "\"${it.key}\":\"${it.value}\"" }
+        headerEntries.add("\"__metadata__\":{$metaJson}")
+      }
+      var dataOffset = 0L
+      for (t in ordered) {
+        headerEntries.add(
+          "\"${t.name}\":{\"dtype\":\"${t.safetensorsName}\",\"shape\":${t.shape},\"data_offsets\":[$dataOffset,${dataOffset + t.byteCount}]}",
+        )
+        dataOffset += t.byteCount
       }
       val headerBytes = "{${headerEntries.joinToString(",")}}".toByteArray(Charsets.UTF_8)
 
@@ -174,8 +249,8 @@ object DatasetMaterializer {
         out.write(headerBytes)
 
         val scratch = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
-        for ((idx, entry) in sortedFields.withIndex()) {
-          writeColumn(out, columns[idx], entry.value.dtype, scratch)
+        for (t in ordered) {
+          t.write(out, scratch)
         }
       }
 
@@ -185,6 +260,14 @@ object DatasetMaterializer {
       throw e
     }
   }
+
+  private class OutputTensor(
+    val name: String,
+    val safetensorsName: String,
+    val shape: String,
+    val byteCount: Long,
+    val write: (BufferedOutputStream, ByteBuffer) -> Unit,
+  )
 
   private fun fieldValues(record: DatasetRecord, name: String, desc: FieldDescriptor): List<Any?> {
     val value = record.fields[name]
@@ -207,7 +290,7 @@ object DatasetMaterializer {
     return list
   }
 
-  private fun writeColumn(out: BufferedOutputStream, column: Any, dtype: DataType, scratch: ByteBuffer) {
+  private fun writeNumericColumn(out: BufferedOutputStream, column: Any, dtype: DataType, scratch: ByteBuffer) {
     when (dtype) {
       DataType.FLOAT32 -> for (v in column as FloatArray) {
         scratch.clear(); scratch.putFloat(v); out.write(scratch.array(), 0, 4)
@@ -217,6 +300,14 @@ object DatasetMaterializer {
         scratch.clear(); scratch.putDouble(v); out.write(scratch.array(), 0, 8)
       }
 
+      DataType.FLOAT16, DataType.BFLOAT16, DataType.INT16 -> for (v in column as ShortArray) {
+        scratch.clear(); scratch.putShort(v); out.write(scratch.array(), 0, 2)
+      }
+
+      DataType.INT8, DataType.UINT8, DataType.BOOL -> for (v in column as ByteArray) {
+        out.write(v.toInt())
+      }
+
       DataType.INT32 -> for (v in column as IntArray) {
         scratch.clear(); scratch.putInt(v); out.write(scratch.array(), 0, 4)
       }
@@ -224,11 +315,71 @@ object DatasetMaterializer {
       DataType.INT64 -> for (v in column as LongArray) {
         scratch.clear(); scratch.putLong(v); out.write(scratch.array(), 0, 8)
       }
+
+      DataType.STRING -> error("string columns are serialized separately")
     }
   }
 
-  private fun toNumber(v: Any?, field: String): Number = v as? Number
+  private fun asNumber(v: Any?, field: String): Number = v as? Number
     ?: throw IllegalArgumentException(
       "Field '$field': expected numeric, got ${v?.let { it::class.simpleName } ?: "null"}",
     )
+
+  private fun asBoolean(v: Any?, field: String): Boolean = when (v) {
+    is Boolean -> v
+    is Number -> v.toDouble() != 0.0
+    else -> throw IllegalArgumentException(
+      "Field '$field': expected boolean, got ${v?.let { it::class.simpleName } ?: "null"}",
+    )
+  }
+
+  private fun asString(v: Any?, field: String): String = v as? String
+    ?: throw IllegalArgumentException(
+      "Field '$field': expected string, got ${v?.let { it::class.simpleName } ?: "null"}",
+    )
+
+  private fun intInRange(value: Any?, field: String, typeName: String, min: Long, max: Long): Long {
+    val long = asNumber(value, field).toLong()
+    require(long in min..max) { "Field '$field': value $long overflows $typeName range [$min, $max]" }
+    return long
+  }
+
+  // IEEE 754 binary16 (round-to-nearest-even); Java 17 has no Float.floatToFloat16.
+  private fun floatToHalf(value: Float): Short {
+    val bits = value.toRawBits()
+    val sign = (bits ushr 16) and 0x8000
+    val mantissa = bits and 0x7FFFFF
+    val expField = (bits ushr 23) and 0xFF
+
+    if (expField == 0xFF) {
+      return (if (mantissa != 0) sign or 0x7E00 else sign or 0x7C00).toShort()
+    }
+
+    val halfExp = expField - 127 + 15
+    if (halfExp >= 0x1F) {
+      return (sign or 0x7C00).toShort()
+    }
+    if (halfExp <= 0) {
+      if (halfExp < -10) return sign.toShort()
+      val significand = mantissa or 0x800000
+      return (sign or roundShiftRNE(significand, 14 - halfExp)).toShort()
+    }
+    return (sign or ((halfExp shl 10) + roundShiftRNE(mantissa, 13))).toShort()
+  }
+
+  private fun roundShiftRNE(value: Int, shift: Int): Int {
+    val half = 1 shl (shift - 1)
+    val mask = (1 shl shift) - 1
+    val rem = value and mask
+    val result = value ushr shift
+    return if (rem > half || (rem == half && (result and 1) == 1)) result + 1 else result
+  }
+
+  // bfloat16 = top 16 bits of float32 (round-to-nearest-even); NaN kept non-quiet.
+  private fun floatToBf16(value: Float): Short {
+    val bits = value.toRawBits()
+    if (value.isNaN()) return ((bits ushr 16) or 0x0040).toShort()
+    val rounding = 0x7FFF + ((bits ushr 16) and 1)
+    return ((bits + rounding) ushr 16).toShort()
+  }
 }

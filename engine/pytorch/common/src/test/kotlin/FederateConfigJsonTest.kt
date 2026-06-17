@@ -2,6 +2,8 @@ package org.jetbrains.ifed.engine.pytorch.common
 
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class FederateConfigJsonTest {
@@ -85,6 +87,35 @@ class FederateConfigJsonTest {
     assertEquals(128, fields["embedding"]!!.elementsPerRecord)
     assertEquals(DataType.INT64, fields["species"]!!.dtype)
     assertEquals(1, fields["species"]!!.elementsPerRecord)
+  }
+
+  @Test
+  fun `toFieldDescriptor maps all supported dtype strings`() {
+    fun descriptor(type: String) = FieldJson(name = "f", dtype = type).toFieldDescriptor()
+
+    assertEquals(DataType.FLOAT16, descriptor("float16").dtype)
+    assertEquals(DataType.BFLOAT16, descriptor("bfloat16").dtype)
+    assertEquals(DataType.FLOAT32, descriptor("float32").dtype)
+    assertEquals(DataType.FLOAT64, descriptor("float64").dtype)
+    assertEquals(DataType.INT8, descriptor("int8").dtype)
+    assertEquals(DataType.INT16, descriptor("int16").dtype)
+    assertEquals(DataType.INT32, descriptor("int32").dtype)
+    assertEquals(DataType.INT64, descriptor("int64").dtype)
+    assertEquals(DataType.UINT8, descriptor("uint8").dtype)
+    assertEquals(DataType.BOOL, descriptor("bool").dtype)
+    assertEquals(DataType.STRING, descriptor("string").dtype)
+
+    val categorical = descriptor("categorical")
+    assertEquals(DataType.INT64, categorical.dtype)
+    assertTrue(categorical.categorical)
+    assertFalse(descriptor("int64").categorical)
+  }
+
+  @Test
+  fun `toFieldDescriptor rejects unknown dtype`() {
+    assertFailsWith<IllegalStateException> {
+      FieldJson(name = "f", dtype = "complex128").toFieldDescriptor()
+    }
   }
 
   @Test
