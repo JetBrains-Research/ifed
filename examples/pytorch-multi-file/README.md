@@ -7,7 +7,7 @@ compile time and agent runtime, so sibling-file imports like
 `from model import ...` / `from datasets import ...` resolve transparently.
 
 There is no required `plan.py`. The server callbacks
-(`init` / `prepare` / `aggregate` / `finalize`) live in `callbacks.py`,
+(`init` / `prepare` / `aggregate` / `finalize`) live in `server.py`,
 the `FederatedModel` lives in `model.py`, and `Dataset` subclasses live in
 `datasets.py`.
 
@@ -15,7 +15,7 @@ the `FederatedModel` lives in `model.py`, and `Dataset` subclasses live in
 
 ```
 pytorch-multi-file/
-├── callbacks.py     # server callbacks (init / prepare / aggregate / finalize) + test()
+├── server.py        # server callbacks (init / prepare / aggregate / finalize) + test()
 ├── model.py         # FederatedModel with source / forward / loss
 ├── datasets.py      # Dataset subclasses (none here: data is generated)
 ├── pyproject.toml   # Python dependencies (for IDE support)
@@ -25,13 +25,13 @@ pytorch-multi-file/
 └── README.md
 ```
 
-`callbacks.py` does:
+`server.py` does:
 
 ```python
 from model import AgentState, BinaryClassifier
 ```
 
-Both modules live next to `callbacks.py` and are imported as plain Python
+Both modules live next to `server.py` and are imported as plain Python
 modules. No package, no `__init__.py`, no `sys.path` configuration in the
 plan itself.
 
@@ -55,7 +55,7 @@ ifed task run . --server stgn   # run against staging
 ```
 
 `ifed task play .` (and `make play`) runs the `test()` entry — the single
-`.py` defining `if __name__ == "__main__"` (here, `callbacks.py`).
+`.py` defining `if __name__ == "__main__"` (here, `server.py`).
 
 The model's `source()` generates 128 binary-labelled 4-dim records per
 agent; the model is a 2-layer MLP. Two agents per iteration, two

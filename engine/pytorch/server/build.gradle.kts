@@ -146,8 +146,10 @@ dependencies {
 
 tasks.test {
   dependsOn(rootProject.tasks.named("setupPytorchVenv"))
-  systemProperty(
-    "pytorch.test.venv",
-    rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile.absolutePath
-  )
+  val testVenvDir = rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile
+  systemProperty("pytorch.test.venv", testVenvDir.absolutePath)
+  // Track the venv (python version, wheel-vs-editable installs) so a rebuilt env re-runs tests instead of coasting up-to-date.
+  inputs.files(rootProject.fileTree(testVenvDir) { exclude("**/__pycache__/**", "**/*.pyc") })
+    .withPropertyName("pytorchTestVenv")
+    .withPathSensitivity(PathSensitivity.RELATIVE)
 }

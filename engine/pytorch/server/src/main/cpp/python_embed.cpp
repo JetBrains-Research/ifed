@@ -114,6 +114,22 @@ static int configure_venv_path(const char* venv_path) {
             PyList_Insert(sys_path, 0, path);
         }
     }
+
+    // Process .pth files so editable installs (uv workspace / `pip -e`) resolve; a bare sys.path insert does not read them.
+    PyObject* site_module = PyImport_ImportModule("site");
+    if (site_module) {
+        PyObject* addsitedir = PyObject_GetAttrString(site_module, "addsitedir");
+        if (addsitedir) {
+            for (Py_ssize_t i = 0; i < n; i++) {
+                PyObject* path = PyList_GetItem(matches, i);  // borrowed ref
+                PyObject* r = PyObject_CallFunctionObjArgs(addsitedir, path, nullptr);
+                if (r) Py_DecRef(r); else PyErr_Clear();
+            }
+            Py_DecRef(addsitedir);
+        }
+        Py_DecRef(site_module);
+    }
+
     Py_DecRef(matches);
     return 0;
 }
