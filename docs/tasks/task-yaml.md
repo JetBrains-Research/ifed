@@ -12,7 +12,7 @@
 | `cardinality`      | int    | `2`       | Number of agents to assign per iteration.                  |
 | `iterations`       | int    | `2`       | Number of iterations to run.                               |
 | `version`          | string | `*`       | Agent version requirement (see [version examples](#version)). |
-| `init`             | path   | from plan | Initial state file path.                                   |
+| `init`             | path   | —         | Seed directory passed to the plan's `init(dir)` (overridden by `--in`). |
 | `datasets`         | list   | from plan | Dataset requirements (see [datasets](#datasets)).          |
 | `assignSeparation` | object | —         | Controls re-assignment frequency.                          |
 | `require.gpu`      | bool   | `null`    | `true` = force GPU; `false` = force CPU; omit = auto.      |

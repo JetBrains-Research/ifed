@@ -18,11 +18,16 @@ object PytorchCompiler {
     venvDir: Path,
     planDir: Path,
     outputDir: Path,
+    seedDir: Path? = null,
   ): CompileResult {
     Files.createDirectories(outputDir)
     val python = venvDir.resolve("bin/python").toString()
 
-    val command = listOf(python, "-m", "ifed_compiler", planDir.toString(), outputDir.toString())
+    val command = buildList {
+      add(python); add("-m"); add("ifed_compiler")
+      add(planDir.toString()); add(outputDir.toString())
+      if (seedDir != null) { add("--seed-dir"); add(seedDir.toString()) }
+    }
 
     log.debug("Running ifed_compiler: {}", command)
     val process = ProcessBuilder(command)

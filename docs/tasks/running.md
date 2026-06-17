@@ -25,7 +25,7 @@ Common flags:
 ```bash
 ifed task run my_task --no-wait        # don't block until completion
 ifed task run my_task --no-cleanup     # keep temp files for debugging
-ifed task run my_task --out result.state
+ifed task run my_task --out ./results  # run the plan's export() into ./results
 ifed task run my_task --plain          # disable TUI, single-line carriage-return output
 ```
 
@@ -55,7 +55,7 @@ ifed task run my_task --server http://localhost:15004
 
 ## See also
 
-- [Viewing results](viewing-results.md) — `ifed task view`, `wait`, `status`.
+- [Viewing results](viewing-results.md) — `export`/`--out`, `wait`, `status`.
 - [CLI: task](../cli/task.md) — every flag in detail.
 - [Troubleshooting](troubleshooting.md) — error categories and remediation.
 - [task.yaml](task-yaml.md) — `iterations`, `cardinality`, etc.

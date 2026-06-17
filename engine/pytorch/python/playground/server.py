@@ -1,10 +1,12 @@
 import torch
+from pathlib import Path
+from typing import Optional
 from data import AgentState
 from agent import TriggerModel
 
 
-def init(model: TriggerModel):
-  return AgentState(params=dict(model.state_dict()))
+def init(dir: Optional[Path]):
+  return AgentState(params=None)
 
 
 def prepare(server_state: AgentState):

@@ -14,18 +14,21 @@ from ifed.metrics import (
   weighted_fedavg,
 )
 
-from typing import Dict
+from typing import Dict, Optional
 import torch
 import torch.nn as nn
 
 
-def load_params(model: nn.Module, params: Dict[str, torch.Tensor]) -> None:
+def load_params(model: nn.Module, params: Optional[Dict[str, torch.Tensor]]) -> None:
   """Load model parameters from a state dict. Use inside ``load()``::
 
     def load(self, state: AgentState) -> None:
       load_params(self, state.params)
+
+  ``None`` leaves the model's own initialized weights untouched (iteration-1 seeding).
   """
-  model.load_state_dict(params, strict=False)
+  if params is not None:
+    model.load_state_dict(params, strict=False)
 
 
 def dump_params(model: nn.Module) -> Dict[str, torch.Tensor]:

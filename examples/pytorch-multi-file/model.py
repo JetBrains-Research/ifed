@@ -9,13 +9,13 @@ directory on `sys.path` at both compile time and runtime.
 
 import torch
 import torch.nn as nn
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 
 from ifed import FederatedModel, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
-  params: Dict[str, torch.Tensor]
+  params: Optional[Dict[str, torch.Tensor]]
   metrics: Dict[str, float]
 
 

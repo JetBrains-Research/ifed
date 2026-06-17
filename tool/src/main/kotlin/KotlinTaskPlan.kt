@@ -40,7 +40,7 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
   override suspend fun prepare() {}
   override suspend fun validate(executor: ExecutorApi, server: String) {}
 
-  override suspend fun compile(): PlanArtifacts = withContext(Dispatchers.IO) {
+  override suspend fun compile(seedDir: Path?): PlanArtifacts = withContext(Dispatchers.IO) {
     val jar = compileJar()
     val discovered = parsed.discoverBuilders()
     if (discovered.isEmpty()) return@withContext PlanArtifacts(jar, jar)
@@ -77,7 +77,8 @@ class KotlinTaskPlan(private val taskDir: Path, private val tmpDir: Path) : Task
     return planKt
   }
 
-  override suspend fun view(stateFile: Path) = parsed.serverState(stateFile.toFile().readBytes())
+  // Kotlin tasks have no user export hook yet — the raw result blob is left as-is.
+  override suspend fun export(stateFile: Path, outDir: Path) {}
 
   override fun datasetFields(): Map<String, Map<String, String>> {
     val inferredFields = parsed.getDatasetFields()

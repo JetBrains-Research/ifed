@@ -116,8 +116,9 @@ class DPOModel(FederatedModel):
 ```
 
 ```python
-def init(model: DPOModel) -> ServerState:
-  # Filter out the frozen ref keys — only policy weights travel through ServerState.
+def init(dir: Optional[Path]) -> ServerState:
+  # init no longer receives the model; instantiate it to read the initial weights.
+  model = DPOModel()
   policy = {k: v for k, v in model.state_dict().items()
             if not (k.startswith("ref_fc1.") or k.startswith("ref_fc2."))}
   return ServerState(model_params=policy, round=0)
@@ -125,7 +126,7 @@ def init(model: DPOModel) -> ServerState:
 
 Three essentials:
 
-1. **Bake the ref weights into the artifact** with `torch.load("ref_*.pt", weights_only=True)` inside `__init__`. The ref never enters `ServerState` or any iteration's wire format. The `init(model)` callback receives the same model and seeds `ServerState` from its `state_dict()`. See [external weights](external-weights.md).
+1. **Bake the ref weights into the artifact** with `torch.load("ref_*.pt", weights_only=True)` inside `__init__`. The ref never enters `ServerState` or any iteration's wire format. `init` no longer receives the model — instantiate the model class inside `init(dir)` to read its initial weights and seed `ServerState` from `state_dict()`. See [external weights](external-weights.md).
 2. **Freeze reference layers** with `requires_grad_(False)`. Frozen params are excluded from the federated state — agents only upload trainable params.
 3. **Compute reference scores in `source()`.** Since the ref is frozen, the scores are stable; `source()` recomputes them each round (there is no cross-round cache).
 

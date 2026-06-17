@@ -15,7 +15,6 @@ from ifed_compiler.plan import (
   _reject_reserved_method_names,
   _prepare_loss_method,
   _prepare_load_dump_methods,
-  _validate_state_serialization,
   _detect_ifed_import_context,
   _discover_enums,
   _is_field_bearing,
@@ -97,22 +96,10 @@ def _build_free_function_symbols(free_functions: list[tuple[str, object]]) -> di
   return result
 
 
-def _validate_server_state(loaded):
-  for mod in loaded:
-    finalize_fn = getattr(mod, "finalize", None)
-    if finalize_fn and callable(finalize_fn):
-      hints = get_type_hints(finalize_fn)
-      ret = hints.get("return")
-      if ret is not None:
-        _validate_state_serialization(ret)
-      break
-
-
 def analyze(loaded, plan_dir, model_class) -> AnalysisResult:
   _reject_reserved_method_names(model_class)
   _prepare_load_dump_methods(model_class)
   config = _validate_federate_config(model_class)
-  _validate_server_state(loaded)
   collect = is_flow_collect(config.flow)
   if collect:
     _validate_collect_flow(model_class)

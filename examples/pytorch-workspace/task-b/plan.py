@@ -6,18 +6,19 @@ Imports the same `Iris` schema and `fedavg` helper from the shared
 
 import torch
 import torch.nn as nn
-from typing import Dict, NamedTuple
+from pathlib import Path
+from typing import Dict, NamedTuple, Optional
 
 from ifed import FederatedModel, Flow, Optimizer, load_params, dump_params
 from iris_shared import Iris, fedavg
 
 
 class AgentState(NamedTuple):
-  params: Dict[str, torch.Tensor]
+  params: Optional[Dict[str, torch.Tensor]]
 
 
 class ServerState(NamedTuple):
-  params: Dict[str, torch.Tensor]
+  params: Optional[Dict[str, torch.Tensor]]
   round: int
 
 
@@ -53,8 +54,8 @@ class ClassifierModel(FederatedModel):
     return torch.nn.functional.cross_entropy(output, data['species'].long())
 
 
-def init(model: ClassifierModel) -> ServerState:
-  return ServerState(params=model.state_dict(), round=0)
+def init(dir: Optional[Path]) -> ServerState:
+  return ServerState(params=None, round=0)
 
 
 def prepare(server_state: ServerState):

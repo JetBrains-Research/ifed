@@ -16,6 +16,7 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.io.path.absolute
+import kotlin.io.path.createDirectories
 
 @OptIn(ExperimentalCli::class)
 class TaskWaitCmd : BaseCommand("wait", "Wait for federated compute task result") {
@@ -30,6 +31,7 @@ class TaskWaitCmd : BaseCommand("wait", "Wait for federated compute task result"
       output: String,
       storageOverride: ArtifactStorageSpec?,
       screen: TaskRunningScreen,
+      plan: TaskPlan? = null,
     ) {
       var status = driver.getTaskStatus(taskId)
       screen.render(status)
@@ -54,10 +56,14 @@ class TaskWaitCmd : BaseCommand("wait", "Wait for federated compute task result"
       }
 
       val result = status.result ?: throw RuntimeException("Task result is missing")
-      log.info("Fetching result to {}", output)
+      val outDir = Path.of(output).absolute()
+      outDir.createDirectories()
+      val statePath = outDir.resolve("result.state")
+      log.info("Fetching result to {}", outDir)
       createArtifactStorage(result.storage.withOverride(storageOverride)).use { storage ->
-        storage.download(result.targetState, Path.of(output).absolute())
+        storage.download(result.targetState, statePath)
       }
+      plan?.export(statePath, outDir)
       screen.setResultPath(output)
     }
   }
@@ -76,11 +82,11 @@ class TaskWaitCmd : BaseCommand("wait", "Wait for federated compute task result"
 
   @OptIn(ExperimentalAtomicApi::class)
   override fun execute(): Unit = runBlocking {
-    val outPath = output ?: "${taskId}.state"
+    val outDir = output ?: taskId
     val storageOverride = parseStorageFromEnv()
     TaskRunningScreen(plain = plain).use { screen ->
       screen.taskCreated(taskId, taskUrl = null)
-      waitForTask(taskId, driver, outPath, storageOverride, screen)
+      waitForTask(taskId, driver, outDir, storageOverride, screen)
     }
   }
 }

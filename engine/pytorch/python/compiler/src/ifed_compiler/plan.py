@@ -187,15 +187,6 @@ def _validate_collect_flow(model_class):
       )
 
 
-def _validate_state_serialization(cls):
-  has_save = hasattr(cls, "save") and callable(getattr(cls, "save"))
-  has_load = hasattr(cls, "load") and callable(getattr(cls, "load"))
-  if has_save != has_load:
-    defined = "save" if has_save else "load"
-    missing = "load" if has_save else "save"
-    raise ValueError(f"{cls.__name__} defines {defined}() but not {missing}()")
-
-
 def _prepare_loss_method(model_class):
   if not hasattr(model_class, 'loss') or not callable(getattr(model_class, 'loss')):
     raise ValueError(f"Model '{model_class.__name__}' must define a loss() method")

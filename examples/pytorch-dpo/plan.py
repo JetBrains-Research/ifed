@@ -18,13 +18,14 @@ Demonstrates:
 
 import torch
 import torch.nn as nn
-from typing import Dict, NamedTuple
+from pathlib import Path
+from typing import Dict, NamedTuple, Optional
 
 from ifed import FederatedModel, Flow, Optimizer, load_params, dump_params
 
 
 class AgentState(NamedTuple):
-  params: Dict[str, torch.Tensor]
+  params: Optional[Dict[str, torch.Tensor]]
   metrics: Dict[str, float]
 
 
@@ -34,7 +35,7 @@ class AggrState(NamedTuple):
 
 
 class ServerState(NamedTuple):
-  model_params: Dict[str, torch.Tensor]
+  model_params: Optional[Dict[str, torch.Tensor]]
   round: int
 
 
@@ -136,8 +137,9 @@ def _split_params(params: Dict[str, torch.Tensor]) -> tuple[dict, dict]:
   return policy, ref
 
 
-def init(model: DPOModel) -> ServerState:
-  return ServerState(model_params=dict(model.state_dict()), round=0)
+def init(dir: Optional[Path]) -> ServerState:
+  # Reference-model plan: the frozen ref derives from the initial weights, so seed them.
+  return ServerState(model_params=dict(DPOModel().state_dict()), round=0)
 
 
 def prepare(server_state: ServerState) -> tuple[AgentState, InterState]:

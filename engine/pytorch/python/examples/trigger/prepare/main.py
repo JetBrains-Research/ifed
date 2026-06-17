@@ -14,9 +14,6 @@ if __name__ == "__main__":
 
   parquet_paths = [os.path.join(DATA_DIR, d, "train.parquet") for d in agent_dirs]
   datasets = [{"TelemetryRaw": p} for p in parquet_paths]
-  result = play(PLAN_DIR, parquets=datasets, work_dir=os.path.join(PLAN_DIR, ".build"))
-
-  stats_path = os.path.join(TRIGGER_DIR, "train", "stats.json")
-  with open(stats_path, "w") as f:
-    result.save(f)
-  print(f"stats.json written to {stats_path}")
+  out_dir = os.path.join(TRIGGER_DIR, "train")
+  play(PLAN_DIR, parquets=datasets, work_dir=os.path.join(PLAN_DIR, ".build"), output_dir=out_dir)
+  print(f"stats.json written to {os.path.join(out_dir, 'stats.json')}")

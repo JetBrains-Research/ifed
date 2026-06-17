@@ -40,9 +40,9 @@ interface TaskPlan {
 
   suspend fun prepare()
   suspend fun validate(executor: ExecutorApi, server: String)
-  suspend fun compile(): PlanArtifacts
+  suspend fun compile(seedDir: Path? = null): PlanArtifacts
   fun template(): Path
-  suspend fun view(stateFile: Path): String
+  suspend fun export(stateFile: Path, outDir: Path)
   fun datasetFields(): Map<String, Map<String, String>>
   suspend fun test()
 
