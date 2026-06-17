@@ -90,14 +90,14 @@ class PytorchTaskPlan(
   }
 
   override suspend fun export(stateFile: Path, outDir: Path) {
-    val serverPy = tmpDir.resolve("server").resolve("plan.py")
-    if (!serverPy.exists()) return  // no compiled bundle (e.g. standalone wait) — leave raw blob
+    val serverDir = tmpDir.resolve("server")
+    if (!serverDir.exists()) return  // no compiled bundle (e.g. standalone wait) — leave raw blob
     val script = """
 import sys, os
 from ifed_server import load_plan_module, load_state, get_param_type
 
-server_py, state_file, out_dir = sys.argv[1], sys.argv[2], sys.argv[3]
-plan = load_plan_module(server_py)
+server_dir, state_file, out_dir = sys.argv[1], sys.argv[2], sys.argv[3]
+plan = load_plan_module(server_dir)
 if hasattr(plan, "export"):
     state = load_state(state_file, get_param_type(plan, "prepare", 0))
     os.makedirs(out_dir, exist_ok=True)
@@ -111,7 +111,7 @@ else:
     scriptFile.writeText(script)
     val out = Shell.run(
       listOf("uv", "run", "python", scriptFile.absolutePath,
-        serverPy.toAbsolutePath().toString(),
+        serverDir.toAbsolutePath().toString(),
         stateFile.toAbsolutePath().toString(),
         outDir.toAbsolutePath().toString()),
       dir = taskDir,
