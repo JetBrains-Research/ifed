@@ -3,8 +3,8 @@ name = "pytorch-transformer"
 version = "1.0.0"
 requires-python = ">=3.10"
 dependencies = [
-    "ifed-sdk==2.0.6",
-    "ifed-player==2.0.6",
+    "ifed-sdk==2.0.7",
+    "ifed-player==2.0.7",
     "torch==2.11.0",
 ]
 
