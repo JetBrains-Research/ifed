@@ -5,8 +5,10 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
+import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class PlanBundleTest {
@@ -30,13 +32,14 @@ class PlanBundleTest {
     val serverPy = tempDir.resolve("server.py").also { it.writeText("# server code") }
     val pyproject = tempDir.resolve("pyproject.toml").also { it.writeText("[project]\nname = \"test\"\n") }
 
-    val bundle = PytorchServerPlanBundle(serverPy, pyprojectPath = pyproject)
+    val bundle = PytorchServerPlanBundle(listOf(serverPy), pyprojectPath = pyproject)
     val zipPath = tempDir.resolve("server_plan.zip")
     bundle.save(zipPath)
 
     PytorchServerPlanBundle.load(zipPath).use { loaded ->
-      assertTrue(loaded.serverPyPath.toFile().exists())
-      assertEquals("# server code", loaded.serverPyPath.toFile().readText())
+      val out = loaded.serverDir.resolve("server.py")
+      assertTrue(out.toFile().exists())
+      assertEquals("# server code", out.toFile().readText())
     }
   }
 
@@ -56,13 +59,13 @@ class PlanBundleTest {
     val egg = tempDir.resolve("trigger_data.egg-info").also { it.createDirectories() }
     egg.resolve("PKG-INFO").writeText("meta")
 
-    val bundle = PytorchServerPlanBundle(serverPy, siblingPaths = listOf(agentPy, pkg, egg), pyprojectPath = pyproject)
+    val bundle = PytorchServerPlanBundle(listOf(serverPy, agentPy, pkg, egg), pyprojectPath = pyproject)
     val zipPath = tempDir.resolve("server_plan.zip")
     bundle.save(zipPath)
 
     val scratch = tempDir.resolve("scratch").also { it.createDirectories() }
     PytorchServerPlanBundle.load(zipPath, scratch).use { loaded ->
-      assertEquals("from trigger_data import X", loaded.serverPyPath.toFile().readText())
+      assertEquals("from trigger_data import X", loaded.serverDir.resolve("server.py").toFile().readText())
       assertTrue(scratch.resolve("agent.py").toFile().exists())
       assertTrue(scratch.resolve("trigger_data/__init__.py").toFile().exists())
       assertEquals("X = 1", scratch.resolve("trigger_data/__init__.py").toFile().readText())
@@ -70,6 +73,48 @@ class PlanBundleTest {
       assertTrue(!scratch.resolve("trigger_data/trigger_data.egg-info/PKG-INFO").toFile().exists(), "nested egg-info must be skipped")
       assertTrue(!scratch.resolve("trigger_data.egg-info/PKG-INFO").toFile().exists(), "top-level egg-info must be skipped")
     }
+  }
+
+  @Test
+  fun `server plan bundle with no privileged entry round-trips all files`(@TempDir tempDir: Path) = runTest {
+    val modelPy = tempDir.resolve("model.py").also { it.writeText("# model") }
+    val callbacksPy = tempDir.resolve("callbacks.py").also { it.writeText("# callbacks") }
+    val datasetsPy = tempDir.resolve("datasets.py").also { it.writeText("# datasets") }
+    val pyproject = tempDir.resolve("pyproject.toml").also { it.writeText("[project]\nname = \"test\"\n") }
+
+    val bundle = PytorchServerPlanBundle(listOf(modelPy, callbacksPy, datasetsPy), pyprojectPath = pyproject)
+    val zipPath = tempDir.resolve("server_plan.zip")
+    bundle.save(zipPath)
+
+    PytorchServerPlanBundle.load(zipPath).use { loaded ->
+      assertEquals("# model", loaded.serverDir.resolve("model.py").readText())
+      assertEquals("# callbacks", loaded.serverDir.resolve("callbacks.py").readText())
+      assertEquals("# datasets", loaded.serverDir.resolve("datasets.py").readText())
+    }
+  }
+
+  @Test
+  fun `server_py is an ordinary file with no special treatment`(@TempDir tempDir: Path) = runTest {
+    val serverPy = tempDir.resolve("server.py").also { it.writeText("# ordinary server content") }
+    val pyproject = tempDir.resolve("pyproject.toml").also { it.writeText("[project]\nname = \"test\"\n") }
+
+    val bundle = PytorchServerPlanBundle(listOf(serverPy), pyprojectPath = pyproject)
+    val zipPath = tempDir.resolve("server_plan.zip")
+    bundle.save(zipPath)
+
+    PytorchServerPlanBundle.load(zipPath).use { loaded ->
+      val extracted = loaded.serverDir.resolve("server.py")
+      assertTrue(extracted.toFile().exists())
+      assertEquals("# ordinary server content", extracted.readText())
+    }
+  }
+
+  @Test
+  fun `serverDir before load throws`(@TempDir tempDir: Path) {
+    val serverPy = tempDir.resolve("server.py").also { it.writeText("# code") }
+    val pyproject = tempDir.resolve("pyproject.toml").also { it.writeText("[project]\nname = \"test\"\n") }
+    val bundle = PytorchServerPlanBundle(listOf(serverPy), pyprojectPath = pyproject)
+    assertFailsWith<IllegalStateException> { bundle.serverDir }
   }
 
   @Test

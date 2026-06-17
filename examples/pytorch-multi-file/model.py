@@ -3,8 +3,8 @@ Model for the multi-file plan.
 
 Defines the `FederatedModel` (source / forward / loss) plus the
 `AgentState` shape. Splitting the model into its own file works because
-the IFED PyTorch loader puts the plan directory on `sys.path` at both
-compile time and runtime.
+the IFED PyTorch loader merges every `.py` in the plan and puts the plan
+directory on `sys.path` at both compile time and runtime.
 """
 
 import torch

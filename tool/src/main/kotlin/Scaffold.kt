@@ -89,7 +89,7 @@ suspend fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
   )
   if (taskType == ExecutionEngineType.PYTORCH) {
     steps.add("" to "")
-    steps.add("make play" to "Run test() function from plan.py")
+    steps.add("make play" to "Compile and run the test() entry point")
     steps.add("make simulate" to "Run task in simulated environment")
     steps.add("make stgn" to "Run task against staging server")
     steps.add("make prod" to "Run task against production server")

@@ -105,6 +105,6 @@ class PytorchServerEngine(venvPath: Path) : ServerEngine {
   private suspend fun runPhase(phase: String, plan: PytorchServerPlanBundle, context: Map<String, Any>) {
     val contextJson = mapper.writeValueAsString(context)
     log.info("Running pytorch phase={}", phase)
-    bridge.runPhase(phase, plan.serverPyPath.toString(), contextJson)
+    bridge.runPhase(phase, plan.serverDir.toString(), contextJson)
   }
 }

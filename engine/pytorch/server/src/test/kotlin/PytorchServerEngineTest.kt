@@ -12,6 +12,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.test.assertFailsWith
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -168,6 +169,21 @@ print(json.dumps({
     }
   }
 
+  private fun createMultiFilePtplan(planDir: Path, files: Map<String, String>): Path {
+    val planPath = planDir.resolve("plan.pt")
+    ZipOutputStream(Files.newOutputStream(planPath)).use { zos ->
+      for ((name, content) in files) {
+        zos.putNextEntry(ZipEntry(name))
+        zos.write(content.toByteArray())
+        zos.closeEntry()
+      }
+      zos.putNextEntry(ZipEntry("env/pyproject.toml"))
+      zos.write("[project]\nname = \"test\"\ndependencies = []\n".toByteArray())
+      zos.closeEntry()
+    }
+    return planPath
+  }
+
   private val minimalPlanPy = """
 import torch
 import torch.nn as nn
@@ -307,5 +323,185 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
     val finalNames = readStateContents(finalStatePath, tempDir).tensorNames
     assertEquals(initNames.sorted(), finalNames.sorted(), "Tensor names should be preserved across init->finalize")
+  }
+
+  @Test
+  fun `multi-file plan with no server dot py runs full cycle`(@TempDir tempDir: Path) = runTest {
+    val engine = engine()
+    // State NamedTuples live in state_types.py; callbacks import from it.
+    val stateTypesPy = """
+import torch
+from typing import Dict, NamedTuple
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
+
+class AggrState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
+
+class ServerState(NamedTuple):
+    model_params: Dict[str, torch.Tensor]
+    round: int
+
+class InterState(NamedTuple):
+    round: int
+""".trimIndent()
+
+    val callbacksPy = """
+import torch
+import torch.nn as nn
+from typing import Dict
+from state_types import AgentState, AggrState, ServerState, InterState
+from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, load_params, dump_params
+
+class Stub(Dataset):
+    x = Float()
+
+class TinyModel(FederatedModel):
+    def __init__(self):
+        super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=1)
+        self.fc = nn.Linear(2, 1)
+
+    def source(self, stub: Stub) -> Dict[str, torch.Tensor]:
+        return stub.tensors()
+
+    def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return self.fc(data['x'].unsqueeze(-1))
+
+    def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return output.sum()
+
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
+
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
+def init(model: TinyModel) -> ServerState:
+    return ServerState(model_params=dict(model.state_dict()), round=0)
+
+def prepare(server_state: ServerState):
+    return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
+
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+    return AggrState(
+        params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
+        metrics={},
+    )
+
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+    return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
+""".trimIndent()
+
+    val planPath = createMultiFilePtplan(
+      tempDir,
+      mapOf("state_types.py" to stateTypesPy, "callbacks.py" to callbacksPy),
+    )
+    val agentPlanPath = createMinimalAgentPlan(tempDir).toString()
+
+    val serverStatePath = tempDir.resolve("server.state")
+    engine.init(InitEngineContext(planPath = planPath.toString(), serverStatePath = serverStatePath.toString(), agentPlanPath = agentPlanPath))
+    assertTrue(Files.isRegularFile(serverStatePath), "server state should exist after init")
+    assertContainsParams(serverStatePath, tempDir)
+
+    val agentStatePath = tempDir.resolve("agent.state")
+    val interStatePath = tempDir.resolve("inter.state")
+    engine.prepare(PrepareEngineContext(planPath = planPath.toString(), serverStatePath = serverStatePath.toString(), agentStatePath = agentStatePath.toString(), interStatePath = interStatePath.toString()))
+    assertTrue(Files.isRegularFile(agentStatePath), "agent state should exist after prepare")
+    assertTrue(Files.isRegularFile(interStatePath), "inter state should exist after prepare")
+    assertContainsParams(agentStatePath, tempDir)
+
+    val aggrStatePath = tempDir.resolve("aggr.state")
+    engine.aggregate(AggregateEngineContext(planPath = planPath.toString(), agentStatePaths = listOf(agentStatePath.toString()), aggrStatePath = aggrStatePath.toString()))
+    assertTrue(Files.isRegularFile(aggrStatePath), "aggr state should exist after aggregate")
+    assertNoNanInf(aggrStatePath, tempDir)
+
+    val finalStatePath = tempDir.resolve("final.state")
+    engine.finalize(FinalizeEngineContext(planPath = planPath.toString(), aggrStatePath = aggrStatePath.toString(), interStatePath = interStatePath.toString(), serverStatePath = finalStatePath.toString()))
+    assertTrue(Files.isRegularFile(finalStatePath), "final state should exist after finalize")
+    assertContainsParams(finalStatePath, tempDir)
+    assertNoNanInf(finalStatePath, tempDir)
+
+    val initNames = readStateContents(serverStatePath, tempDir).tensorNames
+    val finalNames = readStateContents(finalStatePath, tempDir).tensorNames
+    assertEquals(initNames.sorted(), finalNames.sorted(), "Tensor names preserved across multi-file init->finalize")
+  }
+
+  @Test
+  fun `duplicate public symbol across plan files fails with RuntimeException`(@TempDir tempDir: Path) = runTest {
+    // Two files each defining `prepare` — Python duplicate guard raises ValueError, bridges to RuntimeException.
+    val filePy = """
+import torch
+from typing import Dict, NamedTuple
+
+class ServerState(NamedTuple):
+    model_params: Dict[str, torch.Tensor]
+    round: int
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
+
+class AggrState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
+
+class InterState(NamedTuple):
+    round: int
+
+import torch.nn as nn
+from ifed import FederatedModel, Flow, Optimizer, load_params, dump_params
+
+class TinyModel(FederatedModel):
+    def __init__(self):
+        super().__init__(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1), batch_size=1)
+        self.fc = nn.Linear(2, 1)
+    def source(self):
+        pass
+    def forward(self, data):
+        return self.fc(data['x'].unsqueeze(-1))
+    def loss(self, output, data):
+        return output.sum()
+    def load(self, state):
+        load_params(self, state.params)
+    def dump(self):
+        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
+def init(model: TinyModel) -> ServerState:
+    return ServerState(model_params=dict(model.state_dict()), round=0)
+
+def prepare(server_state: ServerState):
+    return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
+
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+    return AggrState(params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params}, metrics={})
+
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+    return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
+""".trimIndent()
+
+    // extra_callbacks.py redefines `prepare` — must trigger the duplicate guard.
+    val extraPy = """
+def prepare(server_state):
+    return {}, {}
+""".trimIndent()
+
+    val planPath = createMultiFilePtplan(
+      tempDir,
+      mapOf("aaa_base.py" to filePy, "zzz_extra.py" to extraPy),
+    )
+
+    val ex = assertFailsWith<RuntimeException> {
+      engine().init(
+        InitEngineContext(
+          planPath = planPath.toString(),
+          serverStatePath = tempDir.resolve("server.state").toString(),
+          agentPlanPath = createMinimalAgentPlan(tempDir).toString(),
+        )
+      )
+    }
+    assertTrue(ex.message?.contains("Conflicting") == true, "expected conflict error, got: ${ex.message}")
   }
 }

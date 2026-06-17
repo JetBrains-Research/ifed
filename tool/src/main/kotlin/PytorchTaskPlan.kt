@@ -61,21 +61,18 @@ class PytorchTaskPlan(
     val serverPlanOutput = tmpDir.resolve("server_plan.pt")
     val agentPlanOutput = tmpDir.resolve("agent_plan.pt")
     val serverDir = tmpDir.resolve("server")
-    val serverPy = serverDir.resolve("plan.py")
-    val siblings = collectPlanSiblings(serverDir, serverPy)
+    val serverPaths = collectServerPaths(serverDir)
     val pyprojectPath = taskDir.resolve("pyproject.toml")
     require(pyprojectPath.exists()) { "pyproject.toml not found in $taskDir" }
-    PytorchServerPlanBundle(serverPy, siblings, pyprojectPath).save(serverPlanOutput)
+    PytorchServerPlanBundle(serverPaths, pyprojectPath).save(serverPlanOutput)
     PytorchAgentPlanBundle(result.modelPt, result.configJson).save(agentPlanOutput)
     return PlanArtifacts(serverPlanOutput, agentPlanOutput, initialState = result.initState)
   }
 
-  private fun collectPlanSiblings(dir: Path, planPath: Path): List<Path> {
-    val planAbs = planPath.toAbsolutePath().normalize()
+  private fun collectServerPaths(dir: Path): List<Path> {
     // Package directories are passed through verbatim; PlanBundle owns content exclusion.
     return Files.list(dir).use { stream ->
       stream.filter { p ->
-        if (p.toAbsolutePath().normalize() == planAbs) return@filter false
         p.toFile().isDirectory || p.fileName.toString().substringAfterLast('.', "") == "py"
       }.sorted().toList()
     }
@@ -141,8 +138,24 @@ for field in state:
   }
 
   override suspend fun test(): Unit = withContext(Dispatchers.IO) {
-    Shell.run(listOf("uv", "run", "python", "plan.py"), dir = taskDir) { line ->
+    val entry = findMainEntry(taskDir)
+    Shell.run(listOf("uv", "run", "python", entry.fileName.toString()), dir = taskDir) { line ->
       println(line)
+    }
+  }
+
+  private fun findMainEntry(dir: Path): Path {
+    val mainGuard = Regex("""(?m)^if\s+__name__\s*==\s*["']__main__["']\s*:""")
+    val matches = Files.list(dir).use { stream ->
+      stream.filter { it.fileName.toString().substringAfterLast('.', "") == "py" }
+        .filter { mainGuard.containsMatchIn(it.readText()) }
+        .sorted()
+        .toList()
+    }
+    return when (matches.size) {
+      0 -> error("no .py defines `if __name__ == \"__main__\"`; add a test() runner")
+      1 -> matches.single()
+      else -> error("multiple files define `__main__`: ${matches.joinToString { it.fileName.toString() }}; keep exactly one")
     }
   }
 

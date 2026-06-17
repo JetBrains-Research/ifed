@@ -8,24 +8,22 @@ import java.nio.file.Path
 import java.util.zip.ZipFile
 
 class PytorchServerPlanBundle private constructor(
-  val serverPyPath: Path,
-  val siblingPaths: List<Path>,
+  private val serverPaths: List<Path>,
   val pyprojectFile: Path,
   private val tmpDir: Path?,
 ) : AutoCloseable {
   constructor(
-    serverPyPath: Path,
-    siblingPaths: List<Path> = emptyList(),
+    serverPaths: List<Path>,
     pyprojectPath: Path,
-  ) : this(serverPyPath, siblingPaths, pyprojectPath, null)
+  ) : this(serverPaths, pyprojectPath, null)
+
+  val serverDir: Path get() = tmpDir ?: error("serverDir is only available after load()")
 
   companion object {
-    private const val SERVER_PY = "server.py"
     private const val PYPROJECT_TOML = "pyproject.toml"
     private const val ENV_PREFIX = "env/"
     private const val ENV_PYPROJECT_TOML = "$ENV_PREFIX$PYPROJECT_TOML"
-    private val RESERVED_NAMES = setOf(SERVER_PY, PYPROJECT_TOML)
-    private val SIBLING_EXTS = setOf("py")
+    private const val PY_EXT = "py"
 
     // Single source of bundle-exclusion rules, applied at every path depth.
     private fun isIgnoredDir(name: String) = name == "__pycache__" || name.endsWith(".egg-info")
@@ -36,15 +34,8 @@ class PytorchServerPlanBundle private constructor(
 
     suspend fun load(source: Path, scratchDir: Path): PytorchServerPlanBundle = withContext(Dispatchers.IO) {
       val targetDir = scratchDir.normalize()
-      val serverPy = targetDir.resolve(SERVER_PY)
-      val siblings = mutableListOf<Path>()
       val pyproject = targetDir.resolve(PYPROJECT_TOML)
       ZipFile(source.toFile()).use { zip ->
-        val entry = zip.getEntry(SERVER_PY)
-          ?: throw IllegalStateException("$SERVER_PY not found in server plan: $source")
-        zip.getInputStream(entry).use { input ->
-          serverPy.toFile().writeBytes(input.readBytes())
-        }
         val pyprojectEntry = zip.getEntry(ENV_PYPROJECT_TOML) ?: zip.getEntry(PYPROJECT_TOML)
           ?: throw IllegalStateException("pyproject.toml not found in server plan: $source. Upgrade your ifed CLI and re-run.")
         zip.getInputStream(pyprojectEntry).use { input ->
@@ -55,31 +46,28 @@ class PytorchServerPlanBundle private constructor(
           val e = entries.nextElement()
           if (e.isDirectory) continue
           val name = e.name
-          if (name == SERVER_PY || name == PYPROJECT_TOML || name.startsWith(ENV_PREFIX)) continue
+          if (name == PYPROJECT_TOML || name.startsWith(ENV_PREFIX)) continue
           // Preserve package directory structure so `import <pkg>` resolves against the plan dir.
           val out = targetDir.resolve(name).normalize()
           require(out.startsWith(targetDir)) { "Zip entry escapes target directory: $name" }
           Files.createDirectories(out.parent)
           zip.getInputStream(e).use { it.copyTo(out.toFile().outputStream()) }
-          if (!name.contains('/') && name.substringAfterLast('.', "") in SIBLING_EXTS) siblings.add(out)
         }
       }
-      PytorchServerPlanBundle(serverPy, siblings, pyproject, targetDir)
+      PytorchServerPlanBundle(emptyList(), pyproject, targetDir)
     }
   }
 
   fun save(target: Path) {
+    check(tmpDir == null) { "save() is not supported on a bundle produced by load()" }
     Zip.create(target) {
-      entry(SERVER_PY, serverPyPath)
-      for (p in siblingPaths) {
+      for (p in serverPaths) {
         if (p.toFile().isDirectory) {
           if (!isIgnoredDir(p.fileName.toString())) saveDir(p)
         } else {
           val name = p.fileName.toString()
-          require(name !in RESERVED_NAMES) { "Sibling file '$name' collides with reserved name; rename or remove." }
-          val ext = name.substringAfterLast('.', missingDelimiterValue = "")
-          require(ext in SIBLING_EXTS) {
-            "Sibling '$p' has extension '.$ext'; only ${SIBLING_EXTS.joinToString { ".$it" }} files or package directories are bundled."
+          require(name.endsWith(".$PY_EXT")) {
+            "Server file '$p' must be a .py file or a package directory."
           }
           entry(name, p)
         }

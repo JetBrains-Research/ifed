@@ -144,7 +144,7 @@ def _make_wrapper_class(state_cls, plan_module):
   if not _is_user_named_tuple(state_cls, plan_dir):
     raise ValueError(
       f"Cannot serialize state of type {cls_name!r}: only user-defined "
-      f"NamedTuple classes declared at module scope in plan.py are "
+      f"NamedTuple classes declared at module scope in your plan are "
       f"supported as server-state types."
     )
 

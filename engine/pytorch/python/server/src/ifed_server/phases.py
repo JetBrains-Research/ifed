@@ -20,17 +20,15 @@ MAX_STATE_FILE_BYTES = 16 * 1024 * 1024 * 1024
 
 def load_plan_module(server_path):
   server_path = os.path.realpath(server_path)
-  if os.path.isfile(server_path):
-    server_dir = os.path.dirname(server_path)
-    py_files = [server_path]
-  else:
-    server_dir = server_path
-    py_files = sorted(
-      str(p) for p in pathlib.Path(server_dir).glob("*.py")
-      if not p.name.startswith("_")
-    )
+  server_dir = os.path.dirname(server_path) if os.path.isfile(server_path) else server_path
+  py_files = sorted(
+    str(p) for p in pathlib.Path(server_dir).glob("*.py")
+    if not p.name.startswith("_")
+  )
   cache_key = server_dir
-  mtime = max(os.path.getmtime(f) for f in py_files) if py_files else 0
+  if not py_files:
+    raise ValueError(f"No plan modules found in '{server_dir}': expected at least one .py file defining the server callbacks.")
+  mtime = max(os.path.getmtime(f) for f in py_files)
   cached = _plan_cache.get(cache_key)
   if cached and cached[0] == mtime:
     return cached[1]
@@ -38,15 +36,33 @@ def load_plan_module(server_path):
   if server_dir not in sys.path:
     sys.path.insert(0, server_dir)
   merged = types.ModuleType(f"_ifed_server_{hash(server_dir) & 0xFFFFFFFF:08x}")
+  origin = {}
   for py_file in py_files:
     mod_name = pathlib.Path(py_file).stem
-    spec = importlib.util.spec_from_file_location(mod_name, py_file)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[mod_name] = mod
-    spec.loader.exec_module(mod)
+    existing = sys.modules.get(mod_name)
+    existing_file = getattr(existing, "__file__", None) if existing is not None else None
+    # reuse a module already imported by a sibling so re-exports keep object identity
+    if existing_file and os.path.realpath(existing_file) == os.path.realpath(py_file):
+      mod = existing
+    else:
+      spec = importlib.util.spec_from_file_location(mod_name, py_file)
+      mod = importlib.util.module_from_spec(spec)
+      sys.modules[mod_name] = mod
+      spec.loader.exec_module(mod)
+    base = os.path.basename(py_file)
     for name in dir(mod):
-      if not name.startswith("_"):
-        setattr(merged, name, getattr(mod, name))
+      if name.startswith("_"):
+        continue
+      obj = getattr(mod, name)
+      if name in origin:
+        if getattr(merged, name) is not obj:
+          raise ValueError(
+            f"Conflicting definition of '{name}' in {origin[name]} and {base}; "
+            f"each public name may be defined in only one plan module."
+          )
+        continue
+      setattr(merged, name, obj)
+      origin[name] = base
   merged.__file__ = os.path.join(server_dir, "__init__.py")
   _plan_cache[cache_key] = (mtime, merged)
   return merged
@@ -178,9 +194,9 @@ def _resolve_agent_state_cls(plan):
   return args[0]
 
 
-def run_phase(phase, server_py_path, context_json_str):
+def run_phase(phase, server_path, context_json_str):
   context = json.loads(context_json_str)
-  plan = load_plan_module(server_py_path)
+  plan = load_plan_module(server_path)
 
   if phase == "init":
     model = torch.jit.load(context["model_pt_path"])
