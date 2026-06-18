@@ -21,7 +21,7 @@ Dependencies in `pyproject.toml` are checked against the target catalog when the
 - **Safetensors import**: dataset loaded from a `.safetensors` file
 - **Column-oriented storage**: each field is stored as a separate tensor
 - **Explicit format**: `format: safetensors` in simulation config
-- **Helper script**: `create_data.py` generates the data file
+- **Helper script**: `_create_data.py` generates the data file (`_`-prefixed so the plan loader keeps it off the server)
 
 ## Prepare the dataset
 
@@ -29,7 +29,7 @@ Create the dataset file using the included helper script:
 
 ```bash
 pip install safetensors torch
-python create_data.py
+python _create_data.py
 ```
 
 This generates `iris.safetensors` with 30 records containing Iris flower

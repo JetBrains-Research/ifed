@@ -1,7 +1,8 @@
 """
 Helper script to create the iris.safetensors file for this example.
 
-Run: python create_data.py
+Underscore-prefixed so the plan loader keeps it off the server (one-time local helper).
+Run: python _create_data.py
 """
 
 from safetensors.torch import save_file
