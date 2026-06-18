@@ -35,7 +35,7 @@ class PytorchServerBridgeTest {
     Files.writeString(
       serverPy,
       """
-def init():
+def init(dir):
     return {}
 
 def prepare(server_state):

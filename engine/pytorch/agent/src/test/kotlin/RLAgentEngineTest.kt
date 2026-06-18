@@ -29,11 +29,11 @@ class RLAgentEngineTest {
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
-    params: Dict[str, torch.Tensor]
+    params: Optional[Dict[str, torch.Tensor]]
     metrics: Dict[str, float]
 
 class Train(Dataset):
@@ -67,8 +67,8 @@ class FrozenRefModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(model: FrozenRefModel) -> AgentState:
-    return model.dump()
+def init(dir) -> AgentState:
+    return AgentState(params=None, metrics={"_": 0.0})
 """
   }
 

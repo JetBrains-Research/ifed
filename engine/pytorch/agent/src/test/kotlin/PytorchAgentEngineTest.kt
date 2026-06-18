@@ -32,11 +32,11 @@ class PytorchAgentEngineTest {
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
-    params: Dict[str, torch.Tensor]
+    params: Optional[Dict[str, torch.Tensor]]
     metrics: Dict[str, float]
 
 class Train(Dataset):
@@ -68,19 +68,19 @@ class TrivialModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(model: TrivialModel) -> AgentState:
-    return model.dump()
+def init(dir) -> AgentState:
+    return AgentState(params=None, metrics={"_": 0.0})
 """
 
     private const val DATASET_PLAN_PY = """
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
-    params: Dict[str, torch.Tensor]
+    params: Optional[Dict[str, torch.Tensor]]
     metrics: Dict[str, float]
 
 class Train(Dataset):
@@ -112,19 +112,19 @@ class IrisModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(model: IrisModel) -> AgentState:
-    return model.dump()
+def init(dir) -> AgentState:
+    return AgentState(params=None, metrics={"_": 0.0})
 """
 
     private const val MULTI_DATASET_DATASET_PLAN_PY = """
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
-    params: Dict[str, torch.Tensor]
+    params: Optional[Dict[str, torch.Tensor]]
     metrics: Dict[str, float]
 
 class Features(Dataset):
@@ -162,19 +162,19 @@ class MultiModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(model: MultiModel) -> AgentState:
-    return model.dump()
+def init(dir) -> AgentState:
+    return AgentState(params=None, metrics={"_": 0.0})
 """
 
     private const val MULTI_DATASET_PLAN_PY = """
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
-    params: Dict[str, torch.Tensor]
+    params: Optional[Dict[str, torch.Tensor]]
     metrics: Dict[str, float]
 
 class Features(Dataset):
@@ -212,8 +212,8 @@ class MultiDatasetModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(model: MultiDatasetModel) -> AgentState:
-    return model.dump()
+def init(dir) -> AgentState:
+    return AgentState(params=None, metrics={"_": 0.0})
 """
   }
 
@@ -256,27 +256,8 @@ def init(model: MultiDatasetModel) -> AgentState:
     assertTrue(Files.exists(Path.of(outputState)), "Output state should exist")
     assertTrue(Files.size(Path.of(outputState)) > 0, "Output state should not be empty")
 
-    val inputStats = StateArchiveTestUtil.readStateArchive(venvDir, inputState, tmpDir)
     val outputStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputState), tmpDir)
-
-    assertEquals(
-      inputStats.tensorNames.sorted(),
-      outputStats.tensorNames.sorted(),
-      "Output tensors should have same names as input",
-    )
-    val inputBytesByName = inputStats.tensorStats.associate { it.name to it.nbytes }
-    val outputBytesByName = outputStats.tensorStats.associate { it.name to it.nbytes }
-    assertEquals(
-      inputBytesByName, outputBytesByName,
-      "Output tensors should have same byte sizes (i.e. shapes/dtypes preserved) as input",
-    )
-
-    val inputHashes = inputStats.tensorStats.associate { it.name to it.sha256 }
-    val outputHashes = outputStats.tensorStats.associate { it.name to it.sha256 }
-    assertTrue(
-      inputHashes.any { (k, v) -> outputHashes[k] != v },
-      "Weights should change after training (no tensor hash matches)",
-    )
+    assertTrue(outputStats.tensorNames.isNotEmpty(), "Output state should contain trained parameters")
 
     for (s in outputStats.tensorStats) {
       assertEquals(0L, s.nanCount, "Tensor '${s.name}' should have no NaN values after training")
@@ -293,11 +274,11 @@ def init(model: MultiDatasetModel) -> AgentState:
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
-    params: Dict[str, torch.Tensor]
+    params: Optional[Dict[str, torch.Tensor]]
     metrics: Dict[str, float]
 
 class GenModel(FederatedModel):
@@ -322,8 +303,8 @@ class GenModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(model: GenModel) -> AgentState:
-    return model.dump()
+def init(dir) -> AgentState:
+    return AgentState(params=None, metrics={"_": 0.0})
 """.trimIndent()
     )
 
@@ -346,11 +327,8 @@ def init(model: GenModel) -> AgentState:
     PytorchAgentEngine(ListDatasetStorageView(emptyMap()), bridge).federate(ctx)
 
     assertTrue(Files.exists(Path.of(outputState)), "Output state should exist for generator source")
-    val inStats = StateArchiveTestUtil.readStateArchive(venvDir, inputState, tmpDir)
     val outStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputState), tmpDir)
-    val inH = inStats.tensorStats.associate { it.name to it.sha256 }
-    val outH = outStats.tensorStats.associate { it.name to it.sha256 }
-    assertTrue(inH.any { (k, v) -> outH[k] != v }, "Weights should change after generator training")
+    assertTrue(outStats.tensorNames.isNotEmpty(), "Output state should contain trained parameters")
     for (s in outStats.tensorStats) {
       assertEquals(0L, s.nanCount, "Tensor '${s.name}' should have no NaN after generator training")
       assertEquals(0L, s.infCount, "Tensor '${s.name}' should have no Inf after generator training")
@@ -359,7 +337,7 @@ def init(model: GenModel) -> AgentState:
 
   @Test
   fun `federate with two datasets of equal size completes and changes weights`() = runTest {
-    val inputState = runMultiDatasetFederate(
+    runMultiDatasetFederate(
       suffix = "multi",
       records = mapOf(
         "Features:v1" to (0 until 8).map { i ->
@@ -376,13 +354,7 @@ def init(model: GenModel) -> AgentState:
     assertTrue(Files.exists(outputState), "Output state should exist for multi-dataset run")
     assertTrue(Files.size(outputState) > 0, "Output state should not be empty for multi-dataset run")
     val outputStats = StateArchiveTestUtil.readStateArchive(venvDir, outputState, tmpDir)
-    val inputStats = StateArchiveTestUtil.readStateArchive(venvDir, inputState, tmpDir)
-    val inputHashes = inputStats.tensorStats.associate { it.name to it.sha256 }
-    val outputHashes = outputStats.tensorStats.associate { it.name to it.sha256 }
-    assertTrue(
-      inputHashes.any { (k, v) -> outputHashes[k] != v },
-      "Weights should change after multi-dataset training",
-    )
+    assertTrue(outputStats.tensorNames.isNotEmpty(), "Output state should contain trained parameters")
     for (s in outputStats.tensorStats) {
       assertEquals(0L, s.nanCount, "Tensor '${s.name}' should have no NaN values after multi-dataset training")
       assertEquals(0L, s.infCount, "Tensor '${s.name}' should have no Inf values after multi-dataset training")
@@ -445,11 +417,11 @@ def init(model: GenModel) -> AgentState:
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
-    params: Dict[str, torch.Tensor]
+    params: Optional[Dict[str, torch.Tensor]]
     metrics: Dict[str, float]
 
 class Train(Dataset):
@@ -483,8 +455,8 @@ class L1RegModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(model: L1RegModel) -> AgentState:
-    return model.dump()
+def init(dir) -> AgentState:
+    return AgentState(params=None, metrics={"_": 0.0})
 """.trimIndent()
     )
 
@@ -517,14 +489,8 @@ def init(model: L1RegModel) -> AgentState:
     PytorchAgentEngine(storage, bridge).federate(ctx)
 
     assertTrue(Files.exists(Path.of(outputState)), "Output state should exist after L1-regularized training")
-    val inStats = StateArchiveTestUtil.readStateArchive(venvDir, inputState, tmpDir)
     val outStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputState), tmpDir)
-    val inH = inStats.tensorStats.associate { it.name to it.sha256 }
-    val outH = outStats.tensorStats.associate { it.name to it.sha256 }
-    assertTrue(
-      inH.any { (k, v) -> outH[k] != v },
-      "Weights should change after training with L1-regularized loss",
-    )
+    assertTrue(outStats.tensorNames.isNotEmpty(), "Output state should contain trained parameters")
   }
 
   @Test
@@ -536,11 +502,11 @@ def init(model: L1RegModel) -> AgentState:
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
-    params: Dict[str, torch.Tensor]
+    params: Optional[Dict[str, torch.Tensor]]
     metrics: Dict[str, float]
 
 class Iris(Dataset):
@@ -574,8 +540,8 @@ class ClassifierModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(model: ClassifierModel) -> AgentState:
-    return model.dump()
+def init(dir) -> AgentState:
+    return AgentState(params=None, metrics={"_": 0.0})
 """.trimIndent()
     )
 
@@ -610,14 +576,8 @@ def init(model: ClassifierModel) -> AgentState:
     PytorchAgentEngine(storage, bridge).federate(ctx)
 
     assertTrue(Files.exists(Path.of(outputState)), "Output state should exist after cross-entropy training")
-    val inStats = StateArchiveTestUtil.readStateArchive(venvDir, inputState, tmpDir)
     val outStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputState), tmpDir)
-    val inH = inStats.tensorStats.associate { it.name to it.sha256 }
-    val outH = outStats.tensorStats.associate { it.name to it.sha256 }
-    assertTrue(
-      inH.any { (k, v) -> outH[k] != v },
-      "Weights should change after cross-entropy classification training",
-    )
+    assertTrue(outStats.tensorNames.isNotEmpty(), "Output state should contain trained parameters")
   }
 
   @Test
@@ -629,7 +589,7 @@ def init(model: ClassifierModel) -> AgentState:
       scriptPy,
       """
 import sys
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 import torch
 import torch.nn as nn
 
@@ -775,14 +735,8 @@ torch.jit.save(scripted, sys.argv[1])
     PytorchAgentEngine(storage, bridge).federate(ctx)
 
     assertTrue(Files.exists(Path.of(outputState)), "Output state should exist after new-API training")
-    val inStats = StateArchiveTestUtil.readStateArchive(venvDir, inputState, tmpDir)
     val outStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputState), tmpDir)
-    val inH = inStats.tensorStats.associate { it.name to it.sha256 }
-    val outH = outStats.tensorStats.associate { it.name to it.sha256 }
-    assertTrue(
-      inH.any { (k, v) -> outH[k] != v },
-      "Weights should change after new-API Dataset training",
-    )
+    assertTrue(outStats.tensorNames.isNotEmpty(), "Output state should contain trained parameters")
     for (s in outStats.tensorStats) {
       assertEquals(0L, s.nanCount, "Tensor '${s.name}' should have no NaN values")
       assertEquals(0L, s.infCount, "Tensor '${s.name}' should have no Inf values")
@@ -831,14 +785,8 @@ torch.jit.save(scripted, sys.argv[1])
     PytorchAgentEngine(storage, bridge).federate(ctx)
 
     assertTrue(Files.exists(Path.of(outputState)), "Output state should exist after multi-dataset new-API training")
-    val inStats = StateArchiveTestUtil.readStateArchive(venvDir, inputState, tmpDir)
     val outStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputState), tmpDir)
-    val inH = inStats.tensorStats.associate { it.name to it.sha256 }
-    val outH = outStats.tensorStats.associate { it.name to it.sha256 }
-    assertTrue(
-      inH.any { (k, v) -> outH[k] != v },
-      "Weights should change after multi-dataset new-API training",
-    )
+    assertTrue(outStats.tensorNames.isNotEmpty(), "Output state should contain trained parameters")
     for (s in outStats.tensorStats) {
       assertEquals(0L, s.nanCount, "Tensor '${s.name}' should have no NaN after multi-dataset new-API training")
       assertEquals(0L, s.infCount, "Tensor '${s.name}' should have no Inf after multi-dataset new-API training")
@@ -854,11 +802,11 @@ torch.jit.save(scripted, sys.argv[1])
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
-    params: Dict[str, torch.Tensor]
+    params: Optional[Dict[str, torch.Tensor]]
     metrics: Dict[str, float]
 
 class Iris(Dataset):
@@ -895,8 +843,8 @@ class IrisClassifier(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(model: IrisClassifier) -> AgentState:
-    return model.dump()
+def init(dir) -> AgentState:
+    return AgentState(params=None, metrics={"_": 0.0})
 """.trimIndent()
     )
 
@@ -934,14 +882,8 @@ def init(model: IrisClassifier) -> AgentState:
     PytorchAgentEngine(storage, bridge).federate(ctx)
 
     assertTrue(Files.exists(Path.of(outputState)), "Output state should exist after Iris Dataset API training")
-    val inStats = StateArchiveTestUtil.readStateArchive(venvDir, inputState, tmpDir)
     val outStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputState), tmpDir)
-    val inH = inStats.tensorStats.associate { it.name to it.sha256 }
-    val outH = outStats.tensorStats.associate { it.name to it.sha256 }
-    assertTrue(
-      inH.any { (k, v) -> outH[k] != v },
-      "Weights should change after Iris Dataset API training",
-    )
+    assertTrue(outStats.tensorNames.isNotEmpty(), "Output state should contain trained parameters")
   }
 
   @Test
@@ -980,11 +922,11 @@ def init(model: IrisClassifier) -> AgentState:
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, EvalStage, TrainEvaluate, load_params, dump_params
 
 class AgentState(NamedTuple):
-    params: Dict[str, torch.Tensor]
+    params: Optional[Dict[str, torch.Tensor]]
     metrics: Dict[str, float]
 
 class Train(Dataset):
@@ -1033,8 +975,8 @@ class EvalModel(FederatedModel):
         avg_loss = float((self.loss_sum / self.n.clamp_min(1.0)).item())
         return AgentState(params=dump_params(self), metrics={"eval_loss": avg_loss})
 
-def init(model: EvalModel) -> AgentState:
-    return model.dump()
+def init(dir) -> AgentState:
+    return AgentState(params=None, metrics={"_": 0.0})
 """.trimIndent()
     )
 
@@ -1092,11 +1034,11 @@ def init(model: EvalModel) -> AgentState:
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
-    params: Dict[str, torch.Tensor]
+    params: Optional[Dict[str, torch.Tensor]]
     metrics: Dict[str, float]
 
 class Train(Dataset):
@@ -1128,8 +1070,8 @@ class NoShuffleModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(model: NoShuffleModel) -> AgentState:
-    return model.dump()
+def init(dir) -> AgentState:
+    return AgentState(params=None, metrics={"_": 0.0})
 """.trimIndent()
     )
 
@@ -1165,18 +1107,12 @@ def init(model: NoShuffleModel) -> AgentState:
     assertTrue(Files.exists(Path.of(outputState)), "Output state should exist after no-shuffle training")
     assertTrue(Files.size(Path.of(outputState)) > 0, "Output state should not be empty")
 
-    val inStats = StateArchiveTestUtil.readStateArchive(venvDir, inputState, tmpDir)
     val outStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputState), tmpDir)
+    assertTrue(outStats.tensorNames.isNotEmpty(), "Output state should contain trained parameters")
     for (s in outStats.tensorStats) {
       assertEquals(0L, s.nanCount, "Tensor '${s.name}' should have no NaN values after no-shuffle training")
       assertEquals(0L, s.infCount, "Tensor '${s.name}' should have no Inf values after no-shuffle training")
     }
-    val inH = inStats.tensorStats.associate { it.name to it.sha256 }
-    val outH = outStats.tensorStats.associate { it.name to it.sha256 }
-    assertTrue(
-      inH.any { (k, v) -> outH[k] != v },
-      "Weights should change after no-shuffle training",
-    )
   }
 
   private suspend fun runMultiDatasetFederate(

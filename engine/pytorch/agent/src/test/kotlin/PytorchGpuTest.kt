@@ -34,11 +34,11 @@ class PytorchGpuTest {
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
-    params: Dict[str, torch.Tensor]
+    params: Optional[Dict[str, torch.Tensor]]
     metrics: Dict[str, float]
 
 class Train(Dataset):
@@ -70,8 +70,8 @@ class TrivialModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(model: TrivialModel) -> AgentState:
-    return model.dump()
+def init(dir) -> AgentState:
+    return AgentState(params=None, metrics={"_": 0.0})
 """
   }
 
@@ -100,7 +100,7 @@ def init(model: TrivialModel) -> AgentState:
   fun `federate on gpu produces valid output and logs device usage`() = runTest {
     assumeTrue(bridge.isGpuAvailable(), "No GPU available, skipping GPU training test")
     val expectedDevice = bridge.detectDevice()
-    val (ctx, inputState) = prepareFederateContext(device = expectedDevice)
+    val (ctx, _) = prepareFederateContext(device = expectedDevice)
 
     val logMessages = captureEngineLog {
       PytorchAgentEngine(ctx.storage, bridge).federate(ctx.context)
@@ -111,7 +111,7 @@ def init(model: TrivialModel) -> AgentState:
     assertTrue(deviceLog.contains("device=$expectedDevice"), "Expected device=$expectedDevice in log, got: $deviceLog")
     assertTrue(deviceLog.contains("requested=$expectedDevice"), "Expected requested=$expectedDevice in log, got: $deviceLog")
 
-    verifyOutputState(ctx.context.output, inputState)
+    verifyOutputState(ctx.context.output)
   }
 
   @Test
@@ -247,17 +247,11 @@ print(json.dumps(result))
     return entries.map { it["name"]!! to it["device"]!! }
   }
 
-  private fun verifyOutputState(outputStatePath: String, inputStatePath: Path) {
+  private fun verifyOutputState(outputStatePath: String) {
     assertTrue(Files.exists(Path.of(outputStatePath)), "Output state should exist")
     assertTrue(Files.size(Path.of(outputStatePath)) > 0, "Output state should not be empty")
     val outStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputStatePath), tmpDir)
-    val initStats = StateArchiveTestUtil.readStateArchive(venvDir, inputStatePath, tmpDir)
-    val inH = initStats.tensorStats.associate { it.name to it.sha256 }
-    val outH = outStats.tensorStats.associate { it.name to it.sha256 }
-    assertTrue(
-      inH.any { (k, v) -> outH[k] != v },
-      "Weights should change after training",
-    )
+    assertTrue(outStats.tensorNames.isNotEmpty(), "Output state should contain trained parameters")
     for (s in outStats.tensorStats) {
       assertEquals(0L, s.nanCount, "Tensor '${s.name}' should have no NaN values after training")
       assertEquals(0L, s.infCount, "Tensor '${s.name}' should have no Inf values after training")
