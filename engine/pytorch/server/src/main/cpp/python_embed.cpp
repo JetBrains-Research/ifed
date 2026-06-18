@@ -59,7 +59,7 @@ static std::string capture_python_error() {
     return msg;
 }
 
-// Make sys.path hermetic to the venv, then prepend venv site-packages.
+// Make sys.path hermetic to the venv, then add venv site-packages via site.addsitedir.
 // libpython is dlopened from the system Python, so Py_Initialize seeds
 // sys.path with the system's site-packages — strip those before adding ours.
 static int configure_venv_path(const char* venv_path) {
@@ -107,28 +107,34 @@ static int configure_venv_path(const char* venv_path) {
         return -1;
     }
 
+    // site.addsitedir processes .pth files so editable installs (uv workspace _editable_impl_*.pth) resolve; a bare sys.path insert does not read them.
+    PyObject* site_module = PyImport_ImportModule("site");
+    if (!site_module) {
+        last_error = "Failed to import site module";
+        Py_DecRef(matches);
+        return -1;
+    }
+    PyObject* addsitedir = PyObject_GetAttrString(site_module, "addsitedir");
+    Py_DecRef(site_module);
+    if (!addsitedir) {
+        last_error = "Failed to get site.addsitedir function";
+        Py_DecRef(matches);
+        return -1;
+    }
+
     Py_ssize_t n = PyList_Size(matches);
     for (Py_ssize_t i = 0; i < n; i++) {
         PyObject* path = PyList_GetItem(matches, i);  // borrowed ref
-        if (!PySequence_Contains(sys_path, path)) {
-            PyList_Insert(sys_path, 0, path);
-        }
-    }
-
-    // Process .pth files so editable installs (uv workspace / `pip -e`) resolve; a bare sys.path insert does not read them.
-    PyObject* site_module = PyImport_ImportModule("site");
-    if (site_module) {
-        PyObject* addsitedir = PyObject_GetAttrString(site_module, "addsitedir");
-        if (addsitedir) {
-            for (Py_ssize_t i = 0; i < n; i++) {
-                PyObject* path = PyList_GetItem(matches, i);  // borrowed ref
-                PyObject* r = PyObject_CallFunctionObjArgs(addsitedir, path, nullptr);
-                if (r) Py_DecRef(r); else PyErr_Clear();
-            }
+        PyObject* rv = PyObject_CallFunctionObjArgs(addsitedir, path, nullptr);
+        if (!rv) {
+            last_error = capture_python_error();
             Py_DecRef(addsitedir);
+            Py_DecRef(matches);
+            return -1;
         }
-        Py_DecRef(site_module);
+        Py_DecRef(rv);
     }
+    Py_DecRef(addsitedir);
 
     Py_DecRef(matches);
     return 0;

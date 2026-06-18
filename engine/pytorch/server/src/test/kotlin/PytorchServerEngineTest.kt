@@ -412,18 +412,18 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
     val agentStatePath = tempDir.resolve("agent.state")
     val interStatePath = tempDir.resolve("inter.state")
-    engine.prepare(PrepareEngineContext(planPath = planPath.toString(), serverStatePath = serverStatePath.toString(), agentStatePath = agentStatePath.toString(), interStatePath = interStatePath.toString()))
+    engine.prepare(PrepareEngineContext(planPath = planPath.toString(), serverStatePath = serverStatePath.toString(), agentStatePath = agentStatePath.toString(), interStatePath = interStatePath.toString(), metricsPath = tempDir.resolve("prepare.metrics.json").toString()))
     assertTrue(Files.isRegularFile(agentStatePath), "agent state should exist after prepare")
     assertTrue(Files.isRegularFile(interStatePath), "inter state should exist after prepare")
     assertContainsParams(agentStatePath, tempDir)
 
     val aggrStatePath = tempDir.resolve("aggr.state")
-    engine.aggregate(AggregateEngineContext(planPath = planPath.toString(), agentStatePaths = listOf(agentStatePath.toString()), aggrStatePath = aggrStatePath.toString()))
+    engine.aggregate(AggregateEngineContext(planPath = planPath.toString(), agentStatePaths = listOf(agentStatePath.toString()), aggrStatePath = aggrStatePath.toString(), metricsPath = tempDir.resolve("aggregate.metrics.json").toString()))
     assertTrue(Files.isRegularFile(aggrStatePath), "aggr state should exist after aggregate")
     assertNoNanInf(aggrStatePath, tempDir)
 
     val finalStatePath = tempDir.resolve("final.state")
-    engine.finalize(FinalizeEngineContext(planPath = planPath.toString(), aggrStatePath = aggrStatePath.toString(), interStatePath = interStatePath.toString(), serverStatePath = finalStatePath.toString()))
+    engine.finalize(FinalizeEngineContext(planPath = planPath.toString(), aggrStatePath = aggrStatePath.toString(), interStatePath = interStatePath.toString(), serverStatePath = finalStatePath.toString(), metricsPath = tempDir.resolve("finalize.metrics.json").toString()))
     assertTrue(Files.isRegularFile(finalStatePath), "final state should exist after finalize")
     assertContainsParams(finalStatePath, tempDir)
     assertNoNanInf(finalStatePath, tempDir)
