@@ -96,7 +96,7 @@ These methods operate on the batch dict produced by `source()`:
 ```python
 def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor: ...
 def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor: ...
-def evaluate(self, output, data: Dict[str, torch.Tensor], stage: EvalStage, epoch: int = -1) -> None: ...
+def evaluate(self, output, data: Dict[str, torch.Tensor], ctx: EvalContext) -> None: ...
 ```
 
 `data["features"]` is whatever you put under that key in `source()`. There is no automatic field binding here — the keys are yours.
@@ -126,7 +126,7 @@ The loaded values become part of the compiled `model.pt` artifact. To capture th
 - Submodules are `nn.Linear`, `nn.Conv*`, etc. — no custom `nn.Module` helpers (see [pitfalls](pitfalls.md#flat-layers)).
 - Inside `source()` you may additionally call the IFED column methods (`.tensor()`, `.to_categorical()`, `.robust_scale()`, `raw.filter(...)`, …) — these are registered libtorch ops.
 
-If a method fails to script, the error surfaces on `ifed task play`. Fix the body until `test()` runs cleanly.
+If a method fails to script, the error surfaces on `ifed task play`. Fix the body until `ifed task play` runs cleanly.
 
 ## Method lifecycle
 
@@ -146,7 +146,7 @@ Plain Python — no TorchScript constraints. `prepare`, `aggregate`, and `finali
 
 | Callback | What happens |
 |---|---|
-| `init(dir)` | Compile time, in the tool. Receives the `--in` seed directory (or `None`), returns the first iteration's `ServerState` (shipped with the task). |
+| `init(dir)` | Compile time, in the tool. Receives the `--input` seed directory (or `None`), returns the first iteration's `ServerState` (shipped with the task). |
 | `prepare(server_state)` | Splits server state into `(AgentState, InterState)`. `AgentState` is sent to agents. |
 | `aggregate(agent_states)` | Combines all agent results into `AggrState` (e.g., FedAvg). |
 | `finalize(aggr_state, inter_state)` | Produces the next iteration's `ServerState`. |
@@ -180,7 +180,7 @@ dump() → AgentState                      ← pack weights + metrics for server
 | `source(self, data: Dataset, ...)` | Dataset-typed params, returns `Dict[str, Tensor]` | Once, before training |
 | `forward(self, data: Dict[str, Tensor])` | Batch dict, returns `Tensor` | Every training batch + every evaluate batch |
 | `loss(self, output, data: Dict[str, Tensor])` | Forward output + batch dict | Every training batch only |
-| `evaluate(self, output, data, stage, epoch=-1)` | Forward output + batch dict + stage + epoch | Test-split batches at configured stages |
+| `evaluate(self, output, data, ctx)` | Forward output + batch dict + `EvalContext` (stage + epoch) | Test-split batches at configured stages |
 | `dump(self) -> AgentState` | Returns packed weights + metrics | Once, at the end of each round |
 
 **Shuffle.** When `shuffle=True` (default), train indices are randomly permuted each epoch. Test indices are always sequential.
@@ -198,14 +198,14 @@ class IrisClassifier(FederatedModel):
     self.metrics = MulticlassMetrics(num_classes=3)
 
   def evaluate(self, output: torch.Tensor, data: Dict[str, torch.Tensor],
-               stage: EvalStage, epoch: int = -1) -> None:
-    self.metrics.update(output, data["label"].long(), EvalContext(stage, epoch))
+               ctx: EvalContext) -> None:
+    self.metrics.update(output, data["label"].long(), ctx)
 
   def dump(self) -> AgentState:
     return AgentState(params=dump_params(self), metrics=self.metrics.collect())
 ```
 
-**Signature:** `evaluate(self, output, data, stage, epoch=-1)`. The `output` is the return value of `forward()` on the same batch — no redundant forward call. `stage` tells you which phase is running; the compiler rewrites the `EvalStage` annotation to `int` for TorchScript. Wrap `(stage, epoch)` in an `EvalContext` to namespace metrics by phase.
+**Signature:** `evaluate(self, output, data, ctx: EvalContext)`. The `output` is the return value of `forward()` on the same batch — no redundant forward call. `ctx` is an `EvalContext(stage, epoch)`: `ctx.stage` tells you which phase is running and `ctx.epoch` is the epoch index (`-1` when not epoch-scoped). Pass `ctx` straight to a metrics accumulator to namespace keys by phase.
 
 See [evaluation](../../features/evaluation.md) for stages and [metrics](metrics.md) for accumulators and server-side aggregation.
 

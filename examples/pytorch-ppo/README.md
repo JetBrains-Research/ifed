@@ -59,7 +59,7 @@ class Experience(Dataset):
 - `old_log_prob` — log-probability of the action under the behavior
   policy (uniform here, so `log(0.5) ≈ -0.693`)
 
-The local smoke test (`test()` in `plan.py`) synthesizes 64 experiences
+The local smoke test (play mode in `plan.py`) synthesizes 64 experiences
 per agent: a Gaussian `obs`, a uniform `action`, and a reward of `+1`
 when the action matches `sign(sum(obs))` else `-1`. A learnable policy
 converges toward "take the action matching `sign(sum(obs))`".
@@ -144,7 +144,7 @@ ifed task run .
 
 For real RL use:
 - Feed real rollouts as `Experience` records instead of the synthetic
-  ones from `test()`.
+  ones synthesized in the `__main__` block.
 - Replace the simplified advantage `r - V(s)` with a proper GAE
   computation inside `source()`.
 - Increase `local_epochs` to ~4-10 and `batch_size` to at least 64 for

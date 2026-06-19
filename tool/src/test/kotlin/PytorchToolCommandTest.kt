@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
+import kotlin.io.path.exists
 import kotlin.test.assertContains
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -123,6 +124,30 @@ class PytorchToolCommandTest {
     assertTrue(stateFiles.isNotEmpty())
     val stateFile = stateFiles.first()
     assertTrue(stateFile.length() > 0)
+  }
+
+  @Test
+  @Timeout(value = 5, unit = TimeUnit.MINUTES)
+  fun `task run runs export and drops the raw result-state once converted`() {
+    val taskDir = tmpDir.resolve("pytorch-task")
+    ifed("task pytorch $taskDir")
+
+    // Module-level export() writing a sentinel from the final ServerState.
+    taskDir.resolve("plan.py").toFile().appendText(
+      "\n\n" +
+        """
+        def export(state, dir):
+            import json, os
+            with open(os.path.join(str(dir), "exported.json"), "w") as f:
+                json.dump({"round": int(state.round)}, f)
+        """.trimIndent() + "\n"
+    )
+
+    val resultDir = tmpDir.resolve("run-result")
+    ifed("task run $taskDir --output $resultDir")
+
+    assertTrue(resultDir.resolve("exported.json").exists(), "export() output must land in --output dir")
+    assertFalse(resultDir.resolve("result.state").exists(), "raw result.state must be removed once export() converted it")
   }
 
   @Test

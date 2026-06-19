@@ -15,7 +15,7 @@ the `FederatedModel` lives in `model.py`, and `Dataset` subclasses live in
 
 ```
 pytorch-multi-file/
-├── server.py        # server callbacks (init / prepare / aggregate / finalize) + test()
+├── server.py        # server callbacks (init / prepare / aggregate / finalize) + __main__ (play mode)
 ├── model.py         # FederatedModel with source / forward / loss
 ├── datasets.py      # Dataset subclasses (none here: data is generated)
 ├── pyproject.toml   # Python dependencies (for IDE support)
@@ -49,12 +49,12 @@ For small plans, a single file is fine. Multi-file becomes useful when:
 ## Running
 
 ```bash
-ifed task play .          # eager smoke test (runs the test() entry)
+ifed task play .          # eager smoke test (runs the __main__ entry)
 ifed task run .           # simulate locally
 ifed task run . --server stgn   # run against staging
 ```
 
-`ifed task play .` (and `make play`) runs the `test()` entry — the single
+`ifed task play .` (and `make play`) runs the `__main__` entry — the single
 `.py` defining `if __name__ == "__main__"` (here, `server.py`).
 
 The model's `source()` generates 128 binary-labelled 4-dim records per

@@ -31,17 +31,20 @@ ifed task run my_task
 # Local driver (with HTTP storage env vars)
 IFED_STORAGE_TYPE=http \
 IFED_STORAGE_HTTP_ENDPOINT=http://localhost:50003 \
-ifed task run my_task --server http://localhost:50004
+ifed task run my_task --server http://localhost:15004
 
 # Remote — `prod` and `stgn` are built-in aliases; any URL also works.
 ifed task run my_task --server prod
 ifed task run my_task --server stgn
 
 # Seed iteration 1 from a directory, then write results to a directory
-ifed task run my_task --in ./seed --out ./results
+ifed task run my_task --input ./seed --output ./results
 
 # Don't block until completion
 ifed task run my_task --no-wait
+
+# Re-attach to an already-running task and wait for its result
+ifed task run my_task --server prod --resume <task-id> --output ./results
 
 # Keep simulation temp files
 ifed task run my_task --no-cleanup
@@ -50,16 +53,18 @@ ifed task run my_task --no-cleanup
 ifed task run my_task --plain
 ```
 
-`--in` and `--out` are directories.
+`--input` and `--output` are directories.
 
-- `--in <dir>` is passed to the plan's `init(dir)` callback at compile time. Without `--in`, `init` receives `None`.
-- `--out <dir>` is where the plan's `export(state, dir)` writes after the task completes. If the plan defines no `export`, the raw `result.state` blob lands in `--out` instead.
+- `--input <dir>` is passed to the plan's `init(dir)` callback at compile time. Without `--input`, `init` receives `None`.
+- `--output <dir>` is where the plan's `export(state, dir)` writes after the task completes. If the plan defines no `export`, the raw `result.state` blob lands in `--output` instead.
+
+`--resume <task-id>` attaches to a task that already exists on `--server` instead of creating a new one: it skips upload and creation, renders the same live panel until the task finishes, then downloads the result and runs `export`. The task directory is still required — its plan is compiled locally to run `export`. `--resume` needs `--server`; it has no meaning in simulation. Use it when an earlier `task run` (or `--no-wait`) detached before the task completed.
 
 See [viewing results](../tasks/viewing-results.md) for the `export` flow.
 
 ## `task play`
 
-Compile the plan and run its `test()` function in a single process. No infrastructure.
+Compile the plan and run its `__main__` block in a single process. No infrastructure.
 
 ```bash
 ifed task play my_task
@@ -70,22 +75,11 @@ PyTorch's eager `federate()` runs end-to-end against synthetic data; Kotlin's `t
 ## `task status`
 
 ```bash
-ifed task status <task-id> --server http://localhost:50004
+ifed task status <task-id> --server http://localhost:15004
 ifed task status <task-id> --plain         # one-line output
 ```
 
 Shows current iteration, error counts by category, and terminal state.
-
-## `task wait`
-
-Block until completion. Renders the live TUI panel by default.
-
-```bash
-ifed task wait <task-id> --server http://localhost:50004 --out ./results
-ifed task wait <task-id> --plain
-```
-
-`--out` runs the plan's `export(state, dir)` into the named directory once the task terminates, same as on `task run`.
 
 ## `task logs`
 
@@ -102,6 +96,6 @@ GCP project is auto-detected from `gcloud config`. Override with `--project <id>
 ## See also
 
 - [Tasks: running](../tasks/running.md) — workflow for `task run`.
-- [Tasks: viewing results](../tasks/viewing-results.md) — `export`/`--out`, `status`, `wait`.
+- [Tasks: viewing results](../tasks/viewing-results.md) — `export`/`--output`, `status`, `--resume`.
 - [Tasks: troubleshooting](../tasks/troubleshooting.md) — interpreting `task status` errors.
 - [`ifed agent`](agent.md) — log sharing setup for `task logs`.

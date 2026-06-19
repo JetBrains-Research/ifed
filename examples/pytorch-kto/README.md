@@ -64,8 +64,8 @@ Dependencies in `pyproject.toml` are checked against the target catalog when the
 - **Server callback wiring for ref weights**: `prepare()` stashes
   `ref_params` in `InterState`, `finalize()` re-attaches them to the
   averaged policy. Same pattern as DPO/DRPO.
-- **Synthetic dataset** — each agent's `test()` produces 200 synthetic
-  preferences with a 70/30 desirable/undesirable split, so the federation
+- **Synthetic dataset** — play mode produces 200 synthetic preferences
+  per agent with a 70/30 desirable/undesirable split, so the federation
   total is meaningfully imbalanced and `lambda_U` settles around 2.33.
 
 ## Architecture
@@ -100,7 +100,7 @@ iter N+1: prepare() now has accumulated counts -> broadcasts new lambda_U.
 
 ## Synthetic Distribution
 
-Each record produced by `test()` is:
+Each record produced by play mode is:
 - `prompt` — 8-dim Gaussian sample
 - `completion` — `prompt + 0.1 * noise` (aligned, label=1) with probability
   0.7, or `-prompt + 0.1 * noise` (anti-aligned, label=0) with probability 0.3
@@ -169,7 +169,7 @@ signal.
 ## Extending
 
 For a real KTO workflow:
-- Replace the synthetic data in `test()` with a loader for your
+- Replace the synthetic data in the `__main__` block with a loader for your
   `(prompt, completion, label)` dataset (e.g. AlpacaEval-style binary
   feedback, thumbs-up/thumbs-down logs).
 - Initialize `ref_fc1` / `ref_fc2` from a real pretrained checkpoint

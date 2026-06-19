@@ -70,7 +70,7 @@ i-th Counts record. If the datasets have different sizes, they are truncated to
 the smallest. `iris.tensors()` returns a `{column: tensor}` dict, and
 `d.update(counts.tensors())` merges the `count` column in.
 
-In the `test()` function, pass one dict per agent to `play()`, keyed by dataset
+In the `__main__` block, pass one dict per agent to `play()`, keyed by dataset
 class name, with each row as a plain dict:
 ```python
 play(__file__, datasets=[

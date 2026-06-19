@@ -89,7 +89,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   )
 
 
-def test():
+if __name__ == "__main__":
   from ifed_player import play
 
   def random_iris(n: int) -> list[dict]:
@@ -108,7 +108,3 @@ def test():
     {"Iris": random_iris(30)},
     {"Iris": random_iris(20)},
   ])
-
-
-if __name__ == "__main__":
-  test()

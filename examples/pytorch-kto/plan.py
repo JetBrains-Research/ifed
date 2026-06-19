@@ -277,11 +277,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 # Local eager test — `ifed task play .`
 # ---------------------------------------------------------------------------
 
-def test():
+if __name__ == "__main__":
   from ifed_player import play
 
   play(__file__, agents=2)
-
-
-if __name__ == "__main__":
-  test()

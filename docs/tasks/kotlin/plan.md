@@ -8,7 +8,7 @@ A Kotlin plan defines the federated computation as a set of pure top-level funct
 
 | Function    | Signature                                            | Description                                                                |
 |-------------|------------------------------------------------------|----------------------------------------------------------------------------|
-| `init`      | `() -> ServerState`                                  | Initial state. Skipped if `--in` or `init:` in `task.yaml` provides one.   |
+| `init`      | `() -> ServerState`                                  | Initial state. Skipped if `--input` or `init:` in `task.yaml` provides one.   |
 | `prepare`   | `(ServerState) -> Pair<AgentState, InterState>`      | Split server state into per-agent state and intermediate state.            |
 | `federate`  | `(AgentState, Sequence<DataRecord>) -> AgentState`   | Local agent computation; returns updated agent state.                      |
 | `aggregate` | `(Sequence<AgentState>) -> AggrState`                | Combine all agent results.                                                 |

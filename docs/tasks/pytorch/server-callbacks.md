@@ -2,7 +2,7 @@
 
 [IFED](../../../README.md) / [Docs](../../README.md) / [Tasks](../README.md) / [PyTorch](README.md) / Server callbacks
 
-Server-side logic in `plan.py` is plain Python — it runs in embedded CPython, not TorchScript. Define three module-level functions plus optional `init`, `export`, and `test()` helpers. `prepare`, `aggregate`, and `finalize` run on the executor every iteration; `init` runs once at compile time in the tool and ships its result with the task; `export` runs in the tool after the task completes.
+Server-side logic in `plan.py` is plain Python — it runs in embedded CPython, not TorchScript. Define three module-level functions plus optional `init` and `export` helpers, and a `__main__` block for [play mode](#play-mode). `prepare`, `aggregate`, and `finalize` run on the executor every iteration; `init` runs once at compile time in the tool and ships its result with the task; `export` runs in the tool after the task completes.
 
 ## Required functions
 
@@ -16,8 +16,8 @@ Optional:
 
 | Function | Signature | Description |
 |---|---|---|
-| `init` | `(dir: Optional[Path]) -> ServerState` | First iteration's state, **computed at compile time in the tool** and shipped with the task. `dir` is the `--in` seed directory, or `None` when unseeded. Omit it to default-seed (see below). |
-| `export` | `(state, dir) -> None` | Runs in the tool after the task completes. Receives the final `ServerState`; writes result files into the `--out` directory. |
+| `init` | `(dir: Optional[Path]) -> ServerState` | First iteration's state, **computed at compile time in the tool** and shipped with the task. `dir` is the `--input` seed directory, or `None` when unseeded. Omit it to default-seed (see below). |
+| `export` | `(state, dir) -> None` | Runs in the tool after the task completes. Receives the final `ServerState`; writes result files into the `--output` directory. |
 | `test` | `() -> None` | Eager-mode smoke test for `ifed task play`. |
 
 There is no required combination — a plan may define any, all, or none of `init`/`export`.
@@ -102,7 +102,7 @@ The agent-input `params` field is `Optional[Dict[str, torch.Tensor]]` for the sa
 
 ### Writing results with `export`
 
-A task's result is the final `ServerState`. Define `export(state, dir)` to turn it into files — it runs in the tool after the task completes and writes into the `--out` directory:
+A task's result is the final `ServerState`. Define `export(state, dir)` to turn it into files — it runs in the tool after the task completes and writes into the `--output` directory:
 
 ```python
 import json, os
@@ -112,7 +112,7 @@ def export(state: ServerState, dir) -> None:
     json.dump({"vocabs": dict(state.vocabs), "scale": dict(state.scale)}, f, indent=2)
 ```
 
-Without `export`, the raw `result.state` blob lands in `--out`. See [viewing results](../viewing-results.md) and the [trigger example](../../../examples/trigger/prepare/server.py).
+Without `export`, the raw `result.state` blob lands in `--output`. See [viewing results](../viewing-results.md) and the [trigger example](../../../examples/trigger/prepare/server.py).
 
 ## FedAvg recipe
 
@@ -172,12 +172,12 @@ def init(dir: Optional[Path]) -> ServerState:
 
 `init` no longer receives the model, so instantiate the model class directly to read its initial weights. The frozen ref still bakes into `model.pt` exactly as before. See [external weights](external-weights.md) and [RL recipes](rl-recipes.md).
 
-## The `test()` helper
+## Play mode
 
-`test()` compiles the plan and runs the full federated pipeline (`init` → `prepare` → agent training → `aggregate` → `finalize`) end-to-end against synthetic data, in a single process. Used by `ifed task play <task>`. Drive it with `play()` from `ifed_player`:
+`play()` compiles the plan and runs the full federated pipeline (`init` → `prepare` → agent training → `aggregate` → `finalize`) end-to-end against synthetic data, in a single process. Used by `ifed task play <task>`. Drive it from `__main__` with `play()` from `ifed_player`:
 
 ```python
-def test():
+if __name__ == "__main__":
   from ifed_player import play
 
   def random_iris(n: int) -> list[dict]:

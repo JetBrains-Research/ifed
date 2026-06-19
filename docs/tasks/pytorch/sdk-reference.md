@@ -71,16 +71,15 @@ def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Ten
   return F.cross_entropy(output, data["label"].long())
 ```
 
-**`evaluate(self, output: torch.Tensor, data: Dict[str, torch.Tensor], stage: EvalStage, epoch: int = -1) -> None`** — optional; required when `Flow.Train(evaluate=...)` or `Flow.Evaluate()` is set. Runs on the held-out split; feed an accumulator. See [metrics](metrics.md).
+**`evaluate(self, output: torch.Tensor, data: Dict[str, torch.Tensor], ctx: EvalContext) -> None`** — optional; required when `Flow.Train(evaluate=...)` or `Flow.Evaluate()` is set. Runs on the held-out split; feed an accumulator. See [metrics](metrics.md).
 
 - `output` — the tensor returned by `forward()` on the held-out batch.
 - `data` — the held-out batch dict.
-- `stage` — the `EvalStage` flag for this call (e.g. `AFTER_TRAIN`).
-- `epoch` — the current epoch index, or `-1` when not epoch-scoped.
+- `ctx` — an `EvalContext(stage, epoch)`: `ctx.stage` is the `EvalStage` flag for this call (e.g. `AFTER_TRAIN`), `ctx.epoch` the epoch index (or `-1` when not epoch-scoped).
 
 ```python
-def evaluate(self, output, data, stage: EvalStage, epoch: int = -1) -> None:
-  self.metrics.update(output, data["label"].long(), EvalContext(stage, epoch))
+def evaluate(self, output, data, ctx: EvalContext) -> None:
+  self.metrics.update(output, data["label"].long(), ctx)
 ```
 
 **`load(self, state: AgentState) -> None`** — restore weights received from the server at the start of a round.
@@ -197,14 +196,14 @@ stage = EvalStage.AFTER_EPOCH | EvalStage.AFTER_TRAIN
 
 ### `EvalContext`
 
-**`EvalContext(stage: EvalStage, epoch: int = -1)`** — NamedTuple passed to metric accumulators so they can prefix keys by stage/epoch.
+**`EvalContext(stage: EvalStage, epoch: int = -1)`** — NamedTuple passed to metric accumulators so they can prefix keys by stage/epoch. `evaluate()` receives one directly as its `ctx` parameter.
 
 - `stage` — the `EvalStage` for the keys being tracked.
 - `epoch` — epoch index, or `-1` when not epoch-scoped.
 
 ```python
-ctx = EvalContext(stage, epoch)
-self.metrics.update(output, data["label"].long(), ctx)
+def evaluate(self, output, data, ctx: EvalContext) -> None:
+  self.metrics.update(output, data["label"].long(), ctx)
 ```
 
 ---
@@ -816,8 +815,8 @@ return AgentState(params=dump_params(self), metrics=self.metrics.collect())
 
 ```python
 self.metrics = BinaryMetrics(auc_bins=100)   # omit auc_bins for confusion matrix only
-def evaluate(self, output, data, stage, epoch=-1):
-  self.metrics.update(output, data["target"], EvalContext(stage, epoch))
+def evaluate(self, output, data, ctx: EvalContext) -> None:
+  self.metrics.update(output, data["target"], ctx)
 ```
 
 Derive `accuracy`/`precision`/`recall`/`f1` (and `roc_auc` + `pr_auc` when `auc_bins > 0`) on the server with [`derive_classification`](#server-side-aggregation).
@@ -836,8 +835,8 @@ Derive `accuracy`/`precision`/`recall`/`f1` (and `roc_auc` + `pr_auc` when `auc_
 
 ```python
 self.metrics = MulticlassMetrics(num_classes=10)
-def evaluate(self, output, data, stage, epoch=-1):
-  self.metrics.update(output, data["label"].long(), EvalContext(stage, epoch))
+def evaluate(self, output, data, ctx: EvalContext) -> None:
+  self.metrics.update(output, data["label"].long(), ctx)
 ```
 
 Derive with [`derive_multiclass(num_classes)`](#server-side-aggregation).
@@ -854,8 +853,8 @@ Derive with [`derive_multiclass(num_classes)`](#server-side-aggregation).
 
 ```python
 self.metrics = RegressionMetrics()
-def evaluate(self, output, data, stage, epoch=-1):
-  self.metrics.update(output, data["target"], EvalContext(stage, epoch))
+def evaluate(self, output, data, ctx: EvalContext) -> None:
+  self.metrics.update(output, data["target"], ctx)
 ```
 
 Derive `mse`/`mae`/`r2` with [`derive_regression`](#server-side-aggregation).
@@ -910,7 +909,7 @@ metrics, weights = aggregate_metrics(ms, derive=derive_multiclass(10))
 
 ## Local testing
 
-From the `ifed_player` package — eager-mode helpers for `test()` and ad-hoc runs. See [server callbacks — the `test()` helper](server-callbacks.md#the-test-helper).
+From the `ifed_player` package — eager-mode helpers for play mode and ad-hoc runs. See [server callbacks — play mode](server-callbacks.md#play-mode).
 
 **`play(plan_dir_or_file: str, datasets: list[dict[str, list]] | None = None, parquets: list[dict[str, str]] | None = None, agents: int = 1, iterations: int = 1, work_dir: str | None = None) -> ServerState`** — compile the plan and run the full pipeline (`init` → `prepare` → agent training → `aggregate` → `finalize`) in one process.
 
@@ -920,10 +919,10 @@ From the `ifed_player` package — eager-mode helpers for `test()` and ad-hoc ru
 - `agents` — number of agents to simulate.
 - `iterations` — number of rounds to run.
 - `work_dir` — directory to keep artifacts in; a temp dir is used when `None`.
-- **Returns** — the final `ServerState` after the last iteration (inspect `.params`/`.metrics` in `test()`).
+- **Returns** — the final `ServerState` after the last iteration (inspect `.params`/`.metrics` at the call site).
 
 ```python
-def test():
+if __name__ == "__main__":
   play(__file__, datasets=[{"Iris": [
     {"sepal_length": 5.1, "sepal_width": 3.5, "petal_length": 1.4, "petal_width": 0.2, "species": 0},
   ]}], iterations=2)

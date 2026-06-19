@@ -56,13 +56,13 @@ _ifed() {
           ;;
         run)
           case "$cur" in
-            -*) _ifed_words "--server --wait --no-cleanup -i --in -o --out --help" ;;
+            -*) _ifed_words "--server --wait --no-cleanup -i --input -o --output --help" ;;
             *)  _ifed_task_dir ;;
           esac
           ;;
         wait)
           case "$cur" in
-            -*) _ifed_words "--server --out --help" ;;
+            -*) _ifed_words "--server --output --help" ;;
             *)  _ifed_files ;;
           esac
           ;;

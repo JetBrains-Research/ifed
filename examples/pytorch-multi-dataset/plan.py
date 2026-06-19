@@ -118,7 +118,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   )
 
 
-def test():
+if __name__ == "__main__":
   from ifed_player import play
 
   def make_data():
@@ -145,7 +145,3 @@ def test():
     {"Iris": iris1, "Counts": counts1},
     {"Iris": iris2, "Counts": counts2},
   ])
-
-
-if __name__ == "__main__":
-  test()

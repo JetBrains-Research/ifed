@@ -167,12 +167,20 @@ namespace {
     auto eval_guard = make_scope_guard([&] {
       if (was_training) model.train();
     });
+
+    // evaluate() receives a single EvalContext(stage, epoch) NamedTuple; build
+    // it from the method schema so the tuple type matches the scripted param.
+    const auto& eval_schema = model.get_method("evaluate").function().getSchema();
+    auto ctx_type = eval_schema.arguments().back().type()->expect<c10::TupleType>();
+    std::vector<c10::IValue> ctx_elems{c10::IValue(stage), c10::IValue(epoch)};
+    auto ctx = c10::ivalue::Tuple::createNamed(std::move(ctx_elems), ctx_type);
+
     for (int64_t batch_start = start; batch_start < end; batch_start += batch_size) {
       const int64_t batch_end = std::min(batch_start + batch_size, end);
       const auto indices = torch::arange(batch_start, batch_end, torch::kLong);
       auto batch = build_batch_dict(source_output, indices, dev);
       const auto output = model.forward({batch}).toTensor();
-      (void)model.get_method("evaluate")({output, batch, stage, epoch});
+      (void)model.get_method("evaluate")({output, batch, ctx});
     }
   }
 
@@ -257,6 +265,26 @@ namespace {
     }
   }
 
+  void validate_source_row_counts(const DictTensor& source_output) {
+    const int64_t num_records = source_output.begin()->value().size(0);
+    bool consistent = true;
+    for (const auto& entry : source_output) {
+      if (entry.value().size(0) != num_records) { consistent = false; break; }
+    }
+    if (consistent) return;
+    std::ostringstream oss;
+    oss << "source() returned tensors with inconsistent row counts: ";
+    bool first = true;
+    for (const auto& entry : source_output) {
+      if (!first) oss << ", ";
+      first = false;
+      oss << entry.key() << "=" << entry.value().size(0);
+    }
+    oss << ". Every tensor in the source() dict must have the same number of "
+           "rows (size in dim 0).";
+    throw std::runtime_error(oss.str());
+  }
+
   void validate_model_methods(const torch::jit::Module& model) {
     if (!model.find_method("forward").has_value()) {
       throw std::runtime_error("Model must define a forward() method");
@@ -302,6 +330,7 @@ extern "C" int pytorch_train(
       if (source_output.size() == 0) {
         throw std::runtime_error("source() returned an empty Dict[str, Tensor]");
       }
+      validate_source_row_counts(source_output);
       validate_model_methods(model);
       const bool evaluate_present = model.find_method("evaluate").has_value();
 

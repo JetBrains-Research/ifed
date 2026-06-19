@@ -21,6 +21,7 @@ import torch.nn as nn
 
 from ifed_compiler.duck import (
   is_dataset_meta,
+  is_eval_context,
   is_flow_collect,
   is_flow_train,
   validate_agent_state_class,
@@ -264,10 +265,36 @@ def _validate_evaluate_method(model_class, config) -> bool:
   if needs_evaluate and not has_method:
     raise ValueError(
       f"{model_class.__name__}: Flow.Train(evaluate=...) requires the "
-      f"model to define `evaluate(self, output, data, stage, epoch=-1) -> None`."
+      f"model to define `evaluate(self, output, data, ctx: EvalContext) -> None`."
     )
 
+  if has_method:
+    _validate_evaluate_signature(model_class)
+
   return has_method
+
+
+def _validate_evaluate_signature(model_class) -> None:
+  method = getattr(model_class, "evaluate")
+  params = [name for name in inspect.signature(method).parameters if name != "self"]
+  if len(params) != 3:
+    raise ValueError(
+      f"{model_class.__name__}.evaluate must take exactly "
+      f"(self, output, data, ctx: EvalContext); got parameters {params}."
+    )
+  ctx_name = params[-1]
+  try:
+    hints = get_type_hints(method)
+  except Exception as e:
+    raise ValueError(
+      f"Failed to resolve type hints for {model_class.__name__}.evaluate(): {e}"
+    ) from e
+  if not is_eval_context(hints.get(ctx_name)):
+    raise ValueError(
+      f"{model_class.__name__}.evaluate: parameter '{ctx_name}' must be "
+      f"annotated as EvalContext; got {hints.get(ctx_name)!r}. "
+      f"Signature: evaluate(self, output, data, ctx: EvalContext) -> None."
+    )
 
 
 def _inspect_source(model_class) -> list[tuple[str, str, type]]:

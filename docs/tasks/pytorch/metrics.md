@@ -17,8 +17,8 @@ class IrisClassifier(FederatedModel):
     self.metrics = MulticlassMetrics(num_classes=3)
 
   def evaluate(self, output: torch.Tensor, data: Dict[str, torch.Tensor],
-               stage: EvalStage, epoch: int = -1) -> None:
-    self.metrics.update(output, data["label"].long(), EvalContext(stage, epoch))
+               ctx: EvalContext) -> None:
+    self.metrics.update(output, data["label"].long(), ctx)
 
   def dump(self) -> AgentState:
     return AgentState(params=dump_params(self), metrics=self.metrics.collect())
@@ -67,7 +67,7 @@ def loss(self, output, data):
 
 ### `EvalContext`
 
-`EvalContext(stage, epoch=-1)` namespaces metrics by phase so the same name doesn't collide between `BEFORE_TRAIN` and `AFTER_TRAIN`. Pass through the `stage`/`epoch` arguments your `evaluate()` receives.
+`EvalContext(stage, epoch=-1)` namespaces metrics by phase so the same name doesn't collide between `BEFORE_TRAIN` and `AFTER_TRAIN`. `evaluate()` receives one as its `ctx` argument — pass it straight through, or build your own (e.g. `EvalContext(EvalStage.NONE)`) to track outside a stage.
 
 ## Server side: aggregation helpers
 

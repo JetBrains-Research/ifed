@@ -17,6 +17,12 @@ _plan_cache = {}
 
 MAX_STATE_FILE_BYTES = 16 * 1024 * 1024 * 1024
 
+_SERVER_CALLBACKS = ("init", "prepare", "aggregate", "finalize")
+
+
+def _is_namedtuple_type(obj) -> bool:
+  return isinstance(obj, type) and issubclass(obj, tuple) and hasattr(obj, "_fields")
+
 
 def load_plan_module(server_path):
   server_path = os.path.realpath(server_path)
@@ -55,10 +61,18 @@ def load_plan_module(server_path):
         continue
       obj = getattr(mod, name)
       if name in origin:
-        if getattr(merged, name) is not obj:
+        prev = getattr(merged, name)
+        # Only callbacks (looked up by name) and state NamedTuples (enumerated
+        # via dir()) are consumed through the merged module; an incidental
+        # helper defined in two files resolves via each callback's own globals,
+        # so its collision is harmless.
+        if prev is not obj and (
+          name in _SERVER_CALLBACKS
+          or _is_namedtuple_type(obj) or _is_namedtuple_type(prev)
+        ):
           raise ValueError(
             f"Conflicting definition of '{name}' in {origin[name]} and {base}; "
-            f"each public name may be defined in only one plan module."
+            f"each plan callback and state type may be defined in only one plan module."
           )
         continue
       setattr(merged, name, obj)

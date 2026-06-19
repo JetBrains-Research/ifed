@@ -103,8 +103,8 @@ class IrisClassifier(FederatedModel):
 
   # Called on the held-out split at the configured stage; feed predictions to the accumulator.
   def evaluate(self, output: torch.Tensor, data: Dict[str, torch.Tensor],
-               stage: EvalStage, epoch: int = -1) -> None:
-    self.metrics.update(output, data["label"].long(), EvalContext(stage, epoch))
+               ctx: EvalContext) -> None:
+    self.metrics.update(output, data["label"].long(), ctx)
 
   # Restore weights received from the server at the start of a round.
   def load(self, state: AgentState) -> None:
@@ -159,7 +159,7 @@ What's happening:
 3. [Transforming data in `source()`](virtual-datasets.md) — filtering, joins, scaling, categorical encoding, building auxiliary tensors.
 4. [Federate config](federate-config.md) — `Flow`, optimizers, batch size, local epochs, evaluation.
 5. [Metrics](metrics.md) — the metrics accumulators and server-side aggregation helpers.
-6. [Server callbacks](server-callbacks.md) — `init`, `prepare`, `aggregate`, `finalize`, and `test()`.
+6. [Server callbacks](server-callbacks.md) — `init`, `prepare`, `aggregate`, `finalize`.
 7. [GPU support](gpu.md) — `require.gpu`, CUDA, MPS.
 8. [External weights](external-weights.md) — `torch.load(...)` in `__init__` baking pretrained / frozen weights into the scripted artifact.
 9. [RL recipes](rl-recipes.md) — PPO, DPO, DRPO, KTO with auxiliary tensors built in `source()`.

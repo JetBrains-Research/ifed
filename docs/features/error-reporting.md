@@ -13,12 +13,12 @@ DATASET_UNAVAILABLE  ENGINE_CRASH  NETWORK  TIMEOUT  OUT_OF_MEMORY
 SANDBOX_FAILURE  CHECKSUM_FAILED  INVALID_CONFIG  UNKNOWN
 ```
 
-Counts surface in `ifed task status`, `task wait`, `task run --wait`.
+Counts surface in `ifed task status` and `ifed task run` (including `--resume`).
 
-**Live progress.** `task wait` and `task run --wait` render a Mordant-framed live panel by default — iteration progress, agent counts, error counts. Force single-line carriage-return output with `--plain` (also automatic when stdout is not a TTY):
+**Live progress.** `task run` (including `task run --resume`) renders a Mordant-framed live panel by default — iteration progress, agent counts, error counts. Force single-line carriage-return output with `--plain` (also automatic when stdout is not a TTY):
 
 ```bash
-ifed task wait <task-id> --plain
+ifed task run my_task --server prod --resume <task-id> --plain
 ```
 
 **Log streaming.** Forward task-scoped agent logs to Cloud Logging:
@@ -38,7 +38,7 @@ Live behavior shows up on any example run via `ifed task run`. For log streaming
 ## Reference
 
 - [Internals](../dev/error-reporting.md) — `ErrorClassifier`, wire flow, `IterationErrorStats`/`TaskErrorStats`.
-- [`ifed task`](../cli/task.md) — `status`, `wait`, `logs`.
+- [`ifed task`](../cli/task.md) — `status`, `run`, `logs`.
 - [`ifed agent`: log sharing](../cli/agent.md#log-sharing) — `--share-log` flags.
 - [Log pipeline](../dev/log-pipeline.md) — Logback appender, MDC scoping, ingest endpoint.
 - [Troubleshooting](../tasks/troubleshooting.md) — remediation per category.

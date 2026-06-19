@@ -29,7 +29,7 @@ Dependencies in `pyproject.toml` are checked against the target catalog when the
   Dict that `source()` returns. The trajectory observations and actions
   flow through to the model; the baseline never reaches `forward()`/`loss()`
   except via the derived `advantage` and `old_value` keys.
-- **Synthesized data, no files** — the local `test()` generates both
+- **Synthesized data, no files** — the local play mode generates both
   `Trajectory` and `Baseline` rows in memory and hands them to `play()`,
   so no physical files are required.
 - **Standard FedAvg** — the same aggregation pattern as the
@@ -124,7 +124,7 @@ return them as extra Dict keys for `loss()` to read.
 | `batch_size` | 16 | ~4 batches per epoch on 64 samples |
 | `clip_eps` | 0.2 | Standard PPO clip range |
 | `value_coef` | 0.5 | Weight on value loss term |
-| Records per dataset / agent | 64 | Synthesized in `test()` |
+| Records per dataset / agent | 64 | Synthesized in the `__main__` block |
 
 ## Running
 

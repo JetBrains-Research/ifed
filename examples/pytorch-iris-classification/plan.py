@@ -10,7 +10,7 @@ import torch.nn as nn
 from pathlib import Path
 from typing import Dict, NamedTuple, Optional
 
-from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, TrainEvaluate, EvalStage, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, TrainEvaluate, EvalStage, EvalContext, load_params, dump_params
 
 
 class AgentState(NamedTuple):
@@ -95,7 +95,7 @@ class IrisClassifier(FederatedModel):
   def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     return torch.nn.functional.cross_entropy(output, data['species'].long())
 
-  def evaluate(self, output: torch.Tensor, data: Dict[str, torch.Tensor], stage: int, epoch: int = -1) -> None:
+  def evaluate(self, output: torch.Tensor, data: Dict[str, torch.Tensor], ctx: EvalContext) -> None:
     pred = output.argmax(dim=-1)
     self.acc_sum += (pred == data['species'].long()).sum().float()
     self.n += float(data['species'].numel())
@@ -132,7 +132,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   )
 
 
-def test():
+if __name__ == "__main__":
   from ifed_player import play
 
   def make_iris(n=10):
@@ -151,7 +151,3 @@ def test():
     {"Iris": make_iris()},
     {"Iris": make_iris()},
   ])
-
-
-if __name__ == "__main__":
-  test()

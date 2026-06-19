@@ -68,7 +68,7 @@ IFED (Intelligent Federated Execution Driver) orchestrates federated computation
 - **Executor** (`executor/`) — Temporal activities for init/prepare/aggregate/finalize; delegates to engine factories
 - **Engine** (`engine/`) — Computation backends behind `ServerEngine`/`AgentEngine` interfaces
 - **Agent** (`agent/`) — `AgentRuntime` (task execution loop) and `AgentHive` (multi-agent spawner)
-- **Tool** (`tool/`) — CLI (`ifed task {kotlin,pytorch,run,wait,status,play,logs}`, `ifed data {new,store,list,info,read}`)
+- **Tool** (`tool/`) — CLI (`ifed task {kotlin,pytorch,run,play,status,logs}`, `ifed data {new,store,list,info,read}`)
 
 ### Temporal Workflow Hierarchy
 
@@ -227,7 +227,7 @@ in `FederatedTaskStatus.errors`. The CLI renders category counts in both TUI and
 
 ### CLI TUI
 
-`ifed task wait` and `ifed task run` (when `--wait=true`) render a Mordant-framed live-updating panel via `TaskRunningScreen`. When `--plain` is set OR the terminal is not interactive, the renderer falls back to single-line carriage-return output (historical behaviour) plus a compact error summary. The `--plain` flag is available on `task run`, `task wait`, and `task status`.
+`ifed task run` renders a Mordant-framed live-updating panel via `TaskRunningScreen` while it waits (unless `--no-wait`). `task run --resume <task-id>` attaches to an existing remote task (skips upload/create, compiles the local plan only for `export`) and waits on it — `TaskRunCmd.waitForTask` is the shared poll/download/export helper. When `--plain` is set OR the terminal is not interactive, the renderer falls back to single-line carriage-return output (historical behaviour) plus a compact error summary. The `--plain` flag is available on `task run` and `task status`.
 
 ## Module Conventions
 

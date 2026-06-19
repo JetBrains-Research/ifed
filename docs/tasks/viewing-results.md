@@ -2,7 +2,7 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Tasks](README.md) / Viewing results
 
-A task's result is the final iteration's `ServerState`. You decide what comes out of it by defining a module-level `export(state, dir)` in the plan. `export` runs in the tool after the task completes; it receives the final `ServerState` and writes whatever files it wants into `dir`. Point `dir` at a directory with `--out`.
+A task's result is the final iteration's `ServerState`. You decide what comes out of it by defining a module-level `export(state, dir)` in the plan. `export` runs in the tool after the task completes — on `task run`, including when you re-attach to a detached task with `--resume`. It receives the final `ServerState` and writes whatever files it wants into `dir`. Point `dir` at a directory with `--output`.
 
 ## Define `export`
 
@@ -14,20 +14,20 @@ def export(state: ServerState, dir) -> None:
     json.dump({"vocabs": dict(state.vocabs), "scale": dict(state.scale)}, f, indent=2)
 ```
 
-`export` is optional. If the plan defines no `export`, the raw `result.state` blob lands in `--out` instead.
+`export` is optional. If the plan defines no `export`, the raw `result.state` blob lands in `--output` instead.
 
 See the [trigger example](../../../examples/trigger/prepare/server.py) — its `export` writes `stats.json`, which the follow-up training task then reads as a data asset.
 
-## Run with `--out`
+## Run with `--output`
 
-`--out <dir>` names the directory `export` writes into. It works on `task run` and `task wait`:
+`--output <dir>` names the directory results are written into. It works on a fresh `task run` and on `task run --resume`:
 
 ```bash
-ifed task run my_task --out ./results
-ifed task wait <task-id> --server http://localhost:15004 --out ./results
+ifed task run my_task --output ./results
+ifed task run my_task --server http://localhost:15004 --resume <task-id> --output ./results
 ```
 
-After the run, `./results` holds whatever `export` produced (`stats.json` above) — or the raw state blob if the plan defines no `export`.
+Both paths have the local plan (the task directory is always passed), so both run `export`. After the run, `./results` holds whatever `export` produced (`stats.json` above) — or the raw `result.state` blob if the plan defines no `export`.
 
 ## Status during the run
 
@@ -37,13 +37,13 @@ ifed task status <task-id> --server http://localhost:15004
 
 Returns a snapshot of the task's progress (current iteration, errors-so-far, terminal state). Use `--plain` for one-line output suitable for scripting.
 
-## Wait for completion
+## Re-attach to a detached task
 
 ```bash
-ifed task wait <task-id> --server http://localhost:15004 --out ./results
+ifed task run my_task --server http://localhost:15004 --resume <task-id> --output ./results
 ```
 
-Blocks until the task terminates, then runs `export` into `./results`. Renders the live TUI panel by default; `--plain` disables it.
+If an earlier run detached before the task finished (it crashed, or you passed `--no-wait`), `--resume` attaches to the existing task by id, blocks until it terminates, then runs `export` into `./results`. It skips upload and task creation but still compiles the local plan to run `export`. Renders the live TUI panel by default; `--plain` disables it. `--resume` requires `--server`.
 
 ## Logs from agents
 

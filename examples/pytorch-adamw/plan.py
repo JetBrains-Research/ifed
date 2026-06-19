@@ -107,7 +107,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   )
 
 
-def test():
+if __name__ == "__main__":
   from ifed_player import play
 
   def make_iris(n=20):
@@ -126,7 +126,3 @@ def test():
     {"Iris": make_iris()},
     {"Iris": make_iris()},
   ])
-
-
-if __name__ == "__main__":
-  test()

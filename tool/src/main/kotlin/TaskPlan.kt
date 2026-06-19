@@ -42,6 +42,8 @@ interface TaskPlan {
   suspend fun validate(executor: ExecutorApi, server: String)
   suspend fun compile(seedDir: Path? = null): PlanArtifacts
   fun template(): Path
+
+  /** Runs the plan's `export()` on the final state; removes the raw state file when it converted it. */
   suspend fun export(stateFile: Path, outDir: Path)
   fun datasetFields(): Map<String, Map<String, String>>
   suspend fun test()

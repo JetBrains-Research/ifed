@@ -101,7 +101,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
   )
 
 
-def test():
+if __name__ == "__main__":
   from ifed_player import play
 
   dataset = [
@@ -116,7 +116,3 @@ def test():
   play(__file__, datasets=[
     {"Iris": dataset},
   ])
-
-
-if __name__ == "__main__":
-  test()

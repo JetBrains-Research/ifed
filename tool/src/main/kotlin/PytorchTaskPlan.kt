@@ -102,7 +102,7 @@ if hasattr(plan, "export"):
     state = load_state(state_file, get_param_type(plan, "prepare", 0))
     os.makedirs(out_dir, exist_ok=True)
     plan.export(state, out_dir)
-    print("exported result to " + out_dir)
+    os.remove(state_file)  # export() produced the real output; drop the raw blob
 else:
     print("plan defines no export(); raw state left at " + state_file)
 """

@@ -74,7 +74,7 @@ The model subclasses `FederatedModel` and declares its training config in `__ini
 ### Smoke test (no infrastructure)
 
 ```bash
-ifed task play my_task     # runs plan.py's test() in eager mode
+ifed task play my_task     # runs plan.py's __main__ (play mode) in eager mode
 ```
 
 ### Run in simulation

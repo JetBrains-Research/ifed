@@ -154,12 +154,12 @@ See [transforming data in `source()`](virtual-datasets.md) for filtering, joins,
 
 Schema is `(field name → dtype)`. When `task.yaml` does not pin `version` for a dataset, all stored versions whose schema is a superset of the plan's schema are concatenated. See [task.yaml: automatic version resolution](../task-yaml.md#automatic-version-resolution) for the canonical rules.
 
-## Test data in `test()`
+## Test data for play mode
 
 When you smoke-test a plan with `ifed task play`, you supply records as plain dicts keyed by field name (one dict per record), grouped per agent:
 
 ```python
-def test():
+if __name__ == "__main__":
   from ifed_player import play
 
   def random_iris(n: int) -> list[dict]:
@@ -177,7 +177,7 @@ def test():
   play(__file__, datasets=[{"Iris": random_iris(30)}, {"Iris": random_iris(20)}])
 ```
 
-There is no auto-generated `Record` class — values are plain Python scalars or tensors per field. See [server callbacks](server-callbacks.md#the-test-helper).
+There is no auto-generated `Record` class — values are plain Python scalars or tensors per field. See [server callbacks](server-callbacks.md#play-mode).
 
 ## Pushing data into datasets
 
