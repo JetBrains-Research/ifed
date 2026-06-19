@@ -21,8 +21,7 @@ class Metrics(nn.Module):
 
     self.metrics = Metrics()
 
-    def evaluate(self, output, data, stage, epoch=-1):
-      ctx = EvalContext(stage, epoch)
+    def evaluate(self, output, data, ctx):
       self.metrics.track_avg("mse", F.mse_loss(output, data["target"]).item(), ctx)
   """
   _sums: Dict[str, float]
@@ -103,8 +102,7 @@ class BinaryMetrics(Metrics):
 
     self.metrics = BinaryMetrics(auc_bins=100)
 
-    def evaluate(self, output, data, stage, epoch=-1):
-      ctx = EvalContext(stage, epoch)
+    def evaluate(self, output, data, ctx):
       self.metrics.update(output, data["target"], ctx)
       loss = F.binary_cross_entropy_with_logits(output, data["target"])
       self.metrics.track_avg("loss", loss.item(), ctx)
@@ -146,8 +144,7 @@ class MulticlassMetrics(Metrics):
 
     self.metrics = MulticlassMetrics(num_classes=10)
 
-    def evaluate(self, output, data, stage, epoch=-1):
-      ctx = EvalContext(stage, epoch)
+    def evaluate(self, output, data, ctx):
       self.metrics.update(output, data["target"], ctx)
 
     # Server:
@@ -185,8 +182,7 @@ class RegressionMetrics(Metrics):
 
     self.metrics = RegressionMetrics()
 
-    def evaluate(self, output, data, stage, epoch=-1):
-      ctx = EvalContext(stage, epoch)
+    def evaluate(self, output, data, ctx):
       self.metrics.update(output, data["target"], ctx)
 
     # Server:

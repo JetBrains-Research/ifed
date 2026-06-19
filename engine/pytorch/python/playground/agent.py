@@ -4,7 +4,7 @@ import torch
 import torch.nn as nn
 
 from data import SampleDataset, AgentState
-from ifed import FederatedModel, Flow, Optimizer, load_params, dump_params, TrainEvaluate, EvalStage
+from ifed import FederatedModel, Flow, Optimizer, load_params, dump_params, TrainEvaluate, EvalStage, EvalContext
 
 
 class TriggerModel(FederatedModel):
@@ -25,18 +25,18 @@ class TriggerModel(FederatedModel):
 
   def source(self, data: SampleDataset) -> Dict[str, torch.Tensor]:
     return {
-      "features": torch.cat([data.ii.tensor(), data.ff.tensor()], dim=0),
-      "target": data.bb.tensor()
+      "features": torch.stack([data.ii.tensor().float(), data.ff.tensor()], dim=1),
+      "target": data.bb.tensor().float().unsqueeze(1),
     }
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
     return self.fc2(torch.relu(self.fc1(data["features"])))
 
-  def evaluate(self, output: torch.Tensor, data: Dict[str, torch.Tensor], stage: EvalStage) -> None:
+  def evaluate(self, output: torch.Tensor, data: Dict[str, torch.Tensor], ctx: EvalContext) -> None:
     pass
 
   def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
-    return torch.nn.functional.binary_cross_entropy_with_logits(output, data["target"].long())
+    return torch.nn.functional.binary_cross_entropy_with_logits(output, data["target"])
 
   def load(self, state: AgentState) -> None:
     load_params(self, state.params)

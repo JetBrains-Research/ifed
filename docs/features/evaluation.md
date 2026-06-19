@@ -6,7 +6,7 @@ Hold out a fraction of each agent's data and compute metrics (accuracy, loss, et
 
 ## How to use
 
-**1. Add `evaluate()` to your model.** It receives the forward output, the batch dict from `source()`, the `EvalStage` flag, and the epoch. Feed a [metrics accumulator](../tasks/pytorch/metrics.md):
+**1. Add `evaluate()` to your model.** It receives the forward output, the batch dict from `source()`, and an `EvalContext` (stage + epoch). Feed a [metrics accumulator](../tasks/pytorch/metrics.md):
 
 ```python
 from ifed import EvalStage, EvalContext, MulticlassMetrics
@@ -17,8 +17,8 @@ class IrisClassifier(FederatedModel):
     self.metrics = MulticlassMetrics(num_classes=3)
 
   def evaluate(self, output: torch.Tensor, data: Dict[str, torch.Tensor],
-               stage: EvalStage, epoch: int = -1) -> None:
-    self.metrics.update(output, data["label"].long(), EvalContext(stage, epoch))
+               ctx: EvalContext) -> None:
+    self.metrics.update(output, data["label"].long(), ctx)
 
   def dump(self) -> AgentState:
     return AgentState(params=dump_params(self), metrics=self.metrics.collect())

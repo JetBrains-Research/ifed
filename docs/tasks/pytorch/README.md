@@ -103,8 +103,8 @@ class IrisClassifier(FederatedModel):
 
   # Called on the held-out split at the configured stage; feed predictions to the accumulator.
   def evaluate(self, output: torch.Tensor, data: Dict[str, torch.Tensor],
-               stage: EvalStage, epoch: int = -1) -> None:
-    self.metrics.update(output, data["label"].long(), EvalContext(stage, epoch))
+               ctx: EvalContext) -> None:
+    self.metrics.update(output, data["label"].long(), ctx)
 
   # Restore weights received from the server at the start of a round.
   def load(self, state: AgentState) -> None:

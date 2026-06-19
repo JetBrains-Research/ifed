@@ -15,6 +15,15 @@ def validate_federate_config(config) -> None:
     raise ValueError(f"FederateConfig.flow missing '_to_json()' method; got {type(flow).__name__}")
 
 
+def is_eval_context(cls) -> bool:
+  return (
+    isinstance(cls, type)
+    and getattr(cls, "__name__", None) == "EvalContext"
+    and issubclass(cls, tuple)
+    and getattr(cls, "_fields", None) == ("stage", "epoch")
+  )
+
+
 def is_flow_train(flow) -> bool:
   return type(flow).__qualname__ == "Flow.Train"
 

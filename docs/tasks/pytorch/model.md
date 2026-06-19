@@ -96,7 +96,7 @@ These methods operate on the batch dict produced by `source()`:
 ```python
 def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor: ...
 def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor: ...
-def evaluate(self, output, data: Dict[str, torch.Tensor], stage: EvalStage, epoch: int = -1) -> None: ...
+def evaluate(self, output, data: Dict[str, torch.Tensor], ctx: EvalContext) -> None: ...
 ```
 
 `data["features"]` is whatever you put under that key in `source()`. There is no automatic field binding here — the keys are yours.
@@ -180,7 +180,7 @@ dump() → AgentState                      ← pack weights + metrics for server
 | `source(self, data: Dataset, ...)` | Dataset-typed params, returns `Dict[str, Tensor]` | Once, before training |
 | `forward(self, data: Dict[str, Tensor])` | Batch dict, returns `Tensor` | Every training batch + every evaluate batch |
 | `loss(self, output, data: Dict[str, Tensor])` | Forward output + batch dict | Every training batch only |
-| `evaluate(self, output, data, stage, epoch=-1)` | Forward output + batch dict + stage + epoch | Test-split batches at configured stages |
+| `evaluate(self, output, data, ctx)` | Forward output + batch dict + `EvalContext` (stage + epoch) | Test-split batches at configured stages |
 | `dump(self) -> AgentState` | Returns packed weights + metrics | Once, at the end of each round |
 
 **Shuffle.** When `shuffle=True` (default), train indices are randomly permuted each epoch. Test indices are always sequential.
@@ -198,14 +198,14 @@ class IrisClassifier(FederatedModel):
     self.metrics = MulticlassMetrics(num_classes=3)
 
   def evaluate(self, output: torch.Tensor, data: Dict[str, torch.Tensor],
-               stage: EvalStage, epoch: int = -1) -> None:
-    self.metrics.update(output, data["label"].long(), EvalContext(stage, epoch))
+               ctx: EvalContext) -> None:
+    self.metrics.update(output, data["label"].long(), ctx)
 
   def dump(self) -> AgentState:
     return AgentState(params=dump_params(self), metrics=self.metrics.collect())
 ```
 
-**Signature:** `evaluate(self, output, data, stage, epoch=-1)`. The `output` is the return value of `forward()` on the same batch — no redundant forward call. `stage` tells you which phase is running; the compiler rewrites the `EvalStage` annotation to `int` for TorchScript. Wrap `(stage, epoch)` in an `EvalContext` to namespace metrics by phase.
+**Signature:** `evaluate(self, output, data, ctx: EvalContext)`. The `output` is the return value of `forward()` on the same batch — no redundant forward call. `ctx` is an `EvalContext(stage, epoch)`: `ctx.stage` tells you which phase is running and `ctx.epoch` is the epoch index (`-1` when not epoch-scoped). Pass `ctx` straight to a metrics accumulator to namespace keys by phase.
 
 See [evaluation](../../features/evaluation.md) for stages and [metrics](metrics.md) for accumulators and server-side aggregation.
 

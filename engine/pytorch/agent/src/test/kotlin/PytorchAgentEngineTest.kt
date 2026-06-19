@@ -923,7 +923,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, EvalStage, TrainEvaluate, load_params, dump_params
+from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, EvalStage, EvalContext, TrainEvaluate, load_params, dump_params
 
 class AgentState(NamedTuple):
     params: Optional[Dict[str, torch.Tensor]]
@@ -961,7 +961,7 @@ class EvalModel(FederatedModel):
     def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
         return F.mse_loss(output.squeeze(), data['y'].float())
 
-    def evaluate(self, output: torch.Tensor, data: Dict[str, torch.Tensor], stage: int, epoch: int = -1) -> None:
+    def evaluate(self, output: torch.Tensor, data: Dict[str, torch.Tensor], ctx: EvalContext) -> None:
         batch_loss = F.mse_loss(output.squeeze(), data['y'].float(), reduction="sum")
         self.loss_sum += batch_loss.detach()
         self.n += float(data['y'].numel())
