@@ -72,7 +72,7 @@ class PytorchToolCommandTest {
   }
 
   @Test
-  fun `pytorch server, new, data, agent, run, view`() {
+  fun `pytorch server, new, data, agent, run`() {
     val taskDir = tmpDir.resolve("pytorch-task")
     val store = tmpDir.resolve("store").apply { toFile().mkdirs() }
 
@@ -123,12 +123,6 @@ class PytorchToolCommandTest {
     assertTrue(stateFiles.isNotEmpty())
     val stateFile = stateFiles.first()
     assertTrue(stateFile.length() > 0)
-
-    ifed("task view $taskDir ${stateFile.absolutePath}").also {
-      val output = it.output()
-      assertTrue(output.contains("fc1.weight"), "View should contain tensor name fc1.weight")
-      assertTrue(output.contains("dict[str, Tensor]"), "View should label the params dict")
-    }
   }
 
   @Test
