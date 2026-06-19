@@ -80,13 +80,17 @@ data class AgentState(val value: Int)
 @Testcontainers
 @Tag("docker")
 class AssignerTest {
-  val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
+  companion object {
+    private val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
 
-  @Container
-  val temporal: TemporalServer = TemporalServer(rootDir)
+    @JvmStatic
+    @Container
+    val temporal: TemporalServer = TemporalServer(rootDir)
 
-  @Container
-  val gcs = StorageEmulator("test-project", "test-bucket", rootDir)
+    @JvmStatic
+    @Container
+    val gcs = StorageEmulator("test-project", "test-bucket", rootDir)
+  }
 
   @TempDir
   lateinit var tempDir: Path

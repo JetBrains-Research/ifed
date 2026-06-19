@@ -48,13 +48,17 @@ import java.util.zip.GZIPOutputStream
 @Tag("docker")
 class AbortEndpointTest {
 
-    val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
+    companion object {
+        private val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
 
-    @Container
-    val temporal: TemporalServer = TemporalServer(rootDir)
+        @JvmStatic
+        @Container
+        val temporal: TemporalServer = TemporalServer(rootDir)
 
-    @Container
-    val gcs = StorageEmulator("test-project", "test-bucket-err", rootDir)
+        @JvmStatic
+        @Container
+        val gcs = StorageEmulator("test-project", "test-bucket-err", rootDir)
+    }
 
     lateinit var server: AssignerService
     lateinit var client: HttpClient

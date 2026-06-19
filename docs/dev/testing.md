@@ -9,7 +9,14 @@
 
 ## Test tiers
 
-Docker-based tests carry `@Tag("docker")` and are excluded from `./gradlew test` by default, so the everyday loop is Docker-free. Pass `-Pinclude.docker` to include them (and `-Pinclude.pytorch` for the PyTorch E2E tests in `driver:server`). The root `./test.sh` runs the complete suite.
+`./gradlew test` runs the fast tier by default. Excluded unless opted in:
+
+- `@Tag("docker")` — Testcontainers tests (need Docker). Opt in with `-Pinclude.docker`.
+- `@Tag("slow")` — heavy non-Docker tests (full CLI runs + libtorch/kotlinc compile). Opt in with `-Pinclude.slow`.
+- `@Tag("performance")` — benchmarks. Opt in with `-Pinclude.performance`.
+- `@Tag("pytorch")` PyTorch E2E in `driver:server` — opt in with `-Pinclude.pytorch`.
+
+The root `./test.sh` runs the complete suite.
 
 ```bash
 # Fast tier (default) — Docker-free: unit + non-Docker tests

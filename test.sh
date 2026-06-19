@@ -85,8 +85,8 @@ run_examples() {
   "$REPO_ROOT/examples/test.sh" test simulation docker
 }
 
-# Kotlin functional tests: Docker + PyTorch E2E; performance benchmarks excluded.
-phase "Kotlin tests" ./gradlew test -Pinclude.docker -Pinclude.pytorch
+# cleanTest + --no-build-cache forces real execution (integration tests have untracked inputs).
+phase "Kotlin tests" ./gradlew cleanTest test -Pinclude.docker -Pinclude.pytorch -Pinclude.slow --no-build-cache
 # Python SDK tests: builds the native bridge + syncs the venv first.
 phase "Python SDK tests" make -C engine/pytorch/python build-native sync test
 phase "Build ifed CLI" build_ifed
