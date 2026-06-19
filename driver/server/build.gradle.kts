@@ -58,9 +58,14 @@ tasks.test {
   systemProperty("projectDir", rootProject.projectDir.absolutePath)
   systemProperty("java.util.logging.config.file", "${projectDir}/src/test/resources/logging.properties")
   useJUnitPlatform {
-    excludeTags("pytorch")
+    if (!project.hasProperty("include.pytorch")) {
+      excludeTags("pytorch")
+    }
     if (!project.hasProperty("include.performance")) {
       excludeTags("performance")
+    }
+    if (!project.hasProperty("include.docker")) {
+      excludeTags("docker")
     }
   }
   jvmArgs(

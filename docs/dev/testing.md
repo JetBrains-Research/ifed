@@ -5,17 +5,25 @@
 ## Test layers
 
 - **Unit tests** — `runTest {}` coroutine scope, `InprocServerEngineFactory`, filesystem-backed artifact storage.
-- **Integration tests** — `@Testcontainers` with a real Temporal server and GCS emulator. Tests spin up full service stacks (driver, assigner, executor, AgentHive) and exercise end-to-end federated task flows.
+- **Integration tests** — `@Testcontainers` with a real Temporal server and GCS emulator. Tests spin up full service stacks (driver, assigner, executor, AgentHive) and exercise end-to-end federated task flows. These are tagged `@Tag("docker")` and excluded by default (see below).
 
-## Running tests
+## Test tiers
+
+Docker-based tests carry `@Tag("docker")` and are excluded from `./gradlew test` by default, so the everyday loop is Docker-free. Pass `-Pinclude.docker` to include them (and `-Pinclude.pytorch` for the PyTorch E2E tests in `driver:server`). The root `./test.sh` runs the complete suite.
 
 ```bash
-# All tests
+# Fast tier (default) — Docker-free: unit + non-Docker tests
 ./gradlew test
+./test.sh --fast              # equivalent
+
+# Full suite — Kotlin (incl. Docker + PyTorch E2E) + Python SDK + examples
+./test.sh
+
+# Opt into the heavy tiers manually
+./gradlew test -Pinclude.docker -Pinclude.pytorch
 
 # A specific test class
-./gradlew :driver:server:test --tests "End2EndTest"
-./gradlew :driver:server:test --tests "DriverTest"
+./gradlew :driver:server:test --tests "DriverTest" -Pinclude.docker
 
 # A single module's tests
 ./gradlew :executor:core:test

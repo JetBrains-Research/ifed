@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.engine.sandbox.isolation.linux
 
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledOnOs
 import org.junit.jupiter.api.condition.OS
@@ -23,6 +24,7 @@ import kotlin.test.assertEquals
  */
 @EnabledOnOs(OS.MAC)
 @Testcontainers
+@Tag("docker")
 class LinuxOnMacOsProcessIsolationTest {
 
   companion object {

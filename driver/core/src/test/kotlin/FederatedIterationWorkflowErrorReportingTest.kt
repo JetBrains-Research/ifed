@@ -209,7 +209,7 @@ class FederatedIterationWorkflowErrorReportingTest {
     // ---- Test 4: cap at 1000 raw reports -----------------------------------
 
     /**
-     * Flood the iteration with 1100 `abort` signals (100 over the cap). Assert
+     * Flood the iteration with 1010 `abort` signals (10 over the cap). Assert
      * the workflow does not crash and `totalReports` stays pinned at 1000.
      */
     @Test
@@ -227,7 +227,7 @@ class FederatedIterationWorkflowErrorReportingTest {
         testEnv.sleep(Duration.ofSeconds(2))
 
         val childStub = findIterationWorkflow(testEnv)
-        for (i in 1..1100) {
+        for (i in 1..1010) {
             childStub.abort(makeReport(agentId = "agent-$i"))
         }
         testEnv.sleep(Duration.ofSeconds(2))

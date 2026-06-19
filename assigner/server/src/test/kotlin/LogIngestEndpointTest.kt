@@ -22,6 +22,7 @@ import org.jetbrains.ifed.temporal.server.TemporalServer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -29,6 +30,7 @@ import java.nio.file.Path
 import java.time.Duration
 
 @Testcontainers
+@Tag("docker")
 class LogIngestEndpointTest {
 
   val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))

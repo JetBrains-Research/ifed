@@ -20,5 +20,9 @@ dependencies {
 
 tasks.test {
   systemProperty("projectDir", rootProject.projectDir.absolutePath)
-  useJUnitPlatform()
+  useJUnitPlatform {
+    if (!project.hasProperty("include.docker")) {
+      excludeTags("docker")
+    }
+  }
 }
