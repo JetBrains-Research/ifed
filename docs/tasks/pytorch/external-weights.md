@@ -14,7 +14,7 @@ at compile time but no longer receives the model.
   The weights never change across iterations; baking them into the
   artifact keeps them out of every iteration's network traffic.
 - **Pretrained initialization** for trainable layers.
-  An alternative to `ifed task run --in <path>.safetensors`, useful when
+  An alternative to `ifed task run --input <path>.safetensors`, useful when
   the initial weights are part of the plan itself rather than a per-run
   input.
 
@@ -98,13 +98,13 @@ Generate them however you like — the `setup.sh` scripts in
 [`pytorch-drpo`](../../../examples/pytorch-drpo/), and
 [`pytorch-kto`](../../../examples/pytorch-kto/) show the pattern.
 
-## Comparison: baked weights vs. ServerState vs. `--in`
+## Comparison: baked weights vs. ServerState vs. `--input`
 
 | Approach | Where weights live | Survives across iterations? | Best for |
 |----------|--------------------|-----------------------------|----------|
 | `torch.load(...)` in `__init__` | compiled artifact | yes (constant) | frozen ref models, fixed embeddings |
 | `init()` returns ServerState | server state, shipped each iteration | yes (threaded through prepare/finalize) | trainable initial weights |
-| `ifed task run --in` | iteration 0 only | no | seeding a single run |
+| `ifed task run --input` | iteration 0 only | no | seeding a single run |
 
 For frozen reference models, `torch.load(...)` in `__init__` is
 preferred — the artifact is uploaded once per task while ServerState

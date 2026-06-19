@@ -146,7 +146,7 @@ Plain Python — no TorchScript constraints. `prepare`, `aggregate`, and `finali
 
 | Callback | What happens |
 |---|---|
-| `init(dir)` | Compile time, in the tool. Receives the `--in` seed directory (or `None`), returns the first iteration's `ServerState` (shipped with the task). |
+| `init(dir)` | Compile time, in the tool. Receives the `--input` seed directory (or `None`), returns the first iteration's `ServerState` (shipped with the task). |
 | `prepare(server_state)` | Splits server state into `(AgentState, InterState)`. `AgentState` is sent to agents. |
 | `aggregate(agent_states)` | Combines all agent results into `AggrState` (e.g., FedAvg). |
 | `finalize(aggr_state, inter_state)` | Produces the next iteration's `ServerState`. |

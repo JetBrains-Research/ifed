@@ -113,14 +113,14 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
 
   private val input by option(
     ArgType.String,
-    fullName = "in",
+    fullName = "input",
     shortName = "i",
     description = "seed directory passed to the plan's init(dir)",
   )
 
   private val output by option(
     ArgType.String,
-    fullName = "out",
+    fullName = "output",
     shortName = "o",
     description = "result directory (receives the plan's export() output)",
   )

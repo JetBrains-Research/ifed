@@ -29,7 +29,7 @@
 5. Run the task and write results to a directory (the plan's `export()` populates it):
 
    ```bash
-   java -jar tool/build/libs/tool-1.0.0-all.jar task run .tmp/mytask --server http://localhost:50004 --out .tmp/mytask/results
+   java -jar tool/build/libs/tool-1.0.0-all.jar task run .tmp/mytask --server http://localhost:50004 --output .tmp/mytask/results
    ```
 
 6. Open the Temporal UI:

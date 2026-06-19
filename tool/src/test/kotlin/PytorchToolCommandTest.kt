@@ -144,9 +144,9 @@ class PytorchToolCommandTest {
     )
 
     val resultDir = tmpDir.resolve("run-result")
-    ifed("task run $taskDir --out $resultDir")
+    ifed("task run $taskDir --output $resultDir")
 
-    assertTrue(resultDir.resolve("exported.json").exists(), "export() output must land in --out dir")
+    assertTrue(resultDir.resolve("exported.json").exists(), "export() output must land in --output dir")
     assertFalse(resultDir.resolve("result.state").exists(), "raw result.state must be removed once export() converted it")
   }
 

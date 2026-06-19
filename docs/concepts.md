@@ -23,7 +23,7 @@ Every IFED task is a sequence of **iterations**. Each iteration walks four phase
 3. **Aggregate** — the server combines all returned `AgentState`s into one `AggrState`. The default recipe is FedAvg (sample-weighted average of weights); you can write any aggregation.
 4. **Finalize** — the server merges `AggrState` and `InterState` into the next iteration's `ServerState`. If this was the last iteration, that state is the task result.
 
-The first iteration's `ServerState` comes from `init(dir)`, where `dir` is the optional `--in` seed directory (`None` when unseeded). Each subsequent iteration's input is the previous iteration's output.
+The first iteration's `ServerState` comes from `init(dir)`, where `dir` is the optional `--input` seed directory (`None` when unseeded). Each subsequent iteration's input is the previous iteration's output.
 
 The phases look linear and are linear in the code, but in practice many things happen concurrently: agents work in parallel during `federate`, multiple iterations can have agents in different phases, and the assigner is matching new agents to running iterations the entire time.
 

@@ -71,15 +71,15 @@ _ifed() {
             '--server[IFED server endpoint]:url:' \
             '--wait[Wait for completion]' \
             '--no-cleanup[Keep temporary files]' \
-            '(-i --in)'{-i,--in}'[Init state file]:file:_files' \
-            '(-o --out)'{-o,--out}'[Result state file]:file:_files' \
+            '(-i --input)'{-i,--input}'[Init state file]:file:_files' \
+            '(-o --output)'{-o,--output}'[Result state file]:file:_files' \
             '--help[Show help]'
           ;;
         wait)
           _arguments \
             '1:task-id:' \
             '--server[IFED server endpoint]:url:' \
-            '--out[Result file path]:file:_files' \
+            '--output[Result file path]:file:_files' \
             '--help[Show help]'
           ;;
         status)
