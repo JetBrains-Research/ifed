@@ -46,105 +46,124 @@ class MultiDatasetPytorchDriverTest {
   companion object {
     private val log = LoggerFactory.getLogger(MultiDatasetPytorchDriverTest::class.java)
 
-    // Updated to new Dataset API: class Features(Dataset) + class Extra(Dataset)
-    // with signature-driven data binding via forward(features: Features, extra: Extra) and
-    // loss(output, features: Features). Removes old @dataclass records, FederateConfig(inputs=...),
-    // and Loss.MSE() which are no longer part of the ifed API.
     private val MULTI_DATASET_PLAN_PY = """
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import NewType
-from ifed import Dataset, field, FederateConfig, Optimizer
-
-AgentState = NewType("AgentState", dict[str, torch.Tensor])
-AggrState = NewType("AggrState", dict[str, torch.Tensor])
+from typing import Dict, NamedTuple, Optional
+from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 
-class ServerState:
-  model_params: dict[str, torch.Tensor]
+class AgentState(NamedTuple):
+  params: Optional[Dict[str, torch.Tensor]]
+  metrics: Dict[str, float]
+
+
+class AggrState(NamedTuple):
+  params: Dict[str, torch.Tensor]
+  metrics: Dict[str, float]
+
+
+class ServerState(NamedTuple):
+  model_params: Optional[Dict[str, torch.Tensor]]
   round: int
 
-  def __init__(self, model_params=None, round: int = 0):
-    self.model_params = model_params or {}
-    self.round = round
 
-
-class InterState:
+class InterState(NamedTuple):
   round: int
-
-  def __init__(self, round: int = 0):
-    self.round = round
 
 
 class Features(Dataset):
-  x0 = field(float)
-  x1 = field(float)
-  y = field(float)
+  x0 = Float()
+  x1 = Float()
+  y = Float()
 
 
 class Extra(Dataset):
-  e0 = field(float)
-  e1 = field(float)
+  e0 = Float()
+  e1 = Float()
 
 
-class MultiDatasetModel(nn.Module):
+class MultiDatasetModel(FederatedModel):
   def __init__(self):
-    super().__init__()
-    self.linear = nn.Linear(4, 1)
-
-  def forward(self, features: Features, extra: Extra) -> torch.Tensor:
-    x = torch.stack([
-      features.x0, features.x1,
-      extra.e0, extra.e1,
-    ], dim=1)
-    return self.linear(x)
-
-  def loss(self, output: torch.Tensor, features: Features) -> torch.Tensor:
-    return F.mse_loss(output.squeeze(), features.y.float())
-
-  @staticmethod
-  def federate() -> FederateConfig:
-    return FederateConfig(
-      optimizer=Optimizer.Sgd(lr=0.01),
-      local_epochs=1,
+    super().__init__(
+      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1),
       batch_size=4,
     )
+    self.linear = nn.Linear(4, 1)
+
+  def source(self, features: Features, extra: Extra) -> Dict[str, torch.Tensor]:
+    d = features.tensors()
+    d.update(extra.tensors())
+    return d
+
+  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    x = torch.stack([data['x0'], data['x1'], data['e0'], data['e1']], dim=1)
+    return self.linear(x)
+
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return F.mse_loss(output.squeeze(), data['y'].float())
+
+  def load(self, state: AgentState) -> None:
+    load_params(self, state.params)
+
+  def dump(self) -> AgentState:
+    return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
 
-def init(model: MultiDatasetModel) -> ServerState:
-  return ServerState(model_params=model.state_dict(), round=0)
+def init(dir) -> ServerState:
+  return ServerState(model_params=None, round=0)
 
 
 def prepare(server_state: ServerState):
-  return AgentState(server_state.model_params), InterState(round=server_state.round)
+  return (
+    AgentState(params=server_state.model_params, metrics={}),
+    InterState(round=server_state.round),
+  )
 
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
-  return AggrState({k: torch.stack([s[k] for s in agent_states]).mean(0) for k in agent_states[0]})
+  return AggrState(
+    params={
+      key: torch.stack([s.params[key] for s in agent_states]).mean(dim=0)
+      for key in agent_states[0].params
+    },
+    metrics={},
+  )
 
 
 def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
-  return ServerState(model_params=dict(aggr_state), round=inter_state.round + 1)
+  return ServerState(
+    model_params=aggr_state.params,
+    round=inter_state.round + 1,
+  )
 
 
 def test():
   from ifed_player import play
-  features_data = [
-    Features.Record(x0=torch.tensor(1.0), x1=torch.tensor(2.0), y=torch.tensor(3.0)),
-    Features.Record(x0=torch.tensor(4.0), x1=torch.tensor(5.0), y=torch.tensor(9.0)),
-    Features.Record(x0=torch.tensor(0.5), x1=torch.tensor(1.5), y=torch.tensor(2.0)),
-    Features.Record(x0=torch.tensor(2.0), x1=torch.tensor(3.0), y=torch.tensor(5.0)),
-  ]
-  extra_data = [
-    Extra.Record(e0=torch.tensor(0.1), e1=torch.tensor(0.2)),
-    Extra.Record(e0=torch.tensor(0.3), e1=torch.tensor(0.4)),
-    Extra.Record(e0=torch.tensor(0.5), e1=torch.tensor(0.6)),
-    Extra.Record(e0=torch.tensor(0.7), e1=torch.tensor(0.8)),
-  ]
-  agent_data = {"Features": features_data, "Extra": extra_data}
-  result = play(__file__, datasets=[agent_data, agent_data])
-  print(f"finalize() => round={result.round}")
+
+  def make_data():
+    features_data = [
+      {"x0": torch.tensor(1.0), "x1": torch.tensor(2.0), "y": torch.tensor(3.0)},
+      {"x0": torch.tensor(4.0), "x1": torch.tensor(5.0), "y": torch.tensor(9.0)},
+      {"x0": torch.tensor(0.5), "x1": torch.tensor(1.5), "y": torch.tensor(2.0)},
+      {"x0": torch.tensor(2.0), "x1": torch.tensor(3.0), "y": torch.tensor(5.0)},
+    ]
+    extra_data = [
+      {"e0": torch.tensor(0.1), "e1": torch.tensor(0.2)},
+      {"e0": torch.tensor(0.3), "e1": torch.tensor(0.4)},
+      {"e0": torch.tensor(0.5), "e1": torch.tensor(0.6)},
+      {"e0": torch.tensor(0.7), "e1": torch.tensor(0.8)},
+    ]
+    return features_data, extra_data
+
+  features1, extra1 = make_data()
+  features2, extra2 = make_data()
+
+  play(__file__, datasets=[
+    {"Features": features1, "Extra": extra1},
+    {"Features": features2, "Extra": extra2},
+  ])
 
 
 if __name__ == "__main__":

@@ -37,6 +37,8 @@ val pytorchNativeDir = project(":engine:pytorch:agent")
   .layout.buildDirectory.dir("native-libs").get().asFile
 
 tasks.test {
+  // build native-libs before the diagnostic reads them, so a parallel/--rerun-tasks rebuild can't race it
+  dependsOn(":engine:pytorch:agent:copyLibtorchDeps")
   jvmArgs(
     "--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED",
     "--add-exports=java.base/sun.nio.ch=ALL-UNNAMED",

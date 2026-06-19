@@ -91,6 +91,19 @@ return torch.nn.functional.cross_entropy(output, data["label"].long())
 
 The model's state-export method must be named `dump`, not `save` — `save` is reserved by the TorchScript module serializer (`torch::jit::Module.save`). Pair it with `load` (mirrors `pickle.dump` / `pickle.load`).
 
+## Helper scripts run on the server — prefix them with `_`
+
+A plan may span several `.py` files in the task directory; IFED loads and **executes every one of them** on the server (in embedded CPython) to discover callbacks and state types wherever you put them. The server runs in a **read-only sandbox**, so a standalone helper with top-level side effects — e.g. a one-time data generator that calls `safetensors.save_file(...)` at import — crashes there with `Read-only file system`. (It passes locally, where the filesystem is writable, which makes the trap easy to miss.)
+
+**Fix:** prefix non-plan files with an underscore. The loader skips any `_*.py` file (and `_*`/`.` package directory), so it never reaches the server:
+
+```
+my_task/
+├── plan.py            # loaded on the server
+├── model.py           # loaded on the server
+└── _create_data.py    # ignored — run it yourself: python _create_data.py
+```
+
 ## See also
 
 - [Model](model.md) — TorchScript constraints in detail.

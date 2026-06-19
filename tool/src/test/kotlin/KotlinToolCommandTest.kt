@@ -87,7 +87,7 @@ class KotlinToolCommandTest {
   }
 
   @Test
-  fun `kotlin new, test, run, view`() {
+  fun `kotlin new, test, run`() {
     val taskDir = tmpDir.resolve("kotlin-task")
 
     ifed("task kotlin $taskDir")
@@ -107,16 +107,12 @@ class KotlinToolCommandTest {
     }
 
     val runDir = taskDir.resolve("runs").toFile().listFiles()?.first { it.isDirectory }!!
-    val stateFile = runDir.listFiles()?.first { it.name.endsWith(".state") }!!
+    val stateFile = runDir.resolve("result").listFiles()?.first { it.name.endsWith(".state") }!!
     assertTrue(stateFile.length() > 0)
-
-    ifed("task view $taskDir ${stateFile.absolutePath}").also {
-      assertTrue(it.output().contains("totalCount"))
-    }
   }
 
   @Test
-  fun `kotlin server, new, data, agent, run, view`() {
+  fun `kotlin server, new, data, agent, run`() {
     val taskDir = tmpDir.resolve("kotlin-task")
     val workDir = tmpDir.resolve("server-work")
     val store = tmpDir.resolve("store").apply { toFile().mkdirs() }
@@ -160,12 +156,10 @@ class KotlinToolCommandTest {
     }
 
     val runDir = taskDir.resolve("runs").toFile().listFiles()?.first { it.isDirectory }!!
-    val stateFiles = runDir.listFiles()?.filter { it.name.endsWith(".state") } ?: emptyList()
+    val stateFiles = runDir.resolve("result").listFiles()?.filter { it.name.endsWith(".state") } ?: emptyList()
     assertTrue(stateFiles.isNotEmpty())
     val stateFile = stateFiles.first()
     assertTrue(stateFile.length() > 0)
-
-    ifed("task view $taskDir ${stateFile.absolutePath}").also { assertTrue(it.output().contains("totalCount")) }
   }
 
   @Test
@@ -235,7 +229,7 @@ class KotlinToolCommandTest {
     }
 
     val runDir = taskDir.resolve("runs").toFile().listFiles()?.first { it.isDirectory }!!
-    val stateFile = runDir.listFiles()?.first { it.name.endsWith(".state") }!!
+    val stateFile = runDir.resolve("result").listFiles()?.first { it.name.endsWith(".state") }!!
     assertTrue(stateFile.length() > 0)
   }
 
@@ -293,13 +287,7 @@ class KotlinToolCommandTest {
     }
 
     val runDir = taskDir.resolve("runs").toFile().listFiles()?.first { it.isDirectory }!!
-    val stateFile = runDir.listFiles()?.first { it.name.endsWith(".state") }!!
+    val stateFile = runDir.resolve("result").listFiles()?.first { it.name.endsWith(".state") }!!
     assertTrue(stateFile.length() > 0)
-
-    ifed("task view $taskDir ${stateFile.absolutePath}").also {
-      val out = it.output()
-      // 100 records * 42 = 4200 per agent, 2 agents = 8400 per iteration, 2 iterations
-      assertTrue(out.contains("total="), "view output should contain total: $out")
-    }
   }
 }

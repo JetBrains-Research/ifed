@@ -187,7 +187,7 @@ print(json.dumps({
   private val minimalPlanPy = """
 import torch
 import torch.nn as nn
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
@@ -199,7 +199,7 @@ class AggrState(NamedTuple):
     metrics: Dict[str, float]
 
 class ServerState(NamedTuple):
-    model_params: Dict[str, torch.Tensor]
+    model_params: Optional[Dict[str, torch.Tensor]]
     round: int
 
 class InterState(NamedTuple):
@@ -228,11 +228,14 @@ class TinyModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(model: TinyModel) -> ServerState:
-    return ServerState(model_params=dict(model.state_dict()), round=0)
+def init(dir) -> ServerState:
+    return ServerState(model_params=None, round=0)
 
 def prepare(server_state: ServerState):
-    return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
+    params = server_state.model_params
+    if params is None:
+        params = dict(TinyModel().state_dict())
+    return AgentState(params=dict(params), metrics={}), InterState(round=server_state.round)
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
     return AggrState(
@@ -245,7 +248,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 """.trimIndent()
 
   @Test
-  fun `init creates server state zip with tensors`(@TempDir tempDir: Path) = runTest {
+  fun `init creates valid empty server state`(@TempDir tempDir: Path) = runTest {
     val engine = engine()
     val planPath = createMinimalPtplan(tempDir, minimalPlanPy)
     val serverStatePath = tempDir.resolve("server.state")
@@ -259,12 +262,8 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
     )
 
     assertTrue(Files.isRegularFile(serverStatePath), "server state should be a regular file")
-    assertContainsParams(serverStatePath, tempDir)
-
     val names = readStateContents(serverStatePath, tempDir).tensorNames
-    assertTrue(names.contains("fc.weight"), "Init state should contain fc.weight")
-    assertTrue(names.contains("fc.bias"), "Init state should contain fc.bias")
-    assertNoNanInf(serverStatePath, tempDir)
+    assertTrue(names.isEmpty(), "Init state should contain no model tensors (weights live in model.pt)")
   }
 
   @Test
@@ -281,7 +280,6 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
       )
     )
     assertTrue(Files.isRegularFile(serverStatePath), "server state should exist after init")
-    val initNames = readStateContents(serverStatePath, tempDir).tensorNames
 
     val agentStatePath = tempDir.resolve("agent.state")
     val interStatePath = tempDir.resolve("inter.state")
@@ -320,9 +318,6 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
     assertTrue(Files.isRegularFile(finalStatePath), "final state should exist after finalize")
     assertContainsParams(finalStatePath, tempDir)
     assertNoNanInf(finalStatePath, tempDir)
-
-    val finalNames = readStateContents(finalStatePath, tempDir).tensorNames
-    assertEquals(initNames.sorted(), finalNames.sorted(), "Tensor names should be preserved across init->finalize")
   }
 
   @Test
@@ -331,7 +326,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
     // State NamedTuples live in state_types.py; callbacks import from it.
     val stateTypesPy = """
 import torch
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 
 class AgentState(NamedTuple):
     params: Dict[str, torch.Tensor]
@@ -342,7 +337,7 @@ class AggrState(NamedTuple):
     metrics: Dict[str, float]
 
 class ServerState(NamedTuple):
-    model_params: Dict[str, torch.Tensor]
+    model_params: Optional[Dict[str, torch.Tensor]]
     round: int
 
 class InterState(NamedTuple):
@@ -379,11 +374,14 @@ class TinyModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(model: TinyModel) -> ServerState:
-    return ServerState(model_params=dict(model.state_dict()), round=0)
+def init(dir) -> ServerState:
+    return ServerState(model_params=None, round=0)
 
 def prepare(server_state: ServerState):
-    return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
+    params = server_state.model_params
+    if params is None:
+        params = dict(TinyModel().state_dict())
+    return AgentState(params=dict(params), metrics={}), InterState(round=server_state.round)
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
     return AggrState(
@@ -404,7 +402,10 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
     val serverStatePath = tempDir.resolve("server.state")
     engine.init(InitEngineContext(planPath = planPath.toString(), serverStatePath = serverStatePath.toString(), agentPlanPath = agentPlanPath))
     assertTrue(Files.isRegularFile(serverStatePath), "server state should exist after init")
-    assertContainsParams(serverStatePath, tempDir)
+    assertTrue(
+      readStateContents(serverStatePath, tempDir).tensorNames.isEmpty(),
+      "Init state should contain no model tensors (weights live in model.pt)",
+    )
 
     val agentStatePath = tempDir.resolve("agent.state")
     val interStatePath = tempDir.resolve("inter.state")
@@ -423,10 +424,6 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
     assertTrue(Files.isRegularFile(finalStatePath), "final state should exist after finalize")
     assertContainsParams(finalStatePath, tempDir)
     assertNoNanInf(finalStatePath, tempDir)
-
-    val initNames = readStateContents(serverStatePath, tempDir).tensorNames
-    val finalNames = readStateContents(finalStatePath, tempDir).tensorNames
-    assertEquals(initNames.sorted(), finalNames.sorted(), "Tensor names preserved across multi-file init->finalize")
   }
 
   @Test
@@ -469,8 +466,8 @@ class TinyModel(FederatedModel):
     def dump(self):
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(model: TinyModel) -> ServerState:
-    return ServerState(model_params=dict(model.state_dict()), round=0)
+def init(dir) -> ServerState:
+    return ServerState(model_params={}, round=0)
 
 def prepare(server_state: ServerState):
     return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)

@@ -85,7 +85,6 @@ suspend fun scaffoldTask(taskName: String, taskType: ExecutionEngineType) {
     "ifed task play $taskName" to "Run test() function from $planFile",
     "ifed task run $taskName" to "Run task in simulated environment",
     "ifed task run $taskName --server URL" to "Run task in remote environment",
-    "ifed task view $taskName PATH" to "View task result",
   )
   if (taskType == ExecutionEngineType.PYTORCH) {
     steps.add("" to "")

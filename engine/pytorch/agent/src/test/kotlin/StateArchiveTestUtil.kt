@@ -150,17 +150,21 @@ print(json.dumps({
     "metrics": {k: float(v) for k, v in metrics.items()},
 }))
 """
+    return runStatsScript(venvDir, script, statePath, tmpDir)
+  }
+
+  private fun runStatsScript(venvDir: Path, script: String, arg: Path, tmpDir: Path): Stats {
     val scriptFile = tmpDir.resolve("read_state_${System.nanoTime()}.py").toFile()
     scriptFile.parentFile.mkdirs()
     scriptFile.writeText(script)
     val python = venvDir.resolve("bin/python").toString()
-    val proc = ProcessBuilder(python, scriptFile.absolutePath, statePath.toString())
+    val proc = ProcessBuilder(python, scriptFile.absolutePath, arg.toString())
       .redirectErrorStream(true)
       .start()
     val output = proc.inputStream.bufferedReader().readText()
     val exit = proc.waitFor()
     check(exit == 0) {
-      "readStateArchive failed (exit $exit): $output"
+      "stats script failed (exit $exit): $output"
     }
     scriptFile.delete()
     val mapper = com.fasterxml.jackson.databind.ObjectMapper()

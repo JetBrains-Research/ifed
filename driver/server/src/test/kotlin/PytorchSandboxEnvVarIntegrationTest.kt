@@ -78,35 +78,44 @@ class PytorchSandboxEnvVarIntegrationTest {
   }
 
   // ---------------------------------------------------------------------------
-  // Minimal server plan: embeds a server.py that defines init() returning a
-  // small model state dict, matching what PytorchServerEngine.init() expects.
+  // Minimal server plan: embeds a server.py whose init(dir) seeds an empty
+  // ServerState NamedTuple, matching what PytorchServerEngine.init() expects.
   // ---------------------------------------------------------------------------
 
   private val minimalServerPy = """
 import torch
 import torch.nn as nn
+from typing import Dict, NamedTuple, Optional
 
-class TinyModel(nn.Module):
-    def __init__(self):
-        super().__init__()
-        self.fc = nn.Linear(2, 1)
-    def forward(self, x): return self.fc(x)
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
 
-def init(model):
-    return dict(model.state_dict())
+class AggrState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: Dict[str, float]
 
-def prepare(server_state):
-    return {k: v for k, v in server_state.items()}, {}
+class ServerState(NamedTuple):
+    model_params: Optional[Dict[str, torch.Tensor]]
+    round: int
 
-def aggregate(agent_states):
-    avg = {}
-    for key in agent_states[0]:
-        stacked = torch.stack([s[key] for s in agent_states])
-        avg[key] = stacked.mean(dim=0)
-    return avg
+class InterState(NamedTuple):
+    round: int
 
-def finalize(aggr_state, inter_state):
-    return dict(aggr_state)
+def init(dir) -> ServerState:
+    return ServerState(model_params=None, round=0)
+
+def prepare(server_state: ServerState):
+    return AgentState(params=server_state.model_params, metrics={}), InterState(round=server_state.round)
+
+def aggregate(agent_states: list[AgentState]) -> AggrState:
+    return AggrState(
+        params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
+        metrics={},
+    )
+
+def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
+    return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
 """.trimIndent()
 
   private fun createMinimalPtPlan(planDir: Path): Path {
@@ -119,8 +128,8 @@ def finalize(aggr_state, inter_state):
     return planPath
   }
 
-  // Agent-plan zip with a real scripted model.pt so PytorchServerEngine.init can
-  // extract and pass it to plan.init(model).
+  // Agent-plan zip with a real scripted model.pt; PytorchServerEngine.init
+  // uses it as the round-1 weight source.
   private fun createMinimalAgentPlan(planDir: Path): Path {
     val venvDir = Path.of(System.getProperty("pytorch.test.venv"))
     val modelPt = planDir.resolve("model.pt")

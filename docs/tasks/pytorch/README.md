@@ -20,6 +20,8 @@ The scaffolded `my_task/` directory contains:
 | `pyproject.toml` | Python deps for `plan.py` — catalog packages plus any extras you add. See [dependencies](dependencies.md). |
 | `type` | Engine marker — contains `PYTORCH`. Drives engine routing in the CLI. |
 
+A plan may also be split across several `.py` files in the task directory — IFED loads and merges all of them on the server, so callbacks, the model, and `Dataset` subclasses can live wherever you like. Files (and package directories) whose names start with `_` are ignored by the loader; use that for local helper scripts that shouldn't run on the server (see [pitfalls](pitfalls.md#helper-scripts-run-on-the-server--prefix-them-with-_)).
+
 Walkthrough with sample data and assertions: [quickstart](../quickstart.md#pytorch-quickstart).
 
 ## Example

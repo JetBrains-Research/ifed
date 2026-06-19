@@ -50,7 +50,7 @@ class AggrState(NamedTuple):
   metrics: Dict[str, float]
 
 class ServerState(NamedTuple):
-  model_params: Dict[str, torch.Tensor]
+  model_params: Optional[Dict[str, torch.Tensor]]
   round: int
 
 class InterState(NamedTuple):
@@ -95,11 +95,11 @@ class PPOModel(FederatedModel):
   def dump(self) -> AgentState:
     return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(model: PPOModel) -> ServerState:
-  return ServerState(model_params=dict(PPOModel().state_dict()), round=0)
+def init(dir) -> ServerState:
+  return ServerState(model_params=None, round=0)
 
 def prepare(server_state: ServerState):
-  return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
+  return AgentState(params=server_state.model_params, metrics={}), InterState(round=server_state.round)
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
   return AggrState(

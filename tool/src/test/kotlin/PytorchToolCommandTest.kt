@@ -42,7 +42,7 @@ class PytorchToolCommandTest {
 
     ifed("task run $taskDir")
     val runDir = taskDir.resolve("runs").toFile().listFiles()?.first { it.isDirectory }!!
-    val stateFile = runDir.listFiles()?.first { it.name.endsWith(".state") }!!
+    val stateFile = runDir.resolve("result").listFiles()?.first { it.name.endsWith(".state") }!!
     assertTrue(stateFile.length() > 0)
   }
 
@@ -72,7 +72,7 @@ class PytorchToolCommandTest {
   }
 
   @Test
-  fun `pytorch server, new, data, agent, run, view`() {
+  fun `pytorch server, new, data, agent, run`() {
     val taskDir = tmpDir.resolve("pytorch-task")
     val store = tmpDir.resolve("store").apply { toFile().mkdirs() }
 
@@ -119,16 +119,10 @@ class PytorchToolCommandTest {
     }
 
     val runDir = taskDir.resolve("runs").toFile().listFiles()?.first { it.isDirectory }!!
-    val stateFiles = runDir.listFiles()?.filter { it.name.endsWith(".state") } ?: emptyList()
+    val stateFiles = runDir.resolve("result").listFiles()?.filter { it.name.endsWith(".state") } ?: emptyList()
     assertTrue(stateFiles.isNotEmpty())
     val stateFile = stateFiles.first()
     assertTrue(stateFile.length() > 0)
-
-    ifed("task view $taskDir ${stateFile.absolutePath}").also {
-      val output = it.output()
-      assertTrue(output.contains("fc1.weight"), "View should contain tensor name fc1.weight")
-      assertTrue(output.contains("dict[str, Tensor]"), "View should label the params dict")
-    }
   }
 
   @Test
@@ -178,7 +172,7 @@ if __name__ == "__main__":
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 
@@ -193,7 +187,7 @@ class AggrState(NamedTuple):
 
 
 class ServerState(NamedTuple):
-  model_params: Dict[str, torch.Tensor]
+  model_params: Optional[Dict[str, torch.Tensor]]
   round: int
 
 
@@ -227,11 +221,11 @@ class Model(FederatedModel):
     return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
 
-def init(model: Model) -> ServerState:
-  return ServerState(model_params=model.state_dict(), round=0)
+def init(dir) -> ServerState:
+  return ServerState(model_params=None, round=0)
 
 def prepare(s: ServerState):
-  return AgentState(params=dict(s.model_params), metrics={}), InterState(round=s.round)
+  return AgentState(params=s.model_params, metrics={}), InterState(round=s.round)
 
 def aggregate(states: list[AgentState]) -> AggrState:
   return AggrState(
@@ -264,7 +258,7 @@ def test():
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 
@@ -279,7 +273,7 @@ class AggrState(NamedTuple):
 
 
 class ServerState(NamedTuple):
-  model_params: Dict[str, torch.Tensor]
+  model_params: Optional[Dict[str, torch.Tensor]]
   round: int
 
 
@@ -317,11 +311,11 @@ class Model(FederatedModel):
     return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
 
-def init(model: Model) -> ServerState:
-  return ServerState(model_params=model.state_dict(), round=0)
+def init(dir) -> ServerState:
+  return ServerState(model_params=None, round=0)
 
 def prepare(s: ServerState):
-  return AgentState(params=dict(s.model_params), metrics={}), InterState(round=s.round)
+  return AgentState(params=s.model_params, metrics={}), InterState(round=s.round)
 
 def aggregate(states: list[AgentState]) -> AggrState:
   return AggrState(
