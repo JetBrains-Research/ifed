@@ -301,7 +301,7 @@ class BadModel(FederatedModel):
     def save(self) -> None:
         pass
 
-def init(): pass
+def init(dir): pass
 def prepare(s): pass
 def aggregate(states): pass
 def finalize(a, i): pass
@@ -337,11 +337,11 @@ def test(): pass
       """
 import torch
 import torch.nn as nn
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
-    params: Dict[str, torch.Tensor]
+    params: Optional[Dict[str, torch.Tensor]]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
@@ -370,8 +370,8 @@ class GoodModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(model: GoodModel) -> AgentState:
-    return model.dump()
+def init(dir) -> AgentState:
+    return AgentState(params=None, metrics={"_": 0.0})
 
 def prepare(s): pass
 def aggregate(states): pass
@@ -427,7 +427,7 @@ class NoLoadModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(): pass
+def init(dir): pass
 def prepare(s): pass
 def aggregate(states): pass
 def finalize(a, i): pass
@@ -491,7 +491,7 @@ class NoDumpModel(FederatedModel):
 
     # dump() is intentionally absent
 
-def init(): pass
+def init(dir): pass
 def prepare(s): pass
 def aggregate(states): pass
 def finalize(a, i): pass
@@ -523,11 +523,11 @@ def test(): pass
       """
 import torch
 import torch.nn as nn
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
-    params: Dict[str, torch.Tensor]
+    params: Optional[Dict[str, torch.Tensor]]
     metrics: Dict[str, float]
 
 class Xs(Dataset):
@@ -556,8 +556,8 @@ class GoodModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(model: GoodModel) -> AgentState:
-    return model.dump()
+def init(dir) -> AgentState:
+    return AgentState(params=None, metrics={"_": 0.0})
 
 def prepare(s): pass
 def aggregate(states): pass
@@ -664,7 +664,7 @@ class OldShapeModel(nn.Module):
     def federate() -> FederateConfig:
         return FederateConfig(optimizer=Optimizer.Sgd(lr=0.01))
 
-def init(): pass
+def init(dir): pass
 def prepare(s): pass
 def aggregate(states): pass
 def finalize(a, i): pass
@@ -729,7 +729,7 @@ class MissingReturnAnnotation(FederatedModel):
     def dump(self):  # no return annotation!
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(): pass
+def init(dir): pass
 def prepare(s): pass
 def aggregate(states): pass
 def finalize(a, i): pass
@@ -795,7 +795,7 @@ class BadDumpAnnotation(FederatedModel):
     def dump(self) -> NotANamedTuple:  # dataclass, not NamedTuple
         return NotANamedTuple(params=dump_params(self))
 
-def init(): pass
+def init(dir): pass
 def prepare(s): pass
 def aggregate(states): pass
 def finalize(a, i): pass
@@ -860,7 +860,7 @@ class FedSGDMultiEpoch(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(): pass
+def init(dir): pass
 def prepare(s): pass
 def aggregate(states): pass
 def finalize(a, i): pass
@@ -890,11 +890,11 @@ def test(): pass
     val planSource = """
 import torch
 import torch.nn as nn
-from typing import Dict, NamedTuple
+from typing import Dict, NamedTuple, Optional
 from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
 
 class AgentState(NamedTuple):
-    params: Dict[str, torch.Tensor]
+    params: Optional[Dict[str, torch.Tensor]]
     metrics: Dict[str, float]
 
 class AggrState(NamedTuple):
@@ -902,7 +902,7 @@ class AggrState(NamedTuple):
     metrics: Dict[str, float]
 
 class ServerState(NamedTuple):
-    model_params: Dict[str, torch.Tensor]
+    model_params: Optional[Dict[str, torch.Tensor]]
     round: int
 
 class InterState(NamedTuple):
@@ -935,8 +935,8 @@ class LinearModel(FederatedModel):
     def dump(self) -> AgentState:
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(model: LinearModel) -> ServerState:
-    return ServerState(model_params=model.state_dict(), round=0)
+def init(dir) -> ServerState:
+    return ServerState(model_params=None, round=0)
 
 def prepare(server_state: ServerState):
     return AgentState(params=server_state.model_params, metrics={}), InterState(round=server_state.round)

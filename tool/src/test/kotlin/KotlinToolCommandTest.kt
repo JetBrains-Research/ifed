@@ -107,7 +107,7 @@ class KotlinToolCommandTest {
     }
 
     val runDir = taskDir.resolve("runs").toFile().listFiles()?.first { it.isDirectory }!!
-    val stateFile = runDir.listFiles()?.first { it.name.endsWith(".state") }!!
+    val stateFile = runDir.resolve("result").listFiles()?.first { it.name.endsWith(".state") }!!
     assertTrue(stateFile.length() > 0)
 
     ifed("task view $taskDir ${stateFile.absolutePath}").also {
@@ -160,7 +160,7 @@ class KotlinToolCommandTest {
     }
 
     val runDir = taskDir.resolve("runs").toFile().listFiles()?.first { it.isDirectory }!!
-    val stateFiles = runDir.listFiles()?.filter { it.name.endsWith(".state") } ?: emptyList()
+    val stateFiles = runDir.resolve("result").listFiles()?.filter { it.name.endsWith(".state") } ?: emptyList()
     assertTrue(stateFiles.isNotEmpty())
     val stateFile = stateFiles.first()
     assertTrue(stateFile.length() > 0)
@@ -235,7 +235,7 @@ class KotlinToolCommandTest {
     }
 
     val runDir = taskDir.resolve("runs").toFile().listFiles()?.first { it.isDirectory }!!
-    val stateFile = runDir.listFiles()?.first { it.name.endsWith(".state") }!!
+    val stateFile = runDir.resolve("result").listFiles()?.first { it.name.endsWith(".state") }!!
     assertTrue(stateFile.length() > 0)
   }
 
@@ -293,7 +293,7 @@ class KotlinToolCommandTest {
     }
 
     val runDir = taskDir.resolve("runs").toFile().listFiles()?.first { it.isDirectory }!!
-    val stateFile = runDir.listFiles()?.first { it.name.endsWith(".state") }!!
+    val stateFile = runDir.resolve("result").listFiles()?.first { it.name.endsWith(".state") }!!
     assertTrue(stateFile.length() > 0)
 
     ifed("task view $taskDir ${stateFile.absolutePath}").also {

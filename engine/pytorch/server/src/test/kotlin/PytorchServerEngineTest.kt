@@ -466,8 +466,8 @@ class TinyModel(FederatedModel):
     def dump(self):
         return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
-def init(model: TinyModel) -> ServerState:
-    return ServerState(model_params=dict(model.state_dict()), round=0)
+def init(dir) -> ServerState:
+    return ServerState(model_params={}, round=0)
 
 def prepare(server_state: ServerState):
     return AgentState(params=dict(server_state.model_params), metrics={}), InterState(round=server_state.round)
