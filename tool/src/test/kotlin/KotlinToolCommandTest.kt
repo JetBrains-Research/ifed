@@ -2,6 +2,7 @@ package org.jetbrains.ifed.tool
 
 import kotlinx.cli.ExperimentalCli
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.io.TempDir
@@ -13,6 +14,7 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCli::class)
 @Timeout(value = 3, unit = TimeUnit.MINUTES)
+@Tag("slow")
 class KotlinToolCommandTest {
   @TempDir
   lateinit var tmpDir: Path

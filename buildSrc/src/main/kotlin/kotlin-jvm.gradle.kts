@@ -63,6 +63,12 @@ tasks.withType<Test>().configureEach {
     if (!project.hasProperty("include.performance")) {
       excludeTags("performance")
     }
+    if (!project.hasProperty("include.docker")) {
+      excludeTags("docker")
+    }
+    if (!project.hasProperty("include.slow")) {
+      excludeTags("slow")
+    }
   }
   testLogging {
     events(

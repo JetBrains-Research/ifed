@@ -12,6 +12,7 @@ import org.jetbrains.ifed.driver.client.DriverClient
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertNotNull
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -25,6 +26,7 @@ data class ServerState(val totalCount: Int) {
 }
 
 @Testcontainers
+@Tag("docker")
 class DriverTest : FederatedTestBase() {
 
   @Test

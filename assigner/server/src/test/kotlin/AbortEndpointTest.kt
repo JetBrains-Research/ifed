@@ -26,6 +26,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -44,15 +45,20 @@ import java.util.zip.GZIPOutputStream
  * response is still 204 No Content.
  */
 @Testcontainers
+@Tag("docker")
 class AbortEndpointTest {
 
-    val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
+    companion object {
+        private val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
 
-    @Container
-    val temporal: TemporalServer = TemporalServer(rootDir)
+        @JvmStatic
+        @Container
+        val temporal: TemporalServer = TemporalServer(rootDir)
 
-    @Container
-    val gcs = StorageEmulator("test-project", "test-bucket-err", rootDir)
+        @JvmStatic
+        @Container
+        val gcs = StorageEmulator("test-project", "test-bucket-err", rootDir)
+    }
 
     lateinit var server: AssignerService
     lateinit var client: HttpClient
