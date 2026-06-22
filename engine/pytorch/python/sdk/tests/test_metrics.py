@@ -1,3 +1,4 @@
+import math
 import torch
 import torch.nn as nn
 import pytest
@@ -407,6 +408,63 @@ def test_plain_binary_metrics_has_no_roc_auc():
   assert "after_train_roc_auc" not in result
   assert "after_train_pr_auc" not in result
   assert "after_train_accuracy" in result
+
+
+# --- derive_classification operating-point tuning (target_tpr) ---
+
+def test_derive_threshold_at_tpr_perfect_separation():
+  m = BinaryMetrics(auc_bins=100)
+  m.update(torch.tensor([6.0, 4.0, 3.0, -3.0, -4.0, -6.0]),
+           torch.tensor([1.0, 1.0, 1.0, 0.0, 0.0, 0.0]), EvalContext(4))
+  result = derive_classification(_strip_sum(m.collect()), target_tpr=0.95)
+  assert result["after_train_tuned_tpr"] == pytest.approx(1.0)   # all positives kept
+  assert result["after_train_tuned_fpr"] == pytest.approx(0.0)   # no negatives leak through
+  # lowest positive sigmoid(3) ≈ 0.953 → bin 95; threshold returned as that bin's logit
+  assert result["after_train_tuned_threshold"] == pytest.approx(math.log(0.95 / 0.05), abs=1e-6)
+
+
+def test_derive_threshold_at_tpr_recall_fpr_tradeoff():
+  # positives at logits 2,2,-1; negatives at 1,-2,-2 — overlapping near the middle bin
+  logits = [2.0, 2.0, -1.0, 1.0, -2.0, -2.0]
+  targets = [1.0, 1.0, 1.0, 0.0, 0.0, 0.0]
+  m = BinaryMetrics(auc_bins=100)
+  m.update(torch.tensor(logits), torch.tensor(targets), EvalContext(4))
+  raw = _strip_sum(m.collect())
+  strict = derive_classification(raw, target_tpr=0.95)  # must keep all 3 positives
+  loose = derive_classification(raw, target_tpr=0.6)    # 2 of 3 positives suffice
+  assert strict["after_train_tuned_tpr"] >= 0.95
+  assert loose["after_train_tuned_tpr"] >= 0.6
+  # demanding higher recall forces a lower threshold and admits no fewer false positives
+  assert strict["after_train_tuned_threshold"] < loose["after_train_tuned_threshold"]
+  assert strict["after_train_tuned_fpr"] >= loose["after_train_tuned_fpr"]
+
+
+def test_derive_no_tuning_without_target():
+  m = BinaryMetrics(auc_bins=50)
+  m.update(torch.tensor([5.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
+  result = derive_classification(_strip_sum(m.collect()))
+  assert not any(k.endswith("_tuned_threshold") or k.endswith("_tuned_tpr") for k in result)
+
+
+def test_derive_no_tuning_without_histogram():
+  # target_tpr requested but no auc_bins histogram → nothing to tune on
+  raw = {"after_train_tp": 8.0, "after_train_fp": 2.0,
+         "after_train_tn": 5.0, "after_train_fn": 1.0, "after_train_n": 16.0}
+  result = derive_classification(raw, target_tpr=0.95)
+  assert "after_train_tuned_threshold" not in result
+
+
+def test_derive_tuning_drops_histogram_via_aggregate():
+  a = BinaryMetrics(auc_bins=100)
+  a.update(torch.tensor([5.0, -1.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
+  b = BinaryMetrics(auc_bins=100)
+  b.update(torch.tensor([1.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
+  result, _ = aggregate_metrics(
+    [a.collect(), b.collect()],
+    derive=lambda m: derive_classification(m, target_tpr=0.95),
+  )
+  assert result["after_train_tuned_tpr"] >= 0.95
+  assert not any("roc_pos" in k or "roc_neg" in k for k in result)  # histogram still dropped
 
 
 # --- aggregate_metrics ---

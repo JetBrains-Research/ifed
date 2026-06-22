@@ -93,11 +93,61 @@ Merges the per-agent dicts by reduction suffix (`_sum` adds, `_avg` averages, `_
 
 ### Derive functions
 
-| Function | Computes from counts |
+`aggregate_metrics` only sums the raw counts across agents; a `derive` callback turns those pooled counts into the human-readable metrics. Every derived key keeps the stage prefix of the counts it came from (`before_train_`, `after_epoch_<n>_`, `after_train_`), and the raw counts stay in the dict alongside the derived values. A rate is `0.0` whenever its denominator is `0`.
+
+#### `derive_classification(metrics, target_tpr=None)`
+
+From the pooled binary confusion counts (`tp`/`fp`/`tn`/`fn`/`n`) it adds, per stage:
+
+| Key | Formula | Meaning |
+|---|---|---|
+| `accuracy` | `(tp + tn) / n` | overall correct fraction |
+| `precision` | `tp / (tp + fp)` | positive predictive value |
+| `recall` | `tp / (tp + fn)` | true-positive rate (TPR / sensitivity) |
+| `f1` | harmonic mean of precision & recall | balanced P/R score |
+| `fpr` | `fp / (fp + tn)` | false-positive rate (fall-out) |
+| `fnr` | `fn / (fn + tp)` | false-negative rate (miss rate) |
+| `tnr` | `tn / (tn + fp)` | true-negative rate (specificity) |
+
+`recall` already *is* TPR, so no separate `tpr` key is emitted. When the accumulator carried a score histogram (`BinaryMetrics(auc_bins>0)`) it also adds `roc_auc` and `pr_auc` (both `0.0` if a stage saw only one class) and drops the raw `roc_pos_{j}`/`roc_neg_{j}` bins from the output.
+
+**Operating-point tuning.** Pass `target_tpr` (requires `auc_bins>0`) to also pick a decision threshold from the *pooled* ROC histogram — the highest threshold whose pooled TPR still clears the target. It adds three keys per stage:
+
+| Key | Meaning |
 |---|---|
-| `derive_classification` | accuracy, precision, recall, f1, `fpr`/`fnr`/`tnr` (binary); `roc_auc` + `pr_auc` when a score histogram is present |
-| `derive_multiclass(num_classes)` | accuracy + per-class & macro precision/recall/f1 |
-| `derive_regression` | MSE, MAE, R² |
+| `tuned_threshold` | the chosen threshold **as a logit** — plug straight into `BinaryMetrics(threshold=...)` for the next round |
+| `tuned_tpr` | pooled TPR at that threshold (`>= target_tpr`) |
+| `tuned_fpr` | pooled FPR at that threshold |
+
+```python
+metrics, weights = aggregate_metrics(
+  [s.metrics for s in agent_states],
+  derive=lambda m: derive_classification(m, target_tpr=0.95),
+)
+# metrics["after_train_tuned_threshold"] → logit to deploy at ≥95% recall
+```
+
+The tuning reads the histogram before it is dropped, so it needs no agent→server traffic beyond the `auc_bins` you already pay for. `derive=` takes a single-argument callable, so bind the target with a lambda (as above).
+
+#### `derive_multiclass(num_classes)`
+
+A factory — `derive_multiclass(3)` returns the `derive` callable. From `n`, `correct`, and per-class `tp_{c}`/`fp_{c}`/`fn_{c}` it adds, per stage:
+
+| Key | Formula |
+|---|---|
+| `accuracy` | `correct / n` |
+| `precision_{c}` / `recall_{c}` / `f1_{c}` | per-class precision / recall / F1 |
+| `macro_precision` / `macro_recall` / `macro_f1` | unweighted mean over the classes that appeared |
+
+#### `derive_regression(metrics)`
+
+From `n`, `se` (sum of squared error), `ae` (sum of absolute error) and the target moments it adds, per stage:
+
+| Key | Formula |
+|---|---|
+| `mse` | `se / n` |
+| `mae` | `ae / n` |
+| `r2` | `1 - se / ss_tot` (`0.0` when the target is constant) |
 
 ### `weighted_fedavg(param_dicts, weights)`
 

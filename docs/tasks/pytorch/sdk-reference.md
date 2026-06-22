@@ -819,7 +819,7 @@ def evaluate(self, output, data, ctx: EvalContext) -> None:
   self.metrics.update(output, data["target"], ctx)
 ```
 
-Derive `accuracy`/`precision`/`recall`/`f1`/`fpr`/`fnr`/`tnr` (and `roc_auc` + `pr_auc` when `auc_bins > 0`) on the server with [`derive_classification`](#server-side-aggregation).
+Derive `accuracy`/`precision`/`recall`/`f1`/`fpr`/`fnr`/`tnr` (and `roc_auc` + `pr_auc` when `auc_bins > 0`) on the server with [`derive_classification`](#server-side-aggregation); pass `target_tpr=` there to also pick a deployment threshold at a target recall.
 
 ### `MulticlassMetrics`
 
@@ -887,10 +887,11 @@ metrics, weights = aggregate_metrics(
 params = weighted_fedavg([s.params for s in agent_states], weights)
 ```
 
-**`derive_classification(metrics: dict[str, float]) -> dict[str, float]`** — add `accuracy`/`precision`/`recall`/`f1` plus the rates `fpr` (`fp/(fp+tn)`), `fnr` (`fn/(fn+tp)`) and `tnr` (`tn/(tn+fp)`) from binary confusion counts, plus `roc_auc` (trapezoidal ROC area) and `pr_auc` (average precision) when a score histogram (`BinaryMetrics(auc_bins>0)`) is present. `recall` already serves as TPR. Pass as `derive=`.
+**`derive_classification(metrics: dict[str, float], target_tpr: float | None = None) -> dict[str, float]`** — add `accuracy`/`precision`/`recall`/`f1` plus the rates `fpr` (`fp/(fp+tn)`), `fnr` (`fn/(fn+tp)`) and `tnr` (`tn/(tn+fp)`) from binary confusion counts, plus `roc_auc` (trapezoidal ROC area) and `pr_auc` (average precision) when a score histogram (`BinaryMetrics(auc_bins>0)`) is present. `recall` already serves as TPR, so no `tpr` key is emitted. Pass as `derive=`.
 
 - `metrics` — the merged metric dict (passed automatically when used as `derive=`).
-- `roc_auc`/`pr_auc` are `0.0` if a stage saw only one class. The raw `roc_pos_{j}`/`roc_neg_{j}` bins are dropped from the output once the AUCs are computed.
+- `target_tpr` — when set (requires `auc_bins>0`), also selects an operating point from the pooled ROC histogram: the highest threshold whose pooled TPR still clears `target_tpr`. Adds `tuned_threshold` (the threshold **as a logit**, ready for `BinaryMetrics(threshold=...)`), `tuned_tpr` and `tuned_fpr` per stage. Since `derive=` takes a single-argument callable, bind it with a lambda: `derive=lambda m: derive_classification(m, target_tpr=0.95)`.
+- `roc_auc`/`pr_auc` are `0.0` if a stage saw only one class. The raw `roc_pos_{j}`/`roc_neg_{j}` bins are dropped from the output once the AUCs (and any tuned point) are computed.
 
 **`derive_multiclass(num_classes: int) -> Callable[[dict[str, float]], dict[str, float]]`** — factory; builds a derive function bound to the class count.
 

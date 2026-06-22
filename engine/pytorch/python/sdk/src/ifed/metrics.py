@@ -1,3 +1,4 @@
+import math
 from typing import Callable, Dict, Optional
 
 import torch
@@ -219,7 +220,36 @@ def _pr_auc(metrics: dict[str, float], prefix: str, bins: int) -> float:
   return ap
 
 
-def derive_classification(metrics: dict[str, float]) -> dict[str, float]:
+def _prob_to_logit(p: float) -> float:
+  p = min(max(p, 1e-6), 1.0 - 1e-6)
+  return math.log(p / (1.0 - p))
+
+
+def _threshold_at_tpr(
+    metrics: dict[str, float], prefix: str, bins: int, target_tpr: float,
+) -> Optional[tuple[float, float, float]]:
+  # Highest sigmoid-prob threshold whose pooled TPR still clears target_tpr, swept
+  # high→low over the per-bin histogram. Returns (threshold_logit, tpr, fpr); the
+  # logit plugs straight back into BinaryMetrics(threshold=...). None when no positives.
+  pos = [metrics.get(prefix + "_roc_pos_" + str(j), 0.0) for j in range(bins)]
+  neg = [metrics.get(prefix + "_roc_neg_" + str(j), 0.0) for j in range(bins)]
+  total_pos, total_neg = sum(pos), sum(neg)
+  if total_pos == 0.0:
+    return None
+  tp = fp = 0.0
+  for k in range(bins - 1, -1, -1):
+    tp += pos[k]
+    fp += neg[k]
+    tpr = tp / total_pos
+    fpr = fp / total_neg if total_neg > 0 else 0.0
+    if tpr >= target_tpr:
+      return _prob_to_logit(float(k) / bins), tpr, fpr
+  return _prob_to_logit(0.0), 1.0, 1.0
+
+
+def derive_classification(
+    metrics: dict[str, float], target_tpr: Optional[float] = None,
+) -> dict[str, float]:
   result = dict(metrics)
   for prefix in _prefixes_with(metrics, "n"):
     n = metrics.get(prefix + "_n", 0.0)
@@ -241,6 +271,12 @@ def derive_classification(metrics: dict[str, float]) -> dict[str, float]:
     if bins > 0:
       result[prefix + "_roc_auc"] = _roc_auc(metrics, prefix, bins)
       result[prefix + "_pr_auc"] = _pr_auc(metrics, prefix, bins)
+      if target_tpr is not None:
+        op = _threshold_at_tpr(metrics, prefix, bins, target_tpr)
+        if op is not None:
+          result[prefix + "_tuned_threshold"] = op[0]
+          result[prefix + "_tuned_tpr"] = op[1]
+          result[prefix + "_tuned_fpr"] = op[2]
       for j in range(bins):  # raw histogram is a sufficient statistic, not a user metric
         result.pop(prefix + "_roc_pos_" + str(j), None)
         result.pop(prefix + "_roc_neg_" + str(j), None)
