@@ -68,12 +68,13 @@ If `IFED_AUTH_PROOF_KEY_SPEC` is absent, only GCP API key validation is active.
 
 ### Client side
 
-Agents pass their access token (JB JWT or API key) as `Authorization: Bearer <token>` on every `/assigner/v2/*` request. `AssignerClient` installs a Ktor `onRequest` plugin that injects the header if an `accessToken` was supplied. No token exchange is performed — the token is used as-is for the lifetime of the client.
+Agents pass their access token (JB JWT or API key) as `Authorization: Bearer <token>` on every `/assigner/v2/*` request. `AssignerClient` installs a Ktor `onRequest` plugin that resolves the token **per request** via a `suspend () -> String?` provider and injects the header (skipping it when the provider returns null). No token exchange is performed.
 
-The access token can be supplied in two ways:
+The access token can be supplied in three ways:
 
-- **CLI flag**: `ifed agent --access-token <token>`
-- **Env var**: `IFED_ACCESS_TOKEN=<token>` (the flag takes precedence if both are set)
+- **CLI flag**: `ifed agent --access-token <token>` — static, used as-is for the client's lifetime.
+- **Env var**: `IFED_ACCESS_TOKEN=<token>` (the flag takes precedence if both are set) — also static.
+- **`AgentConfig.accessTokenProvider`**: a `suspend () -> String?` lambda, called on every request. Embedders with short-lived tokens (e.g. the IDE plugin — JBA id tokens expire in ~8 min) pass a provider that mints a fresh token per call, so a long-running agent never presents an expired credential. Takes precedence over the static `accessToken`.
 
 ## Routing through Traefik
 

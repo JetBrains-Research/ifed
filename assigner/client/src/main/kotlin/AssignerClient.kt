@@ -46,10 +46,15 @@ class AssignerClient(
       socketTimeoutMillis = 660000
     }
 
-    if (accessToken != null) {
+    val provider = accessTokenProvider
+    if (provider != null) {
       install(createClientPlugin("JbfAuth") {
         onRequest { request, _ ->
-          request.header(HttpHeaders.Authorization, "Bearer $accessToken")
+          // Resolve the token per request so long-running agents pick up refreshed
+          // credentials (JBA id tokens expire in ~8 min). A null result skips the header.
+          provider.invoke()?.let { token ->
+            request.header(HttpHeaders.Authorization, "Bearer $token")
+          }
         }
       })
     }

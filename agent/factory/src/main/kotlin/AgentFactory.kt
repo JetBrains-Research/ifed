@@ -51,7 +51,14 @@ data class AgentConfig(
   val shareLog: Boolean = false,
   val shareLogLevel: String = "INFO",
   val shareLogToken: String? = null,
+  // Static access token (CLI --access-token / IFED_ACCESS_TOKEN). Used as-is for the
+  // client's lifetime. For long-running agents whose token expires (e.g. ~8-min JBA id
+  // tokens), supply accessTokenProvider instead so a fresh token is minted per request.
   val accessToken: String? = null,
+  // Per-request token provider. Takes precedence over accessToken. The header is omitted
+  // when it returns null. Embedders (e.g. the IDE plugin) pass a lambda that re-fetches a
+  // fresh token on each call.
+  val accessTokenProvider: (suspend () -> String?)? = null,
 
   // Classloader for loading bundled resources (e.g. bridge-version.txt).
   // In environments with isolated classloaders (e.g. IntelliJ plugins), the default
@@ -79,7 +86,8 @@ object AgentFactory {
     val hardware = CapabilityCollector.collectHardware(config.memoryLimitMb, config.cpuLimit, config.datastoreDir)
     log.info("Hardware capabilities: {}", hardware)
 
-    val assigner = config.serverOverride ?: AssignerClient(config.serverEndpoint, config.shareLogToken, config.accessToken)
+    val tokenProvider = config.accessTokenProvider ?: config.accessToken?.let { token -> suspend { token } }
+    val assigner = config.serverOverride ?: AssignerClient(config.serverEndpoint, config.shareLogToken, tokenProvider)
     val datastoreDir = config.datastoreDir
     val datasets = ChronicleQueueDatasetStorage(
       ChronicleQueueDatasetStorageContext(

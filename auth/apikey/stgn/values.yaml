@@ -10,3 +10,4 @@ resources:
 env:
   PORT: "4183"
   IFED_CACHE_TTL_SEC: "300"
+  IFED_AUTH_PROOF_KEY_SPEC: "https://oauth.account.jetbrains.com/.well-known/jwks.json"
