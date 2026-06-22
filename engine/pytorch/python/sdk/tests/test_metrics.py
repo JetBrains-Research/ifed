@@ -200,6 +200,21 @@ def test_derive_classification():
   assert result["after_train_accuracy"] == pytest.approx(13.0 / 16.0)
 
 
+def test_derive_classification_rates():
+  raw = {
+    "after_train_tp": 8.0, "after_train_fp": 2.0,
+    "after_train_tn": 5.0, "after_train_fn": 1.0,
+    "after_train_n": 16.0,
+  }
+  result = derive_classification(raw)
+  assert result["after_train_fpr"] == pytest.approx(2.0 / 7.0)  # fp / (fp + tn)
+  assert result["after_train_fnr"] == pytest.approx(1.0 / 9.0)  # fn / (fn + tp)
+  assert result["after_train_tnr"] == pytest.approx(5.0 / 7.0)  # tn / (tn + fp)
+  assert result["after_train_recall"] + result["after_train_fnr"] == pytest.approx(1.0)  # recall is tpr
+  assert result["after_train_fpr"] + result["after_train_tnr"] == pytest.approx(1.0)
+  assert "after_train_tpr" not in result  # tpr would duplicate recall
+
+
 def test_derive_classification_no_positives():
   raw = {"after_train_tp": 0.0, "after_train_fp": 0.0,
          "after_train_tn": 10.0, "after_train_fn": 0.0,
@@ -208,6 +223,9 @@ def test_derive_classification_no_positives():
   assert result["after_train_precision"] == 0.0
   assert result["after_train_recall"] == 0.0
   assert result["after_train_f1"] == 0.0
+  assert result["after_train_fnr"] == 0.0
+  assert result["after_train_fpr"] == 0.0
+  assert result["after_train_tnr"] == pytest.approx(1.0)  # tn / (tn + fp), all negatives correct
 
 
 def test_derive_classification_skips_missing_stages():

@@ -95,7 +95,7 @@ Merges the per-agent dicts by reduction suffix (`_sum` adds, `_avg` averages, `_
 
 | Function | Computes from counts |
 |---|---|
-| `derive_classification` | accuracy, precision, recall, f1 (binary); `roc_auc` + `pr_auc` when a score histogram is present |
+| `derive_classification` | accuracy, precision, recall, f1, `fpr`/`fnr`/`tnr` (binary); `roc_auc` + `pr_auc` when a score histogram is present |
 | `derive_multiclass(num_classes)` | accuracy + per-class & macro precision/recall/f1 |
 | `derive_regression` | MSE, MAE, R² |
 

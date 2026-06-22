@@ -819,7 +819,7 @@ def evaluate(self, output, data, ctx: EvalContext) -> None:
   self.metrics.update(output, data["target"], ctx)
 ```
 
-Derive `accuracy`/`precision`/`recall`/`f1` (and `roc_auc` + `pr_auc` when `auc_bins > 0`) on the server with [`derive_classification`](#server-side-aggregation).
+Derive `accuracy`/`precision`/`recall`/`f1`/`fpr`/`fnr`/`tnr` (and `roc_auc` + `pr_auc` when `auc_bins > 0`) on the server with [`derive_classification`](#server-side-aggregation).
 
 ### `MulticlassMetrics`
 
@@ -887,7 +887,7 @@ metrics, weights = aggregate_metrics(
 params = weighted_fedavg([s.params for s in agent_states], weights)
 ```
 
-**`derive_classification(metrics: dict[str, float]) -> dict[str, float]`** — add `accuracy`/`precision`/`recall`/`f1` from binary confusion counts, plus `roc_auc` (trapezoidal ROC area) and `pr_auc` (average precision) when a score histogram (`BinaryMetrics(auc_bins>0)`) is present. Pass as `derive=`.
+**`derive_classification(metrics: dict[str, float]) -> dict[str, float]`** — add `accuracy`/`precision`/`recall`/`f1` plus the rates `fpr` (`fp/(fp+tn)`), `fnr` (`fn/(fn+tp)`) and `tnr` (`tn/(tn+fp)`) from binary confusion counts, plus `roc_auc` (trapezoidal ROC area) and `pr_auc` (average precision) when a score histogram (`BinaryMetrics(auc_bins>0)`) is present. `recall` already serves as TPR. Pass as `derive=`.
 
 - `metrics` — the merged metric dict (passed automatically when used as `derive=`).
 - `roc_auc`/`pr_auc` are `0.0` if a stage saw only one class. The raw `roc_pos_{j}`/`roc_neg_{j}` bins are dropped from the output once the AUCs are computed.

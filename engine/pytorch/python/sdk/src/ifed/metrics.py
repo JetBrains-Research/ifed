@@ -234,6 +234,9 @@ def derive_classification(metrics: dict[str, float]) -> dict[str, float]:
     result[prefix + "_precision"] = precision
     result[prefix + "_recall"] = recall
     result[prefix + "_f1"] = f1
+    result[prefix + "_fpr"] = fp / (fp + tn) if (fp + tn) > 0 else 0.0
+    result[prefix + "_fnr"] = fn / (fn + tp) if (fn + tp) > 0 else 0.0
+    result[prefix + "_tnr"] = tn / (tn + fp) if (tn + fp) > 0 else 0.0
     bins = _roc_bin_count(metrics, prefix)
     if bins > 0:
       result[prefix + "_roc_auc"] = _roc_auc(metrics, prefix, bins)
