@@ -362,29 +362,26 @@ def init(dir) -> AgentState:
   }
 
   @Test
-  fun `federate with two datasets of different sizes truncates to min size and completes`() = runTest {
-    // Features=16, Extra=4 → C++ bridge truncates to min(16, 4)=4.
-    runMultiDatasetFederate(
-      suffix = "trunc",
-      records = mapOf(
-        "Features:v1" to (0 until 16).map { i ->
-          DatasetRecord(mapOf("f0" to i.toFloat(), "f1" to (i + 1).toFloat(), "y" to (i * 2).toFloat()))
-        },
-        "Extra:v1" to (0 until 4).map { i ->
-          DatasetRecord(mapOf("e0" to i.toFloat(), "e1" to (i + 1).toFloat()))
-        },
-      ),
-      datasetVersions = mapOf("Features" to listOf("v1"), "Extra" to listOf("v1")),
+  fun `federate with two datasets of different sizes fails with inconsistent row counts`() = runTest {
+    // Features=16, Extra=4: source() merges into row-mismatched tensors, which the bridge rejects (#126).
+    val ex = runCatching {
+      runMultiDatasetFederate(
+        suffix = "trunc",
+        records = mapOf(
+          "Features:v1" to (0 until 16).map { i ->
+            DatasetRecord(mapOf("f0" to i.toFloat(), "f1" to (i + 1).toFloat(), "y" to (i * 2).toFloat()))
+          },
+          "Extra:v1" to (0 until 4).map { i ->
+            DatasetRecord(mapOf("e0" to i.toFloat(), "e1" to (i + 1).toFloat()))
+          },
+        ),
+        datasetVersions = mapOf("Features" to listOf("v1"), "Extra" to listOf("v1")),
+      )
+    }.exceptionOrNull()
+    assertTrue(
+      ex is RuntimeException && ex.message?.contains("inconsistent row counts") == true,
+      "Expected a row-count mismatch error, got: $ex",
     )
-
-    val outputState = tmpDir.resolve("output_trunc.state")
-    assertTrue(Files.exists(outputState), "Output state should exist when dataset sizes differ")
-    assertTrue(Files.size(outputState) > 0, "Output state should not be empty when dataset sizes differ")
-    val truncStats = StateArchiveTestUtil.readStateArchive(venvDir, outputState, tmpDir)
-    for (s in truncStats.tensorStats) {
-      assertEquals(0L, s.nanCount, "Tensor '${s.name}' should have no NaN values after min-truncation training")
-      assertEquals(0L, s.infCount, "Tensor '${s.name}' should have no Inf values after min-truncation training")
-    }
   }
 
   @Test
