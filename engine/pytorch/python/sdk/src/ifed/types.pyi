@@ -105,11 +105,11 @@ class StringColumn:
     """
     ...
   def tokenize(self, tok: Tokenizer, add_special_tokens: bool = True) -> Tuple[torch.Tensor, torch.Tensor]:
-    """Tokenize each string via a native Tokenizer; returns ``(ids, mask)``.
+    """Tokenize each string via a native Tokenizer; returns ``(input_ids, attention_mask)``.
 
     Example::
 
-      ids, mask = data.text.tokenize(self.tok)  # both [N, max_len] int64
+      input_ids, attention_mask = data.text.tokenize(self.tok)  # both [N, max_len] int64
     """
     ...
   def filter(self, mask: torch.Tensor) -> "StringColumn":

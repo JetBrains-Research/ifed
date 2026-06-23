@@ -58,16 +58,16 @@ class TextClassifier(FederatedModel):
     return AgentState(params=dump_params(self), metrics={"_": 0.0})
 
   def source(self, data: Reviews) -> Dict[str, torch.Tensor]:
-    ids, mask = data.text.tokenize(self.tok)
+    input_ids, attention_mask = data.text.tokenize(self.tok)
     return {
-      "ids": ids,
-      "mask": mask,
+      "input_ids": input_ids,
+      "attention_mask": attention_mask,
       "label": data.label.tensor(),
     }
 
   def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
-    mask = data['mask'].unsqueeze(-1).float()
-    emb = self.emb(data['ids']) * mask
+    mask = data['attention_mask'].unsqueeze(-1).float()
+    emb = self.emb(data['input_ids']) * mask
     pooled = emb.sum(dim=1) / mask.sum(dim=1).clamp_min(1.0)
     return self.fc(pooled)
 
