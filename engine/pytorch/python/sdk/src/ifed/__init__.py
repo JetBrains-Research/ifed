@@ -4,6 +4,7 @@ from ifed.types import (
   Dataset, _DatasetMeta,
   Integer, Float, Boolean, String, Categorical,
 )
+from ifed.tokenizer import Tokenizer
 from ifed.config import (
   EvalContext, EvalStage, FederateConfig, FederatedModel, Flow, Optimizer, TrainEvaluate,
 )
@@ -51,6 +52,7 @@ def dump_params(model: nn.Module) -> Dict[str, torch.Tensor]:
 __all__ = [
   "Dataset", "_DatasetMeta",
   "Integer", "Float", "Boolean", "String", "Categorical",
+  "Tokenizer",
   "EvalContext", "EvalStage", "FederateConfig", "FederatedModel", "Flow", "Optimizer", "TrainEvaluate",
   "load_params", "dump_params",
   "Metrics", "BinaryMetrics", "MulticlassMetrics", "RegressionMetrics", "MetricsBundle",
