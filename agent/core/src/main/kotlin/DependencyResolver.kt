@@ -7,7 +7,7 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
-import org.jetbrains.ifed.assigner.api.http.AssignerApi
+import org.jetbrains.ifed.assigner.api.http.AssignerAgentApi
 import org.jetbrains.ifed.assigner.api.http.DependencyResolveRequest
 import org.jetbrains.ifed.common.std.TarGz
 import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
@@ -23,7 +23,7 @@ import kotlin.io.path.writeText
 
 class DependencyResolver(
   cacheDir: Path,
-  private val assigner: AssignerApi,
+  private val assigner: AssignerAgentApi,
   private val system: SystemCapabilities,
   private val allowGpu: Boolean = false,
   private val resourceClassLoader: ClassLoader = DependencyResolver::class.java.classLoader,

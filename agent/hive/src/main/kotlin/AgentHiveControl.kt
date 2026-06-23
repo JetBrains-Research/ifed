@@ -10,7 +10,7 @@ import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.agent.factory.AgentConfig
 import org.jetbrains.ifed.agent.factory.AgentFactory
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
-import org.jetbrains.ifed.assigner.api.http.AssignerApi
+import org.jetbrains.ifed.assigner.api.http.AssignerAgentApi
 import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetMetadata
 import org.jetbrains.ifed.dataset.api.TypedDatasetWriter
@@ -306,7 +306,7 @@ class AgentHiveControl {
     serverEndpoint: String,
     cacheDir: Path,
     storageOverride: ArtifactStorageSpec? = null,
-    server: AssignerApi? = null,
+    server: AssignerAgentApi? = null,
     accessToken: String? = null,
     localBridgeDir: Path? = null,
   ): AgentApi {

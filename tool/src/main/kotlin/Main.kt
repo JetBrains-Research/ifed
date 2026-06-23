@@ -28,7 +28,7 @@ private fun createParser(): Pair<ArgParser, Lazy<Boolean?>> {
     fullName = "info",
     description = "Show tool information"
   )
-  parser.subcommands(TaskCmd(), UpgradeCmd(), DataCmd(), ServerCmd(), AgentCmd())
+  parser.subcommands(TaskCmd(), UpgradeCmd(), DataCmd(), ServerCmd(), AgentCmd(), BrowseCmd())
   return parser to lazy { showInfo }
 }
 

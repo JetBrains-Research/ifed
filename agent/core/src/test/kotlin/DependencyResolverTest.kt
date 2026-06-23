@@ -8,7 +8,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.common.std.TarGz
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
-import org.jetbrains.ifed.assigner.api.http.AssignerApi
+import org.jetbrains.ifed.assigner.api.http.AssignerAgentApi
 import org.jetbrains.ifed.assigner.api.http.DependencyResolveRequest
 import org.jetbrains.ifed.assigner.api.http.DependencyResolveResponse
 import org.jetbrains.ifed.common.types.SystemCapabilities
@@ -45,7 +45,7 @@ class DependencyResolverTest {
     createTarGz(localTar, "mylib.so", "native library content")
     val ref = uploadTarball(localTar, storageSpec, "deps/mylib.tar.gz")
 
-    val assigner = mockk<AssignerApi>(relaxed = true)
+    val assigner = mockk<AssignerAgentApi>(relaxed = true)
     coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
       storage = storageSpec, artifacts = mapOf("mylib" to ref),
     )
@@ -66,7 +66,7 @@ class DependencyResolverTest {
     createTarGz(localTar, "lib.so", "content")
     val ref = uploadTarball(localTar, storageSpec, "deps/mylib.tar.gz")
 
-    val assigner = mockk<AssignerApi>(relaxed = true)
+    val assigner = mockk<AssignerAgentApi>(relaxed = true)
     coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
       storage = storageSpec, artifacts = mapOf("mylib" to ref),
     )
@@ -89,7 +89,7 @@ class DependencyResolverTest {
     depDir.resolve(".checksum").toFile().writeText("matching-checksum")
     depDir.resolve("lib.so").toFile().writeText("cached")
 
-    val assigner = mockk<AssignerApi>(relaxed = true)
+    val assigner = mockk<AssignerAgentApi>(relaxed = true)
     coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
       storage = storageSpec, artifacts = emptyMap(),
     )
@@ -105,7 +105,7 @@ class DependencyResolverTest {
   @Test
   fun `resolve returns null for unknown artifact`(@TempDir tmpDir: Path) = runTest {
     val storageSpec = ArtifactStorageSpec.Fs(rootDir = tmpDir.resolve("storage").also { Files.createDirectories(it) })
-    val assigner = mockk<AssignerApi>(relaxed = true)
+    val assigner = mockk<AssignerAgentApi>(relaxed = true)
     coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
       storage = storageSpec, artifacts = emptyMap(),
     )
@@ -128,7 +128,7 @@ class DependencyResolverTest {
     val refA = uploadTarball(tarA, storageSpec, "deps/libA.tar.gz")
     val refB = uploadTarball(tarB, storageSpec, "deps/libB.tar.gz")
 
-    val assigner = mockk<AssignerApi>(relaxed = true)
+    val assigner = mockk<AssignerAgentApi>(relaxed = true)
     coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
       storage = storageSpec, artifacts = mapOf("libA" to refA, "libB" to refB),
     )
@@ -154,7 +154,7 @@ class DependencyResolverTest {
     val storageSpec = ArtifactStorageSpec.Fs(rootDir = tmpDir.resolve("storage").also { Files.createDirectories(it) })
     val cacheDir = tmpDir.resolve("cache")
 
-    val assigner = mockk<AssignerApi>(relaxed = true)
+    val assigner = mockk<AssignerAgentApi>(relaxed = true)
     var captured: DependencyResolveRequest? = null
     coEvery { assigner.resolveDependencies(any()) } coAnswers {
       captured = firstArg()
@@ -172,7 +172,7 @@ class DependencyResolverTest {
 
   @Test
   fun `resolve throws when assigner fails`(@TempDir tmpDir: Path) = runTest {
-    val assigner = mockk<AssignerApi>(relaxed = true)
+    val assigner = mockk<AssignerAgentApi>(relaxed = true)
     coEvery { assigner.resolveDependencies(any()) } throws RuntimeException("unreachable")
 
     val resolver = DependencyResolver(tmpDir.resolve("cache"), assigner, SystemCapabilities(os = "linux", arch = "x86_64"))
@@ -187,7 +187,7 @@ class DependencyResolverTest {
     createTarGz(localTar, "lib.so", "content")
     val ref = uploadTarball(localTar, storageSpec, "deps/mylib.tar.gz")
 
-    val assigner = mockk<AssignerApi>(relaxed = true)
+    val assigner = mockk<AssignerAgentApi>(relaxed = true)
     coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
       storage = storageSpec, artifacts = mapOf("mylib" to ref),
     )
@@ -207,7 +207,7 @@ class DependencyResolverTest {
     TarGz.create(localTar, mapOf("include/mylib.h" to "header".toByteArray()))
     val ref = uploadTarball(localTar, storageSpec, "deps/mylib.tar.gz")
 
-    val assigner = mockk<AssignerApi>(relaxed = true)
+    val assigner = mockk<AssignerAgentApi>(relaxed = true)
     coEvery { assigner.resolveDependencies(any()) } returns DependencyResolveResponse(
       storage = storageSpec, artifacts = mapOf("mylib" to ref),
     )

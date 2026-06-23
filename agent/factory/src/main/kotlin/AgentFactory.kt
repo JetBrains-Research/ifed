@@ -11,7 +11,7 @@ import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl
 import org.jetbrains.ifed.engine.api.agent.DiagnosticRecord
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
-import org.jetbrains.ifed.assigner.api.http.AssignerApi
+import org.jetbrains.ifed.assigner.api.http.AssignerAgentApi
 import org.jetbrains.ifed.assigner.client.AssignerClient
 import org.jetbrains.ifed.common.types.Capabilities
 import org.jetbrains.ifed.dataset.chronicleQueue.ChronicleQueueDatasetStorage
@@ -60,7 +60,7 @@ data class AgentConfig(
 
   // for testing and tool purposes
   val storageOverride: ArtifactStorageSpec? = null,
-  val serverOverride: AssignerApi? = null,
+  val serverOverride: AssignerAgentApi? = null,
   // Local dev: use an already-built bridge dir (engine/pytorch/agent/build/native-libs) instead of downloading.
   val localBridgeDir: Path? = null,
 )
@@ -198,7 +198,7 @@ object AgentFactory {
     return EngineCapabilities(kotlin = kotlinAvailable, pytorch = pytorchAvailable) to updatedHardware
   }
 
-  private fun installRemoteLogAppender(assigner: AssignerApi, level: String) {
+  private fun installRemoteLogAppender(assigner: AssignerAgentApi, level: String) {
     val rootLogger = LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME) as ch.qos.logback.classic.Logger
     val logbackLevel = ch.qos.logback.classic.Level.toLevel(level, ch.qos.logback.classic.Level.INFO)
 

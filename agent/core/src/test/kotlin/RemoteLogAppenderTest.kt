@@ -18,7 +18,7 @@ class RemoteLogAppenderTest {
 
   private val capturedBatches = mutableListOf<AgentLogBatch>()
 
-  private val fakeAssigner = object : AssignerApi {
+  private val fakeAssigner = object : AssignerAgentApi {
     override suspend fun assign(request: AgentTaskRequest) = AgentAssignment("", emptyList())
     override suspend fun propose(proposal: AgentProposal) = AgentProposalDecision(proposal, null)
     override suspend fun submit(result: AgentSubmission) = true
@@ -187,7 +187,7 @@ class RemoteLogAppenderTest {
 
   @Test
   fun `exception in ingestLogs does not propagate`() = runTest(timeout = 5.seconds) {
-    val throwingAssigner = object : AssignerApi {
+    val throwingAssigner = object : AssignerAgentApi {
       override suspend fun assign(request: AgentTaskRequest) = AgentAssignment("", emptyList())
       override suspend fun propose(proposal: AgentProposal) = AgentProposalDecision(proposal, null)
       override suspend fun submit(result: AgentSubmission) = true

@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: assigner-headless
+spec:
+  clusterIP: None
+  selector:
+    app: assigner

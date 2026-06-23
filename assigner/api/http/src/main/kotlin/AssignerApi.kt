@@ -98,7 +98,7 @@ data class AgentLogBatch(
   val entries: List<AgentLogEntry>,
 )
 
-interface AssignerApi {
+interface AssignerAgentApi {
   suspend fun assign(request: AgentTaskRequest): AgentAssignment
   suspend fun propose(proposal: AgentProposal): AgentProposalDecision
   suspend fun submit(result: AgentSubmission): Boolean
@@ -106,3 +106,6 @@ interface AssignerApi {
   suspend fun ingestLogs(batch: AgentLogBatch)
   suspend fun abort(batch: AgentAbortBatch)
 }
+
+// Server-side union: the assigner serves both the agent protocol and operator fleet queries.
+interface AssignerApi : AssignerAgentApi, AssignerFleetApi

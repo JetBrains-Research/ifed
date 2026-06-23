@@ -5,10 +5,10 @@ import ch.qos.logback.core.AppenderBase
 import kotlinx.coroutines.*
 import org.jetbrains.ifed.assigner.api.http.AgentLogBatch
 import org.jetbrains.ifed.assigner.api.http.AgentLogEntry
-import org.jetbrains.ifed.assigner.api.http.AssignerApi
+import org.jetbrains.ifed.assigner.api.http.AssignerAgentApi
 
 class RemoteLogAppender(
-  private val assigner: AssignerApi,
+  private val assigner: AssignerAgentApi,
 ) : AppenderBase<ILoggingEvent>() {
   companion object {
     const val MDC_AGENT_ID = "ifed.agentId"
