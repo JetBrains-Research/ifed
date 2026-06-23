@@ -1,4 +1,4 @@
-from typing import Callable, Dict, List, NamedTuple, Optional
+from typing import Dict, List, NamedTuple, Optional
 
 import torch
 import torch.nn as nn
@@ -106,7 +106,7 @@ class BinaryMetrics(Metrics):
   ``roc_neg`` ``List[float]`` per stage (e.g. ``after_train_roc_pos``), summed
   element-wise across agents.
 
-  Derived via ``derive_classification``:
+  Derived via ``classification_metrics``:
     ``accuracy``, ``precision``, ``recall``, ``f1``, ``fpr``, ``fnr``, ``tnr``
     and ``roc_auc`` + ``pr_auc`` when the histogram is present. The histogram is
     **retained** in the derived bundle (read it in ``export()`` to plot the curve).
@@ -152,7 +152,7 @@ class MulticlassMetrics(Metrics):
   Raw metrics in ``collect()`` (per class ``i``):
     ``n_sum``, ``correct_sum``, ``tp_{i}_sum``, ``fp_{i}_sum``, ``fn_{i}_sum``
 
-  Derived via ``derive_multiclass(num_classes)``:
+  Derived via ``multiclass_metrics(num_classes)``:
     ``accuracy``,
     per-class ``precision_{i}``, ``recall_{i}``, ``f1_{i}``,
     ``macro_precision``, ``macro_recall``, ``macro_f1``
@@ -165,10 +165,8 @@ class MulticlassMetrics(Metrics):
       self.metrics.update(output, data["target"], ctx)
 
     # Server:
-    metrics, weights = aggregate_metrics(
-      [s.metrics for s in agent_states],
-      derive=derive_multiclass(10),
-    )
+    metrics, weights = aggregate_metrics([s.metrics for s in agent_states])
+    metrics = multiclass_metrics(metrics, 10)
   """
   def __init__(self, num_classes: int) -> None: ...
   def update(self, logits: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None:
@@ -192,7 +190,7 @@ class RegressionMetrics(Metrics):
   Raw metrics in ``collect()``:
     ``n_sum``, ``se_sum``, ``ae_sum``, ``target_sum_sum``, ``target_sq_sum_sum``
 
-  Derived via ``derive_regression``:
+  Derived via ``regression_metrics``:
     ``mse``, ``mae``, ``r2``
 
   Example::
@@ -203,10 +201,8 @@ class RegressionMetrics(Metrics):
       self.metrics.update(output, data["target"], ctx)
 
     # Server:
-    metrics, weights = aggregate_metrics(
-      [s.metrics for s in agent_states],
-      derive=derive_regression,
-    )
+    metrics, weights = aggregate_metrics([s.metrics for s in agent_states])
+    metrics = regression_metrics(metrics)
   """
   def update(self, predictions: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None:
     """Accumulate squared error, absolute error, and target statistics.
@@ -218,7 +214,7 @@ class RegressionMetrics(Metrics):
     ...
 
 
-def derive_classification(
+def classification_metrics(
     bundle: MetricsBundle, target_tpr: float | None = None,
 ) -> MetricsBundle:
   """Derive binary classification metrics from raw confusion counts.
@@ -233,13 +229,13 @@ def derive_classification(
 
   Pass ``target_tpr`` to also add ``tuned_threshold``/``tuned_tpr``/``tuned_fpr``.
 
-  Use with ``BinaryMetrics`` and ``aggregate_metrics(derive=derive_classification)``.
+  Call on the aggregated bundle: ``metrics = classification_metrics(metrics)``.
   """
   ...
 
 
-def derive_multiclass(num_classes: int) -> Callable[[MetricsBundle], MetricsBundle]:
-  """Return a derive function for multiclass classification metrics.
+def multiclass_metrics(bundle: MetricsBundle, num_classes: int) -> MetricsBundle:
+  """Derive multiclass classification metrics from raw per-class counts.
 
   For each prefix with per-class ``tp_{i}``, ``fp_{i}``, ``fn_{i}`` and
   ``n``, ``correct`` keys, adds:
@@ -249,12 +245,12 @@ def derive_multiclass(num_classes: int) -> Callable[[MetricsBundle], MetricsBund
 
   Macro averages exclude classes with zero support (no TP, FP, or FN).
 
-  Use with ``MulticlassMetrics`` and ``aggregate_metrics(derive=derive_multiclass(num_classes))``.
+  Call on the aggregated bundle: ``metrics = multiclass_metrics(metrics, num_classes)``.
   """
   ...
 
 
-def derive_regression(bundle: MetricsBundle) -> MetricsBundle:
+def regression_metrics(bundle: MetricsBundle) -> MetricsBundle:
   """Derive regression metrics from raw error sums.
 
   For each prefix with ``n``, ``se``, ``ae``, ``target_sum``,
@@ -263,14 +259,13 @@ def derive_regression(bundle: MetricsBundle) -> MetricsBundle:
     ``mae`` (mean absolute error),
     ``r2`` (coefficient of determination, 0.0 if target variance is zero)
 
-  Use with ``RegressionMetrics`` and ``aggregate_metrics(derive=derive_regression)``.
+  Call on the aggregated bundle: ``metrics = regression_metrics(metrics)``.
   """
   ...
 
 
 def aggregate_metrics(
     metrics_list: list[MetricsBundle],
-    derive: Callable[[MetricsBundle], MetricsBundle] | None = None,
 ) -> tuple[MetricsBundle, list[float]]:
   """Aggregate per-agent metric bundles.
 
@@ -287,13 +282,11 @@ def aggregate_metrics(
 
   Example::
 
-    from ifed import aggregate_metrics, derive_classification, weighted_fedavg
+    from ifed import aggregate_metrics, classification_metrics, weighted_fedavg
 
     def aggregate(agent_states):
-      metrics, weights = aggregate_metrics(
-        [s.metrics for s in agent_states],
-        derive=derive_classification,
-      )
+      metrics, weights = aggregate_metrics([s.metrics for s in agent_states])
+      metrics = classification_metrics(metrics)
       return AgentState(
         params=weighted_fedavg([s.params for s in agent_states], weights),
         metrics=metrics,

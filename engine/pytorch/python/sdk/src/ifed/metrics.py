@@ -1,5 +1,5 @@
 import math
-from typing import Callable, Dict, List, NamedTuple, Optional
+from typing import Dict, List, NamedTuple, Optional
 
 import torch
 import torch.nn as nn
@@ -270,7 +270,7 @@ def _threshold_at_tpr(
   return _prob_to_logit(0.0), 1.0, 1.0
 
 
-def derive_classification(
+def classification_metrics(
     bundle: MetricsBundle, target_tpr: Optional[float] = None,
 ) -> MetricsBundle:
   scalars = bundle.scalars
@@ -305,40 +305,38 @@ def derive_classification(
   return MetricsBundle(scalars=result, histograms=bundle.histograms)
 
 
-def derive_multiclass(num_classes: int) -> Callable[[MetricsBundle], MetricsBundle]:
-  def derive(bundle: MetricsBundle) -> MetricsBundle:
-    scalars = bundle.scalars
-    result = dict(scalars)
-    for prefix in _prefixes_with(scalars, "n"):
-      n = scalars.get(prefix + "_n", 0.0)
-      if n == 0.0:
-        continue
-      correct = scalars.get(prefix + "_correct", 0.0)
-      result[prefix + "_accuracy"] = correct / n
-      prec_sum, rec_sum, f1_sum = 0.0, 0.0, 0.0
-      valid = 0
-      for c in range(num_classes):
-        tp = scalars.get(prefix + "_tp_" + str(c), 0.0)
-        fp = scalars.get(prefix + "_fp_" + str(c), 0.0)
-        fn = scalars.get(prefix + "_fn_" + str(c), 0.0)
-        precision, recall, f1 = _precision_recall_f1(tp, fp, fn)
-        result[prefix + "_precision_" + str(c)] = precision
-        result[prefix + "_recall_" + str(c)] = recall
-        result[prefix + "_f1_" + str(c)] = f1
-        if (tp + fp + fn) > 0:
-          prec_sum += precision
-          rec_sum += recall
-          f1_sum += f1
-          valid += 1
-      if valid > 0:
-        result[prefix + "_macro_precision"] = prec_sum / valid
-        result[prefix + "_macro_recall"] = rec_sum / valid
-        result[prefix + "_macro_f1"] = f1_sum / valid
-    return MetricsBundle(scalars=result, histograms=bundle.histograms)
-  return derive
+def multiclass_metrics(bundle: MetricsBundle, num_classes: int) -> MetricsBundle:
+  scalars = bundle.scalars
+  result = dict(scalars)
+  for prefix in _prefixes_with(scalars, "n"):
+    n = scalars.get(prefix + "_n", 0.0)
+    if n == 0.0:
+      continue
+    correct = scalars.get(prefix + "_correct", 0.0)
+    result[prefix + "_accuracy"] = correct / n
+    prec_sum, rec_sum, f1_sum = 0.0, 0.0, 0.0
+    valid = 0
+    for c in range(num_classes):
+      tp = scalars.get(prefix + "_tp_" + str(c), 0.0)
+      fp = scalars.get(prefix + "_fp_" + str(c), 0.0)
+      fn = scalars.get(prefix + "_fn_" + str(c), 0.0)
+      precision, recall, f1 = _precision_recall_f1(tp, fp, fn)
+      result[prefix + "_precision_" + str(c)] = precision
+      result[prefix + "_recall_" + str(c)] = recall
+      result[prefix + "_f1_" + str(c)] = f1
+      if (tp + fp + fn) > 0:
+        prec_sum += precision
+        rec_sum += recall
+        f1_sum += f1
+        valid += 1
+    if valid > 0:
+      result[prefix + "_macro_precision"] = prec_sum / valid
+      result[prefix + "_macro_recall"] = rec_sum / valid
+      result[prefix + "_macro_f1"] = f1_sum / valid
+  return MetricsBundle(scalars=result, histograms=bundle.histograms)
 
 
-def derive_regression(bundle: MetricsBundle) -> MetricsBundle:
+def regression_metrics(bundle: MetricsBundle) -> MetricsBundle:
   scalars = bundle.scalars
   result = dict(scalars)
   for prefix in _prefixes_with(scalars, "n"):
@@ -377,7 +375,6 @@ def _weight_n_base(keys) -> str:
 
 def aggregate_metrics(
     metrics_list: list[MetricsBundle],
-    derive: Optional[Callable[[MetricsBundle], MetricsBundle]] = None,
 ) -> tuple[MetricsBundle, list[float]]:
   all_keys: set[str] = set()
   for m in metrics_list:
@@ -430,8 +427,6 @@ def aggregate_metrics(
       summed_histograms[key] = acc
 
   bundle = MetricsBundle(scalars=reduced_scalars, histograms=summed_histograms)
-  if derive is not None:
-    bundle = derive(bundle)
 
   weight_base = _weight_n_base(bundle.scalars.keys())
   if weight_base:

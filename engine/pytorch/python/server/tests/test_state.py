@@ -288,7 +288,7 @@ class ServerState(NamedTuple):
 def test_metrics_bundle_round_trip_feeds_aggregate(tmp_path):
   """The loaded nested bundle works in the production aggregate path (attribute access, not positional)."""
   from ifed_server.phases import _save_state, _load_state
-  from ifed.metrics import MetricsBundle, aggregate_metrics, derive_classification
+  from ifed.metrics import MetricsBundle, aggregate_metrics, classification_metrics
 
   plan = _build_plan_module_from_source("""
 import torch
@@ -310,7 +310,8 @@ class AgentState(NamedTuple):
   _save_state(state, state_path, plan)
 
   loaded = _load_state(state_path, plan.AgentState)
-  agg, _ = aggregate_metrics([loaded.metrics, loaded.metrics], derive=derive_classification)
+  agg, _ = aggregate_metrics([loaded.metrics, loaded.metrics])
+  agg = classification_metrics(agg)
   assert agg.scalars["after_train_tp"] == 16.0
   assert "after_train_recall" in agg.scalars
   assert agg.histograms["after_train_roc_pos"] == [0.0, 2.0, 4.0]

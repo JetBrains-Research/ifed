@@ -19,7 +19,7 @@ from typing import Dict, List, NamedTuple, Optional
 
 from ifed import (
   FederatedModel, Flow, Optimizer, TrainEvaluate, EvalStage, EvalContext,
-  BinaryMetrics, MetricsBundle, aggregate_metrics, derive_classification,
+  BinaryMetrics, MetricsBundle, aggregate_metrics, classification_metrics,
   weighted_fedavg, load_params, dump_params,
 )
 
@@ -102,10 +102,8 @@ def prepare(server_state: ServerState):
 
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
-  metrics, weights = aggregate_metrics(
-    [s.metrics for s in agent_states],
-    derive=derive_classification,
-  )
+  metrics, weights = aggregate_metrics([s.metrics for s in agent_states])
+  metrics = classification_metrics(metrics)
   return AggrState(
     params=weighted_fedavg([s.params for s in agent_states], weights),
     metrics=metrics,

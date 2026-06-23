@@ -37,7 +37,7 @@ from typing import Dict, NamedTuple, Optional
 from ifed import (
   Dataset, Float, Integer, FederatedModel, Flow, Optimizer,
   TrainEvaluate, EvalStage, EvalContext, MulticlassMetrics, MetricsBundle,
-  load_params, dump_params, aggregate_metrics, derive_multiclass, weighted_fedavg,
+  load_params, dump_params, aggregate_metrics, multiclass_metrics, weighted_fedavg,
 )
 
 # --- State types: you define these NamedTuples; IFED serializes them between phases ---
@@ -130,10 +130,8 @@ def prepare(server_state: ServerState):
 # Combine all agents' returned states into one AggrState.
 def aggregate(agent_states: list[AgentState]) -> AggrState:
   # Merge per-agent metrics and get the sample-count weights for weighted averaging.
-  metrics, weights = aggregate_metrics(
-    [s.metrics for s in agent_states],
-    derive=derive_multiclass(3),
-  )
+  metrics, weights = aggregate_metrics([s.metrics for s in agent_states])
+  metrics = multiclass_metrics(metrics, 3)
   return AggrState(
     params=weighted_fedavg([s.params for s in agent_states], weights),   # FedAvg
     metrics=metrics,

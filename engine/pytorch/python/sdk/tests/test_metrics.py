@@ -7,7 +7,7 @@ from ifed.config import EvalContext
 from ifed.metrics import (
   Metrics, BinaryMetrics, MulticlassMetrics, RegressionMetrics,
   MetricsBundle,
-  aggregate_metrics, derive_classification, derive_multiclass, derive_regression,
+  aggregate_metrics, classification_metrics, multiclass_metrics, regression_metrics,
   weighted_fedavg,
 )
 
@@ -305,7 +305,7 @@ def _strip_sum(bundle: MetricsBundle) -> MetricsBundle:
 def _derive_via(logits, targets, bins=100, stage=4):
   m = BinaryMetrics(auc_bins=bins)
   m.update(torch.tensor(logits), torch.tensor(targets), EvalContext(stage))
-  return derive_classification(_strip_sum(m.collect()))
+  return classification_metrics(_strip_sum(m.collect()))
 
 
 def _auc_via_derive(logits, targets, bins=100, stage=4):
@@ -313,7 +313,7 @@ def _auc_via_derive(logits, targets, bins=100, stage=4):
   return _derive_via(logits, targets, bins, stage).scalars[prefix + "_roc_auc"]
 
 
-def test_derive_classification():
+def test_classification_metrics():
   raw = MetricsBundle(
     scalars={
       "after_train_tp": 8.0, "after_train_fp": 2.0,
@@ -322,13 +322,13 @@ def test_derive_classification():
     },
     histograms={},
   )
-  result = derive_classification(raw)
+  result = classification_metrics(raw)
   assert result.scalars["after_train_precision"] == pytest.approx(0.8)
   assert result.scalars["after_train_recall"] == pytest.approx(8.0 / 9.0)
   assert result.scalars["after_train_accuracy"] == pytest.approx(13.0 / 16.0)
 
 
-def test_derive_classification_rates():
+def test_classification_metrics_rates():
   raw = MetricsBundle(
     scalars={
       "after_train_tp": 8.0, "after_train_fp": 2.0,
@@ -337,7 +337,7 @@ def test_derive_classification_rates():
     },
     histograms={},
   )
-  result = derive_classification(raw)
+  result = classification_metrics(raw)
   assert result.scalars["after_train_fpr"] == pytest.approx(2.0 / 7.0)
   assert result.scalars["after_train_fnr"] == pytest.approx(1.0 / 9.0)
   assert result.scalars["after_train_tnr"] == pytest.approx(5.0 / 7.0)
@@ -346,7 +346,7 @@ def test_derive_classification_rates():
   assert "after_train_tpr" not in result.scalars
 
 
-def test_derive_classification_no_positives():
+def test_classification_metrics_no_positives():
   raw = MetricsBundle(
     scalars={
       "after_train_tp": 0.0, "after_train_fp": 0.0,
@@ -355,7 +355,7 @@ def test_derive_classification_no_positives():
     },
     histograms={},
   )
-  result = derive_classification(raw)
+  result = classification_metrics(raw)
   assert result.scalars["after_train_precision"] == 0.0
   assert result.scalars["after_train_recall"] == 0.0
   assert result.scalars["after_train_f1"] == 0.0
@@ -364,17 +364,17 @@ def test_derive_classification_no_positives():
   assert result.scalars["after_train_tnr"] == pytest.approx(1.0)
 
 
-def test_derive_classification_skips_missing_stages():
+def test_classification_metrics_skips_missing_stages():
   raw = MetricsBundle(scalars={"some_key": 1.0}, histograms={})
-  result = derive_classification(raw)
+  result = classification_metrics(raw)
   assert "before_train_precision" not in result.scalars
 
 
-def test_derive_classification_retains_histograms():
+def test_classification_metrics_retains_histograms():
   m = BinaryMetrics(auc_bins=20)
   m.update(torch.tensor([5.0, -5.0, 3.0, -3.0]), torch.tensor([1.0, 0.0, 1.0, 0.0]), EvalContext(4))
   bundle = _strip_sum(m.collect())
-  result = derive_classification(bundle)
+  result = classification_metrics(bundle)
   assert "after_train_roc_pos" in result.histograms
   assert "after_train_roc_neg" in result.histograms
   assert "after_train_roc_auc" in result.scalars
@@ -462,7 +462,8 @@ def test_aggregate_auc_across_agents():
   a.update(torch.tensor([5.0, -1.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
   b = BinaryMetrics(auc_bins=100)
   b.update(torch.tensor([1.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
-  result, weights = aggregate_metrics([a.collect(), b.collect()], derive=derive_classification)
+  result, weights = aggregate_metrics([a.collect(), b.collect()])
+  result = classification_metrics(result)
   assert result.scalars["after_train_roc_auc"] == pytest.approx(1.0)
   assert result.scalars["after_train_pr_auc"] == pytest.approx(1.0)
   assert "after_train_roc_pos" in result.histograms
@@ -488,7 +489,8 @@ def test_aggregate_auc_histogram_elementwise_sum():
 def test_plain_binary_metrics_has_no_roc_auc():
   m = BinaryMetrics()
   m.update(torch.tensor([5.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
-  result, _ = aggregate_metrics([m.collect()], derive=derive_classification)
+  result, _ = aggregate_metrics([m.collect()])
+  result = classification_metrics(result)
   assert "after_train_roc_auc" not in result.scalars
   assert "after_train_pr_auc" not in result.scalars
   assert "after_train_accuracy" in result.scalars
@@ -498,7 +500,7 @@ def test_derive_threshold_at_tpr_perfect_separation():
   m = BinaryMetrics(auc_bins=100)
   m.update(torch.tensor([6.0, 4.0, 3.0, -3.0, -4.0, -6.0]),
            torch.tensor([1.0, 1.0, 1.0, 0.0, 0.0, 0.0]), EvalContext(4))
-  result = derive_classification(_strip_sum(m.collect()), target_tpr=0.95)
+  result = classification_metrics(_strip_sum(m.collect()), target_tpr=0.95)
   assert result.scalars["after_train_tuned_tpr"] == pytest.approx(1.0)
   assert result.scalars["after_train_tuned_fpr"] == pytest.approx(0.0)
   assert result.scalars["after_train_tuned_threshold"] == pytest.approx(math.log(0.95 / 0.05), abs=1e-6)
@@ -510,8 +512,8 @@ def test_derive_threshold_at_tpr_recall_fpr_tradeoff():
   m = BinaryMetrics(auc_bins=100)
   m.update(torch.tensor(logits), torch.tensor(targets), EvalContext(4))
   raw = _strip_sum(m.collect())
-  strict = derive_classification(raw, target_tpr=0.95)
-  loose = derive_classification(raw, target_tpr=0.6)
+  strict = classification_metrics(raw, target_tpr=0.95)
+  loose = classification_metrics(raw, target_tpr=0.6)
   assert strict.scalars["after_train_tuned_tpr"] >= 0.95
   assert loose.scalars["after_train_tuned_tpr"] >= 0.6
   assert strict.scalars["after_train_tuned_threshold"] < loose.scalars["after_train_tuned_threshold"]
@@ -521,7 +523,7 @@ def test_derive_threshold_at_tpr_recall_fpr_tradeoff():
 def test_derive_no_tuning_without_target():
   m = BinaryMetrics(auc_bins=50)
   m.update(torch.tensor([5.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
-  result = derive_classification(_strip_sum(m.collect()))
+  result = classification_metrics(_strip_sum(m.collect()))
   assert not any(k.endswith("_tuned_threshold") or k.endswith("_tuned_tpr") for k in result.scalars)
 
 
@@ -533,7 +535,7 @@ def test_derive_no_tuning_without_histogram():
     },
     histograms={},
   )
-  result = derive_classification(raw, target_tpr=0.95)
+  result = classification_metrics(raw, target_tpr=0.95)
   assert "after_train_tuned_threshold" not in result.scalars
 
 
@@ -542,10 +544,8 @@ def test_derive_tuning_retains_histogram_via_aggregate():
   a.update(torch.tensor([5.0, -1.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
   b = BinaryMetrics(auc_bins=100)
   b.update(torch.tensor([1.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
-  result, _ = aggregate_metrics(
-    [a.collect(), b.collect()],
-    derive=lambda m: derive_classification(m, target_tpr=0.95),
-  )
+  result, _ = aggregate_metrics([a.collect(), b.collect()])
+  result = classification_metrics(result, target_tpr=0.95)
   assert result.scalars["after_train_tuned_tpr"] >= 0.95
   assert "after_train_roc_pos" in result.histograms
   assert "after_train_roc_neg" in result.histograms
@@ -602,7 +602,8 @@ def test_aggregate_with_derive():
     },
     histograms={},
   )
-  result, weights = aggregate_metrics([m1, m2], derive=derive_classification)
+  result, weights = aggregate_metrics([m1, m2])
+  result = classification_metrics(result)
   assert result.scalars["after_train_tp"] == 15.0
   assert result.scalars["after_train_precision"] == pytest.approx(15.0 / 18.0)
   assert weights == [20.0, 10.0]
@@ -745,7 +746,7 @@ def test_multiclass_with_custom_tracking():
   assert result.scalars["after_train_top2_acc_avg"] == pytest.approx(1.0)
 
 
-def test_derive_multiclass():
+def test_multiclass_metrics():
   raw = MetricsBundle(
     scalars={
       "after_train_n": 10.0, "after_train_correct": 8.0,
@@ -754,7 +755,7 @@ def test_derive_multiclass():
     },
     histograms={},
   )
-  result = derive_multiclass(2)(raw)
+  result = multiclass_metrics(raw, 2)
   assert result.scalars["after_train_accuracy"] == pytest.approx(0.8)
   assert result.scalars["after_train_precision_0"] == pytest.approx(0.8)
   assert result.scalars["after_train_precision_1"] == pytest.approx(0.8)
@@ -762,7 +763,7 @@ def test_derive_multiclass():
   assert result.scalars["after_train_macro_recall"] == pytest.approx(1.0)
 
 
-def test_derive_multiclass_empty_class():
+def test_multiclass_metrics_empty_class():
   raw = MetricsBundle(
     scalars={
       "after_train_n": 5.0, "after_train_correct": 5.0,
@@ -771,24 +772,24 @@ def test_derive_multiclass_empty_class():
     },
     histograms={},
   )
-  result = derive_multiclass(2)(raw)
+  result = multiclass_metrics(raw, 2)
   assert result.scalars["after_train_precision_1"] == 0.0
   assert result.scalars["after_train_macro_precision"] == pytest.approx(1.0)
 
 
-def test_derive_multiclass_skips_missing():
+def test_multiclass_metrics_skips_missing():
   raw = MetricsBundle(scalars={"some_key": 1.0}, histograms={})
-  result = derive_multiclass(3)(raw)
+  result = multiclass_metrics(raw, 3)
   assert "before_train_accuracy" not in result.scalars
 
 
-def test_derive_multiclass_retains_histograms():
+def test_multiclass_metrics_retains_histograms():
   raw = MetricsBundle(
     scalars={"after_train_n": 4.0, "after_train_correct": 4.0,
              "after_train_tp_0": 4.0, "after_train_fp_0": 0.0, "after_train_fn_0": 0.0},
     histograms={"after_train_custom": [1.0, 2.0, 3.0]},
   )
-  result = derive_multiclass(1)(raw)
+  result = multiclass_metrics(raw, 1)
   assert result.histograms["after_train_custom"] == [1.0, 2.0, 3.0]
 
 
@@ -838,7 +839,7 @@ def test_regression_torchscript():
   assert result.scalars["after_train_n_sum"] == 4.0
 
 
-def test_derive_regression():
+def test_regression_metrics():
   raw = MetricsBundle(
     scalars={
       "after_train_n": 4.0,
@@ -849,14 +850,14 @@ def test_derive_regression():
     },
     histograms={},
   )
-  result = derive_regression(raw)
+  result = regression_metrics(raw)
   assert result.scalars["after_train_mse"] == pytest.approx(0.5)
   assert result.scalars["after_train_mae"] == pytest.approx(0.5)
   ss_tot = 30.0 - 100.0 / 4.0
   assert result.scalars["after_train_r2"] == pytest.approx(1.0 - 2.0 / ss_tot)
 
 
-def test_derive_regression_low_error():
+def test_regression_metrics_low_error():
   raw = MetricsBundle(
     scalars={
       "after_train_n": 4.0, "after_train_se": 0.04, "after_train_ae": 0.4,
@@ -864,14 +865,14 @@ def test_derive_regression_low_error():
     },
     histograms={},
   )
-  result = derive_regression(raw)
+  result = regression_metrics(raw)
   assert result.scalars["after_train_mse"] == pytest.approx(0.01)
   assert result.scalars["after_train_mae"] == pytest.approx(0.1)
   ss_tot = 30.0 - 100.0 / 4.0
   assert result.scalars["after_train_r2"] == pytest.approx(1.0 - 0.04 / ss_tot)
 
 
-def test_derive_regression_constant_target():
+def test_regression_metrics_constant_target():
   raw = MetricsBundle(
     scalars={
       "after_train_n": 3.0, "after_train_se": 1.5, "after_train_ae": 1.5,
@@ -879,18 +880,18 @@ def test_derive_regression_constant_target():
     },
     histograms={},
   )
-  result = derive_regression(raw)
+  result = regression_metrics(raw)
   assert result.scalars["after_train_mse"] == pytest.approx(0.5)
   assert result.scalars["after_train_r2"] == pytest.approx(0.0)
 
 
-def test_derive_regression_skips_missing():
+def test_regression_metrics_skips_missing():
   raw = MetricsBundle(scalars={"some_key": 1.0}, histograms={})
-  result = derive_regression(raw)
+  result = regression_metrics(raw)
   assert "before_train_mse" not in result.scalars
 
 
-def test_derive_regression_retains_histograms():
+def test_regression_metrics_retains_histograms():
   raw = MetricsBundle(
     scalars={
       "after_train_n": 4.0, "after_train_se": 2.0, "after_train_ae": 2.0,
@@ -898,5 +899,5 @@ def test_derive_regression_retains_histograms():
     },
     histograms={"after_train_custom": [0.5, 1.5]},
   )
-  result = derive_regression(raw)
+  result = regression_metrics(raw)
   assert result.histograms["after_train_custom"] == [0.5, 1.5]

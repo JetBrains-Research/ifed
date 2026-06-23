@@ -120,7 +120,7 @@ Without `export`, the raw `result.state` blob lands in `--output`. See [viewing 
 The standard averaging pattern, weighted by sample count via the [metrics helpers](metrics.md):
 
 ```python
-from ifed import MetricsBundle, aggregate_metrics, derive_multiclass, weighted_fedavg
+from ifed import MetricsBundle, aggregate_metrics, multiclass_metrics, weighted_fedavg
 
 def init(dir: Optional[Path]) -> ServerState:
   return ServerState(model_params=None, round=0)
@@ -132,10 +132,8 @@ def prepare(server_state: ServerState):
   )
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
-  metrics, weights = aggregate_metrics(
-    [s.metrics for s in agent_states],
-    derive=derive_multiclass(3),
-  )
+  metrics, weights = aggregate_metrics([s.metrics for s in agent_states])
+  metrics = multiclass_metrics(metrics, 3)
   return AggrState(
     params=weighted_fedavg([s.params for s in agent_states], weights),
     metrics=metrics,
@@ -229,6 +227,6 @@ Tracing is only active in simulation mode. When the same plan runs against a rea
 ## See also
 
 - [Model](model.md) — agent-side training loop.
-- [Metrics](metrics.md) — `aggregate_metrics`, `weighted_fedavg`, derive functions.
+- [Metrics](metrics.md) — `aggregate_metrics`, `weighted_fedavg`, metric functions.
 - [Federate config](federate-config.md) — agent-side hyperparameters.
 - [task.yaml](../task-yaml.md) — `init:` sets the seed directory passed to `init(dir)`.

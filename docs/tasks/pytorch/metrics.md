@@ -39,13 +39,13 @@ The accumulator is a submodule with no trainable parameters, so it stays out of 
 
 #### Binary ROC-AUC & PR-AUC
 
-Pass `auc_bins > 0` to `BinaryMetrics` to also accumulate a score histogram. Each agent bins `sigmoid(logit)` into `auc_bins` equal-width buckets split by label; because the buckets sum across agents, the server reconstructs the *pooled* ROC and precision–recall curves, and `derive_classification` adds `roc_auc` (trapezoidal ROC area) and `pr_auc` (average precision) — exact up to bin resolution (≈1e-3 at 100 bins, ≈1e-4 at 500), not a per-agent average.
+Pass `auc_bins > 0` to `BinaryMetrics` to also accumulate a score histogram. Each agent bins `sigmoid(logit)` into `auc_bins` equal-width buckets split by label; because the buckets sum across agents, the server reconstructs the *pooled* ROC and precision–recall curves, and `classification_metrics` adds `roc_auc` (trapezoidal ROC area) and `pr_auc` (average precision) — exact up to bin resolution (≈1e-3 at 100 bins, ≈1e-4 at 500), not a per-agent average.
 
 ```python
 self.metrics = BinaryMetrics(auc_bins=100)   # accuracy/precision/recall/f1 + roc_auc + pr_auc
 ```
 
-The histogram travels as one `List[float]` per stage under `collect().histograms` — keys `{stage}roc_pos` / `{stage}roc_neg`, each `auc_bins` long. `aggregate_metrics` sums those lists element-wise across agents, so the server reconstructs the pooled curves. `derive_classification` reads them to add the AUC scalars and **retains** the histograms in the derived bundle, so you can read `state.metrics.histograms["after_train_roc_pos"]` in `export()` to plot the curve. Both AUCs are `0.0` when a stage saw only one class (AUC needs both positives and negatives). Prefer `pr_auc` over `roc_auc` on heavily imbalanced data, where ROC-AUC looks deceptively high.
+The histogram travels as one `List[float]` per stage under `collect().histograms` — keys `{stage}roc_pos` / `{stage}roc_neg`, each `auc_bins` long. `aggregate_metrics` sums those lists element-wise across agents, so the server reconstructs the pooled curves. `classification_metrics` reads them to add the AUC scalars and **retains** the histograms in the derived bundle, so you can read `state.metrics.histograms["after_train_roc_pos"]` in `export()` to plot the curve. Both AUCs are `0.0` when a stage saw only one class (AUC needs both positives and negatives). Prefer `pr_auc` over `roc_auc` on heavily imbalanced data, where ROC-AUC looks deceptively high.
 
 ### Generic tracking
 
@@ -79,28 +79,26 @@ def loss(self, output, data):
 In `aggregate()`, combine the per-agent metric dicts and derive higher-level numbers:
 
 ```python
-from ifed import aggregate_metrics, derive_multiclass, weighted_fedavg
+from ifed import aggregate_metrics, multiclass_metrics, weighted_fedavg
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
-  metrics, weights = aggregate_metrics(
-    [s.metrics for s in agent_states],
-    derive=derive_multiclass(3),
-  )
+  metrics, weights = aggregate_metrics([s.metrics for s in agent_states])
+  metrics = multiclass_metrics(metrics, 3)
   return AggrState(
     params=weighted_fedavg([s.params for s in agent_states], weights),
     metrics=metrics,
   )
 ```
 
-### `aggregate_metrics(metrics_list, derive=None)`
+### `aggregate_metrics(metrics_list)`
 
-Takes the per-agent `MetricsBundle`s. Merges `scalars` by reduction suffix (`_sum` adds, `_avg` averages, `_min`/`_max` reduce) and sums `histograms` element-wise across agents (raising `ValueError` on mismatched lengths). Returns `(bundle, weights)` where `bundle` is the merged `MetricsBundle` and `weights` are per-agent sample counts derived from the latest stage's `n` — pass them straight to `weighted_fedavg`. The optional `derive` callback (a `MetricsBundle -> MetricsBundle`) computes derived metrics from the pooled counts.
+Takes the per-agent `MetricsBundle`s. Merges `scalars` by reduction suffix (`_sum` adds, `_avg` averages, `_min`/`_max` reduce) and sums `histograms` element-wise across agents (raising `ValueError` on mismatched lengths). Returns `(bundle, weights)` where `bundle` is the merged `MetricsBundle` of pooled raw counts and `weights` are per-agent sample counts derived from the latest stage's `n` — pass them straight to `weighted_fedavg`. Turn the pooled counts into human-readable metrics with a `*_metrics` function (next).
 
-### Derive functions
+### Metric functions
 
-`aggregate_metrics` only reduces the raw counts across agents; a `derive` callback turns those pooled counts into the human-readable metrics. Each derive is a `MetricsBundle -> MetricsBundle`: it reads `bundle.scalars` (and, for classification, `bundle.histograms`), writes derived scalars, and passes the histograms through unchanged. Every derived key keeps the stage prefix of the counts it came from (`before_train_`, `after_epoch_<n>_`, `after_train_`), and the raw counts stay in `scalars` alongside the derived values. A rate is `0.0` whenever its denominator is `0`.
+`aggregate_metrics` only reduces the raw counts across agents; a `*_metrics` function turns those pooled counts into the human-readable metrics. Call it on the aggregated bundle and reassign — `metrics = classification_metrics(metrics)`. Each is a `MetricsBundle -> MetricsBundle`: it reads `bundle.scalars` (and, for classification, `bundle.histograms`), adds derived scalars, and passes the histograms through unchanged. Every derived key keeps the stage prefix of the counts it came from (`before_train_`, `after_epoch_<n>_`, `after_train_`), and the raw counts stay in `scalars` alongside the derived values. A rate is `0.0` whenever its denominator is `0`.
 
-#### `derive_classification(metrics, target_tpr=None)`
+#### `classification_metrics(metrics, target_tpr=None)`
 
 From the pooled binary confusion counts (`tp`/`fp`/`tn`/`fn`/`n`) it adds, per stage:
 
@@ -125,14 +123,12 @@ From the pooled binary confusion counts (`tp`/`fp`/`tn`/`fn`/`n`) it adds, per s
 | `tuned_fpr` | pooled FPR at that threshold |
 
 ```python
-metrics, weights = aggregate_metrics(
-  [s.metrics for s in agent_states],
-  derive=lambda m: derive_classification(m, target_tpr=0.95),
-)
+metrics, weights = aggregate_metrics([s.metrics for s in agent_states])
+metrics = classification_metrics(metrics, target_tpr=0.95)
 # metrics.scalars["after_train_tuned_threshold"] → logit to deploy at ≥95% recall
 ```
 
-The tuning reads the pooled histogram, so it needs no agent→server traffic beyond the `auc_bins` you already pay for. `derive=` takes a single-argument callable, so bind the target with a lambda (as above).
+The tuning reads the pooled histogram, so it needs no agent→server traffic beyond the `auc_bins` you already pay for.
 
 **Plotting the pooled curve.** The summed histogram survives into the final `ServerState` (carry the bundle through `finalize`), so `export()` can sweep it into ROC points:
 
@@ -150,9 +146,9 @@ def export(state: ServerState, dir) -> None:
     json.dump(points, f, indent=2)
 ```
 
-#### `derive_multiclass(num_classes)`
+#### `multiclass_metrics(metrics, num_classes)`
 
-A factory — `derive_multiclass(3)` returns the `derive` callable. From `n`, `correct`, and per-class `tp_{c}`/`fp_{c}`/`fn_{c}` it adds, per stage:
+Call it as `metrics = multiclass_metrics(metrics, 3)`. From `n`, `correct`, and per-class `tp_{c}`/`fp_{c}`/`fn_{c}` it adds, per stage:
 
 | Key | Formula |
 |---|---|
@@ -160,7 +156,7 @@ A factory — `derive_multiclass(3)` returns the `derive` callable. From `n`, `c
 | `precision_{c}` / `recall_{c}` / `f1_{c}` | per-class precision / recall / F1 |
 | `macro_precision` / `macro_recall` / `macro_f1` | unweighted mean over the classes that appeared |
 
-#### `derive_regression(metrics)`
+#### `regression_metrics(metrics)`
 
 From `n`, `se` (sum of squared error), `ae` (sum of absolute error) and the target moments it adds, per stage:
 
