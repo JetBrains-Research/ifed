@@ -8,7 +8,7 @@ Demonstrates the basic federated learning workflow with FedAvg aggregation.
 import torch
 import torch.nn as nn
 from pathlib import Path
-from typing import Dict, NamedTuple, Optional
+from typing import Dict, List, NamedTuple, Optional
 
 from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, TrainEvaluate, EvalStage, EvalContext, MetricsBundle, load_params, dump_params
 
@@ -73,9 +73,10 @@ class IrisClassifier(FederatedModel):
     # `Dict[str, float]` literal under TorchScript (it types `.item()` as
     # `number`, not `float`).
     accuracy = float((self.acc_sum / self.n.clamp_min(1.0)).item())
+    hist: Dict[str, List[float]] = {}
     return AgentState(
       params=dump_params(self),
-      metrics=MetricsBundle(scalars={"accuracy": accuracy}, histograms={}),
+      metrics=MetricsBundle(scalars={"accuracy": accuracy}, histograms=hist),
     )
 
   def source(self, data: Iris) -> Dict[str, torch.Tensor]:

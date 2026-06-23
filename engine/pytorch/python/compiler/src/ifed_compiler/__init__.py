@@ -87,7 +87,8 @@ def _save_init_state(state, path, plan_dir, model_class):
 
   preamble = (
     "import torch\nimport torch.nn as nn\n"
-    "from typing import Dict, NamedTuple, List, Optional, Tuple\n\n"
+    "from typing import Dict, NamedTuple, List, Optional, Tuple\n"
+    "from ifed.metrics import MetricsBundle\n\n"
   )
   body = (
     f"class _StateWrapper(nn.Module):\n"

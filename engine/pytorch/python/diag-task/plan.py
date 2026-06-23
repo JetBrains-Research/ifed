@@ -4,7 +4,7 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
-from typing import Dict, NamedTuple
+from typing import Dict, List, NamedTuple
 from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, MetricsBundle, load_params, dump_params
 
 
@@ -33,7 +33,9 @@ class DiagModel(FederatedModel):
     return torch.nn.functional.mse_loss(output, data['y'])
 
   def load(self, state: AgentState) -> None: load_params(self, state.params)
-  def dump(self) -> AgentState: return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars={"_": 0.0}, histograms={}))
+  def dump(self) -> AgentState:
+    hist: Dict[str, List[float]] = {}
+    return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars={"_": 0.0}, histograms=hist))
 
 
 def compile(output_dir: str):

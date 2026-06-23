@@ -9,7 +9,7 @@ directory on `sys.path` at both compile time and runtime.
 
 import torch
 import torch.nn as nn
-from typing import Dict, NamedTuple, Optional
+from typing import Dict, List, NamedTuple, Optional
 
 from ifed import FederatedModel, Flow, Optimizer, MetricsBundle, load_params, dump_params
 
@@ -32,7 +32,8 @@ class BinaryClassifier(FederatedModel):
     load_params(self, state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars={"_": 0.0}, histograms={}))
+    hist: Dict[str, List[float]] = {}
+    return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars={"_": 0.0}, histograms=hist))
 
   def source(self) -> Dict[str, torch.Tensor]:
     n = 128

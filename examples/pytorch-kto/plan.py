@@ -42,7 +42,7 @@ TorchScript workarounds:
 import torch
 import torch.nn as nn
 from pathlib import Path
-from typing import Dict, NamedTuple, Optional
+from typing import Dict, List, NamedTuple, Optional
 
 from ifed import FederatedModel, Flow, Optimizer, MetricsBundle, load_params, dump_params
 
@@ -121,7 +121,8 @@ class KTOModel(FederatedModel):
     load_params(self, state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars={"_": 0.0}, histograms={}))
+    hist: Dict[str, List[float]] = {}
+    return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars={"_": 0.0}, histograms=hist))
 
   def _policy_score(self, prompt: torch.Tensor, completion: torch.Tensor) -> torch.Tensor:
     x = torch.cat([prompt, completion], dim=-1)
