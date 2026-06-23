@@ -154,6 +154,7 @@ def _make_wrapper_class(state_cls, plan_module):
     "import torch\n"
     "import torch.nn as nn\n"
     "from typing import Dict, NamedTuple, List, Optional, Tuple\n"
+    "from ifed.metrics import MetricsBundle\n"
     "\n"
   )
   body = (

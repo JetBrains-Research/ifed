@@ -65,18 +65,19 @@ Each iteration threads four state types through the four callbacks. `ServerState
 
 ## State shapes
 
-State types are user-defined. The common convention (used by the scaffold) is a `NamedTuple` per state, with `AgentState`/`AggrState` carrying a `params` dict plus a `metrics` dict:
+State types are user-defined. The common convention (used by the scaffold) is a `NamedTuple` per state, with `AgentState`/`AggrState` carrying a `params` dict plus a `metrics` bundle (`MetricsBundle`, the return of `collect()`):
 
 ```python
 from typing import Dict, NamedTuple
+from ifed import MetricsBundle
 
 class AgentState(NamedTuple):
   params: Dict[str, torch.Tensor]
-  metrics: Dict[str, float]
+  metrics: MetricsBundle
 
 class AggrState(NamedTuple):
   params: Dict[str, torch.Tensor]
-  metrics: Dict[str, float]
+  metrics: MetricsBundle
 
 class ServerState(NamedTuple):
   model_params: Dict[str, torch.Tensor]
@@ -119,14 +120,14 @@ Without `export`, the raw `result.state` blob lands in `--output`. See [viewing 
 The standard averaging pattern, weighted by sample count via the [metrics helpers](metrics.md):
 
 ```python
-from ifed import aggregate_metrics, derive_multiclass, weighted_fedavg
+from ifed import MetricsBundle, aggregate_metrics, derive_multiclass, weighted_fedavg
 
 def init(dir: Optional[Path]) -> ServerState:
   return ServerState(model_params=None, round=0)
 
 def prepare(server_state: ServerState):
   return (
-    AgentState(params=server_state.model_params, metrics={}),
+    AgentState(params=server_state.model_params, metrics=MetricsBundle(scalars={}, histograms={})),
     InterState(round=server_state.round),
   )
 
@@ -153,7 +154,7 @@ def aggregate(agent_states: list[AgentState]) -> AggrState:
       key: torch.stack([s.params[key] for s in agent_states]).mean(dim=0)
       for key in agent_states[0].params
     },
-    metrics={},
+    metrics=MetricsBundle(scalars={}, histograms={}),
   )
 ```
 

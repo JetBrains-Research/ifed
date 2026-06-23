@@ -36,7 +36,7 @@ from typing import Dict, NamedTuple, Optional
 
 from ifed import (
   Dataset, Float, Integer, FederatedModel, Flow, Optimizer,
-  TrainEvaluate, EvalStage, EvalContext, MulticlassMetrics,
+  TrainEvaluate, EvalStage, EvalContext, MulticlassMetrics, MetricsBundle,
   load_params, dump_params, aggregate_metrics, derive_multiclass, weighted_fedavg,
 )
 
@@ -45,12 +45,12 @@ from ifed import (
 # Crosses the privacy boundary: shipped to each agent, then back with trained weights + metrics.
 class AgentState(NamedTuple):
   params: Optional[Dict[str, torch.Tensor]]   # None on round 0 -> load_params keeps model.pt's weights
-  metrics: Dict[str, float]                    # per-agent eval metrics (empty on the way out)
+  metrics: MetricsBundle                       # per-agent eval metrics (empty on the way out)
 
 # Server-side result of combining one round's agent contributions.
 class AggrState(NamedTuple):
   params: Dict[str, torch.Tensor]   # averaged weights
-  metrics: Dict[str, float]         # aggregated metrics
+  metrics: MetricsBundle            # aggregated metrics
 
 # Persistent global state threaded from one iteration to the next.
 class ServerState(NamedTuple):
@@ -123,7 +123,7 @@ def init(dir: Optional[Path]) -> ServerState:
 # Start of each iteration: split ServerState into what agents get vs. server-only scratch.
 def prepare(server_state: ServerState):
   return (
-    AgentState(params=server_state.model_params, metrics={}),   # -> sent to agents
+    AgentState(params=server_state.model_params, metrics=MetricsBundle(scalars={}, histograms={})),   # -> sent to agents
     InterState(round=server_state.round),                       # -> stays on server
   )
 

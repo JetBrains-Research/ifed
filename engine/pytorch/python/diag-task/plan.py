@@ -5,12 +5,12 @@ import tempfile
 import zipfile
 from pathlib import Path
 from typing import Dict, NamedTuple
-from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, MetricsBundle, load_params, dump_params
 
 
 class AgentState(NamedTuple):
   params: Dict[str, torch.Tensor]
-  metrics: Dict[str, float]
+  metrics: MetricsBundle
 
 
 class Diag(Dataset):
@@ -33,7 +33,7 @@ class DiagModel(FederatedModel):
     return torch.nn.functional.mse_loss(output, data['y'])
 
   def load(self, state: AgentState) -> None: load_params(self, state.params)
-  def dump(self) -> AgentState: return AgentState(params=dump_params(self), metrics={"_": 0.0})
+  def dump(self) -> AgentState: return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars={"_": 0.0}, histograms={}))
 
 
 def compile(output_dir: str):
@@ -52,7 +52,7 @@ def compile(output_dir: str):
       zf.write(agent_dir / "model.pt", "model.pt")
       zf.write(agent_dir / "config.json", "config.json")
 
-  state = AgentState(params=dict(DiagModel().state_dict()), metrics={})
+  state = AgentState(params=dict(DiagModel().state_dict()), metrics=MetricsBundle(scalars={}, histograms={}))
   save_state(state, str(out / "input-state.pt"), sys.modules[__name__])
 
 
@@ -61,7 +61,7 @@ def main(argv: list[str] | None = None):
   if not args:
     from ifed_player import play_agent
 
-    state = AgentState(params=dict(DiagModel().state_dict()), metrics={})
+    state = AgentState(params=dict(DiagModel().state_dict()), metrics=MetricsBundle(scalars={}, histograms={}))
     data = [{"x": torch.randint(0, 10, (1,)).squeeze(), "y": torch.randn(1).squeeze()} for _ in range(20)]
     result = play_agent(__file__, state, ("Diag", data))
     print(f"params: {list(result.params.keys())}")

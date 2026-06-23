@@ -17,6 +17,9 @@ _plan_cache = {}
 
 MAX_STATE_FILE_BYTES = 16 * 1024 * 1024 * 1024
 
+# cap agent-supplied list sizes, e.g. metric histograms; tensors are bounded by the byte cap
+MAX_STATE_LIST_ELEMENTS = 1_000_000
+
 _SERVER_CALLBACKS = ("init", "prepare", "aggregate", "finalize")
 
 
@@ -159,16 +162,58 @@ def _load_state(path, expected_cls=None):
 
   if expected_cls is None:
     return loaded
-  if isinstance(expected_cls, type) and issubclass(expected_cls, tuple) and hasattr(expected_cls, "_fields"):
-    try:
-      return expected_cls(*loaded)
-    except Exception:
-      raise ValueError(
-        f"Failed to reconstruct {expected_cls.__name__} from loaded state at "
-        f"'{path}'. Loaded type was {type(loaded).__name__}; expected positional "
-        f"fields {list(expected_cls._fields)}."
-      )
-  return loaded
+  result = _reconstruct_state(loaded, expected_cls, path)
+  n = _total_list_elements(result)
+  if n > MAX_STATE_LIST_ELEMENTS:
+    raise ValueError(
+      f"state at {path!r} exceeds list-element budget: {n} > {MAX_STATE_LIST_ELEMENTS}"
+    )
+  return result
+
+
+def _total_list_elements(obj):
+  total = 0
+  if isinstance(obj, tuple):        # includes NamedTuple
+    for x in obj:
+      total += _total_list_elements(x)
+  elif isinstance(obj, dict):
+    for v in obj.values():
+      total += _total_list_elements(v)
+  elif isinstance(obj, list):
+    total += len(obj)             # leaf list of scalars; count length, do not recurse into elements
+  return total
+
+
+def _reconstruct_state(value, expected_cls, path):
+  # nested NamedTuples flatten to plain tuples through jit; rebuild by type
+  if not _is_namedtuple_type(expected_cls):
+    return value
+
+  def fail(reason):
+    return ValueError(
+      f"Failed to reconstruct {expected_cls.__name__} from loaded state at "
+      f"'{path}': {reason}. Expected positional fields {list(expected_cls._fields)}."
+    )
+
+  if not isinstance(value, (tuple, list)):
+    raise fail(f"loaded type was {type(value).__name__}")
+  if len(value) != len(expected_cls._fields):
+    raise fail(f"loaded tuple has {len(value)} elements, expected {len(expected_cls._fields)}")
+  try:
+    field_types = get_type_hints(expected_cls)
+  except Exception:
+    raise fail(f"type-hint resolution failed for {expected_cls.__name__}")
+  rebuilt = []
+  for field_name, field_value in zip(expected_cls._fields, value):
+    field_type = field_types.get(field_name)
+    if _is_namedtuple_type(field_type) and isinstance(field_value, (tuple, list)):
+      rebuilt.append(_reconstruct_state(field_value, field_type, path))
+    else:
+      rebuilt.append(field_value)
+  try:
+    return expected_cls(*rebuilt)
+  except Exception:
+    raise fail(f"loaded type was {type(value).__name__}")
 
 
 def _get_param_type(plan, func_name, param_index=0):

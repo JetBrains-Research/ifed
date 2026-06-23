@@ -1,9 +1,14 @@
-from typing import Callable, Dict, Optional
+from typing import Callable, Dict, List, NamedTuple, Optional
 
 import torch
 import torch.nn as nn
 
 from ifed.config import EvalContext
+
+
+class MetricsBundle(NamedTuple):
+  scalars: Dict[str, float]
+  histograms: Dict[str, List[float]]
 
 
 class Metrics(nn.Module):
@@ -28,6 +33,7 @@ class Metrics(nn.Module):
   _counts: Dict[str, float]
   _mins: Dict[str, float]
   _maxs: Dict[str, float]
+  _histograms: Dict[str, List[float]]
   def track_avg(self, name: str, value: float, ctx: EvalContext) -> None:
     """Track a scalar averaged across calls (sum / count).
 
@@ -64,11 +70,20 @@ class Metrics(nn.Module):
       # collect() -> {"after_train_max_grad_max": 12.3}
     """
     ...
-  def collect(self) -> Dict[str, float]:
-    """Return all tracked metrics as a flat dict with suffixed keys.
+  def track_histogram(self, name: str, values: List[float], ctx: EvalContext) -> None:
+    """Accumulate a per-bin histogram, summed element-wise across calls and agents.
 
-    Keys encode their aggregation strategy via suffix:
-    ``_avg``, ``_sum``, ``_min``, ``_max``.
+    Example::
+
+      self.metrics.track_histogram("score", [3.0, 7.0, 12.0], ctx)
+      # collect().histograms["after_train_score"] -> [3.0, 7.0, 12.0]
+    """
+    ...
+  def collect(self) -> MetricsBundle:
+    """Return all tracked metrics as a ``MetricsBundle(scalars, histograms)``.
+
+    Scalar keys encode their aggregation strategy via suffix
+    (``_avg``/``_sum``/``_min``/``_max``); histograms are one ``List[float]`` per key.
 
     Example::
 
@@ -84,19 +99,21 @@ class BinaryMetrics(Metrics):
   Tracks per-stage confusion matrix via ``update()``. With ``auc_bins > 0``,
   also tracks a score histogram for federated ROC-AUC and PR-AUC.
 
-  Raw metrics in ``collect()``:
-    ``n_sum``, ``tp_sum``, ``fp_sum``, ``tn_sum``, ``fn_sum``
-    and, when ``auc_bins > 0``, ``roc_pos_{j}_sum`` / ``roc_neg_{j}_sum`` per bin.
+  Raw scalars in ``collect().scalars``:
+    ``n_sum``, ``tp_sum``, ``fp_sum``, ``tn_sum``, ``fn_sum``.
+
+  When ``auc_bins > 0``, ``collect().histograms`` carries one ``roc_pos`` and one
+  ``roc_neg`` ``List[float]`` per stage (e.g. ``after_train_roc_pos``), summed
+  element-wise across agents.
 
   Derived via ``derive_classification``:
-    ``accuracy``, ``precision``, ``recall``, ``f1``
-    and ``roc_auc`` + ``pr_auc`` when the histogram is present (the raw bins are
-    dropped from the derived output).
+    ``accuracy``, ``precision``, ``recall``, ``f1``, ``fpr``, ``fnr``, ``tnr``
+    and ``roc_auc`` + ``pr_auc`` when the histogram is present. The histogram is
+    **retained** in the derived bundle (read it in ``export()`` to plot the curve).
 
   The histogram bins ``sigmoid(logit)`` by label; because the bins sum across
   agents, both pooled AUCs are exact up to bin resolution (≈1e-3 at 100, ≈1e-4
-  at 500) — not per-agent averages. It adds ``2 * auc_bins`` transfer keys per
-  evaluation stage, so leave ``auc_bins=0`` unless you want AUC.
+  at 500) — not per-agent averages.
 
   Example::
 
@@ -201,23 +218,27 @@ class RegressionMetrics(Metrics):
     ...
 
 
-def derive_classification(metrics: dict[str, float]) -> dict[str, float]:
+def derive_classification(
+    bundle: MetricsBundle, target_tpr: float | None = None,
+) -> MetricsBundle:
   """Derive binary classification metrics from raw confusion counts.
 
-  For each prefix with ``tp``, ``fp``, ``tn``, ``fn``, ``n`` keys, adds:
-    ``accuracy``, ``precision``, ``recall``, ``f1``
+  For each prefix with ``tp``, ``fp``, ``tn``, ``fn``, ``n`` scalars, adds:
+    ``accuracy``, ``precision``, ``recall``, ``f1``, ``fpr``, ``fnr``, ``tnr``.
 
   When a score histogram is present (``BinaryMetrics(auc_bins>0)``:
-  ``roc_pos_{j}`` / ``roc_neg_{j}`` keys), also adds ``roc_auc`` (trapezoidal ROC)
-  and ``pr_auc`` (average precision) from the pooled curves, then drops the raw
-  bins from the output. Both are ``0.0`` if a stage saw only one class.
+  ``roc_pos`` / ``roc_neg`` histogram keys), also adds ``roc_auc`` (trapezoidal ROC)
+  and ``pr_auc`` (average precision) from the pooled curves. Both are ``0.0`` if a
+  stage saw only one class. The histograms are **retained** in the returned bundle.
+
+  Pass ``target_tpr`` to also add ``tuned_threshold``/``tuned_tpr``/``tuned_fpr``.
 
   Use with ``BinaryMetrics`` and ``aggregate_metrics(derive=derive_classification)``.
   """
   ...
 
 
-def derive_multiclass(num_classes: int) -> Callable[[dict[str, float]], dict[str, float]]:
+def derive_multiclass(num_classes: int) -> Callable[[MetricsBundle], MetricsBundle]:
   """Return a derive function for multiclass classification metrics.
 
   For each prefix with per-class ``tp_{i}``, ``fp_{i}``, ``fn_{i}`` and
@@ -233,11 +254,11 @@ def derive_multiclass(num_classes: int) -> Callable[[dict[str, float]], dict[str
   ...
 
 
-def derive_regression(metrics: dict[str, float]) -> dict[str, float]:
+def derive_regression(bundle: MetricsBundle) -> MetricsBundle:
   """Derive regression metrics from raw error sums.
 
   For each prefix with ``n``, ``se``, ``ae``, ``target_sum``,
-  ``target_sq_sum`` keys, adds:
+  ``target_sq_sum`` scalars, adds:
     ``mse`` (mean squared error),
     ``mae`` (mean absolute error),
     ``r2`` (coefficient of determination, 0.0 if target variance is zero)
@@ -248,19 +269,20 @@ def derive_regression(metrics: dict[str, float]) -> dict[str, float]:
 
 
 def aggregate_metrics(
-    metrics_list: list[dict[str, float]],
-    derive: Callable[[dict[str, float]], dict[str, float]] | None = None,
-) -> tuple[dict[str, float], list[float]]:
-  """Aggregate per-agent metrics using suffix-encoded reduction strategies.
+    metrics_list: list[MetricsBundle],
+    derive: Callable[[MetricsBundle], MetricsBundle] | None = None,
+) -> tuple[MetricsBundle, list[float]]:
+  """Aggregate per-agent metric bundles.
 
-  Processes keys by suffix:
+  Scalars merge by suffix:
   ``_sum`` -> sum, ``_avg`` -> average, ``_min`` -> min, ``_max`` -> max.
-  Strips suffixes from result keys. Ignores unsuffixed keys.
+  Strips suffixes from result keys. Histograms sum element-wise across agents
+  (raising ``ValueError`` on mismatched lengths).
 
   Raises ``ValueError`` if the same base name has different suffixes
   (e.g., both ``x_sum`` and ``x_avg``).
 
-  Returns ``(aggregated_metrics, weights)`` where weights are per-agent
+  Returns ``(bundle, weights)`` where weights are per-agent
   sample counts from the latest evaluation stage's ``n`` key.
 
   Example::

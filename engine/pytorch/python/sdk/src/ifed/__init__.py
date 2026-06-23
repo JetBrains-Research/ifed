@@ -9,7 +9,7 @@ from ifed.config import (
 )
 
 from ifed.metrics import (
-  Metrics, BinaryMetrics, MulticlassMetrics, RegressionMetrics,
+  Metrics, BinaryMetrics, MulticlassMetrics, RegressionMetrics, MetricsBundle,
   aggregate_metrics, derive_classification, derive_multiclass, derive_regression,
   weighted_fedavg,
 )
@@ -53,7 +53,7 @@ __all__ = [
   "Integer", "Float", "Boolean", "String", "Categorical",
   "EvalContext", "EvalStage", "FederateConfig", "FederatedModel", "Flow", "Optimizer", "TrainEvaluate",
   "load_params", "dump_params",
-  "Metrics", "BinaryMetrics", "MulticlassMetrics", "RegressionMetrics",
+  "Metrics", "BinaryMetrics", "MulticlassMetrics", "RegressionMetrics", "MetricsBundle",
   "aggregate_metrics", "derive_classification", "derive_multiclass", "derive_regression",
   "weighted_fedavg",
 ]

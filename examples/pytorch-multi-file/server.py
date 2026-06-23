@@ -20,12 +20,13 @@ import torch
 from pathlib import Path
 from typing import Dict, NamedTuple, Optional
 
+from ifed import MetricsBundle
 from model import AgentState, BinaryClassifier
 
 
 class AggrState(NamedTuple):
   params: Dict[str, torch.Tensor]
-  metrics: Dict[str, float]
+  metrics: MetricsBundle
 
 
 class ServerState(NamedTuple):
@@ -43,7 +44,7 @@ def init(dir: Optional[Path]) -> ServerState:
 
 def prepare(server_state: ServerState):
   return (
-    AgentState(params=server_state.model_params, metrics={}),
+    AgentState(params=server_state.model_params, metrics=MetricsBundle(scalars={}, histograms={})),
     InterState(round=server_state.round),
   )
 
@@ -54,7 +55,7 @@ def aggregate(agent_states: list[AgentState]) -> AggrState:
       key: torch.stack([s.params[key] for s in agent_states]).mean(dim=0)
       for key in agent_states[0].params
     },
-    metrics={},
+    metrics=MetricsBundle(scalars={}, histograms={}),
   )
 
 

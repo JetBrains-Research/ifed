@@ -1,5 +1,5 @@
 import math
-from typing import Callable, Dict, Optional
+from typing import Callable, Dict, List, NamedTuple, Optional
 
 import torch
 import torch.nn as nn
@@ -8,6 +8,11 @@ from ifed.config import EvalContext
 
 
 _SUFFIXES = ("_avg", "_sum", "_min", "_max")
+
+
+class MetricsBundle(NamedTuple):
+  scalars: Dict[str, float]
+  histograms: Dict[str, List[float]]
 
 
 def _stage_prefix(ctx: EvalContext) -> str:
@@ -28,6 +33,7 @@ class Metrics(nn.Module):
   _counts: Dict[str, float]
   _mins: Dict[str, float]
   _maxs: Dict[str, float]
+  _histograms: Dict[str, List[float]]
 
   def __init__(self):
     super().__init__()
@@ -35,6 +41,7 @@ class Metrics(nn.Module):
     self._counts: Dict[str, float] = {}
     self._mins: Dict[str, float] = {}
     self._maxs: Dict[str, float] = {}
+    self._histograms: Dict[str, List[float]] = {}
 
   def track_avg(self, name: str, value: float, ctx: EvalContext) -> None:
     key = _stage_prefix(ctx) + name + "_avg"
@@ -68,6 +75,20 @@ class Metrics(nn.Module):
     else:
       self._maxs[key] = value
 
+  def track_histogram(self, name: str, values: List[float], ctx: EvalContext) -> None:
+    key = _stage_prefix(ctx) + name
+    if key in self._histograms:
+      acc = self._histograms[key]
+      if len(acc) != len(values):
+        raise ValueError("track_histogram length mismatch for key " + key)
+      for i in range(len(values)):
+        acc[i] = acc[i] + values[i]
+    else:
+      copy: List[float] = []
+      for i in range(len(values)):
+        copy.append(values[i])
+      self._histograms[key] = copy
+
   def _collect_tracked(self, out: Dict[str, float]) -> None:
     for key in self._sums:
       if key in self._counts:
@@ -79,24 +100,31 @@ class Metrics(nn.Module):
     for key in self._maxs:
       out[key] = self._maxs[key]
 
-  def collect(self) -> Dict[str, float]:
-    result: Dict[str, float] = {}
-    self._collect_tracked(result)
-    return result
+  def collect(self) -> MetricsBundle:
+    scalars: Dict[str, float] = {}
+    self._collect_tracked(scalars)
+    histograms: Dict[str, List[float]] = {}
+    for key in self._histograms:
+      src = self._histograms[key]
+      copy: List[float] = []
+      for i in range(len(src)):
+        copy.append(src[i])
+      histograms[key] = copy
+    return MetricsBundle(scalars=scalars, histograms=histograms)
 
 
 class BinaryMetrics(Metrics):
   """Binary classification metrics: confusion matrix via ``update()`` plus generic tracking from ``Metrics``.
 
-  With ``auc_bins > 0``, ``update()`` also accumulates a per-bin histogram of
-  positives/negatives over ``sigmoid(logit)``. The histogram sums across agents,
-  so ``derive_classification`` adds pooled ``roc_auc`` and ``pr_auc`` (and drops
-  the raw bins). Default ``auc_bins=0`` tracks only the confusion matrix.
+  With ``auc_bins > 0``, ``update()`` also tracks per-stage ``roc_pos``/``roc_neg``
+  histograms over ``sigmoid(logit)`` (one ``List[float]`` each), summed
+  element-wise across agents. Default ``auc_bins=0`` tracks only the confusion matrix.
   """
   _sums: Dict[str, float]
   _counts: Dict[str, float]
   _mins: Dict[str, float]
   _maxs: Dict[str, float]
+  _histograms: Dict[str, List[float]]
   auc_bins: int
 
   def __init__(self, threshold: float = 0.0, auc_bins: int = 0):
@@ -117,14 +145,18 @@ class BinaryMetrics(Metrics):
       targ = targets.flatten()
       pos = targ > 0.5
       neg = targ <= 0.5
+      pos_counts: List[float] = []
+      neg_counts: List[float] = []
       for j in range(self.auc_bins):
         lo = float(j) / float(self.auc_bins)
         if j == self.auc_bins - 1:
           in_bin = probs >= lo
         else:
           in_bin = (probs >= lo) & (probs < float(j + 1) / float(self.auc_bins))
-        self.track_sum("roc_pos_" + str(j), float((in_bin & pos).sum().item()), ctx)
-        self.track_sum("roc_neg_" + str(j), float((in_bin & neg).sum().item()), ctx)
+        pos_counts.append(float((in_bin & pos).sum().item()))
+        neg_counts.append(float((in_bin & neg).sum().item()))
+      self.track_histogram("roc_pos", pos_counts, ctx)
+      self.track_histogram("roc_neg", neg_counts, ctx)
 
 
 class MulticlassMetrics(Metrics):
@@ -133,6 +165,7 @@ class MulticlassMetrics(Metrics):
   _counts: Dict[str, float]
   _mins: Dict[str, float]
   _maxs: Dict[str, float]
+  _histograms: Dict[str, List[float]]
 
   def __init__(self, num_classes: int):
     super().__init__()
@@ -156,6 +189,7 @@ class RegressionMetrics(Metrics):
   _counts: Dict[str, float]
   _mins: Dict[str, float]
   _maxs: Dict[str, float]
+  _histograms: Dict[str, List[float]]
 
   def update(self, predictions: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None:
     diff = predictions - targets
@@ -179,42 +213,38 @@ def _prefixes_with(metrics: dict[str, float], marker: str) -> list[str]:
   return sorted({k[: -len(suffix)] for k in metrics if k.endswith(suffix)})
 
 
-def _roc_bin_count(metrics: dict[str, float], prefix: str) -> int:
-  j = 0
-  while prefix + "_roc_pos_" + str(j) in metrics:
-    j += 1
-  return j
+def _sweep(pos: list[float], neg: list[float]):
+  # Cumulative confusion sweep over the pooled per-bin histogram, high→low.
+  total_pos, total_neg = sum(pos), sum(neg)
+  tp = fp = 0.0
+  for k in range(len(pos) - 1, -1, -1):
+    tp += pos[k]
+    fp += neg[k]
+    tpr = tp / total_pos if total_pos else 0.0
+    fpr = fp / total_neg if total_neg else 0.0
+    yield k, tp, fp, tpr, fpr
 
 
-def _roc_auc(metrics: dict[str, float], prefix: str, bins: int) -> float:
+def _roc_auc(pos: list[float], neg: list[float]) -> float:
   # Trapezoidal ROC AUC over the pooled per-bin histogram, threshold sweeping high→low.
-  total_pos = sum(metrics.get(prefix + "_roc_pos_" + str(j), 0.0) for j in range(bins))
-  total_neg = sum(metrics.get(prefix + "_roc_neg_" + str(j), 0.0) for j in range(bins))
-  if total_pos == 0.0 or total_neg == 0.0:
+  if sum(pos) == 0.0 or sum(neg) == 0.0:
     return 0.0
-  tp, fp, prev_fpr, prev_tpr, auc = 0.0, 0.0, 0.0, 0.0, 0.0
-  for k in range(bins - 1, -1, -1):
-    tp += metrics.get(prefix + "_roc_pos_" + str(k), 0.0)
-    fp += metrics.get(prefix + "_roc_neg_" + str(k), 0.0)
-    tpr, fpr = tp / total_pos, fp / total_neg
+  prev_fpr, prev_tpr, auc = 0.0, 0.0, 0.0
+  for _, _, _, tpr, fpr in _sweep(pos, neg):
     auc += (fpr - prev_fpr) * (tpr + prev_tpr) / 2.0
     prev_fpr, prev_tpr = fpr, tpr
   return auc
 
 
-def _pr_auc(metrics: dict[str, float], prefix: str, bins: int) -> float:
+def _pr_auc(pos: list[float], neg: list[float]) -> float:
   # Average precision over the pooled per-bin histogram, threshold sweeping high→low.
-  total_pos = sum(metrics.get(prefix + "_roc_pos_" + str(j), 0.0) for j in range(bins))
-  total_neg = sum(metrics.get(prefix + "_roc_neg_" + str(j), 0.0) for j in range(bins))
-  if total_pos == 0.0 or total_neg == 0.0:
+  if sum(pos) == 0.0 or sum(neg) == 0.0:
     return 0.0
-  tp, fp, prev_recall, ap = 0.0, 0.0, 0.0, 0.0
-  for k in range(bins - 1, -1, -1):
-    tp += metrics.get(prefix + "_roc_pos_" + str(k), 0.0)
-    fp += metrics.get(prefix + "_roc_neg_" + str(k), 0.0)
+  prev_recall, ap = 0.0, 0.0
+  for _, tp, fp, recall, _ in _sweep(pos, neg):
     if tp + fp == 0.0:
       continue
-    recall, precision = tp / total_pos, tp / (tp + fp)
+    precision = tp / (tp + fp)
     ap += (recall - prev_recall) * precision
     prev_recall = recall
   return ap
@@ -226,39 +256,33 @@ def _prob_to_logit(p: float) -> float:
 
 
 def _threshold_at_tpr(
-    metrics: dict[str, float], prefix: str, bins: int, target_tpr: float,
+    pos: list[float], neg: list[float], target_tpr: float,
 ) -> Optional[tuple[float, float, float]]:
   # Highest sigmoid-prob threshold whose pooled TPR still clears target_tpr, swept
   # high→low over the per-bin histogram. Returns (threshold_logit, tpr, fpr); the
   # logit plugs straight back into BinaryMetrics(threshold=...). None when no positives.
-  pos = [metrics.get(prefix + "_roc_pos_" + str(j), 0.0) for j in range(bins)]
-  neg = [metrics.get(prefix + "_roc_neg_" + str(j), 0.0) for j in range(bins)]
-  total_pos, total_neg = sum(pos), sum(neg)
-  if total_pos == 0.0:
+  bins = len(pos)
+  if sum(pos) == 0.0:
     return None
-  tp = fp = 0.0
-  for k in range(bins - 1, -1, -1):
-    tp += pos[k]
-    fp += neg[k]
-    tpr = tp / total_pos
-    fpr = fp / total_neg if total_neg > 0 else 0.0
+  for k, _, _, tpr, fpr in _sweep(pos, neg):
     if tpr >= target_tpr:
       return _prob_to_logit(float(k) / bins), tpr, fpr
   return _prob_to_logit(0.0), 1.0, 1.0
 
 
 def derive_classification(
-    metrics: dict[str, float], target_tpr: Optional[float] = None,
-) -> dict[str, float]:
-  result = dict(metrics)
-  for prefix in _prefixes_with(metrics, "n"):
-    n = metrics.get(prefix + "_n", 0.0)
+    bundle: MetricsBundle, target_tpr: Optional[float] = None,
+) -> MetricsBundle:
+  scalars = bundle.scalars
+  result = dict(scalars)
+  for prefix in _prefixes_with(scalars, "n"):
+    n = scalars.get(prefix + "_n", 0.0)
     if n == 0.0:
       continue
-    tp = metrics.get(prefix + "_tp", 0.0)
-    fp = metrics.get(prefix + "_fp", 0.0)
-    tn = metrics.get(prefix + "_tn", 0.0)
-    fn = metrics.get(prefix + "_fn", 0.0)
+    tp = scalars.get(prefix + "_tp", 0.0)
+    fp = scalars.get(prefix + "_fp", 0.0)
+    tn = scalars.get(prefix + "_tn", 0.0)
+    fn = scalars.get(prefix + "_fn", 0.0)
     precision, recall, f1 = _precision_recall_f1(tp, fp, fn)
     result[prefix + "_accuracy"] = (tp + tn) / n
     result[prefix + "_precision"] = precision
@@ -267,37 +291,36 @@ def derive_classification(
     result[prefix + "_fpr"] = fp / (fp + tn) if (fp + tn) > 0 else 0.0
     result[prefix + "_fnr"] = fn / (fn + tp) if (fn + tp) > 0 else 0.0
     result[prefix + "_tnr"] = tn / (tn + fp) if (tn + fp) > 0 else 0.0
-    bins = _roc_bin_count(metrics, prefix)
-    if bins > 0:
-      result[prefix + "_roc_auc"] = _roc_auc(metrics, prefix, bins)
-      result[prefix + "_pr_auc"] = _pr_auc(metrics, prefix, bins)
+    pos = bundle.histograms.get(prefix + "_roc_pos")
+    neg = bundle.histograms.get(prefix + "_roc_neg")
+    if pos is not None and neg is not None and len(pos) == len(neg) and len(pos) > 0:
+      result[prefix + "_roc_auc"] = _roc_auc(pos, neg)
+      result[prefix + "_pr_auc"] = _pr_auc(pos, neg)
       if target_tpr is not None:
-        op = _threshold_at_tpr(metrics, prefix, bins, target_tpr)
+        op = _threshold_at_tpr(pos, neg, target_tpr)
         if op is not None:
           result[prefix + "_tuned_threshold"] = op[0]
           result[prefix + "_tuned_tpr"] = op[1]
           result[prefix + "_tuned_fpr"] = op[2]
-      for j in range(bins):  # raw histogram is a sufficient statistic, not a user metric
-        result.pop(prefix + "_roc_pos_" + str(j), None)
-        result.pop(prefix + "_roc_neg_" + str(j), None)
-  return result
+  return MetricsBundle(scalars=result, histograms=bundle.histograms)
 
 
-def derive_multiclass(num_classes: int) -> Callable[[dict[str, float]], dict[str, float]]:
-  def derive(metrics: dict[str, float]) -> dict[str, float]:
-    result = dict(metrics)
-    for prefix in _prefixes_with(metrics, "n"):
-      n = metrics.get(prefix + "_n", 0.0)
+def derive_multiclass(num_classes: int) -> Callable[[MetricsBundle], MetricsBundle]:
+  def derive(bundle: MetricsBundle) -> MetricsBundle:
+    scalars = bundle.scalars
+    result = dict(scalars)
+    for prefix in _prefixes_with(scalars, "n"):
+      n = scalars.get(prefix + "_n", 0.0)
       if n == 0.0:
         continue
-      correct = metrics.get(prefix + "_correct", 0.0)
+      correct = scalars.get(prefix + "_correct", 0.0)
       result[prefix + "_accuracy"] = correct / n
       prec_sum, rec_sum, f1_sum = 0.0, 0.0, 0.0
       valid = 0
       for c in range(num_classes):
-        tp = metrics.get(prefix + "_tp_" + str(c), 0.0)
-        fp = metrics.get(prefix + "_fp_" + str(c), 0.0)
-        fn = metrics.get(prefix + "_fn_" + str(c), 0.0)
+        tp = scalars.get(prefix + "_tp_" + str(c), 0.0)
+        fp = scalars.get(prefix + "_fp_" + str(c), 0.0)
+        fn = scalars.get(prefix + "_fn_" + str(c), 0.0)
         precision, recall, f1 = _precision_recall_f1(tp, fp, fn)
         result[prefix + "_precision_" + str(c)] = precision
         result[prefix + "_recall_" + str(c)] = recall
@@ -311,25 +334,26 @@ def derive_multiclass(num_classes: int) -> Callable[[dict[str, float]], dict[str
         result[prefix + "_macro_precision"] = prec_sum / valid
         result[prefix + "_macro_recall"] = rec_sum / valid
         result[prefix + "_macro_f1"] = f1_sum / valid
-    return result
+    return MetricsBundle(scalars=result, histograms=bundle.histograms)
   return derive
 
 
-def derive_regression(metrics: dict[str, float]) -> dict[str, float]:
-  result = dict(metrics)
-  for prefix in _prefixes_with(metrics, "n"):
-    n = metrics.get(prefix + "_n", 0.0)
+def derive_regression(bundle: MetricsBundle) -> MetricsBundle:
+  scalars = bundle.scalars
+  result = dict(scalars)
+  for prefix in _prefixes_with(scalars, "n"):
+    n = scalars.get(prefix + "_n", 0.0)
     if n == 0.0:
       continue
-    se = metrics.get(prefix + "_se", 0.0)
-    ae = metrics.get(prefix + "_ae", 0.0)
-    target_sum = metrics.get(prefix + "_target_sum", 0.0)
-    target_sq_sum = metrics.get(prefix + "_target_sq_sum", 0.0)
+    se = scalars.get(prefix + "_se", 0.0)
+    ae = scalars.get(prefix + "_ae", 0.0)
+    target_sum = scalars.get(prefix + "_target_sum", 0.0)
+    target_sq_sum = scalars.get(prefix + "_target_sq_sum", 0.0)
     result[prefix + "_mse"] = se / n
     result[prefix + "_mae"] = ae / n
     ss_tot = target_sq_sum - target_sum ** 2 / n
     result[prefix + "_r2"] = 1.0 - se / ss_tot if ss_tot > 0 else 0.0
-  return result
+  return MetricsBundle(scalars=result, histograms=bundle.histograms)
 
 
 def _weight_n_base(keys) -> str:
@@ -352,12 +376,12 @@ def _weight_n_base(keys) -> str:
 
 
 def aggregate_metrics(
-    metrics_list: list[dict[str, float]],
-    derive: Optional[Callable[[dict[str, float]], dict[str, float]]] = None,
-) -> tuple[dict[str, float], list[float]]:
+    metrics_list: list[MetricsBundle],
+    derive: Optional[Callable[[MetricsBundle], MetricsBundle]] = None,
+) -> tuple[MetricsBundle, list[float]]:
   all_keys: set[str] = set()
   for m in metrics_list:
-    all_keys.update(m.keys())
+    all_keys.update(m.scalars.keys())
 
   base_names: dict[str, str] = {}
   for key in all_keys:
@@ -372,31 +396,50 @@ def aggregate_metrics(
         base_names[base] = suffix
         break
 
-  result: dict[str, float] = {}
+  reduced_scalars: dict[str, float] = {}
   for base, suffix in base_names.items():
     key = base + suffix
     if suffix == "_sum":
-      result[base] = sum(m.get(key, 0.0) for m in metrics_list)
+      reduced_scalars[base] = sum(m.scalars.get(key, 0.0) for m in metrics_list)
     elif suffix == "_avg":
-      values = [m[key] for m in metrics_list if key in m]
-      result[base] = sum(values) / len(values) if values else 0.0
+      values = [m.scalars[key] for m in metrics_list if key in m.scalars]
+      reduced_scalars[base] = sum(values) / len(values) if values else 0.0
     elif suffix == "_min":
-      values = [m[key] for m in metrics_list if key in m]
-      result[base] = min(values) if values else 0.0
+      values = [m.scalars[key] for m in metrics_list if key in m.scalars]
+      reduced_scalars[base] = min(values) if values else 0.0
     elif suffix == "_max":
-      values = [m[key] for m in metrics_list if key in m]
-      result[base] = max(values) if values else 0.0
+      values = [m.scalars[key] for m in metrics_list if key in m.scalars]
+      reduced_scalars[base] = max(values) if values else 0.0
 
+  hist_keys = dict.fromkeys(key for m in metrics_list for key in m.histograms)
+  summed_histograms: dict[str, list[float]] = {}
+  for key in hist_keys:
+    acc: Optional[list[float]] = None
+    for m in metrics_list:
+      lst = m.histograms.get(key)
+      if lst is None:
+        continue
+      if acc is None:
+        acc = list(lst)
+      else:
+        if len(lst) != len(acc):
+          raise ValueError(f"Histogram '{key}' has mismatched lengths across agents")
+        for i in range(len(acc)):
+          acc[i] += lst[i]
+    if acc is not None:
+      summed_histograms[key] = acc
+
+  bundle = MetricsBundle(scalars=reduced_scalars, histograms=summed_histograms)
   if derive is not None:
-    result = derive(result)
+    bundle = derive(bundle)
 
-  weight_base = _weight_n_base(result.keys())
+  weight_base = _weight_n_base(bundle.scalars.keys())
   if weight_base:
-    weights = [m.get(weight_base + "_sum", 1.0) for m in metrics_list]
+    weights = [m.scalars.get(weight_base + "_sum", 1.0) for m in metrics_list]
   else:
     weights = [1.0] * len(metrics_list)
 
-  return result, weights
+  return bundle, weights
 
 
 def weighted_fedavg(
