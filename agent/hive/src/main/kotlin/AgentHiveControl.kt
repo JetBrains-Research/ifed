@@ -253,8 +253,9 @@ class AgentHiveControl {
 
       val agentConfigs = resourceStream.use { parseAgents(it) }
       agentConfigs.mapIndexed { index, config ->
+        // population is "/"-prefixed (server format); strip it so it nests under tmpDir, not the filesystem root
         val cacheDir = tmpDir
-          .resolve(config.population)
+          .resolve(config.population.trimStart('/'))
           .resolve("agents-$index")
           .resolve("cache")
         createAgentRuntime(config, serverEndpoint, cacheDir, storageOverride, accessToken = accessToken)
@@ -273,8 +274,9 @@ class AgentHiveControl {
     configPath.toFile().inputStream()
       .use { parseAgents(it, configPath.toAbsolutePath().parent ?: cwd()) }
       .mapIndexed { index, config ->
+        // population is "/"-prefixed (server format); strip it so it nests under tmpDir, not the filesystem root
         val cacheDir = tmpDir
-          .resolve(config.population)
+          .resolve(config.population.trimStart('/'))
           .resolve("${configPath.fileName.nameWithoutExtension}-$index")
           .resolve("cache")
         createAgentRuntime(config, serverEndpoint, cacheDir, storageOverride, accessToken = accessToken)
