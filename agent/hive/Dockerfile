@@ -26,7 +26,10 @@ RUN cc -O2 -shared -fPIC -nostdlib \
     -o /libseccomp_lock-aarch64.so /src/seccomp-lock.c
 
 FROM gradle:jdk17 AS build
-RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ python3-pip && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ python3-pip curl ca-certificates && rm -rf /var/lib/apt/lists/*
+# Rust toolchain — the tokenizers FFI staticlib is built via cargo during the cmake build.
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.91.1
+ENV PATH="/root/.cargo/bin:${PATH}"
 # uv is needed to compile the bundled pytorch diagnostic plan (uv run ...).
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 WORKDIR /workspace
