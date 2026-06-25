@@ -1,5 +1,6 @@
 #include "string_column.h"
 #include "typed_columns.h"
+#include "tokenizer.h"
 #include <cstring>
 #include <regex>
 #include <sstream>
@@ -183,6 +184,16 @@ c10::intrusive_ptr<CategoricalColumn> StringColumn::to_categorical(
     }
   }
   return CategoricalColumn::create("", data, has_any_null ? null_mask : torch::Tensor());
+}
+
+std::tuple<torch::Tensor, torch::Tensor> StringColumn::tokenize(
+    const c10::intrusive_ptr<Tokenizer>& tok, bool add_special_tokens) const {
+  TORCH_CHECK(tok, "StringColumn::tokenize requires a Tokenizer");
+  const int64_t n = len();
+  std::vector<std::string> rows;
+  rows.reserve(n);
+  for (int64_t i = 0; i < n; ++i) rows.push_back(get(i));
+  return tok->tokenize(std::move(rows), add_special_tokens);
 }
 
 std::string StringColumn::__str__() const {

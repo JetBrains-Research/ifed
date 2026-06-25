@@ -1,6 +1,7 @@
 #include "string_column.h"
 #include "typed_columns.h"
 #include "dataset_class.h"
+#include "tokenizer.h"
 #include <torch/library.h>
 
 namespace {
@@ -72,6 +73,20 @@ TORCH_LIBRARY(ifed, m) {
   auto cat_cols = m.class_<CategoricalColumns>("CategoricalColumns");
   def_plural_common(cat_cols);
 
+  // Registered before StringColumn — StringColumn::tokenize takes intrusive_ptr<Tokenizer>, which must be a known type at method-definition time.
+  m.class_<Tokenizer>("Tokenizer")
+    .def(torch::init<std::string, int64_t>())
+    .def("vocab_size", &Tokenizer::vocab_size)
+    .def("pad_id", &Tokenizer::pad_id)
+    .def("token_to_id", &Tokenizer::token_to_id)
+    .def_pickle(
+      [](const c10::intrusive_ptr<Tokenizer>& self) -> std::tuple<std::string, int64_t> {
+        return std::make_tuple(self->blob(), self->max_len());
+      },
+      [](std::tuple<std::string, int64_t> st) -> c10::intrusive_ptr<Tokenizer> {
+        return c10::make_intrusive<Tokenizer>(std::get<0>(st), std::get<1>(st));
+      });
+
   // String types
   m.class_<StringColumn>("StringColumn")
     .def_static("from_raw", &StringColumn::from_raw)
@@ -84,6 +99,8 @@ TORCH_LIBRARY(ifed, m) {
     .def("unique", &StringColumn::unique)
     .def("hash", &StringColumn::hash)
     .def("to_categorical", &StringColumn::to_categorical)
+    .def("tokenize", &StringColumn::tokenize, "",
+         {torch::arg("tok"), torch::arg("add_special_tokens") = true})
     .def("filter", &StringColumn::filter)
     .def("show", &StringColumn::show)
     .def("__str__", &StringColumn::__str__);

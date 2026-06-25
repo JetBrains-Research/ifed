@@ -14,6 +14,7 @@ import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.common.types.SystemCapabilities
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
@@ -26,6 +27,7 @@ class DependencyResolver(
   private val system: SystemCapabilities,
   private val allowGpu: Boolean = false,
   private val resourceClassLoader: ClassLoader = DependencyResolver::class.java.classLoader,
+  private val localBridgeDir: Path? = null,
 ) {
   companion object {
     private val log = LoggerFactory.getLogger(DependencyResolver::class.java)
@@ -48,11 +50,32 @@ class DependencyResolver(
   private var cachedManifest: ResolvedManifest? = null
 
   suspend fun resolveAll() {
+    if (localBridgeDir != null) {
+      installLocalBridge(localBridgeDir)
+      return
+    }
     val manifest = getManifest()
     for (name in manifest.artifacts.keys) {
       resolve(name)
     }
     linkLibraries()
+  }
+
+  // Local dev (IFED_BRIDGE_PATH): use an already-built bridge dir in place — symlink it as the
+  // resolved dependency and link its shared libs into libraryDir. No download, copy, or repack.
+  private fun installLocalBridge(dir: Path) {
+    require(Files.isDirectory(dir)) { "IFED_BRIDGE_PATH is not a directory: $dir" }
+    val src = dir.toAbsolutePath()
+    val bridge = dependencyDir.resolve("pytorch-agent-bridge")
+    if (Files.exists(bridge, LinkOption.NOFOLLOW_LINKS)) deleteRecursivelyNoFollow(bridge)
+    Files.createSymbolicLink(bridge, src)
+    libraryDir.toFile().listFiles()?.forEach { it.delete() }
+    Files.list(src).use { paths ->
+      paths.filter { it.fileName.toString().matches(LIB_NAME_PATTERN) }.forEach { lib ->
+        Files.createSymbolicLink(libraryDir.resolve(lib.fileName.toString()), lib.toAbsolutePath())
+      }
+    }
+    log.info("Using local pytorch-agent-bridge from {} (IFED_BRIDGE_PATH)", src)
   }
 
   suspend fun resolve(name: String): Path? {

@@ -16,7 +16,7 @@ from ifed import (
 from ifed_player import play, play_agent   # local testing only
 ```
 
-Contents: [Model](#model) · [Configuration](#configuration) · [Datasets](#datasets) · [Field descriptors](#field-descriptors) · [Columns](#columns) · [Parameters](#parameter-helpers) · [Metrics](#metrics) · [Server aggregation](#server-side-aggregation) · [Local testing](#local-testing)
+Contents: [Model](#model) · [Configuration](#configuration) · [Datasets](#datasets) · [Field descriptors](#field-descriptors) · [Columns](#columns) · [Tokenizer](#tokenizer) · [Parameters](#parameter-helpers) · [Metrics](#metrics) · [Server aggregation](#server-side-aggregation) · [Local testing](#local-testing)
 
 Each method lists its parameters one per line, omitting `self`/`cls`. The types are shown in the signature; the bullets explain meaning.
 
@@ -586,6 +586,16 @@ key = raw.get_string("request_id").hash()
 cat = raw.get_string("lang").to_categorical(["Python", "Java", "Go"])
 ```
 
+**`tokenize(self, tok: Tokenizer, add_special_tokens: bool = True) -> Tuple[Tensor, Tensor]`** — tokenize each string with an [`ifed.Tokenizer`](#tokenizer). See [Tokenizer](#tokenizer) for the full contract.
+
+- `tok` — an `ifed.Tokenizer` (loaded in `__init__`).
+- `add_special_tokens` — `True` (default) applies the tokenizer.json post-processor (e.g. adds `[CLS]`/`[SEP]`); `False` omits them.
+- **Returns** — `(input_ids, attention_mask)`, both `[N, max_len]` int64. `input_ids` is pad-filled with `tok.pad_id()`; `attention_mask` is `1` for real tokens, `0` for padding. Sequences longer than `max_len` are right-truncated.
+
+```python
+input_ids, attention_mask = raw.get_string("text").tokenize(self.tok)
+```
+
 **`filter(self, mask: torch.Tensor) -> StringColumn`** — keep the rows where `mask` is true.
 
 - `mask` — a 1-D boolean tensor selecting the rows to keep.
@@ -720,6 +730,66 @@ To encode several string columns, stack the per-column `to_categorical` results:
 ```python
 cat = torch.stack([raw.get_string(n).to_categorical(self.vocabs[n]).tensor() for n in cat_cols], dim=1)  # [N, K] int64
 ```
+
+---
+
+## Tokenizer
+
+Native text tokenization for `String()` columns. You load a HuggingFace `tokenizer.json` once in `__init__`, then call `.tokenize()` on a string column inside `source()`. The tokenizer.json blob is baked into the compiled `model.pt` — no separate artifact ships to agents and there is no catalog dependency. At training time tokenization runs as a native C++ op (the HuggingFace `tokenizers` Rust library), so no Python runs on the agent.
+
+### `ifed.Tokenizer`
+
+**`Tokenizer.from_file(path: str, max_len: int) -> Tokenizer`** — load a HuggingFace `tokenizer.json`. Call in `__init__` and store on the model.
+
+- `path` — path to a `tokenizer.json`, relative to the plan directory.
+- `max_len` — fixed sequence length. `tokenize()` pads shorter sequences and right-truncates longer ones to this length.
+- **Returns** — a native `torch.classes.ifed.Tokenizer`. The vocabulary is frozen at load time.
+
+```python
+self.tok = ifed.Tokenizer.from_file("tokenizer.json", max_len=128)
+```
+
+The returned object exposes three accessors, all usable when sizing layers:
+
+**`vocab_size(self) -> int`** — number of tokens in the vocabulary.
+
+**`pad_id(self) -> int`** — the padding token id (used to pad-fill `input_ids`).
+
+**`token_to_id(self, token: str) -> int`** — the id of a token, or `-1` if the vocabulary has no such token.
+
+```python
+self.emb = nn.Embedding(self.tok.vocab_size(), 256, padding_idx=self.tok.pad_id())
+cls_id = self.tok.token_to_id("[CLS]")   # -1 if absent
+```
+
+The embedding table is a normal federated parameter — it trains and averages across agents like any other layer.
+
+### Tokenizing in `source()`
+
+Tokenize a `String()` column with [`StringColumn.tokenize`](#stringcolumn). It returns two tensors, both `[N, max_len]` int64:
+
+- `input_ids` — token ids, pad-filled with `pad_id()`.
+- `attention_mask` — `1` for real tokens, `0` for padding (the HuggingFace `BatchEncoding` convention).
+
+`add_special_tokens=True` (the default) honors the tokenizer.json post-processor — for a BERT-style tokenizer this adds `[CLS]`/`[SEP]`. Pass `False` to omit them. Either way, sequences longer than `max_len` are right-truncated.
+
+```python
+class Reviews(ifed.Dataset):
+    text  = String()
+    label = Integer()
+
+class Sentiment(FederatedModel):
+    def __init__(self):
+        super().__init__(flow=Flow.Train(optimizer=Optimizer.AdamW(lr=2e-5)), batch_size=32)
+        self.tok   = ifed.Tokenizer.from_file("tokenizer.json", max_len=128)
+        self.emb   = nn.Embedding(self.tok.vocab_size(), 256, padding_idx=self.tok.pad_id())
+
+    def source(self, data: Reviews) -> Dict[str, torch.Tensor]:
+        input_ids, attention_mask = data.text.tokenize(self.tok)
+        return {"input_ids": input_ids, "attention_mask": attention_mask, "label": data.label.tensor()}
+```
+
+Runnable plan: [pytorch-text-classification](../../examples/README.md#pytorch).
 
 ---
 

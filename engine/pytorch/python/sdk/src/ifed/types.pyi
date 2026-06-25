@@ -1,6 +1,29 @@
-from typing import Dict, List
+from typing import Dict, List, Tuple
 
 import torch
+
+
+class Tokenizer:
+  """HF tokenizer baked into model.pt; native scriptable custom class."""
+  @classmethod
+  def from_file(cls, path: str, max_len: int) -> "Tokenizer":
+    """Load an HF ``tokenizer.json``. Use in ``__init__``::
+
+      self.tok = ifed.Tokenizer.from_file("tokenizer.json", max_len=128)
+    """
+    ...
+  def vocab_size(self) -> int:
+    """Vocabulary size. Use for the embedding table::
+
+      self.emb = nn.Embedding(self.tok.vocab_size(), 16, padding_idx=self.tok.pad_id())
+    """
+    ...
+  def pad_id(self) -> int:
+    """[PAD] token id (-1 if absent)."""
+    ...
+  def token_to_id(self, token: str) -> int:
+    """Vocab id of a token (-1 if absent)."""
+    ...
 
 
 class StringColumn:
@@ -79,6 +102,14 @@ class StringColumn:
 
       cat = raw.get_string("lang").to_categorical(["Python", "Java", "Go"])
       indices = cat.tensor()  # tensor([2, 0, 3, ...])
+    """
+    ...
+  def tokenize(self, tok: Tokenizer, add_special_tokens: bool = True) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Tokenize each string via a native Tokenizer; returns ``(input_ids, attention_mask)``.
+
+    Example::
+
+      input_ids, attention_mask = data.text.tokenize(self.tok)  # both [N, max_len] int64
     """
     ...
   def filter(self, mask: torch.Tensor) -> "StringColumn":

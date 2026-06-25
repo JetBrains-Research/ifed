@@ -48,6 +48,10 @@
 ./gradlew :engine:pytorch:agent:copyLibtorchDeps
 ```
 
+### PyTorch agent bridge: Rust toolchain
+
+Building the PyTorch agent bridge now requires a **Rust/cargo toolchain** on the build host. The bridge links the HuggingFace `tokenizers` FFI staticlib, which CMake fetches and compiles via FetchContent + cargo. Install it from [rustup.rs](https://rustup.rs), or rely on the bridge Dockerfiles — they already include the toolchain.
+
 ## Generate TLS certificates
 
 Required before running any service that talks to Temporal:

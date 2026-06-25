@@ -19,6 +19,7 @@ ifed task run <example-dir>
 | Example | Description |
 |---------|-------------|
 | [pytorch-iris-classification](../../examples/pytorch-iris-classification/README.md) | Hello world — 3-class Iris classification with SGD and FedAvg |
+| [pytorch-text-classification](../../examples/pytorch-text-classification/README.md) | Native text tokenization — HF `tokenizer.json` baked into `model.pt`, `StringColumn.tokenize` |
 | [pytorch-regression](../../examples/pytorch-regression/README.md) | Linear regression with Adam optimizer and MSE loss |
 | [pytorch-transformer](../../examples/pytorch-transformer/README.md) | Feature engineering and row filtering in `source()` |
 | [pytorch-generator](../../examples/pytorch-generator/README.md) | Deriving training tensors from raw inputs in `source()` |
@@ -65,6 +66,7 @@ ifed task run <example-dir>
 | MSE loss | pytorch-regression |
 | Custom loss | pytorch-adamw |
 | Transform / feature-engineer in `source()` | pytorch-transformer, pytorch-generator, kotlin-transformer |
+| Native text tokenization (`ifed.Tokenizer`, `StringColumn.tokenize`) | pytorch-text-classification |
 | Synthetic data generator | kotlin-generator |
 | Multiple datasets | pytorch-multi-dataset, kotlin-multi-dataset, pytorch-ppo-multi-ds |
 | Dataset truncation (`slice`) | kotlin-slice |

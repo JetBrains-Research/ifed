@@ -3,7 +3,10 @@
 #include <torch/torch.h>
 #include <torch/custom_class.h>
 #include <string>
+#include <tuple>
 #include <vector>
+
+class Tokenizer;
 
 class StringColumn : public torch::CustomClassHolder {
 public:
@@ -17,6 +20,8 @@ public:
   c10::List<std::string> unique(int64_t min_count = 1) const;
   c10::intrusive_ptr<class IntegerColumn> hash() const;
   c10::intrusive_ptr<class CategoricalColumn> to_categorical(const std::vector<std::string>& vocab) const;
+  std::tuple<torch::Tensor, torch::Tensor> tokenize(
+      const c10::intrusive_ptr<Tokenizer>& tok, bool add_special_tokens) const;
   c10::intrusive_ptr<StringColumn> filter(torch::Tensor mask) const;
   // Row gather; idx < 0 yields an empty string (used for unmatched join rows).
   // Shares the byte buffer with the source column — no payload copy.

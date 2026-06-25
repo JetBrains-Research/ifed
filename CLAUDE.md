@@ -168,6 +168,10 @@ Builder compilation: `cls.`/`self.` → `self.`, constructor calls → NamedTupl
 
 Generator hard limit: `IFED_GENERATOR_LIMIT` env var (default 10000).
 
+#### Text tokenization
+
+`ifed.Tokenizer.from_file(path, max_len)` (in `__init__`) + `StringColumn.tokenize(tok, add_special_tokens=True)` (in `source()`) → `(input_ids, attention_mask)`, both `[N, max_len]` int64 (`input_ids` pad-filled with `pad_id()`, `attention_mask` 1/0 HF convention). Accessors: `vocab_size()`, `pad_id()`, `token_to_id(str)` (−1 if absent) — no `cls_id`/`sep_id`/`unk_id`. Native HF `tokenizers` via Rust C FFI bound in the agent bridge (CMake FetchContent + cargo, linked `--whole-archive`/`-force_load`) — no Python at training time. The `tokenizer.json` is baked into `model.pt` via the `torch.classes.ifed.Tokenizer` custom-class `def_pickle` (no separate artifact, no catalog dep). Build now needs a Rust toolchain (bridge Dockerfiles include it). Example: `examples/pytorch-text-classification/`.
+
 #### GPU Support
 
 The PyTorch engine supports GPU execution via CUDA (Linux) and MPS/Metal (macOS). GPU availability is detected at agent startup via the libtorch bridge, not via oshi display adapter enumeration. The diagnostic smoke test runs a real forward+backward pass on the GPU device to prove it works.
