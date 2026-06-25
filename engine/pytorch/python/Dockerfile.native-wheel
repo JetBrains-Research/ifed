@@ -6,7 +6,10 @@
 #   docker buildx build --platform linux/amd64 -f engine/pytorch/python/Dockerfile.native-wheel \
 #     --output type=local,dest=dist/native .
 FROM gradle:jdk17 AS build
-RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ python3-pip && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ python3-pip git curl ca-certificates && rm -rf /var/lib/apt/lists/*
+# Rust toolchain — the tokenizers FFI staticlib is built via cargo during the cmake build.
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.91.1
+ENV PATH="/root/.cargo/bin:${PATH}"
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 WORKDIR /workspace
 RUN pip install --no-cache-dir --break-system-packages --extra-index-url https://download.pytorch.org/whl/cpu torch==2.11.0

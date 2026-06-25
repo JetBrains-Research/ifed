@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "IFED agent-side federated training runtime for PyTorch (ctypes bridge to C++ libtorch)"
 requires-python = ">=3.10"
 dependencies = [
-    "ifed-native==3.0.0"
+    "ifed-native==3.1.0"
 ]
 
 [tool.uv.sources]

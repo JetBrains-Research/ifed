@@ -3,8 +3,8 @@ name = "pytorch-parquet-url"
 version = "1.0.0"
 requires-python = ">=3.10"
 dependencies = [
-    "ifed-sdk==3.0.0",
-    "ifed-player==3.0.0",
+    "ifed-sdk==3.1.0",
+    "ifed-player==3.1.0",
     "torch==2.11.0",
 ]
 
