@@ -131,7 +131,7 @@ def prepare(server_state: ServerState):
 def aggregate(agent_states: list[AgentState]) -> AggrState:
   # Merge per-agent metrics and get the sample-count weights for weighted averaging.
   metrics, weights = aggregate_metrics([s.metrics for s in agent_states])
-  metrics = multiclass_metrics(metrics, 3)
+  metrics += multiclass_metrics(metrics, 3)
   return AggrState(
     params=weighted_fedavg([s.params for s in agent_states], weights),   # FedAvg
     metrics=metrics,

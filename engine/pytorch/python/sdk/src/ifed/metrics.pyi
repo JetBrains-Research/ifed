@@ -10,6 +10,8 @@ class MetricsBundle(NamedTuple):
   scalars: Dict[str, float]
   histograms: Dict[str, List[float]]
 
+  def __add__(self, other: "MetricsBundle") -> "MetricsBundle": ...
+
 
 class Metrics(nn.Module):
   """Generic TorchScript-compatible metrics accumulator.

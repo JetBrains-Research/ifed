@@ -45,7 +45,7 @@ Pass `auc_bins > 0` to `BinaryMetrics` to also accumulate a score histogram. Eac
 self.metrics = BinaryMetrics(auc_bins=100)   # accuracy/precision/recall/f1 + roc_auc + pr_auc
 ```
 
-The histogram travels as one `List[float]` per stage under `collect().histograms` — keys `{stage}roc_pos` / `{stage}roc_neg`, each `auc_bins` long. `aggregate_metrics` sums those lists element-wise across agents, so the server reconstructs the pooled curves. `classification_metrics` reads them to add the AUC scalars and **retains** the histograms in the derived bundle, so you can read `state.metrics.histograms["after_train_roc_pos"]` in `export()` to plot the curve. Both AUCs are `0.0` when a stage saw only one class (AUC needs both positives and negatives). Prefer `pr_auc` over `roc_auc` on heavily imbalanced data, where ROC-AUC looks deceptively high.
+The histogram travels as one `List[float]` per stage under `collect().histograms` — keys `{stage}roc_pos` / `{stage}roc_neg`, each `auc_bins` long. `aggregate_metrics` sums those lists element-wise across agents, so the server reconstructs the pooled curves. `classification_metrics` reads them to add the AUC scalars; the histograms stay in the aggregated bundle and survive the `+=` merge, so you can read `state.metrics.histograms["after_train_roc_pos"]` in `export()` to plot the curve. Both AUCs are `0.0` when a stage saw only one class (AUC needs both positives and negatives). Prefer `pr_auc` over `roc_auc` on heavily imbalanced data, where ROC-AUC looks deceptively high.
 
 ### Generic tracking
 
@@ -83,7 +83,7 @@ from ifed import aggregate_metrics, multiclass_metrics, weighted_fedavg
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
   metrics, weights = aggregate_metrics([s.metrics for s in agent_states])
-  metrics = multiclass_metrics(metrics, 3)
+  metrics += multiclass_metrics(metrics, 3)
   return AggrState(
     params=weighted_fedavg([s.params for s in agent_states], weights),
     metrics=metrics,
@@ -96,7 +96,7 @@ Takes the per-agent `MetricsBundle`s. Merges `scalars` by reduction suffix (`_su
 
 ### Metric functions
 
-`aggregate_metrics` only reduces the raw counts across agents; a `*_metrics` function turns those pooled counts into the human-readable metrics. Call it on the aggregated bundle and reassign — `metrics = classification_metrics(metrics)`. Each is a `MetricsBundle -> MetricsBundle`: it reads `bundle.scalars` (and, for classification, `bundle.histograms`), adds derived scalars, and passes the histograms through unchanged. Every derived key keeps the stage prefix of the counts it came from (`before_train_`, `after_epoch_<n>_`, `after_train_`), and the raw counts stay in `scalars` alongside the derived values. A rate is `0.0` whenever its denominator is `0`.
+`aggregate_metrics` only reduces the raw counts across agents; a `*_metrics` function turns those pooled counts into the human-readable metrics. Each is a `MetricsBundle -> MetricsBundle` that reads `bundle.scalars` (and, for classification, `bundle.histograms`) and returns **only the derived scalars** — it does not echo back the input counts or histograms. Merge it into the aggregated bundle with `+=` — `metrics += classification_metrics(metrics)` — so the result holds the raw counts, the histograms, and the derived values together (`MetricsBundle.__add__` merges both dicts). Every derived key keeps the stage prefix of the counts it came from (`before_train_`, `after_epoch_<n>_`, `after_train_`). A rate is `0.0` whenever its denominator is `0`.
 
 #### `classification_metrics(metrics, target_tpr=None)`
 
@@ -112,7 +112,7 @@ From the pooled binary confusion counts (`tp`/`fp`/`tn`/`fn`/`n`) it adds, per s
 | `fnr` | `fn / (fn + tp)` | false-negative rate (miss rate) |
 | `tnr` | `tn / (tn + fp)` | true-negative rate (specificity) |
 
-`recall` already *is* TPR, so no separate `tpr` key is emitted. When the accumulator carried a score histogram (`BinaryMetrics(auc_bins>0)`) it reads `bundle.histograms` (`{stage}roc_pos` / `{stage}roc_neg`) to add `roc_auc` and `pr_auc` (both `0.0` if a stage saw only one class), and **retains** those histograms in the returned bundle — read them in `export()` to plot the pooled ROC curve.
+`recall` already *is* TPR, so no separate `tpr` key is emitted. When the accumulator carried a score histogram (`BinaryMetrics(auc_bins>0)`) it reads `bundle.histograms` (`{stage}roc_pos` / `{stage}roc_neg`) to add `roc_auc` and `pr_auc` (both `0.0` if a stage saw only one class); those histograms stay in the aggregated bundle and survive the `+=` merge — read them in `export()` to plot the pooled ROC curve.
 
 **Operating-point tuning.** Pass `target_tpr` (requires `auc_bins>0`) to also pick a decision threshold from the *pooled* ROC histogram — the highest threshold whose pooled TPR still clears the target. It adds three keys per stage:
 
@@ -124,7 +124,7 @@ From the pooled binary confusion counts (`tp`/`fp`/`tn`/`fn`/`n`) it adds, per s
 
 ```python
 metrics, weights = aggregate_metrics([s.metrics for s in agent_states])
-metrics = classification_metrics(metrics, target_tpr=0.95)
+metrics += classification_metrics(metrics, target_tpr=0.95)
 # metrics.scalars["after_train_tuned_threshold"] → logit to deploy at ≥95% recall
 ```
 
@@ -148,7 +148,7 @@ def export(state: ServerState, dir) -> None:
 
 #### `multiclass_metrics(metrics, num_classes)`
 
-Call it as `metrics = multiclass_metrics(metrics, 3)`. From `n`, `correct`, and per-class `tp_{c}`/`fp_{c}`/`fn_{c}` it adds, per stage:
+Call it as `metrics += multiclass_metrics(metrics, 3)`. From `n`, `correct`, and per-class `tp_{c}`/`fp_{c}`/`fn_{c}` it adds, per stage:
 
 | Key | Formula |
 |---|---|

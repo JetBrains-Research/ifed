@@ -103,7 +103,7 @@ def prepare(server_state: ServerState):
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
   metrics, weights = aggregate_metrics([s.metrics for s in agent_states])
-  metrics = classification_metrics(metrics)
+  metrics += classification_metrics(metrics)
   return AggrState(
     params=weighted_fedavg([s.params for s in agent_states], weights),
     metrics=metrics,
