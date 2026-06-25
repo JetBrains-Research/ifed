@@ -26,6 +26,8 @@
 (allow iokit-open)
 (allow file-read* (subpath "/System/Library/Frameworks"))
 (allow file-read* (subpath "/System/Library/PrivateFrameworks"))
+;; CPython _ctypes loads the system libffi trampoline page from /usr/lib (libffi-trampolines.dylib)
+(allow file-read* (subpath "/usr/lib"))
 ;; MPS graph cache: allow writes to the per-user MetalPerformanceShadersGraph cache dir
 (allow file* (regex #"/com\.apple\.MetalPerformanceShadersGraph/"))
 

@@ -171,7 +171,7 @@ int ensure_python_initialized(const char* venv_path, const char* runner_code, co
         if (!libpython_explicit_loaded) {
             preload_libpython_auto();
         }
-        if (*python_home != '\0') {
+        if (python_home != nullptr && *python_home != '\0') {
             python_home_wstr = Py_DecodeLocale(python_home, nullptr);
             if (python_home_wstr) {
                 Py_SetPythonHome(python_home_wstr);
