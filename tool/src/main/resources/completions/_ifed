@@ -145,13 +145,13 @@ _ifed() {
       ;;
     browse)
       _arguments \
+        '1:server:(stgn prod)' \
         '--population[Population (hierarchical)]:name:' \
         '--version[Version range spec (e.g. 1.4.*)]:version:' \
         '--engine[Engine]:engine:(pytorch kotlin)' \
         '--gpu[Require GPU]' \
         '--os[Operating system]:os:' \
         '--arch[Architecture]:arch:' \
-        '--server[IFED server endpoint]:url:' \
         '--help[Show help]'
       ;;
     server)

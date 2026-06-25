@@ -126,7 +126,8 @@ _ifed() {
       ;;
     browse)
       case "$cur" in
-        -*) _ifed_words "--population --version --engine --gpu --os --arch --server --help" ;;
+        -*) _ifed_words "--population --version --engine --gpu --os --arch --help" ;;
+        *)  _ifed_words "stgn prod" ;;
       esac
       ;;
     server)

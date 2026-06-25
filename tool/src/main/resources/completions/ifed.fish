@@ -100,7 +100,7 @@ complete -c ifed -n "__fish_seen_subcommand_from browse" -l engine -d "Engine" -
 complete -c ifed -n "__fish_seen_subcommand_from browse" -l gpu -d "Require GPU"
 complete -c ifed -n "__fish_seen_subcommand_from browse" -l os -d "Operating system"
 complete -c ifed -n "__fish_seen_subcommand_from browse" -l arch -d "Architecture"
-complete -c ifed -n "__fish_seen_subcommand_from browse" -l server -d "IFED server endpoint"
+complete -c ifed -n "__fish_seen_subcommand_from browse" -fa "stgn prod" -d "IFED server endpoint"
 
 # server
 complete -c ifed -n "__fish_seen_subcommand_from server" -s p -l port -d "HTTP port"

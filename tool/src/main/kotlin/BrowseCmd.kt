@@ -4,12 +4,15 @@ import com.github.ajalt.mordant.rendering.TextStyles
 import com.github.ajalt.mordant.terminal.Terminal
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
+import kotlinx.cli.Subcommand
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.assigner.api.http.FleetFilter
+import org.jetbrains.ifed.assigner.client.AssignerFleetClient
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 
 @OptIn(ExperimentalCli::class)
-class BrowseCmd : BaseCommand("browse", "Browse available agents by criteria") {
+class BrowseCmd : Subcommand("browse", "Browse available agents by criteria") {
+  private val server by argument(ArgType.String, fullName = "server", description = "IFED server endpoint")
   private val population by option(ArgType.String, fullName = "population", description = "Population (hierarchical)")
   private val version by option(ArgType.String, fullName = "version", description = "Version range spec (e.g. 1.4.*)")
   private val engine by option(ArgType.String, fullName = "engine", description = "Engine: pytorch or kotlin")
@@ -18,6 +21,7 @@ class BrowseCmd : BaseCommand("browse", "Browse available agents by criteria") {
   private val arch by option(ArgType.String, fullName = "arch", description = "Architecture (e.g. x86_64)")
 
   override fun execute() = runBlocking {
+    val assigner = AuthenticatingAssigner(AssignerFleetClient(resolveServer(server)))
     val filter = FleetFilter(
       population = population,
       version = version,
