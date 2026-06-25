@@ -2,7 +2,10 @@ package org.jetbrains.ifed.agent.core
 
 import io.mockk.*
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -76,6 +79,7 @@ class AgentRuntimeErrorReportingTest {
     executor: TaskExecutor = mockk(relaxed = true),
     history: TaskHistory = mockk(relaxed = true),
     datasets: DatasetStorage = mockk(relaxed = true),
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
   ): AgentRuntime {
     val ctx = AgentRuntimeContext(
       population = "test-pop",
@@ -89,7 +93,7 @@ class AgentRuntimeErrorReportingTest {
       ),
     )
     every { datasets.list() } returns emptyList()
-    return AgentRuntime(ctx, assigner, executor, history, datasets, SystemLoadDetectorNoOp())
+    return AgentRuntime(ctx, assigner, executor, history, datasets, SystemLoadDetectorNoOp(), dispatcher)
   }
 
   /**
@@ -129,7 +133,7 @@ class AgentRuntimeErrorReportingTest {
         federateDone.complete(Unit)
       }
 
-      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history, dispatcher = StandardTestDispatcher(testScheduler))
       runtime.start()
 
       federateDone.await()
@@ -176,7 +180,7 @@ class AgentRuntimeErrorReportingTest {
         proposeDone.complete(Unit)
       }
 
-      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history, dispatcher = StandardTestDispatcher(testScheduler))
       runtime.start()
 
       proposeDone.await()
@@ -226,7 +230,7 @@ class AgentRuntimeErrorReportingTest {
         uploadDone.complete(Unit)
       }
 
-      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history, dispatcher = StandardTestDispatcher(testScheduler))
       runtime.start()
 
       uploadDone.await()
@@ -271,7 +275,7 @@ class AgentRuntimeErrorReportingTest {
         submitDone.complete(Unit)
       }
 
-      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history, dispatcher = StandardTestDispatcher(testScheduler))
       runtime.start()
 
       submitDone.await()
@@ -307,7 +311,7 @@ class AgentRuntimeErrorReportingTest {
         failureRecorded.complete(Unit)
       }
 
-      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history, dispatcher = StandardTestDispatcher(testScheduler))
       runtime.start()
 
       failureRecorded.await()
@@ -350,7 +354,7 @@ class AgentRuntimeErrorReportingTest {
         done.complete(Unit)
       }
 
-      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history, dispatcher = StandardTestDispatcher(testScheduler))
       runtime.start()
 
       done.await()

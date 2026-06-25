@@ -65,6 +65,7 @@ class AgentRuntime(
   private val history: TaskHistory,
   private val datasets: DatasetStorage,
   private val supervisor: SystemLoadDetector,
+  dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : AgentApi {
   companion object {
     private const val EMPTY_RESPONSE_GUARD_MS = 1000L
@@ -74,7 +75,7 @@ class AgentRuntime(
   private val exceptionHandler = CoroutineExceptionHandler { _, e ->
     log.error("Unhandled exception in agent coroutine", e)
   }
-  private val bg = CoroutineScope(Dispatchers.Default + SupervisorJob() + exceptionHandler)
+  private val bg = CoroutineScope(dispatcher + SupervisorJob() + exceptionHandler)
   private val submitStorageCache = ConcurrentHashMap<ArtifactStorageSpec, ArtifactStorage>()
 
   override fun status(): AgentStatus {
