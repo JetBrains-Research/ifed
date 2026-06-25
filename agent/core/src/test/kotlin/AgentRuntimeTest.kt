@@ -4,6 +4,8 @@ import io.mockk.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -1125,7 +1127,7 @@ class AgentRuntimeTest {
     coVerify(exactly = 0) { executor.execute(any(), any(), any()) }
   }
 
-  private fun createRuntime(
+  private fun TestScope.createRuntime(
     assigner: AssignerClient = mockk(relaxed = true),
     executor: TaskExecutor = mockk(relaxed = true),
     history: TaskHistory = mockk(relaxed = true),
@@ -1146,7 +1148,9 @@ class AgentRuntimeTest {
       datasetRetention = RetentionPolicy(),
       capabilities = capabilities,
     )
-    val runtime = AgentRuntime(ctx, assigner, executor, history, datasets, supervisor)
+    // Run the runtime loop on the test scheduler so its delays advance in virtual time
+    // (no real-wall-clock race against runTest's timeout under load).
+    val runtime = AgentRuntime(ctx, assigner, executor, history, datasets, supervisor, StandardTestDispatcher(testScheduler))
     return runtime to ctx
   }
 

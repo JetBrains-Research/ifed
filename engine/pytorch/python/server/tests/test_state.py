@@ -247,3 +247,123 @@ class AgentState(NamedTuple):
 def test_make_wrapper_class_raises_for_invalid_identifier():
   with pytest.raises(ValueError):
     _validate_identifier("bad name!")
+
+
+# ---------------------------------------------------------------------------
+# MetricsBundle state round-trip
+# ---------------------------------------------------------------------------
+
+def test_metrics_bundle_state_round_trip_preserves_scalars_and_histograms(tmp_path):
+  """_save_state scripts a MetricsBundle-typed field without NameError; _load_state rebuilds the nested bundle."""
+  from ifed_server.phases import _save_state, _load_state
+  from ifed.metrics import MetricsBundle
+
+  plan = _build_plan_module_from_source("""
+import torch
+from typing import Dict, List, NamedTuple
+from ifed.metrics import MetricsBundle
+
+class ServerState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: MetricsBundle
+""", tmp_path)
+
+  scalars = {"after_train_tp": 8.0, "after_train_n": 16.0}
+  histograms = {
+    "after_train_roc_pos": [0.0, 1.0, 2.0],
+    "after_train_roc_neg": [3.0, 0.0, 0.0],
+  }
+  bundle = MetricsBundle(scalars=scalars, histograms=histograms)
+  state = plan.ServerState(params={}, metrics=bundle)
+
+  state_path = str(tmp_path / "server_state.pt")
+  _save_state(state, state_path, plan)
+
+  loaded = _load_state(state_path, plan.ServerState)
+
+  assert loaded.metrics.scalars == scalars
+  assert loaded.metrics.histograms == histograms
+
+
+def test_metrics_bundle_round_trip_feeds_aggregate(tmp_path):
+  """The loaded nested bundle works in the production aggregate path (attribute access, not positional)."""
+  from ifed_server.phases import _save_state, _load_state
+  from ifed.metrics import MetricsBundle, aggregate_metrics, classification_metrics
+
+  plan = _build_plan_module_from_source("""
+import torch
+from typing import Dict, List, NamedTuple
+from ifed.metrics import MetricsBundle
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: MetricsBundle
+""", tmp_path)
+
+  bundle = MetricsBundle(
+    scalars={"after_train_tp_sum": 8.0, "after_train_fp_sum": 2.0,
+             "after_train_tn_sum": 5.0, "after_train_fn_sum": 1.0, "after_train_n_sum": 16.0},
+    histograms={"after_train_roc_pos": [0.0, 1.0, 2.0]},
+  )
+  state = plan.AgentState(params={}, metrics=bundle)
+  state_path = str(tmp_path / "agent_state.pt")
+  _save_state(state, state_path, plan)
+
+  loaded = _load_state(state_path, plan.AgentState)
+  agg, _ = aggregate_metrics([loaded.metrics, loaded.metrics])
+  agg = classification_metrics(agg)
+  assert agg.scalars["after_train_tp"] == 16.0
+  assert "after_train_recall" in agg.scalars
+  assert agg.histograms["after_train_roc_pos"] == [0.0, 2.0, 4.0]
+
+
+def test_load_state_rejects_oversized_histogram(tmp_path, monkeypatch):
+  """A malicious bundle whose histogram exceeds the list-element budget is rejected at load."""
+  import ifed_server.phases as phases
+  from ifed_server.phases import _save_state, _load_state
+  from ifed.metrics import MetricsBundle
+
+  plan = _build_plan_module_from_source("""
+import torch
+from typing import Dict, List, NamedTuple
+from ifed.metrics import MetricsBundle
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: MetricsBundle
+""", tmp_path)
+
+  monkeypatch.setattr(phases, "MAX_STATE_LIST_ELEMENTS", 8)
+  bundle = MetricsBundle(scalars={}, histograms={"after_train_roc_pos": [0.0] * 12})
+  state = plan.AgentState(params={}, metrics=bundle)
+  state_path = str(tmp_path / "big.pt")
+  _save_state(state, state_path, plan)
+
+  with pytest.raises(ValueError, match="list-element budget"):
+    _load_state(state_path, plan.AgentState)
+
+
+def test_load_state_allows_within_budget_histogram(tmp_path, monkeypatch):
+  """A bundle within the budget still loads (the cap doesn't reject normal histograms)."""
+  import ifed_server.phases as phases
+  from ifed_server.phases import _save_state, _load_state
+  from ifed.metrics import MetricsBundle
+
+  plan = _build_plan_module_from_source("""
+import torch
+from typing import Dict, List, NamedTuple
+from ifed.metrics import MetricsBundle
+
+class AgentState(NamedTuple):
+    params: Dict[str, torch.Tensor]
+    metrics: MetricsBundle
+""", tmp_path)
+
+  monkeypatch.setattr(phases, "MAX_STATE_LIST_ELEMENTS", 8)
+  bundle = MetricsBundle(scalars={}, histograms={"after_train_roc_pos": [1.0, 2.0, 3.0]})
+  state = plan.AgentState(params={}, metrics=bundle)
+  state_path = str(tmp_path / "ok.pt")
+  _save_state(state, state_path, plan)
+
+  loaded = _load_state(state_path, plan.AgentState)
+  assert loaded.metrics.histograms["after_train_roc_pos"] == [1.0, 2.0, 3.0]

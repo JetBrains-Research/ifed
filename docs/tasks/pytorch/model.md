@@ -12,11 +12,11 @@ This page assumes you know PyTorch — we focus on what is non-obvious about IFE
 import torch
 import torch.nn as nn
 from typing import Dict, NamedTuple
-from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, MetricsBundle, load_params, dump_params
 
 class AgentState(NamedTuple):
   params: Dict[str, torch.Tensor]
-  metrics: Dict[str, float]
+  metrics: MetricsBundle
 
 class Iris(Dataset):
   sepal_length = Float()
@@ -51,7 +51,7 @@ class IrisClassifier(FederatedModel):
     load_params(self, state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics={})
+    return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars={}, histograms={}))
 ```
 
 ## Subclass `FederatedModel`, not `nn.Module`

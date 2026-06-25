@@ -1,23 +1,23 @@
+import math
 import torch
 import torch.nn as nn
 import pytest
-from typing import Dict
+from typing import Dict, List
 from ifed.config import EvalContext
 from ifed.metrics import (
   Metrics, BinaryMetrics, MulticlassMetrics, RegressionMetrics,
-  aggregate_metrics, derive_classification, derive_multiclass, derive_regression,
+  MetricsBundle,
+  aggregate_metrics, classification_metrics, multiclass_metrics, regression_metrics,
   weighted_fedavg,
 )
 
-
-# --- Metrics base ---
 
 def test_track_avg():
   m = Metrics()
   m.track_avg("auc", 0.8, EvalContext(4))
   m.track_avg("auc", 0.9, EvalContext(4))
   result = m.collect()
-  assert result["after_train_auc_avg"] == pytest.approx(0.85)
+  assert result.scalars["after_train_auc_avg"] == pytest.approx(0.85)
 
 
 def test_track_sum():
@@ -25,7 +25,7 @@ def test_track_sum():
   m.track_sum("count", 10.0, EvalContext(1))
   m.track_sum("count", 5.0, EvalContext(1))
   result = m.collect()
-  assert result["before_train_count_sum"] == 15.0
+  assert result.scalars["before_train_count_sum"] == 15.0
 
 
 def test_track_min():
@@ -34,7 +34,7 @@ def test_track_min():
   m.track_min("loss", 0.3, EvalContext(4))
   m.track_min("loss", 0.7, EvalContext(4))
   result = m.collect()
-  assert result["after_train_loss_min"] == pytest.approx(0.3)
+  assert result.scalars["after_train_loss_min"] == pytest.approx(0.3)
 
 
 def test_track_max():
@@ -43,7 +43,7 @@ def test_track_max():
   m.track_max("grad", 3.0, EvalContext(4))
   m.track_max("grad", 2.0, EvalContext(4))
   result = m.collect()
-  assert result["after_train_grad_max"] == pytest.approx(3.0)
+  assert result.scalars["after_train_grad_max"] == pytest.approx(3.0)
 
 
 def test_collect_multiple_stages():
@@ -51,8 +51,8 @@ def test_collect_multiple_stages():
   m.track_avg("mse", 0.1, EvalContext(1))
   m.track_avg("mse", 0.05, EvalContext(4))
   result = m.collect()
-  assert "before_train_mse_avg" in result
-  assert "after_train_mse_avg" in result
+  assert "before_train_mse_avg" in result.scalars
+  assert "after_train_mse_avg" in result.scalars
 
 
 def test_track_with_epoch():
@@ -60,8 +60,8 @@ def test_track_with_epoch():
   m.track_avg("loss", 0.5, EvalContext(2, 0))
   m.track_avg("loss", 0.3, EvalContext(2, 1))
   result = m.collect()
-  assert result["after_epoch_0_loss_avg"] == pytest.approx(0.5)
-  assert result["after_epoch_1_loss_avg"] == pytest.approx(0.3)
+  assert result.scalars["after_epoch_0_loss_avg"] == pytest.approx(0.5)
+  assert result.scalars["after_epoch_1_loss_avg"] == pytest.approx(0.3)
 
 
 def test_epoch_ignored_for_non_after_epoch():
@@ -69,13 +69,59 @@ def test_epoch_ignored_for_non_after_epoch():
   m.track_avg("loss", 0.5, EvalContext(1, 0))
   m.track_avg("loss", 0.3, EvalContext(4, 0))
   result = m.collect()
-  assert "before_train_loss_avg" in result
-  assert "after_train_loss_avg" in result
+  assert "before_train_loss_avg" in result.scalars
+  assert "after_train_loss_avg" in result.scalars
 
 
 def test_collect_empty():
   m = Metrics()
-  assert m.collect() == {}
+  bundle = m.collect()
+  assert bundle.scalars == {}
+  assert bundle.histograms == {}
+
+
+def test_collect_returns_bundle():
+  m = Metrics()
+  m.track_avg("x", 1.0, EvalContext(4))
+  bundle = m.collect()
+  assert isinstance(bundle, MetricsBundle)
+
+
+def test_scalar_only_accumulator_has_empty_histograms():
+  m = Metrics()
+  m.track_avg("v", 1.0, EvalContext(4))
+  m.track_sum("c", 5.0, EvalContext(4))
+  bundle = m.collect()
+  assert bundle.histograms == {}
+
+
+def test_track_histogram_accumulates_elementwise():
+  m = Metrics()
+  ctx = EvalContext(4)
+  m.track_histogram("feat", [1.0, 2.0, 3.0], ctx)
+  m.track_histogram("feat", [4.0, 5.0, 6.0], ctx)
+  bundle = m.collect()
+  assert bundle.histograms["after_train_feat"] == [5.0, 7.0, 9.0]
+
+
+def test_track_histogram_stage_namespacing():
+  m = Metrics()
+  m.track_histogram("feat", [1.0, 2.0], EvalContext(1))
+  m.track_histogram("feat", [3.0, 4.0], EvalContext(4))
+  bundle = m.collect()
+  assert "before_train_feat" in bundle.histograms
+  assert "after_train_feat" in bundle.histograms
+  assert bundle.histograms["before_train_feat"] == [1.0, 2.0]
+  assert bundle.histograms["after_train_feat"] == [3.0, 4.0]
+
+
+def test_track_histogram_copies_on_first_write():
+  m = Metrics()
+  values = [1.0, 2.0]
+  m.track_histogram("h", values, EvalContext(4))
+  values[0] = 99.0
+  bundle = m.collect()
+  assert bundle.histograms["after_train_h"][0] == 1.0
 
 
 def test_metrics_torchscript():
@@ -90,7 +136,7 @@ def test_metrics_torchscript():
       self.metrics.track_avg("mse", value, EvalContext(stage))
 
     @torch.jit.export
-    def dump(self) -> Dict[str, float]:
+    def dump(self) -> MetricsBundle:
       return self.metrics.collect()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -100,10 +146,8 @@ def test_metrics_torchscript():
   m.eval_step(0.5, 1)
   m.eval_step(0.3, 1)
   result = m.dump()
-  assert result["before_train_mse_avg"] == pytest.approx(0.4)
+  assert result.scalars["before_train_mse_avg"] == pytest.approx(0.4)
 
-
-# --- BinaryMetrics ---
 
 def test_update_accumulates_confusion_matrix():
   m = BinaryMetrics()
@@ -111,11 +155,11 @@ def test_update_accumulates_confusion_matrix():
   targets = torch.tensor([1.0, 0.0, 0.0, 1.0])
   m.update(logits, targets, EvalContext(1))
   result = m.collect()
-  assert result["before_train_tp_sum"] == 1.0
-  assert result["before_train_tn_sum"] == 1.0
-  assert result["before_train_fp_sum"] == 1.0
-  assert result["before_train_fn_sum"] == 1.0
-  assert result["before_train_n_sum"] == 4.0
+  assert result.scalars["before_train_tp_sum"] == 1.0
+  assert result.scalars["before_train_tn_sum"] == 1.0
+  assert result.scalars["before_train_fp_sum"] == 1.0
+  assert result.scalars["before_train_fn_sum"] == 1.0
+  assert result.scalars["before_train_n_sum"] == 4.0
 
 
 def test_update_multiple_batches():
@@ -123,17 +167,17 @@ def test_update_multiple_batches():
   m.update(torch.tensor([10.0, 10.0]), torch.tensor([1.0, 1.0]), EvalContext(4))
   m.update(torch.tensor([10.0, -10.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
   result = m.collect()
-  assert result["after_train_tp_sum"] == 3.0
-  assert result["after_train_tn_sum"] == 1.0
-  assert result["after_train_n_sum"] == 4.0
+  assert result.scalars["after_train_tp_sum"] == 3.0
+  assert result.scalars["after_train_tn_sum"] == 1.0
+  assert result.scalars["after_train_n_sum"] == 4.0
 
 
 def test_collect_skips_unused_stages():
   m = BinaryMetrics()
   m.update(torch.tensor([1.0]), torch.tensor([1.0]), EvalContext(4))
   result = m.collect()
-  assert "after_train_n_sum" in result
-  assert "before_train_n_sum" not in result
+  assert "after_train_n_sum" in result.scalars
+  assert "before_train_n_sum" not in result.scalars
 
 
 def test_track_avg_no_stage():
@@ -141,14 +185,14 @@ def test_track_avg_no_stage():
   m.track_avg("train_loss", 0.5, EvalContext(0))
   m.track_avg("train_loss", 0.3, EvalContext(0))
   result = m.collect()
-  assert result["train_loss_avg"] == pytest.approx(0.4)
+  assert result.scalars["train_loss_avg"] == pytest.approx(0.4)
 
 
 def test_collect_without_tracked():
   m = BinaryMetrics()
   m.update(torch.tensor([1.0]), torch.tensor([1.0]), EvalContext(1))
   result = m.collect()
-  assert "train_loss_avg" not in result
+  assert "train_loss_avg" not in result.scalars
 
 
 def test_binary_with_custom_tracking():
@@ -156,8 +200,8 @@ def test_binary_with_custom_tracking():
   m.update(torch.tensor([10.0, -10.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
   m.track_avg("auc", 0.9, EvalContext(4))
   result = m.collect()
-  assert "after_train_tp_sum" in result
-  assert result["after_train_auc_avg"] == pytest.approx(0.9)
+  assert "after_train_tp_sum" in result.scalars
+  assert result.scalars["after_train_auc_avg"] == pytest.approx(0.9)
 
 
 def test_binary_torchscript():
@@ -172,7 +216,7 @@ def test_binary_torchscript():
       self.metrics.update(output, target, EvalContext(stage))
 
     @torch.jit.export
-    def dump(self) -> Dict[str, float]:
+    def dump(self) -> MetricsBundle:
       return self.metrics.collect()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -182,40 +226,9 @@ def test_binary_torchscript():
   out = m(torch.randn(4, 2))
   m.evaluate(out, torch.tensor([1.0, 0.0, 1.0, 0.0]), 1)
   result = m.dump()
-  assert "before_train_n_sum" in result
-  assert result["before_train_n_sum"] == 4.0
+  assert "before_train_n_sum" in result.scalars
+  assert result.scalars["before_train_n_sum"] == 4.0
 
-
-# --- derive_classification ---
-
-def test_derive_classification():
-  raw = {
-    "after_train_tp": 8.0, "after_train_fp": 2.0,
-    "after_train_tn": 5.0, "after_train_fn": 1.0,
-    "after_train_n": 16.0,
-  }
-  result = derive_classification(raw)
-  assert result["after_train_precision"] == pytest.approx(0.8)
-  assert result["after_train_recall"] == pytest.approx(8.0 / 9.0)
-  assert result["after_train_accuracy"] == pytest.approx(13.0 / 16.0)
-
-
-def test_derive_classification_no_positives():
-  raw = {"after_train_tp": 0.0, "after_train_fp": 0.0,
-         "after_train_tn": 10.0, "after_train_fn": 0.0,
-         "after_train_n": 10.0}
-  result = derive_classification(raw)
-  assert result["after_train_precision"] == 0.0
-  assert result["after_train_recall"] == 0.0
-  assert result["after_train_f1"] == 0.0
-
-
-def test_derive_classification_skips_missing_stages():
-  result = derive_classification({"some_key": 1.0})
-  assert "before_train_precision" not in result
-
-
-# --- BinaryMetrics ROC-AUC / PR-AUC (auc_bins) ---
 
 def test_auc_histogram_counts_all_samples():
   m = BinaryMetrics(auc_bins=10)
@@ -223,22 +236,38 @@ def test_auc_histogram_counts_all_samples():
   targets = torch.tensor([1.0, 1.0, 0.0, 0.0])
   m.update(logits, targets, EvalContext(4))
   result = m.collect()
-  pos = sum(v for k, v in result.items() if "roc_pos" in k)
-  neg = sum(v for k, v in result.items() if "roc_neg" in k)
+  pos = sum(result.histograms["after_train_roc_pos"])
+  neg = sum(result.histograms["after_train_roc_neg"])
   assert pos == 2.0
   assert neg == 2.0
-  # confusion matrix from BinaryMetrics is still tracked
-  assert result["after_train_n_sum"] == 4.0
-  assert result["after_train_tp_sum"] == 2.0
+  assert result.scalars["after_train_n_sum"] == 4.0
+  assert result.scalars["after_train_tp_sum"] == 2.0
+
+
+def test_auc_histogram_bin_length():
+  bins = 10
+  m = BinaryMetrics(auc_bins=bins)
+  m.update(torch.tensor([5.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
+  result = m.collect()
+  assert len(result.histograms["after_train_roc_pos"]) == bins
+  assert len(result.histograms["after_train_roc_neg"]) == bins
 
 
 def test_auc_histogram_bins_by_probability():
+  # sigmoid(5) ~ 0.993 -> bin 9; sigmoid(-5) ~ 0.0067 -> bin 0 (10 bins)
   m = BinaryMetrics(auc_bins=10)
-  # sigmoid(5) ~ 0.993 -> bin 9; sigmoid(-5) ~ 0.0067 -> bin 0
   m.update(torch.tensor([5.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
   result = m.collect()
-  assert result["after_train_roc_pos_9_sum"] == 1.0
-  assert result["after_train_roc_neg_0_sum"] == 1.0
+  assert result.histograms["after_train_roc_pos"][9] == 1.0
+  assert result.histograms["after_train_roc_neg"][0] == 1.0
+
+
+def test_auc_bins_zero_no_histogram_key():
+  m = BinaryMetrics(auc_bins=0)
+  m.update(torch.tensor([5.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
+  result = m.collect()
+  assert "after_train_roc_pos" not in result.histograms
+  assert "after_train_roc_neg" not in result.histograms
 
 
 def test_auc_torchscript():
@@ -253,7 +282,7 @@ def test_auc_torchscript():
       self.metrics.update(output, target, EvalContext(stage))
 
     @torch.jit.export
-    def dump(self) -> Dict[str, float]:
+    def dump(self) -> MetricsBundle:
       return self.metrics.collect()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -263,24 +292,92 @@ def test_auc_torchscript():
   out = m(torch.randn(8, 2))
   m.evaluate(out, torch.tensor([1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0]), 4)
   result = m.dump()
-  assert result["after_train_n_sum"] == 8.0
-  assert len([k for k in result if "roc_pos" in k]) == 16
+  assert result.scalars["after_train_n_sum"] == 8.0
+  assert len(result.histograms["after_train_roc_pos"]) == 16
+  assert len(result.histograms["after_train_roc_neg"]) == 16
 
 
-def _strip_sum(metrics):
-  # Mirror what aggregate_metrics does for a single agent: drop the reduction suffix.
-  return {(k[:-4] if k.endswith("_sum") else k): v for k, v in metrics.items()}
+def _strip_sum(bundle: MetricsBundle) -> MetricsBundle:
+  stripped = {(k[:-4] if k.endswith("_sum") else k): v for k, v in bundle.scalars.items()}
+  return MetricsBundle(scalars=stripped, histograms=bundle.histograms)
 
 
 def _derive_via(logits, targets, bins=100, stage=4):
   m = BinaryMetrics(auc_bins=bins)
   m.update(torch.tensor(logits), torch.tensor(targets), EvalContext(stage))
-  return derive_classification(_strip_sum(m.collect()))
+  return classification_metrics(_strip_sum(m.collect()))
 
 
 def _auc_via_derive(logits, targets, bins=100, stage=4):
   prefix = {1: "before_train", 4: "after_train"}[stage]
-  return _derive_via(logits, targets, bins, stage)[prefix + "_roc_auc"]
+  return _derive_via(logits, targets, bins, stage).scalars[prefix + "_roc_auc"]
+
+
+def test_classification_metrics():
+  raw = MetricsBundle(
+    scalars={
+      "after_train_tp": 8.0, "after_train_fp": 2.0,
+      "after_train_tn": 5.0, "after_train_fn": 1.0,
+      "after_train_n": 16.0,
+    },
+    histograms={},
+  )
+  result = classification_metrics(raw)
+  assert result.scalars["after_train_precision"] == pytest.approx(0.8)
+  assert result.scalars["after_train_recall"] == pytest.approx(8.0 / 9.0)
+  assert result.scalars["after_train_accuracy"] == pytest.approx(13.0 / 16.0)
+
+
+def test_classification_metrics_rates():
+  raw = MetricsBundle(
+    scalars={
+      "after_train_tp": 8.0, "after_train_fp": 2.0,
+      "after_train_tn": 5.0, "after_train_fn": 1.0,
+      "after_train_n": 16.0,
+    },
+    histograms={},
+  )
+  result = classification_metrics(raw)
+  assert result.scalars["after_train_fpr"] == pytest.approx(2.0 / 7.0)
+  assert result.scalars["after_train_fnr"] == pytest.approx(1.0 / 9.0)
+  assert result.scalars["after_train_tnr"] == pytest.approx(5.0 / 7.0)
+  assert result.scalars["after_train_recall"] + result.scalars["after_train_fnr"] == pytest.approx(1.0)
+  assert result.scalars["after_train_fpr"] + result.scalars["after_train_tnr"] == pytest.approx(1.0)
+  assert "after_train_tpr" not in result.scalars
+
+
+def test_classification_metrics_no_positives():
+  raw = MetricsBundle(
+    scalars={
+      "after_train_tp": 0.0, "after_train_fp": 0.0,
+      "after_train_tn": 10.0, "after_train_fn": 0.0,
+      "after_train_n": 10.0,
+    },
+    histograms={},
+  )
+  result = classification_metrics(raw)
+  assert result.scalars["after_train_precision"] == 0.0
+  assert result.scalars["after_train_recall"] == 0.0
+  assert result.scalars["after_train_f1"] == 0.0
+  assert result.scalars["after_train_fnr"] == 0.0
+  assert result.scalars["after_train_fpr"] == 0.0
+  assert result.scalars["after_train_tnr"] == pytest.approx(1.0)
+
+
+def test_classification_metrics_skips_missing_stages():
+  raw = MetricsBundle(scalars={"some_key": 1.0}, histograms={})
+  result = classification_metrics(raw)
+  assert "before_train_precision" not in result.scalars
+
+
+def test_classification_metrics_retains_histograms():
+  m = BinaryMetrics(auc_bins=20)
+  m.update(torch.tensor([5.0, -5.0, 3.0, -3.0]), torch.tensor([1.0, 0.0, 1.0, 0.0]), EvalContext(4))
+  bundle = _strip_sum(m.collect())
+  result = classification_metrics(bundle)
+  assert "after_train_roc_pos" in result.histograms
+  assert "after_train_roc_neg" in result.histograms
+  assert "after_train_roc_auc" in result.scalars
 
 
 def test_derive_roc_auc_perfect_separation():
@@ -304,7 +401,6 @@ def test_derive_roc_auc_matches_mann_whitney():
   torch.manual_seed(7)
   logits = (torch.randn(400) * 1.5).tolist()
   targets = [1.0 if torch.sigmoid(torch.tensor(x * 0.8)).item() > 0.5 else 0.0 for x in logits]
-  # Exact AUC via Mann-Whitney U with average ranks for ties.
   order = sorted(range(len(logits)), key=lambda i: logits[i])
   ranks = [0.0] * len(logits)
   i = 0
@@ -325,14 +421,14 @@ def test_derive_roc_auc_matches_mann_whitney():
 
 
 def test_derive_pr_auc_perfect_separation():
-  pr = _derive_via([6.0, 4.0, 3.0, -3.0, -4.0, -6.0],
-                   [1.0, 1.0, 1.0, 0.0, 0.0, 0.0])["after_train_pr_auc"]
-  assert pr == pytest.approx(1.0)
+  result = _derive_via([6.0, 4.0, 3.0, -3.0, -4.0, -6.0],
+                       [1.0, 1.0, 1.0, 0.0, 0.0, 0.0])
+  assert result.scalars["after_train_pr_auc"] == pytest.approx(1.0)
 
 
 def test_derive_pr_auc_single_class():
-  pr = _derive_via([1.0, 2.0, 3.0], [1.0, 1.0, 1.0])["after_train_pr_auc"]
-  assert pr == 0.0
+  result = _derive_via([1.0, 2.0, 3.0], [1.0, 1.0, 1.0])
+  assert result.scalars["after_train_pr_auc"] == 0.0
 
 
 def test_derive_pr_auc_matches_average_precision():
@@ -340,7 +436,6 @@ def test_derive_pr_auc_matches_average_precision():
   logits = (torch.randn(400) * 1.5).tolist()
   targets = [1.0 if torch.sigmoid(torch.tensor(x * 0.9)).item() > torch.rand(1).item() else 0.0
              for x in logits]
-  # Exact average precision (sklearn-style step function with tie grouping).
   pairs = sorted(zip(logits, targets), key=lambda x: -x[0])
   total_pos = sum(1 for _, t in pairs if t > 0.5)
   ap = tp = fp = prev_recall = 0.0
@@ -358,120 +453,222 @@ def test_derive_pr_auc_matches_average_precision():
     ap += (recall - prev_recall) * precision
     prev_recall = recall
     i = j + 1
-  pr = _derive_via(logits, targets, bins=500)["after_train_pr_auc"]
-  assert pr == pytest.approx(ap, abs=2e-3)
-
-
-def test_derive_strips_raw_histogram():
-  derived = _derive_via([5.0, -5.0, 3.0, -3.0], [1.0, 0.0, 1.0, 0.0], bins=20)
-  assert "after_train_roc_auc" in derived
-  assert "after_train_pr_auc" in derived
-  assert not any("roc_pos" in k or "roc_neg" in k for k in derived)  # bins dropped from output
+  result = _derive_via(logits, targets, bins=500)
+  assert result.scalars["after_train_pr_auc"] == pytest.approx(ap, abs=2e-3)
 
 
 def test_aggregate_auc_across_agents():
-  # Two agents, disjoint score ranges; pooled AUC differs from per-agent average.
   a = BinaryMetrics(auc_bins=100)
   a.update(torch.tensor([5.0, -1.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
   b = BinaryMetrics(auc_bins=100)
   b.update(torch.tensor([1.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
-  result, weights = aggregate_metrics([a.collect(), b.collect()], derive=derive_classification)
-  assert result["after_train_roc_auc"] == pytest.approx(1.0)  # every positive outranks every negative
-  assert result["after_train_pr_auc"] == pytest.approx(1.0)
-  assert not any("roc_pos" in k or "roc_neg" in k for k in result)  # raw bins not surfaced
+  result, weights = aggregate_metrics([a.collect(), b.collect()])
+  result = classification_metrics(result)
+  assert result.scalars["after_train_roc_auc"] == pytest.approx(1.0)
+  assert result.scalars["after_train_pr_auc"] == pytest.approx(1.0)
+  assert "after_train_roc_pos" in result.histograms
+  assert "after_train_roc_neg" in result.histograms
   assert weights == [2.0, 2.0]
+
+
+def test_aggregate_auc_histogram_elementwise_sum():
+  a = BinaryMetrics(auc_bins=4)
+  a.update(torch.tensor([5.0]), torch.tensor([1.0]), EvalContext(4))
+  b = BinaryMetrics(auc_bins=4)
+  b.update(torch.tensor([5.0]), torch.tensor([0.0]), EvalContext(4))
+  bundle_a = a.collect()
+  bundle_b = b.collect()
+  result, _ = aggregate_metrics([bundle_a, bundle_b])
+  expected = [
+    bundle_a.histograms["after_train_roc_pos"][i] + bundle_b.histograms["after_train_roc_pos"][i]
+    for i in range(4)
+  ]
+  assert result.histograms["after_train_roc_pos"] == expected
 
 
 def test_plain_binary_metrics_has_no_roc_auc():
   m = BinaryMetrics()
   m.update(torch.tensor([5.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
-  result, _ = aggregate_metrics([m.collect()], derive=derive_classification)
-  assert "after_train_roc_auc" not in result
-  assert "after_train_pr_auc" not in result
-  assert "after_train_accuracy" in result
+  result, _ = aggregate_metrics([m.collect()])
+  result = classification_metrics(result)
+  assert "after_train_roc_auc" not in result.scalars
+  assert "after_train_pr_auc" not in result.scalars
+  assert "after_train_accuracy" in result.scalars
 
 
-# --- aggregate_metrics ---
+def test_derive_threshold_at_tpr_perfect_separation():
+  m = BinaryMetrics(auc_bins=100)
+  m.update(torch.tensor([6.0, 4.0, 3.0, -3.0, -4.0, -6.0]),
+           torch.tensor([1.0, 1.0, 1.0, 0.0, 0.0, 0.0]), EvalContext(4))
+  result = classification_metrics(_strip_sum(m.collect()), target_tpr=0.95)
+  assert result.scalars["after_train_tuned_tpr"] == pytest.approx(1.0)
+  assert result.scalars["after_train_tuned_fpr"] == pytest.approx(0.0)
+  assert result.scalars["after_train_tuned_threshold"] == pytest.approx(math.log(0.95 / 0.05), abs=1e-6)
+
+
+def test_derive_threshold_at_tpr_recall_fpr_tradeoff():
+  logits = [2.0, 2.0, -1.0, 1.0, -2.0, -2.0]
+  targets = [1.0, 1.0, 1.0, 0.0, 0.0, 0.0]
+  m = BinaryMetrics(auc_bins=100)
+  m.update(torch.tensor(logits), torch.tensor(targets), EvalContext(4))
+  raw = _strip_sum(m.collect())
+  strict = classification_metrics(raw, target_tpr=0.95)
+  loose = classification_metrics(raw, target_tpr=0.6)
+  assert strict.scalars["after_train_tuned_tpr"] >= 0.95
+  assert loose.scalars["after_train_tuned_tpr"] >= 0.6
+  assert strict.scalars["after_train_tuned_threshold"] < loose.scalars["after_train_tuned_threshold"]
+  assert strict.scalars["after_train_tuned_fpr"] >= loose.scalars["after_train_tuned_fpr"]
+
+
+def test_derive_no_tuning_without_target():
+  m = BinaryMetrics(auc_bins=50)
+  m.update(torch.tensor([5.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
+  result = classification_metrics(_strip_sum(m.collect()))
+  assert not any(k.endswith("_tuned_threshold") or k.endswith("_tuned_tpr") for k in result.scalars)
+
+
+def test_derive_no_tuning_without_histogram():
+  raw = MetricsBundle(
+    scalars={
+      "after_train_tp": 8.0, "after_train_fp": 2.0,
+      "after_train_tn": 5.0, "after_train_fn": 1.0, "after_train_n": 16.0,
+    },
+    histograms={},
+  )
+  result = classification_metrics(raw, target_tpr=0.95)
+  assert "after_train_tuned_threshold" not in result.scalars
+
+
+def test_derive_tuning_retains_histogram_via_aggregate():
+  a = BinaryMetrics(auc_bins=100)
+  a.update(torch.tensor([5.0, -1.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
+  b = BinaryMetrics(auc_bins=100)
+  b.update(torch.tensor([1.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
+  result, _ = aggregate_metrics([a.collect(), b.collect()])
+  result = classification_metrics(result, target_tpr=0.95)
+  assert result.scalars["after_train_tuned_tpr"] >= 0.95
+  assert "after_train_roc_pos" in result.histograms
+  assert "after_train_roc_neg" in result.histograms
+
 
 def test_aggregate_sum():
-  m1 = {"after_train_tp_sum": 5.0}
-  m2 = {"after_train_tp_sum": 3.0}
+  m1 = MetricsBundle(scalars={"after_train_tp_sum": 5.0}, histograms={})
+  m2 = MetricsBundle(scalars={"after_train_tp_sum": 3.0}, histograms={})
   result, _ = aggregate_metrics([m1, m2])
-  assert result["after_train_tp"] == 8.0
+  assert result.scalars["after_train_tp"] == 8.0
 
 
 def test_aggregate_avg():
-  m1 = {"after_train_auc_avg": 0.8}
-  m2 = {"after_train_auc_avg": 0.9}
+  m1 = MetricsBundle(scalars={"after_train_auc_avg": 0.8}, histograms={})
+  m2 = MetricsBundle(scalars={"after_train_auc_avg": 0.9}, histograms={})
   result, _ = aggregate_metrics([m1, m2])
-  assert result["after_train_auc"] == pytest.approx(0.85)
+  assert result.scalars["after_train_auc"] == pytest.approx(0.85)
 
 
 def test_aggregate_min():
-  m1 = {"after_train_loss_min": 0.3}
-  m2 = {"after_train_loss_min": 0.1}
+  m1 = MetricsBundle(scalars={"after_train_loss_min": 0.3}, histograms={})
+  m2 = MetricsBundle(scalars={"after_train_loss_min": 0.1}, histograms={})
   result, _ = aggregate_metrics([m1, m2])
-  assert result["after_train_loss"] == pytest.approx(0.1)
+  assert result.scalars["after_train_loss"] == pytest.approx(0.1)
 
 
 def test_aggregate_max():
-  m1 = {"after_train_grad_max": 2.0}
-  m2 = {"after_train_grad_max": 5.0}
+  m1 = MetricsBundle(scalars={"after_train_grad_max": 2.0}, histograms={})
+  m2 = MetricsBundle(scalars={"after_train_grad_max": 5.0}, histograms={})
   result, _ = aggregate_metrics([m1, m2])
-  assert result["after_train_grad"] == pytest.approx(5.0)
+  assert result.scalars["after_train_grad"] == pytest.approx(5.0)
 
 
 def test_aggregate_collision():
-  m1 = {"x_sum": 1.0, "x_avg": 2.0}
+  m1 = MetricsBundle(scalars={"x_sum": 1.0, "x_avg": 2.0}, histograms={})
   with pytest.raises(ValueError, match="conflicting reductions"):
     aggregate_metrics([m1])
 
 
 def test_aggregate_with_derive():
-  m1 = {"after_train_tp_sum": 10.0, "after_train_fp_sum": 2.0,
-         "after_train_tn_sum": 5.0, "after_train_fn_sum": 3.0,
-         "after_train_n_sum": 20.0}
-  m2 = {"after_train_tp_sum": 5.0, "after_train_fp_sum": 1.0,
-         "after_train_tn_sum": 3.0, "after_train_fn_sum": 1.0,
-         "after_train_n_sum": 10.0}
-  result, weights = aggregate_metrics([m1, m2], derive=derive_classification)
-  assert result["after_train_tp"] == 15.0
-  assert result["after_train_precision"] == pytest.approx(15.0 / 18.0)
+  m1 = MetricsBundle(
+    scalars={
+      "after_train_tp_sum": 10.0, "after_train_fp_sum": 2.0,
+      "after_train_tn_sum": 5.0, "after_train_fn_sum": 3.0,
+      "after_train_n_sum": 20.0,
+    },
+    histograms={},
+  )
+  m2 = MetricsBundle(
+    scalars={
+      "after_train_tp_sum": 5.0, "after_train_fp_sum": 1.0,
+      "after_train_tn_sum": 3.0, "after_train_fn_sum": 1.0,
+      "after_train_n_sum": 10.0,
+    },
+    histograms={},
+  )
+  result, weights = aggregate_metrics([m1, m2])
+  result = classification_metrics(result)
+  assert result.scalars["after_train_tp"] == 15.0
+  assert result.scalars["after_train_precision"] == pytest.approx(15.0 / 18.0)
   assert weights == [20.0, 10.0]
 
 
 def test_aggregate_empty():
-  result, weights = aggregate_metrics([{}, {}])
-  assert result == {}
+  m1 = MetricsBundle(scalars={}, histograms={})
+  m2 = MetricsBundle(scalars={}, histograms={})
+  result, weights = aggregate_metrics([m1, m2])
+  assert result.scalars == {}
+  assert result.histograms == {}
   assert weights == [1.0, 1.0]
 
 
 def test_aggregate_weights_from_latest_stage():
-  m1 = {"before_train_n_sum": 10.0, "after_train_n_sum": 20.0}
-  m2 = {"before_train_n_sum": 10.0, "after_train_n_sum": 30.0}
+  m1 = MetricsBundle(scalars={"before_train_n_sum": 10.0, "after_train_n_sum": 20.0}, histograms={})
+  m2 = MetricsBundle(scalars={"before_train_n_sum": 10.0, "after_train_n_sum": 30.0}, histograms={})
   _, weights = aggregate_metrics([m1, m2])
   assert weights == [20.0, 30.0]
 
 
 def test_aggregate_weights_from_per_epoch_n():
-  # n tracked at AFTER_EPOCH is epoch-indexed (after_epoch_{i}_n); the aggregator
-  # must still derive FedAvg weights from it instead of falling back to uniform.
-  m1 = {"after_epoch_0_n_sum": 8.0, "after_epoch_1_n_sum": 8.0}
-  m2 = {"after_epoch_0_n_sum": 12.0, "after_epoch_1_n_sum": 12.0}
+  m1 = MetricsBundle(scalars={"after_epoch_0_n_sum": 8.0, "after_epoch_1_n_sum": 8.0}, histograms={})
+  m2 = MetricsBundle(scalars={"after_epoch_0_n_sum": 12.0, "after_epoch_1_n_sum": 12.0}, histograms={})
   _, weights = aggregate_metrics([m1, m2])
   assert weights == [8.0, 12.0]
 
 
 def test_aggregate_strips_suffixes():
-  m = {"x_sum": 5.0, "y_avg": 0.5}
+  m = MetricsBundle(scalars={"x_sum": 5.0, "y_avg": 0.5}, histograms={})
   result, _ = aggregate_metrics([m])
-  assert "x" in result
-  assert "y" in result
-  assert "x_sum" not in result
-  assert "y_avg" not in result
+  assert "x" in result.scalars
+  assert "y" in result.scalars
+  assert "x_sum" not in result.scalars
+  assert "y_avg" not in result.scalars
 
 
-# --- weighted_fedavg ---
+def test_aggregate_single_agent():
+  m = MetricsBundle(
+    scalars={"after_train_tp_sum": 7.0, "after_train_n_sum": 10.0},
+    histograms={"after_train_roc_pos": [1.0, 2.0, 3.0]},
+  )
+  result, weights = aggregate_metrics([m])
+  assert result.scalars["after_train_tp"] == 7.0
+  assert result.histograms["after_train_roc_pos"] == [1.0, 2.0, 3.0]
+  assert weights == [10.0]
+
+
+def test_aggregate_histogram_union_missing_key():
+  # agent A has roc_pos; agent B does not — key still appears in result
+  m1 = MetricsBundle(
+    scalars={"after_train_n_sum": 5.0},
+    histograms={"after_train_roc_pos": [1.0, 0.0, 2.0]},
+  )
+  m2 = MetricsBundle(scalars={"after_train_n_sum": 3.0}, histograms={})
+  result, _ = aggregate_metrics([m1, m2])
+  assert result.histograms["after_train_roc_pos"] == [1.0, 0.0, 2.0]
+
+
+def test_aggregate_histogram_length_mismatch_raises():
+  m1 = MetricsBundle(scalars={}, histograms={"after_train_roc_pos": [1.0, 2.0]})
+  m2 = MetricsBundle(scalars={}, histograms={"after_train_roc_pos": [1.0, 2.0, 3.0]})
+  with pytest.raises(ValueError, match="mismatched lengths"):
+    aggregate_metrics([m1, m2])
+
 
 def test_weighted_fedavg_uniform():
   p1 = {"w": torch.tensor([1.0, 2.0])}
@@ -493,19 +690,17 @@ def test_weighted_fedavg_single():
   assert torch.allclose(result["a"], torch.tensor([5.0]))
 
 
-# --- MulticlassMetrics ---
-
 def test_multiclass_update():
   m = MulticlassMetrics(num_classes=3)
   logits = torch.tensor([[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 10.0], [10.0, 0.0, 0.0]])
   targets = torch.tensor([0, 1, 2, 1])
   m.update(logits, targets, EvalContext(4))
   result = m.collect()
-  assert result["after_train_n_sum"] == 4.0
-  assert result["after_train_correct_sum"] == 3.0
-  assert result["after_train_tp_0_sum"] == 1.0
-  assert result["after_train_fp_0_sum"] == 1.0
-  assert result["after_train_fn_1_sum"] == 1.0
+  assert result.scalars["after_train_n_sum"] == 4.0
+  assert result.scalars["after_train_correct_sum"] == 3.0
+  assert result.scalars["after_train_tp_0_sum"] == 1.0
+  assert result.scalars["after_train_fp_0_sum"] == 1.0
+  assert result.scalars["after_train_fn_1_sum"] == 1.0
 
 
 def test_multiclass_multiple_batches():
@@ -513,8 +708,8 @@ def test_multiclass_multiple_batches():
   m.update(torch.tensor([[10.0, 0.0], [0.0, 10.0]]), torch.tensor([0, 1]), EvalContext(1))
   m.update(torch.tensor([[0.0, 10.0], [10.0, 0.0]]), torch.tensor([0, 0]), EvalContext(1))
   result = m.collect()
-  assert result["before_train_n_sum"] == 4.0
-  assert result["before_train_correct_sum"] == 3.0
+  assert result.scalars["before_train_n_sum"] == 4.0
+  assert result.scalars["before_train_correct_sum"] == 3.0
 
 
 def test_multiclass_torchscript():
@@ -529,7 +724,7 @@ def test_multiclass_torchscript():
       self.metrics.update(output, target, EvalContext(stage))
 
     @torch.jit.export
-    def dump(self) -> Dict[str, float]:
+    def dump(self) -> MetricsBundle:
       return self.metrics.collect()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -539,7 +734,7 @@ def test_multiclass_torchscript():
   out = m(torch.randn(6, 4))
   m.evaluate(out, torch.tensor([0, 1, 2, 0, 1, 2]), 4)
   result = m.dump()
-  assert result["after_train_n_sum"] == 6.0
+  assert result.scalars["after_train_n_sum"] == 6.0
 
 
 def test_multiclass_with_custom_tracking():
@@ -547,43 +742,56 @@ def test_multiclass_with_custom_tracking():
   m.update(torch.tensor([[10.0, 0.0], [0.0, 10.0]]), torch.tensor([0, 1]), EvalContext(4))
   m.track_avg("top2_acc", 1.0, EvalContext(4))
   result = m.collect()
-  assert "after_train_tp_0_sum" in result
-  assert result["after_train_top2_acc_avg"] == pytest.approx(1.0)
+  assert "after_train_tp_0_sum" in result.scalars
+  assert result.scalars["after_train_top2_acc_avg"] == pytest.approx(1.0)
 
 
-# --- derive_multiclass ---
-
-def test_derive_multiclass():
-  raw = {
-    "after_train_n": 10.0, "after_train_correct": 8.0,
-    "after_train_tp_0": 4.0, "after_train_fp_0": 1.0, "after_train_fn_0": 0.0,
-    "after_train_tp_1": 4.0, "after_train_fp_1": 1.0, "after_train_fn_1": 0.0,
-  }
-  result = derive_multiclass(2)(raw)
-  assert result["after_train_accuracy"] == pytest.approx(0.8)
-  assert result["after_train_precision_0"] == pytest.approx(0.8)
-  assert result["after_train_precision_1"] == pytest.approx(0.8)
-  assert result["after_train_macro_precision"] == pytest.approx(0.8)
-  assert result["after_train_macro_recall"] == pytest.approx(1.0)
-
-
-def test_derive_multiclass_empty_class():
-  raw = {
-    "after_train_n": 5.0, "after_train_correct": 5.0,
-    "after_train_tp_0": 5.0, "after_train_fp_0": 0.0, "after_train_fn_0": 0.0,
-    "after_train_tp_1": 0.0, "after_train_fp_1": 0.0, "after_train_fn_1": 0.0,
-  }
-  result = derive_multiclass(2)(raw)
-  assert result["after_train_precision_1"] == 0.0
-  assert result["after_train_macro_precision"] == pytest.approx(1.0)
+def test_multiclass_metrics():
+  raw = MetricsBundle(
+    scalars={
+      "after_train_n": 10.0, "after_train_correct": 8.0,
+      "after_train_tp_0": 4.0, "after_train_fp_0": 1.0, "after_train_fn_0": 0.0,
+      "after_train_tp_1": 4.0, "after_train_fp_1": 1.0, "after_train_fn_1": 0.0,
+    },
+    histograms={},
+  )
+  result = multiclass_metrics(raw, 2)
+  assert result.scalars["after_train_accuracy"] == pytest.approx(0.8)
+  assert result.scalars["after_train_precision_0"] == pytest.approx(0.8)
+  assert result.scalars["after_train_precision_1"] == pytest.approx(0.8)
+  assert result.scalars["after_train_macro_precision"] == pytest.approx(0.8)
+  assert result.scalars["after_train_macro_recall"] == pytest.approx(1.0)
 
 
-def test_derive_multiclass_skips_missing():
-  result = derive_multiclass(3)({"some_key": 1.0})
-  assert "before_train_accuracy" not in result
+def test_multiclass_metrics_empty_class():
+  raw = MetricsBundle(
+    scalars={
+      "after_train_n": 5.0, "after_train_correct": 5.0,
+      "after_train_tp_0": 5.0, "after_train_fp_0": 0.0, "after_train_fn_0": 0.0,
+      "after_train_tp_1": 0.0, "after_train_fp_1": 0.0, "after_train_fn_1": 0.0,
+    },
+    histograms={},
+  )
+  result = multiclass_metrics(raw, 2)
+  assert result.scalars["after_train_precision_1"] == 0.0
+  assert result.scalars["after_train_macro_precision"] == pytest.approx(1.0)
 
 
-# --- RegressionMetrics ---
+def test_multiclass_metrics_skips_missing():
+  raw = MetricsBundle(scalars={"some_key": 1.0}, histograms={})
+  result = multiclass_metrics(raw, 3)
+  assert "before_train_accuracy" not in result.scalars
+
+
+def test_multiclass_metrics_retains_histograms():
+  raw = MetricsBundle(
+    scalars={"after_train_n": 4.0, "after_train_correct": 4.0,
+             "after_train_tp_0": 4.0, "after_train_fp_0": 0.0, "after_train_fn_0": 0.0},
+    histograms={"after_train_custom": [1.0, 2.0, 3.0]},
+  )
+  result = multiclass_metrics(raw, 1)
+  assert result.histograms["after_train_custom"] == [1.0, 2.0, 3.0]
+
 
 def test_regression_update():
   m = RegressionMetrics()
@@ -591,9 +799,9 @@ def test_regression_update():
   targets = torch.tensor([1.5, 2.5, 2.5])
   m.update(predictions, targets, EvalContext(4))
   result = m.collect()
-  assert result["after_train_n_sum"] == 3.0
-  assert result["after_train_se_sum"] == pytest.approx(0.75)
-  assert result["after_train_ae_sum"] == pytest.approx(1.5)
+  assert result.scalars["after_train_n_sum"] == 3.0
+  assert result.scalars["after_train_se_sum"] == pytest.approx(0.75)
+  assert result.scalars["after_train_ae_sum"] == pytest.approx(1.5)
 
 
 def test_regression_multiple_batches():
@@ -601,9 +809,9 @@ def test_regression_multiple_batches():
   m.update(torch.tensor([1.0]), torch.tensor([2.0]), EvalContext(1))
   m.update(torch.tensor([3.0]), torch.tensor([3.0]), EvalContext(1))
   result = m.collect()
-  assert result["before_train_n_sum"] == 2.0
-  assert result["before_train_se_sum"] == pytest.approx(1.0)
-  assert result["before_train_ae_sum"] == pytest.approx(1.0)
+  assert result.scalars["before_train_n_sum"] == 2.0
+  assert result.scalars["before_train_se_sum"] == pytest.approx(1.0)
+  assert result.scalars["before_train_ae_sum"] == pytest.approx(1.0)
 
 
 def test_regression_torchscript():
@@ -618,7 +826,7 @@ def test_regression_torchscript():
       self.metrics.update(output, target, EvalContext(stage))
 
     @torch.jit.export
-    def dump(self) -> Dict[str, float]:
+    def dump(self) -> MetricsBundle:
       return self.metrics.collect()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -628,44 +836,68 @@ def test_regression_torchscript():
   out = m(torch.randn(4, 2))
   m.evaluate(out, torch.randn(4), 4)
   result = m.dump()
-  assert result["after_train_n_sum"] == 4.0
+  assert result.scalars["after_train_n_sum"] == 4.0
 
 
-# --- derive_regression ---
-
-def test_derive_regression():
-  raw = {
-    "after_train_n": 4.0,
-    "after_train_se": 2.0,
-    "after_train_ae": 2.0,
-    "after_train_target_sum": 10.0,
-    "after_train_target_sq_sum": 30.0,
-  }
-  result = derive_regression(raw)
-  assert result["after_train_mse"] == pytest.approx(0.5)
-  assert result["after_train_mae"] == pytest.approx(0.5)
+def test_regression_metrics():
+  raw = MetricsBundle(
+    scalars={
+      "after_train_n": 4.0,
+      "after_train_se": 2.0,
+      "after_train_ae": 2.0,
+      "after_train_target_sum": 10.0,
+      "after_train_target_sq_sum": 30.0,
+    },
+    histograms={},
+  )
+  result = regression_metrics(raw)
+  assert result.scalars["after_train_mse"] == pytest.approx(0.5)
+  assert result.scalars["after_train_mae"] == pytest.approx(0.5)
   ss_tot = 30.0 - 100.0 / 4.0
-  assert result["after_train_r2"] == pytest.approx(1.0 - 2.0 / ss_tot)
+  assert result.scalars["after_train_r2"] == pytest.approx(1.0 - 2.0 / ss_tot)
 
 
-def test_derive_regression_low_error():
-  raw = {"after_train_n": 4.0, "after_train_se": 0.04, "after_train_ae": 0.4,
-         "after_train_target_sum": 10.0, "after_train_target_sq_sum": 30.0}
-  result = derive_regression(raw)
-  assert result["after_train_mse"] == pytest.approx(0.01)
-  assert result["after_train_mae"] == pytest.approx(0.1)
+def test_regression_metrics_low_error():
+  raw = MetricsBundle(
+    scalars={
+      "after_train_n": 4.0, "after_train_se": 0.04, "after_train_ae": 0.4,
+      "after_train_target_sum": 10.0, "after_train_target_sq_sum": 30.0,
+    },
+    histograms={},
+  )
+  result = regression_metrics(raw)
+  assert result.scalars["after_train_mse"] == pytest.approx(0.01)
+  assert result.scalars["after_train_mae"] == pytest.approx(0.1)
   ss_tot = 30.0 - 100.0 / 4.0
-  assert result["after_train_r2"] == pytest.approx(1.0 - 0.04 / ss_tot)
+  assert result.scalars["after_train_r2"] == pytest.approx(1.0 - 0.04 / ss_tot)
 
 
-def test_derive_regression_constant_target():
-  raw = {"after_train_n": 3.0, "after_train_se": 1.5, "after_train_ae": 1.5,
-         "after_train_target_sum": 6.0, "after_train_target_sq_sum": 12.0}
-  result = derive_regression(raw)
-  assert result["after_train_mse"] == pytest.approx(0.5)
-  assert result["after_train_r2"] == pytest.approx(0.0)
+def test_regression_metrics_constant_target():
+  raw = MetricsBundle(
+    scalars={
+      "after_train_n": 3.0, "after_train_se": 1.5, "after_train_ae": 1.5,
+      "after_train_target_sum": 6.0, "after_train_target_sq_sum": 12.0,
+    },
+    histograms={},
+  )
+  result = regression_metrics(raw)
+  assert result.scalars["after_train_mse"] == pytest.approx(0.5)
+  assert result.scalars["after_train_r2"] == pytest.approx(0.0)
 
 
-def test_derive_regression_skips_missing():
-  result = derive_regression({"some_key": 1.0})
-  assert "before_train_mse" not in result
+def test_regression_metrics_skips_missing():
+  raw = MetricsBundle(scalars={"some_key": 1.0}, histograms={})
+  result = regression_metrics(raw)
+  assert "before_train_mse" not in result.scalars
+
+
+def test_regression_metrics_retains_histograms():
+  raw = MetricsBundle(
+    scalars={
+      "after_train_n": 4.0, "after_train_se": 2.0, "after_train_ae": 2.0,
+      "after_train_target_sum": 10.0, "after_train_target_sq_sum": 30.0,
+    },
+    histograms={"after_train_custom": [0.5, 1.5]},
+  )
+  result = regression_metrics(raw)
+  assert result.histograms["after_train_custom"] == [0.5, 1.5]

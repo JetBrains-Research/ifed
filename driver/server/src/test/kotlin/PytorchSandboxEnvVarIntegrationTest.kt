@@ -118,11 +118,22 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
     return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
 """.trimIndent()
 
+  private val minimalPyproject = """
+[project]
+name = "sandbox-test-plan"
+version = "1.0.0"
+requires-python = ">=3.10"
+dependencies = ["ifed-sdk==3.0.0", "torch==2.11.0"]
+""".trimIndent()
+
   private fun createMinimalPtPlan(planDir: Path): Path {
     val planPath = planDir.resolve("plan.pt")
     ZipOutputStream(Files.newOutputStream(planPath)).use { zos ->
       zos.putNextEntry(ZipEntry("server.py"))
       zos.write(minimalServerPy.toByteArray())
+      zos.closeEntry()
+      zos.putNextEntry(ZipEntry("pyproject.toml"))
+      zos.write(minimalPyproject.toByteArray())
       zos.closeEntry()
     }
     return planPath
@@ -180,9 +191,11 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
     // Step 1: probe the venv — mirrors production call in Simulator.serverSandboxSetup()
     val runtime = PytorchServerRuntimeProbe.probe(venvDir)
 
-    // Step 2: build readable paths — venv + basePrefix + framework/lib dir(s)
+    // Step 2: build readable paths — venv + basePrefix + framework/lib dir(s).
     val readablePaths = mutableListOf<Path>(venvDir, runtime.basePrefix)
     readablePaths.addAll(runtime.extraReadablePaths)
+    // test venv installs the SDK editable; the sandbox must read the project source it points at
+    readablePaths.add(Path.of(requireNotNull(System.getProperty("projectDir")), "engine/pytorch/python"))
 
     // Step 3: construct SandboxServerEngineConfig with extraEnv containing IFED_LIBPYTHON_PATH
     //         This mirrors the exact pattern in Simulator.serverSandboxSetup() and Main.kt.
@@ -197,7 +210,10 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
         cpuLimit = 2,
         readablePaths = readablePaths,
       ),
-      extraEnv = mapOf("IFED_LIBPYTHON_PATH" to runtime.libpython.toAbsolutePath().toString()),
+      extraEnv = mapOf(
+        "IFED_LIBPYTHON_PATH" to runtime.libpython.toAbsolutePath().toString(),
+        "PYTHONHOME" to runtime.basePrefix.toAbsolutePath().toString(),
+      ),
       envFactory = NoopTaskEnvironmentFactory,
     )
 

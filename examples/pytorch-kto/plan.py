@@ -42,19 +42,19 @@ TorchScript workarounds:
 import torch
 import torch.nn as nn
 from pathlib import Path
-from typing import Dict, NamedTuple, Optional
+from typing import Dict, List, NamedTuple, Optional
 
-from ifed import FederatedModel, Flow, Optimizer, load_params, dump_params
+from ifed import FederatedModel, Flow, Optimizer, MetricsBundle, load_params, dump_params
 
 
 class AgentState(NamedTuple):
   params: Optional[Dict[str, torch.Tensor]]
-  metrics: Dict[str, float]
+  metrics: MetricsBundle
 
 
 class AggrState(NamedTuple):
   params: Dict[str, torch.Tensor]
-  metrics: Dict[str, float]
+  metrics: MetricsBundle
 
 
 class ServerState(NamedTuple):
@@ -121,7 +121,8 @@ class KTOModel(FederatedModel):
     load_params(self, state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+    hist: Dict[str, List[float]] = {}
+    return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars={"_": 0.0}, histograms=hist))
 
   def _policy_score(self, prompt: torch.Tensor, completion: torch.Tensor) -> torch.Tensor:
     x = torch.cat([prompt, completion], dim=-1)
@@ -238,7 +239,7 @@ def prepare(server_state: ServerState) -> tuple[AgentState, InterState]:
 
   _, ref_params = _split_params(params)
   return (
-    AgentState(params=params, metrics={}),
+    AgentState(params=params, metrics=MetricsBundle(scalars={}, histograms={})),
     InterState(ref_params=ref_params, round=server_state.round),
   )
 
@@ -259,7 +260,7 @@ def aggregate(agent_states: list[AgentState]) -> AggrState:
       result[key] = stacked.sum(dim=0)
     else:
       result[key] = stacked.mean(dim=0)
-  return AggrState(params=result, metrics={})
+  return AggrState(params=result, metrics=MetricsBundle(scalars={}, histograms={}))
 
 
 def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:

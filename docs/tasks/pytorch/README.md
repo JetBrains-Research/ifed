@@ -36,8 +36,8 @@ from typing import Dict, NamedTuple, Optional
 
 from ifed import (
   Dataset, Float, Integer, FederatedModel, Flow, Optimizer,
-  TrainEvaluate, EvalStage, EvalContext, MulticlassMetrics,
-  load_params, dump_params, aggregate_metrics, derive_multiclass, weighted_fedavg,
+  TrainEvaluate, EvalStage, EvalContext, MulticlassMetrics, MetricsBundle,
+  load_params, dump_params, aggregate_metrics, multiclass_metrics, weighted_fedavg,
 )
 
 # --- State types: you define these NamedTuples; IFED serializes them between phases ---
@@ -45,12 +45,12 @@ from ifed import (
 # Crosses the privacy boundary: shipped to each agent, then back with trained weights + metrics.
 class AgentState(NamedTuple):
   params: Optional[Dict[str, torch.Tensor]]   # None on round 0 -> load_params keeps model.pt's weights
-  metrics: Dict[str, float]                    # per-agent eval metrics (empty on the way out)
+  metrics: MetricsBundle                       # per-agent eval metrics (empty on the way out)
 
 # Server-side result of combining one round's agent contributions.
 class AggrState(NamedTuple):
   params: Dict[str, torch.Tensor]   # averaged weights
-  metrics: Dict[str, float]         # aggregated metrics
+  metrics: MetricsBundle            # aggregated metrics
 
 # Persistent global state threaded from one iteration to the next.
 class ServerState(NamedTuple):
@@ -123,17 +123,15 @@ def init(dir: Optional[Path]) -> ServerState:
 # Start of each iteration: split ServerState into what agents get vs. server-only scratch.
 def prepare(server_state: ServerState):
   return (
-    AgentState(params=server_state.model_params, metrics={}),   # -> sent to agents
+    AgentState(params=server_state.model_params, metrics=MetricsBundle(scalars={}, histograms={})),   # -> sent to agents
     InterState(round=server_state.round),                       # -> stays on server
   )
 
 # Combine all agents' returned states into one AggrState.
 def aggregate(agent_states: list[AgentState]) -> AggrState:
   # Merge per-agent metrics and get the sample-count weights for weighted averaging.
-  metrics, weights = aggregate_metrics(
-    [s.metrics for s in agent_states],
-    derive=derive_multiclass(3),
-  )
+  metrics, weights = aggregate_metrics([s.metrics for s in agent_states])
+  metrics = multiclass_metrics(metrics, 3)
   return AggrState(
     params=weighted_fedavg([s.params for s in agent_states], weights),   # FedAvg
     metrics=metrics,

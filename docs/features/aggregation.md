@@ -26,13 +26,11 @@ The comprehension stacks each parameter tensor across agents and averages along 
 When agents have asymmetric data sizes, weight each agent's params by its sample count. The `weighted_fedavg` helper does this; pair it with the per-agent weights returned by `aggregate_metrics` (derived from the evaluation split's `n`):
 
 ```python
-from ifed import aggregate_metrics, derive_multiclass, weighted_fedavg
+from ifed import aggregate_metrics, multiclass_metrics, weighted_fedavg
 
 def aggregate(agent_states: list[AgentState]) -> AggrState:
-  metrics, weights = aggregate_metrics(
-    [s.metrics for s in agent_states],
-    derive=derive_multiclass(3),
-  )
+  metrics, weights = aggregate_metrics([s.metrics for s in agent_states])
+  metrics = multiclass_metrics(metrics, 3)
   return AggrState(
     params=weighted_fedavg([s.params for s in agent_states], weights),
     metrics=metrics,

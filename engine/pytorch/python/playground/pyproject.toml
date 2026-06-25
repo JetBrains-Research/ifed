@@ -4,9 +4,9 @@ version = "0.0.0"
 description = "Development playground for testing IFED PyTorch plans"
 requires-python = ">=3.10"
 dependencies = [
-    "ifed-sdk==2.2.0",
-    "ifed-compiler==2.2.0",
-    "ifed-player==2.2.0",
+    "ifed-sdk==3.0.0",
+    "ifed-compiler==3.0.0",
+    "ifed-player==3.0.0",
     "pyarrow>=14.0",
 ]
 

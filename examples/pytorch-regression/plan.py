@@ -8,19 +8,19 @@ Demonstrates regression with Adam optimizer and MSE loss.
 import torch
 import torch.nn as nn
 from pathlib import Path
-from typing import Dict, NamedTuple, Optional
+from typing import Dict, List, NamedTuple, Optional
 
-from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, MetricsBundle, load_params, dump_params
 
 
 class AgentState(NamedTuple):
   params: Optional[Dict[str, torch.Tensor]]
-  metrics: Dict[str, float]
+  metrics: MetricsBundle
 
 
 class AggrState(NamedTuple):
   params: Dict[str, torch.Tensor]
-  metrics: Dict[str, float]
+  metrics: MetricsBundle
 
 
 class ServerState(NamedTuple):
@@ -52,7 +52,8 @@ class LinearModel(FederatedModel):
     load_params(self, state.params)
 
   def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics={"_": 0.0})
+    hist: Dict[str, List[float]] = {}
+    return AgentState(params=dump_params(self), metrics=MetricsBundle(scalars={"_": 0.0}, histograms=hist))
 
   def source(self, data: Iris) -> Dict[str, torch.Tensor]:
     return data.tensors()
@@ -71,7 +72,7 @@ def init(dir: Optional[Path]) -> ServerState:
 
 def prepare(server_state: ServerState):
   return (
-    AgentState(params=server_state.model_params, metrics={}),
+    AgentState(params=server_state.model_params, metrics=MetricsBundle(scalars={}, histograms={})),
     InterState(round=server_state.round),
   )
 
@@ -82,7 +83,7 @@ def aggregate(agent_states: list[AgentState]) -> AggrState:
       key: torch.stack([s.params[key] for s in agent_states]).mean(dim=0)
       for key in agent_states[0].params
     },
-    metrics={},
+    metrics=MetricsBundle(scalars={}, histograms={}),
   )
 
 

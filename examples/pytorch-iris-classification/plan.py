@@ -8,19 +8,19 @@ Demonstrates the basic federated learning workflow with FedAvg aggregation.
 import torch
 import torch.nn as nn
 from pathlib import Path
-from typing import Dict, NamedTuple, Optional
+from typing import Dict, List, NamedTuple, Optional
 
-from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, TrainEvaluate, EvalStage, EvalContext, load_params, dump_params
+from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, TrainEvaluate, EvalStage, EvalContext, MetricsBundle, load_params, dump_params
 
 
 class AgentState(NamedTuple):
   params: Optional[Dict[str, torch.Tensor]]
-  metrics: Dict[str, float]
+  metrics: MetricsBundle
 
 
 class AggrState(NamedTuple):
   params: Dict[str, torch.Tensor]
-  metrics: Dict[str, float]
+  metrics: MetricsBundle
 
 
 class ServerState(NamedTuple):
@@ -73,9 +73,10 @@ class IrisClassifier(FederatedModel):
     # `Dict[str, float]` literal under TorchScript (it types `.item()` as
     # `number`, not `float`).
     accuracy = float((self.acc_sum / self.n.clamp_min(1.0)).item())
+    hist: Dict[str, List[float]] = {}
     return AgentState(
       params=dump_params(self),
-      metrics={"accuracy": accuracy},
+      metrics=MetricsBundle(scalars={"accuracy": accuracy}, histograms=hist),
     )
 
   def source(self, data: Iris) -> Dict[str, torch.Tensor]:
@@ -107,7 +108,7 @@ def init(dir: Optional[Path]) -> ServerState:
 
 def prepare(server_state: ServerState):
   return (
-    AgentState(params=server_state.model_params, metrics={}),
+    AgentState(params=server_state.model_params, metrics=MetricsBundle(scalars={}, histograms={})),
     InterState(round=server_state.round),
   )
 
@@ -118,7 +119,7 @@ def aggregate(agent_states: list[AgentState]) -> AggrState:
       key: torch.stack([s.params[key] for s in agent_states]).mean(dim=0)
       for key in agent_states[0].params
     },
-    metrics={},
+    metrics=MetricsBundle(scalars={}, histograms={}),
   )
 
 
