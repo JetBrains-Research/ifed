@@ -46,5 +46,4 @@ tasks.shadowJar {
 
 tasks.test {
   systemProperty("projectDir", rootProject.projectDir.absolutePath)
-  useJUnitPlatform()
 }

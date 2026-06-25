@@ -1,11 +1,13 @@
 package org.jetbrains.ifed.population
 
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+@Tag("unit")
 class VersionRangeTest {
 
   @Test

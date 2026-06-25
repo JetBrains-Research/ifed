@@ -10,7 +10,3 @@ dependencies {
   testImplementation(kotlin("test"))
   testRuntimeOnly(libs.junitPlatformLauncher)
 }
-
-tasks.test {
-  useJUnitPlatform()
-}

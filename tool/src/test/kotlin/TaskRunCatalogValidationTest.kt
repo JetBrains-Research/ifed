@@ -3,10 +3,12 @@ package org.jetbrains.ifed.tool
 import org.jetbrains.ifed.engine.pytorch.common.DependencySpec
 import org.jetbrains.ifed.engine.pytorch.common.Pyproject
 import org.jetbrains.ifed.engine.pytorch.common.TaskDependencies
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import kotlin.test.assertContains
 import kotlin.test.assertFailsWith
 
+@Tag("unit")
 class TaskRunCatalogValidationTest {
 
   private val catalog = mapOf("torch" to "2.11.0", "numpy" to "2.4.4")

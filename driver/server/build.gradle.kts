@@ -52,22 +52,12 @@ tasks.shadowJar {
   }
 }
 
+val tierNeedsVenv = extra["ifedTierNeedsVenv"] as Boolean
 tasks.test {
-  dependsOn(rootProject.tasks.named("setupPytorchVenv"))
+  if (tierNeedsVenv) dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   systemProperty("pytorch.test.venv", rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile.absolutePath)
   systemProperty("projectDir", rootProject.projectDir.absolutePath)
   systemProperty("java.util.logging.config.file", "${projectDir}/src/test/resources/logging.properties")
-  useJUnitPlatform {
-    if (!project.hasProperty("include.pytorch")) {
-      excludeTags("pytorch")
-    }
-    if (!project.hasProperty("include.performance")) {
-      excludeTags("performance")
-    }
-    if (!project.hasProperty("include.docker")) {
-      excludeTags("docker")
-    }
-  }
   jvmArgs(
     "--add-opens", "java.base/java.lang=ALL-UNNAMED",
     "--add-opens", "java.base/java.lang.reflect=ALL-UNNAMED",

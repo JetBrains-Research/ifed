@@ -3,6 +3,7 @@ package org.jetbrains.ifed.common.types
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 
 private fun caps(
@@ -37,6 +38,7 @@ private fun req(
   sandboxHeapMb: Int? = null,
 ) = Requirements(cpuCount, memoryMb, diskAvailableMb, gpu, gpuMemoryMb, pytorch, kotlin, sandboxHeapMb, os, arch, gpuName)
 
+@Tag("unit")
 class CapabilityMatcherTest {
 
   // ── String (EQ) ───────────────────────────────────────────────────────────

@@ -7,33 +7,44 @@
 - **Unit tests** — `runTest {}` coroutine scope, `InprocServerEngineFactory`, filesystem-backed artifact storage.
 - **Integration tests** — `@Testcontainers` with a real Temporal server and GCS emulator. Tests spin up full service stacks (driver, assigner, executor, AgentHive) and exercise end-to-end federated task flows. These are tagged `@Tag("docker")` and excluded by default (see below).
 
-## Test tiers
+## Heaviness tiers
 
-`./gradlew test` runs the fast tier by default. Excluded unless opted in:
+Tests are grouped into exclusive tiers by what they cost to run. The tier is selected with
+`-Pifed.tier=<tier>`; the convention plugin (`buildSrc/.../kotlin-jvm.gradle.kts`) maps it to a
+JUnit tag expression and gates the heavy build prerequisites (uv venv, libtorch download/compile)
+so the light tiers don't pay for them.
 
-- `@Tag("docker")` — Testcontainers tests (need Docker). Opt in with `-Pinclude.docker`.
-- `@Tag("slow")` — heavy non-Docker tests (full CLI runs + libtorch/kotlinc compile). Opt in with `-Pinclude.slow`.
-- `@Tag("performance")` — benchmarks. Opt in with `-Pinclude.performance`.
-- `@Tag("pytorch")` PyTorch E2E in `driver:server` — opt in with `-Pinclude.pytorch`.
+| Tier (`-Pifed.tier`) | Tag selector | Contents | venv | libtorch | Docker |
+|---|---|---|---|---|---|
+| `tiny`   | `unit`                          | pure-unit tests                          | no  | no  | no  |
+| `small`  | `!unit & !sandbox & !slow & !docker` | light I/O + all PyTorch tests       | yes | yes | no  |
+| `medium` | `sandbox`                       | sandbox / process-isolation tests        | no  | yes | no  |
+| `big`    | `slow`                          | full-CLI end-to-end runs                 | yes | yes | no  |
+| `huge`   | `docker`                        | Testcontainers (Temporal + GCS)          | yes | no  | yes |
 
-The root `./test.sh` runs the complete suite.
+Tag a test by the cost it adds: `@Tag("unit")` (pure), `@Tag("sandbox")` (spawns workers),
+`@Tag("slow")` (full CLI), `@Tag("docker")` (Testcontainers). Everything left untagged is
+"light I/O or PyTorch" and runs in `small`.
+
+`./gradlew test` with no tier runs everything **except** `docker` and `slow`
+(i.e. `tiny`+`small`+`medium` combined) — the normal local/CI default.
+
+The root `./test.sh` wraps the tiers; pass one or more flags (they run in sequence):
 
 ```bash
-# Fast tier (default) — Docker-free: unit + non-Docker tests
+./test.sh --tiny                      # instant smoke check, no venv/libtorch/Docker
+./test.sh --small                     # light I/O + PyTorch (uv venv + libtorch)
+./test.sh --medium                    # sandbox / process isolation
+./test.sh --big                       # slow full-CLI end-to-end
+./test.sh --huge                      # Docker tests + Python SDK suite + examples
+./test.sh --tiny --small --medium --big --huge   # the whole suite
+
+# Bare Gradle (everything but Docker + slow CLI)
 ./gradlew test
-./test.sh --fast              # equivalent
 
-# Full suite — Kotlin (incl. Docker + PyTorch E2E) + Python SDK + examples
-./test.sh
-
-# Opt into the heavy tiers manually
-./gradlew test -Pinclude.docker -Pinclude.pytorch
-
-# A specific test class
-./gradlew :driver:server:test --tests "DriverTest" -Pinclude.docker
-
-# A single module's tests
-./gradlew :executor:core:test
+# A single tier on one module / one class
+./gradlew :engine:sandbox:pool:test -Pifed.tier=medium
+./gradlew :driver:server:test --tests "DriverTest" -Pifed.tier=huge
 ```
 
 ## Local prerequisites
@@ -49,35 +60,6 @@ For docker-based integration tests:
    - `Driver [dev]` for driver logic.
 
 Temporal UI: [https://localhost:50007](https://localhost:50007) (self-signed cert; accept).
-
-## Performance tests
-
-Performance tests are excluded from normal runs. Enable with `-Pinclude.performance`.
-
-```bash
-# In-process executor activities (no sandbox, no Docker)
-./gradlew :executor:core:test --tests "ServerPerformanceTest" -Pinclude.performance
-
-# Sandbox executor activities (no Docker)
-./gradlew :engine:factory:sandbox:server:test --tests "SandboxServerPerformanceTest" -Pinclude.performance
-
-# In-process Kotlin agent (no Docker)
-./gradlew :engine:kotlin:agent:test --tests "AgentPerformanceTest" -Pinclude.performance
-
-# Sandbox Kotlin agent (no Docker)
-./gradlew :engine:factory:sandbox:agent:test --tests "SandboxAgentPerformanceTest" -Pinclude.performance
-
-# PyTorch agent (native libs needed)
-./gradlew :engine:pytorch:agent:copyLibtorchDeps    # first time only
-./gradlew :engine:pytorch:agent:test --tests "PytorchAgentPerformanceTest" -Pinclude.performance
-
-# Full system end-to-end (Docker required)
-./gradlew :driver:server:test --tests "PerformanceTest" -Pinclude.performance
-
-# All performance tests at once
-./gradlew :engine:pytorch:agent:copyLibtorchDeps
-./gradlew test -Pinclude.performance
-```
 
 ## Test layering preference
 

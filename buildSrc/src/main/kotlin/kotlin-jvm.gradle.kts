@@ -57,17 +57,28 @@ val dockerTestLimit = gradle.sharedServices.registerIfAbsent(
   maxParallelUsages.set(1)
 }
 
+// Modules read these to skip heavy test prerequisites for the light tiers (see test.sh).
+val ifedTier = project.findProperty("ifed.tier") as? String
+// venv = server-side PyTorch + plan compilation; native libtorch = agent-side PyTorch (incl. --medium's diagnostic).
+project.extensions.extraProperties["ifedTierNeedsVenv"] = ifedTier !in setOf("tiny", "medium")
+project.extensions.extraProperties["ifedTierNeedsNative"] = ifedTier !in setOf("tiny", "huge")
+
 tasks.withType<Test>().configureEach {
   systemProperty("testcontainers.reuse.enable", "true")
   useJUnitPlatform {
-    if (!project.hasProperty("include.performance")) {
-      excludeTags("performance")
-    }
-    if (!project.hasProperty("include.docker")) {
-      excludeTags("docker")
-    }
-    if (!project.hasProperty("include.slow")) {
-      excludeTags("slow")
+    // Heaviness tiers (see test.sh). Exclusive: each -Pifed.tier value selects ONLY its own set.
+    //   unit     -> Tier A pure-unit (no venv, no I/O infra)
+    //   untagged -> Tier B light I/O + all PyTorch venv/native tests
+    //   sandbox  -> Tier C process-isolation / sandbox workers
+    //   slow     -> full-CLI end-to-end
+    //   docker   -> Testcontainers (Temporal/GCS)
+    when (project.findProperty("ifed.tier") as? String) {
+      "tiny" -> includeTags("unit")
+      "small" -> includeTags("!unit & !sandbox & !slow & !docker")
+      "medium" -> includeTags("sandbox")
+      "big" -> includeTags("slow")
+      "huge" -> includeTags("docker")
+      else -> excludeTags("docker", "slow") // bare `./gradlew test`: everything but Docker + slow CLI
     }
   }
   testLogging {

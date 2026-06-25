@@ -5,6 +5,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.dataset.api.*
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.hours
@@ -23,6 +24,7 @@ data class RetentionRecord(
 
 data class NotAnnotated(val x: Int)
 
+@Tag("unit")
 class TypedDatasetWriterTest {
   private fun mockStorage(): Pair<DatasetStorage, DatasetWriter> {
     val delegate = mockk<DatasetWriter>(relaxed = true)

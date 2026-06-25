@@ -10,6 +10,7 @@ import org.jetbrains.ifed.engine.sandbox.worker.CoreWorkerRuntime
 import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.jetbrains.ifed.sandbox.ExecuteResponse
 import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
@@ -34,6 +35,7 @@ class FailingMakeRequestCommand : WorkerCommand {
   override fun done() {}
 }
 
+@Tag("sandbox")
 class SandboxWorkerPoolTest {
 
   private suspend fun <T> withPool(pool: WorkerPool, block: suspend () -> T): T = pool.use {

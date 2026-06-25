@@ -1,9 +1,11 @@
 package org.jetbrains.ifed.engine.api.common
 
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+@Tag("unit")
 class ExecutionEngineTypeTest {
 
   @Test

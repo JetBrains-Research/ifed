@@ -8,6 +8,7 @@ import org.jetbrains.ifed.driver.api.http.IterationPhase
 import org.jetbrains.ifed.driver.api.http.TaskProgress
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
@@ -21,6 +22,7 @@ import kotlin.test.assertFalse
  * single-line carriage-return on render(). finalize() emits the final progress line
  * followed by plain println() error summary lines.
  */
+@Tag("unit")
 class TaskRunningScreenTest {
 
   private lateinit var capturedOut: ByteArrayOutputStream

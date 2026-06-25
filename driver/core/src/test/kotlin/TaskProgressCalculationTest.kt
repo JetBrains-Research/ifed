@@ -8,6 +8,7 @@ import org.jetbrains.ifed.driver.api.http.IterationPhase
 import org.jetbrains.ifed.driver.api.temporal.IterationProgress
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 
 /**
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.Test
  *   currentWeight = pastInit + completedIterations * 5 + currentPhaseWeight
  *   percentage = (currentWeight / totalWeight * 100).toInt().coerceIn(0, 100)
  */
+@Tag("unit")
 class TaskProgressCalculationTest {
 
   private val driverCore = DriverCore(

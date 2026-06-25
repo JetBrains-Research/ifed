@@ -251,9 +251,11 @@ artifacts {
 // @loader_path / $ORIGIN resolves co-located libtorch deps.
 
 val nativeLibDir = nativeOutDir.get().asFile
+val tierNeedsVenv = extra["ifedTierNeedsVenv"] as Boolean
+val tierNeedsNative = extra["ifedTierNeedsNative"] as Boolean
 tasks.test {
-  if (copyLibtorchDeps != null) dependsOn(copyLibtorchDeps)
-  dependsOn(rootProject.tasks.named("setupPytorchVenv"))
+  if (tierNeedsNative && copyLibtorchDeps != null) dependsOn(copyLibtorchDeps)
+  if (tierNeedsVenv) dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   maxHeapSize = "4g"
   jvmArgs("-Dpytorch.agent.bridge.path=${nativeLibDir.absolutePath}")
   systemProperty("pytorch.test.venv", rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile.absolutePath)

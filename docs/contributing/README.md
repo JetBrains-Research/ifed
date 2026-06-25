@@ -30,8 +30,8 @@ Day-to-day workflow for IFED contributors.
 
    ```bash
    ./gradlew :module:test
-   ./gradlew test                       # full suite
-   ./gradlew test -Pinclude.performance # include perf tests
+   ./gradlew test                  # everything but Docker + slow CLI
+   ./test.sh --huge                # Docker tests + Python SDK + examples
    ```
 
    Prefer unit + tool tests over driver E2E. See [testing](../dev/testing.md).

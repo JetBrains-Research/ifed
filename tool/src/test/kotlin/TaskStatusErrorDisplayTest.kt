@@ -9,6 +9,7 @@ import org.jetbrains.ifed.driver.api.http.TaskProgress
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Disabled
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
@@ -23,6 +24,7 @@ import kotlin.test.assertTrue
  * [TaskStatusCmd.printErrorSummary] is exercised via reflection with a fully-populated
  * [TaskErrorStats]. No server, no auth.
  */
+@Tag("unit")
 class TaskStatusErrorDisplayTest {
 
     private lateinit var capturedOut: ByteArrayOutputStream

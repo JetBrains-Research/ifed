@@ -1,9 +1,11 @@
 package org.jetbrains.ifed.engine.pytorch.server
 
 import org.jetbrains.ifed.engine.pytorch.common.Pyproject
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 
+@Tag("unit")
 class PipInstallPolicyTest {
 
   @Test
