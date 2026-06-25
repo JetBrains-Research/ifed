@@ -100,7 +100,6 @@ complete -c ifed -n "__fish_seen_subcommand_from browse" -l engine -d "Engine" -
 complete -c ifed -n "__fish_seen_subcommand_from browse" -l gpu -d "Require GPU"
 complete -c ifed -n "__fish_seen_subcommand_from browse" -l os -d "Operating system"
 complete -c ifed -n "__fish_seen_subcommand_from browse" -l arch -d "Architecture"
-complete -c ifed -n "__fish_seen_subcommand_from browse" -l plain -d "Plain (non-TUI) output"
 complete -c ifed -n "__fish_seen_subcommand_from browse" -l server -d "IFED server endpoint"
 
 # server

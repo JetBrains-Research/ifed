@@ -151,7 +151,6 @@ _ifed() {
         '--gpu[Require GPU]' \
         '--os[Operating system]:os:' \
         '--arch[Architecture]:arch:' \
-        '--plain[Plain (non-TUI) output]' \
         '--server[IFED server endpoint]:url:' \
         '--help[Show help]'
       ;;

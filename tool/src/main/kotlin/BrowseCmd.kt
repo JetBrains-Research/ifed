@@ -1,10 +1,9 @@
 package org.jetbrains.ifed.tool
 
+import com.github.ajalt.mordant.rendering.TextStyles
 import com.github.ajalt.mordant.terminal.Terminal
-import com.github.ajalt.mordant.widgets.Panel
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
-import kotlinx.cli.default
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.assigner.api.http.FleetFilter
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
@@ -17,7 +16,6 @@ class BrowseCmd : BaseCommand("browse", "Browse available agents by criteria") {
   private val gpu by option(ArgType.Boolean, fullName = "gpu", description = "Require GPU")
   private val os by option(ArgType.String, fullName = "os", description = "Operating system (e.g. linux)")
   private val arch by option(ArgType.String, fullName = "arch", description = "Architecture (e.g. x86_64)")
-  private val plain by option(ArgType.Boolean, fullName = "plain", description = "plain (non-TUI) output").default(false)
 
   override fun execute() = runBlocking {
     val filter = FleetFilter(
@@ -29,14 +27,9 @@ class BrowseCmd : BaseCommand("browse", "Browse available agents by criteria") {
       arch = arch,
     )
     val snapshot = assigner.browse(filter)
-    val lines = renderFleet(filter, snapshot)
-
-    val terminal = Terminal()
-    if (!plain && terminal.terminalInfo.interactive) {
-      val body = lines.drop(1).joinToString("\n")
-      terminal.println(Panel(body, title = lines.first(), expand = false))
-    } else {
-      lines.forEach(::println)
-    }
+    // Bold only on a real terminal so piped/redirected output stays plain.
+    val bold: (String) -> String =
+      if (Terminal().terminalInfo.interactive) { s -> TextStyles.bold(s) } else { s -> s }
+    renderFleet(filter, snapshot, bold).forEach(::println)
   }
 }

@@ -25,29 +25,17 @@ class FleetBrowseRenderTest {
     // ---- header line ------------------------------------------------------
 
     @Test
-    fun `rendered header contains total available count`() {
+    fun `rendered output shows total available count in TOTAL row`() {
         val lines = renderFleet(FleetFilter(), sampleSnapshot())
-        assertContains(lines.first(), "5")
+        val total = lines.first { it.contains("total") }
+        assertContains(total, "5")
     }
 
     @Test
-    fun `rendered header contains available label`() {
+    fun `table rows are all the same width`() {
         val lines = renderFleet(FleetFilter(), sampleSnapshot())
-        val header = lines.first()
-        assertTrue(header.contains("Available", ignoreCase = true), "Expected 'Available' in header, got: $header")
-    }
-
-    @Test
-    fun `rendered header contains replicas reached and total`() {
-        val lines = renderFleet(FleetFilter(), sampleSnapshot())
-        val header = lines.first()
-        assertContains(header, "3/3")
-    }
-
-    @Test
-    fun `rendered header contains replicas label`() {
-        val lines = renderFleet(FleetFilter(), sampleSnapshot())
-        assertContains(lines.first(), "replicas")
+        val widths = lines.map { it.length }.toSet()
+        assertEquals(1, widths.size, "table not rectangular; widths=$widths lines=$lines")
     }
 
     // ---- breakdown sections -----------------------------------------------
@@ -156,7 +144,7 @@ class FleetBrowseRenderTest {
     }
 
     @Test
-    fun `rendering empty snapshot shows zero in header`() {
+    fun `rendering empty snapshot shows zero in TOTAL row`() {
         val empty = FleetSnapshot(
             totalAvailable = 0,
             replicasReached = 1,
@@ -167,8 +155,8 @@ class FleetBrowseRenderTest {
             byGpu = emptyMap(),
             byOs = emptyMap(),
         )
-        val header = renderFleet(FleetFilter(), empty).first()
-        assertContains(header, "0")
+        val total = renderFleet(FleetFilter(), empty).first { it.contains("total") }
+        assertContains(total, "0")
     }
 
     @Test
@@ -183,8 +171,38 @@ class FleetBrowseRenderTest {
             byGpu = emptyMap(),
             byOs = emptyMap(),
         )
-        val lines = renderFleet(FleetFilter(), empty)
-        // only the header line — all sections are suppressed when counts empty
-        assertEquals(1, lines.size)
+        val all = renderFleet(FleetFilter(), empty).joinToString("\n")
+        val titles = listOf("population", "version", "engine", "gpu", "os")
+        assertTrue(titles.none { all.contains(it) }, "Expected no section names for empty snapshot, got:\n$all")
+    }
+
+    // ---- heading style + replica warning ----------------------------------
+
+    @Test
+    fun `heading is bold when bold styling provided`() {
+        val lines = renderFleet(FleetFilter(), sampleSnapshot()) { "<b>$it</b>" }
+        val heading = lines.first { it.contains("value") }
+        assertContains(heading, "<b>value")
+    }
+
+    @Test
+    fun `dimension labels are bold when bold styling provided`() {
+        val lines = renderFleet(FleetFilter(), sampleSnapshot()) { "<b>$it</b>" }
+        assertContains(lines.first { it.contains("population") }, "<b>population")
+        assertContains(lines.first { it.contains("total") }, "<b>total")
+    }
+
+    @Test
+    fun `warns when not all replicas reached`() {
+        val snap = sampleSnapshot().copy(replicasReached = 1, replicasTotal = 3)
+        val all = renderFleet(FleetFilter(), snap).joinToString("\n")
+        assertContains(all, "warning")
+        assertContains(all, "1/3")
+    }
+
+    @Test
+    fun `no warning when all replicas reached`() {
+        val all = renderFleet(FleetFilter(), sampleSnapshot()).joinToString("\n")
+        assertFalse(all.contains("warning"), "unexpected warning: $all")
     }
 }
