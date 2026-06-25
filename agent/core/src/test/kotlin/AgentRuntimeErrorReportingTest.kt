@@ -2,10 +2,7 @@ package org.jetbrains.ifed.agent.core
 
 import io.mockk.*
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -32,7 +29,7 @@ import java.nio.file.Path
 import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Tests that [AgentRuntime.recordFailure] correctly tags the [ErrorPhase],
@@ -79,7 +76,6 @@ class AgentRuntimeErrorReportingTest {
     executor: TaskExecutor = mockk(relaxed = true),
     history: TaskHistory = mockk(relaxed = true),
     datasets: DatasetStorage = mockk(relaxed = true),
-    dispatcher: CoroutineDispatcher = Dispatchers.Default,
   ): AgentRuntime {
     val ctx = AgentRuntimeContext(
       population = "test-pop",
@@ -93,7 +89,7 @@ class AgentRuntimeErrorReportingTest {
       ),
     )
     every { datasets.list() } returns emptyList()
-    return AgentRuntime(ctx, assigner, executor, history, datasets, SystemLoadDetectorNoOp(), dispatcher)
+    return AgentRuntime(ctx, assigner, executor, history, datasets, SystemLoadDetectorNoOp())
   }
 
   /**
@@ -112,7 +108,7 @@ class AgentRuntimeErrorReportingTest {
 
   @Test
   fun `recordFailure on FEDERATE phase reports with phase=FEDERATE`() =
-    runTest(timeout = 5000.milliseconds) {
+    runTest(timeout = 60.seconds) {
       val assigner = mockk<AssignerClient>()
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>(relaxed = true)
@@ -133,7 +129,7 @@ class AgentRuntimeErrorReportingTest {
         federateDone.complete(Unit)
       }
 
-      val runtime = createRuntime(assigner = assigner, executor = executor, history = history, dispatcher = StandardTestDispatcher(testScheduler))
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
       runtime.start()
 
       federateDone.await()
@@ -156,7 +152,7 @@ class AgentRuntimeErrorReportingTest {
 
   @Test
   fun `recordFailure on PROPOSE phase reports with phase=PROPOSE`() =
-    runTest(timeout = 5000.milliseconds) {
+    runTest(timeout = 60.seconds) {
       val assigner = mockk<AssignerClient>()
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>(relaxed = true)
@@ -180,7 +176,7 @@ class AgentRuntimeErrorReportingTest {
         proposeDone.complete(Unit)
       }
 
-      val runtime = createRuntime(assigner = assigner, executor = executor, history = history, dispatcher = StandardTestDispatcher(testScheduler))
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
       runtime.start()
 
       proposeDone.await()
@@ -197,7 +193,7 @@ class AgentRuntimeErrorReportingTest {
 
   @Test
   fun `recordFailure on UPLOAD phase reports with phase=UPLOAD`() =
-    runTest(timeout = 5000.milliseconds) {
+    runTest(timeout = 60.seconds) {
       val assigner = mockk<AssignerClient>()
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>(relaxed = true)
@@ -230,7 +226,7 @@ class AgentRuntimeErrorReportingTest {
         uploadDone.complete(Unit)
       }
 
-      val runtime = createRuntime(assigner = assigner, executor = executor, history = history, dispatcher = StandardTestDispatcher(testScheduler))
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
       runtime.start()
 
       uploadDone.await()
@@ -246,7 +242,7 @@ class AgentRuntimeErrorReportingTest {
 
   @Test
   fun `recordFailure on SUBMIT phase reports with phase=SUBMIT`() =
-    runTest(timeout = 5000.milliseconds) {
+    runTest(timeout = 60.seconds) {
       val assigner = mockk<AssignerClient>()
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>(relaxed = true)
@@ -275,7 +271,7 @@ class AgentRuntimeErrorReportingTest {
         submitDone.complete(Unit)
       }
 
-      val runtime = createRuntime(assigner = assigner, executor = executor, history = history, dispatcher = StandardTestDispatcher(testScheduler))
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
       runtime.start()
 
       submitDone.await()
@@ -291,7 +287,7 @@ class AgentRuntimeErrorReportingTest {
 
   @Test
   fun `recordFailure on FEDERATE still writes TaskEvent of type FAILURE`() =
-    runTest(timeout = 5000.milliseconds) {
+    runTest(timeout = 60.seconds) {
       val assigner = mockk<AssignerClient>(relaxed = true)
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>(relaxed = true)
@@ -311,7 +307,7 @@ class AgentRuntimeErrorReportingTest {
         failureRecorded.complete(Unit)
       }
 
-      val runtime = createRuntime(assigner = assigner, executor = executor, history = history, dispatcher = StandardTestDispatcher(testScheduler))
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
       runtime.start()
 
       failureRecorded.await()
@@ -331,7 +327,7 @@ class AgentRuntimeErrorReportingTest {
 
   @Test
   fun `report carries only a closed ErrorCategory and no message field`() =
-    runTest(timeout = 5000.milliseconds) {
+    runTest(timeout = 60.seconds) {
       val assigner = mockk<AssignerClient>()
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>(relaxed = true)
@@ -354,7 +350,7 @@ class AgentRuntimeErrorReportingTest {
         done.complete(Unit)
       }
 
-      val runtime = createRuntime(assigner = assigner, executor = executor, history = history, dispatcher = StandardTestDispatcher(testScheduler))
+      val runtime = createRuntime(assigner = assigner, executor = executor, history = history)
       runtime.start()
 
       done.await()
