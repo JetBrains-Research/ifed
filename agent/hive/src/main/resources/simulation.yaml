@@ -1,5 +1,5 @@
 - version: "252.23892.409"
-  population: hive/bees
+  population: /hive/bees
   datasets:
     - name: Counts
       schema:
@@ -24,7 +24,7 @@
         - { text: "the worst movie i have ever seen", label: 0 }
 
 - version: "251.23774.207"
-  population: hive/wasps
+  population: /hive/wasps
   datasets:
     - name: Counts
       schema:
