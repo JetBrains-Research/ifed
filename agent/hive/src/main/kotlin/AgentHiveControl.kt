@@ -308,6 +308,7 @@ class AgentHiveControl {
     storageOverride: ArtifactStorageSpec? = null,
     server: AssignerApi? = null,
     accessToken: String? = null,
+    localBridgeDir: Path? = null,
   ): AgentApi {
     val agent = AgentFactory.create(
       AgentConfig(
@@ -327,6 +328,7 @@ class AgentHiveControl {
         allowPytorchCuda = System.getenv("IFED_ALLOW_PYTORCH_CUDA")?.lowercase() == "true",
         shareLog = true,
         accessToken = accessToken,
+        localBridgeDir = localBridgeDir,
       )
     )
 

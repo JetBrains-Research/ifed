@@ -61,6 +61,8 @@ data class AgentConfig(
   // for testing and tool purposes
   val storageOverride: ArtifactStorageSpec? = null,
   val serverOverride: AssignerApi? = null,
+  // Local dev: use an already-built bridge dir (engine/pytorch/agent/build/native-libs) instead of downloading.
+  val localBridgeDir: Path? = null,
 )
 
 object AgentFactory {
@@ -86,7 +88,7 @@ object AgentFactory {
     )
 
     // Resolve dependencies using system capabilities
-    val resolver = DependencyResolver(config.cacheDir, assigner, system, allowGpu = config.allowPytorchCuda, resourceClassLoader = config.resourceClassLoader)
+    val resolver = DependencyResolver(config.cacheDir, assigner, system, allowGpu = config.allowPytorchCuda, resourceClassLoader = config.resourceClassLoader, localBridgeDir = config.localBridgeDir)
     resolver.resolveAll()
 
     val pidCollector = WorkloadPidCollector()
@@ -103,7 +105,7 @@ object AgentFactory {
           memoryLimitMb = config.memoryLimitMb,
           cpuLimit = config.cpuLimit,
           pidsLimit = config.pidsLimit,
-          readablePaths = listOf(datastoreDir, resolver.dependencyDir, resolver.libraryDir),
+          readablePaths = listOfNotNull(datastoreDir, resolver.dependencyDir, resolver.libraryDir, config.localBridgeDir),
         ),
         gpuEnabled = config.allowPytorchCuda,
       ),

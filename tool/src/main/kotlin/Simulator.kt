@@ -99,6 +99,9 @@ class Simulator(
     let { ArtifactStorageSpec.Fs(Path.of(it)) }
     ?: ArtifactStorageSpec.Http("https://packages.jetbrains.team/files/p/fed/fedor/ifed")
 
+  // Local dev: point agents at an already-built bridge dir (e.g. engine/pytorch/agent/build/native-libs).
+  private val localBridgeDir = System.getenv("IFED_BRIDGE_PATH")?.takeIf { it.isNotBlank() }?.let { Path.of(it) }
+
   private val dependencyRegistry = DependencyRegistryOverStorage(DependencyConfig(dependencyStorage))
   private val assigner = AssignerCore(DEFAULT_ASSIGNER_CONTEXT, workflowClient, dependencyRegistry)
   private val hive = AgentHiveControl()
@@ -183,7 +186,7 @@ class Simulator(
 
   private suspend fun createAgent(config: HiveAgentConfig, index: Int): AgentApi {
     val cacheDir = workDir.resolve("agents-$index").createDirectories()
-    return hive.createAgentRuntime(config, "", cacheDir, null, assigner)
+    return hive.createAgentRuntime(config, "", cacheDir, null, assigner, localBridgeDir = localBridgeDir)
   }
 
   override fun close() = runBlocking {

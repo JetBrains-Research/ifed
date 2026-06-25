@@ -121,7 +121,7 @@ Singular numeric columns (`FloatColumn`, `IntegerColumn`, …) expose:
 - `FloatColumn.robust_scale(median, factor, clip_radius)` — robust-scale + smooth-clip (NaN/null → 0).
 - `IntegerColumn.to_float()`, `BooleanColumn.to_signed()` (True→1, False→−1, null→0).
 
-`StringColumn` exposes `.eq()`, `.contains()`, `.starts_with()`, `.match(regex)`, `.unique(min_count)`, `.hash()`, and `.to_categorical(vocab)` (encodes to indices: 0=UNK, 1=NULL, 2+=known).
+`StringColumn` exposes `.eq()`, `.contains()`, `.starts_with()`, `.match(regex)`, `.unique(min_count)`, `.hash()`, `.to_categorical(vocab)` (encodes to indices: 0=UNK, 1=NULL, 2+=known), and `.tokenize(tok, add_special_tokens=True)` — tokenize the text with an `ifed.Tokenizer`, returning `(input_ids, attention_mask)`, both `[N, max_len]` int64. See [SDK reference: Tokenizer](sdk-reference.md#tokenizer).
 
 ### Dataset-level operations
 
