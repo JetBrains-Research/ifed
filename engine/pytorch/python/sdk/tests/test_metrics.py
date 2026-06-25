@@ -374,10 +374,33 @@ def test_classification_metrics_retains_histograms():
   m = BinaryMetrics(auc_bins=20)
   m.update(torch.tensor([5.0, -5.0, 3.0, -3.0]), torch.tensor([1.0, 0.0, 1.0, 0.0]), EvalContext(4))
   bundle = _strip_sum(m.collect())
-  result = classification_metrics(bundle)
+  result = bundle + classification_metrics(bundle)
   assert "after_train_roc_pos" in result.histograms
   assert "after_train_roc_neg" in result.histograms
   assert "after_train_roc_auc" in result.scalars
+
+
+def test_classification_metrics_returns_only_derived():
+  raw = MetricsBundle(
+    scalars={"after_train_n": 4.0, "after_train_tp": 2.0, "after_train_fp": 1.0,
+             "after_train_tn": 1.0, "after_train_fn": 0.0},
+    histograms={"after_train_roc_pos": [0.9], "after_train_roc_neg": [0.1]},
+  )
+  derived = classification_metrics(raw)
+  assert "after_train_n" not in derived.scalars
+  assert "after_train_tp" not in derived.scalars
+  assert derived.histograms == {}
+  assert "after_train_precision" in derived.scalars
+
+
+def test_metricsbundle_add_merges_scalars_and_histograms():
+  a = MetricsBundle({"x": 1.0}, {"h": [1.0]})
+  b = MetricsBundle({"y": 2.0}, {"g": [2.0]})
+  c = a + b
+  assert isinstance(c, MetricsBundle)
+  assert c.scalars == {"x": 1.0, "y": 2.0}
+  assert c.histograms == {"h": [1.0], "g": [2.0]}
+  assert (a + MetricsBundle({"x": 9.0}, {})).scalars["x"] == 9.0
 
 
 def test_derive_roc_auc_perfect_separation():
@@ -463,7 +486,7 @@ def test_aggregate_auc_across_agents():
   b = BinaryMetrics(auc_bins=100)
   b.update(torch.tensor([1.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
   result, weights = aggregate_metrics([a.collect(), b.collect()])
-  result = classification_metrics(result)
+  result += classification_metrics(result)
   assert result.scalars["after_train_roc_auc"] == pytest.approx(1.0)
   assert result.scalars["after_train_pr_auc"] == pytest.approx(1.0)
   assert "after_train_roc_pos" in result.histograms
@@ -545,7 +568,7 @@ def test_derive_tuning_retains_histogram_via_aggregate():
   b = BinaryMetrics(auc_bins=100)
   b.update(torch.tensor([1.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
   result, _ = aggregate_metrics([a.collect(), b.collect()])
-  result = classification_metrics(result, target_tpr=0.95)
+  result += classification_metrics(result, target_tpr=0.95)
   assert result.scalars["after_train_tuned_tpr"] >= 0.95
   assert "after_train_roc_pos" in result.histograms
   assert "after_train_roc_neg" in result.histograms
@@ -603,7 +626,7 @@ def test_aggregate_with_derive():
     histograms={},
   )
   result, weights = aggregate_metrics([m1, m2])
-  result = classification_metrics(result)
+  result += classification_metrics(result)
   assert result.scalars["after_train_tp"] == 15.0
   assert result.scalars["after_train_precision"] == pytest.approx(15.0 / 18.0)
   assert weights == [20.0, 10.0]
@@ -789,7 +812,7 @@ def test_multiclass_metrics_retains_histograms():
              "after_train_tp_0": 4.0, "after_train_fp_0": 0.0, "after_train_fn_0": 0.0},
     histograms={"after_train_custom": [1.0, 2.0, 3.0]},
   )
-  result = multiclass_metrics(raw, 1)
+  result = raw + multiclass_metrics(raw, 1)
   assert result.histograms["after_train_custom"] == [1.0, 2.0, 3.0]
 
 
@@ -899,5 +922,5 @@ def test_regression_metrics_retains_histograms():
     },
     histograms={"after_train_custom": [0.5, 1.5]},
   )
-  result = regression_metrics(raw)
+  result = raw + regression_metrics(raw)
   assert result.histograms["after_train_custom"] == [0.5, 1.5]

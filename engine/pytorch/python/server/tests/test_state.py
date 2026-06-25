@@ -311,7 +311,7 @@ class AgentState(NamedTuple):
 
   loaded = _load_state(state_path, plan.AgentState)
   agg, _ = aggregate_metrics([loaded.metrics, loaded.metrics])
-  agg = classification_metrics(agg)
+  agg += classification_metrics(agg)
   assert agg.scalars["after_train_tp"] == 16.0
   assert "after_train_recall" in agg.scalars
   assert agg.histograms["after_train_roc_pos"] == [0.0, 2.0, 4.0]

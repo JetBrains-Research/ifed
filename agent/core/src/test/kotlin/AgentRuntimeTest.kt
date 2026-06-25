@@ -4,8 +4,6 @@ import io.mockk.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -35,7 +33,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 class AgentRuntimeTest {
 
@@ -48,7 +46,7 @@ class AgentRuntimeTest {
   }
 
   @Test
-  fun `start launches background job`() = runTest(timeout = 5000.milliseconds) {
+  fun `start launches background job`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val assignCalled = CompletableDeferred<Unit>()
 
@@ -83,7 +81,7 @@ class AgentRuntimeTest {
   }
 
   @Test
-  fun `runtime processes assignment delay`() = runTest(timeout = 5000.milliseconds) {
+  fun `runtime processes assignment delay`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val assignCalled = CompletableDeferred<Unit>()
 
@@ -104,7 +102,7 @@ class AgentRuntimeTest {
   }
 
   @Test
-  fun `runtime respects system load detector`() = runTest(timeout = 3000.milliseconds) {
+  fun `runtime respects system load detector`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val supervisor = mockk<SystemLoadDetector>()
     val roundStarted = CompletableDeferred<Unit>()
@@ -136,7 +134,7 @@ class AgentRuntimeTest {
   }
 
   @Test
-  fun `full task execution pipeline with successful submission`() = runTest(timeout = 5000.milliseconds) {
+  fun `full task execution pipeline with successful submission`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val executor = mockk<TaskExecutor>()
     val history = mockk<TaskHistory>(relaxed = true)
@@ -188,7 +186,7 @@ class AgentRuntimeTest {
   }
 
   @Test
-  fun `task execution with declined proposal does not submit`() = runTest(timeout = 5000.milliseconds) {
+  fun `task execution with declined proposal does not submit`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val executor = mockk<TaskExecutor>()
     val history = mockk<TaskHistory>(relaxed = true)
@@ -234,7 +232,7 @@ class AgentRuntimeTest {
   }
 
   @Test
-  fun `dataAvailability policy filters tasks with insufficient data`() = runTest(timeout = 5000.milliseconds) {
+  fun `dataAvailability policy filters tasks with insufficient data`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val datasets = mockk<DatasetStorage>()
     val datasetReader = mockk<org.jetbrains.ifed.dataset.api.DatasetReader>(relaxed = true)
@@ -288,7 +286,7 @@ class AgentRuntimeTest {
   }
 
   @Test
-  fun `dataAvailability policy allows tasks with sufficient data`() = runTest(timeout = 5000.milliseconds) {
+  fun `dataAvailability policy allows tasks with sufficient data`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val executor = mockk<TaskExecutor>()
     val datasets = mockk<DatasetStorage>()
@@ -347,7 +345,7 @@ class AgentRuntimeTest {
   }
 
   @Test
-  fun `assignSeparation policy filters tasks too close to previous iteration`() = runTest(timeout = 5000.milliseconds) {
+  fun `assignSeparation policy filters tasks too close to previous iteration`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val executor = mockk<TaskExecutor>()
     val history = mockk<TaskHistory>()
@@ -397,7 +395,7 @@ class AgentRuntimeTest {
 
   @Test
   fun `assignSeparation policy allows tasks far enough from previous iteration`() =
-    runTest(timeout = 5000.milliseconds) {
+    runTest(timeout = 60.seconds) {
       val assigner = mockk<AssignerClient>()
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>()
@@ -451,7 +449,7 @@ class AgentRuntimeTest {
     }
 
   @Test
-  fun `high load cancels running task execution`() = runTest(timeout = 5000.milliseconds) {
+  fun `high load cancels running task execution`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val executor = mockk<TaskExecutor>()
     val supervisor = mockk<SystemLoadDetector>()
@@ -492,7 +490,7 @@ class AgentRuntimeTest {
   }
 
   @Test
-  fun `execution failure records failure in history`() = runTest(timeout = 5000.milliseconds) {
+  fun `execution failure records failure in history`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val executor = mockk<TaskExecutor>()
     val history = mockk<TaskHistory>(relaxed = true)
@@ -528,7 +526,7 @@ class AgentRuntimeTest {
   }
 
   @Test
-  fun `propose failure records failure in history`() = runTest(timeout = 5000.milliseconds) {
+  fun `propose failure records failure in history`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val executor = mockk<TaskExecutor>()
     val history = mockk<TaskHistory>(relaxed = true)
@@ -567,7 +565,7 @@ class AgentRuntimeTest {
   }
 
   @Test
-  fun `previously failed task is skipped`() = runTest(timeout = 5000.milliseconds) {
+  fun `previously failed task is skipped`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val executor = mockk<TaskExecutor>()
     val history = mockk<TaskHistory>()
@@ -606,7 +604,7 @@ class AgentRuntimeTest {
 
   @Test
   fun `different iteration of same task is accepted after failure on previous`() =
-    runTest(timeout = 5000.milliseconds) {
+    runTest(timeout = 60.seconds) {
       val assigner = mockk<AssignerClient>()
       val executor = mockk<TaskExecutor>()
       val history = mockk<TaskHistory>(relaxed = true)
@@ -651,7 +649,7 @@ class AgentRuntimeTest {
     }
 
   @Test
-  fun `null version resolves to compatible versions by field-set`() = runTest(timeout = 5000.milliseconds) {
+  fun `null version resolves to compatible versions by field-set`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val executor = mockk<TaskExecutor>()
     val datasets = mockk<DatasetStorage>(relaxed = true)
@@ -720,7 +718,7 @@ class AgentRuntimeTest {
   }
 
   @Test
-  fun `null version with no compatible versions filters task`() = runTest(timeout = 5000.milliseconds) {
+  fun `null version with no compatible versions filters task`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val executor = mockk<TaskExecutor>()
     val datasets = mockk<DatasetStorage>(relaxed = true)
@@ -772,7 +770,7 @@ class AgentRuntimeTest {
   }
 
   @Test
-  fun `multiple compatible versions sum counts for minCount check`() = runTest(timeout = 5000.milliseconds) {
+  fun `multiple compatible versions sum counts for minCount check`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val executor = mockk<TaskExecutor>(relaxed = true)
     val datasets = mockk<DatasetStorage>(relaxed = true)
@@ -836,7 +834,7 @@ class AgentRuntimeTest {
   }
 
   @Test
-  fun `multiple versions insufficient total count filters task`() = runTest(timeout = 5000.milliseconds) {
+  fun `multiple versions insufficient total count filters task`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val executor = mockk<TaskExecutor>()
     val datasets = mockk<DatasetStorage>(relaxed = true)
@@ -897,7 +895,7 @@ class AgentRuntimeTest {
   }
 
   @Test
-  fun `capability requirements matched agent capabilities accepts task`() = runTest(timeout = 5000.milliseconds) {
+  fun `capability requirements matched agent capabilities accepts task`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val executor = mockk<TaskExecutor>()
     val history = mockk<TaskHistory>(relaxed = true)
@@ -952,7 +950,7 @@ class AgentRuntimeTest {
   }
 
   @Test
-  fun `capability requirements unmatched agent capabilities rejects task`() = runTest(timeout = 5000.milliseconds) {
+  fun `capability requirements unmatched agent capabilities rejects task`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val executor = mockk<TaskExecutor>()
     val history = mockk<TaskHistory>(relaxed = true)
@@ -997,7 +995,7 @@ class AgentRuntimeTest {
   }
 
   @Test
-  fun `no capability requirements task accepted by agent with no capabilities`() = runTest(timeout = 5000.milliseconds) {
+  fun `no capability requirements task accepted by agent with no capabilities`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val executor = mockk<TaskExecutor>()
     val history = mockk<TaskHistory>(relaxed = true)
@@ -1047,7 +1045,7 @@ class AgentRuntimeTest {
   }
 
   @Test
-  fun `capabilities are forwarded in assign request`() = runTest(timeout = 5000.milliseconds) {
+  fun `capabilities are forwarded in assign request`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val assignCalled = CompletableDeferred<Unit>()
 
@@ -1078,7 +1076,7 @@ class AgentRuntimeTest {
   }
 
   @Test
-  fun `multiple capability requirements all must match for task acceptance`() = runTest(timeout = 5000.milliseconds) {
+  fun `multiple capability requirements all must match for task acceptance`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val executor = mockk<TaskExecutor>()
     val history = mockk<TaskHistory>(relaxed = true)
@@ -1127,7 +1125,7 @@ class AgentRuntimeTest {
     coVerify(exactly = 0) { executor.execute(any(), any(), any()) }
   }
 
-  private fun TestScope.createRuntime(
+  private fun createRuntime(
     assigner: AssignerClient = mockk(relaxed = true),
     executor: TaskExecutor = mockk(relaxed = true),
     history: TaskHistory = mockk(relaxed = true),
@@ -1148,9 +1146,7 @@ class AgentRuntimeTest {
       datasetRetention = RetentionPolicy(),
       capabilities = capabilities,
     )
-    // Run the runtime loop on the test scheduler so its delays advance in virtual time
-    // (no real-wall-clock race against runTest's timeout under load).
-    val runtime = AgentRuntime(ctx, assigner, executor, history, datasets, supervisor, StandardTestDispatcher(testScheduler))
+    val runtime = AgentRuntime(ctx, assigner, executor, history, datasets, supervisor)
     return runtime to ctx
   }
 

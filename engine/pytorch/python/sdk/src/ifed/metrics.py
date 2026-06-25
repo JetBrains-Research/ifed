@@ -14,6 +14,12 @@ class MetricsBundle(NamedTuple):
   scalars: Dict[str, float]
   histograms: Dict[str, List[float]]
 
+  def __add__(self, other: "MetricsBundle") -> "MetricsBundle":
+    return MetricsBundle(
+      {**self.scalars, **other.scalars},
+      {**self.histograms, **other.histograms},
+    )
+
 
 def _stage_prefix(ctx: EvalContext) -> str:
   if ctx.stage == 1:
@@ -274,7 +280,7 @@ def classification_metrics(
     bundle: MetricsBundle, target_tpr: Optional[float] = None,
 ) -> MetricsBundle:
   scalars = bundle.scalars
-  result = dict(scalars)
+  result: Dict[str, float] = {}
   for prefix in _prefixes_with(scalars, "n"):
     n = scalars.get(prefix + "_n", 0.0)
     if n == 0.0:
@@ -302,12 +308,12 @@ def classification_metrics(
           result[prefix + "_tuned_threshold"] = op[0]
           result[prefix + "_tuned_tpr"] = op[1]
           result[prefix + "_tuned_fpr"] = op[2]
-  return MetricsBundle(scalars=result, histograms=bundle.histograms)
+  return MetricsBundle(scalars=result, histograms={})
 
 
 def multiclass_metrics(bundle: MetricsBundle, num_classes: int) -> MetricsBundle:
   scalars = bundle.scalars
-  result = dict(scalars)
+  result: Dict[str, float] = {}
   for prefix in _prefixes_with(scalars, "n"):
     n = scalars.get(prefix + "_n", 0.0)
     if n == 0.0:
@@ -333,12 +339,12 @@ def multiclass_metrics(bundle: MetricsBundle, num_classes: int) -> MetricsBundle
       result[prefix + "_macro_precision"] = prec_sum / valid
       result[prefix + "_macro_recall"] = rec_sum / valid
       result[prefix + "_macro_f1"] = f1_sum / valid
-  return MetricsBundle(scalars=result, histograms=bundle.histograms)
+  return MetricsBundle(scalars=result, histograms={})
 
 
 def regression_metrics(bundle: MetricsBundle) -> MetricsBundle:
   scalars = bundle.scalars
-  result = dict(scalars)
+  result: Dict[str, float] = {}
   for prefix in _prefixes_with(scalars, "n"):
     n = scalars.get(prefix + "_n", 0.0)
     if n == 0.0:
@@ -351,7 +357,7 @@ def regression_metrics(bundle: MetricsBundle) -> MetricsBundle:
     result[prefix + "_mae"] = ae / n
     ss_tot = target_sq_sum - target_sum ** 2 / n
     result[prefix + "_r2"] = 1.0 - se / ss_tot if ss_tot > 0 else 0.0
-  return MetricsBundle(scalars=result, histograms=bundle.histograms)
+  return MetricsBundle(scalars=result, histograms={})
 
 
 def _weight_n_base(keys) -> str:

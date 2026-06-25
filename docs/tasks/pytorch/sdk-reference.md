@@ -889,7 +889,7 @@ return AgentState(params=dump_params(self), metrics=self.metrics.collect())
 **`BinaryMetrics(threshold: float = 0.0, auc_bins: int = 0)`** — binary classification confusion matrix, optionally with a score histogram for ROC-AUC and PR-AUC. Subclass of `Metrics` (so `track_*`/`collect` are available).
 
 - `threshold` — decision boundary applied to the raw logits in `update()`: a row is predicted positive when `logit > threshold`. The default `0.0` corresponds to a sigmoid probability of 0.5 (since `sigmoid(0) = 0.5`); raise it to demand more confidence before predicting positive, lower it to predict positive more readily.
-- `auc_bins` — number of equal-width buckets over `sigmoid(logit)` for the score histogram. `0` (default) tracks only the confusion matrix. When `> 0`, `update()` also accumulates one `roc_pos`/`roc_neg` `List[float]` per stage under `collect().histograms` (keys `{stage}roc_pos`/`{stage}roc_neg`), each summed element-wise across agents so [`classification_metrics`](#server-side-aggregation) adds pooled `roc_auc` and `pr_auc` (exact up to bin resolution — ≈1e-3 at 100, ≈1e-4 at 500). The histograms are **retained** in the derived bundle, so `export()` can read them to plot the curve.
+- `auc_bins` — number of equal-width buckets over `sigmoid(logit)` for the score histogram. `0` (default) tracks only the confusion matrix. When `> 0`, `update()` also accumulates one `roc_pos`/`roc_neg` `List[float]` per stage under `collect().histograms` (keys `{stage}roc_pos`/`{stage}roc_neg`), each summed element-wise across agents so [`classification_metrics`](#server-side-aggregation) adds pooled `roc_auc` and `pr_auc` (exact up to bin resolution — ≈1e-3 at 100, ≈1e-4 at 500). The histograms stay in the aggregated bundle and survive the `+=` merge, so `export()` can read them to plot the curve.
 
 **`update(self, logits: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None`** — accumulate TP/FP/TN/FN/N, plus the score histogram when `auc_bins > 0`.
 
@@ -956,7 +956,7 @@ Used in your module-level `aggregate()` callback. See [metrics](metrics.md) and 
 
 ```python
 metrics, weights = aggregate_metrics([s.metrics for s in agent_states])
-metrics = multiclass_metrics(metrics, 3)
+metrics += multiclass_metrics(metrics, 3)
 ```
 
 **`weighted_fedavg(param_dicts: list[dict[str, torch.Tensor]], weights: list[float]) -> dict[str, torch.Tensor]`** — weighted average of parameter dicts.
@@ -969,11 +969,11 @@ metrics = multiclass_metrics(metrics, 3)
 params = weighted_fedavg([s.params for s in agent_states], weights)
 ```
 
-**`classification_metrics(bundle: MetricsBundle, target_tpr: float | None = None) -> MetricsBundle`** — add `accuracy`/`precision`/`recall`/`f1` plus the rates `fpr` (`fp/(fp+tn)`), `fnr` (`fn/(fn+tp)`) and `tnr` (`tn/(tn+fp)`) from binary confusion counts, plus `roc_auc` (trapezoidal ROC area) and `pr_auc` (average precision) when a score histogram (`BinaryMetrics(auc_bins>0)`) is present. `recall` already serves as TPR, so no `tpr` key is emitted. Call on the aggregated bundle and reassign: `metrics = classification_metrics(metrics)`.
+**`classification_metrics(bundle: MetricsBundle, target_tpr: float | None = None) -> MetricsBundle`** — add `accuracy`/`precision`/`recall`/`f1` plus the rates `fpr` (`fp/(fp+tn)`), `fnr` (`fn/(fn+tp)`) and `tnr` (`tn/(tn+fp)`) from binary confusion counts, plus `roc_auc` (trapezoidal ROC area) and `pr_auc` (average precision) when a score histogram (`BinaryMetrics(auc_bins>0)`) is present. `recall` already serves as TPR, so no `tpr` key is emitted. Returns **only** the derived scalars (empty histograms); merge it into the aggregated bundle with `+=`: `metrics += classification_metrics(metrics)`.
 
 - `bundle` — the aggregated `MetricsBundle` from `aggregate_metrics`.
-- `target_tpr` — when set (requires `auc_bins>0`), also selects an operating point from the pooled ROC histogram: the highest threshold whose pooled TPR still clears `target_tpr`. Adds `tuned_threshold` (the threshold **as a logit**, ready for `BinaryMetrics(threshold=...)`), `tuned_tpr` and `tuned_fpr` per stage — `metrics = classification_metrics(metrics, target_tpr=0.95)`.
-- `roc_auc`/`pr_auc` are `0.0` if a stage saw only one class. The `roc_pos`/`roc_neg` histograms are **retained** in the returned bundle (read them in `export()` to plot the curve).
+- `target_tpr` — when set (requires `auc_bins>0`), also selects an operating point from the pooled ROC histogram: the highest threshold whose pooled TPR still clears `target_tpr`. Adds `tuned_threshold` (the threshold **as a logit**, ready for `BinaryMetrics(threshold=...)`), `tuned_tpr` and `tuned_fpr` per stage — `metrics += classification_metrics(metrics, target_tpr=0.95)`.
+- `roc_auc`/`pr_auc` are `0.0` if a stage saw only one class. The `roc_pos`/`roc_neg` histograms stay in the aggregated bundle and survive the `+=` merge (read them in `export()` to plot the curve).
 
 **`multiclass_metrics(bundle: MetricsBundle, num_classes: int) -> MetricsBundle`** — add `accuracy`, per-class `precision_{i}`/`recall_{i}`/`f1_{i}`, and `macro_*` from per-class confusion counts.
 
@@ -982,10 +982,10 @@ params = weighted_fedavg([s.params for s in agent_states], weights)
 
 ```python
 metrics, weights = aggregate_metrics(ms)
-metrics = multiclass_metrics(metrics, 10)
+metrics += multiclass_metrics(metrics, 10)
 ```
 
-**`regression_metrics(bundle: MetricsBundle) -> MetricsBundle`** — add `mse`/`mae`/`r2` from error sums. Call as `metrics = regression_metrics(metrics)`.
+**`regression_metrics(bundle: MetricsBundle) -> MetricsBundle`** — add `mse`/`mae`/`r2` from error sums. Call as `metrics += regression_metrics(metrics)`.
 
 - `bundle` — the aggregated `MetricsBundle` from `aggregate_metrics`.
 
