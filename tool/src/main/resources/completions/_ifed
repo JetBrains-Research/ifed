@@ -1,6 +1,6 @@
 #compdef ifed
 # ifed zsh completion
-# Commands: task data server agent upgrade
+# Commands: task data browse server agent upgrade
 
 _ifed_task_dir() {
   local dir
@@ -23,6 +23,7 @@ _ifed() {
   commands=(
     'task:Federated task commands'
     'data:Dataset management commands'
+    'browse:Browse available agents by criteria'
     'server:Start IFED server'
     'agent:Start IFED agent'
     'upgrade:Upgrade ifed to latest version'
@@ -141,6 +142,18 @@ _ifed() {
             '--help[Show help]'
           ;;
       esac
+      ;;
+    browse)
+      _arguments \
+        '--population[Population (hierarchical)]:name:' \
+        '--version[Version range spec (e.g. 1.4.*)]:version:' \
+        '--engine[Engine]:engine:(pytorch kotlin)' \
+        '--gpu[Require GPU]' \
+        '--os[Operating system]:os:' \
+        '--arch[Architecture]:arch:' \
+        '--plain[Plain (non-TUI) output]' \
+        '--server[IFED server endpoint]:url:' \
+        '--help[Show help]'
       ;;
     server)
       _arguments \
