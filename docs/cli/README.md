@@ -24,6 +24,7 @@ To install from a different channel (e.g. `beta`) or pin a specific version, see
 | [agent](agent.md)     | Start an agent against a server. Includes log-sharing flags and GPU-agent options.              |
 | [task](task.md)       | Create, run, test, and monitor federated tasks. Subcommands: `kotlin`, `pytorch`, `run`, `play`, `status`, `logs`. |
 | [data](data.md)       | Manage typed datasets. Subcommands: `new`, `store`, `list`, `info`, `read`.                     |
+| [browse](browse.md)   | Count available agents on a server by population, version, engine, GPU, OS.                     |
 | [upgrade](upgrade.md) | Upgrade the IFED tool. Channel selection and version pinning.                                   |
 
 ## See also

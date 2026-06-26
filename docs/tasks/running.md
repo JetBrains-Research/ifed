@@ -41,6 +41,8 @@ ifed task run <task> --server prod
 
 Submits the task to a remote IFED server where real (non-simulated) agents participate with their actual private data. `prod` and `stgn` are built-in aliases; any HTTPS URL also works.
 
+Before submitting, check that enough matching agents are actually connected with [`ifed browse`](../cli/browse.md) — it counts available agents by population, version, engine, and hardware, the same dimensions a task matches on.
+
 For a local driver endpoint, set storage env vars:
 
 ```bash
@@ -56,6 +58,7 @@ ifed task run my_task --server http://localhost:15004
 ## See also
 
 - [Viewing results](viewing-results.md) — `export`/`--output`, `--resume`, `status`.
+- [CLI: browse](../cli/browse.md) — check available agents before submitting.
 - [CLI: task](../cli/task.md) — every flag in detail.
 - [Troubleshooting](troubleshooting.md) — error categories and remediation.
 - [task.yaml](task-yaml.md) — `iterations`, `cardinality`, etc.

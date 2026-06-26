@@ -27,6 +27,7 @@ IFED makes this practical. You write a PyTorch model (or a Kotlin plan), describ
 ### Execution
 
 - **[Running tasks](docs/tasks/running.md)** — same plan, three modes: smoke test, local simulation, remote cluster. Full flag reference, TUI vs `--plain`, storage env vars.
+- **[Fleet browsing](docs/cli/browse.md)** — `ifed browse <server>` counts available agents by population, version, engine, GPU, and OS, so you can confirm capacity before submitting a task.
 - **[Error reporting & log streaming](docs/features/error-reporting.md)** — agents report failures by closed-enum `ErrorCategory` and stream their logs to Cloud Logging via `--share-log`; live `task run` TUI with `--plain` fallback; read logs back with `ifed task logs`.
 
 ## Authentication
