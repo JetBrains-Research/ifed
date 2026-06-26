@@ -4,7 +4,10 @@
 # Output: /workspace/engine/pytorch/agent/build/native-libs/
 # syntax=docker/dockerfile:1
 FROM --platform=linux/amd64 gradle:jdk17
-RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ curl ca-certificates && rm -rf /var/lib/apt/lists/*
+# Rust toolchain — the tokenizers FFI staticlib is built via cargo during the cmake build.
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.91.1
+ENV PATH="/root/.cargo/bin:${PATH}"
 WORKDIR /workspace
 COPY . .
 # Bound CMake parallelism: under QEMU emulation an unbounded -j spawns one

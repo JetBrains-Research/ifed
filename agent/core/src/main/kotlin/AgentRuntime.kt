@@ -60,7 +60,7 @@ private data class TaskSubmittedResult(
 
 class AgentRuntime(
   private val ctx: AgentRuntimeContext,
-  private val assigner: AssignerApi,
+  private val assigner: AssignerAgentApi,
   private val executor: TaskExecutor,
   private val history: TaskHistory,
   private val datasets: DatasetStorage,

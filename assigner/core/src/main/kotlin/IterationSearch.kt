@@ -30,8 +30,11 @@ class IterationSearch(private val client: WorkflowClient, private val searchTime
       }
     }
 
+    fun normalizePopulation(population: String): String =
+      if (population.startsWith("/")) population else "/$population"
+
     fun expandPopulation(population: String): List<String> {
-      val normalized = if (population.startsWith("/")) population else "/$population"
+      val normalized = normalizePopulation(population)
       val parts = normalized.split("/").filter { it.isNotEmpty() }
 
       return listOf("/") + parts.scan("") { acc, part ->

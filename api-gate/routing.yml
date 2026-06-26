@@ -39,6 +39,16 @@ http:
         idleConnTimeout: "660s"
 
   routers:
+    assigner-fleet-browse-route:
+      rule: "Path(`/assigner/v2/fleet:browse`)"
+      service: assigner
+      entryPoints: [ web ]
+      priority: 100
+{{- if ne (env "IFED_AUTH_DISABLED") "true" }}
+      middlewares:
+        - auth-bearer
+{{- end }}
+
     assigner-log-ingest-route:
       rule: "Path(`/assigner/v2/log:ingest`)"
       service: assigner

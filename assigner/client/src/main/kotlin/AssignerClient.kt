@@ -25,7 +25,7 @@ class AssignerClient(
   private val endpoint: String,
   private val logApiKey: String? = null,
   private val accessToken: String? = null,
-) : AssignerApi {
+) : AssignerAgentApi {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(AssignerClient::class.java)
     private val mapper = jsonMapper()

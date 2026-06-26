@@ -58,7 +58,7 @@ class AssignmentPoller(
     val signedTasksThisRound = mutableMapOf<String, AgentTask>()
     for (agent in waiting) {
       val matchedTasks = rawTasks.filter { task ->
-        val taskPopulation = task.population.name.let { if (it.startsWith("/")) it else "/$it" }
+        val taskPopulation = IterationSearch.normalizePopulation(task.population.name)
         val populationMatch = taskPopulation in agent.populations
         val versionMatch = task.population.version.contains(agent.version)
         val capabilityMatch =

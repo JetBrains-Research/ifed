@@ -29,6 +29,8 @@ class AssignerCore(
   private val ctx: AssignerCoreContext,
   private val client: WorkflowClient,
   private val dependencies: DependencyRegistry,
+  private val fleetPeers: FleetPeers = FleetPeers.NONE,
+  private val fleetPeerClient: FleetPeerClient = FleetPeerClient.UNAVAILABLE,
 ) : AssignerApi, AutoCloseable {
   companion object {
     private val log: Logger = getLogger(AssignerCore::class.java)
@@ -43,6 +45,7 @@ class AssignerCore(
     pollerInterval = ctx.pollerInterval,
     accessTtl = ctx.accessTtl,
   )
+  private val fleetBrowser = FleetBrowser(registry, fleetPeers, fleetPeerClient)
 
   init {
     GcsStorageProvider.register()
@@ -169,5 +172,8 @@ class AssignerCore(
       }
     }
   }
+
+  override suspend fun browse(filter: FleetFilter, local: Boolean): FleetSnapshot =
+    if (local) fleetBrowser.local(filter) else fleetBrowser.browse(filter)
 
 }

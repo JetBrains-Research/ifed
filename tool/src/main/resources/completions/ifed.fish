@@ -1,5 +1,5 @@
 # ifed fish completion
-# Commands: task data server agent upgrade
+# Commands: task data browse server agent upgrade
 
 function __ifed_task_dirs
   set -l token (commandline -ct)
@@ -16,7 +16,7 @@ function __ifed_task_dirs
   end
 end
 
-set -l commands task data server agent upgrade
+set -l commands task data browse server agent upgrade
 set -l task_commands kotlin pytorch run wait status play view logs
 set -l data_commands new store list info read
 
@@ -26,6 +26,7 @@ complete -c ifed -f
 # Top-level commands
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a task -d "Federated task commands"
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a data -d "Dataset management commands"
+complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a browse -d "Browse available agents by criteria"
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a server -d "Start IFED server"
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a agent -d "Start IFED agent"
 complete -c ifed -n "not __fish_seen_subcommand_from $commands" -a upgrade -d "Upgrade ifed to latest version"
@@ -91,6 +92,15 @@ complete -c ifed -n "__fish_seen_subcommand_from list info read" -F
 
 # data read
 complete -c ifed -n "__fish_seen_subcommand_from read" -s n -l limit -d "Max records"
+
+# browse
+complete -c ifed -n "__fish_seen_subcommand_from browse" -l population -d "Population (hierarchical)"
+complete -c ifed -n "__fish_seen_subcommand_from browse" -l version -d "Version range spec (e.g. 1.4.*)"
+complete -c ifed -n "__fish_seen_subcommand_from browse" -l engine -d "Engine" -xa "pytorch kotlin"
+complete -c ifed -n "__fish_seen_subcommand_from browse" -l gpu -d "Require GPU"
+complete -c ifed -n "__fish_seen_subcommand_from browse" -l os -d "Operating system"
+complete -c ifed -n "__fish_seen_subcommand_from browse" -l arch -d "Architecture"
+complete -c ifed -n "__fish_seen_subcommand_from browse" -fa "stgn prod" -d "IFED server endpoint"
 
 # server
 complete -c ifed -n "__fish_seen_subcommand_from server" -s p -l port -d "HTTP port"

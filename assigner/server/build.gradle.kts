@@ -7,6 +7,8 @@ plugins {
 
 dependencies {
   implementation(libs.bundles.ktorServer)
+  implementation(libs.bundles.ktorClient)
+  implementation(libs.bundles.jackson)
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(libs.bundles.logging)
   implementation(libs.temporal)
@@ -18,8 +20,6 @@ dependencies {
   api(project(":assigner:core"))
   implementation(project(":artifactStorage:factory"))
 
-  testImplementation(libs.bundles.ktorClient)
-  testImplementation(libs.bundles.jackson)
   testImplementation(libs.bundles.testcontainers)
   testImplementation(libs.junitJupiter)
   testImplementation(libs.kotlinCoroutinesTest)

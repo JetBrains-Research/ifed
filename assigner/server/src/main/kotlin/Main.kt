@@ -30,6 +30,7 @@ fun main() {
       storageSpec = depsStorage,
     ),
     responseWriteTimeoutSeconds = responseWriteTimeoutSeconds,
+    peersDns = System.getenv("IFED_ASSIGNER_PEERS_DNS"),
   )
 
   AssignerService(ctx).use {

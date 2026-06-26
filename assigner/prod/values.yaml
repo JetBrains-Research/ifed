@@ -24,5 +24,6 @@ env:
   IFED_DEPS_STORAGE_TYPE: gcs
   IFED_DEPS_GCS_BUCKET: ifed-prod-deps
   IFED_DEPS_GCS_PROJECT: jetbrains-fed-compute
+  IFED_ASSIGNER_PEERS_DNS: assigner-headless
 temporalTls:
   secretName: temporal-client-tls

@@ -13,8 +13,11 @@ import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.assigner.api.temporal.Constants
 import org.jetbrains.ifed.assigner.core.AssignerCore
 import org.jetbrains.ifed.assigner.core.DependencyRegistryOverStorage
+import org.jetbrains.ifed.assigner.core.IterationSearch
 import org.jetbrains.ifed.assigner.core.TooManyAgentsException
 import org.jetbrains.ifed.common.worker.WorkerService
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.LoggerFactory
 import java.io.InputStream
 
@@ -172,6 +175,27 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
       assigner.abort(batch)
       call.respond(HttpStatusCode.NoContent)
     }
+    get("/fleet:browse") {
+      val params = call.request.queryParameters
+      val local = params["local"]?.toBooleanStrictOrNull() ?: false
+      val filter = try {
+        val population = params["population"]?.also { IterationSearch.validatePopulation(it) }
+        val engine = params["engine"]?.let { ExecutionEngineType.valueOf(it.uppercase()) }
+        params["version"]?.let { VersionRange.of(it) } // validate for throwing side-effect
+        FleetFilter(
+          population = population,
+          version = params["version"],
+          engine = engine,
+          gpu = params["gpu"]?.toBooleanStrictOrNull(),
+          os = params["os"],
+          arch = params["arch"],
+        )
+      } catch (e: IllegalArgumentException) {
+        call.respond(HttpStatusCode.BadRequest, e.message ?: "bad request")
+        return@get
+      }
+      call.respond(assigner.browse(filter, local))
+    }
   }
 }
 
@@ -185,7 +209,9 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
   responseWriteTimeoutSeconds = ctx.responseWriteTimeoutSeconds,
 ) {
   private val dependencies = DependencyRegistryOverStorage(ctx.dependencies)
-  private val protocolV2 = AssignerCore(ctx.coreContext, client, dependencies)
+  private val fleetPeers = DnsFleetPeers(ctx.peersDns, ctx.port)
+  private val fleetPeerClient = FleetPeerHttpClient()
+  private val protocolV2 = AssignerCore(ctx.coreContext, client, dependencies, fleetPeers, fleetPeerClient)
   override fun Application.httpRoutes() {
     routing { assignerRoutes(protocolV2) }
   }
@@ -203,6 +229,11 @@ class AssignerService(ctx: AssignerContext) : WorkerService(
       protocolV2.close()
     } catch (e: Exception) {
       log.error("Error closing AssignerCore", e)
+    }
+    try {
+      fleetPeerClient.close()
+    } catch (e: Exception) {
+      log.error("Error closing FleetPeerHttpClient", e)
     }
     super.close()
   }

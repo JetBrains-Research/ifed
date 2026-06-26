@@ -6,8 +6,12 @@
 FROM --platform=linux/amd64 nvidia/cuda:12.4.0-devel-ubuntu22.04
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    cmake g++ curl unzip openjdk-17-jdk-headless \
+    cmake g++ curl ca-certificates unzip openjdk-17-jdk-headless \
     && rm -rf /var/lib/apt/lists/*
+
+# Rust toolchain — the tokenizers FFI staticlib is built via cargo during the cmake build.
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.91.1
+ENV PATH="/root/.cargo/bin:${PATH}"
 
 ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 
