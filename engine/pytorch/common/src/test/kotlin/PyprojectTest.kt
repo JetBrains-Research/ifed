@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.engine.pytorch.common
 
-import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -8,7 +7,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
-@Tag("unit")
 class PyprojectTest {
 
   // ---------------------------------------------------------------------------

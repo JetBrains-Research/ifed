@@ -66,6 +66,10 @@ class DriverTest : FederatedTestBase() {
     assertEquals(null, status.error)
     assertNotNull(status.result)
 
+    // A healthy task surfaces no agent errors (folded from the former DriverAbortTest).
+    val errors = status.errors
+    assertTrue(errors == null || errors.totalReports == 0) { "Expected no errors for healthy task but got: $errors" }
+
     val resultStorage = createArtifactStorage(status.result!!.storage)
     val actual = ServerState.load(resultStorage.read(status.result!!.targetState).readBytes())
     assertEquals(2 * ((5 + 3 + 7) + (9 + 10 + 11)), actual.totalCount)

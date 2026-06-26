@@ -7,7 +7,6 @@ import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.assigner.api.http.*
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.slf4j.LoggerFactory
 import org.slf4j.MDC
@@ -15,7 +14,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
-@Tag("unit")
 class RemoteLogAppenderTest {
 
   private val capturedBatches = mutableListOf<AgentLogBatch>()

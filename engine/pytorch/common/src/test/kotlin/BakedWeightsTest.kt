@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.engine.pytorch.common
 
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -8,6 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** Tests for baking external weights into model.pt via torch.load in FederatedModel.__init__. */
+@Tag("pytorch")
 class BakedWeightsTest {
 
   companion object {

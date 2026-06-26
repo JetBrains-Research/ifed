@@ -2,12 +2,14 @@ package org.jetbrains.ifed.engine.pytorch.server
 
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertFailsWith
 
+@Tag("pytorch")
 class PytorchServerBridgeTest {
   companion object {
     val venvDir: Path = Path.of(requireNotNull(System.getProperty("pytorch.test.venv")))

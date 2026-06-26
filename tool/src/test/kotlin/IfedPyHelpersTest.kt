@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.tool
 
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.io.TempDir
@@ -12,6 +13,7 @@ import kotlin.test.assertTrue
 
 /** Pure-Python unit tests for ifed.py helpers via the test venv. */
 @Timeout(value = 1, unit = TimeUnit.MINUTES)
+@Tag("pytorch")
 class IfedPyHelpersTest {
 
   @TempDir

@@ -1,7 +1,6 @@
 package org.jetbrains.ifed.tool
 
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
-import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -11,7 +10,6 @@ import kotlin.test.assertTrue
  * and PATH queries, so the results vary by host. Tests assert structural
  * guarantees that hold regardless of the host environment.
  */
-@Tag("unit")
 class IdeDetectionTest {
 
   @Test

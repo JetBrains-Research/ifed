@@ -1,12 +1,10 @@
 package org.jetbrains.ifed.dataset.common
 
-import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-@Tag("unit")
 class DatasetYamlSpecTest {
 
   // --- Construction and field defaults ---

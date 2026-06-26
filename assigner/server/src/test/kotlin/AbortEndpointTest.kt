@@ -1,118 +1,73 @@
 package org.jetbrains.ifed.assigner.service
 
-import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import io.ktor.client.*
 import io.ktor.client.engine.cio.*
-import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
-import io.ktor.serialization.jackson.*
+import io.ktor.server.engine.EmbeddedServer
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.netty.NettyApplicationEngine
+import io.ktor.server.routing.routing
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.ifed.assigner.api.http.AgentAbort
-import org.jetbrains.ifed.assigner.api.http.AgentAbortBatch
-import org.jetbrains.ifed.assigner.api.http.ErrorCategory
-import org.jetbrains.ifed.assigner.api.http.ErrorPhase
-import org.jetbrains.ifed.assigner.core.AssignerCoreContext
-import org.jetbrains.ifed.assigner.core.DependencyConfig
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
-import org.jetbrains.ifed.artifactStorage.gcp.server.StorageEmulator
+import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.common.serialize.durationModule
-import org.jetbrains.ifed.common.worker.TlsContext
-import org.jetbrains.ifed.temporal.server.TemporalServer
-import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
-import org.testcontainers.junit.jupiter.Container
-import org.testcontainers.junit.jupiter.Testcontainers
+import org.junit.jupiter.api.TestInstance
 import java.io.ByteArrayOutputStream
-import java.nio.file.Path
-import java.time.Duration
 import java.util.zip.GZIPOutputStream
 
 /**
- * Integration tests for the POST /assigner/v2/task:abort endpoint.
- *
- * These tests exercise the HTTP route, validation logic, and deserialization (including
- * gzip + plain JSON content-encoding). The downstream [AssignerCore.abort] is
- * invoked in-process; for happy-path calls the signal will be forwarded to a Temporal
- * workflow that does not exist, which [AssignerCore] swallows silently — so the HTTP
- * response is still 204 No Content.
+ * Tests for the POST /assigner/v2/task:abort route: validation, deserialization, and
+ * gzip + plain-JSON content-encoding. The route is served by an embedded server backed by a
+ * no-op [AssignerApi] — no Temporal or GCS. The real core swallows aborts to absent workflows,
+ * so happy-path calls return 204 just as the no-op stub does here.
  */
-@Testcontainers
-@Tag("docker")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class AbortEndpointTest {
 
-    companion object {
-        private val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
+    private lateinit var server: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>
+    private var serverPort: Int = 0
+    private lateinit var client: HttpClient
 
-        @JvmStatic
-        @Container
-        val temporal: TemporalServer = TemporalServer(rootDir)
+    private val stubAssigner = object : AssignerApi {
+        override suspend fun abort(batch: AgentAbortBatch) {}
+        override suspend fun ingestLogs(batch: AgentLogBatch) {}
+        override suspend fun assign(request: AgentTaskRequest): AgentAssignment = error("unused")
+        override suspend fun propose(proposal: AgentProposal): AgentProposalDecision = error("unused")
+        override suspend fun submit(result: AgentSubmission): Boolean = error("unused")
+        override suspend fun resolveDependencies(request: DependencyResolveRequest): DependencyResolveResponse =
+            error("unused")
 
-        @JvmStatic
-        @Container
-        val gcs = StorageEmulator("test-project", "test-bucket-err", rootDir)
+        override suspend fun browse(filter: FleetFilter, local: Boolean): FleetSnapshot = error("unused")
     }
 
-    lateinit var server: AssignerService
-    lateinit var client: HttpClient
-
-    val tlsContext by lazy {
-        TlsContext(
-            certPath = rootDir.resolve("temporal/certs/client.pem").toString(),
-            keyPath = rootDir.resolve("temporal/certs/client.key").toString(),
-            caPath = rootDir.resolve("temporal/certs/ca.cert").toString(),
-            required = true
-        )
-    }
-
-    @BeforeEach
+    @BeforeAll
     fun setUp() {
-        val storageSpec = ArtifactStorageSpec.Gcs(
-            projectId = gcs.projectId,
-            endpoint = gcs.endpoint,
-            bucketName = gcs.bucketName,
-            prefix = "",
-        )
-        val ctx = AssignerContext(
-            temporalEndpoint = temporal.endpoint,
-            tls = tlsContext,
-            coreContext = AssignerCoreContext(
-                longPollTimeout = Duration.ofSeconds(10),
-                pollerInterval = Duration.ofMillis(500),
-                contributionSizeLimitMb = 100,
-                accessTtl = Duration.ofMinutes(15),
-            ),
-            dependencies = DependencyConfig(storageSpec),
-        )
-        server = AssignerService(ctx)
-        server.start()
-        client = HttpClient(CIO) {
-            install(ContentNegotiation) {
-                jackson {
-                    registerKotlinModule()
-                    registerModule(durationModule)
-                    configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
-                }
-            }
-        }
+        server = embeddedServer(Netty, port = 0) {
+            routing { assignerRoutes(stubAssigner) }
+        }.start(wait = false)
+        serverPort = runBlocking { server.engine.resolvedConnectors().first().port }
+        client = HttpClient(CIO)
     }
 
-    @AfterEach
+    @AfterAll
     fun tearDown() {
         client.close()
-        server.close()
+        server.stop(gracePeriodMillis = 0, timeoutMillis = 0)
     }
 
     // ---- helpers -----------------------------------------------------------
 
-    private suspend fun baseUrl() = "http://localhost:${server.port()}"
+    private fun baseUrl() = "http://localhost:$serverPort"
 
     private val mapper = jacksonObjectMapper().registerKotlinModule().registerModule(durationModule)
 
@@ -164,8 +119,6 @@ class AbortEndpointTest {
 
     /**
      * A valid gzip-encoded [AgentAbortBatch] with one entry must return 204.
-     * [AssignerCore.abort] will attempt to signal a non-existent Temporal
-     * workflow, which it swallows — the HTTP response must still be 204.
      */
     @Test
     fun `valid gzip batch returns 204`() = runTest {
@@ -187,8 +140,6 @@ class AbortEndpointTest {
 
     /**
      * An empty entries list is a valid batch and must be accepted (204).
-     * [AssignerCore.abort] short-circuits on empty input, so no Temporal call
-     * is made.
      */
     @Test
     fun `empty batch returns 204`() = runTest {
@@ -293,8 +244,6 @@ class AbortEndpointTest {
 
     /**
      * A request with a corrupted JSON body must return 400 (deserialization failure).
-     * The server reads raw bytes and parses them — if the JSON is invalid the Jackson
-     * call throws and Ktor responds with an error status.
      */
     @Test
     fun `malformed JSON body returns 400 or 500`() = runTest {

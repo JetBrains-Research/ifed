@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.engine.pytorch.server
 
 import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -31,6 +32,7 @@ class PytorchServerRuntimeProbeTest {
   // -------------------------------------------------------------------
 
   @Test
+  @Tag("pytorch")
   fun `probe returns non-null basePrefix that is an existing directory`() {
     val venvDir = venvDirOrNull()
     assumeTrue(venvDir != null, "pytorch.test.venv system property not set — skipping")
@@ -45,6 +47,7 @@ class PytorchServerRuntimeProbeTest {
   }
 
   @Test
+  @Tag("pytorch")
   fun `probe returns libpython that is an existing file`() {
     val venvDir = venvDirOrNull()
     assumeTrue(venvDir != null, "pytorch.test.venv system property not set — skipping")
@@ -63,6 +66,7 @@ class PytorchServerRuntimeProbeTest {
   }
 
   @Test
+  @Tag("pytorch")
   fun `probe returns non-empty extraReadablePaths`() {
     val venvDir = venvDirOrNull()
     assumeTrue(venvDir != null, "pytorch.test.venv system property not set — skipping")
@@ -77,6 +81,7 @@ class PytorchServerRuntimeProbeTest {
   }
 
   @Test
+  @Tag("pytorch")
   fun `probe extraReadablePaths contains the libpython parent directory`() {
     val venvDir = venvDirOrNull()
     assumeTrue(venvDir != null, "pytorch.test.venv system property not set — skipping")
@@ -94,6 +99,7 @@ class PytorchServerRuntimeProbeTest {
   }
 
   @Test
+  @Tag("pytorch")
   fun `probe result is consistent across two calls to the same venv`() {
     val venvDir = venvDirOrNull()
     assumeTrue(venvDir != null, "pytorch.test.venv system property not set — skipping")

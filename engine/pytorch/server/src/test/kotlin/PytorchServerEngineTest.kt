@@ -6,6 +6,7 @@ import org.jetbrains.ifed.engine.api.server.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.server.InitEngineContext
 import org.jetbrains.ifed.engine.api.server.PrepareEngineContext
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -16,6 +17,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+@Tag("pytorch")
 class PytorchServerEngineTest {
   companion object {
     val venvDir: Path = Path.of(requireNotNull(System.getProperty("pytorch.test.venv")))

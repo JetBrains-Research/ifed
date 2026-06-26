@@ -14,7 +14,6 @@ import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
 import org.jetbrains.ifed.engine.sandbox.worker.CoreWorkerRuntime
 import org.jetbrains.ifed.sandbox.SandboxEngineGrpcKt
-import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -32,7 +31,6 @@ data class TestContext(
   val outputPath: String = ""
 )
 
-@Tag("sandbox")
 class CommandExecutorTest {
 
   private suspend fun <T> withPool(pool: WorkerPool, block: suspend () -> T): T = pool.use {

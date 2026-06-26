@@ -14,17 +14,23 @@ Tests are grouped into exclusive tiers by what they cost to run. The tier is sel
 JUnit tag expression and gates the heavy build prerequisites (uv venv, libtorch download/compile)
 so the light tiers don't pay for them.
 
+Tags name the **cost** a test adds, not the test itself — so an untagged test has *no* heavy
+prerequisite and runs in the fastest tier.
+
 | Tier (`-Pifed.tier`) | Tag selector | Contents | venv | libtorch | Docker |
 |---|---|---|---|---|---|
-| `tiny`   | `unit`                          | pure-unit tests                          | no  | no  | no  |
-| `small`  | `!unit & !sandbox & !slow & !docker` | light I/O + all PyTorch tests       | yes | yes | no  |
+| `tiny`   | `!pytorch & !sandbox & !slow & !docker` | pure unit + light I/O (temp files, embedded HTTP, in-memory Temporal) | no  | no  | no  |
+| `small`  | `pytorch`                       | tests needing the uv venv and/or libtorch bridge | yes | yes | no  |
 | `medium` | `sandbox`                       | sandbox / process-isolation tests        | no  | yes | no  |
 | `big`    | `slow`                          | full-CLI end-to-end runs                 | yes | yes | no  |
 | `huge`   | `docker`                        | Testcontainers (Temporal + GCS)          | yes | no  | yes |
 
-Tag a test by the cost it adds: `@Tag("unit")` (pure), `@Tag("sandbox")` (spawns workers),
-`@Tag("slow")` (full CLI), `@Tag("docker")` (Testcontainers). Everything left untagged is
-"light I/O or PyTorch" and runs in `small`.
+Tag a test by the cost it adds: `@Tag("pytorch")` (uv venv / libtorch), `@Tag("sandbox")`
+(spawns worker processes / OS isolation), `@Tag("slow")` (full CLI), `@Tag("docker")`
+(Testcontainers). Tags work at method level too — e.g. a class of cheap parsing tests can tag
+just the one method that compiles a real plan. **Untagged ⇒ `tiny`**, so a *new* test that
+needs the venv/libtorch must be tagged `pytorch` or it will fail in `tiny` (and be skipped in
+`small`).
 
 `./gradlew test` with no tier runs everything **except** `docker` and `slow`
 (i.e. `tiny`+`small`+`medium` combined) — the normal local/CI default.

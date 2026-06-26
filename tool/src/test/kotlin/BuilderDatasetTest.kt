@@ -3,6 +3,7 @@ package org.jetbrains.ifed.tool
 import kotlinx.cli.ExperimentalCli
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.io.TempDir
@@ -84,6 +85,7 @@ class BuilderDatasetTest {
   // --- Kotlin make()-based converter with task.yaml base override ---
 
   @Test
+  @Tag("pytorch")
   fun `kotlin make converter - serialize and test`() = runTest {
     val taskDir = tmpDir.resolve("kt-ctor-base").also { Files.createDirectories(it) }
     val srcDir = taskDir.resolve("src/main/kotlin").also { Files.createDirectories(it) }
@@ -147,6 +149,7 @@ class BuilderDatasetTest {
   // --- Kotlin generator (make()-based) ---
 
   @Test
+  @Tag("pytorch")
   fun `kotlin generator - serialize and datasetFields`() = runTest {
     val taskDir = tmpDir.resolve("kt-generator").also { Files.createDirectories(it) }
     val srcDir = taskDir.resolve("src/main/kotlin").also { Files.createDirectories(it) }

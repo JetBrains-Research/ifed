@@ -2,7 +2,6 @@ package org.jetbrains.ifed.assigner.api.http
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
-import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -13,7 +12,6 @@ import kotlin.test.assertNotNull
  * Uses the same Jackson Kotlin module that the rest of the project uses
  * (registered via [jacksonObjectMapper] which calls [registerKotlinModule] internally).
  */
-@Tag("unit")
 class AgentAbortTest {
 
   private val mapper = jacksonObjectMapper()

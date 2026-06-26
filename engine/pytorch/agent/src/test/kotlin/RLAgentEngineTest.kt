@@ -9,6 +9,7 @@ import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.engine.api.agent.FederateContext
 import org.jetbrains.ifed.engine.pytorch.common.PytorchAgentPlanBundle
 import org.jetbrains.ifed.engine.pytorch.common.PytorchCompiler
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -16,6 +17,7 @@ import java.nio.file.Path
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+@Tag("pytorch")
 class RLAgentEngineTest {
   companion object {
     val venvDir: Path = Path.of(requireNotNull(System.getProperty("pytorch.test.venv")))

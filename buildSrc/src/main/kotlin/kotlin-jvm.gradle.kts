@@ -67,14 +67,15 @@ tasks.withType<Test>().configureEach {
   systemProperty("testcontainers.reuse.enable", "true")
   useJUnitPlatform {
     // Heaviness tiers (see test.sh). Exclusive: each -Pifed.tier value selects ONLY its own set.
-    //   unit     -> Tier A pure-unit (no venv, no I/O infra)
-    //   untagged -> Tier B light I/O + all PyTorch venv/native tests
-    //   sandbox  -> Tier C process-isolation / sandbox workers
-    //   slow     -> full-CLI end-to-end
-    //   docker   -> Testcontainers (Temporal/GCS)
+    // Tag the COST, not the test: untagged == no heavy prerequisite (pure unit + light I/O) -> tiny.
+    //   untagged -> tiny    : no venv, no libtorch, no Docker, no subprocess
+    //   pytorch  -> small   : needs the uv venv and/or libtorch native bridge
+    //   sandbox  -> medium  : spawns real worker processes / OS isolation
+    //   slow     -> big     : full-CLI end-to-end
+    //   docker   -> huge    : Testcontainers (Temporal/GCS)
     when (project.findProperty("ifed.tier") as? String) {
-      "tiny" -> includeTags("unit")
-      "small" -> includeTags("!unit & !sandbox & !slow & !docker")
+      "tiny" -> includeTags("!pytorch & !sandbox & !slow & !docker")
+      "small" -> includeTags("pytorch")
       "medium" -> includeTags("sandbox")
       "big" -> includeTags("slow")
       "huge" -> includeTags("docker")

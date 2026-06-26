@@ -4,7 +4,6 @@ import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetWriter
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
-import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import kotlin.test.assertEquals
@@ -12,7 +11,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-@Tag("unit")
 class RateLimitedDatasetWriterTest {
 
   private val sampleRecord = DatasetRecord(mapOf("key" to "value"))

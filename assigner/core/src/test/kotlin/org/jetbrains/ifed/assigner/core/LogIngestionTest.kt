@@ -13,7 +13,6 @@ import org.jetbrains.ifed.assigner.api.http.AgentLogBatch
 import org.jetbrains.ifed.assigner.api.http.AgentLogEntry
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.slf4j.LoggerFactory
 import java.io.StringWriter
@@ -22,7 +21,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-@Tag("unit")
 class LogIngestionTest {
 
   private lateinit var listAppender: ListAppender<ILoggingEvent>

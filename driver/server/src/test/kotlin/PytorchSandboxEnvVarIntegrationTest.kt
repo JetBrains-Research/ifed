@@ -10,6 +10,7 @@ import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -56,6 +57,7 @@ import kotlin.time.Duration.Companion.seconds
  * a circular dependency (engine/factory/sandbox/server embeds engine/sandbox/server/service, which
  * depends on engine/pytorch/server).
  */
+@Tag("pytorch")
 class PytorchSandboxEnvVarIntegrationTest {
 
   private lateinit var factory: SandboxServerEngineFactory
