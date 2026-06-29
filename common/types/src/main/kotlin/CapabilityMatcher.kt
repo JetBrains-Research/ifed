@@ -31,13 +31,12 @@ object CapabilityMatcher {
 
     // Boolean: if required true, agent must have true
     requirements.gpu?.let { if (it && hw.gpu != true) return false }
-    requirements.pytorch?.let { if (it && eng.pytorch != true) return false }
-    requirements.kotlin?.let { if (it && eng.kotlin != true) return false }
 
     // String list: agent's value must be in the required set
     requirements.os?.let { if (sys.os !in it) return false }
     requirements.arch?.let { if (sys.arch !in it) return false }
     requirements.gpuName?.let { if (hw.gpuName !in it) return false }
+    requirements.engineVersion?.let { if (eng.pytorchBridge !in it) return false }
 
     return true
   }

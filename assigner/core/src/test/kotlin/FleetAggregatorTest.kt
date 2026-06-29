@@ -18,8 +18,10 @@ class FleetAggregatorTest {
     private fun makeAgent(
         population: String = "us/east",
         version: Version = Version(1, 4, 0),
+        runtimeVersion: Version = Version(2, 1, 0),
         kotlinEngine: Boolean? = true,
         pytorchEngine: Boolean? = null,
+        pytorchBridge: String? = null,
         gpu: Boolean? = null,
         os: String? = "linux",
         arch: String? = "x86_64",
@@ -30,10 +32,11 @@ class FleetAggregatorTest {
             population = population,
             populations = populations,
             version = version,
+            runtimeVersion = runtimeVersion,
             capabilities = Capabilities(
                 system = SystemCapabilities(os = os, arch = arch),
                 hardware = HardwareCapabilities(gpu = gpu),
-                engine = EngineCapabilities(kotlin = kotlinEngine, pytorch = pytorchEngine),
+                engine = EngineCapabilities(kotlin = kotlinEngine, pytorch = pytorchEngine, pytorchBridge = pytorchBridge),
             ),
             capacity = 1,
             deferred = CompletableDeferred(),
@@ -107,6 +110,32 @@ class FleetAggregatorTest {
         assertEquals(0, snap.totalAvailable)
     }
 
+    // ---- runtime-version range filter ------------------------------------
+
+    @Test
+    fun `localSnapshot runtimeVersion filter includes agent inside range`() {
+        val agent = makeAgent(runtimeVersion = Version(2, 1, 0))
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(runtimeVersion = "2.*"))
+        assertEquals(1, snap.totalAvailable)
+    }
+
+    @Test
+    fun `localSnapshot runtimeVersion filter excludes agent outside range`() {
+        val agent = makeAgent(runtimeVersion = Version(1, 0, 0))
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(runtimeVersion = "2.*"))
+        assertEquals(0, snap.totalAvailable)
+    }
+
+    @Test
+    fun `localSnapshot null runtimeVersion filter matches all agents`() {
+        val agents = listOf(
+            makeAgent(runtimeVersion = Version(1, 0, 0), population = "us/east"),
+            makeAgent(runtimeVersion = Version(3, 0, 0), population = "eu/west"),
+        )
+        val snap = FleetAggregator.localSnapshot(agents, FleetFilter())
+        assertEquals(2, snap.totalAvailable)
+    }
+
     // ---- engine filter ----------------------------------------------------
 
     @Test
@@ -128,6 +157,29 @@ class FleetAggregatorTest {
         val pytorchAgent = makeAgent(kotlinEngine = null, pytorchEngine = true)
         val snap = FleetAggregator.localSnapshot(listOf(pytorchAgent), FleetFilter(engine = ExecutionEngineType.KOTLIN))
         assertEquals(0, snap.totalAvailable)
+    }
+
+    // ---- engineVersion set-membership filter --------------------------------
+
+    @Test
+    fun `localSnapshot engineVersion filter includes agent whose bridge is in the set`() {
+        val agent = makeAgent(pytorchEngine = true, pytorchBridge = "9f3a1c")
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(engineVersion = listOf("9f3a1c")))
+        assertEquals(1, snap.totalAvailable)
+    }
+
+    @Test
+    fun `localSnapshot engineVersion filter excludes agent whose bridge is not in the set`() {
+        val agent = makeAgent(pytorchEngine = true, pytorchBridge = "deadbeef")
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(engineVersion = listOf("9f3a1c")))
+        assertEquals(0, snap.totalAvailable)
+    }
+
+    @Test
+    fun `localSnapshot null engineVersion filter is unconstrained`() {
+        val agent = makeAgent(pytorchEngine = true, pytorchBridge = "anything")
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter())
+        assertEquals(1, snap.totalAvailable)
     }
 
     // ---- gpu filter -------------------------------------------------------
@@ -202,11 +254,11 @@ class FleetAggregatorTest {
     }
 
     @Test
-    fun `localSnapshot byEngine dual-engine agent increments both kotlin and pytorch`() {
-        val dualAgent = makeAgent(kotlinEngine = true, pytorchEngine = true)
+    fun `localSnapshot byEngine dual-engine agent increments both kotlin and pytorch bridge key`() {
+        val dualAgent = makeAgent(kotlinEngine = true, pytorchEngine = true, pytorchBridge = "9f3a1c")
         val snap = FleetAggregator.localSnapshot(listOf(dualAgent), FleetFilter())
         assertEquals(1, snap.byEngine["kotlin"])
-        assertEquals(1, snap.byEngine["pytorch"])
+        assertEquals(1, snap.byEngine["pytorch:9f3a1c"])
         // sum exceeds totalAvailable — exactly the documented behaviour
         assertTrue((snap.byEngine.values.sum()) > snap.totalAvailable)
     }
@@ -227,6 +279,33 @@ class FleetAggregatorTest {
         assertEquals(1, snap.byOs["unknown"])
     }
 
+    @Test
+    fun `localSnapshot byEngine counts pytorch agents by bridge id as pytorch colon bridge`() {
+        val agentA = makeAgent(population = "us/east", pytorchEngine = true, pytorchBridge = "9f3a1c")
+        val agentB = makeAgent(population = "eu/west", pytorchEngine = true, pytorchBridge = "9f3a1c")
+        val agentC = makeAgent(population = "ap/south", pytorchEngine = true, pytorchBridge = "aabbcc")
+        val snap = FleetAggregator.localSnapshot(listOf(agentA, agentB, agentC), FleetFilter())
+        assertEquals(2, snap.byEngine["pytorch:9f3a1c"])
+        assertEquals(1, snap.byEngine["pytorch:aabbcc"])
+    }
+
+    @Test
+    fun `localSnapshot byEngine counts pytorch agent with null bridge under plain pytorch key`() {
+        val agent = makeAgent(pytorchEngine = true, pytorchBridge = null)
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter())
+        assertEquals(1, snap.byEngine["pytorch"])
+    }
+
+    @Test
+    fun `localSnapshot byRuntimeVersion counts agents by runtimeVersion string`() {
+        val agentA = makeAgent(population = "us/east", runtimeVersion = Version(2, 1, 0))
+        val agentB = makeAgent(population = "eu/west", runtimeVersion = Version(2, 1, 0))
+        val agentC = makeAgent(population = "ap/south", runtimeVersion = Version(2, 0, 0))
+        val snap = FleetAggregator.localSnapshot(listOf(agentA, agentB, agentC), FleetFilter())
+        assertEquals(2, snap.byRuntimeVersion["2.1.0"])
+        assertEquals(1, snap.byRuntimeVersion["2.0.0"])
+    }
+
     // ---- empty agent list -------------------------------------------------
 
     @Test
@@ -238,6 +317,7 @@ class FleetAggregatorTest {
         assertTrue(snap.byPopulation.isEmpty())
         assertTrue(snap.byVersion.isEmpty())
         assertTrue(snap.byEngine.isEmpty())
+        assertTrue(snap.byRuntimeVersion.isEmpty())
         assertTrue(snap.byGpu.isEmpty())
         assertTrue(snap.byOs.isEmpty())
     }
@@ -292,12 +372,13 @@ class FleetAggregatorTest {
     }
 
     @Test
-    fun `merge sums byEngine across parts including dual-engine overlap`() {
-        val p1 = snap(byEngine = mapOf("kotlin" to 2, "pytorch" to 1))
-        val p2 = snap(byEngine = mapOf("kotlin" to 1, "pytorch" to 3))
+    fun `merge sums byEngine across parts including dual-engine and pytorch bridge keys`() {
+        val p1 = snap(byEngine = mapOf("kotlin" to 2, "pytorch:9f3a1c" to 1))
+        val p2 = snap(byEngine = mapOf("kotlin" to 1, "pytorch:9f3a1c" to 3, "pytorch:aabbcc" to 1))
         val merged = FleetAggregator.merge(listOf(p1, p2), replicasTotal = 2)
         assertEquals(3, merged.byEngine["kotlin"])
-        assertEquals(4, merged.byEngine["pytorch"])
+        assertEquals(4, merged.byEngine["pytorch:9f3a1c"])
+        assertEquals(1, merged.byEngine["pytorch:aabbcc"])
     }
 
     @Test
@@ -319,6 +400,22 @@ class FleetAggregatorTest {
         assertEquals(1, merged.byOs["unknown"])
     }
 
+    @Test
+    fun `merge sums byRuntimeVersion key-wise across parts`() {
+        val p1 = snap(byRuntimeVersion = mapOf("2.1.0" to 3, "2.0.0" to 1))
+        val p2 = snap(byRuntimeVersion = mapOf("2.1.0" to 2, "1.9.0" to 4))
+        val merged = FleetAggregator.merge(listOf(p1, p2), replicasTotal = 2)
+        assertEquals(5, merged.byRuntimeVersion["2.1.0"])
+        assertEquals(1, merged.byRuntimeVersion["2.0.0"])
+        assertEquals(4, merged.byRuntimeVersion["1.9.0"])
+    }
+
+    @Test
+    fun `merge with empty byRuntimeVersion parts produces empty map`() {
+        val merged = FleetAggregator.merge(listOf(snap(), snap()), replicasTotal = 2)
+        assertTrue(merged.byRuntimeVersion.isEmpty())
+    }
+
     // ---- helpers ----------------------------------------------------------
 
     private fun snap(
@@ -326,6 +423,7 @@ class FleetAggregatorTest {
         byPopulation: Map<String, Int> = emptyMap(),
         byVersion: Map<String, Int> = emptyMap(),
         byEngine: Map<String, Int> = emptyMap(),
+        byRuntimeVersion: Map<String, Int> = emptyMap(),
         byGpu: Map<String, Int> = emptyMap(),
         byOs: Map<String, Int> = emptyMap(),
     ) = FleetSnapshot(
@@ -335,6 +433,7 @@ class FleetAggregatorTest {
         byPopulation = byPopulation,
         byVersion = byVersion,
         byEngine = byEngine,
+        byRuntimeVersion = byRuntimeVersion,
         byGpu = byGpu,
         byOs = byOs,
     )

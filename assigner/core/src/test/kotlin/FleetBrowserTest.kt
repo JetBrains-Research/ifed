@@ -20,6 +20,7 @@ class FleetBrowserTest {
                 AgentTaskRequest(
                     population = population,
                     version = Version(1, 0, 0),
+                    runtimeVersion = Version(2, 1, 0),
                     capabilities = Capabilities(engine = EngineCapabilities(kotlin = true)),
                 )
             )
@@ -34,6 +35,7 @@ class FleetBrowserTest {
         byPopulation = emptyMap(),
         byVersion = emptyMap(),
         byEngine = emptyMap(),
+        byRuntimeVersion = emptyMap(),
         byGpu = emptyMap(),
         byOs = emptyMap(),
     )
@@ -74,6 +76,7 @@ class FleetBrowserTest {
                 byPopulation = mapOf("us/east" to 2),
                 byVersion = mapOf("1.0.0" to 2),
                 byEngine = mapOf("kotlin" to 2),
+                byRuntimeVersion = mapOf("2.1.0" to 2),
                 byGpu = mapOf("cpu" to 2),
                 byOs = mapOf("linux" to 2),
             )
@@ -133,6 +136,7 @@ class FleetBrowserTest {
                 byPopulation = emptyMap(),
                 byVersion = emptyMap(),
                 byEngine = emptyMap(),
+                byRuntimeVersion = emptyMap(),
                 byGpu = emptyMap(),
                 byOs = emptyMap(),
             )

@@ -19,6 +19,7 @@ import org.jetbrains.ifed.driver.api.temporal.Constants
 import org.jetbrains.ifed.driver.core.DriverCore
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl
+import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.LoggerFactory
 
 fun Routing.driverRoutes(driver: DriverApi) {
@@ -69,7 +70,20 @@ private suspend fun RoutingContext.validateTask(task: FederatedTask): Unit? {
     validateGe("$field (vs minCount=${policy.minCount})", slice, policy.minCount) ?: return null
     validateLe("$field (max $MAX_SLICE)", slice, MAX_SLICE) ?: return null
   }
+  task.computation.policy.require.runtimeVersion?.let {
+    validateVersionRange("policy.require.runtime-version", it) ?: return null
+  }
   return Unit
+}
+
+private suspend fun RoutingContext.validateVersionRange(field: String, spec: String): Unit? {
+  return try {
+    VersionRange.of(spec)
+    Unit
+  } catch (e: IllegalArgumentException) {
+    call.respond(HttpStatusCode.BadRequest, "$field: ${e.message}")
+    null
+  }
 }
 
 class DriverService(ctx: DriverContext) : WorkerService(

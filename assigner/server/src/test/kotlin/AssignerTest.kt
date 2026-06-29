@@ -183,6 +183,7 @@ class AssignerTest {
       AgentTaskRequest(
         population = "test/pop",
         version = Version(1, 0, 0),
+        runtimeVersion = Version(2, 1, 0),
         capabilities = Capabilities(engine = EngineCapabilities(kotlin = true)),
       )
     }
@@ -233,6 +234,7 @@ class AssignerTest {
       AgentTaskRequest(
         population = "cap/match",
         version = Version(1, 0, 0),
+        runtimeVersion = Version(2, 1, 0),
         capabilities = Capabilities(
           hardware = HardwareCapabilities(memoryMb = 8192),
           engine = EngineCapabilities(kotlin = true),
@@ -263,6 +265,7 @@ class AssignerTest {
       AgentTaskRequest(
         population = "cap/filtered",
         version = Version(1, 0, 0),
+        runtimeVersion = Version(2, 1, 0),
         capabilities = Capabilities(engine = EngineCapabilities(kotlin = true)),
       )
     }
@@ -286,11 +289,58 @@ class AssignerTest {
       AgentTaskRequest(
         population = "cap/any",
         version = Version(1, 0, 0),
+        runtimeVersion = Version(2, 1, 0),
         capabilities = Capabilities(engine = EngineCapabilities(kotlin = true)),
       )
     }
 
     assertEquals(1, session.tasks.size)
+  }
+
+  @Test
+  fun `task with runtimeVersion requirement matching agent is assigned`() = runTest {
+    runIteration(
+      task = "rv-match",
+      population = "/rv/match",
+      version = "1.0.0",
+      init = 1,
+      require = Requirements(runtimeVersion = "2.*"),
+    )
+
+    // Agent reports runtimeVersion 2.1.0 — satisfies 2.*
+    val session = postHttpBody<AgentAssignment>("/assigner/v2/task:request") {
+      AgentTaskRequest(
+        population = "rv/match",
+        version = Version(1, 0, 0),
+        runtimeVersion = Version(2, 1, 0),
+        capabilities = Capabilities(engine = EngineCapabilities(kotlin = true)),
+      )
+    }
+
+    assertEquals(1, session.tasks.size)
+  }
+
+  @Test
+  fun `task with runtimeVersion requirement not matching agent is not assigned`() = runTest {
+    runIteration(
+      task = "rv-mismatch",
+      population = "/rv/mismatch",
+      version = "1.0.0",
+      init = 1,
+      require = Requirements(runtimeVersion = "3.*"),
+    )
+
+    // Agent reports runtimeVersion 2.1.0 — does NOT satisfy 3.*
+    val session = postHttpBody<AgentAssignment>("/assigner/v2/task:request") {
+      AgentTaskRequest(
+        population = "rv/mismatch",
+        version = Version(1, 0, 0),
+        runtimeVersion = Version(2, 1, 0),
+        capabilities = Capabilities(engine = EngineCapabilities(kotlin = true)),
+      )
+    }
+
+    assertEquals(0, session.tasks.size)
   }
 
   suspend fun waitUntilAssignable(workflow: FederatedIterationWorkflow) {

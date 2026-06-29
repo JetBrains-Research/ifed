@@ -8,6 +8,8 @@ data class FleetFilter(
   val population: String? = null,   // hierarchical; expanded like the poller
   val version: String? = null,      // VersionRange spec: "1.4.*", "1.2.3..", "1.2.3..1.5.0"
   val engine: ExecutionEngineType? = null,
+  val engineVersion: List<String>? = null, // pytorch bridge id set membership
+  val runtimeVersion: String? = null,      // VersionRange spec for agent runtime version
   val gpu: Boolean? = null,
   val os: String? = null,
   val arch: String? = null,
@@ -20,7 +22,8 @@ data class FleetSnapshot(
   val replicasTotal: Int,
   val byPopulation: Map<String, Int>,
   val byVersion: Map<String, Int>,
-  val byEngine: Map<String, Int>,   // NOT mutually exclusive: a dual-engine agent counts in both
+  val byEngine: Map<String, Int>,   // NOT mutually exclusive: dual-engine counts in both; pytorch keyed "pytorch:<bridge>"
+  val byRuntimeVersion: Map<String, Int>,
   val byGpu: Map<String, Int>,      // keys "gpu" / "cpu"
   val byOs: Map<String, Int>,
 )

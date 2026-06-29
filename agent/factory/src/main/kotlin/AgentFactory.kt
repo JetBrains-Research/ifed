@@ -4,6 +4,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.agent.core.*
 import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
+import org.jetbrains.ifed.common.std.resourceOrNull
 import org.jetbrains.ifed.common.types.EngineCapabilities
 import org.jetbrains.ifed.common.types.HardwareCapabilities
 import org.jetbrains.ifed.dataset.api.DatasetStorage
@@ -116,9 +117,13 @@ object AgentFactory {
     val diagVersion = writeDiagnosticDataset(datastoreDir, datasets)
     engines.start()
     val (engine, updatedHardware) = runDiagnostics(engines, hardware, "Diag", diagVersion)
-    log.info("Engine capabilities: {}", engine)
 
-    val capabilities = Capabilities(system, updatedHardware, engine)
+    // Bridge id is only meaningful when pytorch actually came up in diagnostics.
+    val pytorchBridge = if (engine.pytorch == true) resourceOrNull(config.resourceClassLoader, "bridge-version.txt") else null
+    val engineWithBridge = engine.copy(pytorchBridge = pytorchBridge)
+    log.info("Engine capabilities: {}", engineWithBridge)
+
+    val capabilities = Capabilities(system, updatedHardware, engineWithBridge)
     log.info("Final capabilities: {}", capabilities)
 
     val executor = TaskExecutor(config.cacheDir.resolve("executor"), engines, config.storageOverride, updatedHardware.gpuDevice)

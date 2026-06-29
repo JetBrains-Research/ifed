@@ -4,6 +4,7 @@ import kotlinx.coroutines.*
 import org.jetbrains.ifed.assigner.api.http.AgentAssignment
 import org.jetbrains.ifed.assigner.api.http.AgentTask
 import org.jetbrains.ifed.common.types.CapabilityMatcher
+import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.LoggerFactory
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicBoolean
@@ -55,6 +56,20 @@ class AssignmentPoller(
 
     log.debug("Poller: {} raw tasks for {} waiting agents", rawTasks.size, waiting.size)
 
+    // Parse each task's runtime-version once; a malformed spec excludes that task rather than failing the whole cycle.
+    val taskRuntimeRanges = HashMap<String, VersionRange>()
+    val excludedTasks = HashSet<String>()
+    for (task in rawTasks) {
+      val spec = task.policy.require.runtimeVersion ?: continue
+      val range = runCatching { VersionRange.of(spec) }.getOrNull()
+      if (range == null) {
+        log.warn("Task {} has invalid runtime-version '{}'; excluding from assignment", task.iterationId, spec)
+        excludedTasks += task.iterationId
+      } else {
+        taskRuntimeRanges[task.iterationId] = range
+      }
+    }
+
     val signedTasksThisRound = mutableMapOf<String, AgentTask>()
     for (agent in waiting) {
       val matchedTasks = rawTasks.filter { task ->
@@ -63,7 +78,9 @@ class AssignmentPoller(
         val versionMatch = task.population.version.contains(agent.version)
         val capabilityMatch =
           CapabilityMatcher.matches(agent.capabilities, task.policy.require, task.engine.type)
-        populationMatch && versionMatch && capabilityMatch
+        val runtimeVersionMatch = task.iterationId !in excludedTasks &&
+          (taskRuntimeRanges[task.iterationId]?.contains(agent.runtimeVersion) ?: true)
+        populationMatch && versionMatch && capabilityMatch && runtimeVersionMatch
       }
 
       if (matchedTasks.isEmpty()) continue

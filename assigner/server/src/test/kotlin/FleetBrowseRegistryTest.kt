@@ -130,6 +130,7 @@ class FleetBrowseRegistryTest {
                     AgentTaskRequest(
                         population = "/test/pop",
                         version = Version(1, 0, 0),
+                        runtimeVersion = Version(2, 1, 0),
                         capabilities = Capabilities(engine = EngineCapabilities(pytorch = true)),
                         capacity = 1,
                     )

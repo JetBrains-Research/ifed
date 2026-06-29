@@ -61,6 +61,8 @@ class AssignerFleetClient(
       filter.population?.let { parameters.append("population", it) }
       filter.version?.let { parameters.append("version", it) }
       filter.engine?.let { parameters.append("engine", it.name) }
+      filter.engineVersion?.let { parameters.append("engineVersion", it.joinToString(",")) }
+      filter.runtimeVersion?.let { parameters.append("runtimeVersion", it) }
       filter.gpu?.let { parameters.append("gpu", it.toString()) }
       filter.os?.let { parameters.append("os", it) }
       filter.arch?.let { parameters.append("arch", it) }

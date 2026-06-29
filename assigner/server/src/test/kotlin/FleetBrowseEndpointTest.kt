@@ -48,6 +48,7 @@ class FleetBrowseEndpointTest {
         byPopulation = emptyMap(),
         byVersion = emptyMap(),
         byEngine = emptyMap(),
+        byRuntimeVersion = emptyMap(),
         byGpu = emptyMap(),
         byOs = emptyMap(),
     )
@@ -167,5 +168,71 @@ class FleetBrowseEndpointTest {
         val response = browse("local" to "true", "engine" to "bogus")
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    // ---- engineVersion param parsing ----------------------------------------
+
+    @Test
+    fun `valid engineVersion comma list returns 200`() = runTest {
+        val response = browse("local" to "true", "engineVersion" to "9f3a1c,aabbcc")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `empty engineVersion param is treated as unconstrained returning 200`() = runTest {
+        val response = browse("local" to "true", "engineVersion" to "")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val snap = mapper.readValue(response.bodyAsText(), FleetSnapshot::class.java)
+        // stub always returns zero agents; main point is no 400 and no zero-count from empty set
+        assertEquals(0, snap.totalAvailable)
+    }
+
+    @Test
+    fun `engineVersion with only commas is treated as unconstrained returning 200`() = runTest {
+        val response = browse("local" to "true", "engineVersion" to ",")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    // ---- runtimeVersion param parsing --------------------------------------
+
+    @Test
+    fun `valid runtimeVersion wildcard patch returns 200`() = runTest {
+        val response = browse("local" to "true", "runtimeVersion" to "2.*")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `inverted runtimeVersion range returns 400`() = runTest {
+        val response = browse("local" to "true", "runtimeVersion" to "5..1")
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `non-numeric runtimeVersion returns 400`() = runTest {
+        val response = browse("local" to "true", "runtimeVersion" to "abc")
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `valid runtimeVersion open-ended range returns 200`() = runTest {
+        val response = browse("local" to "true", "runtimeVersion" to "2.0.0..")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `snapshot response includes byRuntimeVersion field`() = runTest {
+        val response = browse("local" to "true")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val snap = mapper.readValue(response.bodyAsText(), FleetSnapshot::class.java)
+        // Field must be present (empty map is fine for a zero-agent stub)
+        assertTrue(snap.byRuntimeVersion.isEmpty())
     }
 }

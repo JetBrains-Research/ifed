@@ -14,22 +14,26 @@ object FleetAggregator {
       IterationSearch.normalizePopulation(it)
     }
     val versionRange = filter.version?.let { VersionRange.of(it) }
+    val runtimeVersionRange = filter.runtimeVersion?.let { VersionRange.of(it) }
     val requirements = Requirements(
       gpu = filter.gpu,
       os = filter.os?.let { listOf(it) },
       arch = filter.arch?.let { listOf(it) },
+      engineVersion = filter.engineVersion,
     )
 
     val matched = agents.filter { agent ->
       val populationMatch = normalizedPopulation == null || normalizedPopulation in agent.populations
       val versionMatch = versionRange == null || versionRange.contains(agent.version)
+      val runtimeVersionMatch = runtimeVersionRange == null || runtimeVersionRange.contains(agent.runtimeVersion)
       val capabilityMatch = CapabilityMatcher.matches(agent.capabilities, requirements, filter.engine)
-      populationMatch && versionMatch && capabilityMatch
+      populationMatch && versionMatch && runtimeVersionMatch && capabilityMatch
     }
 
     val byPopulation = mutableMapOf<String, Int>()
     val byVersion = mutableMapOf<String, Int>()
     val byEngine = mutableMapOf<String, Int>()
+    val byRuntimeVersion = mutableMapOf<String, Int>()
     val byGpu = mutableMapOf<String, Int>()
     val byOs = mutableMapOf<String, Int>()
 
@@ -37,7 +41,12 @@ object FleetAggregator {
       byPopulation.bump(agent.population)
       byVersion.bump(agent.version.toString())
       if (agent.capabilities.engine.kotlin == true) byEngine.bump("kotlin")
-      if (agent.capabilities.engine.pytorch == true) byEngine.bump("pytorch")
+      // pytorch agents carry their bridge id inline so engine rows read "pytorch:<bridge>".
+      if (agent.capabilities.engine.pytorch == true) {
+        val bridge = agent.capabilities.engine.pytorchBridge
+        byEngine.bump(if (bridge != null) "pytorch:$bridge" else "pytorch")
+      }
+      byRuntimeVersion.bump(agent.runtimeVersion.toString())
       byGpu.bump(if (agent.capabilities.hardware.gpu == true) "gpu" else "cpu")
       byOs.bump(agent.capabilities.system.os ?: "unknown")
     }
@@ -49,6 +58,7 @@ object FleetAggregator {
       byPopulation = byPopulation,
       byVersion = byVersion,
       byEngine = byEngine,
+      byRuntimeVersion = byRuntimeVersion,
       byGpu = byGpu,
       byOs = byOs,
     )
@@ -61,6 +71,7 @@ object FleetAggregator {
     byPopulation = parts.mergeCounts { it.byPopulation },
     byVersion = parts.mergeCounts { it.byVersion },
     byEngine = parts.mergeCounts { it.byEngine },
+    byRuntimeVersion = parts.mergeCounts { it.byRuntimeVersion },
     byGpu = parts.mergeCounts { it.byGpu },
     byOs = parts.mergeCounts { it.byOs },
   )

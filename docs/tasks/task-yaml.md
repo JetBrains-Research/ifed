@@ -16,6 +16,8 @@
 | `datasets`         | list   | from plan | Dataset requirements (see [datasets](#datasets)).          |
 | `assignSeparation` | object | —         | Controls re-assignment frequency.                          |
 | `require.gpu`      | bool   | `null`    | `true` = force GPU; `false` = force CPU; omit = auto.      |
+| `require.engine-version`  | string / list | auto-pin | PyTorch bridge id(s) the agent must run (see [engine-version](#requireengine-version)). |
+| `require.runtime-version` | string | `*`      | IFED agent runtime version range (see [runtime-version](#requireruntime-version)). |
 
 ## Version
 
@@ -103,6 +105,41 @@ require:
 ```
 
 PyTorch only. See [GPU support](pytorch/gpu.md).
+
+> The `require.pytorch` / `require.kotlin` booleans have been **removed**. The engine gate is
+> derived automatically from the plan's engine, so no manual flag is needed.
+
+## `require.engine-version`
+
+Pins the task to agents running a specific PyTorch **bridge** build (the native runtime-compat
+boundary, a content-hash id). PyTorch only.
+
+```yaml
+require:
+  engine-version: 9f3a1c              # single id
+# require:
+#   engine-version: ["9f3a1c", "a2b4"] # set: any of these
+# require:
+#   engine-version: "*"               # any bridge (opt out of auto-pin)
+# (omit) auto-pin: stamp the bridge id bundled with this CLI build
+```
+
+When omitted on a PyTorch plan, the CLI **auto-pins** its own bundled bridge id (one-element set),
+so the task only lands on agents whose bridge matches the CLI that submitted it. Use
+`engine-version: "*"` to opt out. The match is exact, so a fleet mid-bridge-upgrade may show zero
+matches — use [`ifed browse`](../cli/browse.md) to inspect the available bridge ids.
+
+`engine-version` on a Kotlin plan is an error.
+
+## `require.runtime-version`
+
+Restricts assignment to agents whose IFED **runtime** version (the agent build, `agent/VERSION`)
+falls in the given range. Same range syntax as the top-level [`version`](#version) field.
+
+```yaml
+require:
+  runtime-version: "2.0.0..3.0.0"
+```
 
 ## Complete example
 

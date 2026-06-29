@@ -16,6 +16,7 @@ fun renderFleet(
     "population" to snap.byPopulation,
     "version" to snap.byVersion,
     "engine" to snap.byEngine,
+    "runtime-version" to snap.byRuntimeVersion,
     "gpu" to snap.byGpu,
     "os" to snap.byOs,
   ).filter { it.second.isNotEmpty() }
@@ -61,6 +62,8 @@ private fun filterSummary(filter: FleetFilter): String {
     filter.population?.let { add("population=$it") }
     filter.version?.let { add("version=$it") }
     filter.engine?.let { add("engine=${it.name.lowercase()}") }
+    filter.engineVersion?.let { add("engine-version=${it.joinToString(",")}") }
+    filter.runtimeVersion?.let { add("runtime-version=$it") }
     filter.gpu?.let { add("gpu=$it") }
     filter.os?.let { add("os=$it") }
     filter.arch?.let { add("arch=$it") }

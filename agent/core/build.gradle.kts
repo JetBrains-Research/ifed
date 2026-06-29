@@ -2,6 +2,24 @@ plugins {
   id("buildsrc.convention.kotlin-jvm")
 }
 
+// Bake agent/VERSION into the jar so AgentRuntime can report its build version at runtime.
+val generateAgentVersion by tasks.registering {
+  val versionSource = file("$projectDir/../VERSION")
+  val versionFile = layout.buildDirectory.file("generated/agentVersion/agent-version.txt")
+  inputs.file(versionSource)
+  outputs.file(versionFile)
+  doLast {
+    versionFile.get().asFile.apply {
+      parentFile.mkdirs()
+      writeText(versionSource.readText().trim())
+    }
+  }
+}
+
+tasks.processResources {
+  from(generateAgentVersion)
+}
+
 dependencies {
   implementation(project(":common:std"))
   api(project(":engine:api:agent"))
