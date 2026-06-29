@@ -8,6 +8,7 @@ metadata:
 spec:
   {{- if .Values.sharded }}
   serviceName: agent-hive
+  podManagementPolicy: Parallel
   {{- end }}
   replicas: {{ .Values.replicas }}
   selector:

@@ -3,8 +3,8 @@ sharded: true
 gcpServiceAccountEmail: ifed-stgn-agent-hive@jetbrains-fed-compute.iam.gserviceaccount.com
 resources:
   requests:
-    cpu: "3"
-    memory: 6Gi
+    cpu: "1"
+    memory: 5Gi
   limits:
     cpu: "6"
     memory: 10Gi
