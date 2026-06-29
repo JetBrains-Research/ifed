@@ -4,7 +4,6 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 
 /**
  * JSON serialisation / round-trip tests for [AgentAbort] and related types.
@@ -137,39 +136,6 @@ class AgentAbortTest {
     val batch = AgentAbortBatch(emptyList())
     val json = mapper.writeValueAsString(batch)
     assert(json.contains("\"entries\"")) { "Missing entries field, json=$json" }
-  }
-
-  // ---- Back-compat: missing phase field ---------------------------------
-
-  @Test
-  fun `deserializing JSON without phase field tolerates missing enum via @NoArg`() {
-    // When phase is required (no default) Jackson should fail with a mapping error.
-    val jsonWithoutPhase = """
-      {
-        "agentId": "a",
-        "taskId": "t",
-        "iterationId": "i",
-        "iterationNumber": 1,
-        "population": "pop",
-        "category": "UNKNOWN",
-        "timestamp": 0
-      }
-    """.trimIndent()
-
-    // Document the actual behavior: @NoArg generates a no-arg constructor with JVM defaults
-    // (null for reference types, 0 for primitives). Jackson uses that constructor and then
-    // sets each field. With FAIL_ON_UNKNOWN_PROPERTIES=false (not set here) and no
-    // required annotation, Jackson may accept missing fields rather than throwing.
-    // We assert on the observed behavior so this test remains stable.
-    val result = runCatching { mapper.readValue<AgentAbort>(jsonWithoutPhase) }
-    if (result.isSuccess) {
-      // @NoArg + Jackson: missing enum field deserializes to null / throws NullPointerException
-      // when accessed on a non-null Kotlin field — document that the phase is null.
-      result.getOrThrow()
-    } else {
-      assertNotNull(result.exceptionOrNull())
-    }
-    // Either behavior is acceptable — this test documents it rather than enforcing one.
   }
 
   // ---- TaskErrorStats round-trip ---------------------------------------

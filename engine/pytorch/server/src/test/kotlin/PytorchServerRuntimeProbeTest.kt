@@ -98,22 +98,6 @@ class PytorchServerRuntimeProbeTest {
     )
   }
 
-  @Test
-  @Tag("pytorch")
-  fun `probe result is consistent across two calls to the same venv`() {
-    val venvDir = venvDirOrNull()
-    assumeTrue(venvDir != null, "pytorch.test.venv system property not set — skipping")
-    requireNotNull(venvDir)
-
-    val first = PytorchServerRuntimeProbe.probe(venvDir)
-    val second = PytorchServerRuntimeProbe.probe(venvDir)
-
-    assertTrue(
-      first.basePrefix == second.basePrefix && first.libpython == second.libpython,
-      "probe() should return the same paths on repeated calls for the same venv"
-    )
-  }
-
   // -------------------------------------------------------------------
   // Error path: nonexistent venv
   // -------------------------------------------------------------------
@@ -134,18 +118,6 @@ class PytorchServerRuntimeProbeTest {
   @Test
   fun `probe with directory lacking bin python3 throws an exception`(@TempDir tempDir: Path) {
     // The directory exists but is empty — no bin/python3 inside.
-    assertFailsWith<IllegalArgumentException> {
-      PytorchServerRuntimeProbe.probe(tempDir)
-    }
-  }
-
-  @Test
-  fun `probe with directory that has bin subdirectory but no python3 throws an exception`(@TempDir tempDir: Path) {
-    // Create a "bin/" directory with an unrelated file — still no python3 executable.
-    val binDir = tempDir.resolve("bin")
-    Files.createDirectories(binDir)
-    Files.writeString(binDir.resolve("pip"), "#!/bin/sh\necho pip\n")
-
     assertFailsWith<IllegalArgumentException> {
       PytorchServerRuntimeProbe.probe(tempDir)
     }

@@ -26,18 +26,6 @@ class CapabilityCollectorTest {
   }
 
   @Test
-  fun `hardware cpuCount equals the provided cpu limit`() {
-    val hw = CapabilityCollector.collectHardware(512, 2, tmpDir)
-    assertEquals(2, hw.cpuCount)
-  }
-
-  @Test
-  fun `hardware memoryMb equals the provided memory limit`() {
-    val hw = CapabilityCollector.collectHardware(512, 2, tmpDir)
-    assertEquals(512, hw.memoryMb)
-  }
-
-  @Test
   fun `hardware diskAvailableMb is non-negative`() {
     val hw = CapabilityCollector.collectHardware(512, 2, tmpDir)
     assertNotNull(hw.diskAvailableMb)

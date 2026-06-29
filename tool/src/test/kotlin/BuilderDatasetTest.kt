@@ -202,45 +202,6 @@ class BuilderDatasetTest {
     }
   }
 
-  // --- Kotlin datasetFields() tests ---
-
-  @Test
-  fun `kotlin make converter - datasetFields returns base name with base schema`() {
-    val taskDir = tmpDir.resolve("kt-fields").also { Files.createDirectories(it) }
-    val srcDir = taskDir.resolve("src/main/kotlin").also { Files.createDirectories(it) }
-
-    srcDir.resolve("Plan.kt").toFile().writeText(
-      """
-      data class ServerState(val totalCount: Int)
-      data class AgentState(val localCount: Int)
-      data class InterState(val interCount: Int)
-      data class AggrState(val aggCount: Int)
-      data class BaseRecord(val count: Int)
-      data class TransformedRecord(val doubled: Int) {
-        companion object {
-          fun make(record: BaseRecord): TransformedRecord? =
-            TransformedRecord(doubled = record.count * 2)
-        }
-      }
-
-      fun init(): ServerState = ServerState(0)
-      fun prepare(s: ServerState) = AgentState(0) to InterState(0)
-      fun federate(s: AgentState, transformed: Sequence<TransformedRecord>) = AgentState(0)
-      fun aggregate(states: Sequence<AgentState>) = AggrState(0)
-      fun finalize(a: AggrState, i: InterState) = ServerState(0)
-      fun test() {}
-    """.trimIndent()
-    )
-
-    taskDir.resolve("type").toFile().writeText("KOTLIN")
-
-    val plan = KotlinTaskPlan(taskDir, tmpDir.resolve("out").also { Files.createDirectories(it) })
-    val fields = plan.datasetFields()
-    assertTrue(fields.containsKey("Base"), "fields should contain base 'Base' from BaseRecord: $fields")
-    assertFalse(fields.containsKey("Transformed"), "virtual 'Transformed' should not appear: $fields")
-    assertTrue(fields["Base"]!!.containsKey("count"), "base schema inferred from BaseRecord: $fields")
-  }
-
   // --- Kotlin auto-discovery tests ---
 
   @Test

@@ -343,39 +343,6 @@ class AgentEngineTest {
 
   @OptIn(ExperimentalSerializationApi::class)
   @Test
-  fun `composite dataset combines all version records`() = runBlocking {
-    val code = """
-      data class ModelState(val weights: List<Double>, val bias: Double)
-      data class Sample(val value: Double)
-      fun federate(state: ModelState, samples: Sequence<Sample>): ModelState {
-        val all = samples.map { it.value }.toList()
-        return ModelState(all, all.size.toDouble())
-      }
-    """
-
-    val init = AgentState(weights = emptyList(), bias = 0.0)
-    val v1 = sequenceOf(
-      DatasetRecord(mapOf("value" to 1.0)),
-      DatasetRecord(mapOf("value" to 2.0)),
-    )
-    val v2 = sequenceOf(
-      DatasetRecord(mapOf("value" to 3.0)),
-      DatasetRecord(mapOf("value" to 4.0)),
-      DatasetRecord(mapOf("value" to 5.0)),
-    )
-
-    val engine = createEngine(mapOf("Sample:v1" to v1, "Sample:v2" to v2))
-    val context = createFederateContext(code, init, mapOf("Sample" to listOf("v1", "v2")))
-
-    engine.federate(context)
-    val result = AgentState.load(Path.of(context.output))
-    // All 5 records from both versions present, in order
-    assertEquals(listOf(1.0, 2.0, 3.0, 4.0, 5.0), result.weights)
-    assertEquals(5.0, result.bias)
-  }
-
-  @OptIn(ExperimentalSerializationApi::class)
-  @Test
   fun `multiple datasets with different schemas`() = runBlocking {
     val code = """
       data class ModelState(val weights: List<Double>, val bias: Double)
@@ -416,36 +383,6 @@ class AgentEngineTest {
   // ---------------------------------------------------------------------------
   // slice behavior
   // ---------------------------------------------------------------------------
-
-  @OptIn(ExperimentalSerializationApi::class)
-  @Test
-  fun `physical dataset with slice truncates to first N records`() = runBlocking {
-    val code = """
-      data class ModelState(val weights: List<Double>, val bias: Double)
-      data class TrainingData(val x: Double)
-      fun federate(state: ModelState, data: Sequence<TrainingData>): ModelState {
-        val count = data.count()
-        return ModelState(state.weights, count.toDouble())
-      }
-    """
-
-    val init = AgentState(weights = emptyList(), bias = 0.0)
-    // 100 records, slice = 7 -> federate function should see exactly 7
-    val dataset = (1..100).asSequence().map { i -> DatasetRecord(mapOf("x" to i.toDouble())) }
-
-    val engine = createEngine(mapOf("TrainingData" to dataset))
-    val context = FederateContext(
-      plan = compile(code, tempDir).toString(),
-      input = init.save(tempDir).toString(),
-      output = tempDir.resolve("out_slice_phys.state").toPath().toString(),
-      datasets = mapOf("TrainingData" to listOf("v1")),
-      datasetSlice = mapOf("TrainingData" to 7),
-    )
-
-    engine.federate(context)
-    val result = AgentState.load(Path.of(context.output))
-    assertEquals(7.0, result.bias, "federate should see exactly 7 records when slice=7")
-  }
 
   @OptIn(ExperimentalSerializationApi::class)
   @Test

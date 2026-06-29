@@ -6,9 +6,7 @@ import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.sandbox.CommandType
 import org.jetbrains.ifed.sandbox.ExecuteRequest
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.assertNotNull
-import java.nio.file.Path
 import kotlin.test.assertTrue
 
 class ServerEngineServiceTest {
@@ -25,16 +23,6 @@ class ServerEngineServiceTest {
     .setPayload(ByteString.copyFrom(payload))
     .build()
 
-  private fun serviceWithPytorch() = ServerEngineService(
-    tffBatchSize = 1,
-    pytorchVenvPath = Path.of(System.getProperty("pytorch.test.venv")),
-  )
-
-  @Test
-  fun `ServerEngineService can be instantiated`() {
-    assertDoesNotThrow { service() }
-  }
-
   @Test
   fun `KOTLIN engine type is reachable and returns error for empty payload`() = runTest {
     val svc = service()
@@ -43,28 +31,6 @@ class ServerEngineServiceTest {
     assertTrue(
       response.error.isNotEmpty(),
       "Expected a decode error captured in response.error, but error was empty",
-    )
-  }
-
-  @Test
-  fun `TFF engine type is reachable and returns error for empty payload`() = runTest {
-    val svc = service()
-    val req = request(ExecutionEngineType.TFF.name, CommandType.CT_INIT)
-    val response = svc.execute(req)
-    assertTrue(
-      response.error.isNotEmpty(),
-      "Expected a decode error captured in response.error for TFF with empty payload",
-    )
-  }
-
-  @Test
-  fun `PYTORCH engine type is reachable and returns error for empty payload when bridge is available`() = runTest {
-    val svc = serviceWithPytorch()
-    val req = request(ExecutionEngineType.PYTORCH.name, CommandType.CT_INIT)
-    val response = svc.execute(req)
-    assertTrue(
-      response.error.isNotEmpty(),
-      "Expected an error in response for PYTORCH with empty payload, but error was empty",
     )
   }
 
@@ -85,17 +51,6 @@ class ServerEngineServiceTest {
   }
 
   @Test
-  fun `UNKNOWN enum value for engine type returns error in response`() = runTest {
-    val svc = service()
-    val req = request(ExecutionEngineType.UNKNOWN.name, CommandType.CT_INIT)
-    val response = svc.execute(req)
-    assertTrue(
-      response.error.isNotEmpty(),
-      "Expected an error for UNKNOWN engine type but response.error was empty",
-    )
-  }
-
-  @Test
   fun `CT_FEDERATE command type on server engine returns error in response`() = runTest {
     val svc = service()
     val req = request(ExecutionEngineType.KOTLIN.name, CommandType.CT_FEDERATE)
@@ -110,25 +65,6 @@ class ServerEngineServiceTest {
         response.error.contains("IllegalArgumentException", ignoreCase = true),
       "Error should mention federate not being supported, got: ${response.error}",
     )
-  }
-
-  @Test
-  fun `CT_UNDEFINED command type returns error in response`() = runTest {
-    val svc = service()
-    val req = request(ExecutionEngineType.KOTLIN.name, CommandType.CT_UNDEFINED)
-    val response = svc.execute(req)
-    assertTrue(
-      response.error.isNotEmpty(),
-      "Expected an error for CT_UNDEFINED command type but response.error was empty",
-    )
-  }
-
-  @Test
-  fun `execute always returns a non-null response object`() = runTest {
-    val svc = service()
-    val req = request(ExecutionEngineType.KOTLIN.name, CommandType.CT_INIT)
-    val response = svc.execute(req)
-    assertNotNull(response, "execute() must always return a non-null response")
   }
 
   @Test

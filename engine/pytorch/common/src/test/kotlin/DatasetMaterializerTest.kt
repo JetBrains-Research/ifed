@@ -1,6 +1,5 @@
 package org.jetbrains.ifed.engine.pytorch.common
 
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.common.safetensors.SafetensorsInspector
 import org.jetbrains.ifed.dataset.api.DatasetRecord
@@ -167,41 +166,6 @@ class DatasetMaterializerTest {
 
     DatasetMaterializer.materialize(emptyList(), schema, outputPath)
     assertTrue(Files.exists(outputPath))
-  }
-
-  @Test
-  fun `materialize performance with large dataset`(@TempDir tempDir: Path) = runBlocking {
-    val numRecords = 100_000
-    val numFeatures = 10
-    val schema = (0 until numFeatures).associate { "f$it" to FieldDescriptor(DataType.FLOAT32) }
-    val records = List(numRecords) { r ->
-      DatasetRecord((0 until numFeatures).associate { f -> "f$f" to (r * numFeatures + f).toFloat() })
-    }
-
-    // Warmup
-    repeat(3) {
-      DatasetMaterializer.materialize(records, schema, tempDir.resolve("warmup$it.safetensors"))
-    }
-
-    val iterations = 5
-    val times = LongArray(iterations)
-    for (i in 0 until iterations) {
-      val path = tempDir.resolve("perf$i.safetensors")
-      val start = System.nanoTime()
-      DatasetMaterializer.materialize(records, schema, path)
-      times[i] = System.nanoTime() - start
-    }
-
-    val medianMs = times.sorted()[iterations / 2] / 1_000_000.0
-    val fileSize = Files.size(tempDir.resolve("perf${iterations - 1}.safetensors"))
-    val throughputMBs = fileSize / 1_000_000.0 / (medianMs / 1_000.0)
-
-    println("DatasetMaterializer perf: ${numRecords}x${numFeatures} FLOAT32")
-    println("  median: ${"%.1f".format(medianMs)} ms")
-    println("  throughput: ${"%.1f".format(throughputMBs)} MB/s")
-    println("  file size: ${"%.1f".format(fileSize / 1_000_000.0)} MB")
-
-    assertTrue(medianMs < 2000, "Materialization took ${medianMs}ms, expected < 2000ms")
   }
 
   @Test

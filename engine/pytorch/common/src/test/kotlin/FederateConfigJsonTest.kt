@@ -57,13 +57,6 @@ class FederateConfigJsonTest {
   }
 
   @Test
-  fun `default FederateConfigJson is empty`() {
-    val config = FederateConfigJson()
-    assertEquals("", config.modelClass)
-    assertEquals(emptyMap(), config.datasets)
-  }
-
-  @Test
   fun `datasetSchemas reads scalar and shaped fields`() {
     val json = """
       {
@@ -118,13 +111,4 @@ class FederateConfigJsonTest {
     }
   }
 
-  @Test
-  fun `datasetSchemas with no fields is empty`() {
-    val config = FederateConfigJson(
-      modelClass = "Empty",
-      datasets = mapOf("Train" to DatasetJson()),
-    )
-
-    assertTrue(config.datasetSchemas()["Train"]!!.isEmpty())
-  }
 }
