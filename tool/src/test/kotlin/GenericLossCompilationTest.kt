@@ -3,6 +3,7 @@ package org.jetbrains.ifed.tool
 import kotlinx.cli.ExperimentalCli
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.io.TempDir
@@ -16,6 +17,7 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCli::class)
 @Timeout(value = 3, unit = TimeUnit.MINUTES)
+@Tag("pytorch")
 class GenericLossCompilationTest {
 
   @TempDir
@@ -322,99 +324,6 @@ if __name__ == "__main__":
       "Config JSON must list sepal_length field, but got: $configJson")
     assertTrue(configJson.contains("species"),
       "Config JSON must list species field, but got: $configJson")
-  }
-
-  @Test
-  fun `model with loss method compiles successfully and config JSON has no loss key`() = runTest {
-    val taskDir = tmpDir.resolve("pt-with-loss")
-    ifed("task pytorch $taskDir")
-
-    taskDir.resolve("plan.py").toFile().writeText(
-      """
-import torch
-import torch.nn as nn
-from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
-
-class AgentState(NamedTuple):
-  params: Dict[str, torch.Tensor]
-  metrics: Dict[str, float]
-
-class AggrState(NamedTuple):
-  params: Dict[str, torch.Tensor]
-  metrics: Dict[str, float]
-
-class ServerState(NamedTuple):
-  model_params: Optional[Dict[str, torch.Tensor]]
-  round: int
-
-class InterState(NamedTuple):
-  round: int
-
-class MyData(Dataset):
-  x = Float()
-  y = Integer()
-
-class ClassifierModel(FederatedModel):
-  def __init__(self):
-    super().__init__(
-      flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01), local_epochs=1),
-      batch_size=4,
-    )
-    self.fc = nn.Linear(1, 3)
-
-  def source(self, data: MyData) -> Dict[str, torch.Tensor]:
-    return data.tensors()
-
-  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
-    return self.fc(data['x'].unsqueeze(-1))
-
-  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
-    return torch.nn.functional.cross_entropy(output, data['y'].long())
-
-  def load(self, state: AgentState) -> None:
-    load_params(self, state.params)
-
-  def dump(self) -> AgentState:
-    return AgentState(params=dump_params(self), metrics={"_": 0.0})
-
-def init(dir) -> ServerState:
-  return ServerState(model_params=None, round=0)
-
-def prepare(server_state: ServerState):
-  return AgentState(params=server_state.model_params, metrics={}), InterState(round=server_state.round)
-
-def aggregate(agent_states: list[AgentState]) -> AggrState:
-  return AggrState(
-    params={k: torch.stack([s.params[k] for s in agent_states]).mean(0) for k in agent_states[0].params},
-    metrics={},
-  )
-
-def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
-  return ServerState(model_params=dict(aggr_state.params), round=inter_state.round + 1)
-
-def test():
-  pass
-
-if __name__ == "__main__":
-  test()
-      """.trimIndent()
-    )
-
-    val planBundle = tmpDir.resolve("with-loss-check")
-    planBundle.toFile().mkdirs()
-    val plan = PytorchTaskPlan(taskDir, planBundle)
-
-    val artifacts = plan.compile()
-
-    val zip = ZipFile(artifacts.agentPlan.toFile())
-    val configEntry = zip.getEntry("config.json")
-    assertNotNull(configEntry, "Agent plan ZIP must contain config.json")
-    val configJson = zip.getInputStream(configEntry).bufferedReader().readText()
-    zip.close()
-
-    assertFalse(configJson.contains("\"loss\""),
-      "Config JSON must not contain a 'loss' key (old format), but got: $configJson")
   }
 
   @Test

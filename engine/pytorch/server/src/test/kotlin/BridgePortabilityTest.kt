@@ -3,6 +3,7 @@ package org.jetbrains.ifed.engine.pytorch.server
 import org.jetbrains.ifed.common.std.NativePlatform
 import org.jetbrains.ifed.common.std.Platform
 import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import java.nio.file.Path
 
@@ -20,6 +21,7 @@ import java.nio.file.Path
  * 3. Inspects the binary's dynamic-link table with the native platform tool and asserts
  *    the absence of any libpython reference.
  */
+@Tag("pytorch")
 class BridgePortabilityTest {
 
   /**

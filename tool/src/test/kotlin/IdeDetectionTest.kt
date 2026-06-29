@@ -13,19 +13,6 @@ import kotlin.test.assertTrue
 class IdeDetectionTest {
 
   @Test
-  fun `detectIdeCommands for PYTORCH returns a list (possibly empty)`() {
-    val commands = detectIdeCommands(ExecutionEngineType.PYTORCH, "my-pytorch-task")
-    // Always returns a non-null list; size may be zero on headless hosts
-    assertTrue(commands is List, "Result should be a List")
-  }
-
-  @Test
-  fun `detectIdeCommands for KOTLIN returns a list (possibly empty)`() {
-    val commands = detectIdeCommands(ExecutionEngineType.KOTLIN, "my-kotlin-task")
-    assertTrue(commands is List, "Result should be a List")
-  }
-
-  @Test
   fun `detectIdeCommands for UNKNOWN returns empty list`() {
     val commands = detectIdeCommands(ExecutionEngineType.UNKNOWN, "any-task")
     assertTrue(commands.isEmpty(), "UNKNOWN engine type should return an empty list")

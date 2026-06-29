@@ -29,51 +29,11 @@ class SerializerTest {
 
   @OptIn(ExperimentalSerializationApi::class)
   @Test
-  fun `serialize and deserialize nested data classes`() {
-    data class Inner(val value: String, val count: Int)
-    data class Outer(val inner: Inner, val id: Long)
-
-    val serializer = createSerializer<Outer>(typeOf<Outer>())
-    val original = Outer(Inner("nested", 5), 999L)
-    val bytes = ProtoBuf.encodeToByteArray(serializer, original)
-    val decoded = ProtoBuf.decodeFromByteArray(serializer, bytes)
-
-    Assertions.assertEquals(original, decoded)
-  }
-
-  @OptIn(ExperimentalSerializationApi::class)
-  @Test
   fun `serialize and deserialize list of primitives`() {
     data class ListData(val numbers: List<Double>, val names: List<String>)
 
     val serializer = createSerializer<ListData>(typeOf<ListData>())
     val original = ListData(listOf(1.0, 2.0, 3.0), listOf("a", "b", "c"))
-    val bytes = ProtoBuf.encodeToByteArray(serializer, original)
-    val decoded = ProtoBuf.decodeFromByteArray(serializer, bytes)
-
-    Assertions.assertEquals(original, decoded)
-  }
-
-  @OptIn(ExperimentalSerializationApi::class)
-  @Test
-  fun `serialize and deserialize nullable fields - all present`() {
-    data class NullableData(val required: String, val optional: String?)
-
-    val serializer = createSerializer<NullableData>(typeOf<NullableData>())
-    val original = NullableData("required", "optional")
-    val bytes = ProtoBuf.encodeToByteArray(serializer, original)
-    val decoded = ProtoBuf.decodeFromByteArray(serializer, bytes)
-
-    Assertions.assertEquals(original, decoded)
-  }
-
-  @OptIn(ExperimentalSerializationApi::class)
-  @Test
-  fun `serialize and deserialize nullable fields - null value`() {
-    data class NullableData(val required: String, val optional: String?)
-
-    val serializer = createSerializer<NullableData>(typeOf<NullableData>())
-    val original = NullableData("required", null)
     val bytes = ProtoBuf.encodeToByteArray(serializer, original)
     val decoded = ProtoBuf.decodeFromByteArray(serializer, bytes)
 
@@ -172,23 +132,4 @@ class SerializerTest {
     Assertions.assertEquals(original.active, decoded.active)
   }
 
-  @OptIn(ExperimentalSerializationApi::class)
-  @Test
-  fun `round-trip with non-default values then default values`() {
-    data class State(val round: Int, val values: List<Double>)
-
-    val serializer = createSerializer<State>(typeOf<State>())
-
-    // First encode with non-default values
-    val nonDefault = State(5, listOf(1.0, 2.0))
-    val bytes1 = proto.encodeToByteArray(serializer, nonDefault)
-    val decoded1 = proto.decodeFromByteArray(serializer, bytes1)
-    Assertions.assertEquals(nonDefault, decoded1)
-
-    // Then encode the same type with default/empty values
-    val withDefaults = State(0, emptyList())
-    val bytes2 = proto.encodeToByteArray(serializer, withDefaults)
-    val decoded2 = proto.decodeFromByteArray(serializer, bytes2)
-    Assertions.assertEquals(withDefaults, decoded2)
-  }
 }

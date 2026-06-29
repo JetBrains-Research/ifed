@@ -20,8 +20,9 @@ dependencies {
 }
 
 
+val tierNeedsVenv = extra["ifedTierNeedsVenv"] as Boolean
 tasks.test {
-  dependsOn(":setupPytorchVenv")
+  if (tierNeedsVenv) dependsOn(":setupPytorchVenv")
   maxHeapSize = "4g"
   systemProperty(
     "pytorch.test.venv",

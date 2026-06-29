@@ -144,8 +144,9 @@ dependencies {
   testImplementation(project(":common:safetensors"))
 }
 
+val tierNeedsVenv = extra["ifedTierNeedsVenv"] as Boolean
 tasks.test {
-  dependsOn(rootProject.tasks.named("setupPytorchVenv"))
+  if (tierNeedsVenv) dependsOn(rootProject.tasks.named("setupPytorchVenv"))
   val testVenvDir = rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile
   systemProperty("pytorch.test.venv", testVenvDir.absolutePath)
   // Track the venv (python version, wheel-vs-editable installs) so a rebuilt env re-runs tests instead of coasting up-to-date.

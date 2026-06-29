@@ -9,31 +9,41 @@ GREEN='\033[0;32m'
 BOLD='\033[1m'
 NC='\033[0m'
 
-FAST=false
+usage() {
+  cat <<'EOF'
+Usage: ./test.sh <tier> [<tier> ...]
+
+Heaviness tiers (exclusive — each runs ONLY its own set; pass several to chain):
+
+  --tiny    Tier A pure-unit tests. No venv, no libtorch, no Docker. Fastest.
+  --small   Tier B light I/O + all PyTorch tests (uv venv + libtorch). No Docker.
+  --medium  Tier C sandbox / process isolation (libtorch, no venv). No Docker.
+  --big     Slow full-CLI end-to-end tests (uv venv + libtorch). No Docker.
+  --huge    Tier E Docker/Testcontainers, plus Python SDK tests and examples.
+            Requires a running Docker daemon.
+
+Examples:
+  ./test.sh --tiny                 # instant smoke check
+  ./test.sh --small --medium       # PyTorch + sandbox
+  ./test.sh --tiny --small --medium --big --huge   # the whole suite
+EOF
+}
+
+declare -a TIERS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --fast) FAST=true; shift ;;
-    -h|--help)
-      echo "Usage: $0 [--fast]"
-      echo ""
-      echo "  (no args)  Run ALL tests: Kotlin (incl. Docker + PyTorch E2E),"
-      echo "             Python SDK, and examples (test simulation docker)."
-      echo "  --fast     Run only fast tests: ./gradlew test"
-      echo "             (no Docker, no Python, no examples)."
-      exit 0 ;;
-    *) echo "Unknown arg: $1"; echo "Try: $0 --help"; exit 1 ;;
+    --tiny|--small|--medium|--big|--huge) TIERS+=("${1#--}"); shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unknown arg: $1"; echo; usage; exit 1 ;;
   esac
 done
 
-cd "$REPO_ROOT"
-
-# Fast path: the Docker-free Gradle tier only.
-if [[ "$FAST" == "true" ]]; then
-  printf "%bRunning fast tests (no Docker)...%b\n" "$BOLD" "$NC"
-  exec ./gradlew test
+if [[ ${#TIERS[@]} -eq 0 ]]; then
+  echo "No tier selected."; echo; usage; exit 1
 fi
 
-# ---- ALL mode ----
+cd "$REPO_ROOT"
+
 declare -a NAMES=() CODES=()
 
 phase() {
@@ -49,12 +59,6 @@ phase() {
   fi
   return "$rc"
 }
-
-# Docker backs both the Kotlin Docker tier and the examples docker mode.
-if ! docker info >/dev/null 2>&1; then
-  printf "%bDocker is not running.%b Start Docker and retry, or use --fast.\n" "$RED" "$NC"
-  exit 1
-fi
 
 SHIM_DIR=""
 cleanup() { [[ -n "$SHIM_DIR" ]] && rm -rf "$SHIM_DIR"; }
@@ -85,12 +89,26 @@ run_examples() {
   "$REPO_ROOT/examples/test.sh" test simulation docker
 }
 
-# cleanTest + --no-build-cache forces real execution (integration tests have untracked inputs).
-phase "Kotlin tests" ./gradlew cleanTest test -Pinclude.docker -Pinclude.pytorch -Pinclude.slow --no-build-cache
-# Python SDK tests: builds the native bridge + syncs the venv first.
-phase "Python SDK tests" make -C engine/pytorch/python build-native sync test
-phase "Build ifed CLI" build_ifed
-phase "Examples (test simulation docker)" run_examples
+# The Docker tier additionally drives the Python SDK suite and the examples,
+# which all require a running Docker daemon.
+run_huge() {
+  if ! docker info >/dev/null 2>&1; then
+    printf "%bDocker is not running.%b Start Docker and retry.\n" "$RED" "$NC"
+    return 1
+  fi
+  # cleanTest + --no-build-cache forces real execution (integration tests have untracked inputs).
+  phase "Kotlin tests (huge/Docker)" ./gradlew cleanTest test -Pifed.tier=huge --no-build-cache
+  phase "Python SDK tests" make -C engine/pytorch/python build-native sync test
+  phase "Build ifed CLI" build_ifed
+  phase "Examples (test simulation docker)" run_examples
+}
+
+for tier in "${TIERS[@]}"; do
+  case "$tier" in
+    huge) run_huge ;;
+    *) phase "Kotlin tests ($tier)" ./gradlew test "-Pifed.tier=$tier" ;;
+  esac
+done
 
 # ---- Summary ----
 printf "\n%b═══ Summary ═══%b\n" "$BOLD" "$NC"

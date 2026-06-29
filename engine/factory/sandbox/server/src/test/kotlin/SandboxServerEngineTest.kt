@@ -23,6 +23,7 @@ import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
 
 @TestInstance(Lifecycle.PER_CLASS)
+@Tag("sandbox")
 class SandboxServerEngineTest {
   private lateinit var factory: SandboxServerEngineFactory
   private lateinit var engine: ServerEngine

@@ -12,6 +12,7 @@ import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.engine.api.agent.FederateContext
 import org.jetbrains.ifed.engine.pytorch.common.*
 import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.slf4j.LoggerFactory
@@ -21,6 +22,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
+@Tag("pytorch")
 class PytorchGpuTest {
   companion object {
     val venvDir: Path = Path.of(requireNotNull(System.getProperty("pytorch.test.venv")))

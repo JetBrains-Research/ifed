@@ -6,6 +6,7 @@ import org.jetbrains.ifed.engine.sandbox.isolation.test.AbstractProcessIsolation
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledOnOs
 import org.junit.jupiter.api.condition.OS
@@ -18,6 +19,7 @@ import kotlin.test.assertContains
 import kotlin.test.assertTrue
 
 @EnabledOnOs(OS.LINUX)
+@Tag("sandbox")
 class LinuxProcessIsolationTest : AbstractProcessIsolationTest() {
   companion object {
     val defaultClasspath = System.getProperty("java.class.path").split(File.pathSeparator).map { Path.of(it) }

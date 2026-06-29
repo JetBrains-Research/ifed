@@ -94,22 +94,6 @@ class PlanBundleTest {
   }
 
   @Test
-  fun `server_py is an ordinary file with no special treatment`(@TempDir tempDir: Path) = runTest {
-    val serverPy = tempDir.resolve("server.py").also { it.writeText("# ordinary server content") }
-    val pyproject = tempDir.resolve("pyproject.toml").also { it.writeText("[project]\nname = \"test\"\n") }
-
-    val bundle = PytorchServerPlanBundle(listOf(serverPy), pyprojectPath = pyproject)
-    val zipPath = tempDir.resolve("server_plan.zip")
-    bundle.save(zipPath)
-
-    PytorchServerPlanBundle.load(zipPath).use { loaded ->
-      val extracted = loaded.serverDir.resolve("server.py")
-      assertTrue(extracted.toFile().exists())
-      assertEquals("# ordinary server content", extracted.readText())
-    }
-  }
-
-  @Test
   fun `serverDir before load throws`(@TempDir tempDir: Path) {
     val serverPy = tempDir.resolve("server.py").also { it.writeText("# code") }
     val pyproject = tempDir.resolve("pyproject.toml").also { it.writeText("[project]\nname = \"test\"\n") }

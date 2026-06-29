@@ -9,75 +9,51 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.serialization.jackson.*
+import io.ktor.server.engine.EmbeddedServer
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.netty.NettyApplicationEngine
+import io.ktor.server.routing.routing
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import org.jetbrains.ifed.assigner.api.http.AgentLogBatch
-import org.jetbrains.ifed.assigner.api.http.AgentLogEntry
-import org.jetbrains.ifed.assigner.core.AssignerCoreContext
-import org.jetbrains.ifed.assigner.core.DependencyConfig
-import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
-import org.jetbrains.ifed.artifactStorage.gcp.server.StorageEmulator
+import org.jetbrains.ifed.assigner.api.http.*
 import org.jetbrains.ifed.common.serialize.durationModule
-import org.jetbrains.ifed.common.worker.TlsContext
-import org.jetbrains.ifed.temporal.server.TemporalServer
-import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
-import org.testcontainers.junit.jupiter.Container
-import org.testcontainers.junit.jupiter.Testcontainers
-import java.nio.file.Path
-import java.time.Duration
+import org.junit.jupiter.api.TestInstance
 
-@Testcontainers
-@Tag("docker")
+/**
+ * Tests for the POST /assigner/v2/log:ingest route: validation and deserialization. The route is
+ * served by an embedded server backed by a no-op [AssignerApi] — no Temporal or GCS, since the
+ * ingest path never touches storage and just hands the batch to the logger.
+ */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class LogIngestEndpointTest {
 
-  companion object {
-    private val rootDir: Path = Path.of(requireNotNull(System.getProperty("projectDir")))
+  private lateinit var server: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>
+  private var serverPort: Int = 0
+  private lateinit var client: HttpClient
 
-    @JvmStatic
-    @Container
-    val temporal: TemporalServer = TemporalServer(rootDir)
+  private val stubAssigner = object : AssignerApi {
+    override suspend fun ingestLogs(batch: AgentLogBatch) {}
+    override suspend fun abort(batch: AgentAbortBatch) {}
+    override suspend fun assign(request: AgentTaskRequest): AgentAssignment = error("unused")
+    override suspend fun propose(proposal: AgentProposal): AgentProposalDecision = error("unused")
+    override suspend fun submit(result: AgentSubmission): Boolean = error("unused")
+    override suspend fun resolveDependencies(request: DependencyResolveRequest): DependencyResolveResponse =
+      error("unused")
 
-    @JvmStatic
-    @Container
-    val gcs = StorageEmulator("test-project", "test-bucket-log", rootDir)
+    override suspend fun browse(filter: FleetFilter, local: Boolean): FleetSnapshot = error("unused")
   }
 
-  lateinit var server: AssignerService
-  lateinit var client: HttpClient
-
-  val tlsContext by lazy {
-    TlsContext(
-      certPath = rootDir.resolve("temporal/certs/client.pem").toString(),
-      keyPath = rootDir.resolve("temporal/certs/client.key").toString(),
-      caPath = rootDir.resolve("temporal/certs/ca.cert").toString(),
-      required = true
-    )
-  }
-
-  @BeforeEach
+  @BeforeAll
   fun setUp() {
-    val storageSpec = ArtifactStorageSpec.Gcs(
-      projectId = gcs.projectId,
-      endpoint = gcs.endpoint,
-      bucketName = gcs.bucketName,
-      prefix = "",
-    )
-    val ctx = AssignerContext(
-      temporalEndpoint = temporal.endpoint,
-      tls = tlsContext,
-      coreContext = AssignerCoreContext(
-        longPollTimeout = Duration.ofSeconds(10),
-        pollerInterval = Duration.ofMillis(500),
-        contributionSizeLimitMb = 100,
-        accessTtl = Duration.ofMinutes(15),
-      ),
-      dependencies = DependencyConfig(storageSpec),
-    )
-    server = AssignerService(ctx)
-    server.start()
+    server = embeddedServer(Netty, port = 0) {
+      routing { assignerRoutes(stubAssigner) }
+    }.start(wait = false)
+    serverPort = runBlocking { server.engine.resolvedConnectors().first().port }
     client = HttpClient(CIO) {
       install(ContentNegotiation) {
         jackson {
@@ -89,13 +65,13 @@ class LogIngestEndpointTest {
     }
   }
 
-  @AfterEach
+  @AfterAll
   fun tearDown() {
     client.close()
-    server.close()
+    server.stop(gracePeriodMillis = 0, timeoutMillis = 0)
   }
 
-  private suspend fun baseUrl() = "http://localhost:${server.port()}"
+  private fun baseUrl() = "http://localhost:$serverPort"
 
   private suspend fun postLogBatch(batch: AgentLogBatch): HttpResponse {
     return client.post("${baseUrl()}/assigner/v2/log:ingest") {

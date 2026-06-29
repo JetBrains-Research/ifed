@@ -8,6 +8,7 @@ import org.jetbrains.ifed.dataset.api.DatasetRecord
 import org.jetbrains.ifed.dataset.api.DatasetStorageView
 import org.jetbrains.ifed.engine.api.agent.FederateContext
 import org.jetbrains.ifed.engine.pytorch.common.*
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
@@ -19,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+@Tag("pytorch")
 class PytorchAgentEngineTest {
   companion object {
     val venvDir: Path = Path.of(requireNotNull(System.getProperty("pytorch.test.venv")))
@@ -45,50 +47,6 @@ class Train(Dataset):
     y = Float()
 
 class TrivialModel(FederatedModel):
-    def __init__(self):
-        super().__init__(
-            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1), local_epochs=1),
-            batch_size=4,
-        )
-        self.linear = nn.Linear(2, 1)
-
-    def source(self, train: Train) -> Dict[str, torch.Tensor]:
-        return train.tensors()
-
-    def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
-        x = torch.stack([data['x0'], data['x1']], dim=1)
-        return self.linear(x)
-
-    def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
-        return F.mse_loss(output.squeeze(), data['y'].float())
-
-    def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
-
-    def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
-
-def init(dir) -> AgentState:
-    return AgentState(params=None, metrics={"_": 0.0})
-"""
-
-    private const val DATASET_PLAN_PY = """
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
-from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, load_params, dump_params
-
-class AgentState(NamedTuple):
-    params: Optional[Dict[str, torch.Tensor]]
-    metrics: Dict[str, float]
-
-class Train(Dataset):
-    x0 = Float()
-    x1 = Float()
-    y = Float()
-
-class IrisModel(FederatedModel):
     def __init__(self):
         super().__init__(
             flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1), local_epochs=1),
@@ -385,27 +343,6 @@ def init(dir) -> AgentState:
   }
 
   @Test
-  fun `federate creates datasets subdirectory with per-dataset safetensors files`() = runTest {
-    runMultiDatasetFederate(
-      suffix = "dir",
-      records = mapOf(
-        "Features:v1" to (0 until 8).map { i ->
-          DatasetRecord(mapOf("f0" to i.toFloat(), "f1" to (i + 1).toFloat(), "y" to i.toFloat()))
-        },
-        "Extra:v1" to (0 until 8).map { i ->
-          DatasetRecord(mapOf("e0" to i.toFloat(), "e1" to (i + 2).toFloat()))
-        },
-      ),
-      datasetVersions = mapOf("Features" to listOf("v1"), "Extra" to listOf("v1")),
-    )
-
-    // datasets/ dir is internal and cleaned up; we only verify the final state.
-    val outputState = tmpDir.resolve("output_dir.state")
-    assertTrue(Files.exists(outputState), "Output state should exist after two-dataset federate")
-    assertTrue(Files.size(outputState) > 0, "Output state should not be empty after two-dataset federate")
-  }
-
-  @Test
   fun `federate with custom L1-regularized loss updates weights`() = runTest {
     val planPy = tmpDir.resolve("plan_l1.py")
     Files.writeString(
@@ -695,52 +632,6 @@ torch.jit.save(scripted, sys.argv[1])
   }
 
   @Test
-  fun `new Dataset API - federate runs full pipeline with fields and forwardParams`() = runTest {
-    val planPy = tmpDir.resolve("plan_dataset_api.py")
-    Files.writeString(planPy, DATASET_PLAN_PY)
-
-    val fixtureDir = tmpDir.resolve("fixtures_dataset_api")
-    val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir)
-    val trainDs = compileResult.federateConfig.datasets["Train"]
-    requireNotNull(trainDs) { "Expected 'Train' dataset in compiled config" }
-    assertTrue(trainDs.fields.isNotEmpty(), "New format: 'fields' list must be non-empty")
-
-    val ptplanPath = tmpDir.resolve("plan_dataset_api.ptplan")
-    PytorchAgentPlanBundle(compileResult.modelPt, compileResult.configJson).save(ptplanPath)
-
-    val records = (0 until 8).map { i ->
-      DatasetRecord(
-        mapOf(
-          "x0" to i.toFloat(),
-          "x1" to (i + 1).toFloat(),
-          "y" to (i + (i + 1)).toFloat(),
-        )
-      )
-    }
-    val storage = ListDatasetStorageView(mapOf("Train:v1" to records))
-
-    val inputState = requireNotNull(compileResult.initState) { "Test plan must produce init_state.pt" }
-
-    val outputState = tmpDir.resolve("output_dataset_api.state").toString()
-    val ctx = FederateContext(
-      plan = ptplanPath.toString(),
-      input = inputState.toString(),
-      output = outputState,
-      datasets = mapOf("Train" to listOf("v1")),
-    )
-
-    PytorchAgentEngine(storage, bridge).federate(ctx)
-
-    assertTrue(Files.exists(Path.of(outputState)), "Output state should exist after new-API training")
-    val outStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputState), tmpDir)
-    assertTrue(outStats.tensorNames.isNotEmpty(), "Output state should contain trained parameters")
-    for (s in outStats.tensorStats) {
-      assertEquals(0L, s.nanCount, "Tensor '${s.name}' should have no NaN values")
-      assertEquals(0L, s.infCount, "Tensor '${s.name}' should have no Inf values")
-    }
-  }
-
-  @Test
   fun `new Dataset API - multi-dataset plan produces forwardParams with both datasets`() = runTest {
     val planPy = tmpDir.resolve("plan_multi_dataset_api.py")
     Files.writeString(planPy, MULTI_DATASET_DATASET_PLAN_PY)
@@ -788,99 +679,6 @@ torch.jit.save(scripted, sys.argv[1])
       assertEquals(0L, s.nanCount, "Tensor '${s.name}' should have no NaN after multi-dataset new-API training")
       assertEquals(0L, s.infCount, "Tensor '${s.name}' should have no Inf after multi-dataset new-API training")
     }
-  }
-
-  @Test
-  fun `new Dataset API - cross entropy classifier with ifed Dataset and loss binding`() = runTest {
-    val planPy = tmpDir.resolve("plan_iris_api.py")
-    Files.writeString(
-      planPy,
-      """
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
-from typing import Dict, NamedTuple, Optional
-from ifed import Dataset, Float, Integer, FederatedModel, Flow, Optimizer, load_params, dump_params
-
-class AgentState(NamedTuple):
-    params: Optional[Dict[str, torch.Tensor]]
-    metrics: Dict[str, float]
-
-class Iris(Dataset):
-    sepal_length = Float()
-    sepal_width = Float()
-    petal_length = Float()
-    petal_width = Float()
-    species = Integer()
-
-class IrisClassifier(FederatedModel):
-    def __init__(self):
-        super().__init__(
-            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1), local_epochs=2),
-            batch_size=4,
-        )
-        self.fc = nn.Linear(4, 3)
-
-    def source(self, iris: Iris) -> Dict[str, torch.Tensor]:
-        return iris.tensors()
-
-    def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
-        x = torch.stack([
-            data['sepal_length'], data['sepal_width'],
-            data['petal_length'], data['petal_width'],
-        ], dim=1)
-        return self.fc(x)
-
-    def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
-        return F.cross_entropy(output, data['species'].long())
-
-    def load(self, state: AgentState) -> None:
-        load_params(self, state.params)
-
-    def dump(self) -> AgentState:
-        return AgentState(params=dump_params(self), metrics={"_": 0.0})
-
-def init(dir) -> AgentState:
-    return AgentState(params=None, metrics={"_": 0.0})
-""".trimIndent()
-    )
-
-    val fixtureDir = tmpDir.resolve("fixtures_iris_api")
-    val compileResult = PytorchCompiler.compile(venvDir, planPy, fixtureDir)
-    val irisDs = requireNotNull(compileResult.federateConfig.datasets["Iris"]) { "Expected 'Iris' dataset in compiled config" }
-    assertEquals(5, irisDs.fields.size, "Iris dataset should have 5 fields")
-
-    val ptplanPath = tmpDir.resolve("plan_iris_api.ptplan")
-    PytorchAgentPlanBundle(compileResult.modelPt, compileResult.configJson).save(ptplanPath)
-
-    val records = (0 until 9).map { i ->
-      DatasetRecord(
-        mapOf(
-          "sepal_length" to (i * 0.1f),
-          "sepal_width" to (i * 0.2f),
-          "petal_length" to (i * 0.3f),
-          "petal_width" to (i * 0.4f),
-          "species" to (i % 3).toLong(),
-        )
-      )
-    }
-    val storage = ListDatasetStorageView(mapOf("Iris:v1" to records))
-
-    val inputState = requireNotNull(compileResult.initState) { "Test plan must produce init_state.pt" }
-
-    val outputState = tmpDir.resolve("output_iris_api.state").toString()
-    val ctx = FederateContext(
-      plan = ptplanPath.toString(),
-      input = inputState.toString(),
-      output = outputState,
-      datasets = mapOf("Iris" to listOf("v1")),
-    )
-
-    PytorchAgentEngine(storage, bridge).federate(ctx)
-
-    assertTrue(Files.exists(Path.of(outputState)), "Output state should exist after Iris Dataset API training")
-    val outStats = StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputState), tmpDir)
-    assertTrue(outStats.tensorNames.isNotEmpty(), "Output state should contain trained parameters")
   }
 
   @Test

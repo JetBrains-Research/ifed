@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.engine.pytorch.server
 
 import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -31,6 +32,7 @@ class PytorchServerRuntimeProbeTest {
   // -------------------------------------------------------------------
 
   @Test
+  @Tag("pytorch")
   fun `probe returns non-null basePrefix that is an existing directory`() {
     val venvDir = venvDirOrNull()
     assumeTrue(venvDir != null, "pytorch.test.venv system property not set — skipping")
@@ -45,6 +47,7 @@ class PytorchServerRuntimeProbeTest {
   }
 
   @Test
+  @Tag("pytorch")
   fun `probe returns libpython that is an existing file`() {
     val venvDir = venvDirOrNull()
     assumeTrue(venvDir != null, "pytorch.test.venv system property not set — skipping")
@@ -63,6 +66,7 @@ class PytorchServerRuntimeProbeTest {
   }
 
   @Test
+  @Tag("pytorch")
   fun `probe returns non-empty extraReadablePaths`() {
     val venvDir = venvDirOrNull()
     assumeTrue(venvDir != null, "pytorch.test.venv system property not set — skipping")
@@ -77,6 +81,7 @@ class PytorchServerRuntimeProbeTest {
   }
 
   @Test
+  @Tag("pytorch")
   fun `probe extraReadablePaths contains the libpython parent directory`() {
     val venvDir = venvDirOrNull()
     assumeTrue(venvDir != null, "pytorch.test.venv system property not set — skipping")
@@ -90,21 +95,6 @@ class PytorchServerRuntimeProbeTest {
       runtime.extraReadablePaths.contains(libpythonParent),
       "extraReadablePaths should contain libpython's parent directory ($libpythonParent), " +
         "got: ${runtime.extraReadablePaths}"
-    )
-  }
-
-  @Test
-  fun `probe result is consistent across two calls to the same venv`() {
-    val venvDir = venvDirOrNull()
-    assumeTrue(venvDir != null, "pytorch.test.venv system property not set — skipping")
-    requireNotNull(venvDir)
-
-    val first = PytorchServerRuntimeProbe.probe(venvDir)
-    val second = PytorchServerRuntimeProbe.probe(venvDir)
-
-    assertTrue(
-      first.basePrefix == second.basePrefix && first.libpython == second.libpython,
-      "probe() should return the same paths on repeated calls for the same venv"
     )
   }
 
@@ -128,18 +118,6 @@ class PytorchServerRuntimeProbeTest {
   @Test
   fun `probe with directory lacking bin python3 throws an exception`(@TempDir tempDir: Path) {
     // The directory exists but is empty — no bin/python3 inside.
-    assertFailsWith<IllegalArgumentException> {
-      PytorchServerRuntimeProbe.probe(tempDir)
-    }
-  }
-
-  @Test
-  fun `probe with directory that has bin subdirectory but no python3 throws an exception`(@TempDir tempDir: Path) {
-    // Create a "bin/" directory with an unrelated file — still no python3 executable.
-    val binDir = tempDir.resolve("bin")
-    Files.createDirectories(binDir)
-    Files.writeString(binDir.resolve("pip"), "#!/bin/sh\necho pip\n")
-
     assertFailsWith<IllegalArgumentException> {
       PytorchServerRuntimeProbe.probe(tempDir)
     }

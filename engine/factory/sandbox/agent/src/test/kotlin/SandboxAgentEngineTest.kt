@@ -30,6 +30,7 @@ import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalSerializationApi::class)
 @TestInstance(Lifecycle.PER_CLASS)
+@Tag("sandbox")
 class SandboxAgentEngineTest {
   companion object {
     val DATA_META = DatasetIdentity(

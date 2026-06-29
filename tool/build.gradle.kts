@@ -98,11 +98,15 @@ val setupPytorchTestHome by tasks.registering {
   }
 }
 
+val tierNeedsVenv = extra["ifedTierNeedsVenv"] as Boolean
+val tierNeedsNative = extra["ifedTierNeedsNative"] as Boolean
 tasks.withType<Test> {
   maxParallelForks = 2
-  dependsOn(rootProject.tasks.named("setupPytorchVenv"))
-  dependsOn(setupPytorchTestHome)
-  dependsOn(":engine:pytorch:agent:copyLibtorchDeps")
+  if (tierNeedsVenv) {
+    dependsOn(rootProject.tasks.named("setupPytorchVenv"))
+    dependsOn(setupPytorchTestHome)
+  }
+  if (tierNeedsNative) dependsOn(":engine:pytorch:agent:copyLibtorchDeps")
   systemProperty(
     "pytorch.test.venv",
     rootProject.layout.buildDirectory.dir("pytorch-test-venv").get().asFile.absolutePath

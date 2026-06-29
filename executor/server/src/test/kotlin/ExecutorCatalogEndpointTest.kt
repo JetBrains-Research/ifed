@@ -8,23 +8,34 @@ import io.ktor.client.engine.cio.CIO
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
+import io.ktor.serialization.jackson.jackson
+import io.ktor.server.application.install
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.netty.NettyApplicationEngine
-import io.ktor.server.response.respondText
-import io.ktor.server.routing.get
-import io.ktor.server.routing.route
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.runBlocking
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
+import org.jetbrains.ifed.engine.api.server.TaskEnvironment
+import org.jetbrains.ifed.engine.api.server.TaskEnvironmentFactory
 import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironment
 import org.jetbrains.ifed.executor.api.Catalog
-import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.BeforeEach
+import org.jetbrains.ifed.executor.core.ExecutorCore
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestInstance
+import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+/**
+ * Exercises the real `/executor/v1/catalog` route (`executorCatalogRoutes` → `ExecutorCore.catalog()`)
+ * over an embedded server, with a controlled [TaskEnvironmentFactory] supplying the dependency map.
+ */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ExecutorCatalogEndpointTest {
 
   private lateinit var server: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>
@@ -32,31 +43,25 @@ class ExecutorCatalogEndpointTest {
   private val mapper = jacksonObjectMapper()
     .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
 
-  @BeforeEach
-  fun startServer() {
-    val catalog = Catalog(
-      dependencies = mapOf(
-        "pytorch" to PytorchTaskEnvironment.catalog,
-        "kotlin" to mapOf("stdlib" to "2.2.0"),
-      ),
+  private val envFactory = object : TaskEnvironmentFactory {
+    override fun create(engineType: ExecutionEngineType, envDir: Path): TaskEnvironment = error("not used")
+    override fun dependencies(): Map<String, Map<String, String>> = mapOf(
+      "pytorch" to PytorchTaskEnvironment.catalog,
+      "kotlin" to mapOf("stdlib" to "2.2.0"),
     )
+  }
 
+  @BeforeAll
+  fun startServer() {
+    val core = ExecutorCore(envFactory)
     server = embeddedServer(Netty, port = 0) {
-      routing {
-        route("/executor/v1") {
-          get("/catalog") {
-            call.respondText(
-              mapper.writeValueAsString(catalog),
-              io.ktor.http.ContentType.Application.Json,
-            )
-          }
-        }
-      }
+      install(ContentNegotiation) { jackson {} }
+      routing { executorCatalogRoutes(core) }
     }.start(wait = false)
     serverPort = runBlocking { server.engine.resolvedConnectors().first().port }
   }
 
-  @AfterEach
+  @AfterAll
   fun stopServer() {
     server.stop(gracePeriodMillis = 0, timeoutMillis = 0)
   }
