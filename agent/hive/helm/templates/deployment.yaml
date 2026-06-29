@@ -9,6 +9,10 @@ spec:
   {{- if .Values.sharded }}
   serviceName: agent-hive
   podManagementPolicy: Parallel
+  # OnDelete: no slow one-at-a-time auto-rollout; deploy applies via a bulk pod delete
+  # (Parallel recreate). maxUnavailable would be cleaner but its feature gate is off on GKE.
+  updateStrategy:
+    type: OnDelete
   {{- end }}
   replicas: {{ .Values.replicas }}
   selector:
