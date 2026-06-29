@@ -42,8 +42,11 @@ object SafetensorsReader {
     "I32" -> "int32"
     "I64" -> "int64"
     "BOOL" -> "bool"
-    "F16", "BF16" -> "float64"
-    "I16", "I8", "U8" -> "int32"
+    "F16" -> "float16"
+    "BF16" -> "bfloat16"
+    "I16" -> "int16"
+    "I8" -> "int8"
+    "U8" -> "uint8"
     else -> error("Unsupported safetensors dtype: $dtype")
   }
 

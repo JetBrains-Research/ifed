@@ -19,6 +19,7 @@ dependencies {
   api(project(":assigner:api:http"))
   api(project(":assigner:core"))
   implementation(project(":artifactStorage:factory"))
+  implementation(project(":dataset:api"))
 
   testImplementation(libs.bundles.testcontainers)
   testImplementation(libs.junitJupiter)

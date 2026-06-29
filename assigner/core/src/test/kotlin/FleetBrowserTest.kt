@@ -38,6 +38,8 @@ class FleetBrowserTest {
         byRuntimeVersion = emptyMap(),
         byGpu = emptyMap(),
         byOs = emptyMap(),
+        byDataset = emptyMap(),
+        schemas = emptyMap(),
     )
 
     // ---- no peers ---------------------------------------------------------
@@ -79,6 +81,8 @@ class FleetBrowserTest {
                 byRuntimeVersion = mapOf("2.1.0" to 2),
                 byGpu = mapOf("cpu" to 2),
                 byOs = mapOf("linux" to 2),
+                byDataset = emptyMap(),
+                schemas = emptyMap(),
             )
         }
         val browser = FleetBrowser(registry, peers, peerClient)
@@ -139,6 +143,8 @@ class FleetBrowserTest {
                 byRuntimeVersion = emptyMap(),
                 byGpu = emptyMap(),
                 byOs = emptyMap(),
+                byDataset = emptyMap(),
+                schemas = emptyMap(),
             )
         }
         val browser = FleetBrowser(registry, peers, peerClient)

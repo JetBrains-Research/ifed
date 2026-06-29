@@ -2,6 +2,9 @@ package org.jetbrains.ifed.assigner.core
 
 import org.jetbrains.ifed.assigner.api.http.FleetFilter
 import org.jetbrains.ifed.assigner.api.http.FleetSnapshot
+import org.jetbrains.ifed.assigner.api.http.MAX_DATASET_KEYS
+import org.jetbrains.ifed.assigner.api.http.datasetKey
+import org.jetbrains.ifed.assigner.api.http.splitDatasetKey
 import org.jetbrains.ifed.common.types.CapabilityMatcher
 import org.jetbrains.ifed.common.types.Requirements
 import org.jetbrains.ifed.population.VersionRange
@@ -36,6 +39,11 @@ object FleetAggregator {
     val byRuntimeVersion = mutableMapOf<String, Int>()
     val byGpu = mutableMapOf<String, Int>()
     val byOs = mutableMapOf<String, Int>()
+    val byDataset = mutableMapOf<String, Int>()
+    // Per-key tally of reported field maps; the schema is the one a majority of agents share (anti-poisoning).
+    val schemaVotes = mutableMapOf<String, MutableMap<Map<String, String>, Int>>()
+
+    val describe = filter.dataset?.let { splitDatasetKey(it) }
 
     for (agent in matched) {
       byPopulation.bump(agent.population)
@@ -49,6 +57,15 @@ object FleetAggregator {
       byRuntimeVersion.bump(agent.runtimeVersion.toString())
       byGpu.bump(if (agent.capabilities.hardware.gpu == true) "gpu" else "cpu")
       byOs.bump(agent.capabilities.system.os ?: "unknown")
+      for (descriptor in agent.datasets) {
+        val key = datasetKey(descriptor.name, descriptor.version)
+        byDataset.bump(key)
+        if (describe != null && descriptor.name == describe.first &&
+          (describe.second == null || descriptor.version == describe.second)) {
+          val votes = schemaVotes.getOrPut(key) { mutableMapOf() }
+          votes[descriptor.fields] = (votes[descriptor.fields] ?: 0) + 1
+        }
+      }
     }
 
     return FleetSnapshot(
@@ -61,20 +78,27 @@ object FleetAggregator {
       byRuntimeVersion = byRuntimeVersion,
       byGpu = byGpu,
       byOs = byOs,
+      byDataset = byDataset.capTopN { it.value },
+      schemas = schemaVotes.mapValues { pickMajority(it.value) }.capTopN { byDataset[it.key] ?: 0 },
     )
   }
 
-  fun merge(parts: List<FleetSnapshot>, replicasTotal: Int): FleetSnapshot = FleetSnapshot(
-    totalAvailable = parts.sumOf { it.totalAvailable },
-    replicasReached = parts.size,
-    replicasTotal = replicasTotal,
-    byPopulation = parts.mergeCounts { it.byPopulation },
-    byVersion = parts.mergeCounts { it.byVersion },
-    byEngine = parts.mergeCounts { it.byEngine },
-    byRuntimeVersion = parts.mergeCounts { it.byRuntimeVersion },
-    byGpu = parts.mergeCounts { it.byGpu },
-    byOs = parts.mergeCounts { it.byOs },
-  )
+  fun merge(parts: List<FleetSnapshot>, replicasTotal: Int): FleetSnapshot {
+    val mergedByDataset = parts.mergeCounts { it.byDataset }
+    return FleetSnapshot(
+      totalAvailable = parts.sumOf { it.totalAvailable },
+      replicasReached = parts.size,
+      replicasTotal = replicasTotal,
+      byPopulation = parts.mergeCounts { it.byPopulation },
+      byVersion = parts.mergeCounts { it.byVersion },
+      byEngine = parts.mergeCounts { it.byEngine },
+      byRuntimeVersion = parts.mergeCounts { it.byRuntimeVersion },
+      byGpu = parts.mergeCounts { it.byGpu },
+      byOs = parts.mergeCounts { it.byOs },
+      byDataset = mergedByDataset.capTopN { it.value },
+      schemas = parts.mergeSchemas().capTopN { mergedByDataset[it.key] ?: 0 },
+    )
+  }
 
   private fun MutableMap<String, Int>.bump(key: String) {
     this[key] = (this[key] ?: 0) + 1
@@ -89,4 +113,34 @@ object FleetAggregator {
     }
     return merged
   }
+
+  // Per key, take the schema from the replica reporting the most agents for it — agent-weighted, so a
+  // few rogue agents on a sparse replica can't outvote a replica that holds the honest majority.
+  private fun List<FleetSnapshot>.mergeSchemas(): Map<String, Map<String, String>> {
+    val result = mutableMapOf<String, Map<String, String>>()
+    val best = mutableMapOf<String, Int>()
+    for (part in this) {
+      for ((key, fields) in part.schemas) {
+        val count = part.byDataset[key] ?: 0
+        if (count > (best[key] ?: -1)) {
+          result[key] = fields
+          best[key] = count
+        }
+      }
+    }
+    return result
+  }
+
+  // The field map the most agents reported for a key; ties broken deterministically by sorted-entry text.
+  private fun pickMajority(votes: Map<Map<String, String>, Int>): Map<String, String> =
+    votes.entries.sortedWith(
+      compareByDescending<Map.Entry<Map<String, String>, Int>> { it.value }
+        .thenBy { it.key.entries.sortedBy { e -> e.key }.joinToString(",") { e -> "${e.key}=${e.value}" } }
+    ).first().key
+
+  // Keep the top-N keys by descending weight then key — bounds the map under a descriptor flood.
+  private fun <V> Map<String, V>.capTopN(weight: (Map.Entry<String, V>) -> Int): Map<String, V> =
+    if (size <= MAX_DATASET_KEYS) this
+    else entries.sortedWith(compareByDescending(weight).thenBy { it.key })
+      .take(MAX_DATASET_KEYS).associate { it.key to it.value }
 }

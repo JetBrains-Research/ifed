@@ -1076,6 +1076,37 @@ class AgentRuntimeTest {
   }
 
   @Test
+  fun `internal double-underscore datasets are excluded from reported descriptors`() = runTest(timeout = 60.seconds) {
+    val assigner = mockk<AssignerClient>()
+    val datasets = mockk<DatasetStorage>(relaxed = true)
+    val assignCalled = CompletableDeferred<Unit>()
+
+    coEvery { assigner.assign(any()) } coAnswers {
+      assignCalled.complete(Unit)
+      delay(1000)
+      AgentAssignment("agent-1", emptyList())
+    }
+
+    val (runtime, _) = createRuntime(assigner = assigner, datasets = datasets)
+    every { datasets.list() } returns listOf(
+      DatasetMetadata(DatasetIdentity("Iris", "v1"), RetentionPolicy(), mapOf("x" to "kotlin.Double")),
+      DatasetMetadata(DatasetIdentity("__history__", "v1"), RetentionPolicy(), mapOf("y" to "kotlin.Long")),
+    )
+    runtime.start()
+
+    assignCalled.await()
+    runtime.stop()
+
+    coVerify {
+      assigner.assign(
+        match { req ->
+          req.datasets.any { it.name == "Iris" } && req.datasets.none { it.name == "__history__" }
+        }
+      )
+    }
+  }
+
+  @Test
   fun `multiple capability requirements all must match for task acceptance`() = runTest(timeout = 60.seconds) {
     val assigner = mockk<AssignerClient>()
     val executor = mockk<TaskExecutor>()

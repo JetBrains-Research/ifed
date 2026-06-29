@@ -33,8 +33,8 @@ data class DatasetIdentity(
   }
 
   companion object {
-    private val DATASET_NAME = Regex("^[A-Z][a-zA-Z0-9]{0,127}$")
-    private val SAFE_SEGMENT = Regex("^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$")
+    val DATASET_NAME = Regex("^[A-Z][a-zA-Z0-9]{0,127}$")
+    val SAFE_SEGMENT = Regex("^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$")
 
     fun of(name: String, fields: Map<String, String>): DatasetIdentity {
       return DatasetIdentity(name, computeVersion(fields))

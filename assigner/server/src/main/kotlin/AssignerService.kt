@@ -17,6 +17,7 @@ import org.jetbrains.ifed.assigner.core.IterationSearch
 import org.jetbrains.ifed.assigner.core.TooManyAgentsException
 import org.jetbrains.ifed.common.std.csvOrNull
 import org.jetbrains.ifed.common.worker.WorkerService
+import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.LoggerFactory
@@ -26,6 +27,37 @@ private val logMapper = jsonMapper()
 
 private const val LOG_INGEST_MAX_DECOMPRESSED_BYTES: Long = 8L * 1024 * 1024
 private const val REPORT_ERROR_MAX_DECOMPRESSED_BYTES: Long = 2L * 1024 * 1024
+
+private const val MAX_DESCRIPTORS = 64
+private const val MAX_DESCRIPTOR_FIELDS = 512
+private const val MAX_FIELD_TEXT_LEN = 256
+
+// Mirrors dataset:common ALLOWED_TYPE_PATTERN; keeps a code-bearing type value out of emitted source.
+private val ALLOWED_TYPE_PATTERN = Regex("^[a-zA-Z][a-zA-Z0-9.\\[\\],]*$")
+
+private fun hasControlChars(s: String): Boolean =
+  s.any { it.code < 0x20 || it.code == 0x7F || it.code in 0x80..0x9F || it.code == 0x2028 || it.code == 0x2029 }
+
+// Validates agent-reported dataset descriptors at the ingest boundary; returns a 400 reason or null.
+internal fun validateDescriptors(descriptors: List<DatasetDescriptor>): String? {
+  if (descriptors.size > MAX_DESCRIPTORS) return "Too many descriptors (max $MAX_DESCRIPTORS)"
+  for (d in descriptors) {
+    val nameOk =
+      if (d.name.startsWith("__")) DatasetIdentity.SAFE_SEGMENT.matches(d.name)
+      else DatasetIdentity.DATASET_NAME.matches(d.name)
+    if (!nameOk) return "Invalid dataset name"
+    if (!DatasetIdentity.SAFE_SEGMENT.matches(d.version)) return "Invalid dataset version"
+    if (d.fields.size > MAX_DESCRIPTOR_FIELDS) return "Too many fields (max $MAX_DESCRIPTOR_FIELDS)"
+    for ((k, v) in d.fields) {
+      if (k.length > MAX_FIELD_TEXT_LEN || v.length > MAX_FIELD_TEXT_LEN) {
+        return "Field text too long (max $MAX_FIELD_TEXT_LEN chars)"
+      }
+      if (hasControlChars(k) || hasControlChars(v)) return "Field text contains control characters"
+      if (!ALLOWED_TYPE_PATTERN.matches(v)) return "Invalid field type"
+    }
+  }
+  return null
+}
 
 /**
  * Wraps an [InputStream] and enforces a hard byte-count ceiling on reads.
@@ -87,6 +119,11 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
   route("/assigner/v2") {
     post("/task:request") {
       val request = call.receive<AgentTaskRequest>()
+      val violation = validateDescriptors(request.datasets)
+      if (violation != null) {
+        call.respond(HttpStatusCode.BadRequest, violation)
+        return@post
+      }
       try {
         val response = assigner.assign(request)
         call.respond(response)
@@ -194,6 +231,7 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
           gpu = params["gpu"]?.toBooleanStrictOrNull(),
           os = params["os"],
           arch = params["arch"],
+          dataset = params["dataset"],
         )
       } catch (e: IllegalArgumentException) {
         call.respond(HttpStatusCode.BadRequest, e.message ?: "bad request")
