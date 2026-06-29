@@ -135,13 +135,19 @@ resolve_promotion_tag() {
       exit 1
     fi
     local stgn_image
+    # Service may be a Deployment or (sharded hive) a StatefulSet.
     stgn_image=$(KUBECONFIG="$tmp_kubeconfig" kubectl get deploy "$RELEASE_NAME" \
       -n "$NAMESPACE" \
       -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
     if [ -z "$stgn_image" ]; then
-      echo "Error: deployment '$RELEASE_NAME' not found in stgn namespace '$NAMESPACE'." >&2
-      echo "Deployments currently in stgn/$NAMESPACE:" >&2
-      KUBECONFIG="$tmp_kubeconfig" kubectl get deploy -n "$NAMESPACE" -o name >&2 || true
+      stgn_image=$(KUBECONFIG="$tmp_kubeconfig" kubectl get statefulset "$RELEASE_NAME" \
+        -n "$NAMESPACE" \
+        -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
+    fi
+    if [ -z "$stgn_image" ]; then
+      echo "Error: workload '$RELEASE_NAME' (deployment/statefulset) not found in stgn namespace '$NAMESPACE'." >&2
+      echo "Workloads currently in stgn/$NAMESPACE:" >&2
+      KUBECONFIG="$tmp_kubeconfig" kubectl get deploy,statefulset -n "$NAMESPACE" -o name >&2 || true
       echo "" >&2
       echo "Either deploy '$RELEASE_NAME' to stgn first, or pass an explicit tag:" >&2
       echo "  ./<service>/prod/upgrade.sh <image-tag>" >&2
