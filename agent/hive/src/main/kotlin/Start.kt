@@ -28,12 +28,18 @@ class Start : Subcommand("start", "Start agents") {
   override fun execute() {
     READY_MARKER.deleteIfExists()
     val agentLimit = System.getenv("IFED_AGENT_LIMIT")?.toInt() ?: Int.MAX_VALUE
+    // Optional shard index: explicit override, else the StatefulSet pod ordinal; absent => unsharded.
+    val shardIndex: Int? = System.getenv("IFED_SHARD_INDEX")?.toIntOrNull()
+      ?: System.getenv("POD_NAME")?.substringAfterLast('-')?.toIntOrNull()
+    require(shardIndex == null || shardIndex >= 0) { "shardIndex must be >= 0, got $shardIndex" }
+    log.info("Agent hive shardIndex=${shardIndex ?: "none"}")
     val agents = runBlocking {
       manager.prepareRuntimes(
         serverEndpoint = requireEnv("IFED_SERVER_ENDPOINT"),
         tmpDir = Path.of(System.getProperty("java.io.tmpdir")),
         storageOverride = parseStorageFromEnv(),
         accessToken = System.getenv("IFED_ACCESS_TOKEN"),
+        shardIndex = shardIndex,
       )
     }.take(agentLimit)
 

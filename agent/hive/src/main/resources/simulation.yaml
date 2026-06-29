@@ -47,3 +47,354 @@
         - { text: "i hated every minute of this film", label: 0 }
         - { text: "dull predictable and poorly written", label: 0 }
         - { text: "the worst movie i have ever seen", label: 0 }
+
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 0
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=040e9a0dd57459800a0abd2c9f740553605153eb95d35721d50a8b7e3078a141/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 0
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=06456bbb22b06ba904d189036f5b97695f1fbe7982b4bc6af0053cf56c917365/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 0
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=083d511cb4b82415c0c1104df10eb994fb8d2f18ecd6f9bacc81134e73552af0/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 0
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=09a381c794937c480c09c468770c0b6dee7d7eb8f59e2913a0a1899dbb129c57/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 0
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=0ba113cbccd312f836d5404fabb06cfea5daf3fbc109951084685fb0d8dcb034/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 1
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=0cfedfeef21e4a2339de2aed16ad090ba349603bf2da7e518a2f9390bb40bb1b/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 1
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=0d917175544512a97b3db58bdbf001b9a3e880490fca4f972b084114dc4e416a/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 1
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=10c543270efb0e7ee6c363c0a9cd07de303a16b1f1920a5d2ad75b5c549d37db/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 1
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=10ea436a8fdfb26d3f43c76c54790c1eb86a4ed0d92479007c4f80965e34c85c/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 1
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=112c58591b90f4fa6bb755fdc5402c1e458858f367d1058e3b14ac499303f300/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 2
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=1a893ed0a40c203805d1b586cdd9f421f8a6209257fb3aa335a299f759b879d4/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 2
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=1cd29fb98343914b986db1d83bb4f40e49a632e0b60ae8c69cd0223648d97381/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 2
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=1eaeb0fad6782f39588203d60be777de2cc37f037b6a77e4f23d389467a33317/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 2
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=1fb577719db55c9121c484d61f364f1fe90e63acceee0620b002726971128745/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 2
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=2280074b438694ee09537703776511decc004d7ae94b9a8771f83f1f947b37dd/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 3
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=24bce4d93af69d9fbac1098dfe3e96186ef8e94ce9a73fa3f40a1c6b926a485b/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 3
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=250fd2dc8854c08779dafef735d5a85bf3126f752fbc8c0d8775e2b344070c76/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 3
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=276b6269a905382bc75f4caa0d97f543c8d2e2bbd0e1dfca934e663fb4de9cb9/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 3
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=29c112e350a8681dc326f3b11e9be61fa7f6accc115ac8f30b054f830eabb36f/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 3
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=2c12f58ec5be12b97350301b976b076017941df808e6ff90a1dbba4b93d8b098/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 4
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=2cc71d56896d5e200083148776adcbabaebcd9603a9e842ebc1145828b7c8091/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 4
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=2e16ae202020edc51b68bd5d7a8ce95600f64aef05534e7b4db78f43885f46ce/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 4
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=34bf8141ded4fe2640ac2315f3841a1bb9d636dc889ccfda5e8d0c9fb3df3bca/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 4
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=38ef3726886a578518054511da4bfc7607dba844c43deeee771442fadf55e86d/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 4
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=3c3414b8bb2af66418e7f9dc941d0bc8c0e23f80591c7a2116680b4cd97bd499/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 5
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=3ca02218f31cef2ee1cbdb4951189aa9973ae29dd171e782a3f9df715cd11c7f/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 5
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=3ea7a36de663f3ab8e8d469d53293e71cf6c4d79bb6c67179d1bcc400231a819/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 5
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=45c29464482806157a0db90258ba37b5b1e80a94af1808dceb615b47c4d9fc87/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 5
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=49d878ba69198165737791d126b86a2413d287cf02d8c7c469b60e3806e47b65/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 5
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=4e5f04711856a0cb96419f56ba4673b75a75a916c3ea52a00c398bda2b58f6f7/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 6
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=4f8a4d89edb8f57ed91b433fd071af1ee6dbf64919b0d4784591d729b9c87494/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 6
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=526ee0d23b3f78f761e748c4e968af4c34c57425300bce3773a789f5df1376eb/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 6
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=52da6bdcbddae995cc5392df648328b9788a44a14768048d0d2fc48abcf7d348/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 6
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=537b359bffe37d29a54fcf4f6ca6d8e257db880ee11b109cbd6c60f6e8c6f3a0/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 6
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=53b3be41e1a4ed95ef5c2cde011c66e3b79190e81d2356361ddc1b3b060000b9/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 7
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=5663c519bd14f78df321eb13da915ba8f71104361eca712239b07eb00a49f2a0/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 7
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=56c4270d70806fa03a1ed778f4ad730934f172417921c112833135aec2ca04ca/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 7
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=59148b92a317565d760e3e8af75550deabc062b6b4d9e9b6722ebe5250e6ad95/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 7
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=5a1da428dfd5834110002ec3094d2871a1754b1bfe285b24ca17dbb9d285ded2/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 7
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=5acf0cf3006c12e9e934223f085b2b46df04dab6868f980ddb50dac6d22cedb9/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 8
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=5de83df5ba8084dad8c84ec798613e68913c06a0a6b4a1f655d43885303873fc/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 8
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=5e8da88df0ebb9a76565c19b52d54dc92ddc8f1e1216f7032640cc5eeab83168/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 8
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=60c19fa3a0b496102e55e4f617c50a423587f2b3d97ad7d747766b6b97dd1012/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 8
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=635fad77c20d184842264ac504776c1c0588881024a68e478d3f8fff5be7a0cf/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 8
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=6597caae54afd66edd374d5a0a42635cdecd3387bd28f66a11b56fb6c927934f/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 9
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=65c617c5c423a03e96ccf98e246c84771ff4b468cc74e35833d1d9f93de3981e/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 9
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=6d21401461400f776bbc3429d469d784b096f5bc314592552f20956082d56f9d/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 9
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=71fdbae548e31dfb7bd1668057ab31ec12f2f8ef3fd4d1635495ca56ff4ac8c9/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 9
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=74c28f5209850d42fb40b09b477403cce62717762f95b1989cb2141ea8cf8f8e/train.parquet'
+      format: parquet
+- version: "1.0.0"
+  population: /hive/trigger
+  shard: 9
+  datasets:
+    - name: TelemetryRaw
+      url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=76fd372bff51f936f624f81c01c01e4d09d03642738fee5d37d7b0a928c1c5ac/train.parquet'
+      format: parquet

@@ -40,6 +40,15 @@ variable "admin_service_accounts" {
   default = []
 }
 
+variable "viewer_service_accounts" {
+  description = "List of service account objects to grant objectViewer access"
+  type = list(object({
+    service_account_name  = string
+    service_account_email = string
+  }))
+  default = []
+}
+
 variable "token_creator_accounts" {
   description = "List of service account objects to grant tokenCreator role (for signing URLs)"
   type = list(object({
@@ -80,6 +89,13 @@ resource "google_storage_bucket_iam_member" "object_admin" {
   for_each = { for acc in var.admin_service_accounts : acc.service_account_email => acc }
   bucket   = google_storage_bucket.this.name
   role     = "roles/storage.objectAdmin"
+  member   = "serviceAccount:${each.value.service_account_email}"
+}
+
+resource "google_storage_bucket_iam_member" "object_viewer" {
+  for_each = { for acc in var.viewer_service_accounts : acc.service_account_email => acc }
+  bucket   = google_storage_bucket.this.name
+  role     = "roles/storage.objectViewer"
   member   = "serviceAccount:${each.value.service_account_email}"
 }
 

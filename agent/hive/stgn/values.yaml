@@ -1,14 +1,16 @@
-replicas: 1
+replicas: 10
+sharded: true
 gcpServiceAccountEmail: ifed-stgn-agent-hive@jetbrains-fed-compute.iam.gserviceaccount.com
 resources:
   requests:
-    cpu: 200m
-    memory: 2Gi
+    cpu: "3"
+    memory: 6Gi
   limits:
-    cpu: 2000m
-    memory: 4Gi
+    cpu: "6"
+    memory: 10Gi
 env:
   IFED_SERVER_ENDPOINT: http://assigner:8000
-  IFED_SANDBOX_MEMORY_LIMIT_MB: "1500"
+  IFED_GCS_PROJECT: "jetbrains-fed-compute"
+  IFED_SANDBOX_MEMORY_LIMIT_MB: "900"
   IFED_SANDBOX_WORKER_COUNT: "1"
   IFED_SANDBOX_PIDS_LIMIT: "512"

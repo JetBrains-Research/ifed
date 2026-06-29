@@ -2,10 +2,13 @@
 {{ fail "image.tag is required. Use: --set image.tag=<sha>" }}
 {{- end }}
 apiVersion: apps/v1
-kind: Deployment
+kind: {{ if .Values.sharded }}StatefulSet{{ else }}Deployment{{ end }}
 metadata:
   name: agent-hive
 spec:
+  {{- if .Values.sharded }}
+  serviceName: agent-hive
+  {{- end }}
   replicas: {{ .Values.replicas }}
   selector:
     matchLabels:
@@ -16,6 +19,15 @@ spec:
         app: agent-hive
     spec:
       serviceAccountName: agent-hive
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: agent-hive
+                topologyKey: kubernetes.io/hostname
       containers:
         - name: agent-hive
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -30,6 +42,12 @@ spec:
             {{- range $key, $value := .Values.env }}
             - name: {{ $key }}
               value: {{ $value | quote }}
+            {{- end }}
+            {{- if .Values.sharded }}
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
             {{- end }}
           resources:
             {{ toYaml .Values.resources | nindent 12 }}

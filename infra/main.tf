@@ -191,6 +191,26 @@ output "deps_storage" {
   }
 }
 
+module "hive_storage" {
+  source        = "./modules/gcs"
+  project       = local.project
+  location      = local.region
+  bucket_suffix = "hive"
+  product       = local.product
+  environment   = var.environment
+  viewer_service_accounts = [
+    module.service_identity["agent-hive"],
+  ]
+}
+
+output "hive_storage" {
+  description = "Hive storage"
+  value = {
+    name = module.hive_storage.name
+    url  = module.hive_storage.url
+  }
+}
+
 module "load_balancer" {
   source      = "./modules/load-balancer"
   project     = local.project

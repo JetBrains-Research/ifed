@@ -1,0 +1,10 @@
+{{- if .Values.sharded }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-hive
+spec:
+  clusterIP: None
+  selector:
+    app: agent-hive
+{{- end }}
