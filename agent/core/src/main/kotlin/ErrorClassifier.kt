@@ -78,6 +78,9 @@ object ErrorClassifier {
     // 6. INVALID_CONFIG — broad; IllegalArgumentException covers require()/require() guards.
     if (cause is IllegalArgumentException) return ErrorCategory.INVALID_CONFIG
 
+    // Storage HTTP failures (transient remote IO) — match anywhere in the cause chain.
+    if (generateSequence(e) { it.cause }.any { it::class.java.simpleName == "HttpStorageException" }) return ErrorCategory.NETWORK
+
     // 7. NETWORK — IOException (covers SocketTimeoutException, ConnectException),
     //    SecurityException (SSRF block), AssignerClientException.
     if (isNetwork(cause)) return ErrorCategory.NETWORK

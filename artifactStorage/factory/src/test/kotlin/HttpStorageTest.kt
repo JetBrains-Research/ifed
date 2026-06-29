@@ -3,12 +3,15 @@ import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.HttpStorage
+import org.jetbrains.ifed.artifactStorage.factory.HttpStorageException
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import java.io.IOException
 import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicInteger
 
 class HttpStorageTest {
   private lateinit var server: HttpServer
@@ -74,17 +77,187 @@ class HttpStorageTest {
     assertEquals("file content", String(storedContent["/test.txt"]!!))
   }
 
+  // Persistent 500 exhausts all retries and throws HttpStorageException (not a plain RuntimeException).
   @Test
   fun testWriteFailure() = runTest {
     val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    val requestCount = AtomicInteger(0)
 
     server.createContext("/error") { exchange ->
+      requestCount.incrementAndGet()
       exchange.sendResponseHeaders(500, 0)
       exchange.responseBody.close()
     }
 
-    assertThrows<RuntimeException> {
+    val ex = assertThrows<HttpStorageException> {
       storage.write("/error", "content".toByteArray().inputStream())
+    }
+    assertEquals(500, ex.statusCode)
+  }
+
+  // Transient write succeeds: 500 on first attempt then 200 — only 2 requests issued.
+  @Test
+  fun testWriteSucceedsAfterTransientFailure() = runTest {
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    val requestCount = AtomicInteger(0)
+    val receivedBodies = mutableListOf<ByteArray>()
+
+    server.createContext("/retry-write") { exchange ->
+      val attempt = requestCount.incrementAndGet()
+      val body = exchange.requestBody.readBytes()
+      if (attempt == 1) {
+        exchange.sendResponseHeaders(500, 0)
+        exchange.responseBody.close()
+      } else {
+        receivedBodies.add(body)
+        storedContent[exchange.requestURI.path] = body
+        exchange.sendResponseHeaders(200, 0)
+        exchange.responseBody.close()
+      }
+    }
+
+    val ref = storage.write("/retry-write", "payload".toByteArray().inputStream())
+    assertEquals("/retry-write", ref.path)
+    assertEquals(2, requestCount.get())
+  }
+
+  // Transient read succeeds: 500 on first attempt then 200 — only 2 requests issued.
+  @Test
+  fun testReadSucceedsAfterTransientFailure() = runTest {
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    val requestCount = AtomicInteger(0)
+    val fileBytes = "hello".toByteArray()
+
+    server.createContext("/retry-read") { exchange ->
+      val attempt = requestCount.incrementAndGet()
+      if (attempt == 1) {
+        exchange.sendResponseHeaders(500, 0)
+        exchange.responseBody.close()
+      } else {
+        exchange.sendResponseHeaders(200, fileBytes.size.toLong())
+        exchange.responseBody.use { it.write(fileBytes) }
+      }
+    }
+
+    val content = storage.read(ArtifactReference("/retry-read", "")).use { it.readBytes() }
+    assertEquals("hello", content.decodeToString())
+    assertEquals(2, requestCount.get())
+  }
+
+  // 404 is not retriable — server receives exactly 1 request and HttpStorageException carries statusCode 404.
+  @Test
+  fun testWriteNonRetriableStatusFastFails() = runTest {
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    val requestCount = AtomicInteger(0)
+
+    server.createContext("/not-found-write") { exchange ->
+      requestCount.incrementAndGet()
+      exchange.sendResponseHeaders(404, 0)
+      exchange.responseBody.close()
+    }
+
+    val ex = assertThrows<HttpStorageException> {
+      storage.write("/not-found-write", "data".toByteArray().inputStream())
+    }
+    assertEquals(404, ex.statusCode)
+    assertEquals(1, requestCount.get())
+  }
+
+  // 404 on read is not retriable — server receives exactly 1 request.
+  @Test
+  fun testReadNonRetriableStatusFastFails() = runTest {
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    val requestCount = AtomicInteger(0)
+
+    server.createContext("/not-found-read") { exchange ->
+      requestCount.incrementAndGet()
+      exchange.sendResponseHeaders(404, 0)
+      exchange.responseBody.close()
+    }
+
+    val ex = assertThrows<HttpStorageException> {
+      storage.read(ArtifactReference("/not-found-read", ""))
+    }
+    assertEquals(404, ex.statusCode)
+    assertEquals(1, requestCount.get())
+  }
+
+  // Persistent 503 exhausts all 5 attempts and throws HttpStorageException with statusCode 503.
+  @Test
+  fun testWriteExhaustsAllRetriesOnPersistentTransient() = runTest {
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    val requestCount = AtomicInteger(0)
+
+    server.createContext("/always-503-write") { exchange ->
+      requestCount.incrementAndGet()
+      exchange.sendResponseHeaders(503, 0)
+      exchange.responseBody.close()
+    }
+
+    val ex = assertThrows<HttpStorageException> {
+      storage.write("/always-503-write", "body".toByteArray().inputStream())
+    }
+    assertEquals(503, ex.statusCode)
+    assertEquals(5, requestCount.get())
+  }
+
+  // Persistent 503 on read exhausts all 5 attempts.
+  @Test
+  fun testReadExhaustsAllRetriesOnPersistentTransient() = runTest {
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    val requestCount = AtomicInteger(0)
+
+    server.createContext("/always-503-read") { exchange ->
+      requestCount.incrementAndGet()
+      exchange.sendResponseHeaders(503, 0)
+      exchange.responseBody.close()
+    }
+
+    val ex = assertThrows<HttpStorageException> {
+      storage.read(ArtifactReference("/always-503-read", ""))
+    }
+    assertEquals(503, ex.statusCode)
+    assertEquals(5, requestCount.get())
+  }
+
+  // Buffered body replays correctly: bytes received on the successful retry equal the input bytes.
+  @Test
+  fun testWriteBodyReplaysCorrectlyOnRetry() = runTest {
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+    val requestCount = AtomicInteger(0)
+    var capturedBody: ByteArray? = null
+    val inputBytes = "replay-check-content".toByteArray()
+
+    server.createContext("/body-replay") { exchange ->
+      val attempt = requestCount.incrementAndGet()
+      val body = exchange.requestBody.readBytes()
+      if (attempt == 1) {
+        exchange.sendResponseHeaders(500, 0)
+        exchange.responseBody.close()
+      } else {
+        capturedBody = body
+        exchange.sendResponseHeaders(200, 0)
+        exchange.responseBody.close()
+      }
+    }
+
+    storage.write("/body-replay", inputBytes.inputStream())
+    assertEquals(2, requestCount.get())
+    assertEquals(inputBytes.toList(), capturedBody!!.toList())
+  }
+
+  // HttpStorageException is an IOException — contracts depending on IOException still hold.
+  @Test
+  fun testHttpStorageExceptionIsIoException() = runTest {
+    val storage = HttpStorage(ArtifactStorageSpec.Http("http://localhost:$serverPort"))
+
+    server.createContext("/io-ex-check") { exchange ->
+      exchange.sendResponseHeaders(503, 0)
+      exchange.responseBody.close()
+    }
+
+    assertThrows<IOException> {
+      storage.write("/io-ex-check", "x".toByteArray().inputStream())
     }
   }
 

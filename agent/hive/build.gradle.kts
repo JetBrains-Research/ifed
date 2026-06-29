@@ -14,6 +14,8 @@ dependencies {
   implementation(project(":dataset:common"))
   implementation(project(":dataset:chronicleQueue"))
   implementation(project(":artifactStorage:factory"))
+  implementation(platform(libs.gcloudBom))
+  implementation(libs.gcloudStorage)
   implementation(libs.bundles.jackson)
   implementation(libs.jacksonYaml)
   implementation(libs.kotlinxCli)

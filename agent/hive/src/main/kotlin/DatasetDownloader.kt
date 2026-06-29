@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.agent.hive
 
+import com.google.cloud.storage.BlobId
+import com.google.cloud.storage.StorageOptions
 import org.slf4j.LoggerFactory
 import java.io.FilterInputStream
 import java.io.IOException
@@ -7,6 +9,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URI
+import java.nio.channels.Channels
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -27,6 +30,11 @@ object DatasetDownloader {
 
   private val EXTENSION_PATTERN = Regex("[a-zA-Z0-9]+")
 
+  private val gcsStorage: com.google.cloud.storage.Storage by lazy {
+    val project = System.getenv("IFED_GCS_PROJECT") ?: error("IFED_GCS_PROJECT must be set to read gs:// datasets")
+    StorageOptions.newBuilder().setProjectId(project).build().service
+  }
+
   /**
    * Host validator function. Replace in tests to allow localhost connections.
    */
@@ -39,8 +47,8 @@ object DatasetDownloader {
    */
   fun downloadDataset(url: String): Path {
     val scheme = URI(url).scheme?.lowercase()
-    require(scheme == "http" || scheme == "https") {
-      "Only http and https URLs are supported, got: $scheme"
+    require(scheme == "http" || scheme == "https" || scheme == "gs") {
+      "Only http, https and gs URLs are supported, got: $scheme"
     }
     val hash = sha256(url)
     val rawExtension = url.substringAfterLast('.', "").substringBefore('?').take(20)
@@ -59,7 +67,7 @@ object DatasetDownloader {
 
     val tmpFile = cachedPath.resolveSibling("$fileName.tmp")
     try {
-      openSafeConnection(url).use { input ->
+      openInputStream(url).use { input ->
         SizeLimitedInputStream(input, MAX_DOWNLOAD_SIZE).use { limited ->
           Files.copy(limited, tmpFile, StandardCopyOption.REPLACE_EXISTING)
         }
@@ -72,6 +80,19 @@ object DatasetDownloader {
     }
 
     return cachedPath
+  }
+
+  private fun openInputStream(url: String): InputStream {
+    return if (URI(url).scheme?.lowercase() == "gs") openGcsStream(URI(url)) else openSafeConnection(url)
+  }
+
+  private fun openGcsStream(uri: URI): InputStream {
+    val bucket = uri.host ?: uri.authority
+    val obj = uri.path.removePrefix("/")
+    require(!bucket.isNullOrBlank()) { "Missing bucket in gs URL: $uri" }
+    require(obj.isNotBlank()) { "Missing object in gs URL: $uri" }
+    val blob = gcsStorage.get(BlobId.of(bucket, obj)) ?: throw IOException("GCS object not found: gs://$bucket/$obj")
+    return Channels.newInputStream(blob.reader())
   }
 
   /**

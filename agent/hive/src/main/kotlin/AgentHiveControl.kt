@@ -40,6 +40,7 @@ data class AgentYamlSpec(
   val population: String?,
   val instances: Int? = null,
   val split: Boolean? = null,
+  val shard: List<Int>? = null,
 )
 
 private val log: Logger = LoggerFactory.getLogger(AgentHiveControl::class.java)
@@ -167,17 +168,30 @@ fun readFromPath(
   }
 }
 
-fun parseAgents(yamlStream: InputStream, baseDir: Path = cwd()): List<HiveAgentConfig> {
+fun parseAgents(
+  yamlStream: InputStream,
+  baseDir: Path = cwd(),
+  shardIndex: Int? = null,
+): List<HiveAgentConfig> {
+  require(shardIndex == null || shardIndex >= 0) { "shardIndex must be >= 0, got: $shardIndex" }
+
   val parser = ObjectMapper(YAMLFactory())
     .registerKotlinModule()
     .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
+    .configure(DeserializationFeature.ACCEPT_SINGLE_VALUE_AS_ARRAY, true)
 
   val spec = parser.readValue(
     yamlStream,
     parser.typeFactory.constructCollectionType(List::class.java, AgentYamlSpec::class.java)
   ) as List<AgentYamlSpec>
 
-  return spec.flatMap { agentSpec ->
+  // Unkeyed entries run on every pod; a keyed entry runs only on a pod whose shardIndex it lists.
+  val sharded = spec.filter { agentSpec ->
+    val pins = agentSpec.shard
+    pins == null || (shardIndex != null && shardIndex in pins)
+  }
+
+  return sharded.flatMap { agentSpec ->
     val version = agentSpec.version ?: "1.0.0"
     val population = agentSpec.population ?: "/"
     val instanceCount = agentSpec.instances ?: 1
@@ -246,12 +260,13 @@ class AgentHiveControl {
     tmpDir: Path,
     storageOverride: ArtifactStorageSpec? = null,
     accessToken: String? = null,
+    shardIndex: Int? = null,
   ) =
     withContext(Dispatchers.IO) {
       val resourceStream = AgentHiveControl::class.java.getResourceAsStream("/simulation.yaml")
         ?: error("simulation.yaml not found in resources")
 
-      val agentConfigs = resourceStream.use { parseAgents(it) }
+      val agentConfigs = resourceStream.use { parseAgents(it, shardIndex = shardIndex) }
       agentConfigs.mapIndexed { index, config ->
         // population is "/"-prefixed (server format); strip it so it nests under tmpDir, not the filesystem root
         val cacheDir = tmpDir
