@@ -13,4 +13,8 @@ trap 'show_debug_info' ERR
 "$REPO_ROOT/script/common/promote-deps.sh"
 require_image
 helm_deploy
+# OnDelete strategy: helm changes the spec but won't restart pods, so force an all-at-once parallel restart.
+echo "Restarting $RELEASE_NAME pods to apply the new spec..."
+kubectl delete pod -l "$POD_SELECTOR" -n "$NAMESPACE"
+kubectl wait --for=condition=Ready pod -l "$POD_SELECTOR" -n "$NAMESPACE" --timeout=10m
 show_success

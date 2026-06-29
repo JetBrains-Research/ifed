@@ -200,6 +200,11 @@ module "hive_storage" {
   environment   = var.environment
   viewer_service_accounts = [
     module.service_identity["agent-hive"],
+    # Cross-env: the prod hive reads the stgn-owned trigger bucket (shared simulation.yaml).
+    {
+      service_account_name  = "ifed-prod-agent-hive"
+      service_account_email = "ifed-prod-agent-hive@jetbrains-fed-compute.iam.gserviceaccount.com"
+    },
   ]
 }
 
