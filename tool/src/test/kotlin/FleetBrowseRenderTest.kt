@@ -220,10 +220,10 @@ class FleetBrowseRenderTest {
     }
 
     @Test
-    fun `rendered header includes engine-version filter when set`() {
-        val filter = FleetFilter(engineVersion = listOf("9f3a1c", "aabbcc"))
+    fun `rendered header folds bridge ids into the engine filter`() {
+        val filter = FleetFilter(engine = ExecutionEngineType.PYTORCH, engineVersion = listOf("9f3a1c", "aabbcc"))
         val header = renderFleet(filter, sampleSnapshot()).first()
-        assertContains(header, "engine-version=9f3a1c,aabbcc")
+        assertContains(header, "engine=pytorch:9f3a1c,pytorch:aabbcc")
     }
 
     @Test

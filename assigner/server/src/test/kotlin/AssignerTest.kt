@@ -343,6 +343,64 @@ class AssignerTest {
     assertEquals(0, session.tasks.size)
   }
 
+  @Test
+  fun `malformed runtimeVersion excludes that task but poll cycle still assigns other valid tasks`() = runTest {
+    // Security fix: a task with an invalid range must not crash the whole poll cycle.
+    // Two tasks in the same population: one malformed (must be excluded), one valid (must be assigned).
+    runIteration(
+      task = "rv-bad-spec",
+      population = "/rv/mixed",
+      version = "1.0.0",
+      init = 1,
+      require = Requirements(runtimeVersion = "garbage"),
+    )
+    runIteration(
+      task = "rv-good-spec",
+      population = "/rv/mixed",
+      version = "1.0.0",
+      init = 2,
+      require = Requirements(),
+    )
+
+    // Agent satisfies "rv-good-spec" but must not receive "rv-bad-spec".
+    // If the poller threw on the malformed spec, zero tasks would be returned.
+    val session = postHttpBody<AgentAssignment>("/assigner/v2/task:request") {
+      AgentTaskRequest(
+        population = "rv/mixed",
+        version = Version(1, 0, 0),
+        runtimeVersion = Version(2, 1, 0),
+        capabilities = Capabilities(engine = EngineCapabilities(kotlin = true)),
+      )
+    }
+
+    assertEquals(1, session.tasks.size)
+    assertEquals("rv-good-spec", session.tasks.first().taskId)
+  }
+
+  @Test
+  fun `single malformed runtimeVersion task does not crash poll cycle — assign returns cleanly`() = runTest {
+    // Guard: poller must not throw when the only visible task has a malformed runtime-version spec.
+    runIteration(
+      task = "rv-only-bad",
+      population = "/rv/onlybad",
+      version = "1.0.0",
+      init = 1,
+      require = Requirements(runtimeVersion = "2..1"),
+    )
+
+    // The long-poll must return normally (no 500/hang) with zero tasks.
+    val session = postHttpBody<AgentAssignment>("/assigner/v2/task:request") {
+      AgentTaskRequest(
+        population = "rv/onlybad",
+        version = Version(1, 0, 0),
+        runtimeVersion = Version(2, 1, 0),
+        capabilities = Capabilities(engine = EngineCapabilities(kotlin = true)),
+      )
+    }
+
+    assertEquals(0, session.tasks.size)
+  }
+
   suspend fun waitUntilAssignable(workflow: FederatedIterationWorkflow) {
     val stub = WorkflowStub.fromTyped(workflow)
     while (true) {

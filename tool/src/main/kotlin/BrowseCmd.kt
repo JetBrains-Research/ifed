@@ -16,20 +16,27 @@ class BrowseCmd : Subcommand("browse", "Browse available agents by criteria") {
   private val server by argument(ArgType.String, fullName = "server", description = "IFED server endpoint")
   private val population by option(ArgType.String, fullName = "population", description = "Population (hierarchical)")
   private val version by option(ArgType.String, fullName = "version", description = "Version range spec (e.g. 1.4.*)")
-  private val engine by option(ArgType.String, fullName = "engine", description = "Engine: pytorch or kotlin")
-  private val engineVersion by option(ArgType.String, fullName = "engine-version", description = "PyTorch bridge id(s), comma-separated (set membership)")
+  private val engine by option(ArgType.String, fullName = "engine", description = "Engine: pytorch | kotlin; pin a pytorch bridge as pytorch:<id>, comma-separate for a set")
   private val runtimeVersion by option(ArgType.String, fullName = "runtime-version", description = "Agent runtime version range spec (e.g. 2.*)")
   private val gpu by option(ArgType.Boolean, fullName = "gpu", description = "Require GPU")
   private val os by option(ArgType.String, fullName = "os", description = "Operating system (e.g. linux)")
   private val arch by option(ArgType.String, fullName = "arch", description = "Architecture (e.g. x86_64)")
 
   override fun execute() = runBlocking {
+    // --engine accepts `type` or `type:<bridge>` tokens (e.g. pytorch:9f3a1c,pytorch:a2b4); the bridge ids form a set.
+    val engineTokens = engine?.csvOrNull()
+    val engineType = engineTokens?.map { it.substringBefore(":") }?.distinct()?.let { types ->
+      require(types.size == 1) { "--engine must use a single engine type, got: ${types.joinToString(",")}" }
+      ExecutionEngineType.valueOf(types.single().uppercase())
+    }
+    val engineVersions = engineTokens?.mapNotNull { it.substringAfter(":", "").ifBlank { null } }?.takeIf { it.isNotEmpty() }
+    require(engineVersions == null || engineType == ExecutionEngineType.PYTORCH) { "a bridge id (pytorch:<id>) is only valid with engine pytorch" }
     val assigner = AuthenticatingAssigner(AssignerFleetClient(resolveServer(server)))
     val filter = FleetFilter(
       population = population,
       version = version,
-      engine = engine?.let { ExecutionEngineType.valueOf(it.uppercase()) },
-      engineVersion = engineVersion?.csvOrNull(),
+      engine = engineType,
+      engineVersion = engineVersions,
       runtimeVersion = runtimeVersion,
       gpu = gpu,
       os = os,
