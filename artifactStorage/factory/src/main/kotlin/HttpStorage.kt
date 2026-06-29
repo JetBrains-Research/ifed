@@ -1,16 +1,22 @@
 package org.jetbrains.ifed.artifactStorage.factory
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
+import java.io.IOException
 import java.io.InputStream
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.nio.file.Files
 import java.time.Duration
+
+class HttpStorageException(val statusCode: Int? = null, message: String, cause: Throwable? = null)
+  : IOException(message, cause)
 
 class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage {
   companion object {
@@ -20,6 +26,11 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
     private val httpClient = HttpClient.newBuilder()
       .followRedirects(HttpClient.Redirect.NORMAL)
       .build()
+
+    private val RETRIABLE_STATUSES = setOf(408, 429, 500, 502, 503, 504)
+    private const val MAX_ATTEMPTS = 5
+    private const val BASE_BACKOFF_MS = 500L
+    private const val MAX_BACKOFF_MS = 8_000L
 
     private val FORBIDDEN_PATH_PATTERNS = listOf("..", "//", ":", "@", "#", "\u0000")
 
@@ -40,45 +51,87 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
       }
       return resolvedUri
     }
+
+    private fun isTransient(e: Throwable): Boolean = when (e) {
+      is HttpStorageException -> e.statusCode in RETRIABLE_STATUSES
+      is IOException -> true
+      else -> false
+    }
+
+    // Strip the signed-URL query so failure messages can't leak signature tokens.
+    private fun safeUri(uri: URI): String = uri.toString().substringBefore('?')
+  }
+
+  // Bounded retry with exponential backoff + jitter for transient HTTP/IO failures.
+  private suspend fun <T> withRetry(block: suspend () -> T): T {
+    var attempt = 0
+    while (true) {
+      attempt++
+      try {
+        return block()
+      } catch (e: Exception) {
+        if (attempt >= MAX_ATTEMPTS || !isTransient(e)) throw e
+        val backoff = (BASE_BACKOFF_MS shl (attempt - 1)).coerceAtMost(MAX_BACKOFF_MS)
+        delay(backoff + (0..250).random())
+      }
+    }
   }
 
   override suspend fun read(ref: ArtifactReference): InputStream = try {
     val uri = validateAndResolvePath(spec.endpoint, ref.path)
-    withContext(Dispatchers.IO) {
-      val requestBuilder = HttpRequest.newBuilder()
-        .uri(uri)
-        .GET()
-      spec.hostHeader?.let { requestBuilder.header("Host", it) }
-      val response = httpClient.send(requestBuilder.build(), HttpResponse.BodyHandlers.ofInputStream())
-      if (response.statusCode() !in 200..299) {
-        throw RuntimeException("Download from $uri failed with code ${response.statusCode()}")
+    withRetry {
+      withContext(Dispatchers.IO) {
+        val requestBuilder = HttpRequest.newBuilder()
+          .uri(uri)
+          .GET()
+        spec.hostHeader?.let { requestBuilder.header("Host", it) }
+        val response = httpClient.send(requestBuilder.build(), HttpResponse.BodyHandlers.ofInputStream())
+        if (response.statusCode() !in 200..299) {
+          throw HttpStorageException(response.statusCode(), "Download from ${safeUri(uri)} failed with code ${response.statusCode()}")
+        }
+        response.body()
       }
-      response.body()
     }
   } catch (e: IllegalArgumentException) {
     throw e
+  } catch (e: HttpStorageException) {
+    throw e
   } catch (e: Exception) {
-    throw RuntimeException("Failed to read artifact from HTTP storage: ${ref.path}", e)
+    throw HttpStorageException(message = "Failed to read artifact from HTTP storage: ${ref.path}", cause = e)
   }
 
   override suspend fun write(path: String, content: InputStream) = try {
     val uri = validateAndResolvePath(spec.endpoint, path)
-    withContext(Dispatchers.IO) {
-      val requestBuilder = HttpRequest.newBuilder()
-        .uri(uri)
-        .PUT(HttpRequest.BodyPublishers.ofInputStream { content })
-        .header("Content-Type", "application/octet-stream")
-      spec.hostHeader?.let { requestBuilder.header("Host", it) }
-      val response = httpClient.send(requestBuilder.build(), HttpResponse.BodyHandlers.ofString())
-      if (response.statusCode() !in 200..299) {
-        throw RuntimeException("Upload to $uri failed with code ${response.statusCode()}: ${response.body()}")
+    // Spool body to a temp file once so it can be replayed across retries with O(1) heap.
+    val tmp = withContext(Dispatchers.IO) {
+      val t = Files.createTempFile("ifed-upload", ".tmp")
+      content.use { input -> Files.newOutputStream(t).use { input.copyTo(it) } }
+      t
+    }
+    try {
+      withRetry {
+        withContext(Dispatchers.IO) {
+          val requestBuilder = HttpRequest.newBuilder()
+            .uri(uri)
+            .PUT(HttpRequest.BodyPublishers.ofFile(tmp))
+            .header("Content-Type", "application/octet-stream")
+          spec.hostHeader?.let { requestBuilder.header("Host", it) }
+          val response = httpClient.send(requestBuilder.build(), HttpResponse.BodyHandlers.ofString())
+          if (response.statusCode() !in 200..299) {
+            throw HttpStorageException(response.statusCode(), "Upload to ${safeUri(uri)} failed with code ${response.statusCode()}: ${response.body()}")
+          }
+        }
       }
+    } finally {
+      withContext(Dispatchers.IO) { Files.deleteIfExists(tmp) }
     }
     ArtifactReference(path, "")
   } catch (e: IllegalArgumentException) {
     throw e
+  } catch (e: HttpStorageException) {
+    throw e
   } catch (e: Exception) {
-    throw RuntimeException("Failed to write artifact to HTTP storage ($spec): $path", e)
+    throw HttpStorageException(message = "Failed to write artifact to HTTP storage ($spec): $path", cause = e)
   }
 
   override val accessStorage = spec
