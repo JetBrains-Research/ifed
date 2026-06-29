@@ -5,6 +5,7 @@ import ch.qos.logback.core.FileAppender
 import kotlinx.cli.ArgParser
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
+import org.jetbrains.ifed.common.std.resourceOrNull
 import org.slf4j.LoggerFactory
 import java.time.Instant
 import java.time.ZoneId
@@ -15,9 +16,14 @@ private fun printVersion() {
   val version = VersionChecker.getCurrentVersion()
   val buildTime = getBuildTime()
   val channel = VersionChecker.getChannel()
+  // Bundled pytorch bridge build id — what `task run` auto-pins and `browse --engine pytorch:<id>` matches.
+  val bridge = resourceOrNull(object {}.javaClass.classLoader, "bridge-version.txt")
   println("Version: $version")
   println("Channel: $channel")
   println("Built: $buildTime")
+  println("Engines:")
+  println("  ${bridge?.let { "pytorch:$it" } ?: "pytorch"}")
+  println("  kotlin")
 }
 
 @OptIn(ExperimentalCli::class)
