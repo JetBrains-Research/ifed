@@ -158,7 +158,7 @@ What's happening:
 4. [Federate config](federate-config.md) — `Flow`, optimizers, batch size, local epochs, evaluation.
 5. [Metrics](metrics.md) — the metrics accumulators and server-side aggregation helpers.
 6. [Server callbacks](server-callbacks.md) — `init`, `prepare`, `aggregate`, `finalize`.
-7. [GPU support](gpu.md) — `require.gpu`, CUDA, MPS.
+7. [GPU support](gpu.md) — `gpu`, CUDA, MPS.
 8. [External weights](external-weights.md) — `torch.load(...)` in `__init__` baking pretrained / frozen weights into the scripted artifact.
 9. [RL recipes](rl-recipes.md) — PPO, DPO, DRPO, KTO with auxiliary tensors built in `source()`.
 10. [Pitfalls](pitfalls.md) — TorchScript flat layers, multi-dataset alignment, dtype casts.

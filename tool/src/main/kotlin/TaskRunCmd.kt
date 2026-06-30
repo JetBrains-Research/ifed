@@ -271,34 +271,34 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
         policy = ComputationPolicy(
           dataAvailability = dataAvailabilityPolicies,
           assignSeparation = AssignSeparationPolicy(taskSpec.assignSeparation?.iterationDelta ?: 0),
-          require = makeRequirements(taskSpec.require, plan.engine),
+          require = makeRequirements(taskSpec, plan.engine),
         ),
       ),
       iterationCount = taskSpec.iterations.toLong(),
     )
   }
 
-  private fun makeRequirements(spec: RequireSpec?, engine: ExecutionEngineType): Requirements {
-    spec?.runtimeVersion?.let { VersionRange.of(it) } // fail-fast on a malformed range
-    val explicit = spec?.engineVersion
+  private fun makeRequirements(spec: TaskSpec, engine: ExecutionEngineType): Requirements {
+    spec.runtimeVersion?.let { VersionRange.of(it) } // fail-fast on a malformed range
+    val explicit = spec.engineVersion
     val engineVersion = when {
       explicit == null -> autoPinEngineVersion(engine)
       explicit.contains("*") -> null
       engine != ExecutionEngineType.PYTORCH ->
-        error("require.engine-version is only valid for PyTorch plans (plan engine is $engine)")
+        error("engineVersion is only valid for PyTorch plans (plan engine is $engine)")
       else -> explicit
     }
     return Requirements(
-      cpuCount = spec?.cpuCount,
-      memoryMb = spec?.memoryMb,
-      diskAvailableMb = spec?.diskAvailableMb,
-      gpu = spec?.gpu,
-      gpuMemoryMb = spec?.gpuMemoryMb,
-      sandboxHeapMb = spec?.sandboxHeapMb,
-      runtimeVersion = spec?.runtimeVersion,
-      os = spec?.os,
-      arch = spec?.arch,
-      gpuName = spec?.gpuName,
+      cpuCount = spec.cpuCount,
+      memoryMb = spec.memoryMb,
+      diskAvailableMb = spec.diskAvailableMb,
+      gpu = spec.gpu,
+      gpuMemoryMb = spec.gpuMemoryMb,
+      sandboxHeapMb = spec.sandboxHeapMb,
+      runtimeVersion = spec.runtimeVersion,
+      os = spec.os,
+      arch = spec.arch,
+      gpuName = spec.gpuName,
       engineVersion = engineVersion,
     )
   }
@@ -307,7 +307,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     if (engine != ExecutionEngineType.PYTORCH) return null
     val bridge = toolBridgeId()
     if (bridge == null) {
-      log.warn("No bundled bridge-version.txt found; skipping engine-version auto-pin")
+      log.warn("No bundled bridge-version.txt found; skipping engineVersion auto-pin")
       return null
     }
     return listOf(bridge)

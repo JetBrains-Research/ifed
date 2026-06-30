@@ -4,7 +4,7 @@
 
 Runs the Iris classifier on **GPU hardware** (CUDA on Linux, MPS/Metal on macOS).
 The plan is identical to the basic Iris example — the only difference is
-`require: { gpu: true }` in `task.yaml`.
+`gpu: true` in `task.yaml`.
 
 ## Setup
 
@@ -18,7 +18,7 @@ Dependencies in `pyproject.toml` are checked against the target catalog when the
 
 ## What This Demonstrates
 
-- **GPU requirement**: `require.gpu: true` in `task.yaml` restricts the task to GPU-capable agents
+- **GPU requirement**: `gpu: true` in `task.yaml` restricts the task to GPU-capable agents
 - **Automatic device placement**: the C++ training loop moves model and batch tensors to the GPU
 - **Cross-platform GPU**: works with both CUDA (Linux) and MPS (macOS) backends
 
@@ -34,7 +34,7 @@ GPU support is transparent to the plan author — the same `plan.py` works on
 both CPU and GPU. Device selection happens at the C++ training loop level:
 
 ```
-task.yaml: require.gpu = true
+task.yaml: gpu = true
     ↓
 Agent matches requirement (has GPU capability)
     ↓
@@ -51,7 +51,7 @@ Training loop:
 
 ## GPU Requirement Options
 
-The `require.gpu` field in `task.yaml` has three modes:
+The `gpu` field in `task.yaml` has three modes:
 
 | Value | Behavior |
 |-------|----------|
@@ -61,10 +61,9 @@ The `require.gpu` field in `task.yaml` has three modes:
 
 Additional GPU-related requirements:
 ```yaml
-require:
-  gpu: true
-  gpuMemoryMb: 8192    # minimum 8 GB VRAM
-  gpuName: ["A100"]     # specific GPU model
+gpu: true
+gpuMemoryMb: 8192    # minimum 8 GB VRAM
+gpuName: ["A100"]     # specific GPU model
 ```
 
 ## Sandbox GPU Access
@@ -91,11 +90,11 @@ ifed task run .
 ```
 
 > **Note**: `ifed task play` runs the plan's `__main__` block directly in Python,
-> which does not enforce the `require.gpu` constraint. The GPU requirement
+> which does not enforce the `gpu` constraint. The GPU requirement
 > is only enforced when running with real or simulated agents.
 
 ## See also
 
 - [GPU support](../../docs/tasks/pytorch/gpu.md) — CUDA / MPS, `IFED_ALLOW_PYTORCH_CUDA`.
-- [task.yaml](../../docs/tasks/task-yaml.md) — `require.gpu` field.
+- [task.yaml](../../docs/tasks/task-yaml.md) — `gpu` field.
 - [pytorch-iris-classification](../pytorch-iris-classification/) — same plan, no GPU.

@@ -15,9 +15,19 @@
 | `init`             | path   | —         | Seed directory passed to the plan's `init(dir)` (overridden by `--input`). |
 | `datasets`         | list   | from plan | Dataset requirements (see [datasets](#datasets)).          |
 | `assignSeparation` | object | —         | Controls re-assignment frequency.                          |
-| `require.gpu`      | bool   | `null`    | `true` = force GPU; `false` = force CPU; omit = auto.      |
-| `require.engine-version`  | string / list | auto-pin | PyTorch bridge id(s) the agent must run (see [engine-version](#requireengine-version)). |
-| `require.runtime-version` | string | `*`      | IFED agent runtime version range (see [runtime-version](#requireruntime-version)). |
+| `gpu`              | bool   | `null`    | `true` = force GPU; `false` = force CPU; omit = auto.      |
+| `cpuCount`         | int    | —         | Minimum agent CPU cores.                                   |
+| `memoryMb`         | int    | —         | Minimum agent RAM (MB).                                    |
+| `diskAvailableMb`  | int    | —         | Minimum agent free disk (MB).                              |
+| `gpuMemoryMb`      | int    | —         | Minimum agent GPU VRAM (MB).                               |
+| `sandboxHeapMb`    | int    | —         | Minimum agent sandbox heap (MB).                           |
+| `os`               | string / list | —  | Allowed agent OS values (any of), e.g. `[linux, macos]`.   |
+| `arch`             | string / list | —  | Allowed agent architectures (any of), e.g. `[amd64, aarch64]`. |
+| `gpuName`          | string / list | —  | Allowed GPU model names (any of).                          |
+| `engineVersion`    | string / list | auto-pin | PyTorch bridge id(s) the agent must run (see [engineVersion](#engineversion)). |
+| `runtimeVersion`   | string | `*`      | IFED agent runtime version range (see [runtimeVersion](#runtimeversion)). |
+
+All requirement fields are optional and live at the top level of `task.yaml` (there is no longer a `require:` block — see [migration](#migration)).
 
 ## Version
 
@@ -94,51 +104,61 @@ assignSeparation:
 
 `iterationDelta: 2` means the same agent participates in iterations 0, 3, 6, … (skipping 2 in between).
 
-## `require.gpu`
+## `gpu`
 
 ```yaml
-require:
-  gpu: true       # force GPU execution (CUDA on Linux, MPS on macOS); fail if unavailable
-# require:
-#   gpu: false    # force CPU even on GPU-capable agents
+gpu: true       # force GPU execution (CUDA on Linux, MPS on macOS); fail if unavailable
+# gpu: false    # force CPU even on GPU-capable agents
 # (omit) auto-detect: GPU if available, else CPU (default)
 ```
 
 PyTorch only. See [GPU support](pytorch/gpu.md).
 
-> The `require.pytorch` / `require.kotlin` booleans have been **removed**. The engine gate is
+> The `pytorch` / `kotlin` requirement booleans have been **removed**. The engine gate is
 > derived automatically from the plan's engine, so no manual flag is needed.
 
-## `require.engine-version`
+## `engineVersion`
 
 Pins the task to agents running a specific PyTorch **bridge** build (the native runtime-compat
 boundary, a content-hash id). PyTorch only.
 
 ```yaml
-require:
-  engine-version: 9f3a1c              # single id
-# require:
-#   engine-version: ["9f3a1c", "a2b4"] # set: any of these
-# require:
-#   engine-version: "*"               # any bridge (opt out of auto-pin)
+engineVersion: 9f3a1c              # single id
+# engineVersion: ["9f3a1c", "a2b4"] # set: any of these
+# engineVersion: "*"               # any bridge (opt out of auto-pin)
 # (omit) auto-pin: stamp the bridge id bundled with this CLI build
 ```
 
 When omitted on a PyTorch plan, the CLI **auto-pins** its own bundled bridge id (one-element set),
 so the task only lands on agents whose bridge matches the CLI that submitted it. Use
-`engine-version: "*"` to opt out. The match is exact, so a fleet mid-bridge-upgrade may show zero
+`engineVersion: "*"` to opt out. The match is exact, so a fleet mid-bridge-upgrade may show zero
 matches — use [`ifed browse`](../cli/browse.md) to inspect the available bridge ids.
 
-`engine-version` on a Kotlin plan is an error.
+`engineVersion` on a Kotlin plan is an error.
 
-## `require.runtime-version`
+## `runtimeVersion`
 
 Restricts assignment to agents whose IFED **runtime** version (the agent build, `agent/VERSION`)
 falls in the given range. Same range syntax as the top-level [`version`](#version) field.
 
 ```yaml
+runtimeVersion: "2.0.0..3.0.0"
+```
+
+## Migration
+
+Earlier versions nested these fields under a `require:` block. They are now **top-level** keys.
+A leftover `require:` block in `task.yaml` is rejected at task creation — move its fields up:
+
+```yaml
+# before
 require:
-  runtime-version: "2.0.0..3.0.0"
+  gpu: true
+  memoryMb: 4096
+
+# after
+gpu: true
+memoryMb: 4096
 ```
 
 ## Complete example
@@ -160,6 +180,6 @@ assignSeparation:
 ## See also
 
 - [simulation.yaml](simulation-yaml.md) — local simulation agents.
-- [PyTorch GPU](pytorch/gpu.md) — `require.gpu`.
+- [PyTorch GPU](pytorch/gpu.md) — `gpu`.
 - [Kotlin pitfalls](kotlin/pitfalls.md) — version pinning vs auto-resolution.
 - [Concepts](../concepts.md) — what `iterations`/`cardinality` mean.
