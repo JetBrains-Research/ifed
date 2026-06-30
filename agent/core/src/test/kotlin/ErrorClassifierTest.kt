@@ -88,6 +88,26 @@ class ErrorClassifierTest {
     assertEquals(ErrorCategory.SANDBOX_FAILURE, ErrorClassifier.classify(StatusException("UNAVAILABLE: connection refused")))
   }
 
+  // ---- Worker startup failures → SANDBOX_FAILURE -------------------------
+
+  @Test
+  fun `worker failed to become ready classifies as SANDBOX_FAILURE`() {
+    val ex = IllegalStateException("Worker abc failed to become ready: no startup progress for 31s")
+    assertEquals(ErrorCategory.SANDBOX_FAILURE, ErrorClassifier.classify(ex))
+  }
+
+  @Test
+  fun `worker exited before becoming ready classifies as SANDBOX_FAILURE`() {
+    val ex = IllegalStateException("Worker abc exited with code 137 before becoming ready")
+    assertEquals(ErrorCategory.SANDBOX_FAILURE, ErrorClassifier.classify(ex))
+  }
+
+  @Test
+  fun `all workers dead classifies as SANDBOX_FAILURE`() {
+    val ex = IllegalStateException("All workers are dead, giving up after 5 retries")
+    assertEquals(ErrorCategory.SANDBOX_FAILURE, ErrorClassifier.classify(ex))
+  }
+
   // ---- Regression: existing classification rules stay unchanged ----------
 
   @Test

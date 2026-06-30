@@ -25,7 +25,41 @@ data class ProcessWorkerRuntimeConfig(
   val jvmArgs: List<String> = emptyList(),
   val args: Map<String, String> = emptyMap(),
   val extraEnv: Map<String, String> = emptyMap(),
+  // Readiness is progress-based, not a flat deadline: a worker is failed only after it stops
+  // making startup progress (no CPU advance and no output) for [readyStallTimeout]. [readyMaxWait]
+  // is an absolute backstop against a process that "progresses" forever without becoming ready.
+  val readyStallTimeout: Duration = Duration.ofSeconds(30),
+  val readyMaxWait: Duration = Duration.ofMinutes(5),
 )
+
+/**
+ * Tracks whether a starting worker is still making progress so readiness waits on real work, not a
+ * flat clock. Progress = the worker's total CPU time advanced (busy cold-starting) or it emitted
+ * output since the last poll. Pure and time-injected for testing.
+ */
+internal class StartupProgressMonitor(
+  private val stallTimeout: Duration,
+  private val maxWait: Duration,
+  startNanos: Long,
+) {
+  private var lastProgressNanos = startNanos
+  private var lastCpuNanos: Long? = null
+  private var lastOutputNanos = startNanos
+
+  /** Returns a failure reason if the worker should be given up on, or null to keep waiting. */
+  fun poll(nowNanos: Long, elapsed: Duration, cpuNanos: Long?, outputNanos: Long): String? {
+    val cpuAdvanced = cpuNanos != null && lastCpuNanos != null && cpuNanos > lastCpuNanos!!
+    val emittedOutput = outputNanos > lastOutputNanos
+    if (cpuAdvanced || emittedOutput) lastProgressNanos = nowNanos
+    if (cpuNanos != null) lastCpuNanos = cpuNanos
+    lastOutputNanos = outputNanos
+
+    val stalledFor = Duration.ofNanos(nowNanos - lastProgressNanos)
+    if (stalledFor > stallTimeout) return "no startup progress for ${stalledFor.toSeconds()}s"
+    if (elapsed > maxWait) return "exceeded absolute cap $maxWait"
+    return null
+  }
+}
 
 interface WorkloadPidObserver {
   suspend fun addPid(pid: Long)
@@ -103,6 +137,10 @@ class ProcessWorkerRuntime(
 
   @Volatile
   private var pid: Long? = null
+
+  // Heartbeat for progress-based readiness: bumped whenever the worker emits any output.
+  @Volatile
+  private var lastWorkerOutputNanos = System.nanoTime()
   private val simulationMode = System.getProperty("SIMULATION_MODE")?.toBoolean() ?: false
 
   override suspend fun start(launch: LaunchConfig): Path {
@@ -204,6 +242,7 @@ class ProcessWorkerRuntime(
     val logJob = scope.launch {
       running.inputStream.bufferedReader().useLines { lines ->
         lines.forEach { line ->
+          lastWorkerOutputNanos = System.nanoTime()
           // Logback's LogstashEncoder always opens with '{'; anything else is
           // user-emitted plan output, forwarded to the terminal in simulation
           // mode. The line is sanitized first to keep an attacker-controlled
@@ -230,19 +269,24 @@ class ProcessWorkerRuntime(
     return running
   }
 
+  // Wait on real startup progress rather than a flat deadline: a slow cold-start under load keeps
+  // advancing CPU/output and is allowed to finish; only a dead or genuinely stalled worker fails.
   private suspend fun waitForReady(process: Process) {
-    val maxWaitTime = Duration.ofSeconds(30)
-    val startTime = Instant.now()
+    val startInstant = Instant.now()
+    val monitor = StartupProgressMonitor(config.readyStallTimeout, config.readyMaxWait, System.nanoTime())
     while (!Files.exists(paths.readyPath)) {
       if (!process.isAlive) {
-        throw RuntimeException(
-          "Worker $workerId exited with code ${process.exitValue()} before becoming ready"
-        )
+        throw IllegalStateException("Worker $workerId exited with code ${process.exitValue()} before becoming ready")
       }
-      if (Instant.now().minus(maxWaitTime) > startTime) {
-        throw RuntimeException("Worker $workerId failed to become ready within $maxWaitTime")
+      val reason = monitor.poll(System.nanoTime(), Duration.between(startInstant, Instant.now()), cpuNanosOf(process), lastWorkerOutputNanos)
+      if (reason != null) {
+        throw IllegalStateException("Worker $workerId failed to become ready: $reason")
       }
       delay(100)
     }
   }
+
+  // Total CPU time consumed by the worker process, or null if the platform doesn't report it.
+  private fun cpuNanosOf(process: Process): Long? =
+    process.toHandle().info().totalCpuDuration().orElse(null)?.toNanos()
 }

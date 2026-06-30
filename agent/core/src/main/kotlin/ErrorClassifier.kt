@@ -104,10 +104,7 @@ object ErrorClassifier {
     if (typeName == "ChecksumMismatchException") return ErrorCategory.CHECKSUM_FAILED
     if (typeName == "IllegalStateException") {
       if (message.startsWith("No versions for")) return ErrorCategory.DATASET_UNAVAILABLE
-      if (message.contains("All workers are dead") ||
-        (message.contains("Worker") && (message.contains("not started") || message.contains("failed to become ready"))) ||
-        message.contains("Unsupported OS")
-      ) return ErrorCategory.SANDBOX_FAILURE
+      if (isWorkerStartupFailureMessage(message)) return ErrorCategory.SANDBOX_FAILURE
       // require()/check() inside engine code typically guard configuration invariants.
       return ErrorCategory.INVALID_CONFIG
     }
@@ -143,13 +140,17 @@ object ErrorClassifier {
     val simpleName = e::class.java.simpleName
     if (simpleName == "StatusException" || simpleName == "StatusRuntimeException") return true
     if (e is IllegalStateException) {
-      val msg = e.message ?: return false
-      return msg.contains("All workers are dead") ||
-        msg.contains("Worker") && (msg.contains("not started") || msg.contains("failed to become ready")) ||
-        msg.contains("Unsupported OS")
+      return isWorkerStartupFailureMessage(e.message ?: return false)
     }
     return false
   }
+
+  // Worker-pool startup/liveness failures (ProcessWorkerRuntime / WorkerPool) → SANDBOX_FAILURE.
+  private fun isWorkerStartupFailureMessage(msg: String): Boolean =
+    msg.contains("All workers are dead") ||
+      msg.contains("Unsupported OS") ||
+      (msg.contains("Worker") &&
+        (msg.contains("not started") || msg.contains("failed to become ready") || msg.contains("before becoming ready")))
 
   private fun isDatasetUnavailable(e: Throwable): Boolean {
     if (e !is IllegalStateException) return false
