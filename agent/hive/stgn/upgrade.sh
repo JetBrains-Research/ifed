@@ -15,6 +15,11 @@ ensure_image "agent/hive/Dockerfile"
 helm_deploy
 # OnDelete strategy: helm changes the spec but won't restart pods, so force an all-at-once parallel restart.
 echo "Restarting $RELEASE_NAME pods to apply the new spec..."
+REPLICAS=$(kubectl get statefulset "$RELEASE_NAME" -n "$NAMESPACE" -o jsonpath='{.spec.replicas}')
 kubectl delete pod -l "$POD_SELECTOR" -n "$NAMESPACE"
-kubectl wait --for=condition=Ready pod -l "$POD_SELECTOR" -n "$NAMESPACE" --timeout=10m
+# Wait on StatefulSet status, not pods-by-label: `kubectl wait` on a label latches onto the
+# terminating same-name old pods and never tracks the new ones. updatedReplicas counts only
+# new-revision pods, so the first wait guarantees the new pods exist before the readiness check.
+kubectl wait --for=jsonpath='{.status.updatedReplicas}'="$REPLICAS" statefulset/"$RELEASE_NAME" -n "$NAMESPACE" --timeout=10m
+kubectl wait --for=jsonpath='{.status.readyReplicas}'="$REPLICAS" statefulset/"$RELEASE_NAME" -n "$NAMESPACE" --timeout=10m
 show_success
