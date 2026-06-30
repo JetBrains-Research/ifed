@@ -2,6 +2,7 @@ package org.jetbrains.ifed.engine.pytorch.server
 
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 
@@ -52,8 +53,12 @@ object PytorchServerRuntimeProbe {
     val process = ProcessBuilder(python3.toString(), "-c", PROBE_SCRIPT)
       .redirectErrorStream(true)
       .start()
+    if (!process.waitFor(30, TimeUnit.SECONDS)) {
+      process.destroyForcibly()
+      throw IllegalStateException("venv Python runtime probe timed out after 30s ($python3)")
+    }
     val output = process.inputStream.bufferedReader().readText()
-    val exitCode = process.waitFor()
+    val exitCode = process.exitValue()
     if (exitCode != 0) {
       throw IllegalStateException(
         "Failed to probe venv Python runtime ($python3, exit=$exitCode):\n$output"

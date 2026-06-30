@@ -23,8 +23,15 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
     init {
       System.setProperty("jdk.httpclient.allowRestrictedHeaders", "host")
     }
+    // connectTimeout bounds connection setup; per-request .timeout bounds time-to-response. Without
+    // them a stuck connection blocks send() forever and never reaches withRetry (observed as agents
+    // hung on a state download). On timeout the JDK throws HttpTimeoutException (an IOException) -> retried.
+    private val CONNECT_TIMEOUT = Duration.ofSeconds(30)
+    private val READ_REQUEST_TIMEOUT = Duration.ofSeconds(60)
+    private val WRITE_REQUEST_TIMEOUT = Duration.ofMinutes(2)
     private val httpClient = HttpClient.newBuilder()
       .followRedirects(HttpClient.Redirect.NORMAL)
+      .connectTimeout(CONNECT_TIMEOUT)
       .build()
 
     private val RETRIABLE_STATUSES = setOf(408, 429, 500, 502, 503, 504)
@@ -83,6 +90,7 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
       withContext(Dispatchers.IO) {
         val requestBuilder = HttpRequest.newBuilder()
           .uri(uri)
+          .timeout(READ_REQUEST_TIMEOUT)
           .GET()
         spec.hostHeader?.let { requestBuilder.header("Host", it) }
         val response = httpClient.send(requestBuilder.build(), HttpResponse.BodyHandlers.ofInputStream())
@@ -113,6 +121,7 @@ class HttpStorage(private val spec: ArtifactStorageSpec.Http) : ArtifactStorage 
         withContext(Dispatchers.IO) {
           val requestBuilder = HttpRequest.newBuilder()
             .uri(uri)
+            .timeout(WRITE_REQUEST_TIMEOUT)
             .PUT(HttpRequest.BodyPublishers.ofFile(tmp))
             .header("Content-Type", "application/octet-stream")
           spec.hostHeader?.let { requestBuilder.header("Host", it) }

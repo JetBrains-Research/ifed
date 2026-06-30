@@ -9,6 +9,7 @@ import org.jetbrains.ifed.common.types.SystemCapabilities
 import oshi.SystemInfo
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 
 /**
  * Collects agent capabilities in stages:
@@ -57,8 +58,11 @@ private fun detectLibc(): String? {
   if (Platform.os != Os.LINUX) return null
   return try {
     val process = ProcessBuilder("/usr/bin/ldd", "--version").redirectErrorStream(true).start()
+    if (!process.waitFor(5, TimeUnit.SECONDS)) {
+      process.destroyForcibly()
+      return null
+    }
     val output = process.inputStream.bufferedReader().readText().lowercase()
-    process.waitFor()
     when {
       output.contains("musl") -> "musl"
       output.contains("gnu") || output.contains("glibc") -> "glibc"
