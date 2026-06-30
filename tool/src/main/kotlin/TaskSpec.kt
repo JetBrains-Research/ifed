@@ -11,7 +11,6 @@ data class TaskSpec(
   val init: Path? = null,
   val datasets: List<TaskDatasetSpec>? = null,
   val assignSeparation: AssignSeparation? = null,
-  val gcs: String? = null,
 
   // Agent requirements (formerly nested under `require:`)
   val cpuCount: Int? = null,

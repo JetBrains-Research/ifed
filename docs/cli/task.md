@@ -51,6 +51,9 @@ ifed task run my_task --no-cleanup
 
 # Disable TUI
 ifed task run my_task --plain
+
+# Override task.yaml fields from the command line
+ifed task run my_task --cardinality 10 --iterations 5 --gpu --runtime-version "2.*"
 ```
 
 `--input` and `--output` are directories.
@@ -59,6 +62,32 @@ ifed task run my_task --plain
 - `--output <dir>` is where the plan's `export(state, dir)` writes after the task completes. If the plan defines no `export`, the raw `result.state` blob lands in `--output` instead.
 
 `--resume <task-id>` attaches to a task that already exists on `--server` instead of creating a new one: it skips upload and creation, renders the same live panel until the task finishes, then downloads the result and runs `export`. The task directory is still required — its plan is compiled locally to run `export`. `--resume` needs `--server`; it has no meaning in simulation. Use it when an earlier `task run` (or `--no-wait`) detached before the task completed.
+
+### Config overrides
+
+Every [`task.yaml`](../tasks/task-yaml.md) field has a matching flag. When set, the flag wins; otherwise the file value (or its default) stands. Useful for sweeping a parameter without editing the file.
+
+| Flag | `task.yaml` field |
+|------|-------------------|
+| `--population` | `population` |
+| `--cardinality` | `cardinality` |
+| `--version` | `version` |
+| `--iterations` | `iterations` |
+| `--input` | `init` |
+| `--assign-separation` | `assignSeparation.iterationDelta` |
+| `--cpu-count` | `cpuCount` |
+| `--memory-mb` | `memoryMb` |
+| `--disk-available-mb` | `diskAvailableMb` |
+| `--gpu` | `gpu` |
+| `--gpu-memory-mb` | `gpuMemoryMb` |
+| `--sandbox-heap-mb` | `sandboxHeapMb` |
+| `--os` | `os` |
+| `--arch` | `arch` |
+| `--gpu-name` | `gpuName` |
+| `--engine-version` | `engineVersion` |
+| `--runtime-version` | `runtimeVersion` |
+
+List fields (`--os`, `--arch`, `--gpu-name`, `--engine-version`) take comma-separated values, e.g. `--os linux,macos`. `datasets` has no flag — set it in `task.yaml`.
 
 See [viewing results](../tasks/viewing-results.md) for the `export` flow.
 
