@@ -4,9 +4,13 @@ set -eu
 # Phase 1: re-exec inside new namespaces
 if [ -z "${_IFED_SANDBOX:-}" ]; then
   export _IFED_SANDBOX=1
-  # Move into resource-limited cgroup before entering namespaces
-  if [ -n "{{CGROUP_PATH}}" ] && [ -d "{{CGROUP_PATH}}" ]; then
-    echo $$ > "{{CGROUP_PATH}}/cgroup.procs" 2>&1 || echo "WARN: failed to join cgroup {{CGROUP_PATH}}" >&2
+  # Move into the resource-limited cgroup before entering namespaces. Fail closed
+  # if a configured cgroup cannot be joined rather than run bounded only by the pod.
+  if [ -n "{{CGROUP_PATH}}" ]; then
+    if ! echo $$ > "{{CGROUP_PATH}}/cgroup.procs" 2>/dev/null; then
+      echo "FATAL: failed to join cgroup {{CGROUP_PATH}}; refusing to run unbounded" >&2
+      exit 1
+    fi
   fi
   # Probe whether privileged namespaces work (Kubernetes with CAP_SYS_ADMIN).
   # exec replaces the shell, so "exec A || exec B" is broken: if A's binary

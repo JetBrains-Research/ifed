@@ -68,30 +68,26 @@ class LinuxProcessIsolation(
       return null
     }
 
-    try {
-      val cgroupDir = parent.resolve("ifed-worker-$workerId")
-      Files.createDirectories(cgroupDir)
+    // Delegation was detected, so a failure here must propagate rather than degrade to pod-only limits.
+    val cgroupDir = parent.resolve("ifed-worker-$workerId")
+    Files.createDirectories(cgroupDir)
 
-      val memoryBytes = config.memoryLimitMb.toLong() * 1024 * 1024
-      cgroupDir.resolve("memory.max").writeText(memoryBytes.toString())
-      val cpuQuotaUs = config.cpuLimit.toLong() * 100_000
-      cgroupDir.resolve("cpu.max").writeText("$cpuQuotaUs 100000")
-      if (config.pidsLimit > 0) {
-        cgroupDir.resolve("pids.max").writeText(config.pidsLimit.toString())
-      }
-
-      log.info(
-        "Created cgroup at {} (memory={}MB, cpu={}, pids={})",
-        cgroupDir,
-        config.memoryLimitMb,
-        config.cpuLimit,
-        config.pidsLimit
-      )
-      return cgroupDir
-    } catch (e: Exception) {
-      log.warn("Failed to create worker cgroup; using JVM-only resource limits", e)
-      return null
+    val memoryBytes = config.memoryLimitMb.toLong() * 1024 * 1024
+    cgroupDir.resolve("memory.max").writeText(memoryBytes.toString())
+    val cpuQuotaUs = config.cpuLimit.toLong() * 100_000
+    cgroupDir.resolve("cpu.max").writeText("$cpuQuotaUs 100000")
+    if (config.pidsLimit > 0) {
+      cgroupDir.resolve("pids.max").writeText(config.pidsLimit.toString())
     }
+
+    log.info(
+      "Created cgroup at {} (memory={}MB, cpu={}, pids={})",
+      cgroupDir,
+      config.memoryLimitMb,
+      config.cpuLimit,
+      config.pidsLimit
+    )
+    return cgroupDir
   }
 
   companion object {

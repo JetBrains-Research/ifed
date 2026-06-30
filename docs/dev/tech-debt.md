@@ -30,7 +30,6 @@ Open work items, grouped by area. Items already resolved have been dropped from 
 - Cache plans locally in executor.
 - Multi-level aggregation as in ODP.
 - Read state size filter from a task (not globally).
-- Sandbox workers fail to join their per-worker cgroup (`/sys/fs/cgroup/workers/ifed-worker-*`) on GKE COS — cgroup-v2 subtree delegation to the dropped uid (65534) doesn't grant `cgroup.procs` write — so the per-worker `IFED_SANDBOX_MEMORY_LIMIT_MB` / `PIDS_LIMIT` / CPU caps aren't enforced; only the pod-level k8s limit bounds a runaway agent. Surfaces as `WARN: failed to join cgroup` from `sandbox.sh.template`, passed through at DEBUG by `ProcessWorkerRuntime`. Fix the cgroup delegation in `agent/hive/entrypoint.sh` and `executor/server/entrypoint.sh` (enable `+memory +pids` in `cgroup.subtree_control` and make the per-worker dir writable by the worker uid), and add a startup check that fails loudly if the join doesn't take.
 
 ## API ergonomics
 
