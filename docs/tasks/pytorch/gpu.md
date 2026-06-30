@@ -14,17 +14,15 @@ The PyTorch engine runs on GPU via **CUDA** (Linux) or **MPS/Metal** (macOS Appl
 
 ## Selecting the device
 
-`require.gpu` in `task.yaml` controls device selection:
+The top-level `gpu` field in `task.yaml` controls device selection:
 
 ```yaml
-require:
-  gpu: true     # force GPU; fails if unavailable
-# require:
-#   gpu: false  # force CPU even on GPU-capable agents
+gpu: true     # force GPU; fails if unavailable
+# gpu: false  # force CPU even on GPU-capable agents
 # (omit) auto-detect: GPU if available, else CPU (default)
 ```
 
-The agent reports its detected device at startup. The assigner uses `require.gpu` to filter eligible agents.
+The agent reports its detected device at startup. The assigner uses `gpu` to filter eligible agents.
 
 ## Linux agent setup
 
@@ -52,7 +50,7 @@ You should not see device mismatch errors in `forward()`/`loss()` — by the tim
 ## See also
 
 - [Model](model.md) — TorchScript constraints (apply identically on CPU and GPU).
-- [task.yaml](../task-yaml.md) — `require.gpu` field.
+- [task.yaml](../task-yaml.md) — `gpu` field.
 - [CLI: agent](../../cli/agent.md) — how to start an agent.
 - Example: [`examples/pytorch-gpu/`](../../../examples/pytorch-gpu/README.md).
 - Internals: [`docs/dev/pytorch-engine.md`](../../dev/pytorch-engine.md).

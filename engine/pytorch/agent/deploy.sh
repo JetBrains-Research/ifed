@@ -181,6 +181,7 @@ case "$TARGET" in
       docker buildx prune -af > /dev/null 2>&1 || docker builder prune -af > /dev/null 2>&1 || true
     done
     BUILD_DIR=$(mktemp -d /tmp/pytorch-linux-build-XXXXXX)
+    BUILD_DIR_IS_TEMP=true
     trap 'rm -rf "$BUILD_DIR"' EXIT
     CONTAINER_ID=$(docker create --platform linux/amd64 "$IMAGE_TAG")
     docker cp "$CONTAINER_ID:/workspace/engine/pytorch/agent/build/native-libs/." "$BUILD_DIR"
@@ -195,4 +196,12 @@ case "$TARGET" in
 esac
 
 echo ""
+
+# The agent loads only the JNI bridge at runtime; the *_play bridge is a tool-only
+# artifact (ifed task play via ctypes). Keep it out of the deployed agent tarball.
+PLAY_STASH=$(mktemp -d /tmp/pytorch-agent-play-stash-XXXXXX)
+restore_play() { { [[ -d "$BUILD_DIR" ]] && mv "$PLAY_STASH"/*_play-* "$BUILD_DIR"/ 2>/dev/null; } || true; rm -rf "$PLAY_STASH"; }
+trap 'restore_play; [[ "${BUILD_DIR_IS_TEMP:-false}" == true ]] && rm -rf "$BUILD_DIR"' EXIT
+mv "$BUILD_DIR"/*_play-* "$PLAY_STASH"/ 2>/dev/null || true
+
 "$REPO_ROOT/script/common/deploy-dep.sh" "$NAME" "$VERSION" "$PLATFORM" "$VARIANT" "$BUILD_DIR"

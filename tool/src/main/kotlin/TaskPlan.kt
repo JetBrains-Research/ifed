@@ -60,5 +60,10 @@ fun isAllComments(path: Path): Boolean =
 fun parseTaskSpec(taskDir: Path): TaskSpec {
   val taskYaml = taskDir.resolve("task.yaml")
   if (!taskYaml.exists() || isAllComments(taskYaml)) return TaskSpec()
-  return sharedYamlMapper.readValue(taskYaml.toFile(), TaskSpec::class.java) ?: TaskSpec()
+  val tree = sharedYamlMapper.readTree(taskYaml.toFile())
+  require(!tree.has("require")) {
+    "task.yaml no longer supports a 'require:' block — move its fields " +
+      "(gpu, memoryMb, cpuCount, engineVersion, runtimeVersion, …) to the top level"
+  }
+  return sharedYamlMapper.treeToValue(tree, TaskSpec::class.java) ?: TaskSpec()
 }

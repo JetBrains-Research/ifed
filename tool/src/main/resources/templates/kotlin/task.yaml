@@ -9,13 +9,12 @@
 #     version: null               # use only given version of dataset, otherwise use combined schema
 # assignSeparation:               # how frequently a single agent can participate in the task iterations
 #   iterationDelta: 0             # minimum delta between iterations for a single task
-# require:                        # filter agents by hardware/software capabilities (all are optional)
-#   memoryMb: 4096                # agent RAM size
-#   gpu: true                     # agent must have GPU
-#   gpuMemoryMb: 8192             # agent GPU VRAM size
-#   cpuCount: 4                   # agent CPU cores
-#   pytorch: true                 # agent must have PyTorch engine
-#   kotlin: true                  # agent must have Kotlin engine
-#   sandboxHeapMb: 2048           # agent sandbox heap size
-#   os: [linux, macos]            # agent OS (any of)
-#   arch: [amd64, aarch64]        # agent architecture (any of)
+# Agent requirements (all optional, top-level): filter agents by hardware/software capabilities
+# memoryMb: 4096                  # agent RAM size
+# gpu: true                       # agent must have GPU
+# gpuMemoryMb: 8192               # agent GPU VRAM size
+# cpuCount: 4                     # agent CPU cores
+# sandboxHeapMb: 2048             # agent sandbox heap size
+# os: [linux, macos]              # agent OS (any of)
+# arch: [amd64, aarch64]          # agent architecture (any of)
+# runtimeVersion: "2.0.0..3.0.0"  # IFED agent runtime version range

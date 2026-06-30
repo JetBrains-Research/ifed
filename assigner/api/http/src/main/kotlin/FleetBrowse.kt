@@ -38,7 +38,7 @@ data class FleetSnapshot(
   val byVersion: Map<String, Int>,
   val byEngine: Map<String, Int>,   // NOT mutually exclusive: dual-engine counts in both; pytorch keyed "pytorch:<bridge>"
   val byRuntimeVersion: Map<String, Int>,
-  val byGpu: Map<String, Int>,      // keys "gpu" / "cpu"
+  val byGpu: Map<String, Int>,      // keys "yes" / "no"
   val byOs: Map<String, Int>,
   val byDataset: Map<String, Int>,  // key "name:version", always present
   val schemas: Map<String, Map<String, String>>, // key "name:version" -> field -> type; only when filter.dataset != null

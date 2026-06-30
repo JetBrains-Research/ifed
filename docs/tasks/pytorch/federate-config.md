@@ -103,5 +103,5 @@ You don't need to configure this — the detection is automatic. Just freeze wit
 
 - [Model](model.md) — declaring config in `__init__`.
 - [Metrics](metrics.md) — accumulators and aggregation.
-- [GPU support](gpu.md) — combine with `require.gpu` in `task.yaml`.
+- [GPU support](gpu.md) — combine with `gpu` in `task.yaml`.
 - [task.yaml](../task-yaml.md) — task-level config (iterations, datasets).

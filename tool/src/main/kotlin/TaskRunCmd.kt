@@ -23,6 +23,7 @@ import org.jetbrains.ifed.driver.api.http.isFinished
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.population.Population
+import org.jetbrains.ifed.common.std.csvOrNull
 import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.common.std.resourceOrNull
 import org.jetbrains.ifed.population.VersionRange
@@ -145,6 +146,24 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     description = "attach to an existing task by id and wait for its result instead of creating a new one (requires --server)",
   )
 
+  // task.yaml overrides: each flag, when set, takes precedence over the corresponding task.yaml field.
+  private val population by option(ArgType.String, fullName = "population", description = "population uri [overrides task.yaml]")
+  private val cardinality by option(ArgType.Int, fullName = "cardinality", description = "agents per iteration [overrides task.yaml]")
+  private val taskVersion by option(ArgType.String, fullName = "version", description = "agent version range spec [overrides task.yaml]")
+  private val iterations by option(ArgType.Int, fullName = "iterations", description = "iteration count [overrides task.yaml]")
+  private val assignSeparation by option(ArgType.Int, fullName = "assign-separation", description = "minimum iteration delta between an agent's participations [overrides task.yaml]")
+  private val cpuCount by option(ArgType.Int, fullName = "cpu-count", description = "minimum agent CPU cores [overrides task.yaml]")
+  private val memoryMb by option(ArgType.Int, fullName = "memory-mb", description = "minimum agent RAM (MB) [overrides task.yaml]")
+  private val diskAvailableMb by option(ArgType.Int, fullName = "disk-available-mb", description = "minimum agent free disk (MB) [overrides task.yaml]")
+  private val gpu by option(ArgType.String, fullName = "gpu", description = "GPU requirement: 'true' forces GPU, 'false' forces CPU [overrides task.yaml]")
+  private val gpuMemoryMb by option(ArgType.Int, fullName = "gpu-memory-mb", description = "minimum agent GPU VRAM (MB) [overrides task.yaml]")
+  private val sandboxHeapMb by option(ArgType.Int, fullName = "sandbox-heap-mb", description = "minimum agent sandbox heap (MB) [overrides task.yaml]")
+  private val os by option(ArgType.String, fullName = "os", description = "allowed agent OS values, comma-separated (any of) [overrides task.yaml]")
+  private val arch by option(ArgType.String, fullName = "arch", description = "allowed agent architectures, comma-separated (any of) [overrides task.yaml]")
+  private val gpuName by option(ArgType.String, fullName = "gpu-name", description = "allowed GPU model names, comma-separated (any of) [overrides task.yaml]")
+  private val engineVersion by option(ArgType.String, fullName = "engine-version", description = "PyTorch bridge id(s), comma-separated, or '*' to opt out of auto-pin [overrides task.yaml]")
+  private val runtimeVersion by option(ArgType.String, fullName = "runtime-version", description = "IFED agent runtime version range [overrides task.yaml]")
+
   private val runId = UUID.randomUUID().toString().take(7)
   private val runDir by lazy { Path.of(taskDirPath, "runs", runId) }
   private val storageOverride = parseStorageFromEnv()?.apply {
@@ -160,9 +179,9 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       it.createDirectories()
     }
     val plan = makePlan(taskDir, tmpDir)
-    val taskSpec = parseTaskSpec(taskDir)
+    val taskSpec = effectiveSpec(parseTaskSpec(taskDir))
     println("Logs: ${runDir.resolve("ifed.log")}")
-    if (plan.simulationHint.isNotEmpty()) println("$YELLOW${plan.simulationHint}$RESET")
+    if (server == null && plan.simulationHint.isNotEmpty()) println("$YELLOW${plan.simulationHint}$RESET")
     TaskRunningScreen(plain = plain).use { screen ->
       val env = makeEnv(taskDir)
       val shutdownHook = Thread {
@@ -185,7 +204,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
           screen.toolPhase("Validating")
           plan.validate(env.executor, env.name)
           screen.toolPhase("Compiling")
-          val planArtifacts = plan.compile(input?.let { Path.of(it) } ?: taskSpec.init)
+          val planArtifacts = plan.compile(taskSpec.init)
           screen.toolPhase("Starting")
           env.start()
           val task = makeTask(taskSpec, plan, planArtifacts, env, screen)
@@ -229,6 +248,27 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     }
   }
 
+  // Applies CLI flags on top of the parsed task.yaml; a set flag wins, otherwise the file value stands.
+  private fun effectiveSpec(spec: TaskSpec): TaskSpec = spec.copy(
+    population = population ?: spec.population,
+    cardinality = cardinality ?: spec.cardinality,
+    version = taskVersion ?: spec.version,
+    iterations = iterations ?: spec.iterations,
+    init = input?.let { Path.of(it) } ?: spec.init,
+    assignSeparation = assignSeparation?.let { TaskSpec.AssignSeparation(it.toLong()) } ?: spec.assignSeparation,
+    cpuCount = cpuCount ?: spec.cpuCount,
+    memoryMb = memoryMb ?: spec.memoryMb,
+    diskAvailableMb = diskAvailableMb?.toLong() ?: spec.diskAvailableMb,
+    gpu = gpu?.let { it.toBooleanStrictOrNull() ?: error("--gpu must be 'true' or 'false', got '$it'") } ?: spec.gpu,
+    gpuMemoryMb = gpuMemoryMb?.toLong() ?: spec.gpuMemoryMb,
+    sandboxHeapMb = sandboxHeapMb ?: spec.sandboxHeapMb,
+    os = os?.csvOrNull() ?: spec.os,
+    arch = arch?.csvOrNull() ?: spec.arch,
+    gpuName = gpuName?.csvOrNull() ?: spec.gpuName,
+    engineVersion = engineVersion?.csvOrNull() ?: spec.engineVersion,
+    runtimeVersion = runtimeVersion ?: spec.runtimeVersion,
+  )
+
   private suspend fun makeTask(
     taskSpec: TaskSpec,
     plan: TaskPlan,
@@ -271,34 +311,34 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
         policy = ComputationPolicy(
           dataAvailability = dataAvailabilityPolicies,
           assignSeparation = AssignSeparationPolicy(taskSpec.assignSeparation?.iterationDelta ?: 0),
-          require = makeRequirements(taskSpec.require, plan.engine),
+          require = makeRequirements(taskSpec, plan.engine),
         ),
       ),
       iterationCount = taskSpec.iterations.toLong(),
     )
   }
 
-  private fun makeRequirements(spec: RequireSpec?, engine: ExecutionEngineType): Requirements {
-    spec?.runtimeVersion?.let { VersionRange.of(it) } // fail-fast on a malformed range
-    val explicit = spec?.engineVersion
+  private fun makeRequirements(spec: TaskSpec, engine: ExecutionEngineType): Requirements {
+    spec.runtimeVersion?.let { VersionRange.of(it) } // fail-fast on a malformed range
+    val explicit = spec.engineVersion
     val engineVersion = when {
       explicit == null -> autoPinEngineVersion(engine)
       explicit.contains("*") -> null
       engine != ExecutionEngineType.PYTORCH ->
-        error("require.engine-version is only valid for PyTorch plans (plan engine is $engine)")
+        error("engineVersion is only valid for PyTorch plans (plan engine is $engine)")
       else -> explicit
     }
     return Requirements(
-      cpuCount = spec?.cpuCount,
-      memoryMb = spec?.memoryMb,
-      diskAvailableMb = spec?.diskAvailableMb,
-      gpu = spec?.gpu,
-      gpuMemoryMb = spec?.gpuMemoryMb,
-      sandboxHeapMb = spec?.sandboxHeapMb,
-      runtimeVersion = spec?.runtimeVersion,
-      os = spec?.os,
-      arch = spec?.arch,
-      gpuName = spec?.gpuName,
+      cpuCount = spec.cpuCount,
+      memoryMb = spec.memoryMb,
+      diskAvailableMb = spec.diskAvailableMb,
+      gpu = spec.gpu,
+      gpuMemoryMb = spec.gpuMemoryMb,
+      sandboxHeapMb = spec.sandboxHeapMb,
+      runtimeVersion = spec.runtimeVersion,
+      os = spec.os,
+      arch = spec.arch,
+      gpuName = spec.gpuName,
       engineVersion = engineVersion,
     )
   }
@@ -307,7 +347,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     if (engine != ExecutionEngineType.PYTORCH) return null
     val bridge = toolBridgeId()
     if (bridge == null) {
-      log.warn("No bundled bridge-version.txt found; skipping engine-version auto-pin")
+      log.warn("No bundled bridge-version.txt found; skipping engineVersion auto-pin")
       return null
     }
     return listOf(bridge)

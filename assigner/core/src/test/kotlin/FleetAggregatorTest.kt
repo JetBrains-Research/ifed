@@ -269,12 +269,12 @@ class FleetAggregatorTest {
     }
 
     @Test
-    fun `localSnapshot byGpu keys are gpu and cpu`() {
+    fun `localSnapshot byGpu keys are yes and no`() {
         val gpuAgent = makeAgent(gpu = true)
         val cpuAgent = makeAgent(gpu = null, population = "eu/west")
         val snap = FleetAggregator.localSnapshot(listOf(gpuAgent, cpuAgent), FleetFilter())
-        assertEquals(1, snap.byGpu["gpu"])
-        assertEquals(1, snap.byGpu["cpu"])
+        assertEquals(1, snap.byGpu["yes"])
+        assertEquals(1, snap.byGpu["no"])
     }
 
     @Test
@@ -388,11 +388,11 @@ class FleetAggregatorTest {
 
     @Test
     fun `merge sums byGpu key-wise`() {
-        val p1 = snap(byGpu = mapOf("gpu" to 2, "cpu" to 1))
-        val p2 = snap(byGpu = mapOf("gpu" to 1, "cpu" to 4))
+        val p1 = snap(byGpu = mapOf("yes" to 2, "no" to 1))
+        val p2 = snap(byGpu = mapOf("yes" to 1, "no" to 4))
         val merged = FleetAggregator.merge(listOf(p1, p2), replicasTotal = 2)
-        assertEquals(3, merged.byGpu["gpu"])
-        assertEquals(5, merged.byGpu["cpu"])
+        assertEquals(3, merged.byGpu["yes"])
+        assertEquals(5, merged.byGpu["no"])
     }
 
     @Test
