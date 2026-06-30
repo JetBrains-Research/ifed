@@ -10,6 +10,8 @@ resources:
 env:
   DEFAULT_PROVIDER: google
   COOKIE_DOMAIN: ifed.jbf.app
+  COOKIE_NAME: _forward_auth_prod
+  CSRF_COOKIE_NAME: _forward_auth_csrf_prod
   AUTH_HOST: ifed.jbf.app
   INSECURE_COOKIE: "false"
   LOG_LEVEL: info
