@@ -17,7 +17,8 @@ class FleetBrowseRenderTest {
         replicasTotal = 3,
         byPopulation = mapOf("us/east" to 3, "eu/west" to 2),
         byVersion = mapOf("1.4.0" to 5),
-        byEngine = mapOf("kotlin" to 4, "pytorch" to 2),
+        byEngine = mapOf("kotlin" to 4, "pytorch:9f3a1c" to 2),
+        byRuntimeVersion = mapOf("2.1.0" to 5),
         byGpu = mapOf("gpu" to 2, "cpu" to 3),
         byOs = mapOf("linux" to 4, "darwin" to 1),
     )
@@ -54,10 +55,10 @@ class FleetBrowseRenderTest {
     }
 
     @Test
-    fun `rendered lines include engine bucket keys`() {
+    fun `rendered lines include engine bucket keys including pytorch bridge`() {
         val all = renderFleet(FleetFilter(), sampleSnapshot()).joinToString("\n")
         assertContains(all, "kotlin")
-        assertContains(all, "pytorch")
+        assertContains(all, "pytorch:9f3a1c")
     }
 
     @Test
@@ -136,6 +137,7 @@ class FleetBrowseRenderTest {
             byPopulation = emptyMap(),
             byVersion = emptyMap(),
             byEngine = emptyMap(),
+            byRuntimeVersion = emptyMap(),
             byGpu = emptyMap(),
             byOs = emptyMap(),
         )
@@ -152,6 +154,7 @@ class FleetBrowseRenderTest {
             byPopulation = emptyMap(),
             byVersion = emptyMap(),
             byEngine = emptyMap(),
+            byRuntimeVersion = emptyMap(),
             byGpu = emptyMap(),
             byOs = emptyMap(),
         )
@@ -168,6 +171,7 @@ class FleetBrowseRenderTest {
             byPopulation = emptyMap(),
             byVersion = emptyMap(),
             byEngine = emptyMap(),
+            byRuntimeVersion = emptyMap(),
             byGpu = emptyMap(),
             byOs = emptyMap(),
         )
@@ -204,5 +208,53 @@ class FleetBrowseRenderTest {
     fun `no warning when all replicas reached`() {
         val all = renderFleet(FleetFilter(), sampleSnapshot()).joinToString("\n")
         assertFalse(all.contains("warning"), "unexpected warning: $all")
+    }
+
+    // ---- runtime-version section and engine bridge rendering ---------------
+
+    @Test
+    fun `rendered lines include runtime-version bucket keys`() {
+        val all = renderFleet(FleetFilter(), sampleSnapshot()).joinToString("\n")
+        assertContains(all, "runtime-version")
+        assertContains(all, "2.1.0")
+    }
+
+    @Test
+    fun `rendered header folds bridge ids into the engine filter`() {
+        val filter = FleetFilter(engine = ExecutionEngineType.PYTORCH, engineVersion = listOf("9f3a1c", "aabbcc"))
+        val header = renderFleet(filter, sampleSnapshot()).first()
+        assertContains(header, "engine=pytorch:9f3a1c,pytorch:aabbcc")
+    }
+
+    @Test
+    fun `rendered header includes runtime-version filter when set`() {
+        val filter = FleetFilter(runtimeVersion = "2.*")
+        val header = renderFleet(filter, sampleSnapshot()).first()
+        assertContains(header, "runtime-version=2.*")
+    }
+
+    @Test
+    fun `engine section shows pytorch bridge key and no separate engine-version dimension`() {
+        val snap = FleetSnapshot(
+            totalAvailable = 6,
+            replicasReached = 1,
+            replicasTotal = 1,
+            byPopulation = emptyMap(),
+            byVersion = emptyMap(),
+            byEngine = mapOf("kotlin" to 4, "pytorch:9f3a1c" to 2),
+            byRuntimeVersion = emptyMap(),
+            byGpu = emptyMap(),
+            byOs = emptyMap(),
+        )
+        val all = renderFleet(FleetFilter(), snap).joinToString("\n")
+        assertContains(all, "pytorch:9f3a1c")
+        assertFalse(all.contains("engine-version"), "no standalone engine-version dimension should appear")
+    }
+
+    @Test
+    fun `runtime-version section absent when byRuntimeVersion is empty`() {
+        val snap = sampleSnapshot().copy(byRuntimeVersion = emptyMap())
+        val all = renderFleet(FleetFilter(), snap).joinToString("\n")
+        assertFalse(all.contains("runtime-version"), "runtime-version section should be absent for empty map")
     }
 }

@@ -12,6 +12,7 @@ import org.jetbrains.ifed.population.Version
 data class AgentTaskRequest(
   val population: String,
   val version: Version,
+  val runtimeVersion: Version,
   val capabilities: Capabilities,
   val capacity: Int = Int.MAX_VALUE,
 )

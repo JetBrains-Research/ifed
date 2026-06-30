@@ -26,6 +26,7 @@ data class HardwareCapabilities(
 data class EngineCapabilities(
   val kotlin: Boolean? = null,
   val pytorch: Boolean? = null,
+  val pytorchBridge: String? = null,
 )
 
 @NoArg
@@ -42,8 +43,6 @@ data class Requirements(
   val diskAvailableMb: Long? = null,
   val gpu: Boolean? = null,
   val gpuMemoryMb: Long? = null,
-  val pytorch: Boolean? = null,
-  val kotlin: Boolean? = null,
   val sandboxHeapMb: Int? = null,
 
   @field:JsonFormat(with = [JsonFormat.Feature.ACCEPT_SINGLE_VALUE_AS_ARRAY])
@@ -54,4 +53,11 @@ data class Requirements(
 
   @field:JsonFormat(with = [JsonFormat.Feature.ACCEPT_SINGLE_VALUE_AS_ARRAY])
   val gpuName: List<String>? = null,
+
+  // raw VersionRange spec for the IFED agent runtime version (agent/VERSION)
+  val runtimeVersion: String? = null,
+
+  // pytorch bridge id set; agent's reported bridge must be a member
+  @field:JsonFormat(with = [JsonFormat.Feature.ACCEPT_SINGLE_VALUE_AS_ARRAY])
+  val engineVersion: List<String>? = null,
 )

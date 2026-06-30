@@ -11,6 +11,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.api.withOverride
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.assigner.api.http.*
+import org.jetbrains.ifed.common.std.resourceOrNull
 import org.jetbrains.ifed.common.types.Capabilities
 import org.jetbrains.ifed.common.types.CapabilityMatcher
 import org.jetbrains.ifed.common.types.DataAvailabilityPolicy
@@ -69,6 +70,11 @@ class AgentRuntime(
   companion object {
     private const val EMPTY_RESPONSE_GUARD_MS = 1000L
     private val log: Logger = getLogger(AgentRuntime::class.java)
+
+    // Agent build version baked into the jar at build time (agent/VERSION); not operator-configurable.
+    private val runtimeVersion: Version =
+      resourceOrNull(AgentRuntime::class.java.classLoader, "agent-version.txt")
+        ?.let { Version.parse(it) } ?: Version(0, 0, 0)
   }
 
   private val exceptionHandler = CoroutineExceptionHandler { _, e ->
@@ -130,7 +136,7 @@ class AgentRuntime(
 
   private suspend fun round() {
     log.debug("Agent requests tasks")
-    val assignment = assigner.assign(AgentTaskRequest(ctx.population, ctx.version, ctx.capabilities, ctx.workerCount))
+    val assignment = assigner.assign(AgentTaskRequest(ctx.population, ctx.version, runtimeVersion, ctx.capabilities, ctx.workerCount))
     log.debug("Agent assigned with tasks: session=${assignment.agentId} count=${assignment.tasks.size}")
     if (assignment.tasks.isEmpty()) {
       delay(EMPTY_RESPONSE_GUARD_MS.milliseconds)

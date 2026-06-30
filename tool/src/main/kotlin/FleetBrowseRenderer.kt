@@ -16,6 +16,7 @@ fun renderFleet(
     "population" to snap.byPopulation,
     "version" to snap.byVersion,
     "engine" to snap.byEngine,
+    "runtime-version" to snap.byRuntimeVersion,
     "gpu" to snap.byGpu,
     "os" to snap.byOs,
   ).filter { it.second.isNotEmpty() }
@@ -60,7 +61,15 @@ private fun filterSummary(filter: FleetFilter): String {
   val parts = buildList {
     filter.population?.let { add("population=$it") }
     filter.version?.let { add("version=$it") }
-    filter.engine?.let { add("engine=${it.name.lowercase()}") }
+    // Fold the bridge id into the engine echo: engine=pytorch:9f3a1c,pytorch:a2b4
+    val eng = filter.engine
+    val ev = filter.engineVersion
+    when {
+      eng != null && ev != null -> add("engine=" + ev.joinToString(",") { "${eng.name.lowercase()}:$it" })
+      eng != null -> add("engine=${eng.name.lowercase()}")
+      ev != null -> add("engine=" + ev.joinToString(",") { "pytorch:$it" })
+    }
+    filter.runtimeVersion?.let { add("runtime-version=$it") }
     filter.gpu?.let { add("gpu=$it") }
     filter.os?.let { add("os=$it") }
     filter.arch?.let { add("arch=$it") }

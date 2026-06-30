@@ -15,6 +15,7 @@ import org.jetbrains.ifed.assigner.core.AssignerCore
 import org.jetbrains.ifed.assigner.core.DependencyRegistryOverStorage
 import org.jetbrains.ifed.assigner.core.IterationSearch
 import org.jetbrains.ifed.assigner.core.TooManyAgentsException
+import org.jetbrains.ifed.common.std.csvOrNull
 import org.jetbrains.ifed.common.worker.WorkerService
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.population.VersionRange
@@ -181,11 +182,15 @@ fun Routing.assignerRoutes(assigner: AssignerApi) {
       val filter = try {
         val population = params["population"]?.also { IterationSearch.validatePopulation(it) }
         val engine = params["engine"]?.let { ExecutionEngineType.valueOf(it.uppercase()) }
+        val engineVersion = params["engineVersion"]?.csvOrNull()
         params["version"]?.let { VersionRange.of(it) } // validate for throwing side-effect
+        params["runtimeVersion"]?.let { VersionRange.of(it) } // validate for throwing side-effect
         FleetFilter(
           population = population,
           version = params["version"],
           engine = engine,
+          engineVersion = engineVersion,
+          runtimeVersion = params["runtimeVersion"],
           gpu = params["gpu"]?.toBooleanStrictOrNull(),
           os = params["os"],
           arch = params["arch"],

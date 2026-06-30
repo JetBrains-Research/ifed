@@ -17,10 +17,11 @@ private fun caps(
   arch: String = "amd64",
   kotlin: Boolean = true,
   sandboxHeapMb: Int? = null,
+  pytorchBridge: String? = null,
 ) = Capabilities(
   system = SystemCapabilities(os, arch),
   hardware = HardwareCapabilities(cpuCount, memoryMb, diskAvailableMb, gpu, gpuName, null, gpuMemoryMb, sandboxHeapMb),
-  engine = EngineCapabilities(kotlin, pytorch),
+  engine = EngineCapabilities(kotlin, pytorch, pytorchBridge),
 )
 
 private fun req(
@@ -30,12 +31,24 @@ private fun req(
   gpu: Boolean? = null,
   gpuName: List<String>? = null,
   gpuMemoryMb: Long? = null,
-  pytorch: Boolean? = null,
   os: List<String>? = null,
   arch: List<String>? = null,
-  kotlin: Boolean? = null,
   sandboxHeapMb: Int? = null,
-) = Requirements(cpuCount, memoryMb, diskAvailableMb, gpu, gpuMemoryMb, pytorch, kotlin, sandboxHeapMb, os, arch, gpuName)
+  engineVersion: List<String>? = null,
+  runtimeVersion: String? = null,
+) = Requirements(
+  cpuCount = cpuCount,
+  memoryMb = memoryMb,
+  diskAvailableMb = diskAvailableMb,
+  gpu = gpu,
+  gpuMemoryMb = gpuMemoryMb,
+  sandboxHeapMb = sandboxHeapMb,
+  os = os,
+  arch = arch,
+  gpuName = gpuName,
+  runtimeVersion = runtimeVersion,
+  engineVersion = engineVersion,
+)
 
 class CapabilityMatcherTest {
 
@@ -130,16 +143,6 @@ class CapabilityMatcherTest {
     assertFalse(CapabilityMatcher.matches(caps(gpu = false), req(gpu = true)))
   }
 
-  @Test
-  fun `pytorch requirement satisfied when pytorch is true`() {
-    assertTrue(CapabilityMatcher.matches(caps(pytorch = true), req(pytorch = true)))
-  }
-
-  @Test
-  fun `pytorch requirement not satisfied when pytorch is false`() {
-    assertFalse(CapabilityMatcher.matches(caps(pytorch = false), req(pytorch = true)))
-  }
-
   // ── Multiple requirements ─────────────────────────────────────────────────
 
   @Test
@@ -170,35 +173,6 @@ class CapabilityMatcherTest {
   @Test
   fun `null requirement fields are not checked`() {
     assertTrue(CapabilityMatcher.matches(caps(cpuCount = 1, memoryMb = 256), req(os = listOf("linux"))))
-  }
-
-  // ── kotlin (Boolean presence) ─────────────────────────────────────────────
-
-  @Test
-  fun `kotlin requirement satisfied when kotlin capability is true`() {
-    assertTrue(CapabilityMatcher.matches(caps(kotlin = true), req(kotlin = true)))
-  }
-
-  @Test
-  fun `kotlin requirement not satisfied when kotlin capability is false`() {
-    assertFalse(CapabilityMatcher.matches(caps(kotlin = false), req(kotlin = true)))
-  }
-
-  @Test
-  fun `kotlin requirement null is not checked and does not block match`() {
-    assertTrue(CapabilityMatcher.matches(caps(kotlin = false), req(kotlin = null)))
-  }
-
-  @Test
-  fun `kotlin requirement false does not block agent with kotlin=false`() {
-    // requirement kotlin=false means "do NOT require kotlin" — null check semantics
-    // The matcher only blocks when requirement is true and capability is false
-    assertTrue(CapabilityMatcher.matches(caps(kotlin = false), req(kotlin = false)))
-  }
-
-  @Test
-  fun `kotlin requirement false does not block agent with kotlin=true`() {
-    assertTrue(CapabilityMatcher.matches(caps(kotlin = true), req(kotlin = false)))
   }
 
   // ── String any-of matching ──────────────────────────────────────────────
@@ -253,5 +227,63 @@ class CapabilityMatcherTest {
     // Either should match regardless of agent's kotlin/pytorch flags.
     assertTrue(CapabilityMatcher.matches(caps(pytorch = false, kotlin = false), req(), ExecutionEngineType.TFF))
     assertTrue(CapabilityMatcher.matches(caps(pytorch = false, kotlin = false), req(), ExecutionEngineType.UNKNOWN))
+  }
+
+  // ── engineVersion set membership ──────────────────────────────────────────
+
+  @Test
+  fun `engineVersion single element matches when agent pytorchBridge equals the element`() {
+    assertTrue(CapabilityMatcher.matches(
+      caps(pytorchBridge = "9f3a1c"),
+      req(engineVersion = listOf("9f3a1c")),
+    ))
+  }
+
+  @Test
+  fun `engineVersion multi-element set matches when agent pytorchBridge is a member`() {
+    assertTrue(CapabilityMatcher.matches(
+      caps(pytorchBridge = "aabbcc"),
+      req(engineVersion = listOf("9f3a1c", "aabbcc")),
+    ))
+  }
+
+  @Test
+  fun `engineVersion rejects when agent pytorchBridge is not in set`() {
+    assertFalse(CapabilityMatcher.matches(
+      caps(pytorchBridge = "deadbeef"),
+      req(engineVersion = listOf("9f3a1c", "aabbcc")),
+    ))
+  }
+
+  @Test
+  fun `engineVersion rejects when agent pytorchBridge is null and set is required`() {
+    assertFalse(CapabilityMatcher.matches(
+      caps(pytorchBridge = null),
+      req(engineVersion = listOf("9f3a1c")),
+    ))
+  }
+
+  @Test
+  fun `null engineVersion is unconstrained and matches any agent pytorchBridge`() {
+    assertTrue(CapabilityMatcher.matches(
+      caps(pytorchBridge = "any-bridge-id"),
+      req(engineVersion = null),
+    ))
+  }
+
+  @Test
+  fun `null engineVersion also matches agent with null pytorchBridge`() {
+    assertTrue(CapabilityMatcher.matches(
+      caps(pytorchBridge = null),
+      req(engineVersion = null),
+    ))
+  }
+
+  @Test
+  fun `engineVersion set membership is case-sensitive`() {
+    assertFalse(CapabilityMatcher.matches(
+      caps(pytorchBridge = "9F3A1C"),
+      req(engineVersion = listOf("9f3a1c")),
+    ))
   }
 }

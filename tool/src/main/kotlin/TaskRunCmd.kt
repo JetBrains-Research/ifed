@@ -21,8 +21,10 @@ import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.isFinished
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
+import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
+import org.jetbrains.ifed.common.std.resourceOrNull
 import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -269,12 +271,50 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
         policy = ComputationPolicy(
           dataAvailability = dataAvailabilityPolicies,
           assignSeparation = AssignSeparationPolicy(taskSpec.assignSeparation?.iterationDelta ?: 0),
-          require = taskSpec.require ?: Requirements(),
+          require = makeRequirements(taskSpec.require, plan.engine),
         ),
       ),
       iterationCount = taskSpec.iterations.toLong(),
     )
   }
+
+  private fun makeRequirements(spec: RequireSpec?, engine: ExecutionEngineType): Requirements {
+    spec?.runtimeVersion?.let { VersionRange.of(it) } // fail-fast on a malformed range
+    val explicit = spec?.engineVersion
+    val engineVersion = when {
+      explicit == null -> autoPinEngineVersion(engine)
+      explicit.contains("*") -> null
+      engine != ExecutionEngineType.PYTORCH ->
+        error("require.engine-version is only valid for PyTorch plans (plan engine is $engine)")
+      else -> explicit
+    }
+    return Requirements(
+      cpuCount = spec?.cpuCount,
+      memoryMb = spec?.memoryMb,
+      diskAvailableMb = spec?.diskAvailableMb,
+      gpu = spec?.gpu,
+      gpuMemoryMb = spec?.gpuMemoryMb,
+      sandboxHeapMb = spec?.sandboxHeapMb,
+      runtimeVersion = spec?.runtimeVersion,
+      os = spec?.os,
+      arch = spec?.arch,
+      gpuName = spec?.gpuName,
+      engineVersion = engineVersion,
+    )
+  }
+
+  private fun autoPinEngineVersion(engine: ExecutionEngineType): List<String>? {
+    if (engine != ExecutionEngineType.PYTORCH) return null
+    val bridge = toolBridgeId()
+    if (bridge == null) {
+      log.warn("No bundled bridge-version.txt found; skipping engine-version auto-pin")
+      return null
+    }
+    return listOf(bridge)
+  }
+
+  private fun toolBridgeId(): String? =
+    resourceOrNull(javaClass.classLoader, "bridge-version.txt")
 
   private fun setLogDir(dir: Path) {
     val ctx = LoggerFactory.getILoggerFactory() as LoggerContext

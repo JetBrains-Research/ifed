@@ -26,6 +26,9 @@ ifed browse prod --engine pytorch --gpu --os linux
 
 # Agents in a version range
 ifed browse prod --version 1.4.*
+
+# Agents running a specific PyTorch bridge build (set membership), in a runtime range
+ifed browse prod --engine pytorch:9f3a1c,pytorch:a2b4 --runtime-version 2.*
 ```
 
 The first argument is the server endpoint (positional, required). Filters are optional and combine with AND.
@@ -37,7 +40,8 @@ The first argument is the server endpoint (positional, required). Filters are op
 | `server`        | Server endpoint (positional, required). `prod` / `stgn` alias to the hosted clusters; any URL works. |
 | `--population`  | Population to scope to. Hierarchical — `/jetbrains` matches `/jetbrains/nightly`, expanded the same way the assigner matches. |
 | `--version`     | Version range spec: exact (`1.4.0`), wildcard (`1.4.*`), open (`1.2.3..`), or closed range (`1.2.3..1.5.0`). |
-| `--engine`      | Engine the agent can run: `pytorch` or `kotlin`.                            |
+| `--engine`      | Engine the agent can run: `pytorch` or `kotlin`. Pin a PyTorch bridge build by appending its id — `pytorch:9f3a1c` — and comma-separate for a set: `pytorch:9f3a1c,pytorch:a2b4` (an agent matches if its bridge is any of them). |
+| `--runtime-version` | IFED agent runtime version range (`agent/VERSION`). Same syntax as `--version`. |
 | `--gpu`         | Require a GPU.                                                              |
 | `--os`          | Operating system, e.g. `linux`, `darwin`.                                  |
 | `--arch`        | CPU architecture, e.g. `x86_64`, `aarch64`.                                |
@@ -50,31 +54,35 @@ A table broken down per dimension, with a final total. When any filter is set, a
 
 ```
 filter: engine=pytorch
-┌────────────┬─────────┬───────┐
-│            │ value   │ count │
-├────────────┼─────────┼───────┤
-│ population │ us/east │     3 │
-│            │ eu/west │     2 │
-├────────────┼─────────┼───────┤
-│ version    │ 1.4.0   │     5 │
-├────────────┼─────────┼───────┤
-│ engine     │ kotlin  │     4 │
-│            │ pytorch │     2 │
-├────────────┼─────────┼───────┤
-│ gpu        │ cpu     │     3 │
-│            │ gpu     │     2 │
-├────────────┼─────────┼───────┤
-│ os         │ linux   │     4 │
-│            │ darwin  │     1 │
-├────────────┼─────────┼───────┤
-│ total      │         │     5 │
-└────────────┴─────────┴───────┘
+┌─────────────────┬────────────────┬───────┐
+│                 │ value          │ count │
+├─────────────────┼────────────────┼───────┤
+│ population      │ us/east        │     3 │
+│                 │ eu/west        │     2 │
+├─────────────────┼────────────────┼───────┤
+│ version         │ 1.4.0          │     5 │
+├─────────────────┼────────────────┼───────┤
+│ engine          │ kotlin         │     4 │
+│                 │ pytorch:9f3a1c │     2 │
+├─────────────────┼────────────────┼───────┤
+│ runtime-version │ 2.1.0          │     5 │
+├─────────────────┼────────────────┼───────┤
+│ gpu             │ cpu            │     3 │
+│                 │ gpu            │     2 │
+├─────────────────┼────────────────┼───────┤
+│ os              │ linux          │     4 │
+│                 │ darwin         │     1 │
+├─────────────────┼────────────────┼───────┤
+│ total           │                │     5 │
+└─────────────────┴────────────────┴───────┘
 ```
+
+PyTorch `engine` rows carry the bridge id inline as `pytorch:<bridge>` (one row per distinct bridge build); an agent reporting no bridge shows plain `pytorch`.
 
 Reading the table:
 
 - **`total`** is the count of distinct available agents matching the filter.
-- **`engine` counts are not mutually exclusive** — an agent that can run both engines is counted under `kotlin` *and* `pytorch`, so engine rows can sum to more than `total`.
+- **`engine` counts are not mutually exclusive** — an agent that can run both engines is counted under `kotlin` *and* its `pytorch:<bridge>` key, so engine rows can sum to more than `total`.
 - Every other dimension partitions the matched agents, so its rows sum to `total`.
 - Rows within a dimension are sorted by count descending.
 
