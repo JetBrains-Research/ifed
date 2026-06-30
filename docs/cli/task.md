@@ -53,7 +53,7 @@ ifed task run my_task --no-cleanup
 ifed task run my_task --plain
 
 # Override task.yaml fields from the command line
-ifed task run my_task --cardinality 10 --iterations 5 --gpu --runtime-version "2.*"
+ifed task run my_task --cardinality 10 --iterations 5 --gpu true --runtime-version "2.*"
 ```
 
 `--input` and `--output` are directories.
@@ -87,7 +87,7 @@ Every [`task.yaml`](../tasks/task-yaml.md) field has a matching flag. When set, 
 | `--engine-version` | `engineVersion` |
 | `--runtime-version` | `runtimeVersion` |
 
-List fields (`--os`, `--arch`, `--gpu-name`, `--engine-version`) take comma-separated values, e.g. `--os linux,macos`. `datasets` has no flag — set it in `task.yaml`.
+List fields (`--os`, `--arch`, `--gpu-name`, `--engine-version`) take comma-separated values, e.g. `--os linux,macos`. `--gpu` takes an explicit `true`/`false` (`true` forces GPU, `false` forces CPU). `datasets` has no flag — set it in `task.yaml`.
 
 See [viewing results](../tasks/viewing-results.md) for the `export` flow.
 

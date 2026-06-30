@@ -155,7 +155,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
   private val cpuCount by option(ArgType.Int, fullName = "cpu-count", description = "minimum agent CPU cores [overrides task.yaml]")
   private val memoryMb by option(ArgType.Int, fullName = "memory-mb", description = "minimum agent RAM (MB) [overrides task.yaml]")
   private val diskAvailableMb by option(ArgType.Int, fullName = "disk-available-mb", description = "minimum agent free disk (MB) [overrides task.yaml]")
-  private val gpu by option(ArgType.Boolean, fullName = "gpu", description = "require a GPU [overrides task.yaml]")
+  private val gpu by option(ArgType.String, fullName = "gpu", description = "GPU requirement: 'true' forces GPU, 'false' forces CPU [overrides task.yaml]")
   private val gpuMemoryMb by option(ArgType.Int, fullName = "gpu-memory-mb", description = "minimum agent GPU VRAM (MB) [overrides task.yaml]")
   private val sandboxHeapMb by option(ArgType.Int, fullName = "sandbox-heap-mb", description = "minimum agent sandbox heap (MB) [overrides task.yaml]")
   private val os by option(ArgType.String, fullName = "os", description = "allowed agent OS values, comma-separated (any of) [overrides task.yaml]")
@@ -259,7 +259,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     cpuCount = cpuCount ?: spec.cpuCount,
     memoryMb = memoryMb ?: spec.memoryMb,
     diskAvailableMb = diskAvailableMb?.toLong() ?: spec.diskAvailableMb,
-    gpu = gpu ?: spec.gpu,
+    gpu = gpu?.let { it.toBooleanStrictOrNull() ?: error("--gpu must be 'true' or 'false', got '$it'") } ?: spec.gpu,
     gpuMemoryMb = gpuMemoryMb?.toLong() ?: spec.gpuMemoryMb,
     sandboxHeapMb = sandboxHeapMb ?: spec.sandboxHeapMb,
     os = os?.csvOrNull() ?: spec.os,
