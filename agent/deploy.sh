@@ -54,7 +54,7 @@ check_credentials
 version=$(get_version)
 build_and_publish
 
-jar_path="$REPO_ROOT/agent/factory/build/libs/agent-factory-${version}.jar"
+jar_path="$REPO_ROOT/agent/factory/build/libs/agent-factory-${version}-all.jar"
 if [[ -f "$jar_path" ]]; then
   sha256=$(shasum -a 256 "$jar_path" | awk '{print $1}')
 else
