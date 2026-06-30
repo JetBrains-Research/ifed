@@ -20,7 +20,7 @@ class FleetBrowseRenderTest {
         byVersion = mapOf("1.4.0" to 5),
         byEngine = mapOf("kotlin" to 4, "pytorch:9f3a1c" to 2),
         byRuntimeVersion = mapOf("2.1.0" to 5),
-        byGpu = mapOf("gpu" to 2, "cpu" to 3),
+        byGpu = mapOf("yes" to 2, "no" to 3),
         byOs = mapOf("linux" to 4, "darwin" to 1),
         byDataset = emptyMap(),
         schemas = emptyMap(),
@@ -65,10 +65,11 @@ class FleetBrowseRenderTest {
     }
 
     @Test
-    fun `rendered lines include gpu and cpu bucket keys`() {
+    fun `rendered lines include gpu dimension with yes and no bucket keys`() {
         val all = renderFleet(FleetFilter(), sampleSnapshot()).joinToString("\n")
         assertContains(all, "gpu")
-        assertContains(all, "cpu")
+        assertContains(all, "yes")
+        assertContains(all, "no")
     }
 
     @Test

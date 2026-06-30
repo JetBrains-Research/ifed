@@ -79,7 +79,7 @@ class FleetBrowserTest {
                 byVersion = mapOf("1.0.0" to 2),
                 byEngine = mapOf("kotlin" to 2),
                 byRuntimeVersion = mapOf("2.1.0" to 2),
-                byGpu = mapOf("cpu" to 2),
+                byGpu = mapOf("no" to 2),
                 byOs = mapOf("linux" to 2),
                 byDataset = emptyMap(),
                 schemas = emptyMap(),

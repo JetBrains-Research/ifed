@@ -55,7 +55,7 @@ object FleetAggregator {
         byEngine.bump(if (bridge != null) "pytorch:$bridge" else "pytorch")
       }
       byRuntimeVersion.bump(agent.runtimeVersion.toString())
-      byGpu.bump(if (agent.capabilities.hardware.gpu == true) "gpu" else "cpu")
+      byGpu.bump(if (agent.capabilities.hardware.gpu == true) "yes" else "no")
       byOs.bump(agent.capabilities.system.os ?: "unknown")
       for (descriptor in agent.datasets) {
         val key = datasetKey(descriptor.name, descriptor.version)
