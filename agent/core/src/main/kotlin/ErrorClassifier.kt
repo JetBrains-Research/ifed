@@ -15,6 +15,7 @@ import java.util.concurrent.TimeoutException
 object ErrorClassifier {
 
   private const val WORKER_EXEC_PREFIX = "Worker execution failed: "
+  private const val MAX_CAUSE_DEPTH = 16 // cycle-safety cap; real wrapper chains are 2-4 deep
 
   /**
    * Unwraps known marker wrappers (e.g. `AgentRuntime.UploadFailedException`) by
@@ -118,16 +119,20 @@ object ErrorClassifier {
     return ErrorCategory.ENGINE_CRASH
   }
 
-  private fun isTimeout(e: Throwable): Boolean {
+  // WorkerPool buries the gRPC DEADLINE_EXCEEDED one level down as the cause, so walk the chain.
+  private fun isTimeout(e: Throwable): Boolean =
+    generateSequence(e) { it.cause }.take(MAX_CAUSE_DEPTH).any { isTimeoutFrame(it) }
+
+  private fun isTimeoutFrame(e: Throwable): Boolean {
     if (e is TimeoutException) return true
-    val className = e::class.java.name
-    if (className == "kotlinx.coroutines.TimeoutCancellationException") return true
+    if (e::class.java.name == "kotlinx.coroutines.TimeoutCancellationException") return true
+    val msg = e.message
+    if (msg != null && msg.startsWith("Worker execution timed out")) return true
     // gRPC StatusException / StatusRuntimeException carry status code in the message
     // (e.g. "DEADLINE_EXCEEDED: ..."). Treat any of them with DEADLINE_EXCEEDED as timeout.
     val simpleName = e::class.java.simpleName
     if (simpleName == "StatusException" || simpleName == "StatusRuntimeException") {
-      val msg = e.message ?: return false
-      if (msg.contains("DEADLINE_EXCEEDED")) return true
+      if (msg != null && msg.contains("DEADLINE_EXCEEDED")) return true
     }
     return false
   }

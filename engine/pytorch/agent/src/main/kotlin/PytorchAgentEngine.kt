@@ -35,18 +35,24 @@ class PytorchAgentEngine(
       val datasetsDir = plan.modelPtPath.parent.resolve("datasets")
       Files.createDirectories(datasetsDir)
       try {
+        // Timed INFO brackets so a stalled federate is diagnosable from the forwarded worker logs.
         for ((datasetName, schema) in datasetSchemas) {
           val datasetOutputPath = datasetsDir.resolve("$datasetName.safetensors")
           val slice = ctx.datasetSlice[datasetName]
           val versions = ctx.datasets[datasetName]
             ?: error("Dataset '$datasetName' not found in FederateContext")
           val readers = versions.map { datasets.openToRead(DatasetIdentity(datasetName, it)) }
-          sliceWrap(CompositeDatasetReader(readers), slice).use {
+          log.info("Materializing dataset {} ({} versions, slice={})", datasetName, versions.size, slice)
+          val startNanos = System.nanoTime()
+          val records = sliceWrap(CompositeDatasetReader(readers), slice).use {
             DatasetMaterializer.materialize(it, schema, datasetOutputPath)
           }
+          log.info("Materialized dataset {}: {} records in {} ms", datasetName, records, (System.nanoTime() - startNanos) / 1_000_000)
         }
 
         Path.of(ctx.output).parent?.let { Files.createDirectories(it) }
+        log.info("Training started (device={})", device)
+        val trainStartNanos = System.nanoTime()
         bridge.train(
           modelPath = plan.modelPtPath.toString(),
           configPath = plan.configJsonPath.toString(),
@@ -55,6 +61,7 @@ class PytorchAgentEngine(
           outputStatePath = ctx.output,
           device = device,
         )
+        log.info("Training completed in {} ms", (System.nanoTime() - trainStartNanos) / 1_000_000)
       } finally {
         deleteRecursivelyNoFollow(datasetsDir)
       }
