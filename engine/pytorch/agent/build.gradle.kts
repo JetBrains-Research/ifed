@@ -129,12 +129,13 @@ abstract class CopyAndPatchLibtorchTask : DefaultTask() {
     val isMac = OperatingSystem.current().isMacOsX
     val ext = if (isMac) "dylib" else "so"
 
-    // Match versioned shared libs (e.g. libgomp-98b21ff3.so.1)
-    // Skip libtorch_python (requires Python, not needed for agent training)
-    // Versioned shared libs (libfoo.so.1 etc.); skip libtorch_python (Python only).
+    // Match versioned shared libs (e.g. libgomp-98b21ff3.so.1).
     val libPattern = Regex(".*\\.$ext(\\.[0-9]+)*$")
+    // Skip libtorch_python plus the test fixtures / optional backends (NNAPI, AOTInductor,
+    // shm) the agent never loads — it runs TorchScript through torch/torch_cpu/c10 only.
+    val skip = Regex("python|_test\\.|backend_with_compiler|nnapi_backend|aoti_custom_ops|libshm")
     srcDir.listFiles()
-      ?.filter { it.name.matches(libPattern) && !it.name.contains("python") }
+      ?.filter { it.name.matches(libPattern) && !skip.containsMatchIn(it.name) }
       ?.forEach { src ->
         val dest = File(outDir, src.name)
         src.copyTo(dest, overwrite = true)
