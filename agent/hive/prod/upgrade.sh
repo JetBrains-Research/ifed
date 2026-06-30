@@ -17,9 +17,16 @@ helm_deploy
 echo "Restarting $RELEASE_NAME pods to apply the new spec..."
 REPLICAS=$(kubectl get statefulset "$RELEASE_NAME" -n "$NAMESPACE" -o jsonpath='{.spec.replicas}')
 kubectl delete pod -l "$POD_SELECTOR" -n "$NAMESPACE"
-# Wait on StatefulSet status, not pods-by-label: `kubectl wait` on a label latches onto the
-# terminating same-name old pods and never tracks the new ones. updatedReplicas counts only
-# new-revision pods, so the first wait guarantees the new pods exist before the readiness check.
-kubectl wait --for=jsonpath='{.status.updatedReplicas}'="$REPLICAS" statefulset/"$RELEASE_NAME" -n "$NAMESPACE" --timeout=10m
-kubectl wait --for=jsonpath='{.status.readyReplicas}'="$REPLICAS" statefulset/"$RELEASE_NAME" -n "$NAMESPACE" --timeout=10m
+# Poll the StatefulSet status by GET, not `kubectl wait`: --for=condition=Ready latches onto the
+# terminating same-name old pods, and --for=jsonpath fails to re-evaluate the status transition via
+# watch (hangs even after it's satisfied). Gate on all replicas updated+ready; OnDelete leaves
+# currentRevision stale so revision-equality is never reached and must not be checked.
+echo "Waiting for $RELEASE_NAME: $REPLICAS pods updated to the new revision and ready..."
+deadline=$(( $(date +%s) + 600 ))
+while :; do
+  status=$(kubectl get statefulset "$RELEASE_NAME" -n "$NAMESPACE" -o jsonpath='{.status.readyReplicas}/{.status.updatedReplicas}' 2>/dev/null)
+  [ "$status" = "$REPLICAS/$REPLICAS" ] && { echo "Rollout complete (ready/updated=$status)."; break; }
+  if [ "$(date +%s)" -ge "$deadline" ]; then echo "Timed out waiting for $RELEASE_NAME rollout (last ready/updated=${status:-none})" >&2; exit 1; fi
+  sleep 5
+done
 show_success
