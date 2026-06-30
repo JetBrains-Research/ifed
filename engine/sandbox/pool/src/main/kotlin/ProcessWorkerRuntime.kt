@@ -19,6 +19,7 @@ import java.nio.file.attribute.PosixFilePermissions
 import java.time.Duration
 import java.time.Instant
 import java.util.*
+import java.util.concurrent.ConcurrentLinkedDeque
 import java.util.concurrent.TimeUnit
 
 data class ProcessWorkerRuntimeConfig(
@@ -143,6 +144,9 @@ class ProcessWorkerRuntime(
   private var lastWorkerOutputNanos = System.nanoTime()
   private val simulationMode = System.getProperty("SIMULATION_MODE")?.toBoolean() ?: false
 
+  // Worker output tail, surfaced in the failure message when a worker exits before ready.
+  private val recentOutput = ConcurrentLinkedDeque<String>()
+
   override suspend fun start(launch: LaunchConfig): Path {
     if (process != null) return paths.socketPath
     paths.create()
@@ -251,6 +255,8 @@ class ProcessWorkerRuntime(
           if (simulationMode && !line.startsWith("{")) {
             TraceSink.emit(stripTerminalControls(line))
           }
+          recentOutput.addLast(line)
+          while (recentOutput.size > 20) recentOutput.pollFirst()
           forwardWorkerLog(workerId, line)
         }
       }
@@ -276,7 +282,11 @@ class ProcessWorkerRuntime(
     val monitor = StartupProgressMonitor(config.readyStallTimeout, config.readyMaxWait, System.nanoTime())
     while (!Files.exists(paths.readyPath)) {
       if (!process.isAlive) {
-        throw IllegalStateException("Worker $workerId exited with code ${process.exitValue()} before becoming ready")
+        val tail = recentOutput.joinToString("\n")
+        throw IllegalStateException(
+          "Worker $workerId exited with code ${process.exitValue()} before becoming ready" +
+            if (tail.isNotBlank()) "; recent output:\n$tail" else ""
+        )
       }
       val reason = monitor.poll(System.nanoTime(), Duration.between(startInstant, Instant.now()), cpuNanosOf(process), lastWorkerOutputNanos)
       if (reason != null) {

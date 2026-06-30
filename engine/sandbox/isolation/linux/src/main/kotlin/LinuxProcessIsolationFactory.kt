@@ -36,9 +36,9 @@ class LinuxProcessIsolationFactory(
 
   /**
    * Detects the pre-delegated cgroup parent set up by the entrypoint script.
-   * The entrypoint moves the process into an "init" child cgroup and enables
-   * controllers on the parent. We detect this by checking if we're in a cgroup
-   * named "init" and the parent has controllers delegated.
+   * The entrypoint runs this JVM in ".../workers/supervisor" and delegates the
+   * "workers" cgroup to the worker uid; per-worker cgroups are created as
+   * siblings of "supervisor" under it.
    */
   private var cgroupParent: Path? = null
   private var cgroupInitialized = false
@@ -101,11 +101,9 @@ class LinuxProcessIsolationFactory(
 
   /**
    * Detects the pre-delegated cgroup parent set up by the container entrypoint script.
-   * The entrypoint creates an "init" child cgroup, moves all processes there, and
-   * enables controllers on the parent via subtree_control.
-   *
-   * If the current process lives in ".../init", the parent is one level up.
-   * Otherwise, the current cgroup itself is checked for delegation.
+   * The entrypoint runs this JVM in ".../workers/supervisor" and delegates the parent
+   * "workers" cgroup (with memory/cpu/pids in subtree_control) to the worker uid.
+   * Per-worker cgroups are created there so a worker can migrate itself into one.
    */
   private fun detectDelegatedCgroupParent(): Path? {
     try {
@@ -128,21 +126,9 @@ class LinuxProcessIsolationFactory(
         return null
       }
 
-      // Check if entrypoint set up delegation: we should be in ".../init"
-      // and the parent should have subtree_control with our controllers
-      val parent = if (selfCgroup.fileName.toString() == "init") {
-        selfCgroup.parent
-      } else {
-        selfCgroup
-      }
-      if (parent == null) {
-        log.debug("Could not detect delegated cgroup parent")
-        return null
-      }
-
-      val workersDir = parent.resolve("workers")
-      if (!workersDir.exists()) {
-        log.debug("Cgroup workers directory not found at {}", workersDir)
+      val workersDir = selfCgroup.parent
+      if (workersDir == null || workersDir.fileName?.toString() != "workers") {
+        log.debug("Not running under a delegated workers cgroup (self={})", selfCgroup)
         return null
       }
 
