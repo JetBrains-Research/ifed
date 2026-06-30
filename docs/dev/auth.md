@@ -26,6 +26,8 @@ IFED uses three Traefik forwardAuth services: two for human-facing routes and on
 - Use case: browser-based access to the Temporal UI.
 - Flow: redirects unauthenticated users to Google login; sets a session cookie on success.
 - Protected routes: `/temporal/*`, `/_oauth`.
+- Cookie names are environment-scoped (`COOKIE_NAME`/`CSRF_COOKIE_NAME`: `_forward_auth_{prod,stgn}`). The prod cookie's `Domain=ifed.jbf.app` is also sent to the `stgn.ifed.jbf.app` subdomain; without distinct names, staging reads the prod cookie, fails to validate it, and returns a hard 401 (`AuthHandler` only redirects on a *missing* cookie, not an invalid one) instead of showing the login dialog.
+- Switching account: picking a non-`jetbrains.com` account still mints a valid session cookie (the callback defers the domain check to `AuthHandler`), leaving you stuck on a 401. Recover via `/_oauth/logout`, which clears the cookie and (with `LOGOUT_REDIRECT` set to the Temporal UI) bounces back through Google's `select_account` chooser.
 
 ## OAuth bearer (CLI / API auth)
 

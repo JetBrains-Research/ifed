@@ -14,6 +14,7 @@ env:
   CSRF_COOKIE_NAME: _forward_auth_csrf_prod
   AUTH_HOST: ifed.jbf.app
   INSECURE_COOKIE: "false"
+  LOGOUT_REDIRECT: https://ifed.jbf.app/temporal/
   LOG_LEVEL: info
   URL_PATH: /_oauth
   CODE_CHALLENGE_METHOD: S256
