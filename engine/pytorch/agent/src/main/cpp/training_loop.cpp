@@ -20,6 +20,7 @@
 #include <memory>
 #include <filesystem>
 #include <iostream>
+#include <chrono>
 #include <vector>
 #include <unordered_map>
 
@@ -223,6 +224,11 @@ namespace {
         perm = torch::randperm(train_records, torch::kLong);
       }
 
+      // stdout progress (forwarded by the agent log pipeline) so a stalled epoch is diagnosable
+      const auto epoch_start = std::chrono::steady_clock::now();
+      auto last_heartbeat = epoch_start;
+      int64_t batches = 0;
+
       for (int64_t batch_start = 0; batch_start < train_records;
            batch_start += config.batch_size) {
         const int64_t batch_end = std::min(
@@ -247,7 +253,21 @@ namespace {
         if (optimizer) {
           optimizer->step();
         }
+
+        batches++;
+        const auto now = std::chrono::steady_clock::now();
+        if (std::chrono::duration_cast<std::chrono::seconds>(now - last_heartbeat).count() >= 10) {
+          last_heartbeat = now;
+          std::cout << "[ifed] train epoch " << epoch << "/" << config.local_epochs
+                    << " batch " << batch_start << "/" << train_records << std::endl;
+        }
       }
+
+      const auto epoch_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::steady_clock::now() - epoch_start).count();
+      std::cout << "[ifed] train epoch " << epoch << "/" << config.local_epochs
+                << " done: " << batches << " batches, " << train_records
+                << " records, " << epoch_ms << " ms" << std::endl;
 
       if (has_eval && (config.evaluate_stage & EVAL_STAGE_AFTER_EPOCH)) {
         eval_pass(model, source_output,
@@ -304,6 +324,10 @@ extern "C" int pytorch_train(
   const char* device_str
 ) {
   try {
+    // Flush subnormal floats to zero: once weights drift into the subnormal range, CPU FP math
+    // runs ~10-100x slower, which can push a single iteration's training past the worker deadline.
+    // (No-op on non-x86; returns false there.)
+    at::globalContext().setFlushDenormal(true);
     const torch::Device dev(device_str);
     auto model = torch::jit::load(model_path);
     model.to(dev);

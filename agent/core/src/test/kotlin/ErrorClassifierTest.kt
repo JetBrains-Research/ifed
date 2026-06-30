@@ -47,6 +47,67 @@ class ErrorClassifierTest {
     assertEquals(ErrorCategory.NETWORK, ErrorClassifier.classify(outer))
   }
 
+  // ---- Worker / sandbox timeouts → TIMEOUT -------------------------------
+
+  // WorkerPool wraps a sandbox gRPC DEADLINE_EXCEEDED as this bare RuntimeException.
+  @Test
+  fun `worker execution timeout classifies as TIMEOUT`() {
+    val ex = RuntimeException("Worker execution timed out after PT10M")
+    assertEquals(ErrorCategory.TIMEOUT, ErrorClassifier.classify(ex))
+  }
+
+  // The deadline signal may sit on the wrapper's cause — the chain walk must reach it.
+  @Test
+  fun `worker timeout with grpc deadline cause classifies as TIMEOUT`() {
+    val grpc = RuntimeException("DEADLINE_EXCEEDED: deadline exceeded after 599s")
+    val wrapper = RuntimeException("Worker execution timed out after PT10M", grpc)
+    assertEquals(ErrorCategory.TIMEOUT, ErrorClassifier.classify(wrapper))
+  }
+
+  @Test
+  fun `TimeoutException nested in cause chain classifies as TIMEOUT`() {
+    val timeout = java.util.concurrent.TimeoutException("deadline")
+    val outer = RuntimeException("task wrap", RuntimeException("io wrap", timeout))
+    assertEquals(ErrorCategory.TIMEOUT, ErrorClassifier.classify(outer))
+  }
+
+  @Test
+  fun `bare TimeoutException classifies as TIMEOUT`() {
+    assertEquals(ErrorCategory.TIMEOUT, ErrorClassifier.classify(java.util.concurrent.TimeoutException("x")))
+  }
+
+  // Direct gRPC deadline (matched by simple name, like io.grpc.StatusException) — TIMEOUT wins over SANDBOX_FAILURE.
+  @Test
+  fun `StatusException with DEADLINE_EXCEEDED classifies as TIMEOUT`() {
+    assertEquals(ErrorCategory.TIMEOUT, ErrorClassifier.classify(StatusException("DEADLINE_EXCEEDED: deadline exceeded")))
+  }
+
+  // Regression guard for the chain walk: non-deadline gRPC failures must stay SANDBOX_FAILURE.
+  @Test
+  fun `StatusException without DEADLINE_EXCEEDED classifies as SANDBOX_FAILURE`() {
+    assertEquals(ErrorCategory.SANDBOX_FAILURE, ErrorClassifier.classify(StatusException("UNAVAILABLE: connection refused")))
+  }
+
+  // ---- Worker startup failures → SANDBOX_FAILURE -------------------------
+
+  @Test
+  fun `worker failed to become ready classifies as SANDBOX_FAILURE`() {
+    val ex = IllegalStateException("Worker abc failed to become ready: no startup progress for 31s")
+    assertEquals(ErrorCategory.SANDBOX_FAILURE, ErrorClassifier.classify(ex))
+  }
+
+  @Test
+  fun `worker exited before becoming ready classifies as SANDBOX_FAILURE`() {
+    val ex = IllegalStateException("Worker abc exited with code 137 before becoming ready")
+    assertEquals(ErrorCategory.SANDBOX_FAILURE, ErrorClassifier.classify(ex))
+  }
+
+  @Test
+  fun `all workers dead classifies as SANDBOX_FAILURE`() {
+    val ex = IllegalStateException("All workers are dead, giving up after 5 retries")
+    assertEquals(ErrorCategory.SANDBOX_FAILURE, ErrorClassifier.classify(ex))
+  }
+
   // ---- Regression: existing classification rules stay unchanged ----------
 
   @Test
@@ -76,3 +137,6 @@ class ErrorClassifierTest {
     assertEquals(ErrorCategory.CHECKSUM_FAILED, ErrorClassifier.classify(ex))
   }
 }
+
+// Mirrors io.grpc.StatusException by simple name, which is how ErrorClassifier matches it.
+private class StatusException(message: String) : Exception(message)

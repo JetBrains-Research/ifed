@@ -93,6 +93,8 @@ object AgentFactory {
     resolver.resolveAll()
 
     val pidCollector = WorkloadPidCollector()
+    // Persistent (survives worker recycling) + sandbox-writable dir for durable worker logs.
+    val workerLogDir = datastoreDir.parent.resolve("worker-logs").also { Files.createDirectories(it) }
     val engines = SandboxAgentEngineFactory(
       SandboxAgentEngineConfig(
         datasetDir = datastoreDir.toString(),
@@ -107,8 +109,10 @@ object AgentFactory {
           cpuLimit = config.cpuLimit,
           pidsLimit = config.pidsLimit,
           readablePaths = listOfNotNull(datastoreDir, resolver.dependencyDir, resolver.libraryDir, config.localBridgeDir),
+          writablePaths = listOf(workerLogDir),
         ),
         gpuEnabled = config.allowPytorchCuda,
+        workerLogDir = workerLogDir,
       ),
       pidObserver = pidCollector
     )

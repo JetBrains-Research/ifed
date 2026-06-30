@@ -1,6 +1,26 @@
 <configuration>
   <statusListener class="ch.qos.logback.core.status.NopStatusListener"/>
+  <!-- STDOUT is forwarded to the parent (and on to Cloud Logging); FILE is the durable on-host
+       copy that survives the SIGKILL-at-deadline which discards buffered stdout. -->
   <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+      <fieldNames>
+        <level>severity</level>
+        <timestamp>timestamp</timestamp>
+      </fieldNames>
+    </encoder>
+  </appender>
+
+  <!-- Bounded so it can never fill a user host: 20MB x (current + history), capped at 100MB total. -->
+  <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <file>${IFED_WORKER_LOG_DIR:-${java.io.tmpdir}}/worker.log</file>
+    <immediateFlush>true</immediateFlush>
+    <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+      <fileNamePattern>${IFED_WORKER_LOG_DIR:-${java.io.tmpdir}}/worker.%d{yyyy-MM-dd}.%i.log</fileNamePattern>
+      <maxFileSize>20MB</maxFileSize>
+      <maxHistory>5</maxHistory>
+      <totalSizeCap>100MB</totalSizeCap>
+    </rollingPolicy>
     <encoder class="net.logstash.logback.encoder.LogstashEncoder">
       <fieldNames>
         <level>severity</level>
@@ -16,5 +36,6 @@
   <logger name="net.openhft.chronicle" level="ERROR"/>
   <root level="WARN">
     <appender-ref ref="STDOUT"/>
+    <appender-ref ref="FILE"/>
   </root>
 </configuration>

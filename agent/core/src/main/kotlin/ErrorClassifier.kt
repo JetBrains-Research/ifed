@@ -15,6 +15,7 @@ import java.util.concurrent.TimeoutException
 object ErrorClassifier {
 
   private const val WORKER_EXEC_PREFIX = "Worker execution failed: "
+  private const val MAX_CAUSE_DEPTH = 16 // cycle-safety cap; real wrapper chains are 2-4 deep
 
   /**
    * Unwraps known marker wrappers (e.g. `AgentRuntime.UploadFailedException`) by
@@ -103,10 +104,7 @@ object ErrorClassifier {
     if (typeName == "ChecksumMismatchException") return ErrorCategory.CHECKSUM_FAILED
     if (typeName == "IllegalStateException") {
       if (message.startsWith("No versions for")) return ErrorCategory.DATASET_UNAVAILABLE
-      if (message.contains("All workers are dead") ||
-        (message.contains("Worker") && (message.contains("not started") || message.contains("failed to become ready"))) ||
-        message.contains("Unsupported OS")
-      ) return ErrorCategory.SANDBOX_FAILURE
+      if (isWorkerStartupFailureMessage(message)) return ErrorCategory.SANDBOX_FAILURE
       // require()/check() inside engine code typically guard configuration invariants.
       return ErrorCategory.INVALID_CONFIG
     }
@@ -118,16 +116,20 @@ object ErrorClassifier {
     return ErrorCategory.ENGINE_CRASH
   }
 
-  private fun isTimeout(e: Throwable): Boolean {
+  // WorkerPool buries the gRPC DEADLINE_EXCEEDED one level down as the cause, so walk the chain.
+  private fun isTimeout(e: Throwable): Boolean =
+    generateSequence(e) { it.cause }.take(MAX_CAUSE_DEPTH).any { isTimeoutFrame(it) }
+
+  private fun isTimeoutFrame(e: Throwable): Boolean {
     if (e is TimeoutException) return true
-    val className = e::class.java.name
-    if (className == "kotlinx.coroutines.TimeoutCancellationException") return true
+    if (e::class.java.name == "kotlinx.coroutines.TimeoutCancellationException") return true
+    val msg = e.message
+    if (msg != null && msg.startsWith("Worker execution timed out")) return true
     // gRPC StatusException / StatusRuntimeException carry status code in the message
     // (e.g. "DEADLINE_EXCEEDED: ..."). Treat any of them with DEADLINE_EXCEEDED as timeout.
     val simpleName = e::class.java.simpleName
     if (simpleName == "StatusException" || simpleName == "StatusRuntimeException") {
-      val msg = e.message ?: return false
-      if (msg.contains("DEADLINE_EXCEEDED")) return true
+      if (msg != null && msg.contains("DEADLINE_EXCEEDED")) return true
     }
     return false
   }
@@ -138,13 +140,17 @@ object ErrorClassifier {
     val simpleName = e::class.java.simpleName
     if (simpleName == "StatusException" || simpleName == "StatusRuntimeException") return true
     if (e is IllegalStateException) {
-      val msg = e.message ?: return false
-      return msg.contains("All workers are dead") ||
-        msg.contains("Worker") && (msg.contains("not started") || msg.contains("failed to become ready")) ||
-        msg.contains("Unsupported OS")
+      return isWorkerStartupFailureMessage(e.message ?: return false)
     }
     return false
   }
+
+  // Worker-pool startup/liveness failures (ProcessWorkerRuntime / WorkerPool) → SANDBOX_FAILURE.
+  private fun isWorkerStartupFailureMessage(msg: String): Boolean =
+    msg.contains("All workers are dead") ||
+      msg.contains("Unsupported OS") ||
+      (msg.contains("Worker") &&
+        (msg.contains("not started") || msg.contains("failed to become ready") || msg.contains("before becoming ready")))
 
   private fun isDatasetUnavailable(e: Throwable): Boolean {
     if (e !is IllegalStateException) return false
