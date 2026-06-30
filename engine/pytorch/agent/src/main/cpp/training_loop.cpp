@@ -324,6 +324,10 @@ extern "C" int pytorch_train(
   const char* device_str
 ) {
   try {
+    // Flush subnormal floats to zero: once weights drift into the subnormal range, CPU FP math
+    // runs ~10-100x slower, which can push a single iteration's training past the worker deadline.
+    // (No-op on non-x86; returns false there.)
+    at::globalContext().setFlushDenormal(true);
     const torch::Device dev(device_str);
     auto model = torch::jit::load(model_path);
     model.to(dev);

@@ -30,6 +30,8 @@ data class SandboxAgentEngineConfig(
   val pool: WorkerPoolConfig,
   val isolation: IsolationConfig,
   val gpuEnabled: Boolean = false,
+  // Persistent, writable dir for the worker's durable rolling log file (null = worker uses its tmpdir).
+  val workerLogDir: Path? = null,
 )
 
 class SandboxAgentEngineFactory(
@@ -63,8 +65,15 @@ class SandboxAgentEngineFactory(
       ),
       extraEnv = buildMap {
         put("LD_LIBRARY_PATH", config.libraryDir.toString())
-        put("OMP_NUM_THREADS", "1")
+        // Cap every native thread-pool backend to the cgroup CPU budget; OMP alone leaves
+        // ATen-native/MKL/OpenBLAS pools sized to the host core count, thrashing inside the 1-CPU cgroup.
+        val threads = config.isolation.cpuLimit.toString()
+        put("OMP_NUM_THREADS", threads)
+        put("MKL_NUM_THREADS", threads)
+        put("OPENBLAS_NUM_THREADS", threads)
+        put("NUMEXPR_NUM_THREADS", threads)
         put("CPUINFO_LOG_LEVEL", "0")
+        config.workerLogDir?.let { put("IFED_WORKER_LOG_DIR", it.toString()) }
       },
     ),
     isolationFactory = isolationFactory,
