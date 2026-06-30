@@ -51,6 +51,8 @@ class FleetBrowseEndpointTest {
         byRuntimeVersion = emptyMap(),
         byGpu = emptyMap(),
         byOs = emptyMap(),
+        byDataset = emptyMap(),
+        schemas = emptyMap(),
     )
 
     private val stubAssigner = object : AssignerApi {

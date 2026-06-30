@@ -19,6 +19,7 @@ import org.jetbrains.ifed.dataset.api.DatasetIdentity
 import org.jetbrains.ifed.dataset.api.DatasetStorage
 import org.jetbrains.ifed.dataset.api.RetentionPolicy
 import org.jetbrains.ifed.dataset.common.TypedDatasetWriterImpl
+import org.jetbrains.ifed.dataset.common.shortTypeName
 import org.jetbrains.ifed.population.Version
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory.getLogger
@@ -83,6 +84,10 @@ class AgentRuntime(
   private val bg = CoroutineScope(Dispatchers.Default + SupervisorJob() + exceptionHandler)
   private val submitStorageCache = ConcurrentHashMap<ArtifactStorageSpec, ArtifactStorage>()
 
+  // Cached descriptor projection — invalidated whenever the agent opens a dataset for writing.
+  @Volatile
+  private var datasetCache: List<DatasetDescriptor>? = null
+
   override fun status(): AgentStatus {
     val engines = buildSet {
       val e = ctx.capabilities.engine
@@ -92,10 +97,14 @@ class AgentRuntime(
     return AgentStatus(engines = engines)
   }
 
-  override fun <T : Any> dataset(clazz: KClass<T>) = TypedDatasetWriterImpl(clazz, datasets, ctx.datasetRetention)
+  override fun <T : Any> dataset(clazz: KClass<T>): TypedDatasetWriterImpl<T> {
+    datasetCache = null
+    return TypedDatasetWriterImpl(clazz, datasets, ctx.datasetRetention)
+  }
 
   override fun start() {
     datasets.list().forEach { datasets.openToWrite(it).close() }
+    datasetCache = null
     bg.launch {
       executor.start()
       while (currentCoroutineContext().isActive) {
@@ -136,7 +145,9 @@ class AgentRuntime(
 
   private suspend fun round() {
     log.debug("Agent requests tasks")
-    val assignment = assigner.assign(AgentTaskRequest(ctx.population, ctx.version, runtimeVersion, ctx.capabilities, ctx.workerCount))
+    val assignment = assigner.assign(
+      AgentTaskRequest(ctx.population, ctx.version, runtimeVersion, ctx.capabilities, ctx.workerCount, datasetDescriptors())
+    )
     log.debug("Agent assigned with tasks: session=${assignment.agentId} count=${assignment.tasks.size}")
     if (assignment.tasks.isEmpty()) {
       delay(EMPTY_RESPONSE_GUARD_MS.milliseconds)
@@ -204,6 +215,21 @@ class AgentRuntime(
     }
 
     log.debug("Round completed, re-entering long-poll")
+  }
+
+  private fun datasetDescriptors(): List<DatasetDescriptor> {
+    datasetCache?.let { return it }
+    val projected = datasets.list()
+      .filterNot { it.id.name.startsWith("__") }
+      .map { meta ->
+        DatasetDescriptor(
+          name = meta.id.name,
+          version = meta.id.version,
+          fields = meta.fields.mapValues { (_, v) -> shortTypeName(v) },
+        )
+      }
+    datasetCache = projected
+    return projected
   }
 
   private fun resolveDatasets(policies: List<DataAvailabilityPolicy>): Map<String, List<String>> {

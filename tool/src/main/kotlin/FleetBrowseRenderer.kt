@@ -2,16 +2,29 @@ package org.jetbrains.ifed.tool
 
 import org.jetbrains.ifed.assigner.api.http.FleetFilter
 import org.jetbrains.ifed.assigner.api.http.FleetSnapshot
+import org.jetbrains.ifed.assigner.api.http.splitDatasetKey
 
-private data class FleetRow(val dimension: String, val value: String, val count: Int)
+private typealias Row = List<String>
 
 fun renderFleet(
   filter: FleetFilter,
   snap: FleetSnapshot,
   bold: (String) -> String = { it },
 ): List<String> {
+  val lines = mutableListOf<String>()
   val summary = filterSummary(filter)
+  if (summary.isNotEmpty()) lines.add("filter: $summary")
+  lines.addAll(renderAgents(snap, bold))
+  val datasets = renderDatasets(snap, bold)
+  if (datasets.isNotEmpty()) {
+    lines.add("")
+    lines.addAll(datasets)
+  }
+  appendReplicaWarning(snap, lines)
+  return lines
+}
 
+private fun renderAgents(snap: FleetSnapshot, bold: (String) -> String): List<String> {
   val sections = listOf(
     "population" to snap.byPopulation,
     "version" to snap.byVersion,
@@ -22,39 +35,190 @@ fun renderFleet(
   ).filter { it.second.isNotEmpty() }
 
   // Each group is a rule-separated block; the dimension is named only on its first row. Total goes last.
-  val groups = mutableListOf<List<FleetRow>>()
+  val groups = mutableListOf<List<Row>>()
   for ((title, counts) in sections) {
-    val sorted = counts.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
-    groups.add(sorted.mapIndexed { i, e -> FleetRow(if (i == 0) title else "", e.key, e.value) })
+    val sorted = counts.entries.sortedWith(byCountThenKey())
+    groups.add(sorted.mapIndexed { i, e -> listOf(if (i == 0) title else "", e.key, e.value.toString()) })
   }
-  groups.add(listOf(FleetRow("total", "", snap.totalAvailable)))
+  groups.add(listOf(listOf("total", "", snap.totalAvailable.toString())))
+  return renderTable("Agents", listOf("", "Value", "Count"), groups, setOf(2), bold)
+}
 
-  val rows = groups.flatten()
-  val c1 = rows.maxOf { it.dimension.length }
-  val c2 = maxOf("value".length, rows.maxOf { it.value.length })
-  val c3 = maxOf("count".length, rows.maxOf { it.count.toString().length })
+// Empty datasets table is omitted by the caller; here it returns empty lines when there is nothing to show.
+private fun renderDatasets(snap: FleetSnapshot, bold: (String) -> String): List<String> {
+  if (snap.byDataset.isEmpty()) return emptyList()
+  val sorted = snap.byDataset.entries.sortedWith(byCountThenKey())
+  // All dataset rows in one group so the table renders flat (no inter-row rules).
+  val rows = sorted.map { e ->
+    val (name, version) = splitDatasetKey(e.key)
+    listOf(name, version ?: "", e.value.toString())
+  }
+  return renderTable("Datasets", listOf("", "Version", "Count"), listOf(rows), setOf(2), bold)
+}
 
-  fun rule(l: Char, m: Char, r: Char) =
-    "$l${"─".repeat(c1 + 2)}$m${"─".repeat(c2 + 2)}$m${"─".repeat(c3 + 2)}$r"
+// Resolves a "Name[:version]" selector against the schemas, failing with a filter-aware error when empty.
+private data class ResolvedSchemas(val name: String, val matching: Map<String, Map<String, String>>)
 
-  fun row(a: String, b: String, c: String): String {
-    val dim = if (a.isEmpty()) "".padEnd(c1) else bold(a.padEnd(c1))
-    return "│ $dim │ ${b.padEnd(c2)} │ ${c.padStart(c3)} │"
+private fun resolveSchemas(selector: String, snap: FleetSnapshot): ResolvedSchemas {
+  val (name, pinned) = splitDatasetKey(selector)
+  val matching = snap.schemas.filterKeys { key ->
+    val (n, v) = splitDatasetKey(key)
+    n == name && (pinned == null || v == pinned)
+  }
+  if (matching.isEmpty()) {
+    error("no dataset $selector among agents matching your filter")
+  }
+  return ResolvedSchemas(name, matching)
+}
+
+fun renderDescribe(
+  selector: String,
+  filter: FleetFilter,
+  snap: FleetSnapshot,
+  bold: (String) -> String = { it },
+): List<String> {
+  val (name, matching) = resolveSchemas(selector, snap)
+
+  // Row keyed by (field, type) so type drift surfaces as separate rows; Versions lists membership.
+  data class FieldType(val field: String, val type: String)
+
+  val versionsByFieldType = linkedMapOf<FieldType, MutableList<String>>()
+  for ((key, fields) in matching) {
+    val version = splitDatasetKey(key).second ?: ""
+    for ((field, canonical) in fields) {
+      versionsByFieldType.getOrPut(FieldType(field, describeType(canonical))) { mutableListOf() }.add(version)
+    }
+  }
+
+  // All field rows in one group so the table renders flat (no inter-row rules).
+  val rows = versionsByFieldType.entries
+    .sortedWith(compareBy<Map.Entry<FieldType, MutableList<String>>> { it.key.field }.thenBy { it.key.type })
+    .map { e -> listOf(e.key.field, e.key.type, e.value.sorted().joinToString(", ")) }
+  val lines = mutableListOf<String>()
+  val summary = filterSummary(filter)
+  if (summary.isNotEmpty()) lines.add("filter: $summary")
+  lines.addAll(renderTable(name, listOf("", "Type", "Versions"), listOf(rows), emptySet(), bold))
+  appendReplicaWarning(snap, lines)
+  return lines
+}
+
+fun renderSnippet(
+  selector: String,
+  snap: FleetSnapshot,
+  target: SnippetTarget,
+): List<String> {
+  val (name, matching) = resolveSchemas(selector, snap)
+  require(matching.size == 1) {
+    "dataset $name has multiple versions; pin one with --describe $name:<version>"
+  }
+  val fields = matching.values.single()
+  return when (target) {
+    SnippetTarget.PYTORCH -> snippetPytorch(name, fields)
+    SnippetTarget.KOTLIN -> snippetKotlin(name, fields)
+  }
+}
+
+private val SAFE_IDENTIFIER = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
+
+// Guards against code injection: a malicious agent field/dataset name must never reach the snippet source.
+private fun requireSafeIdentifier(kind: String, value: String) {
+  require(SAFE_IDENTIFIER.matches(value)) {
+    "cannot --snippet: $kind name '$value' is not a valid code identifier (only letters, digits, underscore)"
+  }
+}
+
+private fun snippetPytorch(name: String, fields: Map<String, String>): List<String> {
+  requireSafeIdentifier("dataset", name)
+  val lines = mutableListOf("class $name(ifed.Dataset):")
+  for ((field, canonical) in fields) {
+    requireSafeIdentifier("field", field)
+    val rendered = pytorchType(field, canonical)
+    // A comment placeholder is a standalone line (bfloat16 / unrecognized types have no descriptor).
+    if (rendered.startsWith("#")) lines.add("    $rendered") else lines.add("    $field = $rendered")
+  }
+  return lines
+}
+
+private fun snippetKotlin(name: String, fields: Map<String, String>): List<String> {
+  requireSafeIdentifier("dataset", name)
+  val lines = mutableListOf("data class ${name}Record(")
+  for ((field, canonical) in fields) {
+    requireSafeIdentifier("field", field)
+    val rendered = kotlinType(field, canonical)
+    // An unrecognized type is a standalone comment line (never a raw type interpolated into source).
+    if (rendered.startsWith("//")) lines.add("    $rendered") else lines.add("    val $field: $rendered,${kotlinLossyFlag(canonical)}")
+  }
+  lines.add(")")
+  return lines
+}
+
+// --- generic box-drawing core ---
+
+private fun renderTable(
+  cornerTitle: String,
+  headers: List<String>,
+  groups: List<List<Row>>,
+  rightAlign: Set<Int>,
+  bold: (String) -> String,
+): List<String> {
+  val cols = headers.size
+  // Sanitize cells up front so column widths match the rendered (sanitized) text.
+  val cleanGroups = groups.map { group -> group.map { row -> row.map { sanitizeCell(it) } } }
+  val rows = cleanGroups.flatten()
+  val widths = (0 until cols).map { c ->
+    val header = if (c == 0) cornerTitle else headers[c]
+    val cells = rows.map { it[c].length }
+    maxOf(header.length, cells.maxOrNull() ?: 0)
+  }
+
+  fun rule(l: Char, m: Char, r: Char): String =
+    l + widths.joinToString(m.toString()) { "─".repeat(it + 2) } + r
+
+  fun cell(c: Int, text: String, boldText: Boolean): String {
+    val padded = if (c in rightAlign) text.padStart(widths[c]) else text.padEnd(widths[c])
+    return if (boldText) bold(padded) else padded
+  }
+
+  fun dataRow(row: Row): String {
+    val parts = row.mapIndexed { c, text ->
+      // First column is the section/dimension label: bold when present.
+      cell(c, text, c == 0 && text.isNotEmpty())
+    }
+    return "│ ${parts.joinToString(" │ ")} │"
   }
 
   val lines = mutableListOf<String>()
-  if (summary.isNotEmpty()) lines.add("filter: $summary")
   lines.add(rule('┌', '┬', '┐'))
-  lines.add("│ ${"".padEnd(c1)} │ ${bold("value".padEnd(c2))} │ ${bold("count".padStart(c3))} │")
-  for (group in groups) {
+  val headerCells = (0 until cols).map { c ->
+    val text = if (c == 0) cornerTitle else headers[c]
+    bold(if (c in rightAlign) text.padStart(widths[c]) else text.padEnd(widths[c]))
+  }
+  lines.add("│ ${headerCells.joinToString(" │ ")} │")
+  for (group in cleanGroups) {
     lines.add(rule('├', '┼', '┤'))
-    for (r in group) lines.add(row(r.dimension, r.value, r.count.toString()))
+    for (r in group) lines.add(dataRow(r))
   }
   lines.add(rule('└', '┴', '┘'))
+  return lines
+}
+
+// Strip C0/C1 controls, DEL, and line/paragraph separators so a crafted cell can't inject terminal sequences.
+private fun sanitizeCell(raw: String): String = buildString(raw.length) {
+  for (c in raw) {
+    if (isControlChar(c.code)) append('?') else append(c)
+  }
+}
+
+private fun isControlChar(code: Int): Boolean =
+  code < 0x20 || code == 0x7F || (code in 0x80..0x9F) || code == 0x2028 || code == 0x2029
+
+private fun byCountThenKey() =
+  compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }
+
+private fun appendReplicaWarning(snap: FleetSnapshot, lines: MutableList<String>) {
   if (snap.replicasReached < snap.replicasTotal) {
     lines.add("warning: reached only ${snap.replicasReached}/${snap.replicasTotal} replicas — counts may be undercounted")
   }
-  return lines
 }
 
 private fun filterSummary(filter: FleetFilter): String {
@@ -75,4 +239,78 @@ private fun filterSummary(filter: FleetFilter): String {
     filter.arch?.let { add("arch=$it") }
   }
   return parts.joinToString(" ")
+}
+
+// --- canonical short-type -> target renderings ---
+
+private const val MAX_TENSOR_DIM = 1_000_000_000
+
+private data class CanonicalType(val base: String, val dims: List<Int>)
+
+// Returns null on malformed/overflowing dims rather than throwing.
+private fun parseCanonical(canonical: String): CanonicalType? {
+  val open = canonical.indexOf('[')
+  if (open < 0) return CanonicalType(canonical, emptyList())
+  if (!canonical.endsWith("]")) return null
+  val base = canonical.substring(0, open)
+  val dimTokens = canonical.substring(open + 1, canonical.length - 1)
+    .split(',').filter { it.isNotBlank() }
+  val dims = dimTokens.map { it.trim().toIntOrNull() ?: return null }
+  if (dims.any { it < 0 || it > MAX_TENSOR_DIM }) return null
+  return CanonicalType(base, dims)
+}
+
+// Per-base rendering for every target; a base absent from this table is treated as unrecognized.
+private data class BaseType(
+  val describe: String,   // describe-table scalar text
+  val pytorch: String?,   // PyTorch DSL name; null = no SDK descriptor (bfloat16)
+  val bits: Int?,         // bits= arg for Integer/Float; null for bool/string
+  val kotlin: String,     // Kotlin element type
+  val lossy: String?,     // scalar lossy-flag suffix for the Kotlin snippet; null = lossless
+)
+
+private val BASES: Map<String, BaseType> = mapOf(
+  "int8" to BaseType("Integer(8)", "Integer", 8, "Byte", null),
+  "int16" to BaseType("Integer(16)", "Integer", 16, "Short", null),
+  "int32" to BaseType("Integer(32)", "Integer", 32, "Int", null),
+  "int64" to BaseType("Integer(64)", "Integer", 64, "Long", null),
+  "uint8" to BaseType("Integer(8)", "Integer", 8, "Int", null),
+  "float16" to BaseType("Float(16)", "Float", 16, "Float", " // float16"),
+  "float32" to BaseType("Float(32)", "Float", 32, "Float", null),
+  "float64" to BaseType("Float(64)", "Float", 64, "Double", null),
+  "bfloat16" to BaseType("BFloat16", null, 16, "Float", " // bfloat16"),
+  "bool" to BaseType("Bool", "Boolean", null, "Boolean", null),
+  "string" to BaseType("String", "String", null, "String", null),
+)
+
+private fun describeType(canonical: String): String {
+  val (base, dims) = parseCanonical(canonical) ?: return canonical
+  val scalar = BASES[base]?.describe ?: base
+  return if (dims.isEmpty()) scalar else "$scalar[${dims.joinToString(",")}]"
+}
+
+// Unrecognized/bfloat16 bases render a flagged comment that never echoes the untrusted type string.
+private fun pytorchType(field: String, canonical: String): String {
+  val (base, dims) = parseCanonical(canonical) ?: return "# $field: unrecognized type, no PyTorch SDK descriptor"
+  if (base == "bfloat16") return "# $field: bfloat16 has no PyTorch SDK descriptor"
+  val spec = BASES[base] ?: return "# $field: unrecognized type, no PyTorch SDK descriptor"
+  val name = spec.pytorch ?: return "# $field: unrecognized type, no PyTorch SDK descriptor"
+  val args = buildList {
+    dims.forEach { add(it.toString()) }
+    if (spec.bits != null) add("bits=${spec.bits}")
+  }
+  return "$name(${args.joinToString(", ")})"
+}
+
+// Returns a Kotlin type, or a "// ..." comment for unrecognized bases that never echoes the type string.
+private fun kotlinType(field: String, canonical: String): String {
+  val (base, dims) = parseCanonical(canonical) ?: return "// $field: unrecognized type"
+  val element = BASES[base]?.kotlin ?: return "// $field: unrecognized type"
+  return if (dims.isEmpty()) element else "List<$element>"
+}
+
+// Inline flag for the lossy Kotlin snippet — half-floats lose precision and tensors are flattened.
+private fun kotlinLossyFlag(canonical: String): String {
+  val (base, dims) = parseCanonical(canonical) ?: return ""
+  return if (dims.isNotEmpty()) " // [${dims.joinToString(",")}] flattened" else BASES[base]?.lossy ?: ""
 }

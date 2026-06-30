@@ -228,6 +228,117 @@ class SafetensorsReaderTest {
     assertTrue(!records[0].containsKey("__metadata__"))
   }
 
+  // --- inferSchema dtype mapping ---
+
+  @Test
+  fun `inferSchema F32 produces float32 short type`(@TempDir tempDir: Path) {
+    val path = tempDir.resolve("data.safetensors")
+    writeSafetensors(path, listOf(TensorSpec("x", "F32", listOf(3), f32Bytes(1f, 2f, 3f))))
+    assertEquals(mapOf("x" to "float32"), SafetensorsReader.inferSchema(path))
+  }
+
+  @Test
+  fun `inferSchema F64 produces float64 short type`(@TempDir tempDir: Path) {
+    val path = tempDir.resolve("data.safetensors")
+    val buf = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN); buf.putDouble(1.0); buf.flip()
+    writeSafetensors(path, listOf(TensorSpec("x", "F64", listOf(1), buf.array())))
+    assertEquals(mapOf("x" to "float64"), SafetensorsReader.inferSchema(path))
+  }
+
+  @Test
+  fun `inferSchema I32 produces int32 short type`(@TempDir tempDir: Path) {
+    val path = tempDir.resolve("data.safetensors")
+    writeSafetensors(path, listOf(TensorSpec("x", "I32", listOf(2), i32Bytes(1, 2))))
+    assertEquals(mapOf("x" to "int32"), SafetensorsReader.inferSchema(path))
+  }
+
+  @Test
+  fun `inferSchema I64 produces int64 short type`(@TempDir tempDir: Path) {
+    val path = tempDir.resolve("data.safetensors")
+    writeSafetensors(path, listOf(TensorSpec("x", "I64", listOf(2), i64Bytes(1L, 2L))))
+    assertEquals(mapOf("x" to "int64"), SafetensorsReader.inferSchema(path))
+  }
+
+  @Test
+  fun `inferSchema F16 produces float16 not float64`(@TempDir tempDir: Path) {
+    val path = tempDir.resolve("data.safetensors")
+    writeSafetensors(path, listOf(TensorSpec("x", "F16", listOf(2), f16Bytes(1.0f, 2.0f))))
+    assertEquals(mapOf("x" to "float16"), SafetensorsReader.inferSchema(path))
+  }
+
+  @Test
+  fun `inferSchema BF16 produces bfloat16 not float64`(@TempDir tempDir: Path) {
+    val path = tempDir.resolve("data.safetensors")
+    writeSafetensors(path, listOf(TensorSpec("x", "BF16", listOf(2), bf16Bytes(1.0f, 2.0f))))
+    assertEquals(mapOf("x" to "bfloat16"), SafetensorsReader.inferSchema(path))
+  }
+
+  @Test
+  fun `inferSchema I16 produces int16 not int32`(@TempDir tempDir: Path) {
+    val path = tempDir.resolve("data.safetensors")
+    writeSafetensors(path, listOf(TensorSpec("x", "I16", listOf(2), i16Bytes(1, 2))))
+    assertEquals(mapOf("x" to "int16"), SafetensorsReader.inferSchema(path))
+  }
+
+  @Test
+  fun `inferSchema I8 produces int8 not int32`(@TempDir tempDir: Path) {
+    val path = tempDir.resolve("data.safetensors")
+    writeSafetensors(path, listOf(TensorSpec("x", "I8", listOf(2), i8Bytes(1, 2))))
+    assertEquals(mapOf("x" to "int8"), SafetensorsReader.inferSchema(path))
+  }
+
+  @Test
+  fun `inferSchema U8 produces uint8 not int32`(@TempDir tempDir: Path) {
+    val path = tempDir.resolve("data.safetensors")
+    writeSafetensors(path, listOf(TensorSpec("x", "U8", listOf(2), u8Bytes(0, 255))))
+    assertEquals(mapOf("x" to "uint8"), SafetensorsReader.inferSchema(path))
+  }
+
+  @Test
+  fun `inferSchema BOOL produces bool`(@TempDir tempDir: Path) {
+    val path = tempDir.resolve("data.safetensors")
+    writeSafetensors(path, listOf(TensorSpec("x", "BOOL", listOf(2), boolBytes(true, false))))
+    assertEquals(mapOf("x" to "bool"), SafetensorsReader.inferSchema(path))
+  }
+
+  @Test
+  fun `inferSchema 2D tensor encodes trailing dims in brackets`(@TempDir tempDir: Path) {
+    val path = tempDir.resolve("data.safetensors")
+    writeSafetensors(path, listOf(TensorSpec("img", "F32", listOf(4, 3), f32Bytes(1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f, 11f, 12f))))
+    assertEquals(mapOf("img" to "float32[3]"), SafetensorsReader.inferSchema(path))
+  }
+
+  @Test
+  fun `inferSchema 3D tensor encodes two trailing dims`(@TempDir tempDir: Path) {
+    val path = tempDir.resolve("data.safetensors")
+    val size = 2 * 3 * 4
+    val data = f32Bytes(*FloatArray(size) { it.toFloat() })
+    writeSafetensors(path, listOf(TensorSpec("img", "F32", listOf(2, 3, 4), data)))
+    assertEquals(mapOf("img" to "float32[3,4]"), SafetensorsReader.inferSchema(path))
+  }
+
+  @Test
+  fun `inferSchema multiple fields produces all fields`(@TempDir tempDir: Path) {
+    val path = tempDir.resolve("data.safetensors")
+    writeSafetensors(
+      path,
+      listOf(
+        TensorSpec("label", "I32", listOf(3), i32Bytes(0, 1, 2)),
+        TensorSpec("value", "F32", listOf(3), f32Bytes(0.1f, 0.2f, 0.3f)),
+      )
+    )
+    val schema = SafetensorsReader.inferSchema(path)
+    assertEquals("int32", schema["label"])
+    assertEquals("float32", schema["value"])
+  }
+
+  @Test
+  fun `inferSchema throws when file has no tensors`(@TempDir tempDir: Path) {
+    val path = tempDir.resolve("empty.safetensors")
+    writeSafetensors(path, emptyList())
+    assertThrows<IllegalArgumentException> { SafetensorsReader.inferSchema(path) }
+  }
+
   // --- Exotic dtypes ---
 
   private fun f16Bytes(vararg values: Float): ByteArray {

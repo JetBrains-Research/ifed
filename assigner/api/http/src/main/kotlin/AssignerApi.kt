@@ -15,6 +15,14 @@ data class AgentTaskRequest(
   val runtimeVersion: Version,
   val capabilities: Capabilities,
   val capacity: Int = Int.MAX_VALUE,
+  val datasets: List<DatasetDescriptor> = emptyList(),
+)
+
+@NoArg
+data class DatasetDescriptor(
+  val name: String,                // DatasetIdentity.name
+  val version: String,             // opaque DatasetIdentity.version — never recomputed
+  val fields: Map<String, String>, // field -> short canonical type ("int32", "float32[3,32,32]")
 )
 
 @NoArg

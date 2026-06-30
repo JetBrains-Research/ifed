@@ -1,8 +1,10 @@
 package org.jetbrains.ifed.assigner.core
 
 import kotlinx.coroutines.CompletableDeferred
+import org.jetbrains.ifed.assigner.api.http.DatasetDescriptor
 import org.jetbrains.ifed.assigner.api.http.FleetFilter
 import org.jetbrains.ifed.assigner.api.http.FleetSnapshot
+import org.jetbrains.ifed.assigner.api.http.MAX_DATASET_KEYS
 import org.jetbrains.ifed.common.types.Capabilities
 import org.jetbrains.ifed.common.types.EngineCapabilities
 import org.jetbrains.ifed.common.types.HardwareCapabilities
@@ -11,6 +13,7 @@ import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.population.Version
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class FleetAggregatorTest {
@@ -25,6 +28,7 @@ class FleetAggregatorTest {
         gpu: Boolean? = null,
         os: String? = "linux",
         arch: String? = "x86_64",
+        datasets: List<DatasetDescriptor> = emptyList(),
     ): WaitingAgent {
         val populations = IterationSearch.expandPopulation(population).toSet()
         return WaitingAgent(
@@ -39,6 +43,7 @@ class FleetAggregatorTest {
                 engine = EngineCapabilities(kotlin = kotlinEngine, pytorch = pytorchEngine, pytorchBridge = pytorchBridge),
             ),
             capacity = 1,
+            datasets = datasets,
             deferred = CompletableDeferred(),
         )
     }
@@ -416,6 +421,171 @@ class FleetAggregatorTest {
         assertTrue(merged.byRuntimeVersion.isEmpty())
     }
 
+    // ---- byDataset aggregation --------------------------------------------
+
+    @Test
+    fun `localSnapshot byDataset counts only matched agents descriptors`() {
+        val matched = makeAgent(
+            population = "us/east",
+            datasets = listOf(DatasetDescriptor("Train", "v1", mapOf("x" to "float32"))),
+        )
+        val unmatched = makeAgent(
+            population = "eu/west",
+            datasets = listOf(DatasetDescriptor("Train", "v1", mapOf("x" to "float32"))),
+        )
+        val snap = FleetAggregator.localSnapshot(listOf(matched, unmatched), FleetFilter(population = "us/east"))
+        assertEquals(1, snap.byDataset["Train:v1"])
+    }
+
+    @Test
+    fun `localSnapshot byDataset key is name-at-version`() {
+        val agent = makeAgent(
+            datasets = listOf(DatasetDescriptor("Iris", "abc123", mapOf("sepal_length" to "float32"))),
+        )
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter())
+        assertEquals(1, snap.byDataset["Iris:abc123"])
+    }
+
+    @Test
+    fun `localSnapshot byDataset counts multiple descriptors per agent`() {
+        val agent = makeAgent(
+            datasets = listOf(
+                DatasetDescriptor("Train", "v1", mapOf("x" to "float32")),
+                DatasetDescriptor("Val", "v1", mapOf("x" to "float32")),
+            ),
+        )
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter())
+        assertEquals(1, snap.byDataset["Train:v1"])
+        assertEquals(1, snap.byDataset["Val:v1"])
+    }
+
+    @Test
+    fun `localSnapshot byDataset sums across multiple agents holding the same dataset`() {
+        val a1 = makeAgent(population = "us/east", datasets = listOf(DatasetDescriptor("Train", "v1", emptyMap())))
+        val a2 = makeAgent(population = "eu/west", datasets = listOf(DatasetDescriptor("Train", "v1", emptyMap())))
+        val snap = FleetAggregator.localSnapshot(listOf(a1, a2), FleetFilter())
+        assertEquals(2, snap.byDataset["Train:v1"])
+    }
+
+    @Test
+    fun `localSnapshot byDataset is empty when no agent has descriptors`() {
+        val agent = makeAgent(datasets = emptyList())
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter())
+        assertTrue(snap.byDataset.isEmpty())
+    }
+
+    @Test
+    fun `localSnapshot byDataset is capped at MAX_DATASET_KEYS keeping highest counts`() {
+        val many = (1..MAX_DATASET_KEYS + 5).map { DatasetDescriptor("D$it", "v1", emptyMap()) }
+        val a1 = makeAgent(population = "us/east", datasets = many)
+        // D1:v1 reported by a second agent → count 2, must survive the top-N-by-count cap.
+        val a2 = makeAgent(population = "eu/west", datasets = listOf(DatasetDescriptor("D1", "v1", emptyMap())))
+        val snap = FleetAggregator.localSnapshot(listOf(a1, a2), FleetFilter())
+        assertEquals(MAX_DATASET_KEYS, snap.byDataset.size)
+        assertEquals(2, snap.byDataset["D1:v1"])
+    }
+
+    // ---- schemas population -----------------------------------------------
+
+    @Test
+    fun `localSnapshot schemas empty when filter dataset not set`() {
+        val agent = makeAgent(datasets = listOf(DatasetDescriptor("Train", "v1", mapOf("x" to "float32"))))
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter())
+        assertTrue(snap.schemas.isEmpty())
+    }
+
+    @Test
+    fun `localSnapshot schemas populated when filter dataset matches by name`() {
+        val agent = makeAgent(datasets = listOf(DatasetDescriptor("Train", "v1", mapOf("x" to "float32"))))
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(dataset = "Train"))
+        assertEquals(mapOf("x" to "float32"), snap.schemas["Train:v1"])
+    }
+
+    @Test
+    fun `localSnapshot schemas populated when filter dataset matches pinned version`() {
+        val agent = makeAgent(
+            datasets = listOf(
+                DatasetDescriptor("Train", "v1", mapOf("x" to "float32")),
+                DatasetDescriptor("Train", "v2", mapOf("x" to "int32")),
+            ),
+        )
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(dataset = "Train:v1"))
+        assertEquals(mapOf("x" to "float32"), snap.schemas["Train:v1"])
+        assertFalse(snap.schemas.containsKey("Train:v2"))
+    }
+
+    @Test
+    fun `localSnapshot schemas excludes non-matching dataset name`() {
+        val agent = makeAgent(datasets = listOf(DatasetDescriptor("Val", "v1", mapOf("y" to "int64"))))
+        val snap = FleetAggregator.localSnapshot(listOf(agent), FleetFilter(dataset = "Train"))
+        assertTrue(snap.schemas.isEmpty())
+    }
+
+    @Test
+    fun `localSnapshot schemas majority wins over a minority of divergent agents`() {
+        // Two honest agents agree; one rogue reports a different schema for the same key — majority wins.
+        val a1 = makeAgent(population = "us/east", datasets = listOf(DatasetDescriptor("Train", "v1", mapOf("x" to "float32"))))
+        val a2 = makeAgent(population = "eu/west", datasets = listOf(DatasetDescriptor("Train", "v1", mapOf("x" to "float32"))))
+        val rogue = makeAgent(population = "ap/south", datasets = listOf(DatasetDescriptor("Train", "v1", mapOf("x" to "int32"))))
+        val snap = FleetAggregator.localSnapshot(listOf(a1, a2, rogue), FleetFilter(dataset = "Train"))
+        assertEquals(1, snap.schemas.size)
+        assertEquals(mapOf("x" to "float32"), snap.schemas["Train:v1"])
+    }
+
+    @Test
+    fun `localSnapshot schemas tie is broken deterministically`() {
+        val a1 = makeAgent(population = "us/east", datasets = listOf(DatasetDescriptor("Train", "v1", mapOf("x" to "float32"))))
+        val a2 = makeAgent(population = "eu/west", datasets = listOf(DatasetDescriptor("Train", "v1", mapOf("x" to "int32"))))
+        val snap = FleetAggregator.localSnapshot(listOf(a1, a2), FleetFilter(dataset = "Train"))
+        // 1-1 tie resolved deterministically by sorted-entry text ("x=float32" < "x=int32").
+        assertEquals(mapOf("x" to "float32"), snap.schemas["Train:v1"])
+    }
+
+    // ---- merge: byDataset and schemas -------------------------------------
+
+    @Test
+    fun `merge sums byDataset key-wise across parts`() {
+        val p1 = snap(byDataset = mapOf("Train:v1" to 2, "Val:v1" to 1))
+        val p2 = snap(byDataset = mapOf("Train:v1" to 3))
+        val merged = FleetAggregator.merge(listOf(p1, p2), replicasTotal = 2)
+        assertEquals(5, merged.byDataset["Train:v1"])
+        assertEquals(1, merged.byDataset["Val:v1"])
+    }
+
+    @Test
+    fun `merge schemas takes the schema from the replica with the most agents for the key`() {
+        val honest = mapOf("x" to "float32")
+        val rogue = mapOf("x" to "int32")
+        // Two sparse rogue replicas (1 agent each) must NOT outvote the replica holding the honest majority.
+        val r1 = snap(schemas = mapOf("Train:v1" to rogue), byDataset = mapOf("Train:v1" to 1))
+        val r2 = snap(schemas = mapOf("Train:v1" to rogue), byDataset = mapOf("Train:v1" to 1))
+        val big = snap(schemas = mapOf("Train:v1" to honest), byDataset = mapOf("Train:v1" to 1000))
+        val merged = FleetAggregator.merge(listOf(r1, r2, big), replicasTotal = 3)
+        assertEquals(honest, merged.schemas["Train:v1"])
+    }
+
+    @Test
+    fun `merge mergeSchemas unions disjoint keys from different parts`() {
+        val p1 = snap(schemas = mapOf("Train:v1" to mapOf("x" to "float32")))
+        val p2 = snap(schemas = mapOf("Train:v2" to mapOf("x" to "int32")))
+        val merged = FleetAggregator.merge(listOf(p1, p2), replicasTotal = 2)
+        assertEquals(2, merged.schemas.size)
+        assertEquals(mapOf("x" to "float32"), merged.schemas["Train:v1"])
+        assertEquals(mapOf("x" to "int32"), merged.schemas["Train:v2"])
+    }
+
+    @Test
+    fun `merge with empty byDataset returns empty byDataset`() {
+        val merged = FleetAggregator.merge(emptyList(), replicasTotal = 1)
+        assertTrue(merged.byDataset.isEmpty())
+    }
+
+    @Test
+    fun `merge with empty schemas returns empty schemas`() {
+        val merged = FleetAggregator.merge(emptyList(), replicasTotal = 1)
+        assertTrue(merged.schemas.isEmpty())
+    }
+
     // ---- helpers ----------------------------------------------------------
 
     private fun snap(
@@ -426,6 +596,8 @@ class FleetAggregatorTest {
         byRuntimeVersion: Map<String, Int> = emptyMap(),
         byGpu: Map<String, Int> = emptyMap(),
         byOs: Map<String, Int> = emptyMap(),
+        byDataset: Map<String, Int> = emptyMap(),
+        schemas: Map<String, Map<String, String>> = emptyMap(),
     ) = FleetSnapshot(
         totalAvailable = total,
         replicasReached = 1,
@@ -436,5 +608,7 @@ class FleetAggregatorTest {
         byRuntimeVersion = byRuntimeVersion,
         byGpu = byGpu,
         byOs = byOs,
+        byDataset = byDataset,
+        schemas = schemas,
     )
 }

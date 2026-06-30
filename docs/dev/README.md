@@ -21,6 +21,7 @@ This track is for engineers extending IFED itself: services, engines, sandbox, d
 - [Sandbox](sandbox.md) — worker process pool, isolation profiles.
 - [Artifact storage](artifact-storage.md) — `ArtifactStorageSpec` backends.
 - [Error reporting](error-reporting.md) — `ErrorClassifier` and the abort signal flow.
+- [Browse datasets](ifed-browse-datasets-design.md) — *(design)* fleet dataset inventory + schema views for `ifed browse`.
 
 ## Engines
 

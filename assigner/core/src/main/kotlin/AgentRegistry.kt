@@ -3,6 +3,7 @@ package org.jetbrains.ifed.assigner.core
 import kotlinx.coroutines.CompletableDeferred
 import org.jetbrains.ifed.assigner.api.http.AgentAssignment
 import org.jetbrains.ifed.assigner.api.http.AgentTaskRequest
+import org.jetbrains.ifed.assigner.api.http.DatasetDescriptor
 import org.jetbrains.ifed.common.types.Capabilities
 import org.jetbrains.ifed.population.Version
 import java.util.UUID
@@ -17,6 +18,7 @@ data class WaitingAgent(
   val runtimeVersion: Version,
   val capabilities: Capabilities,
   val capacity: Int,
+  val datasets: List<DatasetDescriptor>,
   val deferred: CompletableDeferred<AgentAssignment>,
 )
 
@@ -43,6 +45,7 @@ class AgentRegistry(private val maxCapacity: Int) {
       runtimeVersion = request.runtimeVersion,
       capabilities = request.capabilities,
       capacity = request.capacity,
+      datasets = request.datasets,
       deferred = CompletableDeferred(),
     )
     agents[agentId] = waiting
