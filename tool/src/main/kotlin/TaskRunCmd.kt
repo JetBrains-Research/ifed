@@ -162,7 +162,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     val plan = makePlan(taskDir, tmpDir)
     val taskSpec = parseTaskSpec(taskDir)
     println("Logs: ${runDir.resolve("ifed.log")}")
-    if (plan.simulationHint.isNotEmpty()) println("$YELLOW${plan.simulationHint}$RESET")
+    if (server == null && plan.simulationHint.isNotEmpty()) println("$YELLOW${plan.simulationHint}$RESET")
     TaskRunningScreen(plain = plain).use { screen ->
       val env = makeEnv(taskDir)
       val shutdownHook = Thread {
