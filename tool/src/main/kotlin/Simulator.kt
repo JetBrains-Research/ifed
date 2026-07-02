@@ -161,6 +161,7 @@ class Simulator(
 
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus = driver.createTask(task)
   override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus = driver.getTaskStatus(taskId)
+  override suspend fun abortTask(taskId: String, force: Boolean): FederatedTaskStatus = driver.abortTask(taskId, force)
   override suspend fun getUploads(targets: List<String>) = driver.getUploads(targets)
 
   override suspend fun catalog() = executor.catalog()

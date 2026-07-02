@@ -32,6 +32,5 @@ suspend fun <T> RoutingContext.validateNe(field: String, lhs: T, rhs: T) =
   validate(field, "'$lhs' != '$rhs'") { lhs != rhs }
 
 suspend fun RoutingContext.notFound(message: String) {
-  call.respond(HttpStatusCode.NotFound)
-  call.respondText(message)
+  call.respond(HttpStatusCode.NotFound, message)
 }

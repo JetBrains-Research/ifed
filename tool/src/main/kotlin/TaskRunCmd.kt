@@ -49,13 +49,15 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
       output: String,
       storageOverride: ArtifactStorageSpec?,
       screen: TaskRunningScreen,
+      controller: TaskAbortController,
       plan: TaskPlan? = null,
     ) {
       var status = driver.getTaskStatus(taskId)
       screen.render(status)
       var consecutiveErrors = 0
       while (!status.isFinished()) {
-        delay(1000)
+        controller.awaitTick(1000)
+        if (controller.pressed()) controller.handleInterrupt(driver)
         try {
           status = driver.getTaskStatus(taskId)
           consecutiveErrors = 0
@@ -68,6 +70,9 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
         screen.render(status)
       }
       screen.finalize(status)
+
+      // Task was cancelled/terminated (by this CLI or another client): no result to fetch.
+      if (status.cancelled) return
 
       if (status.error != null) {
         throw RuntimeException("Task failed: ${status.error}")
@@ -184,6 +189,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     if (server == null && plan.simulationHint.isNotEmpty()) println("$YELLOW${plan.simulationHint}$RESET")
     TaskRunningScreen(plain = plain).use { screen ->
       val env = makeEnv(taskDir)
+      val controller = TaskAbortController(screen)
       val shutdownHook = Thread {
         runCatching { screen.cancelUpdates() }
         runCatching { println("\nShutting down...") }
@@ -197,9 +203,10 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
           screen.toolPhase("Compiling")
           plan.compile()
           env.start()
+          controller.currentTaskId = resumeId
           screen.taskCreated(resumeId, taskUrl = null)
           val outDir = output ?: runDir.resolve("result").toString()
-          waitForTask(resumeId, env.driver, outDir, storageOverride, screen, plan)
+          waitForTask(resumeId, env.driver, outDir, storageOverride, screen, controller, plan)
         } else {
           screen.toolPhase("Validating")
           plan.validate(env.executor, env.name)
@@ -208,9 +215,10 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
           screen.toolPhase("Starting")
           env.start()
           val task = makeTask(taskSpec, plan, planArtifacts, env, screen)
-          runTask(env.driver, task, env.wait, plan, screen)
+          runTask(env.driver, task, env.wait, plan, screen, controller)
         }
       } finally {
+        controller.close()
         env.close()
         Runtime.getRuntime().removeShutdownHook(shutdownHook)
       }
@@ -239,12 +247,13 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     return TaskPlan.create(taskDir, TaskPlan.parseEngineType(taskDir), tmpDir, workspace)
   }
 
-  private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean, plan: TaskPlan, screen: TaskRunningScreen) {
+  private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean, plan: TaskPlan, screen: TaskRunningScreen, controller: TaskAbortController) {
     val status = driver.createTask(task)
+    controller.currentTaskId = status.taskId
     screen.taskCreated(status.taskId, status.taskUrl)
     if (wait) {
       val outDir = output ?: runDir.resolve("result").toString()
-      waitForTask(status.taskId, driver, outDir, storageOverride, screen, plan)
+      waitForTask(status.taskId, driver, outDir, storageOverride, screen, controller, plan)
     }
   }
 

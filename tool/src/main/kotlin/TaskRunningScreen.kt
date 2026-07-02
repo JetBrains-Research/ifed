@@ -78,6 +78,12 @@ class TaskRunningScreen(
   private var status: FederatedTaskStatus? = null
   private var done: Boolean = false
 
+  // Set while the abort confirm-prompt owns the terminal, so the ticker stops redrawing over it.
+  private var paused: Boolean = false
+
+  /** True when the screen renders the interactive Mordant panel (used to gate the confirm prompt). */
+  val interactive: Boolean get() = isPretty
+
   // Periodic ticker that re-renders the panel every 200 ms so spinner and `elapsed=`
   // keep moving during slow phases (env.start, large uploads). Daemon thread, so it
   // never blocks JVM exit. Inactive in plain mode (no spinner there to animate).
@@ -87,7 +93,7 @@ class TaskRunningScreen(
     }
   } else null
   private val tickerHandle: ScheduledFuture<*>? = tickerExecutor?.scheduleAtFixedRate(
-    { synchronized(lock) { if (!done && taskId != null) refresh(final = false) } },
+    { synchronized(lock) { if (!done && !paused && taskId != null) refresh(final = false) } },
     200L, 200L, TimeUnit.MILLISECONDS
   )
 
@@ -199,6 +205,17 @@ class TaskRunningScreen(
   fun cancelUpdates() = synchronized(lock) {
     done = true
     tickerHandle?.cancel(false)
+  }
+
+  /** Suspends the live ticker so the abort confirm-prompt can own the terminal. Reversible via [resume]. */
+  fun pause() = synchronized(lock) {
+    paused = true
+  }
+
+  /** Resumes the live ticker and repaints once immediately. */
+  fun resume() = synchronized(lock) {
+    paused = false
+    if (!done && taskId != null) refresh(final = false)
   }
 
   /**
