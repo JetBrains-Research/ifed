@@ -35,6 +35,8 @@ class TaskAbortController(
   companion object {
     private val log = LoggerFactory.getLogger(TaskAbortController::class.java)
     private const val INT = "INT"
+    private const val RED = "[31m"
+    private const val RESET = "[0m"
 
     // How long a graceful cancel is given before escalating to force-terminate.
     private const val GRACEFUL_ABORT_TIMEOUT_MS = 10_000L
@@ -94,7 +96,7 @@ class TaskAbortController(
 
   private suspend fun confirm(driver: DriverApi, taskId: String) {
     screen.pause()
-    print("\nAbort remote task $taskId? [y/N]  (Ctrl+C again to leave it running and exit)\n> ")
+    print("\n${RED}Abort${RESET} task [y/N]? ")
     System.out.flush()
     val event = readConfirm()
     when (decideAbort(event)) {
@@ -140,7 +142,7 @@ class TaskAbortController(
   private suspend fun abort(driver: DriverApi, taskId: String) {
     consumePress()
     screen.pause()
-    println("\nAborting task $taskId… (Ctrl+C to force-terminate)")
+    println("\nAborting task… (Ctrl+C to force)")
     var status = driver.abortTask(taskId, force = false)
     // Poll for cancellation; escalate to force on a 2nd Ctrl+C or after the graceful timeout.
     val deadline = System.currentTimeMillis() + GRACEFUL_ABORT_TIMEOUT_MS

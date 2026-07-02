@@ -6,6 +6,7 @@ import io.ktor.client.engine.cio.*
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
+import io.ktor.utils.io.jvm.javaio.toInputStream
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
@@ -44,36 +45,44 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
   private val httpClient by lazy {
     HttpClient(CIO) {
       engine {
-        // Per-attempt cap. The download is retried indefinitely on timeout
-        // by [downloadWithRetry], so this is the budget per try, not overall.
+        // Per-attempt budget; downloadToFile retries transient failures up to MAX_DOWNLOAD_ATTEMPTS.
         requestTimeout = 300_000  // 5 minutes
       }
     }
   }
 
-  private suspend fun downloadWithRetry(url: String): ByteArray {
+  // Streams the response straight to disk (the archive is large; never buffer it in memory) and
+  // retries transient failures — not just timeouts — up to MAX_DOWNLOAD_ATTEMPTS.
+  private suspend fun downloadToFile(url: String, dest: File) {
     var attempt = 0
     while (true) {
       try {
-        val response = httpClient.get(url)
-        return response.readRawBytes()
+        httpClient.prepareGet(url).execute { response ->
+          withContext(Dispatchers.IO) {
+            response.bodyAsChannel().toInputStream().use { input ->
+              dest.outputStream().use { out -> input.copyTo(out) }
+            }
+          }
+        }
+        return
       } catch (e: Exception) {
-        if (!isTimeout(e)) throw e
         attempt++
+        if (!isTransient(e) || attempt >= MAX_DOWNLOAD_ATTEMPTS) throw e
         println()
-        println("Warning: download timed out (attempt $attempt). Retrying in ${RETRY_DELAY_MS / 1000}s...")
+        println("Warning: download failed (attempt $attempt/$MAX_DOWNLOAD_ATTEMPTS): ${e.message ?: e::class.simpleName}. Retrying in ${RETRY_DELAY_MS / 1000}s...")
         delay(RETRY_DELAY_MS)
         print("Downloading new version...")
       }
     }
   }
 
-  private fun isTimeout(e: Throwable): Boolean {
+  // Worth retrying: timeouts and network IO errors (reset/refused/EOF). Not permanent failures.
+  private fun isTransient(e: Throwable): Boolean {
     var cur: Throwable? = e
     while (cur != null) {
-      if (cur is HttpRequestTimeoutException || cur is SocketTimeoutException) return true
-      val msg = cur.message ?: ""
-      if ("timeout" in msg.lowercase()) return true
+      if (cur is HttpRequestTimeoutException || cur is SocketTimeoutException || cur is java.io.IOException) return true
+      val msg = cur.message?.lowercase() ?: ""
+      if ("timeout" in msg || "reset" in msg || "refused" in msg || "closed" in msg) return true
       cur = cur.cause
     }
     return false
@@ -81,6 +90,7 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
 
   companion object {
     private const val RETRY_DELAY_MS = 3_000L
+    private const val MAX_DOWNLOAD_ATTEMPTS = 5
   }
 
   override fun execute() = runBlocking {
@@ -115,7 +125,7 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
         body
       } catch (e: Exception) {
         println(" failed!")
-        println("Error: Unable to check for updates: ${e.message}")
+        println("Error: Unable to check for updates: $e")
         exitProcess(1)
       }
       pinned = false
@@ -148,9 +158,8 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
 
     try {
       print("Downloading new version...")
-      val bytes = downloadWithRetry(downloadUrl)
-      tempFile.writeBytes(bytes)
-      println(" done! (${bytes.size / 1024} KB)")
+      downloadToFile(downloadUrl, tempFile)
+      println(" done! (${tempFile.length() / 1024} KB)")
       val tempDir = withContext(Dispatchers.IO) {
         Files.createTempDirectory("ifed-upgrade-").toFile()
       }
@@ -205,7 +214,7 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
         println("Upgrade successful!")
         println("New version: $targetVersion")
         println("Version history: ${VersionChecker.versionHistoryFile.absolutePath}")
-      } catch (e: Exception) {
+      } catch (e: Throwable) {
         println(" failed!")
         print("Restoring from backup...")
         deleteRecursivelyNoFollow(installDir.toPath())
@@ -215,8 +224,10 @@ class UpgradeCmd : Subcommand("upgrade", "Download and install a specific or lat
       } finally {
         deleteRecursivelyNoFollow(tempDir.toPath())
       }
-    } catch (e: Exception) {
-      println("\nError during upgrade: ${e.message}")
+    } catch (e: Throwable) {
+      // Print the exception itself (class + message + stack), never a bare null message.
+      println("\nError during upgrade: $e")
+      e.printStackTrace()
       exitProcess(1)
     } finally {
       tempFile.delete()
