@@ -3,10 +3,13 @@ package org.jetbrains.ifed.artifactStorage.api
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Path
 import java.time.Duration
+
+class MaxDownloadSizeExceededException(message: String) : Exception(message)
 
 interface ArtifactStorage : AutoCloseable {
   val accessStorage: ArtifactStorageSpec
@@ -15,7 +18,7 @@ interface ArtifactStorage : AutoCloseable {
   suspend fun readAccess(ref: ArtifactReference, duration: Duration): ArtifactReference
   suspend fun writeAccess(path: String, duration: Duration): String
 
-  suspend fun download(source: ArtifactReference, target: Path): Path {
+  suspend fun download(source: ArtifactReference, target: Path, maxBytes: Long? = null): Path {
     val targetFile = target.toFile()
     var attempt = 0
     while (true) {
@@ -24,7 +27,8 @@ interface ArtifactStorage : AutoCloseable {
         withContext(Dispatchers.IO) {
           targetFile.parentFile.mkdirs()
           targetFile.createNewFile()
-          read(source).use { input ->
+          read(source).use { raw ->
+            val input = if (maxBytes != null) SizeLimitedInputStream(raw, maxBytes) else raw
             targetFile.outputStream().buffered(BUFFER_SIZE).use { output ->
               input.copyTo(output, BUFFER_SIZE)
             }
@@ -56,6 +60,49 @@ interface ArtifactStorage : AutoCloseable {
     return withContext(Dispatchers.IO) {
       require(srcFile.exists()) { "Cannot upload: source file does not exist: $source" }
       srcFile.inputStream().buffered(BUFFER_SIZE).use { write(target, it) }
+    }
+  }
+
+  private class SizeLimitedInputStream(
+    private val delegate: InputStream,
+    private val maxBytes: Long,
+  ) : FilterInputStream(delegate) {
+    private var bytesRead: Long = 0
+
+    override fun read(): Int {
+      val b = delegate.read()
+      if (b >= 0) {
+        bytesRead++
+        checkLimit()
+      }
+      return b
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+      val n = delegate.read(b, off, len)
+      if (n > 0) {
+        bytesRead += n
+        checkLimit()
+      }
+      return n
+    }
+
+    override fun skip(n: Long): Long {
+      val buf = ByteArray(minOf(n, 8192).toInt())
+      var skipped = 0L
+      while (skipped < n) {
+        val toRead = minOf(n - skipped, buf.size.toLong()).toInt()
+        val r = read(buf, 0, toRead)
+        if (r < 0) break
+        skipped += r
+      }
+      return skipped
+    }
+
+    private fun checkLimit() {
+      if (bytesRead > maxBytes) {
+        throw MaxDownloadSizeExceededException("Download exceeded maximum size of $maxBytes bytes")
+      }
     }
   }
 

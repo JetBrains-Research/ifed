@@ -43,6 +43,7 @@ dependencies {
   implementation(project(":dataset:chronicleQueue"))
   implementation(project(":common:serialize"))
   implementation(project(":common:std"))
+  implementation(project(":common:pyruntime"))
   implementation(project(":artifactStorage:factory"))
   implementation(project(":engine:kotlin:common"))
   implementation(project(":engine:pytorch:common"))

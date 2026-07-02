@@ -924,3 +924,206 @@ def test_regression_metrics_retains_histograms():
   )
   result = raw + regression_metrics(raw)
   assert result.histograms["after_train_custom"] == [0.5, 1.5]
+
+
+# --- histogram_edges: track_histogram + collect ---
+
+def test_track_histogram_with_edges_stored_in_bundle():
+  m = Metrics()
+  ctx = EvalContext(4)
+  m.track_histogram("feat", [1.0, 2.0, 3.0], ctx, edges=[0.0, 1.0, 2.0, 3.0])
+  bundle = m.collect()
+  assert bundle.histogram_edges is not None
+  assert bundle.histogram_edges["after_train_feat"] == [0.0, 1.0, 2.0, 3.0]
+
+
+def test_track_histogram_without_edges_absent_from_bundle():
+  m = Metrics()
+  ctx = EvalContext(4)
+  m.track_histogram("feat", [1.0, 2.0, 3.0], ctx)
+  bundle = m.collect()
+  edges = bundle.histogram_edges or {}
+  assert "after_train_feat" not in edges
+
+
+def test_track_histogram_edges_stored_once_on_repeated_calls():
+  # edges are identical per key; setdefault means second call does not overwrite
+  m = Metrics()
+  ctx = EvalContext(4)
+  m.track_histogram("h", [1.0], ctx, edges=[0.0, 1.0])
+  m.track_histogram("h", [2.0], ctx, edges=[0.0, 1.0])
+  bundle = m.collect()
+  assert bundle.histogram_edges["after_train_h"] == [0.0, 1.0]
+
+
+def test_track_histogram_edges_not_summed():
+  # counts accumulate; edges stay as the original list
+  m = Metrics()
+  ctx = EvalContext(4)
+  m.track_histogram("h", [1.0, 2.0], ctx, edges=[0.0, 0.5, 1.0])
+  m.track_histogram("h", [3.0, 4.0], ctx, edges=[0.0, 0.5, 1.0])
+  bundle = m.collect()
+  assert bundle.histograms["after_train_h"] == [4.0, 6.0]
+  assert bundle.histogram_edges["after_train_h"] == [0.0, 0.5, 1.0]
+
+
+def test_track_histogram_stage_key_prefix_applied_to_edges():
+  m = Metrics()
+  m.track_histogram("v", [1.0], EvalContext(1), edges=[0.0, 1.0])
+  bundle = m.collect()
+  assert "before_train_v" in (bundle.histogram_edges or {})
+
+
+# --- MetricsBundle.__add__ merges histogram_edges ---
+
+def test_metricsbundle_add_merges_histogram_edges():
+  a = MetricsBundle({"x": 1.0}, {"h": [1.0]}, {"h": [0.0, 1.0]})
+  b = MetricsBundle({"y": 2.0}, {"g": [2.0]}, {"g": [0.0, 0.5, 1.0]})
+  c = a + b
+  assert c.histogram_edges["h"] == [0.0, 1.0]
+  assert c.histogram_edges["g"] == [0.0, 0.5, 1.0]
+
+
+def test_metricsbundle_add_later_wins_on_edges_key_clash():
+  a = MetricsBundle({}, {"h": [1.0]}, {"h": [0.0, 1.0]})
+  b = MetricsBundle({}, {"h": [2.0]}, {"h": [10.0, 20.0]})
+  c = a + b
+  assert c.histogram_edges["h"] == [10.0, 20.0]
+
+
+def test_metricsbundle_add_with_none_edges_is_safe():
+  # 2-arg bundle has histogram_edges=None; must not crash
+  a = MetricsBundle({"x": 1.0}, {"h": [1.0]}, {"h": [0.0, 1.0]})
+  b = MetricsBundle({"y": 2.0}, {"g": [2.0]})
+  c = a + b
+  assert c.histogram_edges["h"] == [0.0, 1.0]
+  assert "g" not in c.histogram_edges
+
+
+def test_metricsbundle_two_arg_construction_backward_compat():
+  # regression guard: 2-arg construction must still work (histogram_edges defaults to None)
+  bundle = MetricsBundle(scalars={"a": 1.0}, histograms={"h": [1.0, 2.0]})
+  assert bundle.scalars["a"] == 1.0
+  assert bundle.histograms["h"] == [1.0, 2.0]
+  assert bundle.histogram_edges is None
+
+
+# --- aggregate_metrics carries edges (take-any, not summed) ---
+
+def test_aggregate_metrics_carries_edges_both_agents_have_them():
+  edges = [0.0, 0.25, 0.5, 0.75, 1.0]
+  m1 = MetricsBundle(
+    scalars={"after_train_n_sum": 4.0},
+    histograms={"after_train_h": [1.0, 0.0, 2.0, 1.0]},
+    histogram_edges={"after_train_h": edges},
+  )
+  m2 = MetricsBundle(
+    scalars={"after_train_n_sum": 4.0},
+    histograms={"after_train_h": [0.0, 2.0, 1.0, 1.0]},
+    histogram_edges={"after_train_h": edges},
+  )
+  result, _ = aggregate_metrics([m1, m2])
+  assert result.histogram_edges["after_train_h"] == edges
+
+
+def test_aggregate_metrics_edges_not_summed_across_agents():
+  edges = [0.0, 0.5, 1.0]
+  m1 = MetricsBundle({}, {"after_train_h": [1.0, 3.0]}, {"after_train_h": edges})
+  m2 = MetricsBundle({}, {"after_train_h": [2.0, 4.0]}, {"after_train_h": edges})
+  result, _ = aggregate_metrics([m1, m2])
+  # counts are summed; edges must equal the original, not doubled
+  assert result.histograms["after_train_h"] == [3.0, 7.0]
+  assert result.histogram_edges["after_train_h"] == edges
+
+
+def test_aggregate_metrics_carries_edges_from_single_agent():
+  edges = [0.0, 0.5, 1.0]
+  m1 = MetricsBundle({}, {"after_train_h": [1.0, 2.0]}, {"after_train_h": edges})
+  m2 = MetricsBundle({}, {"after_train_h": [3.0, 4.0]})
+  result, _ = aggregate_metrics([m1, m2])
+  assert result.histogram_edges["after_train_h"] == edges
+
+
+def test_aggregate_metrics_counts_no_edges_gives_empty_edges():
+  m1 = MetricsBundle({}, {"after_train_h": [1.0, 2.0]})
+  m2 = MetricsBundle({}, {"after_train_h": [3.0, 4.0]})
+  result, _ = aggregate_metrics([m1, m2])
+  edges = result.histogram_edges or {}
+  assert "after_train_h" not in edges
+
+
+def test_aggregate_metrics_skips_invalid_edges_adopts_valid_ones():
+  good = [0.0, 0.5, 1.0]
+  m1 = MetricsBundle({}, {"after_train_h": [1.0, 2.0]}, {"after_train_h": [1.0, 1.0, 0.0]})
+  m2 = MetricsBundle({}, {"after_train_h": [3.0, 4.0]}, {"after_train_h": good})
+  result, _ = aggregate_metrics([m1, m2])
+  assert result.histogram_edges["after_train_h"] == good
+  assert result.histograms["after_train_h"] == [4.0, 6.0]
+
+
+def test_aggregate_metrics_skips_wrong_length_edges_adopts_valid_ones():
+  good = [0.0, 0.5, 1.0]
+  m1 = MetricsBundle({}, {"after_train_h": [1.0, 2.0]}, {"after_train_h": [0.0, 1.0]})
+  m2 = MetricsBundle({}, {"after_train_h": [3.0, 4.0]}, {"after_train_h": good})
+  result, _ = aggregate_metrics([m1, m2])
+  assert result.histogram_edges["after_train_h"] == good
+  assert result.histograms["after_train_h"] == [4.0, 6.0]
+
+
+def test_aggregate_metrics_only_bad_edges_falls_back_to_index_axis():
+  m1 = MetricsBundle({"acc_avg": 0.9}, {"after_train_h": [1.0, 2.0]}, {"after_train_h": [1.0, 1.0, 0.0]})
+  m2 = MetricsBundle({"acc_avg": 0.7}, {"after_train_h": [3.0, 4.0]})
+  result, _ = aggregate_metrics([m1, m2])
+  edges = result.histogram_edges or {}
+  assert "after_train_h" not in edges
+  assert result.histograms["after_train_h"] == [4.0, 6.0]
+  assert result.scalars["acc"] == pytest.approx(0.8)
+
+
+# --- BinaryMetrics emits real edges ---
+
+def test_binary_metrics_auc_bins_emits_roc_edges_correct_length():
+  bins = 4
+  m = BinaryMetrics(auc_bins=bins)
+  m.update(torch.tensor([5.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
+  bundle = m.collect()
+  edges = (bundle.histogram_edges or {}).get("after_train_roc_pos")
+  assert edges is not None
+  assert len(edges) == bins + 1
+
+
+def test_binary_metrics_auc_bins_edges_span_zero_to_one():
+  bins = 4
+  m = BinaryMetrics(auc_bins=bins)
+  m.update(torch.tensor([5.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
+  bundle = m.collect()
+  edges = (bundle.histogram_edges or {})["after_train_roc_pos"]
+  assert edges[0] == pytest.approx(0.0)
+  assert edges[-1] == pytest.approx(1.0)
+
+
+def test_binary_metrics_auc_bins_edges_values():
+  bins = 4
+  m = BinaryMetrics(auc_bins=bins)
+  m.update(torch.tensor([5.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
+  bundle = m.collect()
+  expected = [float(j) / float(bins) for j in range(bins + 1)]
+  assert (bundle.histogram_edges or {})["after_train_roc_pos"] == pytest.approx(expected)
+  assert (bundle.histogram_edges or {})["after_train_roc_neg"] == pytest.approx(expected)
+
+
+def test_binary_metrics_roc_pos_and_neg_share_same_edges():
+  bins = 4
+  m = BinaryMetrics(auc_bins=bins)
+  m.update(torch.tensor([5.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
+  bundle = m.collect()
+  assert (bundle.histogram_edges or {})["after_train_roc_pos"] == (bundle.histogram_edges or {})["after_train_roc_neg"]
+
+
+def test_binary_metrics_auc_bins_zero_no_edges():
+  m = BinaryMetrics(auc_bins=0)
+  m.update(torch.tensor([5.0, -5.0]), torch.tensor([1.0, 0.0]), EvalContext(4))
+  bundle = m.collect()
+  edges = bundle.histogram_edges or {}
+  assert "after_train_roc_pos" not in edges
+  assert "after_train_roc_neg" not in edges

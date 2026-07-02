@@ -11,6 +11,7 @@ import org.jetbrains.ifed.driver.api.http.FederatedTaskResult
 import org.jetbrains.ifed.driver.api.http.IterationPhase
 import org.jetbrains.ifed.driver.api.temporal.*
 import org.jetbrains.ifed.executor.api.InitArgs
+import org.jetbrains.ifed.meter.api.temporal.FinishArgs
 import java.nio.file.Path
 import java.time.Duration
 
@@ -81,53 +82,79 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
     )
     var currentState = getInitState(task, taskId, tmpDir)
     log.info("Task execution: task=$taskId")
-    for (i in 1..task.iterationCount) {
-      log.info("Iteration start: index=$i, task=$taskId")
-      // Reset phase + submission counters so percentage doesn't briefly spike to
-      // the previous iteration's FINALIZE weight before the new iteration's
-      // PREPARE signal arrives (which would make the bar jump up then back down).
-      progress = progress.copy(
-        iteration = i,
-        phase = IterationPhase.PREPARE,
-        submissionsReceived = 0,
-        submissionsExpected = 0,
-      )
-      val iterationWorkDir = tmpDir.resolve("iterations").resolve(i.toString())
-      val iterationWorkflow = Workflow.newChildWorkflowStub(
-        FederatedIterationWorkflow::class.java,
-        ChildWorkflowOptions.newBuilder()
-          .setWorkflowExecutionTimeout(Duration.ofHours(24))
-          .build()
-      )
-      val targetDir = if (i == task.iterationCount) taskDir else iterationWorkDir
-      val targetPath = targetDir.resolve("result.state")
-      val iterationComputation = WorkflowComputation(
-        engine = task.engine,
-        workDir = iterationWorkDir.toString(),
-        serverPlan = task.serverPlan,
-        agentPlan = task.agentPlan,
-        sourceState = currentState,
-        policy = task.policy,
-      )
-
-      val iterationResult = iterationWorkflow.execute(
-        WorkflowIteration(
-          taskId = taskId,
-          iterationNumber = i,
-          population = task.population,
-          computation = iterationComputation,
-          storage = task.storage,
-          targetState = targetPath.toString(),
-          accessTtl = task.accessTtl,
+    try {
+      for (i in 1..task.iterationCount) {
+        log.info("Iteration start: index=$i, task=$taskId")
+        // Reset phase + submission counters so percentage doesn't briefly spike to
+        // the previous iteration's FINALIZE weight before the new iteration's
+        // PREPARE signal arrives (which would make the bar jump up then back down).
+        progress = progress.copy(
+          iteration = i,
+          phase = IterationPhase.PREPARE,
+          submissionsReceived = 0,
+          submissionsExpected = 0,
         )
-      )
+        val iterationWorkDir = tmpDir.resolve("iterations").resolve(i.toString())
+        val iterationWorkflow = Workflow.newChildWorkflowStub(
+          FederatedIterationWorkflow::class.java,
+          ChildWorkflowOptions.newBuilder()
+            .setWorkflowExecutionTimeout(Duration.ofHours(24))
+            .build()
+        )
+        val targetDir = if (i == task.iterationCount) taskDir else iterationWorkDir
+        val targetPath = targetDir.resolve("result.state")
+        val iterationComputation = WorkflowComputation(
+          engine = task.engine,
+          workDir = iterationWorkDir.toString(),
+          serverPlan = task.serverPlan,
+          agentPlan = task.agentPlan,
+          sourceState = currentState,
+          policy = task.policy,
+        )
 
-      currentState = iterationResult.targetState
-      log.info("Iteration completed: index=$i, task=$taskId")
+        val iterationResult = iterationWorkflow.execute(
+          WorkflowIteration(
+            taskId = taskId,
+            iterationNumber = i,
+            population = task.population,
+            computation = iterationComputation,
+            storage = task.storage,
+            targetState = targetPath.toString(),
+            accessTtl = task.accessTtl,
+            metrics = task.metrics,
+          )
+        )
+
+        currentState = iterationResult.targetState
+        log.info("Iteration completed: index=$i, task=$taskId")
+      }
+
+      log.info("Task completed: task=$taskId")
+      return FederatedTaskResult(targetState = currentState, storage = task.storage)
+    } finally {
+      finishMetrics(task, taskId)
     }
+  }
 
-    log.info("Task completed: task=$taskId")
-    return FederatedTaskResult(targetState = currentState, storage = task.storage)
+  private fun finishMetrics(task: WorkflowTask, taskId: String) {
+    val metrics = task.metrics ?: return
+    val backend = metrics.backend ?: return
+    val project = metrics.project ?: return
+    if (backend == "stdout") return
+    try {
+      // Detached scope: a plain finally can't schedule an activity after cancellation.
+      Workflow.newDetachedCancellationScope {
+        metricsStub(bestEffort = true).finish(
+          FinishArgs(
+            project = project,
+            runName = taskId,
+            backend = backend,
+          )
+        )
+      }.run()
+    } catch (e: Exception) {
+      log.warn("task finish failed (non-fatal): {}", e.message)
+    }
   }
 
   private fun getInitState(task: WorkflowTask, taskId: String, tmpDir: Path): ArtifactReference {

@@ -23,6 +23,7 @@ dependencies {
   testImplementation(libs.kotlinCoroutinesTest)
   testImplementation(libs.bundles.testcontainers)
   testImplementation(libs.bundles.ktorClient)
+  testImplementation(project(":common:pyruntime"))
   testImplementation(project(":temporal:server"))
   testImplementation(project(":tool"))
   testImplementation(project(":assigner:server"))

@@ -18,6 +18,7 @@ data class PrepareEngineContext(
   val agentStatePath: String,
   val interStatePath: String,
   val taskId: String,
+  val metricsSinkPath: String? = null,
 )
 
 @Serializable
@@ -27,6 +28,7 @@ data class FinalizeEngineContext(
   val interStatePath: String,
   val serverStatePath: String,
   val taskId: String,
+  val metricsSinkPath: String? = null,
 )
 
 @Serializable
@@ -35,6 +37,7 @@ data class AggregateEngineContext(
   val agentStatePaths: List<String>,
   val aggrStatePath: String,
   val taskId: String,
+  val metricsSinkPath: String? = null,
 )
 
 interface ServerEngine {

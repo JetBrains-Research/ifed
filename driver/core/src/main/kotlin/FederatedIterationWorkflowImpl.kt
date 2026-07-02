@@ -1,6 +1,8 @@
 package org.jetbrains.ifed.driver.core
 
 import io.temporal.common.SearchAttributeUpdate
+import io.temporal.workflow.Async
+import io.temporal.workflow.Promise
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
@@ -22,6 +24,7 @@ import org.jetbrains.ifed.driver.api.temporal.IterationProgress
 import org.jetbrains.ifed.driver.api.temporal.SearchAttrs
 import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
 import org.jetbrains.ifed.executor.api.*
+import org.jetbrains.ifed.meter.api.temporal.MetricsArgs
 import java.nio.file.Path
 import java.time.Duration
 
@@ -44,6 +47,8 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   private lateinit var iterationId: String
   private lateinit var storage: ArtifactStorage
 
+  private var metricsChain: Promise<Void?> = Workflow.newPromise(null)
+
   private val errorReports = mutableListOf<AgentAbort>()
   private val failedAgents = mutableSetOf<String>()
   private var parentTaskId: String? = null
@@ -61,6 +66,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     val expected = iteration.population.cardinality
     signalProgress(IterationPhase.PREPARE, 0, expected)
     prepared = prepare()
+    if (iteration.metrics != null) prepared.metricsArtifact?.let { pushMetrics(it, "prepare") }
     val submissions = mutableMapOf<String, AgentSubmission>()
     signalProgress(IterationPhase.FEDERATE, 0, expected)
     while (submissions.size < expected) {
@@ -76,17 +82,47 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
     signalProgress(IterationPhase.AGGREGATE, submissions.size, expected)
     val aggregated = aggregate(submissions)
     log.debug("Aggregation finished, result: ${iteration.targetState}")
+    if (iteration.metrics != null) aggregated.metricsArtifact?.let { pushMetrics(it, "aggregate") }
 
     signalProgress(IterationPhase.FINALIZE, submissions.size, expected)
+    val finalized = finalize(aggregated.aggrState, prepared.interState)
+    if (iteration.metrics != null) finalized.metricsArtifact?.let { pushMetrics(it, "finalize") }
     val result = FederatedIterationResult(
-      targetState = finalize(aggregated.aggrState, prepared.interState)
+      targetState = finalized.serverState
     )
     if (pendingParentSignal) {
       signalParentErrorStats(computeStats())
       pendingParentSignal = false
     }
+    try {
+      metricsChain.get()
+    } catch (e: Exception) {
+      log.warn("metrics push failed (non-fatal): {}", e.message)
+    }
     storage.close()
     return result
+  }
+
+  // Each server phase pushes at the same step (iteration number); slot keeps them distinct
+  // for the meter's retry-dedup so all phases' metrics merge onto one iteration point.
+  private fun pushMetrics(metricsArtifact: ArtifactReference, slot: String) {
+    val backend = iteration.metrics?.backend ?: return
+    val project = iteration.metrics?.project ?: return
+    val args = MetricsArgs(
+      bundleArtifact = metricsArtifact,
+      storage = iteration.storage,
+      step = iteration.iterationNumber,
+      slot = slot,
+      project = project,
+      runName = iteration.taskId,
+      backend = backend,
+    )
+    // Absorb each slot's failure before composing the next: a failed push must not skip the
+    // remaining phases (thenCompose would propagate the exception and drop them), but the chain
+    // stays sequential so a task's pushes never race init(resume=allow) into duplicate runs.
+    metricsChain = metricsChain
+      .thenCompose { Async.procedure { metricsStub(bestEffort = false).push(args) } }
+      .exceptionally { e -> log.warn("metrics push failed (slot={}, non-fatal): {}", slot, e.message); null }
   }
 
   private fun signalProgress(phase: IterationPhase, submissionsReceived: Int, submissionsExpected: Int) {
@@ -203,9 +239,9 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   private fun finalize(
     aggregatedState: ArtifactReference,
     interState: ArtifactReference
-  ): ArtifactReference {
+  ): FinalizationResult {
     log.info("Finalize phase: task=${iteration.taskId}, iteration=$iterationId")
-    val result = executor().finalize(
+    return executor().finalize(
       FinalizationArgs(
         taskId = iteration.taskId,
         storage = iteration.storage,
@@ -216,8 +252,6 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         serverState = iteration.targetState,
       )
     )
-
-    return result.serverState
   }
 
   private fun aggregate(submissions: Map<String, AgentSubmission>): AggregationResult {

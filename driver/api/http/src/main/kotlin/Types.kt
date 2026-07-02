@@ -5,6 +5,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
 import org.jetbrains.ifed.common.std.NoArg
 import org.jetbrains.ifed.common.types.ComputationPolicy
+import org.jetbrains.ifed.common.types.MetricsSpec
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.population.Population
 
@@ -23,6 +24,7 @@ data class FederatedTask(
   val population: Population,
   val computation: Computation,
   val iterationCount: Long,
+  val metrics: MetricsSpec? = null,
 )
 
 enum class IterationPhase {
@@ -45,6 +47,7 @@ data class FederatedTaskStatus(
   val result: FederatedTaskResult?,
   val error: String?,
   val taskUrl: String? = null,
+  val metricsUrl: String? = null,
   val progress: TaskProgress? = null,
   val errors: TaskErrorStats? = null,
   val cancelled: Boolean = false, // why: wire-compat with older drivers that omit the field

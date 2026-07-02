@@ -103,8 +103,6 @@ if hasattr(plan, "export"):
     os.makedirs(out_dir, exist_ok=True)
     plan.export(state, out_dir)
     os.remove(state_file)  # export() produced the real output; drop the raw blob
-else:
-    print("plan defines no export(); raw state left at " + state_file)
 """
     val scriptFile = tmpDir.resolve("export_state.py").toFile()
     scriptFile.parentFile.mkdirs()

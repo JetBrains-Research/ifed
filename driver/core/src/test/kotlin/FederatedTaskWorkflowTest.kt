@@ -232,5 +232,6 @@ class FederatedTaskWorkflowTest {
     iterationCount = iterationCount,
     storage = ArtifactStorageSpec.Fs(rootDir = Path.of("")),
     accessTtl = Duration.ofMinutes(10),
+    metrics = null,
   )
 }

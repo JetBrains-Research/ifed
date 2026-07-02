@@ -11,6 +11,8 @@ env:
   PORT: "8000"
   IFED_TEMPORAL_ENDPOINT: temporal-frontend:7233
   IFED_TEMPORAL_UI_URL: https://stgn.ifed.jbf.app/temporal
+  # Trackio Space the meter pushes to (TRACKIO_SPACE_ID) — for the metrics link ifed task run prints.
+  IFED_TRACKIO_UI_URL: https://huggingface.co/spaces/yuraaka/trackio
   IFED_TEMPORAL_TLS_CERT: /etc/temporal/certs/tls.crt
   IFED_TEMPORAL_TLS_KEY: /etc/temporal/certs/tls.key
   IFED_TEMPORAL_TLS_CA: /etc/temporal/certs/ca.crt

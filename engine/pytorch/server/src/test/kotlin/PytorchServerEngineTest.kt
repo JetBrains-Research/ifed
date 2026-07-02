@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.engine.pytorch.server
 
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.ifed.common.pyruntime.PythonRuntimeProbe
 import org.jetbrains.ifed.engine.api.server.AggregateEngineContext
 import org.jetbrains.ifed.engine.api.server.FinalizeEngineContext
 import org.jetbrains.ifed.engine.api.server.InitEngineContext
@@ -28,7 +29,7 @@ class PytorchServerEngineTest {
       // Probe the test venv to obtain the libpython path and pass it explicitly.
       // Required on macOS where the bridge dylib is built without baked-in libpython
       // linkage (-undefined dynamic_lookup). See PytorchServerBridgeTest for details.
-      val runtime = PytorchServerRuntimeProbe.probe(venvDir)
+      val runtime = PythonRuntimeProbe.probe(venvDir)
       PytorchServerBridge.pythonHome = runtime.basePrefix.toString()
       PytorchServerBridge.setup(libpythonPath = runtime.libpython.toString())
     }

@@ -47,6 +47,7 @@ docker-compose up --build
 | Driver           | 15004   | 55004     |
 | Assigner         | 15005   | 55005     |
 | Executor         | 15006   | 55006     |
+| Meter            | 15007   | 55008     |
 | Temporal UI      | -       | 55007     |
 | API Gateway      | 15080   | -         |
 
@@ -122,7 +123,7 @@ The PyTorch engine (`engine/pytorch/`) compiles Python `plan.py` files into Torc
 (`engine/pytorch/server`) is built without baked-in libpython linkage (`-undefined
 dynamic_lookup` on macOS, `-Wl,--unresolved-symbols=ignore-in-shared-libs` on
 Linux); the build no longer hard-codes the build host's Python framework path. At
-runtime, the venv is probed (`PytorchServerRuntimeProbe`) to discover the
+runtime, the venv is probed (`PythonRuntimeProbe`) to discover the
 absolute libpython path, which is passed to sandbox workers via the
 `IFED_LIBPYTHON_PATH` env var; `PytorchServerBridge.setup()` calls
 `nativePreloadLibpython` to `dlopen(..., RTLD_GLOBAL)` it before

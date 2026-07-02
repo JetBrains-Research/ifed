@@ -4,6 +4,7 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.common.std.NoArg
 import org.jetbrains.ifed.common.types.ComputationPolicy
+import org.jetbrains.ifed.common.types.MetricsSpec
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.IterationPhase
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
@@ -22,6 +23,7 @@ data class WorkflowTask(
   val iterationCount: Long,
   val storage: ArtifactStorageSpec,
   val accessTtl: Duration,
+  val metrics: MetricsSpec?,
 ) {
   companion object {
     fun of(task: FederatedTask, storage: ArtifactStorageSpec, accessTtl: Duration) = WorkflowTask(
@@ -35,6 +37,7 @@ data class WorkflowTask(
       task.iterationCount,
       storage,
       accessTtl,
+      task.metrics,
     )
   }
 }
@@ -58,6 +61,7 @@ data class WorkflowIteration(
   val storage: ArtifactStorageSpec,
   val targetState: String,
   val accessTtl: Duration,
+  val metrics: MetricsSpec?,
 )
 
 @NoArg

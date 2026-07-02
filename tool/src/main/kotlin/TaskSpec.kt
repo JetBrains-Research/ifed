@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.tool
 
 import com.fasterxml.jackson.annotation.JsonFormat
+import org.jetbrains.ifed.common.types.MetricsSpec
 import java.nio.file.Path
 
 data class TaskSpec(
@@ -33,6 +34,8 @@ data class TaskSpec(
   val engineVersion: List<String>? = null,
 
   val runtimeVersion: String? = null,
+
+  val metrics: MetricsSpec? = null,
 ) {
   data class AssignSeparation(
     val iterationDelta: Long = 0

@@ -260,7 +260,8 @@ docker_start() {
   docker compose up --build -d >/dev/null 2>&1 || true
 
   printf "  Waiting for services..."
-  local deadline=$(($(date +%s) + 180))
+  # cold start of the full stack (build + JVM + temporal DB init) can exceed 3min under load
+  local deadline=$(($(date +%s) + 420))
   while [[ $(date +%s) -lt $deadline ]]; do
     local healthy
     healthy=$(docker compose ps --format json 2>/dev/null \
@@ -307,8 +308,12 @@ printf "Timeouts: warmup=%ds, normal=%ds, remote=%ds/task\n\n" \
 for mode in "${MODES[@]}"; do
   printf "${BOLD}── %s ──${NC}\n" "$mode"
   if [[ "$mode" == "docker" ]]; then
-    if [[ "$DOCKER_UP" != "true" ]]; then
-      docker_start || continue
+    if [[ "$DOCKER_UP" != "true" ]] && ! docker_start; then
+      # Stack didn't come up: record docker as an ERROR for every example so it
+      # surfaces in the summary and fails the suite, rather than a silent skip.
+      for name in "${EXAMPLES[@]}"; do RESULTS["$name:docker"]="ERROR:0"; done
+      echo ""
+      continue
     fi
     run_remote docker "$DOCKER_SERVER"
     # Don't let docker_start's local-storage override leak into later modes (e.g. stgn).
@@ -354,7 +359,7 @@ for mode in "${MODES[@]}"; do
 done
 echo ""
 
-pass=0 fail=0 timed=0 skip=0
+pass=0 fail=0 timed=0 skip=0 errored=0
 for name in "${EXAMPLES[@]}"; do
   printf "%-40s" "$name"
   for mode in "${MODES[@]}"; do
@@ -366,14 +371,15 @@ for name in "${EXAMPLES[@]}"; do
       FAIL)    printf "  ${RED}%-6s${NC} %4ds  " "FAIL" "$secs"; fail=$((fail + 1)) ;;
       TIMEOUT) printf "  ${YELLOW}%-6s${NC} %4ds  " "TIME" "$secs"; timed=$((timed + 1)) ;;
       SKIP)    printf "  ${CYAN}%-6s${NC}        " "SKIP"; skip=$((skip + 1)) ;;
+      ERROR)   printf "  ${RED}%-6s${NC}        " "ERROR"; errored=$((errored + 1)) ;;
     esac
   done
   echo ""
 done
 
 echo ""
-total=$((pass + fail + timed))
-printf "${BOLD}Total: %d passed, %d failed, %d timeout, %d skipped (out of %d)${NC}\n" \
-  "$pass" "$fail" "$timed" "$skip" "$((total + skip))"
+total=$((pass + fail + timed + errored))
+printf "${BOLD}Total: %d passed, %d failed, %d timeout, %d error, %d skipped (out of %d)${NC}\n" \
+  "$pass" "$fail" "$timed" "$errored" "$skip" "$((total + skip))"
 
-[[ $fail -eq 0 && $timed -eq 0 ]] && exit 0 || exit 1
+[[ $fail -eq 0 && $timed -eq 0 && $errored -eq 0 ]] && exit 0 || exit 1

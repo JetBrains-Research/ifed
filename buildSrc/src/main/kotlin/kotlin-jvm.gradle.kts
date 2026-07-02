@@ -62,6 +62,8 @@ val ifedTier = project.findProperty("ifed.tier") as? String
 // venv = server-side PyTorch + plan compilation; native libtorch = agent-side PyTorch (incl. --medium's diagnostic).
 project.extensions.extraProperties["ifedTierNeedsVenv"] = ifedTier !in setOf("tiny", "medium")
 project.extensions.extraProperties["ifedTierNeedsNative"] = ifedTier !in setOf("tiny", "huge")
+// meter venv (trackio) is only exercised by the huge-tier @Tag("trackio") test
+project.extensions.extraProperties["ifedTierNeedsMeterVenv"] = ifedTier == "huge"
 
 tasks.withType<Test>().configureEach {
   systemProperty("testcontainers.reuse.enable", "true")
@@ -72,14 +74,14 @@ tasks.withType<Test>().configureEach {
     //   pytorch  -> small   : needs the uv venv and/or libtorch native bridge
     //   sandbox  -> medium  : spawns real worker processes / OS isolation
     //   slow     -> big     : full-CLI end-to-end
-    //   docker   -> huge    : Testcontainers (Temporal/GCS)
+    //   docker/trackio -> huge : Testcontainers (Temporal/GCS); trackio = meter venv + network + python
     when (project.findProperty("ifed.tier") as? String) {
-      "tiny" -> includeTags("!pytorch & !sandbox & !slow & !docker")
+      "tiny" -> includeTags("!pytorch & !sandbox & !slow & !docker & !trackio")
       "small" -> includeTags("pytorch")
       "medium" -> includeTags("sandbox")
       "big" -> includeTags("slow")
-      "huge" -> includeTags("docker")
-      else -> excludeTags("docker", "slow") // bare `./gradlew test`: everything but Docker + slow CLI
+      "huge" -> includeTags("docker | trackio")
+      else -> excludeTags("docker", "slow", "trackio") // bare `./gradlew test`: everything but Docker + slow CLI + trackio
     }
   }
   testLogging {

@@ -10,6 +10,7 @@ import io.temporal.serviceclient.WorkflowServiceStubs
 import io.temporal.serviceclient.WorkflowServiceStubsOptions
 import io.temporal.worker.Worker
 import io.temporal.worker.WorkerFactory
+import io.temporal.worker.WorkerOptions
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.common.server.createServer
 import org.slf4j.Logger
@@ -27,6 +28,7 @@ abstract class WorkerService(
 ) : AutoCloseable {
   abstract fun Application.httpRoutes()
   abstract fun temporalJobs(worker: Worker)
+  open fun workerOptions(): WorkerOptions? = null
 
   protected val client = createWorkflowClient(temporalEndpoint)
   private lateinit var channel: ManagedChannel
@@ -36,7 +38,8 @@ abstract class WorkerService(
   }
 
   open fun start() {
-    val worker = factory.newWorker(taskQueue)
+    val opts = workerOptions()
+    val worker = if (opts != null) factory.newWorker(taskQueue, opts) else factory.newWorker(taskQueue)
     temporalJobs(worker)
     factory.start()
     httpServer.start(wait = false)

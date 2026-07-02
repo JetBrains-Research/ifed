@@ -9,6 +9,7 @@ from ifed.config import EvalContext
 class MetricsBundle(NamedTuple):
   scalars: Dict[str, float]
   histograms: Dict[str, List[float]]
+  histogram_edges: Optional[Dict[str, List[float]]] = ...
 
   def __add__(self, other: "MetricsBundle") -> "MetricsBundle": ...
 
@@ -36,6 +37,7 @@ class Metrics(nn.Module):
   _mins: Dict[str, float]
   _maxs: Dict[str, float]
   _histograms: Dict[str, List[float]]
+  _histogram_edges: Dict[str, List[float]]
   def track_avg(self, name: str, value: float, ctx: EvalContext) -> None:
     """Track a scalar averaged across calls (sum / count).
 
@@ -72,8 +74,11 @@ class Metrics(nn.Module):
       # collect() -> {"after_train_max_grad_max": 12.3}
     """
     ...
-  def track_histogram(self, name: str, values: List[float], ctx: EvalContext) -> None:
+  def track_histogram(self, name: str, values: List[float], ctx: EvalContext, edges: Optional[List[float]] = None) -> None:
     """Accumulate a per-bin histogram, summed element-wise across calls and agents.
+
+    Optional ``edges`` (``len(values) + 1`` bin boundaries) are stored once per key
+    and carried through aggregation, giving downstream sinks a real value axis.
 
     Example::
 

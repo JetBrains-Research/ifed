@@ -1,0 +1,28 @@
+replicas: 1
+gcpServiceAccountEmail: ifed-stgn-meter@jetbrains-fed-compute.iam.gserviceaccount.com
+resources:
+  requests:
+    cpu: 100m
+    memory: 1Gi
+  limits:
+    cpu: 1000m
+    memory: 3Gi
+env:
+  PORT: "8000"
+  IFED_TEMPORAL_ENDPOINT: temporal-frontend:7233
+  IFED_TEMPORAL_TLS_CERT: /etc/temporal/certs/tls.crt
+  IFED_TEMPORAL_TLS_KEY: /etc/temporal/certs/tls.key
+  IFED_TEMPORAL_TLS_CA: /etc/temporal/certs/ca.crt
+  IFED_REQUIRE_TLS: "true"
+  IFED_METER_VENV_DIR: /opt/meter-venv
+  JAVA_TOOL_OPTIONS: "-XX:+ExitOnOutOfMemoryError -XX:MaxRAMPercentage=60"
+  # trackio's local state dir; the container runs as nobody (home /nonexistent is unwritable).
+  HOME: /tmp
+  # Existing running Space (reused so trackio needs no create_repo, dodging the free-tier Gradio-Space 402).
+  TRACKIO_SPACE_ID: yuraaka/trackio
+temporalTls:
+  secretName: temporal-client-tls
+secretEnv:
+  HF_TOKEN:
+    secretName: ifed-meter-hf-token
+    key: token

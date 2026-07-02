@@ -12,6 +12,7 @@ dependencies {
   implementation(project(":common:worker"))
   implementation(project(":common:serialize"))
   implementation(project(":common:std"))
+  implementation(project(":common:pyruntime"))
   implementation(project(":executor:api"))
   implementation(project(":engine:factory:sandbox:server"))
   implementation(project(":engine:pytorch:server"))

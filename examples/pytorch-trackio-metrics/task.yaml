@@ -1,0 +1,8 @@
+population: /hive
+cardinality: 2
+iterations: 8
+# Opt into live metrics. backend=trackio streams each round's scalars + ROC histograms (at every
+# eval stage) to the meter's operator-configured Trackio Space; `ifed task run` prints the URL.
+# project is optional — it defaults to this task's name (pytorch-trackio-metrics).
+metrics:
+  backend: trackio

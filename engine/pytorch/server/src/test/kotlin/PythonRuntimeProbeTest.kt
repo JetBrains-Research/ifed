@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.engine.pytorch.server
 
+import org.jetbrains.ifed.common.pyruntime.PythonRuntimeProbe
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
@@ -11,25 +12,13 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/**
- * Unit tests for [PytorchServerRuntimeProbe].
- *
- * Happy-path tests rely on the shared PyTorch test venv set up by the `setupPytorchVenv`
- * Gradle task; the path is injected via the `pytorch.test.venv` system property.
- * Tests that require the venv use [assumeTrue] to skip gracefully when the property
- * is absent (e.g. builds without PyTorch).
- */
-class PytorchServerRuntimeProbeTest {
+class PythonRuntimeProbeTest {
 
   companion object {
     /** Returns the venv path when the system property is set, null otherwise. */
     private fun venvDirOrNull(): Path? =
       System.getProperty("pytorch.test.venv")?.let { Path.of(it) }
   }
-
-  // -------------------------------------------------------------------
-  // Happy path
-  // -------------------------------------------------------------------
 
   @Test
   @Tag("pytorch")
@@ -38,7 +27,7 @@ class PytorchServerRuntimeProbeTest {
     assumeTrue(venvDir != null, "pytorch.test.venv system property not set — skipping")
     requireNotNull(venvDir)
 
-    val runtime = PytorchServerRuntimeProbe.probe(venvDir)
+    val runtime = PythonRuntimeProbe.probe(venvDir)
 
     assertTrue(
       Files.isDirectory(runtime.basePrefix),
@@ -53,7 +42,7 @@ class PytorchServerRuntimeProbeTest {
     assumeTrue(venvDir != null, "pytorch.test.venv system property not set — skipping")
     requireNotNull(venvDir)
 
-    val runtime = PytorchServerRuntimeProbe.probe(venvDir)
+    val runtime = PythonRuntimeProbe.probe(venvDir)
 
     assertTrue(
       Files.exists(runtime.libpython),
@@ -72,7 +61,7 @@ class PytorchServerRuntimeProbeTest {
     assumeTrue(venvDir != null, "pytorch.test.venv system property not set — skipping")
     requireNotNull(venvDir)
 
-    val runtime = PytorchServerRuntimeProbe.probe(venvDir)
+    val runtime = PythonRuntimeProbe.probe(venvDir)
 
     assertTrue(
       runtime.extraReadablePaths.isNotEmpty(),
@@ -87,7 +76,7 @@ class PytorchServerRuntimeProbeTest {
     assumeTrue(venvDir != null, "pytorch.test.venv system property not set — skipping")
     requireNotNull(venvDir)
 
-    val runtime = PytorchServerRuntimeProbe.probe(venvDir)
+    val runtime = PythonRuntimeProbe.probe(venvDir)
 
     val libpythonParent = runtime.libpython.parent
     assertNotNull(libpythonParent, "libpython must have a parent directory")
@@ -98,34 +87,22 @@ class PytorchServerRuntimeProbeTest {
     )
   }
 
-  // -------------------------------------------------------------------
-  // Error path: nonexistent venv
-  // -------------------------------------------------------------------
-
   @Test
   fun `probe with nonexistent venv path throws an exception`(@TempDir tempDir: Path) {
     val nonexistentVenv = tempDir.resolve("does_not_exist")
 
     assertFailsWith<IllegalArgumentException> {
-      PytorchServerRuntimeProbe.probe(nonexistentVenv)
+      PythonRuntimeProbe.probe(nonexistentVenv)
     }
   }
-
-  // -------------------------------------------------------------------
-  // Error path: directory exists but has no bin/python3
-  // -------------------------------------------------------------------
 
   @Test
   fun `probe with directory lacking bin python3 throws an exception`(@TempDir tempDir: Path) {
     // The directory exists but is empty — no bin/python3 inside.
     assertFailsWith<IllegalArgumentException> {
-      PytorchServerRuntimeProbe.probe(tempDir)
+      PythonRuntimeProbe.probe(tempDir)
     }
   }
-
-  // -------------------------------------------------------------------
-  // Error path: venvDir is a file, not a directory
-  // -------------------------------------------------------------------
 
   @Test
   fun `probe with a file path instead of directory throws IllegalArgumentException`(@TempDir tempDir: Path) {
@@ -133,7 +110,7 @@ class PytorchServerRuntimeProbeTest {
     Files.writeString(file, "content")
 
     assertFailsWith<IllegalArgumentException> {
-      PytorchServerRuntimeProbe.probe(file)
+      PythonRuntimeProbe.probe(file)
     }
   }
 }

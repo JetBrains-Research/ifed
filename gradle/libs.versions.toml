@@ -37,6 +37,7 @@ hadoop = "3.4.1"
 mordant = "3.0.2"
 tomlj = "1.1.1"
 nimbusJoseJwt = "9.40"
+sqliteJdbc = "3.50.1.0"
 
 [libraries]
 apacheCommonsText = { module = "org.apache.commons:commons-text", version.ref = "apacheCommons" }
@@ -101,6 +102,7 @@ hadoopMapreduce = { module = "org.apache.hadoop:hadoop-mapreduce-client-core", v
 mordant = { module = "com.github.ajalt.mordant:mordant", version.ref = "mordant" }
 tomlj = { module = "org.tomlj:tomlj", version.ref = "tomlj" }
 nimbusJoseJwt = { module = "com.nimbusds:nimbus-jose-jwt", version.ref = "nimbusJoseJwt" }
+sqliteJdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqliteJdbc" }
 
 # Platform-specific dependencies - selected dynamically via PlatformDependencies.kt
 #noinspection UnusedVersionCatalogEntry

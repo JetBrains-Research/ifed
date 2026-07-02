@@ -35,12 +35,14 @@ data class AggregationArgs(
 @NoArg
 data class AggregationResult(
   val aggrState: ArtifactReference,
+  val metricsArtifact: ArtifactReference? = null,
 )
 
 @NoArg
 data class PreparationResult(
   val agentState: ArtifactReference,
-  val interState: ArtifactReference
+  val interState: ArtifactReference,
+  val metricsArtifact: ArtifactReference? = null,
 )
 
 @NoArg
@@ -57,6 +59,7 @@ data class FinalizationArgs(
 @NoArg
 data class FinalizationResult(
   val serverState: ArtifactReference,
+  val metricsArtifact: ArtifactReference? = null,
 )
 
 @NoArg

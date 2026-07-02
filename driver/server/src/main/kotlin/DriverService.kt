@@ -104,7 +104,7 @@ class DriverService(ctx: DriverContext) : WorkerService(
   tls = ctx.tls,
   log = LoggerFactory.getLogger(DriverService::class.java)
 ) {
-  private val core = DriverCore(client, ctx.storage, ctx.temporalUiUrl, ctx.accessTtl)
+  private val core = DriverCore(client, ctx.storage, ctx.temporalUiUrl, ctx.metricsUiUrl, ctx.accessTtl)
 
   override fun Application.httpRoutes() {
     routing { driverRoutes(core) }

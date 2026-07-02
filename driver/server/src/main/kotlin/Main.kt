@@ -14,6 +14,7 @@ fun main() {
     port = requireEnv("PORT").toInt(),
     tls = TlsContext.fromEnv(),
     temporalUiUrl = System.getenv("IFED_TEMPORAL_UI_URL"),
+    metricsUiUrl = System.getenv("IFED_TRACKIO_UI_URL"),
     storage = parseStorageFromEnv() ?: throw IllegalArgumentException("Storage configuration is required"),
     accessTtl = durationEnv("IFED_ACCESS_REF_TTL_MINUTES", 15, ChronoUnit.MINUTES),
   )

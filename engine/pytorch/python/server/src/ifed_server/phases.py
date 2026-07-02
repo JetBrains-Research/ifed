@@ -125,6 +125,16 @@ def _save_state(state, path, plan_module=None):
   os.replace(tmp, path)
 
 
+def _write_metrics_sink(path, envelope):
+  tmp = path + ".tmp"
+  for p in (path, tmp):
+    if os.path.islink(p):
+      raise ValueError(f"refusing to write through a symlink at {p}")
+  with open(tmp, "w") as f:
+    json.dump(envelope, f, allow_nan=False)
+  os.replace(tmp, path)
+
+
 _ZIP_MAGIC = b"PK\x03\x04"
 _IFED_MAGIC = b"IFED"
 _IFED_HEADER_SIZE = 8
@@ -284,29 +294,38 @@ def _resolve_agent_state_cls(plan):
 
 
 def run_phase(phase, server_path, context_json_str):
+  from ifed import server as _ifed_server
   context = json.loads(context_json_str)
   plan = load_plan_module(server_path)
 
-  if phase == "init":
-    state = plan.init(None)
-    _save_state(state, context["server_state_path"], plan)
-  elif phase == "prepare":
-    server_state_type = _get_param_type(plan, "prepare", 0)
-    server_state = _load_state(context["server_state_path"], server_state_type)
-    agent_state, inter_state = plan.prepare(server_state)
-    _save_state(agent_state, context["agent_state_path"], plan)
-    _save_state(inter_state, context["inter_state_path"], plan)
-  elif phase == "aggregate":
-    agent_state_cls = _resolve_agent_state_cls(plan)
-    agent_states = [_load_state(p, agent_state_cls) for p in context["agent_state_paths"]]
-    aggr_state = plan.aggregate(agent_states)
-    _save_state(aggr_state, context["aggr_state_path"], plan)
-  elif phase == "finalize":
-    aggr_type = _get_param_type(plan, "finalize", 0)
-    inter_type = _get_param_type(plan, "finalize", 1)
-    aggr_state = _load_state(context["aggr_state_path"], aggr_type)
-    inter_state = _load_state(context["inter_state_path"], inter_type)
-    server_state = plan.finalize(aggr_state, inter_state)
-    _save_state(server_state, context["server_state_path"], plan)
-  else:
-    raise ValueError(f"Unknown phase: {phase}")
+  sink = context.get("metrics_sink_path")
+  if sink is not None:
+    _ifed_server._begin()
+  try:
+    if phase == "init":
+      state = plan.init(None)
+      _save_state(state, context["server_state_path"], plan)
+    elif phase == "prepare":
+      server_state_type = _get_param_type(plan, "prepare", 0)
+      server_state = _load_state(context["server_state_path"], server_state_type)
+      agent_state, inter_state = plan.prepare(server_state)
+      _save_state(agent_state, context["agent_state_path"], plan)
+      _save_state(inter_state, context["inter_state_path"], plan)
+    elif phase == "aggregate":
+      agent_state_cls = _resolve_agent_state_cls(plan)
+      agent_states = [_load_state(p, agent_state_cls) for p in context["agent_state_paths"]]
+      aggr_state = plan.aggregate(agent_states)
+      _save_state(aggr_state, context["aggr_state_path"], plan)
+    elif phase == "finalize":
+      aggr_type = _get_param_type(plan, "finalize", 0)
+      inter_type = _get_param_type(plan, "finalize", 1)
+      aggr_state = _load_state(context["aggr_state_path"], aggr_type)
+      inter_state = _load_state(context["inter_state_path"], inter_type)
+      server_state = plan.finalize(aggr_state, inter_state)
+      _save_state(server_state, context["server_state_path"], plan)
+    else:
+      raise ValueError(f"Unknown phase: {phase}")
+  finally:
+    envelope = _ifed_server._end() if sink is not None else None
+  if sink is not None and (envelope["scalars"] or envelope["histograms"]):
+    _write_metrics_sink(sink, envelope)

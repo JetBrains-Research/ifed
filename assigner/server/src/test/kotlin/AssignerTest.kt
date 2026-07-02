@@ -478,6 +478,7 @@ class AssignerTest {
           storage = spec,
           targetState = "target/cp",
           accessTtl = Duration.ofMinutes(10),
+          metrics = null,
         )
       )
     }

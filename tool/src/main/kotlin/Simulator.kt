@@ -10,6 +10,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.agent.hive.AgentHiveControl
+import org.jetbrains.ifed.common.pyruntime.PythonRuntimeProbe
 import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.agent.hive.HiveAgentConfig
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -31,7 +32,6 @@ import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfi
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineFactory
 import org.jetbrains.ifed.engine.factory.sandbox.server.TaskEnvironmentFactoryImpl
 import org.jetbrains.ifed.engine.pytorch.server.PipInstallPolicy
-import org.jetbrains.ifed.engine.pytorch.server.PytorchServerRuntimeProbe
 import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironment
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
@@ -112,7 +112,7 @@ class Simulator(
 
   fun start() = runBlocking {
     preparePytorchVenv()
-    val pytorchRuntime = PytorchServerRuntimeProbe.probe(EXECUTOR_VENV_DIR)
+    val pytorchRuntime = PythonRuntimeProbe.probe(EXECUTOR_VENV_DIR)
     engineFactory = SandboxServerEngineFactory(
       SandboxServerEngineConfig(
         pool = DEFAULT_POOL_CONFIG,
