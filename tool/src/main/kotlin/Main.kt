@@ -68,6 +68,8 @@ fun run(args: Array<String>) {
 fun main(args: Array<String>) {
   try {
     run(args)
+  } catch (e: CliExit) {
+    exitProcess(e.code)
   } catch (e: Exception) {
     log.error("Command failed", e)
     val brief = e.message?.lineSequence()?.firstOrNull() ?: e.toString()

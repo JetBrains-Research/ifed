@@ -11,6 +11,8 @@ import org.jetbrains.ifed.driver.api.http.isFinished
 import org.jetbrains.ifed.driver.client.DriverClient
 import org.jetbrains.ifed.tool.compile
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
@@ -73,6 +75,68 @@ class DriverTest : FederatedTestBase() {
     val resultStorage = createArtifactStorage(status.result!!.storage)
     val actual = ServerState.load(resultStorage.read(status.result!!.targetState).readBytes())
     assertEquals(2 * ((5 + 3 + 7) + (9 + 10 + 11)), actual.totalCount)
+  }
+
+  @Test
+  fun `abortTask cancels a running task and sets cancelled=true`() = runTest(timeout = 3.minutes) {
+    val code = """
+      data class ServerState(val count: Int)
+      data class AgentState(val n: Int)
+      data class InterState(val n: Int)
+      data class AggrState(val n: Int)
+      data class DataRecord(val count: Int)
+
+      fun init(): ServerState = ServerState(0)
+      fun prepare(serverState: ServerState) = (AgentState(0) to InterState(serverState.count))
+      fun federate(state: AgentState, data: Sequence<DataRecord>) = AgentState(state.n + data.sumOf { it.count })
+      fun aggregate(agentStates: Sequence<AgentState>) = AggrState(agentStates.map { it.n }.sum())
+      fun finalize(aggrState: AggrState, interState: InterState) = ServerState(aggrState.n + interState.n)
+    """
+
+    val plan = compile(code, tempDir.toFile())
+    val client = DriverClient("http://localhost:${driver.port()}")
+    // Use many iterations so the task keeps running past the first one.
+    val task = readTaskSpec("input/task-kotlin.json").let {
+      val response = client.getUploads(listOf("plan.pb"))
+      val uploadStorage = createArtifactStorage(response.storage)
+      val upload = response.uploads["plan.pb"]!!
+      val ref = uploadStorage.upload(plan, upload.uploadUri).copy(path = upload.path)
+      it.copy(
+        computation = it.computation.copy(serverPlan = ref, agentPlan = ref),
+        iterationCount = 100L,
+      )
+    }
+
+    var status = client.createTask(task)
+    val taskId = status.taskId
+
+    // Bound each poll loop: 60 × 200ms = 12s worst case, well under the 3-min test cap.
+    val maxPolls = 60
+    val pollIntervalMs = 200L
+
+    // Poll until RUNNING (progress non-null), with a bounded guard.
+    var runningPolls = 0
+    while (status.progress == null && !status.isFinished()) {
+      check(runningPolls++ < maxPolls) { "Task did not reach RUNNING within $maxPolls polls" }
+      delay(pollIntervalMs)
+      status = client.getTaskStatus(taskId)
+    }
+    assertFalse(status.isFinished(), "Task must still be running before abort")
+
+    // Issue graceful cancel.
+    status = client.abortTask(taskId, force = false)
+
+    // Poll until cancelled, with a bounded guard.
+    var cancelPolls = 0
+    while (!status.cancelled) {
+      check(cancelPolls++ < maxPolls) { "Task did not reach cancelled within $maxPolls polls after abort" }
+      delay(pollIntervalMs)
+      status = client.getTaskStatus(taskId)
+    }
+
+    assertTrue(status.cancelled, "cancelled must be true after abort")
+    assertNull(status.result, "result must be null for a cancelled task")
+    assertTrue(status.isFinished(), "isFinished() must be true when cancelled")
   }
 
   @Test

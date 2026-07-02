@@ -1,8 +1,11 @@
 package org.jetbrains.ifed.driver.core
 
+import io.grpc.Status
+import io.grpc.StatusRuntimeException
 import io.temporal.api.common.v1.WorkflowExecution
 import io.temporal.api.enums.v1.WorkflowExecutionStatus
 import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest
+import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionResponse
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowFailedException
 import io.temporal.client.WorkflowNotFoundException
@@ -34,6 +37,7 @@ class DriverCore(
 ) : DriverApi, AutoCloseable {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(DriverCore::class.java)
+    private const val TASK_WORKFLOW_TYPE = "FederatedTaskWorkflow"
   }
 
   private val storage: ArtifactStorage
@@ -61,68 +65,130 @@ class DriverCore(
       taskId = execution.workflowId,
       result = null,
       error = null,
-      taskUrl = taskUrl
+      taskUrl = taskUrl,
     )
   }
 
-  override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus {
+  // Single place defining what counts as a missing workflow (SDK type or raw gRPC NOT_FOUND).
+  private fun isNotFound(e: Throwable): Boolean =
+    e is WorkflowNotFoundException ||
+      (e is StatusRuntimeException && e.status.code == Status.Code.NOT_FOUND)
+
+  private suspend fun describe(taskId: String): DescribeWorkflowExecutionResponse {
     val task = WorkflowExecution.newBuilder().setWorkflowId(taskId).build()
     val request = DescribeWorkflowExecutionRequest.newBuilder()
       .setNamespace(client.options.namespace)
       .setExecution(task)
       .build()
     val service = client.workflowServiceStubs.blockingStub()
-    val description = try {
+    return try {
       withContext(Dispatchers.IO) { service.describeWorkflowExecution(request) }
     } catch (e: WorkflowNotFoundException) {
       log.warn("Federated task with id $taskId not found: $e")
       throw e
+    } catch (e: StatusRuntimeException) {
+      if (e.status.code != Status.Code.NOT_FOUND) throw e
+      // Raw gRPC surfaces a missing workflow as NOT_FOUND; normalize to the SDK type callers catch.
+      log.warn("Federated task with id $taskId not found: $e")
+      throw WorkflowNotFoundException(task, TASK_WORKFLOW_TYPE, e)
     }
+  }
+
+  override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus {
+    val description = describe(taskId)
     val status = description.workflowExecutionInfo.status
     log.debug("Workflow status for task {}: {}", taskId, status)
     val runId = description.workflowExecutionInfo.execution.runId
     val taskUrl = constructTaskUrl(taskId, runId)
-    val draft = FederatedTaskStatus(taskId = taskId, result = null, error = null, taskUrl = taskUrl)
     // One stub reused for both progress and error-stats queries (two separate Temporal
     // RPCs underneath, but the stub itself is a lightweight client-side handle).
     val workflowStub = client.newWorkflowStub(FederatedTaskWorkflow::class.java, taskId)
+    val progress = queryProgress(workflowStub, taskId)
+    val errors = queryErrorStats(workflowStub, taskId)
+    val draft = FederatedTaskStatus(
+      taskId = taskId, result = null, error = null, taskUrl = taskUrl, progress = progress, errors = errors,
+    )
     return when (status) {
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CONTINUED_AS_NEW,
-      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING -> {
-        val progress = queryProgress(workflowStub, taskId)
-        val errors = queryErrorStats(workflowStub, taskId)
-        draft.copy(progress = progress, errors = errors)
-      }
+      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING -> draft
 
-      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_FAILED,
-      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CANCELED,
-      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TERMINATED,
-      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TIMED_OUT,
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED -> {
-        val progress = queryProgress(workflowStub, taskId)
-        val errors = queryErrorStats(workflowStub, taskId)
         val stub = client.newUntypedWorkflowStub(taskId)
         try {
           val result = FederatedTaskResult(
             targetState = storage.readAccess(stub.getResult(FederatedTaskResult::class.java).targetState, accessTtl),
             storage = storage.accessStorage
           )
-          draft.copy(result = result, progress = progress, errors = errors)
-        } catch (e: WorkflowFailedException) {
-          val failureMessage = extractDetailedErrorMessage(e)
-          log.error("Workflow failed: $failureMessage", e)
-          draft.copy(error = failureMessage, progress = progress, errors = errors)
+          draft.copy(result = result)
         } catch (e: Exception) {
-          log.error("Failed to get result for task $taskId: ${e.message}", e)
-          draft.copy(error = "Failed to get result for task $taskId: ${e.message}", progress = progress, errors = errors)
+          draft.copy(error = getResultError(taskId, e))
         }
       }
+
+      // Cancelled/terminated: no getResult (it throws for a closed-by-cancel workflow).
+      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CANCELED,
+      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TERMINATED -> draft.copy(cancelled = true)
+
+      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_FAILED,
+      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TIMED_OUT ->
+        // getResult always throws for FAILED/TIMED_OUT; route the thrown failure detail into error.
+        draft.copy(error = failureDetail(taskId))
 
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_UNSPECIFIED,
       WorkflowExecutionStatus.UNRECOGNIZED -> {
         log.error("Unknown workflow status: $status")
         draft.copy(error = "Unknown workflow status: $status")
       }
+    }
+  }
+
+  // Called only for FAILED/TIMED_OUT, where getResult is guaranteed to throw; surfaces that failure.
+  private fun failureDetail(taskId: String): String = try {
+    client.newUntypedWorkflowStub(taskId).getResult(FederatedTaskResult::class.java)
+    "Task ended in a failed state"
+  } catch (e: Exception) {
+    getResultError(taskId, e)
+  }
+
+  private fun getResultError(taskId: String, e: Exception): String = when (e) {
+    is WorkflowFailedException -> {
+      val failureMessage = extractDetailedErrorMessage(e)
+      log.error("Workflow failed: $failureMessage", e)
+      failureMessage
+    }
+    else -> {
+      log.error("Failed to get result for task $taskId: ${e.message}", e)
+      "Failed to get result for task $taskId: ${e.message}"
+    }
+  }
+
+  override suspend fun abortTask(taskId: String, force: Boolean): FederatedTaskStatus {
+    // Type-guard: only a FederatedTaskWorkflow may be aborted via this endpoint.
+    val info = try {
+      describe(taskId).workflowExecutionInfo
+    } catch (e: Throwable) {
+      if (!isNotFound(e)) throw e
+      // Idempotent: an absent task is already gone.
+      return FederatedTaskStatus(taskId = taskId, result = null, error = null, cancelled = true)
+    }
+    if (info.type.name != TASK_WORKFLOW_TYPE) {
+      // A non-task id is reported as already-gone, never terminated, and is indistinguishable from an absent task (no oracle).
+      return FederatedTaskStatus(taskId = taskId, result = null, error = null, cancelled = true)
+    }
+    withContext(Dispatchers.IO) {
+      val stub = client.newUntypedWorkflowStub(taskId)
+      try {
+        if (force) stub.terminate("aborted by user") else stub.cancel()
+      } catch (e: Throwable) {
+        if (!isNotFound(e)) throw e
+        log.debug("Task {} already closed or not found on abort (force={}): {}", taskId, force, e.message)
+      }
+    }
+    return try {
+      getTaskStatus(taskId)
+    } catch (e: WorkflowNotFoundException) {
+      log.debug("Task {} gone after abort; reporting cancelled: {}", taskId, e.message)
+      FederatedTaskStatus(taskId = taskId, result = null, error = null, cancelled = true)
     }
   }
 

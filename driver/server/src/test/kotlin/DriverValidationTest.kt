@@ -52,6 +52,9 @@ class DriverValidationTest {
         override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus =
             FederatedTaskStatus(taskId = taskId, result = null, error = null)
 
+        override suspend fun abortTask(taskId: String, force: Boolean): FederatedTaskStatus =
+            FederatedTaskStatus(taskId = taskId, result = null, error = null, cancelled = true)
+
         override suspend fun getUploads(targets: List<String>): ArtifactUploadResponse =
             ArtifactUploadResponse(
                 storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of("/tmp")),
@@ -108,6 +111,57 @@ class DriverValidationTest {
             contentType(ContentType.Application.Json)
             setBody(mapper.writeValueAsBytes(task))
         }
+    }
+
+    private suspend fun postCancel(taskId: String, force: Boolean): HttpResponse {
+        val url = "http://localhost:$serverPort/driver/v1/tasks/$taskId:cancel"
+        return client.post(url) {
+            contentType(ContentType.Application.Json)
+            setBody(mapper.writeValueAsBytes(mapOf("force" to force)))
+        }
+    }
+
+    @Test
+    fun `POST task-id colon cancel route is matched by Ktor not 404`() = runTest {
+        // Asserts the colon-suffix param route actually binds — locks the Ktor routing question.
+        val response = postCancel("some-known-id", force = false)
+        val status = response.status
+        assert(status != HttpStatusCode.NotFound) {
+            "ROUTE FAILURE: POST /driver/v1/tasks/{task-id}:cancel returned 404. " +
+                "The compound colon-suffix param segment does NOT work on Ktor 3.0.1. " +
+                "DriverService and DriverClient MUST switch to /{task-id}/cancel together."
+        }
+        assertEquals(HttpStatusCode.OK, status)
+    }
+
+    @Test
+    fun `POST task-id colon cancel routes to abortTask with correct taskId`() = runTest {
+        val response = postCancel("my-task-42", force = false)
+        assertEquals(HttpStatusCode.OK, response.status)
+        val body = mapper.readTree(response.bodyAsText())
+        // Stub echoes taskId back in the response body.
+        assertEquals("my-task-42", body.get("taskId").asText())
+    }
+
+    @Test
+    fun `POST task-id colon cancel parses force=true from request body`() = runTest {
+        val url = "http://localhost:$serverPort/driver/v1/tasks/task-force:cancel"
+        val response = client.post(url) {
+            contentType(ContentType.Application.Json)
+            setBody(mapper.writeValueAsBytes(mapOf("force" to true)))
+        }
+        // Stub returns cancelled=true regardless of force; what we assert is the route + body parsing succeeded.
+        assertEquals(HttpStatusCode.OK, response.status)
+        val body = mapper.readTree(response.bodyAsText())
+        assertEquals(true, body.get("cancelled").asBoolean())
+    }
+
+    @Test
+    fun `POST task-id colon cancel returns cancelled=true from stub`() = runTest {
+        val response = postCancel("any-id", force = false)
+        assertEquals(HttpStatusCode.OK, response.status)
+        val body = mapper.readTree(response.bodyAsText())
+        assertEquals(true, body.get("cancelled").asBoolean())
     }
 
     @Test

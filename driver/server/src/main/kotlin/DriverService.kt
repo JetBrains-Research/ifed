@@ -13,6 +13,7 @@ import org.jetbrains.ifed.common.server.validateGt
 import org.jetbrains.ifed.common.server.validateLe
 import org.jetbrains.ifed.common.server.validateNe
 import org.jetbrains.ifed.common.worker.WorkerService
+import org.jetbrains.ifed.driver.api.http.AbortRequest
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.temporal.Constants
@@ -21,6 +22,8 @@ import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl
 import org.jetbrains.ifed.population.VersionRange
 import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("org.jetbrains.ifed.driver.service.DriverRoutes")
 
 fun Routing.driverRoutes(driver: DriverApi) {
   route("/driver/v1") {
@@ -38,8 +41,15 @@ fun Routing.driverRoutes(driver: DriverApi) {
           val status = driver.getTaskStatus(taskId!!)
           call.respond(status)
         } catch (e: WorkflowNotFoundException) {
-          notFound("Federated task with id $taskId not found: $e")
+          log.debug("task {} not found: {}", taskId, e.message)
+          notFound("Federated task with id $taskId not found")
         }
+      }
+      post("/{task-id}:cancel") {
+        val taskId = call.parameters["task-id"]
+        validateNe("task-id", taskId, null) ?: return@post
+        val req = call.receive<AbortRequest>()
+        call.respond(driver.abortTask(taskId!!, req.force))
       }
     }
     get("/uploads") {

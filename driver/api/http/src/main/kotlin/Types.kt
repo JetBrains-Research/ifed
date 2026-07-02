@@ -47,9 +47,15 @@ data class FederatedTaskStatus(
   val taskUrl: String? = null,
   val progress: TaskProgress? = null,
   val errors: TaskErrorStats? = null,
+  val cancelled: Boolean = false, // why: wire-compat with older drivers that omit the field
 )
 
-fun FederatedTaskStatus.isFinished() = this.result != null || this.error != null
+@NoArg
+data class AbortRequest(
+  val force: Boolean,
+)
+
+fun FederatedTaskStatus.isFinished() = this.result != null || this.error != null || this.cancelled
 
 fun TaskProgress.displayLine(): String {
   val subs = if (phase == IterationPhase.FEDERATE) " [${submissionsReceived}/${submissionsExpected}]" else ""
