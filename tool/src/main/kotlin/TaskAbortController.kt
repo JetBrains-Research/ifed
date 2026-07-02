@@ -91,7 +91,12 @@ class TaskAbortController(
       println("\nExiting.")
       throw CliExit(130)
     }
-    if (screen.interactive) confirm(driver, taskId) else abort(driver, taskId)
+    if (screen.interactive) {
+      confirm(driver, taskId)
+    } else {
+      println()  // terminate the plain progress line before the abort message
+      abort(driver, taskId)
+    }
   }
 
   private suspend fun confirm(driver: DriverApi, taskId: String) {
@@ -142,7 +147,7 @@ class TaskAbortController(
   private suspend fun abort(driver: DriverApi, taskId: String) {
     consumePress()
     screen.pause()
-    println("\nAborting task… (Ctrl+C to force)")
+    println("Aborting task… (Ctrl+C to force)")
     var status = driver.abortTask(taskId, force = false)
     // Poll for cancellation; escalate to force on a 2nd Ctrl+C or after the graceful timeout.
     val deadline = System.currentTimeMillis() + GRACEFUL_ABORT_TIMEOUT_MS
