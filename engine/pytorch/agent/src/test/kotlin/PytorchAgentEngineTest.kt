@@ -12,6 +12,8 @@ import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
@@ -937,6 +939,130 @@ def init(dir) -> AgentState:
 
     PytorchAgentEngine(storage, bridge).federate(ctx)
     return inputState
+  }
+  // ---- Flow.Train(report=...) update-reporting tests ----
+
+  private fun deltaTestPlan(report: String): String = """
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from typing import Dict, NamedTuple, Optional
+from ifed import Dataset, Float, FederatedModel, Flow, Optimizer, load_params, dump_params
+
+class AgentState(NamedTuple):
+    params: Optional[Dict[str, torch.Tensor]]
+    metrics: Dict[str, float]
+
+class Train(Dataset):
+    x0 = Float()
+    x1 = Float()
+    y = Float()
+
+class ReportModel(FederatedModel):
+    def __init__(self):
+        super().__init__(
+            flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.1), local_epochs=2, shuffle=False, report="$report"),
+            batch_size=4,
+        )
+        self.linear = nn.Linear(2, 1)
+
+    def source(self, train: Train) -> Dict[str, torch.Tensor]:
+        return train.tensors()
+
+    def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        x = torch.stack([data['x0'], data['x1']], dim=1)
+        return self.linear(x)
+
+    def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+        return F.mse_loss(output.squeeze(), data['y'].float())
+
+    def load(self, state: AgentState) -> None:
+        load_params(self, state.params)
+
+    def dump(self) -> AgentState:
+        return AgentState(params=dump_params(self), metrics={"_": 0.0})
+
+def init(dir) -> AgentState:
+    return AgentState(params=None, metrics={"_": 0.0})
+""".trimIndent()
+
+  private fun sampleRecords(): List<DatasetRecord> = (0 until 8).map { i ->
+    DatasetRecord(mapOf("x0" to i.toFloat(), "x1" to (i + 1).toFloat(), "y" to (i * 2 + 1).toFloat()))
+  }
+
+  /** An all-`fill` input state for the `nn.Linear(2, 1)` model (safetensors → agent-state archive). */
+  private fun buildConstWeightsState(fill: Float): Path {
+    val header =
+      """{"linear.weight":{"dtype":"F32","shape":[1,2],"data_offsets":[0,8]},"linear.bias":{"dtype":"F32","shape":[1],"data_offsets":[8,12]}}"""
+    val headerBytes = header.toByteArray(Charsets.UTF_8)
+    val sizeBytes = ByteArray(8)
+    ByteBuffer.wrap(sizeBytes).order(ByteOrder.LITTLE_ENDIAN).putLong(headerBytes.size.toLong())
+    val data = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN)
+    repeat(3) { data.putFloat(fill) } // linear.weight (2 floats) + linear.bias (1 float)
+    val weights = tmpDir.resolve("weights_${fill}_${System.nanoTime()}.safetensors")
+    weights.toFile().writeBytes(sizeBytes + headerBytes + data.array())
+    val state = tmpDir.resolve("state_${fill}_${System.nanoTime()}.state")
+    StateArchiveTestUtil.buildAgentStateArchive(venvDir, weights, state, tmpDir)
+    return state
+  }
+
+  /** Compile `deltaTestPlan(report)`, run one federate round from `inputState`, read the output. */
+  private suspend fun runReport(
+    report: String,
+    inputState: Path,
+    records: List<DatasetRecord>,
+  ): StateArchiveTestUtil.Stats {
+    val tag = "${report}_${System.nanoTime()}"
+    val planPy = tmpDir.resolve("plan_$tag.py")
+    Files.writeString(planPy, deltaTestPlan(report))
+    val compileResult = PytorchCompiler.compile(venvDir, planPy, tmpDir.resolve("fixtures_$tag"))
+    val ptplanPath = tmpDir.resolve("plan_$tag.ptplan")
+    PytorchAgentPlanBundle(compileResult.modelPt, compileResult.configJson).save(ptplanPath)
+    val outputState = tmpDir.resolve("out_$tag.state").toString()
+    val ctx = FederateContext(
+      plan = ptplanPath.toString(),
+      input = inputState.toString(),
+      output = outputState,
+      datasets = mapOf("Train" to listOf("v1")),
+    )
+    PytorchAgentEngine(ListDatasetStorageView(mapOf("Train:v1" to records)), bridge).federate(ctx)
+    return StateArchiveTestUtil.readStateArchive(venvDir, Path.of(outputState), tmpDir)
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["weights", "delta"])
+  fun `federate produces valid finite output for report mode`(report: String) = runTest {
+    val stats = runReport(report, buildConstWeightsState(0.0f), sampleRecords())
+    assertTrue(stats.tensorNames.isNotEmpty(), "output should contain params (report=$report)")
+    for (s in stats.tensorStats) {
+      assertEquals(0L, s.nanCount, "no NaN in '${s.name}' (report=$report)")
+      assertEquals(0L, s.infCount, "no Inf in '${s.name}' (report=$report)")
+    }
+  }
+
+  @Test
+  fun `report delta with zero received equals report weights`() = runTest {
+    // delta = trained - received; with received == 0 the delta must byte-match the trained weights.
+    val records = sampleRecords()
+    val zero = buildConstWeightsState(0.0f)
+    val weights = runReport("weights", zero, records)
+    val delta = runReport("delta", zero, records)
+    assertEquals(weights.tensorNames, delta.tensorNames, "same parameter set")
+    assertTrue(weights.tensorNames.isNotEmpty(), "expected trained parameters")
+    for ((w, d) in weights.tensorStats.zip(delta.tensorStats)) {
+      assertEquals(w.sha256, d.sha256, "delta(received=0) must equal weights output for '${w.name}'")
+    }
+  }
+
+  @Test
+  fun `report delta differs from report weights for nonzero received`() = runTest {
+    // With non-zero received weights, trained - received != trained, so the output must differ.
+    val records = sampleRecords()
+    val nonzero = buildConstWeightsState(1.0f)
+    val weights = runReport("weights", nonzero, records)
+    val delta = runReport("delta", nonzero, records)
+    val anyDiffer = weights.tensorStats.zip(delta.tensorStats).any { (w, d) -> w.sha256 != d.sha256 }
+    assertTrue(anyDiffer, "delta(received!=0) must differ from the absolute weights output")
   }
 }
 

@@ -36,6 +36,7 @@ struct FederateConfig {
   OptimizerConfig optimizer;
   int local_epochs = 1;
   bool shuffle = true;
+  bool report_delta = false;
   int evaluate_stage = 0;
   double dataset_frac = 0.0;
   int batch_size = 32;

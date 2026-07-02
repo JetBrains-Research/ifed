@@ -339,6 +339,19 @@ extern "C" int pytorch_train(
     load_agent_state(model, input_state_path);
 
     auto config = load_config(config_path);
+
+    // Flow.Train(report="delta"): snapshot the received parameters so the
+    // update (trained - received) can be reported instead of absolute weights.
+    // Parameters are still the received weights here (training hasn't run yet);
+    // snapshot every parameter (not just requires_grad) so the whole set that
+    // dump() sends is reported consistently as deltas.
+    std::vector<torch::Tensor> received_params;
+    if (config.report_delta) {
+      for (const auto& p : model.parameters()) {
+        received_params.push_back(p.detach().clone());
+      }
+    }
+
     if (std::string(dataset_dir).empty()) {
       throw std::runtime_error("dataset_dir must not be empty");
     }
@@ -391,6 +404,21 @@ extern "C" int pytorch_train(
           throw std::runtime_error(
               "Unknown FlowKind enum value: " +
               std::to_string(static_cast<int>(config.flow_kind)));
+      }
+    }
+
+    // Report the update (trained - received) rather than the trained weights:
+    // overwrite the parameters with the delta in place (same registration order
+    // as the snapshot above), so the model's own dump() sends the delta with no
+    // knowledge of it.
+    if (config.report_delta) {
+      torch::NoGradGuard no_grad;
+      size_t idx = 0;
+      for (const auto& p : model.parameters()) {
+        if (idx < received_params.size()) {
+          p.sub_(received_params[idx]);
+        }
+        ++idx;
       }
     }
 

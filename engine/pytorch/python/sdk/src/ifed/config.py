@@ -155,11 +155,16 @@ class Flow:
       local_epochs: Number of local training epochs per round (default 1).
         With ``optimizer=None`` (FedSGD), must be 1.
       shuffle: Shuffle training data each epoch (default True).
+      report: What each agent sends back — ``"weights"`` (the trained
+        parameters; the default) or ``"delta"`` (the update
+        ``trained - received``). ``"delta"`` requires an optimizer (FedAvg);
+        FedSGD (``optimizer=None``) already reports the update as gradients.
       evaluate: Optional evaluation during training. See ``TrainEvaluate``.
     """
     optimizer: Optional[_OptimizerBase] = None
     local_epochs: int = 1
     shuffle: bool = True
+    report: str = "weights"
     evaluate: Optional["TrainEvaluate"] = None
 
     def _to_json(self) -> dict:
@@ -168,6 +173,7 @@ class Flow:
         "optimizer": self.optimizer._to_json() if self.optimizer is not None else None,
         "local_epochs": int(self.local_epochs),
         "shuffle": bool(self.shuffle),
+        "report": str(self.report),
       }
       if self.evaluate is not None:
         result["evaluate"] = {
@@ -197,6 +203,15 @@ def _validate_flow(flow: Union["Flow.Train", "Flow.Evaluate", "Flow.Collect"]) -
       "Flow.Train(optimizer=None) (FedSGD) requires local_epochs == 1; "
       f"gradient accumulation across epochs without an optimizer.step() is "
       f"meaningless (got local_epochs={flow.local_epochs})."
+    )
+  if flow.report not in ("weights", "delta"):
+    raise ValueError(
+      f"Flow.Train.report must be 'weights' or 'delta'; got {flow.report!r}."
+    )
+  if flow.report == "delta" and flow.optimizer is None:
+    raise ValueError(
+      "Flow.Train(report='delta') requires an optimizer (FedAvg); FedSGD "
+      "(optimizer=None) already reports the update as gradients."
     )
   if flow.evaluate is not None:
     ev = flow.evaluate

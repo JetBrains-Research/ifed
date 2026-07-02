@@ -62,6 +62,8 @@ FederateConfig load_config(const std::string& path) {
     }
     config.local_epochs = flow.value("local_epochs", 1);
     config.shuffle = flow.value("shuffle", true);
+    config.report_delta =
+        flow.value("report", std::string("weights")) == "delta";
 
     if (flow.contains("evaluate") && !flow["evaluate"].is_null()) {
       const auto& eval_block = flow["evaluate"];
