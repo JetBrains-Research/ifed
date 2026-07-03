@@ -90,7 +90,8 @@ class FullEngineTest {
       planPath = planPath.toString(),
       serverStatePath = ServerState(globalWeights = listOf(10.0, 20.0, 30.0), round = 0).save(tempDir).toString(),
       agentStatePath = agentStatePath.toString(),
-      interStatePath = interStatePath.toString()
+      interStatePath = interStatePath.toString(),
+      taskId = ""
     )
 
     serverEngine.prepare(prepareCtx)
@@ -105,6 +106,7 @@ class FullEngineTest {
         input = agentStatePath.toString(),
         output = tempDir.resolve("agent-trained-$i.state").toPath().toString(),
         datasets = mapOf("Data" to listOf("v1")),
+        taskId = ""
       )
 
       agentEngine.federate(ctx)
@@ -115,7 +117,8 @@ class FullEngineTest {
     val aggregateCtx = AggregateEngineContext(
       planPath = planPath.toString(),
       agentStatePaths = agentStatePaths,
-      aggrStatePath = aggrStatePath.toString()
+      aggrStatePath = aggrStatePath.toString(),
+      taskId = ""
     )
     serverEngine.aggregate(aggregateCtx)
 
@@ -124,7 +127,8 @@ class FullEngineTest {
       planPath = planPath.toString(),
       aggrStatePath = aggrStatePath.toString(),
       interStatePath = interStatePath.toString(),
-      serverStatePath = serverStatePath.toString()
+      serverStatePath = serverStatePath.toString(),
+      taskId = ""
     )
 
     serverEngine.finalize(finalizeCtx)

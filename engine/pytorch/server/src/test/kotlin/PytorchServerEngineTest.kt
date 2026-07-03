@@ -260,6 +260,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
         planPath = planPath.toString(),
         serverStatePath = serverStatePath.toString(),
         agentPlanPath = createMinimalAgentPlan(tempDir).toString(),
+        taskId = "",
       )
     )
 
@@ -279,6 +280,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
         planPath = planPath.toString(),
         serverStatePath = serverStatePath.toString(),
         agentPlanPath = createMinimalAgentPlan(tempDir).toString(),
+        taskId = "",
       )
     )
     assertTrue(Files.isRegularFile(serverStatePath), "server state should exist after init")
@@ -291,6 +293,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
         serverStatePath = serverStatePath.toString(),
         agentStatePath = agentStatePath.toString(),
         interStatePath = interStatePath.toString(),
+        taskId = "",
       )
     )
     assertTrue(Files.isRegularFile(agentStatePath), "agent state should exist after prepare")
@@ -303,6 +306,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
         planPath = planPath.toString(),
         agentStatePaths = listOf(agentStatePath.toString()),
         aggrStatePath = aggrStatePath.toString(),
+        taskId = "",
       )
     )
     assertTrue(Files.isRegularFile(aggrStatePath), "aggr state should exist after aggregate")
@@ -315,6 +319,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
         aggrStatePath = aggrStatePath.toString(),
         interStatePath = interStatePath.toString(),
         serverStatePath = finalStatePath.toString(),
+        taskId = "",
       )
     )
     assertTrue(Files.isRegularFile(finalStatePath), "final state should exist after finalize")
@@ -402,7 +407,7 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
     val agentPlanPath = createMinimalAgentPlan(tempDir).toString()
 
     val serverStatePath = tempDir.resolve("server.state")
-    engine.init(InitEngineContext(planPath = planPath.toString(), serverStatePath = serverStatePath.toString(), agentPlanPath = agentPlanPath))
+    engine.init(InitEngineContext(planPath = planPath.toString(), serverStatePath = serverStatePath.toString(), agentPlanPath = agentPlanPath, taskId = ""))
     assertTrue(Files.isRegularFile(serverStatePath), "server state should exist after init")
     assertTrue(
       readStateContents(serverStatePath, tempDir).tensorNames.isEmpty(),
@@ -411,18 +416,18 @@ def finalize(aggr_state: AggrState, inter_state: InterState) -> ServerState:
 
     val agentStatePath = tempDir.resolve("agent.state")
     val interStatePath = tempDir.resolve("inter.state")
-    engine.prepare(PrepareEngineContext(planPath = planPath.toString(), serverStatePath = serverStatePath.toString(), agentStatePath = agentStatePath.toString(), interStatePath = interStatePath.toString()))
+    engine.prepare(PrepareEngineContext(planPath = planPath.toString(), serverStatePath = serverStatePath.toString(), agentStatePath = agentStatePath.toString(), interStatePath = interStatePath.toString(), taskId = ""))
     assertTrue(Files.isRegularFile(agentStatePath), "agent state should exist after prepare")
     assertTrue(Files.isRegularFile(interStatePath), "inter state should exist after prepare")
     assertContainsParams(agentStatePath, tempDir)
 
     val aggrStatePath = tempDir.resolve("aggr.state")
-    engine.aggregate(AggregateEngineContext(planPath = planPath.toString(), agentStatePaths = listOf(agentStatePath.toString()), aggrStatePath = aggrStatePath.toString()))
+    engine.aggregate(AggregateEngineContext(planPath = planPath.toString(), agentStatePaths = listOf(agentStatePath.toString()), aggrStatePath = aggrStatePath.toString(), taskId = ""))
     assertTrue(Files.isRegularFile(aggrStatePath), "aggr state should exist after aggregate")
     assertNoNanInf(aggrStatePath, tempDir)
 
     val finalStatePath = tempDir.resolve("final.state")
-    engine.finalize(FinalizeEngineContext(planPath = planPath.toString(), aggrStatePath = aggrStatePath.toString(), interStatePath = interStatePath.toString(), serverStatePath = finalStatePath.toString()))
+    engine.finalize(FinalizeEngineContext(planPath = planPath.toString(), aggrStatePath = aggrStatePath.toString(), interStatePath = interStatePath.toString(), serverStatePath = finalStatePath.toString(), taskId = ""))
     assertTrue(Files.isRegularFile(finalStatePath), "final state should exist after finalize")
     assertContainsParams(finalStatePath, tempDir)
     assertNoNanInf(finalStatePath, tempDir)
@@ -498,6 +503,7 @@ def prepare(server_state):
           planPath = planPath.toString(),
           serverStatePath = tempDir.resolve("server.state").toString(),
           agentPlanPath = createMinimalAgentPlan(tempDir).toString(),
+          taskId = "",
         )
       )
     }

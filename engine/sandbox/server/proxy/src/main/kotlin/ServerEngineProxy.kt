@@ -28,43 +28,47 @@ class ServerEngineProxy(
   private val executor = CommandExecutor(workers, engineType)
 
   override suspend fun init(ctx: InitEngineContext) = withEnv(ctx.planPath) { env ->
-    executor.run(CommandType.CT_INIT, env) {
+    executor.run(CommandType.CT_INIT, env, ctx.taskId) {
       InitEngineContext(
         planPath = it.source(ctx.planPath),
         serverStatePath = it.target(ctx.serverStatePath),
         agentPlanPath = it.source(ctx.agentPlanPath),
+        taskId = ctx.taskId,
       )
     }
   }
 
   override suspend fun prepare(ctx: PrepareEngineContext) = withEnv(ctx.planPath) { env ->
-    executor.run(CommandType.CT_PREPARE, env) {
+    executor.run(CommandType.CT_PREPARE, env, ctx.taskId) {
       PrepareEngineContext(
         planPath = it.source(ctx.planPath),
         serverStatePath = it.source(ctx.serverStatePath),
         agentStatePath = it.target(ctx.agentStatePath),
         interStatePath = it.target(ctx.interStatePath),
+        taskId = ctx.taskId,
       )
     }
   }
 
   override suspend fun aggregate(ctx: AggregateEngineContext) = withEnv(ctx.planPath) { env ->
-    executor.run(CommandType.CT_AGGREGATE, env) {
+    executor.run(CommandType.CT_AGGREGATE, env, ctx.taskId) {
       AggregateEngineContext(
         planPath = it.source(ctx.planPath),
         agentStatePaths = ctx.agentStatePaths.map { path -> it.source(path) },
         aggrStatePath = it.target(ctx.aggrStatePath),
+        taskId = ctx.taskId,
       )
     }
   }
 
   override suspend fun finalize(ctx: FinalizeEngineContext) = withEnv(ctx.planPath) { env ->
-    executor.run(CommandType.CT_FINALIZE, env) {
+    executor.run(CommandType.CT_FINALIZE, env, ctx.taskId) {
       FinalizeEngineContext(
         planPath = it.source(ctx.planPath),
         aggrStatePath = it.source(ctx.aggrStatePath),
         interStatePath = it.source(ctx.interStatePath),
         serverStatePath = it.target(ctx.serverStatePath),
+        taskId = ctx.taskId,
       )
     }
   }

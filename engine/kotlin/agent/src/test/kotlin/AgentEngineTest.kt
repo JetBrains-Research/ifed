@@ -52,6 +52,7 @@ class AgentEngineTest {
       input = init.save(tempDir).toString(),
       output = tempDir.resolve("out.state").toPath().toString(),
       datasets = datasetVersions,
+      taskId = "",
     )
   }
 
@@ -406,6 +407,7 @@ class AgentEngineTest {
       input = init.save(tempDir).toString(),
       output = tempDir.resolve("out_no_slice.state").toPath().toString(),
       datasets = mapOf("TrainingData" to listOf("v1")),
+      taskId = "",
     )
 
     engine.federate(context)
@@ -446,6 +448,7 @@ class AgentEngineTest {
       input = inputPath,
       output = tempDir.resolve("out1.state").toPath().toString(),
       datasets = emptyMap(),
+      taskId = "",
     )
     engine.federate(ctx1)
     val result1 = AgentState.load(Path.of(ctx1.output))
@@ -456,6 +459,7 @@ class AgentEngineTest {
       input = inputPath,
       output = tempDir.resolve("out2.state").toPath().toString(),
       datasets = emptyMap(),
+      taskId = "",
     )
     engine.federate(ctx2)
     val result2 = AgentState.load(Path.of(ctx2.output))
@@ -505,6 +509,7 @@ class AgentEngineTest {
       output = tempDir.resolve("out_first_n.state").toPath().toString(),
       datasets = mapOf("TrainingData" to listOf("v1")),
       datasetSlice = mapOf("TrainingData" to 3),
+      taskId = "",
     )
 
     engine.federate(context)

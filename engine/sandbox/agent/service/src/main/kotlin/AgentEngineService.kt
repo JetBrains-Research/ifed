@@ -133,6 +133,7 @@ class AgentEngineService(
         input = inputFile.toAbsolutePath().toString(),
         output = outputFile.toAbsolutePath().toString(),
         datasets = datasets,
+        taskId = "", // in-worker diagnostic, no task affinity
       )
 
       engine.federate(ctx)
@@ -163,6 +164,7 @@ class AgentEngineService(
         input = inputStatePt.toAbsolutePath().toString(),
         output = outputState.toAbsolutePath().toString(),
         datasets = datasets,
+        taskId = "", // in-worker diagnostic, no task affinity
       )
 
       engine.federate(ctx)

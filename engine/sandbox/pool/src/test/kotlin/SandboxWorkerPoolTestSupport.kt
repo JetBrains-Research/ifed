@@ -1,6 +1,7 @@
 package org.jetbrains.ifed.engine.sandbox.pool
 
 import org.jetbrains.ifed.engine.api.server.LaunchConfig
+import org.jetbrains.ifed.engine.api.server.TaskEnvironment
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.worker.CoreWorkerRuntime
@@ -63,6 +64,47 @@ class ErrorResponseWorkerRuntimeFactory(private val baseDir: Path) : WorkerRunti
     val socketPath = baseDir.resolve("worker-error-$id.sock")
     return CoreWorkerRuntime(socketPath, "worker-error-$id", ErrorResponseService())
   }
+}
+
+/** Counts start/stop calls on the delegate; the pool reuses the same runtime object across a recycle. */
+class CountingWorkerRuntime(private val delegate: CoreWorkerRuntime) : WorkerRuntime {
+  var startCount = 0
+    private set
+  var stopCount = 0
+    private set
+
+  override val workerId: String get() = delegate.workerId
+  override suspend fun start(launch: LaunchConfig): Path {
+    startCount++
+    return delegate.start(launch)
+  }
+  override suspend fun stop() {
+    stopCount++
+    delegate.stop()
+  }
+  override suspend fun wait() = delegate.wait()
+  override fun alive() = delegate.alive()
+}
+
+class CountingWorkerRuntimeFactory(private val baseDir: Path) : WorkerRuntimeFactory {
+  val runtimes = mutableListOf<CountingWorkerRuntime>()
+  private var counter = 0
+
+  override fun create(): WorkerRuntime {
+    counter++
+    val id = counter
+    Files.createDirectories(baseDir.resolve("worker-count-$id"))
+    val socketPath = baseDir.resolve("worker-count-$id.sock")
+    val runtime = CountingWorkerRuntime(CoreWorkerRuntime(socketPath, "worker-count-$id", TestExecuteService()))
+    runtimes.add(runtime)
+    return runtime
+  }
+}
+
+/** Fixed-descriptor environment for exercising descriptor + affinity routing. */
+class FakeTaskEnvironment(override val descriptor: String) : TaskEnvironment {
+  override fun install(targetDir: Path) = LaunchConfig()
+  override fun close() {}
 }
 
 class FailingStartRuntime(override val workerId: String = "failing") : WorkerRuntime {

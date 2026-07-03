@@ -53,6 +53,7 @@ class ExecutionActivityImpl(
           planPath = planPath.toString(),
           serverStatePath = initState.toString(),
           agentPlanPath = agentPlanPath.toString(),
+          taskId = args.taskId,
         )
       )
 
@@ -86,6 +87,7 @@ class ExecutionActivityImpl(
           serverStatePath = serverState.toString(),
           agentStatePath = agentState.toString(),
           interStatePath = interState.toString(),
+          taskId = args.taskId,
         )
       )
 
@@ -127,6 +129,7 @@ class ExecutionActivityImpl(
           aggrStatePath = aggrState.toString(),
           interStatePath = interState.toString(),
           serverStatePath = serverState.toString(),
+          taskId = args.taskId,
         )
       )
 
@@ -162,6 +165,7 @@ class ExecutionActivityImpl(
           planPath = planPath.toString(),
           agentStatePaths = agentStatePaths.map { it.toString() },
           aggrStatePath = aggrStatePath.toString(),
+          taskId = args.taskId,
         )
       )
 

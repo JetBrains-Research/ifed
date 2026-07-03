@@ -135,3 +135,43 @@ def test_file_path_input_derives_directory_for_merge(tmp_path):
   mod = load_plan_module(str(plan_dir / "callbacks.py"))
   assert callable(mod.aggregate)
   assert hasattr(mod, "S")
+
+
+def test_total_tensor_elements_counts_numel_recursively():
+  import torch
+  from typing import NamedTuple
+
+  class S(NamedTuple):
+    a: torch.Tensor
+    b: torch.Tensor
+
+  state = S(a=torch.zeros(2, 3), b=torch.zeros(4))
+  # nested through dict + list to prove recursion
+  nested = {"x": [state.a, S(a=state.b, b=torch.zeros(5))]}
+  assert phases_module._total_tensor_elements(state) == 6 + 4
+  assert phases_module._total_tensor_elements(nested) == 6 + 4 + 5
+
+
+def test_enforce_element_budgets_rejects_oversized_tensor(monkeypatch):
+  import torch
+  from typing import NamedTuple
+
+  class S(NamedTuple):
+    w: torch.Tensor
+
+  state = S(w=torch.zeros(100))
+  monkeypatch.setattr(phases_module, "MAX_STATE_TENSOR_ELEMENTS", 10)
+  with pytest.raises(ValueError, match="tensor-element budget"):
+    phases_module._enforce_element_budgets(state, "/tmp/state")
+
+
+def test_enforce_element_budgets_passes_within_caps():
+  import torch
+  from typing import NamedTuple
+
+  class S(NamedTuple):
+    w: torch.Tensor
+    xs: list
+
+  # well under both the tensor-element and list-element caps
+  phases_module._enforce_element_budgets(S(w=torch.zeros(1000), xs=[1.0, 2.0, 3.0]), "/tmp/state")

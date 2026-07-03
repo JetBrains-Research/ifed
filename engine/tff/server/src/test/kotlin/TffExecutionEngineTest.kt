@@ -35,7 +35,8 @@ class TffExecutionEngineTest {
       AggregateEngineContext(
         planPath = plan.toString(),
         agentStatePaths = agentStatePaths.map { it.toString() },
-        aggrStatePath = aggrStatePath.toString()
+        aggrStatePath = aggrStatePath.toString(),
+        taskId = ""
       )
     )
 

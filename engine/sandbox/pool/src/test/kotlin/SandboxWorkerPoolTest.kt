@@ -3,6 +3,7 @@ package org.jetbrains.ifed.engine.sandbox.pool
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironment
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntime
 import org.jetbrains.ifed.engine.sandbox.api.WorkerRuntimeFactory
 import org.jetbrains.ifed.engine.sandbox.common.WorkerPaths
@@ -47,13 +48,13 @@ class SandboxWorkerPoolTest {
     val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory)
     withPool(pool) {
-      pool.post(TestCommand())
+      pool.post(TestCommand(), affinityKey = "")
       // Verify worker was created
       assertEquals(1, factory.runtimes.size)
       val firstWorker = factory.runtimes.first()
 
       // Second post should reuse the warm worker
-      pool.post(TestCommand())
+      pool.post(TestCommand(), affinityKey = "")
       // No new worker should be created
       assertEquals(1, factory.runtimes.size)
       assertTrue(firstWorker.alive())
@@ -67,7 +68,7 @@ class SandboxWorkerPoolTest {
     val pool = WorkerPool(config, factory)
     withPool(pool) {
       repeat(5) {
-        pool.post(TestCommand())
+        pool.post(TestCommand(), affinityKey = "")
       }
     }
   }
@@ -79,7 +80,7 @@ class SandboxWorkerPoolTest {
     val pool = WorkerPool(config, factory)
     withPool(pool) {
       val requests = List(8) {
-        async { pool.post(TestCommand()) }
+        async { pool.post(TestCommand(), affinityKey = "") }
       }
       requests.forEach { it.await() }
     }
@@ -91,10 +92,10 @@ class SandboxWorkerPoolTest {
     val config = WorkerPoolConfig(workerCount = 2, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory)
     withPool(pool) {
-      pool.post(TestCommand())
-      pool.post(TestCommand())
+      pool.post(TestCommand(), affinityKey = "")
+      pool.post(TestCommand(), affinityKey = "")
       factory.runtimes.first().stop()
-      pool.post(TestCommand())
+      pool.post(TestCommand(), affinityKey = "")
     }
   }
 
@@ -106,7 +107,7 @@ class SandboxWorkerPoolTest {
     pool.start()
     pool.close()
     assertThrows<ClosedReceiveChannelException> {
-      pool.post(TestCommand())
+      pool.post(TestCommand(), affinityKey = "")
     }
   }
 
@@ -117,7 +118,7 @@ class SandboxWorkerPoolTest {
     val pool = WorkerPool(config, factory)
     withPool(pool) {
       val thrown = assertThrows<RuntimeException> {
-        pool.post(TestCommand())
+        pool.post(TestCommand(), affinityKey = "")
       }
       assertTrue(thrown.message!!.contains("start failed"))
     }
@@ -130,7 +131,7 @@ class SandboxWorkerPoolTest {
     val pool = WorkerPool(config, factory)
     withPool(pool) {
       assertThrows<Exception> {
-        pool.post(TestCommand())
+        pool.post(TestCommand(), affinityKey = "")
       }
     }
   }
@@ -142,11 +143,11 @@ class SandboxWorkerPoolTest {
     val pool = WorkerPool(config, factory)
     withPool(pool) {
       val thrown = assertThrows<RuntimeException> {
-        pool.post(FailingMakeRequestCommand())
+        pool.post(FailingMakeRequestCommand(), affinityKey = "")
       }
       assertTrue(thrown.message!!.contains("makeRequest failed"))
       // Worker should be returned to pool and still be available
-      pool.post(TestCommand())
+      pool.post(TestCommand(), affinityKey = "")
     }
   }
 
@@ -157,7 +158,7 @@ class SandboxWorkerPoolTest {
     val pool = WorkerPool(config, factory)
     withPool(pool) {
       val thrown = assertThrows<RuntimeException> {
-        pool.post(TestCommand())
+        pool.post(TestCommand(), affinityKey = "")
       }
       assertTrue(thrown.message!!.contains("Worker execution failed: execution error"))
     }
@@ -170,7 +171,7 @@ class SandboxWorkerPoolTest {
     val pool = WorkerPool(config, factory)
     withPool(pool) {
       val thrown = assertThrows<IllegalStateException> {
-        pool.post(TestCommand())
+        pool.post(TestCommand(), affinityKey = "")
       }
       assertTrue(thrown.message!!.contains("All workers are dead, giving up after"))
     }
@@ -183,13 +184,13 @@ class SandboxWorkerPoolTest {
     val pool = WorkerPool(config, factory)
     withPool(pool) {
       // First call succeeds and warms up the worker
-      pool.post(TestCommand())
+      pool.post(TestCommand(), affinityKey = "")
 
       // Stop the worker's server to simulate failure
       factory.runtimes.first().stop()
 
       // Next call should detect dead worker, restart it, and succeed
-      pool.post(TestCommand())
+      pool.post(TestCommand(), affinityKey = "")
     }
   }
 
@@ -201,7 +202,7 @@ class SandboxWorkerPoolTest {
     val pool = WorkerPool(config, factory)
     withPool(pool) {
       // Warm up worker
-      pool.post(TestCommand())
+      pool.post(TestCommand(), affinityKey = "")
       val firstRuntime = factory.runtimes.first()
       assertTrue(firstRuntime.alive())
 
@@ -213,7 +214,7 @@ class SandboxWorkerPoolTest {
       assertFalse(firstRuntime.alive())
 
       // Pool should still work by starting a new worker
-      pool.post(TestCommand())
+      pool.post(TestCommand(), affinityKey = "")
     }
   }
 
@@ -223,7 +224,7 @@ class SandboxWorkerPoolTest {
     val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(1))
     val pool = WorkerPool(config, factory)
     assertThrows<IllegalStateException> {
-      pool.post(TestCommand())
+      pool.post(TestCommand(), affinityKey = "")
     }
   }
 
@@ -250,7 +251,7 @@ class SandboxWorkerPoolTest {
 
     val workerId = try {
       withPool(pool) {
-        pool.post(command)
+        pool.post(command, affinityKey = "")
         factory.runtimes.first().workerId
       }
     } finally {
@@ -316,14 +317,14 @@ class SandboxWorkerPoolTest {
     pool.start()
 
     try {
-      val postJob = launch { pool.post(TestCommand()) }
+      val postJob = launch { pool.post(TestCommand(), affinityKey = "") }
       executionStarted.await()
       postJob.cancel()
       postJob.join()
 
       assertFalse(runtimes.first().alive())
 
-      pool.post(TestCommand())
+      pool.post(TestCommand(), affinityKey = "")
       assertTrue(runtimes.first().alive())
     } finally {
       pool.close()
@@ -339,6 +340,96 @@ class SandboxWorkerPoolTest {
       it.start()
       it.start() // Should not throw, just warn
       assertEquals(0, factory.runtimes.size)
+    }
+  }
+
+  @Test
+  fun crossTaskAcquireRecyclesWorker(@TempDir tempDir: Path) = runTest {
+    val factory = CountingWorkerRuntimeFactory(tempDir)
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(10))
+    val pool = WorkerPool(config, factory)
+    withPool(pool) {
+      val env = FakeTaskEnvironment("D")
+      pool.post(TestCommand(), env, "taskA")
+      assertEquals(1, factory.runtimes.size)
+      val r = factory.runtimes.first()
+      assertEquals(1, r.startCount)
+      assertEquals(0, r.stopCount)
+
+      // Same deps, different task: the process is recycled (fresh interpreter) before reuse.
+      pool.post(TestCommand(), env, "taskB")
+      assertEquals(1, factory.runtimes.size) // same runtime object, recycled in place
+      assertEquals(2, r.startCount)
+      assertEquals(1, r.stopCount)
+
+      // Same task again: warm reuse, no recycle.
+      pool.post(TestCommand(), env, "taskB")
+      assertEquals(2, r.startCount)
+      assertEquals(1, r.stopCount)
+    }
+  }
+
+  @Test
+  fun sameTaskAcrossPhasesReusesInPlace(@TempDir tempDir: Path) = runTest {
+    val factory = CountingWorkerRuntimeFactory(tempDir)
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(10))
+    val pool = WorkerPool(config, factory)
+    withPool(pool) {
+      val env = FakeTaskEnvironment("D")
+      pool.post(TestCommand(), env, "taskA")
+      pool.post(TestCommand(), env, "taskA")
+      assertEquals(1, factory.runtimes.size)
+      val r = factory.runtimes.first()
+      assertEquals(1, r.startCount)
+      assertEquals(0, r.stopCount)
+    }
+  }
+
+  @Test
+  fun emptyDescriptorCrossTaskRecycles(@TempDir tempDir: Path) = runTest {
+    val factory = CountingWorkerRuntimeFactory(tempDir)
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(10))
+    val pool = WorkerPool(config, factory)
+    withPool(pool) {
+      pool.post(TestCommand(), NoopTaskEnvironment, "taskA")
+      val r = factory.runtimes.first()
+      pool.post(TestCommand(), NoopTaskEnvironment, "taskB")
+      assertEquals(1, factory.runtimes.size)
+      assertEquals(2, r.startCount)
+      assertEquals(1, r.stopCount)
+    }
+  }
+
+  @Test
+  fun emptyDescriptorSameTaskShares(@TempDir tempDir: Path) = runTest {
+    val factory = CountingWorkerRuntimeFactory(tempDir)
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(10))
+    val pool = WorkerPool(config, factory)
+    withPool(pool) {
+      pool.post(TestCommand(), NoopTaskEnvironment, "taskA")
+      pool.post(TestCommand(), NoopTaskEnvironment, "taskA")
+      assertEquals(1, factory.runtimes.size)
+      val r = factory.runtimes.first()
+      assertEquals(1, r.startCount)
+      assertEquals(0, r.stopCount)
+    }
+  }
+
+  @Test
+  fun concurrentCrossTaskAcquireMakesProgress(@TempDir tempDir: Path) = runTest {
+    val factory = CountingWorkerRuntimeFactory(tempDir)
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(10))
+    val pool = WorkerPool(config, factory)
+    withPool(pool) {
+      val env = FakeTaskEnvironment("D")
+      // One slot, two tasks: whichever runs second must recycle — both must still complete (no deadlock).
+      val a = async { pool.post(TestCommand(), env, "taskA") }
+      val b = async { pool.post(TestCommand(), env, "taskB") }
+      a.await()
+      b.await()
+      val r = factory.runtimes.first()
+      assertEquals(2, r.startCount)
+      assertEquals(1, r.stopCount)
     }
   }
 }

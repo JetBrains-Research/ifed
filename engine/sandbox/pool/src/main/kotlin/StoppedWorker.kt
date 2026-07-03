@@ -16,6 +16,7 @@ class StoppedWorker(private val runtime: WorkerRuntime) : AutoCloseable {
   suspend fun run(
     transport: WorkerTransport,
     env: TaskEnvironment = NoopTaskEnvironment,
+    affinityKey: String,
   ): RunningWorker = withContext(Dispatchers.IO) {
     val launch = env.install(WorkerPaths(workerId).envDir)
     val socketPath = runtime.start(launch)
@@ -26,7 +27,7 @@ class StoppedWorker(private val runtime: WorkerRuntime) : AutoCloseable {
       .build()
 
     val stub = SandboxEngineGrpcKt.SandboxEngineCoroutineStub(channel)
-    return@withContext RunningWorker(channel, stub, runtime, env)
+    return@withContext RunningWorker(channel, stub, runtime, env, affinityKey)
   }
 
   suspend fun stop() = runtime.stop()

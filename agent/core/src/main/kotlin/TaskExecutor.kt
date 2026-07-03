@@ -54,6 +54,7 @@ class TaskExecutor(
           datasets = datasetVersions,
           device = device,
           datasetSlice = datasetSlice,
+          taskId = task.taskId,
         )
       )
     } finally {

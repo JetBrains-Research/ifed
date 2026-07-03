@@ -18,6 +18,8 @@ class RunningWorker(
   private val stub: SandboxEngineGrpcKt.SandboxEngineCoroutineStub,
   private val runtime: WorkerRuntime,
   val env: TaskEnvironment,
+  // Owning task; a worker is reused in place only within the same task (see WorkerPool.findIdleWorker).
+  val affinityKey: String,
 ) {
   companion object {
     private val log = LoggerFactory.getLogger(RunningWorker::class.java)

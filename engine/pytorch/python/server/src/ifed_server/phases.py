@@ -17,8 +17,13 @@ _plan_cache = {}
 
 MAX_STATE_FILE_BYTES = 16 * 1024 * 1024 * 1024
 
-# cap agent-supplied list sizes, e.g. metric histograms; tensors are bounded by the byte cap
+# cap agent-supplied list sizes, e.g. metric histograms (Python lists amplify ~16x in RAM)
 MAX_STATE_LIST_ELEMENTS = 1_000_000
+
+# cap total tensor elements: a low-byte-width tensor (int8/bool) packs far more elements into the
+# byte budget than fp16/32 and amplifies on upcast during aggregation. Bound to the 2-byte-dtype
+# equivalent of the byte cap, so any fp16/32/64 state that fits the byte cap still loads.
+MAX_STATE_TENSOR_ELEMENTS = MAX_STATE_FILE_BYTES // 2
 
 _SERVER_CALLBACKS = ("init", "prepare", "aggregate", "finalize")
 
@@ -163,12 +168,21 @@ def _load_state(path, expected_cls=None):
   if expected_cls is None:
     return loaded
   result = _reconstruct_state(loaded, expected_cls, path)
+  _enforce_element_budgets(result, path)
+  return result
+
+
+def _enforce_element_budgets(result, path):
   n = _total_list_elements(result)
   if n > MAX_STATE_LIST_ELEMENTS:
     raise ValueError(
       f"state at {path!r} exceeds list-element budget: {n} > {MAX_STATE_LIST_ELEMENTS}"
     )
-  return result
+  t = _total_tensor_elements(result)
+  if t > MAX_STATE_TENSOR_ELEMENTS:
+    raise ValueError(
+      f"state at {path!r} exceeds tensor-element budget: {t} > {MAX_STATE_TENSOR_ELEMENTS}"
+    )
 
 
 def _total_list_elements(obj):
@@ -181,6 +195,22 @@ def _total_list_elements(obj):
       total += _total_list_elements(v)
   elif isinstance(obj, list):
     total += len(obj)             # leaf list of scalars; count length, do not recurse into elements
+  return total
+
+
+def _total_tensor_elements(obj):
+  if isinstance(obj, torch.Tensor):
+    return obj.numel()
+  total = 0
+  if isinstance(obj, tuple):        # includes NamedTuple
+    for x in obj:
+      total += _total_tensor_elements(x)
+  elif isinstance(obj, dict):
+    for v in obj.values():
+      total += _total_tensor_elements(v)
+  elif isinstance(obj, list):
+    for x in obj:
+      total += _total_tensor_elements(x)
   return total
 
 

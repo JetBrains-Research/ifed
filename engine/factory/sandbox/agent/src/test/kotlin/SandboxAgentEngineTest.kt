@@ -103,6 +103,7 @@ class SandboxAgentEngineTest {
         input = inputPath.toString(),
         output = outputPath.toString(),
         datasets = mapOf("Data" to listOf(DATA_META.version)),
+        taskId = "test-task",
       )
     )
     return AgentState.load(outputPath)
@@ -170,6 +171,7 @@ class SandboxAgentEngineTest {
         input = inputPath.toString(),
         output = outputPath.toString(),
         datasets = mapOf("Data" to listOf(DATA_META.version)),
+        taskId = "test-task",
       )
     )
     assertEquals(100.0, AgentState.load(outputPath).bias)
@@ -184,6 +186,7 @@ class SandboxAgentEngineTest {
           input = inputPath.toString(),
           output = outputPath2.toString(),
           datasets = mapOf("Data" to listOf(DATA_META.version)),
+          taskId = "test-task",
         )
       )
     }
@@ -204,6 +207,7 @@ class SandboxAgentEngineTest {
           input = inputPath.toString(),
           output = outputPath.toString(),
           datasets = mapOf("Data" to listOf(DATA_META.version)),
+          taskId = "test-task",
         )
       )
     }

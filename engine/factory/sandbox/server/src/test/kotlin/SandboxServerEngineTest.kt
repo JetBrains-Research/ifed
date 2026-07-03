@@ -63,7 +63,7 @@ class SandboxServerEngineTest {
     val planPath = compile(planCode, tempDir.toFile())
     val serverStatePath = tempDir.resolve("server_state.bin")
 
-    engine.init(InitEngineContext(planPath = planPath.toString(), serverStatePath = serverStatePath.toString(), agentPlanPath = planPath.toString()))
+    engine.init(InitEngineContext(planPath = planPath.toString(), serverStatePath = serverStatePath.toString(), agentPlanPath = planPath.toString(), taskId = "test-task"))
     assertEquals("42", parseState(planPath, serverStatePath))
   }
 
@@ -75,8 +75,8 @@ class SandboxServerEngineTest {
     val serverStatePath2 = tempDir.resolve("server_state2.bin")
 
     listOf(
-      async { engine.init(InitEngineContext(planPath1.toString(), serverStatePath1.toString(), planPath1.toString())) },
-      async { engine.init(InitEngineContext(planPath2.toString(), serverStatePath2.toString(), planPath2.toString())) }
+      async { engine.init(InitEngineContext(planPath1.toString(), serverStatePath1.toString(), planPath1.toString(), taskId = "test-task")) },
+      async { engine.init(InitEngineContext(planPath2.toString(), serverStatePath2.toString(), planPath2.toString(), taskId = "test-task")) }
     ).awaitAll()
 
     assertEquals("1", parseState(planPath1, serverStatePath1))
@@ -90,8 +90,35 @@ class SandboxServerEngineTest {
       val planPath = compile(planCode, tempDir.toFile())
       val serverStatePath = tempDir.resolve("server_state_$index.bin")
 
-      engine.init(InitEngineContext(planPath.toString(), serverStatePath.toString(), planPath.toString()))
+      // constant taskId across the loop so the pool reuses (not recycles) the warm worker
+      engine.init(InitEngineContext(planPath.toString(), serverStatePath.toString(), planPath.toString(), taskId = "test-task"))
       assertEquals("$index", parseState(planPath, serverStatePath))
+    }
+  }
+
+  @Test
+  fun crossTaskRecyclesRealWorkerProcessAndStillExecutes(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
+    // workerCount=1 forces a cross-task acquire to recycle the single worker's PROCESS (stop -> start
+    // on the same runtime) rather than spin up a second — exercises ProcessWorkerRuntime restart.
+    val localConfig = SandboxServerEngineConfig(
+      pool = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(30)),
+      isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
+      envFactory = NoopTaskEnvironmentFactory,
+    )
+    val localFactory = SandboxServerEngineFactory(localConfig)
+    localFactory.start()
+    try {
+      val localEngine = localFactory.create(ExecutionEngineType.KOTLIN)
+      val planPath = compile("fun init() = 7", tempDir.toFile())
+      val s1 = tempDir.resolve("s1.bin")
+      val s2 = tempDir.resolve("s2.bin")
+      localEngine.init(InitEngineContext(planPath.toString(), s1.toString(), planPath.toString(), taskId = "task-A"))
+      // Different task recycles the worker process; the restarted runtime must become ready and execute.
+      localEngine.init(InitEngineContext(planPath.toString(), s2.toString(), planPath.toString(), taskId = "task-B"))
+      assertEquals("7", parseState(planPath, s1))
+      assertEquals("7", parseState(planPath, s2))
+    } finally {
+      localFactory.close()
     }
   }
 
@@ -110,14 +137,14 @@ class SandboxServerEngineTest {
     val planPath = compile(planCode, tempDir.toFile())
     val serverStatePath = tempDir.resolve("server_state.bin")
 
-    localEngine.init(InitEngineContext(planPath.toString(), serverStatePath.toString(), planPath.toString()))
+    localEngine.init(InitEngineContext(planPath.toString(), serverStatePath.toString(), planPath.toString(), taskId = "test-task"))
     assertEquals("100", parseState(planPath, serverStatePath))
 
     localFactory.close()
 
     val newServerStatePath = tempDir.resolve("server_state2.bin")
     assertThrows<ClosedReceiveChannelException> {
-      localEngine.init(InitEngineContext(planPath.toString(), newServerStatePath.toString(), planPath.toString()))
+      localEngine.init(InitEngineContext(planPath.toString(), newServerStatePath.toString(), planPath.toString(), taskId = "test-task"))
     }
   }
 }

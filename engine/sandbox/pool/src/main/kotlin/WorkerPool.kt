@@ -74,13 +74,17 @@ class WorkerPool(
   }
 
   @OptIn(ExperimentalPathApi::class)
-  suspend fun post(command: WorkerCommand, env: TaskEnvironment = NoopTaskEnvironment): ByteArray {
+  suspend fun post(
+    command: WorkerCommand,
+    env: TaskEnvironment = NoopTaskEnvironment,
+    affinityKey: String,
+  ): ByteArray {
     if (closed.get()) throw ClosedReceiveChannelException("Pool is closed")
     check(started.get()) { "Pool not started" }
     var retries = 0
     while (currentCoroutineContext().isActive) {
       if (closed.get()) throw ClosedReceiveChannelException("Pool is closed")
-      val worker = acquireWorker(env)
+      val worker = acquireWorker(env, affinityKey)
       if (!ensureAlive(worker, retries)) {
         ++retries
         continue
@@ -110,12 +114,12 @@ class WorkerPool(
     data object Wait : AcquireAction()
   }
 
-  private suspend fun acquireWorker(env: TaskEnvironment): RunningWorker {
+  private suspend fun acquireWorker(env: TaskEnvironment, affinityKey: String): RunningWorker {
     val descriptor = env.descriptor
     while (true) {
       val action = mutex.withLock {
-        // 1. Look for idle worker with matching descriptor
-        val matched = findIdleWorker(descriptor)
+        // 1. Look for idle worker matching this task (descriptor + affinity)
+        val matched = findIdleWorker(descriptor, affinityKey)
         if (matched != null) {
           busy.add(matched)
           return@withLock AcquireAction.UseIdle(matched)
@@ -151,10 +155,10 @@ class WorkerPool(
           return action.worker
         }
         is AcquireAction.StartStopped -> {
-          return startAndAcquire(action.sw, env)
+          return startAndAcquire(action.sw, env, affinityKey)
         }
         is AcquireAction.Evict -> {
-          return evictAndReplace(action.victim, env)
+          return evictAndReplace(action.victim, env, affinityKey)
         }
         is AcquireAction.Wait -> {
           freedSlot.receive()
@@ -163,33 +167,37 @@ class WorkerPool(
     }
   }
 
-  private fun findIdleWorker(descriptor: String): RunningWorker? {
+  // Reuse an idle worker in place only within the same task; a descriptor-match/affinity-mismatch
+  // worker is left for the evict path, which recycles the process (fresh interpreter, dead threads).
+  private fun findIdleWorker(descriptor: String, affinityKey: String): RunningWorker? {
     if (descriptor.isNotEmpty()) {
       val iter = idle.iterator()
       while (iter.hasNext()) {
         val w = iter.next()
-        if (w.descriptor == descriptor) {
+        if (w.descriptor == descriptor && w.affinityKey == affinityKey) {
           iter.remove()
           return w
         }
       }
       return null
     }
-    // No special needs — prefer unbound workers to avoid stealing from tasks with extras
+    // No special needs — prefer unbound workers of the same task to avoid stealing from tasks with extras
     val iter = idle.iterator()
     while (iter.hasNext()) {
       val w = iter.next()
-      if (w.descriptor.isEmpty()) {
+      if (w.descriptor.isEmpty() && w.affinityKey == affinityKey) {
         iter.remove()
         return w
       }
     }
-    return if (idle.isNotEmpty()) idle.removeLast() else null
+    val fallback = idle.lastOrNull { it.affinityKey == affinityKey } ?: return null
+    idle.remove(fallback)
+    return fallback
   }
 
-  private suspend fun startAndAcquire(sw: StoppedWorker, env: TaskEnvironment): RunningWorker {
+  private suspend fun startAndAcquire(sw: StoppedWorker, env: TaskEnvironment, affinityKey: String): RunningWorker {
     val worker = try {
-      sw.run(transport, env)
+      sw.run(transport, env, affinityKey)
     } catch (e: Exception) {
       log.warn("Failed to start worker: ${e.message}", e)
       try { env.close() } catch (ce: Exception) { log.warn("Failed to close env on worker start failure: {}", ce.message) }
@@ -203,10 +211,10 @@ class WorkerPool(
     return worker
   }
 
-  private suspend fun evictAndReplace(victim: RunningWorker, env: TaskEnvironment): RunningWorker {
-    log.debug("Evicting idle worker ${victim.workerId} for descriptor=${env.descriptor}")
+  private suspend fun evictAndReplace(victim: RunningWorker, env: TaskEnvironment, affinityKey: String): RunningWorker {
+    log.debug("Recycling idle worker ${victim.workerId} for descriptor=${env.descriptor} task=$affinityKey")
     val sw = victim.stop()
-    return startAndAcquire(sw, env)
+    return startAndAcquire(sw, env, affinityKey)
   }
 
   private suspend fun returnWorker(worker: RunningWorker) {

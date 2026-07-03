@@ -128,7 +128,7 @@ class ProcessWorkerRuntime(
     }
   }
 
-  private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+  private var scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
   override val workerId: String = UUID.randomUUID().toString()
   private val paths = WorkerPaths(workerId)
   private val isolation = isolationFactory.create(workerId)
@@ -149,6 +149,10 @@ class ProcessWorkerRuntime(
 
   override suspend fun start(launch: LaunchConfig): Path {
     if (process != null) return paths.socketPath
+    // Fresh scope per start so a recycled runtime (stop -> start) can relaunch its stdout reader.
+    scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    lastWorkerOutputNanos = System.nanoTime()
+    recentOutput.clear()
     paths.create()
     val workerJarPath = linkJar()
     isolation.setup()
