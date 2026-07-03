@@ -24,4 +24,17 @@ interface FederatedTaskWorkflow {
 
   @SignalMethod
   fun reportIterationAborts(stats: IterationErrorStats)
+
+  /** Interactive tasks: the client submits the input for one iteration. */
+  @SignalMethod
+  fun submitRoundInput(input: RoundInput)
+
+  /** Interactive tasks: no more round inputs are coming — finish with the
+   * last iteration's state. */
+  @SignalMethod
+  fun completeTask()
+
+  /** Interactive tasks: the finalized result of one iteration, if ready. */
+  @QueryMethod
+  fun getRound(iteration: Long): RoundResultInfo
 }

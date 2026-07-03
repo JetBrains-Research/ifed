@@ -17,6 +17,8 @@ import org.jetbrains.ifed.driver.api.http.ArtifactUploadResponse
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
+import org.jetbrains.ifed.driver.api.http.RoundInputRequest
+import org.jetbrains.ifed.driver.api.http.RoundStatusResponse
 
 class DriverClient(
   private val endpoint: String
@@ -67,6 +69,33 @@ class DriverClient(
     val response = client.get("$endpoint/driver/v1/uploads") {
       applyAuth()
       targets.forEach { parameter("target", it) }
+    }
+    return response.bodyOrThrow()
+  }
+
+  override suspend fun submitRound(taskId: String, input: RoundInputRequest) {
+    val response = client.post("$endpoint/driver/v1/tasks/$taskId/rounds") {
+      applyAuth()
+      contentType(ContentType.Application.Json)
+      setBody(input)
+    }
+    if (!response.status.isSuccess()) {
+      throw DriverClientException(
+        response.request.url.toString(), response.request.method, response.status, response.bodyAsText(),
+      )
+    }
+  }
+
+  override suspend fun getRound(taskId: String, iteration: Long): RoundStatusResponse {
+    val response = client.get("$endpoint/driver/v1/tasks/$taskId/rounds/$iteration") {
+      applyAuth()
+    }
+    return response.bodyOrThrow()
+  }
+
+  override suspend fun completeTask(taskId: String): FederatedTaskStatus {
+    val response = client.post("$endpoint/driver/v1/tasks/$taskId:complete") {
+      applyAuth()
     }
     return response.bodyOrThrow()
   }

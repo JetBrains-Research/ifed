@@ -16,6 +16,7 @@ import org.jetbrains.ifed.common.worker.WorkerService
 import org.jetbrains.ifed.driver.api.http.AbortRequest
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
+import org.jetbrains.ifed.driver.api.http.RoundInputRequest
 import org.jetbrains.ifed.driver.api.temporal.Constants
 import org.jetbrains.ifed.driver.core.DriverCore
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
@@ -51,6 +52,47 @@ fun Routing.driverRoutes(driver: DriverApi) {
         val req = call.receive<AbortRequest>()
         call.respond(driver.abortTask(taskId!!, req.force))
       }
+      post("/{task-id}:complete") {
+        val taskId = call.parameters["task-id"]
+        validateNe("task-id", taskId, null) ?: return@post
+        try {
+          call.respond(driver.completeTask(taskId!!))
+        } catch (e: WorkflowNotFoundException) {
+          log.debug("task {} not found on complete: {}", taskId, e.message)
+          notFound("Federated task with id $taskId not found")
+        }
+      }
+      post("/{task-id}/rounds") {
+        val taskId = call.parameters["task-id"]
+        validateNe("task-id", taskId, null) ?: return@post
+        val input = call.receive<RoundInputRequest>()
+        validateGt("iteration", input.iteration, 0) ?: return@post
+        if (!input.useInit) {
+          validateNe("path", input.path, "") ?: return@post
+        }
+        try {
+          driver.submitRound(taskId!!, input)
+          call.respond(HttpStatusCode.Accepted)
+        } catch (e: WorkflowNotFoundException) {
+          log.debug("task {} not found on round submit: {}", taskId, e.message)
+          notFound("Federated task with id $taskId not found")
+        }
+      }
+      get("/{task-id}/rounds/{iteration}") {
+        val taskId = call.parameters["task-id"]
+        validateNe("task-id", taskId, null) ?: return@get
+        val iteration = call.parameters["iteration"]?.toLongOrNull()
+        if (iteration == null || iteration < 1) {
+          call.respondText(text = "iteration must be a positive number", status = HttpStatusCode.BadRequest)
+          return@get
+        }
+        try {
+          call.respond(driver.getRound(taskId!!, iteration))
+        } catch (e: WorkflowNotFoundException) {
+          log.debug("task {} not found on round query: {}", taskId, e.message)
+          notFound("Federated task with id $taskId not found")
+        }
+      }
     }
     get("/uploads") {
       val targets = call.parameters.getAll("target")
@@ -68,6 +110,9 @@ private const val MAX_SLICE = 10_000_000
 
 private suspend fun RoutingContext.validateTask(task: FederatedTask): Unit? {
   validateGt("iterationCount", task.iterationCount, 0) ?: return null
+  if (task.interactive) {
+    validateGt("roundInputTimeoutSeconds", task.roundInputTimeoutSeconds, 0) ?: return null
+  }
   task.population.apply {
     validateNe("population.name", name, "") ?: return null
     validateGt("population.cardinality.min", cardinality, 0) ?: return null

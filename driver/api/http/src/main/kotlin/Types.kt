@@ -23,6 +23,10 @@ data class FederatedTask(
   val population: Population,
   val computation: Computation,
   val iterationCount: Long,
+  // Interactive tasks gate every iteration on a client-submitted round input
+  // (see RoundInputRequest); iterationCount is the upper bound on rounds.
+  val interactive: Boolean = false, // why: wire-compat with older clients that omit the field
+  val roundInputTimeoutSeconds: Long = 3600,
 )
 
 enum class IterationPhase {
@@ -71,6 +75,27 @@ data class FederatedTaskResult(
 @NoArg
 data class FederatedIterationResult(
   val targetState: ArtifactReference,
+)
+
+/** One interactive iteration's input, referencing an uploaded artifact.
+ * `useInit=true` (iteration 1 only) runs the plan's init instead; `path` and
+ * `checksum` are ignored in that case. */
+@NoArg
+data class RoundInputRequest(
+  val iteration: Long,
+  val path: String,
+  val checksum: String,
+  val useInit: Boolean = false,
+)
+
+/** Status of one interactive iteration; `storage` + `targetState` (with read
+ * access applied) are present once `ready`. */
+@NoArg
+data class RoundStatusResponse(
+  val iteration: Long,
+  val ready: Boolean,
+  val storage: ArtifactStorageSpec?,
+  val targetState: ArtifactReference?,
 )
 
 @NoArg

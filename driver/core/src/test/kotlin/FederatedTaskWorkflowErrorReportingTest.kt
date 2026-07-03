@@ -69,6 +69,8 @@ class FederatedTaskWorkflowErrorReportingTest {
         iterationCount = iterationCount,
         storage = ArtifactStorageSpec.Fs(rootDir = Path.of("")),
         accessTtl = Duration.ofMinutes(10),
+        interactive = false,
+        roundInputTimeout = Duration.ofHours(1),
     )
 
     private fun makeIterationStats(

@@ -15,6 +15,7 @@ import org.jetbrains.ifed.common.types.Requirements
 import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
+import org.jetbrains.ifed.driver.api.temporal.RoundInput
 import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
 import org.jetbrains.ifed.driver.api.temporal.WorkflowTask
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
@@ -214,11 +215,124 @@ class FederatedTaskWorkflowTest {
     assertEquals(3L, progress.totalIterations)
   }
 
+  @Test
+  fun `interactive task gates iterations on round inputs and records results`(
+    testEnv: TestWorkflowEnvironment,
+    worker: Worker,
+    workflow: FederatedTaskWorkflow,
+  ) {
+    val iterationMock = mockFederatedIterationWorkflow(worker).also { testEnv.start() }
+    val task = makeTask(iterationCount = 5, interactive = true)
+
+    WorkflowClient.start { workflow.execute(task) }
+    val w = WorkflowStub.fromTyped(workflow).execution!!.workflowId
+
+    workflow.submitRoundInput(RoundInput(1, "round-1.state", "chk1", false))
+    testEnv.sleep(Duration.ofSeconds(1))
+    val round1 = workflow.getRound(1)
+    assertEquals(true, round1.ready)
+    assertEquals("/tmp/federated/$w/tmp/iterations/1/result.state", round1.path)
+    assertEquals(false, workflow.getRound(2).ready)
+
+    workflow.submitRoundInput(RoundInput(2, "round-2.state", "chk2", false))
+    testEnv.sleep(Duration.ofSeconds(1))
+    assertEquals(true, workflow.getRound(2).ready)
+
+    workflow.completeTask()
+    val result = WorkflowStub.fromTyped(workflow).getResult(
+      org.jetbrains.ifed.driver.api.http.FederatedTaskResult::class.java
+    )
+    // Completed after 2 of 5 iterations: the result is iteration 2's state.
+    assertEquals("/tmp/federated/$w/tmp/iterations/2/result.state", result.targetState.path)
+
+    val capturedIterations = mutableListOf<WorkflowIteration>()
+    verify(exactly = 2) { iterationMock.execute(capture(capturedIterations)) }
+    assertEquals("round-1.state", capturedIterations[0].computation.sourceState.path)
+    assertEquals("chk1", capturedIterations[0].computation.sourceState.checksum)
+    assertEquals("round-2.state", capturedIterations[1].computation.sourceState.path)
+  }
+
+  @Test
+  fun `interactive task with useInit computes the initial state via init`(
+    testEnv: TestWorkflowEnvironment,
+    worker: Worker,
+    workflow: FederatedTaskWorkflow,
+  ) {
+    val iterationMock = mockFederatedIterationWorkflow(worker)
+    val executionWorker = testEnv.newWorker(org.jetbrains.ifed.executor.api.Constants.EXECUTION_TASK_QUEUE)
+    mockExecutionActivity(executionWorker)
+    testEnv.start()
+
+    val task = makeTask(iterationCount = 3, interactive = true, serverPlan = "plan")
+    WorkflowClient.start { workflow.execute(task) }
+    val w = WorkflowStub.fromTyped(workflow).execution!!.workflowId
+
+    workflow.submitRoundInput(RoundInput(1, "", "", true))
+    testEnv.sleep(Duration.ofSeconds(1))
+    assertEquals(true, workflow.getRound(1).ready)
+
+    workflow.completeTask()
+    WorkflowStub.fromTyped(workflow).getResult(
+      org.jetbrains.ifed.driver.api.http.FederatedTaskResult::class.java
+    )
+
+    val captor = slot<WorkflowIteration>()
+    verify(exactly = 1) { iterationMock.execute(capture(captor)) }
+    assertEquals("/tmp/federated/$w/tmp/init.state", captor.captured.computation.sourceState.path)
+  }
+
+  @Test
+  fun `interactive task fails when completed before any iteration`(
+    testEnv: TestWorkflowEnvironment,
+    worker: Worker,
+    workflow: FederatedTaskWorkflow,
+  ) {
+    mockFederatedIterationWorkflow(worker).also { testEnv.start() }
+    val task = makeTask(iterationCount = 3, interactive = true)
+
+    WorkflowClient.start { workflow.execute(task) }
+    workflow.completeTask()
+
+    val e = org.junit.jupiter.api.Assertions.assertThrows(Exception::class.java) {
+      WorkflowStub.fromTyped(workflow).getResult(
+        org.jetbrains.ifed.driver.api.http.FederatedTaskResult::class.java
+      )
+    }
+    org.junit.jupiter.api.Assertions.assertTrue(
+      generateSequence(e as Throwable) { it.cause }.any { it.message?.contains("before any iteration") == true },
+      "expected NoIterations failure, got: $e",
+    )
+  }
+
+  @Test
+  fun `interactive task fails when the round input never arrives`(
+    testEnv: TestWorkflowEnvironment,
+    worker: Worker,
+    workflow: FederatedTaskWorkflow,
+  ) {
+    mockFederatedIterationWorkflow(worker).also { testEnv.start() }
+    val task = makeTask(iterationCount = 3, interactive = true, roundInputTimeout = Duration.ofMinutes(5))
+
+    WorkflowClient.start { workflow.execute(task) }
+    // Time-skipping fast-forwards past the round-input timeout.
+    val e = org.junit.jupiter.api.Assertions.assertThrows(Exception::class.java) {
+      WorkflowStub.fromTyped(workflow).getResult(
+        org.jetbrains.ifed.driver.api.http.FederatedTaskResult::class.java
+      )
+    }
+    org.junit.jupiter.api.Assertions.assertTrue(
+      generateSequence(e as Throwable) { it.cause }.any { it.message?.contains("round input") == true },
+      "expected RoundInputTimeout failure, got: $e",
+    )
+  }
+
   fun makeTask(
     sourceState: String? = null,
     iterationCount: Long = 1,
     population: String = "",
     serverPlan: String = "",
+    interactive: Boolean = false,
+    roundInputTimeout: Duration = Duration.ofHours(1),
   ) = WorkflowTask(
     population = Population(
       name = population, cardinality = 0, version = VersionRange.of("0.0.0")
@@ -232,5 +346,7 @@ class FederatedTaskWorkflowTest {
     iterationCount = iterationCount,
     storage = ArtifactStorageSpec.Fs(rootDir = Path.of("")),
     accessTtl = Duration.ofMinutes(10),
+    interactive = interactive,
+    roundInputTimeout = roundInputTimeout,
   )
 }

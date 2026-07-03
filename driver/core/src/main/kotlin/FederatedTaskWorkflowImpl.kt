@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.driver.core
 
+import io.temporal.failure.ApplicationFailure
 import io.temporal.workflow.ChildWorkflowOptions
 import io.temporal.workflow.Workflow
 import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
@@ -28,6 +29,31 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
   )
 
   private val iterationErrorStats = mutableMapOf<Long, IterationErrorStats>()
+
+  // Interactive-task state: client-submitted inputs and per-iteration results.
+  private val roundInputs = mutableMapOf<Long, RoundInput>()
+  private val roundResults = mutableMapOf<Long, ArtifactReference>()
+  private var completeRequested = false
+
+  override fun submitRoundInput(input: RoundInput) {
+    if (input.iteration < 1) {
+      log.debug("Dropping round input with invalid iteration {}", input.iteration)
+      return
+    }
+    // First write wins: a retried client POST must not swap an input the
+    // workflow may already be consuming.
+    roundInputs.putIfAbsent(input.iteration, input)
+  }
+
+  override fun completeTask() {
+    completeRequested = true
+  }
+
+  override fun getRound(iteration: Long): RoundResultInfo {
+    val ref = roundResults[iteration]
+      ?: return RoundResultInfo(iteration = iteration, ready = false, path = "", checksum = "")
+    return RoundResultInfo(iteration = iteration, ready = true, path = ref.path, checksum = ref.checksum)
+  }
 
   override fun getProgress(): IterationProgress = progress
 
@@ -79,9 +105,33 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       submissionsReceived = 0,
       submissionsExpected = 0,
     )
-    var currentState = getInitState(task, taskId, tmpDir)
-    log.info("Task execution: task=$taskId")
+    // Interactive tasks receive every iteration's input from the client;
+    // non-interactive tasks derive it from sourceState/init once, up front.
+    var currentState: ArtifactReference? = if (task.interactive) null else getInitState(task, taskId, tmpDir)
+    log.info("Task execution: task=$taskId, interactive=${task.interactive}")
     for (i in 1..task.iterationCount) {
+      if (task.interactive) {
+        val received = Workflow.await(task.roundInputTimeout) {
+          roundInputs.containsKey(i) || completeRequested
+        }
+        if (completeRequested) {
+          log.info("Task completion requested by client after ${i - 1} iteration(s): task=$taskId")
+          break
+        }
+        if (!received) {
+          throw ApplicationFailure.newFailure(
+            "Timed out waiting for the round input of iteration $i after ${task.roundInputTimeout}",
+            "RoundInputTimeout",
+          )
+        }
+        val input = roundInputs.getValue(i)
+        currentState = if (input.useInit) {
+          require(i == 1L) { "useInit is only valid on iteration 1, got iteration $i" }
+          getInitState(task, taskId, tmpDir)
+        } else {
+          ArtifactReference(input.path, input.checksum)
+        }
+      }
       log.info("Iteration start: index=$i, task=$taskId")
       // Reset phase + submission counters so percentage doesn't briefly spike to
       // the previous iteration's FINALIZE weight before the new iteration's
@@ -106,7 +156,9 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
         workDir = iterationWorkDir.toString(),
         serverPlan = task.serverPlan,
         agentPlan = task.agentPlan,
-        sourceState = currentState,
+        // Non-null here: interactive iterations assign it from the round
+        // input above; non-interactive tasks assign it before the loop.
+        sourceState = currentState!!,
         policy = task.policy,
       )
 
@@ -123,11 +175,18 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       )
 
       currentState = iterationResult.targetState
+      if (task.interactive) {
+        roundResults[i] = iterationResult.targetState
+      }
       log.info("Iteration completed: index=$i, task=$taskId")
     }
 
+    val resultState = currentState ?: throw ApplicationFailure.newFailure(
+      "Interactive task was completed before any iteration ran",
+      "NoIterations",
+    )
     log.info("Task completed: task=$taskId")
-    return FederatedTaskResult(targetState = currentState, storage = task.storage)
+    return FederatedTaskResult(targetState = resultState, storage = task.storage)
   }
 
   private fun getInitState(task: WorkflowTask, taskId: String, tmpDir: Path): ArtifactReference {

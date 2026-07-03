@@ -15,6 +15,8 @@ from ifed.metrics import (
   weighted_fedavg,
 )
 
+from ifed.functional import FunctionalModel
+
 from typing import Dict, Optional
 import torch
 import torch.nn as nn
@@ -54,6 +56,7 @@ __all__ = [
   "Integer", "Float", "Boolean", "String", "Categorical",
   "Tokenizer",
   "EvalContext", "EvalStage", "FederateConfig", "FederatedModel", "Flow", "Optimizer", "TrainEvaluate",
+  "FunctionalModel",
   "load_params", "dump_params",
   "Metrics", "BinaryMetrics", "MulticlassMetrics", "RegressionMetrics", "MetricsBundle",
   "aggregate_metrics", "classification_metrics", "multiclass_metrics", "regression_metrics",

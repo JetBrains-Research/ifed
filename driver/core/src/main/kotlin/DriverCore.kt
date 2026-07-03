@@ -14,6 +14,7 @@ import io.temporal.failure.ApplicationFailure
 import io.temporal.failure.ChildWorkflowFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jetbrains.ifed.artifactStorage.api.ArtifactReference
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorage
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
@@ -23,6 +24,7 @@ import org.jetbrains.ifed.driver.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.DRIVER_TASK_QUEUE
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
 import org.jetbrains.ifed.driver.api.temporal.IterationProgress
+import org.jetbrains.ifed.driver.api.temporal.RoundInput
 import org.jetbrains.ifed.driver.api.temporal.WorkflowTask
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -190,6 +192,42 @@ class DriverCore(
       log.debug("Task {} gone after abort; reporting cancelled: {}", taskId, e.message)
       FederatedTaskStatus(taskId = taskId, result = null, error = null, cancelled = true)
     }
+  }
+
+  override suspend fun submitRound(taskId: String, input: RoundInputRequest) {
+    val stub = client.newWorkflowStub(FederatedTaskWorkflow::class.java, taskId)
+    withContext(Dispatchers.IO) {
+      stub.submitRoundInput(RoundInput(input.iteration, input.path, input.checksum, input.useInit))
+    }
+  }
+
+  override suspend fun getRound(taskId: String, iteration: Long): RoundStatusResponse {
+    val stub = client.newWorkflowStub(FederatedTaskWorkflow::class.java, taskId)
+    val info = withContext(Dispatchers.IO) { stub.getRound(iteration) }
+    if (!info.ready) {
+      return RoundStatusResponse(iteration = iteration, ready = false, storage = null, targetState = null)
+    }
+    val ref = ArtifactReference(info.path, info.checksum)
+    return RoundStatusResponse(
+      iteration = iteration,
+      ready = true,
+      storage = storage.accessStorage,
+      targetState = storage.readAccess(ref, accessTtl),
+    )
+  }
+
+  override suspend fun completeTask(taskId: String): FederatedTaskStatus {
+    val stub = client.newWorkflowStub(FederatedTaskWorkflow::class.java, taskId)
+    withContext(Dispatchers.IO) {
+      try {
+        stub.completeTask()
+      } catch (e: Throwable) {
+        // Completing an already-finished task is a no-op, not an error.
+        if (!isNotFound(e)) throw e
+        log.debug("Task {} already closed on complete: {}", taskId, e.message)
+      }
+    }
+    return getTaskStatus(taskId)
   }
 
   override suspend fun getUploads(targets: List<String>): ArtifactUploadResponse {

@@ -22,6 +22,8 @@ data class WorkflowTask(
   val iterationCount: Long,
   val storage: ArtifactStorageSpec,
   val accessTtl: Duration,
+  val interactive: Boolean,
+  val roundInputTimeout: Duration,
 ) {
   companion object {
     fun of(task: FederatedTask, storage: ArtifactStorageSpec, accessTtl: Duration) = WorkflowTask(
@@ -35,9 +37,31 @@ data class WorkflowTask(
       task.iterationCount,
       storage,
       accessTtl,
+      task.interactive,
+      Duration.ofSeconds(task.roundInputTimeoutSeconds),
     )
   }
 }
+
+/** Client-submitted input for one interactive iteration. `useInit` (valid on
+ * iteration 1 only) makes the workflow compute the initial state via the
+ * executor's init phase instead of consuming an uploaded artifact. */
+@NoArg
+data class RoundInput(
+  val iteration: Long,
+  val path: String,
+  val checksum: String,
+  val useInit: Boolean,
+)
+
+/** Query view of one interactive iteration's finalized result. */
+@NoArg
+data class RoundResultInfo(
+  val iteration: Long,
+  val ready: Boolean,
+  val path: String,
+  val checksum: String,
+)
 
 @NoArg
 data class WorkflowComputation(

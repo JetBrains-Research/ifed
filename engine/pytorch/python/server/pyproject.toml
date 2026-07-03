@@ -9,6 +9,7 @@ description = "IFED server-side phase execution for PyTorch federated tasks"
 requires-python = ">=3.10"
 dependencies = [
     "torch==2.11.0",
+    "cloudpickle>=3.0",
 ]
 
 [project.optional-dependencies]
