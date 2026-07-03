@@ -97,6 +97,32 @@ class SandboxServerEngineTest {
   }
 
   @Test
+  fun crossTaskRecyclesRealWorkerProcessAndStillExecutes(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
+    // workerCount=1 forces a cross-task acquire to recycle the single worker's PROCESS (stop -> start
+    // on the same runtime) rather than spin up a second — exercises ProcessWorkerRuntime restart.
+    val localConfig = SandboxServerEngineConfig(
+      pool = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(30)),
+      isolation = IsolationConfig(memoryLimitMb = 512, cpuLimit = 1),
+      envFactory = NoopTaskEnvironmentFactory,
+    )
+    val localFactory = SandboxServerEngineFactory(localConfig)
+    localFactory.start()
+    try {
+      val localEngine = localFactory.create(ExecutionEngineType.KOTLIN)
+      val planPath = compile("fun init() = 7", tempDir.toFile())
+      val s1 = tempDir.resolve("s1.bin")
+      val s2 = tempDir.resolve("s2.bin")
+      localEngine.init(InitEngineContext(planPath.toString(), s1.toString(), planPath.toString(), taskId = "task-A"))
+      // Different task recycles the worker process; the restarted runtime must become ready and execute.
+      localEngine.init(InitEngineContext(planPath.toString(), s2.toString(), planPath.toString(), taskId = "task-B"))
+      assertEquals("7", parseState(planPath, s1))
+      assertEquals("7", parseState(planPath, s2))
+    } finally {
+      localFactory.close()
+    }
+  }
+
+  @Test
   fun factoryCloseStopsWorkerProcesses(@TempDir tempDir: Path) = runTest(timeout = 30.seconds) {
     val localConfig = SandboxServerEngineConfig(
       pool = WorkerPoolConfig(workerCount = 2, idleTimeout = Duration.ofSeconds(5)),
