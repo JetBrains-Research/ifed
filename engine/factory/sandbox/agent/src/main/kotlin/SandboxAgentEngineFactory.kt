@@ -96,7 +96,8 @@ class SandboxAgentEngineFactory(
   @OptIn(ExperimentalSerializationApi::class)
   suspend fun diagnoseAll(datasetName: String, datasetVersion: String): DiagnoseResponse {
     val executor = CommandExecutor(workers, ExecutionEngineType.KOTLIN)
-    val responseBytes = executor.runWithResponse(CommandType.CT_DIAGNOSE, NoopTaskEnvironment) {
+    // Diagnostics run no tenant plan — no task affinity.
+    val responseBytes = executor.runWithResponse(CommandType.CT_DIAGNOSE, NoopTaskEnvironment, affinityKey = "") {
       DiagnoseRequest(datasetName = datasetName, datasetVersion = datasetVersion)
     }
     return if (responseBytes.isEmpty()) {

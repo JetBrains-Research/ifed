@@ -235,6 +235,7 @@ dependencies = ["ifed-sdk==3.0.0", "torch==2.11.0"]
         planPath = planPath.toString(),
         serverStatePath = serverStatePath.toString(),
         agentPlanPath = agentPlanPath.toString(),
+        taskId = "test-task",
       )
     )
 

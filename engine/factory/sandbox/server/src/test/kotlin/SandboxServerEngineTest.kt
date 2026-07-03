@@ -63,7 +63,7 @@ class SandboxServerEngineTest {
     val planPath = compile(planCode, tempDir.toFile())
     val serverStatePath = tempDir.resolve("server_state.bin")
 
-    engine.init(InitEngineContext(planPath = planPath.toString(), serverStatePath = serverStatePath.toString(), agentPlanPath = planPath.toString()))
+    engine.init(InitEngineContext(planPath = planPath.toString(), serverStatePath = serverStatePath.toString(), agentPlanPath = planPath.toString(), taskId = "test-task"))
     assertEquals("42", parseState(planPath, serverStatePath))
   }
 
@@ -75,8 +75,8 @@ class SandboxServerEngineTest {
     val serverStatePath2 = tempDir.resolve("server_state2.bin")
 
     listOf(
-      async { engine.init(InitEngineContext(planPath1.toString(), serverStatePath1.toString(), planPath1.toString())) },
-      async { engine.init(InitEngineContext(planPath2.toString(), serverStatePath2.toString(), planPath2.toString())) }
+      async { engine.init(InitEngineContext(planPath1.toString(), serverStatePath1.toString(), planPath1.toString(), taskId = "test-task")) },
+      async { engine.init(InitEngineContext(planPath2.toString(), serverStatePath2.toString(), planPath2.toString(), taskId = "test-task")) }
     ).awaitAll()
 
     assertEquals("1", parseState(planPath1, serverStatePath1))
@@ -90,7 +90,8 @@ class SandboxServerEngineTest {
       val planPath = compile(planCode, tempDir.toFile())
       val serverStatePath = tempDir.resolve("server_state_$index.bin")
 
-      engine.init(InitEngineContext(planPath.toString(), serverStatePath.toString(), planPath.toString()))
+      // constant taskId across the loop so the pool reuses (not recycles) the warm worker
+      engine.init(InitEngineContext(planPath.toString(), serverStatePath.toString(), planPath.toString(), taskId = "test-task"))
       assertEquals("$index", parseState(planPath, serverStatePath))
     }
   }
@@ -110,14 +111,14 @@ class SandboxServerEngineTest {
     val planPath = compile(planCode, tempDir.toFile())
     val serverStatePath = tempDir.resolve("server_state.bin")
 
-    localEngine.init(InitEngineContext(planPath.toString(), serverStatePath.toString(), planPath.toString()))
+    localEngine.init(InitEngineContext(planPath.toString(), serverStatePath.toString(), planPath.toString(), taskId = "test-task"))
     assertEquals("100", parseState(planPath, serverStatePath))
 
     localFactory.close()
 
     val newServerStatePath = tempDir.resolve("server_state2.bin")
     assertThrows<ClosedReceiveChannelException> {
-      localEngine.init(InitEngineContext(planPath.toString(), newServerStatePath.toString(), planPath.toString()))
+      localEngine.init(InitEngineContext(planPath.toString(), newServerStatePath.toString(), planPath.toString(), taskId = "test-task"))
     }
   }
 }

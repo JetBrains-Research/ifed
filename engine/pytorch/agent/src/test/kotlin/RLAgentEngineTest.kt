@@ -107,6 +107,7 @@ def init(dir) -> AgentState:
       input = inputState.toString(),
       output = outputState,
       datasets = mapOf("Train" to listOf("v1")),
+      taskId = "",
     )
 
     PytorchAgentEngine(storage, bridge).federate(ctx)

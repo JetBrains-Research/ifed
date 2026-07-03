@@ -71,7 +71,7 @@ class CommandExecutorTest {
     try {
       withPool(pool) {
         val executor = CommandExecutor(pool, ExecutionEngineType.KOTLIN)
-        executor.run(CommandType.CT_INIT, NoopTaskEnvironment) {
+        executor.run(CommandType.CT_INIT, NoopTaskEnvironment, affinityKey = "") {
           TestContext(
             inputPath = it.source(inputFile.toString()),
             outputPath = it.target(outputFile.toString())

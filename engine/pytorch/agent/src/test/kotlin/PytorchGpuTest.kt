@@ -184,6 +184,7 @@ def init(dir) -> AgentState:
       output = outputState,
       datasets = mapOf("Train" to listOf("v1")),
       device = device,
+      taskId = "",
     )
 
     return FederateFixture(ctx, storage) to inputState

@@ -36,6 +36,7 @@ class ServerEngineTest {
       planPath = planPath.toString(),
       serverStatePath = serverStatePath.toString(),
       agentPlanPath = planPath.toString(),
+      taskId = "",
     )
 
     engine.init(context)
@@ -65,6 +66,7 @@ class ServerEngineTest {
       serverStatePath = ServerState(globalWeights = listOf(1.0, 2.0, 3.0), round = 0).save(tempDir).toString(),
       agentStatePath = agentStatePath.toString(),
       interStatePath = interStatePath.toString(),
+      taskId = "",
     )
 
     engine.prepare(context)
@@ -106,7 +108,8 @@ class ServerEngineTest {
     val context = AggregateEngineContext(
       planPath = compile(code, tempDir).toString(),
       agentStatePaths = agentStatePaths.map { it.toString() },
-      aggrStatePath = aggrStatePath.toString()
+      aggrStatePath = aggrStatePath.toString(),
+      taskId = ""
     )
 
     engine.aggregate(context)
@@ -139,7 +142,8 @@ class ServerEngineTest {
     val context = AggregateEngineContext(
       planPath = compile(code, tempDir).toString(),
       agentStatePaths = emptyList(),
-      aggrStatePath = aggrStatePath.toString()
+      aggrStatePath = aggrStatePath.toString(),
+      taskId = ""
     )
 
     engine.aggregate(context)
@@ -172,6 +176,7 @@ class ServerEngineTest {
       aggrStatePath = AggregatedState(sumWeights = listOf(12.0, 15.0, 18.0), count = 3).save(tempDir).toString(),
       interStatePath = IntermediateState(momentum = listOf(0.1, 0.2, 0.3)).save(tempDir).toString(),
       serverStatePath = serverStatePath.toString(),
+      taskId = "",
     )
 
     engine.finalize(context)

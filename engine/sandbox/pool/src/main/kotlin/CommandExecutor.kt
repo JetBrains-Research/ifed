@@ -32,14 +32,16 @@ class CommandExecutor(
   suspend inline fun <reified T> run(
     commandType: CommandType,
     env: TaskEnvironment,
+    affinityKey: String,
     crossinline block: (ContextTransformer) -> T,
   ) {
-    runWithResponse(commandType, env, block)
+    runWithResponse(commandType, env, affinityKey, block)
   }
 
   suspend inline fun <reified T> runWithResponse(
     commandType: CommandType,
     env: TaskEnvironment,
+    affinityKey: String,
     crossinline block: (ContextTransformer) -> T,
   ): ByteArray {
     log.debug("Scheduling command {}", commandType)
@@ -92,7 +94,7 @@ class CommandExecutor(
       }
     }
 
-    return workers.post(command, env)
+    return workers.post(command, env, affinityKey)
   }
 }
 
