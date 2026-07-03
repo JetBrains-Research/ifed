@@ -17,6 +17,7 @@ This track is for engineers extending IFED itself: services, engines, sandbox, d
 
 - [Architecture](architecture.md) — bird's-eye view, service responsibilities.
 - [Workflows](workflows.md) — Temporal workflow hierarchy with signal/query catalog.
+- [Interactive tasks](interactive-tasks.md) — client-driven iterations, `FunctionalModel`, pickled server callbacks, `ifed-client`.
 - [Engine factories](engine-factories.md) — Inproc vs Sandbox; KOTLIN, PYTORCH, TFF engine types.
 - [Sandbox](sandbox.md) — worker process pool, isolation profiles.
 - [Artifact storage](artifact-storage.md) — `ArtifactStorageSpec` backends.

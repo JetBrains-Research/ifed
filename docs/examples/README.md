@@ -21,6 +21,7 @@ ifed task run <example-dir>
 | [pytorch-iris-classification](../../examples/pytorch-iris-classification/README.md) | Hello world — 3-class Iris classification with SGD and FedAvg |
 | [pytorch-text-classification](../../examples/pytorch-text-classification/README.md) | Native text tokenization — HF `tokenizer.json` baked into `model.pt`, `StringColumn.tokenize` |
 | [pytorch-regression](../../examples/pytorch-regression/README.md) | Linear regression with Adam optimizer and MSE loss |
+| [functional-regression](../../examples/functional-regression/README.md) | Interactive task: functional loss, pickled callbacks with per-client clipping, client-driven rounds |
 | [pytorch-transformer](../../examples/pytorch-transformer/README.md) | Feature engineering and row filtering in `source()` |
 | [pytorch-generator](../../examples/pytorch-generator/README.md) | Deriving training tensors from raw inputs in `source()` |
 | [pytorch-multi-dataset](../../examples/pytorch-multi-dataset/README.md) | Training on fields from multiple datasets |

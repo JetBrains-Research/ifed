@@ -202,6 +202,32 @@ The PyTorch engine supports GPU execution via CUDA (Linux) and MPS/Metal (macOS)
 ./deploy.sh linux-x86_64 --variant cuda
 ```
 
+### Interactive tasks
+
+Interactive tasks (`FederatedTask.interactive`) gate every iteration on a client-submitted
+round input: `FederatedTaskWorkflow` gains `submitRoundInput`/`completeTask` signals and a
+`getRound(iteration)` query (round-input timeout fails abandoned tasks); driver endpoints
+`POST /driver/v1/tasks/{id}/rounds`, `GET .../rounds/{n}`, `POST .../{id}:complete`.
+`FederatedIterationWorkflow` and the agent flow are untouched — the round input becomes the
+iteration's `sourceState`. Three companion pieces (see `docs/dev/interactive-tasks.md`):
+
+- **`ifed.FunctionalModel`** (`sdk/src/ifed/functional.py`) — generates a jit-compatible
+  `FederatedModel` from a functional `loss_fn(params, data)` with explicit params
+  (forward-is-loss + identity `loss` method); default flow is FedSGD so agents return
+  gradients through the unchanged TorchScript/C++ pipeline.
+- **Pickled server plans** — a server-plan zip of `callbacks.pkl` (cloudpickled
+  init/prepare/aggregate/finalize) + `env/pyproject.toml`; `ifed_server.phases.run_phase`
+  dispatches on its presence. Python-side states use the `IFCP` cloudpickle blob format;
+  the agent-bound prepare output stays in the C++ `IFED` torch-pickle format (empty
+  containers are not torch-pickleable — use non-empty placeholders in metrics).
+- **`ifed-client`** (`engine/pytorch/python/client`) — `Client.create_task(model, ...)` →
+  `Task.run_iteration(state)` / `submit_iteration` / `complete`; omitted callbacks default
+  to broadcast/sum/identity (pickled by value). `LocalClient(datasets=[...])` runs the same
+  surface in-process for debugging. Example: `examples/functional-regression/`.
+
+The DP consumer (opaque) ships per-client clipping as its pickled `aggregate`; noise,
+optimizer, and accounting stay in the researcher's local loop.
+
 ### Artifact Storage
 
 Three backends behind `ArtifactStorageSpec` sealed class: `Gcs` (Google Cloud Storage), `Fs` (local filesystem), `Http` (HTTP API with signed URLs). Artifacts are referenced via `ArtifactReference(path, checksum)`.
