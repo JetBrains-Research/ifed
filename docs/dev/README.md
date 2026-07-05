@@ -28,6 +28,7 @@ This track is for engineers extending IFED itself: services, engines, sandbox, d
 
 - [PyTorch engine](pytorch-engine.md) — `compile_plan.py`, training_loop.cpp, libtorch bridge, GPU detection.
 - [Kotlin engine](kotlin-engine.md) — reflection-based plan loading, dynamic protobuf serialization.
+- [opaque.federated](opaque-federated.md) — *(design)* functional DP federated learning; `opaque.federated.clipped_grad` + the `ifed.context` per-round gradient oracle.
 
 ## Auth and pipelines
 
