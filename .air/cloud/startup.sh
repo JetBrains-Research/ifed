@@ -1,0 +1,75 @@
+#!/bin/sh
+# JetBrains Air cloud startup script for the IFED repo.
+# Runs after the repo is cloned, before the agent starts, on every create AND resume.
+# Prepares the four-language toolchain: Java/Kotlin, C++, Rust, Python.
+# MUST be idempotent — every step is guarded so a resume does no heavy or duplicate work.
+# Env exported here does NOT reach the agent; append to ~/.bashrc (once) for that.
+# Docs: https://www.jetbrains.com/help/air/execution-environments.html
+set -e
+
+# Use sudo only when not already root (the env user has sudo rights).
+SUDO=""
+if [ "$(id -u)" -ne 0 ]; then
+  SUDO="sudo"
+fi
+
+# --- System packages: JDK 17 (JVM services), C++ toolchain (libtorch bridge), python3 ---
+# Install only if a representative binary is missing, so resume is a no-op.
+if ! command -v javac >/dev/null 2>&1 || ! command -v cmake >/dev/null 2>&1 || ! command -v g++ >/dev/null 2>&1; then
+  echo '--- installing system packages (JDK 17, cmake, g++, python3, git) ---'
+  $SUDO apt-get update
+  $SUDO DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    openjdk-17-jdk-headless cmake g++ make pkg-config curl ca-certificates git \
+    python3 python3-venv python3-pip
+else
+  echo '--- system packages already present; skipping ---'
+fi
+
+# --- Rust toolchain 1.91.1 (tokenizers FFI staticlib; matches the bridge Dockerfiles) ---
+if ! command -v cargo >/dev/null 2>&1 && [ ! -x "$HOME/.cargo/bin/cargo" ]; then
+  echo '--- installing Rust 1.91.1 ---'
+  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
+    sh -s -- -y --profile minimal --default-toolchain 1.91.1
+else
+  echo '--- Rust already present; skipping ---'
+fi
+# Make cargo available to the agent shell (only add the line once).
+grep -q '.cargo/bin' "$HOME/.bashrc" 2>/dev/null || \
+  echo 'export PATH="$HOME/.cargo/bin:$PATH"' >> "$HOME/.bashrc"
+
+# --- uv (PyTorch task venvs: uv sync / uv build) ---
+if ! command -v uv >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/uv" ]; then
+  echo '--- installing uv ---'
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+else
+  echo '--- uv already present; skipping ---'
+fi
+grep -q '.local/bin' "$HOME/.bashrc" 2>/dev/null || \
+  echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.bashrc"
+
+# --- Build-time env vars for the agent (added once each) ---
+# Bounds CMake parallelism when building the native bridge (mirrors Dockerfile.linux-build).
+grep -q 'IFED_CMAKE_JOBS' "$HOME/.bashrc" 2>/dev/null || \
+  echo 'export IFED_CMAKE_JOBS=4' >> "$HOME/.bashrc"
+# Keep Gradle heap in line with gradle.properties for shadowJar tasks.
+grep -q 'GRADLE_OPTS' "$HOME/.bashrc" 2>/dev/null || \
+  echo 'export GRADLE_OPTS="-Dorg.gradle.jvmargs=-Xmx4g"' >> "$HOME/.bashrc"
+
+# --- Temporal TLS certs (only if a generator exists and certs are missing) ---
+if [ ! -e temporal/certs/ca.cert ] && [ -x temporal/generate_certs.sh ]; then
+  echo '--- generating Temporal TLS certs ---'
+  ( cd temporal && ./generate_certs.sh )
+else
+  echo '--- Temporal certs present or no generator script; skipping ---'
+fi
+
+# --- Warm the Gradle wrapper / validate the JDK toolchain (guarded by a marker) ---
+if [ ! -f "$HOME/.ifed-startup-gradle-warmed" ]; then
+  echo '--- validating Gradle wrapper + JDK ---'
+  ./gradlew --version && touch "$HOME/.ifed-startup-gradle-warmed" || \
+    echo 'gradle wrapper validation failed (non-fatal; agent still starts)'
+else
+  echo '--- Gradle wrapper already warmed; skipping ---'
+fi
+
+echo '=== IFED cloud startup complete ==='
