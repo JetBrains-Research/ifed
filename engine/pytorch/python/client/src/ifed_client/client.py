@@ -25,6 +25,7 @@ from ifed_client._bundle import (
   build_server_plan,
   compile_model,
   data_availability_from_config,
+  pickle_defaults_by_value,
   resolve_callbacks,
   result_class_of,
 )
@@ -259,7 +260,11 @@ class Task:
       body = {"iteration": iteration, "path": "", "checksum": "", "useInit": True}
     else:
       local = self._work_dir / f"round-{iteration}.state"
-      save_state_blob(state, str(local))
+      # Embed any ifed_client._defaults / ifed.functional state classes by
+      # value: the server engine's venv has ifed-sdk but not ifed-client, so a
+      # by-reference blob would fail to unpickle there (works in-process only).
+      with pickle_defaults_by_value():
+        save_state_blob(state, str(local))
       target = f"round-{iteration}.state"
       uploads = self._http.get_uploads([target])
       upload = uploads["uploads"][target]

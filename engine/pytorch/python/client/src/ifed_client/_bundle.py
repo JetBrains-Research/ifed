@@ -10,6 +10,7 @@ two artifacts the platform consumes:
   venv; must resolve against the deployment's package catalog).
 """
 
+import contextlib
 import inspect
 import json
 import os
@@ -120,6 +121,27 @@ def _pyproject_source(extra_requirements=()) -> str:
   )
 
 
+@contextlib.contextmanager
+def pickle_defaults_by_value():
+  """Register the client-side default machinery for by-value cloudpickling.
+
+  Any state defined in ``ifed_client._defaults`` (RoundInput / AgentState /
+  RoundResult) or ``ifed.functional`` that is cloudpickled while this context
+  is active is embedded by value, so the server engine — whose venv has
+  ifed-sdk but no ifed-client — can unpickle it without importing ifed_client.
+  Used both when packing the callbacks and when uploading each round's state.
+  """
+  import ifed.functional as _functional
+
+  cloudpickle.register_pickle_by_value(_defaults)
+  cloudpickle.register_pickle_by_value(_functional)
+  try:
+    yield
+  finally:
+    cloudpickle.unregister_pickle_by_value(_defaults)
+    cloudpickle.unregister_pickle_by_value(_functional)
+
+
 def build_server_plan(callbacks: dict, target: str, extra_requirements=()) -> str:
   """Pack callbacks.pkl + env/pyproject.toml into the server plan zip.
 
@@ -127,17 +149,10 @@ def build_server_plan(callbacks: dict, target: str, extra_requirements=()) -> st
   annotate with) are registered for by-value pickling: the executor venv has
   no ifed-client, and its ifed-sdk may predate ifed.functional.
   """
-  import ifed.functional as _functional
-
-  cloudpickle.register_pickle_by_value(_defaults)
-  cloudpickle.register_pickle_by_value(_functional)
-  try:
+  with pickle_defaults_by_value():
     payload = cloudpickle.dumps(
       {name: callbacks[name] for name in CALLBACK_NAMES}, protocol=4
     )
-  finally:
-    cloudpickle.unregister_pickle_by_value(_defaults)
-    cloudpickle.unregister_pickle_by_value(_functional)
 
   with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as zf:
     zf.writestr("callbacks.pkl", payload)
