@@ -1,0 +1,47 @@
+{
+  "environment": [
+    { "type": "env", "key": "SPACE_MAVEN_USERNAME" },
+    { "type": "env", "key": "SPACE_MAVEN_PASSWORD" },
+    { "type": "env", "key": "IFED_ALLOW_PYTORCH_CUDA" },
+    { "type": "env", "key": "LIBTORCH_VARIANT" },
+    { "type": "env", "key": "IFED_CMAKE_JOBS", "value": "4" },
+    { "type": "env", "key": "GRADLE_OPTS", "value": "-Dorg.gradle.jvmargs=-Xmx4g" }
+  ],
+
+  "setup": {
+    "linux": [
+      "echo '=== IFED worktree setup (linux): Java/Kotlin, C++, Rust, Python ==='",
+      "echo '--- system packages: JDK 17, C++ (cmake/g++), curl, git, python3 ---'",
+      "if command -v apt-get >/dev/null 2>&1; then sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openjdk-17-jdk-headless cmake g++ make pkg-config curl ca-certificates git python3 python3-venv python3-pip; else echo 'apt-get not found; assuming JDK17/cmake/g++ already on host'; fi",
+      "echo '--- Rust toolchain 1.91.1 (tokenizers FFI staticlib; matches bridge Dockerfiles) ---'",
+      "command -v cargo >/dev/null 2>&1 || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.91.1",
+      "echo '--- uv (PyTorch task venvs: uv sync / uv build) ---'",
+      "command -v uv >/dev/null 2>&1 || curl -LsSf https://astral.sh/uv/install.sh | sh",
+      "echo '--- Temporal TLS certs (only if a generator exists and certs are missing) ---'",
+      "if [ ! -e temporal/certs/ca.cert ] && [ -x temporal/generate_certs.sh ]; then ( cd temporal && ./generate_certs.sh ); else echo 'certs present or no generator script; skipping'; fi",
+      "echo '--- validate Gradle wrapper + JDK (warms the wrapper download) ---'",
+      "./gradlew --version",
+      "echo '=== IFED worktree setup complete ==='"
+    ],
+
+    "macos": [
+      "echo '=== IFED worktree setup (macos): Java/Kotlin, C++, Rust, Python ==='",
+      "echo '--- system packages: JDK 17, C++ (cmake), git via Homebrew ---'",
+      "if command -v brew >/dev/null 2>&1; then brew install --quiet openjdk@17 cmake git 2>/dev/null || true; else echo 'Homebrew not found; install JDK17/cmake manually'; fi",
+      "echo '--- Rust toolchain 1.91.1 (tokenizers FFI staticlib) ---'",
+      "command -v cargo >/dev/null 2>&1 || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.91.1",
+      "echo '--- uv (PyTorch task venvs: uv sync / uv build) ---'",
+      "command -v uv >/dev/null 2>&1 || curl -LsSf https://astral.sh/uv/install.sh | sh",
+      "echo '--- Temporal TLS certs (only if a generator exists and certs are missing) ---'",
+      "if [ ! -e temporal/certs/ca.cert ] && [ -x temporal/generate_certs.sh ]; then ( cd temporal && ./generate_certs.sh ); else echo 'certs present or no generator script; skipping'; fi",
+      "echo '--- validate Gradle wrapper + JDK (warms the wrapper download) ---'",
+      "./gradlew --version",
+      "echo '=== IFED worktree setup complete ==='"
+    ]
+  },
+
+  "cleanup": {
+    "linux": [ "./gradlew --stop || true" ],
+    "macos": [ "./gradlew --stop || true" ]
+  }
+}
