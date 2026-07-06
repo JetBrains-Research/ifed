@@ -17,6 +17,8 @@
       "command -v cargo >/dev/null 2>&1 || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.91.1",
       "echo '--- uv (PyTorch task venvs: uv sync / uv build) ---'",
       "command -v uv >/dev/null 2>&1 || curl -LsSf https://astral.sh/uv/install.sh | sh",
+      "echo '--- Docker native builds: cross-arch qemu + python:3.11-slim bookworm pin ---'",
+      "if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then docker run --rm --platform linux/arm64 alpine:3 true >/dev/null 2>&1 || docker run --privileged --rm tonistiigi/binfmt --install all >/dev/null 2>&1 || true; docker image inspect python:3.11-slim >/dev/null 2>&1 || (docker pull --platform linux/amd64 python:3.11-slim-bookworm >/dev/null 2>&1 && docker tag python:3.11-slim-bookworm python:3.11-slim) || true; else echo 'docker not available; skipping native cross-build setup'; fi",
       "echo '--- Temporal TLS certs (only if a generator exists and certs are missing) ---'",
       "if [ ! -e temporal/certs/ca.cert ] && [ -x temporal/generate_certs.sh ]; then ( cd temporal && ./generate_certs.sh ); else echo 'certs present or no generator script; skipping'; fi",
       "echo '--- validate Gradle wrapper + JDK (warms the wrapper download) ---'",

@@ -36,13 +36,21 @@ abstract class CompileServerBridgeLinux : DefaultTask() {
       "python:3.11-slim",
       "sh", "-c",
       "apt-get update -qq && apt-get install -y -qq g++ python3-dev openjdk-17-jdk-headless > /dev/null 2>&1 && " +
+        // Resolve the arch-suffixed JDK home first: a "-I<glob>" word is never
+        // pathname-expanded by the shell (the pattern starts with "-I"), so the
+        // include dir must be expanded on its own before being glued to -I.
+        "JH=\"\$(ls -d /usr/lib/jvm/java-17-openjdk-*)\" && " +
         "g++ -O2 -shared -fPIC -std=c++17 " +
-        "-I/usr/lib/jvm/java-17-openjdk-*/include " +
-        "-I/usr/lib/jvm/java-17-openjdk-*/include/linux " +
+        "-I\$JH/include " +
+        "-I\$JH/include/linux " +
         "$(python3-config --includes) " +
         "-o /out/libpytorch_bridge-linux-$archSuffix.so " +
         "/src/jni_bridge.cpp /src/python_embed.cpp " +
-        "-Wl,--unresolved-symbols=ignore-in-shared-libs"
+        // libpython is dlopen'd (RTLD_GLOBAL) at runtime, not linked here, so all
+        // Python symbols are undefined at link time. ignore-in-shared-libs only
+        // covers symbols expected from linked shared libs; ignore-all is the Linux
+        // analogue of the macOS "-undefined dynamic_lookup" defer-to-runtime flag.
+        "-Wl,--unresolved-symbols=ignore-all"
     ).redirectErrorStream(true).start()
     val output = process.inputStream.bufferedReader().readText()
     val exitCode = process.waitFor()

@@ -55,6 +55,34 @@ grep -q 'IFED_CMAKE_JOBS' "$HOME/.bashrc" 2>/dev/null || \
 grep -q 'GRADLE_OPTS' "$HOME/.bashrc" 2>/dev/null || \
   echo 'export GRADLE_OPTS="-Dorg.gradle.jvmargs=-Xmx4g"' >> "$HOME/.bashrc"
 
+# --- Docker: native builds run in containers, so the daemon needs two things ---
+# On macOS/Docker Desktop both are provided out of the box; a bare Linux daemon is not.
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  # (1) Cross-arch emulation: the seccomp module builds BOTH x86_64 and aarch64
+  #     binaries via `docker run --platform linux/{amd64,arm64}`. Without qemu/binfmt
+  #     the non-host arch dies with "exec /bin/sh: exec format error". Register once.
+  if ! docker run --rm --platform linux/arm64 alpine:3 true >/dev/null 2>&1; then
+    echo '--- registering qemu/binfmt for cross-arch Docker builds ---'
+    docker run --privileged --rm tonistiigi/binfmt --install all >/dev/null 2>&1 || \
+      echo 'binfmt registration failed (non-fatal; only cross-arch native builds affected)'
+  else
+    echo '--- cross-arch Docker emulation already available; skipping ---'
+  fi
+  # (2) Pin python:3.11-slim to a bookworm base. The bare tag now resolves to Debian
+  #     trixie, which dropped openjdk-17-jdk-headless (the server bridge build needs it).
+  #     Tag a bookworm image locally so `docker run python:3.11-slim` uses it.
+  if ! docker image inspect python:3.11-slim >/dev/null 2>&1; then
+    echo '--- pinning python:3.11-slim -> bookworm (has openjdk-17) ---'
+    docker pull --platform linux/amd64 python:3.11-slim-bookworm >/dev/null 2>&1 && \
+      docker tag python:3.11-slim-bookworm python:3.11-slim || \
+      echo 'bookworm pin failed (non-fatal; server bridge build may fail on trixie)'
+  else
+    echo '--- python:3.11-slim image already present; skipping ---'
+  fi
+else
+  echo '--- Docker not available; skipping native cross-build setup ---'
+fi
+
 # --- Temporal TLS certs (only if a generator exists and certs are missing) ---
 if [ ! -e temporal/certs/ca.cert ] && [ -x temporal/generate_certs.sh ]; then
   echo '--- generating Temporal TLS certs ---'
