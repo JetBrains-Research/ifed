@@ -47,7 +47,7 @@ RUN g++ -O2 -shared -fPIC -std=c++17 \
     /src/jni_bridge.cpp /src/python_embed.cpp \
     $(python3-config --ldflags --embed)
 
-FROM gradle:jdk17 AS build
+FROM gradle:9.1.0-jdk17 AS build
 WORKDIR /workspace
 COPY . .
 COPY --from=seccomp-x86 /seccomp-exec-x86_64 engine/sandbox/isolation/linux/build/generated-resources/seccomp-exec-x86_64
@@ -59,7 +59,7 @@ COPY --from=bridge-arm /libpytorch_bridge-linux-aarch64.so engine/pytorch/server
 RUN --mount=type=cache,target=/root/.gradle/caches,id=gradle-caches-executor \
     --mount=type=cache,target=/root/.gradle/wrapper,id=gradle-caches-executor \
     --mount=type=cache,target=/workspace/.gradle,id=gradle-caches-executor \
-    gradle :executor:server:shadowJar --no-daemon -x compileSeccomp_x86_64 -x compileSeccomp_aarch64 -x compileSeccompLock_x86_64 -x compileSeccompLock_aarch64 -x compileServerBridge_linux_x86_64 -x compileServerBridge_linux_aarch64 -x compileServerBridge_osx_aarch64
+    ./gradlew :executor:server:shadowJar --no-daemon -x compileSeccomp_x86_64 -x compileSeccomp_aarch64 -x compileSeccompLock_x86_64 -x compileSeccompLock_aarch64 -x compileServerBridge_linux_x86_64 -x compileServerBridge_linux_aarch64 -x compileServerBridge_osx_aarch64
 
 FROM eclipse-temurin:21-jre-noble AS runtime
 ENV PORT=8000

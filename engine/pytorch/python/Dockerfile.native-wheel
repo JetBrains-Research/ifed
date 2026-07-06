@@ -5,7 +5,7 @@
 # Usage (per arch, exporting the wheel to ./dist):
 #   docker buildx build --platform linux/amd64 -f engine/pytorch/python/Dockerfile.native-wheel \
 #     --output type=local,dest=dist/native .
-FROM gradle:jdk17 AS build
+FROM gradle:9.1.0-jdk17 AS build
 RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ python3-pip git curl ca-certificates && rm -rf /var/lib/apt/lists/*
 # Rust toolchain — the tokenizers FFI staticlib is built via cargo during the cmake build.
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.91.1

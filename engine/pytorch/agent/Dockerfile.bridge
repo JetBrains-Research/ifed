@@ -2,7 +2,7 @@
 # Uses pip torch's bundled libtorch so it works on any arch (x86_64, aarch64).
 #
 # Required env at runtime: IFED_BUCKET_NAME, IFED_STORAGE_ENDPOINT, IFED_STORAGE_PREFIX
-FROM gradle:jdk17 AS build
+FROM gradle:9.1.0-jdk17 AS build
 
 RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ python3-pip curl ca-certificates && rm -rf /var/lib/apt/lists/*
 
@@ -17,7 +17,7 @@ RUN pip install --no-cache-dir --break-system-packages --extra-index-url https:/
 
 RUN --mount=type=cache,target=/root/.gradle/caches,id=gradle-caches-bridge \
     --mount=type=cache,target=/root/.gradle/wrapper,id=gradle-caches-bridge \
-    gradle :engine:pytorch:agent:computeBridgeVersion --no-daemon --no-configuration-cache
+    ./gradlew :engine:pytorch:agent:computeBridgeVersion --no-daemon --no-configuration-cache
 
 RUN cmake -B /tmp/bridge-build -S engine/pytorch/agent \
     -DCMAKE_PREFIX_PATH="$(python3 -c 'import torch; print(torch.utils.cmake_prefix_path)')" \
