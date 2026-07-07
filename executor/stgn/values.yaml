@@ -1,10 +1,9 @@
-# 3 replicas × 2 sandbox workers = 6 concurrent server-side ops; cpu request pinned to 2000m so each pod claims its own 4-core node (forces spread, no anti-affinity needed).
-replicas: 3
+replicas: 1
 gcpServiceAccountEmail: ifed-stgn-executor@jetbrains-fed-compute.iam.gserviceaccount.com
 resources:
   requests:
-    cpu: 2000m
-    memory: 1Gi
+    cpu: 200m
+    memory: 512Mi
   limits:
     cpu: 2000m
     memory: 2Gi
