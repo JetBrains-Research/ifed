@@ -77,6 +77,9 @@ class Client:
     self._jar = jar
     self._work_dir = work_dir
     self._log = log
+    # Captured now, before any compile() runs: ifed_compiler chdirs into the
+    # plan dir and never restores it, so Path.cwd() is unreliable later.
+    self._start_dir = Path.cwd()
     self._sim: Optional[LocalSimulator] = None
     self._http: Optional[DriverHttp] = None if self._simulation else DriverHttp(
       server, token=token, timeout=timeout
@@ -92,7 +95,8 @@ class Client:
       population=population, cardinality=cardinality,
     )
     self._sim = LocalSimulator(
-      sim_yaml, jar=self._jar, work_dir=self._work_dir, log=self._log
+      sim_yaml, jar=self._jar, work_dir=self._work_dir,
+      start_dir=str(self._start_dir), log=self._log,
     ).start()
     self._http = DriverHttp(self._sim.endpoint, token=self._token, timeout=self._timeout)
     return self._http

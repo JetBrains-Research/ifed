@@ -66,6 +66,22 @@ def test_discover_jar_explicit_missing_raises():
     _discover_jar("/nonexistent/tool.jar")
 
 
+def test_discover_jar_walks_up_from_start_dir_not_cwd(tmp_path, monkeypatch):
+  """Regression: ifed_compiler.chdir()s into the plan dir and never restores
+  it, so discovery must anchor on the caller-supplied start_dir, not the
+  process's current (possibly already-relocated) working directory."""
+  repo = tmp_path / "repo"
+  jar_dir = repo / "tool" / "build" / "libs"
+  jar_dir.mkdir(parents=True)
+  (jar_dir / "tool-1.0.2-all.jar").write_bytes(b"")
+  unrelated_cwd = tmp_path / "somewhere-else"
+  unrelated_cwd.mkdir()
+  monkeypatch.chdir(unrelated_cwd)
+
+  assert _discover_jar(None, repo / "sub" / "dir") == str(jar_dir / "tool-1.0.2-all.jar")
+  assert _discover_jar(None, unrelated_cwd) is None
+
+
 def test_discover_jar_explicit_found(tmp_path):
   jar = tmp_path / "tool-1.0.2-all.jar"
   jar.write_bytes(b"")

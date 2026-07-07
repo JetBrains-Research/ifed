@@ -21,12 +21,15 @@ from ifed_client._http import DriverError
 _READY_MARKER = "Server running at "
 
 
-def _discover_jar(explicit: Optional[str]) -> Optional[str]:
+def _discover_jar(explicit: Optional[str], start_dir: Optional[Path] = None) -> Optional[str]:
   """Locate the IFED tool fat JAR, or None if we should fall back to an `ifed`
   launcher on PATH.
 
   Order: explicit arg → IFED_JAR env → tool/build/libs/tool-*-all.jar walking
-  up from CWD (dev checkout)."""
+  up from `start_dir` (dev checkout). `start_dir` must be captured by the
+  caller before compiling anything — `ifed_compiler` chdirs into the plan
+  dir and never restores it, so `Path.cwd()` is unreliable by the time a
+  simulation needs to be launched."""
   candidates: List[str] = []
   if explicit:
     candidates.append(explicit)
@@ -37,7 +40,7 @@ def _discover_jar(explicit: Optional[str]) -> Optional[str]:
       raise DriverError(f"IFED jar not found: {cand}")
     return cand
 
-  here = Path.cwd()
+  here = Path(start_dir) if start_dir is not None else Path.cwd()
   for base in (here, *here.parents):
     hits = sorted(glob.glob(str(base / "tool" / "build" / "libs" / "tool-*-all.jar")))
     if hits:
@@ -68,11 +71,12 @@ class LocalSimulator:
     jar: Optional[str] = None,
     java: Optional[str] = None,
     work_dir: Optional[str] = None,
+    start_dir: Optional[str] = None,
     startup_timeout: float = 300.0,
     log=None,
   ):
     self._simulation_yaml = str(simulation_yaml)
-    self._jar = _discover_jar(jar)
+    self._jar = _discover_jar(jar, Path(start_dir) if start_dir else None)
     self._java = java or os.environ.get("IFED_JAVA") or "java"
     self._work_dir = work_dir
     self._startup_timeout = startup_timeout
