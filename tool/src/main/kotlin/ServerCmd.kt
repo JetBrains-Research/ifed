@@ -4,11 +4,13 @@ import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
 import kotlinx.cli.Subcommand
 import kotlinx.cli.default
+import org.jetbrains.ifed.agent.hive.parseAgents
 import org.jetbrains.ifed.common.std.awaitTermSignal
 import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.exists
 
 @OptIn(ExperimentalCli::class)
 class ServerCmd : Subcommand("server", "Start IFED server") {
@@ -35,6 +37,13 @@ class ServerCmd : Subcommand("server", "Start IFED server") {
     description = "Enable debug logging",
   ).default(false)
 
+  private val agentsPath by option(
+    ArgType.String,
+    fullName = "agents",
+    description = "Path to a simulation.yaml describing agents and their datasets; " +
+      "the server hosts these agents so external clients can drive real federated tasks against them",
+  )
+
   override fun execute() {
     configureStdoutLogging(debug)
     val workDir = workDirPath?.let { Path.of(it).toAbsolutePath().normalize() }
@@ -43,7 +52,14 @@ class ServerCmd : Subcommand("server", "Start IFED server") {
     Files.createDirectories(workDir)
     log.info("Work directory: $workDir")
 
-    Simulator(workDir).use { simulator ->
+    val agentConfigs = agentsPath?.let {
+      val file = Path.of(it).toAbsolutePath().normalize()
+      require(file.exists()) { "Agents spec not found: $file" }
+      parseAgents(file.toFile())
+    } ?: emptyList()
+    log.info("Hosting ${agentConfigs.size} agent(s)")
+
+    Simulator(workDir, agentConfigs).use { simulator ->
       simulator.start()
       simulator.startHttpServer(port)
       println("Server running at http://localhost:${simulator.resolvedPort}")
