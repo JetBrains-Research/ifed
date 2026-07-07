@@ -1,4 +1,4 @@
-replicas: 2
+replicas: 3
 gcpServiceAccountEmail: ifed-prod-executor@jetbrains-fed-compute.iam.gserviceaccount.com
 resources:
   requests:
