@@ -19,7 +19,7 @@ if ! command -v javac >/dev/null 2>&1 || ! command -v cmake >/dev/null 2>&1 || !
   echo '--- installing system packages (JDK 17, cmake, g++, python3, git) ---'
   $SUDO apt-get update
   $SUDO DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    openjdk-17-jdk-headless cmake g++ make pkg-config curl ca-certificates git \
+    openjdk-17-jdk-headless cmake g++ make pkg-config curl ca-certificates git unzip \
     python3 python3-venv python3-pip
 else
   echo '--- system packages already present; skipping ---'

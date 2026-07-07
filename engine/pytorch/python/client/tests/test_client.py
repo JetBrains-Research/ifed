@@ -1,9 +1,10 @@
 """Client protocol test against a stub driver.
 
-The stub implements the driver + Http artifact-storage endpoints and executes
-submitted rounds with the real phase runner (`ifed_server.run_phase` in
-pickled-plan mode) over pre-baked agent results — everything except the
-Kotlin services and the native agent training, which `test_local.py` covers.
+The stub implements the driver + Http artifact-storage endpoints and runs each
+submitted batch task with the real phase runner (`ifed_server.run_phase` in
+pickled-plan mode) over pre-baked agent results — everything except the Kotlin
+services and native agent training (the simulation E2E, which needs the tool
+JAR + native bridge, covers those).
 """
 
 import hashlib
@@ -20,7 +21,7 @@ import torch
 
 import ifed
 from ifed import Float
-from ifed_client import Client, DriverError, RoundInput
+from ifed_client import Client, RoundInput
 from ifed_client._bundle import data_availability_from_config
 from ifed_server import run_phase
 from ifed_server.phases import _save_agent_state_blob
@@ -46,44 +47,52 @@ def _functional_model():
 
 
 class _StubDriver:
-  """Executes rounds: prepare -> two fake agent gradient states -> aggregate -> finalize."""
+  """Runs each batch task: init|sourceState -> prepare -> two fake agent
+  gradient states -> aggregate -> finalize; exposes the released state."""
 
   def __init__(self):
     self.root = Path(tempfile.mkdtemp(prefix="stub-driver-"))
     self.blobs = {}
-    self.task = None
-    self.results = {}
-    self.completed = False
-    self.round_inputs = []
+    self.tasks = {}          # task_id -> spec
+    self.results = {}        # task_id -> (path, checksum)
+    self._next = 0
 
-  def execute_round(self, iteration, state_path, use_init):
-    plan_zip = self.root / "server-plan.zip"
-    plan_zip.write_bytes(self.blobs[self.task["computation"]["serverPlan"]["path"]])
-    plan_dir = self.root / f"plan-{iteration}"
+  def create_task(self, spec) -> str:
+    self._next += 1
+    task_id = f"task-{self._next}"
+    self.tasks[task_id] = spec
+    self._execute(task_id, spec)
+    return task_id
+
+  def _execute(self, task_id, spec):
+    computation = spec["computation"]
+    plan_zip = self.root / f"{task_id}-plan.zip"
+    plan_zip.write_bytes(self.blobs[computation["serverPlan"]["path"]])
+    plan_dir = self.root / f"{task_id}-plan"
     with zipfile.ZipFile(plan_zip) as zf:
       zf.extract("callbacks.pkl", plan_dir)
 
-    server_state = self.root / f"server-{iteration}.state"
-    if use_init:
+    server_state = self.root / f"{task_id}-server.state"
+    source = computation.get("sourceState")
+    if source is None:
       run_phase("init", str(plan_dir), json.dumps({"server_state_path": str(server_state)}))
     else:
-      server_state.write_bytes(self.blobs[state_path])
+      server_state.write_bytes(self.blobs[source["path"]])
 
-    agent_state = self.root / f"agent-{iteration}.state"
-    inter_state = self.root / f"inter-{iteration}.state"
+    agent_state = self.root / f"{task_id}-agent.state"
+    inter_state = self.root / f"{task_id}-inter.state"
     run_phase("prepare", str(plan_dir), json.dumps({
       "server_state_path": str(server_state),
       "agent_state_path": str(agent_state),
       "inter_state_path": str(inter_state),
     }))
 
-    # two agents contribute fixed gradients (the bridge's blob format)
     from ifed_client._defaults import AgentState
     from ifed.metrics import MetricsBundle
 
     agent_paths = []
     for i in range(2):
-      path = self.root / f"agent-result-{iteration}-{i}.state"
+      path = self.root / f"{task_id}-agent-result-{i}.state"
       _save_agent_state_blob(
         AgentState(
           params={"w": torch.full((1, 1), float(i + 1)), "b": torch.full((1,), 0.5)},
@@ -93,7 +102,7 @@ class _StubDriver:
       )
       agent_paths.append(str(path))
 
-    aggr_state = self.root / f"aggr-{iteration}.state"
+    aggr_state = self.root / f"{task_id}-aggr.state"
     run_phase("aggregate", str(plan_dir), json.dumps({
       "agent_state_paths": agent_paths,
       "aggr_state_path": str(aggr_state),
@@ -105,9 +114,9 @@ class _StubDriver:
     }))
 
     raw = server_state.read_bytes()
-    result_path = f"results/{iteration}.state"
+    result_path = f"results/{task_id}.state"
     self.blobs[result_path] = raw
-    self.results[iteration] = (result_path, hashlib.sha256(raw).hexdigest())
+    self.results[task_id] = (result_path, hashlib.sha256(raw).hexdigest())
 
 
 def _make_handler(stub):
@@ -148,18 +157,16 @@ def _make_handler(stub):
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
         self.wfile.write(raw)
-      elif self.path.startswith("/driver/v1/tasks/task-1/rounds/"):
-        iteration = int(self.path.rsplit("/", 1)[1])
-        if iteration in stub.results:
-          path, checksum = stub.results[iteration]
+      elif self.path.startswith("/driver/v1/tasks/"):
+        task_id = self.path.rsplit("/", 1)[1]
+        if task_id in stub.results:
+          path, checksum = stub.results[task_id]
           self._json({
-            "iteration": iteration, "ready": True, "storage": self._storage,
-            "targetState": {"path": path, "checksum": checksum},
+            "taskId": task_id, "error": None, "cancelled": False,
+            "result": {"storage": self._storage, "targetState": {"path": path, "checksum": checksum}},
           })
         else:
-          self._json({"iteration": iteration, "ready": False, "storage": None, "targetState": None})
-      elif self.path == "/driver/v1/tasks/task-1":
-        self._json({"taskId": "task-1", "result": None, "error": None, "cancelled": False})
+          self._json({"taskId": task_id, "result": None, "error": None, "cancelled": False})
       else:
         self.send_error(404)
 
@@ -173,20 +180,8 @@ def _make_handler(stub):
     def do_POST(self):
       body = self._body()
       if self.path == "/driver/v1/tasks":
-        stub.task = json.loads(body)
-        self._json({"taskId": "task-1", "result": None, "error": None})
-      elif self.path == "/driver/v1/tasks/task-1/rounds":
-        req = json.loads(body)
-        stub.round_inputs.append(req)
-        stub.execute_round(req["iteration"], req.get("path"), req.get("useInit"))
-        self.send_response(202)
-        self.send_header("Content-Length", "0")
-        self.end_headers()
-      elif self.path == "/driver/v1/tasks/task-1:complete":
-        stub.completed = True
-        self._json({"taskId": "task-1", "result": None, "error": None})
-      elif self.path == "/driver/v1/tasks/task-1:cancel":
-        self._json({"taskId": "task-1", "result": None, "error": None, "cancelled": True})
+        task_id = stub.create_task(json.loads(body))
+        self._json({"taskId": task_id, "result": None, "error": None})
       else:
         self.send_error(404)
 
@@ -206,44 +201,42 @@ def stub_driver():
     thread.join()
 
 
-def test_full_interactive_protocol(stub_driver):
+def test_compile_and_submit(stub_driver):
   stub, endpoint = stub_driver
-  client = Client(endpoint)
-  with client.create_task(
-    _functional_model(), population="/hive", cardinality=2, iterations=10,
-    poll_interval=0.01,
-  ) as task:
-    out1 = task.run_iteration()                     # useInit path
-    out2 = task.run_iteration(RoundInput(params={"w": torch.ones(1, 1), "b": torch.zeros(1)}))
+  with Client(server=endpoint) as client:
+    plan = client.compile(
+      _functional_model(), population="/hive", cardinality=2, poll_interval=0.01
+    )
+    out1 = plan.submit()                                                    # init path
+    out2 = plan.submit(RoundInput(params={"w": torch.ones(1, 1), "b": torch.zeros(1)}))
 
   # default aggregate: sum of both agents' gradients
   assert torch.equal(out1.grads["w"], torch.full((1, 1), 3.0))
   assert torch.equal(out1.grads["b"], torch.full((1,), 1.0))
   assert out1.count == 2
   assert out2.count == 2
-  assert stub.completed
 
-  # the created task spec carries the interactive contract
-  assert stub.task["interactive"] is True
-  assert stub.task["computation"]["engine"]["type"] == "PYTORCH"
-  assert stub.task["computation"]["sourceState"] is None
-  assert stub.round_inputs[0]["useInit"] is True
-  assert stub.round_inputs[1]["useInit"] is False
-  availability = stub.task["computation"]["policy"]["dataAvailability"]
+  # two standalone batch tasks were created (one per submit)
+  assert len(stub.tasks) == 2
+  first, second = stub.tasks["task-1"], stub.tasks["task-2"]
+  assert first["interactive"] is False
+  assert first["iterationCount"] == 1
+  assert first["computation"]["engine"]["type"] == "PYTORCH"
+  assert first["computation"]["sourceState"] is None                       # init
+  assert second["computation"]["sourceState"] is not None                  # uploaded state
+  availability = first["computation"]["policy"]["dataAvailability"]
   assert availability[0]["dataset"] == "Points"
   assert availability[0]["fields"] == {"x": "kotlin.Float", "y": "kotlin.Float"}
 
 
-def test_init_only_on_first_iteration(stub_driver):
-  _, endpoint = stub_driver
-  client = Client(endpoint)
-  task = client.create_task(
-    _functional_model(), population="/hive", cardinality=2, iterations=10,
-    poll_interval=0.01,
-  )
-  task.run_iteration()
-  with pytest.raises(DriverError, match="first iteration"):
-    task.run_iteration(None)
+def test_server_mode_rejects_datasets():
+  with pytest.raises(Exception, match="only for simulation"):
+    Client(server="http://localhost:1", datasets=[{"name": "X"}])
+
+
+def test_simulation_mode_requires_datasets():
+  with pytest.raises(Exception, match="needs datasets"):
+    Client()
 
 
 def test_data_availability_mapping(tmp_path):

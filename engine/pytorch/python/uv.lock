@@ -261,11 +261,10 @@ name = "ifed-client"
 source = { editable = "client" }
 dependencies = [
     { name = "cloudpickle" },
-    { name = "ifed-agent" },
     { name = "ifed-compiler" },
-    { name = "ifed-player" },
     { name = "ifed-sdk" },
     { name = "ifed-server" },
+    { name = "pyyaml" },
     { name = "torch", version = "2.11.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
     { name = "torch", version = "2.11.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
 ]
@@ -278,12 +277,11 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "cloudpickle", specifier = ">=3.0" },
-    { name = "ifed-agent", editable = "agent" },
     { name = "ifed-compiler", editable = "compiler" },
-    { name = "ifed-player", editable = "player" },
     { name = "ifed-sdk", editable = "sdk" },
     { name = "ifed-server", editable = "server" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=7.0" },
+    { name = "pyyaml", specifier = ">=6.0" },
     { name = "torch", specifier = "==2.11.0" },
 ]
 provides-extras = ["test"]
