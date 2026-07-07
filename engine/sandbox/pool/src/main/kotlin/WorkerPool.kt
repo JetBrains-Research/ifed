@@ -26,6 +26,8 @@ data class WorkerPoolConfig(
   val workerCount: Int,
   val idleTimeout: Duration,
   val executionTimeout: Duration = Duration.ofMinutes(10),
+  // true (default) recycles workers per tenant (secure); false reuses them across tasks (faster, INSECURE).
+  val tenantIsolation: Boolean = true,
 )
 
 interface WorkerCommand {
@@ -61,6 +63,7 @@ class WorkerPool(
     }
     transport = WorkerTransport()
     log.info("Initialized worker pool (capacity=${config.workerCount}, on-demand)")
+    if (!config.tenantIsolation) log.warn("TENANT ISOLATION DISABLED: workers reused across tasks with no recycle — INSECURE, do not use in a multi-tenant deployment")
     stopperJob = scope.launch {
       while (currentCoroutineContext().isActive) {
         delay(config.idleTimeout)
@@ -167,14 +170,15 @@ class WorkerPool(
     }
   }
 
-  // Reuse an idle worker in place only within the same task; a descriptor-match/affinity-mismatch
-  // worker is left for the evict path, which recycles the process (fresh interpreter, dead threads).
+  // Same-task reuse; cross-task workers go to the evict/recycle path — unless tenant isolation is off,
+  // which reuses them across tenants by descriptor alone (INSECURE, no recycle).
   private fun findIdleWorker(descriptor: String, affinityKey: String): RunningWorker? {
+    val ignoreAffinity = !config.tenantIsolation
     if (descriptor.isNotEmpty()) {
       val iter = idle.iterator()
       while (iter.hasNext()) {
         val w = iter.next()
-        if (w.descriptor == descriptor && w.affinityKey == affinityKey) {
+        if (w.descriptor == descriptor && (ignoreAffinity || w.affinityKey == affinityKey)) {
           iter.remove()
           return w
         }
@@ -185,12 +189,12 @@ class WorkerPool(
     val iter = idle.iterator()
     while (iter.hasNext()) {
       val w = iter.next()
-      if (w.descriptor.isEmpty() && w.affinityKey == affinityKey) {
+      if (w.descriptor.isEmpty() && (ignoreAffinity || w.affinityKey == affinityKey)) {
         iter.remove()
         return w
       }
     }
-    val fallback = idle.lastOrNull { it.affinityKey == affinityKey } ?: return null
+    val fallback = idle.lastOrNull { ignoreAffinity || it.affinityKey == affinityKey } ?: return null
     idle.remove(fallback)
     return fallback
   }

@@ -18,6 +18,7 @@ env:
   IFED_PYTORCH_VENV_DIR: /opt/pytorch-venv
   IFED_ALLOWED_PIP_INDEXES: "https://pypi.org/simple/,https://packages.jetbrains.team/pypi/p/fed/python/simple/"
   IFED_SANDBOX_WORKER_COUNT: 4
+  IFED_SANDBOX_TENANT_ISOLATION: "false"
   IFED_SANDBOX_MEMORY_LIMIT_MB: 1800
   IFED_SANDBOX_CPU_LIMIT: 2
 temporalTls:
