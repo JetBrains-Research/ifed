@@ -15,8 +15,7 @@ COPY . .
 
 RUN pip install --no-cache-dir --break-system-packages --extra-index-url https://download.pytorch.org/whl/cpu torch
 
-RUN --mount=type=cache,target=/root/.gradle/caches,id=gradle-caches-bridge \
-    --mount=type=cache,target=/root/.gradle/wrapper,id=gradle-caches-bridge \
+RUN --mount=type=cache,target=/root/.gradle \
     ./gradlew :engine:pytorch:agent:computeBridgeVersion --no-daemon --no-configuration-cache
 
 RUN cmake -B /tmp/bridge-build -S engine/pytorch/agent \

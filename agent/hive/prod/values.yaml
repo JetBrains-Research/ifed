@@ -1,4 +1,5 @@
-replicas: 10
+#replicas: 10 # enable for trigger datasets
+replicas: 1
 sharded: true
 gcpServiceAccountEmail: ifed-prod-agent-hive@jetbrains-fed-compute.iam.gserviceaccount.com
 resources:
