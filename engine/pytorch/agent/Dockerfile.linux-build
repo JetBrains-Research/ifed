@@ -3,7 +3,7 @@
 #
 # Output: /workspace/engine/pytorch/agent/build/native-libs/
 # syntax=docker/dockerfile:1
-FROM --platform=linux/amd64 gradle:jdk17
+FROM --platform=linux/amd64 gradle:9.1.0-jdk17
 RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ curl ca-certificates && rm -rf /var/lib/apt/lists/*
 # Rust toolchain — the tokenizers FFI staticlib is built via cargo during the cmake build.
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.91.1
@@ -14,4 +14,4 @@ COPY . .
 # memory-hungry compile per core and thrashes swap.
 ENV IFED_CMAKE_JOBS=4
 RUN --mount=type=cache,target=/root/.gradle \
-    gradle :engine:pytorch:agent:copyLibtorchDeps --no-daemon --no-configuration-cache
+    ./gradlew :engine:pytorch:agent:copyLibtorchDeps --no-daemon --no-configuration-cache

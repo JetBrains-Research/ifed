@@ -12,7 +12,8 @@ DOCKER_SERVER="http://localhost:15080"
 WARMUP_TIMEOUT=120
 NORMAL_TIMEOUT=30
 REMOTE_POLL_INTERVAL=5
-REMOTE_PER_TASK_TIMEOUT=60
+# Global poll cap (× example count); loop exits early when all finish, so a generous cap only aids slow-but-progressing pytorch tasks on 1-node staging.
+REMOTE_PER_TASK_TIMEOUT=120
 
 # Colors
 RED='\033[0;31m'

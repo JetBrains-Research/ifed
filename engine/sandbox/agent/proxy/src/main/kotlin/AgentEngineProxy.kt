@@ -8,10 +8,11 @@ import org.jetbrains.ifed.engine.sandbox.pool.CommandExecutor
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPool
 import org.jetbrains.ifed.sandbox.CommandType
 
-class AgentEngineProxy(engineType: ExecutionEngineType, workers: WorkerPool) : AgentEngine {
+class AgentEngineProxy(private val engineType: ExecutionEngineType, workers: WorkerPool) : AgentEngine {
   private val executor = CommandExecutor(workers, engineType)
 
-  override suspend fun federate(ctx: FederateContext) = executor.run(CommandType.CT_FEDERATE, NoopTaskEnvironment, ctx.taskId) {
+  // Only PyTorch (pure TorchScript, no host-JVM access) may reuse workers across tasks; other engines run host-reachable code, so keep per-task recycle (affinity=taskId) to block cross-tenant leaks.
+  override suspend fun federate(ctx: FederateContext) = executor.run(CommandType.CT_FEDERATE, NoopTaskEnvironment, if (engineType == ExecutionEngineType.PYTORCH) "" else ctx.taskId) {
     FederateContext(
       plan = it.source(ctx.plan),
       input = it.source(ctx.input),

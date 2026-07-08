@@ -45,6 +45,7 @@ fun main() {
       pool = WorkerPoolConfig(
         workerCount = System.getenv("IFED_SANDBOX_WORKER_COUNT")?.toInt() ?: (cpuCount * 2),
         idleTimeout = Duration.ofMinutes(10),
+        tenantIsolation = System.getenv("IFED_SANDBOX_TENANT_ISOLATION")?.toBoolean() ?: true,
       ),
       isolation = IsolationConfig(
         memoryLimitMb = System.getenv("IFED_SANDBOX_MEMORY_LIMIT_MB")?.toInt() ?: 512,

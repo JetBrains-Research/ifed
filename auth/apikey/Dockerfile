@@ -1,10 +1,8 @@
-FROM gradle:jdk17 AS build
+FROM gradle:9.1.0-jdk17 AS build
 WORKDIR /workspace
 COPY . .
-RUN --mount=type=cache,target=/root/.gradle/caches,id=gradle-caches-auth-apikey \
-    --mount=type=cache,target=/root/.gradle/wrapper,id=gradle-caches-auth-apikey \
-    --mount=type=cache,target=/workspace/.gradle,id=gradle-caches-auth-apikey \
-    gradle :auth:apikey:shadowJar --no-daemon
+RUN --mount=type=cache,target=/root/.gradle \
+    ./gradlew :auth:apikey:shadowJar --no-daemon
 
 FROM eclipse-temurin:21-jre-noble AS runtime
 ENV PORT=4183

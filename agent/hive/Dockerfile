@@ -25,7 +25,7 @@ RUN cc -O2 -shared -fPIC -nostdlib \
     -I/usr/lib/jvm/java-17-openjdk/include/linux \
     -o /libseccomp_lock-aarch64.so /src/seccomp-lock.c
 
-FROM gradle:jdk17 AS build
+FROM gradle:9.1.0-jdk17 AS build
 RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ python3-pip curl ca-certificates && rm -rf /var/lib/apt/lists/*
 # Rust toolchain — the tokenizers FFI staticlib is built via cargo during the cmake build.
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.91.1
@@ -41,8 +41,9 @@ COPY --from=seccomp-lock-arm /libseccomp_lock-aarch64.so engine/sandbox/isolatio
 RUN pip install --no-cache-dir --break-system-packages --extra-index-url https://download.pytorch.org/whl/cpu torch==2.11.0 safetensors numpy packaging
 # netrc secret authenticates uv to the private index when the diagnostic-plan
 # compile pulls the published ifed packages.
-RUN --mount=type=secret,id=netrc,target=/root/.netrc \
-    gradle :agent:hive:shadowJar --no-daemon -x compileSeccomp_x86_64 -x compileSeccomp_aarch64 -x compileSeccompLock_x86_64 -x compileSeccompLock_aarch64
+RUN --mount=type=cache,target=/root/.gradle \
+    --mount=type=secret,id=netrc,target=/root/.netrc \
+    ./gradlew :agent:hive:shadowJar --no-daemon -x compileSeccomp_x86_64 -x compileSeccomp_aarch64 -x compileSeccompLock_x86_64 -x compileSeccompLock_aarch64
 
 FROM eclipse-temurin:21-jre-noble AS runtime
 WORKDIR /app
