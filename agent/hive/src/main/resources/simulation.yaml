@@ -26,7 +26,7 @@
 
 - version: "251.23774.207"
   population: /hive/wasps
-  shard: 0
+  shard: 1
   datasets:
     - name: Counts
       schema:
@@ -52,7 +52,7 @@
 
 - version: "1.0.0"
   population: /hive/trigger
-  shard: 1
+  shard: 10
   datasets:
     - name: TelemetryRaw
       url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=040e9a0dd57459800a0abd2c9f740553605153eb95d35721d50a8b7e3078a141/train.parquet'
@@ -87,35 +87,35 @@
       format: parquet
 - version: "1.0.0"
   population: /hive/trigger
-  shard: 1
+  shard: 10
   datasets:
     - name: TelemetryRaw
       url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=0cfedfeef21e4a2339de2aed16ad090ba349603bf2da7e518a2f9390bb40bb1b/train.parquet'
       format: parquet
 - version: "1.0.0"
   population: /hive/trigger
-  shard: 1
+  shard: 10
   datasets:
     - name: TelemetryRaw
       url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=0d917175544512a97b3db58bdbf001b9a3e880490fca4f972b084114dc4e416a/train.parquet'
       format: parquet
 - version: "1.0.0"
   population: /hive/trigger
-  shard: 1
+  shard: 10
   datasets:
     - name: TelemetryRaw
       url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=10c543270efb0e7ee6c363c0a9cd07de303a16b1f1920a5d2ad75b5c549d37db/train.parquet'
       format: parquet
 - version: "1.0.0"
   population: /hive/trigger
-  shard: 1
+  shard: 10
   datasets:
     - name: TelemetryRaw
       url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=10ea436a8fdfb26d3f43c76c54790c1eb86a4ed0d92479007c4f80965e34c85c/train.parquet'
       format: parquet
 - version: "1.0.0"
   population: /hive/trigger
-  shard: 1
+  shard: 10
   datasets:
     - name: TelemetryRaw
       url: 'gs://ifed-stgn-hive/datasets/trigger/machine_id=112c58591b90f4fa6bb755fdc5402c1e458858f367d1058e3b14ac499303f300/train.parquet'
