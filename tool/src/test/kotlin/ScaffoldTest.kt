@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
@@ -262,6 +263,7 @@ class ScaffoldTest {
   // --- PyTorch: pyproject.toml end-to-end ---
 
   @Test
+  @Tag("pytorch")
   fun `scaffold pytorch task creates pyproject toml`() {
     assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("my-pytorch-task")
@@ -272,6 +274,7 @@ class ScaffoldTest {
   }
 
   @Test
+  @Tag("pytorch")
   fun `scaffold pytorch task pyproject toml declares project block`() {
     assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("my-pytorch-task")
@@ -283,6 +286,7 @@ class ScaffoldTest {
   }
 
   @Test
+  @Tag("pytorch")
   fun `scaffold pytorch task pyproject toml does not contain engine project name`() {
     assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("my-pytorch-task")
@@ -294,6 +298,7 @@ class ScaffoldTest {
   }
 
   @Test
+  @Tag("pytorch")
   fun `scaffold pytorch task pyproject toml has dependencies list with sdk`() {
     assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("real-task-name")
@@ -317,6 +322,7 @@ class ScaffoldTest {
   }
 
   @Test
+  @Tag("pytorch")
   fun `scaffold pytorch task creates Makefile`() {
     assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("my-pytorch-task")
@@ -327,6 +333,7 @@ class ScaffoldTest {
   }
 
   @Test
+  @Tag("pytorch")
   fun `scaffold pytorch task creates type file with PYTORCH content`() {
     assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("my-pytorch-task")
@@ -336,6 +343,7 @@ class ScaffoldTest {
   }
 
   @Test
+  @Tag("pytorch")
   fun `scaffold pytorch task creates task yaml`() {
     assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("my-pytorch-task")
@@ -346,6 +354,7 @@ class ScaffoldTest {
   }
 
   @Test
+  @Tag("pytorch")
   fun `scaffold pytorch task creates simulation yaml`() {
     assumeTrue(isPython3Available(), "Skipping: python3 not available")
     val taskDir = scaffoldPytorch("my-pytorch-task")

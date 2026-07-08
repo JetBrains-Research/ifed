@@ -1,6 +1,6 @@
 - version: "252.23892.409"
   population: /hive/bees
-  shard: 0
+  shard: [0, 1]
   datasets:
     - name: Counts
       schema:
@@ -26,7 +26,7 @@
 
 - version: "251.23774.207"
   population: /hive/wasps
-  shard: 1
+  shard: [0, 1]
   datasets:
     - name: Counts
       schema:
