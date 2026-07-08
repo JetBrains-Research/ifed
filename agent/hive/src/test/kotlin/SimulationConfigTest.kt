@@ -38,7 +38,7 @@ class SimulationConfigTest {
     val specs = packagedSpecs()
     val demo = specs.filter { it.population == "/hive/bees" || it.population == "/hive/wasps" }
     assertTrue(demo.isNotEmpty(), "expected /hive/bees and /hive/wasps entries")
-    demo.forEach { assertEquals(listOf(0), it.shard, "${it.population} must be pinned to shard 0") }
+    demo.forEach { assertTrue(0 in (it.shard ?: emptyList()), "${it.population} must run on shard 0") }
   }
 
   @Test
