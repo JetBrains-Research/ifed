@@ -1,0 +1,2110 @@
+diff --git a/.air/cloud/startup.sh b/.air/cloud/startup.sh
+index a29ed344..1fcb01a3 100755
+--- a/.air/cloud/startup.sh
++++ b/.air/cloud/startup.sh
+@@ -19,7 +19,7 @@ if ! command -v javac >/dev/null 2>&1 || ! command -v cmake >/dev/null 2>&1 || !
+   echo '--- installing system packages (JDK 17, cmake, g++, python3, git) ---'
+   $SUDO apt-get update
+   $SUDO DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+-    openjdk-17-jdk-headless cmake g++ make pkg-config curl ca-certificates git \
++    openjdk-17-jdk-headless cmake g++ make pkg-config curl ca-certificates git unzip \
+     python3 python3-venv python3-pip
+ else
+   echo '--- system packages already present; skipping ---'
+diff --git a/docs/dev/README.md b/docs/dev/README.md
+index d7e66171..5b343706 100644
+--- a/docs/dev/README.md
++++ b/docs/dev/README.md
+@@ -17,7 +17,7 @@ This track is for engineers extending IFED itself: services, engines, sandbox, d
+ 
+ - [Architecture](architecture.md) — bird's-eye view, service responsibilities.
+ - [Workflows](workflows.md) — Temporal workflow hierarchy with signal/query catalog.
+-- [Interactive tasks](interactive-tasks.md) — client-driven iterations, `FunctionalModel`, pickled server callbacks, `ifed-client`.
++- [Federated client](federated-client.md) — session-driven `compile`/`submit`, `FunctionalModel`, pickled server callbacks, simulation vs. server, `ifed-client`.
+ - [Engine factories](engine-factories.md) — Inproc vs Sandbox; KOTLIN, PYTORCH, TFF engine types.
+ - [Sandbox](sandbox.md) — worker process pool, isolation profiles.
+ - [Artifact storage](artifact-storage.md) — `ArtifactStorageSpec` backends.
+diff --git a/docs/dev/federated-client.md b/docs/dev/federated-client.md
+new file mode 100644
+index 00000000..da13eb1e
+--- /dev/null
++++ b/docs/dev/federated-client.md
+@@ -0,0 +1,180 @@
++# Federated client
++
++[IFED](../../README.md) / [Docs](../README.md) / [Dev](README.md) / Federated client
++
++The **client** (`ifed_client`) lets a researcher drive federated compute from an ordinary
++local loop. It behaves like a Spark session: it decides at construction whether it talks to a
++**server** (a running deployment) or runs a **simulation** (a real IFED stack it spins up
++locally for test/dev), then exposes one surface either way.
++
++The key idea: **there is no internal round or step.** One call to IFED is a single end-to-end
++execution — prepare → collect → aggregate → central release — with IFED's own `iterations`
++normally **1**. The optimization loop lives entirely in the researcher's process: they
++`submit` a task, get the released result, do the optimizer/noise/accounting step locally, then
++`submit` the next task. A session exists only to **reuse the compilation** across submits.
++
++```python
++model = ifed.FunctionalModel(loss_fn, params={...}, data=Iris, batch_size=32)
++
++with ifed_client.Client(datasets="simulation.yaml") as client:   # simulation (no server)
++    plan = client.compile(model, population="/hive", cardinality=2)   # compile + upload ONCE
++    state = None
++    for _ in range(rounds):
++        result = plan.submit(state)          # ONE end-to-end task (iterationCount=1)
++        state  = my_local_step(result)       # optimizer / noise — outside IFED
++
++client = ifed_client.Client(server="http://host:15004")           # deployment, same surface
++```
++
++The motivating consumer is a functional-DP library (opaque): agents compute standard
++gradients on private data, **per-client clipping happens in the server-side aggregate**
++(the privacy unit is the client), and the noise/optimizer/accountant chain runs in the
++researcher's process against the clipped, bounded-sensitivity sum. Nothing in IFED is
++DP-specific; the clipping arrives as a submitted callback. See
++[opaque.federated](opaque-federated.md).
++
++## The pieces
++
++### 1. `ifed.FunctionalModel` — a jit-compatible model from a functional loss
++
++Agents execute TorchScript through the C++ bridge — arbitrary Python cannot run at federate
++time. `FunctionalModel` closes the gap by *generating* a plan from a functional loss with
++explicit parameters:
++
++```python
++def loss_fn(params: Dict[str, Tensor], data: Dict[str, Tensor]) -> Tensor:
++    pred = data["sepal_length"].unsqueeze(1) @ params["w"] + params["b"]
++    return ((pred.squeeze(-1) - data["sepal_width"]) ** 2).mean()
++
++model = ifed.FunctionalModel(
++    loss_fn,
++    params={"w": torch.zeros(1, 1), "b": torch.zeros(1)},   # names/shapes/dtypes template
++    data=Iris,
++    flow=ifed.Flow.Train(optimizer=None),                   # default: FedSGD → gradients
++    batch_size=32,
++)
++```
++
++The generated model uses the **forward-is-loss** trick: `forward(data)` rebuilds
++`params = {"w": self.w, ...}` from its registered parameters and returns `loss_fn(params,
++data)`; the `loss(output, data)` method is the identity, so the C++ contract (forward → loss
++→ backward) is satisfied with the output *being* the loss. With FedSGD
++(`Flow.Train(optimizer=None)`) gradients accumulate over the local data and `dump()` returns
++them — the existing engine, unchanged. Implementation:
++`engine/pytorch/python/sdk/src/ifed/functional.py`.
++
++### 2. Pickled server plans — `callbacks.pkl`
++
++Server-side phases run real Python (embedded CPython in the executor's sandboxed worker), so
++the four lifecycle callbacks are submitted as **cloudpickled objects** instead of `.py`
++sources. A pickled server plan is a zip of:
++
++- `callbacks.pkl` — cloudpickled `{"init", "prepare", "aggregate", "finalize"}`
++- `env/pyproject.toml` — drives the per-task executor venv (must resolve against the
++  deployment's package catalog; `cloudpickle` ships with `ifed-server`)
++
++`ifed_server.phases.run_phase` detects `callbacks.pkl` and dispatches to the pickled
++callbacks; the `.py` module path is untouched, and so is the executor/sandbox that unpacks
++the zip (`PytorchServerPlanBundle.load` only requires `env/pyproject.toml` and copies the
++rest of the zip into the plan dir). State files in pickled mode:
++
++| State | Format | Read by |
++|---|---|---|
++| server / inter / aggr / source state / result | `IFCP` magic + cloudpickle | Python only |
++| agent state (prepare output) | `IFED` magic + torch pickle | C++ bridge |
++| agent result (federate output) | `IFED` magic + torch pickle | written by C++, read by Python |
++
++torch's pickler cannot type empty containers, so the agent-bound state must use non-empty
++placeholders (e.g. `MetricsBundle(scalars={"_": 0.0}, histograms={"_": [0.0]})`); the error
++message says exactly this. NamedTuple states are re-typed against the callbacks' type hints
++on load, which is also how the client knows the result class: `finalize`'s return annotation.
++
++**Trust model.** Unpickling `callbacks.pkl` executes task-owner code — the same principal and
++sandbox boundary as importing a task owner's plan `.py` today. Version skew matters: the
++client's Python/cloudpickle/torch should match the executor venv (classes travel by value;
++`ifed-client` registers its modules with `cloudpickle.register_pickle_by_value` so nothing
++references packages the executor doesn't have).
++
++### 3. The session — `compile` once, `submit` each task
++
++`Client` picks its mode from `server=` (or the `IFED_SERVER` env var):
++
++- **server** → connect a driver HTTP client to the deployment. `datasets=` is rejected (the
++  deployment's agents hold their own data).
++- **simulation** (no server) → needs `datasets=`. On first `compile`, the client writes a
++  `simulation.yaml` from the spec and launches a real local stack via `ifed server --agents
++  <simulation.yaml> --port 0` (see [Simulation](#simulation)), then connects to its port.
++  `Client.close()` tears the process down.
++
++`client.compile(model, population=, cardinality=, iterations=1, init/prepare/aggregate/
++finalize=, requirements=, extra_requirements=) -> CompiledPlan` compiles the model, builds the
++agent + pickled-server plan zips, and uploads them **once**. `CompiledPlan.submit(state=None)`
++then creates one standard (`interactive=false`) `FederatedTask` with `iterationCount=iterations`
++and `sourceState=state` (`None` runs the plan's `init`), polls it to completion, and downloads
+++ decodes the released `FederatedTaskResult.targetState`. Each `submit` is a fresh task; only
++the compiled/uploaded artifacts are reused.
++
++Datasets travel in the ifed dataset-spec vocabulary (`DatasetYamlSpec`): `datasets=` accepts a
++YAML path (`simulation.yaml` agent-group form, or a flat `datasets.yaml` list of dataset specs,
++wrapped into one group split across `cardinality` agents) or the equivalent Python list. The
++client only *shapes* the spec into `simulation.yaml`; the launched stack loads every format
++(`values`/`parquet`/`safetensors`/`ifed`/`url`) Kotlin-side via `AgentHiveControl`.
++
++Implementation: `engine/pytorch/python/client/src/ifed_client/` (`client.py`, `_simulator.py`,
++`_datasets.py`, `_bundle.py`). Example:
++[examples/functional-regression](../../examples/functional-regression/README.md).
++
++## Simulation
++
++`ifed server --agents <simulation.yaml>` boots the full IFED stack (driver + assigner +
++executor + agents + Temporal + sandbox) in one process and serves the same driver HTTP API a
++deployment does — Spark's `local` master running the real engine locally. Without `--agents`,
++`ifed server` starts agent-less and cannot run tasks. The simulation path exercises the real
++executor/sandbox and native agent training, so a task that works in simulation works against a
++deployment. It requires the IFED tool JAR (`./gradlew :tool:shadowJar` →
++`tool/build/libs/tool-*-all.jar`; the client finds it via `jar=`/`IFED_JAR`/`PATH`) and `uv`
++(the Simulator provisions its own executor venv).
++
++## How opaque plugs in (future work, other repo)
++
++```python
++def clipped_grad(loss_fn, ctx, *, clipping_norm, normalize_by=None):
++    model = ifed.FunctionalModel(loss_fn, params=..., data=_dataset_of(loss_fn))
++
++    def aggregate(states: List[AgentState]) -> ClippedGrads:     # pickled, runs server-side
++        clipped = [clip_to_norm(s.params, clipping_norm) for s in states]   # per-CLIENT clip
++        return ClippedGrads(grads=tree_sum(clipped), count=len(states))     # sensitivity ≤ C
++
++    plan = ctx.compile(model, aggregate=aggregate, ...)
++
++    def grad_fn(p, cohort, *, state):                            # central-opaque call shape
++        out = plan.submit(RoundInput(params=p))                  # one end-to-end task
++        n = normalize_by or out.count
++        return ClippedPytree(scale(out.grads, 1 / n), max_norm=clipping_norm / n), state
++
++    return grad_fn, FixedClipState()
++```
++
++The researcher's loop — `grads, clip_state = grad_fn(params, cohort, state=clip_state)`
++followed by local noise/optimizer/accounting — is byte-for-byte the central one.
++
++## Limitations / follow-ups
++
++- Each `submit` is a full task (workflow + artifact round-trips): seconds of overhead. Fine
++  for model-scale rounds; batching iterations (`iterations>1`) amortizes it when a few IFED-side
++  cycles per submit are acceptable.
++- `submit` is synchronous (blocks until the task releases its result).
++- `FunctionalModel` supports `Flow.Train` only (no eval flows — the forward output *is* the
++  loss) and a single dataset class.
++- Agent-side per-example computation beyond TorchScript (e.g. per-example clipping on-device)
++  would need engine work; the current model keeps clipping server-side with the client as the
++  privacy unit.
++- The driver's interactive-task path (`submitRoundInput`/`getRound`/`completeTask`,
++  `FederatedTaskWorkflow` round gating) predates this client and is **not used** by it — each
++  submit is a plain batch task. It is a candidate for removal.
++
++## See also
++
++- [opaque.federated](opaque-federated.md) — the functional-DP consumer this client serves.
++- [PyTorch engine](pytorch-engine.md) — compile pipeline, state formats, server bridge.
++- [Artifact storage](artifact-storage.md) — signed upload/download the task I/O rides on.
+diff --git a/docs/dev/interactive-tasks.md b/docs/dev/interactive-tasks.md
+deleted file mode 100644
+index 132f8607..00000000
+--- a/docs/dev/interactive-tasks.md
++++ /dev/null
+@@ -1,172 +0,0 @@
+-# Interactive tasks
+-
+-[IFED](../../README.md) / [Docs](../README.md) / [Dev](README.md) / Interactive tasks
+-
+-An **interactive task** is a federated task whose iterations are driven one at a time by an
+-external client instead of running fire-and-forget: the client submits each round's input,
+-the platform runs one full prepare → federate → aggregate → finalize cycle, and the client
+-downloads the finalized result before deciding on the next round. The client keeps its own
+-training loop — and everything it wants to keep local (noise injection, optimizer state,
+-privacy accounting) — while the data-touching computation is federated.
+-
+-The motivating consumer is a functional-DP library (opaque): agents compute standard
+-gradients on private data, **per-client clipping happens in the server-side aggregate**
+-(DP-FedAvg style, the privacy unit is the client), and the noise/optimizer/accountant chain
+-runs in the researcher's process against the clipped, bounded-sensitivity sum. Nothing in
+-IFED is DP-specific; the clipping arrives as a submitted callback.
+-
+-## The three pieces
+-
+-### 1. `ifed.FunctionalModel` — a jit-compatible model from a functional loss
+-
+-Agents execute TorchScript through the C++ bridge — arbitrary Python cannot run at federate
+-time. `FunctionalModel` closes the gap by *generating* a plan from a functional loss with
+-explicit parameters:
+-
+-```python
+-def loss_fn(params: Dict[str, Tensor], data: Dict[str, Tensor]) -> Tensor:
+-    pred = data["sepal_length"].unsqueeze(1) @ params["w"] + params["b"]
+-    return ((pred.squeeze(-1) - data["sepal_width"]) ** 2).mean()
+-
+-model = ifed.FunctionalModel(
+-    loss_fn,
+-    params={"w": torch.zeros(1, 1), "b": torch.zeros(1)},   # names/shapes/dtypes template
+-    data=Iris,
+-    flow=ifed.Flow.Train(optimizer=None),                   # default: FedSGD → gradients
+-    batch_size=32,
+-)
+-```
+-
+-The generated model uses the **forward-is-loss** trick: `forward(data)` rebuilds
+-`params = {"w": self.w, ...}` from its registered parameters and returns
+-`loss_fn(params, data)`; the `loss(output, data)` method is the identity, so the C++
+-contract (forward → loss → backward) is satisfied with the output *being* the loss. With
+-FedSGD (`Flow.Train(optimizer=None)`) gradients accumulate over the local data and `dump()`
+-returns them — the existing engine, unchanged.
+-
+-Constraints (inherited from `torch.jit.script` + source generation): `loss_fn` and the
+-`data` Dataset class must be top-level, source-available, TorchScript-subset definitions
+-with annotations; param keys must be plain identifiers; the loss reduction (`mean` vs
+-`sum` over the local batch) is part of the caller's contract — it sets the gradient scale
+-the aggregate sees. Implementation: `engine/pytorch/python/sdk/src/ifed/functional.py`.
+-
+-### 2. Pickled server plans — `callbacks.pkl`
+-
+-Server-side phases already run real Python (embedded CPython in the executor's sandboxed
+-worker), so the four lifecycle callbacks can be submitted as **cloudpickled objects**
+-instead of `.py` sources. A pickled server plan is a zip of:
+-
+-- `callbacks.pkl` — cloudpickled `{"init", "prepare", "aggregate", "finalize"}`
+-- `env/pyproject.toml` — drives the per-task executor venv (must resolve against the
+-  deployment's package catalog; `cloudpickle` itself ships with `ifed-server`)
+-
+-`ifed_server.phases.run_phase` detects `callbacks.pkl` and dispatches to the pickled
+-callbacks; the `.py` module path is untouched. State files in pickled mode (cloudpickled
+-classes have no importable source, so the `torch.jit` `_StateWrapper` route is unavailable):
+-
+-| State | Format | Read by |
+-|---|---|---|
+-| server / inter / aggr / round input / round result | `IFCP` magic + cloudpickle | Python only |
+-| agent state (prepare output) | `IFED` magic + torch pickle | C++ bridge |
+-| agent result (federate output) | `IFED` magic + torch pickle | written by C++, read by Python |
+-
+-torch's pickler cannot type empty containers, so the agent-bound state must use non-empty
+-placeholders (e.g. `MetricsBundle(scalars={"_": 0.0}, histograms={"_": [0.0]})`); the
+-error message says exactly this. NamedTuple states are re-typed against the callbacks'
+-type hints on load (`_reconstruct_state`), which is also how the client knows the result
+-class: `finalize`'s return annotation.
+-
+-**Trust model.** Unpickling `callbacks.pkl` executes task-owner code — the same principal
+-and the same sandbox boundary as importing a task owner's plan `.py` today. State pickles
+-never cross that boundary except to the task owner's own client, which already trusts the
+-deployment it drives. Version skew matters: the client's Python/cloudpickle/torch should
+-match the executor venv (the classes travel by value; `ifed-client` registers its modules
+-with `cloudpickle.register_pickle_by_value` so nothing references packages the executor
+-doesn't have).
+-
+-### 3. The interactive loop — driver + `ifed-client`
+-
+-`FederatedTask` gains `interactive: Boolean` and `roundInputTimeoutSeconds`. When
+-interactive, `FederatedTaskWorkflow` gates **every** iteration (including the first) on a
+-client round input and records each iteration's finalized state:
+-
+-| Member | Kind | Purpose |
+-|---|---|---|
+-| `submitRoundInput(RoundInput)` | signal | Input for iteration *i*: an uploaded artifact ref, or `useInit=true` (iteration 1) to run the plan's `init`. First write wins; duplicates are ignored. |
+-| `completeTask()` | signal | No more rounds; finish with the last iteration's state. |
+-| `getRound(iteration)` | query | The iteration's finalized result ref, once ready. |
+-
+-If no input arrives within `roundInputTimeout`, the workflow fails with
+-`RoundInputTimeout` — abandoned clients cannot leak running tasks.
+-`FederatedIterationWorkflow`, the assigner, and the whole agent flow are untouched: the
+-round input simply becomes the iteration's `sourceState`.
+-
+-Driver HTTP (mirrored in `DriverApi`/`DriverClient`; non-interactive providers inherit
+-default-throwing implementations):
+-
+-- `POST /driver/v1/tasks/{id}/rounds` — body `RoundInputRequest(iteration, path, checksum, useInit)`
+-- `GET  /driver/v1/tasks/{id}/rounds/{n}` — `RoundStatusResponse`; result signed via `storage.readAccess`
+-- `POST /driver/v1/tasks/{id}:complete`
+-
+-The Python client (`engine/pytorch/python/client`, package `ifed_client`) wraps the whole
+-flow in the `ifed task` vocabulary:
+-
+-```python
+-client = ifed_client.Client("http://localhost:55004")
+-task = client.create_task(
+-    model, population="/hive", cardinality=2, iterations=1000,
+-    aggregate=my_aggregate,            # any omitted callback gets a default:
+-)                                      # broadcast params / sum grads / identity
+-state = task.run_iteration(state)      # None on iteration 1 → pickled init runs
+-handle = task.submit_iteration(state)  # non-blocking: .result(timeout), .status(), .done()
+-task.status(); task.complete(); task.cancel(); task.task_id   # `ifed task status <id>` works
+-```
+-
+-`ifed_client.LocalClient(datasets=[...])` exposes the identical surface in-process — real
+-compile, real cloudpickle round-trips, real native training via the player machinery — for
+-debugging task functions before pointing at a deployment. See
+-[examples/functional-regression](../../examples/functional-regression/README.md).
+-
+-## How opaque plugs in (future work, other repo)
+-
+-```python
+-def clipped_grad(loss_fn, *, clipping_norm, normalize_by, params, data, federation, batch_size):
+-    model = ifed.FunctionalModel(loss_fn, params=params, data=data, batch_size=batch_size)
+-
+-    def aggregate(states: List[AgentState]) -> AggrState:        # pickled, runs server-side
+-        clipped = [clip_to_norm(s.params, clipping_norm) for s in states]   # per-CLIENT clip
+-        return AggrState(params=tree_sum(clipped))               # sensitivity ≤ clipping_norm
+-
+-    task = federation.create_task(model, aggregate=aggregate, ...)
+-
+-    def grad_fn(p, *, state):                                    # central-opaque call shape
+-        out = task.run_iteration(RoundInput(params=p))
+-        return ClippedPytree(scale(out.params, 1 / normalize_by),
+-                             max_norm=clipping_norm / normalize_by), state
+-
+-    return grad_fn, FixedClipState()
+-```
+-
+-The researcher's loop — `grads, clip_state = grad_fn(params, state=clip_state)` followed by
+-local noise/optimizer/accounting — is byte-for-byte the central one.
+-
+-## Limitations / follow-ups
+-
+-- One federated round = one full iteration (child workflow + artifact round-trips): seconds
+-  of overhead per round. Fine for model-scale rounds; a streamed-rounds mode inside a
+-  single iteration workflow is the known optimization if tiny-model latency ever matters.
+-- The client is synchronous (`IterationHandle` is the seam for a future async/awaitable
+-  variant; `asyncio.to_thread(task.run_iteration, s)` works today).
+-- `ifed task run` does not create interactive tasks (they are SDK-driven); `task status` /
+-  `task logs` work on them.
+-- `FunctionalModel` supports `Flow.Train` only (no eval flows — the forward output *is*
+-  the loss) and a single dataset class.
+-- Agent-side per-example computation beyond what TorchScript expresses (e.g. per-example
+-  clipping on-device) would need engine work; the current model deliberately keeps
+-  clipping server-side with the client as the privacy unit.
+-
+-## See also
+-
+-- [Workflows](workflows.md) — the base signal/query catalog this extends.
+-- [PyTorch engine](pytorch-engine.md) — compile pipeline, state formats, server bridge.
+-- [Artifact storage](artifact-storage.md) — signed upload/download the round I/O rides on.
+diff --git a/engine/pytorch/python/client/pyproject.toml b/engine/pytorch/python/client/pyproject.toml
+index 60ec782c..4ae6b5eb 100644
+--- a/engine/pytorch/python/client/pyproject.toml
++++ b/engine/pytorch/python/client/pyproject.toml
+@@ -5,16 +5,15 @@ build-backend = "hatchling.build"
+ [project]
+ name = "ifed-client"
+ dynamic = ["version"]
+-description = "IFED interactive-task client — drive federated iterations one at a time from a local loop"
++description = "IFED client — compile once and submit end-to-end federated tasks from a local loop"
+ requires-python = ">=3.10"
+ dependencies = [
+     "ifed-sdk==3.2.0",
+     "ifed-compiler==3.2.0",
+     "ifed-server==3.2.0",
+-    "ifed-agent==3.2.0",
+-    "ifed-player==3.2.0",
+     "cloudpickle>=3.0",
+     "torch==2.11.0",
++    "pyyaml>=6.0",
+ ]
+ 
+ [project.optional-dependencies]
+@@ -24,8 +23,6 @@ test = ["pytest>=7.0"]
+ ifed-sdk = { workspace = true }
+ ifed-compiler = { workspace = true }
+ ifed-server = { workspace = true }
+-ifed-agent = { workspace = true }
+-ifed-player = { workspace = true }
+ 
+ [tool.hatch.version]
+ path = "../VERSION"
+diff --git a/engine/pytorch/python/client/src/ifed_client/__init__.py b/engine/pytorch/python/client/src/ifed_client/__init__.py
+index c154e3b4..c669cb65 100644
+--- a/engine/pytorch/python/client/src/ifed_client/__init__.py
++++ b/engine/pytorch/python/client/src/ifed_client/__init__.py
+@@ -1,36 +1,31 @@
+-"""IFED interactive-task client.
++"""IFED client — drive federated compute from a local loop.
+ 
+-Drive a federated task one iteration at a time from a local loop::
++One :class:`Client` behaves like a Spark session: with a ``server=`` (or
++``IFED_SERVER``) it connects to a deployment; without one it spins up a real
++local IFED simulation from ``datasets=``. Either way you ``compile`` a model
++once and ``submit`` end-to-end tasks against it::
+ 
+     import ifed
+     import ifed_client
+ 
+     model = ifed.FunctionalModel(loss_fn, params={...}, data=Iris, batch_size=32)
+-    client = ifed_client.Client("http://localhost:55004")
+-    task = client.create_task(model, population="/hive", cardinality=2, iterations=100)
+-    state = task.run_iteration(state)   # None on iteration 1 -> pickled init runs
+-    task.complete()
+-
+-``LocalClient`` offers the identical surface in-process (real compile, real
+-pickles, real native training) for debugging.
++    with ifed_client.Client(datasets="simulation.yaml") as client:
++        plan = client.compile(model, population="/hive", cardinality=2)
++        state = plan.submit(state)      # one end-to-end task; loop lives here
+ """
+ 
+ from ifed_client._defaults import AgentState, RoundInput, RoundMarker, RoundResult
+ from ifed_client._http import DriverError
+-from ifed_client.client import Client, IterationHandle, IterationTimeoutError, Task, TaskStatus
+-from ifed_client.local import LocalClient, LocalTask
++from ifed_client._simulator import LocalSimulator
++from ifed_client.client import Client, CompiledPlan
+ 
+ __all__ = [
+   "AgentState",
+   "Client",
++  "CompiledPlan",
+   "DriverError",
+-  "IterationHandle",
+-  "IterationTimeoutError",
+-  "LocalClient",
+-  "LocalTask",
++  "LocalSimulator",
+   "RoundInput",
+   "RoundMarker",
+   "RoundResult",
+-  "Task",
+-  "TaskStatus",
+ ]
+diff --git a/engine/pytorch/python/client/src/ifed_client/_datasets.py b/engine/pytorch/python/client/src/ifed_client/_datasets.py
+new file mode 100644
+index 00000000..0824ec63
+--- /dev/null
++++ b/engine/pytorch/python/client/src/ifed_client/_datasets.py
+@@ -0,0 +1,64 @@
++"""Normalize a caller's dataset spec into an IFED ``simulation.yaml``.
++
++Simulation mode hands the spec to a real ``ifed server --agents`` process, which
++loads every format (``values``/``parquet``/``safetensors``/``ifed``/``url``)
++Kotlin-side via ``AgentHiveControl``. So this module only *shapes* the spec into
++the agent-group form ``parseAgents`` expects — it never reads dataset bytes.
++
++Accepted inputs (the same ``DatasetYamlSpec`` vocabulary the folder workflow uses):
++
++- a path to a YAML file (``simulation.yaml`` agent-group form, or a flat
++  ``datasets.yaml`` list of dataset specs);
++- a Python list of agent-group dicts (each with a ``datasets`` key);
++- a Python list of dataset-spec dicts (each with a ``name`` key) — wrapped into a
++  single agent group split across ``cardinality`` instances.
++"""
++
++import os
++from typing import Any, List
++
++import yaml
++
++from ifed_client._http import DriverError
++
++
++def _load(datasets: Any) -> Any:
++  if isinstance(datasets, (str, os.PathLike)):
++    with open(datasets) as f:
++      return yaml.safe_load(f)
++  return datasets
++
++
++def _as_groups(spec: Any, *, population: str, cardinality: int) -> List[dict]:
++  if spec is None:
++    raise DriverError("simulation mode needs a non-empty datasets spec")
++  if isinstance(spec, dict):
++    spec = [spec]
++  if not isinstance(spec, list) or not spec:
++    raise DriverError(f"datasets spec must be a non-empty list or dict, got {type(spec).__name__}")
++
++  is_group = all(isinstance(item, dict) and "datasets" in item for item in spec)
++  is_flat = all(isinstance(item, dict) and "name" in item for item in spec)
++
++  if is_group:
++    groups = [dict(item) for item in spec]
++  elif is_flat:
++    # A flat datasets.yaml → one agent group, split across `cardinality` agents.
++    groups = [{"datasets": spec, "instances": cardinality, "split": True}]
++  else:
++    raise DriverError(
++      "datasets spec entries must be either agent groups (with a 'datasets' key) "
++      "or dataset specs (with a 'name' key), not a mix"
++    )
++
++  for group in groups:
++    group.setdefault("population", population)
++  return groups
++
++
++def write_simulation_yaml(datasets: Any, target: str, *, population: str, cardinality: int) -> str:
++  """Resolve the caller's spec to agent groups and write them as a simulation.yaml."""
++  groups = _as_groups(_load(datasets), population=population, cardinality=cardinality)
++  with open(target, "w") as f:
++    yaml.safe_dump(groups, f, sort_keys=False)
++  return target
+diff --git a/engine/pytorch/python/client/src/ifed_client/_simulator.py b/engine/pytorch/python/client/src/ifed_client/_simulator.py
+new file mode 100644
+index 00000000..f1fad394
+--- /dev/null
++++ b/engine/pytorch/python/client/src/ifed_client/_simulator.py
+@@ -0,0 +1,147 @@
++"""Launch a local IFED stack for simulation mode.
++
++Spark's ``local`` master runs the *real* engine locally; likewise, simulation
++mode here spawns the real IFED ``Simulator`` (driver + assigner + executor +
++agents + Temporal + sandbox) via ``ifed server --agents <simulation.yaml>`` and
++connects to it over the same driver HTTP API a deployment exposes. Datasets are
++loaded Kotlin-side from the spec; this module reads no dataset bytes.
++"""
++
++import glob
++import os
++import shutil
++import subprocess
++import threading
++import time
++from pathlib import Path
++from typing import List, Optional
++
++from ifed_client._http import DriverError
++
++_READY_MARKER = "Server running at "
++
++
++def _discover_jar(explicit: Optional[str], start_dir: Optional[Path] = None) -> Optional[str]:
++  """Locate the IFED tool fat JAR, or None if we should fall back to an `ifed`
++  launcher on PATH.
++
++  Order: explicit arg → IFED_JAR env → tool/build/libs/tool-*-all.jar walking
++  up from `start_dir` (dev checkout). `start_dir` must be captured by the
++  caller before compiling anything — `ifed_compiler` chdirs into the plan
++  dir and never restores it, so `Path.cwd()` is unreliable by the time a
++  simulation needs to be launched."""
++  candidates: List[str] = []
++  if explicit:
++    candidates.append(explicit)
++  if os.environ.get("IFED_JAR"):
++    candidates.append(os.environ["IFED_JAR"])
++  for cand in candidates:
++    if not Path(cand).is_file():
++      raise DriverError(f"IFED jar not found: {cand}")
++    return cand
++
++  here = Path(start_dir) if start_dir is not None else Path.cwd()
++  for base in (here, *here.parents):
++    hits = sorted(glob.glob(str(base / "tool" / "build" / "libs" / "tool-*-all.jar")))
++    if hits:
++      return hits[-1]
++  return None
++
++
++def _launch_command(jar: Optional[str], java: str) -> List[str]:
++  if jar:
++    return [java, "-jar", jar, "server"]
++  ifed = shutil.which("ifed")
++  if ifed:
++    return [ifed, "server"]
++  raise DriverError(
++    "cannot find the IFED tool to start a simulation: set jar=…/IFED_JAR to the "
++    "tool fat JAR (./gradlew :tool:shadowJar → tool/build/libs/tool-*-all.jar), "
++    "or put `ifed` on PATH; or pass server=… to connect to a running deployment"
++  )
++
++
++class LocalSimulator:
++  """A spawned ``ifed server --agents`` process serving the driver HTTP API."""
++
++  def __init__(
++    self,
++    simulation_yaml: str,
++    *,
++    jar: Optional[str] = None,
++    java: Optional[str] = None,
++    work_dir: Optional[str] = None,
++    start_dir: Optional[str] = None,
++    startup_timeout: float = 300.0,
++    log=None,
++  ):
++    self._simulation_yaml = str(simulation_yaml)
++    self._jar = _discover_jar(jar, Path(start_dir) if start_dir else None)
++    self._java = java or os.environ.get("IFED_JAVA") or "java"
++    self._work_dir = work_dir
++    self._startup_timeout = startup_timeout
++    self._log = log
++    self._proc: Optional[subprocess.Popen] = None
++    self._reader: Optional[threading.Thread] = None
++    self._lines: List[str] = []
++    self._endpoint: Optional[str] = None
++    self._ready = threading.Event()
++
++  @property
++  def endpoint(self) -> str:
++    if self._endpoint is None:
++      raise DriverError("simulator not started")
++    return self._endpoint
++
++  def start(self) -> "LocalSimulator":
++    cmd = _launch_command(self._jar, self._java)
++    cmd += ["--agents", self._simulation_yaml, "--port", "0"]
++    if self._work_dir:
++      cmd += ["--work-dir", self._work_dir]
++    self._proc = subprocess.Popen(
++      cmd,
++      stdout=subprocess.PIPE,
++      stderr=subprocess.STDOUT,
++      text=True,
++      bufsize=1,
++    )
++    self._reader = threading.Thread(target=self._drain, daemon=True)
++    self._reader.start()
++
++    if not self._ready.wait(self._startup_timeout):
++      tail = "".join(self._lines[-40:])
++      self.close()
++      raise DriverError(
++        f"IFED simulator did not report a ready endpoint within {self._startup_timeout:.0f}s.\n{tail}"
++      )
++    return self
++
++  def _drain(self) -> None:
++    assert self._proc is not None and self._proc.stdout is not None
++    for line in self._proc.stdout:
++      self._lines.append(line)
++      if self._log is not None:
++        self._log(line.rstrip("\n"))
++      if self._endpoint is None and _READY_MARKER in line:
++        self._endpoint = line.split(_READY_MARKER, 1)[1].strip()
++        self._ready.set()
++
++  def close(self) -> None:
++    proc = self._proc
++    if proc is None:
++      return
++    self._proc = None
++    if proc.poll() is None:
++      proc.terminate()
++      try:
++        proc.wait(timeout=30)
++      except subprocess.TimeoutExpired:
++        proc.kill()
++        proc.wait()
++
++  def __enter__(self) -> "LocalSimulator":
++    return self.start()
++
++  def __exit__(self, *exc) -> bool:
++    self.close()
++    return False
+diff --git a/engine/pytorch/python/client/src/ifed_client/client.py b/engine/pytorch/python/client/src/ifed_client/client.py
+index fb28e58c..5c1c44c6 100644
+--- a/engine/pytorch/python/client/src/ifed_client/client.py
++++ b/engine/pytorch/python/client/src/ifed_client/client.py
+@@ -1,22 +1,28 @@
+-"""Interactive-task client: Client / Task / IterationHandle.
++"""IFED client: one session, `compile` once, `submit` an end-to-end task per call.
+ 
+-Mirrors the ``ifed task`` vocabulary: a task runs on a population with a
+-cardinality, one federated iteration at a time, driven by the caller::
++The client behaves like a Spark session — it decides at construction whether it
++drives a *simulation* (a real local IFED stack it spins up) or a *server* (a
++running deployment), then exposes the same surface either way::
+ 
+-    client = ifed_client.Client("http://localhost:55004")
+-    task = client.create_task(model, population="/hive", cardinality=2, iterations=100)
+-    state = task.run_iteration(state)   # None on iteration 1 -> server runs init
+-    task.complete()
++    with ifed_client.Client(datasets="simulation.yaml") as client:   # simulation
++        plan = client.compile(model, population="/hive", cardinality=2)
++        for _ in range(rounds):
++            result = plan.submit(state)      # ONE end-to-end task (iterationCount=1)
++            state = my_local_step(result)    # optimizer/noise — outside IFED
+ 
+-The task is created immediately; every iteration (including the first) is
+-gated on the round input this client submits. ``task.task_id`` is a real
+-driver task id — ``ifed task status <id>`` works on it.
++    client = ifed_client.Client(server="http://host:15004")           # deployment
++
++There is no internal round/step: each ``submit`` is a standalone federated task
++(prepare → collect → aggregate → release). The session exists to reuse the
++compilation across submits. Mode is chosen by ``server=``/``IFED_SERVER`` (→
++server) vs. its absence (→ simulation, which needs ``datasets=``).
+ """
+ 
++import os
+ import tempfile
+ import time
+ from pathlib import Path
+-from typing import NamedTuple, Optional
++from typing import Optional
+ 
+ from ifed_server import load_state, save_state_blob
+ 
+@@ -29,7 +35,9 @@ from ifed_client._bundle import (
+   resolve_callbacks,
+   result_class_of,
+ )
++from ifed_client._datasets import write_simulation_yaml
+ from ifed_client._http import DriverError, DriverHttp, sha256_file
++from ifed_client._simulator import LocalSimulator
+ 
+ _INT_MAX = 2**31 - 1
+ _ANY_VERSION = {
+@@ -38,76 +46,92 @@ _ANY_VERSION = {
+ }
+ 
+ 
+-class IterationTimeoutError(DriverError):
+-  """An iteration result did not become available in time."""
+-
+-
+-class TaskStatus(NamedTuple):
+-  """Thin view over the driver's FederatedTaskStatus."""
+-  task_id: str
+-  running: bool
+-  error: Optional[str]
+-  cancelled: bool
+-  progress: Optional[dict]
+-  errors: Optional[dict]
+-  task_url: Optional[str]
+-
+-
+-def _to_status(raw: dict) -> TaskStatus:
+-  finished = raw.get("result") is not None or raw.get("error") or raw.get("cancelled")
+-  return TaskStatus(
+-    task_id=raw["taskId"],
+-    running=not finished,
+-    error=raw.get("error"),
+-    cancelled=bool(raw.get("cancelled")),
+-    progress=raw.get("progress"),
+-    errors=raw.get("errors"),
+-    task_url=raw.get("taskUrl"),
+-  )
+-
+-
+ class Client:
+-  """Client of an IFED deployment's driver HTTP API."""
++  """A federated-compute session over an IFED deployment or a local simulation."""
+ 
+-  def __init__(self, endpoint: str, token: Optional[str] = None, timeout: float = 120):
+-    self._http = DriverHttp(endpoint, token=token, timeout=timeout)
++  def __init__(
++    self,
++    server: Optional[str] = None,
++    *,
++    datasets=None,
++    token: Optional[str] = None,
++    timeout: float = 120,
++    jar: Optional[str] = None,
++    work_dir: Optional[str] = None,
++    log=None,
++  ):
++    server = server or os.environ.get("IFED_SERVER")
++    self._simulation = server is None
++    if self._simulation and datasets is None:
++      raise DriverError(
++        "simulation mode (no server=) needs datasets=… (an ifed simulation.yaml "
++        "or spec); pass server=… to connect to a running deployment"
++      )
++    if not self._simulation and datasets is not None:
++      raise DriverError(
++        "datasets=… is only for simulation; in server mode the agents hold their own data"
++      )
++    self._datasets = datasets
++    self._token = token
++    self._timeout = timeout
++    self._jar = jar
++    self._work_dir = work_dir
++    self._log = log
++    # Captured now, before any compile() runs: ifed_compiler chdirs into the
++    # plan dir and never restores it, so Path.cwd() is unreliable later.
++    self._start_dir = Path.cwd()
++    self._sim: Optional[LocalSimulator] = None
++    self._http: Optional[DriverHttp] = None if self._simulation else DriverHttp(
++      server, token=token, timeout=timeout
++    )
+ 
+-  def create_task(
++  def _driver(self, population: str, cardinality: int) -> DriverHttp:
++    """The driver endpoint; spins up the local simulator on first use."""
++    if self._http is not None:
++      return self._http
++    work = Path(tempfile.mkdtemp(prefix="ifed-sim-"))
++    sim_yaml = write_simulation_yaml(
++      self._datasets, str(work / "simulation.yaml"),
++      population=population, cardinality=cardinality,
++    )
++    self._sim = LocalSimulator(
++      sim_yaml, jar=self._jar, work_dir=self._work_dir,
++      start_dir=str(self._start_dir), log=self._log,
++    ).start()
++    self._http = DriverHttp(self._sim.endpoint, token=self._token, timeout=self._timeout)
++    return self._http
++
++  def compile(
+     self,
+     model,
+     *,
+-    population: str,
++    population: str = "/hive",
+     cardinality: int,
+-    iterations: int,
++    iterations: int = 1,
+     init=None,
+     prepare=None,
+     aggregate=None,
+     finalize=None,
+     requirements: Optional[dict] = None,
+-    datasets: Optional[dict] = None,
++    dataset_policies: Optional[dict] = None,
+     extra_requirements=(),
+-    round_input_timeout: int = 3600,
+-    assign_separation: int = 0,
+     poll_interval: float = 2.0,
+-    iteration_timeout: float = 3600.0,
+-  ) -> "Task":
+-    """Compile the model, upload the plan artifacts, create an interactive task.
++    task_timeout: float = 3600.0,
++  ) -> "CompiledPlan":
++    """Compile the model + callbacks once and upload the plan artifacts.
+ 
+     Args:
+       model: An ``ifed.FunctionalModel`` or a path to a plan dir/file.
+       population: Population URI agents subscribe to (e.g. ``/hive``).
+-      cardinality: Agent contributions required per iteration.
+-      iterations: Upper bound on iterations; call :meth:`Task.complete` to
+-        finish earlier.
++      cardinality: Agent contributions required per submitted task.
++      iterations: Internal iterations per ``submit`` (normally 1 — one
++        prepare → collect → aggregate → release cycle).
+       init/prepare/aggregate/finalize: The four server callbacks, shipped
+-        cloudpickled. Omitted ones default to broadcast / gradient-sum /
+-        identity (FunctionalModel only, needs its params template).
++        cloudpickled; omitted ones default (FunctionalModel only).
+       requirements: Agent requirements dict (cpuCount, memoryMb, gpu, ...).
+-      datasets: Per-dataset overrides ``{name: {version, minCount, slice}}``.
+-      extra_requirements: Additional pip requirements for the executor's
+-        per-task venv (must be in the deployment's package catalog).
+-      round_input_timeout: Seconds the platform waits for each round input.
+-      iteration_timeout: Seconds this client waits for an iteration result.
++      dataset_policies: Per-dataset dataAvailability overrides
++        ``{name: {version, minCount, slice}}``.
++      extra_requirements: Extra pip requirements for the executor's per-task venv.
+     """
+     callbacks = resolve_callbacks(
+       model, init=init, prepare=prepare, aggregate=aggregate, finalize=finalize
+@@ -119,189 +143,131 @@ class Client:
+       callbacks, str(work_dir / "server-plan.zip"), extra_requirements
+     )
+ 
+-    uploads = self._http.get_uploads(["server-plan.zip", "agent-plan.zip"])
++    http = self._driver(population, cardinality)
++    uploads = http.get_uploads(["server-plan.zip", "agent-plan.zip"])
+     storage = uploads["storage"]
+     server_upload = uploads["uploads"]["server-plan.zip"]
+     agent_upload = uploads["uploads"]["agent-plan.zip"]
+-    self._http.upload_file(storage, server_upload["uploadUri"], server_zip)
+-    self._http.upload_file(storage, agent_upload["uploadUri"], agent_zip)
++    http.upload_file(storage, server_upload["uploadUri"], server_zip)
++    http.upload_file(storage, agent_upload["uploadUri"], agent_zip)
+ 
+-    task_spec = {
+-      "population": {"name": population, "cardinality": cardinality, "version": _ANY_VERSION},
+-      "computation": {
+-        "engine": {"type": "PYTORCH"},
+-        "workDir": "tasks",
+-        "serverPlan": {"path": server_upload["path"], "checksum": sha256_file(server_zip)},
+-        "agentPlan": {"path": agent_upload["path"], "checksum": sha256_file(agent_zip)},
+-        "sourceState": None,
+-        "policy": {
+-          "dataAvailability": data_availability_from_config(config_json, datasets),
+-          "assignSeparation": {"iterationDelta": assign_separation},
+-          "require": requirements or {},
+-        },
+-      },
+-      "iterationCount": iterations,
+-      "interactive": True,
+-      "roundInputTimeoutSeconds": round_input_timeout,
+-    }
+-    status = self._http.json("POST", "/driver/v1/tasks", task_spec)
+-    return Task(
+-      self._http,
+-      task_id=status["taskId"],
++    return CompiledPlan(
++      http,
++      work_dir=work_dir,
++      population=population,
++      cardinality=cardinality,
+       iterations=iterations,
++      server_ref={"path": server_upload["path"], "checksum": sha256_file(server_zip)},
++      agent_ref={"path": agent_upload["path"], "checksum": sha256_file(agent_zip)},
++      config_json=config_json,
++      requirements=requirements or {},
++      dataset_policies=dataset_policies,
+       result_cls=result_class_of(callbacks),
+-      work_dir=work_dir,
+       poll_interval=poll_interval,
+-      iteration_timeout=iteration_timeout,
+-    )
+-
+-  def attach(self, task_id: str, result_cls: Optional[type] = None, **kwargs) -> "Task":
+-    """Re-attach to an existing interactive task (e.g. after a client restart).
+-
+-    Iteration numbering resumes from ``next_iteration`` if given, else 1 —
+-    the platform ignores duplicate round inputs, but the caller is
+-    responsible for aligning the counter with the task's progress.
+-    """
+-    next_iteration = kwargs.pop("next_iteration", 1)
+-    task = Task(
+-      self._http,
+-      task_id=task_id,
+-      iterations=kwargs.pop("iterations", _INT_MAX),
+-      result_cls=result_cls,
+-      work_dir=Path(tempfile.mkdtemp(prefix="ifed-client-")),
+-      poll_interval=kwargs.pop("poll_interval", 2.0),
+-      iteration_timeout=kwargs.pop("iteration_timeout", 3600.0),
+-    )
+-    task._next_iteration = next_iteration
+-    if kwargs:
+-      raise TypeError(f"unexpected arguments: {sorted(kwargs)}")
+-    return task
+-
+-
+-class IterationHandle:
+-  """One submitted iteration: poll for its aggregated, finalized result."""
+-
+-  def __init__(self, task: "Task", iteration: int):
+-    self._task = task
+-    self.iteration = iteration
+-
+-  def status(self) -> TaskStatus:
+-    return self._task.status()
+-
+-  def done(self) -> bool:
+-    info = self._task._round_info(self.iteration)
+-    return bool(info.get("ready"))
+-
+-  def result(self, timeout: Optional[float] = None):
+-    """Block until the iteration's result is ready; download and decode it."""
+-    deadline = time.monotonic() + (
+-      timeout if timeout is not None else self._task.iteration_timeout
++      task_timeout=task_timeout,
+     )
+-    while True:
+-      info = self._task._round_info(self.iteration)
+-      if info.get("ready"):
+-        return self._task._fetch_result(self.iteration, info)
+-      status = self._task.status()
+-      if status.error:
+-        raise DriverError(f"task {self._task.task_id} failed: {status.error}")
+-      if status.cancelled:
+-        raise DriverError(f"task {self._task.task_id} was cancelled")
+-      if time.monotonic() > deadline:
+-        raise IterationTimeoutError(
+-          f"iteration {self.iteration} of task {self._task.task_id} not ready in time"
+-        )
+-      time.sleep(self._task.poll_interval)
+-
+-
+-class Task:
+-  """A running interactive task; drives iterations one at a time."""
+ 
+-  def __init__(self, http, *, task_id, iterations, result_cls, work_dir,
+-               poll_interval, iteration_timeout):
+-    self._http = http
+-    self.task_id = task_id
+-    self.iterations = iterations
+-    self.result_cls = result_cls
+-    self.poll_interval = poll_interval
+-    self.iteration_timeout = iteration_timeout
+-    self._work_dir = work_dir
+-    self._next_iteration = 1
+-    self._closed = False
++  def close(self) -> None:
++    if self._sim is not None:
++      self._sim.close()
++      self._sim = None
+ 
+-  def __enter__(self):
++  def __enter__(self) -> "Client":
+     return self
+ 
+-  def __exit__(self, exc_type, exc, tb):
+-    if exc_type is None:
+-      self.complete()
+-    else:
+-      self.cancel()
++  def __exit__(self, *exc) -> bool:
++    self.close()
+     return False
+ 
+-  # -- iterations --------------------------------------------------------------
+ 
+-  def run_iteration(self, state=None):
+-    """Run one federated iteration and return the finalized result.
++class CompiledPlan:
++  """A compiled, uploaded plan; ``submit`` runs one end-to-end task per call."""
+ 
+-    ``state=None`` is only valid on the first iteration and makes the server
+-    run the pickled ``init`` callback for the round input.
++  def __init__(
++    self, http, *, work_dir, population, cardinality, iterations, server_ref,
++    agent_ref, config_json, requirements, dataset_policies, result_cls,
++    poll_interval, task_timeout,
++  ):
++    self._http = http
++    self._work_dir = work_dir
++    self._population = population
++    self._cardinality = cardinality
++    self._iterations = iterations
++    self._server_ref = server_ref
++    self._agent_ref = agent_ref
++    self._config_json = config_json
++    self._requirements = requirements
++    self._dataset_policies = dataset_policies
++    self._result_cls = result_cls
++    self._poll_interval = poll_interval
++    self._task_timeout = task_timeout
++    self._count = 0
++
++  def submit(self, state=None, *, timeout: Optional[float] = None):
++    """Run one end-to-end federated task and return its released result.
++
++    ``state`` becomes the task's ``sourceState`` (the initial server state fed
++    to ``prepare``); ``state=None`` runs the compiled ``init`` instead. Blocks
++    until the task finishes, then downloads and decodes the finalized result.
+     """
+-    return self.submit_iteration(state).result()
++    self._count += 1
++    source_state = self._upload_source_state(state)
++    task_spec = {
++      "population": {
++        "name": self._population,
++        "cardinality": self._cardinality,
++        "version": _ANY_VERSION,
++      },
++      "computation": {
++        "engine": {"type": "PYTORCH"},
++        "workDir": "tasks",
++        "serverPlan": self._server_ref,
++        "agentPlan": self._agent_ref,
++        "sourceState": source_state,
++        "policy": {
++          "dataAvailability": data_availability_from_config(
++            self._config_json, self._dataset_policies
++          ),
++          "assignSeparation": {"iterationDelta": 0},
++          "require": self._requirements,
++        },
++      },
++      "iterationCount": self._iterations,
++      "interactive": False,
++    }
++    status = self._http.json("POST", "/driver/v1/tasks", task_spec)
++    return self._await_result(status["taskId"], timeout)
+ 
+-  def submit_iteration(self, state=None) -> IterationHandle:
+-    if self._closed:
+-      raise DriverError("task is closed")
+-    iteration = self._next_iteration
+-    if iteration > self.iterations:
+-      raise DriverError(f"exceeded iterations={self.iterations}")
++  def _upload_source_state(self, state):
+     if state is None:
+-      if iteration != 1:
+-        raise DriverError("state=None is only valid on the first iteration (init)")
+-      body = {"iteration": iteration, "path": "", "checksum": "", "useInit": True}
+-    else:
+-      local = self._work_dir / f"round-{iteration}.state"
+-      # Embed any ifed_client._defaults / ifed.functional state classes by
+-      # value: the server engine's venv has ifed-sdk but not ifed-client, so a
+-      # by-reference blob would fail to unpickle there (works in-process only).
+-      with pickle_defaults_by_value():
+-        save_state_blob(state, str(local))
+-      target = f"round-{iteration}.state"
+-      uploads = self._http.get_uploads([target])
+-      upload = uploads["uploads"][target]
+-      self._http.upload_file(uploads["storage"], upload["uploadUri"], local)
+-      body = {
+-        "iteration": iteration,
+-        "path": upload["path"],
+-        "checksum": sha256_file(local),
+-        "useInit": False,
+-      }
+-    self._http.json("POST", f"/driver/v1/tasks/{self.task_id}/rounds", body)
+-    self._next_iteration += 1
+-    return IterationHandle(self, iteration)
+-
+-  def _round_info(self, iteration: int) -> dict:
+-    return self._http.json("GET", f"/driver/v1/tasks/{self.task_id}/rounds/{iteration}")
+-
+-  def _fetch_result(self, iteration: int, info: dict):
+-    ref = info["targetState"]
+-    local = self._work_dir / f"result-{iteration}.state"
+-    self._http.download_file(info["storage"], ref["path"], ref.get("checksum", ""), local)
+-    return load_state(str(local), self.result_cls)
+-
+-  # -- lifecycle ---------------------------------------------------------------
+-
+-  def status(self) -> TaskStatus:
+-    return _to_status(self._http.json("GET", f"/driver/v1/tasks/{self.task_id}"))
+-
+-  def complete(self) -> None:
+-    """No more iterations are coming; the task finishes with the last state."""
+-    if self._closed:
+-      return
+-    self._closed = True
+-    self._http.json("POST", f"/driver/v1/tasks/{self.task_id}:complete", {})
+-
+-  def cancel(self, force: bool = False) -> None:
+-    if self._closed:
+-      return
+-    self._closed = True
+-    self._http.json("POST", f"/driver/v1/tasks/{self.task_id}:cancel", {"force": force})
++      return None
++    local = self._work_dir / f"source-{self._count}.state"
++    # Embed ifed_client._defaults / ifed.functional classes by value: the
++    # executor venv has ifed-sdk but not ifed-client.
++    with pickle_defaults_by_value():
++      save_state_blob(state, str(local))
++    target = f"source-{self._count}.state"
++    uploads = self._http.get_uploads([target])
++    info = uploads["uploads"][target]
++    self._http.upload_file(uploads["storage"], info["uploadUri"], local)
++    return {"path": info["path"], "checksum": sha256_file(local)}
++
++  def _await_result(self, task_id: str, timeout: Optional[float]):
++    deadline = time.monotonic() + (timeout if timeout is not None else self._task_timeout)
++    while True:
++      status = self._http.json("GET", f"/driver/v1/tasks/{task_id}")
++      result = status.get("result")
++      if result:
++        ref = result["targetState"]
++        local = self._work_dir / f"result-{self._count}.state"
++        self._http.download_file(
++          result["storage"], ref["path"], ref.get("checksum", ""), local
++        )
++        return load_state(str(local), self._result_cls)
++      if status.get("error"):
++        raise DriverError(f"task {task_id} failed: {status['error']}")
++      if status.get("cancelled"):
++        raise DriverError(f"task {task_id} was cancelled")
++      if time.monotonic() > deadline:
++        raise DriverError(f"task {task_id} did not finish within {self._task_timeout:.0f}s")
++      time.sleep(self._poll_interval)
+diff --git a/engine/pytorch/python/client/src/ifed_client/local.py b/engine/pytorch/python/client/src/ifed_client/local.py
+deleted file mode 100644
+index 94517fe2..00000000
+--- a/engine/pytorch/python/client/src/ifed_client/local.py
++++ /dev/null
+@@ -1,202 +0,0 @@
+-"""LocalClient — the interactive-task surface over an in-process pipeline.
+-
+-Runs the same code paths as a deployment, minus the services: the model is
+-really compiled (``ifed_compiler``), the four callbacks really round-trip
+-through cloudpickle and execute via ``ifed_server.run_phase`` in pickled-plan
+-mode, and agents really train through the native libtorch bridge
+-(``ifed_agent``). Use it to debug a task before pointing at a live stack.
+-"""
+-
+-import json
+-import os
+-import tempfile
+-import zipfile
+-from typing import Optional
+-
+-import cloudpickle
+-
+-from ifed_server import load_state, run_phase, save_state_blob
+-
+-from ifed_client._bundle import (
+-  build_server_plan,
+-  compile_model,
+-  resolve_callbacks,
+-  result_class_of,
+-)
+-from ifed_client._http import DriverError
+-
+-
+-class LocalClient:
+-  """Same ``create_task`` surface as :class:`ifed_client.Client`, in-process.
+-
+-  Args:
+-    datasets: One dict per simulated agent: ``{dataset_name: [records]}``,
+-      records being ``{field: value}`` rows (the ``ifed_player`` shape).
+-    device: Agent training device; auto-detected when None.
+-  """
+-
+-  def __init__(self, datasets, device: Optional[str] = None):
+-    if not datasets:
+-      raise ValueError("LocalClient needs at least one agent dataset dict")
+-    self._agent_data = list(datasets)
+-    self._device = device
+-
+-  def create_task(
+-    self,
+-    model,
+-    *,
+-    population: str = "/local",
+-    cardinality: Optional[int] = None,
+-    iterations: int = 1000,
+-    init=None,
+-    prepare=None,
+-    aggregate=None,
+-    finalize=None,
+-    **_ignored,
+-  ) -> "LocalTask":
+-    if cardinality is not None and cardinality != len(self._agent_data):
+-      raise ValueError(
+-        f"cardinality={cardinality} but LocalClient simulates {len(self._agent_data)} agents"
+-      )
+-    callbacks = resolve_callbacks(
+-      model, init=init, prepare=prepare, aggregate=aggregate, finalize=finalize
+-    )
+-    work_dir = tempfile.mkdtemp(prefix="ifed-local-")
+-    model_pt, config_json = compile_model(model, work_dir)
+-
+-    # Ship the callbacks exactly like the remote path (zip -> extract -> pkl),
+-    # so pickling problems surface locally.
+-    server_zip = build_server_plan(callbacks, os.path.join(work_dir, "server-plan.zip"))
+-    server_dir = os.path.join(work_dir, "server-plan")
+-    with zipfile.ZipFile(server_zip) as zf:
+-      zf.extract("callbacks.pkl", server_dir)
+-
+-    from ifed_agent import detect_device
+-    from ifed_player import _materialize_agent, _read_dataset_meta
+-
+-    meta_map = _read_dataset_meta(config_json)
+-    agent_dirs = []
+-    for index, agent_data in enumerate(self._agent_data):
+-      agent_dir = os.path.join(work_dir, "datasets", str(index))
+-      _materialize_agent(agent_data, agent_dir, meta_map=meta_map)
+-      agent_dirs.append(agent_dir)
+-
+-    return LocalTask(
+-      work_dir=work_dir,
+-      model_pt=model_pt,
+-      config_json=config_json,
+-      server_dir=server_dir,
+-      agent_dirs=agent_dirs,
+-      device=self._device or detect_device(),
+-      iterations=iterations,
+-      result_cls=result_class_of(callbacks),
+-    )
+-
+-
+-class LocalTask:
+-  """Interactive task simulated in-process; same surface as :class:`Task`."""
+-
+-  task_id = "local"
+-
+-  def __init__(self, *, work_dir, model_pt, config_json, server_dir, agent_dirs,
+-               device, iterations, result_cls):
+-    self._work_dir = work_dir
+-    self._model_pt = model_pt
+-    self._config_json = config_json
+-    self._server_dir = server_dir
+-    self._agent_dirs = agent_dirs
+-    self._device = device
+-    self.iterations = iterations
+-    self.result_cls = result_cls
+-    self._next_iteration = 1
+-    self._closed = False
+-
+-  def __enter__(self):
+-    return self
+-
+-  def __exit__(self, exc_type, exc, tb):
+-    self._closed = True
+-    return False
+-
+-  def run_iteration(self, state=None):
+-    return self.submit_iteration(state).result()
+-
+-  def submit_iteration(self, state=None) -> "_LocalIterationHandle":
+-    if self._closed:
+-      raise DriverError("task is closed")
+-    iteration = self._next_iteration
+-    if iteration > self.iterations:
+-      raise DriverError(f"exceeded iterations={self.iterations}")
+-
+-    server_state = os.path.join(self._work_dir, "server_state.pt")
+-    if state is None:
+-      if iteration != 1:
+-        raise DriverError("state=None is only valid on the first iteration (init)")
+-      run_phase("init", self._server_dir, json.dumps({"server_state_path": server_state}))
+-    else:
+-      save_state_blob(state, server_state)
+-
+-    agent_state = os.path.join(self._work_dir, "agent_state.pt")
+-    inter_state = os.path.join(self._work_dir, "inter_state.pt")
+-    aggr_state = os.path.join(self._work_dir, "aggr_state.pt")
+-    run_phase("prepare", self._server_dir, json.dumps({
+-      "server_state_path": server_state,
+-      "agent_state_path": agent_state,
+-      "inter_state_path": inter_state,
+-    }))
+-
+-    from ifed_agent import train as agent_train
+-
+-    agent_results = []
+-    for index, dataset_dir in enumerate(self._agent_dirs):
+-      result_path = os.path.join(self._work_dir, f"agent_result_{index}.pt")
+-      agent_train(
+-        model_path=self._model_pt,
+-        config_path=self._config_json,
+-        input_state_path=agent_state,
+-        dataset_dir=dataset_dir,
+-        output_state_path=result_path,
+-        device=self._device,
+-      )
+-      agent_results.append(result_path)
+-
+-    run_phase("aggregate", self._server_dir, json.dumps({
+-      "agent_state_paths": agent_results,
+-      "aggr_state_path": aggr_state,
+-    }))
+-    run_phase("finalize", self._server_dir, json.dumps({
+-      "aggr_state_path": aggr_state,
+-      "inter_state_path": inter_state,
+-      "server_state_path": server_state,
+-    }))
+-
+-    result = load_state(server_state, self.result_cls)
+-    result = cloudpickle.loads(cloudpickle.dumps(result, protocol=4))
+-    self._next_iteration += 1
+-    return _LocalIterationHandle(iteration, result)
+-
+-  def status(self):
+-    from ifed_client.client import TaskStatus
+-
+-    return TaskStatus(
+-      task_id=self.task_id, running=not self._closed, error=None,
+-      cancelled=False, progress=None, errors=None, task_url=None,
+-    )
+-
+-  def complete(self) -> None:
+-    self._closed = True
+-
+-  def cancel(self, force: bool = False) -> None:
+-    self._closed = True
+-
+-
+-class _LocalIterationHandle:
+-  def __init__(self, iteration: int, result):
+-    self.iteration = iteration
+-    self._result = result
+-
+-  def done(self) -> bool:
+-    return True
+-
+-  def result(self, timeout: Optional[float] = None):
+-    return self._result
+diff --git a/engine/pytorch/python/client/tests/test_client.py b/engine/pytorch/python/client/tests/test_client.py
+index 4d160bdd..57ac3da5 100644
+--- a/engine/pytorch/python/client/tests/test_client.py
++++ b/engine/pytorch/python/client/tests/test_client.py
+@@ -1,9 +1,10 @@
+ """Client protocol test against a stub driver.
+ 
+-The stub implements the driver + Http artifact-storage endpoints and executes
+-submitted rounds with the real phase runner (`ifed_server.run_phase` in
+-pickled-plan mode) over pre-baked agent results — everything except the
+-Kotlin services and the native agent training, which `test_local.py` covers.
++The stub implements the driver + Http artifact-storage endpoints and runs each
++submitted batch task with the real phase runner (`ifed_server.run_phase` in
++pickled-plan mode) over pre-baked agent results — everything except the Kotlin
++services and native agent training (the simulation E2E, which needs the tool
++JAR + native bridge, covers those).
+ """
+ 
+ import hashlib
+@@ -20,7 +21,7 @@ import torch
+ 
+ import ifed
+ from ifed import Float
+-from ifed_client import Client, DriverError, RoundInput
++from ifed_client import Client, RoundInput
+ from ifed_client._bundle import data_availability_from_config
+ from ifed_server import run_phase
+ from ifed_server.phases import _save_agent_state_blob
+@@ -46,44 +47,52 @@ def _functional_model():
+ 
+ 
+ class _StubDriver:
+-  """Executes rounds: prepare -> two fake agent gradient states -> aggregate -> finalize."""
++  """Runs each batch task: init|sourceState -> prepare -> two fake agent
++  gradient states -> aggregate -> finalize; exposes the released state."""
+ 
+   def __init__(self):
+     self.root = Path(tempfile.mkdtemp(prefix="stub-driver-"))
+     self.blobs = {}
+-    self.task = None
+-    self.results = {}
+-    self.completed = False
+-    self.round_inputs = []
+-
+-  def execute_round(self, iteration, state_path, use_init):
+-    plan_zip = self.root / "server-plan.zip"
+-    plan_zip.write_bytes(self.blobs[self.task["computation"]["serverPlan"]["path"]])
+-    plan_dir = self.root / f"plan-{iteration}"
++    self.tasks = {}          # task_id -> spec
++    self.results = {}        # task_id -> (path, checksum)
++    self._next = 0
++
++  def create_task(self, spec) -> str:
++    self._next += 1
++    task_id = f"task-{self._next}"
++    self.tasks[task_id] = spec
++    self._execute(task_id, spec)
++    return task_id
++
++  def _execute(self, task_id, spec):
++    computation = spec["computation"]
++    plan_zip = self.root / f"{task_id}-plan.zip"
++    plan_zip.write_bytes(self.blobs[computation["serverPlan"]["path"]])
++    plan_dir = self.root / f"{task_id}-plan"
+     with zipfile.ZipFile(plan_zip) as zf:
+       zf.extract("callbacks.pkl", plan_dir)
+ 
+-    server_state = self.root / f"server-{iteration}.state"
+-    if use_init:
++    server_state = self.root / f"{task_id}-server.state"
++    source = computation.get("sourceState")
++    if source is None:
+       run_phase("init", str(plan_dir), json.dumps({"server_state_path": str(server_state)}))
+     else:
+-      server_state.write_bytes(self.blobs[state_path])
++      server_state.write_bytes(self.blobs[source["path"]])
+ 
+-    agent_state = self.root / f"agent-{iteration}.state"
+-    inter_state = self.root / f"inter-{iteration}.state"
++    agent_state = self.root / f"{task_id}-agent.state"
++    inter_state = self.root / f"{task_id}-inter.state"
+     run_phase("prepare", str(plan_dir), json.dumps({
+       "server_state_path": str(server_state),
+       "agent_state_path": str(agent_state),
+       "inter_state_path": str(inter_state),
+     }))
+ 
+-    # two agents contribute fixed gradients (the bridge's blob format)
+     from ifed_client._defaults import AgentState
+     from ifed.metrics import MetricsBundle
+ 
+     agent_paths = []
+     for i in range(2):
+-      path = self.root / f"agent-result-{iteration}-{i}.state"
++      path = self.root / f"{task_id}-agent-result-{i}.state"
+       _save_agent_state_blob(
+         AgentState(
+           params={"w": torch.full((1, 1), float(i + 1)), "b": torch.full((1,), 0.5)},
+@@ -93,7 +102,7 @@ class _StubDriver:
+       )
+       agent_paths.append(str(path))
+ 
+-    aggr_state = self.root / f"aggr-{iteration}.state"
++    aggr_state = self.root / f"{task_id}-aggr.state"
+     run_phase("aggregate", str(plan_dir), json.dumps({
+       "agent_state_paths": agent_paths,
+       "aggr_state_path": str(aggr_state),
+@@ -105,9 +114,9 @@ class _StubDriver:
+     }))
+ 
+     raw = server_state.read_bytes()
+-    result_path = f"results/{iteration}.state"
++    result_path = f"results/{task_id}.state"
+     self.blobs[result_path] = raw
+-    self.results[iteration] = (result_path, hashlib.sha256(raw).hexdigest())
++    self.results[task_id] = (result_path, hashlib.sha256(raw).hexdigest())
+ 
+ 
+ def _make_handler(stub):
+@@ -148,18 +157,16 @@ def _make_handler(stub):
+         self.send_header("Content-Length", str(len(raw)))
+         self.end_headers()
+         self.wfile.write(raw)
+-      elif self.path.startswith("/driver/v1/tasks/task-1/rounds/"):
+-        iteration = int(self.path.rsplit("/", 1)[1])
+-        if iteration in stub.results:
+-          path, checksum = stub.results[iteration]
++      elif self.path.startswith("/driver/v1/tasks/"):
++        task_id = self.path.rsplit("/", 1)[1]
++        if task_id in stub.results:
++          path, checksum = stub.results[task_id]
+           self._json({
+-            "iteration": iteration, "ready": True, "storage": self._storage,
+-            "targetState": {"path": path, "checksum": checksum},
++            "taskId": task_id, "error": None, "cancelled": False,
++            "result": {"storage": self._storage, "targetState": {"path": path, "checksum": checksum}},
+           })
+         else:
+-          self._json({"iteration": iteration, "ready": False, "storage": None, "targetState": None})
+-      elif self.path == "/driver/v1/tasks/task-1":
+-        self._json({"taskId": "task-1", "result": None, "error": None, "cancelled": False})
++          self._json({"taskId": task_id, "result": None, "error": None, "cancelled": False})
+       else:
+         self.send_error(404)
+ 
+@@ -173,20 +180,8 @@ def _make_handler(stub):
+     def do_POST(self):
+       body = self._body()
+       if self.path == "/driver/v1/tasks":
+-        stub.task = json.loads(body)
+-        self._json({"taskId": "task-1", "result": None, "error": None})
+-      elif self.path == "/driver/v1/tasks/task-1/rounds":
+-        req = json.loads(body)
+-        stub.round_inputs.append(req)
+-        stub.execute_round(req["iteration"], req.get("path"), req.get("useInit"))
+-        self.send_response(202)
+-        self.send_header("Content-Length", "0")
+-        self.end_headers()
+-      elif self.path == "/driver/v1/tasks/task-1:complete":
+-        stub.completed = True
+-        self._json({"taskId": "task-1", "result": None, "error": None})
+-      elif self.path == "/driver/v1/tasks/task-1:cancel":
+-        self._json({"taskId": "task-1", "result": None, "error": None, "cancelled": True})
++        task_id = stub.create_task(json.loads(body))
++        self._json({"taskId": task_id, "result": None, "error": None})
+       else:
+         self.send_error(404)
+ 
+@@ -206,44 +201,42 @@ def stub_driver():
+     thread.join()
+ 
+ 
+-def test_full_interactive_protocol(stub_driver):
++def test_compile_and_submit(stub_driver):
+   stub, endpoint = stub_driver
+-  client = Client(endpoint)
+-  with client.create_task(
+-    _functional_model(), population="/hive", cardinality=2, iterations=10,
+-    poll_interval=0.01,
+-  ) as task:
+-    out1 = task.run_iteration()                     # useInit path
+-    out2 = task.run_iteration(RoundInput(params={"w": torch.ones(1, 1), "b": torch.zeros(1)}))
++  with Client(server=endpoint) as client:
++    plan = client.compile(
++      _functional_model(), population="/hive", cardinality=2, poll_interval=0.01
++    )
++    out1 = plan.submit()                                                    # init path
++    out2 = plan.submit(RoundInput(params={"w": torch.ones(1, 1), "b": torch.zeros(1)}))
+ 
+   # default aggregate: sum of both agents' gradients
+   assert torch.equal(out1.grads["w"], torch.full((1, 1), 3.0))
+   assert torch.equal(out1.grads["b"], torch.full((1,), 1.0))
+   assert out1.count == 2
+   assert out2.count == 2
+-  assert stub.completed
+-
+-  # the created task spec carries the interactive contract
+-  assert stub.task["interactive"] is True
+-  assert stub.task["computation"]["engine"]["type"] == "PYTORCH"
+-  assert stub.task["computation"]["sourceState"] is None
+-  assert stub.round_inputs[0]["useInit"] is True
+-  assert stub.round_inputs[1]["useInit"] is False
+-  availability = stub.task["computation"]["policy"]["dataAvailability"]
++
++  # two standalone batch tasks were created (one per submit)
++  assert len(stub.tasks) == 2
++  first, second = stub.tasks["task-1"], stub.tasks["task-2"]
++  assert first["interactive"] is False
++  assert first["iterationCount"] == 1
++  assert first["computation"]["engine"]["type"] == "PYTORCH"
++  assert first["computation"]["sourceState"] is None                       # init
++  assert second["computation"]["sourceState"] is not None                  # uploaded state
++  availability = first["computation"]["policy"]["dataAvailability"]
+   assert availability[0]["dataset"] == "Points"
+   assert availability[0]["fields"] == {"x": "kotlin.Float", "y": "kotlin.Float"}
+ 
+ 
+-def test_init_only_on_first_iteration(stub_driver):
+-  _, endpoint = stub_driver
+-  client = Client(endpoint)
+-  task = client.create_task(
+-    _functional_model(), population="/hive", cardinality=2, iterations=10,
+-    poll_interval=0.01,
+-  )
+-  task.run_iteration()
+-  with pytest.raises(DriverError, match="first iteration"):
+-    task.run_iteration(None)
++def test_server_mode_rejects_datasets():
++  with pytest.raises(Exception, match="only for simulation"):
++    Client(server="http://localhost:1", datasets=[{"name": "X"}])
++
++
++def test_simulation_mode_requires_datasets():
++  with pytest.raises(Exception, match="needs datasets"):
++    Client()
+ 
+ 
+ def test_data_availability_mapping(tmp_path):
+diff --git a/engine/pytorch/python/client/tests/test_datasets.py b/engine/pytorch/python/client/tests/test_datasets.py
+new file mode 100644
+index 00000000..ded763e5
+--- /dev/null
++++ b/engine/pytorch/python/client/tests/test_datasets.py
+@@ -0,0 +1,101 @@
++"""Unit tests for dataset-spec normalization and the simulator launcher —
++the pure-Python pieces that don't need the JVM or native bridge."""
++
++import pytest
++import yaml
++
++from ifed_client._datasets import write_simulation_yaml
++from ifed_client._http import DriverError
++from ifed_client._simulator import _discover_jar, _launch_command
++
++
++# -- write_simulation_yaml ----------------------------------------------------
++
++def _load(path):
++  with open(path) as f:
++    return yaml.safe_load(f)
++
++
++def test_flat_dataset_list_wraps_into_one_split_group(tmp_path):
++  spec = [{"name": "Iris", "schema": {"x": "float32"}, "values": [{"x": 1.0}, {"x": 2.0}]}]
++  out = write_simulation_yaml(spec, str(tmp_path / "sim.yaml"), population="/hive", cardinality=3)
++  groups = _load(out)
++  assert len(groups) == 1
++  group = groups[0]
++  assert group["population"] == "/hive"
++  assert group["instances"] == 3
++  assert group["split"] is True
++  assert group["datasets"] == spec
++
++
++def test_agent_group_spec_passthrough_fills_population(tmp_path):
++  spec = [
++    {"datasets": [{"name": "Iris", "schema": {"x": "float32"}, "values": [{"x": 1.0}]}]},
++    {"datasets": [{"name": "Iris", "schema": {"x": "float32"}, "values": [{"x": 9.0}]}],
++     "population": "/other"},
++  ]
++  out = write_simulation_yaml(spec, str(tmp_path / "sim.yaml"), population="/hive", cardinality=2)
++  groups = _load(out)
++  assert groups[0]["population"] == "/hive"      # filled from default
++  assert groups[1]["population"] == "/other"     # preserved
++
++
++def test_yaml_path_input_is_loaded(tmp_path):
++  src = tmp_path / "datasets.yaml"
++  src.write_text("- name: Iris\n  schema: {x: float32}\n  values: [{x: 1.0}]\n")
++  out = write_simulation_yaml(str(src), str(tmp_path / "sim.yaml"), population="/hive", cardinality=1)
++  groups = _load(out)
++  assert groups[0]["datasets"][0]["name"] == "Iris"
++
++
++def test_empty_spec_rejected(tmp_path):
++  with pytest.raises(DriverError, match="non-empty"):
++    write_simulation_yaml([], str(tmp_path / "sim.yaml"), population="/hive", cardinality=1)
++
++
++def test_mixed_entries_rejected(tmp_path):
++  spec = [{"datasets": []}, {"name": "Iris"}]
++  with pytest.raises(DriverError, match="either agent groups"):
++    write_simulation_yaml(spec, str(tmp_path / "sim.yaml"), population="/hive", cardinality=1)
++
++
++# -- simulator launcher -------------------------------------------------------
++
++def test_discover_jar_explicit_missing_raises():
++  with pytest.raises(DriverError, match="jar not found"):
++    _discover_jar("/nonexistent/tool.jar")
++
++
++def test_discover_jar_walks_up_from_start_dir_not_cwd(tmp_path, monkeypatch):
++  """Regression: ifed_compiler.chdir()s into the plan dir and never restores
++  it, so discovery must anchor on the caller-supplied start_dir, not the
++  process's current (possibly already-relocated) working directory."""
++  repo = tmp_path / "repo"
++  jar_dir = repo / "tool" / "build" / "libs"
++  jar_dir.mkdir(parents=True)
++  (jar_dir / "tool-1.0.2-all.jar").write_bytes(b"")
++  unrelated_cwd = tmp_path / "somewhere-else"
++  unrelated_cwd.mkdir()
++  monkeypatch.chdir(unrelated_cwd)
++
++  assert _discover_jar(None, repo / "sub" / "dir") == str(jar_dir / "tool-1.0.2-all.jar")
++  assert _discover_jar(None, unrelated_cwd) is None
++
++
++def test_discover_jar_explicit_found(tmp_path):
++  jar = tmp_path / "tool-1.0.2-all.jar"
++  jar.write_bytes(b"")
++  assert _discover_jar(str(jar)) == str(jar)
++
++
++def test_launch_command_with_jar_uses_server_subcommand(tmp_path):
++  jar = tmp_path / "tool-1.0.2-all.jar"
++  jar.write_bytes(b"")
++  cmd = _launch_command(str(jar), "java")
++  assert cmd == ["java", "-jar", str(jar), "server"]
++
++
++def test_launch_command_without_jar_or_ifed_raises(monkeypatch):
++  monkeypatch.setattr("ifed_client._simulator.shutil.which", lambda _: None)
++  with pytest.raises(DriverError, match="cannot find the IFED tool"):
++    _launch_command(None, "java")
+diff --git a/engine/pytorch/python/client/tests/test_local.py b/engine/pytorch/python/client/tests/test_local.py
+deleted file mode 100644
+index 0b6f4aee..00000000
+--- a/engine/pytorch/python/client/tests/test_local.py
++++ /dev/null
+@@ -1,123 +0,0 @@
+-"""LocalClient end-to-end: real compile, real pickles, real native training.
+-
+-Skips cleanly when the native agent bridge is unavailable (it requires the
+-built or published `ifed-native` libs).
+-"""
+-
+-from typing import Dict, List, NamedTuple
+-
+-import pytest
+-import torch
+-
+-import ifed
+-from ifed import Float
+-from ifed_client import AgentState, LocalClient, RoundInput, RoundMarker
+-
+-
+-def _bridge_available() -> bool:
+-  try:
+-    from ifed_native import _find_native_lib
+-
+-    _find_native_lib()
+-    return True
+-  except Exception:
+-    return False
+-
+-
+-pytestmark = pytest.mark.skipif(not _bridge_available(), reason="native agent bridge unavailable")
+-
+-
+-class Iris(ifed.Dataset):
+-  sepal_length = Float()
+-  sepal_width = Float()
+-
+-
+-def loss_fn(params: Dict[str, torch.Tensor], data: Dict[str, torch.Tensor]) -> torch.Tensor:
+-  pred = data["sepal_length"].unsqueeze(1) @ params["w"] + params["b"]
+-  return ((pred.squeeze(-1) - data["sepal_width"]) ** 2).mean()
+-
+-
+-class ClippedResult(NamedTuple):
+-  grads: Dict[str, torch.Tensor]
+-  count: int
+-
+-
+-def clipped_aggregate(states: List[AgentState]) -> ClippedResult:
+-  clipping_norm = 1.0
+-  total: Dict[str, torch.Tensor] = {}
+-  for state in states:
+-    flat = torch.cat([g.flatten() for g in state.params.values()])
+-    scale = min(1.0, clipping_norm / (float(flat.norm()) + 1e-12))
+-    for key, grad in state.params.items():
+-      clipped = grad * scale
+-      total[key] = total[key] + clipped if key in total else clipped
+-  return ClippedResult(grads=total, count=len(states))
+-
+-
+-def clipped_finalize(aggr: ClippedResult, marker: RoundMarker) -> ClippedResult:
+-  return aggr
+-
+-
+-def _records(offset):
+-  return [
+-    {"sepal_length": torch.tensor(4.0 + 0.3 * i + offset), "sepal_width": torch.tensor(3.0 + 0.1 * i)}
+-    for i in range(6)
+-  ]
+-
+-
+-def _model():
+-  return ifed.FunctionalModel(
+-    loss_fn,
+-    params={"w": torch.zeros(1, 1), "b": torch.zeros(1)},
+-    data=Iris,
+-    batch_size=16,
+-  )
+-
+-
+-def test_default_callbacks_return_gradient_sums():
+-  local = LocalClient(datasets=[{"Iris": _records(0.0)}, {"Iris": _records(1.0)}])
+-  with local.create_task(_model(), iterations=5) as task:
+-    out = task.run_iteration()   # init: zero params template
+-    assert out.count == 2
+-    # sum of per-agent full-batch FedSGD gradients equals autograd over each split
+-    expected = {"w": torch.zeros(1, 1), "b": torch.zeros(1)}
+-    for offset in (0.0, 1.0):
+-      w = torch.zeros(1, 1, requires_grad=True)
+-      b = torch.zeros(1, requires_grad=True)
+-      x = torch.stack([r["sepal_length"] for r in _records(offset)])
+-      y = torch.stack([r["sepal_width"] for r in _records(offset)])
+-      loss_fn({"w": w, "b": b}, {"sepal_length": x, "sepal_width": y}).backward()
+-      expected = {"w": expected["w"] + w.grad, "b": expected["b"] + b.grad}
+-    assert torch.allclose(out.grads["w"], expected["w"], atol=1e-5)
+-    assert torch.allclose(out.grads["b"], expected["b"], atol=1e-5)
+-
+-
+-def test_per_client_clipping_training_loop_converges():
+-  local = LocalClient(datasets=[{"Iris": _records(0.0)}, {"Iris": _records(1.0)}])
+-  with local.create_task(
+-    _model(), iterations=20, aggregate=clipped_aggregate, finalize=clipped_finalize,
+-  ) as task:
+-    params = {"w": torch.zeros(1, 1), "b": torch.zeros(1)}
+-
+-    def total_loss(p):
+-      x = torch.cat([torch.stack([r["sepal_length"] for r in _records(o)]) for o in (0.0, 1.0)])
+-      y = torch.cat([torch.stack([r["sepal_width"] for r in _records(o)]) for o in (0.0, 1.0)])
+-      return float(loss_fn(p, {"sepal_length": x, "sepal_width": y}))
+-
+-    initial = total_loss(params)
+-    for _ in range(8):
+-      out = task.run_iteration(RoundInput(params=params))
+-      assert isinstance(out, ClippedResult)
+-      flat = torch.cat([g.flatten() for g in out.grads.values()])
+-      # per-client clipping bounds the aggregate norm by count * clipping_norm
+-      assert float(flat.norm()) <= out.count * 1.0 + 1e-5
+-      params = {k: params[k] - 0.02 * out.grads[k] / out.count for k in params}
+-    assert total_loss(params) < initial
+-
+-
+-def test_iteration_bound_enforced():
+-  local = LocalClient(datasets=[{"Iris": _records(0.0)}])
+-  task = local.create_task(_model(), iterations=1)
+-  task.run_iteration()
+-  with pytest.raises(Exception, match="exceeded"):
+-    task.run_iteration(RoundInput(params={"w": torch.zeros(1, 1), "b": torch.zeros(1)}))
+diff --git a/engine/pytorch/python/uv.lock b/engine/pytorch/python/uv.lock
+index 29fe9678..6df8cb33 100644
+--- a/engine/pytorch/python/uv.lock
++++ b/engine/pytorch/python/uv.lock
+@@ -261,11 +261,10 @@ name = "ifed-client"
+ source = { editable = "client" }
+ dependencies = [
+     { name = "cloudpickle" },
+-    { name = "ifed-agent" },
+     { name = "ifed-compiler" },
+-    { name = "ifed-player" },
+     { name = "ifed-sdk" },
+     { name = "ifed-server" },
++    { name = "pyyaml" },
+     { name = "torch", version = "2.11.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
+     { name = "torch", version = "2.11.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
+ ]
+@@ -278,12 +277,11 @@ test = [
+ [package.metadata]
+ requires-dist = [
+     { name = "cloudpickle", specifier = ">=3.0" },
+-    { name = "ifed-agent", editable = "agent" },
+     { name = "ifed-compiler", editable = "compiler" },
+-    { name = "ifed-player", editable = "player" },
+     { name = "ifed-sdk", editable = "sdk" },
+     { name = "ifed-server", editable = "server" },
+     { name = "pytest", marker = "extra == 'test'", specifier = ">=7.0" },
++    { name = "pyyaml", specifier = ">=6.0" },
+     { name = "torch", specifier = "==2.11.0" },
+ ]
+ provides-extras = ["test"]
+diff --git a/examples/functional-regression/main.py b/examples/functional-regression/main.py
+index 4c4636dd..d528a836 100644
+--- a/examples/functional-regression/main.py
++++ b/examples/functional-regression/main.py
+@@ -1,36 +1,39 @@
+-"""
+-Functional Linear Regression — Interactive Federated Task
+-==========================================================
+-The same Iris regression as ``examples/pytorch-regression``, driven through
+-the interactive-task API: the training loop runs *here*, and each
+-``task.run_iteration`` executes one federated round (prepare → federate →
+-aggregate → finalize) on the platform.
++"""Functional Linear Regression — federated, driven from a local loop
++====================================================================
++The same Iris regression as ``examples/pytorch-regression``, driven through the
++client API: the training loop runs *here*, and each ``plan.submit`` executes one
++end-to-end federated task (prepare → collect → aggregate → release) on IFED.
+ 
+ - The model is built from a **functional loss** (``ifed.FunctionalModel``):
+   parameters are explicit, agents run standard FedSGD gradients through the
+   compiled TorchScript plan.
+ - The four server callbacks travel **cloudpickled**. The custom ``aggregate``
+-  clips each client's gradient before summation (per-client clipping — where
+-  a DP library like opaque plugs in); noise and the optimizer step stay in
+-  this local loop.
++  clips each client's gradient before summation (per-client clipping — where a
++  DP library like opaque plugs in); noise and the optimizer step stay in this
++  local loop.
+ 
+-Run in-process (no services, default)::
++Run as a local simulation (a real IFED stack the client spins up, no services)::
+ 
+-    uv run python main.py
++    uv run python main.py                       # datasets from datasets.yaml
+ 
+-Run against a live stack (docker-compose + agents holding Iris data)::
++Run against a live deployment (agents already hold Iris data)::
+ 
+-    uv run python main.py --endpoint http://localhost:55004 --population /hive
++    uv run python main.py --endpoint http://localhost:15004 --population /hive
+ """
+ 
+ import argparse
++from pathlib import Path
+ from typing import Dict, List, NamedTuple
+ 
+ import torch
++import yaml
+ 
+ import ifed
+ from ifed import Float
+-from ifed_client import AgentState, Client, LocalClient, RoundInput, RoundMarker
++from ifed_client import AgentState, Client, RoundInput, RoundMarker
++
++HERE = Path(__file__).parent
++DATASETS = str(HERE / "datasets.yaml")
+ 
+ 
+ class Iris(ifed.Dataset):
+@@ -57,10 +60,10 @@ CLIPPING_NORM = 1.0
+ 
+ 
+ def aggregate(states: List[AgentState]) -> ClippedGrads:
+-  """Runs on the (trusted) server: clip each CLIENT's gradient contribution
+-  to CLIPPING_NORM, then sum. The result's L2 sensitivity to any one client
+-  is bounded by CLIPPING_NORM — the contract a central-DP noise mechanism
+-  needs. This is the seam where opaque's federated clipped_grad will live."""
++  """Runs on the (trusted) server: clip each CLIENT's gradient contribution to
++  CLIPPING_NORM, then sum. The result's L2 sensitivity to any one client is
++  bounded by CLIPPING_NORM — the contract a central-DP noise mechanism needs.
++  This is the seam where opaque's federated clipped_grad will live."""
+   total: Dict[str, torch.Tensor] = {}
+   for state in states:
+     flat = torch.cat([g.flatten() for g in state.params.values()])
+@@ -75,22 +78,18 @@ def finalize(aggr: ClippedGrads, marker: RoundMarker) -> ClippedGrads:
+   return aggr
+ 
+ 
+-def make_iris(offset: float):
+-  return [
+-    {
+-      "sepal_length": torch.tensor(5.0 + 0.2 * i + offset),
+-      "sepal_width": torch.tensor(3.0 + 0.1 * i),
+-      "petal_length": torch.tensor(1.5),
+-      "petal_width": torch.tensor(0.2),
+-      "species": torch.tensor(0.0),
+-    }
+-    for i in range(10)
+-  ]
++def load_eval_data():
++  """Stack the datasets.yaml rows for a local loss readout."""
++  with open(DATASETS) as f:
++    rows = yaml.safe_load(f)[0]["values"]
++  x = torch.tensor([float(r["sepal_length"]) for r in rows])
++  y = torch.tensor([float(r["sepal_width"]) for r in rows])
++  return x, y
+ 
+ 
+ def main():
+   parser = argparse.ArgumentParser()
+-  parser.add_argument("--endpoint", help="driver URL; omit to simulate in-process")
++  parser.add_argument("--endpoint", help="driver URL; omit to run a local simulation")
+   parser.add_argument("--population", default="/hive")
+   parser.add_argument("--cardinality", type=int, default=2)
+   parser.add_argument("--rounds", type=int, default=30)
+@@ -105,25 +104,22 @@ def main():
+     batch_size=32,
+   )
+ 
+-  if args.endpoint:
+-    client = Client(args.endpoint)
+-  else:
+-    client = LocalClient(datasets=[{"Iris": make_iris(0.0)}, {"Iris": make_iris(1.0)}])
+-
+   params = {"w": torch.zeros(1, 1), "b": torch.zeros(1)}
+   generator = torch.Generator().manual_seed(42)
+-
+-  with client.create_task(
+-    model,
+-    population=args.population,
+-    cardinality=args.cardinality,
+-    iterations=args.rounds,
+-    aggregate=aggregate,
+-    finalize=finalize,
+-  ) as task:
+-    print(f"task: {task.task_id}")
++  eval_x, eval_y = load_eval_data()
++
++  # No endpoint -> a local simulation the client spins up from datasets.yaml.
++  # With an endpoint -> a live deployment whose agents already hold the data.
++  with Client(server=args.endpoint or None, datasets=None if args.endpoint else DATASETS) as client:
++    plan = client.compile(
++      model,
++      population=args.population,
++      cardinality=args.cardinality,
++      aggregate=aggregate,
++      finalize=finalize,
++    )
+     for step in range(args.rounds):
+-      out = task.run_iteration(RoundInput(params=params))     # ← one federated round
++      out = plan.submit(RoundInput(params=params))            # ← one federated task
+       # everything below is local: noise (central DP would calibrate it to
+       # CLIPPING_NORM) and the parameter update
+       params = {
+@@ -132,9 +128,7 @@ def main():
+         for key, grad in out.grads.items()
+       }
+       if step % 5 == 0 or step == args.rounds - 1:
+-        x = torch.stack([r["sepal_length"] for r in make_iris(0.0) + make_iris(1.0)])
+-        y = torch.stack([r["sepal_width"] for r in make_iris(0.0) + make_iris(1.0)])
+-        loss = loss_fn(params, {"sepal_length": x, "sepal_width": y})
++        loss = loss_fn(params, {"sepal_length": eval_x, "sepal_width": eval_y})
+         print(f"round {step + 1:3d}  loss={float(loss):.4f}  w={float(params['w']):.3f}  b={float(params['b']):.3f}")
+ 
+   print("done")
+diff --git a/tool/src/main/kotlin/ServerCmd.kt b/tool/src/main/kotlin/ServerCmd.kt
+index 9b31af2b..39c96f62 100644
+--- a/tool/src/main/kotlin/ServerCmd.kt
++++ b/tool/src/main/kotlin/ServerCmd.kt
+@@ -4,11 +4,13 @@ import kotlinx.cli.ArgType
+ import kotlinx.cli.ExperimentalCli
+ import kotlinx.cli.Subcommand
+ import kotlinx.cli.default
++import org.jetbrains.ifed.agent.hive.parseAgents
+ import org.jetbrains.ifed.common.std.awaitTermSignal
+ import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
+ import org.slf4j.LoggerFactory
+ import java.nio.file.Files
+ import java.nio.file.Path
++import kotlin.io.path.exists
+ 
+ @OptIn(ExperimentalCli::class)
+ class ServerCmd : Subcommand("server", "Start IFED server") {
+@@ -35,6 +37,13 @@ class ServerCmd : Subcommand("server", "Start IFED server") {
+     description = "Enable debug logging",
+   ).default(false)
+ 
++  private val agentsPath by option(
++    ArgType.String,
++    fullName = "agents",
++    description = "Path to a simulation.yaml describing agents and their datasets; " +
++      "the server hosts these agents so external clients can drive real federated tasks against them",
++  )
++
+   override fun execute() {
+     configureStdoutLogging(debug)
+     val workDir = workDirPath?.let { Path.of(it).toAbsolutePath().normalize() }
+@@ -43,7 +52,14 @@ class ServerCmd : Subcommand("server", "Start IFED server") {
+     Files.createDirectories(workDir)
+     log.info("Work directory: $workDir")
+ 
+-    Simulator(workDir).use { simulator ->
++    val agentConfigs = agentsPath?.let {
++      val file = Path.of(it).toAbsolutePath().normalize()
++      require(file.exists()) { "Agents spec not found: $file" }
++      parseAgents(file.toFile())
++    } ?: emptyList()
++    log.info("Hosting ${agentConfigs.size} agent(s)")
++
++    Simulator(workDir, agentConfigs).use { simulator ->
+       simulator.start()
+       simulator.startHttpServer(port)
+       println("Server running at http://localhost:${simulator.resolvedPort}")
