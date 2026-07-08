@@ -340,7 +340,6 @@ class AgentHiveControl {
         cpuLimit = 1,
         pidsLimit = System.getenv("IFED_SANDBOX_PIDS_LIMIT")?.toIntOrNull() ?: 128,
         workerCount = System.getenv("IFED_SANDBOX_WORKER_COUNT")?.toIntOrNull() ?: 1,
-        tenantIsolation = System.getenv("IFED_SANDBOX_TENANT_ISOLATION")?.toBoolean() ?: true,
         workerIdleTimeout = Duration.ofMinutes(10),
         datasetRetentionFrequency = 100,
         allowPytorchCuda = System.getenv("IFED_ALLOW_PYTORCH_CUDA")?.lowercase() == "true",

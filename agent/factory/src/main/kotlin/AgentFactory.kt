@@ -40,8 +40,6 @@ data class AgentConfig(
   val cpuLimit: Int = 1,
   val pidsLimit: Int = 128,
   val workerCount: Int = 1,
-  // false reuses sandbox workers across tasks (faster, INSECURE); true recycles per task (secure default).
-  val tenantIsolation: Boolean = true,
   val workerIdleTimeout: Duration = Duration.ofMinutes(10),
   val datasetRetentionFrequency: Long = 100,
   val historyMaxSizeBytes: Long = 100L * 1024 * 1024,
@@ -105,7 +103,6 @@ object AgentFactory {
         pool = WorkerPoolConfig(
           workerCount = config.workerCount,
           idleTimeout = config.workerIdleTimeout,
-          tenantIsolation = config.tenantIsolation,
         ),
         isolation = IsolationConfig(
           memoryLimitMb = config.memoryLimitMb,
