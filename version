@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""version — one command: report every component's pending version change, then apply on confirm.
+
+  ./version          run all probes, show the report, then ask whether to apply the bumps
+  ./version --yes    apply without asking (scripts)
+
+Run non-interactively (e.g. a pre-push hook), `./version` just prints the report and exits
+non-zero if anything drifted from its snapshot — it never prompts, applies, or hangs. So a
+surface change can't land without a version bump. `apply` derives the new semver itself
+(breaking→major, additive→minor); nobody types a version by hand.
+
+Components are listed in versions/registry.json — name → the probe command that emits the
+component's current surface as JSON on stdout:
+
+  {
+    "agent-sdk": {"probe": "./gradlew -q :agent:sdk:surface"},
+    "tool":      {"probe": "python3 tool/surface.py"}
+  }
+
+Surface JSON (what a probe prints) — structural parts list members, behavioral parts a spec:
+
+  {
+    "AgentClient": {"kind": "structural",
+      "members": {"poll": {"type": "(String)->Task", "required": true, "tag": 1}}},
+    "retry_policy": {"kind": "behavioral", "spec": "exp-backoff@v1"}
+  }
+
+State per component lives in versions/<name>.json (snapshot + manifest history) — a committed,
+reviewed record (not a cache), so the dir is intentionally visible.
+
+Rare overrides (a semantic break a probe can't see, or a compatible one it over-flags):
+  ./version --yes --breaking agent-sdk
+  ./version --yes --additive pytorch-sdk --reason "reduction rename is impl-internal"
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+
+SEV = {"none": 0, "additive": 1, "breaking": 2}
+
+
+def _parse_ver(v):
+    xs = (v.split(".") + ["0", "0", "0"])[:3]
+    return tuple(int(x) for x in xs)
+
+
+def _bump(ver, cls):
+    M, m, _ = _parse_ver(ver)
+    if cls == "breaking":
+        return f"{M + 1}.0.0"
+    if cls == "additive":
+        return f"{M}.{m + 1}.0"
+    return ver
+
+
+def _classify_part(name, prev, cur):
+    if prev.get("kind") != cur.get("kind"):
+        return [("breaking", f"{name}: kind changed")]
+    if cur.get("kind") == "behavioral":
+        return [("breaking", f"{name}: behavioral spec changed")] if prev.get("spec") != cur.get("spec") else []
+    out, pm, cm = [], prev.get("members", {}), cur.get("members", {})
+    for mn in cm:
+        if mn not in pm:
+            req = cm[mn].get("required")
+            out.append(("breaking", f"added required field {name}.{mn}") if req
+                       else ("additive", f"added optional field {name}.{mn}"))
+    for mn in pm:
+        if mn not in cm:
+            out.append(("breaking", f"removed field {name}.{mn}"))
+    for mn in cm:
+        if mn in pm:
+            a, b = pm[mn], cm[mn]
+            if a.get("type") != b.get("type"):
+                out.append(("breaking", f"type of {name}.{mn} changed"))
+            elif a.get("tag") != b.get("tag"):
+                out.append(("breaking", f"tag of {name}.{mn} changed"))
+            elif a.get("required") != b.get("required"):
+                out.append(("additive", f"relaxed {name}.{mn}") if a.get("required")
+                           else ("breaking", f"tightened {name}.{mn}"))
+    return out
+
+
+def _classify(prev_parts, cur_parts):
+    reasons = []
+    for p in cur_parts:
+        if p not in prev_parts:
+            reasons.append(("additive", f"added part {p}"))
+    for p in prev_parts:
+        if p not in cur_parts:
+            reasons.append(("breaking", f"removed part {p}"))
+    for p in cur_parts:
+        if p in prev_parts:
+            reasons += _classify_part(p, prev_parts[p], cur_parts[p])
+    cls = "none"
+    for sev, _ in reasons:
+        if SEV[sev] > SEV[cls]:
+            cls = sev
+    return cls, reasons
+
+
+def _state_path(state_dir, comp):
+    return os.path.join(state_dir, comp + ".json")
+
+
+def _write_state(path, state):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(state, f, indent=2, sort_keys=True)
+        f.write("\n")
+
+
+def _run_probe(cmd):
+    r = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout or "probe failed").strip().splitlines()[-1])
+    return json.loads(r.stdout)
+
+
+def _plan(state_dir, seed_version):
+    """Run every registered probe; one row per component describing its pending change."""
+    reg_path = os.path.join(state_dir, "registry.json")
+    if not os.path.exists(reg_path):
+        sys.exit(f"no registry at {reg_path} — list components as {{ \"<name>\": {{ \"probe\": \"<cmd>\" }} }}")
+    with open(reg_path) as f:
+        registry = json.load(f)
+    rows = []
+    for comp, spec in sorted(registry.items()):
+        row = {"comp": comp}
+        try:
+            surface = _run_probe(spec["probe"])
+        except Exception as e:
+            row.update(status="error", detail=str(e))
+            rows.append(row)
+            continue
+        path = _state_path(state_dir, comp)
+        if not os.path.exists(path):
+            row.update(status="seed", prev="(new)", proposed=seed_version, cls="seed",
+                       reasons=[f"{len(surface)} parts"], surface=surface, path=path)
+            rows.append(row)
+            continue
+        with open(path) as f:
+            st = json.load(f)
+        cls, reasons = _classify(st["parts"], surface)
+        if cls == "none":
+            row.update(status="clean", prev=st["version"], proposed=st["version"], cls="none", reasons=[])
+        else:
+            row.update(status="changed", prev=st["version"], proposed=_bump(st["version"], cls),
+                       cls=cls, reasons=[r for _, r in reasons], surface=surface, path=path, state=st)
+        rows.append(row)
+    return rows
+
+
+def _why(row):
+    if row["status"] == "error":
+        return "probe error: " + row["detail"]
+    rs = row.get("reasons") or []
+    if not rs:
+        return "—"
+    return rs[0] + (f"  (+{len(rs) - 1} more)" if len(rs) > 1 else "")
+
+
+def _report(rows):
+    w = max([len(r["comp"]) for r in rows] + [9])
+    print(f"{'component'.ljust(w)}  {'current':>8}  {'proposed':>8}  change     why")
+    for r in rows:
+        cur = r.get("prev", "?") if r["status"] != "error" else "?"
+        prop = r.get("proposed", "?") if r["status"] != "error" else "?"
+        tag = {"clean": "—", "changed": r.get("cls", "").upper(), "seed": "seed", "error": "ERROR"}[r["status"]]
+        print(f"{r['comp'].ljust(w)}  {str(cur):>8}  {str(prop):>8}  {tag:<9}  {_why(r)}")
+
+
+def _apply(rows, args):
+    n = 0
+    for r in rows:
+        if r["status"] == "seed":
+            _write_state(r["path"], {"version": r["proposed"], "parts": r["surface"],
+                                     "history": [{"version": r["proposed"], "class": "seed", "reasons": r["reasons"]}]})
+            print(f"{r['comp']}  seeded {r['proposed']}")
+            n += 1
+        elif r["status"] == "changed":
+            cls, note = r["cls"], None
+            if r["comp"] in args.breaking and cls != "breaking":
+                note, cls = f"escalated {cls}->breaking", "breaking"
+            elif r["comp"] in args.additive and cls == "breaking":
+                if not args.reason:
+                    sys.exit(f"downgrading {r['comp']} breaking->additive requires --reason")
+                note, cls = f"downgraded breaking->additive: {args.reason}", "additive"
+            newver = _bump(r["prev"], cls)
+            entry = {"version": newver, "class": cls, "reasons": r["reasons"]}
+            if note:
+                entry["note"] = note
+            st = r["state"]
+            st["version"], st["parts"] = newver, r["surface"]
+            st["history"].append(entry)
+            _write_state(r["path"], st)
+            print(f"{r['comp']}  {r['prev']} -> {newver}  {cls.upper()}" + (f"  ({note})" if note else ""))
+            n += 1
+    return n
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog="version", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--state-dir", default="versions", help="registry + snapshots (default: versions/)")
+    p.add_argument("--seed-version", default="1.0.0", help="version for a component's first snapshot")
+    p.add_argument("-y", "--yes", action="store_true", help="apply without asking")
+    p.add_argument("--breaking", action="append", default=[], metavar="COMP", help="force a component to breaking")
+    p.add_argument("--additive", action="append", default=[], metavar="COMP", help="downgrade a component to additive (needs --reason)")
+    p.add_argument("--reason", help="justification for a downgrade")
+    args = p.parse_args(argv)
+
+    rows = _plan(args.state_dir, args.seed_version)
+    _report(rows)
+    errors = [r for r in rows if r["status"] == "error"]
+    pending = [r for r in rows if r["status"] in ("changed", "seed")]
+    if errors:
+        print(f"\n{len(errors)} probe error(s) — fix the probe(s) first.")
+        return 2
+    if not pending:
+        print("\nall components up to date.")
+        return 0
+
+    print(f"\n{len(pending)} component(s) need a bump.")
+    if args.yes:
+        do_apply = True
+    elif sys.stdin.isatty():
+        try:
+            do_apply = input("apply? [y/N] ").strip().lower().startswith("y")
+        except (EOFError, KeyboardInterrupt):
+            print()
+            do_apply = False
+    else:
+        print("re-run in a terminal to apply, or `./version --yes`")
+        return 1
+    if not do_apply:
+        print("skipped — no versions changed.")
+        return 1
+    print()
+    _apply(rows, args)
+    print(f"\napplied {len(pending)} component(s).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
