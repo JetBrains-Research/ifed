@@ -10,5 +10,6 @@ dependencies {
   implementation(libs.grpcBom)
   implementation(libs.temporal)
   implementation(libs.nettyTcnative)
+  implementation(project(":common:metrics"))
   api(project(":common:server"))
 }

@@ -28,6 +28,7 @@ repositories {
 dependencies {
   // Using explicit coordinate here because version catalogs are not accessible in buildSrc precompiled plugins
   add("implementation", platform("io.grpc:grpc-bom:1.65.1"))
+  add("implementation", platform("io.micrometer:micrometer-bom:1.13.6"))
 }
 
 /// Workaround for old-known Gradle bug with cyclic dependencies with the same-named modules:

@@ -50,6 +50,8 @@ docker-compose up --build
 | Meter            | 15007   | 55008     |
 | Temporal UI      | -       | 55007     |
 | API Gateway      | 15080   | -         |
+| Prometheus       | -       | 55090     |
+| Grafana          | -       | 55091     |
 
 Every service in Docker exposes port `8000` internally (via `PORT` env var).
 

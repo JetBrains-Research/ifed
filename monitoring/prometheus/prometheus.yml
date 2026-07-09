@@ -1,0 +1,6 @@
+scrape_configs:
+  - job_name: ifed
+    scrape_interval: 30s
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["driver:8000", "assigner:8000", "executor:8000"]

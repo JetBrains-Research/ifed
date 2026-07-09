@@ -7,7 +7,9 @@ dependencies {
   api(libs.bundles.protobuf)
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(libs.bundles.ktorServer)
+  implementation(libs.ktorServerMetricsMicrometer)
   implementation(project(":common:serialize"))
+  implementation(project(":common:metrics"))
 
   testImplementation(platform(libs.junitBom))
   testImplementation(libs.junitJupiter)

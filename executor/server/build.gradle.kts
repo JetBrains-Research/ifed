@@ -10,6 +10,7 @@ dependencies {
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(libs.bundles.logging)
   implementation(project(":common:worker"))
+  implementation(project(":common:metrics"))
   implementation(project(":common:serialize"))
   implementation(project(":common:std"))
   implementation(project(":common:pyruntime"))

@@ -7,6 +7,7 @@ import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import io.ktor.http.*
 import io.ktor.serialization.jackson.*
 import io.ktor.server.application.*
+import io.ktor.server.metrics.micrometer.*
 import io.ktor.server.netty.*
 import io.ktor.server.engine.*
 import io.ktor.server.plugins.callid.*
@@ -18,6 +19,7 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.utils.io.*
+import org.jetbrains.ifed.common.metrics.AppMetrics
 import org.jetbrains.ifed.common.serialize.ProtobufConverter
 import org.jetbrains.ifed.common.serialize.durationModule
 import org.slf4j.event.Level
@@ -85,6 +87,7 @@ fun createServer(
   // Only opt in for services that do not long-poll.
   requestReadTimeoutSeconds: Int = 0,
   maxBodySizeBytes: Long = DEFAULT_MAX_BODY_SIZE_BYTES,
+  metrics: Boolean = false,
   routes: Application.() -> Unit = {},
 ) = embeddedServer(Netty, configure = {
     connectors.add(EngineConnectorBuilder().apply {
@@ -187,6 +190,14 @@ fun createServer(
       verify { it.isNotEmpty() }
     }
 
+    if (metrics) {
+      install(MicrometerMetrics) {
+        registry = AppMetrics.appRegistry
+        distinctNotRegisteredRoutes = false
+        meterBinders = emptyList()
+      }
+    }
+
     install(CallLogging) {
       level = Level.DEBUG
       callIdMdc("request-id")
@@ -202,11 +213,16 @@ fun createServer(
 
         "Status:  $status, HTTP method: $httpMethod, URI: $uri, Headers: $headers"
       }
-      filter { call -> call.request.path() != "/" }
+      filter { call -> call.request.path() != "/" && call.request.path() != "/metrics" }
     }
     routing {
       get("/") {
         call.respondText("Ok")
+      }
+      if (metrics) {
+        get("/metrics") {
+          call.respondText(AppMetrics.scrapeAll(), ContentType.parse("text/plain; version=0.0.4; charset=utf-8"))
+        }
       }
     }
 

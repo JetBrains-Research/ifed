@@ -14,6 +14,8 @@
 | Executor         | 50006   | 55006            |                                      |
 | Temporal UI      | 50007   | 55007            | HTTPS, self-signed cert in dev       |
 | API gateway      | 50080   | —                | HTTP entry to `/temporal`/`/driver`/`/assigner` |
+| Prometheus       | —       | 55090            | local-dev only, do not lift to prod  |
+| Grafana          | —       | 55091            | local-dev only, do not lift to prod  |
 
 Every service container exposes `8000` internally (via `PORT` env var).
 
