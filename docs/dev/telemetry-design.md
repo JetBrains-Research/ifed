@@ -117,14 +117,12 @@ val serviceStubsBuilder = WorkflowServiceStubsOptions.newBuilder()
 Bypasses `createServer` (raw `embeddedServer`) [confirmed c14], so instrument inline: add `common:metrics` + `ktorServerMetricsMicrometer` deps, call `AppMetrics.init("auth-apikey")` in `main()`, `install(MicrometerMetrics){ registry = AppMetrics.appRegistry; distinctNotRegisteredRoutes = false; meterBinders = emptyList() }`, add `get("/metrics")`. (Whether this third-party proxy actually serves useful app metrics is unverified — it only exposes `/ping`/4183 today; see §11.)
 
 ### 2.5 agent/hive — `agent/hive/src/main/kotlin/Start.kt` (opt-in metrics server)
-Hive has no HTTP listener (readiness = `/tmp/agent-hive-engines-ready` file marker). Add an opt-in server gated by env, reusing `createServer` so the exact same install path applies:
+Hive has no HTTP listener (readiness = `/tmp/agent-hive-engines-ready` file marker). Add an opt-in server gated by env. Since hive is a non-Ktor module, it calls the `startMetricsServer` helper in `common:server` (which wraps `createServer(..., metrics = true).start(wait = false)`) so no Ktor types leak onto hive's classpath:
 ```kotlin
 AppMetrics.init("agent-hive")
-System.getenv("METRICS_PORT")?.toIntOrNull()?.let {
-  createServer(port = it, metrics = true).start(wait = false)
-}
+System.getenv("IFED_METRICS_PORT")?.toIntOrNull()?.let { startMetricsServer(it) }   // Start.kt
 ```
-Keep it **unset by default** so local CLI multi-hive runs and tests don't fight over ports. The assigner-side authoritative error counter (§3) makes hive scrapeability secondary.
+Set `IFED_METRICS_PORT: 8000` in the hive's docker-compose env and add `agent-hive:8000` to `prometheus.yml`. Keep it **unset by default** so local CLI multi-hive runs and tests don't fight over ports. As implemented this exposes JVM/runtime metrics for the hive process; the agent *domain* meters (`ifed_agent_task_*`, `ifed_agent_gpu_available`) are the agent-side of Phase 2. The assigner-side authoritative error counter (§3) makes hive scrapeability secondary.
 
 ### 2.6 Artifact coordinates & versions (all verified)
 `gradle/libs.versions.toml`:
@@ -266,6 +264,8 @@ Prometheus cost is **RAM + disk + query latency**, all driven by **active-series
 
 **Histogram bucket control:** Temporal timers ship `publishPercentileHistogram(true)` → ~73–74 buckets per timer/tag combo by default [corrected: c8]. Register a `MeterFilter` matching `temporal_*` (and the Ktor timer) that sets `minimumExpectedValue`/`maximumExpectedValue` (or explicit SLO buckets) to trim bucket cardinality. This is a **memory/query-performance control, not a correctness requirement** — p95 works either way; the payoff is smaller head RAM, smaller TSDB blocks, and faster `histogram_quantile` evaluation. Also `MeterFilter.deny` the `/` and `/metrics` self-scrape routes so they don't inflate request-rate panels.
 
+**Gotcha — the Ktor timer needs buckets turned ON.** Unlike the Temporal reporter, Ktor's `MicrometerMetrics` does **not** call `publishPercentileHistogram(true)`, so `ktor_http_server_requests_seconds_bucket` is never emitted and the "HTTP p95 by route" panel shows *No data*. Enable it with a `configure` `MeterFilter` that merges `DistributionStatisticConfig.builder().percentilesHistogram(true)` for `ktor.http.server.requests` (the `minExpected`/`maxExpected` bounds above then keep the bucket count in check). The `_count`/`_sum`/`_max` series exist without this — only `histogram_quantile` needs the buckets.
+
 ---
 
 ## 5. Prod topology — self-hosted kube-prometheus-stack + in-cluster Grafana
@@ -395,14 +395,20 @@ Parity is now **tighter than under any managed backend**: local and prod run the
     image: prom/prometheus
     networks: [local]
     volumes: [./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro]
-    ports: ["55090:9090"]
+    ports: ["127.0.0.1:15090:9090"]
   grafana:
-    image: grafana/grafana
+    image: grafana/grafana:11.4.0
     networks: [local]
+    # No published port — reached via the api-gateway at /grafana (auth enforced there in stgn/prod), no Grafana login.
+    environment:
+      - GF_SERVER_ROOT_URL=http://localhost:15080/grafana/
+      - GF_SERVER_SERVE_FROM_SUB_PATH=true
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_AUTH_DISABLE_LOGIN_FORM=true
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
-    ports: ["55091:3000"]
 ```
 `monitoring/prometheus/prometheus.yml` — static scrape (services resolve as `http://<service>:8000`):
 ```yaml
@@ -411,11 +417,11 @@ scrape_configs:
     scrape_interval: 30s
     metrics_path: /metrics
     static_configs:
-      - targets: ["driver:8000","assigner:8000","executor:8000"]
+      - targets: ["driver:8000","assigner:8000","executor:8000","agent-hive:8000"]
         labels: { }   # `service` comes from the app common tag, not here
-  # agent-hive:<METRICS_PORT> and temporal-server:<metrics-port> added when enabled
+  # temporal-server:<metrics-port> added when enabled
 ```
-**The same** `grafana/dashboards/*.json` and a `grafana/provisioning/datasources/ifed.yaml` with `uid: ifed-metrics`, `url: http://prometheus:9090` are mounted here. Because panels bind to the uid (not the URL), the identical dashboard renders locally and in prod. Grafana reachable at `localhost:55091`, Prometheus at `localhost:55090`.
+**The same** `grafana/dashboards/*.json` and a `grafana/provisioning/datasources/ifed.yaml` with `uid: ifed-metrics`, `url: http://prometheus:9090` are mounted here. Because panels bind to the uid (not the URL), the identical dashboard renders locally and in prod. **Grafana access is routed through the api-gateway** (`api-gate/routing.yml` `grafana-route` → `grafana:3000`, `PathPrefix('/grafana')`, guarded by `auth-forward` in the same `IFED_AUTH_DISABLED` conditional as the other routes), so locally it opens password-free at `http://localhost:15080/grafana` and in stgn/prod it inherits the gateway's OAuth. Prometheus is published loopback-only at `localhost:15090` (Docker `1500X` convention).
 
 ---
 

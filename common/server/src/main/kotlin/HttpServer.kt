@@ -77,6 +77,11 @@ private suspend fun ApplicationCall.respondPayloadTooLarge(message: String?) {
   }
 }
 
+// Start a metrics-only server without leaking Ktor types to callers; for non-Ktor modules such as the agent hive.
+fun startMetricsServer(port: Int, host: String = "0.0.0.0") {
+  createServer(port = port, host = host, metrics = true).start(wait = false)
+}
+
 fun createServer(
   port: Int,
   host: String = "0.0.0.0",

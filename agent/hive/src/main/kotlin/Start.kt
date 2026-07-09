@@ -5,6 +5,8 @@ import kotlinx.cli.Subcommand
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.artifactStorage.factory.parseStorageFromEnv
+import org.jetbrains.ifed.common.metrics.AppMetrics
+import org.jetbrains.ifed.common.server.startMetricsServer
 import org.jetbrains.ifed.common.std.requireEnv
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.slf4j.Logger
@@ -27,6 +29,11 @@ class Start : Subcommand("start", "Start agents") {
   @OptIn(ExperimentalAtomicApi::class)
   override fun execute() {
     READY_MARKER.deleteIfExists()
+    AppMetrics.init("agent-hive")
+    System.getenv("IFED_METRICS_PORT")?.toIntOrNull()?.let { port ->
+      startMetricsServer(port)
+      log.info("Metrics endpoint on :$port/metrics")
+    }
     val agentLimit = System.getenv("IFED_AGENT_LIMIT")?.toInt() ?: Int.MAX_VALUE
     // Optional shard index: explicit override, else the StatefulSet pod ordinal; absent => unsharded.
     val shardIndex: Int? = System.getenv("IFED_SHARD_INDEX")?.toIntOrNull()

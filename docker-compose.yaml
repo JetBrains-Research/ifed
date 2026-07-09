@@ -26,6 +26,8 @@ services:
         condition: service_healthy
       temporal-ui:
         condition: service_started
+      grafana:
+        condition: service_started
       auth-forward:
         condition: service_started
       auth-bearer:
@@ -249,15 +251,18 @@ services:
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
-      - "127.0.0.1:55090:9090"
+      - "127.0.0.1:15090:9090"
   grafana:
     networks:
       - local
     image: grafana/grafana:11.4.0
+    # Reached only via the api-gateway at /grafana (auth enforced there in stgn/prod); no direct port, no Grafana login.
     environment:
-      - GF_SECURITY_ADMIN_PASSWORD=${GF_ADMIN_PASSWORD:-admin}
+      - GF_SERVER_ROOT_URL=http://localhost:15080/grafana/
+      - GF_SERVER_SERVE_FROM_SUB_PATH=true
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_AUTH_DISABLE_LOGIN_FORM=true
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
-    ports:
-      - "127.0.0.1:55091:3000"

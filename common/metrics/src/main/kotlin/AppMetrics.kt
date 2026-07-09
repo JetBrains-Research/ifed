@@ -11,6 +11,7 @@ import io.micrometer.core.instrument.binder.system.FileDescriptorMetrics
 import io.micrometer.core.instrument.binder.system.ProcessorMetrics
 import io.micrometer.core.instrument.binder.system.UptimeMetrics
 import io.micrometer.core.instrument.config.MeterFilter
+import io.micrometer.core.instrument.distribution.DistributionStatisticConfig
 import io.micrometer.prometheusmetrics.PrometheusConfig
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import java.time.Duration
@@ -49,6 +50,13 @@ object AppMetrics {
     // Duration-aware helpers convert to nanos and apply only to Timers (raw doubles would be read as nanos).
     appRegistry.config().meterFilter(MeterFilter.minExpected(KTOR_REQUESTS_METER, Duration.ofMillis(1)))
     appRegistry.config().meterFilter(MeterFilter.maxExpected(KTOR_REQUESTS_METER, Duration.ofSeconds(120)))
+    // Publish le buckets for the ktor timer so histogram_quantile (p95 by route) has data; min/max above bound them.
+    appRegistry.config().meterFilter(object : MeterFilter {
+      override fun configure(id: Meter.Id, config: DistributionStatisticConfig): DistributionStatisticConfig =
+        if (id.name == KTOR_REQUESTS_METER)
+          DistributionStatisticConfig.builder().percentilesHistogram(true).build().merge(config)
+        else config
+    })
     temporalRegistry.config().meterFilter(MeterFilter.minExpected("temporal", Duration.ofMillis(1)))
     temporalRegistry.config().meterFilter(MeterFilter.maxExpected("temporal", Duration.ofSeconds(600)))
 

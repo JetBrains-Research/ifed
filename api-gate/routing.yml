@@ -94,6 +94,16 @@ http:
         - https-headers
         - auth-forward
 
+    grafana-route:
+      rule: "PathPrefix(`/grafana`)"
+      service: grafana
+      entryPoints: [ web ]
+{{- if ne (env "IFED_AUTH_DISABLED") "true" }}
+      middlewares:
+        - https-headers
+        - auth-forward
+{{- end }}
+
     oauth-callback:
       rule: "PathPrefix(`/_oauth`)"
       service: auth-forward
@@ -121,6 +131,10 @@ http:
       loadBalancer:
         servers:
           - url: {{env "IFED_TEMPORAL_UI_URL"}}
+    grafana:
+      loadBalancer:
+        servers:
+          - url: {{env "IFED_GRAFANA_URL"}}
     auth-forward:
       loadBalancer:
         servers:
