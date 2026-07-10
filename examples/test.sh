@@ -255,9 +255,24 @@ DOCKER_UP=false
 docker_start() {
   printf "  Starting docker compose...\n"
   cd "$REPO_ROOT"
+
+  # Singleton local env: the stack uses fixed host ports + shared names, so only one IFED compose
+  # stack can run at a time. Stop any OTHER running IFED stack (e.g. a sibling worktree) first.
+  local self="${COMPOSE_PROJECT_NAME:-$(basename "$REPO_ROOT" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')}"
+  local others
+  others=$(docker ps --format '{{.Label "com.docker.compose.project"}}' 2>/dev/null \
+    | sort -u | grep -E '^ifed' | grep -vx "$self" || true)
+  for p in $others; do
+    printf "  stopping conflicting IFED stack: %s\n" "$p"
+    docker compose -p "$p" down --remove-orphans >/dev/null 2>&1 || true
+  done
+
   docker compose down --remove-orphans >/dev/null 2>&1 || true
   sleep 2
-  docker compose up --build -d >/dev/null 2>&1 || true
+  if ! docker compose up --build -d >/tmp/ifed_compose_up.log 2>&1; then
+    printf "  ${RED}docker compose up failed:${NC}\n"
+    tail -15 /tmp/ifed_compose_up.log | sed 's/^/    /'
+  fi
 
   printf "  Waiting for services..."
   # cold start of the full stack (build + JVM + temporal DB init) can exceed 3min under load

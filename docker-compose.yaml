@@ -227,7 +227,6 @@ services:
     networks:
       - local
     image: temporalio/ui:2.43.2
-    container_name: temporal-ui
     volumes:
       - ./temporal/certs:/etc/temporal/certs:ro
     depends_on:
