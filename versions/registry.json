@@ -4,5 +4,9 @@
     "deps": [],
     "deploy": { "prod": "agent/deploy.sh" },
     "live": { "prod": "agent/live-version.sh prod" }
+  },
+  "agent-kotlin": {
+    "probe": "./gradlew -q :engine:kotlin:agent:surface >/dev/null 2>&1 && cat engine/kotlin/agent/build/surface.json",
+    "deps": []
   }
 }
