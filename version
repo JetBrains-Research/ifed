@@ -6,31 +6,40 @@
 
 Run non-interactively (e.g. a pre-push hook), `./version` just prints the report and exits
 non-zero if anything drifted from its snapshot — it never prompts, applies, or hangs. So a
-surface change can't land without a version bump. `apply` derives the new semver itself
-(breaking→major, additive→minor); nobody types a version by hand.
+surface change can't land without a version bump. `apply` derives the semver itself; nobody
+types a version by hand.
 
-Components are listed in versions/registry.json — name → the probe command that emits the
-component's current surface as JSON on stdout:
+A component's version is derived from its declared surface, which has facets, each with its
+own classification policy — the overall bump is the max severity across facets:
+  api         structural: add-optional=minor, remove/retype/require-add/reorder=major
+  behavioral  a change to an asserted convention = major (breaking by default)
+  assembly    a bundled dependency's version moved = patch (a rebuild; contract unchanged)
+So a bundled engine/dep bump makes a deployable *bump* (patch via `assembly`), but it only goes
+*major* when the component's own api breaks or a behavior changes. Inclusion != severity.
+
+Components are listed in versions/registry.json — name → probe command + the internal
+component deps (edges), which are GENERATED from the build graph (Gradle), not hand-drawn:
 
   {
-    "agent-sdk": {"probe": "./gradlew -q :agent:sdk:surface"},
-    "tool":      {"probe": "python3 tool/surface.py"}
+    "engine-pytorch": {"probe": "./gradlew -q :engine:pytorch:agent:surface", "deps": []},
+    "agent":          {"probe": "./gradlew -q :agent:factory:surface",       "deps": ["engine-pytorch"]}
   }
 
-Surface JSON (what a probe prints) — structural parts list members, behavioral parts a spec:
+`./version` topo-sorts by `deps` (leaves first) so an upstream bump is visible to a downstream
+probe in the same run and cascades. State per component lives in versions/<name>.json
+(snapshot + manifest history) — a committed, reviewed record, so the dir is visible.
+
+Surface JSON a probe prints — structural parts list members, behavioral a spec, assembly a
+map of bundled dep → version (internal component versions + third-party gradle coordinates):
 
   {
-    "AgentClient": {"kind": "structural",
-      "members": {"poll": {"type": "(String)->Task", "required": true, "tag": 1}}},
-    "retry_policy": {"kind": "behavioral", "spec": "exp-backoff@v1"}
+    "AgentFactory": {"kind": "structural", "members": {"create": {"type": "(Config)->Agent", "required": true, "tag": 1}}},
+    "assembly":     {"kind": "assembly", "deps": {"engine-pytorch": "3.2.0", "org.slf4j:slf4j-api": "2.0.9"}}
   }
-
-State per component lives in versions/<name>.json (snapshot + manifest history) — a committed,
-reviewed record (not a cache), so the dir is intentionally visible.
 
 Rare overrides (a semantic break a probe can't see, or a compatible one it over-flags):
-  ./version --yes --breaking agent-sdk
-  ./version --yes --additive pytorch-sdk --reason "reduction rename is impl-internal"
+  ./version --yes --breaking agent
+  ./version --yes --additive engine-pytorch --reason "reduction rename is impl-internal"
 """
 import argparse
 import json
@@ -38,7 +47,7 @@ import os
 import subprocess
 import sys
 
-SEV = {"none": 0, "additive": 1, "breaking": 2}
+SEV = {"none": 0, "patch": 1, "additive": 2, "breaking": 3}
 
 
 def _parse_ver(v):
@@ -47,19 +56,49 @@ def _parse_ver(v):
 
 
 def _bump(ver, cls):
-    M, m, _ = _parse_ver(ver)
-    if cls == "breaking":
-        return f"{M + 1}.0.0"
-    if cls == "additive":
-        return f"{M}.{m + 1}.0"
-    return ver
+    M, m, p = _parse_ver(ver)
+    return {"breaking": f"{M + 1}.0.0", "additive": f"{M}.{m + 1}.0", "patch": f"{M}.{m}.{p + 1}"}.get(cls, ver)
+
+
+def _semver_delta(old, new):
+    """Class of a re-exposed dep's version move: major->breaking, minor->additive, patch->patch, downgrade->breaking."""
+    try:
+        o, n = _parse_ver(old), _parse_ver(new)
+    except Exception:
+        return "breaking"
+    if n < o or n[0] != o[0]:
+        return "breaking"
+    return "additive" if n[1] != o[1] else "patch"
 
 
 def _classify_part(name, prev, cur):
     if prev.get("kind") != cur.get("kind"):
         return [("breaking", f"{name}: kind changed")]
-    if cur.get("kind") == "behavioral":
+    kind = cur.get("kind", "structural")
+    if kind == "behavioral":
         return [("breaking", f"{name}: behavioral spec changed")] if prev.get("spec") != cur.get("spec") else []
+    if kind == "assembly":
+        out, pd, cd = [], prev.get("deps", {}), cur.get("deps", {})
+        for d in cd:
+            if d not in pd:
+                out.append(("patch", f"+dep {d}@{cd[d]}"))
+            elif pd[d] != cd[d]:
+                out.append(("patch", f"dep {d} {pd[d]}->{cd[d]}"))
+        for d in pd:
+            if d not in cd:
+                out.append(("patch", f"-dep {d}"))
+        return out
+    if kind == "reexposed":  # api-scoped third-party: classify by its own semver
+        out, pd, cd = [], prev.get("deps", {}), cur.get("deps", {})
+        for d in cd:
+            if d not in pd:
+                out.append(("additive", f"+reexposed {d}@{cd[d]}"))
+            elif pd[d] != cd[d]:
+                out.append((_semver_delta(pd[d], cd[d]), f"reexposed {d} {pd[d]}->{cd[d]}"))
+        for d in pd:
+            if d not in cd:
+                out.append(("breaking", f"-reexposed {d}"))
+        return out
     out, pm, cm = [], prev.get("members", {}), cur.get("members", {})
     for mn in cm:
         if mn not in pm:
@@ -100,10 +139,6 @@ def _classify(prev_parts, cur_parts):
     return cls, reasons
 
 
-def _state_path(state_dir, comp):
-    return os.path.join(state_dir, comp + ".json")
-
-
 def _write_state(path, state):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
@@ -118,35 +153,65 @@ def _run_probe(cmd):
     return json.loads(r.stdout)
 
 
+def _topo(registry):
+    """Order components leaves-first from the `deps` edges; a cycle is an error."""
+    order, seen, temp = [], set(), set()
+
+    def visit(n):
+        if n in seen:
+            return
+        if n in temp:
+            sys.exit(f"dependency cycle at {n}")
+        temp.add(n)
+        for d in registry.get(n, {}).get("deps", []):
+            if d in registry:
+                visit(d)
+        temp.discard(n)
+        seen.add(n)
+        order.append(n)
+
+    for n in sorted(registry):
+        visit(n)
+    return order
+
+
 def _plan(state_dir, seed_version):
-    """Run every registered probe; one row per component describing its pending change."""
+    """Run probes in dependency order; propagate proposed upstream versions so bumps cascade."""
     reg_path = os.path.join(state_dir, "registry.json")
     if not os.path.exists(reg_path):
-        sys.exit(f"no registry at {reg_path} — list components as {{ \"<name>\": {{ \"probe\": \"<cmd>\" }} }}")
+        sys.exit(f"no registry at {reg_path} — list components as {{ \"<name>\": {{ \"probe\": \"<cmd>\", \"deps\": [] }} }}")
     with open(reg_path) as f:
         registry = json.load(f)
-    rows = []
-    for comp, spec in sorted(registry.items()):
+    proposed, rows = {}, []
+    for comp in _topo(registry):
         row = {"comp": comp}
         try:
-            surface = _run_probe(spec["probe"])
+            surface = _run_probe(registry[comp]["probe"])
         except Exception as e:
             row.update(status="error", detail=str(e))
             rows.append(row)
             continue
-        path = _state_path(state_dir, comp)
+        seedv = surface.pop("$version", seed_version)  # reserved: seed the first snapshot from the component's current version
+        for part in surface.values():
+            if part.get("kind") == "assembly":
+                for d in list(part.get("deps", {})):
+                    if d in registry and d in proposed:
+                        part["deps"][d] = proposed[d]  # reflect a same-run upstream bump
+        path = os.path.join(state_dir, comp + ".json")
         if not os.path.exists(path):
-            row.update(status="seed", prev="(new)", proposed=seed_version, cls="seed",
+            proposed[comp] = seedv
+            row.update(status="seed", prev="(new)", proposed=seedv, cls="seed",
                        reasons=[f"{len(surface)} parts"], surface=surface, path=path)
             rows.append(row)
             continue
         with open(path) as f:
             st = json.load(f)
         cls, reasons = _classify(st["parts"], surface)
+        proposed[comp] = _bump(st["version"], cls)
         if cls == "none":
             row.update(status="clean", prev=st["version"], proposed=st["version"], cls="none", reasons=[])
         else:
-            row.update(status="changed", prev=st["version"], proposed=_bump(st["version"], cls),
+            row.update(status="changed", prev=st["version"], proposed=proposed[comp],
                        cls=cls, reasons=[r for _, r in reasons], surface=surface, path=path, state=st)
         rows.append(row)
     return rows
@@ -156,9 +221,7 @@ def _why(row):
     if row["status"] == "error":
         return "probe error: " + row["detail"]
     rs = row.get("reasons") or []
-    if not rs:
-        return "—"
-    return rs[0] + (f"  (+{len(rs) - 1} more)" if len(rs) > 1 else "")
+    return "—" if not rs else rs[0] + (f"  (+{len(rs) - 1} more)" if len(rs) > 1 else "")
 
 
 def _report(rows):
@@ -181,7 +244,7 @@ def _apply(rows, args):
             n += 1
         elif r["status"] == "changed":
             cls, note = r["cls"], None
-            if r["comp"] in args.breaking and cls != "breaking":
+            if r["comp"] in args.breaking and SEV[cls] < SEV["breaking"]:
                 note, cls = f"escalated {cls}->breaking", "breaking"
             elif r["comp"] in args.additive and cls == "breaking":
                 if not args.reason:

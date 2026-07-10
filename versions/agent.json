@@ -1,0 +1,485 @@
+{
+  "history": [
+    {
+      "class": "seed",
+      "reasons": [
+        "19 parts"
+      ],
+      "version": "2.1.3"
+    }
+  ],
+  "parts": {
+    "assembly": {
+      "deps": {
+        ":agent:core": "internal",
+        ":artifactStorage:factory": "internal",
+        ":assigner:client": "internal",
+        ":common:std": "internal",
+        ":dataset:chronicleQueue": "internal",
+        ":dataset:common": "internal",
+        ":population": "internal",
+        "ch.qos.logback:logback-classic": "1.5.26",
+        "io.grpc:grpc-bom": "1.65.1",
+        "net.logstash.logback:logstash-logback-encoder": "8.0",
+        "org.jetbrains.kotlinx:kotlinx-coroutines-core": "1.10.2"
+      },
+      "kind": "assembly"
+    },
+    "org.jetbrains.ifed.agent.api.AgentApi": {
+      "kind": "structural",
+      "members": {
+        "dataset": {
+          "required": true,
+          "type": "method"
+        },
+        "start": {
+          "required": true,
+          "type": "method"
+        },
+        "status": {
+          "required": true,
+          "type": "method"
+        },
+        "stop": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.agent.api.AgentApiKt": {
+      "kind": "structural",
+      "members": {}
+    },
+    "org.jetbrains.ifed.agent.api.AgentStatus": {
+      "kind": "structural",
+      "members": {
+        "equals": {
+          "required": true,
+          "type": "method"
+        },
+        "getEngines": {
+          "required": true,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": true,
+          "type": "method"
+        },
+        "toString": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.agent.factory.AgentConfig": {
+      "kind": "structural",
+      "members": {
+        "equals": {
+          "required": true,
+          "type": "method"
+        },
+        "getAccessToken": {
+          "required": true,
+          "type": "method"
+        },
+        "getAllowPytorchCuda": {
+          "required": true,
+          "type": "method"
+        },
+        "getCacheDir": {
+          "required": true,
+          "type": "method"
+        },
+        "getCpuLimit": {
+          "required": true,
+          "type": "method"
+        },
+        "getDatasetRetention": {
+          "required": true,
+          "type": "method"
+        },
+        "getDatasetRetentionFrequency": {
+          "required": true,
+          "type": "method"
+        },
+        "getDatastoreDir": {
+          "required": true,
+          "type": "method"
+        },
+        "getHistoryMaxAgeDays": {
+          "required": true,
+          "type": "method"
+        },
+        "getHistoryMaxSizeBytes": {
+          "required": true,
+          "type": "method"
+        },
+        "getLocalBridgeDir": {
+          "required": true,
+          "type": "method"
+        },
+        "getMemoryLimitMb": {
+          "required": true,
+          "type": "method"
+        },
+        "getPidsLimit": {
+          "required": true,
+          "type": "method"
+        },
+        "getPopulation": {
+          "required": true,
+          "type": "method"
+        },
+        "getResourceClassLoader": {
+          "required": true,
+          "type": "method"
+        },
+        "getRetryDelay": {
+          "required": true,
+          "type": "method"
+        },
+        "getServerEndpoint": {
+          "required": true,
+          "type": "method"
+        },
+        "getServerOverride": {
+          "required": true,
+          "type": "method"
+        },
+        "getShareLog": {
+          "required": true,
+          "type": "method"
+        },
+        "getShareLogLevel": {
+          "required": true,
+          "type": "method"
+        },
+        "getShareLogToken": {
+          "required": true,
+          "type": "method"
+        },
+        "getStorageOverride": {
+          "required": true,
+          "type": "method"
+        },
+        "getSupervisor": {
+          "required": true,
+          "type": "method"
+        },
+        "getVersion": {
+          "required": true,
+          "type": "method"
+        },
+        "getWorkerCount": {
+          "required": true,
+          "type": "method"
+        },
+        "getWorkerIdleTimeout": {
+          "required": true,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": true,
+          "type": "method"
+        },
+        "toString": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.agent.factory.AgentFactory": {
+      "kind": "structural",
+      "members": {
+        "INSTANCE": {
+          "required": true,
+          "type": "field"
+        },
+        "create": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.dataset.api.Dataset": {
+      "kind": "structural",
+      "members": {
+        "maxAgeHours": {
+          "required": true,
+          "type": "method"
+        },
+        "maxSizeBytes": {
+          "required": true,
+          "type": "method"
+        },
+        "name": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.dataset.api.DatasetIdentity": {
+      "kind": "structural",
+      "members": {
+        "Companion": {
+          "required": true,
+          "type": "field"
+        },
+        "equals": {
+          "required": true,
+          "type": "method"
+        },
+        "getName": {
+          "required": true,
+          "type": "method"
+        },
+        "getVersion": {
+          "required": true,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": true,
+          "type": "method"
+        },
+        "toString": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.dataset.api.DatasetMetadata": {
+      "kind": "structural",
+      "members": {
+        "Companion": {
+          "required": true,
+          "type": "field"
+        },
+        "equals": {
+          "required": true,
+          "type": "method"
+        },
+        "getFields": {
+          "required": true,
+          "type": "method"
+        },
+        "getId": {
+          "required": true,
+          "type": "method"
+        },
+        "getRetention": {
+          "required": true,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": true,
+          "type": "method"
+        },
+        "toString": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.dataset.api.DatasetReader": {
+      "kind": "structural",
+      "members": {
+        "count": {
+          "required": true,
+          "type": "method"
+        },
+        "iterate": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.dataset.api.DatasetRecord": {
+      "kind": "structural",
+      "members": {
+        "constructor-impl": {
+          "required": true,
+          "type": "method"
+        },
+        "equals": {
+          "required": true,
+          "type": "method"
+        },
+        "equals-impl": {
+          "required": true,
+          "type": "method"
+        },
+        "equals-impl0": {
+          "required": true,
+          "type": "method"
+        },
+        "getFields": {
+          "required": true,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": true,
+          "type": "method"
+        },
+        "hashCode-impl": {
+          "required": true,
+          "type": "method"
+        },
+        "toString": {
+          "required": true,
+          "type": "method"
+        },
+        "toString-impl": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.dataset.api.DatasetStorage": {
+      "kind": "structural",
+      "members": {
+        "list": {
+          "required": true,
+          "type": "method"
+        },
+        "openToWrite": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.dataset.api.DatasetStorageView": {
+      "kind": "structural",
+      "members": {
+        "openToRead": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.dataset.api.DatasetWriter": {
+      "kind": "structural",
+      "members": {
+        "write-hajuznw": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.dataset.api.RetentionPolicy": {
+      "kind": "structural",
+      "members": {
+        "Companion": {
+          "required": true,
+          "type": "field"
+        },
+        "component2-FghU774": {
+          "required": true,
+          "type": "method"
+        },
+        "copy-Kx4hsE0": {
+          "required": true,
+          "type": "method"
+        },
+        "equals": {
+          "required": true,
+          "type": "method"
+        },
+        "getMaxAge-FghU774": {
+          "required": true,
+          "type": "method"
+        },
+        "getMaxSizeBytes": {
+          "required": true,
+          "type": "method"
+        },
+        "getMaxWriteRpm": {
+          "required": true,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": true,
+          "type": "method"
+        },
+        "toString": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.dataset.api.TypedDatasetWriter": {
+      "kind": "structural",
+      "members": {
+        "getVersion": {
+          "required": true,
+          "type": "method"
+        },
+        "write": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.api.common.ComputationEngine": {
+      "kind": "structural",
+      "members": {
+        "equals": {
+          "required": true,
+          "type": "method"
+        },
+        "getType": {
+          "required": true,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": true,
+          "type": "method"
+        },
+        "toString": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.api.common.ExecutionEngineType": {
+      "kind": "structural",
+      "members": {
+        "KOTLIN": {
+          "required": true,
+          "type": "field"
+        },
+        "PYTORCH": {
+          "required": true,
+          "type": "field"
+        },
+        "TFF": {
+          "required": true,
+          "type": "field"
+        },
+        "UNKNOWN": {
+          "required": true,
+          "type": "field"
+        },
+        "getEntries": {
+          "required": true,
+          "type": "method"
+        },
+        "valueOf": {
+          "required": true,
+          "type": "method"
+        },
+        "values": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "reexposed": {
+      "deps": {
+        "org.jetbrains.kotlin:kotlin-stdlib": "2.2.20",
+        "org.jetbrains:annotations": "13.0"
+      },
+      "kind": "reexposed"
+    }
+  },
+  "version": "2.1.3"
+}
