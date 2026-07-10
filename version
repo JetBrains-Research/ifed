@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Derive each component's semver from its public surface (API/wire/deps), not by hand; deploys are gated on it.
 
-Commands: check (report drift) · apply (bump changed) · deploy <env> (gate then deploy) · rebase (refresh golden, no bump).
+Commands: show (report drift, bump on confirm) · deploy <env> (gate then deploy) · rebase (refresh golden) · live (versions per env).
 Run `./version` for usage.
 """
 import argparse
@@ -241,29 +241,11 @@ def _plan_filtered(state_dir, seed_version, components):
     return rows, errors, pending
 
 
-def cmd_check(argv):
-    p = argparse.ArgumentParser(prog="version check",
-                                description="Report drift vs the recorded version; exit non-zero if any (never applies).")
+def cmd_show(argv):
+    p = argparse.ArgumentParser(prog="version show",
+                                description="Show version drift; bump the changed components on confirm — or --check to only report (exit non-zero on drift).")
     p.add_argument("components", nargs="*", help="limit to these components (default: all)")
-    p.add_argument("--state-dir", default="versions", help=argparse.SUPPRESS)
-    p.add_argument("--seed-version", default="1.0.0", help=argparse.SUPPRESS)
-    args = p.parse_args(argv)
-    _, errors, pending = _plan_filtered(args.state_dir, args.seed_version, args.components)
-    print()
-    if errors:
-        print(f"{len(errors)} probe error(s) — fix the probe(s) first.")
-        return 2
-    if not pending:
-        print("all components up to date.")
-        return 0
-    print(f"{len(pending)} component(s) drifted — run ./version apply to bless.")
-    return 1
-
-
-def cmd_apply(argv):
-    p = argparse.ArgumentParser(prog="version apply",
-                                description="Bump the components whose surface changed (prompts unless --yes).")
-    p.add_argument("components", nargs="*", help="limit to these components (default: all)")
+    p.add_argument("-c", "--check", action="store_true", help="report only; exit non-zero on drift, never apply (CI / gates)")
     p.add_argument("-y", "--yes", action="store_true", help="apply without asking")
     p.add_argument("--breaking", action="append", default=[], metavar="COMP", help="force a component to breaking")
     p.add_argument("--additive", action="append", default=[], metavar="COMP", help="downgrade to additive (needs --reason)")
@@ -279,6 +261,9 @@ def cmd_apply(argv):
     if not pending:
         print("all components up to date.")
         return 0
+    if args.check:
+        print(f"{len(pending)} component(s) drifted — run ./version show to bless.")
+        return 1
     print(f"{len(pending)} component(s) need a bump.")
     if args.yes:
         do_apply = True
@@ -288,7 +273,7 @@ def cmd_apply(argv):
         except (EOFError, KeyboardInterrupt):
             do_apply = False
     else:
-        print("re-run in a terminal to apply, or `./version apply --yes`")
+        print("re-run in a terminal to apply, or `./version show --yes`")
         return 1
     if not do_apply:
         print("skipped — no versions changed.")
@@ -384,12 +369,12 @@ def cmd_rebase(argv):
     breaking = [r for r in pending if r.get("cls") == "breaking"]
     if breaking and not args.force:
         names = ", ".join(r["comp"] for r in breaking)
-        print(f"refusing: {names} have BREAKING drift — that's a real contract change; use ./version apply (or --force to absorb anyway).")
+        print(f"refusing: {names} have BREAKING drift — that's a real contract change; use ./version show (or --force to absorb anyway).")
         return 1
     n = 0
     for r in pending:
         if r["status"] != "changed":  # only re-baseline an existing golden; seed with apply
-            print(f"{r['comp']}: not seeded — use ./version apply; skipping.")
+            print(f"{r['comp']}: not seeded — use ./version show; skipping.")
             continue
         st = r["state"]
         st["parts"] = r["surface"]  # keep version, adopt the new representation
@@ -402,6 +387,42 @@ def cmd_rebase(argv):
     return 0
 
 
+def cmd_live(argv):
+    p = argparse.ArgumentParser(prog="version live",
+                                description="Show each component's version: local (golden) and per deployed environment.")
+    p.add_argument("--state-dir", default="versions", help=argparse.SUPPRESS)
+    args = p.parse_args(argv)
+    reg_path = os.path.join(args.state_dir, "registry.json")
+    if not os.path.exists(reg_path):
+        sys.exit(f"no registry at {reg_path}")
+    with open(reg_path) as f:
+        registry = json.load(f)
+    envs = ["stgn", "prod"]
+
+    def local(comp):
+        path = os.path.join(args.state_dir, comp + ".json")
+        return json.load(open(path)).get("version", "—") if os.path.exists(path) else "—"
+
+    def live(comp, env):  # each `live.<env>` command prints the deployed version (empty = n/a)
+        cmd = (registry.get(comp, {}).get("live") or {}).get(env)
+        if not cmd:
+            return "—"
+        return subprocess.run(cmd, shell=True, capture_output=True, text=True).stdout.strip() or "—"
+
+    tty = sys.stdout.isatty()
+
+    def paint(code, s):
+        return f"\033[{code}m{s}\033[0m" if tty else s
+
+    comps = sorted(registry)
+    w = max([len(c) for c in comps] + [9])
+    print(paint("1;33", "component".ljust(w)) + "".join("  " + paint("1;33", c.rjust(9)) for c in ["local"] + envs))
+    for comp in comps:
+        vals = [local(comp)] + [live(comp, e) for e in envs]
+        print(comp.ljust(w) + "".join("  " + v.rjust(9) for v in vals))
+    return 0
+
+
 def _help():
     tty = sys.stdout.isatty()
 
@@ -409,20 +430,21 @@ def _help():
         return f"\033[{code}m{s}\033[0m" if tty else s
 
     cmds = [
-        ("check", "[comp…]", "report drift; exit non-zero if any"),
-        ("apply", "[comp…] [--yes]", "bump the components whose surface changed"),
+        ("show", "[comp…] [--check]", "report drift; bump on confirm — or --check to only report (exit non-zero on drift)"),
         ("deploy", "<env> [comp…]", "gate (bump if drifted), then run each component's deploy for <env>"),
         ("rebase", "[comp…]", "rewrite the golden at the current version, no bump (after a probe/tool change)"),
+        ("live", "", "show each component's version per environment (local / stgn / prod)"),
     ]
     print("Derive each component's semver from its public surface (API/wire/deps), not by hand; deploys are gated on it.")
     print(paint("1;33", "Usage:") + " ./version " + paint("2", "<command> [options]"))
     print(paint("1;33", "Commands:"))
     for name, spec, desc in cmds:
-        print(f"  {paint('1;36', name.ljust(6))}  {paint('2', spec.ljust(16))}  {desc}")
+        print(f"  {paint('1;36', name.ljust(6))}  {paint('2', spec.ljust(18))}  {desc}")
 
 
 def main(argv):
-    commands = {"check": cmd_check, "apply": cmd_apply, "deploy": cmd_deploy, "rebase": cmd_rebase}
+    commands = {"show": cmd_show, "deploy": cmd_deploy,
+                "rebase": cmd_rebase, "live": cmd_live}
     if not argv or argv[0] in ("-h", "--help", "help"):
         _help()
         return 0

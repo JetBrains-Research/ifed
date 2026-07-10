@@ -64,7 +64,7 @@ build_and_publish() {
 echo "===== Agent SDK Deployment ====="
 echo ""
 
-# Invoked by `./version deploy stgn`, which owns the version-drift gate (bump-if-changed) before calling this.
+# Invoked by `./version deploy prod`, which owns the version-drift gate (bump-if-changed) before calling this.
 check_credentials
 version=$(get_version)
 
