@@ -1,7 +1,7 @@
 FROM gradle:9.1.0-jdk17 AS build
 WORKDIR /workspace
 COPY . .
-RUN --mount=type=cache,target=/root/.gradle \
+RUN --mount=type=cache,target=/root/.gradle,sharing=locked \
     ./gradlew :assigner:server:shadowJar --no-daemon
 
 FROM eclipse-temurin:21-jre-noble AS runtime

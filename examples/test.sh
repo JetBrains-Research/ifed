@@ -269,9 +269,12 @@ docker_start() {
 
   docker compose down --remove-orphans >/dev/null 2>&1 || true
   sleep 2
+  # Fail fast on a build failure — never fall through to the warmup loop, which would silently
+  # start the last-built (stale) images and let a broken rebuild masquerade as a pass.
   if ! docker compose up --build -d >/tmp/ifed_compose_up.log 2>&1; then
-    printf "  ${RED}docker compose up failed:${NC}\n"
-    tail -15 /tmp/ifed_compose_up.log | sed 's/^/    /'
+    printf "  ${RED}docker compose up --build failed (not falling back to stale images):${NC}\n"
+    tail -20 /tmp/ifed_compose_up.log | sed 's/^/    /'
+    return 1
   fi
 
   printf "  Waiting for services..."
