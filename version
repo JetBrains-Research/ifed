@@ -1,45 +1,8 @@
 #!/usr/bin/env python3
-"""version — one command: report every component's pending version change, then apply on confirm.
+"""Derive each component's semver from its public surface (API/wire/deps), not by hand; deploys are gated on it.
 
-  ./version          run all probes, show the report, then ask whether to apply the bumps
-  ./version --yes    apply without asking (scripts)
-
-Run non-interactively (e.g. a pre-push hook), `./version` just prints the report and exits
-non-zero if anything drifted from its snapshot — it never prompts, applies, or hangs. So a
-surface change can't land without a version bump. `apply` derives the semver itself; nobody
-types a version by hand.
-
-A component's version is derived from its declared surface, which has facets, each with its
-own classification policy — the overall bump is the max severity across facets:
-  api         structural: add-optional=minor, remove/retype/require-add/reorder=major
-  behavioral  a change to an asserted convention = major (breaking by default)
-  assembly    a bundled dependency's version moved = patch (a rebuild; contract unchanged)
-So a bundled engine/dep bump makes a deployable *bump* (patch via `assembly`), but it only goes
-*major* when the component's own api breaks or a behavior changes. Inclusion != severity.
-
-Components are listed in versions/registry.json — name → probe command + the internal
-component deps (edges), which are GENERATED from the build graph (Gradle), not hand-drawn:
-
-  {
-    "engine-pytorch": {"probe": "./gradlew -q :engine:pytorch:agent:surface", "deps": []},
-    "agent":          {"probe": "./gradlew -q :agent:factory:surface",       "deps": ["engine-pytorch"]}
-  }
-
-`./version` topo-sorts by `deps` (leaves first) so an upstream bump is visible to a downstream
-probe in the same run and cascades. State per component lives in versions/<name>.json
-(snapshot + manifest history) — a committed, reviewed record, so the dir is visible.
-
-Surface JSON a probe prints — structural parts list members, behavioral a spec, assembly a
-map of bundled dep → version (internal component versions + third-party gradle coordinates):
-
-  {
-    "AgentFactory": {"kind": "structural", "members": {"create": {"type": "(Config)->Agent", "required": true, "tag": 1}}},
-    "assembly":     {"kind": "assembly", "deps": {"engine-pytorch": "3.2.0", "org.slf4j:slf4j-api": "2.0.9"}}
-  }
-
-Rare overrides (a semantic break a probe can't see, or a compatible one it over-flags):
-  ./version --yes --breaking agent
-  ./version --yes --additive engine-pytorch --reason "reduction rename is impl-internal"
+Commands: check (report drift) · apply (bump changed) · deploy <env> (gate then deploy).
+Run `./version` for usage.
 """
 import argparse
 import json
@@ -263,47 +226,170 @@ def _apply(rows, args):
     return n
 
 
-def main(argv):
-    p = argparse.ArgumentParser(prog="version", description=__doc__,
-                                formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--state-dir", default="versions", help="registry + snapshots (default: versions/)")
-    p.add_argument("--seed-version", default="1.0.0", help="version for a component's first snapshot")
-    p.add_argument("-y", "--yes", action="store_true", help="apply without asking")
-    p.add_argument("--breaking", action="append", default=[], metavar="COMP", help="force a component to breaking")
-    p.add_argument("--additive", action="append", default=[], metavar="COMP", help="downgrade a component to additive (needs --reason)")
-    p.add_argument("--reason", help="justification for a downgrade")
-    args = p.parse_args(argv)
-
-    rows = _plan(args.state_dir, args.seed_version)
+def _plan_filtered(state_dir, seed_version, components):
+    """Full-graph plan (for cascade), then filtered + reported; returns (rows, errors, pending)."""
+    rows = _plan(state_dir, seed_version)
+    if components:
+        known = {r["comp"] for r in rows}
+        unknown = [c for c in components if c not in known]
+        if unknown:
+            sys.exit(f"unknown component(s): {', '.join(unknown)} (known: {', '.join(sorted(known))})")
+        rows = [r for r in rows if r["comp"] in set(components)]
     _report(rows)
     errors = [r for r in rows if r["status"] == "error"]
     pending = [r for r in rows if r["status"] in ("changed", "seed")]
+    return rows, errors, pending
+
+
+def cmd_check(argv):
+    p = argparse.ArgumentParser(prog="version check",
+                                description="Report drift vs the recorded version; exit non-zero if any (never applies).")
+    p.add_argument("components", nargs="*", help="limit to these components (default: all)")
+    p.add_argument("--state-dir", default="versions", help=argparse.SUPPRESS)
+    p.add_argument("--seed-version", default="1.0.0", help=argparse.SUPPRESS)
+    args = p.parse_args(argv)
+    _, errors, pending = _plan_filtered(args.state_dir, args.seed_version, args.components)
     if errors:
-        print(f"\n{len(errors)} probe error(s) — fix the probe(s) first.")
+        print(f"{len(errors)} probe error(s) — fix the probe(s) first.")
         return 2
     if not pending:
-        print("\nall components up to date.")
+        print("all components up to date.")
         return 0
+    print(f"{len(pending)} component(s) drifted — run ./version apply to bless.")
+    return 1
 
-    print(f"\n{len(pending)} component(s) need a bump.")
+
+def cmd_apply(argv):
+    p = argparse.ArgumentParser(prog="version apply",
+                                description="Bump the components whose surface changed (prompts unless --yes).")
+    p.add_argument("components", nargs="*", help="limit to these components (default: all)")
+    p.add_argument("-y", "--yes", action="store_true", help="apply without asking")
+    p.add_argument("--breaking", action="append", default=[], metavar="COMP", help="force a component to breaking")
+    p.add_argument("--additive", action="append", default=[], metavar="COMP", help="downgrade to additive (needs --reason)")
+    p.add_argument("--reason", help="justification for a downgrade")
+    p.add_argument("--state-dir", default="versions", help=argparse.SUPPRESS)
+    p.add_argument("--seed-version", default="1.0.0", help=argparse.SUPPRESS)
+    args = p.parse_args(argv)
+    rows, errors, pending = _plan_filtered(args.state_dir, args.seed_version, args.components)
+    if errors:
+        print(f"{len(errors)} probe error(s) — fix the probe(s) first.")
+        return 2
+    if not pending:
+        print("all components up to date.")
+        return 0
+    print(f"{len(pending)} component(s) need a bump.")
     if args.yes:
         do_apply = True
     elif sys.stdin.isatty():
         try:
             do_apply = input("apply? [y/N] ").strip().lower().startswith("y")
         except (EOFError, KeyboardInterrupt):
-            print()
             do_apply = False
     else:
-        print("re-run in a terminal to apply, or `./version --yes`")
+        print("re-run in a terminal to apply, or `./version apply --yes`")
         return 1
     if not do_apply:
         print("skipped — no versions changed.")
         return 1
-    print()
     _apply(rows, args)
-    print(f"\napplied {len(pending)} component(s).")
+    print(f"applied {len(pending)} component(s).")
     return 0
+
+
+def cmd_deploy(argv):
+    p = argparse.ArgumentParser(prog="version deploy",
+                                description="Version-gate a component (bump if drifted), then run its deploy for an env.")
+    p.add_argument("env", nargs="?", default="stgn", help="target environment (default: stgn)")
+    p.add_argument("components", nargs="*", help="components to deploy (default: all with a deploy for this env)")
+    p.add_argument("-y", "--yes", action="store_true", help="bump without asking")
+    p.add_argument("--state-dir", default="versions", help=argparse.SUPPRESS)
+    p.add_argument("--seed-version", default="1.0.0", help=argparse.SUPPRESS)
+    p.add_argument("--breaking", action="append", default=[], metavar="COMP", help="force a component to breaking")
+    p.add_argument("--additive", action="append", default=[], metavar="COMP", help="downgrade to additive (needs --reason)")
+    p.add_argument("--reason", help="justification for a downgrade")
+    args = p.parse_args(argv)
+
+    reg_path = os.path.join(args.state_dir, "registry.json")
+    if not os.path.exists(reg_path):
+        sys.exit(f"no registry at {reg_path}")
+    with open(reg_path) as f:
+        registry = json.load(f)
+    if args.components:
+        unknown = [c for c in args.components if c not in registry]
+        if unknown:
+            sys.exit(f"unknown component(s): {', '.join(unknown)}")
+
+    def deploy_cmd(comp):
+        return (registry.get(comp, {}).get("deploy") or {}).get(args.env)
+
+    targets = args.components or [c for c in sorted(registry) if deploy_cmd(c)]
+    if not targets:
+        print(f"no components have a '{args.env}' deploy — nothing to do.")
+        return 0
+
+    rows = {r["comp"]: r for r in _plan(args.state_dir, args.seed_version)}
+    for comp in targets:
+        cmd = deploy_cmd(comp)
+        if not cmd:
+            print(f"{comp}: no '{args.env}' deploy — not applicable, skipping.")
+            continue
+        row = rows.get(comp)
+        if row and row["status"] == "error":
+            print(f"{comp}: probe error: {row.get('detail')} — aborting.")
+            return 2
+        if row and row["status"] in ("changed", "seed"):  # gate: bless the drift before deploying
+            print(f"{comp}: surface drifted → {row.get('prev')} -> {row['proposed']} ({row.get('cls')})")
+            for reason in (row.get("reasons") or [])[:5]:
+                print(f"    - {reason}")
+            if args.yes:
+                do = True
+            elif sys.stdin.isatty():
+                do = input(f"bump {comp} to {row['proposed']} and deploy to {args.env}? [y/N] ").strip().lower().startswith("y")
+            else:
+                print(f"{comp}: drifted — re-run in a terminal or pass --yes to bump. Aborting.")
+                return 1
+            if not do:
+                print(f"{comp}: not bumped — aborting deploy.")
+                return 1
+            _apply([row], args)
+        print(f"{comp}: deploying to {args.env} …")
+        sys.stdout.flush()  # so the deploy command's output follows our line, not precedes it
+        rc = subprocess.run(cmd, shell=True).returncode
+        if rc != 0:
+            print(f"{comp}: deploy failed (rc={rc}).")
+            return rc
+        print(f"{comp}: deployed to {args.env}.")
+    return 0
+
+
+def _help():
+    tty = sys.stdout.isatty()
+
+    def paint(code, s):
+        return f"\033[{code}m{s}\033[0m" if tty else s
+
+    cmds = [
+        ("check", "[comp…]", "report drift; exit non-zero if any"),
+        ("apply", "[comp…] [--yes]", "bump the components whose surface changed"),
+        ("deploy", "<env> [comp…]", "gate (bump if drifted), then run each component's deploy for <env>"),
+    ]
+    print("Derive each component's semver from its public surface (API/wire/deps), not by hand; deploys are gated on it.")
+    print(paint("1;33", "Usage:") + " ./version " + paint("2", "<command> [options]"))
+    print(paint("1;33", "Commands:"))
+    for name, spec, desc in cmds:
+        print(f"  {paint('1;36', name.ljust(6))}  {paint('2', spec.ljust(16))}  {desc}")
+
+
+def main(argv):
+    commands = {"check": cmd_check, "apply": cmd_apply, "deploy": cmd_deploy}
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        _help()
+        return 0
+    if argv[0] not in commands:
+        print(f"unknown command: {argv[0]!r}\n", file=sys.stderr)
+        _help()
+        return 2
+    return commands[argv[0]](argv[1:])
 
 
 if __name__ == "__main__":

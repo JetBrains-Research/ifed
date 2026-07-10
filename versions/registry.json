@@ -1,6 +1,7 @@
 {
   "agent": {
     "probe": "./gradlew -q :agent:factory:surface >/dev/null 2>&1 && cat agent/factory/build/surface.json",
-    "deps": []
+    "deps": [],
+    "deploy": { "stgn": "agent/deploy.sh" }
   }
 }

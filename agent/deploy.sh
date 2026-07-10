@@ -10,6 +10,7 @@ die() { cry "$*"; exit 24; }
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(realpath "$SCRIPT_DIR/..")
+REPO_URL="https://packages.jetbrains.team/maven/p/ij/intellij-dependencies"
 
 # Check for required credentials
 check_credentials() {
@@ -39,6 +40,19 @@ get_version() {
   echo "$version"
 }
 
+# True if this version is already published to the Maven repo (idempotent deploy).
+already_published() {
+  local version="$1"
+  local url="$REPO_URL/org/jetbrains/ifed/agent/factory/agent-factory/${version}/agent-factory-${version}.pom"
+  local code
+  if [[ -n "${SPACE_MAVEN_USERNAME:-}" && -n "${SPACE_MAVEN_PASSWORD:-}" ]]; then
+    code=$(curl -s -o /dev/null -w '%{http_code}' -u "${SPACE_MAVEN_USERNAME}:${SPACE_MAVEN_PASSWORD}" "$url" 2>/dev/null || echo "000")
+  else
+    code=$(curl -s -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || echo "000")
+  fi
+  [[ "$code" == "200" ]]
+}
+
 # Build and publish in a single Gradle invocation to avoid stale artifacts
 build_and_publish() {
   echo "Building and publishing agent modules..."
@@ -50,8 +64,16 @@ build_and_publish() {
 echo "===== Agent SDK Deployment ====="
 echo ""
 
+# Invoked by `./version deploy stgn`, which owns the version-drift gate (bump-if-changed) before calling this.
 check_credentials
 version=$(get_version)
+
+# Skip if this version is already published (idempotent deploy).
+if already_published "$version"; then
+  echo "Version $version is already published — nothing to deploy."
+  exit 0
+fi
+
 build_and_publish
 
 jar_path="$REPO_ROOT/agent/factory/build/libs/agent-factory-${version}-all.jar"
