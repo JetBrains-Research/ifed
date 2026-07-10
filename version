@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Derive each component's semver from its public surface (API/wire/deps), not by hand; deploys are gated on it.
 
-Commands: check (report drift) · apply (bump changed) · deploy <env> (gate then deploy).
+Commands: check (report drift) · apply (bump changed) · deploy <env> (gate then deploy) · rebase (refresh golden, no bump).
 Run `./version` for usage.
 """
 import argparse
@@ -249,6 +249,7 @@ def cmd_check(argv):
     p.add_argument("--seed-version", default="1.0.0", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
     _, errors, pending = _plan_filtered(args.state_dir, args.seed_version, args.components)
+    print()
     if errors:
         print(f"{len(errors)} probe error(s) — fix the probe(s) first.")
         return 2
@@ -271,6 +272,7 @@ def cmd_apply(argv):
     p.add_argument("--seed-version", default="1.0.0", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
     rows, errors, pending = _plan_filtered(args.state_dir, args.seed_version, args.components)
+    print()
     if errors:
         print(f"{len(errors)} probe error(s) — fix the probe(s) first.")
         return 2
@@ -362,6 +364,44 @@ def cmd_deploy(argv):
     return 0
 
 
+def cmd_rebase(argv):
+    p = argparse.ArgumentParser(prog="version rebase",
+                                description="Rewrite a component's golden from the current probe at its CURRENT version (no bump). "
+                                            "For probe/tool changes that alter the golden's representation, not the contract.")
+    p.add_argument("components", nargs="*", help="limit to these components (default: all)")
+    p.add_argument("--force", action="store_true", help="rebase even if the drift is breaking (normally: use apply)")
+    p.add_argument("--state-dir", default="versions", help=argparse.SUPPRESS)
+    p.add_argument("--seed-version", default="1.0.0", help=argparse.SUPPRESS)
+    args = p.parse_args(argv)
+    rows, errors, pending = _plan_filtered(args.state_dir, args.seed_version, args.components)
+    print()
+    if errors:
+        print(f"{len(errors)} probe error(s) — fix the probe(s) first.")
+        return 2
+    if not pending:
+        print("nothing to re-baseline — all components up to date.")
+        return 0
+    breaking = [r for r in pending if r.get("cls") == "breaking"]
+    if breaking and not args.force:
+        names = ", ".join(r["comp"] for r in breaking)
+        print(f"refusing: {names} have BREAKING drift — that's a real contract change; use ./version apply (or --force to absorb anyway).")
+        return 1
+    n = 0
+    for r in pending:
+        if r["status"] != "changed":  # only re-baseline an existing golden; seed with apply
+            print(f"{r['comp']}: not seeded — use ./version apply; skipping.")
+            continue
+        st = r["state"]
+        st["parts"] = r["surface"]  # keep version, adopt the new representation
+        st["history"].append({"version": st["version"], "class": "rebaseline",
+                               "reasons": [f"representation refresh ({len(r['reasons'])} change(s))"]})
+        _write_state(r["path"], st)
+        print(f"{r['comp']}: re-baselined at {st['version']} (no bump).")
+        n += 1
+    print(f"re-baselined {n} component(s).")
+    return 0
+
+
 def _help():
     tty = sys.stdout.isatty()
 
@@ -372,6 +412,7 @@ def _help():
         ("check", "[comp…]", "report drift; exit non-zero if any"),
         ("apply", "[comp…] [--yes]", "bump the components whose surface changed"),
         ("deploy", "<env> [comp…]", "gate (bump if drifted), then run each component's deploy for <env>"),
+        ("rebase", "[comp…]", "rewrite the golden at the current version, no bump (after a probe/tool change)"),
     ]
     print("Derive each component's semver from its public surface (API/wire/deps), not by hand; deploys are gated on it.")
     print(paint("1;33", "Usage:") + " ./version " + paint("2", "<command> [options]"))
@@ -381,7 +422,7 @@ def _help():
 
 
 def main(argv):
-    commands = {"check": cmd_check, "apply": cmd_apply, "deploy": cmd_deploy}
+    commands = {"check": cmd_check, "apply": cmd_apply, "deploy": cmd_deploy, "rebase": cmd_rebase}
     if not argv or argv[0] in ("-h", "--help", "help"):
         _help()
         return 0

@@ -45,9 +45,11 @@ object SurfaceProbe {
             c.declaredMethods.filter {
               Modifier.isPublic(it.modifiers) && !it.isSynthetic &&
                 !it.name.matches(Regex("component\\d+")) && it.name != "copy"  // drop data-class-generated noise
-            }.forEach { members[it.name] = mapOf("type" to "method", "required" to true) }
+            }.forEach {  // required only if abstract: adding an interface/abstract method breaks implementors; a concrete one is additive
+              members[it.name] = mapOf("type" to "method", "required" to Modifier.isAbstract(it.modifiers))
+            }
             c.declaredFields.filter { Modifier.isPublic(it.modifiers) && !it.isSynthetic }
-              .forEach { members.putIfAbsent(it.name, mapOf("type" to "field", "required" to true)) }  // don't clobber a same-named method
+              .forEach { members.putIfAbsent(it.name, mapOf("type" to "field", "required" to false)) }  // adding a field is additive; don't clobber a same-named method
             parts[name] = mapOf("kind" to "structural", "members" to members)
           } catch (t: Throwable) {
             System.err.println("surface: skipped $name (${t.javaClass.simpleName})")

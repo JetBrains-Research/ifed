@@ -6,6 +6,13 @@
         "19 parts"
       ],
       "version": "2.1.3"
+    },
+    {
+      "class": "rebaseline",
+      "reasons": [
+        "probe required-flag fix: representation change only, no API change"
+      ],
+      "version": "2.1.3"
     }
   ],
   "parts": {
@@ -54,19 +61,19 @@
       "kind": "structural",
       "members": {
         "equals": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getEngines": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "hashCode": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "toString": {
-          "required": true,
+          "required": false,
           "type": "method"
         }
       }
@@ -75,115 +82,115 @@
       "kind": "structural",
       "members": {
         "equals": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getAccessToken": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getAllowPytorchCuda": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getCacheDir": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getCpuLimit": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getDatasetRetention": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getDatasetRetentionFrequency": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getDatastoreDir": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getHistoryMaxAgeDays": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getHistoryMaxSizeBytes": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getLocalBridgeDir": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getMemoryLimitMb": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getPidsLimit": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getPopulation": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getResourceClassLoader": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getRetryDelay": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getServerEndpoint": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getServerOverride": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getShareLog": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getShareLogLevel": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getShareLogToken": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getStorageOverride": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getSupervisor": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getVersion": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getWorkerCount": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getWorkerIdleTimeout": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "hashCode": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "toString": {
-          "required": true,
+          "required": false,
           "type": "method"
         }
       }
@@ -192,11 +199,11 @@
       "kind": "structural",
       "members": {
         "INSTANCE": {
-          "required": true,
+          "required": false,
           "type": "field"
         },
         "create": {
-          "required": true,
+          "required": false,
           "type": "method"
         }
       }
@@ -222,27 +229,27 @@
       "kind": "structural",
       "members": {
         "Companion": {
-          "required": true,
+          "required": false,
           "type": "field"
         },
         "equals": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getName": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getVersion": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "hashCode": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "toString": {
-          "required": true,
+          "required": false,
           "type": "method"
         }
       }
@@ -251,31 +258,31 @@
       "kind": "structural",
       "members": {
         "Companion": {
-          "required": true,
+          "required": false,
           "type": "field"
         },
         "equals": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getFields": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getId": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getRetention": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "hashCode": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "toString": {
-          "required": true,
+          "required": false,
           "type": "method"
         }
       }
@@ -297,39 +304,39 @@
       "kind": "structural",
       "members": {
         "constructor-impl": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "equals": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "equals-impl": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "equals-impl0": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getFields": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "hashCode": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "hashCode-impl": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "toString": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "toString-impl": {
-          "required": true,
+          "required": false,
           "type": "method"
         }
       }
@@ -369,39 +376,39 @@
       "kind": "structural",
       "members": {
         "Companion": {
-          "required": true,
+          "required": false,
           "type": "field"
         },
         "component2-FghU774": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "copy-Kx4hsE0": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "equals": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getMaxAge-FghU774": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getMaxSizeBytes": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getMaxWriteRpm": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "hashCode": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "toString": {
-          "required": true,
+          "required": false,
           "type": "method"
         }
       }
@@ -423,19 +430,19 @@
       "kind": "structural",
       "members": {
         "equals": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "getType": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "hashCode": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "toString": {
-          "required": true,
+          "required": false,
           "type": "method"
         }
       }
@@ -444,31 +451,31 @@
       "kind": "structural",
       "members": {
         "KOTLIN": {
-          "required": true,
+          "required": false,
           "type": "field"
         },
         "PYTORCH": {
-          "required": true,
+          "required": false,
           "type": "field"
         },
         "TFF": {
-          "required": true,
+          "required": false,
           "type": "field"
         },
         "UNKNOWN": {
-          "required": true,
+          "required": false,
           "type": "field"
         },
         "getEntries": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "valueOf": {
-          "required": true,
+          "required": false,
           "type": "method"
         },
         "values": {
-          "required": true,
+          "required": false,
           "type": "method"
         }
       }
