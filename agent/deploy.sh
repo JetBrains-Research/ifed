@@ -29,12 +29,12 @@ check_credentials() {
   die "Maven credentials not found. Set SPACE_MAVEN_USERNAME and SPACE_MAVEN_PASSWORD environment variables or add them to ~/.gradle/gradle.properties"
 }
 
-# Get version from VERSION file
+# Get version from the derived snapshot (versions/agent.json), written by ./version
 get_version() {
   local version
-  version=$(cat "$SCRIPT_DIR/VERSION" | tr -d '[:space:]')
+  version=$(python3 -c "import json; print(json.load(open('$SCRIPT_DIR/../versions/agent.json'))['version'])" 2>/dev/null | tr -d '[:space:]')
   if [[ -z "$version" ]]; then
-    die "Failed to determine version from agent/VERSION"
+    die "Failed to determine agent version from versions/agent.json (run ./version to seed)"
   fi
   echo "$version"
 }

@@ -4,9 +4,8 @@ plugins {
   `maven-publish`
 }
 
-// Version = the derived snapshot (source of truth); agent/VERSION is only the bootstrap seed for the first snapshot.
-version = buildsrc.SurfaceProbe.snapshotVersion(rootProject.file("versions/agent.json"))
-  ?: file("$projectDir/../VERSION").readText().trim()
+// Version = the derived snapshot (source of truth), written by `./version`.
+version = buildsrc.SurfaceProbe.snapshotVersion(rootProject.file("versions/agent.json")) ?: "0.0.0"
 
 val bridgeVersion: Configuration by configurations.creating {
   isCanBeConsumed = false
@@ -132,7 +131,7 @@ tasks.register("surface") {
   val implExternal = implDeps.filterIsInstance<org.gradle.api.artifacts.ExternalModuleDependency>()
     .map { "${it.group}:${it.name}" to (it.version ?: "managed") }
   val versionsDir = rootProject.file("versions")
-  val curVersion = version.toString()  // snapshot version (or agent/VERSION on first seed)
+  val curVersion = version.toString()  // the agent's derived snapshot version
   val outFile = layout.buildDirectory.file("surface.json")
   outputs.file(outFile)  // written to a file (not stdout) so build noise can't corrupt the JSON
   outputs.upToDateWhen { false }  // a probe must always reflect current state, never cache

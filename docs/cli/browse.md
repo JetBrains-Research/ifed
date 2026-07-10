@@ -41,7 +41,7 @@ The first argument is the server endpoint (positional, required). Filters are op
 | `--population`  | Population to scope to. Hierarchical — `/jetbrains` matches `/jetbrains/nightly`, expanded the same way the assigner matches. |
 | `--version`     | Version range spec: exact (`1.4.0`), wildcard (`1.4.*`), open (`1.2.3..`), or closed range (`1.2.3..1.5.0`). |
 | `--engine`      | Engine the agent can run: `pytorch` or `kotlin`. Pin a PyTorch bridge build by appending its id — `pytorch:9f3a1c` — and comma-separate for a set: `pytorch:9f3a1c,pytorch:a2b4` (an agent matches if its bridge is any of them). |
-| `--runtime-version` | IFED agent runtime version range (`agent/VERSION`). Same syntax as `--version`. |
+| `--runtime-version` | IFED agent runtime version range (`versions/agent.json`). Same syntax as `--version`. |
 | `--gpu`         | Require a GPU.                                                              |
 | `--os`          | Operating system, e.g. `linux`, `darwin`.                                  |
 | `--arch`        | CPU architecture, e.g. `x86_64`, `aarch64`.                                |

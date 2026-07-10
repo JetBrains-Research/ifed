@@ -2,16 +2,18 @@ plugins {
   id("buildsrc.convention.kotlin-jvm")
 }
 
-// Bake agent/VERSION into the jar so AgentRuntime can report its build version at runtime.
+// Bake the agent's derived version (versions/agent.json) into the jar so AgentRuntime reports it at runtime.
 val generateAgentVersion by tasks.registering {
-  val versionSource = file("$projectDir/../VERSION")
+  val snapshot = rootProject.file("versions/agent.json")
   val versionFile = layout.buildDirectory.file("generated/agentVersion/agent-version.txt")
-  inputs.file(versionSource)
+  inputs.file(snapshot)
   outputs.file(versionFile)
   doLast {
+    val v = buildsrc.SurfaceProbe.snapshotVersion(snapshot)
+      ?: error("versions/agent.json missing or unversioned — run ./version to seed the agent")
     versionFile.get().asFile.apply {
       parentFile.mkdirs()
-      writeText(versionSource.readText().trim())
+      writeText(v)
     }
   }
 }

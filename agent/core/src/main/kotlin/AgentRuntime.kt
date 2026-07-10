@@ -72,7 +72,7 @@ class AgentRuntime(
     private const val EMPTY_RESPONSE_GUARD_MS = 1000L
     private val log: Logger = getLogger(AgentRuntime::class.java)
 
-    // Agent build version baked into the jar at build time (agent/VERSION); not operator-configurable.
+    // Agent version baked into the jar at build time (from versions/agent.json); not operator-configurable.
     private val runtimeVersion: Version =
       resourceOrNull(AgentRuntime::class.java.classLoader, "agent-version.txt")
         ?.let { Version.parse(it) } ?: Version(0, 0, 0)

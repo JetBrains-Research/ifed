@@ -138,7 +138,7 @@ matches — use [`ifed browse`](../cli/browse.md) to inspect the available bridg
 
 ## `runtimeVersion`
 
-Restricts assignment to agents whose IFED **runtime** version (the agent build, `agent/VERSION`)
+Restricts assignment to agents whose IFED **runtime** version (the agent build, `versions/agent.json`)
 falls in the given range. Same range syntax as the top-level [`version`](#version) field.
 
 ```yaml
