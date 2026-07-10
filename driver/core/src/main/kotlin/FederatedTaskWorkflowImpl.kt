@@ -138,17 +138,15 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
 
   private fun finishMetrics(task: WorkflowTask, taskId: String) {
     val metrics = task.metrics ?: return
-    val backend = metrics.backend ?: return
-    val project = metrics.project ?: return
-    if (backend == "stdout") return
+    if (metrics.backend == "stdout") return
     try {
       // Detached scope: a plain finally can't schedule an activity after cancellation.
       Workflow.newDetachedCancellationScope {
         metricsStub(bestEffort = true).finish(
           FinishArgs(
-            project = project,
+            project = metrics.project,
             runName = taskId,
-            backend = backend,
+            backend = metrics.backend,
           )
         )
       }.run()

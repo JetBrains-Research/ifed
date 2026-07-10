@@ -106,16 +106,15 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
   // Each server phase pushes at the same step (iteration number); slot keeps them distinct
   // for the meter's retry-dedup so all phases' metrics merge onto one iteration point.
   private fun pushMetrics(metricsArtifact: ArtifactReference, slot: String) {
-    val backend = iteration.metrics?.backend ?: return
-    val project = iteration.metrics?.project ?: return
+    val metrics = iteration.metrics ?: return
     val args = MetricsArgs(
       bundleArtifact = metricsArtifact,
       storage = iteration.storage,
       step = iteration.iterationNumber,
       slot = slot,
-      project = project,
+      project = metrics.project,
       runName = iteration.taskId,
-      backend = backend,
+      backend = metrics.backend,
     )
     // Absorb each slot's failure before composing the next: a failed push must not skip the
     // remaining phases (thenCompose would propagate the exception and drop them), but the chain
@@ -232,6 +231,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         serverState = iteration.computation.sourceState,
         interState = Path.of(iteration.computation.workDir, "inter.state").toString(),
         agentState = Path.of(iteration.computation.workDir, "agent.state").toString(),
+        collectMetrics = iteration.metrics != null,
       )
     )
   }
@@ -250,6 +250,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         aggrState = aggregatedState,
         interState = interState,
         serverState = iteration.targetState,
+        collectMetrics = iteration.metrics != null,
       )
     )
   }
@@ -273,6 +274,7 @@ class FederatedIterationWorkflowImpl : FederatedIterationWorkflow {
         aggrState = iteration.targetState,
         engine = iteration.computation.engine,
         storage = iteration.storage,
+        collectMetrics = iteration.metrics != null,
       )
     )
   }

@@ -138,6 +138,22 @@ def test_push_metrics_rejects_non_string_key():
   assert ifed_server._end()["scalars"] == {}
 
 
+@pytest.mark.parametrize("bad_key", ["loss’", "a,b", "x=y", "pipe|d", "tab\tkey", "nul\x00"])
+def test_push_metrics_rejects_disallowed_charset(bad_key):
+  # Mirror the meter's ASCII allowlist at the producer so bad keys fail here, not non-retryably at the meter.
+  ifed_server._begin()
+  with pytest.raises(ValueError):
+    ifed_server.push_metrics(MetricsBundle(scalars={bad_key: 1.0}, histograms={}))
+  assert ifed_server._end()["scalars"] == {}
+
+
+def test_push_metrics_allows_meter_allowlist_specials():
+  ifed_server._begin()
+  scalars = {"mAP@[0.5:0.95]": 0.5, "loss/train": 0.1, "pct%": 1.0, "a-b_c.d (x)": 2.0}
+  ifed_server.push_metrics(MetricsBundle(scalars=scalars, histograms={}))
+  assert ifed_server._end()["scalars"] == scalars
+
+
 # --- histogram_edges in push_metrics / envelope ---
 
 def test_push_metrics_with_edges_envelope_carries_histogram_edges():

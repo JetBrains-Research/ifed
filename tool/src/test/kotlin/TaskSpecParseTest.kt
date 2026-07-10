@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 
@@ -40,12 +41,9 @@ class TaskSpecParseTest {
   }
 
   @Test
-  fun emptyMetricsBlockParsesToNonNullWithNullFields() {
+  fun emptyMetricsBlockFailsBecauseBackendIsRequired() {
     val dir = writeTaskYaml("metrics: {}\n")
-    val spec = parseTaskSpec(dir)
-    assertNotNull(spec.metrics, "empty metrics block must parse to a non-null MetricsSpec")
-    assertNull(spec.metrics!!.backend, "backend must be null when not specified")
-    assertNull(spec.metrics!!.project, "project must be null when not specified")
+    assertThrows<Exception> { parseTaskSpec(dir) }
   }
 
   @Test
@@ -63,28 +61,25 @@ class TaskSpecParseTest {
   }
 
   @Test
-  fun metricsBlockWithOnlyProjectLeavesBackendNull() {
+  fun metricsBlockWithOnlyProjectFailsBecauseBackendIsRequired() {
     val dir = writeTaskYaml(
       """
       metrics:
         project: my-project
       """.trimIndent()
     )
-    val spec = parseTaskSpec(dir)
-    assertNotNull(spec.metrics)
-    assertNull(spec.metrics!!.backend)
-    assertEquals("my-project", spec.metrics!!.project)
+    assertThrows<Exception> { parseTaskSpec(dir) }
   }
 
   @Test
-  fun defaultedMetricsFillsBackendAndProjectWhenOmitted() {
-    val defaulted = defaultedMetrics(MetricsSpec(backend = null, project = null), "iris-demo")
+  fun defaultedMetricsFillsProjectWhenOmitted() {
+    val defaulted = defaultedMetrics(MetricsConfig(backend = "stdout", project = null), "iris-demo")
     assertEquals(MetricsSpec(backend = "stdout", project = "iris-demo"), defaulted)
   }
 
   @Test
   fun defaultedMetricsKeepsExplicitBackendAndProject() {
-    val defaulted = defaultedMetrics(MetricsSpec(backend = "trackio", project = "churn-v3"), "iris-demo")
+    val defaulted = defaultedMetrics(MetricsConfig(backend = "trackio", project = "churn-v3"), "iris-demo")
     assertEquals(MetricsSpec(backend = "trackio", project = "churn-v3"), defaulted)
   }
 

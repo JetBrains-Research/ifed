@@ -70,6 +70,7 @@ def push(context_json: str) -> None:
     edges = e if e is not None else list(range(len(counts) + 1))
     hist_objs[k] = trackio.Histogram(np_histogram=(counts, edges))
 
+  evicted = []
   with _LOCK:  # resolve + seen-check + reserve must be atomic (run.log releases the GIL)
     seen = _SEEN.setdefault(key, set())
     if (step, slot) in seen:  # Temporal at-least-once retries must not double-plot
@@ -80,10 +81,13 @@ def push(context_json: str) -> None:
     while len(_RUNS) > _MAX_RUNS:
       evicted_key, evicted_run = _RUNS.popitem(last=False)
       _SEEN.pop(evicted_key, None)
-      try:
-        evicted_run.finish()
-      except Exception:
-        pass
+      evicted.append(evicted_run)
+
+  for evicted_run in evicted:  # finish() joins threads / blocks on I/O — never under _LOCK
+    try:
+      evicted_run.finish()
+    except Exception:
+      pass
 
   try:
     run.log({**scalars, **hist_objs}, step=step)
@@ -110,8 +114,10 @@ def finish(context_json: str) -> None:
 
   try:
     if run is not None:
-      _sync_to_bucket(run)
-      run.finish()
+      try:
+        _sync_to_bucket(run)
+      finally:
+        run.finish()  # drain + tear down the sender threads even if the bucket sync fails
     else:
       import trackio
       kwargs = {"project": project, "name": run_name, "resume": "allow"}

@@ -79,7 +79,9 @@ interface ArtifactStorage : AutoCloseable {
     }
 
     override fun read(b: ByteArray, off: Int, len: Int): Int {
-      val n = delegate.read(b, off, len)
+      // cap the read one byte past the limit so an oversized artifact can't over-read a whole buffer
+      val allowed = minOf(len.toLong(), maxBytes - bytesRead + 1).toInt()
+      val n = delegate.read(b, off, allowed)
       if (n > 0) {
         bytesRead += n
         checkLimit()

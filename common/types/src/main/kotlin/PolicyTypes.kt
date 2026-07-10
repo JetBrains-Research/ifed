@@ -25,6 +25,6 @@ data class ComputationPolicy(
 
 @NoArg
 data class MetricsSpec(
-  val backend: String?,
-  val project: String?,
+  val backend: String,
+  val project: String,
 )

@@ -16,6 +16,19 @@ MAX_METRIC_KEYS = 10_000
 # cap metric key length to bound sink disk usage
 MAX_KEY_LEN = 256
 
+# printable-ASCII key allowlist, mirroring the meter's ValidatingMetricsParser.checkKeyShape
+_KEY_EXTRA = set(" ._/:@()%+-[]")
+
+
+def _check_key(key, kind: str) -> None:
+  if not isinstance(key, str):
+    raise ValueError(f"{kind} {key!r} is not a string")
+  if len(key) > MAX_KEY_LEN:
+    raise ValueError(f"{kind} length {len(key)} exceeds cap {MAX_KEY_LEN}")
+  for ch in key:
+    if not ("a" <= ch <= "z" or "A" <= ch <= "Z" or "0" <= ch <= "9" or ch in _KEY_EXTRA):
+      raise ValueError(f"{kind} {key!r} has a disallowed character {ch!r} (allowed: A-Za-z0-9 space . _ / : @ ( ) % + - [ ])")
+
 # cap total histogram elements, mirroring the meter Constants
 MAX_HISTOGRAM_ELEMENTS = 1_000_000
 
@@ -53,10 +66,7 @@ def _end() -> dict:
 def _validate_scalars(scalars) -> dict[str, float]:
   validated: dict[str, float] = {}
   for key, value in scalars.items():
-    if not isinstance(key, str):
-      raise ValueError(f"metric key {key!r} is not a string")
-    if len(key) > MAX_KEY_LEN:
-      raise ValueError(f"metric key length {len(key)} exceeds cap {MAX_KEY_LEN}")
+    _check_key(key, "metric key")
     if isinstance(value, bool) or not isinstance(value, numbers.Real) or not math.isfinite(value):
       raise ValueError(f"metric {key!r} is not a finite number: {value!r}")
     validated[key] = float(value)
@@ -66,10 +76,7 @@ def _validate_scalars(scalars) -> dict[str, float]:
 def _validate_histograms(histograms) -> dict[str, list[float]]:
   validated: dict[str, list[float]] = {}
   for key, values in histograms.items():
-    if not isinstance(key, str):
-      raise ValueError(f"histogram key {key!r} is not a string")
-    if len(key) > MAX_KEY_LEN:
-      raise ValueError(f"histogram key length {len(key)} exceeds cap {MAX_KEY_LEN}")
+    _check_key(key, "histogram key")
     if not isinstance(values, list):
       raise ValueError(f"histogram {key!r} is not a list: {values!r}")
     out: list[float] = []
@@ -84,10 +91,7 @@ def _validate_histograms(histograms) -> dict[str, list[float]]:
 def _validate_histogram_edges(edges, histograms) -> dict[str, list[float]]:
   validated: dict[str, list[float]] = {}
   for key, values in edges.items():
-    if not isinstance(key, str):
-      raise ValueError(f"histogram edges key {key!r} is not a string")
-    if len(key) > MAX_KEY_LEN:
-      raise ValueError(f"histogram edges key length {len(key)} exceeds cap {MAX_KEY_LEN}")
+    _check_key(key, "histogram edges key")
     if not isinstance(values, list):
       raise ValueError(f"histogram edges {key!r} is not a list: {values!r}")
     counts = histograms.get(key)

@@ -158,23 +158,6 @@ class TaskFinishTest {
     }
 
     @Test
-    fun `finish is not fired when project is null`(
-        testEnv: TestWorkflowEnvironment,
-        worker: Worker,
-        workflow: FederatedTaskWorkflow,
-    ) = runTest {
-        registerCompletingIteration(worker)
-        val activity = CapturingMetricsActivity()
-        testEnv.newWorker(METER_TASK_QUEUE).registerActivitiesImplementations(activity)
-        testEnv.start()
-
-        val task = makeTask(metrics = MetricsSpec(backend = "trackio", project = null))
-        workflow.execute(task)
-
-        assertEquals(0, activity.finishCalls.size)
-    }
-
-    @Test
     fun `finish is not fired when metrics is null`(
         testEnv: TestWorkflowEnvironment,
         worker: Worker,
@@ -203,23 +186,6 @@ class TaskFinishTest {
         testEnv.start()
 
         val task = makeTask(metrics = MetricsSpec(backend = "stdout", project = "proj"))
-        workflow.execute(task)
-
-        assertEquals(0, activity.finishCalls.size)
-    }
-
-    @Test
-    fun `finish is not fired when backend is null`(
-        testEnv: TestWorkflowEnvironment,
-        worker: Worker,
-        workflow: FederatedTaskWorkflow,
-    ) = runTest {
-        registerCompletingIteration(worker)
-        val activity = CapturingMetricsActivity()
-        testEnv.newWorker(METER_TASK_QUEUE).registerActivitiesImplementations(activity)
-        testEnv.start()
-
-        val task = makeTask(metrics = MetricsSpec(backend = null, project = null))
         workflow.execute(task)
 
         assertEquals(0, activity.finishCalls.size)

@@ -69,6 +69,20 @@ def test_finish_with_cached_run_calls_finish_on_handle(fake_trackio):
     assert run.finish_count == 1
 
 
+def test_finish_calls_run_finish_even_when_bucket_sync_raises(fake_trackio, monkeypatch):
+    ifed_meter.push(_push_ctx("run", 0))
+    run = fake_trackio.runs[("p", "run")]
+
+    def boom(_run):
+        raise RuntimeError("bucket down")
+
+    monkeypatch.setattr(ifed_meter, "_sync_to_bucket", boom)
+    ifed_meter.finish(_finish_ctx("run"))  # swallows the sync error
+
+    assert run.finish_count == 1  # drain/teardown must still happen
+    assert ("p", "run") not in ifed_meter._RUNS
+
+
 def test_finish_with_cached_run_removes_from_runs(fake_trackio):
     ifed_meter.push(_push_ctx("run", 0))
     ifed_meter.finish(_finish_ctx("run"))

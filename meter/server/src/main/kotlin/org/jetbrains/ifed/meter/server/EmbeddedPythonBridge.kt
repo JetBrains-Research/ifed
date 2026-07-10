@@ -42,7 +42,7 @@ class EmbeddedPythonBridge(
   }
 
   // Instance-method externals keep the JNI symbol as EmbeddedPythonBridge_native* (no Companion segment).
-  private external fun nativePreloadLibpython(path: String): Int
+  private external fun nativePreloadLibpython(path: String)
 
   private external fun nativeInvoke(venvPath: String, pythonHome: String, funcName: String, contextJson: String)
 }

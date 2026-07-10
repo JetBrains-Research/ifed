@@ -30,6 +30,7 @@ data class AggregationArgs(
   val aggrState: String,
   val engine: ComputationEngine,
   val storage: ArtifactStorageSpec,
+  val collectMetrics: Boolean = false,
 )
 
 @NoArg
@@ -54,6 +55,7 @@ data class FinalizationArgs(
   val aggrState: ArtifactReference,
   val interState: ArtifactReference,
   val serverState: String,
+  val collectMetrics: Boolean = false,
 )
 
 @NoArg
@@ -71,6 +73,7 @@ data class PreparationArgs(
   val serverState: ArtifactReference,
   val interState: String,
   val agentState: String,
+  val collectMetrics: Boolean = false,
 )
 
 @NoArg

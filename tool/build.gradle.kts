@@ -34,6 +34,8 @@ dependencies {
   implementation(project(":executor:core"))
   implementation(project(":executor:client"))
   implementation(project(":executor:api"))
+  implementation(project(":meter:core"))
+  implementation(project(":meter:api:temporal"))
   implementation(project(":engine:factory:sandbox:server"))
   implementation(project(":engine:factory:sandbox:agent"))
   implementation(project(":agent:factory"))

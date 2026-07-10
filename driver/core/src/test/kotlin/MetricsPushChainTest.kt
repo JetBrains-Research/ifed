@@ -335,30 +335,4 @@ class MetricsPushChainTest {
     }
   }
 
-  // null backend/project fields skip the push — the tool guarantees non-null for opted-in tasks
-  @Test
-  fun nullBackendOrProjectSkipsActivity(
-    workflow: FederatedIterationWorkflow,
-    testEnv: TestWorkflowEnvironment,
-  ) = runTest {
-    val ref = seedBundle("test-task/aggr.metrics")
-    testEnv.newWorker(EXECUTION_TASK_QUEUE).registerActivitiesImplementations(mockExecutor(ref))
-    val stdoutBackend = CapturingBackend()
-    val trackioBackend = CapturingBackend()
-    testEnv.newWorker(METER_TASK_QUEUE)
-      .registerActivitiesImplementations(
-        MetricsActivityImpl(mapOf("stdout" to stdoutBackend, "trackio" to trackioBackend), storageRoot)
-      )
-    testEnv.start()
-
-    val iteration = makeIteration().copy(metrics = MetricsSpec(backend = null, project = null))
-    val future = WorkflowClient.execute<FederatedIterationResult> { workflow.execute(iteration) }
-    waitUntilAssignable(workflow)
-    workflow.propose(AgentProposal("a1", "", 100))
-    workflow.submit(AgentSubmission("a1", "", ""))
-    future.get()
-
-    assertNull(trackioBackend.calls.firstOrNull())
-    assertNull(stdoutBackend.calls.firstOrNull())
-  }
 }

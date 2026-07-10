@@ -415,10 +415,10 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
   }
 }
 
-// defaults live here (not the driver): a present metrics block opts in with backend=stdout, and
-// project defaults to the plan/task name so runs of the same plan group together in trackio.
-internal fun defaultedMetrics(metrics: MetricsSpec?, defaultProject: String): MetricsSpec? =
-  metrics?.let { MetricsSpec(backend = it.backend ?: "stdout", project = it.project ?: defaultProject) }
+// project defaults here (not the driver) to the plan/task name so runs of the same plan group
+// together in trackio; backend is required in the metrics block.
+internal fun defaultedMetrics(metrics: MetricsConfig?, defaultProject: String): MetricsSpec? =
+  metrics?.let { MetricsSpec(backend = it.backend, project = it.project ?: defaultProject) }
 
 // Coerce a derived project name to the meter allowlist (^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$):
 // unsupported chars → '.', drop a leading '.'/'-'/'_' (must start alnum), cap length.
