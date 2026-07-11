@@ -122,6 +122,25 @@ services:
         condition: service_healthy
     ports:
       - "15004:8000"
+  meter:
+    networks:
+      - local
+    build:
+      context: .
+      dockerfile: meter/server/Dockerfile
+    env_file:
+      - meter/server/config.docker.env
+    volumes:
+      - ./temporal/certs:/etc/temporal/certs:ro
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -f http://localhost:$$PORT/ || exit 1" ]
+      start_period: 5s
+      start_interval: 1s
+    depends_on:
+      temporal-server:
+        condition: service_healthy
+    ports:
+      - "15007:8000"
   bridge-seed:
     networks:
       - local
@@ -208,7 +227,6 @@ services:
     networks:
       - local
     image: temporalio/ui:2.43.2
-    container_name: temporal-ui
     volumes:
       - ./temporal/certs:/etc/temporal/certs:ro
     depends_on:

@@ -65,6 +65,7 @@ class DriverCoreAbortTest {
         iterationCount = 1,
         storage = ArtifactStorageSpec.Fs(rootDir = Path.of("/tmp")),
         accessTtl = Duration.ofMinutes(10),
+        metrics = null,
     )
 
     // Registers a child iteration that sleeps so the parent stays RUNNING when we call abort.

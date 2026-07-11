@@ -22,3 +22,9 @@ data class ComputationPolicy(
   val assignSeparation: AssignSeparationPolicy,
   val require: Requirements,
 )
+
+@NoArg
+data class MetricsSpec(
+  val backend: String,
+  val project: String,
+)

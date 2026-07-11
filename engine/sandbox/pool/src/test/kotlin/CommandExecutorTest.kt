@@ -31,6 +31,11 @@ data class TestContext(
   val outputPath: String = ""
 )
 
+@Serializable
+data class MetricsSinkContext(
+  val metricsSinkPath: String? = null
+)
+
 class CommandExecutorTest {
 
   private suspend fun <T> withPool(pool: WorkerPool, block: suspend () -> T): T = pool.use {
@@ -80,6 +85,46 @@ class CommandExecutorTest {
 
         assertTrue(outputFile.exists())
         assertEquals("output data", outputFile.readText())
+      }
+    } finally {
+      workerPaths.workDir.toFile().deleteRecursively()
+    }
+  }
+
+  @Test
+  fun copiesNullableMetricsSinkTargetBackToHost(@TempDir tempDir: Path) = runTest {
+    val hostSink = tempDir.resolve("metrics.json").also { assertFalse(Files.exists(it)) }
+    val workerId = "sinkworker"
+    val workerPaths = WorkerPaths(workerId)
+    val service = object : SandboxEngineGrpcKt.SandboxEngineCoroutineImplBase() {
+      @OptIn(ExperimentalSerializationApi::class)
+      override suspend fun execute(request: ExecuteRequest): ExecuteResponse {
+        val context = ProtoBuf.decodeFromByteArray(MetricsSinkContext.serializer(), request.payload.toByteArray())
+        val guestSink = Path.of(requireNotNull(context.metricsSinkPath))
+        assertEquals(workerPaths.outputDir.resolve("metrics.json"), guestSink)
+        Files.writeString(guestSink, "{\"schema\":1}")
+        return ExecuteResponse.getDefaultInstance()
+      }
+    }
+
+    val factory = object : WorkerRuntimeFactory {
+      override fun create(): WorkerRuntime {
+        Files.createDirectories(workerPaths.socketDir)
+        return CoreWorkerRuntime(workerPaths.socketPath, workerId, service)
+      }
+    }
+
+    val config = WorkerPoolConfig(workerCount = 1, idleTimeout = Duration.ofSeconds(1))
+    val pool = WorkerPool(config, factory)
+    try {
+      withPool(pool) {
+        val executor = CommandExecutor(pool, ExecutionEngineType.KOTLIN)
+        executor.run(CommandType.CT_AGGREGATE, NoopTaskEnvironment, "test-task") {
+          MetricsSinkContext(metricsSinkPath = hostSink.toString().let { path -> it.target(path) })
+        }
+
+        assertTrue(hostSink.exists())
+        assertEquals("{\"schema\":1}", hostSink.readText())
       }
     } finally {
       workerPaths.workDir.toFile().deleteRecursively()

@@ -19,3 +19,6 @@
 # arch: [amd64, aarch64]          # agent architecture (any of)
 # engineVersion: "9f3a1c"         # PyTorch bridge id(s); omit to auto-pin this CLI's bridge
 # runtimeVersion: "2.0.0..3.0.0"  # IFED agent runtime version range
+# metrics:                        # omit this block for no metrics push
+#   backend: trackio              # required (trackio or stdout)
+#   project: my-project           # optional; defaults to the task name

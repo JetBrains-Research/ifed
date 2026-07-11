@@ -10,6 +10,7 @@ data class DriverContext(
   val port: Int = 0,
   val tls: TlsContext = TlsContext(),
   val temporalUiUrl: String? = null,
+  val metricsUiUrl: String? = null,
   val storage: ArtifactStorageSpec,
   val accessTtl: Duration = Duration.ofMinutes(15),
 ) {

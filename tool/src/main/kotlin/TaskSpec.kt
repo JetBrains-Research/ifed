@@ -33,11 +33,20 @@ data class TaskSpec(
   val engineVersion: List<String>? = null,
 
   val runtimeVersion: String? = null,
+
+  val metrics: MetricsConfig? = null,
 ) {
   data class AssignSeparation(
     val iterationDelta: Long = 0
   )
 }
+
+// task.yaml metrics block: backend is required (opting in means choosing one); project is optional
+// and defaultedMetrics() resolves it to the task name.
+data class MetricsConfig(
+  val backend: String,
+  val project: String? = null,
+)
 
 data class TaskDatasetSpec(
   val name: String = "",

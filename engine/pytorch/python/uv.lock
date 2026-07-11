@@ -357,6 +357,7 @@ provides-extras = ["test"]
 name = "ifed-server"
 source = { editable = "server" }
 dependencies = [
+    { name = "ifed-sdk" },
     { name = "torch", version = "2.11.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
     { name = "torch", version = "2.11.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
 ]
@@ -368,6 +369,7 @@ test = [
 
 [package.metadata]
 requires-dist = [
+    { name = "ifed-sdk", editable = "sdk" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=7.0" },
     { name = "torch", specifier = "==2.11.0" },
 ]

@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling<1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ifed_meter"
+version = "0.1.0"
+description = "IFED metrics push backend (trackio)"
+requires-python = ">=3.10"
+dependencies = [
+    # Pinned <0.30: the meter couples to trackio 0.29 private internals for synchronous
+    # bucket delivery (see _sync_to_bucket + test_bucket_sync.py); bump only with that guard green.
+    "trackio>=0.29,<0.30",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ifed_meter"]

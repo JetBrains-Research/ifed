@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.engine.pytorch.server
+package org.jetbrains.ifed.common.pyruntime
 
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
@@ -7,7 +7,7 @@ import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 
 /**
- * Resolved Python runtime metadata for the embedded CPython server bridge.
+ * Resolved Python runtime metadata for an embedded CPython server bridge.
  *
  * The server bridge dylib is built without baked-in libpython linkage; the libpython
  * binary is resolved at runtime by introspecting a venv's interpreter. This decouples
@@ -20,7 +20,7 @@ import kotlin.io.path.isDirectory
  *           in order for `dlopen(libpython)` to succeed (libpython parent dir, plus
  *           framework root on macOS).
  */
-data class PytorchPythonRuntime(
+data class PythonRuntime(
   val basePrefix: Path,
   val libpython: Path,
   val extraReadablePaths: List<Path>,
@@ -28,12 +28,12 @@ data class PytorchPythonRuntime(
 
 /**
  * Probes a Python venv to discover the interpreter's `sys.base_prefix` and the
- * absolute path of its libpython. Used by the server bridge wiring (Simulator and
- * production executor) to set `IFED_LIBPYTHON_PATH` for sandbox workers and to
- * extend the sandbox's readable paths with libpython's parent directories.
+ * absolute path of its libpython. Used by embedded-CPython server bridges to set
+ * `IFED_LIBPYTHON_PATH` for sandbox workers and to extend the sandbox's readable
+ * paths with libpython's parent directories.
  */
-object PytorchServerRuntimeProbe {
-  private val log = LoggerFactory.getLogger(PytorchServerRuntimeProbe::class.java)
+object PythonRuntimeProbe {
+  private val log = LoggerFactory.getLogger(PythonRuntimeProbe::class.java)
 
   private val PROBE_SCRIPT = """
     import sys, sysconfig
@@ -45,7 +45,7 @@ object PytorchServerRuntimeProbe {
     print(sysconfig.get_config_var('VERSION') or '')
   """.trimIndent()
 
-  fun probe(venvDir: Path): PytorchPythonRuntime {
+  fun probe(venvDir: Path): PythonRuntime {
     require(venvDir.isDirectory()) { "venvDir is not a directory: $venvDir" }
     val python3 = venvDir.resolve("bin/python3")
     require(python3.exists()) { "Python interpreter not found in venv: $python3" }
@@ -105,7 +105,7 @@ object PytorchServerRuntimeProbe {
     extraReadable.add(libpython.parent)
 
     log.info("Probed venv Python runtime: basePrefix={}, libpython={}", basePrefix, libpython)
-    return PytorchPythonRuntime(
+    return PythonRuntime(
       basePrefix = basePrefix,
       libpython = libpython,
       extraReadablePaths = extraReadable.toList(),

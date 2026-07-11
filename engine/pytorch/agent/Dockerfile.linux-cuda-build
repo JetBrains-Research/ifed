@@ -17,5 +17,5 @@ ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 
 WORKDIR /workspace
 COPY . .
-RUN --mount=type=cache,target=/root/.gradle \
+RUN --mount=type=cache,target=/root/.gradle,sharing=locked \
     ./gradlew :engine:pytorch:agent:copyLibtorchDeps -PlibtorchVariant=cuda --no-daemon --no-configuration-cache

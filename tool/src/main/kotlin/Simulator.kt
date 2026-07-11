@@ -10,6 +10,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.agent.hive.AgentHiveControl
+import org.jetbrains.ifed.common.pyruntime.PythonRuntimeProbe
 import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.agent.hive.HiveAgentConfig
 import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
@@ -31,12 +32,14 @@ import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfi
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineFactory
 import org.jetbrains.ifed.engine.factory.sandbox.server.TaskEnvironmentFactoryImpl
 import org.jetbrains.ifed.engine.pytorch.server.PipInstallPolicy
-import org.jetbrains.ifed.engine.pytorch.server.PytorchServerRuntimeProbe
 import org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironment
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.jetbrains.ifed.executor.api.Constants.Companion.EXECUTION_TASK_QUEUE
 import org.jetbrains.ifed.executor.api.ExecutorApi
+import org.jetbrains.ifed.meter.api.temporal.Constants.Companion.METER_TASK_QUEUE
+import org.jetbrains.ifed.meter.core.MetricsActivityImpl
+import org.jetbrains.ifed.meter.core.StdoutMetricsBackend
 import org.jetbrains.ifed.executor.core.ExecutionActivityImpl
 import org.jetbrains.ifed.executor.core.ExecutorCore
 import org.jetbrains.ifed.executor.service.executorCatalogRoutes
@@ -91,6 +94,8 @@ class Simulator(
   private val workerFactory: WorkerFactory = WorkerFactory.newInstance(workflowClient)
   private val driverWorker: Worker = workerFactory.newWorker(DRIVER_TASK_QUEUE)
   private val executorWorker: Worker = workerFactory.newWorker(EXECUTION_TASK_QUEUE)
+  // stdout metrics backend for local runs; without it a push would stall on METER_TASK_QUEUE until timeout
+  private val meterWorker: Worker = workerFactory.newWorker(METER_TASK_QUEUE)
 
   private val agents: MutableList<AgentApi> = mutableListOf()
   private val storageSpec = ArtifactStorageSpec.Fs(workDir)
@@ -112,7 +117,7 @@ class Simulator(
 
   fun start() = runBlocking {
     preparePytorchVenv()
-    val pytorchRuntime = PytorchServerRuntimeProbe.probe(EXECUTOR_VENV_DIR)
+    val pytorchRuntime = PythonRuntimeProbe.probe(EXECUTOR_VENV_DIR)
     engineFactory = SandboxServerEngineFactory(
       SandboxServerEngineConfig(
         pool = DEFAULT_POOL_CONFIG,
@@ -139,6 +144,9 @@ class Simulator(
     )
 
     executorWorker.registerActivitiesImplementations(ExecutionActivityImpl(engineFactory, execDir))
+    meterWorker.registerActivitiesImplementations(
+      MetricsActivityImpl(mapOf("stdout" to StdoutMetricsBackend()), workDir.resolve("meter"))
+    )
     workerFactory.start()
     assigner.start()
     log.info("Start agents: ${agentConfigs.size}")

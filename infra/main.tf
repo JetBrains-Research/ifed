@@ -23,7 +23,7 @@ locals {
   kube_pods_range_name        = "pods"
   kube_services_range_name    = "services"
 
-  services = ["assigner", "driver", "executor", "api-gate", "temporal", "agent-hive", "oauth-forward", "oauth-bearer", "oauth-apikey"]
+  services = ["assigner", "driver", "executor", "meter", "api-gate", "temporal", "agent-hive", "oauth-forward", "oauth-bearer", "oauth-apikey"]
 }
 
 provider "google" {
@@ -157,6 +157,10 @@ module "artifact_storage" {
     module.service_identity["driver"],
     module.service_identity["assigner"],
   ]
+  viewer_service_accounts = [
+    # meter only downloads the metrics bundle from the artifacts bucket
+    module.service_identity["meter"],
+  ]
   token_creator_accounts = [
     module.service_identity["driver"],
     module.service_identity["assigner"],
@@ -191,7 +195,10 @@ output "deps_storage" {
   }
 }
 
+# Single shared hive/trigger bucket: created only in stgn and read by BOTH stgn and prod agent-hive
+# (one simulation.yaml across envs), so prod does not create its own — it reads this stgn-owned bucket.
 module "hive_storage" {
+  count         = var.environment == "stgn" ? 1 : 0
   source        = "./modules/gcs"
   project       = local.project
   location      = local.region
@@ -199,9 +206,8 @@ module "hive_storage" {
   product       = local.product
   environment   = var.environment
   viewer_service_accounts = [
-    module.service_identity["agent-hive"],
-    # Cross-env: the prod hive reads the stgn-owned trigger bucket (shared simulation.yaml).
-    {
+    module.service_identity["agent-hive"], # stgn agent-hive (bucket owner)
+    {                                      # cross-env reader: prod agent-hive reads this shared bucket
       service_account_name  = "ifed-prod-agent-hive"
       service_account_email = "ifed-prod-agent-hive@jetbrains-fed-compute.iam.gserviceaccount.com"
     },
@@ -209,11 +215,11 @@ module "hive_storage" {
 }
 
 output "hive_storage" {
-  description = "Hive storage"
-  value = {
-    name = module.hive_storage.name
-    url  = module.hive_storage.url
-  }
+  description = "Hive storage (stgn-owned, shared with prod)"
+  value = var.environment == "stgn" ? {
+    name = module.hive_storage[0].name
+    url  = module.hive_storage[0].url
+  } : null
 }
 
 module "load_balancer" {

@@ -1,5 +1,7 @@
 package org.jetbrains.ifed.engine.pytorch.server
 
+import org.jetbrains.ifed.common.pyruntime.PythonRuntime
+import org.jetbrains.ifed.common.pyruntime.PythonRuntimeProbe
 import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import org.jetbrains.ifed.engine.api.server.LaunchConfig
 import org.jetbrains.ifed.engine.api.server.TaskEnvironment
@@ -39,7 +41,7 @@ class PytorchTaskEnvironment(
 
   override fun install(targetDir: Path): LaunchConfig {
     if (!hasExtras) {
-      val runtime = PytorchServerRuntimeProbe.probe(baseVenvDir)
+      val runtime = PythonRuntimeProbe.probe(baseVenvDir)
       return LaunchConfig(
         args = mapOf("--venv-dir" to baseVenvDir.toString()),
         env = workerEnv(runtime),
@@ -48,7 +50,7 @@ class PytorchTaskEnvironment(
     val builder = PerTaskVenvBuilder(baseVenvDir, targetDir.parent, pipPolicy, catalog)
     val venvPath = builder.build(targetDir.fileName.toString(), pyprojectFile)
     installedDir = venvPath
-    val runtime = PytorchServerRuntimeProbe.probe(venvPath)
+    val runtime = PythonRuntimeProbe.probe(venvPath)
     return LaunchConfig(
       args = mapOf("--venv-dir" to venvPath.toString()),
       env = workerEnv(runtime),
@@ -57,7 +59,7 @@ class PytorchTaskEnvironment(
 
   // The worker cannot probe (posix_spawn is sandbox-blocked), so pass the
   // already-probed libpython + home explicitly.
-  private fun workerEnv(runtime: PytorchPythonRuntime): Map<String, String> = mapOf(
+  private fun workerEnv(runtime: PythonRuntime): Map<String, String> = mapOf(
     "IFED_LIBPYTHON_PATH" to runtime.libpython.toAbsolutePath().toString(),
     "PYTHONHOME" to runtime.basePrefix.toAbsolutePath().toString(),
   )

@@ -3,8 +3,8 @@ import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.jetbrains.ifed.engine.api.server.InitEngineContext
 import org.jetbrains.ifed.engine.api.server.NoopTaskEnvironmentFactory
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
+import org.jetbrains.ifed.common.pyruntime.PythonRuntimeProbe
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineFactory
-import org.jetbrains.ifed.engine.pytorch.server.PytorchServerRuntimeProbe
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.junit.jupiter.api.AfterEach
@@ -32,8 +32,8 @@ import kotlin.time.Duration.Companion.seconds
  * references. Resolution happens at sandbox worker startup time via the IFED_LIBPYTHON_PATH
  * environment variable:
  *
- *   1. [PytorchServerRuntimeProbe.probe] shells out to the venv's python3 interpreter and
- *      returns [org.jetbrains.ifed.engine.pytorch.server.PytorchPythonRuntime].
+ *   1. [PythonRuntimeProbe.probe] shells out to the venv's python3 interpreter and
+ *      returns [org.jetbrains.ifed.common.pyruntime.PythonRuntime].
  *   2. Callers (Simulator.serverSandboxSetup, executor Main.kt) put
  *      `runtime.libpython.toAbsolutePath()` into [SandboxServerEngineConfig.extraEnv] under
  *      key IFED_LIBPYTHON_PATH.
@@ -189,7 +189,7 @@ dependencies = ["ifed-sdk==3.0.0", "torch==2.11.0"]
     val venvDir = Path.of(requireNotNull(System.getProperty("pytorch.test.venv")))
 
     // Step 1: probe the venv — mirrors production call in Simulator.serverSandboxSetup()
-    val runtime = PytorchServerRuntimeProbe.probe(venvDir)
+    val runtime = PythonRuntimeProbe.probe(venvDir)
 
     // Step 2: build readable paths — venv + basePrefix + framework/lib dir(s).
     val readablePaths = mutableListOf<Path>(venvDir, runtime.basePrefix)
@@ -260,7 +260,7 @@ dependencies = ["ifed-sdk==3.0.0", "torch==2.11.0"]
   @Test
   fun `probe-derived IFED_LIBPYTHON_PATH is an absolute path to an existing libpython`() {
     val venvDir = Path.of(requireNotNull(System.getProperty("pytorch.test.venv")))
-    val runtime = PytorchServerRuntimeProbe.probe(venvDir)
+    val runtime = PythonRuntimeProbe.probe(venvDir)
 
     val libpythonPath = runtime.libpython.toAbsolutePath().toString()
 
@@ -292,7 +292,7 @@ dependencies = ["ifed-sdk==3.0.0", "torch==2.11.0"]
   @Test
   fun `readable paths from probe include an ancestor of the libpython file`() {
     val venvDir = Path.of(requireNotNull(System.getProperty("pytorch.test.venv")))
-    val runtime = PytorchServerRuntimeProbe.probe(venvDir)
+    val runtime = PythonRuntimeProbe.probe(venvDir)
 
     val readablePaths: List<Path> = buildList {
       add(venvDir)

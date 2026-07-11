@@ -76,6 +76,7 @@ class ExecutionActivityImpl(
       val engine = engines.create(args.engine.type)
       val agentState = tmpDir.resolve("agent.state")
       val interState = tmpDir.resolve("inter.state")
+      val metricsSinkPath = if (args.collectMetrics) tmpDir.resolve("metrics.json") else null
       val (serverState, planPath) = coroutineScope {
         val ss = async { storage.download(args.serverState, tmpDir.resolve("server.state")) }
         val pp = async { getCachedPlan(storage, args.plan, tmpDir) }
@@ -88,6 +89,7 @@ class ExecutionActivityImpl(
           agentStatePath = agentState.toString(),
           interStatePath = interState.toString(),
           taskId = args.taskId,
+          metricsSinkPath = metricsSinkPath?.toString(),
         )
       )
 
@@ -98,9 +100,12 @@ class ExecutionActivityImpl(
         val a = async { storage.upload(agentState, args.agentState) }
         i.await() to a.await()
       }
+      val metricsArtifact = metricsSinkPath?.takeIf { it.toFile().length() > 0L }
+        ?.let { storage.upload(it, "${args.agentState}.prepare.metrics") }
       return@runBlocking PreparationResult(
         interState = interRef,
         agentState = agentRef,
+        metricsArtifact = metricsArtifact,
       )
     } catch (e: Exception) {
       log.error("Prepare failed", e)
@@ -117,6 +122,7 @@ class ExecutionActivityImpl(
       val storage = getStorage(args.storage)
       val engine = engines.create(args.engine.type)
       val serverState = tmpDir.resolve("server.state")
+      val metricsSinkPath = if (args.collectMetrics) tmpDir.resolve("metrics.json") else null
       val (aggrState, interState, planPath) = coroutineScope {
         val aggr = async { storage.download(args.aggrState, tmpDir.resolve("aggr.state")) }
         val inter = async { storage.download(args.interState, tmpDir.resolve("inter.state")) }
@@ -130,12 +136,16 @@ class ExecutionActivityImpl(
           interStatePath = interState.toString(),
           serverStatePath = serverState.toString(),
           taskId = args.taskId,
+          metricsSinkPath = metricsSinkPath?.toString(),
         )
       )
 
       warnIfEmpty(serverState, "finalize", args.taskId)
+      val metricsArtifact = metricsSinkPath?.takeIf { it.toFile().length() > 0L }
+        ?.let { storage.upload(it, "${args.serverState}.finalize.metrics") }
       return@runBlocking FinalizationResult(
         serverState = storage.upload(serverState, args.serverState),
+        metricsArtifact = metricsArtifact,
       )
     } catch (e: Exception) {
       log.error("Finalize failed", e)
@@ -154,6 +164,7 @@ class ExecutionActivityImpl(
       log.debug("Reading plan from storage: {}", args.plan)
       log.debug("Reading states from storage: {}", args.agentStates)
       val aggrStatePath = tmpDir.resolve("aggr.state")
+      val metricsSinkPath = if (args.collectMetrics) tmpDir.resolve("metrics.json") else null
       val (agentStatePaths, planPath) = coroutineScope {
         val states = async { args.agentStates.download(storage, tmpDir) }
         val pp = async { getCachedPlan(storage, args.plan, tmpDir) }
@@ -166,12 +177,18 @@ class ExecutionActivityImpl(
           agentStatePaths = agentStatePaths.map { it.toString() },
           aggrStatePath = aggrStatePath.toString(),
           taskId = args.taskId,
+          metricsSinkPath = metricsSinkPath?.toString(),
         )
       )
 
       warnIfEmpty(aggrStatePath, "aggregate", args.taskId)
       log.debug("Writing aggregation result to storage")
-      AggregationResult(aggrState = storage.upload(aggrStatePath, args.aggrState)).also {
+      val metricsArtifact = metricsSinkPath?.takeIf { it.toFile().length() > 0L }
+        ?.let { storage.upload(it, "${args.aggrState}.aggregate.metrics") }
+      AggregationResult(
+        aggrState = storage.upload(aggrStatePath, args.aggrState),
+        metricsArtifact = metricsArtifact,
+      ).also {
         log.debug("Aggregation completed successfully: {}", it)
       }
     } catch (e: Exception) {

@@ -57,17 +57,6 @@ class TaskRunningScreen(
     if (System.getenv("INTELLIJ_ENVIRONMENT_READER") != null) return true
     return false
   }
-  // Knight Rider — a single bright cell sliding back and forth in a 4-cell track.
-  // 6 frames covering →→→ then ←← (the endpoints aren't repeated).
-  private val spinnerFrames = listOf(
-    TextColors.cyan("▰") + TextColors.gray("▱▱▱"),
-    TextColors.gray("▱") + TextColors.cyan("▰") + TextColors.gray("▱▱"),
-    TextColors.gray("▱▱") + TextColors.cyan("▰") + TextColors.gray("▱"),
-    TextColors.gray("▱▱▱") + TextColors.cyan("▰"),
-    TextColors.gray("▱▱") + TextColors.cyan("▰") + TextColors.gray("▱"),
-    TextColors.gray("▱") + TextColors.cyan("▰") + TextColors.gray("▱▱"),
-  )
-  private var spinnerIndex = 0
   private var lastRenderedLines = 0
 
   // Mutable state — drives what the panel shows.
@@ -84,9 +73,9 @@ class TaskRunningScreen(
   /** True when the screen renders the interactive Mordant panel (used to gate the confirm prompt). */
   val interactive: Boolean get() = isPretty
 
-  // Periodic ticker that re-renders the panel every 200 ms so spinner and `elapsed=`
-  // keep moving during slow phases (env.start, large uploads). Daemon thread, so it
-  // never blocks JVM exit. Inactive in plain mode (no spinner there to animate).
+  // Periodic ticker that re-renders the panel every 200 ms so `elapsed=` keeps moving
+  // during slow phases (env.start, large uploads). Daemon thread, so it never blocks
+  // JVM exit. Inactive in plain mode (nothing to animate).
   private val tickerExecutor: ScheduledExecutorService? = if (isPretty) {
     Executors.newSingleThreadScheduledExecutor { r ->
       Thread(r, "ifed-ui-ticker").apply { isDaemon = true }
@@ -105,7 +94,7 @@ class TaskRunningScreen(
   }
 
   // Pre-computed content width, so the panel doesn't jiggle as activity text changes.
-  // Sized to fit the worst-case combined activity line (spinner + iteration + phase +
+  // Sized to fit the worst-case combined activity line (iteration + phase +
   // submissions + percentage + elapsed) and to leave room for the task-id title that
   // now sits in the top border.
   private val targetWidth: Int = listOf(
@@ -140,18 +129,22 @@ class TaskRunningScreen(
   }
 
   /** Records the task ID (and optional task URL) once the driver has accepted the task. */
-  fun taskCreated(taskId: String, taskUrl: String?) = synchronized(lock) {
+  fun taskCreated(taskId: String, taskUrl: String?, metricsUrl: String? = null) = synchronized(lock) {
     if (done) return@synchronized
     completeToolPhase()
     if (plain) {
       println("Task created: $taskId")
       taskUrl?.let { println("Status: $it") }
+      metricsUrl?.let { println("Metrics: $it") }
       this.taskId = taskId
       this.toolPhaseLabel = null
       return@synchronized
     }
     if (taskUrl != null) {
       println("Status: $taskUrl")
+    }
+    if (metricsUrl != null) {
+      println("Metrics: $metricsUrl")
     }
     this.taskId = taskId
     this.toolPhaseLabel = null
@@ -271,7 +264,6 @@ class TaskRunningScreen(
     val rendered = terminal.render(body) + "\n"
     print(rendered)
     lastRenderedLines = rendered.count { it == '\n' }
-    if (!final) spinnerIndex = (spinnerIndex + 1) % spinnerFrames.size
   }
 
   private fun clearPrevious() {
@@ -307,20 +299,21 @@ class TaskRunningScreen(
   private fun buildActivityBlock(final: Boolean): String {
     val progress = status?.progress
     val statusError = status?.error
-    val spinner = when {
-      final && statusError != null -> TextColors.red("[fail]")
-      final -> TextColors.green("[ok]")
-      else -> spinnerFrames[spinnerIndex]
+    // Terminal-state mark only (no running spinner); trailing spaces so running lines aren't indented.
+    val statusMark = when {
+      final && statusError != null -> TextColors.red("[fail]") + "  "
+      final -> TextColors.green("[ok]") + "  "
+      else -> ""
     }
     val overallPct = computeOverallPercentage()
 
     val activityLeft = buildString {
       if (progress == null) {
         val label = toolPhaseLabel ?: if (taskId != null) "Waiting for first status update" else "Initializing"
-        append(spinner).append("  ").append(label)
+        append(statusMark).append(label)
       } else {
         val phaseLabel = colorizePhase(progress.phase)
-        append(spinner).append("  ")
+        append(statusMark)
         append("Iteration ")
         append(TextStyles.bold("${progress.currentIteration}/${progress.totalIterations}"))
         append("  ")

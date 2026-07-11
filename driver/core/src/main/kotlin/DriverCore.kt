@@ -26,6 +26,8 @@ import org.jetbrains.ifed.driver.api.temporal.IterationProgress
 import org.jetbrains.ifed.driver.api.temporal.WorkflowTask
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 import java.time.Duration
 import java.util.*
 
@@ -33,11 +35,21 @@ class DriverCore(
   private val client: WorkflowClient,
   private val storageSpec: ArtifactStorageSpec,
   private val temporalUiUrl: String? = null,
+  private val metricsUiUrl: String? = null,
   private val accessTtl: Duration = Duration.ofMinutes(15),
 ) : DriverApi, AutoCloseable {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(DriverCore::class.java)
     private const val TASK_WORKFLOW_TYPE = "FederatedTaskWorkflow"
+
+    // Trackio dashboard link for a task that opted into the trackio backend; space_id stays operator-only (never task input).
+    // runName is the task id (trackio run name), so the link deep-links to this task's run, not the whole project.
+    internal fun metricsDashboardUrl(baseUrl: String?, backend: String?, project: String?, runName: String): String? {
+      if (baseUrl == null || backend != "trackio" || project == null) return null
+      val projectParam = URLEncoder.encode(project, StandardCharsets.UTF_8)
+      val runParam = URLEncoder.encode(runName, StandardCharsets.UTF_8)
+      return "$baseUrl?project=$projectParam&runs=$runParam"
+    }
   }
 
   private val storage: ArtifactStorage
@@ -66,6 +78,7 @@ class DriverCore(
       result = null,
       error = null,
       taskUrl = taskUrl,
+      metricsUrl = metricsDashboardUrl(metricsUiUrl, task.metrics?.backend, task.metrics?.project, execution.workflowId),
     )
   }
 

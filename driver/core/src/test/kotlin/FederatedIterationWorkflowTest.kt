@@ -180,5 +180,6 @@ class FederatedIterationWorkflowTest {
     ),
     targetState = targetState,
     accessTtl = Duration.ofMinutes(10),
+    metrics = null,
   )
 }

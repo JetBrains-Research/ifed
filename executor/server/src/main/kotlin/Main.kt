@@ -2,11 +2,11 @@ package org.jetbrains.ifed.executor.service
 
 import org.jetbrains.ifed.common.std.awaitTermSignal
 import org.jetbrains.ifed.common.std.requireEnv
+import org.jetbrains.ifed.common.pyruntime.PythonRuntimeProbe
 import org.jetbrains.ifed.common.worker.TlsContext
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
 import org.jetbrains.ifed.engine.factory.sandbox.server.TaskEnvironmentFactoryImpl
 import org.jetbrains.ifed.engine.pytorch.server.PipInstallPolicy
-import org.jetbrains.ifed.engine.pytorch.server.PytorchServerRuntimeProbe
 import org.jetbrains.ifed.engine.sandbox.isolation.api.IsolationConfig
 import org.jetbrains.ifed.engine.sandbox.pool.WorkerPoolConfig
 import org.slf4j.LoggerFactory
@@ -19,7 +19,7 @@ fun main() {
   val cpuCount = Runtime.getRuntime().availableProcessors()
   val venvDir = Path.of(requireEnv("IFED_PYTORCH_VENV_DIR"))
 
-  val runtime = PytorchServerRuntimeProbe.probe(venvDir)
+  val runtime = PythonRuntimeProbe.probe(venvDir)
   val extraReadablePaths = buildList {
     add(runtime.basePrefix)
     addAll(runtime.extraReadablePaths)

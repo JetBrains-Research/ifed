@@ -16,6 +16,7 @@ import org.jetbrains.ifed.common.types.AssignSeparationPolicy
 import org.jetbrains.ifed.common.types.Requirements
 import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.common.types.DataAvailabilityPolicy
+import org.jetbrains.ifed.common.types.MetricsSpec
 import org.jetbrains.ifed.driver.api.http.Computation
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
@@ -250,7 +251,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
   private suspend fun runTask(driver: DriverApi, task: FederatedTask, wait: Boolean, plan: TaskPlan, screen: TaskRunningScreen, controller: TaskAbortController) {
     val status = driver.createTask(task)
     controller.currentTaskId = status.taskId
-    screen.taskCreated(status.taskId, status.taskUrl)
+    screen.taskCreated(status.taskId, status.taskUrl, status.metricsUrl)
     if (wait) {
       val outDir = output ?: runDir.resolve("result").toString()
       waitForTask(status.taskId, driver, outDir, storageOverride, screen, controller, plan)
@@ -324,8 +325,13 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
         ),
       ),
       iterationCount = taskSpec.iterations.toLong(),
+      metrics = defaultedMetrics(taskSpec.metrics, defaultProjectName()),
     )
   }
+
+  // Plan/task name (task-dir basename) — the default trackio project when task.yaml omits one.
+  private fun defaultProjectName(): String =
+    sanitizeProject(Path.of(taskDirPath).toAbsolutePath().normalize().fileName?.toString().orEmpty())
 
   private fun makeRequirements(spec: TaskSpec, engine: ExecutionEngineType): Requirements {
     spec.runtimeVersion?.let { VersionRange.of(it) } // fail-fast on a malformed range
@@ -408,6 +414,16 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     )
   }
 }
+
+// project defaults here (not the driver) to the plan/task name so runs of the same plan group
+// together in trackio; backend is required in the metrics block.
+internal fun defaultedMetrics(metrics: MetricsConfig?, defaultProject: String): MetricsSpec? =
+  metrics?.let { MetricsSpec(backend = it.backend, project = it.project ?: defaultProject) }
+
+// Coerce a derived project name to the meter allowlist (^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$):
+// unsupported chars → '.', drop a leading '.'/'-'/'_' (must start alnum), cap length.
+internal fun sanitizeProject(raw: String): String =
+  raw.replace(Regex("[^A-Za-z0-9._-]"), ".").trimStart('.', '-', '_').take(128).ifBlank { "ifed" }
 
 internal fun validateSlice(spec: TaskDatasetSpec, datasetFields: Map<String, Map<String, String>>) {
   val slice = spec.slice ?: return

@@ -132,6 +132,7 @@ dependencies {
   implementation(project(":engine:sandbox:api"))
   implementation(project(":engine:sandbox:pool"))
   implementation(project(":common:std"))
+  implementation(project(":common:pyruntime"))
   implementation(project(":engine:pytorch:common"))
   implementation(libs.kotlinxCoroutines)
   implementation(libs.bundles.logging)

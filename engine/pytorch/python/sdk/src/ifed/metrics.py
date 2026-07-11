@@ -13,11 +13,14 @@ _SUFFIXES = ("_avg", "_sum", "_min", "_max")
 class MetricsBundle(NamedTuple):
   scalars: Dict[str, float]
   histograms: Dict[str, List[float]]
+  # Optional/None default keeps 2-arg construction valid and is TorchScript-inferrable (empty-dict default is not)
+  histogram_edges: Optional[Dict[str, List[float]]] = None
 
   def __add__(self, other: "MetricsBundle") -> "MetricsBundle":
     return MetricsBundle(
       {**self.scalars, **other.scalars},
       {**self.histograms, **other.histograms},
+      {**(self.histogram_edges or {}), **(other.histogram_edges or {})},
     )
 
 
@@ -40,6 +43,7 @@ class Metrics(nn.Module):
   _mins: Dict[str, float]
   _maxs: Dict[str, float]
   _histograms: Dict[str, List[float]]
+  _histogram_edges: Dict[str, List[float]]
 
   def __init__(self):
     super().__init__()
@@ -48,6 +52,7 @@ class Metrics(nn.Module):
     self._mins: Dict[str, float] = {}
     self._maxs: Dict[str, float] = {}
     self._histograms: Dict[str, List[float]] = {}
+    self._histogram_edges: Dict[str, List[float]] = {}
 
   def track_avg(self, name: str, value: float, ctx: EvalContext) -> None:
     key = _stage_prefix(ctx) + name + "_avg"
@@ -81,7 +86,7 @@ class Metrics(nn.Module):
     else:
       self._maxs[key] = value
 
-  def track_histogram(self, name: str, values: List[float], ctx: EvalContext) -> None:
+  def track_histogram(self, name: str, values: List[float], ctx: EvalContext, edges: Optional[List[float]] = None) -> None:
     key = _stage_prefix(ctx) + name
     if key in self._histograms:
       acc = self._histograms[key]
@@ -94,6 +99,11 @@ class Metrics(nn.Module):
       for i in range(len(values)):
         copy.append(values[i])
       self._histograms[key] = copy
+    if edges is not None and key not in self._histogram_edges:
+      edge_copy: List[float] = []
+      for i in range(len(edges)):
+        edge_copy.append(edges[i])
+      self._histogram_edges[key] = edge_copy
 
   def _collect_tracked(self, out: Dict[str, float]) -> None:
     for key in self._sums:
@@ -116,7 +126,14 @@ class Metrics(nn.Module):
       for i in range(len(src)):
         copy.append(src[i])
       histograms[key] = copy
-    return MetricsBundle(scalars=scalars, histograms=histograms)
+    histogram_edges: Dict[str, List[float]] = {}
+    for key in self._histogram_edges:
+      src_edges = self._histogram_edges[key]
+      edge_copy: List[float] = []
+      for i in range(len(src_edges)):
+        edge_copy.append(src_edges[i])
+      histogram_edges[key] = edge_copy
+    return MetricsBundle(scalars=scalars, histograms=histograms, histogram_edges=histogram_edges)
 
 
 class BinaryMetrics(Metrics):
@@ -131,6 +148,7 @@ class BinaryMetrics(Metrics):
   _mins: Dict[str, float]
   _maxs: Dict[str, float]
   _histograms: Dict[str, List[float]]
+  _histogram_edges: Dict[str, List[float]]
   auc_bins: int
 
   def __init__(self, threshold: float = 0.0, auc_bins: int = 0):
@@ -161,8 +179,11 @@ class BinaryMetrics(Metrics):
           in_bin = (probs >= lo) & (probs < float(j + 1) / float(self.auc_bins))
         pos_counts.append(float((in_bin & pos).sum().item()))
         neg_counts.append(float((in_bin & neg).sum().item()))
-      self.track_histogram("roc_pos", pos_counts, ctx)
-      self.track_histogram("roc_neg", neg_counts, ctx)
+      edges: List[float] = []
+      for j in range(self.auc_bins + 1):
+        edges.append(float(j) / float(self.auc_bins))
+      self.track_histogram("roc_pos", pos_counts, ctx, edges)
+      self.track_histogram("roc_neg", neg_counts, ctx, edges)
 
 
 class MulticlassMetrics(Metrics):
@@ -172,6 +193,7 @@ class MulticlassMetrics(Metrics):
   _mins: Dict[str, float]
   _maxs: Dict[str, float]
   _histograms: Dict[str, List[float]]
+  _histogram_edges: Dict[str, List[float]]
 
   def __init__(self, num_classes: int):
     super().__init__()
@@ -196,6 +218,7 @@ class RegressionMetrics(Metrics):
   _mins: Dict[str, float]
   _maxs: Dict[str, float]
   _histograms: Dict[str, List[float]]
+  _histogram_edges: Dict[str, List[float]]
 
   def update(self, predictions: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None:
     diff = predictions - targets
@@ -308,7 +331,7 @@ def classification_metrics(
           result[prefix + "_tuned_threshold"] = op[0]
           result[prefix + "_tuned_tpr"] = op[1]
           result[prefix + "_tuned_fpr"] = op[2]
-  return MetricsBundle(scalars=result, histograms={})
+  return MetricsBundle(scalars=result, histograms={}, histogram_edges={})
 
 
 def multiclass_metrics(bundle: MetricsBundle, num_classes: int) -> MetricsBundle:
@@ -339,7 +362,7 @@ def multiclass_metrics(bundle: MetricsBundle, num_classes: int) -> MetricsBundle
       result[prefix + "_macro_precision"] = prec_sum / valid
       result[prefix + "_macro_recall"] = rec_sum / valid
       result[prefix + "_macro_f1"] = f1_sum / valid
-  return MetricsBundle(scalars=result, histograms={})
+  return MetricsBundle(scalars=result, histograms={}, histogram_edges={})
 
 
 def regression_metrics(bundle: MetricsBundle) -> MetricsBundle:
@@ -357,7 +380,7 @@ def regression_metrics(bundle: MetricsBundle) -> MetricsBundle:
     result[prefix + "_mae"] = ae / n
     ss_tot = target_sq_sum - target_sum ** 2 / n
     result[prefix + "_r2"] = 1.0 - se / ss_tot if ss_tot > 0 else 0.0
-  return MetricsBundle(scalars=result, histograms={})
+  return MetricsBundle(scalars=result, histograms={}, histogram_edges={})
 
 
 def _weight_n_base(keys) -> str:
@@ -432,7 +455,20 @@ def aggregate_metrics(
     if acc is not None:
       summed_histograms[key] = acc
 
-  bundle = MetricsBundle(scalars=reduced_scalars, histograms=summed_histograms)
+  carried_edges: dict[str, list[float]] = {}
+  for key in hist_keys:
+    expected = len(summed_histograms[key]) + 1
+    for m in metrics_list:
+      edges = (m.histogram_edges or {}).get(key)
+      if edges is None or len(edges) != expected:
+        continue
+      if all(edges[i] < edges[i + 1] for i in range(len(edges) - 1)):
+        carried_edges[key] = list(edges)
+        break
+
+  bundle = MetricsBundle(
+    scalars=reduced_scalars, histograms=summed_histograms, histogram_edges=carried_edges,
+  )
 
   weight_base = _weight_n_base(bundle.scalars.keys())
   if weight_base:

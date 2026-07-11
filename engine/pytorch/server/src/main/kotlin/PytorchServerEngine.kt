@@ -61,32 +61,35 @@ class PytorchServerEngine(venvPath: Path) : ServerEngine {
     PytorchServerPlanBundle.load(Path.of(ctx.planPath)).use { plan ->
       ensureParent(ctx.agentStatePath)
       ensureParent(ctx.interStatePath)
-      runPhase("prepare", plan, mapOf(
-        "server_state_path" to ctx.serverStatePath,
-        "agent_state_path" to ctx.agentStatePath,
-        "inter_state_path" to ctx.interStatePath,
-      ))
+      runPhase("prepare", plan, buildMap {
+        put("server_state_path", ctx.serverStatePath)
+        put("agent_state_path", ctx.agentStatePath)
+        put("inter_state_path", ctx.interStatePath)
+        ctx.metricsSinkPath?.let { put("metrics_sink_path", it) }
+      })
     }
   }
 
   override suspend fun aggregate(ctx: AggregateEngineContext) {
     PytorchServerPlanBundle.load(Path.of(ctx.planPath)).use { plan ->
       ensureParent(ctx.aggrStatePath)
-      runPhase("aggregate", plan, mapOf(
-        "agent_state_paths" to ctx.agentStatePaths,
-        "aggr_state_path" to ctx.aggrStatePath,
-      ))
+      runPhase("aggregate", plan, buildMap {
+        put("agent_state_paths", ctx.agentStatePaths)
+        put("aggr_state_path", ctx.aggrStatePath)
+        ctx.metricsSinkPath?.let { put("metrics_sink_path", it) }
+      })
     }
   }
 
   override suspend fun finalize(ctx: FinalizeEngineContext) {
     PytorchServerPlanBundle.load(Path.of(ctx.planPath)).use { plan ->
       ensureParent(ctx.serverStatePath)
-      runPhase("finalize", plan, mapOf(
-        "aggr_state_path" to ctx.aggrStatePath,
-        "inter_state_path" to ctx.interStatePath,
-        "server_state_path" to ctx.serverStatePath,
-      ))
+      runPhase("finalize", plan, buildMap {
+        put("aggr_state_path", ctx.aggrStatePath)
+        put("inter_state_path", ctx.interStatePath)
+        put("server_state_path", ctx.serverStatePath)
+        ctx.metricsSinkPath?.let { put("metrics_sink_path", it) }
+      })
     }
   }
 
