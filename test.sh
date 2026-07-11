@@ -11,11 +11,14 @@ NC='\033[0m'
 
 usage() {
   cat <<'EOF'
-Usage: ./test.sh <tier> [<tier> ...]
+Usage: ./test.sh [<tier> ...]
+
+With no tier, runs the fast local set: --tiny --small --medium (no big CLI, no Docker).
 
 Heaviness tiers (exclusive — each runs ONLY its own set; pass several to chain):
 
-  --tiny    Tier A pure-unit tests. No venv, no libtorch, no Docker. Fastest.
+  --all     Everything: --tiny --small --medium --big --huge (Docker required for --huge).
+  --tiny    Tier A pure-unit tests + the ./version engine tests (versions/test_*.py). No venv/libtorch/Docker. Fastest.
   --small   Tier B light I/O + all PyTorch tests (uv venv + libtorch). No Docker.
   --medium  Tier C sandbox / process isolation (libtorch, no venv). No Docker.
   --big     Slow full-CLI end-to-end tests (uv venv + libtorch). No Docker.
@@ -23,9 +26,9 @@ Heaviness tiers (exclusive — each runs ONLY its own set; pass several to chain
             Requires a running Docker daemon.
 
 Examples:
+  ./test.sh                        # default: tiny + small + medium
   ./test.sh --tiny                 # instant smoke check
-  ./test.sh --small --medium       # PyTorch + sandbox
-  ./test.sh --tiny --small --medium --big --huge   # the whole suite
+  ./test.sh --all                  # the whole suite
 EOF
 }
 
@@ -33,13 +36,15 @@ declare -a TIERS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --tiny|--small|--medium|--big|--huge) TIERS+=("${1#--}"); shift ;;
+    --all) TIERS+=(tiny small medium big huge); shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown arg: $1"; echo; usage; exit 1 ;;
   esac
 done
 
+# No tier given: the fast local set (no big CLI, no Docker).
 if [[ ${#TIERS[@]} -eq 0 ]]; then
-  echo "No tier selected."; echo; usage; exit 1
+  TIERS=(tiny small medium)
 fi
 
 cd "$REPO_ROOT"
@@ -106,6 +111,12 @@ run_huge() {
 for tier in "${TIERS[@]}"; do
   case "$tier" in
     huge) run_huge ;;
+    tiny)
+      phase "Kotlin tests (tiny)" ./gradlew test "-Pifed.tier=tiny"
+      # ./version engine: pure-python unit tests + the Gradle surface-probe integration test (no venv/native/docker)
+      phase "version engine unit tests" python3 versions/test_cli.py
+      phase "version surface-probe test" python3 versions/test_surface.py
+      ;;
     *) phase "Kotlin tests ($tier)" ./gradlew test "-Pifed.tier=$tier" ;;
   esac
 done
