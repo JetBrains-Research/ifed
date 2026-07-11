@@ -1,0 +1,1200 @@
+{
+  "history": [
+    {
+      "class": "seed",
+      "reasons": [
+        "24 parts"
+      ],
+      "version": "1.0.2"
+    },
+    {
+      "class": "rebaseline",
+      "reasons": [
+        "representation refresh (2 change(s))"
+      ],
+      "version": "1.0.2"
+    },
+    {
+      "class": "rebaseline",
+      "reasons": [
+        "representation refresh (59 change(s))"
+      ],
+      "version": "1.0.2"
+    },
+    {
+      "class": "rebaseline",
+      "reasons": [
+        "representation refresh (15 change(s))"
+      ],
+      "version": "1.0.2"
+    }
+  ],
+  "parts": {
+    "assembly": {
+      "deps": {
+        ":common:serialize": "7c71af2bcc8f",
+        ":common:std": "e788459ae55a",
+        ":dataset:common": "d3b2a3ff5156",
+        ":engine:api:server": "2c88e8d243ac",
+        ":engine:pytorch:common": "d42351f2a8e0",
+        "ch.qos.logback:logback-classic": "1.5.26",
+        "ch.qos.logback:logback-core": "1.5.26",
+        "com.fasterxml.jackson.core:jackson-annotations": "2.20",
+        "com.fasterxml.jackson.core:jackson-core": "2.20.0",
+        "com.fasterxml.jackson.core:jackson-databind": "2.20.0",
+        "com.fasterxml.jackson.dataformat:jackson-dataformat-toml": "2.20.0",
+        "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml": "2.20.0",
+        "com.fasterxml.jackson.module:jackson-module-kotlin": "2.20.0",
+        "com.google.code.findbugs:jsr305": "3.0.2",
+        "com.google.errorprone:error_prone_annotations": "2.45.0",
+        "com.google.guava:failureaccess": "1.0.3",
+        "com.google.guava:guava": "33.5.0-android",
+        "com.google.guava:listenablefuture": "9999.0-empty-to-avoid-conflict-with-guava",
+        "com.google.j2objc:j2objc-annotations": "3.1",
+        "com.google.protobuf:protobuf-java": "4.32.1",
+        "com.google.protobuf:protobuf-kotlin": "4.32.1",
+        "commons-codec:commons-codec": "1.19.0",
+        "commons-io:commons-io": "2.20.0",
+        "io.grpc:grpc-api": "1.79.0",
+        "io.grpc:grpc-kotlin-stub": "1.5.0",
+        "io.grpc:grpc-stub": "1.79.0",
+        "io.ktor:ktor-http-jvm": "3.0.1",
+        "io.ktor:ktor-io-jvm": "3.0.1",
+        "io.ktor:ktor-serialization-jackson-jvm": "3.0.1",
+        "io.ktor:ktor-serialization-jvm": "3.0.1",
+        "io.ktor:ktor-serialization-kotlinx-jvm": "3.0.1",
+        "io.ktor:ktor-serialization-kotlinx-protobuf-jvm": "3.0.1",
+        "io.ktor:ktor-utils-jvm": "3.0.1",
+        "io.ktor:ktor-websockets-jvm": "3.0.1",
+        "javax.annotation:javax.annotation-api": "1.3.2",
+        "libtorch": "2.11.0",
+        "net.bytebuddy:byte-buddy": "1.17.5",
+        "net.logstash.logback:logstash-logback-encoder": "8.0",
+        "org.apache.commons:commons-compress": "1.28.0",
+        "org.apache.commons:commons-lang3": "3.18.0",
+        "org.codehaus.mojo:animal-sniffer-annotations": "1.26",
+        "org.jetbrains.kotlin:kotlin-reflect": "2.2.20",
+        "org.jetbrains.kotlin:kotlin-stdlib": "2.2.20",
+        "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm": "1.10.2",
+        "org.jetbrains.kotlinx:kotlinx-datetime-jvm": "0.6.2",
+        "org.jetbrains.kotlinx:kotlinx-io-bytestring-jvm": "0.8.0",
+        "org.jetbrains.kotlinx:kotlinx-io-core-jvm": "0.8.0",
+        "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm": "1.9.0",
+        "org.jetbrains.kotlinx:kotlinx-serialization-json-jvm": "1.9.0",
+        "org.jetbrains.kotlinx:kotlinx-serialization-protobuf-jvm": "1.9.0",
+        "org.jetbrains:annotations": "23.0.0",
+        "org.jspecify:jspecify": "1.0.0",
+        "org.slf4j:slf4j-api": "2.0.17",
+        "org.yaml:snakeyaml": "2.4"
+      },
+      "kind": "assembly"
+    },
+    "org.jetbrains.ifed.dataset.api.Dataset": {
+      "kind": "structural",
+      "members": {
+        "maxAgeHours": {
+          "required": true,
+          "type": "method"
+        },
+        "maxSizeBytes": {
+          "required": true,
+          "type": "method"
+        },
+        "name": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.dataset.api.DatasetIdentity": {
+      "kind": "structural",
+      "members": {
+        "Companion": {
+          "required": false,
+          "type": "field"
+        },
+        "equals": {
+          "required": false,
+          "type": "method"
+        },
+        "getName": {
+          "required": false,
+          "type": "method"
+        },
+        "getVersion": {
+          "required": false,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": false,
+          "type": "method"
+        },
+        "toString": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.dataset.api.DatasetMetadata": {
+      "kind": "structural",
+      "members": {
+        "Companion": {
+          "required": false,
+          "type": "field"
+        },
+        "equals": {
+          "required": false,
+          "type": "method"
+        },
+        "getFields": {
+          "required": false,
+          "type": "method"
+        },
+        "getId": {
+          "required": false,
+          "type": "method"
+        },
+        "getRetention": {
+          "required": false,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": false,
+          "type": "method"
+        },
+        "toString": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.dataset.api.DatasetReader": {
+      "kind": "structural",
+      "members": {
+        "count": {
+          "required": true,
+          "type": "method"
+        },
+        "iterate": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.dataset.api.DatasetRecord": {
+      "kind": "structural",
+      "members": {
+        "constructor-impl": {
+          "required": false,
+          "type": "method"
+        },
+        "equals": {
+          "required": false,
+          "type": "method"
+        },
+        "equals-impl": {
+          "required": false,
+          "type": "method"
+        },
+        "equals-impl0": {
+          "required": false,
+          "type": "method"
+        },
+        "getFields": {
+          "required": false,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": false,
+          "type": "method"
+        },
+        "hashCode-impl": {
+          "required": false,
+          "type": "method"
+        },
+        "toString": {
+          "required": false,
+          "type": "method"
+        },
+        "toString-impl": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.dataset.api.DatasetStorage": {
+      "kind": "structural",
+      "members": {
+        "list": {
+          "required": true,
+          "type": "method"
+        },
+        "openToWrite": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.dataset.api.DatasetStorageView": {
+      "kind": "structural",
+      "members": {
+        "openToRead": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.dataset.api.DatasetWriter": {
+      "kind": "structural",
+      "members": {
+        "write-hajuznw": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.dataset.api.RetentionPolicy": {
+      "kind": "structural",
+      "members": {
+        "Companion": {
+          "required": false,
+          "type": "field"
+        },
+        "component2-FghU774": {
+          "required": false,
+          "type": "method"
+        },
+        "copy-Kx4hsE0": {
+          "required": false,
+          "type": "method"
+        },
+        "equals": {
+          "required": false,
+          "type": "method"
+        },
+        "getMaxAge-FghU774": {
+          "required": false,
+          "type": "method"
+        },
+        "getMaxSizeBytes": {
+          "required": false,
+          "type": "method"
+        },
+        "getMaxWriteRpm": {
+          "required": false,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": false,
+          "type": "method"
+        },
+        "toString": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.dataset.api.TypedDatasetWriter": {
+      "kind": "structural",
+      "members": {
+        "getVersion": {
+          "required": true,
+          "type": "method"
+        },
+        "write": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.api.agent.AgentEngine": {
+      "kind": "structural",
+      "members": {
+        "federate": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.api.agent.AgentEngineFactory": {
+      "kind": "structural",
+      "members": {
+        "create": {
+          "required": true,
+          "type": "method"
+        },
+        "start": {
+          "required": true,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.api.agent.DiagnoseRequest": {
+      "kind": "structural",
+      "members": {
+        "Companion": {
+          "required": false,
+          "type": "field"
+        },
+        "equals": {
+          "required": false,
+          "type": "method"
+        },
+        "getDatasetName": {
+          "required": false,
+          "type": "method"
+        },
+        "getDatasetVersion": {
+          "required": false,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": false,
+          "type": "method"
+        },
+        "toString": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.api.agent.DiagnoseResponse": {
+      "kind": "structural",
+      "members": {
+        "Companion": {
+          "required": false,
+          "type": "field"
+        },
+        "equals": {
+          "required": false,
+          "type": "method"
+        },
+        "getEngines": {
+          "required": false,
+          "type": "method"
+        },
+        "getGpuAvailable": {
+          "required": false,
+          "type": "method"
+        },
+        "getGpuDevice": {
+          "required": false,
+          "type": "method"
+        },
+        "getGpuName": {
+          "required": false,
+          "type": "method"
+        },
+        "getSandboxHeapMb": {
+          "required": false,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": false,
+          "type": "method"
+        },
+        "toString": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.api.agent.DiagnoseResult": {
+      "kind": "structural",
+      "members": {
+        "Companion": {
+          "required": false,
+          "type": "field"
+        },
+        "equals": {
+          "required": false,
+          "type": "method"
+        },
+        "getAvailable": {
+          "required": false,
+          "type": "method"
+        },
+        "getEngineType": {
+          "required": false,
+          "type": "method"
+        },
+        "getError": {
+          "required": false,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": false,
+          "type": "method"
+        },
+        "toString": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.api.agent.DiagnosticRecord": {
+      "kind": "structural",
+      "members": {
+        "equals": {
+          "required": false,
+          "type": "method"
+        },
+        "getX": {
+          "required": false,
+          "type": "method"
+        },
+        "getY": {
+          "required": false,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": false,
+          "type": "method"
+        },
+        "toString": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.api.agent.FederateContext": {
+      "kind": "structural",
+      "members": {
+        "Companion": {
+          "required": false,
+          "type": "field"
+        },
+        "equals": {
+          "required": false,
+          "type": "method"
+        },
+        "getDatasetSlice": {
+          "required": false,
+          "type": "method"
+        },
+        "getDatasets": {
+          "required": false,
+          "type": "method"
+        },
+        "getDevice": {
+          "required": false,
+          "type": "method"
+        },
+        "getInput": {
+          "required": false,
+          "type": "method"
+        },
+        "getOutput": {
+          "required": false,
+          "type": "method"
+        },
+        "getPlan": {
+          "required": false,
+          "type": "method"
+        },
+        "getTaskId": {
+          "required": false,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": false,
+          "type": "method"
+        },
+        "toString": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.api.common.ComputationEngine": {
+      "kind": "structural",
+      "members": {
+        "equals": {
+          "required": false,
+          "type": "method"
+        },
+        "getType": {
+          "required": false,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": false,
+          "type": "method"
+        },
+        "toString": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.api.common.ExecutionEngineType": {
+      "kind": "structural",
+      "members": {
+        "KOTLIN": {
+          "required": false,
+          "type": "field"
+        },
+        "PYTORCH": {
+          "required": false,
+          "type": "field"
+        },
+        "TFF": {
+          "required": false,
+          "type": "field"
+        },
+        "UNKNOWN": {
+          "required": false,
+          "type": "field"
+        },
+        "getEntries": {
+          "required": false,
+          "type": "method"
+        },
+        "valueOf": {
+          "required": false,
+          "type": "method"
+        },
+        "values": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.pytorch.agent.LibtorchBridge": {
+      "kind": "structural",
+      "members": {
+        "Companion": {
+          "required": false,
+          "type": "field"
+        },
+        "detectDevice": {
+          "required": false,
+          "type": "method"
+        },
+        "gpuDeviceName": {
+          "required": false,
+          "type": "method"
+        },
+        "isGpuAvailable": {
+          "required": false,
+          "type": "method"
+        },
+        "train": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.pytorch.agent.PytorchAgentEngine": {
+      "kind": "structural",
+      "members": {
+        "Companion": {
+          "required": false,
+          "type": "field"
+        },
+        "federate": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.pytorch.agent.PytorchAgentEngineKt": {
+      "kind": "structural",
+      "members": {}
+    },
+    "reexposed": {
+      "deps": {
+        "org.jetbrains.kotlin:kotlin-stdlib": "2.2.20",
+        "org.jetbrains:annotations": "13.0"
+      },
+      "kind": "reexposed"
+    },
+    "torch.classes.ifed.BooleanColumn": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "member"
+        },
+        "is_null": {
+          "required": false,
+          "type": "member"
+        },
+        "len": {
+          "required": false,
+          "type": "member"
+        },
+        "name": {
+          "required": false,
+          "type": "member"
+        },
+        "show": {
+          "required": false,
+          "type": "member"
+        },
+        "tensor": {
+          "required": false,
+          "type": "member"
+        },
+        "to_signed": {
+          "required": false,
+          "type": "member"
+        }
+      }
+    },
+    "torch.classes.ifed.BooleanColumns": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "member"
+        },
+        "filter": {
+          "required": false,
+          "type": "member"
+        },
+        "get": {
+          "required": false,
+          "type": "member"
+        },
+        "is_null": {
+          "required": false,
+          "type": "member"
+        },
+        "len": {
+          "required": false,
+          "type": "member"
+        },
+        "names": {
+          "required": false,
+          "type": "member"
+        },
+        "select": {
+          "required": false,
+          "type": "member"
+        },
+        "show": {
+          "required": false,
+          "type": "member"
+        },
+        "tensors": {
+          "required": false,
+          "type": "member"
+        },
+        "to_signed": {
+          "required": false,
+          "type": "member"
+        }
+      }
+    },
+    "torch.classes.ifed.CategoricalColumn": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "member"
+        },
+        "is_null": {
+          "required": false,
+          "type": "member"
+        },
+        "len": {
+          "required": false,
+          "type": "member"
+        },
+        "name": {
+          "required": false,
+          "type": "member"
+        },
+        "show": {
+          "required": false,
+          "type": "member"
+        },
+        "tensor": {
+          "required": false,
+          "type": "member"
+        }
+      }
+    },
+    "torch.classes.ifed.CategoricalColumns": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "member"
+        },
+        "filter": {
+          "required": false,
+          "type": "member"
+        },
+        "get": {
+          "required": false,
+          "type": "member"
+        },
+        "is_null": {
+          "required": false,
+          "type": "member"
+        },
+        "len": {
+          "required": false,
+          "type": "member"
+        },
+        "names": {
+          "required": false,
+          "type": "member"
+        },
+        "select": {
+          "required": false,
+          "type": "member"
+        },
+        "show": {
+          "required": false,
+          "type": "member"
+        },
+        "tensors": {
+          "required": false,
+          "type": "member"
+        }
+      }
+    },
+    "torch.classes.ifed.Dataset": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "member"
+        },
+        "booleans": {
+          "required": false,
+          "type": "member"
+        },
+        "categoricals": {
+          "required": false,
+          "type": "member"
+        },
+        "create": {
+          "required": false,
+          "type": "member"
+        },
+        "filter": {
+          "required": false,
+          "type": "member"
+        },
+        "floats": {
+          "required": false,
+          "type": "member"
+        },
+        "get_boolean": {
+          "required": false,
+          "type": "member"
+        },
+        "get_categorical": {
+          "required": false,
+          "type": "member"
+        },
+        "get_float": {
+          "required": false,
+          "type": "member"
+        },
+        "get_integer": {
+          "required": false,
+          "type": "member"
+        },
+        "get_string": {
+          "required": false,
+          "type": "member"
+        },
+        "integers": {
+          "required": false,
+          "type": "member"
+        },
+        "join": {
+          "required": false,
+          "type": "member"
+        },
+        "join_on": {
+          "required": false,
+          "type": "member"
+        },
+        "len": {
+          "required": false,
+          "type": "member"
+        },
+        "select": {
+          "required": false,
+          "type": "member"
+        },
+        "show": {
+          "required": false,
+          "type": "member"
+        },
+        "strings": {
+          "required": false,
+          "type": "member"
+        },
+        "tensors": {
+          "required": false,
+          "type": "member"
+        }
+      }
+    },
+    "torch.classes.ifed.FloatColumn": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "member"
+        },
+        "iqr": {
+          "required": false,
+          "type": "member"
+        },
+        "is_null": {
+          "required": false,
+          "type": "member"
+        },
+        "len": {
+          "required": false,
+          "type": "member"
+        },
+        "max": {
+          "required": false,
+          "type": "member"
+        },
+        "min": {
+          "required": false,
+          "type": "member"
+        },
+        "name": {
+          "required": false,
+          "type": "member"
+        },
+        "percentile": {
+          "required": false,
+          "type": "member"
+        },
+        "robust_scale": {
+          "required": false,
+          "type": "member"
+        },
+        "show": {
+          "required": false,
+          "type": "member"
+        },
+        "tensor": {
+          "required": false,
+          "type": "member"
+        }
+      }
+    },
+    "torch.classes.ifed.FloatColumns": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "member"
+        },
+        "concat": {
+          "required": false,
+          "type": "member"
+        },
+        "filter": {
+          "required": false,
+          "type": "member"
+        },
+        "get": {
+          "required": false,
+          "type": "member"
+        },
+        "is_null": {
+          "required": false,
+          "type": "member"
+        },
+        "len": {
+          "required": false,
+          "type": "member"
+        },
+        "names": {
+          "required": false,
+          "type": "member"
+        },
+        "select": {
+          "required": false,
+          "type": "member"
+        },
+        "show": {
+          "required": false,
+          "type": "member"
+        },
+        "tensors": {
+          "required": false,
+          "type": "member"
+        }
+      }
+    },
+    "torch.classes.ifed.IntegerColumn": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "member"
+        },
+        "is_null": {
+          "required": false,
+          "type": "member"
+        },
+        "len": {
+          "required": false,
+          "type": "member"
+        },
+        "name": {
+          "required": false,
+          "type": "member"
+        },
+        "show": {
+          "required": false,
+          "type": "member"
+        },
+        "tensor": {
+          "required": false,
+          "type": "member"
+        },
+        "to_float": {
+          "required": false,
+          "type": "member"
+        }
+      }
+    },
+    "torch.classes.ifed.IntegerColumns": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "member"
+        },
+        "filter": {
+          "required": false,
+          "type": "member"
+        },
+        "get": {
+          "required": false,
+          "type": "member"
+        },
+        "is_null": {
+          "required": false,
+          "type": "member"
+        },
+        "len": {
+          "required": false,
+          "type": "member"
+        },
+        "names": {
+          "required": false,
+          "type": "member"
+        },
+        "select": {
+          "required": false,
+          "type": "member"
+        },
+        "show": {
+          "required": false,
+          "type": "member"
+        },
+        "tensors": {
+          "required": false,
+          "type": "member"
+        },
+        "to_floats": {
+          "required": false,
+          "type": "member"
+        }
+      }
+    },
+    "torch.classes.ifed.StringColumn": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "member"
+        },
+        "contains": {
+          "required": false,
+          "type": "member"
+        },
+        "eq": {
+          "required": false,
+          "type": "member"
+        },
+        "filter": {
+          "required": false,
+          "type": "member"
+        },
+        "from_raw": {
+          "required": false,
+          "type": "member"
+        },
+        "get": {
+          "required": false,
+          "type": "member"
+        },
+        "hash": {
+          "required": false,
+          "type": "member"
+        },
+        "len": {
+          "required": false,
+          "type": "member"
+        },
+        "match": {
+          "required": false,
+          "type": "member"
+        },
+        "show": {
+          "required": false,
+          "type": "member"
+        },
+        "starts_with": {
+          "required": false,
+          "type": "member"
+        },
+        "to_categorical": {
+          "required": false,
+          "type": "member"
+        },
+        "tokenize": {
+          "required": false,
+          "type": "member"
+        },
+        "unique": {
+          "required": false,
+          "type": "member"
+        }
+      }
+    },
+    "torch.classes.ifed.StringColumns": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "member"
+        },
+        "filter": {
+          "required": false,
+          "type": "member"
+        },
+        "get": {
+          "required": false,
+          "type": "member"
+        },
+        "names": {
+          "required": false,
+          "type": "member"
+        },
+        "select": {
+          "required": false,
+          "type": "member"
+        },
+        "show": {
+          "required": false,
+          "type": "member"
+        }
+      }
+    },
+    "torch.classes.ifed.Tokenizer": {
+      "kind": "structural",
+      "members": {
+        "__init__": {
+          "required": false,
+          "type": "member"
+        },
+        "__pickle__": {
+          "required": false,
+          "type": "member"
+        },
+        "pad_id": {
+          "required": false,
+          "type": "member"
+        },
+        "token_to_id": {
+          "required": false,
+          "type": "member"
+        },
+        "vocab_size": {
+          "required": false,
+          "type": "member"
+        }
+      }
+    },
+    "torch.library.common.plural": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "member"
+        },
+        "filter": {
+          "required": false,
+          "type": "member"
+        },
+        "get": {
+          "required": false,
+          "type": "member"
+        },
+        "is_null": {
+          "required": false,
+          "type": "member"
+        },
+        "len": {
+          "required": false,
+          "type": "member"
+        },
+        "names": {
+          "required": false,
+          "type": "member"
+        },
+        "select": {
+          "required": false,
+          "type": "member"
+        },
+        "show": {
+          "required": false,
+          "type": "member"
+        },
+        "tensors": {
+          "required": false,
+          "type": "member"
+        }
+      }
+    },
+    "torch.library.common.singular": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "member"
+        },
+        "is_null": {
+          "required": false,
+          "type": "member"
+        },
+        "len": {
+          "required": false,
+          "type": "member"
+        },
+        "name": {
+          "required": false,
+          "type": "member"
+        },
+        "show": {
+          "required": false,
+          "type": "member"
+        },
+        "tensor": {
+          "required": false,
+          "type": "member"
+        }
+      }
+    }
+  },
+  "version": "1.0.2"
+}

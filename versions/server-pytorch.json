@@ -1,0 +1,266 @@
+{
+  "history": [
+    {
+      "class": "seed",
+      "reasons": [
+        "9 parts"
+      ],
+      "version": "1.0.2"
+    },
+    {
+      "class": "rebaseline",
+      "reasons": [
+        "representation refresh (81 change(s))"
+      ],
+      "version": "1.0.2"
+    }
+  ],
+  "parts": {
+    "assembly": {
+      "deps": {
+        ":common:serialize": "7c71af2bcc8f",
+        ":common:std": "e788459ae55a",
+        ":dataset:api": "f41588406a39",
+        ":engine:api:common": "6906bf0039d8",
+        ":engine:api:server": "2c88e8d243ac",
+        ":engine:pytorch:common": "d42351f2a8e0",
+        ":engine:sandbox:api": "f5122565f466",
+        ":engine:sandbox:common": "0d7a31ca058b",
+        ":engine:sandbox:isolation:api": "a59117348c87",
+        ":engine:sandbox:pool": "de1d82061da7",
+        "ch.qos.logback:logback-classic": "1.5.26",
+        "ch.qos.logback:logback-core": "1.5.26",
+        "com.fasterxml.jackson.core:jackson-annotations": "2.20",
+        "com.fasterxml.jackson.core:jackson-core": "2.20.0",
+        "com.fasterxml.jackson.core:jackson-databind": "2.20.0",
+        "com.fasterxml.jackson.dataformat:jackson-dataformat-toml": "2.20.0",
+        "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml": "2.20.0",
+        "com.fasterxml.jackson.module:jackson-module-kotlin": "2.20.0",
+        "com.google.android:annotations": "4.1.1.4",
+        "com.google.api.grpc:proto-google-common-protos": "2.63.2",
+        "com.google.code.findbugs:jsr305": "3.0.2",
+        "com.google.code.gson:gson": "2.12.1",
+        "com.google.errorprone:error_prone_annotations": "2.45.0",
+        "com.google.guava:failureaccess": "1.0.3",
+        "com.google.guava:guava": "33.5.0-android",
+        "com.google.guava:listenablefuture": "9999.0-empty-to-avoid-conflict-with-guava",
+        "com.google.j2objc:j2objc-annotations": "3.1",
+        "com.google.protobuf:protobuf-java": "4.32.1",
+        "com.google.protobuf:protobuf-kotlin": "4.32.1",
+        "commons-codec:commons-codec": "1.19.0",
+        "commons-io:commons-io": "2.20.0",
+        "io.grpc:grpc-api": "1.79.0",
+        "io.grpc:grpc-context": "1.79.0",
+        "io.grpc:grpc-core": "1.79.0",
+        "io.grpc:grpc-kotlin-stub": "1.5.0",
+        "io.grpc:grpc-netty": "1.79.0",
+        "io.grpc:grpc-protobuf": "1.79.0",
+        "io.grpc:grpc-protobuf-lite": "1.79.0",
+        "io.grpc:grpc-stub": "1.79.0",
+        "io.grpc:grpc-util": "1.79.0",
+        "io.ktor:ktor-http-jvm": "3.0.1",
+        "io.ktor:ktor-io-jvm": "3.0.1",
+        "io.ktor:ktor-serialization-jackson-jvm": "3.0.1",
+        "io.ktor:ktor-serialization-jvm": "3.0.1",
+        "io.ktor:ktor-serialization-kotlinx-jvm": "3.0.1",
+        "io.ktor:ktor-serialization-kotlinx-protobuf-jvm": "3.0.1",
+        "io.ktor:ktor-utils-jvm": "3.0.1",
+        "io.ktor:ktor-websockets-jvm": "3.0.1",
+        "io.netty:netty-buffer": "4.1.130.Final",
+        "io.netty:netty-codec": "4.1.130.Final",
+        "io.netty:netty-codec-http": "4.1.130.Final",
+        "io.netty:netty-codec-http2": "4.1.130.Final",
+        "io.netty:netty-codec-socks": "4.1.130.Final",
+        "io.netty:netty-common": "4.1.130.Final",
+        "io.netty:netty-handler": "4.1.130.Final",
+        "io.netty:netty-handler-proxy": "4.1.130.Final",
+        "io.netty:netty-resolver": "4.1.130.Final",
+        "io.netty:netty-transport": "4.1.130.Final",
+        "io.netty:netty-transport-classes-epoll": "4.1.119.Final",
+        "io.netty:netty-transport-classes-kqueue": "4.1.119.Final",
+        "io.netty:netty-transport-native-epoll": "4.1.119.Final",
+        "io.netty:netty-transport-native-kqueue": "4.1.119.Final",
+        "io.netty:netty-transport-native-unix-common": "4.1.130.Final",
+        "io.perfmark:perfmark-api": "0.27.0",
+        "javax.annotation:javax.annotation-api": "1.3.2",
+        "net.logstash.logback:logstash-logback-encoder": "8.0",
+        "org.apache.commons:commons-compress": "1.28.0",
+        "org.apache.commons:commons-lang3": "3.18.0",
+        "org.codehaus.mojo:animal-sniffer-annotations": "1.26",
+        "org.jetbrains.kotlin:kotlin-reflect": "2.2.20",
+        "org.jetbrains.kotlin:kotlin-stdlib": "2.2.20",
+        "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm": "1.10.2",
+        "org.jetbrains.kotlinx:kotlinx-datetime-jvm": "0.6.2",
+        "org.jetbrains.kotlinx:kotlinx-io-bytestring-jvm": "0.8.0",
+        "org.jetbrains.kotlinx:kotlinx-io-core-jvm": "0.8.0",
+        "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm": "1.9.0",
+        "org.jetbrains.kotlinx:kotlinx-serialization-json-jvm": "1.9.0",
+        "org.jetbrains.kotlinx:kotlinx-serialization-protobuf-jvm": "1.9.0",
+        "org.jetbrains:annotations": "23.0.0",
+        "org.jspecify:jspecify": "1.0.0",
+        "org.slf4j:slf4j-api": "2.0.17",
+        "org.yaml:snakeyaml": "2.4"
+      },
+      "kind": "assembly"
+    },
+    "org.jetbrains.ifed.engine.pytorch.server.PerTaskVenvBuilder": {
+      "kind": "structural",
+      "members": {
+        "Companion": {
+          "required": false,
+          "type": "field"
+        },
+        "build": {
+          "required": false,
+          "type": "method"
+        },
+        "delete": {
+          "required": false,
+          "type": "method"
+        },
+        "sweepOrphans": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.pytorch.server.PipInstallPolicy": {
+      "kind": "structural",
+      "members": {
+        "Companion": {
+          "required": false,
+          "type": "field"
+        },
+        "equals": {
+          "required": false,
+          "type": "method"
+        },
+        "getAllowedIndexUrls": {
+          "required": false,
+          "type": "method"
+        },
+        "getTimeoutSecs": {
+          "required": false,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": false,
+          "type": "method"
+        },
+        "toString": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.pytorch.server.PytorchPythonRuntime": {
+      "kind": "structural",
+      "members": {
+        "equals": {
+          "required": false,
+          "type": "method"
+        },
+        "getBasePrefix": {
+          "required": false,
+          "type": "method"
+        },
+        "getExtraReadablePaths": {
+          "required": false,
+          "type": "method"
+        },
+        "getLibpython": {
+          "required": false,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": false,
+          "type": "method"
+        },
+        "toString": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.pytorch.server.PytorchServerBridge": {
+      "kind": "structural",
+      "members": {
+        "Companion": {
+          "required": false,
+          "type": "field"
+        },
+        "runPhase": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.pytorch.server.PytorchServerEngine": {
+      "kind": "structural",
+      "members": {
+        "Companion": {
+          "required": false,
+          "type": "field"
+        },
+        "aggregate": {
+          "required": false,
+          "type": "method"
+        },
+        "finalize": {
+          "required": false,
+          "type": "method"
+        },
+        "init": {
+          "required": false,
+          "type": "method"
+        },
+        "prepare": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.pytorch.server.PytorchServerRuntimeProbe": {
+      "kind": "structural",
+      "members": {
+        "INSTANCE": {
+          "required": false,
+          "type": "field"
+        },
+        "probe": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.engine.pytorch.server.PytorchTaskEnvironment": {
+      "kind": "structural",
+      "members": {
+        "Companion": {
+          "required": false,
+          "type": "field"
+        },
+        "close": {
+          "required": false,
+          "type": "method"
+        },
+        "getDescriptor": {
+          "required": false,
+          "type": "method"
+        },
+        "install": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "reexposed": {
+      "deps": {
+        "org.jetbrains.kotlin:kotlin-stdlib": "2.2.20",
+        "org.jetbrains:annotations": "13.0"
+      },
+      "kind": "reexposed"
+    }
+  },
+  "version": "1.0.2"
+}

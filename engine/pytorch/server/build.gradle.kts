@@ -1,3 +1,4 @@
+import buildsrc.registerSurfaceTask
 import org.gradle.internal.os.OperatingSystem
 
 plugins {
@@ -155,3 +156,5 @@ tasks.test {
     .withPropertyName("pytorchTestVenv")
     .withPathSensitivity(PathSensitivity.RELATIVE)
 }
+
+registerSurfaceTask()  // `./version` probe: writes this component's surface JSON (shared buildSrc task)

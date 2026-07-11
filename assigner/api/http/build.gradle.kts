@@ -1,3 +1,5 @@
+import buildsrc.registerSurfaceTask
+
 plugins {
   id("buildsrc.convention.kotlin-jvm")
 }
@@ -16,3 +18,5 @@ dependencies {
   testImplementation(kotlin("test"))
   testRuntimeOnly(libs.junitPlatformLauncher)
 }
+
+registerSurfaceTask()  // `./version` probe (agent-transport): the agent-facing wire contract + its api-closure

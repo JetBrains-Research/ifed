@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
-"""Derive each component's semver from its public surface (API/wire/deps), not by hand; deploys are gated on it.
+"""Derive each component's semver from its public surface (API + the transitive Gradle closure it bundles),
+not by hand; deploys are gated on it.
+
+The `assembly` facet IS the resolved transitive Gradle closure — each bundled internal module as a
+surface-hash, each third-party as its resolved version — so a change in anything a component bundles ripples
+into its version automatically. There is no hand-declared dependency graph: the graph is Gradle's. Such
+bundled changes bump only `patch` — "inclusion != severity": a component's own contract severity lives on
+itself, not on everything that bundles it. Cross-version compatibility is the runtime gate's job
+(docs/dev/contract-versioning.md), not a downstream's semver, so a breaking upstream surfacing as a
+downstream patch is by design.
 
 Commands: show (report drift, bump on confirm) · deploy <env> (gate then deploy) · rebase (refresh golden) · live (versions per env).
 Run `./version` for usage.
@@ -11,6 +20,10 @@ import subprocess
 import sys
 
 SEV = {"none": 0, "patch": 1, "additive": 2, "breaking": 3}
+
+
+def _paint(code, s):  # ANSI color only when writing to a terminal
+    return f"\033[{code}m{s}\033[0m" if sys.stdout.isatty() else s
 
 
 def _parse_ver(v):
@@ -116,37 +129,17 @@ def _run_probe(cmd):
     return json.loads(r.stdout)
 
 
-def _topo(registry):
-    """Order components leaves-first from the `deps` edges; a cycle is an error."""
-    order, seen, temp = [], set(), set()
-
-    def visit(n):
-        if n in seen:
-            return
-        if n in temp:
-            sys.exit(f"dependency cycle at {n}")
-        temp.add(n)
-        for d in registry.get(n, {}).get("deps", []):
-            if d in registry:
-                visit(d)
-        temp.discard(n)
-        seen.add(n)
-        order.append(n)
-
-    for n in sorted(registry):
-        visit(n)
-    return order
-
-
 def _plan(state_dir, seed_version):
-    """Run probes in dependency order; propagate proposed upstream versions so bumps cascade."""
+    """Run every component's probe and classify its surface against the golden. Components are independent:
+    each one's `assembly` already reflects its full transitive Gradle closure, so there is no cross-component
+    cascade to order or coordinate."""
     reg_path = os.path.join(state_dir, "registry.json")
     if not os.path.exists(reg_path):
-        sys.exit(f"no registry at {reg_path} — list components as {{ \"<name>\": {{ \"probe\": \"<cmd>\", \"deps\": [] }} }}")
+        sys.exit(f"no registry at {reg_path} — list components as {{ \"<name>\": {{ \"probe\": \"<cmd>\" }} }}")
     with open(reg_path) as f:
         registry = json.load(f)
-    proposed, rows = {}, []
-    for comp in _topo(registry):
+    rows = []
+    for comp in sorted(registry):
         row = {"comp": comp}
         try:
             surface = _run_probe(registry[comp]["probe"])
@@ -155,14 +148,8 @@ def _plan(state_dir, seed_version):
             rows.append(row)
             continue
         seedv = surface.pop("$version", seed_version)  # reserved: seed the first snapshot from the component's current version
-        for part in surface.values():
-            if part.get("kind") == "assembly":
-                for d in list(part.get("deps", {})):
-                    if d in registry and d in proposed:
-                        part["deps"][d] = proposed[d]  # reflect a same-run upstream bump
         path = os.path.join(state_dir, comp + ".json")
         if not os.path.exists(path):
-            proposed[comp] = seedv
             row.update(status="seed", prev="(new)", proposed=seedv, cls="seed",
                        reasons=[f"{len(surface)} parts"], surface=surface, path=path)
             rows.append(row)
@@ -170,11 +157,10 @@ def _plan(state_dir, seed_version):
         with open(path) as f:
             st = json.load(f)
         cls, reasons = _classify(st["parts"], surface)
-        proposed[comp] = _bump(st["version"], cls)
         if cls == "none":
             row.update(status="clean", prev=st["version"], proposed=st["version"], cls="none", reasons=[])
         else:
-            row.update(status="changed", prev=st["version"], proposed=proposed[comp],
+            row.update(status="changed", prev=st["version"], proposed=_bump(st["version"], cls),
                        cls=cls, reasons=[r for _, r in reasons], surface=surface, path=path, state=st)
         rows.append(row)
     return rows
@@ -189,8 +175,8 @@ def _why(row):
 
 def _report(rows):
     w = max([len(r["comp"]) for r in rows] + [9])
-    print(f"{'component'.ljust(w)}  {'current':>8}  {'proposed':>8}  change     why")
-    for r in rows:
+    print(_paint("1;33", f"{'component'.ljust(w)}  {'current':>8}  {'proposed':>8}  change     why"))
+    for r in sorted(rows, key=lambda x: x["comp"]):  # display sorted by name
         cur = r.get("prev", "?") if r["status"] != "error" else "?"
         prop = r.get("proposed", "?") if r["status"] != "error" else "?"
         tag = {"clean": "—", "changed": r.get("cls", "").upper(), "seed": "seed", "error": "ERROR"}[r["status"]]
@@ -227,7 +213,7 @@ def _apply(rows, args):
 
 
 def _plan_filtered(state_dir, seed_version, components):
-    """Full-graph plan (for cascade), then filtered + reported; returns (rows, errors, pending)."""
+    """Plan, then filter + report; returns (rows, errors, pending)."""
     rows = _plan(state_dir, seed_version)
     if components:
         known = {r["comp"] for r in rows}

@@ -1,3 +1,4 @@
+import buildsrc.registerSurfaceTask
 import org.gradle.internal.os.OperatingSystem
 import java.security.MessageDigest
 
@@ -227,6 +228,158 @@ abstract class ComputeBridgeVersionTask : DefaultTask() {
   }
 }
 
+// pytorch-bridge `./version` surface: the torch.classes.ifed.* registry parsed from torch_library.cpp, each
+// op carrying its SIGNATURE from the class headers (add=additive, remove/signature-change=breaking), plus an
+// impl-hash of the C++ sources (any impl change -> patch) and libtorch (patch). This is agent-pytorch's native
+// execution contract, versioned as its own component so the semver can identify the native binary.
+abstract class BridgeSurfaceTask : DefaultTask() {
+  @get:InputDirectory
+  @get:PathSensitive(PathSensitivity.RELATIVE)
+  abstract val sourceDir: DirectoryProperty
+
+  @get:Input
+  abstract val libtorchVersion: Property<String>
+
+  @get:Input
+  abstract val currentVersion: Property<String>
+
+  @get:OutputFile
+  abstract val outputFile: RegularFileProperty
+
+  @TaskAction
+  fun emit() {
+    val dir = sourceDir.get().asFile
+    val torchLib = sanitize(File(dir, "torch_library.cpp").readText())
+    val headers = dir.listFiles { f -> f.extension == "h" }?.sortedBy { it.name }
+      ?.joinToString("\n") { sanitize(it.readText()) } ?: ""
+    outputFile.get().asFile.writeText(
+      buildsrc.SurfaceProbe.structuralSurfaceJson(parse(torchLib, headers),
+        mapOf("impl" to hashSources(dir), "libtorch" to libtorchVersion.get()), currentVersion.get())
+    )
+  }
+
+  private fun hashSources(dir: File): String {  // impl signal: any C++ change -> patch (api changes dominate via the structural parts)
+    val md = MessageDigest.getInstance("SHA-256")
+    dir.walkTopDown().filter { it.isFile }.sortedBy { it.relativeTo(dir).path }.forEach { md.update(it.readBytes()) }
+    return md.digest().joinToString("") { "%02x".format(it) }.take(12)
+  }
+
+  private fun braceBody(s: String, startAfter: Int): String {  // balanced {...} from the first brace at/after startAfter
+    val open = s.indexOf('{', startAfter); if (open < 0) return ""
+    var depth = 0
+    for (i in open until s.length) when (s[i]) {
+      '{' -> depth++
+      '}' -> if (--depth == 0) return s.substring(open + 1, i)
+    }
+    return ""
+  }
+
+  // Signature of a registered method = its declaration in the owning class's header (return + params + const),
+  // whitespace-normalized. Not found (e.g. a shared base method) -> fall back to the bare name.
+  private fun declText(headers: String, cppClass: String, method: String): String {
+    // match the DEFINITION (…{), not a forward declaration (…;), so braceBody grabs the right class body.
+    val cm = Regex("\\b(class|struct)\\s+${Regex.escape(cppClass)}\\b[^;{]*\\{").find(headers) ?: return method
+    val body = braceBody(headers, cm.range.first)
+    // Registered ops are public: keep only public sections (a `class` defaults private, a `struct` public),
+    // so a private same-named helper can't be matched and the access label never pollutes the signature.
+    val pub = StringBuilder(); var isPublic = cm.groupValues[1] == "struct"; var last = 0
+    Regex("\\b(public|private|protected)\\s*:").findAll(body).forEach { m ->
+      if (isPublic) pub.append(body, last, m.range.first)
+      isPublic = m.groupValues[1] == "public"; last = m.range.last + 1
+    }
+    if (isPublic) pub.append(body, last, body.length)
+    val pb = pub.toString()
+    val mi = Regex("\\b${Regex.escape(method)}\\s*\\(").find(pb)?.range?.first ?: return method
+    val start = maxOf(pb.lastIndexOf(';', mi), pb.lastIndexOf('{', mi), pb.lastIndexOf('}', mi)) + 1
+    val semi = pb.indexOf(';', mi); val brace = pb.indexOf('{', mi)
+    val end = when { semi < 0 -> if (brace < 0) pb.length else brace; brace < 0 -> semi; else -> minOf(semi, brace) }
+    return pb.substring(start, end).replace(Regex("\\s+"), " ").trim()
+  }
+
+  private fun parse(src: String, headers: String): Map<String, Map<String, String>> {
+    fun template(name: String): Set<String> {  // shared column methods (lambda-defined) — tracked by name
+      val idx = Regex("void\\s+$name\\s*\\(").find(src)?.range?.first ?: return emptySet()
+      return Regex("c\\.def\\(\"([^\"]+)\"").findAll(braceBody(src, idx)).map { it.groupValues[1] }.toSet()
+    }
+    val singular = template("def_singular_common")
+    val plural = template("def_plural_common")
+    val libIdx = Regex("TORCH_LIBRARY\\(ifed,\\s*m\\)\\s*\\{").find(src)?.range?.first
+    val body = if (libIdx != null) braceBody(src, libIdx) else ""
+    // depth-aware split on top-level ';' — def_pickle lambdas carry inner ';' and braces (sanitize()
+    // already neutralized any bracket/';' inside a literal, so this counts real structure only)
+    val stmts = mutableListOf<String>(); val sb = StringBuilder(); var depth = 0
+    for (ch in body) when (ch) {
+      '(', '[', '{' -> { depth++; sb.append(ch) }
+      ')', ']', '}' -> { depth--; sb.append(ch) }
+      ';' -> if (depth == 0) { stmts.add(sb.toString()); sb.setLength(0) } else sb.append(ch)
+      else -> sb.append(ch)
+    }
+    if (sb.isNotBlank()) stmts.add(sb.toString())  // flush a trailing statement with no final ';'
+    val varToName = mutableMapOf<String, String>()   // `auto x = m.class_<Cpp>("Name")` binds x -> Name
+    val varToCpp = mutableMapOf<String, String>()    // and x -> Cpp (C++ type, for header lookup)
+    val classMethods = linkedMapOf<String, MutableMap<String, String>>()  // registeredName -> (method -> signature)
+    fun cppOf(stmt: String) = Regex("m\\.class_<([\\w:]+)>").find(stmt)?.groupValues?.get(1)?.substringAfterLast(':')
+    fun collect(name: String, cpp: String, stmt: String) {  // explicit `.def("reg", &Cpp::method)` with real signatures
+      val methods = classMethods.getOrPut(name) { sortedMapOf() }
+      Regex("\\.def(?:_static)?\\(\"([^\"]+)\",\\s*&[\\w:]*::(\\w+)").findAll(stmt).forEach {
+        methods[it.groupValues[1]] = declText(headers, cpp, it.groupValues[2])
+      }
+      if ("torch::init" in stmt)
+        methods["__init__"] = Regex("torch::init<([^>]*)>").find(stmt)?.let { "init<${it.groupValues[1].replace(Regex("\\s+"), "")}>" } ?: "__init__"
+      if ("def_pickle" in stmt) methods["__pickle__"] = "pickle"
+    }
+    for (stmt in stmts) {
+      val reg = Regex("m\\.class_<[\\w:]+>\\(\"(\\w+)\"\\)").find(stmt)
+      if (reg != null) {
+        val name = reg.groupValues[1]; val cpp = cppOf(stmt) ?: name
+        classMethods.getOrPut(name) { sortedMapOf() }
+        collect(name, cpp, stmt)
+        Regex("auto\\s+(\\w+)\\s*=\\s*m\\.class_<").find(stmt)?.let { varToName[it.groupValues[1]] = name; varToCpp[it.groupValues[1]] = cpp }
+        continue
+      }
+      val common = Regex("def_(singular|plural)_common\\((\\w+)\\)").find(stmt)
+      if (common != null) {
+        val name = varToName[common.groupValues[2]] ?: continue
+        val methods = classMethods.getOrPut(name) { sortedMapOf() }
+        (if (common.groupValues[1] == "singular") singular else plural).forEach { methods.putIfAbsent(it, it) }  // shared method: name is its signature
+        continue
+      }
+      val trimmed = stmt.trimStart()  // `float_col.def(...).def(...)` chain on a bound var
+      for ((v, name) in varToName)
+        if (Regex("^${Regex.escape(v)}\\b").containsMatchIn(trimmed) && (".def" in stmt || "torch::init" in stmt))
+          collect(name, varToCpp[v] ?: name, stmt)
+    }
+    return classMethods.mapKeys { "torch.classes.ifed.${it.key}" }
+  }
+
+  // Strip C++ comments and neutralize structural chars ( (){}[];/ ) that appear INSIDE string/char
+  // literals, so the brace/';' depth-counting and the '//' strip can't be corrupted by literal content.
+  // Word chars inside literals are preserved so the `.def("name")` method-name regex still matches.
+  private fun sanitize(raw: String): String {
+    val out = StringBuilder(raw.length)
+    var i = 0
+    while (i < raw.length) {
+      val c = raw[i]
+      when {
+        c == '/' && i + 1 < raw.length && raw[i + 1] == '/' -> while (i < raw.length && raw[i] != '\n') i++
+        c == '/' && i + 1 < raw.length && raw[i + 1] == '*' -> {
+          i += 2; while (i + 1 < raw.length && !(raw[i] == '*' && raw[i + 1] == '/')) i++; i += 2
+        }
+        c == '"' || c == '\'' -> {
+          out.append(c); i++
+          while (i < raw.length && raw[i] != c) {
+            if (raw[i] == '\\') { out.append("  "); i += 2 }  // drop escaped char (never a method-name char)
+            else { out.append(if (raw[i] in "(){}[];/") ' ' else raw[i]); i++ }
+          }
+          if (i < raw.length) { out.append(c); i++ }
+        }
+        else -> { out.append(c); i++ }
+      }
+    }
+    return out.toString()
+  }
+}
+
 // Auto-generated bridge-version.txt — emitted to <build>/generated-resources/
 // and consumed via the bridgeVersionElements configuration. Fast (just hashes
 // C++ source); deploy.sh invokes this to derive the deployment version.
@@ -277,3 +430,22 @@ dependencies {
   testImplementation(libs.kotlinCoroutinesTest)
   testImplementation(project(":common:safetensors"))
 }
+
+// `./version` probe for the standalone `pytorch-bridge` component: parses the torch.classes.ifed.* registry
+// (with signatures) + impl-hash + libtorch. Its semver is the native bridge's identity (a follow-up will
+// resolve the native lib by it instead of the computeBridgeVersion content hash).
+val libtorchVer = libtorchVersion  // capture before the task property of the same name shadows it
+tasks.register<BridgeSurfaceTask>("bridgeSurface") {
+  group = "versioning"
+  description = "Write the pytorch-bridge versioning surface (torch.classes.ifed.* signatures + impl-hash + libtorch) to build/bridge-surface.json."
+  sourceDir = cppSrc
+  libtorchVersion = libtorchVer
+  currentVersion = project.version.toString()
+  outputFile = layout.buildDirectory.file("bridge-surface.json")
+  outputs.upToDateWhen { false }  // a probe must always reflect current state
+}
+
+// `./version` probe for agent-pytorch. It bundles the native bridge (same module, not on the classpath), so
+// reference the standalone pytorch-bridge component's version -> a bridge bump ripples in as a patch.
+registerSurfaceTask(extraAssembly = mapOf(
+  "pytorch-bridge" to (buildsrc.SurfaceProbe.snapshotVersion(rootProject.file("versions/pytorch-bridge.json")) ?: "0.0.0")))
