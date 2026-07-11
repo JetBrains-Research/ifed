@@ -76,7 +76,7 @@ object AppTelemetry {
   fun scrapeAll(): String = appRegistry.scrape() + temporalRegistry.scrape()  // safe: disjoint metric families
 }
 ```
-Package is **`io.micrometer.prometheusmetrics`** (`PrometheusMeterRegistry`, `PrometheusConfig`) — NOT the legacy `io.micrometer.prometheus` [confirmed c4]. The single init seam is `WorkerService`'s `init { AppTelemetry.init(serviceName.lowercase()) }`, which covers driver/assigner/executor before their `httpServer`/`client` properties initialize (sidestepping Kotlin property init-order hazards); non-`WorkerService` services (auth/apikey, agent/hive) init inline per §2.4/§2.5. `init` is idempotent (`@Synchronized` + `isInitialized` guard), so it is safe to call from either path. `ifed_build_info`'s `version` tag is read from a generated `ifed-build-version.txt` classpath resource produced by a `generateVersionInfo` Gradle task (mirrors `agent/core`'s version-baking task), falling back to `"unknown"` when the resource is absent (e.g. tests running off the classes dir).
+Package is **`io.micrometer.prometheusmetrics`** (`PrometheusMeterRegistry`, `PrometheusConfig`) — NOT the legacy `io.micrometer.prometheus` [confirmed c4]. The single init seam is `WorkerService`'s `init { AppTelemetry.init(serviceName.lowercase()) }`, which covers driver/assigner/executor/meter before their `httpServer`/`client` properties initialize (sidestepping Kotlin property init-order hazards); non-`WorkerService` services (auth/apikey, agent/hive) init inline per §2.4/§2.5. `init` is idempotent (`@Synchronized` + `isInitialized` guard), so it is safe to call from either path. `ifed_build_info`'s `version` tag is read from a generated `ifed-build-version.txt` classpath resource produced by a `generateVersionInfo` Gradle task (mirrors `agent/core`'s version-baking task), falling back to `"unknown"` when the resource is absent (e.g. tests running off the classes dir).
 
 **Why two registries:** the Temporal SDK reporter registers `temporal_*` meters with tag-key sets that Micrometer/Prometheus rejects on a shared registry (`IllegalArgumentException` on inconsistent tag keys) [c6 correction]. Giving Temporal its own `PrometheusMeterRegistry` and concatenating scrapes at `/metrics` avoids it cleanly (the two use disjoint name prefixes, so concatenated exposition is valid). See §11 open question OQ-3 for the shared-registry alternative.
 
@@ -98,7 +98,7 @@ fun createServer(port: Int, /* … */, telemetry: Boolean = false, routes: Appli
   }
 ```
 Keeping `common:telemetry` off `createServer`'s public signature means only metrics-emitting modules (not e.g. `tool`) need it on their classpath.
-Add `/metrics` (and keep `/`) in the CallLogging filter so scrapes don't spam logs. This lights up **driver, assigner, executor** in one edit (they call `createServer(..., telemetry = true)` via `WorkerService`); the **tool Simulator** uses the `telemetry = false` default and does NOT serve `/metrics` (nor init `AppTelemetry`), so the in-proc Simulator never double-registers — see §11.
+Add `/metrics` (and keep `/`) in the CallLogging filter so scrapes don't spam logs. This lights up **driver, assigner, executor, meter** in one edit (they call `createServer(..., telemetry = true)` via `WorkerService`); the **tool Simulator** uses the `telemetry = false` default and does NOT serve `/metrics` (nor init `AppTelemetry`), so the in-proc Simulator never double-registers — see §11.
 
 ### 2.3 Temporal SDK metrics — `common/worker/src/main/kotlin/WorkerService.kt::createWorkflowClient`
 Chain one call onto the existing builder:
@@ -338,7 +338,7 @@ kube-state-metrics:
 
 **Target discovery — the release-label footgun (load-bearing).** By default `serviceMonitorSelectorNilUsesHelmValues: true`, so the chart template injects `serviceMonitorSelector: matchLabels {release: monitoring}` into the Prometheus CR, which the Operator then enforces during discovery [r0c1]. Consequence: an app ServiceMonitor is **silently ignored** unless it carries the label `release: monitoring`. `serviceMonitorNamespaceSelector: {}` (default) means **all namespaces**, so a Prometheus in ns `monitoring` discovers ServiceMonitors in ns `default` and `temporal`; a *nil* selector would mean Prometheus's own namespace only [r0c2]. Recommendation: keep the default label filtering (isolation-friendly, lets a second Prometheus coexist) and stamp `release: monitoring` on every Monitor, rather than setting `...NilUsesHelmValues: false`.
 
-**Per-service ServiceMonitor.** Repo reality: each Service (driver/assigner/executor) is ClusterIP on port 8000 with the port **already named `http`** — no port rename needed — but the Service has **no `metadata.labels`**, so a ServiceMonitor `spec.selector.matchLabels` matches nothing today. Two edits per service:
+**Per-service ServiceMonitor.** Repo reality: each Service (driver/assigner/executor/meter) is ClusterIP on port 8000 with the port **already named `http`** — no port rename needed — but the Service has **no `metadata.labels`**, so a ServiceMonitor `spec.selector.matchLabels` matches nothing today. Two edits per service:
 1. Add a `metadata.labels: {app: <name>}` block to `helm/templates/service.yaml` (it currently has only `metadata.name`).
 2. New gated `helm/templates/servicemonitor.yaml`:
 ```yaml
@@ -357,7 +357,7 @@ spec:
       interval: {{ .Values.metrics.interval | default "30s" }}
 {{- end }}
 ```
-`defaults.yaml` gains `metrics: { enabled: false, releaseLabel: monitoring, interval: 30s }`; flip `metrics.enabled: true` in each `{stgn,prod}/values.yaml`. Clone the template into assigner/executor. **auth-apikey** (release `oauth-apikey`, port name `http`=4183) only if it actually serves `/metrics` (unverified — see §11). **agent-hive** has no Service → use a PodMonitor (same `release: monitoring` label) selecting pod label `app: agent-hive` on a named `containerPort` added per §2.5, gated behind `METRICS_PORT`.
+`defaults.yaml` gains `metrics: { enabled: false, releaseLabel: monitoring, interval: 30s }`; flip `metrics.enabled: true` in each `{stgn,prod}/values.yaml`. Clone the template into assigner/executor/meter. **auth-apikey** (release `oauth-apikey`, port name `http`=4183) only if it actually serves `/metrics` (unverified — see §11). **agent-hive** has no Service → use a PodMonitor (same `release: monitoring` label) selecting pod label `app: agent-hive` on a named `containerPort` added per §2.5, gated behind `METRICS_PORT`.
 
 **Grafana dashboard provisioning — sidecar ConfigMap (recommended).** The dashboard sidecar (`grafana-sc-dashboard`, kiwigrid/k8s-sidecar) auto-imports ConfigMaps carrying label `grafana_dashboard: "1"`; folder is set via the `grafana_folder` annotation, which requires `grafana.sidecar.dashboards.folderAnnotation: grafana_folder` (not a built-in default) [r0c3]. This keeps dashboard JSON as first-class repo files, symmetric with the local file-provider — the SAME `grafana/dashboards/*.json` is mounted locally and wrapped in a ConfigMap in-cluster. Place the ConfigMap in ns `monitoring` (sidecar default `searchNamespace: monitoring`; set `ALL` if elsewhere):
 ```yaml
@@ -417,7 +417,7 @@ scrape_configs:
     scrape_interval: 30s
     metrics_path: /metrics
     static_configs:
-      - targets: ["driver:8000","assigner:8000","executor:8000","agent-hive:8000"]
+      - targets: ["driver:8000","assigner:8000","executor:8000","meter:8000","agent-hive:8000"]
         labels: { }   # `service` comes from the app common tag, not here
   # temporal-server:<metrics-port> added when enabled
 ```
@@ -526,7 +526,7 @@ Nothing here paints a corner for OpenTelemetry traces + log/trace correlation la
 ### Phase 3 — prod self-hosted stack + per-service ServiceMonitors + Temporal server
 - [ ] `monitoring/{stgn,prod}/{values.yaml,upgrade.sh,uninstall.sh}` — kube-prometheus-stack **87.10.1** Helm release (ns `monitoring`, release `monitoring`), values per §5; `upgrade.sh` sources `script/common/upgrade.sh`, `helm repo add prometheus-community`, `sync_gcp_secret_json` for `grafana-admin`. **No `infra/` Terraform change** (Operator is in-cluster).
 - [ ] `{driver,assigner,executor}/helm/templates/service.yaml` — add `metadata.labels: {app: <name>}`.
-- [ ] `{driver,assigner,executor}/helm/templates/servicemonitor.yaml` + `defaults.yaml` `metrics:` block (`releaseLabel: monitoring`, port `http`, path `/metrics`, `namespaceSelector default`); flip `metrics.enabled: true` in each `{stgn,prod}/values.yaml`.
+- [ ] `{driver,assigner,executor,meter}/helm/templates/servicemonitor.yaml` + `defaults.yaml` `metrics:` block (`releaseLabel: monitoring`, port `http`, path `/metrics`, `namespaceSelector default`); flip `metrics.enabled: true` in each `{stgn,prod}/values.yaml`.
 - [ ] `agent/hive/helm/templates/{deployment.yaml,podmonitor.yaml}` — `METRICS_PORT` env + named `containerPort` + PodMonitor (`release: monitoring`) on pod label `app: agent-hive`.
 - [ ] Grafana dashboard ConfigMap(s) (`grafana_dashboard: "1"`, `grafana_folder: IFED`) wrapping `grafana/dashboards/ifed-overview.json` — packaged in the `monitoring/` release or applied by its `upgrade.sh`.
 - [ ] `temporal/{stgn,prod}/values.yaml` — `server.metrics.serviceMonitor.enabled: true` + `additionalLabels {release: monitoring}` + keep-list; keep bundled `prometheus.enabled`/`grafana.enabled` OFF. Ensure `monitoring` deploys **before** temporal (ServiceMonitor CRD ordering).
