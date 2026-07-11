@@ -289,7 +289,7 @@ export NAMESPACE=monitoring                       # override the 'default' from 
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts || true
 helm repo update prometheus-community
 GCP_SECRET_NAME=stgn-grafana-admin K8S_SECRET_NAME=grafana-admin \
-  K8S_SECRET_MAPPINGS=("admin-user=user" "admin-password=password") sync_gcp_secret_json
+  K8S_SECRET_MAPPINGS=("user=user" "password=password") sync_gcp_secret_json
 helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
   --version 87.10.1 --namespace monitoring --create-namespace \
   --values "$SCRIPT_DIR/values.yaml" --wait --timeout 10m
@@ -323,7 +323,7 @@ prometheus:
           accessModes: ["ReadWriteOnce"]
           resources: { requests: { storage: 50Gi } }
 grafana:
-  admin: { existingSecret: grafana-admin, userKey: admin-user, passwordKey: admin-password }  # from GCP Secret Manager
+  admin: { existingSecret: grafana-admin, userKey: user, passwordKey: password }  # from GCP Secret Manager
   sidecar:
     dashboards:  { enabled: true, label: grafana_dashboard, labelValue: "1", folderAnnotation: grafana_folder }
     datasources: { enabled: true, uid: ifed-telemetry, httpMethod: POST }   # renames built-in default's uid in place
@@ -364,11 +364,12 @@ spec:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: ifed-overview-dashboard
+  name: ifed-dashboards
   namespace: monitoring
   labels: { grafana_dashboard: "1" }        # EXACT label the sidecar watches
   annotations: { grafana_folder: "IFED" }
 data:
+  # upgrade.sh builds one key per grafana/dashboards/*.json (ifed-overview + the vendored Temporal dashboards)
   ifed-overview.json: |-
     { ...same JSON as grafana/dashboards/ifed-overview.json, panels bind datasource uid=ifed-telemetry... }
 ```
@@ -452,12 +453,12 @@ server:
 
 This cleanly **resolves the earlier `docs/deploy/monitoring.md` contradiction**: that note (written for a bundled-Prometheus world) told operators to flip `prometheus.enabled: true`. Under a self-hosted Operator the bundled subchart is redundant and misleading — the correct action is to leave it OFF and use `server.metrics.serviceMonitor`. Update the doc (§10 Phase 3).
 
-**Dashboards to provision** alongside `ifed-overview.json` (same shared-uid pattern — ns `monitoring` ConfigMaps, panels rebound to uid `ifed-telemetry`):
-- `grafana/dashboards/temporal-server-general.json` — vendor github.com/temporalio/dashboards `server/server-general.json` (== grafana.com ID **20528** "Temporal Server Metrics"). PromQL matches Temporal's native server metric names as-is.
-- `grafana/dashboards/temporal-sdk-java-tally.json` — vendor `sdk/temporal-go-java-sdks-tally.json` (combined Go+Java Tally SDK; no grafana.com ID). **Caveat:** authored for the Java SDK's native tally→prometheus reporter naming; IFED exports client metrics via `MicrometerClientStatsReporter` (§2.3), so expect to rewire the datasource variable to uid `ifed-telemetry` AND fix some metric names/units.
+**Dashboards to provision** alongside `ifed-overview.json` — both community Temporal dashboards are now **vendored** and rebound to datasource uid `ifed-telemetry`, provisioned via the shared `ifed-dashboards` ConfigMap (prod, ns `monitoring`) + the file provider (local); panels bind by uid so the same JSON renders in both environments:
+- `grafana/dashboards/temporal-server-general.json` — uid `temporal-server`, "Temporal Server Metrics" (github.com/temporalio/dashboards `server/server-general.json` == grafana.com ID **20528**); 23 panels, Prometheus refs rebound to uid `ifed-telemetry` (the `-- Grafana --` annotation datasource left intact). PromQL matches Temporal's native server metric names as-is.
+- `grafana/dashboards/temporal-sdk-java-tally.json` — uid `temporal-sdk`, "Temporal Java/Go SDK (Tally) Metrics" (github.com/temporalio/dashboards `sdk/temporal-go-java-sdks-tally.json`; no grafana.com ID); 46 panels, Prometheus refs rebound to uid `ifed-telemetry` (`-- Grafana --`/`-- Mixed --` left intact, the `$datasource` picker var removed). **Caveat:** authored for the Java SDK's native tally→prometheus reporter naming; IFED exports client metrics via `MicrometerClientStatsReporter` (§2.3), so some metric names/units may still need fixing.
 - Optional untested per-role dashboards under `misc/` (`frontend/history/matching/worker-service-specific.json`).
 
-Vendor the JSON (rather than import-by-ID) to keep the shared-uid provisioning pattern and avoid Grafana needing outbound internet. Feeds §8 row 9.
+Vendored as JSON (rather than import-by-ID) to keep the shared-uid provisioning pattern and avoid Grafana needing outbound internet. Feeds §8 row 9.
 
 ---
 
@@ -528,10 +529,10 @@ Nothing here paints a corner for OpenTelemetry traces + log/trace correlation la
 - [x] `{driver,assigner,executor,meter}/helm/templates/service.yaml` — add `metadata.labels: {app: <name>}`.
 - [x] `{driver,assigner,executor,meter}/helm/templates/servicemonitor.yaml` + `defaults.yaml` `metrics:` block (`releaseLabel: monitoring`, port `http`, path `/metrics`, `namespaceSelector default`); flip `metrics.enabled: true` in each `{stgn,prod}/values.yaml`.
 - [x] `agent/hive/helm/templates/{deployment.yaml,podmonitor.yaml}` — `IFED_TELEMETRY_PORT` env + named `containerPort` + PodMonitor (`release: monitoring`) on pod label `app: agent-hive`.
-- [x] Grafana dashboard ConfigMap(s) (`grafana_dashboard: "1"`, `grafana_folder: IFED`) wrapping `grafana/dashboards/ifed-overview.json` — applied by `monitoring/{env}/upgrade.sh`.
+- [x] Grafana dashboard ConfigMap `ifed-dashboards` (`grafana_dashboard: "1"`, `grafana_folder: IFED`) wrapping all `grafana/dashboards/*.json` (ifed-overview + vendored Temporal dashboards) — applied by `monitoring/{env}/upgrade.sh`.
 - [x] `temporal/{stgn,prod}/values.yaml` — `server.metrics.serviceMonitor.enabled: true` + `additionalLabels {release: monitoring}` + `prometheus.timerType: histogram`; keep bundled `prometheus.enabled`/`grafana.enabled` OFF. Ensure `monitoring` deploys **before** temporal (ServiceMonitor CRD ordering). Keys pending render-verify (OQ-2); keep-list deferred.
-- [ ] `grafana/dashboards/temporal-server-general.json` (20528) + `temporal-sdk-java-tally.json` — vendored, rebound to uid `ifed-telemetry`.
-- [ ] `api-gate/routing.yml` — optional explicit deny router for `/metrics` (defense in depth; already unreachable since no PathPrefix matches).
+- [x] `grafana/dashboards/temporal-server-general.json` (20528) + `temporal-sdk-java-tally.json` — vendored, rebound to uid `ifed-telemetry`.
+- [x] `api-gate/routing.yml` — explicit unconditional deny router for `/metrics` (loopback-only `ipAllowList` -> external `/metrics` gets 403; defense in depth, already unreachable since no PathPrefix matches).
 - [x] `docs/deploy/monitoring.md`, `docs/dev/tech-debt.md` — replace "not yet wired"; correct the "flip `prometheus.enabled`" note to the ServiceMonitor approach (§7).
 
 ### Phase 4 — traces (later), self-hosted Tempo
@@ -570,5 +571,5 @@ Nothing here paints a corner for OpenTelemetry traces + log/trace correlation la
 - **Long-poll latency skew (medium).** The assigner holds requests up to 600s; those land in `ktor_http_server_requests_seconds` and dominate max/avg. Exclude long-poll routes from RED SLO panels; use `ifed_longpoll_in_flight` for saturation.
 - **`ktor_http_server_requests_active` drift on mid-long-poll disconnect (low/medium).** Ktor's plugin decrements the active-requests gauge only in the `ResponseSent` hook; a client that disconnects mid-hold (agent restart, network blip, client timeout < 600s) skips the decrement, so this gauge drifts upward over a long-running assigner's lifetime. Treat the Phase-2 `ifed_longpoll_in_flight` gauge as the authoritative long-poll saturation signal.
 - **`temporal_*` latency histograms bounded to 600s (low).** The `MeterFilter` max-expected bound is 600s; any workflow/activity execution longer than that truncates into the `+Inf` bucket, so p95/p99 tails for the longest executions are understated — a documented Phase-1 tradeoff.
-- **`/metrics` exposure (low).** Rides port 8000; the ServiceMonitor scrapes the ClusterIP Service on the `http` port **inside the cluster**. Externally unreachable because api-gate routes only declared PathPrefixes. Add the explicit deny router (Phase 3) for defense in depth; confirm no in-pod middleware guards `/metrics`.
+- **`/metrics` exposure (low).** Rides port 8000; the ServiceMonitor scrapes the ClusterIP Service on the `http` port **inside the cluster**. Externally unreachable because api-gate routes only declared PathPrefixes. The Phase-3 `metrics-deny` router adds defense in depth: `service: noop@internal` + a loopback-only `ipAllowList` (matched against RemoteAddr, so `X-Forwarded-For` cannot spoof it) → external `/metrics` gets 403 and no backend is ever reached. **Invariant:** this assumes RemoteAddr is never loopback for external traffic (true for GKE NEG/GFE and kube-proxy SNAT); if an in-pod proxy or service-mesh sidecar (Istio/Linkerd) ever fronts Traefik and delivers over `127.0.0.1`, switch to `ipStrategy.depth`/`excludedIPs`.
 - **agent/hive new socket (low).** The opt-in metrics listener is new surface where none existed — confirm the sandbox isolation/seccomp profile and any NetworkPolicy permit binding the port, and that it doesn't disturb the `/tmp/agent-hive-engines-ready` readiness gate. Keep `METRICS_PORT` unset in local/dev/test.

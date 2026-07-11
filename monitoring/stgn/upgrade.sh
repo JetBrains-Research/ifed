@@ -26,9 +26,11 @@ helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
   --wait \
   --timeout 10m
 
-echo "Applying IFED overview dashboard ConfigMap..."
-kubectl create configmap ifed-overview-dashboard -n monitoring \
-  --from-file=ifed-overview.json="$REPO_ROOT/grafana/dashboards/ifed-overview.json" \
+echo "Applying IFED dashboards ConfigMap..."
+dashboard_args=()   # only *.json so stray files (.DS_Store, editor swap) never leak into the ConfigMap
+for f in "$REPO_ROOT"/grafana/dashboards/*.json; do dashboard_args+=(--from-file="$f"); done
+kubectl create configmap ifed-dashboards -n monitoring \
+  "${dashboard_args[@]}" \
   --dry-run=client -o yaml \
   | kubectl label --local -f - grafana_dashboard=1 -o yaml \
   | kubectl annotate --local -f - grafana_folder=IFED -o yaml \

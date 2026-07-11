@@ -31,6 +31,9 @@ http:
         maxResponseBodySize: 4096
         authRequestHeaders:
           - Authorization
+    loopback-only:
+      ipAllowList:
+        sourceRange: ["127.0.0.1/32", "::1/128"]   # matched against RemoteAddr (no ipStrategy → X-Forwarded-For ignored)
 
   serversTransports:
     assigner-transport:
@@ -39,6 +42,15 @@ http:
         idleConnTimeout: "660s"
 
   routers:
+    # /metrics is scraped pod-direct (ServiceMonitor / static scrape), never via the gateway; noop@internal means a future middleware regression still can't proxy to a real backend, and the loopback allowlist 403s any external client
+    metrics-deny:
+      rule: "PathPrefix(`/metrics`)"
+      service: noop@internal
+      entryPoints: [ web ]
+      priority: 1000
+      middlewares:
+        - loopback-only
+
     assigner-fleet-browse-route:
       rule: "Path(`/assigner/v2/fleet:browse`)"
       service: assigner
