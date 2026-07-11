@@ -174,7 +174,7 @@ services:
     environment:
       IFED_SERVER_ENDPOINT: ${IFED_SERVER_ENDPOINT:-http://assigner:8000}
       IFED_ACCESS_TOKEN: ${IFED_ACCESS_TOKEN:-}
-      IFED_METRICS_PORT: 8000
+      IFED_TELEMETRY_PORT: 8000
     depends_on:
       assigner:
         condition: service_healthy

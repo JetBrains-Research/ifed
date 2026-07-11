@@ -54,10 +54,10 @@ The parity hinge: dashboards bind to the **datasource uid**, and both environmen
 
 ## 2. Instrumentation choke points — exact files & minimal wiring
 
-### 2.1 New leaf module `common:metrics`
-`settings.gradle.kts` — add `include("common:metrics")` alongside the other `common:*` includes.
+### 2.1 New leaf module `common:telemetry`
+`settings.gradle.kts` — add `include("common:telemetry")` alongside the other `common:*` includes.
 
-`common/metrics/build.gradle.kts` (no Ktor, no Temporal — keeps it usable from agent/engine modules):
+`common/telemetry/build.gradle.kts` (no Ktor, no Temporal — keeps it usable from agent/engine modules):
 ```kotlin
 plugins { id("buildsrc.convention.kotlin-jvm") }
 dependencies {
@@ -67,62 +67,62 @@ dependencies {
 }
 ```
 
-`common/metrics/src/main/kotlin/AppMetrics.kt` — singleton, initialized once per process:
+`common/telemetry/src/main/kotlin/AppTelemetry.kt` — singleton, initialized once per process:
 ```kotlin
-object AppMetrics {
+object AppTelemetry {
   lateinit var appRegistry: PrometheusMeterRegistry       // ktor_*, jvm_*, ifed_*
   lateinit var temporalRegistry: PrometheusMeterRegistry  // temporal_* — dedicated [corrected: c6]
   fun init(service: String) { /* create both with commonTags("service", service); bindJvm(); MeterFilters */ }
   fun scrapeAll(): String = appRegistry.scrape() + temporalRegistry.scrape()  // safe: disjoint metric families
 }
 ```
-Package is **`io.micrometer.prometheusmetrics`** (`PrometheusMeterRegistry`, `PrometheusConfig`) — NOT the legacy `io.micrometer.prometheus` [confirmed c4]. The single init seam is `WorkerService`'s `init { AppMetrics.init(serviceName.lowercase()) }`, which covers driver/assigner/executor before their `httpServer`/`client` properties initialize (sidestepping Kotlin property init-order hazards); non-`WorkerService` services (auth/apikey, agent/hive) init inline per §2.4/§2.5. `init` is idempotent (`@Synchronized` + `isInitialized` guard), so it is safe to call from either path. `ifed_build_info`'s `version` tag is read from a generated `ifed-build-version.txt` classpath resource produced by a `generateVersionInfo` Gradle task (mirrors `agent/core`'s version-baking task), falling back to `"unknown"` when the resource is absent (e.g. tests running off the classes dir).
+Package is **`io.micrometer.prometheusmetrics`** (`PrometheusMeterRegistry`, `PrometheusConfig`) — NOT the legacy `io.micrometer.prometheus` [confirmed c4]. The single init seam is `WorkerService`'s `init { AppTelemetry.init(serviceName.lowercase()) }`, which covers driver/assigner/executor before their `httpServer`/`client` properties initialize (sidestepping Kotlin property init-order hazards); non-`WorkerService` services (auth/apikey, agent/hive) init inline per §2.4/§2.5. `init` is idempotent (`@Synchronized` + `isInitialized` guard), so it is safe to call from either path. `ifed_build_info`'s `version` tag is read from a generated `ifed-build-version.txt` classpath resource produced by a `generateVersionInfo` Gradle task (mirrors `agent/core`'s version-baking task), falling back to `"unknown"` when the resource is absent (e.g. tests running off the classes dir).
 
 **Why two registries:** the Temporal SDK reporter registers `temporal_*` meters with tag-key sets that Micrometer/Prometheus rejects on a shared registry (`IllegalArgumentException` on inconsistent tag keys) [c6 correction]. Giving Temporal its own `PrometheusMeterRegistry` and concatenating scrapes at `/metrics` avoids it cleanly (the two use disjoint name prefixes, so concatenated exposition is valid). See §11 open question OQ-3 for the shared-registry alternative.
 
 ### 2.2 HTTP RED + JVM — `common/server/src/main/kotlin/HttpServer.kt`
-Add a plain `metrics: Boolean` gate (the route always serves the global `AppMetrics.scrapeAll()`, so a nullable registry param would be a false abstraction — see the review history) and wire the plugin + route inside the existing `embeddedServer` application block:
+Add a plain `telemetry: Boolean` gate (the route always serves the global `AppTelemetry.scrapeAll()`, so a nullable registry param would be a false abstraction — see the review history) and wire the plugin + route inside the existing `embeddedServer` application block:
 ```kotlin
-fun createServer(port: Int, /* … */, metrics: Boolean = false, routes: Application.() -> Unit = {}) =
+fun createServer(port: Int, /* … */, telemetry: Boolean = false, routes: Application.() -> Unit = {}) =
   embeddedServer(Netty, /* … */) {
     /* existing plugins unchanged */
-    if (metrics) {
+    if (telemetry) {
       install(MicrometerMetrics) {
-        registry = AppMetrics.appRegistry
+        registry = AppTelemetry.appRegistry
         distinctNotRegisteredRoutes = false   // REQUIRED: bound 404 route cardinality [corrected: c2]
-        meterBinders = emptyList()            // JVM binders bound once in AppMetrics.init [OQ-5]
+        meterBinders = emptyList()            // JVM binders bound once in AppTelemetry.init [OQ-5]
       }
     }
     // existing routing { get("/") { respondText("Ok") } } gains:
-    if (metrics) get("/metrics") { call.respondText(AppMetrics.scrapeAll(), ContentType.parse("text/plain; version=0.0.4; charset=utf-8")) }
+    if (telemetry) get("/metrics") { call.respondText(AppTelemetry.scrapeAll(), ContentType.parse("text/plain; version=0.0.4; charset=utf-8")) }
   }
 ```
-Keeping `common:metrics` off `createServer`'s public signature means only metrics-emitting modules (not e.g. `tool`) need it on their classpath.
-Add `/metrics` (and keep `/`) in the CallLogging filter so scrapes don't spam logs. This lights up **driver, assigner, executor** in one edit (they call `createServer(..., metrics = true)` via `WorkerService`); the **tool Simulator** uses the `metrics = false` default and does NOT serve `/metrics` (nor init `AppMetrics`), so the in-proc Simulator never double-registers — see §11.
+Keeping `common:telemetry` off `createServer`'s public signature means only metrics-emitting modules (not e.g. `tool`) need it on their classpath.
+Add `/metrics` (and keep `/`) in the CallLogging filter so scrapes don't spam logs. This lights up **driver, assigner, executor** in one edit (they call `createServer(..., telemetry = true)` via `WorkerService`); the **tool Simulator** uses the `telemetry = false` default and does NOT serve `/metrics` (nor init `AppTelemetry`), so the in-proc Simulator never double-registers — see §11.
 
 ### 2.3 Temporal SDK metrics — `common/worker/src/main/kotlin/WorkerService.kt::createWorkflowClient`
 Chain one call onto the existing builder:
 ```kotlin
 // RootScopeBuilder.reportEvery(Duration) already returns the Scope — no .build(); tally Duration takes a Double
-metricsScope = RootScopeBuilder()
-  .reporter(MicrometerClientStatsReporter(AppMetrics.temporalRegistry))  // shipped in temporal-sdk 1.32.1 [c5]
+telemetryScope = RootScopeBuilder()
+  .reporter(MicrometerClientStatsReporter(AppTelemetry.temporalRegistry))  // shipped in temporal-sdk 1.32.1 [c5]
   .reportEvery(com.uber.m3.util.Duration.ofSeconds(10.0))                // tally Duration (Double), NOT java.time [corrected: c10]
 val serviceStubsBuilder = WorkflowServiceStubsOptions.newBuilder()
   .setChannel(channel)
-  .setMetricsScope(metricsScope)   // propagates client→WorkerFactory→all Workers; no WorkerFactoryOptions change [confirmed c6]
+  .setMetricsScope(telemetryScope)   // propagates client→WorkerFactory→all Workers; no WorkerFactoryOptions change [confirmed c6]
 ```
-`reportEvery` must be **≤ the scrape interval** (≤30s) or gauges/counters go stale between scrapes [confirmed c10]. Store `metricsScope` as a field and `close()` it in `stop()` **after** `factory.shutdown()` — it owns a non-daemon scheduler thread that otherwise leaks per instantiation. Pass `metrics = true` into the `createServer(...)` call in the constructor. This single edit lights up worker/workflow/activity/gRPC SDK metrics for driver+executor; the assigner (client-only) still gets `temporal_request*` gRPC metrics.
+`reportEvery` must be **≤ the scrape interval** (≤30s) or gauges/counters go stale between scrapes [confirmed c10]. Store `telemetryScope` as a field and `close()` it in `stop()` **after** `factory.shutdown()` — it owns a non-daemon scheduler thread that otherwise leaks per instantiation. Pass `telemetry = true` into the `createServer(...)` call in the constructor. This single edit lights up worker/workflow/activity/gRPC SDK metrics for driver+executor; the assigner (client-only) still gets `temporal_request*` gRPC metrics.
 
 ### 2.4 auth/apikey — `auth/apikey/src/main/kotlin/Main.kt`
-Bypasses `createServer` (raw `embeddedServer`) [confirmed c14], so instrument inline: add `common:metrics` + `ktorServerMetricsMicrometer` deps, call `AppMetrics.init("auth-apikey")` in `main()`, `install(MicrometerMetrics){ registry = AppMetrics.appRegistry; distinctNotRegisteredRoutes = false; meterBinders = emptyList() }`, add `get("/metrics")`. (Whether this third-party proxy actually serves useful app metrics is unverified — it only exposes `/ping`/4183 today; see §11.)
+Bypasses `createServer` (raw `embeddedServer`) [confirmed c14], so instrument inline: add `common:telemetry` + `ktorServerMetricsMicrometer` deps, call `AppTelemetry.init("auth-apikey")` in `main()`, `install(MicrometerMetrics){ registry = AppTelemetry.appRegistry; distinctNotRegisteredRoutes = false; meterBinders = emptyList() }`, add `get("/metrics")`. (Whether this third-party proxy actually serves useful app metrics is unverified — it only exposes `/ping`/4183 today; see §11.)
 
 ### 2.5 agent/hive — `agent/hive/src/main/kotlin/Start.kt` (opt-in metrics server)
-Hive has no HTTP listener (readiness = `/tmp/agent-hive-engines-ready` file marker). Add an opt-in server gated by env. Since hive is a non-Ktor module, it calls the `startMetricsServer` helper in `common:server` (which wraps `createServer(..., metrics = true).start(wait = false)`) so no Ktor types leak onto hive's classpath:
+Hive has no HTTP listener (readiness = `/tmp/agent-hive-engines-ready` file marker). Add an opt-in server gated by env. Since hive is a non-Ktor module, it calls the `startTelemetryServer` helper in `common:server` (which wraps `createServer(..., telemetry = true).start(wait = false)`) so no Ktor types leak onto hive's classpath:
 ```kotlin
-AppMetrics.init("agent-hive")
-System.getenv("IFED_METRICS_PORT")?.toIntOrNull()?.let { startMetricsServer(it) }   // Start.kt
+AppTelemetry.init("agent-hive")
+System.getenv("IFED_TELEMETRY_PORT")?.toIntOrNull()?.let { startTelemetryServer(it) }   // Start.kt
 ```
-Set `IFED_METRICS_PORT: 8000` in the hive's docker-compose env and add `agent-hive:8000` to `prometheus.yml`. Keep it **unset by default** so local CLI multi-hive runs and tests don't fight over ports. As implemented this exposes JVM/runtime metrics for the hive process; the agent *domain* meters (`ifed_agent_task_*`, `ifed_agent_gpu_available`) are the agent-side of Phase 2. The assigner-side authoritative error counter (§3) makes hive scrapeability secondary.
+Set `IFED_TELEMETRY_PORT: 8000` in the hive's docker-compose env and add `agent-hive:8000` to `prometheus.yml`. Keep it **unset by default** so local CLI multi-hive runs and tests don't fight over ports. As implemented this exposes JVM/runtime metrics for the hive process; the agent *domain* meters (`ifed_agent_task_*`, `ifed_agent_gpu_available`) are the agent-side of Phase 2. The assigner-side authoritative error counter (§3) makes hive scrapeability secondary.
 
 ### 2.6 Artifact coordinates & versions (all verified)
 `gradle/libs.versions.toml`:
@@ -157,7 +157,7 @@ ktorServerMetricsMicrometer  = { module = "io.ktor:ktor-server-metrics-micromete
 
 `route` = templated path (`/driver/v1/tasks/{task-id}`) for matched routes; **`distinctNotRegisteredRoutes=false` collapses unmatched/404 to `"n/a"`** [corrected: c2]. `address` = server local bind host:port (bounded) and `throwable` = exception class (bounded) — dropping `address` is cosmetic, not a cardinality fix [corrected: c2].
 
-### JVM / USE — Micrometer binders, bound once in `AppMetrics.init` (§2.1)
+### JVM / USE — Micrometer binders, bound once in `AppTelemetry.init` (§2.1)
 | name | type | labels | purpose |
 |---|---|---|---|
 | `jvm_memory_used_bytes` / `jvm_memory_max_bytes` | gauge | service, area, id | heap/non-heap utilization |
@@ -241,7 +241,7 @@ Persistence latency, history shard health, matching task-queue backlog, frontend
 ### Meta
 | name | type | labels | source | purpose |
 |---|---|---|---|---|
-| `ifed_build_info` | gauge=1 | service, version | `AppMetrics.init` (`version` tag from the generated `ifed-build-version.txt` classpath resource via the `generateVersionInfo` Gradle task; `"unknown"` fallback) | deploy↔metric correlation, version join |
+| `ifed_build_info` | gauge=1 | service, version | `AppTelemetry.init` (`version` tag from the generated `ifed-build-version.txt` classpath resource via the `generateVersionInfo` Gradle task; `"unknown"` fallback) | deploy↔metric correlation, version join |
 | `up`, `scrape_samples_scraped` | gauge | (target labels) | Prometheus collector | scrape health / target-down alerting |
 
 ---
@@ -260,7 +260,7 @@ Prometheus cost is **RAM + disk + query latency**, all driven by **active-series
 
 **ALLOWED (all finite, closed sets):** `service`, templated `route`, `status`, `engine`(3), federated `phase`(4), error `phase`(4), `category`(9), `gpu`/`device`(3), `result`, `backend`(3), `op`(2), `worker_type`, `task_queue`, `activity_type`, `workflow_type`, `operation`, `namespace`. Total domain+HTTP+JVM series stay in the low thousands cluster-wide — comfortably inside the modeled 10k–50k active-series envelope (§5 sizing).
 
-**NOT intrinsically finite — bounded by a MeterFilter:** `method` is the raw, attacker-controlled HTTP verb (`distinctNotRegisteredRoutes=false` bounds only `route`). `AppMetrics` normalizes any non-standard verb to `OTHER` (map filter) and caps the `method` tag on `ktor.http.server.requests` via `maximumAllowableTags(..., 12, deny())`, so it stays a small closed set in practice.
+**NOT intrinsically finite — bounded by a MeterFilter:** `method` is the raw, attacker-controlled HTTP verb (`distinctNotRegisteredRoutes=false` bounds only `route`). `AppTelemetry` normalizes any non-standard verb to `OTHER` (map filter) and caps the `method` tag on `ktor.http.server.requests` via `maximumAllowableTags(..., 12, deny())`, so it stays a small closed set in practice.
 
 **Histogram bucket control:** Temporal timers ship `publishPercentileHistogram(true)` → ~73–74 buckets per timer/tag combo by default [corrected: c8]. Register a `MeterFilter` matching `temporal_*` (and the Ktor timer) that sets `minimumExpectedValue`/`maximumExpectedValue` (or explicit SLO buckets) to trim bucket cardinality. This is a **memory/query-performance control, not a correctness requirement** — p95 works either way; the payoff is smaller head RAM, smaller TSDB blocks, and faster `histogram_quantile` evaluation. Also `MeterFilter.deny` the `/` and `/metrics` self-scrape routes so they don't inflate request-rate panels.
 
@@ -489,7 +489,7 @@ p95 query pattern (buckets present by default [corrected: c8]):
 
 Nothing here paints a corner for OpenTelemetry traces + log/trace correlation later:
 
-1. **Micrometer Observation seam.** Keep domain call sites on the `MeterRegistry` interface (via `AppMetrics.appRegistry`), never the concrete Prometheus type. Later, wrap in a `CompositeMeterRegistry` and `add()` an OTLP registry, plus a `micrometer-tracing-bridge-otel` + `ObservationRegistry`, without touching call sites. `PrometheusMeterRegistry` and an OTLP exporter coexist.
+1. **Micrometer Observation seam.** Keep domain call sites on the `MeterRegistry` interface (via `AppTelemetry.appRegistry`), never the concrete Prometheus type. Later, wrap in a `CompositeMeterRegistry` and `add()` an OTLP registry, plus a `micrometer-tracing-bridge-otel` + `ObservationRegistry`, without touching call sites. `PrometheusMeterRegistry` and an OTLP exporter coexist.
 2. **Temporal trace context.** Metrics are set on the *stubs* only (`setMetricsScope`); `WorkerFactoryOptions`/`WorkflowClientOptions` are left untouched, so tracing drops in additively via `WorkerFactoryOptions.setWorkerInterceptors(...)` + a `WorkflowClientInterceptor` from the Temporal OpenTelemetry/OpenTracing module (artifact availability at 1.32.1 → OQ-7).
 3. **HTTP trace context.** Add a Ktor OpenTelemetry plugin (coordinate → OQ-7) and **propagate trace headers in `DriverClient`/`AssignerClient`** — they don't propagate today, so future cross-service traces won't stitch without it. Decide a single HTTP instrumentation source (Micrometer plugin vs OTel auto-instrumentation) to avoid double-instrumentation.
 4. **Log↔trace correlation.** The logstash `LogstashEncoder` JSON pipeline already carries a request-id via `CallId`. Add `trace_id`/`span_id` to the logback MDC alongside it once OTel is in — **do not remove `CallId` or the encoder**. Trace/span IDs go in the **MDC only, never as metric labels** (both a cardinality blow-up and a corner).
@@ -500,15 +500,15 @@ Nothing here paints a corner for OpenTelemetry traces + log/trace correlation la
 ## 10. Phased rollout — file-level checklist
 
 ### Phase 1 — deps + Temporal SDK + RED + local (MVP, one real dashboard)
-- [ ] `settings.gradle.kts` — `include("common:metrics")`.
+- [ ] `settings.gradle.kts` — `include("common:telemetry")`.
 - [ ] `gradle/libs.versions.toml` — add `micrometer=1.13.6`, `micrometerBom`, `micrometerCore`, `micrometerRegistryPrometheus`, `ktorServerMetricsMicrometer`.
 - [ ] `buildSrc/src/main/kotlin/kotlin-jvm.gradle.kts` — add `platform("io.micrometer:micrometer-bom:1.13.6")` (mirror gRPC-BOM line).
-- [ ] `common/metrics/build.gradle.kts` + `common/metrics/src/main/kotlin/AppMetrics.kt` — two registries, `bindJvm()`, MeterFilters (self-scrape deny + Temporal bucket bounds).
-- [ ] `common/server/build.gradle.kts` — add `common:metrics` + `ktorServerMetricsMicrometer`.
-- [ ] `common/server/src/main/kotlin/HttpServer.kt` — `metrics: Boolean` param, `install(MicrometerMetrics){ registry=AppMetrics.appRegistry; distinctNotRegisteredRoutes=false; meterBinders=emptyList() }`, `get("/metrics")`, CallLogging filter.
-- [ ] `common/worker/build.gradle.kts` — add `common:metrics`.
-- [ ] `common/worker/src/main/kotlin/WorkerService.kt` — `.setMetricsScope(scope)` with `MicrometerClientStatsReporter(temporalRegistry)`, `reportEvery(com.uber.m3.util.Duration.ofSeconds(10))`; pass `metrics = true` into `createServer`; single init seam `init { AppMetrics.init(serviceName.lowercase()) }` (covers driver/assigner/executor).
-- [ ] auth/apikey + agent/hive — `AppMetrics.init(...)` inline (non-`WorkerService` services, per §2.4/§2.5).
+- [ ] `common/telemetry/build.gradle.kts` + `common/telemetry/src/main/kotlin/AppTelemetry.kt` — two registries, `bindJvm()`, MeterFilters (self-scrape deny + Temporal bucket bounds).
+- [ ] `common/server/build.gradle.kts` — add `common:telemetry` + `ktorServerMetricsMicrometer`.
+- [ ] `common/server/src/main/kotlin/HttpServer.kt` — `telemetry: Boolean` param, `install(MicrometerMetrics){ registry=AppTelemetry.appRegistry; distinctNotRegisteredRoutes=false; meterBinders=emptyList() }`, `get("/metrics")`, CallLogging filter.
+- [ ] `common/worker/build.gradle.kts` — add `common:telemetry`.
+- [ ] `common/worker/src/main/kotlin/WorkerService.kt` — `.setMetricsScope(scope)` with `MicrometerClientStatsReporter(temporalRegistry)`, `reportEvery(com.uber.m3.util.Duration.ofSeconds(10))`; pass `telemetry = true` into `createServer`; single init seam `init { AppTelemetry.init(serviceName.lowercase()) }` (covers driver/assigner/executor).
+- [ ] auth/apikey + agent/hive — `AppTelemetry.init(...)` inline (non-`WorkerService` services, per §2.4/§2.5).
 - [ ] `docker-compose.yaml` + `monitoring/prometheus/prometheus.yml` — prometheus + grafana services.
 - [ ] `grafana/provisioning/{datasources,dashboards}` + `grafana/dashboards/ifed-overview.json` — starter dashboard (RED + Temporal SDK + JVM rows), datasource `uid: ifed-metrics`.
 
@@ -535,7 +535,7 @@ Nothing here paints a corner for OpenTelemetry traces + log/trace correlation la
 - [ ] `docs/deploy/monitoring.md`, `docs/dev/tech-debt.md` — replace "not yet wired"; correct the "flip `prometheus.enabled`" note to the ServiceMonitor approach (§7).
 
 ### Phase 4 — traces (later), self-hosted Tempo
-- [ ] `common/metrics` — wrap `appRegistry` in `CompositeMeterRegistry`; add OTLP registry + `micrometer-tracing-bridge-otel`.
+- [ ] `common/telemetry` — wrap `appRegistry` in `CompositeMeterRegistry`; add OTLP registry + `micrometer-tracing-bridge-otel`.
 - [ ] Temporal OTel worker/client interceptors (via `WorkerFactoryOptions`/`WorkflowClientOptions`).
 - [ ] Ktor OTel plugin + `DriverClient`/`AssignerClient` trace-header propagation.
 - [ ] logback — inject `trace_id`/`span_id` into MDC (keep `CallId` + LogstashEncoder).
@@ -550,7 +550,7 @@ Nothing here paints a corner for OpenTelemetry traces + log/trace correlation la
 - **OQ-2 — Temporal server ServiceMonitor keys.** Render the pinned temporal chart 0.73.2 to confirm `server.metrics.serviceMonitor.{enabled,additionalLabels,metricRelabelings}`, the native metrics port (9090, name `metrics`), and that it is independent of `prometheus.enabled`. Research indicates all of this holds; verify against the rendered chart before committing values.
 - **OQ-3 — Shared vs dedicated registry.** This design uses a dedicated `temporalRegistry` per the c6 correction (tag-key `IllegalArgumentException` on a shared registry). Verify at wiring whether a single shared registry actually conflicts for `temporal_*`, or whether a tag-normalizing `MeterFilter` lets one registry serve everything (simpler `/metrics`).
 - **OQ-4 — Ktor plugin install from the `routes` lambda.** For the agent/hive path, confirm `install(MicrometerMetrics){...}` is legal inside the `Application.()` receiver (the reused `createServer` param already gates it, so likely moot, but verify).
-- **OQ-5 — `meterBinders = emptyList()` in Ktor 3.0.1** actually suppresses the plugin's default JVM binder registration (so `AppMetrics.bindJvm()` is the sole source and the in-proc Simulator doesn't double-register).
+- **OQ-5 — `meterBinders = emptyList()` in Ktor 3.0.1** actually suppresses the plugin's default JVM binder registration (so `AppTelemetry.bindJvm()` is the sole source and the in-proc Simulator doesn't double-register).
 - **OQ-6 — Micrometer binder exported names at 1.13.6** (`jvm_memory_used_bytes`, `jvm_gc_pause_seconds`, `process_cpu_usage`, …) match the dashboard PromQL. Low risk, well-established.
 - **OQ-7 — Phase-4 OTel artifacts** exist and are compatible: Temporal OpenTelemetry interceptor at 1.32.1, `opentelemetry-ktor-3.0`, logback MDC trace instrumentation for logback 1.5.x, and the Tempo/OTel-Collector/Alloy chart choice.
 - **OQ-8 — Scrapeability of the special targets.** Whether `auth-apikey` (port 4183, only `/ping` today) and `agent-hive` (no HTTP server today) actually serve a Prometheus `/metrics` endpoint is unverified — both need app-side work before their Monitors are enabled. Likewise the app `/metrics` endpoint, Micrometer wiring, and the local docker-compose Prometheus/Grafana are not in the repo yet (Phases 1–2 add them); this backend design assumes `/metrics` on the existing `http` port.
@@ -566,7 +566,7 @@ Nothing here paints a corner for OpenTelemetry traces + log/trace correlation la
 - **Per-cluster duplication (medium/low).** `ifed-stgn` and `ifed-prod` each run their own full stack (Operator + Prometheus + Grafana + kube-state-metrics + node-exporter) — 2× cost and ops surface, and two Grafanas to keep in sync. Mitigated by the shared vendored `monitoring/{stgn,prod}` values and a single dashboard JSON, but drift is still possible.
 - **Temporal reporter units (medium).** Latencies are exported in **seconds** (faithful nanosecond-precision source, no ms mismatch) — dashboards/buckets must use seconds [corrected: c8].
 - **`reportEvery` staleness (low/medium).** Must be ≤ scrape interval (≤30s) or gauges lag and short-window `rate()` on counters distorts; uses `com.uber.m3.util.Duration`, not `java.time` [corrected: c10].
-- **In-proc Simulator / tests (low, test-only).** No longer applicable as originally framed: the tool Simulator uses `createServer`'s `metrics = false` default, so it neither serves `/metrics` nor inits `AppMetrics` — the in-proc double-registration concern is moot for it (§2.2). Where multi-service one-JVM tests *do* construct the `*Service` classes, the guarded singleton still binds JVM binders exactly once and Ktor uses `meterBinders=emptyList()`, so no duplicate-registration warnings; registries are not reset between in-JVM Testcontainers runs (inert today — no test scrapes `/metrics` for a clean-slate assertion).
+- **In-proc Simulator / tests (low, test-only).** No longer applicable as originally framed: the tool Simulator uses `createServer`'s `telemetry = false` default, so it neither serves `/metrics` nor inits `AppTelemetry` — the in-proc double-registration concern is moot for it (§2.2). Where multi-service one-JVM tests *do* construct the `*Service` classes, the guarded singleton still binds JVM binders exactly once and Ktor uses `meterBinders=emptyList()`, so no duplicate-registration warnings; registries are not reset between in-JVM Testcontainers runs (inert today — no test scrapes `/metrics` for a clean-slate assertion).
 - **Long-poll latency skew (medium).** The assigner holds requests up to 600s; those land in `ktor_http_server_requests_seconds` and dominate max/avg. Exclude long-poll routes from RED SLO panels; use `ifed_longpoll_in_flight` for saturation.
 - **`ktor_http_server_requests_active` drift on mid-long-poll disconnect (low/medium).** Ktor's plugin decrements the active-requests gauge only in the `ResponseSent` hook; a client that disconnects mid-hold (agent restart, network blip, client timeout < 600s) skips the decrement, so this gauge drifts upward over a long-running assigner's lifetime. Treat the Phase-2 `ifed_longpoll_in_flight` gauge as the authoritative long-poll saturation signal.
 - **`temporal_*` latency histograms bounded to 600s (low).** The `MeterFilter` max-expected bound is 600s; any workflow/activity execution longer than that truncates into the `+Inf` bucket, so p95/p99 tails for the longest executions are understated — a documented Phase-1 tradeoff.

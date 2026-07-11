@@ -2,7 +2,7 @@ plugins {
   id("buildsrc.convention.kotlin-jvm")
 }
 
-// Bake the project version into the jar so AppMetrics can tag ifed_build_info at runtime.
+// Bake the project version into the jar so AppTelemetry can tag ifed_build_info at runtime.
 val generateVersionInfo by tasks.registering {
   val versionValue = project.version.toString()
   val versionFile = layout.buildDirectory.file("generated/version/ifed-build-version.txt")

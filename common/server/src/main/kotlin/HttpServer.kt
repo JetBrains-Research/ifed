@@ -19,7 +19,7 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.utils.io.*
-import org.jetbrains.ifed.common.metrics.AppMetrics
+import org.jetbrains.ifed.common.telemetry.AppTelemetry
 import org.jetbrains.ifed.common.serialize.ProtobufConverter
 import org.jetbrains.ifed.common.serialize.durationModule
 import org.slf4j.event.Level
@@ -78,8 +78,8 @@ private suspend fun ApplicationCall.respondPayloadTooLarge(message: String?) {
 }
 
 // Start a metrics-only server without leaking Ktor types to callers; for non-Ktor modules such as the agent hive.
-fun startMetricsServer(port: Int, metrics: AppMetrics, host: String = "0.0.0.0") {
-  createServer(port = port, host = host, metrics = metrics).start(wait = false)
+fun startTelemetryServer(port: Int, telemetry: AppTelemetry, host: String = "0.0.0.0") {
+  createServer(port = port, host = host, telemetry = telemetry).start(wait = false)
 }
 
 fun createServer(
@@ -92,7 +92,7 @@ fun createServer(
   // Only opt in for services that do not long-poll.
   requestReadTimeoutSeconds: Int = 0,
   maxBodySizeBytes: Long = DEFAULT_MAX_BODY_SIZE_BYTES,
-  metrics: AppMetrics? = null,
+  telemetry: AppTelemetry? = null,
   routes: Application.() -> Unit = {},
 ) = embeddedServer(Netty, configure = {
     connectors.add(EngineConnectorBuilder().apply {
@@ -195,9 +195,9 @@ fun createServer(
       verify { it.isNotEmpty() }
     }
 
-    if (metrics != null) {
+    if (telemetry != null) {
       install(MicrometerMetrics) {
-        registry = metrics.appRegistry
+        registry = telemetry.appRegistry
         distinctNotRegisteredRoutes = false
         meterBinders = emptyList()
       }
@@ -224,10 +224,10 @@ fun createServer(
       get("/") {
         call.respondText("Ok")
       }
-      if (metrics != null) {
+      if (telemetry != null) {
         get("/metrics") {
           call.respondOutputStream(ContentType.parse("text/plain; version=0.0.4; charset=utf-8")) {
-            metrics.scrapeInto(this)
+            telemetry.scrapeInto(this)
           }
         }
       }

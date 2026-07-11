@@ -9,7 +9,7 @@ dependencies {
   implementation(libs.bundles.ktorServer)
   implementation(libs.ktorServerMetricsMicrometer)
   implementation(project(":common:serialize"))
-  implementation(project(":common:metrics"))
+  implementation(project(":common:telemetry"))
 
   testImplementation(platform(libs.junitBom))
   testImplementation(libs.junitJupiter)

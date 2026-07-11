@@ -5,7 +5,7 @@ import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.ifed.common.metrics.AppMetrics
+import org.jetbrains.ifed.common.telemetry.AppTelemetry
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -17,10 +17,10 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.util.UUID
 
-// Real Netty server + real HTTP requests against createServer's /metrics wiring (HttpServer.kt + AppMetrics.kt).
-class HttpServerMetricsIntegrationTest {
+// Real Netty server + real HTTP requests against createServer's /metrics wiring (HttpServer.kt + AppTelemetry.kt).
+class HttpServerTelemetryIntegrationTest {
 
-    private val appMetrics = AppMetrics("http-server-metrics-test")
+    private val appTelemetry = AppTelemetry("http-server-metrics-test")
     private val httpClient: HttpClient = HttpClient.newHttpClient()
     private var currentServer: EmbeddedServer<*, *>? = null
 
@@ -31,10 +31,10 @@ class HttpServerMetricsIntegrationTest {
     }
 
     private fun startServer(
-        metrics: AppMetrics? = appMetrics,
+        telemetry: AppTelemetry? = appTelemetry,
         routes: Application.() -> Unit = {},
     ): Int {
-        val server = createServer(port = 0, metrics = metrics, routes = routes)
+        val server = createServer(port = 0, telemetry = telemetry, routes = routes)
         server.start(wait = false)
         currentServer = server
         return runBlocking { server.engine.resolvedConnectors().first().port }
@@ -116,7 +116,7 @@ class HttpServerMetricsIntegrationTest {
 
     @Test
     fun `metrics endpoint is absent when no meterRegistry is supplied`() {
-        val port = startServer(metrics = null)
+        val port = startServer(telemetry = null)
 
         val response = get(port, "/metrics")
         assertEquals(404, response.statusCode())

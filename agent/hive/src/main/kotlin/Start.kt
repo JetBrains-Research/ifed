@@ -5,9 +5,9 @@ import kotlinx.cli.Subcommand
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.ifed.agent.api.AgentApi
 import org.jetbrains.ifed.artifactStorage.factory.parseStorageFromEnv
-import org.jetbrains.ifed.common.metrics.AppMetrics
-import org.jetbrains.ifed.common.server.startMetricsServer
+import org.jetbrains.ifed.common.server.startTelemetryServer
 import org.jetbrains.ifed.common.std.requireEnv
+import org.jetbrains.ifed.common.telemetry.AppTelemetry
 import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -29,14 +29,14 @@ class Start : Subcommand("start", "Start agents") {
   @OptIn(ExperimentalAtomicApi::class)
   override fun execute() {
     READY_MARKER.deleteIfExists()
-    val appMetrics = AppMetrics("agent-hive")
-    val metricsPortRaw = System.getenv("IFED_METRICS_PORT")
+    val appTelemetry = AppTelemetry("agent-hive")
+    val metricsPortRaw = System.getenv("IFED_TELEMETRY_PORT")
     if (metricsPortRaw != null) {
       val port = metricsPortRaw.toIntOrNull()
       if (port == null) {
-        log.warn("IFED_METRICS_PORT is set but not a valid integer: '$metricsPortRaw'; metrics endpoint disabled")
+        log.warn("IFED_TELEMETRY_PORT is set but not a valid integer: '$metricsPortRaw'; metrics endpoint disabled")
       } else {
-        startMetricsServer(port, appMetrics)
+        startTelemetryServer(port, appTelemetry)
         log.info("Metrics endpoint on :$port/metrics")
       }
     }

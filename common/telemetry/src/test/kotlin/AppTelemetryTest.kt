@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.common.metrics
+package org.jetbrains.ifed.common.telemetry
 
 import io.micrometer.core.instrument.Timer
 import org.junit.jupiter.api.Test
@@ -9,8 +9,8 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-// AppMetrics is a per-process class now; each test builds a fresh instance, so there is no shared/global state to reset.
-class AppMetricsTest {
+// AppTelemetry is a per-process class now; each test builds a fresh instance, so there is no shared/global state to reset.
+class AppTelemetryTest {
 
   private val ktorMeter = "ktor.http.server.requests"
 
@@ -34,7 +34,7 @@ class AppMetricsTest {
 
   @Test
   fun `constructor populates appRegistry with deterministic JVM binder metrics`() {
-    val scrape = AppMetrics("jvm-binder-test").appRegistry.scrape()
+    val scrape = AppTelemetry("jvm-binder-test").appRegistry.scrape()
 
     assertTrue(scrape.contains("jvm_memory_used_bytes"), "JvmMemoryMetrics output missing")
     assertTrue(scrape.contains("jvm_threads_live_threads"), "JvmThreadMetrics output missing")
@@ -45,14 +45,14 @@ class AppMetricsTest {
   @Test
   fun `service common tag is applied to app metrics`() {
     val service = "app-metrics-test-service"
-    val scrape = AppMetrics(service).appRegistry.scrape()
+    val scrape = AppTelemetry(service).appRegistry.scrape()
     assertTrue(scrape.contains("service=\"$service\""), "expected service tag on scraped series")
   }
 
   @Test
   fun `co-located instances keep distinct service tags`() {
-    val a = AppMetrics("svc-a").appRegistry.scrape()
-    val b = AppMetrics("svc-b").appRegistry.scrape()
+    val a = AppTelemetry("svc-a").appRegistry.scrape()
+    val b = AppTelemetry("svc-b").appRegistry.scrape()
 
     assertTrue(a.contains("service=\"svc-a\"") && !a.contains("service=\"svc-b\""))
     assertTrue(b.contains("service=\"svc-b\"") && !b.contains("service=\"svc-a\""))
@@ -60,13 +60,13 @@ class AppMetricsTest {
 
   @Test
   fun `appRegistry and temporalRegistry are distinct registries`() {
-    val m = AppMetrics("distinct-registries-test")
+    val m = AppTelemetry("distinct-registries-test")
     assertNotSame(m.appRegistry, m.temporalRegistry)
   }
 
   @Test
   fun `scrapeAll concatenates appRegistry and temporalRegistry scrapes`() {
-    val m = AppMetrics("scrape-all-test")
+    val m = AppTelemetry("scrape-all-test")
     // Scrape sources before scrapeAll so their (only-growing) family sets are subsets of the later read.
     val appTypeLines = typeLines(m.appRegistry.scrape())
     val temporalTypeLines = typeLines(m.temporalRegistry.scrape())
@@ -78,12 +78,12 @@ class AppMetricsTest {
 
   @Test
   fun `scrapeAll produces valid Prometheus exposition text`() {
-    assertValidPrometheusExposition(AppMetrics("exposition-test").scrapeAll())
+    assertValidPrometheusExposition(AppTelemetry("exposition-test").scrapeAll())
   }
 
   @Test
   fun `empty temporalRegistry scrape carries no metric data and does not break scrapeAll`() {
-    val m = AppMetrics("empty-temporal-test")
+    val m = AppTelemetry("empty-temporal-test")
     val temporalScrape = m.temporalRegistry.scrape()
 
     assertValidPrometheusExposition(temporalScrape)
@@ -101,7 +101,7 @@ class AppMetricsTest {
 
   @Test
   fun `meter tagged with route slash-metrics is denied by the self-scrape filter`() {
-    val m = AppMetrics("self-scrape-route-test")
+    val m = AppTelemetry("self-scrape-route-test")
     val name = "test_self_scrape_denied_by_route"
     Timer.builder(name).tag("route", "/metrics").register(m.appRegistry)
 
@@ -111,7 +111,7 @@ class AppMetricsTest {
 
   @Test
   fun `meter tagged with uri root path is denied by the self-scrape filter`() {
-    val m = AppMetrics("self-scrape-uri-test")
+    val m = AppTelemetry("self-scrape-uri-test")
     val name = "test_self_scrape_denied_by_uri"
     Timer.builder(name).tag("uri", "/").register(m.appRegistry)
 
@@ -120,7 +120,7 @@ class AppMetricsTest {
 
   @Test
   fun `meter tagged with a non-self-scrape route is not denied`() {
-    val m = AppMetrics("self-scrape-allowed-test")
+    val m = AppTelemetry("self-scrape-allowed-test")
     val name = "test_self_scrape_allowed"
     Timer.builder(name).tag("route", "/driver/v1/tasks").register(m.appRegistry)
 
@@ -129,7 +129,7 @@ class AppMetricsTest {
 
   @Test
   fun `non-standard http method tag is denied and never registered`() {
-    val m = AppMetrics("method-deny-test")
+    val m = AppTelemetry("method-deny-test")
     Timer.builder(ktorMeter).tag("method", "PROPFIND").register(m.appRegistry)
 
     assertNull(m.appRegistry.find(ktorMeter).timer(), "non-standard verb meter must not be registered")
@@ -138,7 +138,7 @@ class AppMetricsTest {
 
   @Test
   fun `standard http method tag GET is registered`() {
-    val m = AppMetrics("method-get-test")
+    val m = AppTelemetry("method-get-test")
     Timer.builder(ktorMeter).tag("method", "GET").register(m.appRegistry)
 
     assertNotNull(m.appRegistry.find(ktorMeter).timer(), "standard verb meter must be registered")
@@ -147,7 +147,7 @@ class AppMetricsTest {
 
   @Test
   fun `flooding many distinct non-standard http methods registers none of them`() {
-    val m = AppMetrics("method-flood-test")
+    val m = AppTelemetry("method-flood-test")
     (1..50).forEach { i ->
       Timer.builder(ktorMeter).tag("method", "FLOOD_VERB_$i").register(m.appRegistry)
     }

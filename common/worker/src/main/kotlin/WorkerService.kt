@@ -15,7 +15,7 @@ import io.temporal.worker.Worker
 import io.temporal.worker.WorkerFactory
 import io.temporal.worker.WorkerOptions
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.ifed.common.metrics.AppMetrics
+import org.jetbrains.ifed.common.telemetry.AppTelemetry
 import org.jetbrains.ifed.common.server.createServer
 import org.slf4j.Logger
 import java.io.File
@@ -34,15 +34,15 @@ abstract class WorkerService(
   abstract fun temporalJobs(worker: Worker)
   open fun workerOptions(): WorkerOptions? = null
 
-  private val appMetrics = AppMetrics(serviceName.lowercase())
+  private val appTelemetry = AppTelemetry(serviceName.lowercase())
   protected val client = createWorkflowClient(temporalEndpoint)
   private lateinit var channel: ManagedChannel
-  private lateinit var metricsScope: Scope
+  private lateinit var telemetryScope: Scope
   private val factory = WorkerFactory.newInstance(client)
   private val httpServer = createServer(
     port,
     responseWriteTimeoutSeconds = responseWriteTimeoutSeconds,
-    metrics = appMetrics,
+    telemetry = appTelemetry,
   ) {
     httpRoutes()
   }
@@ -67,7 +67,7 @@ abstract class WorkerService(
       factory.awaitTermination(10, TimeUnit.SECONDS).also { log.info("Temporal worker stopped") }
     } finally {
       // finally so the Tally scheduler thread is released even if shutdown above throws.
-      metricsScope.close()
+      telemetryScope.close()
     }
     log.info("$serviceName stopped gracefully")
   }
@@ -96,12 +96,12 @@ abstract class WorkerService(
     }
 
     channel = channelBuilder.build()
-    metricsScope = RootScopeBuilder()
-      .reporter(MicrometerClientStatsReporter(appMetrics.temporalRegistry))
+    telemetryScope = RootScopeBuilder()
+      .reporter(MicrometerClientStatsReporter(appTelemetry.temporalRegistry))
       .reportEvery(com.uber.m3.util.Duration.ofSeconds(10.0))
     val serviceStubsBuilder = WorkflowServiceStubsOptions.newBuilder()
       .setChannel(channel)
-      .setMetricsScope(metricsScope)
+      .setMetricsScope(telemetryScope)
     val service = WorkflowServiceStubs.newServiceStubs(serviceStubsBuilder.build())
     return WorkflowClient.newInstance(service)
   }

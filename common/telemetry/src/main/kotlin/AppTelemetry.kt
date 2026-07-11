@@ -1,4 +1,4 @@
-package org.jetbrains.ifed.common.metrics
+package org.jetbrains.ifed.common.telemetry
 
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.Meter
@@ -19,7 +19,7 @@ import java.io.OutputStream
 import java.time.Duration
 
 // One instance per process; two registries because Temporal's meter tag-keys clash with app meters on a shared registry.
-class AppMetrics(service: String) {
+class AppTelemetry(service: String) {
   val appRegistry: PrometheusMeterRegistry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
   val temporalRegistry: PrometheusMeterRegistry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
 
@@ -57,7 +57,7 @@ class AppMetrics(service: String) {
 
     // Baked into the jar by generateVersionInfo; falls back to "unknown" when absent (e.g. tests off the classes dir).
     val version = runCatching {
-      AppMetrics::class.java.getResource("/ifed-build-version.txt")?.readText()?.trim()?.ifBlank { null }
+      AppTelemetry::class.java.getResource("/ifed-build-version.txt")?.readText()?.trim()?.ifBlank { null }
     }.getOrNull() ?: "unknown"
     Gauge.builder("ifed_build_info") { 1.0 }
       .tag("version", version)
