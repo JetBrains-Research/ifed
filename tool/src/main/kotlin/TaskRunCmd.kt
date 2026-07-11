@@ -104,7 +104,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
     ArgType.String,
     fullName = "server",
     shortName = "s",
-    description = "IFED server alias or URL",
+    description = serverOptionHelp(),
   )
 
   private val workspace by option(
@@ -172,8 +172,11 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
 
   private val runId = UUID.randomUUID().toString().take(7)
   private val runDir by lazy { Path.of(taskDirPath, "runs", runId) }
-  private val storageOverride = parseStorageFromEnv()?.apply {
-    println("${YELLOW}Artifact storage will be overridden: $this${RESET}")
+  private val target by lazy { server?.let { resolveServer(it) } }
+  private val storageOverride by lazy {
+    (parseStorageFromEnv() ?: target?.storage)?.also {
+      println("${YELLOW}Artifact storage: $it${RESET}")
+    }
   }
 
   override fun execute() = runBlocking {
@@ -228,10 +231,7 @@ class TaskRunCmd : Subcommand("run", "Run federated compute task with optional s
 
 
   private fun makeEnv(taskDir: Path): RunEnvironment {
-    val serverEndpoint = server?.let { resolveServer(it) }
-    if (serverEndpoint != null) {
-      return ExternalEnvironment(serverEndpoint, !noWait)
-    }
+    target?.let { return ExternalEnvironment(it.driver, it.executor, !noWait) }
     require(resume == null) { "--resume requires --server" }
     return SimulationEnvironment(
       taskDir.resolve("simulation.yaml"),

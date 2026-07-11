@@ -22,7 +22,7 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
   private val server by argument(
     ArgType.String,
     fullName = "server",
-    description = "IFED server URL (e.g. http://localhost:8080)",
+    description = serverOptionHelp(),
   )
 
   private val store by argument(
@@ -83,7 +83,7 @@ class AgentCmd : Subcommand("agent", "Start IFED agent") {
   override fun execute() {
     configureStdoutLogging(debug)
 
-    val serverEndpoint = resolveServer(server)
+    val serverEndpoint = resolveServer(server).assigner
     val uri = URI.create(serverEndpoint)
     require(uri.scheme in listOf("http", "https")) {
       "Server URL must use http or https scheme: $serverEndpoint"

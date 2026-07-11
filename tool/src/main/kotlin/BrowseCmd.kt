@@ -13,7 +13,7 @@ import org.jetbrains.ifed.engine.api.common.ExecutionEngineType
 
 @OptIn(ExperimentalCli::class)
 class BrowseCmd : Subcommand("browse", "Browse available agents and datasets by criteria") {
-  private val server by argument(ArgType.String, fullName = "server", description = "IFED server endpoint")
+  private val server by argument(ArgType.String, fullName = "server", description = serverOptionHelp())
   private val population by option(ArgType.String, fullName = "population", description = "Population (hierarchical)")
   private val version by option(ArgType.String, fullName = "version", description = "Version range spec (e.g. 1.4.*)")
   private val engine by option(ArgType.String, fullName = "engine", description = "Engine: pytorch | kotlin; pin a pytorch bridge as pytorch:<id>, comma-separate for a set")
@@ -50,7 +50,7 @@ class BrowseCmd : Subcommand("browse", "Browse available agents and datasets by 
     }
     require(snippetTarget == null || describe != null) { "--snippet requires --describe" }
 
-    val assigner = AuthenticatingAssigner(AssignerFleetClient(resolveServer(server)))
+    val assigner = AuthenticatingAssigner(AssignerFleetClient(resolveServer(server).assigner))
     val filter = FleetFilter(
       population = population,
       version = version,

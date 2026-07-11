@@ -14,18 +14,18 @@ abstract class BaseCommand(name: String, description: String) : Subcommand(name,
     ArgType.String,
     fullName = "server",
     shortName = "s",
-    description = "IFED server endpoint"
+    description = serverOptionHelp()
   )
 
-  protected val endpoint: String by lazy {
+  protected val target: ServerTarget by lazy {
     resolveServer(requireNotNull(serverEndpoint) { "Server endpoint is required (--server)" })
   }
 
   val driver: DriverApi by lazy {
-    AuthenticatingDriver(DriverClient(endpoint))
+    AuthenticatingDriver(DriverClient(target.driver))
   }
 
   val assigner: AssignerFleetApi by lazy {
-    AuthenticatingAssigner(AssignerFleetClient(endpoint))
+    AuthenticatingAssigner(AssignerFleetClient(target.assigner))
   }
 }
