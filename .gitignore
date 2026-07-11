@@ -86,6 +86,8 @@ examples/*/*.pt
 **/uv.lock
 # but the test-venv workspace lock is committed — setupPytorchVenv installs from it with `uv sync --frozen`.
 !engine/pytorch/python/uv.lock
+# meter service image installs from this with `uv sync --frozen`, so it must be committed.
+!meter/python/uv.lock
 **/dist/
 
 # Synced at build time from engine/pytorch/python/scaffold-task/ (single source of truth)
