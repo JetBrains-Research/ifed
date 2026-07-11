@@ -13,6 +13,13 @@
         "representation refresh (32 change(s))"
       ],
       "version": "1.0.2"
+    },
+    {
+      "class": "rebaseline",
+      "reasons": [
+        "representation refresh (3 change(s))"
+      ],
+      "version": "1.0.2"
     }
   ],
   "parts": {
@@ -45,6 +52,10 @@
         "org.yaml:snakeyaml": "2.4"
       },
       "kind": "assembly"
+    },
+    "impl": {
+      "hash": "3962d303be67",
+      "kind": "impl"
     },
     "org.jetbrains.ifed.artifactStorage.api.ArtifactGroupReference": {
       "kind": "structural",
@@ -161,6 +172,10 @@
           "type": "field"
         }
       }
+    },
+    "org.jetbrains.ifed.artifactStorage.api.MaxDownloadSizeExceededException": {
+      "kind": "structural",
+      "members": {}
     },
     "org.jetbrains.ifed.artifactStorage.api.TypesKt": {
       "kind": "structural",
@@ -1419,6 +1434,31 @@
           "type": "method"
         },
         "getSandboxHeapMb": {
+          "required": false,
+          "type": "method"
+        },
+        "hashCode": {
+          "required": false,
+          "type": "method"
+        },
+        "toString": {
+          "required": false,
+          "type": "method"
+        }
+      }
+    },
+    "org.jetbrains.ifed.common.types.MetricsSpec": {
+      "kind": "structural",
+      "members": {
+        "equals": {
+          "required": false,
+          "type": "method"
+        },
+        "getBackend": {
+          "required": false,
+          "type": "method"
+        },
+        "getProject": {
           "required": false,
           "type": "method"
         },

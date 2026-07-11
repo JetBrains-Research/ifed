@@ -13,6 +13,13 @@
         "representation refresh (21 change(s))"
       ],
       "version": "1.0.2"
+    },
+    {
+      "class": "rebaseline",
+      "reasons": [
+        "representation refresh (4 change(s))"
+      ],
+      "version": "1.0.2"
     }
   ],
   "parts": {
@@ -42,6 +49,10 @@
         "org.slf4j:slf4j-api": "2.0.17"
       },
       "kind": "assembly"
+    },
+    "impl": {
+      "hash": "5e64fd247341",
+      "kind": "impl"
     },
     "org.jetbrains.ifed.common.std.Arch": {
       "kind": "structural",
@@ -557,6 +568,10 @@
           "required": false,
           "type": "method"
         },
+        "getMetricsSinkPath": {
+          "required": false,
+          "type": "method"
+        },
         "getPlanPath": {
           "required": false,
           "type": "method"
@@ -591,6 +606,10 @@
           "type": "method"
         },
         "getInterStatePath": {
+          "required": false,
+          "type": "method"
+        },
+        "getMetricsSinkPath": {
           "required": false,
           "type": "method"
         },
@@ -732,6 +751,10 @@
           "type": "method"
         },
         "getInterStatePath": {
+          "required": false,
+          "type": "method"
+        },
+        "getMetricsSinkPath": {
           "required": false,
           "type": "method"
         },

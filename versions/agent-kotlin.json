@@ -13,6 +13,13 @@
         "representation refresh (25 change(s))"
       ],
       "version": "1.0.2"
+    },
+    {
+      "class": "rebaseline",
+      "reasons": [
+        "representation refresh (1 change(s))"
+      ],
+      "version": "1.0.2"
     }
   ],
   "parts": {
@@ -44,6 +51,10 @@
         "org.slf4j:slf4j-api": "2.0.17"
       },
       "kind": "assembly"
+    },
+    "impl": {
+      "hash": "b9c8be9c829c",
+      "kind": "impl"
     },
     "org.jetbrains.ifed.common.std.Arch": {
       "kind": "structural",

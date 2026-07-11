@@ -228,10 +228,10 @@ abstract class ComputeBridgeVersionTask : DefaultTask() {
   }
 }
 
-// pytorch-bridge `./version` surface: the torch.classes.ifed.* registry parsed from torch_library.cpp, each
-// op carrying its SIGNATURE from the class headers (add=additive, remove/signature-change=breaking), plus an
-// impl-hash of the C++ sources (any impl change -> patch) and libtorch (patch). This is agent-pytorch's native
-// execution contract, versioned as its own component so the semver can identify the native binary.
+// The torch.classes.ifed.* registry parsed from torch_library.cpp, each op carrying its SIGNATURE from the
+// class headers, emitted as `{structural, assembly}` parts to MERGE into agent-pytorch's surface (add=additive,
+// remove/signature-change=breaking; libtorch=patch). The C++ *impl* is not hashed here — agent-pytorch's own
+// `impl` facet already hashes all of src/main (incl. cpp), so a pure-impl C++ edit lands there as a patch.
 abstract class BridgeSurfaceTask : DefaultTask() {
   @get:InputDirectory
   @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -239,9 +239,6 @@ abstract class BridgeSurfaceTask : DefaultTask() {
 
   @get:Input
   abstract val libtorchVersion: Property<String>
-
-  @get:Input
-  abstract val currentVersion: Property<String>
 
   @get:OutputFile
   abstract val outputFile: RegularFileProperty
@@ -253,15 +250,8 @@ abstract class BridgeSurfaceTask : DefaultTask() {
     val headers = dir.listFiles { f -> f.extension == "h" }?.sortedBy { it.name }
       ?.joinToString("\n") { sanitize(it.readText()) } ?: ""
     outputFile.get().asFile.writeText(
-      buildsrc.SurfaceProbe.structuralSurfaceJson(parse(torchLib, headers),
-        mapOf("impl" to hashSources(dir), "libtorch" to libtorchVersion.get()), currentVersion.get())
+      buildsrc.SurfaceProbe.partsJson(parse(torchLib, headers), mapOf("libtorch" to libtorchVersion.get()))
     )
-  }
-
-  private fun hashSources(dir: File): String {  // impl signal: any C++ change -> patch (api changes dominate via the structural parts)
-    val md = MessageDigest.getInstance("SHA-256")
-    dir.walkTopDown().filter { it.isFile }.sortedBy { it.relativeTo(dir).path }.forEach { md.update(it.readBytes()) }
-    return md.digest().joinToString("") { "%02x".format(it) }.take(12)
   }
 
   private fun braceBody(s: String, startAfter: Int): String {  // balanced {...} from the first brace at/after startAfter
@@ -291,15 +281,21 @@ abstract class BridgeSurfaceTask : DefaultTask() {
     val pb = pub.toString()
     val mi = Regex("\\b${Regex.escape(method)}\\s*\\(").find(pb)?.range?.first ?: return method
     val start = maxOf(pb.lastIndexOf(';', mi), pb.lastIndexOf('{', mi), pb.lastIndexOf('}', mi)) + 1
-    val semi = pb.indexOf(';', mi); val brace = pb.indexOf('{', mi)
+    // end after the param-list's matching ')' — so a brace-initializer default (= {}) isn't mistaken for the body.
+    val open = pb.indexOf('(', mi); var d = 0; var close = pb.length
+    for (i in (if (open < 0) mi else open) until pb.length) { when (pb[i]) { '(' -> d++; ')' -> d-- }; if (d == 0 && i >= open) { close = i; break } }
+    val semi = pb.indexOf(';', close); val brace = pb.indexOf('{', close)
     val end = when { semi < 0 -> if (brace < 0) pb.length else brace; brace < 0 -> semi; else -> minOf(semi, brace) }
-    return pb.substring(start, end).replace(Regex("\\s+"), " ").trim()
+    return pb.substring(start, minOf(end, pb.length)).replace(Regex("\\s+"), " ").trim()
   }
 
   private fun parse(src: String, headers: String): Map<String, Map<String, String>> {
-    fun template(name: String): Set<String> {  // shared column methods (lambda-defined) — tracked by name
-      val idx = Regex("void\\s+$name\\s*\\(").find(src)?.range?.first ?: return emptySet()
-      return Regex("c\\.def\\(\"([^\"]+)\"").findAll(braceBody(src, idx)).map { it.groupValues[1] }.toSet()
+    // shared column ops are lambda-defined (`c.def("tensor", [](…){ return s->value(); })`) -> map the
+    // registered name to the CRTP-base method it calls, so its SIGNATURE can be resolved from the base header.
+    fun template(name: String): Map<String, String> {
+      val idx = Regex("void\\s+$name\\s*\\(").find(src)?.range?.first ?: return emptyMap()
+      return Regex("c\\.def\\(\"([^\"]+)\",[^{]*\\{[^}]*?s->(\\w+)\\s*\\(").findAll(braceBody(src, idx))
+        .associate { it.groupValues[1] to it.groupValues[2] }
     }
     val singular = template("def_singular_common")
     val plural = template("def_plural_common")
@@ -324,8 +320,12 @@ abstract class BridgeSurfaceTask : DefaultTask() {
       Regex("\\.def(?:_static)?\\(\"([^\"]+)\",\\s*&[\\w:]*::(\\w+)").findAll(stmt).forEach {
         methods[it.groupValues[1]] = declText(headers, cpp, it.groupValues[2])
       }
-      if ("torch::init" in stmt)
-        methods["__init__"] = Regex("torch::init<([^>]*)>").find(stmt)?.let { "init<${it.groupValues[1].replace(Regex("\\s+"), "")}>" } ?: "__init__"
+      val initAt = stmt.indexOf("torch::init<")
+      if (initAt >= 0) {  // balance <> so a nested-template ctor arg (init<intrusive_ptr<Foo>>) isn't truncated
+        val lt = stmt.indexOf('<', initAt); var d = 0; var gt = lt
+        for (i in lt until stmt.length) { when (stmt[i]) { '<' -> d++; '>' -> d-- }; if (d == 0) { gt = i; break } }
+        methods["__init__"] = "init<${stmt.substring(lt + 1, gt).replace(Regex("\\s+"), "")}>"
+      }
       if ("def_pickle" in stmt) methods["__pickle__"] = "pickle"
     }
     for (stmt in stmts) {
@@ -340,8 +340,9 @@ abstract class BridgeSurfaceTask : DefaultTask() {
       val common = Regex("def_(singular|plural)_common\\((\\w+)\\)").find(stmt)
       if (common != null) {
         val name = varToName[common.groupValues[2]] ?: continue
-        val methods = classMethods.getOrPut(name) { sortedMapOf() }
-        (if (common.groupValues[1] == "singular") singular else plural).forEach { methods.putIfAbsent(it, it) }  // shared method: name is its signature
+        val base = if (common.groupValues[1] == "singular") "SingularColumnBase" else "PluralColumnBase"
+        val methods = classMethods.getOrPut(name) { sortedMapOf() }  // signature resolved from the CRTP base header
+        (if (common.groupValues[1] == "singular") singular else plural).forEach { (reg, called) -> methods.putIfAbsent(reg, declText(headers, base, called)) }
         continue
       }
       val trimmed = stmt.trimStart()  // `float_col.def(...).def(...)` chain on a bound var
@@ -431,21 +432,18 @@ dependencies {
   testImplementation(project(":common:safetensors"))
 }
 
-// `./version` probe for the standalone `pytorch-bridge` component: parses the torch.classes.ifed.* registry
-// (with signatures) + impl-hash + libtorch. Its semver is the native bridge's identity (a follow-up will
-// resolve the native lib by it instead of the computeBridgeVersion content hash).
+// The native op/class contract (signatures) parsed from the C++ — merged into agent-pytorch's OWN surface
+// as a structural facet (agent-pytorch is the jni; the bridge isn't a separate versioned component).
 val libtorchVer = libtorchVersion  // capture before the task property of the same name shadows it
-tasks.register<BridgeSurfaceTask>("bridgeSurface") {
+val bridgeParts = tasks.register<BridgeSurfaceTask>("bridgeParts") {
   group = "versioning"
-  description = "Write the pytorch-bridge versioning surface (torch.classes.ifed.* signatures + impl-hash + libtorch) to build/bridge-surface.json."
+  description = "Parse torch.classes.ifed.* (with signatures) from torch_library.cpp into parts merged into agent-pytorch's surface."
   sourceDir = cppSrc
   libtorchVersion = libtorchVer
-  currentVersion = project.version.toString()
-  outputFile = layout.buildDirectory.file("bridge-surface.json")
+  outputFile = layout.buildDirectory.file("bridge-parts.json")
   outputs.upToDateWhen { false }  // a probe must always reflect current state
 }
 
-// `./version` probe for agent-pytorch. It bundles the native bridge (same module, not on the classpath), so
-// reference the standalone pytorch-bridge component's version -> a bridge bump ripples in as a patch.
-registerSurfaceTask(extraAssembly = mapOf(
-  "pytorch-bridge" to (buildsrc.SurfaceProbe.snapshotVersion(rootProject.file("versions/pytorch-bridge.json")) ?: "0.0.0")))
+// `./version` probe for agent-pytorch: transitive closure + own-impl hash (src/main incl. cpp -> patch) + the
+// native op/class contract folded in as a structural facet -> add op = minor, remove/signature-change = major.
+registerSurfaceTask(extraPartsFile = bridgeParts.flatMap { it.outputFile })

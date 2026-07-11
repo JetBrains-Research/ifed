@@ -13,9 +13,6 @@
   "agent-transport": {
     "probe": "./gradlew -q :assigner:api:http:surface >/dev/null && cat assigner/api/http/build/surface.json"
   },
-  "pytorch-bridge": {
-    "probe": "./gradlew -q :engine:pytorch:agent:bridgeSurface >/dev/null && cat engine/pytorch/agent/build/bridge-surface.json"
-  },
   "server-kotlin": {
     "probe": "./gradlew -q :engine:kotlin:server:surface >/dev/null && cat engine/kotlin/server/build/surface.json"
   },

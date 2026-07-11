@@ -97,17 +97,12 @@ publishing {
   }
 }
 
-// `./version` probe. The engines are bundled in the embedded sandbox worker jar (not on the agent's
-// classpath), so fold the worker's transitive closure into the surface — the engines then ripple in
-// automatically from Gradle, no hand-maintained list.
-// Known gap: a bundled module folds in as a hash of its COMPILED JVM bytecode, so a module's non-JVM parts
-// are invisible here. E.g. deleting a `torch.classes.ifed.*` op from torch_library.cpp (or bumping libtorch)
-// bumps agent-pytorch — its own surface parses that C++ registry and tracks libtorch — but agent's version
-// does NOT move: the engine's compiled Kotlin is unchanged, so the hash agent stores for it is identical.
-// Such native-contract changes are versioned on agent-pytorch and gated at runtime, not on the agent build.
-// ...and the native bridge (agent-pytorch's pytorch-bridge) — same reason it's invisible above: not JVM,
-// not a gradle dep. Reference its component version so a bridge bump ripples into the agent as a patch.
+// `./version` probe. Two bundled things aren't on the agent's classpath: the engines (embedded in the sandbox
+// worker jar) and the native pytorch bridge (C++, not a JVM/gradle artifact). Fold the worker closure in via
+// `alsoBundle` (engines ripple as jar surface-hashes), and reference the bridge's content-hash
+// (bridge-version.txt, an input-tracked gradle task output) so ANY native change patches the agent, same run.
+val bridgeVerFile = bridgeVersion.elements.map { it.single().asFile }  // Provider<File>, carries computeBridgeVersion
 registerSurfaceTask(
   alsoBundle = listOf(":engine:sandbox:agent:service"),
-  extraAssembly = mapOf("pytorch-bridge" to (buildsrc.SurfaceProbe.snapshotVersion(rootProject.file("versions/pytorch-bridge.json")) ?: "0.0.0")),
+  extraAssemblyContent = mapOf("pytorch-native" to bridgeVerFile),
 )

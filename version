@@ -51,6 +51,8 @@ def _classify_part(name, prev, cur):
     if prev.get("kind") != cur.get("kind"):
         return [("breaking", f"{name}: kind changed")]
     kind = cur.get("kind", "structural")
+    if kind == "impl":  # own-source hash: a boolean signal — changed => patch (impl change, no api effect)
+        return [("patch", f"{name}: impl changed")] if prev.get("hash") != cur.get("hash") else []
     if kind == "behavioral":
         return [("breaking", f"{name}: behavioral spec changed")] if prev.get("spec") != cur.get("spec") else []
     if kind == "assembly":

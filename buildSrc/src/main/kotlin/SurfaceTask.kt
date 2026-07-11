@@ -7,19 +7,28 @@ import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.attributes.Category
 import org.gradle.api.attributes.LibraryElements
 import org.gradle.api.attributes.Usage
+import org.gradle.api.file.RegularFile
+import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.SourceSetContainer
 import java.io.File
 
-// Registers `surface`: writes this component's versioning surface JSON for ./version — the `api`/`reexposed`
-// facets (the re-exposed public ABI) plus an `assembly` facet built from the RESOLVED, TRANSITIVE Gradle
-// closure (each internal module -> a surface-hash, each third-party -> its resolved version). There is no
-// hand-declared dependency graph: the graph IS Gradle's, so a change in anything a component bundles ripples
-// into its version automatically.
-// alsoBundle: extra project paths whose transitive runtime closure is also folded in — for modules bundled
-// OUTSIDE the classpath (e.g. an embedded fat-jar) that resolution would otherwise never see.
-// extraAssembly: static bundled-dep entries added to the assembly facet — for a same-module artifact Gradle
-// can't model (e.g. agent-pytorch/agent referencing the native `pytorch-bridge` component's version).
-fun Project.registerSurfaceTask(alsoBundle: List<String> = emptyList(), extraAssembly: Map<String, String> = emptyMap()) {
+// Registers `surface`: writes this component's versioning surface JSON for ./version. Four inputs, max severity:
+//  - own api (public symbols; re-exposed api deps too)                 -> detailed diff -> remove/change=major, add=minor
+//  - own impl (a hash of this module's own src/main)                   -> boolean       -> changed=patch
+//  - impl deps (the transitive bundled closure, each a surface-hash)   -> boolean       -> changed=patch
+//  - re-exposed third-party                                            -> its own semver
+// alsoBundle: extra project paths whose transitive runtime closure is folded into the assembly (e.g. an
+//   embedded fat-jar the classpath scan can't see).
+// extraPartsFile: a `{structural, assembly}` JSON of caller-computed parts merged into THIS surface — for a
+//   same-module contract Gradle can't reflect (the native op/class registry parsed from C++).
+// extraAssemblyContent: name -> a task-output file provider whose trimmed content is an assembly value, read
+//   FRESH at execution (the provider carries its producer, so it's built first) — for a bundled native
+//   artifact referenced by its content-hash (e.g. agent -> the pytorch bridge's bridge-version.txt).
+fun Project.registerSurfaceTask(
+    alsoBundle: List<String> = emptyList(),
+    extraPartsFile: Provider<RegularFile>? = null,
+    extraAssemblyContent: Map<String, Provider<File>> = emptyMap(),
+) {
     val proj = this  // captured for use inside tasks.register {}, where `this` rebinds to Task
     requireNotNull(proj.configurations.findByName("api")) {
         "registerSurfaceTask() needs an 'api' configuration — apply the kotlin-jvm / java-library plugin first"
@@ -41,9 +50,14 @@ fun Project.registerSurfaceTask(alsoBundle: List<String> = emptyList(), extraAss
     val main = proj.extensions.getByType(SourceSetContainer::class.java).getByName("main")
     proj.tasks.register("surface") {
         group = "versioning"
-        description = "Write this component's versioning surface (api ABI + transitive bundled closure) to build/surface.json."
+        description = "Write this component's versioning surface (api + own-impl hash + bundled closure) to build/surface.json."
         dependsOn("compileKotlin")  // compiled classes only — NOT `classes`, whose processResources may build native resources
+        if (extraPartsFile != null) dependsOn(extraPartsFile)  // build whatever produces the merged parts
+        extraAssemblyContent.values.forEach { dependsOn(it) }  // build the producers of the referenced content-hash files
         val ownDirs = main.output.classesDirs.files.toList()
+        // own-impl signal: any of this module's own source (kotlin AND cpp) -> patch. Read fresh in doLast;
+        // freshness relies on outputs.upToDateWhen{false} below (the probe always re-runs), not on input tracking.
+        val srcDir = proj.file("src/main")
         val cpFiles = proj.configurations.getByName("runtimeClasspath").files.toList()  // loader classpath for reflection
         val apiProjectJars = mutableListOf<File>()          // re-exposed internal jars -> reflected into `api`
         val reexposedExt = mutableListOf<Pair<String, String>>()  // re-exposed third-party -> `reexposed`
@@ -73,13 +87,18 @@ fun Project.registerSurfaceTask(alsoBundle: List<String> = emptyList(), extraAss
         val curVersion = proj.version.toString()
         val apiRoots = ownDirs + apiProjectJars
         val projList = bundledProjects.toList()
-        val extList = bundledExternal.toList() + extraAssembly.toList()  // + same-module artifacts Gradle can't see (the bridge)
+        val extBase = bundledExternal.toList()
+        val extraContent = extraAssemblyContent   // captured (name -> Provider<File>)
+        val epFile = extraPartsFile
         val outFile = proj.layout.buildDirectory.file("surface.json")
         outputs.file(outFile)             // written to a file (not stdout) so build noise can't corrupt the JSON
         outputs.upToDateWhen { false }    // a probe must always reflect current state, never cache
         doLast {
+            // read fresh at execution: bundled native content-hashes referenced by this component (e.g. the bridge).
+            val extFromFiles = extraContent.map { (k, p) -> k to (p.orNull?.readText()?.trim() ?: "none") }
             outFile.get().asFile.writeText(
-                SurfaceProbe.json(apiRoots, cpFiles, "org.jetbrains.ifed", extList, projList, curVersion, reexposedExt)
+                SurfaceProbe.json(apiRoots, cpFiles, "org.jetbrains.ifed", extBase + extFromFiles, projList,
+                    curVersion, reexposedExt, SurfaceProbe.hashDir(srcDir), epFile?.orNull?.asFile)
             )
         }
     }

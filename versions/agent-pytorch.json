@@ -27,6 +27,20 @@
         "representation refresh (15 change(s))"
       ],
       "version": "1.0.2"
+    },
+    {
+      "class": "rebaseline",
+      "reasons": [
+        "representation refresh (118 change(s))"
+      ],
+      "version": "1.0.2"
+    },
+    {
+      "class": "rebaseline",
+      "reasons": [
+        "representation refresh (60 change(s))"
+      ],
+      "version": "1.0.2"
     }
   ],
   "parts": {
@@ -35,7 +49,7 @@
         ":common:serialize": "7c71af2bcc8f",
         ":common:std": "e788459ae55a",
         ":dataset:common": "d3b2a3ff5156",
-        ":engine:api:server": "2c88e8d243ac",
+        ":engine:api:server": "953932ed734d",
         ":engine:pytorch:common": "d42351f2a8e0",
         "ch.qos.logback:logback-classic": "1.5.26",
         "ch.qos.logback:logback-core": "1.5.26",
@@ -88,6 +102,10 @@
         "org.yaml:snakeyaml": "2.4"
       },
       "kind": "assembly"
+    },
+    "impl": {
+      "hash": "a3fd9835e47c",
+      "kind": "impl"
     },
     "org.jetbrains.ifed.dataset.api.Dataset": {
       "kind": "structural",
@@ -614,31 +632,31 @@
       "members": {
         "__str__": {
           "required": false,
-          "type": "member"
+          "type": "std::cout << __str__() << std::endl"
         },
         "is_null": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor is_null() const"
         },
         "len": {
           "required": false,
-          "type": "member"
+          "type": "int64_t len() const"
         },
         "name": {
           "required": false,
-          "type": "member"
+          "type": "std::string name() const"
         },
         "show": {
           "required": false,
-          "type": "member"
+          "type": "void show() const"
         },
         "tensor": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor value() const"
         },
         "to_signed": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<IntegerColumn> to_signed() const"
         }
       }
     },
@@ -647,43 +665,43 @@
       "members": {
         "__str__": {
           "required": false,
-          "type": "member"
+          "type": "std::cout << __str__() << std::endl"
         },
         "filter": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<Derived> filter(torch::Tensor mask) const"
         },
         "get": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<SingularT> get(const std::string& name) const"
         },
         "is_null": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor is_null() const"
         },
         "len": {
           "required": false,
-          "type": "member"
+          "type": "int64_t len() const"
         },
         "names": {
           "required": false,
-          "type": "member"
+          "type": "c10::List<std::string> names() const"
         },
         "select": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<Derived> select(c10::List<std::string> columns) const"
         },
         "show": {
           "required": false,
-          "type": "member"
+          "type": "void show() const"
         },
         "tensors": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor value() const"
         },
         "to_signed": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<IntegerColumns> to_signed() const"
         }
       }
     },
@@ -692,27 +710,27 @@
       "members": {
         "__str__": {
           "required": false,
-          "type": "member"
+          "type": "std::cout << __str__() << std::endl"
         },
         "is_null": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor is_null() const"
         },
         "len": {
           "required": false,
-          "type": "member"
+          "type": "int64_t len() const"
         },
         "name": {
           "required": false,
-          "type": "member"
+          "type": "std::string name() const"
         },
         "show": {
           "required": false,
-          "type": "member"
+          "type": "void show() const"
         },
         "tensor": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor value() const"
         }
       }
     },
@@ -721,39 +739,39 @@
       "members": {
         "__str__": {
           "required": false,
-          "type": "member"
+          "type": "std::cout << __str__() << std::endl"
         },
         "filter": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<Derived> filter(torch::Tensor mask) const"
         },
         "get": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<SingularT> get(const std::string& name) const"
         },
         "is_null": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor is_null() const"
         },
         "len": {
           "required": false,
-          "type": "member"
+          "type": "int64_t len() const"
         },
         "names": {
           "required": false,
-          "type": "member"
+          "type": "c10::List<std::string> names() const"
         },
         "select": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<Derived> select(c10::List<std::string> columns) const"
         },
         "show": {
           "required": false,
-          "type": "member"
+          "type": "void show() const"
         },
         "tensors": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor value() const"
         }
       }
     },
@@ -762,79 +780,79 @@
       "members": {
         "__str__": {
           "required": false,
-          "type": "member"
+          "type": "std::string __str__() const"
         },
         "booleans": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<BooleanColumns> booleans_fn() const"
         },
         "categoricals": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<CategoricalColumns> categoricals_fn() const"
         },
         "create": {
           "required": false,
-          "type": "member"
+          "type": "static c10::intrusive_ptr<DatasetClass> create( c10::Dict<std::string, torch::Tensor> tensors, c10::Dict<std::string, c10::intrusive_ptr<StringColumn>> strings, c10::Dict<std::string, torch::Tensor> null_masks = c10::Dict<std::string, torch::Tensor>(), c10::List<std::string> categorical_columns = c10::List<std::string>())"
         },
         "filter": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<DatasetClass> filter(torch::Tensor mask) const"
         },
         "floats": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<FloatColumns> floats_fn() const"
         },
         "get_boolean": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<BooleanColumn> bool_col_fn(const std::string& key) const"
         },
         "get_categorical": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<CategoricalColumn> cat_col_fn(const std::string& key) const"
         },
         "get_float": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<FloatColumn> float_col_fn(const std::string& key) const"
         },
         "get_integer": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<IntegerColumn> int_col_fn(const std::string& key) const"
         },
         "get_string": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<StringColumn> string_col(const std::string& key) const"
         },
         "integers": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<IntegerColumns> integers_fn() const"
         },
         "join": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<DatasetClass> join( c10::intrusive_ptr<DatasetClass> other, const std::string& on, const std::string& how) const"
         },
         "join_on": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<DatasetClass> join_on( c10::intrusive_ptr<DatasetClass> other, const std::string& left_on, const std::string& right_on, const std::string& how) const"
         },
         "len": {
           "required": false,
-          "type": "member"
+          "type": "int64_t len() const"
         },
         "select": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<DatasetClass> select(c10::List<std::string> columns) const"
         },
         "show": {
           "required": false,
-          "type": "member"
+          "type": "void show() const"
         },
         "strings": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<StringColumns> strings_fn() const"
         },
         "tensors": {
           "required": false,
-          "type": "member"
+          "type": "DictTensor values() const"
         }
       }
     },
@@ -843,47 +861,47 @@
       "members": {
         "__str__": {
           "required": false,
-          "type": "member"
+          "type": "std::cout << __str__() << std::endl"
         },
         "iqr": {
           "required": false,
-          "type": "member"
+          "type": "double iqr() const"
         },
         "is_null": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor is_null() const"
         },
         "len": {
           "required": false,
-          "type": "member"
+          "type": "int64_t len() const"
         },
         "max": {
           "required": false,
-          "type": "member"
+          "type": "double max() const"
         },
         "min": {
           "required": false,
-          "type": "member"
+          "type": "double min() const"
         },
         "name": {
           "required": false,
-          "type": "member"
+          "type": "std::string name() const"
         },
         "percentile": {
           "required": false,
-          "type": "member"
+          "type": "double percentile(double q) const"
         },
         "robust_scale": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<FloatColumn> robust_scale( double median, double factor, double clip_radius) const"
         },
         "show": {
           "required": false,
-          "type": "member"
+          "type": "void show() const"
         },
         "tensor": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor value() const"
         }
       }
     },
@@ -892,43 +910,43 @@
       "members": {
         "__str__": {
           "required": false,
-          "type": "member"
+          "type": "std::cout << __str__() << std::endl"
         },
         "concat": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<FloatColumns> concat(c10::intrusive_ptr<FloatColumns> other) const"
         },
         "filter": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<Derived> filter(torch::Tensor mask) const"
         },
         "get": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<SingularT> get(const std::string& name) const"
         },
         "is_null": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor is_null() const"
         },
         "len": {
           "required": false,
-          "type": "member"
+          "type": "int64_t len() const"
         },
         "names": {
           "required": false,
-          "type": "member"
+          "type": "c10::List<std::string> names() const"
         },
         "select": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<Derived> select(c10::List<std::string> columns) const"
         },
         "show": {
           "required": false,
-          "type": "member"
+          "type": "void show() const"
         },
         "tensors": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor value() const"
         }
       }
     },
@@ -937,31 +955,31 @@
       "members": {
         "__str__": {
           "required": false,
-          "type": "member"
+          "type": "std::cout << __str__() << std::endl"
         },
         "is_null": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor is_null() const"
         },
         "len": {
           "required": false,
-          "type": "member"
+          "type": "int64_t len() const"
         },
         "name": {
           "required": false,
-          "type": "member"
+          "type": "std::string name() const"
         },
         "show": {
           "required": false,
-          "type": "member"
+          "type": "void show() const"
         },
         "tensor": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor value() const"
         },
         "to_float": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<FloatColumn> to_float() const"
         }
       }
     },
@@ -970,43 +988,43 @@
       "members": {
         "__str__": {
           "required": false,
-          "type": "member"
+          "type": "std::cout << __str__() << std::endl"
         },
         "filter": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<Derived> filter(torch::Tensor mask) const"
         },
         "get": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<SingularT> get(const std::string& name) const"
         },
         "is_null": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor is_null() const"
         },
         "len": {
           "required": false,
-          "type": "member"
+          "type": "int64_t len() const"
         },
         "names": {
           "required": false,
-          "type": "member"
+          "type": "c10::List<std::string> names() const"
         },
         "select": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<Derived> select(c10::List<std::string> columns) const"
         },
         "show": {
           "required": false,
-          "type": "member"
+          "type": "void show() const"
         },
         "tensors": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor value() const"
         },
         "to_floats": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<FloatColumns> to_floats() const"
         }
       }
     },
@@ -1015,59 +1033,59 @@
       "members": {
         "__str__": {
           "required": false,
-          "type": "member"
+          "type": "std::string __str__() const"
         },
         "contains": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor contains(const std::string& substring) const"
         },
         "eq": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor eq(const std::string& value) const"
         },
         "filter": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<StringColumn> filter(torch::Tensor mask) const"
         },
         "from_raw": {
           "required": false,
-          "type": "member"
+          "type": "static c10::intrusive_ptr<StringColumn> from_raw(torch::Tensor offsets, torch::Tensor data)"
         },
         "get": {
           "required": false,
-          "type": "member"
+          "type": "std::string get(int64_t index) const"
         },
         "hash": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<class IntegerColumn> hash() const"
         },
         "len": {
           "required": false,
-          "type": "member"
+          "type": "int64_t len() const"
         },
         "match": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor match(const std::string& pattern) const"
         },
         "show": {
           "required": false,
-          "type": "member"
+          "type": "void show() const"
         },
         "starts_with": {
           "required": false,
-          "type": "member"
+          "type": "torch::Tensor starts_with(const std::string& prefix) const"
         },
         "to_categorical": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<class CategoricalColumn> to_categorical(const std::vector<std::string>& vocab) const"
         },
         "tokenize": {
           "required": false,
-          "type": "member"
+          "type": "std::tuple<torch::Tensor, torch::Tensor> tokenize( const c10::intrusive_ptr<Tokenizer>& tok, bool add_special_tokens) const"
         },
         "unique": {
           "required": false,
-          "type": "member"
+          "type": "c10::List<std::string> unique(int64_t min_count = 1) const"
         }
       }
     },
@@ -1076,27 +1094,27 @@
       "members": {
         "__str__": {
           "required": false,
-          "type": "member"
+          "type": "std::string __str__() const"
         },
         "filter": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<StringColumns> filter(torch::Tensor mask) const"
         },
         "get": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<class StringColumn> get(const std::string& name) const"
         },
         "names": {
           "required": false,
-          "type": "member"
+          "type": "c10::List<std::string> names() const"
         },
         "select": {
           "required": false,
-          "type": "member"
+          "type": "c10::intrusive_ptr<StringColumns> select(c10::List<std::string> columns) const"
         },
         "show": {
           "required": false,
-          "type": "member"
+          "type": "void show() const"
         }
       }
     },
@@ -1105,93 +1123,23 @@
       "members": {
         "__init__": {
           "required": false,
-          "type": "member"
+          "type": "init<std::string,int64_t>"
         },
         "__pickle__": {
           "required": false,
-          "type": "member"
+          "type": "pickle"
         },
         "pad_id": {
           "required": false,
-          "type": "member"
+          "type": "int64_t pad_id() const"
         },
         "token_to_id": {
           "required": false,
-          "type": "member"
+          "type": "int64_t token_to_id(std::string token) const"
         },
         "vocab_size": {
           "required": false,
-          "type": "member"
-        }
-      }
-    },
-    "torch.library.common.plural": {
-      "kind": "structural",
-      "members": {
-        "__str__": {
-          "required": false,
-          "type": "member"
-        },
-        "filter": {
-          "required": false,
-          "type": "member"
-        },
-        "get": {
-          "required": false,
-          "type": "member"
-        },
-        "is_null": {
-          "required": false,
-          "type": "member"
-        },
-        "len": {
-          "required": false,
-          "type": "member"
-        },
-        "names": {
-          "required": false,
-          "type": "member"
-        },
-        "select": {
-          "required": false,
-          "type": "member"
-        },
-        "show": {
-          "required": false,
-          "type": "member"
-        },
-        "tensors": {
-          "required": false,
-          "type": "member"
-        }
-      }
-    },
-    "torch.library.common.singular": {
-      "kind": "structural",
-      "members": {
-        "__str__": {
-          "required": false,
-          "type": "member"
-        },
-        "is_null": {
-          "required": false,
-          "type": "member"
-        },
-        "len": {
-          "required": false,
-          "type": "member"
-        },
-        "name": {
-          "required": false,
-          "type": "member"
-        },
-        "show": {
-          "required": false,
-          "type": "member"
-        },
-        "tensor": {
-          "required": false,
-          "type": "member"
+          "type": "int64_t vocab_size() const"
         }
       }
     }

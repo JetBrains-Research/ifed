@@ -13,16 +13,24 @@
         "representation refresh (81 change(s))"
       ],
       "version": "1.0.2"
+    },
+    {
+      "class": "rebaseline",
+      "reasons": [
+        "representation refresh (5 change(s))"
+      ],
+      "version": "1.0.2"
     }
   ],
   "parts": {
     "assembly": {
       "deps": {
+        ":common:pyruntime": "c4a8ba36e39b",
         ":common:serialize": "7c71af2bcc8f",
         ":common:std": "e788459ae55a",
         ":dataset:api": "f41588406a39",
         ":engine:api:common": "6906bf0039d8",
-        ":engine:api:server": "2c88e8d243ac",
+        ":engine:api:server": "953932ed734d",
         ":engine:pytorch:common": "d42351f2a8e0",
         ":engine:sandbox:api": "f5122565f466",
         ":engine:sandbox:common": "0d7a31ca058b",
@@ -103,6 +111,10 @@
       },
       "kind": "assembly"
     },
+    "impl": {
+      "hash": "734ec77723f2",
+      "kind": "impl"
+    },
     "org.jetbrains.ifed.engine.pytorch.server.PerTaskVenvBuilder": {
       "kind": "structural",
       "members": {
@@ -153,35 +165,6 @@
         }
       }
     },
-    "org.jetbrains.ifed.engine.pytorch.server.PytorchPythonRuntime": {
-      "kind": "structural",
-      "members": {
-        "equals": {
-          "required": false,
-          "type": "method"
-        },
-        "getBasePrefix": {
-          "required": false,
-          "type": "method"
-        },
-        "getExtraReadablePaths": {
-          "required": false,
-          "type": "method"
-        },
-        "getLibpython": {
-          "required": false,
-          "type": "method"
-        },
-        "hashCode": {
-          "required": false,
-          "type": "method"
-        },
-        "toString": {
-          "required": false,
-          "type": "method"
-        }
-      }
-    },
     "org.jetbrains.ifed.engine.pytorch.server.PytorchServerBridge": {
       "kind": "structural",
       "members": {
@@ -215,19 +198,6 @@
           "type": "method"
         },
         "prepare": {
-          "required": false,
-          "type": "method"
-        }
-      }
-    },
-    "org.jetbrains.ifed.engine.pytorch.server.PytorchServerRuntimeProbe": {
-      "kind": "structural",
-      "members": {
-        "INSTANCE": {
-          "required": false,
-          "type": "field"
-        },
-        "probe": {
           "required": false,
           "type": "method"
         }
