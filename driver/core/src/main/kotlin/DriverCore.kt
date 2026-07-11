@@ -43,9 +43,12 @@ class DriverCore(
     private const val TASK_WORKFLOW_TYPE = "FederatedTaskWorkflow"
 
     // Trackio dashboard link for a task that opted into the trackio backend; space_id stays operator-only (never task input).
-    internal fun metricsDashboardUrl(baseUrl: String?, backend: String?, project: String?): String? {
+    // runName is the task id (trackio run name), so the link deep-links to this task's run, not the whole project.
+    internal fun metricsDashboardUrl(baseUrl: String?, backend: String?, project: String?, runName: String): String? {
       if (baseUrl == null || backend != "trackio" || project == null) return null
-      return "$baseUrl?project=${URLEncoder.encode(project, StandardCharsets.UTF_8)}"
+      val projectParam = URLEncoder.encode(project, StandardCharsets.UTF_8)
+      val runParam = URLEncoder.encode(runName, StandardCharsets.UTF_8)
+      return "$baseUrl?project=$projectParam&runs=$runParam"
     }
   }
 
@@ -75,7 +78,7 @@ class DriverCore(
       result = null,
       error = null,
       taskUrl = taskUrl,
-      metricsUrl = metricsDashboardUrl(metricsUiUrl, task.metrics?.backend, task.metrics?.project),
+      metricsUrl = metricsDashboardUrl(metricsUiUrl, task.metrics?.backend, task.metrics?.project, execution.workflowId),
     )
   }
 
