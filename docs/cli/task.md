@@ -30,7 +30,7 @@ ifed task run my_task
 
 # Local driver (with HTTP storage env vars)
 IFED_STORAGE_TYPE=http \
-IFED_STORAGE_HTTP_ENDPOINT=http://localhost:50003 \
+IFED_STORAGE_HTTP_ENDPOINT=http://localhost:15003 \
 ifed task run my_task --server http://localhost:15004
 
 # Remote — `prod` and `stgn` are built-in aliases; any URL also works.

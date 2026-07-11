@@ -40,15 +40,15 @@ One Prometheus text endpoint (`GET /metrics` on the existing app port **8000**) 
  │ Grafana (Deployment, dashboard + ds sidecar) │          │           │                                          │
  └────────┼────────────────────────────────────┘          │           └────────┼───────────────────────────────┘
           ▼                                                                      ▼
-   datasource uid=ifed-metrics                                          datasource uid=ifed-metrics
+   datasource uid=ifed-telemetry                                          datasource uid=ifed-telemetry
    url=http://monitoring-prometheus:9090                                url=http://prometheus:9090
           └──────────────────────────────────┬───────────────────────────────────┘
                                               ▼
-              ONE dashboard JSON — panels bind to datasource **uid `ifed-metrics`**, never a URL.
+              ONE dashboard JSON — panels bind to datasource **uid `ifed-telemetry`**, never a URL.
               SAME software (Prometheus + Grafana) both sides; only the datasource URL differs.
 ```
 
-The parity hinge: dashboards bind to the **datasource uid**, and both environments provision a datasource with the identical uid `ifed-metrics`. Only the provisioned URL differs (local `http://prometheus:9090` vs prod `http://monitoring-prometheus:9090`). There is no managed frontend, no external query proxy, and no cloud-managed metrics store — Prometheus owns the TSDB in both places.
+The parity hinge: dashboards bind to the **datasource uid**, and both environments provision a datasource with the identical uid `ifed-telemetry`. Only the provisioned URL differs (local `http://prometheus:9090` vs prod `http://monitoring-prometheus:9090`). There is no managed frontend, no external query proxy, and no cloud-managed metrics store — Prometheus owns the TSDB in both places.
 
 ---
 
@@ -326,7 +326,7 @@ grafana:
   admin: { existingSecret: grafana-admin, userKey: admin-user, passwordKey: admin-password }  # from GCP Secret Manager
   sidecar:
     dashboards:  { enabled: true, label: grafana_dashboard, labelValue: "1", folderAnnotation: grafana_folder }
-    datasources: { enabled: true, uid: ifed-metrics, httpMethod: POST }   # renames built-in default's uid in place
+    datasources: { enabled: true, uid: ifed-telemetry, httpMethod: POST }   # renames built-in default's uid in place
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits:   { cpu: 500m, memory: 512Mi }
@@ -370,10 +370,10 @@ metadata:
   annotations: { grafana_folder: "IFED" }
 data:
   ifed-overview.json: |-
-    { ...same JSON as grafana/dashboards/ifed-overview.json, panels bind datasource uid=ifed-metrics... }
+    { ...same JSON as grafana/dashboards/ifed-overview.json, panels bind datasource uid=ifed-telemetry... }
 ```
 
-**Grafana datasource — pin the shared uid.** With Grafana + the chart's Prometheus, the in-cluster Prometheus is auto-provisioned as the DEFAULT datasource with uid `prometheus`, `isDefault: true`, `httpMethod: POST` [r0c4]. The uid is **not** hard-fixed — it is templated from `grafana.sidecar.datasources.uid` (a flat kube-prometheus-stack value, default `prometheus`). **Rename it in place to `ifed-metrics`, keeping the built-in default enabled** (verified-correct path): you do NOT need `defaultDatasourceEnabled: false` + `additionalDataSources`, and there is no `sidecar.datasources.default.uid` key [r0c4, r0c5]. The `additionalDataSources` route (with `defaultDatasourceEnabled: false`) is only needed if the *default* must be a non-Prometheus datasource (e.g. Thanos). Locally, provision an identical datasource yaml with `uid: ifed-metrics` but `url: http://prometheus:9090`; because Grafana binds panels by uid, the one dashboard renders in both. The Prometheus service DNS name (datasource URL) follows `fullnameOverride` → `http://monitoring-prometheus:9090`; confirm with `kubectl get svc -n monitoring` after first install (→ OQ-1). Editing datasources may not restart Grafana (the ConfigMap is not in the pod checksum) — `kubectl rollout restart deploy monitoring-grafana` after a change.
+**Grafana datasource — pin the shared uid.** With Grafana + the chart's Prometheus, the in-cluster Prometheus is auto-provisioned as the DEFAULT datasource with uid `prometheus`, `isDefault: true`, `httpMethod: POST` [r0c4]. The uid is **not** hard-fixed — it is templated from `grafana.sidecar.datasources.uid` (a flat kube-prometheus-stack value, default `prometheus`). **Rename it in place to `ifed-telemetry`, keeping the built-in default enabled** (verified-correct path): you do NOT need `defaultDatasourceEnabled: false` + `additionalDataSources`, and there is no `sidecar.datasources.default.uid` key [r0c4, r0c5]. The `additionalDataSources` route (with `defaultDatasourceEnabled: false`) is only needed if the *default* must be a non-Prometheus datasource (e.g. Thanos). Locally, provision an identical datasource yaml with `uid: ifed-telemetry` but `url: http://prometheus:9090`; because Grafana binds panels by uid, the one dashboard renders in both. The Prometheus service DNS name (datasource URL) follows `fullnameOverride` → `http://monitoring-prometheus:9090`; confirm with `kubectl get svc -n monitoring` after first install (→ OQ-1). Editing datasources may not restart Grafana (the ConfigMap is not in the pod checksum) — `kubectl rollout restart deploy monitoring-grafana` after a change.
 
 **Storage / retention sizing.** `premium-rwo` = PD-SSD (`pd.csi.storage.gke.io`, disk type pd-ssd); `standard-rwo` = pd-balanced (avoid `standard`/HDD) [r0c6]. Model: 50k active series × 30s over 30 d ≈ 144M samples/day × ~1.5 B ≈ ~10 GB (with compaction/WAL overhead) → `storage: 50Gi` leaves ~5× headroom; `retention: 30d`, `retentionSize: "40GB"` (~80% of the PVC — `retentionSize` counts only compacted blocks, not WAL/head/in-flight compaction, so it MUST be < the request) [r0c7, r0c8]; `walCompression: true` cuts WAL disk/RAM. Histogram-heavy Temporal timers (~73 buckets each) inflate effective series — budget generously. Default GKE reclaim policy is **DELETE** (uninstalling the chart drops the PD *and* history); if data must survive uninstall, create a `premium-rwo-retain` StorageClass (pd-ssd, `reclaimPolicy: Retain`, `allowVolumeExpansion: true`) and reference it. Because `premium-rwo` has `allowVolumeExpansion: true`, PVCs **can** be grown online later by patching each PVC's `spec.resources.requests.storage`; the only constraint is that the StatefulSet's `volumeClaimTemplates` field is immutable, so recreate the STS with `--cascade=orphan` only if you also want *future* replicas larger (grow-only, cannot shrink) [r0c6].
 
@@ -421,7 +421,7 @@ scrape_configs:
         labels: { }   # `service` comes from the app common tag, not here
   # temporal-server:<metrics-port> added when enabled
 ```
-**The same** `grafana/dashboards/*.json` and a `grafana/provisioning/datasources/ifed.yaml` with `uid: ifed-metrics`, `url: http://prometheus:9090` are mounted here. Because panels bind to the uid (not the URL), the identical dashboard renders locally and in prod. **Grafana access is routed through the api-gateway** (`api-gate/routing.yml` `grafana-route` → `grafana:3000`, `PathPrefix('/grafana')`, guarded by `auth-forward` in the same `IFED_AUTH_DISABLED` conditional as the other routes), so locally it opens password-free at `http://localhost:15080/grafana` and in stgn/prod it inherits the gateway's OAuth. Prometheus is published loopback-only at `localhost:15090` (Docker `1500X` convention).
+**The same** `grafana/dashboards/*.json` and a `grafana/provisioning/datasources/ifed.yaml` with `uid: ifed-telemetry`, `url: http://prometheus:9090` are mounted here. Because panels bind to the uid (not the URL), the identical dashboard renders locally and in prod. **Grafana access is routed through the api-gateway** (`api-gate/routing.yml` `grafana-route` → `grafana:3000`, `PathPrefix('/grafana')`, guarded by `auth-forward` in the same `IFED_AUTH_DISABLED` conditional as the other routes), so locally it opens password-free at `http://localhost:15080/grafana` and in stgn/prod it inherits the gateway's OAuth. Prometheus is published loopback-only at `localhost:15090` (Docker `1500X` convention).
 
 ---
 
@@ -452,9 +452,9 @@ server:
 
 This cleanly **resolves the earlier `docs/deploy/monitoring.md` contradiction**: that note (written for a bundled-Prometheus world) told operators to flip `prometheus.enabled: true`. Under a self-hosted Operator the bundled subchart is redundant and misleading — the correct action is to leave it OFF and use `server.metrics.serviceMonitor`. Update the doc (§10 Phase 3).
 
-**Dashboards to provision** alongside `ifed-overview.json` (same shared-uid pattern — ns `monitoring` ConfigMaps, panels rebound to uid `ifed-metrics`):
+**Dashboards to provision** alongside `ifed-overview.json` (same shared-uid pattern — ns `monitoring` ConfigMaps, panels rebound to uid `ifed-telemetry`):
 - `grafana/dashboards/temporal-server-general.json` — vendor github.com/temporalio/dashboards `server/server-general.json` (== grafana.com ID **20528** "Temporal Server Metrics"). PromQL matches Temporal's native server metric names as-is.
-- `grafana/dashboards/temporal-sdk-java-tally.json` — vendor `sdk/temporal-go-java-sdks-tally.json` (combined Go+Java Tally SDK; no grafana.com ID). **Caveat:** authored for the Java SDK's native tally→prometheus reporter naming; IFED exports client metrics via `MicrometerClientStatsReporter` (§2.3), so expect to rewire the datasource variable to uid `ifed-metrics` AND fix some metric names/units.
+- `grafana/dashboards/temporal-sdk-java-tally.json` — vendor `sdk/temporal-go-java-sdks-tally.json` (combined Go+Java Tally SDK; no grafana.com ID). **Caveat:** authored for the Java SDK's native tally→prometheus reporter naming; IFED exports client metrics via `MicrometerClientStatsReporter` (§2.3), so expect to rewire the datasource variable to uid `ifed-telemetry` AND fix some metric names/units.
 - Optional untested per-role dashboards under `misc/` (`frontend/history/matching/worker-service-specific.json`).
 
 Vendor the JSON (rather than import-by-ID) to keep the shared-uid provisioning pattern and avoid Grafana needing outbound internet. Feeds §8 row 9.
@@ -510,7 +510,7 @@ Nothing here paints a corner for OpenTelemetry traces + log/trace correlation la
 - [ ] `common/worker/src/main/kotlin/WorkerService.kt` — `.setMetricsScope(scope)` with `MicrometerClientStatsReporter(temporalRegistry)`, `reportEvery(com.uber.m3.util.Duration.ofSeconds(10))`; pass `telemetry = true` into `createServer`; single init seam `init { AppTelemetry.init(serviceName.lowercase()) }` (covers driver/assigner/executor).
 - [ ] auth/apikey + agent/hive — `AppTelemetry.init(...)` inline (non-`WorkerService` services, per §2.4/§2.5).
 - [ ] `docker-compose.yaml` + `monitoring/prometheus/prometheus.yml` — prometheus + grafana services.
-- [ ] `grafana/provisioning/{datasources,dashboards}` + `grafana/dashboards/ifed-overview.json` — starter dashboard (RED + Temporal SDK + JVM rows), datasource `uid: ifed-metrics`.
+- [ ] `grafana/provisioning/{datasources,dashboards}` + `grafana/dashboards/ifed-overview.json` — starter dashboard (RED + Temporal SDK + JVM rows), datasource `uid: ifed-telemetry`.
 
 ### Phase 2 — domain meters (still local)
 - [ ] `executor/core/src/main/kotlin/ExecutionActivityImpl.kt` — `ifed_execution_phase_duration_seconds`, `ifed_iteration_submissions_aggregated`.
@@ -524,15 +524,15 @@ Nothing here paints a corner for OpenTelemetry traces + log/trace correlation la
 - [ ] (Optional) `driver/core/.../FederatedIterationWorkflowImpl.kt` — `ifed_iteration_phase_total` via `Workflow.getMetricsScope()` only.
 
 ### Phase 3 — prod self-hosted stack + per-service ServiceMonitors + Temporal server
-- [ ] `monitoring/{stgn,prod}/{values.yaml,upgrade.sh,uninstall.sh}` — kube-prometheus-stack **87.10.1** Helm release (ns `monitoring`, release `monitoring`), values per §5; `upgrade.sh` sources `script/common/upgrade.sh`, `helm repo add prometheus-community`, `sync_gcp_secret_json` for `grafana-admin`. **No `infra/` Terraform change** (Operator is in-cluster).
-- [ ] `{driver,assigner,executor}/helm/templates/service.yaml` — add `metadata.labels: {app: <name>}`.
-- [ ] `{driver,assigner,executor,meter}/helm/templates/servicemonitor.yaml` + `defaults.yaml` `metrics:` block (`releaseLabel: monitoring`, port `http`, path `/metrics`, `namespaceSelector default`); flip `metrics.enabled: true` in each `{stgn,prod}/values.yaml`.
-- [ ] `agent/hive/helm/templates/{deployment.yaml,podmonitor.yaml}` — `METRICS_PORT` env + named `containerPort` + PodMonitor (`release: monitoring`) on pod label `app: agent-hive`.
-- [ ] Grafana dashboard ConfigMap(s) (`grafana_dashboard: "1"`, `grafana_folder: IFED`) wrapping `grafana/dashboards/ifed-overview.json` — packaged in the `monitoring/` release or applied by its `upgrade.sh`.
-- [ ] `temporal/{stgn,prod}/values.yaml` — `server.metrics.serviceMonitor.enabled: true` + `additionalLabels {release: monitoring}` + keep-list; keep bundled `prometheus.enabled`/`grafana.enabled` OFF. Ensure `monitoring` deploys **before** temporal (ServiceMonitor CRD ordering).
-- [ ] `grafana/dashboards/temporal-server-general.json` (20528) + `temporal-sdk-java-tally.json` — vendored, rebound to uid `ifed-metrics`.
+- [x] `monitoring/{stgn,prod}/{values.yaml,upgrade.sh,uninstall.sh}` — kube-prometheus-stack **87.10.1** Helm release (ns `monitoring`, release `monitoring`), values per §5; `upgrade.sh` sources `script/common/upgrade.sh`, `helm repo add prometheus-community`, `sync_gcp_secret_json` for `grafana-admin`. **No `infra/` Terraform change** (Operator is in-cluster).
+- [x] `{driver,assigner,executor,meter}/helm/templates/service.yaml` — add `metadata.labels: {app: <name>}`.
+- [x] `{driver,assigner,executor,meter}/helm/templates/servicemonitor.yaml` + `defaults.yaml` `metrics:` block (`releaseLabel: monitoring`, port `http`, path `/metrics`, `namespaceSelector default`); flip `metrics.enabled: true` in each `{stgn,prod}/values.yaml`.
+- [x] `agent/hive/helm/templates/{deployment.yaml,podmonitor.yaml}` — `IFED_TELEMETRY_PORT` env + named `containerPort` + PodMonitor (`release: monitoring`) on pod label `app: agent-hive`.
+- [x] Grafana dashboard ConfigMap(s) (`grafana_dashboard: "1"`, `grafana_folder: IFED`) wrapping `grafana/dashboards/ifed-overview.json` — applied by `monitoring/{env}/upgrade.sh`.
+- [x] `temporal/{stgn,prod}/values.yaml` — `server.metrics.serviceMonitor.enabled: true` + `additionalLabels {release: monitoring}` + `prometheus.timerType: histogram`; keep bundled `prometheus.enabled`/`grafana.enabled` OFF. Ensure `monitoring` deploys **before** temporal (ServiceMonitor CRD ordering). Keys pending render-verify (OQ-2); keep-list deferred.
+- [ ] `grafana/dashboards/temporal-server-general.json` (20528) + `temporal-sdk-java-tally.json` — vendored, rebound to uid `ifed-telemetry`.
 - [ ] `api-gate/routing.yml` — optional explicit deny router for `/metrics` (defense in depth; already unreachable since no PathPrefix matches).
-- [ ] `docs/deploy/monitoring.md`, `docs/dev/tech-debt.md` — replace "not yet wired"; correct the "flip `prometheus.enabled`" note to the ServiceMonitor approach (§7).
+- [x] `docs/deploy/monitoring.md`, `docs/dev/tech-debt.md` — replace "not yet wired"; correct the "flip `prometheus.enabled`" note to the ServiceMonitor approach (§7).
 
 ### Phase 4 — traces (later), self-hosted Tempo
 - [ ] `common/telemetry` — wrap `appRegistry` in `CompositeMeterRegistry`; add OTLP registry + `micrometer-tracing-bridge-otel`.

@@ -1,0 +1,37 @@
+#!/bin/bash
+set -e
+
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../script/common/upgrade.sh"
+export IFED_ENV=stgn
+ensure_kube_context
+export NAMESPACE=monitoring   # override the 'default' from common (secret + release namespace)
+
+echo "=== Monitoring Staging Deployment ==="
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts || true
+helm repo update prometheus-community
+
+# Namespace must exist before the Grafana admin secret is synced into it.
+kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
+
+GCP_SECRET_NAME=stgn-grafana-admin
+K8S_SECRET_NAME=grafana-admin
+K8S_SECRET_MAPPINGS=("user=user" "password=password")
+sync_gcp_secret_json
+
+helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
+  --version 87.10.1 \
+  --namespace monitoring \
+  --create-namespace \
+  --values "$SCRIPT_DIR/values.yaml" \
+  --wait \
+  --timeout 10m
+
+echo "Applying IFED overview dashboard ConfigMap..."
+kubectl create configmap ifed-overview-dashboard -n monitoring \
+  --from-file=ifed-overview.json="$REPO_ROOT/grafana/dashboards/ifed-overview.json" \
+  --dry-run=client -o yaml \
+  | kubectl label --local -f - grafana_dashboard=1 -o yaml \
+  | kubectl annotate --local -f - grafana_folder=IFED -o yaml \
+  | kubectl apply -f -
+
+echo "=== Monitoring deployment complete ==="

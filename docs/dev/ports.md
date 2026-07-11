@@ -6,26 +6,28 @@
 
 | Service          | Docker  | Local dev (host) | Notes                                |
 |------------------|---------|------------------|--------------------------------------|
-| Temporal gRPC    | 50000   | 55000            | TLS                                  |
-| Temporal HTTP    | 50001   | 55001            |                                      |
-| Artifact storage | 50003   | 55003            |                                      |
-| Driver           | 50004   | 55004            |                                      |
-| Assigner         | 50005   | 55005            |                                      |
-| Executor         | 50006   | 55006            |                                      |
-| Temporal UI      | 50007   | 55007            | HTTPS, self-signed cert in dev       |
-| API gateway      | 50080   | —                | HTTP entry to `/temporal`/`/driver`/`/assigner` |
-| Prometheus       | 15090   | —                | loopback-bound; local-dev only       |
-| Grafana          | 15080/grafana | —          | via api-gate `/grafana`; auth at gateway |
+| Temporal gRPC    | 15000         | 55000            | TLS                                        |
+| Temporal HTTP    | 15001         | 55001            |                                            |
+| Artifact storage | 15003         | 55003            |                                            |
+| Driver           | 15004         | 55004            |                                            |
+| Assigner         | 15005         | 55005            |                                            |
+| Executor         | 15006         | 55006            |                                            |
+| Meter            | 15007         | 55008            | training-metrics reporter (Trackio/stdout); 55007 taken by Temporal UI |
+| Temporal UI      | 15080/temporal| 55007            | via api-gate `/temporal`; HTTPS self-signed in dev |
+| API gateway      | 15080         | —                | HTTP entry: `/temporal` `/driver` `/assigner` `/executor` `/grafana` |
+| Prometheus       | 15090         | —                | loopback-bound; local-dev only             |
+| Grafana          | 15080/grafana | —                | via api-gate `/grafana`; auth at gateway   |
 
 Every service container exposes `8000` internally (via `PORT` env var).
 
 ## Conventions
 
-1. Services in Docker MUST expose port `8000` (and others sequentially: `8001`, `8002`, …).
-2. Docker host-port mapping: `8000 → 5000X` where X is the service index.
-3. Services running locally MUST listen on `5500X` (X matches the docker-side index).
+1. Services in Docker MUST expose port `8000` internally (via the `PORT` env var).
+2. Docker host-port mapping: `8000 → 1500X`, where X is the service index (driver 4, assigner 5, executor 6, meter 7, …).
+3. Services running locally (outside Docker) MUST listen on `5500X` (X matches the docker-side index); a collision bumps to the next free (Meter is 55008 because Temporal UI holds 55007).
+4. Edge/aux services deviate from the index scheme: the api-gateway is `15080` and Prometheus `15090`; the Temporal UI and Grafana have no direct host port and are reached through the gateway at `/temporal` and `/grafana`.
 
-This pattern keeps `5000X` as docker, `5500X` as local-dev, no overlap.
+This pattern keeps `1500X` as docker host ports and `5500X` as local-dev, with no overlap.
 
 ## See also
 

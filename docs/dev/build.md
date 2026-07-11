@@ -29,11 +29,11 @@
 5. Run the task and write results to a directory (the plan's `export()` populates it):
 
    ```bash
-   java -jar tool/build/libs/tool-1.0.0-all.jar task run .tmp/mytask --server http://localhost:50004 --output .tmp/mytask/results
+   java -jar tool/build/libs/tool-1.0.0-all.jar task run .tmp/mytask --server http://localhost:15080 --output .tmp/mytask/results
    ```
 
-6. Open the Temporal UI:
-   - [https://localhost:50007](https://localhost:50007) — HTTPS with self-signed cert; accept the warning.
+6. Open the Temporal UI (via the api-gateway):
+   - [http://localhost:15080/temporal](http://localhost:15080/temporal) — no login locally (`IFED_AUTH_DISABLED=true`).
 
 ## Build commands
 

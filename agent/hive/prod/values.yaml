@@ -2,6 +2,8 @@
 replicas: 2
 sharded: true
 gcpServiceAccountEmail: ifed-prod-agent-hive@jetbrains-fed-compute.iam.gserviceaccount.com
+metrics:
+  enabled: true
 resources:
   requests:
     cpu: "1"

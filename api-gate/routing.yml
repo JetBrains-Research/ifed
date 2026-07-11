@@ -90,9 +90,11 @@ http:
       rule: "PathPrefix(`/temporal/`)"
       service: temporal
       entryPoints: [ web ]
+{{- if ne (env "IFED_AUTH_DISABLED") "true" }}
       middlewares:
         - https-headers
         - auth-forward
+{{- end }}
 
     grafana-route:
       rule: "PathPrefix(`/grafana`)"

@@ -143,6 +143,14 @@ server:
   worker:
     deploymentAnnotations:
       secret.reloader.stakater.com/reload: "temporal-server-tls"
+  # Native server /metrics scraped by our in-cluster Operator's ServiceMonitor (bundled prometheus/grafana stay off).
+  metrics:
+    prometheus:
+      timerType: histogram
+    serviceMonitor:
+      enabled: true
+      additionalLabels:
+        release: monitoring
 admintools:
   deploymentAnnotations:
     secret.reloader.stakater.com/reload: "temporal-client-tls"

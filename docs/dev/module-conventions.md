@@ -78,7 +78,7 @@ Each service has `config.{env-type}.env`:
 
 - Dockerfiles live inside each service's project folder (next to `build.gradle.kts`).
 - Every service container exposes `8000` internally.
-- Host port: `5000X` for Docker, `5500X` for local-dev (see [ports](ports.md)).
+- Host port: `1500X` for Docker, `5500X` for local-dev (see [ports](ports.md)).
 
 ## See also
 

@@ -105,6 +105,8 @@ class TaskRunningScreen(
   ).max()
 
   companion object {
+    // IFED-overview dashboard behind the local api-gateway; shown only in dev mode.
+    private const val DEV_GRAFANA_URL = "http://localhost:15080/grafana/d/ifed-overview"
     private const val ESC = ""
   }
 
@@ -136,6 +138,7 @@ class TaskRunningScreen(
       println("Task created: $taskId")
       taskUrl?.let { println("Status: $it") }
       metricsUrl?.let { println("Metrics: $it") }
+      if (isDevMode()) println("Grafana: $DEV_GRAFANA_URL")
       this.taskId = taskId
       this.toolPhaseLabel = null
       return@synchronized
@@ -146,6 +149,7 @@ class TaskRunningScreen(
     if (metricsUrl != null) {
       println("Metrics: $metricsUrl")
     }
+    if (isDevMode()) println("Grafana: $DEV_GRAFANA_URL")
     this.taskId = taskId
     this.toolPhaseLabel = null
     refresh(final = false)
