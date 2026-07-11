@@ -1,22 +1,28 @@
 {
   "agent": {
     "probe": "./gradlew -q :agent:factory:surface >/dev/null && cat agent/factory/build/surface.json",
+    "module": ":agent:factory",
     "deploy": { "prod": "agent/deploy.sh" },
     "live": { "prod": "agent/live-version.sh prod" }
   },
   "agent-kotlin": {
-    "probe": "./gradlew -q :engine:kotlin:agent:surface >/dev/null && cat engine/kotlin/agent/build/surface.json"
+    "probe": "./gradlew -q :engine:kotlin:agent:surface >/dev/null && cat engine/kotlin/agent/build/surface.json",
+    "module": ":engine:kotlin:agent"
   },
   "agent-pytorch": {
-    "probe": "./gradlew -q :engine:pytorch:agent:surface >/dev/null && cat engine/pytorch/agent/build/surface.json"
+    "probe": "./gradlew -q :engine:pytorch:agent:surface >/dev/null && cat engine/pytorch/agent/build/surface.json",
+    "module": ":engine:pytorch:agent"
   },
   "agent-transport": {
-    "probe": "./gradlew -q :assigner:api:http:surface >/dev/null && cat assigner/api/http/build/surface.json"
+    "probe": "./gradlew -q :assigner:api:http:surface >/dev/null && cat assigner/api/http/build/surface.json",
+    "module": ":assigner:api:http"
   },
   "server-kotlin": {
-    "probe": "./gradlew -q :engine:kotlin:server:surface >/dev/null && cat engine/kotlin/server/build/surface.json"
+    "probe": "./gradlew -q :engine:kotlin:server:surface >/dev/null && cat engine/kotlin/server/build/surface.json",
+    "module": ":engine:kotlin:server"
   },
   "server-pytorch": {
-    "probe": "./gradlew -q :engine:pytorch:server:surface >/dev/null && cat engine/pytorch/server/build/surface.json"
+    "probe": "./gradlew -q :engine:pytorch:server:surface >/dev/null && cat engine/pytorch/server/build/surface.json",
+    "module": ":engine:pytorch:server"
   }
 }

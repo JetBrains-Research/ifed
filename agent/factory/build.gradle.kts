@@ -97,12 +97,9 @@ publishing {
   }
 }
 
-// `./version` probe. Two bundled things aren't on the agent's classpath: the engines (embedded in the sandbox
-// worker jar) and the native pytorch bridge (C++, not a JVM/gradle artifact). Fold the worker closure in via
-// `alsoBundle` (engines ripple as jar surface-hashes), and reference the bridge's content-hash
-// (bridge-version.txt, an input-tracked gradle task output) so ANY native change patches the agent, same run.
-val bridgeVerFile = bridgeVersion.elements.map { it.single().asFile }  // Provider<File>, carries computeBridgeVersion
-registerSurfaceTask(
-  alsoBundle = listOf(":engine:sandbox:agent:service"),
-  extraAssemblyContent = mapOf("pytorch-native" to bridgeVerFile),
-)
+// `./version` probe. The engines are bundled in the embedded sandbox worker jar (not the agent's classpath),
+// so fold the worker's closure in via `alsoBundle`. Both engines map to registered components, so the tool
+// records them by their surface-DIGEST — which recursively includes agent-pytorch's native contract AND its
+// own-impl hash of src/main (incl. cpp) — so any engine or bridge change (contract or impl) ripples into the
+// agent. No native content-hash hook needed; the digest subsumes it.
+registerSurfaceTask(alsoBundle = listOf(":engine:sandbox:agent:service"))

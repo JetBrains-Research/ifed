@@ -21,13 +21,9 @@ import java.io.File
 //   embedded fat-jar the classpath scan can't see).
 // extraPartsFile: a `{structural, assembly}` JSON of caller-computed parts merged into THIS surface — for a
 //   same-module contract Gradle can't reflect (the native op/class registry parsed from C++).
-// extraAssemblyContent: name -> a task-output file provider whose trimmed content is an assembly value, read
-//   FRESH at execution (the provider carries its producer, so it's built first) — for a bundled native
-//   artifact referenced by its content-hash (e.g. agent -> the pytorch bridge's bridge-version.txt).
 fun Project.registerSurfaceTask(
     alsoBundle: List<String> = emptyList(),
     extraPartsFile: Provider<RegularFile>? = null,
-    extraAssemblyContent: Map<String, Provider<File>> = emptyMap(),
 ) {
     val proj = this  // captured for use inside tasks.register {}, where `this` rebinds to Task
     requireNotNull(proj.configurations.findByName("api")) {
@@ -53,7 +49,6 @@ fun Project.registerSurfaceTask(
         description = "Write this component's versioning surface (api + own-impl hash + bundled closure) to build/surface.json."
         dependsOn("compileKotlin")  // compiled classes only — NOT `classes`, whose processResources may build native resources
         if (extraPartsFile != null) dependsOn(extraPartsFile)  // build whatever produces the merged parts
-        extraAssemblyContent.values.forEach { dependsOn(it) }  // build the producers of the referenced content-hash files
         val ownDirs = main.output.classesDirs.files.toList()
         // own-impl signal: any of this module's own source (kotlin AND cpp) -> patch. Read fresh in doLast;
         // freshness relies on outputs.upToDateWhen{false} below (the probe always re-runs), not on input tracking.
@@ -87,17 +82,14 @@ fun Project.registerSurfaceTask(
         val curVersion = proj.version.toString()
         val apiRoots = ownDirs + apiProjectJars
         val projList = bundledProjects.toList()
-        val extBase = bundledExternal.toList()
-        val extraContent = extraAssemblyContent   // captured (name -> Provider<File>)
+        val extList = bundledExternal.toList()
         val epFile = extraPartsFile
         val outFile = proj.layout.buildDirectory.file("surface.json")
         outputs.file(outFile)             // written to a file (not stdout) so build noise can't corrupt the JSON
         outputs.upToDateWhen { false }    // a probe must always reflect current state, never cache
         doLast {
-            // read fresh at execution: bundled native content-hashes referenced by this component (e.g. the bridge).
-            val extFromFiles = extraContent.map { (k, p) -> k to (p.orNull?.readText()?.trim() ?: "none") }
             outFile.get().asFile.writeText(
-                SurfaceProbe.json(apiRoots, cpFiles, "org.jetbrains.ifed", extBase + extFromFiles, projList,
+                SurfaceProbe.json(apiRoots, cpFiles, "org.jetbrains.ifed", extList, projList,
                     curVersion, reexposedExt, SurfaceProbe.hashDir(srcDir), epFile?.orNull?.asFile)
             )
         }
