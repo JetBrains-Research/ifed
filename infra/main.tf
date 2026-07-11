@@ -214,12 +214,6 @@ module "hive_storage" {
   ]
 }
 
-# Adding count above renames the address; move (don't destroy+recreate) the existing stgn bucket.
-moved {
-  from = module.hive_storage
-  to   = module.hive_storage[0]
-}
-
 output "hive_storage" {
   description = "Hive storage (stgn-owned, shared with prod)"
   value = var.environment == "stgn" ? {
