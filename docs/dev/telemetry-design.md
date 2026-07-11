@@ -480,6 +480,7 @@ ONE dashboard, both domain and infra. Template variables:
 | 7. Temporal workers / SDK | `temporal_*_schedule_to_start_latency_seconds` p95 by task_queue, `temporal_worker_task_slots_available`, `temporal_activity_execution_latency_seconds` by activity_type, `temporal_workflow_task_execution_failed_total`, sticky-cache hit ratio, `temporal_*_request_failure_total` by operation | temporal_* |
 | 8. JVM / runtime (USE) | heap/non-heap used vs max, `jvm_gc_pause_seconds` rate, live threads, process/system CPU, open FDs — by `$service` | jvm_*, process_* |
 | 9. Temporal server (infra) | persistence latency, shard/task-queue lag, matching, frontend gRPC | Temporal server (§7) |
+| 10. Gateway (Traefik) | request rate + 5xx ratio by router, p95 latency by entrypoint, requests by status code | `traefik_router_*`, `traefik_entrypoint_*` |
 
 p95 query pattern (buckets present by default [corrected: c8]):
 `histogram_quantile(0.95, sum by (le) (rate(temporal_activity_schedule_to_start_latency_seconds_bucket[5m])))`.
@@ -534,6 +535,7 @@ Nothing here paints a corner for OpenTelemetry traces + log/trace correlation la
 - [x] `grafana/dashboards/temporal-server-general.json` (20528) + `temporal-sdk-java-tally.json` — vendored, rebound to uid `ifed-telemetry`.
 - [x] `api-gate/routing.yml` — explicit unconditional deny router for `/metrics` (loopback-only `ipAllowList` -> external `/metrics` gets 403; defense in depth, already unreachable since no PathPrefix matches).
 - [x] `docs/deploy/monitoring.md`, `docs/dev/tech-debt.md` — replace "not yet wired"; correct the "flip `prometheus.enabled`" note to the ServiceMonitor approach (§7).
+- [x] `api-gate` gateway metrics — Traefik `metrics.prometheus` on a dedicated internal `metrics` entrypoint (`:8082`, `addRoutersLabels: true`, buckets widened to 600s for the assigner long-poll tail); reuses the previously-dead `admin` containerPort as `metrics`; prod PodMonitor (`release: monitoring`, pod label `app: api-gate`, port `metrics`); local scrape job `api-gate:8082`; `TRAEFIK_API_DASHBOARD` disabled. NOT on the public `web:8000` entrypoint, so orthogonal to the `/metrics` deny router.
 
 ### Phase 4 — traces (later), self-hosted Tempo
 - [ ] `common/telemetry` — wrap `appRegistry` in `CompositeMeterRegistry`; add OTLP registry + `micrometer-tracing-bridge-otel`.
@@ -554,7 +556,7 @@ Nothing here paints a corner for OpenTelemetry traces + log/trace correlation la
 - **OQ-5 — `meterBinders = emptyList()` in Ktor 3.0.1** actually suppresses the plugin's default JVM binder registration (so `AppTelemetry.bindJvm()` is the sole source and the in-proc Simulator doesn't double-register).
 - **OQ-6 — Micrometer binder exported names at 1.13.6** (`jvm_memory_used_bytes`, `jvm_gc_pause_seconds`, `process_cpu_usage`, …) match the dashboard PromQL. Low risk, well-established.
 - **OQ-7 — Phase-4 OTel artifacts** exist and are compatible: Temporal OpenTelemetry interceptor at 1.32.1, `opentelemetry-ktor-3.0`, logback MDC trace instrumentation for logback 1.5.x, and the Tempo/OTel-Collector/Alloy chart choice.
-- **OQ-8 — Scrapeability of the special targets.** Whether `auth-apikey` (port 4183, only `/ping` today) and `agent-hive` (no HTTP server today) actually serve a Prometheus `/metrics` endpoint is unverified — both need app-side work before their Monitors are enabled. Likewise the app `/metrics` endpoint, Micrometer wiring, and the local docker-compose Prometheus/Grafana are not in the repo yet (Phases 1–2 add them); this backend design assumes `/metrics` on the existing `http` port.
+- **OQ-8 — Scrapeability of the special targets.** Whether `auth-apikey` (port 4183, only `/ping` today) and `agent-hive` (no HTTP server today) actually serve a Prometheus `/metrics` endpoint is unverified — both need app-side work before their Monitors are enabled. Likewise the app `/metrics` endpoint, Micrometer wiring, and the local docker-compose Prometheus/Grafana are not in the repo yet (Phases 1–2 add them); this backend design assumes `/metrics` on the existing `http` port. The **api-gate** gateway is a distinct case — it emits Traefik's own Prometheus metrics on a dedicated internal `metrics` entrypoint (`:8082`), scraped pod-direct (PodMonitor) / `api-gate:8082` (local), separate from any app `http` port.
 
 **Risks:**
 - **Ktor 404 cardinality (high).** `distinctNotRegisteredRoutes` defaults to **true** → unmatched requests tag `route` with the raw path (unbounded; unauthenticated OOM DoS, ktorio/ktor#4722). Setting `distinctNotRegisteredRoutes=false` is **mandatory**, not optional [corrected: c2]. `address`/`throwable` are bounded — do not mistake them for the cardinality risk.

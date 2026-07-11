@@ -21,6 +21,12 @@ env:
   TRAEFIK_ENTRYPOINTS_WEB_HTTP_ENCODEDCHARACTERS_ALLOWENCODEDHASH: 'false'
   TRAEFIK_ENTRYPOINTS_WEB_ADDRESS: ':8000'
   TRAEFIK_API_DASHBOARD: 'false'
+  # Prometheus telemetry on a dedicated internal entrypoint, never on public web:8000 and never published
+  TRAEFIK_ENTRYPOINTS_METRICS_ADDRESS: ':8082'
+  TRAEFIK_METRICS_PROMETHEUS: 'true'
+  TRAEFIK_METRICS_PROMETHEUS_ENTRYPOINT: 'metrics'
+  TRAEFIK_METRICS_PROMETHEUS_ADDROUTERSLABELS: 'true'
+  TRAEFIK_METRICS_PROMETHEUS_BUCKETS: '0.1,0.3,1.2,5.0,10.0,30.0,120.0,600.0'
   TRAEFIK_PROVIDERS_FILE_FILENAME: '/etc/traefik/dynamic.yml'
   TRAEFIK_PROVIDERS_FILE_WATCH: 'true'
   TRAEFIK_ACCESSLOG_FILEPATH: '/var/log/traefik/access.log'
@@ -34,3 +40,5 @@ env:
   IFED_AUTH_BEARER_URL: http://oauth-bearer:4182/oauth2/auth
   IFED_AUTH_APIKEY_URL: http://oauth-apikey:4183
   IFED_FORWARDED_PROTO: https
+metrics:
+  enabled: true

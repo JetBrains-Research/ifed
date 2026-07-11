@@ -22,8 +22,8 @@ spec:
           ports:
             - name: web
               containerPort: 8000
-            - name: admin
-              containerPort: 8001
+            - name: metrics
+              containerPort: 8082
           env:
             {{- range $key, $value := .Values.env }}
             - name: {{ $key }}

@@ -6,3 +6,8 @@ image:
 # terraform load-balancer module expects (infra/main.tf), and must be unique
 # per cluster within a zone.
 negName: api-gate-neg
+
+metrics:
+  enabled: false
+  releaseLabel: monitoring
+  interval: 30s

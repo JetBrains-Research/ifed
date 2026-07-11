@@ -4,3 +4,8 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ["driver:8000", "assigner:8000", "executor:8000", "meter:8000", "agent-hive:8000"]
+  - job_name: api-gate
+    scrape_interval: 30s
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["api-gate:8082"]   # Traefik gateway metrics on its dedicated internal entrypoint
