@@ -23,7 +23,7 @@ locals {
   kube_pods_range_name        = "pods"
   kube_services_range_name    = "services"
 
-  services = ["assigner", "driver", "executor", "api-gate", "temporal", "agent-hive", "oauth-forward", "oauth-bearer", "oauth-apikey"]
+  services = ["assigner", "driver", "executor", "meter", "api-gate", "temporal", "agent-hive", "oauth-forward", "oauth-bearer", "oauth-apikey"]
 }
 
 provider "google" {
@@ -156,6 +156,10 @@ module "artifact_storage" {
     module.service_identity["executor"],
     module.service_identity["driver"],
     module.service_identity["assigner"],
+  ]
+  viewer_service_accounts = [
+    # meter only downloads the metrics bundle from the artifacts bucket
+    module.service_identity["meter"],
   ]
   token_creator_accounts = [
     module.service_identity["driver"],
