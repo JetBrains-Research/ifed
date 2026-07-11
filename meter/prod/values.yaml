@@ -16,6 +16,8 @@ env:
   IFED_REQUIRE_TLS: "true"
   IFED_METER_VENV_DIR: /opt/meter-venv
   JAVA_TOOL_OPTIONS: "-XX:+ExitOnOutOfMemoryError -XX:MaxRAMPercentage=60"
+  # trackio's local state dir; the container runs as nobody (home /nonexistent is unwritable).
+  HOME: /tmp
   # Using staging's Space for now; switch to a prod org Space once one exists (must match driver's IFED_TRACKIO_UI_URL).
   TRACKIO_SPACE_ID: yuraaka/trackio
 temporalTls:
