@@ -87,3 +87,7 @@ include("tool")
 include("auth:apikey")
 
 include("dataset:common")
+
+// Synthetic fixture for testing the `./version` surface probe (see versions/test_surface.py). Not a versioned
+// component (absent from versions/registry.json); it exists only to exercise registerSurfaceTask end-to-end.
+include("versions:fixtures")
