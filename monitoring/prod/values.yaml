@@ -12,6 +12,8 @@ prometheus:
     # {} namespace selector = all namespaces (apps + temporal live in 'default'); every Monitor must carry release: monitoring.
     serviceMonitorSelectorNilUsesHelmValues: true
     serviceMonitorNamespaceSelector: {}
+    podMonitorSelectorNilUsesHelmValues: true       # same discovery contract for PodMonitors (agent-hive, api-gate)
+    podMonitorNamespaceSelector: {}
     retention: 30d
     retentionSize: "40GB"
     walCompression: true
