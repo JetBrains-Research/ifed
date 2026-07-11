@@ -174,6 +174,7 @@ services:
     environment:
       IFED_SERVER_ENDPOINT: ${IFED_SERVER_ENDPOINT:-http://assigner:8000}
       IFED_ACCESS_TOKEN: ${IFED_ACCESS_TOKEN:-}
+      IFED_METRICS_PORT: 8000
     depends_on:
       assigner:
         condition: service_healthy
@@ -261,7 +262,7 @@ services:
       - GF_SERVER_ROOT_URL=http://localhost:15080/grafana/
       - GF_SERVER_SERVE_FROM_SUB_PATH=true
       - GF_AUTH_ANONYMOUS_ENABLED=true
-      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
       - GF_AUTH_DISABLE_LOGIN_FORM=true
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro

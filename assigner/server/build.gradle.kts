@@ -13,7 +13,6 @@ dependencies {
   implementation(libs.bundles.logging)
   implementation(libs.temporal)
   api(project(":common:worker"))
-  implementation(project(":common:metrics"))
   implementation(project(":common:std"))
   implementation(project(":common:serialize"))
   api(project(":assigner:api:temporal"))

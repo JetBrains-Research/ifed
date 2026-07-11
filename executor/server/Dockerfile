@@ -56,7 +56,7 @@ COPY --from=seccomp-lock-x86 /libseccomp_lock-x86_64.so engine/sandbox/isolation
 COPY --from=seccomp-lock-arm /libseccomp_lock-aarch64.so engine/sandbox/isolation/linux/build/generated-resources/libseccomp_lock-aarch64.so
 COPY --from=bridge-x86 /libpytorch_bridge-linux-x86_64.so engine/pytorch/server/build/generated-resources/libpytorch_bridge-linux-x86_64.so
 COPY --from=bridge-arm /libpytorch_bridge-linux-aarch64.so engine/pytorch/server/build/generated-resources/libpytorch_bridge-linux-aarch64.so
-RUN --mount=type=cache,target=/home/gradle/.gradle,sharing=locked \
+RUN --mount=type=cache,id=gradle-executor,target=/home/gradle/.gradle,sharing=locked \
     ./gradlew :executor:server:shadowJar --no-daemon -x compileSeccomp_x86_64 -x compileSeccomp_aarch64 -x compileSeccompLock_x86_64 -x compileSeccompLock_aarch64 -x compileServerBridge_linux_x86_64 -x compileServerBridge_linux_aarch64 -x compileServerBridge_osx_aarch64
 
 FROM eclipse-temurin:21-jre-noble AS runtime

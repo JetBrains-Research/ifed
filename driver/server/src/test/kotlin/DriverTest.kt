@@ -223,7 +223,8 @@ class DriverTest : FederatedTestBase() {
     while (System.currentTimeMillis() < deadlineMs) {
       body = httpClient.send(request, HttpResponse.BodyHandlers.ofString()).body()
       if (body.contains("temporal_") && hasFiniteTemporalBucketSample(body)) break
-      delay(1_000)
+      // Real-clock pacing: runTest's virtual-time delay() would busy-spin the blocking HTTP loop.
+      Thread.sleep(1_000)
     }
 
     assertTrue(body.contains("temporal_"), "Expected temporal_* SDK metrics once the driver's Temporal worker is polling")

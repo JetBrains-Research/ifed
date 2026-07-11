@@ -78,8 +78,8 @@ private suspend fun ApplicationCall.respondPayloadTooLarge(message: String?) {
 }
 
 // Start a metrics-only server without leaking Ktor types to callers; for non-Ktor modules such as the agent hive.
-fun startMetricsServer(port: Int, host: String = "0.0.0.0") {
-  createServer(port = port, host = host, metrics = true).start(wait = false)
+fun startMetricsServer(port: Int, metrics: AppMetrics, host: String = "0.0.0.0") {
+  createServer(port = port, host = host, metrics = metrics).start(wait = false)
 }
 
 fun createServer(
@@ -92,7 +92,7 @@ fun createServer(
   // Only opt in for services that do not long-poll.
   requestReadTimeoutSeconds: Int = 0,
   maxBodySizeBytes: Long = DEFAULT_MAX_BODY_SIZE_BYTES,
-  metrics: Boolean = false,
+  metrics: AppMetrics? = null,
   routes: Application.() -> Unit = {},
 ) = embeddedServer(Netty, configure = {
     connectors.add(EngineConnectorBuilder().apply {
@@ -195,9 +195,9 @@ fun createServer(
       verify { it.isNotEmpty() }
     }
 
-    if (metrics) {
+    if (metrics != null) {
       install(MicrometerMetrics) {
-        registry = AppMetrics.appRegistry
+        registry = metrics.appRegistry
         distinctNotRegisteredRoutes = false
         meterBinders = emptyList()
       }
@@ -224,9 +224,11 @@ fun createServer(
       get("/") {
         call.respondText("Ok")
       }
-      if (metrics) {
+      if (metrics != null) {
         get("/metrics") {
-          call.respondText(AppMetrics.scrapeAll(), ContentType.parse("text/plain; version=0.0.4; charset=utf-8"))
+          call.respondOutputStream(ContentType.parse("text/plain; version=0.0.4; charset=utf-8")) {
+            metrics.scrapeInto(this)
+          }
         }
       }
     }

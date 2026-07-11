@@ -10,7 +10,6 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import java.net.URI
 import java.net.http.HttpClient
@@ -21,14 +20,7 @@ import java.util.UUID
 // Real Netty server + real HTTP requests against createServer's /metrics wiring (HttpServer.kt + AppMetrics.kt).
 class HttpServerMetricsIntegrationTest {
 
-    companion object {
-        @JvmStatic
-        @BeforeAll
-        fun initMetrics() {
-            AppMetrics.init("http-server-metrics-test")
-        }
-    }
-
+    private val appMetrics = AppMetrics("http-server-metrics-test")
     private val httpClient: HttpClient = HttpClient.newHttpClient()
     private var currentServer: EmbeddedServer<*, *>? = null
 
@@ -39,7 +31,7 @@ class HttpServerMetricsIntegrationTest {
     }
 
     private fun startServer(
-        metrics: Boolean = true,
+        metrics: AppMetrics? = appMetrics,
         routes: Application.() -> Unit = {},
     ): Int {
         val server = createServer(port = 0, metrics = metrics, routes = routes)
@@ -124,7 +116,7 @@ class HttpServerMetricsIntegrationTest {
 
     @Test
     fun `metrics endpoint is absent when no meterRegistry is supplied`() {
-        val port = startServer(metrics = false)
+        val port = startServer(metrics = null)
 
         val response = get(port, "/metrics")
         assertEquals(404, response.statusCode())

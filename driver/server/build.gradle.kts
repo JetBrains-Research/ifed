@@ -11,7 +11,6 @@ dependencies {
   implementation(libs.bundles.logging)
   implementation(libs.temporal)
   implementation(project(":common:worker"))
-  implementation(project(":common:metrics"))
   implementation(project(":common:std"))
   implementation(project(":driver:api:temporal"))
   implementation(project(":driver:core"))

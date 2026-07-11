@@ -34,9 +34,7 @@ abstract class WorkerService(
   abstract fun temporalJobs(worker: Worker)
   open fun workerOptions(): WorkerOptions? = null
 
-  // Single metrics init seam for every service (prod main() and direct test construction); idempotent, lowercase tag.
-  init { AppMetrics.init(serviceName.lowercase()) }
-
+  private val appMetrics = AppMetrics(serviceName.lowercase())
   protected val client = createWorkflowClient(temporalEndpoint)
   private lateinit var channel: ManagedChannel
   private lateinit var metricsScope: Scope
@@ -44,7 +42,7 @@ abstract class WorkerService(
   private val httpServer = createServer(
     port,
     responseWriteTimeoutSeconds = responseWriteTimeoutSeconds,
-    metrics = true,
+    metrics = appMetrics,
   ) {
     httpRoutes()
   }
@@ -62,12 +60,15 @@ abstract class WorkerService(
   suspend fun port(): Int = httpServer.engine.resolvedConnectors().first().port
 
   fun stop() {
-    channel.shutdown()
-    httpServer.stop().also { log.info("Http server stopped") }
-    factory.shutdown()
-    factory.awaitTermination(10, TimeUnit.SECONDS).also { log.info("Temporal worker stopped") }
-    // Close after factory.shutdown() so the final report tick is not dropped; releases the Tally scheduler thread.
-    metricsScope.close()
+    try {
+      channel.shutdown()
+      httpServer.stop().also { log.info("Http server stopped") }
+      factory.shutdown()
+      factory.awaitTermination(10, TimeUnit.SECONDS).also { log.info("Temporal worker stopped") }
+    } finally {
+      // finally so the Tally scheduler thread is released even if shutdown above throws.
+      metricsScope.close()
+    }
     log.info("$serviceName stopped gracefully")
   }
 
@@ -96,7 +97,7 @@ abstract class WorkerService(
 
     channel = channelBuilder.build()
     metricsScope = RootScopeBuilder()
-      .reporter(MicrometerClientStatsReporter(AppMetrics.temporalRegistry))
+      .reporter(MicrometerClientStatsReporter(appMetrics.temporalRegistry))
       .reportEvery(com.uber.m3.util.Duration.ofSeconds(10.0))
     val serviceStubsBuilder = WorkflowServiceStubsOptions.newBuilder()
       .setChannel(channel)
