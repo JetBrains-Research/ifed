@@ -33,6 +33,7 @@ import java.util.concurrent.TimeUnit
  */
 class TaskRunningScreen(
   private val plain: Boolean,
+  private val grafanaUrl: String? = null,
 ) : AutoCloseable {
   private val terminal: Terminal = Terminal()
   // Mordant's `terminalInfo.interactive` returns true in PyCharm/IntelliJ Run
@@ -105,8 +106,6 @@ class TaskRunningScreen(
   ).max()
 
   companion object {
-    // IFED-overview dashboard behind the local api-gateway; shown only in dev mode.
-    private const val DEV_GRAFANA_URL = "http://localhost:15080/grafana/d/ifed-overview"
     private const val ESC = ""
   }
 
@@ -138,7 +137,7 @@ class TaskRunningScreen(
       println("Task created: $taskId")
       taskUrl?.let { println("Status: $it") }
       metricsUrl?.let { println("Metrics: $it") }
-      if (isDevMode()) println("Grafana: $DEV_GRAFANA_URL")
+      if (isDevMode()) grafanaUrl?.let { println("Grafana: $it") }
       this.taskId = taskId
       this.toolPhaseLabel = null
       return@synchronized
@@ -149,7 +148,7 @@ class TaskRunningScreen(
     if (metricsUrl != null) {
       println("Metrics: $metricsUrl")
     }
-    if (isDevMode()) println("Grafana: $DEV_GRAFANA_URL")
+    if (isDevMode()) grafanaUrl?.let { println("Grafana: $it") }
     this.taskId = taskId
     this.toolPhaseLabel = null
     refresh(final = false)
