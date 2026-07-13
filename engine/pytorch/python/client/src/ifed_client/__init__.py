@@ -12,20 +12,29 @@ once and ``submit`` end-to-end tasks against it::
     with ifed_client.Client(datasets="simulation.yaml") as client:
         plan = client.compile(model, population="/hive", cardinality=2)
         state = plan.submit(state)      # one end-to-end task; loop lives here
+
+For a multi-round loop, ``open`` a run instead — ONE interactive task whose
+iterations you drive one at a time (assign-separation spans the whole run)::
+
+        with plan.open(rounds=60, cardinality=8, separation=3) as run:
+            for _ in range(60):
+                state = my_local_step(run.next(state))
 """
 
 from ifed_client._defaults import AgentState, RoundInput, RoundMarker, RoundResult
 from ifed_client._http import DriverError
 from ifed_client._simulator import LocalSimulator
-from ifed_client.client import Client, CompiledPlan
+from ifed_client.client import Client, CompiledPlan, IterationTimeoutError, Run
 
 __all__ = [
   "AgentState",
   "Client",
   "CompiledPlan",
   "DriverError",
+  "IterationTimeoutError",
   "LocalSimulator",
   "RoundInput",
   "RoundMarker",
   "RoundResult",
+  "Run",
 ]

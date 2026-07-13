@@ -21,7 +21,7 @@ import torch
 
 import ifed
 from ifed import Float
-from ifed_client import Client, RoundInput
+from ifed_client import Client, DriverError, RoundInput
 from ifed_client._bundle import data_availability_from_config
 from ifed_server import run_phase
 from ifed_server.phases import _save_agent_state_blob
@@ -47,37 +47,61 @@ def _functional_model():
 
 
 class _StubDriver:
-  """Runs each batch task: init|sourceState -> prepare -> two fake agent
-  gradient states -> aggregate -> finalize; exposes the released state."""
+  """Runs each task cycle: init|sourceState -> prepare -> two fake agent
+  gradient states -> aggregate -> finalize; exposes the released state.
+  Batch tasks run on create; interactive tasks run one cycle per round input."""
 
   def __init__(self):
     self.root = Path(tempfile.mkdtemp(prefix="stub-driver-"))
     self.blobs = {}
     self.tasks = {}          # task_id -> spec
     self.results = {}        # task_id -> (path, checksum)
+    self.round_inputs = {}   # task_id -> [round body, ...]
+    self.round_results = {}  # task_id -> {iteration: (path, checksum)}
+    self.completed = set()
+    self.cancelled = set()
+    self.errors = {}         # task_id -> message (skips execution; surfaced in status)
     self._next = 0
 
   def create_task(self, spec) -> str:
     self._next += 1
     task_id = f"task-{self._next}"
     self.tasks[task_id] = spec
-    self._execute(task_id, spec)
+    self.round_inputs[task_id] = []
+    self.round_results[task_id] = {}
+    if not spec.get("interactive"):
+      raw = self._run_cycle(task_id, source=(spec["computation"].get("sourceState") or {}).get("path"))
+      result_path = f"results/{task_id}.state"
+      self.blobs[result_path] = raw
+      self.results[task_id] = (result_path, hashlib.sha256(raw).hexdigest())
     return task_id
 
-  def _execute(self, task_id, spec):
-    computation = spec["computation"]
-    plan_zip = self.root / f"{task_id}-plan.zip"
-    plan_zip.write_bytes(self.blobs[computation["serverPlan"]["path"]])
-    plan_dir = self.root / f"{task_id}-plan"
-    with zipfile.ZipFile(plan_zip) as zf:
-      zf.extract("callbacks.pkl", plan_dir)
+  def submit_round(self, task_id, body) -> None:
+    self.round_inputs[task_id].append(body)
+    if task_id in self.errors:
+      return  # the task is "failed": never produce a result
+    raw = self._run_cycle(task_id, source=None if body["useInit"] else body["path"])
+    path = f"results/{task_id}-round-{body['iteration']}.state"
+    self.blobs[path] = raw
+    self.round_results[task_id][body["iteration"]] = (path, hashlib.sha256(raw).hexdigest())
 
+  def _plan_dir(self, task_id) -> Path:
+    plan_dir = self.root / f"{task_id}-plan"
+    if not plan_dir.exists():
+      plan_zip = self.root / f"{task_id}-plan.zip"
+      plan_zip.write_bytes(self.blobs[self.tasks[task_id]["computation"]["serverPlan"]["path"]])
+      with zipfile.ZipFile(plan_zip) as zf:
+        zf.extract("callbacks.pkl", plan_dir)
+    return plan_dir
+
+  def _run_cycle(self, task_id, source) -> bytes:
+    """One prepare -> federate(faked) -> aggregate -> finalize cycle."""
+    plan_dir = self._plan_dir(task_id)
     server_state = self.root / f"{task_id}-server.state"
-    source = computation.get("sourceState")
     if source is None:
       run_phase("init", str(plan_dir), json.dumps({"server_state_path": str(server_state)}))
     else:
-      server_state.write_bytes(self.blobs[source["path"]])
+      server_state.write_bytes(self.blobs[source])
 
     agent_state = self.root / f"{task_id}-agent.state"
     inter_state = self.root / f"{task_id}-inter.state"
@@ -113,10 +137,7 @@ class _StubDriver:
       "server_state_path": str(server_state),
     }))
 
-    raw = server_state.read_bytes()
-    result_path = f"results/{task_id}.state"
-    self.blobs[result_path] = raw
-    self.results[task_id] = (result_path, hashlib.sha256(raw).hexdigest())
+    return server_state.read_bytes()
 
 
 def _make_handler(stub):
@@ -157,16 +178,30 @@ def _make_handler(stub):
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
         self.wfile.write(raw)
+      elif self.path.startswith("/driver/v1/tasks/") and "/rounds/" in self.path:
+        parts = self.path.split("/")
+        task_id, iteration = parts[4], int(parts[6])
+        entry = stub.round_results.get(task_id, {}).get(iteration)
+        if entry:
+          path, checksum = entry
+          self._json({
+            "iteration": iteration, "ready": True, "storage": self._storage,
+            "targetState": {"path": path, "checksum": checksum},
+          })
+        else:
+          self._json({"iteration": iteration, "ready": False, "storage": None, "targetState": None})
       elif self.path.startswith("/driver/v1/tasks/"):
         task_id = self.path.rsplit("/", 1)[1]
+        error = stub.errors.get(task_id)
+        cancelled = task_id in stub.cancelled
         if task_id in stub.results:
           path, checksum = stub.results[task_id]
           self._json({
-            "taskId": task_id, "error": None, "cancelled": False,
+            "taskId": task_id, "error": error, "cancelled": cancelled,
             "result": {"storage": self._storage, "targetState": {"path": path, "checksum": checksum}},
           })
         else:
-          self._json({"taskId": task_id, "result": None, "error": None, "cancelled": False})
+          self._json({"taskId": task_id, "result": None, "error": error, "cancelled": cancelled})
       else:
         self.send_error(404)
 
@@ -182,6 +217,18 @@ def _make_handler(stub):
       if self.path == "/driver/v1/tasks":
         task_id = stub.create_task(json.loads(body))
         self._json({"taskId": task_id, "result": None, "error": None})
+      elif self.path.startswith("/driver/v1/tasks/") and self.path.endswith("/rounds"):
+        task_id = self.path.split("/")[4]
+        stub.submit_round(task_id, json.loads(body))
+        self._json({}, status=202)
+      elif self.path.startswith("/driver/v1/tasks/") and self.path.endswith(":complete"):
+        task_id = self.path[len("/driver/v1/tasks/"):-len(":complete")]
+        stub.completed.add(task_id)
+        self._json({"taskId": task_id})
+      elif self.path.startswith("/driver/v1/tasks/") and self.path.endswith(":cancel"):
+        task_id = self.path[len("/driver/v1/tasks/"):-len(":cancel")]
+        stub.cancelled.add(task_id)
+        self._json({"taskId": task_id})
       else:
         self.send_error(404)
 
@@ -227,6 +274,108 @@ def test_compile_and_submit(stub_driver):
   availability = first["computation"]["policy"]["dataAvailability"]
   assert availability[0]["dataset"] == "Points"
   assert availability[0]["fields"] == {"x": "kotlin.Float", "y": "kotlin.Float"}
+
+
+def test_full_interactive_protocol(stub_driver):
+  stub, endpoint = stub_driver
+  with Client(server=endpoint) as client:
+    plan = client.compile(_functional_model(), population="/hive", poll_interval=0.01)
+    with plan.open(rounds=10, cardinality=2, separation=1, round_input_timeout=60) as run:
+      out1 = run.next()                                                     # init round
+      out2 = run.next(RoundInput(params={"w": torch.ones(1, 1), "b": torch.zeros(1)}))
+
+  # one interactive task carried both rounds
+  assert len(stub.tasks) == 1
+  spec = stub.tasks["task-1"]
+  assert spec["interactive"] is True
+  assert spec["iterationCount"] == 10
+  assert spec["roundInputTimeoutSeconds"] == 60
+  assert spec["computation"]["sourceState"] is None
+  assert spec["population"]["cardinality"] == 2
+  assert spec["computation"]["policy"]["assignSeparation"]["iterationDelta"] == 1
+
+  # both rounds executed the full cycle: sum of the two agents' gradients
+  for out in (out1, out2):
+    assert torch.equal(out.grads["w"], torch.full((1, 1), 3.0))
+    assert torch.equal(out.grads["b"], torch.full((1,), 1.0))
+    assert out.count == 2
+
+  inputs = stub.round_inputs["task-1"]
+  assert [i["iteration"] for i in inputs] == [1, 2]
+  assert inputs[0]["useInit"] is True and inputs[0]["path"] == ""
+  assert inputs[1]["useInit"] is False and inputs[1]["path"]
+
+  # context exit before exhausting the 10 rounds -> explicit :complete
+  assert "task-1" in stub.completed
+  assert "task-1" not in stub.cancelled
+
+
+def test_run_auto_finishes_after_rounds(stub_driver):
+  stub, endpoint = stub_driver
+  with Client(server=endpoint) as client:
+    plan = client.compile(_functional_model(), cardinality=2, poll_interval=0.01)
+    run = plan.open(rounds=2)
+    run.next()
+    run.next(RoundInput(params={"w": torch.ones(1, 1), "b": torch.zeros(1)}))
+    with pytest.raises(DriverError, match="finished"):
+      run.next(RoundInput(params={"w": torch.ones(1, 1), "b": torch.zeros(1)}))
+    run.complete()  # no-op: the workflow's own loop already ended
+  assert "task-1" not in stub.completed
+  assert "task-1" not in stub.cancelled
+
+
+def test_init_only_on_first_round(stub_driver):
+  stub, endpoint = stub_driver
+  with Client(server=endpoint) as client:
+    plan = client.compile(_functional_model(), cardinality=2, poll_interval=0.01)
+    with plan.open(rounds=3) as run:
+      run.next()
+      with pytest.raises(DriverError, match="first round"):
+        run.next()
+
+
+def test_run_surfaces_task_error(stub_driver):
+  stub, endpoint = stub_driver
+  with Client(server=endpoint) as client:
+    plan = client.compile(_functional_model(), cardinality=2, poll_interval=0.01)
+    run = plan.open(rounds=3)
+    stub.errors[run.task_id] = "RoundInputTimeout: boom"
+    with pytest.raises(DriverError, match="failed: RoundInputTimeout"):
+      run.next()
+
+
+def test_round_timeout_leaves_run_open(stub_driver):
+  from ifed_client import IterationTimeoutError
+
+  stub, endpoint = stub_driver
+  with Client(server=endpoint) as client:
+    plan = client.compile(_functional_model(), cardinality=2, poll_interval=0.01)
+    run = plan.open(rounds=3, iteration_timeout=0.05)
+    stub.errors[run.task_id] = ""  # falsy: no error surfaced, but no result either
+    with pytest.raises(IterationTimeoutError):
+      run.next()
+    run.complete()  # still possible after a timeout
+  assert run.task_id in stub.completed
+
+
+def test_client_close_sweeps_open_runs(stub_driver):
+  stub, endpoint = stub_driver
+  client = Client(server=endpoint)
+  plan = client.compile(_functional_model(), cardinality=2, poll_interval=0.01)
+  started = plan.open(rounds=5)
+  started.next()
+  untouched = plan.open(rounds=5)
+  client.close()
+  assert started.task_id in stub.completed      # had progress -> complete
+  assert untouched.task_id in stub.cancelled    # never ran -> cancel
+
+
+def test_submit_requires_cardinality(stub_driver):
+  _, endpoint = stub_driver
+  with Client(server=endpoint) as client:
+    plan = client.compile(_functional_model(), poll_interval=0.01)
+    with pytest.raises(DriverError, match="cardinality is required"):
+      plan.submit()
 
 
 def test_server_mode_rejects_datasets():
