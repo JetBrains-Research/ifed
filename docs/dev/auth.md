@@ -14,7 +14,8 @@ IFED uses three Traefik forwardAuth services: two for human-facing routes and on
 │  /temporal/*             ──► [auth-forward]  ──► browser OAuth     │
 │  /driver/*, /executor/*  ──► [auth-bearer]   ──► JWT vs Google OIDC│
 │  /assigner/v2/log:ingest ──► [auth-apikey]   ──► GCP API key       │
-│  /assigner/v2/* (rest)   ──► [auth-agent]    ──► JB JWT or API key │
+│  /assigner/v2/* (rest)   ──► [auth-agent]    ──► ifed session or API key │
+│  /session/v1/*           ──► [auth-apikey svc] ─► id token → session│
 │                                                                     │
 └─────────────────────────────────────────────────────────────────────┘
 ```
@@ -46,10 +47,12 @@ Every `/assigner/v2/*` request must carry `Authorization: Bearer <token>`. The g
 
 ### Validation flow
 
-The `auth/apikey` service checks the bearer token in order:
+The `auth/apikey` service checks the bearer token on `/auth/v1/agent:validate` in order:
 
-1. **JB JWT** — RS256-verified against the public keys from `IFED_AUTH_PROOF_KEY_SPEC`. Required claims: audience must contain `ide` or `toolbox`; payload must include a `user_id` claim. Expiry is checked by Nimbus automatically.
+1. **ifed session token** — RS256-verified against `IFED_SESSION_SIGNING_KEY`'s public part. Required: `iss=ifed-session`, `token_use=access`, `aud` contains `ide`, a `user_id` claim, and unexpired. Minted by the session exchange below (raw JBA id tokens are no longer accepted here).
 2. **GCP API key** — validated against the GCP API key service with TTL caching. Used by both log ingest agents and hive agents that do not have a JB license.
+
+(The `/auth/v1/jwt:validate` endpoint still RS256-verifies raw JB JWTs against `IFED_AUTH_PROOF_KEY_SPEC` — `aud` ∈ {ide, toolbox} + `user_id` — and is used by the session exchange to validate the incoming id token.)
 
 ### Public key caching
 
@@ -75,6 +78,44 @@ The access token can be supplied in three ways:
 - **CLI flag**: `ifed agent --access-token <token>` — static, used as-is for the client's lifetime.
 - **Env var**: `IFED_ACCESS_TOKEN=<token>` (the flag takes precedence if both are set) — also static.
 - **`AgentConfig.accessTokenProvider`**: a `suspend () -> String?` lambda, called on every request. Embedders with short-lived tokens (e.g. the IDE plugin — JBA id tokens expire in ~8 min) pass a provider that mints a fresh token per call, so a long-running agent never presents an expired credential. Takes precedence over the static `accessToken`.
+
+## Session-token exchange (JetBrains-employee gate)
+
+The JBA id token expires ~10 min after login, so a long-running agent cannot present it directly for
+the life of a session. Instead the agent exchanges it **once** for an ifed-minted session token:
+
+1. `POST /session/v1/create` with `Authorization: Bearer <JBA id token>`. The `auth/apikey` service
+   validates the id token (JB JWKS, as above) **and requires the `email` claim to end with
+   `@jetbrains.com`** (`IFED_SESSION_ALLOWED_EMAIL_DOMAIN`). On success it returns
+   `{ accessToken, refreshToken, expiresInSeconds }`:
+   - `accessToken` — short-lived (`IFED_SESSION_ACCESS_TTL_MINUTES`, default 60), `iss=ifed-session`,
+     `aud=[ide]`, `user_id`, RS256-signed by `IFED_SESSION_SIGNING_KEY`.
+   - `refreshToken` — longer-lived (`IFED_SESSION_REFRESH_TTL_HOURS`, default 24), carries `user_id`
+     and `email` so the employee gate can be re-checked on refresh.
+   Non-employees are rejected with **403**.
+2. `POST /session/v1/refresh` with `Authorization: Bearer <refreshToken>` returns a fresh access token
+   (and a rotated refresh token), re-verifying the embedded `@jetbrains.com` email. When the refresh
+   token itself expires it returns **401**, forcing the agent back to `create` with a fresh id token
+   (which requires the user to still be logged in and still an employee).
+
+This moves the "only JetBrains employees are affected" guarantee **server-side**: `/assigner/v2/*` now
+accepts the ifed session token (or a GCP API key), and **no longer accepts a raw JBA id token**, so a
+modified/bypassed IDE client cannot collect data for a non-employee. Session tokens are stateless
+(signed, not stored); the refresh TTL bounds how long a departed employee stays authorized.
+
+**Migration:** any agent/CLI path that previously sent a raw JB id token on `/assigner/v2/*` must move
+to the session flow (`ifed agent` embedders via `AgentConfig.accessTokenProvider`) or use a GCP API
+key. Hive agents using GCP API keys are unaffected.
+
+### Session configuration (`auth/apikey`)
+
+| Variable                             | Default          | Purpose                                                    |
+| ------------------------------------ | ---------------- | ---------------------------------------------------------- |
+| `IFED_SESSION_SIGNING_KEY`           | —                | RSA private key (JWK JSON or PEM) that signs session tokens. Absent → exchange disabled. |
+| `IFED_SESSION_KEY_ID`                | key's `kid`      | Overrides the JWS `kid` header.                            |
+| `IFED_SESSION_ACCESS_TTL_MINUTES`    | `60`             | Access-token lifetime.                                     |
+| `IFED_SESSION_REFRESH_TTL_HOURS`     | `24`             | Refresh-token lifetime (bounds post-departure exposure).   |
+| `IFED_SESSION_ALLOWED_EMAIL_DOMAIN`  | `jetbrains.com`  | Employee email-domain gate applied at create and refresh.  |
 
 ## Routing through Traefik
 

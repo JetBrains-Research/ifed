@@ -80,6 +80,15 @@ http:
         - auth-agent
 {{- end }}
 
+    # Session-token exchange. Served by the auth-apikey backend, which self-validates the incoming
+    # credential (JBA id token for create, ifed refresh token for refresh) and enforces the
+    # JetBrains-employee gate — so no gateway forwardAuth middleware is attached here.
+    session-route:
+      rule: "PathPrefix(`/session/`)"
+      service: auth-apikey
+      entryPoints: [ web ]
+      priority: 100
+
     driver-route:
       rule: "PathPrefix(`/driver/`)"
       service: driver
@@ -149,6 +158,10 @@ http:
       loadBalancer:
         servers:
           - url: {{env "IFED_GRAFANA_URL"}}
+    auth-apikey:
+      loadBalancer:
+        servers:
+          - url: {{env "IFED_AUTH_APIKEY_URL"}}
     auth-forward:
       loadBalancer:
         servers:

@@ -12,6 +12,7 @@ import io.ktor.server.netty.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import org.jetbrains.ifed.common.serialize.jsonMapper
 import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
 
@@ -51,6 +52,12 @@ fun main() {
   val jwtValidator = System.getenv("IFED_AUTH_PROOF_KEY_SPEC")
     ?.takeIf { it.isNotEmpty() }?.let { JwtValidator(it) }
 
+  // Session-token exchange: present the JBA id token once to /session/v1/create, then use the minted
+  // (auto-refreshed) ifed session token on the assigner. Absent IFED_SESSION_SIGNING_KEY, the exchange
+  // is disabled and /assigner/v2/* keeps accepting only the GCP API key.
+  val sessionTokenService = SessionConfig.fromEnv()?.let { SessionTokenService(it) }
+  val mapper = jsonMapper()
+
   val credentials = try {
     GoogleCredentials.getApplicationDefault()
       .createScoped("https://www.googleapis.com/auth/cloud-platform")
@@ -84,8 +91,8 @@ fun main() {
   }
 
   log.info(
-    "Auth API key service starting on port {} (cache TTL: {}s, jwt={})",
-    port, cacheTtlSec, jwtValidator != null,
+    "Auth API key service starting on port {} (cache TTL: {}s, jwt={}, session={})",
+    port, cacheTtlSec, jwtValidator != null, sessionTokenService != null,
   )
 
   embeddedServer(Netty, port = port) {
@@ -144,14 +151,17 @@ fun main() {
         }
       }
 
-      // Agent combined: JWT first, GCP API key fallback. Used by assigner-route.
+      // Agent combined: ifed session token first, GCP API key fallback. Used by assigner-route.
+      // NOTE: the raw JBA id token is deliberately NOT accepted here — the agent must exchange it for a
+      // session token via /session/v1/create, where the JetBrains-employee gate is enforced. GCP API
+      // keys remain valid for hive agents that have no JB license.
       route("/auth/v1/agent:validate") {
         handle {
           val token = call.bearerToken() ?: run {
             call.respond(HttpStatusCode.Unauthorized, "Missing or invalid Authorization header")
             return@handle
           }
-          if (jwtValidator != null && token.count { it == '.' } == 2 && jwtValidator.validate(token)) {
+          if (sessionTokenService != null && token.count { it == '.' } == 2 && sessionTokenService.validateAccessToken(token)) {
             call.respond(HttpStatusCode.OK)
             return@handle
           }
@@ -162,6 +172,53 @@ fun main() {
             call.respond(HttpStatusCode.Unauthorized, "Invalid credential")
           }
         }
+      }
+
+      // Session exchange: mint an ifed session token from a valid JBA id token, gated to JetBrains
+      // employees. Called directly by the agent (routed through the gateway, not via forwardAuth).
+      post("/session/v1/create") {
+        if (sessionTokenService == null || jwtValidator == null) {
+          call.respond(HttpStatusCode.ServiceUnavailable, "Session exchange is not configured")
+          return@post
+        }
+        val idToken = call.bearerToken() ?: run {
+          call.respond(HttpStatusCode.Unauthorized, "Missing or invalid Authorization header")
+          return@post
+        }
+        val claims = jwtValidator.validateAndExtract(idToken) ?: run {
+          log.warn("session:create rejected: invalid id token from {}", call.request.local.remoteAddress)
+          call.respond(HttpStatusCode.Unauthorized, "Invalid id token")
+          return@post
+        }
+        val email = claims.getStringClaim("email")
+        if (!sessionTokenService.isAllowedEmail(email)) {
+          log.warn("session:create denied: id token is not a JetBrains employee account")
+          call.respond(HttpStatusCode.Forbidden, "Data collection is restricted to JetBrains employees")
+          return@post
+        }
+        val userId = claims.getStringClaim("user_id")!! // guaranteed non-null by validateAndExtract
+        val response = sessionTokenService.mint(userId, email!!) // isAllowedEmail rejects null email
+        call.respondText(mapper.writeValueAsString(response), ContentType.Application.Json)
+      }
+
+      // Session refresh: exchange a valid ifed refresh token for a fresh access token (and rotated
+      // refresh token). Re-checks the JetBrains-employee gate embedded in the refresh token.
+      post("/session/v1/refresh") {
+        if (sessionTokenService == null) {
+          call.respond(HttpStatusCode.ServiceUnavailable, "Session exchange is not configured")
+          return@post
+        }
+        val refreshToken = call.bearerToken() ?: run {
+          call.respond(HttpStatusCode.Unauthorized, "Missing or invalid Authorization header")
+          return@post
+        }
+        val identity = sessionTokenService.validateRefreshToken(refreshToken) ?: run {
+          log.warn("session:refresh rejected from {}", call.request.local.remoteAddress)
+          call.respond(HttpStatusCode.Unauthorized, "Invalid or expired refresh token")
+          return@post
+        }
+        val response = sessionTokenService.mint(identity.userId, identity.email!!) // validateRefreshToken enforces employee email
+        call.respondText(mapper.writeValueAsString(response), ContentType.Application.Json)
       }
     }
   }.start(wait = true)

@@ -21,15 +21,27 @@ import org.slf4j.LoggerFactory
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
+/**
+ * @param idTokenProvider supplies a short-lived JBA id token that is exchanged (once, then refreshed)
+ *   for an ifed session token via the assigner session endpoints. Used by embedders like the IDE plugin.
+ * @param staticToken an already-usable bearer credential (GCP API key or a pre-minted token) sent
+ *   as-is on every request. Used by the CLI `--access-token` / `IFED_ACCESS_TOKEN` and hive agents.
+ *   [idTokenProvider] takes precedence when both are set.
+ */
 class AssignerClient(
   private val endpoint: String,
   private val logApiKey: String? = null,
-  private val accessToken: String? = null,
+  private val idTokenProvider: (suspend () -> String?)? = null,
+  private val staticToken: String? = null,
 ) : AssignerAgentApi {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(AssignerClient::class.java)
     private val mapper = jsonMapper()
   }
+
+  // Exchanges the supplied JBA id token for a refreshable ifed session token. Null when only a static
+  // token (or no credential) was configured.
+  private val sessionManager = idTokenProvider?.let { SessionTokenManager(endpoint, it) }
 
   private val client = HttpClient(CIO) {
     install(ContentNegotiation) {
@@ -46,15 +58,15 @@ class AssignerClient(
       socketTimeoutMillis = 660000
     }
 
-    val provider = accessTokenProvider
-    if (provider != null) {
+    val manager = sessionManager
+    val fixedToken = staticToken
+    if (manager != null || fixedToken != null) {
       install(createClientPlugin("JbfAuth") {
         onRequest { request, _ ->
-          // Resolve the token per request so long-running agents pick up refreshed
-          // credentials (JBA id tokens expire in ~8 min). A null result skips the header.
-          provider.invoke()?.let { token ->
-            request.header(HttpHeaders.Authorization, "Bearer $token")
-          }
+          // Prefer the auto-refreshed session token (id-token embedders); otherwise send the static
+          // token as-is. A null result (no login) skips the header.
+          val token = manager?.currentAccessToken() ?: fixedToken
+          token?.let { request.header(HttpHeaders.Authorization, "Bearer $it") }
         }
       })
     }
@@ -78,6 +90,11 @@ class AssignerClient(
         return operation()
       } catch (e: Exception) {
         lastException = e
+        // A 401 means the session token was rejected (e.g. expired between refreshes); drop it so
+        // the next attempt re-mints a fresh one from the refresh/id token.
+        if (e is AssignerClientException && e.status == HttpStatusCode.Unauthorized) {
+          sessionManager?.onUnauthorized()
+        }
         if (attempt < maxRetries - 1) {
           log.warn("Connection attempt ${attempt + 1} failed: ${e.message}. Retrying in $currentDelay...")
           delay(currentDelay)
