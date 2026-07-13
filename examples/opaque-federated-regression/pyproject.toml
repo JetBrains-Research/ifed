@@ -20,11 +20,11 @@ dependencies = [
 # cannot use local path sources for ifed (push ifed changes to the branch to
 # see them here).
 [tool.uv.sources]
-ifed-sdk = { git = "https://github.com/JetBrains-Research/ifed", branch = "claude/ifed-opaque-integration-8f72zv", subdirectory = "engine/pytorch/python/sdk" }
-ifed-compiler = { git = "https://github.com/JetBrains-Research/ifed", branch = "claude/ifed-opaque-integration-8f72zv", subdirectory = "engine/pytorch/python/compiler" }
-ifed-server = { git = "https://github.com/JetBrains-Research/ifed", branch = "claude/ifed-opaque-integration-8f72zv", subdirectory = "engine/pytorch/python/server" }
-ifed-client = { git = "https://github.com/JetBrains-Research/ifed", branch = "claude/ifed-opaque-integration-8f72zv", subdirectory = "engine/pytorch/python/client" }
-ifed-native = { git = "https://github.com/JetBrains-Research/ifed", branch = "claude/ifed-opaque-integration-8f72zv", subdirectory = "engine/pytorch/python/native" }
+ifed-sdk = { git = "https://github.com/JetBrains-Research/ifed", branch = "evgri243/ifed-integration", subdirectory = "engine/pytorch/python/sdk" }
+ifed-compiler = { git = "https://github.com/JetBrains-Research/ifed", branch = "evgri243/ifed-integration", subdirectory = "engine/pytorch/python/compiler" }
+ifed-server = { git = "https://github.com/JetBrains-Research/ifed", branch = "evgri243/ifed-integration", subdirectory = "engine/pytorch/python/server" }
+ifed-client = { git = "https://github.com/JetBrains-Research/ifed", branch = "evgri243/ifed-integration", subdirectory = "engine/pytorch/python/client" }
+ifed-native = { git = "https://github.com/JetBrains-Research/ifed", branch = "evgri243/ifed-integration", subdirectory = "engine/pytorch/python/native" }
 opaque-base = { path = "../../../opaque/packages/opaque-base", editable = true }
 opaque-engine = { path = "../../../opaque/packages/opaque-engine", editable = true }
 opaque-accounting = { path = "../../../opaque/packages/opaque-accounting", editable = true }
