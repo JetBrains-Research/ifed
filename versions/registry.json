@@ -24,5 +24,27 @@
   "server-pytorch": {
     "probe": "./gradlew -q :engine:pytorch:server:surface >/dev/null && cat engine/pytorch/server/build/surface.json",
     "module": ":engine:pytorch:server"
+  },
+  "driver": {
+    "probe": "./gradlew -q :driver:api:temporal:surface >/dev/null && cat driver/api/temporal/build/surface.json",
+    "module": ":driver:api:temporal"
+  },
+  "assigner": {
+    "probe": "./gradlew -q :assigner:api:temporal:surface >/dev/null && cat assigner/api/temporal/build/surface.json",
+    "module": ":assigner:api:temporal"
+  },
+  "executor": {
+    "probe": "./gradlew -q :executor:api:surface >/dev/null && cat executor/api/build/surface.json",
+    "module": ":executor:api"
+  },
+  "meter": {
+    "probe": "./gradlew -q :meter:api:temporal:surface >/dev/null && cat meter/api/temporal/build/surface.json",
+    "module": ":meter:api:temporal"
+  },
+  "api-gate": {
+    "probe": "python3 versions/probe_apigate.py"
+  },
+  "pytorch-sdk": {
+    "probe": "python3 versions/probe_pysdk.py"
   }
 }

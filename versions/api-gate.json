@@ -1,0 +1,51 @@
+{
+  "history": [
+    {
+      "class": "seed",
+      "reasons": [
+        "2 parts"
+      ],
+      "version": "1.0.0"
+    }
+  ],
+  "parts": {
+    "impl": {
+      "hash": "246d65814f43",
+      "kind": "impl"
+    },
+    "routes": {
+      "kind": "structural",
+      "members": {
+        "assigner-fleet-browse-route": {
+          "required": false,
+          "type": "Path(`/assigner/v2/fleet:browse`) -> assigner"
+        },
+        "assigner-log-ingest-route": {
+          "required": false,
+          "type": "Path(`/assigner/v2/log:ingest`) -> assigner"
+        },
+        "assigner-route": {
+          "required": false,
+          "type": "PathPrefix(`/assigner/`) -> assigner"
+        },
+        "driver-route": {
+          "required": false,
+          "type": "PathPrefix(`/driver/`) -> driver"
+        },
+        "executor-route": {
+          "required": false,
+          "type": "PathPrefix(`/executor/`) -> executor"
+        },
+        "oauth-callback": {
+          "required": false,
+          "type": "PathPrefix(`/_oauth`) -> auth-forward"
+        },
+        "temporal-route": {
+          "required": false,
+          "type": "PathPrefix(`/temporal/`) -> temporal"
+        }
+      }
+    }
+  },
+  "version": "1.0.0"
+}

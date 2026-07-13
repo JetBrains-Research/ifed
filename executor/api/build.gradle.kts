@@ -1,3 +1,5 @@
+import buildsrc.registerSurfaceTask
+
 plugins {
   id("buildsrc.convention.kotlin-jvm")
 }
@@ -8,3 +10,5 @@ dependencies {
   api(libs.temporal)
   api(project(":engine:api:common"))
 }
+
+registerSurfaceTask()  // `./version` probe (executor service): the flat provided api contract

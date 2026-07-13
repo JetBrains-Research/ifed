@@ -1,3 +1,5 @@
+import buildsrc.registerSurfaceTask
+
 plugins {
   id("buildsrc.convention.kotlin-jvm")
 }
@@ -9,3 +11,5 @@ dependencies {
   api(project(":assigner:api:http"))
   implementation(project(":common:std"))
 }
+
+registerSurfaceTask()  // `./version` probe (driver service): full provided contract — api:temporal re-exposes api:http

@@ -1,0 +1,346 @@
+{
+  "history": [
+    {
+      "class": "seed",
+      "reasons": [
+        "30 parts"
+      ],
+      "version": "3.2.2"
+    }
+  ],
+  "parts": {
+    "assembly": {
+      "deps": {
+        "libtorch": "2.11.0",
+        "native:torch_ops": "e2444d884e7b",
+        "pypi:numpy": "1.24",
+        "pypi:safetensors": "0.4"
+      },
+      "kind": "assembly"
+    },
+    "ifed.BinaryMetrics": {
+      "kind": "structural",
+      "members": {
+        "__init__": {
+          "required": false,
+          "type": "(self, threshold: float=0.0, auc_bins: int=0)"
+        },
+        "auc_bins": {
+          "required": false,
+          "type": "int"
+        },
+        "update": {
+          "required": false,
+          "type": "(self, logits: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None"
+        }
+      }
+    },
+    "ifed.Boolean": {
+      "kind": "structural",
+      "members": {
+        "__init__": {
+          "required": false,
+          "type": "(self, *shape: int, tags: list[str] | None=None)"
+        }
+      }
+    },
+    "ifed.Categorical": {
+      "kind": "structural",
+      "members": {
+        "__init__": {
+          "required": false,
+          "type": "(self, *shape: int, tags: list[str] | None=None)"
+        }
+      }
+    },
+    "ifed.Dataset": {
+      "kind": "structural",
+      "members": {}
+    },
+    "ifed.EvalContext": {
+      "kind": "structural",
+      "members": {
+        "epoch": {
+          "required": false,
+          "type": "int"
+        },
+        "stage": {
+          "required": false,
+          "type": "int"
+        }
+      }
+    },
+    "ifed.EvalStage": {
+      "kind": "structural",
+      "members": {
+        "AFTER_EPOCH": {
+          "required": false,
+          "type": "2"
+        },
+        "AFTER_TRAIN": {
+          "required": false,
+          "type": "4"
+        },
+        "BEFORE_TRAIN": {
+          "required": false,
+          "type": "1"
+        },
+        "NONE": {
+          "required": false,
+          "type": "0"
+        }
+      }
+    },
+    "ifed.FederateConfig": {
+      "kind": "structural",
+      "members": {
+        "__init__": {
+          "required": false,
+          "type": "(self, flow: Union['Flow.Train', 'Flow.Evaluate', 'Flow.Collect'], batch_size: Optional[int]=None)"
+        }
+      }
+    },
+    "ifed.FederatedModel": {
+      "kind": "structural",
+      "members": {
+        "__init__": {
+          "required": false,
+          "type": "(self, flow: Union['Flow.Train', 'Flow.Evaluate', 'Flow.Collect'], batch_size: Optional[int]=None)"
+        }
+      }
+    },
+    "ifed.Float": {
+      "kind": "structural",
+      "members": {
+        "__init__": {
+          "required": false,
+          "type": "(self, *shape: int, bits: int=32, tags: list[str] | None=None)"
+        }
+      }
+    },
+    "ifed.Flow": {
+      "kind": "structural",
+      "members": {
+        "Collect": {
+          "required": false,
+          "type": "class"
+        },
+        "Evaluate": {
+          "required": false,
+          "type": "class"
+        },
+        "Train": {
+          "required": false,
+          "type": "class"
+        }
+      }
+    },
+    "ifed.Integer": {
+      "kind": "structural",
+      "members": {
+        "__init__": {
+          "required": false,
+          "type": "(self, *shape: int, bits: int=64, tags: list[str] | None=None)"
+        }
+      }
+    },
+    "ifed.Metrics": {
+      "kind": "structural",
+      "members": {
+        "__init__": {
+          "required": false,
+          "type": "(self)"
+        },
+        "collect": {
+          "required": false,
+          "type": "(self) -> MetricsBundle"
+        },
+        "track_avg": {
+          "required": false,
+          "type": "(self, name: str, value: float, ctx: EvalContext) -> None"
+        },
+        "track_histogram": {
+          "required": false,
+          "type": "(self, name: str, values: List[float], ctx: EvalContext, edges: Optional[List[float]]=None) -> None"
+        },
+        "track_max": {
+          "required": false,
+          "type": "(self, name: str, value: float, ctx: EvalContext) -> None"
+        },
+        "track_min": {
+          "required": false,
+          "type": "(self, name: str, value: float, ctx: EvalContext) -> None"
+        },
+        "track_sum": {
+          "required": false,
+          "type": "(self, name: str, value: float, ctx: EvalContext) -> None"
+        }
+      }
+    },
+    "ifed.MetricsBundle": {
+      "kind": "structural",
+      "members": {
+        "histogram_edges": {
+          "required": false,
+          "type": "Optional[Dict[str, List[float]]]"
+        },
+        "histograms": {
+          "required": false,
+          "type": "Dict[str, List[float]]"
+        },
+        "scalars": {
+          "required": false,
+          "type": "Dict[str, float]"
+        }
+      }
+    },
+    "ifed.MulticlassMetrics": {
+      "kind": "structural",
+      "members": {
+        "__init__": {
+          "required": false,
+          "type": "(self, num_classes: int)"
+        },
+        "update": {
+          "required": false,
+          "type": "(self, logits: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None"
+        }
+      }
+    },
+    "ifed.Optimizer": {
+      "kind": "structural",
+      "members": {
+        "Adam": {
+          "required": false,
+          "type": "_Adam"
+        },
+        "AdamW": {
+          "required": false,
+          "type": "_AdamW"
+        },
+        "Sgd": {
+          "required": false,
+          "type": "_Sgd"
+        }
+      }
+    },
+    "ifed.RegressionMetrics": {
+      "kind": "structural",
+      "members": {
+        "update": {
+          "required": false,
+          "type": "(self, predictions: torch.Tensor, targets: torch.Tensor, ctx: EvalContext) -> None"
+        }
+      }
+    },
+    "ifed.String": {
+      "kind": "structural",
+      "members": {
+        "__init__": {
+          "required": false,
+          "type": "(self, tags: list[str] | None=None)"
+        }
+      }
+    },
+    "ifed.Tokenizer": {
+      "kind": "structural",
+      "members": {
+        "from_file": {
+          "required": false,
+          "type": "(cls, path: str, max_len: int)"
+        }
+      }
+    },
+    "ifed.TrainEvaluate": {
+      "kind": "structural",
+      "members": {
+        "dataset_frac": {
+          "required": false,
+          "type": "float"
+        },
+        "stage": {
+          "required": false,
+          "type": "'EvalStage'"
+        }
+      }
+    },
+    "ifed._DatasetMeta": {
+      "kind": "structural",
+      "members": {}
+    },
+    "ifed.aggregate_metrics": {
+      "kind": "structural",
+      "members": {
+        "aggregate_metrics": {
+          "required": false,
+          "type": "(metrics_list: list[MetricsBundle]) -> tuple[MetricsBundle, list[float]]"
+        }
+      }
+    },
+    "ifed.classification_metrics": {
+      "kind": "structural",
+      "members": {
+        "classification_metrics": {
+          "required": false,
+          "type": "(bundle: MetricsBundle, target_tpr: Optional[float]=None) -> MetricsBundle"
+        }
+      }
+    },
+    "ifed.dump_params": {
+      "kind": "structural",
+      "members": {
+        "dump_params": {
+          "required": false,
+          "type": "(model: nn.Module) -> Dict[str, torch.Tensor]"
+        }
+      }
+    },
+    "ifed.load_params": {
+      "kind": "structural",
+      "members": {
+        "load_params": {
+          "required": false,
+          "type": "(model: nn.Module, params: Optional[Dict[str, torch.Tensor]]) -> None"
+        }
+      }
+    },
+    "ifed.multiclass_metrics": {
+      "kind": "structural",
+      "members": {
+        "multiclass_metrics": {
+          "required": false,
+          "type": "(bundle: MetricsBundle, num_classes: int) -> MetricsBundle"
+        }
+      }
+    },
+    "ifed.regression_metrics": {
+      "kind": "structural",
+      "members": {
+        "regression_metrics": {
+          "required": false,
+          "type": "(bundle: MetricsBundle) -> MetricsBundle"
+        }
+      }
+    },
+    "ifed.weighted_fedavg": {
+      "kind": "structural",
+      "members": {
+        "weighted_fedavg": {
+          "required": false,
+          "type": "(param_dicts: list[dict[str, torch.Tensor]], weights: list[float]) -> dict[str, torch.Tensor]"
+        }
+      }
+    },
+    "impl": {
+      "hash": "0016d6bcf4ca",
+      "kind": "impl"
+    },
+    "reexposed": {
+      "deps": {
+        "pypi:torch": "2.11.0"
+      },
+      "kind": "reexposed"
+    }
+  },
+  "version": "3.2.2"
+}

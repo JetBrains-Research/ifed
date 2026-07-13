@@ -115,6 +115,7 @@ for tier in "${TIERS[@]}"; do
       phase "Kotlin tests (tiny)" ./gradlew test "-Pifed.tier=tiny"
       # ./version engine: pure-python unit tests + the Gradle surface-probe integration test (no venv/native/docker)
       phase "version engine unit tests" python3 versions/test_cli.py
+      phase "version probe tests" python3 versions/test_probes.py
       phase "version surface-probe test" python3 versions/test_surface.py
       ;;
     *) phase "Kotlin tests ($tier)" ./gradlew test "-Pifed.tier=$tier" ;;
