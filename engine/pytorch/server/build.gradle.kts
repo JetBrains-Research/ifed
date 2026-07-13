@@ -82,7 +82,7 @@ abstract class CompileServerBridgeMacOS : DefaultTask() {
         "${sourceDir.get().asFile.absolutePath}/jni_bridge.cpp " +
         "${sourceDir.get().asFile.absolutePath}/python_embed.cpp " +
         "-undefined dynamic_lookup"
-    ).redirectErrorStream(true).start()
+    ).directory(outDir).redirectErrorStream(true).start()  // not repo-root: a `./version` there shadows C++ <version>
     val output = process.inputStream.bufferedReader().readText()
     val exitCode = process.waitFor()
     if (exitCode != 0) {

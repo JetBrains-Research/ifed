@@ -7,7 +7,7 @@ plugins {
 }
 
 // Version = the derived snapshot (source of truth), written by `./version`.
-version = buildsrc.SurfaceProbe.snapshotVersion(rootProject.file("versions/agent.json")) ?: "0.0.0"
+version = buildsrc.SurfaceProbe.snapshotVersion(rootProject.file("versions/agent-sdk.json")) ?: "0.0.0"
 
 val bridgeVersion: Configuration by configurations.creating {
   isCanBeConsumed = false

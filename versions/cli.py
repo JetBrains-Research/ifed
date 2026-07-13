@@ -330,6 +330,7 @@ def cmd_deploy(argv):
                                 description="Version-gate a component (bump if drifted), then run its deploy for an env.")
     p.add_argument("env", nargs="?", default="stgn", help="target environment (default: stgn)")
     p.add_argument("components", nargs="*", help="components to deploy (default: all with a deploy for this env)")
+    p.add_argument("-n", "--dry-run", action="store_true", help="list what would deploy (+ drift) without gating or deploying")
     p.add_argument("-y", "--yes", action="store_true", help="bump without asking")
     p.add_argument("--state-dir", default="versions", help=argparse.SUPPRESS)
     p.add_argument("--seed-version", default="1.0.0", help=argparse.SUPPRESS)
@@ -360,12 +361,21 @@ def cmd_deploy(argv):
     for comp in targets:
         cmd = deploy_cmd(comp)
         if not cmd:
-            print(f"{comp}: no '{args.env}' deploy — not applicable, skipping.")
+            kind = registry.get(comp, {}).get("kind", "library")
+            why = "library (prod-only)" if kind == "library" and args.env != "prod" else f"no '{args.env}' deploy"
+            print(f"{comp}: {why} — skipping.")
             continue
         row = rows.get(comp)
         if row and row["status"] == "error":
             print(f"{comp}: probe error: {row.get('detail')} — aborting.")
             return 2
+        if args.dry_run:  # show target + drift, deploy nothing (safe preview)
+            if row and row["status"] in ("changed", "seed"):
+                state = f"DRIFT {row.get('prev')}→{row['proposed']} ({row.get('cls')})"
+            else:
+                state = f"clean @ {row.get('prev', '?') if row else '?'}"
+            print(f"{comp}: would deploy to {args.env}  [{state}]  via: {cmd}")
+            continue
         if row and row["status"] in ("changed", "seed"):  # gate: bless the drift before deploying
             print(f"{comp}: surface drifted → {row.get('prev')} -> {row['proposed']} ({row.get('cls')})")
             for reason in (row.get("reasons") or [])[:5]:
@@ -431,7 +441,8 @@ def cmd_rebase(argv):
 
 def cmd_live(argv):
     p = argparse.ArgumentParser(prog="version live",
-                                description="Show each component's version: local (golden) and per deployed environment.")
+                                description="Show each component's version: local (golden) + per deployed env, "
+                                            "in two tables — services (stgn + prod) and libraries (prod only).")
     p.add_argument("--state-dir", default="versions", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
     reg_path = os.path.join(args.state_dir, "registry.json")
@@ -439,7 +450,11 @@ def cmd_live(argv):
         sys.exit(f"no registry at {reg_path}")
     with open(reg_path) as f:
         registry = json.load(f)
-    envs = ["stgn", "prod"]
+
+    tty = sys.stdout.isatty()
+
+    def paint(code, s):
+        return f"\033[{code}m{s}\033[0m" if tty else s
 
     def local(comp):
         path = os.path.join(args.state_dir, comp + ".json")
@@ -451,17 +466,22 @@ def cmd_live(argv):
             return "—"
         return subprocess.run(cmd, shell=True, capture_output=True, text=True).stdout.strip() or "—"
 
-    tty = sys.stdout.isatty()
+    def table(title, comps, envs):
+        if not comps:
+            return
+        w = max([len(c) for c in comps] + [9])
+        print(paint("1;33", title))
+        print(paint("1;33", "component".ljust(w)) + "".join("  " + paint("1;33", c.rjust(9)) for c in ["local"] + envs))
+        for comp in comps:
+            vals = [local(comp)] + [live(comp, e) for e in envs]
+            print(comp.ljust(w) + "".join("  " + v.rjust(9) for v in vals))
 
-    def paint(code, s):
-        return f"\033[{code}m{s}\033[0m" if tty else s
-
-    comps = sorted(registry)
-    w = max([len(c) for c in comps] + [9])
-    print(paint("1;33", "component".ljust(w)) + "".join("  " + paint("1;33", c.rjust(9)) for c in ["local"] + envs))
-    for comp in comps:
-        vals = [local(comp)] + [live(comp, e) for e in envs]
-        print(comp.ljust(w) + "".join("  " + v.rjust(9) for v in vals))
+    services = sorted(c for c in registry if registry[c].get("kind") == "service")
+    libraries = sorted(c for c in registry if registry[c].get("kind") != "service")  # default: library (prod-only)
+    table("services", services, ["stgn", "prod"])
+    if services and libraries:
+        print()
+    table("libraries", libraries, ["prod"])
     return 0
 
 
@@ -473,9 +493,9 @@ def _help():
 
     cmds = [
         ("show", "[comp…] [--check]", "report drift; bump on confirm — or --check to only report (exit non-zero on drift)"),
-        ("deploy", "<env> [comp…]", "gate (bump if drifted), then run each component's deploy for <env>"),
+        ("deploy", "<env> [comp…] [-n]", "gate (bump if drifted) then deploy for <env>; -n/--dry-run previews targets"),
         ("rebase", "[comp…]", "rewrite the golden at the current version, no bump (after a probe/tool change)"),
-        ("live", "", "show each component's version per environment (local / stgn / prod)"),
+        ("live", "", "show versions in two tables — services (local/stgn/prod) and libraries (local/prod)"),
     ]
     print("Derive each component's semver from its public surface (API/wire/deps), not by hand; deploys are gated on it.")
     print(paint("1;33", "Usage:") + " ./version " + paint("2", "<command> [options]"))
