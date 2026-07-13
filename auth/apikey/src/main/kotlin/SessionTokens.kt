@@ -8,8 +8,14 @@ import com.nimbusds.jose.jwk.RSAKey
 import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.SignedJWT
 import org.slf4j.LoggerFactory
+import java.security.KeyFactory
+import java.security.interfaces.RSAPrivateCrtKey
+import java.security.interfaces.RSAPublicKey
+import java.security.spec.PKCS8EncodedKeySpec
+import java.security.spec.RSAPublicKeySpec
 import java.time.Duration
 import java.time.Instant
+import java.util.Base64
 import java.util.Date
 
 private val log = LoggerFactory.getLogger("auth-session")
@@ -40,14 +46,7 @@ class SessionConfig(
   companion object {
     fun fromEnv(): SessionConfig? {
       val keySpec = System.getenv("IFED_SESSION_SIGNING_KEY")?.takeIf { it.isNotBlank() } ?: return null
-      // Accept a single-line JWK JSON (env-file friendly) or a PEM block. Both must carry the private key.
-      val parsed = if (keySpec.trimStart().startsWith("{")) {
-        RSAKey.parse(keySpec)
-      } else {
-        RSAKey.parseFromPEMEncodedObjects(keySpec) as? RSAKey
-          ?: error("IFED_SESSION_SIGNING_KEY must be a PEM-encoded or JWK-JSON RSA key")
-      }
-      require(parsed.isPrivate) { "IFED_SESSION_SIGNING_KEY must contain the RSA private key (needed for signing)" }
+      val parsed = parseSigningKey(keySpec)
       val kid = System.getenv("IFED_SESSION_KEY_ID")?.takeIf { it.isNotBlank() }
       val signingKey = if (kid != null) RSAKey.Builder(parsed).keyID(kid).build() else parsed
       val accessMinutes = System.getenv("IFED_SESSION_ACCESS_TTL_MINUTES")?.toLongOrNull() ?: 60L
@@ -59,6 +58,29 @@ class SessionConfig(
         refreshTtl = Duration.ofHours(refreshHours),
         allowedEmailDomain = domain,
       )
+    }
+
+    /**
+     * Parses the signing key from a single-line JWK JSON (env-file friendly) or a PKCS#8 PEM block
+     * (`openssl genrsa | openssl pkcs8 -topk8 -nocrypt`). PEM is decoded with the JDK's own KeyFactory
+     * rather than Nimbus's `parseFromPEMEncodedObjects`, which requires BouncyCastle on the classpath.
+     */
+    fun parseSigningKey(spec: String): RSAKey {
+      if (spec.trimStart().startsWith("{")) {
+        val jwk = RSAKey.parse(spec)
+        require(jwk.isPrivate) { "IFED_SESSION_SIGNING_KEY JWK must contain the RSA private key" }
+        return jwk
+      }
+      val der = Base64.getMimeDecoder().decode(
+        spec.replace(Regex("-----(BEGIN|END)[^-]*-----"), "").replace(Regex("\\s"), "")
+      )
+      val factory = KeyFactory.getInstance("RSA")
+      val privateKey = factory.generatePrivate(PKCS8EncodedKeySpec(der)) as? RSAPrivateCrtKey
+        ?: error("IFED_SESSION_SIGNING_KEY must be a PKCS#8 RSA private key (BEGIN PRIVATE KEY)")
+      val publicKey = factory.generatePublic(
+        RSAPublicKeySpec(privateKey.modulus, privateKey.publicExponent)
+      ) as RSAPublicKey
+      return RSAKey.Builder(publicKey).privateKey(privateKey).build()
     }
   }
 }

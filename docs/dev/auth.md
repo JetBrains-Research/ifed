@@ -117,6 +117,32 @@ key. Hive agents using GCP API keys are unaffected.
 | `IFED_SESSION_REFRESH_TTL_HOURS`     | `24`             | Refresh-token lifetime (bounds post-departure exposure).   |
 | `IFED_SESSION_ALLOWED_EMAIL_DOMAIN`  | `jetbrains.com`  | Employee email-domain gate applied at create and refresh.  |
 
+### Signing key provisioning
+
+`IFED_SESSION_SIGNING_KEY` is the one high-value secret: it can mint session tokens for any user, so
+only the `oauth-apikey` service ever holds it. It is **not** stored in git or `values.yaml`. Instead it
+lives in GCP Secret Manager (one per environment) and is synced into a k8s Secret at deploy time by
+`auth/apikey/{stgn,prod}/upgrade.sh` (`sync_gcp_secret`), which the deployment reads via `secretKeyRef`
+(`sessionSigningSecret` in `values.yaml`). No other service needs it; the same `oauth-apikey` service
+validates tokens with the public half.
+
+Generate a key and store it (PKCS#8 PEM; the service accepts PEM or single-line JWK JSON):
+
+```bash
+openssl genrsa 2048 | openssl pkcs8 -topk8 -nocrypt -out ifed-session.pem
+
+# stgn and prod get SEPARATE keys
+gcloud secrets create ifed-stgn-session-signing-key --data-file=ifed-session.pem --project=jetbrains-fed-compute
+# (repeat with a fresh key for ifed-prod-session-signing-key)
+
+rm ifed-session.pem   # the private key now lives only in Secret Manager
+```
+
+Deploying `oauth-apikey` then syncs it automatically. **Access:** whoever runs the deploy needs
+`roles/secretmanager.secretAccessor` on the secret; rotation needs `secretVersionAdder`. The pod itself
+reads the value from the in-cluster k8s Secret and never calls GCP. Rotate by adding a new secret
+version and redeploying; existing tokens age out within the refresh TTL.
+
 ## Routing through Traefik
 
 Static config: [`api-gate/routing.yml`](../../api-gate/routing.yml). Log ingest uses a higher-priority rule with GCP API key auth; remaining assigner routes use `auth-agent` (JWT-first with API key fallback):

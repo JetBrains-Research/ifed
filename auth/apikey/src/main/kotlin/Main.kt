@@ -54,8 +54,15 @@ fun main() {
 
   // Session-token exchange: present the JBA id token once to /session/v1/create, then use the minted
   // (auto-refreshed) ifed session token on the assigner. Absent IFED_SESSION_SIGNING_KEY, the exchange
-  // is disabled and /assigner/v2/* keeps accepting only the GCP API key.
-  val sessionTokenService = SessionConfig.fromEnv()?.let { SessionTokenService(it) }
+  // is disabled and /assigner/v2/* keeps accepting only the GCP API key. A malformed key disables the
+  // exchange (503) but must NOT take down this service, which also gates all agent + log-ingest traffic.
+  val sessionTokenService = try {
+    SessionConfig.fromEnv()?.let { SessionTokenService(it) }
+  } catch (e: Exception) {
+    log.error("Failed to initialize session-token exchange from IFED_SESSION_SIGNING_KEY; " +
+      "session endpoints will return 503. GCP API-key validation is unaffected.", e)
+    null
+  }
   val mapper = jsonMapper()
 
   val credentials = try {
