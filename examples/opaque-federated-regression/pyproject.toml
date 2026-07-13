@@ -1,0 +1,47 @@
+[project]
+name = "opaque-federated-regression"
+version = "1.0.0"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "ifed-sdk==3.2.0",
+    "ifed-client==3.2.0",
+    "opaque-federated",
+    "opaque-dpsgd",
+    "opaque-optimizers",
+    "torch==2.11.0",
+    "torchopt>=0.7.3",
+    "pyyaml>=6.0",
+]
+
+# opaque comes editable from a SIBLING checkout (../../../opaque — clone
+# github.com/JetBrains-Research/opaque next to ifed). ifed must come from the
+# SAME git refs opaque-federated's workspace declares — uv rejects a resolution
+# where one package is requested from two different URLs, so this example
+# cannot use local path sources for ifed (push ifed changes to the branch to
+# see them here).
+[tool.uv.sources]
+ifed-sdk = { git = "https://github.com/JetBrains-Research/ifed", branch = "claude/ifed-opaque-integration-8f72zv", subdirectory = "engine/pytorch/python/sdk" }
+ifed-compiler = { git = "https://github.com/JetBrains-Research/ifed", branch = "claude/ifed-opaque-integration-8f72zv", subdirectory = "engine/pytorch/python/compiler" }
+ifed-server = { git = "https://github.com/JetBrains-Research/ifed", branch = "claude/ifed-opaque-integration-8f72zv", subdirectory = "engine/pytorch/python/server" }
+ifed-client = { git = "https://github.com/JetBrains-Research/ifed", branch = "claude/ifed-opaque-integration-8f72zv", subdirectory = "engine/pytorch/python/client" }
+ifed-native = { git = "https://github.com/JetBrains-Research/ifed", branch = "claude/ifed-opaque-integration-8f72zv", subdirectory = "engine/pytorch/python/native" }
+opaque-base = { path = "../../../opaque/packages/opaque-base", editable = true }
+opaque-engine = { path = "../../../opaque/packages/opaque-engine", editable = true }
+opaque-accounting = { path = "../../../opaque/packages/opaque-accounting", editable = true }
+opaque-optimizers = { path = "../../../opaque/packages/opaque-optimizers", editable = true }
+opaque-dpsgd = { path = "../../../opaque/packages/opaque-dpsgd", editable = true }
+opaque-federated = { path = "../../../opaque/packages/opaque-federated", editable = true }
+
+# Mirror the workspace's torch resolution: prefer the CPU wheel index to avoid
+# the multi-GB CUDA download and stay ABI-compatible with the native bridge.
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+
+[tool.uv]
+index-strategy = "unsafe-first-match"
