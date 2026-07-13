@@ -303,3 +303,23 @@ output "oauth_secret" {
   }
 }
 
+# Grafana admin creds for the self-hosted monitoring stack; JSON {user,password} value is managed out-of-band and synced into the k8s grafana-admin secret by monitoring/{env}/upgrade.sh.
+resource "google_secret_manager_secret" "grafana_admin" {
+  secret_id = "${var.environment}-grafana-admin"
+  project   = local.project
+
+  replication {
+    auto {}
+  }
+
+  labels = {
+    environment = var.environment
+    service     = "monitoring"
+  }
+}
+
+output "grafana_admin_secret" {
+  description = "Grafana admin credentials secret (value managed out-of-band)"
+  value       = google_secret_manager_secret.grafana_admin.secret_id
+}
+
