@@ -7,21 +7,30 @@ local loop. It behaves like a Spark session: it decides at construction whether 
 **server** (a running deployment) or runs a **simulation** (a real IFED stack it spins up
 locally for test/dev), then exposes one surface either way.
 
-The key idea: **there is no internal round or step.** One call to IFED is a single end-to-end
-execution — prepare → collect → aggregate → central release — with IFED's own `iterations`
-normally **1**. The optimization loop lives entirely in the researcher's process: they
-`submit` a task, get the released result, do the optimizer/noise/accounting step locally, then
-`submit` the next task. A session exists only to **reuse the compilation** across submits.
+The key idea: **the optimization loop lives in the researcher's process**; IFED executes one
+federated cycle — prepare → collect → aggregate → central release — per request. The session
+exists to **reuse the compilation** across requests. Two request shapes share one compiled plan:
+
+- **`submit`** — one standalone end-to-end task per call (`iterationCount=1`). Simplest; every
+  call is independent.
+- **`open` → `Run.next`** — ONE long-lived *interactive* task whose iterations the caller
+  drives one at a time. Use this for multi-round loops: all rounds share a task id, so
+  agent-side **assign-separation spans the whole run** (the seam a min-separation cohort
+  sampler needs) and per-round task-creation overhead disappears.
 
 ```python
 model = ifed.FunctionalModel(loss_fn, params={...}, data=Iris, batch_size=32)
 
 with ifed_client.Client(datasets="simulation.yaml") as client:   # simulation (no server)
     plan = client.compile(model, population="/hive", cardinality=2)   # compile + upload ONCE
-    state = None
-    for _ in range(rounds):
-        result = plan.submit(state)          # ONE end-to-end task (iterationCount=1)
-        state  = my_local_step(result)       # optimizer / noise — outside IFED
+
+    result = plan.submit(state)              # ONE end-to-end task (iterationCount=1)
+
+    with plan.open(rounds=60, separation=3) as run:   # ONE interactive task
+        state = None
+        for _ in range(60):
+            result = run.next(state)         # one federated iteration
+            state  = my_local_step(result)   # optimizer / noise — outside IFED
 
 client = ifed_client.Client(server="http://host:15004")           # deployment, same surface
 ```
@@ -108,11 +117,47 @@ references packages the executor doesn't have).
 
 `client.compile(model, population=, cardinality=, iterations=1, init/prepare/aggregate/
 finalize=, requirements=, extra_requirements=) -> CompiledPlan` compiles the model, builds the
-agent + pickled-server plan zips, and uploads them **once**. `CompiledPlan.submit(state=None)`
+agent + pickled-server plan zips, and uploads them **once**. `cardinality` may be omitted at
+compile time and supplied per `open` (`submit` requires it). `CompiledPlan.submit(state=None)`
 then creates one standard (`interactive=false`) `FederatedTask` with `iterationCount=iterations`
 and `sourceState=state` (`None` runs the plan's `init`), polls it to completion, and downloads
 + decodes the released `FederatedTaskResult.targetState`. Each `submit` is a fresh task; only
 the compiled/uploaded artifacts are reused.
+
+In simulation mode the local stack is sized by `Client(agents=N)` (default: the compile-time
+cardinality, else 2) — decoupled from cohort cardinality so a plan compiled without one can
+still boot the simulation.
+
+### 4. Iterable runs — `plan.open` / `Run.next`
+
+`plan.open(*, rounds, cardinality=None, separation=0, round_input_timeout=3600, population=None,
+poll_interval=None, iteration_timeout=None) -> Run` creates ONE **interactive** `FederatedTask`
+(`iterationCount=rounds`, `roundInputTimeoutSeconds=round_input_timeout`,
+`assignSeparation.iterationDelta=separation`). Each `Run.next(state=None)` then drives one
+iteration:
+
+- **Round input**: `state` is uploaded and becomes the iteration's `sourceState`
+  (`POST /driver/v1/tasks/{id}/rounds`); `state=None` is only valid on the first round and
+  runs the compiled `init` instead (`useInit`). Iterations are 1-based and strictly
+  sequential — the workflow gates iteration *i* on round input *i*.
+- **Result**: `next` polls `GET .../rounds/{i}` until ready, downloads and decodes the
+  iteration's finalized state (same result type as `submit`).
+- **Errors**: a task `error` (including the platform's `RoundInputTimeout` for abandoned
+  runs) or `cancelled` raises `DriverError` and finishes the run; a client-side poll
+  deadline raises `IterationTimeoutError` and leaves the run open (`complete()`/`cancel()`
+  still work).
+- **Finish**: after `rounds` calls the workflow's own loop ends and the run finishes by
+  itself — no `:complete` round-trip. `complete()` stops earlier (the task finishes with the
+  last state); `cancel()` aborts. As a context manager the run completes on clean exit and
+  cancels on exception. `Client.close()` sweeps still-open runs (complete if any round ran,
+  else cancel).
+
+**Why one task instead of N submits:** agent-side assign-separation history is scoped per
+task id (`TaskHistory.findIteration`), so only a shared task makes
+`separation` mean "an agent that served round *r* sits out until round *r + separation + 1*"
+across a whole training run. That property is what `opaque.federated`'s min-separation cohort
+sampler compiles onto; see [opaque.federated](opaque-federated.md). One task also gives the
+run a single status/error-stats/TUI identity and skips per-round workflow creation.
 
 Datasets travel in the ifed dataset-spec vocabulary (`DatasetYamlSpec`): `datasets=` accepts a
 YAML path (`simulation.yaml` agent-group form, or a flat `datasets.yaml` list of dataset specs,
@@ -135,43 +180,47 @@ deployment. It requires the IFED tool JAR (`./gradlew :tool:shadowJar` →
 `tool/build/libs/tool-*-all.jar`; the client finds it via `jar=`/`IFED_JAR`/`PATH`) and `uv`
 (the Simulator provisions its own executor venv).
 
-## How opaque plugs in (future work, other repo)
+## How opaque plugs in (`opaque-federated`, other repo)
 
 ```python
-def clipped_grad(loss_fn, ctx, *, clipping_norm, normalize_by=None):
-    model = ifed.FunctionalModel(loss_fn, params=..., data=_dataset_of(loss_fn))
+def clipped_grad(loss_fn, client, *, clipping_norm, params, data=None, ...):
+    model = ifed.FunctionalModel(loss_fn, params=params, data=data or _dataset_of(loss_fn))
+    plan = client.compile(model, aggregate=make_clipping_aggregate(clipping_norm))  # EAGER
 
-    def aggregate(states: List[AgentState]) -> ClippedGrads:     # pickled, runs server-side
-        clipped = [clip_to_norm(s.params, clipping_norm) for s in states]   # per-CLIENT clip
-        return ClippedGrads(grads=tree_sum(clipped), count=len(states))     # sensitivity ≤ C
-
-    plan = ctx.compile(model, aggregate=aggregate, ...)
-
-    def grad_fn(p, cohort, *, state):                            # central-opaque call shape
-        out = plan.submit(RoundInput(params=p))                  # one end-to-end task
-        n = normalize_by or out.count
-        return ClippedPytree(scale(out.grads, 1 / n), max_norm=clipping_norm / n), state
+    def grad_fn(p, cohort, *, state):                 # central-opaque call shape
+        run = ...                                     # first call: plan.open(rounds=cohort.rounds,
+                                                      #   cardinality=cohort.size,
+                                                      #   separation=cohort.separation, ...)
+        out = run.next(RoundInput(params=p))          # ← one federated ITERATION
+        k = cohort.size                               # exact-cardinality cohort
+        return clipped(scale(out.grads, 1 / k), max_norm=clipping_norm / k), state
 
     return grad_fn, FixedClipState()
 ```
 
-The researcher's loop — `grads, clip_state = grad_fn(params, cohort, state=clip_state)`
-followed by local noise/optimizer/accounting — is byte-for-byte the central one.
+The pickled `aggregate` clips each **client's** contribution to `clipping_norm` before
+summing (sensitivity ≤ C); the cohorts come from `fed.DataLoader(population,
+batch_sampler=fed.MinSepSampler(...), rounds=N)`, whose min-separation compiles to this
+run's `separation`. The researcher's loop — `grads, clip_state = grad_fn(params, cohort,
+state=clip_state)` followed by local noise/optimizer/accounting — is byte-for-byte the
+central one. Design rationale: [opaque.federated](opaque-federated.md).
 
 ## Limitations / follow-ups
 
-- Each `submit` is a full task (workflow + artifact round-trips): seconds of overhead. Fine
-  for model-scale rounds; batching iterations (`iterations>1`) amortizes it when a few IFED-side
-  cycles per submit are acceptable.
-- `submit` is synchronous (blocks until the task releases its result).
+- Each `submit` is a full task (workflow + artifact round-trips): seconds of overhead.
+  Multi-round loops should use `open`/`Run.next`, which creates the workflow once.
+- `submit` and `Run.next` are synchronous (block until the result releases).
+- `Run` rounds are strictly sequential (no pipelining) and cohort cardinality is fixed for a
+  run's lifetime — per-round cardinality would have to ride the round input (future work).
+- A failed iteration fails the whole run (fresh task on restart; separation history does not
+  carry over). Client re-submission of a failed round and in-task retry are follow-ups.
+- There is no `Run` re-attach after a client restart yet; the platform's
+  `roundInputTimeoutSeconds` bounds how long an abandoned run lingers.
 - `FunctionalModel` supports `Flow.Train` only (no eval flows — the forward output *is* the
   loss) and a single dataset class.
 - Agent-side per-example computation beyond TorchScript (e.g. per-example clipping on-device)
   would need engine work; the current model keeps clipping server-side with the client as the
   privacy unit.
-- The driver's interactive-task path (`submitRoundInput`/`getRound`/`completeTask`,
-  `FederatedTaskWorkflow` round gating) predates this client and is **not used** by it — each
-  submit is a plain batch task. It is a candidate for removal.
 
 ## See also
 

@@ -213,7 +213,8 @@ round input: `FederatedTaskWorkflow` gains `submitRoundInput`/`completeTask` sig
 `getRound(iteration)` query (round-input timeout fails abandoned tasks); driver endpoints
 `POST /driver/v1/tasks/{id}/rounds`, `GET .../rounds/{n}`, `POST .../{id}:complete`.
 `FederatedIterationWorkflow` and the agent flow are untouched — the round input becomes the
-iteration's `sourceState`. Three companion pieces (see `docs/dev/interactive-tasks.md`):
+iteration's `sourceState`. Three companion pieces (see `docs/dev/federated-client.md` and
+`docs/dev/opaque-federated.md`):
 
 - **`ifed.FunctionalModel`** (`sdk/src/ifed/functional.py`) — generates a jit-compatible
   `FederatedModel` from a functional `loss_fn(params, data)` with explicit params
@@ -224,13 +225,17 @@ iteration's `sourceState`. Three companion pieces (see `docs/dev/interactive-tas
   dispatches on its presence. Python-side states use the `IFCP` cloudpickle blob format;
   the agent-bound prepare output stays in the C++ `IFED` torch-pickle format (empty
   containers are not torch-pickleable — use non-empty placeholders in metrics).
-- **`ifed-client`** (`engine/pytorch/python/client`) — `Client.create_task(model, ...)` →
-  `Task.run_iteration(state)` / `submit_iteration` / `complete`; omitted callbacks default
-  to broadcast/sum/identity (pickled by value). `LocalClient(datasets=[...])` runs the same
-  surface in-process for debugging. Example: `examples/functional-regression/`.
+- **`ifed-client`** (`engine/pytorch/python/client`) — a session that compiles once and then
+  runs either shape: `client.compile(model, ...) -> CompiledPlan`; `plan.submit(state)` = one
+  standalone task; `plan.open(rounds=, cardinality=, separation=) -> Run` = ONE interactive
+  task, `run.next(state)` per iteration (assign-separation spans the run). Omitted callbacks
+  default to broadcast/sum/identity (pickled by value). Simulation mode (`datasets=`,
+  `agents=`) boots a real local stack. Examples: `examples/functional-regression/`,
+  `examples/opaque-federated-regression/`.
 
-The DP consumer (opaque) ships per-client clipping as its pickled `aggregate`; noise,
-optimizer, and accounting stay in the researcher's local loop.
+The DP consumer (opaque, `opaque.federated`) ships per-client clipping as its pickled
+`aggregate` and maps its sampler/loader/batch twins onto `ifed.Population`/`ifed.Cohort` +
+interactive runs; noise, optimizer, and accounting stay in the researcher's local loop.
 
 ### Artifact Storage
 
