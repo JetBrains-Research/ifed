@@ -20,6 +20,13 @@ class CustomBuildHook(BuildHookInterface):
         native_libs = repo_root / "engine/pytorch/agent/build/native-libs"
         # Empty (not just unset) IFED_BRIDGE_PATH falls back to the default build output.
         bridge = os.environ.get("IFED_BRIDGE_PATH") or str(native_libs)
+        if not os.path.isdir(bridge) and os.environ.get("IFED_BRIDGE_OPTIONAL") == "1":
+            # Bridge-less build: a pure wheel without the embedded library.
+            # ifed_native.get_library() raises at first use; consumers that
+            # never touch the compiler (e.g. dependency resolution in other
+            # workspaces) can install without a prebuilt C++ bridge.
+            shutil.rmtree(Path(self.root) / "src" / "ifed_native" / "_native", ignore_errors=True)
+            return
         assert bridge and os.path.isdir(bridge), f"bridge dir not found: {bridge}"
         libname = _bridge_lib_name()
         dest = Path(self.root) / "src" / "ifed_native" / "_native"
