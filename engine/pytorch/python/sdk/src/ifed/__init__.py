@@ -17,6 +17,8 @@ from ifed.metrics import (
 
 from ifed.functional import FunctionalModel
 
+from ifed.population import Cohort, Population
+
 from typing import Dict, Optional
 import torch
 import torch.nn as nn
@@ -57,6 +59,7 @@ __all__ = [
   "Tokenizer",
   "EvalContext", "EvalStage", "FederateConfig", "FederatedModel", "Flow", "Optimizer", "TrainEvaluate",
   "FunctionalModel",
+  "Population", "Cohort",
   "load_params", "dump_params",
   "Metrics", "BinaryMetrics", "MulticlassMetrics", "RegressionMetrics", "MetricsBundle",
   "aggregate_metrics", "classification_metrics", "multiclass_metrics", "regression_metrics",
