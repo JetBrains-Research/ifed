@@ -3,10 +3,13 @@
 # deployed identity is the image tag, a git ref (branch-commit[-dirty-hash]) — so this maps the running tag
 # back to its commit and reads the versions/<comp>.json golden AS OF that commit. Read-only, best-effort:
 # prints nothing (→ "—" in `./version live`) on any failure; never mutates the cluster; needs no redeploy.
-# Usage: script/live-version.sh <component> <stgn|prod>
+# Usage: script/live-version.sh <workload> <stgn|prod> [golden]
+#   <workload>  the k8s deployment/statefulset name to read the running image tag from
+#   [golden]    the versions/<golden>.json to read AT that workload's commit (default: <workload>) — for a
+#               contract, pass the contract name so each carrier workload reports the contract's version.
 set -uo pipefail
 
-comp="${1:-}"; env="${2:-}"
+comp="${1:-}"; env="${2:-}"; golden="${3:-${1:-}}"
 [ -n "$comp" ] && [ -n "$env" ] || exit 0
 command -v kubectl >/dev/null 2>&1 || exit 0
 command -v gcloud  >/dev/null 2>&1 || exit 0
@@ -47,6 +50,6 @@ commit="${tag##*-}"    # commit = trailing git short-hash segment of branch-comm
 [ -n "$commit" ] || exit 0
 
 # The blessed semver as of the deployed commit (empty if that golden did not exist yet at that commit).
-git -C "$REPO_ROOT" show "${commit}:versions/${comp}.json" 2>/dev/null \
+git -C "$REPO_ROOT" show "${commit}:versions/${golden}.json" 2>/dev/null \
   | python3 -c "import json,sys; print(json.load(sys.stdin).get('version',''))" 2>/dev/null
 exit 0

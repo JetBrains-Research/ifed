@@ -1,5 +1,3 @@
-import buildsrc.registerSurfaceTask
-
 plugins {
   id("buildsrc.convention.kotlin-jvm")
 }
@@ -17,5 +15,3 @@ dependencies {
   testImplementation(libs.junitJupiter)
   testImplementation(libs.kotlinCoroutinesTest)
 }
-
-registerSurfaceTask()  // `./version` probe: writes this component's surface JSON (shared buildSrc task)

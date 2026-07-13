@@ -50,6 +50,20 @@ def _semver_delta(old, new):
     return "additive" if n[1] != o[1] else "patch"
 
 
+def _contract_cell(versions):
+    """Combine a contract's per-carrier versions into a `./version live` cell + ANSI color: sides agree ->
+    the single version (plain); diverge -> 'lo <-> hi', yellow (33) for minor/patch drift, red (31) for a
+    major/incompatible gap; none deployed -> '—'."""
+    present = [v for v in versions if v]
+    if not present:
+        return "—", None
+    distinct = sorted(set(present), key=_parse_ver)
+    if len(distinct) == 1:
+        return distinct[0], None
+    lo, hi = distinct[0], distinct[-1]
+    return f"{lo} <-> {hi}", ("31" if _semver_delta(lo, hi) == "breaking" else "33")
+
+
 def _buf_breaking(prev_proto, cur_proto):
     """True if cur breaks prev under buf's WIRE rules, False if wire-compatible, None if buf is unavailable.
     Needs `buf` on PATH or $IFED_BUF (an env dependency, like libtorch); the wire contract can't classify without it."""
@@ -476,8 +490,8 @@ def cmd_rebase(argv):
 
 def cmd_live(argv):
     p = argparse.ArgumentParser(prog="version live",
-                                description="Show each component's version: local (golden) + per deployed env, "
-                                            "in two tables — services (stgn + prod) and libraries (prod only).")
+                                description="Show versions in three tables — services (stgn+prod), contracts "
+                                            "(stgn+prod, 'lo <-> hi' when the two carrier sides diverge), libraries (prod).")
     p.add_argument("--state-dir", default="versions", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
     reg_path = os.path.join(args.state_dir, "registry.json")
@@ -501,22 +515,44 @@ def cmd_live(argv):
             return "—"
         return subprocess.run(cmd, shell=True, capture_output=True, text=True).stdout.strip() or "—"
 
-    def table(title, comps, envs):
-        if not comps:
+    def contract_cell(comp, env):
+        """A contract's version in an env: read it at EACH carrier workload's deployed commit; if the two
+        sides diverge, render 'lo <-> hi' (yellow = minor/patch drift, red = major/incompatible)."""
+        carriers = (registry.get(comp, {}).get("carriers") or {})
+        vers = []
+        for workload in carriers.values():
+            r = subprocess.run(["script/live-version.sh", workload, env, comp], capture_output=True, text=True)
+            vers.append(r.stdout.strip())
+        return _contract_cell(vers)
+
+    def render(title, header, rows):  # rows: [(label, [(text, colorcode|None), ...])]
+        if not rows:
             return
-        w = max([len(c) for c in comps] + [9])
+        w = [max([len(str(r[1][i][0])) for r in rows] + [len(header[i + 1])]) for i in range(len(header) - 1)]
+        lw = max([len(r[0]) for r in rows] + [len(header[0])])
         print(paint("1;33", title))
-        print(paint("1;33", "component".ljust(w)) + "".join("  " + paint("1;33", c.rjust(9)) for c in ["local"] + envs))
-        for comp in comps:
-            vals = [local(comp)] + [live(comp, e) for e in envs]
-            print(comp.ljust(w) + "".join("  " + v.rjust(9) for v in vals))
+        print(paint("1;33", header[0].ljust(lw)) + "".join("  " + paint("1;33", header[i + 1].rjust(w[i])) for i in range(len(w))))
+        for label, cells in rows:
+            line = label.ljust(lw)
+            for i, (text, code) in enumerate(cells):
+                s = str(text).rjust(w[i])
+                line += "  " + (paint(code, s) if code else s)
+            print(line)
+
+    def plain_rows(comps, envs):
+        return [(c, [(local(c), None)] + [(live(c, e), None) for e in envs]) for c in comps]
 
     services = sorted(c for c in registry if registry[c].get("kind") == "service")
-    libraries = sorted(c for c in registry if registry[c].get("kind") != "service")  # default: library (prod-only)
-    table("services", services, ["stgn", "prod"])
-    if services and libraries:
+    contracts = sorted(c for c in registry if registry[c].get("kind") == "contract")
+    libraries = sorted(c for c in registry if registry[c].get("kind") not in ("service", "contract"))
+    render("services", ["component", "local", "stgn", "prod"], plain_rows(services, ["stgn", "prod"]))
+    if contracts:
         print()
-    table("libraries", libraries, ["prod"])
+        rows = [(c, [(local(c), None), contract_cell(c, "stgn"), contract_cell(c, "prod")]) for c in contracts]
+        render("contracts", ["component", "local", "stgn", "prod"], rows)
+    if libraries:
+        print()
+        render("libraries", ["component", "local", "prod"], plain_rows(libraries, ["prod"]))
     return 0
 
 

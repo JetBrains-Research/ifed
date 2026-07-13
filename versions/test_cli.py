@@ -149,6 +149,25 @@ class RecursiveDigestTest(unittest.TestCase):
         self.assertEqual(rows["A"]["cls"], "patch")
 
 
+class ContractCellTest(unittest.TestCase):
+    """The `./version live` contracts cell: agree -> single/plain; diverge -> 'lo <-> hi' yellow(minor)/red(major)."""
+
+    def test_none_deployed(self):
+        self.assertEqual(V._contract_cell(["", ""]), ("—", None))
+
+    def test_sides_agree(self):
+        self.assertEqual(V._contract_cell(["1.2.3", "1.2.3"]), ("1.2.3", None))
+
+    def test_minor_drift_is_yellow(self):
+        self.assertEqual(V._contract_cell(["1.2.3", "1.3.4"]), ("1.2.3 <-> 1.3.4", "33"))
+
+    def test_major_drift_is_red(self):
+        self.assertEqual(V._contract_cell(["1.2.3", "2.0.0"]), ("1.2.3 <-> 2.0.0", "31"))
+
+    def test_one_side_missing(self):  # only one carrier resolved -> show it (no false divergence)
+        self.assertEqual(V._contract_cell(["1.2.3", ""]), ("1.2.3", None))
+
+
 _BUF = os.environ.get("IFED_BUF") or __import__("shutil").which("buf")
 _W1 = 'syntax = "proto2";\nmessage M {\n  required int32 a = 1;\n}\n'
 _W_ADD = 'syntax = "proto2";\nmessage M {\n  required int32 a = 1;\n  optional int32 b = 2;\n}\n'

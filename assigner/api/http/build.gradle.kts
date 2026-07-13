@@ -19,4 +19,4 @@ dependencies {
   testRuntimeOnly(libs.junitPlatformLauncher)
 }
 
-registerSurfaceTask()  // `./version` probe (agent-transport): the agent-facing wire contract + its api-closure
+registerSurfaceTask()  // `./version` probe (agent-server-transport): the agent-facing wire contract + its api-closure

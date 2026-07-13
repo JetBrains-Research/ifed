@@ -1,5 +1,3 @@
-import buildsrc.registerSurfaceTask
-
 plugins {
   id("buildsrc.convention.kotlin-jvm")
 }
@@ -31,5 +29,3 @@ tasks.test {
     "--add-opens=java.base/java.util=ALL-UNNAMED"
   )
 }
-
-registerSurfaceTask()  // `./version` probe: writes this component's surface JSON (shared buildSrc task)

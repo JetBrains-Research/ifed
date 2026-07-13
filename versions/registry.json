@@ -33,6 +33,17 @@
     "deploy": { "stgn": "api-gate/stgn/upgrade.sh", "prod": "api-gate/prod/upgrade.sh" },
     "live": { "stgn": "script/live-version.sh api-gate stgn", "prod": "script/live-version.sh api-gate prod" }
   },
+  "agent-server-transport": {
+    "kind": "contract",
+    "probe": "./gradlew -q :assigner:api:http:surface >/dev/null && cat assigner/api/http/build/surface.json",
+    "module": ":assigner:api:http",
+    "carriers": { "agent": "agent-hive", "server": "assigner" }
+  },
+  "agent-server-kotlin": {
+    "kind": "contract",
+    "probe": "python3 versions/probe_wire.py :versions:wire-spike:wireContract versions/wire-spike/build/wire/agent-server-kotlin.proto",
+    "carriers": { "agent": "agent-hive", "server": "executor" }
+  },
   "agent-sdk": {
     "kind": "library",
     "probe": "./gradlew -q :agent:factory:surface >/dev/null && cat agent/factory/build/surface.json",
@@ -40,34 +51,15 @@
     "deploy": { "prod": "agent/deploy.sh" },
     "live": { "prod": "agent/live-version.sh prod" }
   },
-  "agent-kotlin": {
-    "kind": "library",
-    "probe": "./gradlew -q :engine:kotlin:agent:surface >/dev/null && cat engine/kotlin/agent/build/surface.json",
-    "module": ":engine:kotlin:agent"
-  },
   "agent-pytorch": {
     "kind": "library",
     "probe": "./gradlew -q :engine:pytorch:agent:surface >/dev/null && cat engine/pytorch/agent/build/surface.json",
     "module": ":engine:pytorch:agent"
   },
-  "agent-transport": {
-    "kind": "library",
-    "probe": "./gradlew -q :assigner:api:http:surface >/dev/null && cat assigner/api/http/build/surface.json",
-    "module": ":assigner:api:http"
-  },
-  "server-kotlin": {
-    "kind": "library",
-    "probe": "./gradlew -q :engine:kotlin:server:surface >/dev/null && cat engine/kotlin/server/build/surface.json",
-    "module": ":engine:kotlin:server"
-  },
   "server-pytorch": {
     "kind": "library",
     "probe": "./gradlew -q :engine:pytorch:server:surface >/dev/null && cat engine/pytorch/server/build/surface.json",
     "module": ":engine:pytorch:server"
-  },
-  "agent-server-kotlin": {
-    "kind": "contract",
-    "probe": "python3 versions/probe_wire.py :versions:wire-spike:wireContract versions/wire-spike/build/wire/agent-server-kotlin.proto"
   },
   "pytorch-sdk": {
     "kind": "library",
