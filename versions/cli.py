@@ -17,8 +17,10 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 
 SEV = {"none": 0, "patch": 1, "additive": 2, "breaking": 3}
 
@@ -48,10 +50,43 @@ def _semver_delta(old, new):
     return "additive" if n[1] != o[1] else "patch"
 
 
+def _buf_breaking(prev_proto, cur_proto):
+    """True if cur breaks prev under buf's WIRE rules, False if wire-compatible, None if buf is unavailable.
+    Needs `buf` on PATH or $IFED_BUF (an env dependency, like libtorch); the wire contract can't classify without it."""
+    buf = os.environ.get("IFED_BUF") or shutil.which("buf")
+    if not buf:
+        return None
+    cfg = "version: v2\nbreaking:\n  use:\n    - WIRE\n"
+    with tempfile.TemporaryDirectory() as d:
+        base, curr, img = os.path.join(d, "base"), os.path.join(d, "curr"), os.path.join(d, "base.binpb")
+        for mod, text in ((base, prev_proto), (curr, cur_proto)):
+            os.makedirs(mod)
+            with open(os.path.join(mod, "c.proto"), "w") as f:
+                f.write(text)
+            with open(os.path.join(mod, "buf.yaml"), "w") as f:
+                f.write(cfg)
+        if subprocess.run([buf, "build", base, "-o", img], capture_output=True, text=True).returncode != 0:
+            return None  # can't build the baseline image — treat as unknown, not a false "compatible"
+        return subprocess.run([buf, "breaking", curr, "--against", img], capture_output=True, text=True).returncode != 0
+
+
+def _classify_wire(name, prev, cur):
+    """A proto-wire facet: identical => none; else `buf breaking` => major, wire-compatible change => minor.
+    (Same-type field reorders are wire-decodable and NOT flagged until @ProtoNumber pinning lands — see design doc.)"""
+    if prev == cur:
+        return []
+    breaking = _buf_breaking(prev, cur)
+    if breaking is None:  # buf unavailable / baseline unbuildable: conservative — an unclassified wire change is breaking
+        return [("breaking", f"{name}: wire changed (buf unavailable — conservative default)")]
+    return [("breaking", f"{name}: wire BREAKING (buf)") if breaking else ("additive", f"{name}: wire additive (buf)")]
+
+
 def _classify_part(name, prev, cur):
     if prev.get("kind") != cur.get("kind"):
         return [("breaking", f"{name}: kind changed")]
     kind = cur.get("kind", "structural")
+    if kind == "wire":  # agent<->server wire descriptor: classified by buf, not the structural differ
+        return _classify_wire(name, prev.get("proto", ""), cur.get("proto", ""))
     if kind == "impl":  # own-source hash: a boolean signal — changed => patch (impl change, no api effect)
         return [("patch", f"{name}: impl changed")] if prev.get("hash") != cur.get("hash") else []
     if kind == "behavioral":

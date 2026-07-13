@@ -65,6 +65,10 @@
     "probe": "./gradlew -q :engine:pytorch:server:surface >/dev/null && cat engine/pytorch/server/build/surface.json",
     "module": ":engine:pytorch:server"
   },
+  "agent-server-kotlin": {
+    "kind": "contract",
+    "probe": "python3 versions/probe_wire.py :versions:wire-spike:wireContract versions/wire-spike/build/wire/agent-server-kotlin.proto"
+  },
   "pytorch-sdk": {
     "kind": "library",
     "probe": "python3 versions/probe_pysdk.py",

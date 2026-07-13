@@ -1,0 +1,18 @@
+{
+  "history": [
+    {
+      "class": "seed",
+      "reasons": [
+        "1 parts"
+      ],
+      "version": "1.0.0"
+    }
+  ],
+  "parts": {
+    "wire": {
+      "kind": "wire",
+      "proto": "syntax = \"proto2\";\n\n\n// serial name 'org.jetbrains.ifed.engine.api.server.InitEngineContext'\nmessage InitEngineContext {\n  required string planPath = 1;\n  required string serverStatePath = 2;\n  required string agentPlanPath = 3;\n  required string taskId = 4;\n}\n\n// serial name 'org.jetbrains.ifed.engine.api.server.PrepareEngineContext'\nmessage PrepareEngineContext {\n  required string planPath = 1;\n  required string serverStatePath = 2;\n  required string agentStatePath = 3;\n  required string interStatePath = 4;\n  required string taskId = 5;\n  // WARNING: a default value decoded when value is missing\n  optional string metricsSinkPath = 6;\n}\n\n// serial name 'org.jetbrains.ifed.engine.api.server.AggregateEngineContext'\nmessage AggregateEngineContext {\n  required string planPath = 1;\n  repeated string agentStatePaths = 2;\n  required string aggrStatePath = 3;\n  required string taskId = 4;\n  // WARNING: a default value decoded when value is missing\n  optional string metricsSinkPath = 5;\n}\n\n// serial name 'org.jetbrains.ifed.engine.api.server.FinalizeEngineContext'\nmessage FinalizeEngineContext {\n  required string planPath = 1;\n  required string aggrStatePath = 2;\n  required string interStatePath = 3;\n  required string serverStatePath = 4;\n  required string taskId = 5;\n  // WARNING: a default value decoded when value is missing\n  optional string metricsSinkPath = 6;\n}\n\n// serial name 'org.jetbrains.ifed.engine.api.agent.FederateContext'\nmessage FederateContext {\n  required string plan = 1;\n  required string input = 2;\n  required string output = 3;\n  map<string, FederateContext_datasets> datasets = 4;\n  required string taskId = 5;\n  // WARNING: a default value decoded when value is missing\n  optional string device = 6;\n  // WARNING: a default value decoded when value is missing\n  map<string, int32> datasetSlice = 7;\n}\n\n// serial name 'org.jetbrains.ifed.engine.api.agent.DiagnoseRequest'\nmessage DiagnoseRequest {\n  required string datasetName = 1;\n  required string datasetVersion = 2;\n}\n\n// serial name 'org.jetbrains.ifed.engine.api.agent.DiagnoseResponse'\nmessage DiagnoseResponse {\n  // WARNING: a default value decoded when value is missing\n  repeated DiagnoseResult engines = 1;\n  // WARNING: a default value decoded when value is missing\n  optional int32 sandboxHeapMb = 2;\n  // WARNING: a default value decoded when value is missing\n  optional bool gpuAvailable = 3;\n  // WARNING: a default value decoded when value is missing\n  optional string gpuName = 4;\n  // WARNING: a default value decoded when value is missing\n  optional string gpuDevice = 5;\n}\n\n// This message was generated to support nested collection in map value and does not present in Kotlin.\n// Containing message 'FederateContext', field 'datasets'\nmessage FederateContext_datasets {\n  repeated string value = 1;\n}\n\n// serial name 'org.jetbrains.ifed.engine.api.agent.DiagnoseResult'\nmessage DiagnoseResult {\n  required string engineType = 1;\n  required bool available = 2;\n  // WARNING: a default value decoded when value is missing\n  optional string error = 3;\n}\n"
+    }
+  },
+  "version": "1.0.0"
+}

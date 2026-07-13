@@ -149,5 +149,41 @@ class RecursiveDigestTest(unittest.TestCase):
         self.assertEqual(rows["A"]["cls"], "patch")
 
 
+_BUF = os.environ.get("IFED_BUF") or __import__("shutil").which("buf")
+_W1 = 'syntax = "proto2";\nmessage M {\n  required int32 a = 1;\n}\n'
+_W_ADD = 'syntax = "proto2";\nmessage M {\n  required int32 a = 1;\n  optional int32 b = 2;\n}\n'
+_W_TYPE = 'syntax = "proto2";\nmessage M {\n  required string a = 1;\n}\n'
+
+
+class WireClassifyTest(unittest.TestCase):
+    """The `wire` facet: identical=none; else buf classifies (additive vs breaking). buf-gated tests skip without buf."""
+
+    def test_identical_is_none(self):
+        self.assertEqual(V._classify_wire("w", _W1, _W1), [])
+
+    def test_buf_unavailable_is_conservative_breaking(self):
+        old = os.environ.pop("IFED_BUF", None)
+        try:
+            import shutil
+            real = shutil.which
+            shutil.which = lambda _n: None  # simulate no buf on PATH
+            try:
+                cls = [c for c, _ in V._classify_wire("w", _W1, _W_ADD)]
+            finally:
+                shutil.which = real
+        finally:
+            if old is not None:
+                os.environ["IFED_BUF"] = old
+        self.assertEqual(cls, ["breaking"])  # unclassified wire change -> conservative
+
+    @unittest.skipUnless(_BUF, "buf not available")
+    def test_additive_optional_field(self):
+        self.assertEqual([c for c, _ in V._classify_wire("w", _W1, _W_ADD)], ["additive"])
+
+    @unittest.skipUnless(_BUF, "buf not available")
+    def test_breaking_type_change(self):
+        self.assertEqual([c for c, _ in V._classify_wire("w", _W1, _W_TYPE)], ["breaking"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
