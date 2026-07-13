@@ -31,6 +31,12 @@ persistence:
         maxConnLifetime: "1h"
 
 global:
+{{- if .Env.PROMETHEUS_ENDPOINT }}
+  metrics:
+    prometheus:
+      timerType: histogram
+      listenAddress: "{{ .Env.PROMETHEUS_ENDPOINT }}"
+{{- end }}
   membership:
     maxJoinDuration: 30s
     broadcastAddress: {{ default .Env.BROADCAST_ADDRESS "0.0.0.0" }}

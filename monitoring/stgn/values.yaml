@@ -1,0 +1,76 @@
+# kube-prometheus-stack values (self-hosted Prometheus Operator + Prometheus + Grafana + kube-state-metrics + node-exporter).
+# stgn and prod are kept identical; see docs/dev/telemetry-design.md §5.
+fullnameOverride: monitoring
+alertmanager:
+  enabled: false
+windowsMonitoring:
+  enabled: false
+prometheus-windows-exporter:
+  enabled: false
+prometheus:
+  prometheusSpec:
+    # {} namespace selector = all namespaces (apps + temporal live in 'default'); every Monitor must carry release: monitoring.
+    serviceMonitorSelectorNilUsesHelmValues: true
+    serviceMonitorNamespaceSelector: {}
+    podMonitorSelectorNilUsesHelmValues: true       # same discovery contract for PodMonitors (agent-hive, api-gate)
+    podMonitorNamespaceSelector: {}
+    retention: 30d
+    retentionSize: "40GB"
+    walCompression: true
+    replicas: 1
+    resources:
+      requests:
+        cpu: 500m
+        memory: 2Gi
+      limits:
+        cpu: "2"
+        memory: 4Gi
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: premium-rwo
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 50Gi
+grafana:
+  admin:
+    existingSecret: grafana-admin
+    userKey: user
+    passwordKey: password
+  grafana.ini:
+    server:
+      root_url: "https://stgn.ifed.jbf.app/grafana/"
+      serve_from_sub_path: true
+    # access is gated by the api-gate OAuth (auth-forward); Grafana's own login is redundant.
+    auth:
+      disable_login_form: true
+    auth.anonymous:
+      enabled: true
+      org_role: Editor
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      folderAnnotation: grafana_folder
+      searchNamespace: monitoring
+    datasources:
+      enabled: true
+      uid: ifed-telemetry
+      httpMethod: POST
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi

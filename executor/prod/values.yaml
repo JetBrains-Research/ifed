@@ -1,5 +1,7 @@
 replicas: 3
 gcpServiceAccountEmail: ifed-prod-executor@jetbrains-fed-compute.iam.gserviceaccount.com
+metrics:
+  enabled: true
 resources:
   requests:
     cpu: 500m

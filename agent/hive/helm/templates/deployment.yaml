@@ -36,6 +36,11 @@ spec:
       containers:
         - name: agent-hive
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          {{- if .Values.metrics.enabled }}
+          ports:
+            - name: metrics
+              containerPort: 8000
+          {{- end }}
           securityContext:
             capabilities:
               add: ["SYS_ADMIN"]
@@ -53,6 +58,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            {{- end }}
+            {{- if .Values.metrics.enabled }}
+            - name: IFED_TELEMETRY_PORT
+              value: "8000"
             {{- end }}
           resources:
             {{ toYaml .Values.resources | nindent 12 }}

@@ -8,7 +8,6 @@ import org.jetbrains.ifed.common.worker.TlsContext
 import java.time.temporal.ChronoUnit
 
 fun main() {
-
   val ctx = DriverContext(
     temporalEndpoint = requireEnv("IFED_TEMPORAL_ENDPOINT"),
     port = requireEnv("PORT").toInt(),

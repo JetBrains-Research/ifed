@@ -1,6 +1,6 @@
 # check=skip=FromPlatformFlagConstDisallowed
 FROM --platform=linux/amd64 ubuntu:noble AS bridge-x86
-RUN apt-get update -qq && apt-get install -y -qq g++ python3-dev openjdk-17-jdk-headless > /dev/null 2>&1
+RUN apt-get update -qq -o Acquire::Retries=3 && apt-get install -y -qq -o Acquire::Retries=3 g++ python3-dev openjdk-17-jdk-headless
 COPY meter/server/src/main/cpp /src
 RUN g++ -O2 -shared -fPIC -std=c++17 \
     -I/usr/lib/jvm/java-17-openjdk-amd64/include \
@@ -11,7 +11,7 @@ RUN g++ -O2 -shared -fPIC -std=c++17 \
     $(python3-config --ldflags --embed)
 
 FROM --platform=linux/arm64 ubuntu:noble AS bridge-arm
-RUN apt-get update -qq && apt-get install -y -qq g++ python3-dev openjdk-17-jdk-headless > /dev/null 2>&1
+RUN apt-get update -qq -o Acquire::Retries=3 && apt-get install -y -qq -o Acquire::Retries=3 g++ python3-dev openjdk-17-jdk-headless
 COPY meter/server/src/main/cpp /src
 RUN g++ -O2 -shared -fPIC -std=c++17 \
     -I/usr/lib/jvm/java-17-openjdk-arm64/include \

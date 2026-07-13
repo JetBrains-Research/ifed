@@ -41,7 +41,7 @@ COPY --from=seccomp-lock-arm /libseccomp_lock-aarch64.so engine/sandbox/isolatio
 RUN pip install --no-cache-dir --break-system-packages --extra-index-url https://download.pytorch.org/whl/cpu torch==2.11.0 safetensors numpy packaging
 # netrc secret authenticates uv to the private index when the diagnostic-plan
 # compile pulls the published ifed packages.
-RUN --mount=type=cache,target=/root/.gradle,sharing=locked \
+RUN --mount=type=cache,id=gradle-agent-hive,target=/home/gradle/.gradle,sharing=locked \
     --mount=type=secret,id=netrc,target=/root/.netrc \
     ./gradlew :agent:hive:shadowJar --no-daemon -x compileSeccomp_x86_64 -x compileSeccomp_aarch64 -x compileSeccompLock_x86_64 -x compileSeccompLock_aarch64
 

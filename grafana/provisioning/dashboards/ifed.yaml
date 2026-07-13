@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: ifed
+    orgId: 1
+    folder: IFED
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards

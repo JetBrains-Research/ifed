@@ -26,6 +26,8 @@ services:
         condition: service_healthy
       temporal-ui:
         condition: service_started
+      grafana:
+        condition: service_started
       auth-forward:
         condition: service_started
       auth-bearer:
@@ -172,6 +174,7 @@ services:
     environment:
       IFED_SERVER_ENDPOINT: ${IFED_SERVER_ENDPOINT:-http://assigner:8000}
       IFED_ACCESS_TOKEN: ${IFED_ACCESS_TOKEN:-}
+      IFED_TELEMETRY_PORT: 8000
     depends_on:
       assigner:
         condition: service_healthy
@@ -241,3 +244,26 @@ services:
       - TEMPORAL_TLS_KEY=/etc/temporal/certs/client.key
       - TEMPORAL_TLS_ENABLE_HOST_VERIFICATION=false
       - TEMPORAL_TLS_SERVER_NAME=temporal-server
+  # Local-dev observability only — do not lift to prod (prod uses kube-prometheus-stack; see docs/dev/telemetry-design.md §5).
+  prometheus:
+    networks:
+      - local
+    image: prom/prometheus:v3.1.0
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:15090:9090"
+  grafana:
+    networks:
+      - local
+    image: grafana/grafana:11.4.0
+    # Reached only via the api-gateway at /grafana (auth enforced there in stgn/prod); no direct port, no Grafana login.
+    environment:
+      - GF_SERVER_ROOT_URL=http://localhost:15080/grafana/
+      - GF_SERVER_SERVE_FROM_SUB_PATH=true
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+      - GF_AUTH_DISABLE_LOGIN_FORM=true
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro

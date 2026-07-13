@@ -10,6 +10,7 @@ kotlinxCoroutines = "1.10.2"
 kotlinxIoCore = "0.8.0"
 kotlinxCli = "0.3.6"
 ktor = "3.0.1"
+micrometer = "1.13.6"
 logback = "1.5.26"
 logstashLogbackEncoder = "8.0"
 protobuf = "4.32.1"
@@ -62,6 +63,10 @@ ktorServerCallId = { module = "io.ktor:ktor-server-call-id-jvm", version.ref = "
 ktorClientContentNegotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
 ktorSerializationJackson = { module = "io.ktor:ktor-serialization-jackson", version.ref = "ktor" }
 ktorSerializationKotlinxProtobuf = { module = "io.ktor:ktor-serialization-kotlinx-protobuf", version.ref = "ktor" }
+ktorServerMetricsMicrometer = { module = "io.ktor:ktor-server-metrics-micrometer-jvm", version.ref = "ktor" }
+micrometerBom = { module = "io.micrometer:micrometer-bom", version.ref = "micrometer" }
+micrometerCore = { module = "io.micrometer:micrometer-core" }
+micrometerRegistryPrometheus = { module = "io.micrometer:micrometer-registry-prometheus" }
 logbackClassic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 logstashLogbackEncoder = { module = "net.logstash.logback:logstash-logback-encoder", version.ref = "logstashLogbackEncoder" }
 protobuf = { module = "com.google.protobuf:protobuf-kotlin", version.ref = "protobuf" }

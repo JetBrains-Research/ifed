@@ -19,6 +19,7 @@ dependencies {
   implementation(libs.bundles.ktorClient)
   implementation(libs.bundles.ktorServer)
   implementation(project(":common:server"))
+  implementation(project(":common:telemetry"))
   implementation(libs.bundles.kotlinxEcosystem)
   implementation(libs.bundles.logging)
   implementation(project(":driver:client"))

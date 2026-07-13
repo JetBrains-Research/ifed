@@ -65,7 +65,7 @@ For docker-based integration tests:
    - `Executor [dev]` for aggregation logic.
    - `Driver [dev]` for driver logic.
 
-Temporal UI: [https://localhost:50007](https://localhost:50007) (self-signed cert; accept).
+Temporal UI: [https://localhost:55007](https://localhost:55007) (self-signed cert; accept).
 
 ## Test layering preference
 

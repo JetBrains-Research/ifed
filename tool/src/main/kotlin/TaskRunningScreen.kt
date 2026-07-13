@@ -33,6 +33,7 @@ import java.util.concurrent.TimeUnit
  */
 class TaskRunningScreen(
   private val plain: Boolean,
+  private val grafanaUrl: String? = null,
 ) : AutoCloseable {
   private val terminal: Terminal = Terminal()
   // Mordant's `terminalInfo.interactive` returns true in PyCharm/IntelliJ Run
@@ -136,6 +137,7 @@ class TaskRunningScreen(
       println("Task created: $taskId")
       taskUrl?.let { println("Status: $it") }
       metricsUrl?.let { println("Metrics: $it") }
+      if (isDevMode()) grafanaUrl?.let { println("Grafana: $it") }
       this.taskId = taskId
       this.toolPhaseLabel = null
       return@synchronized
@@ -146,6 +148,7 @@ class TaskRunningScreen(
     if (metricsUrl != null) {
       println("Metrics: $metricsUrl")
     }
+    if (isDevMode()) grafanaUrl?.let { println("Grafana: $it") }
     this.taskId = taskId
     this.toolPhaseLabel = null
     refresh(final = false)

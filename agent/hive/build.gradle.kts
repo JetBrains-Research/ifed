@@ -8,6 +8,8 @@ dependencies {
   api(project(":agent:core"))
   implementation(project(":agent:factory"))
   implementation(project(":engine:factory:sandbox:agent"))
+  implementation(project(":common:server"))
+  implementation(project(":common:telemetry"))
   implementation(project(":common:std"))
   implementation(project(":common:safetensors"))
   implementation(project(":assigner:client"))

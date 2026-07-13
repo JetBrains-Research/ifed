@@ -1,0 +1,18 @@
+{{- if .Values.metrics.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: api-gate
+  labels:
+    release: {{ .Values.metrics.releaseLabel }}
+spec:
+  selector:
+    matchLabels:
+      app: api-gate
+  namespaceSelector:
+    matchNames: [default]
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: {{ .Values.metrics.interval | default "30s" }}
+{{- end }}

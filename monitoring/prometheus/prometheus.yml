@@ -1,0 +1,7 @@
+scrape_configs:
+  - job_name: ifed
+    scrape_interval: 30s
+    metrics_path: /metrics
+    static_configs:
+      # :8000 are Micrometer apps; api-gate is Traefik (traefik_*) on :8082; temporal-server is the Temporal server (service_*/persistence_* tally metrics) on :9090
+      - targets: ["driver:8000", "assigner:8000", "executor:8000", "meter:8000", "agent-hive:8000", "api-gate:8082", "temporal-server:9090"]

@@ -2,6 +2,8 @@ apiVersion: v1
 kind: Service
 metadata:
   name: meter
+  labels:
+    app: meter
 spec:
   selector:
     app: meter

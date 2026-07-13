@@ -1,3 +1,7 @@
 image:
   repository: europe-west4-docker.pkg.dev/jetbrains-fed-compute/ifed/driver
   tag: ""
+metrics:
+  enabled: false
+  releaseLabel: monitoring
+  interval: 30s
