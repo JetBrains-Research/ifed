@@ -113,9 +113,11 @@ for tier in "${TIERS[@]}"; do
     huge) run_huge ;;
     tiny)
       phase "Kotlin tests (tiny)" ./gradlew test "-Pifed.tier=tiny"
-      # ./version engine: pure-python unit tests + the Gradle surface-probe integration test (no venv/native/docker)
+      # ./version engine: pure-python unit tests + the Gradle surface-probe integration test (no venv/native/docker).
+      # Component-owned probe tests live with their components (api-gate here; the pytorch-sdk probe test runs under
+      # the --huge python suite; the kotlin/pytorch wire probes are Gradle tasks covered by the gradle tests).
       phase "version engine unit tests" python3 versions/test_cli.py
-      phase "version probe tests" python3 versions/test_probes.py
+      phase "api-gate probe test" python3 api-gate/test_version_probe.py
       phase "version surface-probe test" python3 versions/test_surface.py
       ;;
     *) phase "Kotlin tests ($tier)" ./gradlew test "-Pifed.tier=$tier" ;;

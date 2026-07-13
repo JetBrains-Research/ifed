@@ -52,6 +52,7 @@ include("engine:api:server")
 include("engine:kotlin:common")
 include("engine:kotlin:agent")
 include("engine:kotlin:server")
+include("engine:kotlin:wire")
 include("engine:tff:server")
 include("engine:pytorch:common")
 include("engine:pytorch:server")
@@ -91,6 +92,3 @@ include("dataset:common")
 // Synthetic fixture for testing the `./version` surface probe (see versions/test_surface.py). Not a versioned
 // component (absent from versions/registry.json); it exists only to exercise registerSurfaceTask end-to-end.
 include("versions:fixtures")
-
-// Spike: project IFED's dynamic kotlinx-proto wire (createSerializer) to a proto descriptor for `buf breaking`.
-include("versions:wire-spike")

@@ -3,68 +3,110 @@
     "kind": "service",
     "probe": "./gradlew -q :driver:api:temporal:surface >/dev/null && cat driver/api/temporal/build/surface.json",
     "module": ":driver:api:temporal",
-    "deploy": { "stgn": "driver/stgn/upgrade.sh", "prod": "driver/prod/upgrade.sh" },
-    "live": { "stgn": "script/live-version.sh driver stgn", "prod": "script/live-version.sh driver prod" }
+    "deploy": {
+      "stgn": "driver/stgn/upgrade.sh",
+      "prod": "driver/prod/upgrade.sh"
+    },
+    "live": {
+      "stgn": "script/live-version.sh driver stgn",
+      "prod": "script/live-version.sh driver prod"
+    }
   },
   "assigner": {
     "kind": "service",
     "probe": "./gradlew -q :assigner:api:temporal:surface >/dev/null && cat assigner/api/temporal/build/surface.json",
     "module": ":assigner:api:temporal",
-    "deploy": { "stgn": "assigner/stgn/upgrade.sh", "prod": "assigner/prod/upgrade.sh" },
-    "live": { "stgn": "script/live-version.sh assigner stgn", "prod": "script/live-version.sh assigner prod" }
+    "deploy": {
+      "stgn": "assigner/stgn/upgrade.sh",
+      "prod": "assigner/prod/upgrade.sh"
+    },
+    "live": {
+      "stgn": "script/live-version.sh assigner stgn",
+      "prod": "script/live-version.sh assigner prod"
+    }
   },
   "executor": {
     "kind": "service",
     "probe": "./gradlew -q :executor:api:surface >/dev/null && cat executor/api/build/surface.json",
     "module": ":executor:api",
-    "deploy": { "stgn": "executor/stgn/upgrade.sh", "prod": "executor/prod/upgrade.sh" },
-    "live": { "stgn": "script/live-version.sh executor stgn", "prod": "script/live-version.sh executor prod" }
+    "deploy": {
+      "stgn": "executor/stgn/upgrade.sh",
+      "prod": "executor/prod/upgrade.sh"
+    },
+    "live": {
+      "stgn": "script/live-version.sh executor stgn",
+      "prod": "script/live-version.sh executor prod"
+    }
   },
   "meter": {
     "kind": "service",
     "probe": "./gradlew -q :meter:api:temporal:surface >/dev/null && cat meter/api/temporal/build/surface.json",
     "module": ":meter:api:temporal",
-    "deploy": { "stgn": "meter/stgn/upgrade.sh", "prod": "meter/prod/upgrade.sh" },
-    "live": { "stgn": "script/live-version.sh meter stgn", "prod": "script/live-version.sh meter prod" }
+    "deploy": {
+      "stgn": "meter/stgn/upgrade.sh",
+      "prod": "meter/prod/upgrade.sh"
+    },
+    "live": {
+      "stgn": "script/live-version.sh meter stgn",
+      "prod": "script/live-version.sh meter prod"
+    }
   },
   "api-gate": {
     "kind": "service",
-    "probe": "python3 versions/probe_apigate.py",
-    "deploy": { "stgn": "api-gate/stgn/upgrade.sh", "prod": "api-gate/prod/upgrade.sh" },
-    "live": { "stgn": "script/live-version.sh api-gate stgn", "prod": "script/live-version.sh api-gate prod" }
+    "probe": "python3 api-gate/version_probe.py",
+    "deploy": {
+      "stgn": "api-gate/stgn/upgrade.sh",
+      "prod": "api-gate/prod/upgrade.sh"
+    },
+    "live": {
+      "stgn": "script/live-version.sh api-gate stgn",
+      "prod": "script/live-version.sh api-gate prod"
+    }
   },
   "agent-server-transport": {
     "kind": "contract",
     "probe": "./gradlew -q :assigner:api:http:surface >/dev/null && cat assigner/api/http/build/surface.json",
     "module": ":assigner:api:http",
-    "carriers": { "agent": "agent-hive", "server": "assigner" }
+    "carriers": {
+      "agent": "agent-hive",
+      "server": "assigner"
+    }
   },
   "agent-server-kotlin": {
     "kind": "contract",
-    "probe": "python3 versions/probe_wire.py :versions:wire-spike:wireContract versions/wire-spike/build/wire/agent-server-kotlin.proto",
-    "carriers": { "agent": "agent-hive", "server": "executor" }
+    "probe": "./gradlew -q :engine:kotlin:wire:wireSurface >/dev/null && cat engine/kotlin/wire/build/wire-surface.json",
+    "carriers": {
+      "agent": "agent-hive",
+      "server": "executor"
+    }
+  },
+  "agent-server-pytorch": {
+    "kind": "contract",
+    "probe": "./gradlew -q :engine:pytorch:agent:wireSurface >/dev/null && cat engine/pytorch/agent/build/wire-surface.json",
+    "carriers": {
+      "agent": "agent-hive",
+      "server": "executor"
+    }
   },
   "agent-sdk": {
     "kind": "library",
     "probe": "./gradlew -q :agent:factory:surface >/dev/null && cat agent/factory/build/surface.json",
     "module": ":agent:factory",
-    "deploy": { "prod": "agent/deploy.sh" },
-    "live": { "prod": "agent/live-version.sh prod" }
-  },
-  "agent-pytorch": {
-    "kind": "library",
-    "probe": "./gradlew -q :engine:pytorch:agent:surface >/dev/null && cat engine/pytorch/agent/build/surface.json",
-    "module": ":engine:pytorch:agent"
-  },
-  "server-pytorch": {
-    "kind": "library",
-    "probe": "./gradlew -q :engine:pytorch:server:surface >/dev/null && cat engine/pytorch/server/build/surface.json",
-    "module": ":engine:pytorch:server"
+    "deploy": {
+      "prod": "agent/deploy.sh"
+    },
+    "live": {
+      "prod": "agent/live-version.sh prod"
+    }
   },
   "pytorch-sdk": {
     "kind": "library",
-    "probe": "python3 versions/probe_pysdk.py",
-    "deploy": { "prod": "make -C engine/pytorch/python publish" },
-    "live": { "prod": "script/pypi-version.sh ifed-sdk" }
+    "probe": "python3 engine/pytorch/python/sdk/version_probe.py",
+    "deploy": {
+      "prod": "make -C engine/pytorch/python publish"
+    },
+    "live": {
+      "prod": "script/pypi-version.sh ifed-sdk"
+    }
   }
 }

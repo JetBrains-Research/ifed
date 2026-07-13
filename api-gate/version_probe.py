@@ -1,24 +1,20 @@
 #!/usr/bin/env python3
-"""`./version` probe for `api-gate` — the API gateway route contract at api-gate/routing.yml.
-
-api-gate is not a JVM module (it's Traefik dynamic config behind Docker), so this reads routing.yml directly.
-The external contract is the router table: which path rule reaches which backend service. Each router is a
-structural member — removing or retargeting a route breaks clients, adding one is additive; any other edit
-(middlewares, backends, formatting) shows up as an impl-hash patch. Go-template control lines are dropped so
-the static router table parses without a YAML dependency.
+"""`./version` probe for the api-gate component — owned here, beside the routing.yml it describes (the versioning
+engine only references it). Emits the surface.json shape: the router table (path rule -> backend service) as a
+structural facet (retarget/remove a route = breaking, add = additive) + an impl-hash of the whole file (any other
+edit = patch). Dependency-free (stdlib only); Go-template control lines are stripped so the static table parses
+without a YAML dependency. Run from the repo root: `python3 api-gate/version-probe.py`.
 """
+import hashlib
+import json
 import os
 import re
 import sys
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, _HERE)
-import surface as S  # noqa: E402
-
-ROUTING = os.path.join(os.path.dirname(_HERE), "api-gate", "routing.yml")
+ROUTING = os.path.join(os.path.dirname(os.path.abspath(__file__)), "routing.yml")
 
 
-def routers(text: str) -> dict:
+def routers(text):
     """router name -> 'rule -> service', from the `http.routers` block (indentation-scoped)."""
     lines = [ln for ln in text.splitlines() if not ln.lstrip().startswith("{{")]  # drop {{- if }}/{{- end }}
     out, in_routers, base, cur = {}, False, None, None
@@ -30,10 +26,10 @@ def routers(text: str) -> dict:
             if re.match(r"routers:\s*$", key):
                 in_routers, base = True, indent
             continue
-        if indent <= base:  # dedented back to a sibling of `routers:` -> section done
+        if indent <= base:  # dedented to a sibling of `routers:` -> section done
             break
         m = re.match(r"([\w-]+):\s*$", key)
-        if indent == base + 2 and m:  # a router name
+        if indent == base + 2 and m:
             cur = m.group(1)
             out[cur] = ["", ""]
         elif cur is not None:
@@ -43,14 +39,18 @@ def routers(text: str) -> dict:
     return {name: f"{rule} -> {svc}" for name, (rule, svc) in out.items()}
 
 
-def main() -> int:
+def main():
     if not os.path.exists(ROUTING):
         raise SystemExit(f"api-gate probe: no routing.yml at {ROUTING}")
     text = open(ROUTING).read()
     rs = routers(text)
     if not rs:
         raise SystemExit("api-gate probe: no routers found in routing.yml")
-    S.emit({"routes": S.structural(rs), "impl": S.impl(S.sha12(text))})
+    surface = {
+        "routes": {"kind": "structural", "members": {k: {"type": v, "required": False} for k, v in sorted(rs.items())}},
+        "impl": {"kind": "impl", "hash": hashlib.sha256(text.encode()).hexdigest()[:12]},
+    }
+    print(json.dumps(surface, sort_keys=True, separators=(",", ":")))
     return 0
 
 

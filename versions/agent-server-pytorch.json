@@ -1,0 +1,553 @@
+{
+  "history": [
+    {
+      "class": "seed",
+      "reasons": [
+        "15 parts"
+      ],
+      "version": "1.0.0"
+    }
+  ],
+  "parts": {
+    "assembly": {
+      "deps": {
+        "libtorch": "2.11.0"
+      },
+      "kind": "assembly"
+    },
+    "config": {
+      "hash": "3ef30aa3ce5b",
+      "kind": "impl"
+    },
+    "envelope": {
+      "kind": "structural",
+      "members": {
+        "magic": {
+          "required": false,
+          "type": "IFED"
+        },
+        "version": {
+          "required": false,
+          "type": "1"
+        }
+      }
+    },
+    "op:torch.classes.ifed.BooleanColumn": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "std::cout << __str__() << std::endl"
+        },
+        "is_null": {
+          "required": false,
+          "type": "torch::Tensor is_null() const"
+        },
+        "len": {
+          "required": false,
+          "type": "int64_t len() const"
+        },
+        "name": {
+          "required": false,
+          "type": "std::string name() const"
+        },
+        "show": {
+          "required": false,
+          "type": "void show() const"
+        },
+        "tensor": {
+          "required": false,
+          "type": "torch::Tensor value() const"
+        },
+        "to_signed": {
+          "required": false,
+          "type": "c10::intrusive_ptr<IntegerColumn> to_signed() const"
+        }
+      }
+    },
+    "op:torch.classes.ifed.BooleanColumns": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "std::cout << __str__() << std::endl"
+        },
+        "filter": {
+          "required": false,
+          "type": "c10::intrusive_ptr<Derived> filter(torch::Tensor mask) const"
+        },
+        "get": {
+          "required": false,
+          "type": "c10::intrusive_ptr<SingularT> get(const std::string& name) const"
+        },
+        "is_null": {
+          "required": false,
+          "type": "torch::Tensor is_null() const"
+        },
+        "len": {
+          "required": false,
+          "type": "int64_t len() const"
+        },
+        "names": {
+          "required": false,
+          "type": "c10::List<std::string> names() const"
+        },
+        "select": {
+          "required": false,
+          "type": "c10::intrusive_ptr<Derived> select(c10::List<std::string> columns) const"
+        },
+        "show": {
+          "required": false,
+          "type": "void show() const"
+        },
+        "tensors": {
+          "required": false,
+          "type": "torch::Tensor value() const"
+        },
+        "to_signed": {
+          "required": false,
+          "type": "c10::intrusive_ptr<IntegerColumns> to_signed() const"
+        }
+      }
+    },
+    "op:torch.classes.ifed.CategoricalColumn": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "std::cout << __str__() << std::endl"
+        },
+        "is_null": {
+          "required": false,
+          "type": "torch::Tensor is_null() const"
+        },
+        "len": {
+          "required": false,
+          "type": "int64_t len() const"
+        },
+        "name": {
+          "required": false,
+          "type": "std::string name() const"
+        },
+        "show": {
+          "required": false,
+          "type": "void show() const"
+        },
+        "tensor": {
+          "required": false,
+          "type": "torch::Tensor value() const"
+        }
+      }
+    },
+    "op:torch.classes.ifed.CategoricalColumns": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "std::cout << __str__() << std::endl"
+        },
+        "filter": {
+          "required": false,
+          "type": "c10::intrusive_ptr<Derived> filter(torch::Tensor mask) const"
+        },
+        "get": {
+          "required": false,
+          "type": "c10::intrusive_ptr<SingularT> get(const std::string& name) const"
+        },
+        "is_null": {
+          "required": false,
+          "type": "torch::Tensor is_null() const"
+        },
+        "len": {
+          "required": false,
+          "type": "int64_t len() const"
+        },
+        "names": {
+          "required": false,
+          "type": "c10::List<std::string> names() const"
+        },
+        "select": {
+          "required": false,
+          "type": "c10::intrusive_ptr<Derived> select(c10::List<std::string> columns) const"
+        },
+        "show": {
+          "required": false,
+          "type": "void show() const"
+        },
+        "tensors": {
+          "required": false,
+          "type": "torch::Tensor value() const"
+        }
+      }
+    },
+    "op:torch.classes.ifed.Dataset": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "std::string __str__() const"
+        },
+        "booleans": {
+          "required": false,
+          "type": "c10::intrusive_ptr<BooleanColumns> booleans_fn() const"
+        },
+        "categoricals": {
+          "required": false,
+          "type": "c10::intrusive_ptr<CategoricalColumns> categoricals_fn() const"
+        },
+        "create": {
+          "required": false,
+          "type": "static c10::intrusive_ptr<DatasetClass> create( c10::Dict<std::string, torch::Tensor> tensors, c10::Dict<std::string, c10::intrusive_ptr<StringColumn>> strings, c10::Dict<std::string, torch::Tensor> null_masks = c10::Dict<std::string, torch::Tensor>(), c10::List<std::string> categorical_columns = c10::List<std::string>())"
+        },
+        "filter": {
+          "required": false,
+          "type": "c10::intrusive_ptr<DatasetClass> filter(torch::Tensor mask) const"
+        },
+        "floats": {
+          "required": false,
+          "type": "c10::intrusive_ptr<FloatColumns> floats_fn() const"
+        },
+        "get_boolean": {
+          "required": false,
+          "type": "c10::intrusive_ptr<BooleanColumn> bool_col_fn(const std::string& key) const"
+        },
+        "get_categorical": {
+          "required": false,
+          "type": "c10::intrusive_ptr<CategoricalColumn> cat_col_fn(const std::string& key) const"
+        },
+        "get_float": {
+          "required": false,
+          "type": "c10::intrusive_ptr<FloatColumn> float_col_fn(const std::string& key) const"
+        },
+        "get_integer": {
+          "required": false,
+          "type": "c10::intrusive_ptr<IntegerColumn> int_col_fn(const std::string& key) const"
+        },
+        "get_string": {
+          "required": false,
+          "type": "c10::intrusive_ptr<StringColumn> string_col(const std::string& key) const"
+        },
+        "integers": {
+          "required": false,
+          "type": "c10::intrusive_ptr<IntegerColumns> integers_fn() const"
+        },
+        "join": {
+          "required": false,
+          "type": "c10::intrusive_ptr<DatasetClass> join( c10::intrusive_ptr<DatasetClass> other, const std::string& on, const std::string& how) const"
+        },
+        "join_on": {
+          "required": false,
+          "type": "c10::intrusive_ptr<DatasetClass> join_on( c10::intrusive_ptr<DatasetClass> other, const std::string& left_on, const std::string& right_on, const std::string& how) const"
+        },
+        "len": {
+          "required": false,
+          "type": "int64_t len() const"
+        },
+        "select": {
+          "required": false,
+          "type": "c10::intrusive_ptr<DatasetClass> select(c10::List<std::string> columns) const"
+        },
+        "show": {
+          "required": false,
+          "type": "void show() const"
+        },
+        "strings": {
+          "required": false,
+          "type": "c10::intrusive_ptr<StringColumns> strings_fn() const"
+        },
+        "tensors": {
+          "required": false,
+          "type": "DictTensor values() const"
+        }
+      }
+    },
+    "op:torch.classes.ifed.FloatColumn": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "std::cout << __str__() << std::endl"
+        },
+        "iqr": {
+          "required": false,
+          "type": "double iqr() const"
+        },
+        "is_null": {
+          "required": false,
+          "type": "torch::Tensor is_null() const"
+        },
+        "len": {
+          "required": false,
+          "type": "int64_t len() const"
+        },
+        "max": {
+          "required": false,
+          "type": "double max() const"
+        },
+        "min": {
+          "required": false,
+          "type": "double min() const"
+        },
+        "name": {
+          "required": false,
+          "type": "std::string name() const"
+        },
+        "percentile": {
+          "required": false,
+          "type": "double percentile(double q) const"
+        },
+        "robust_scale": {
+          "required": false,
+          "type": "c10::intrusive_ptr<FloatColumn> robust_scale( double median, double factor, double clip_radius) const"
+        },
+        "show": {
+          "required": false,
+          "type": "void show() const"
+        },
+        "tensor": {
+          "required": false,
+          "type": "torch::Tensor value() const"
+        }
+      }
+    },
+    "op:torch.classes.ifed.FloatColumns": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "std::cout << __str__() << std::endl"
+        },
+        "concat": {
+          "required": false,
+          "type": "c10::intrusive_ptr<FloatColumns> concat(c10::intrusive_ptr<FloatColumns> other) const"
+        },
+        "filter": {
+          "required": false,
+          "type": "c10::intrusive_ptr<Derived> filter(torch::Tensor mask) const"
+        },
+        "get": {
+          "required": false,
+          "type": "c10::intrusive_ptr<SingularT> get(const std::string& name) const"
+        },
+        "is_null": {
+          "required": false,
+          "type": "torch::Tensor is_null() const"
+        },
+        "len": {
+          "required": false,
+          "type": "int64_t len() const"
+        },
+        "names": {
+          "required": false,
+          "type": "c10::List<std::string> names() const"
+        },
+        "select": {
+          "required": false,
+          "type": "c10::intrusive_ptr<Derived> select(c10::List<std::string> columns) const"
+        },
+        "show": {
+          "required": false,
+          "type": "void show() const"
+        },
+        "tensors": {
+          "required": false,
+          "type": "torch::Tensor value() const"
+        }
+      }
+    },
+    "op:torch.classes.ifed.IntegerColumn": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "std::cout << __str__() << std::endl"
+        },
+        "is_null": {
+          "required": false,
+          "type": "torch::Tensor is_null() const"
+        },
+        "len": {
+          "required": false,
+          "type": "int64_t len() const"
+        },
+        "name": {
+          "required": false,
+          "type": "std::string name() const"
+        },
+        "show": {
+          "required": false,
+          "type": "void show() const"
+        },
+        "tensor": {
+          "required": false,
+          "type": "torch::Tensor value() const"
+        },
+        "to_float": {
+          "required": false,
+          "type": "c10::intrusive_ptr<FloatColumn> to_float() const"
+        }
+      }
+    },
+    "op:torch.classes.ifed.IntegerColumns": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "std::cout << __str__() << std::endl"
+        },
+        "filter": {
+          "required": false,
+          "type": "c10::intrusive_ptr<Derived> filter(torch::Tensor mask) const"
+        },
+        "get": {
+          "required": false,
+          "type": "c10::intrusive_ptr<SingularT> get(const std::string& name) const"
+        },
+        "is_null": {
+          "required": false,
+          "type": "torch::Tensor is_null() const"
+        },
+        "len": {
+          "required": false,
+          "type": "int64_t len() const"
+        },
+        "names": {
+          "required": false,
+          "type": "c10::List<std::string> names() const"
+        },
+        "select": {
+          "required": false,
+          "type": "c10::intrusive_ptr<Derived> select(c10::List<std::string> columns) const"
+        },
+        "show": {
+          "required": false,
+          "type": "void show() const"
+        },
+        "tensors": {
+          "required": false,
+          "type": "torch::Tensor value() const"
+        },
+        "to_floats": {
+          "required": false,
+          "type": "c10::intrusive_ptr<FloatColumns> to_floats() const"
+        }
+      }
+    },
+    "op:torch.classes.ifed.StringColumn": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "std::string __str__() const"
+        },
+        "contains": {
+          "required": false,
+          "type": "torch::Tensor contains(const std::string& substring) const"
+        },
+        "eq": {
+          "required": false,
+          "type": "torch::Tensor eq(const std::string& value) const"
+        },
+        "filter": {
+          "required": false,
+          "type": "c10::intrusive_ptr<StringColumn> filter(torch::Tensor mask) const"
+        },
+        "from_raw": {
+          "required": false,
+          "type": "static c10::intrusive_ptr<StringColumn> from_raw(torch::Tensor offsets, torch::Tensor data)"
+        },
+        "get": {
+          "required": false,
+          "type": "std::string get(int64_t index) const"
+        },
+        "hash": {
+          "required": false,
+          "type": "c10::intrusive_ptr<class IntegerColumn> hash() const"
+        },
+        "len": {
+          "required": false,
+          "type": "int64_t len() const"
+        },
+        "match": {
+          "required": false,
+          "type": "torch::Tensor match(const std::string& pattern) const"
+        },
+        "show": {
+          "required": false,
+          "type": "void show() const"
+        },
+        "starts_with": {
+          "required": false,
+          "type": "torch::Tensor starts_with(const std::string& prefix) const"
+        },
+        "to_categorical": {
+          "required": false,
+          "type": "c10::intrusive_ptr<class CategoricalColumn> to_categorical(const std::vector<std::string>& vocab) const"
+        },
+        "tokenize": {
+          "required": false,
+          "type": "std::tuple<torch::Tensor, torch::Tensor> tokenize( const c10::intrusive_ptr<Tokenizer>& tok, bool add_special_tokens) const"
+        },
+        "unique": {
+          "required": false,
+          "type": "c10::List<std::string> unique(int64_t min_count = 1) const"
+        }
+      }
+    },
+    "op:torch.classes.ifed.StringColumns": {
+      "kind": "structural",
+      "members": {
+        "__str__": {
+          "required": false,
+          "type": "std::string __str__() const"
+        },
+        "filter": {
+          "required": false,
+          "type": "c10::intrusive_ptr<StringColumns> filter(torch::Tensor mask) const"
+        },
+        "get": {
+          "required": false,
+          "type": "c10::intrusive_ptr<class StringColumn> get(const std::string& name) const"
+        },
+        "names": {
+          "required": false,
+          "type": "c10::List<std::string> names() const"
+        },
+        "select": {
+          "required": false,
+          "type": "c10::intrusive_ptr<StringColumns> select(c10::List<std::string> columns) const"
+        },
+        "show": {
+          "required": false,
+          "type": "void show() const"
+        }
+      }
+    },
+    "op:torch.classes.ifed.Tokenizer": {
+      "kind": "structural",
+      "members": {
+        "__init__": {
+          "required": false,
+          "type": "init<std::string,int64_t>"
+        },
+        "__pickle__": {
+          "required": false,
+          "type": "pickle"
+        },
+        "pad_id": {
+          "required": false,
+          "type": "int64_t pad_id() const"
+        },
+        "token_to_id": {
+          "required": false,
+          "type": "int64_t token_to_id(std::string token) const"
+        },
+        "vocab_size": {
+          "required": false,
+          "type": "int64_t vocab_size() const"
+        }
+      }
+    }
+  },
+  "version": "1.0.0"
+}

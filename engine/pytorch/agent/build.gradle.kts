@@ -1,4 +1,3 @@
-import buildsrc.registerSurfaceTask
 import org.gradle.internal.os.OperatingSystem
 import java.security.MessageDigest
 
@@ -444,6 +443,38 @@ val bridgeParts = tasks.register<BridgeSurfaceTask>("bridgeParts") {
   outputs.upToDateWhen { false }  // a probe must always reflect current state
 }
 
-// `./version` probe for agent-pytorch: transitive closure + own-impl hash (src/main incl. cpp -> patch) + the
-// native op/class contract folded in as a structural facet -> add op = minor, remove/signature-change = major.
-registerSurfaceTask(extraPartsFile = bridgeParts.flatMap { it.outputFile })
+// agent-server-pytorch WIRE CONTRACT surface for `./version` (referenced from versions/registry.json). Three fixed
+// facets: op registry (torch.classes.ifed.* from bridgeParts — add=minor, remove/sig=major), the state-envelope
+// format (IFED magic+version from safetensors.cpp — change=breaking), and the FederateConfigJson schema (Jackson-
+// tolerant, so an impl-hash => patch). The safetensors state payload itself is per-plan/opaque, not in the contract.
+val wireSurface by tasks.registering {
+  group = "versioning"
+  description = "Write the agent-server-pytorch wire contract surface to build/wire-surface.json for ./version."
+  dependsOn(bridgeParts)
+  // Capture concrete File/Provider locals at config time (no script-object refs in doLast — config-cache safe).
+  val bridgeOut = bridgeParts.flatMap { it.outputFile }
+  val safetensorsFile = cppSrc.file("safetensors.cpp").asFile
+  val configFile = rootProject.file("engine/pytorch/common/src/main/kotlin/FederateConfigJson.kt")
+  val outFile = layout.buildDirectory.file("wire-surface.json")
+  outputs.file(outFile)
+  outputs.upToDateWhen { false }
+  doLast {
+    @Suppress("UNCHECKED_CAST")
+    val bp = groovy.json.JsonSlurper().parse(bridgeOut.get().asFile) as Map<String, Any?>
+    val surface = linkedMapOf<String, Any>()
+    (bp["structural"] as? Map<String, Map<String, String>>)?.forEach { (cls, methods) ->  // op:* execution surface
+      surface["op:$cls"] = mapOf("kind" to "structural",
+        "members" to methods.entries.associate { it.key to mapOf("type" to it.value, "required" to false) }.toSortedMap())
+    }
+    val cpp = safetensorsFile.readText()  // envelope: IFED magic + version
+    val magic = Regex("""TORCH_ARCHIVE_MAGIC\s*=\s*\{([^}]*)\}""").find(cpp)?.groupValues?.get(1)?.replace(Regex("[^A-Za-z0-9]"), "") ?: "?"
+    val version = Regex("""TORCH_ARCHIVE_VERSION\s*=\s*(\d+)""").find(cpp)?.groupValues?.get(1) ?: "?"
+    surface["envelope"] = mapOf("kind" to "structural", "members" to mapOf(
+      "magic" to mapOf("type" to magic, "required" to false),
+      "version" to mapOf("type" to version, "required" to false)))
+    val md = MessageDigest.getInstance("SHA-256").apply { update(configFile.readBytes()) }  // config schema -> patch
+    surface["config"] = mapOf("kind" to "impl", "hash" to md.digest().joinToString("") { "%02x".format(it) }.take(12))
+    surface["assembly"] = mapOf("kind" to "assembly", "deps" to (bp["assembly"] ?: emptyMap<String, String>()))
+    outFile.get().asFile.writeText(groovy.json.JsonOutput.toJson(surface))
+  }
+}
