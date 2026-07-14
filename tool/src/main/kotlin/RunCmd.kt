@@ -166,7 +166,8 @@ object RunCmd {
     }
 
     val reporting = RunReportingServer()
-    val screen = RunScreen(parsed.plain)
+    val modeLabel = if (parsed.mode == RunTargetMode.SERVER) "server" else "simulate"
+    val screen = RunScreen(parsed.plain, RunHeader(modeLabel, target.endpoint, script.fileName.toString()))
     val supervisor = RunSupervisor(target, python, script, parsed.scriptArgs, reporting, screen)
 
     val signal = sun.misc.Signal("INT")

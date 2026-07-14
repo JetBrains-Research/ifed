@@ -22,13 +22,25 @@ through the **interactive-task API**: the training loop runs in your process, an
 
 ## Run it
 
-Local simulation (a real local IFED stack with two split Iris agents):
+In ifed 4.0 the `Client` no longer discovers or launches a simulation. There are two
+local ways to run, and `main.py` supports both:
+
+**Explicit `ifed.Simulation`** — the script starts a real local IFED stack itself (two
+split Iris agents built from `datasets.yaml`) when no endpoint is given:
 
 ```bash
-# Run from this example directory. With neither --endpoint nor IFED_SERVER,
-# Client discovers simulation.yaml automatically.
+# Run from this example directory.
 uv sync
-uv run python main.py
+uv run python main.py                 # main.py opens ifed.Simulation(...) itself
+```
+
+**Supervised by `ifed run`** — the runner discovers the nearest `simulation.yaml`,
+starts the stack, injects `IFED_SERVER`, and owns the task for the child's lifetime.
+`main.py` then takes the `ifed run`-injected endpoint and never opens its own
+simulation:
+
+```bash
+ifed run main.py --                   # runner owns the simulation + the task
 ```
 
 Against a live stack:
@@ -40,6 +52,8 @@ ifed data store --spec datasets.yaml   # feed each agent (see docs/cli/data.md)
 
 # 2. drive the loop against the driver
 uv run python main.py --endpoint http://localhost:55004 --population /hive
+# or, supervised:
+ifed run main.py --server http://localhost:55004 -- --population /hive
 ```
 
 `run.task_id` printed at start is a regular task id — `ifed task status <id>` and
@@ -48,6 +62,7 @@ uv run python main.py --endpoint http://localhost:55004 --population /hive
 ## Files
 
 - `main.py` — the functional loss, task declaration, and local SGD loop.
-- `simulation.yaml` — the automatically discovered local agent topology and Iris data.
+- `simulation.yaml` — the local agent topology + Iris data used by an explicit
+  `ifed.Simulation` and discovered by `ifed run`.
 - `datasets.yaml` — Iris records for feeding real agents in the remote path.
 - `pyproject.toml` — editor venv + dependency pins (checked against the server catalog).

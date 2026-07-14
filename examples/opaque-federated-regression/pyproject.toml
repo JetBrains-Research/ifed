@@ -3,7 +3,7 @@ name = "opaque-federated-regression"
 version = "1.0.0"
 requires-python = ">=3.11,<3.13"
 dependencies = [
-    "ifed-sdk==3.2.0",
+    "ifed-sdk==4.0.0",
     "opaque-federated",
     "opaque-dpsgd",
     "opaque-optimizers",
@@ -19,10 +19,10 @@ dependencies = [
 # cannot use local path sources for ifed (push ifed changes to the branch to
 # see them here).
 [tool.uv.sources]
-ifed-sdk = { git = "https://github.com/JetBrains-Research/ifed", branch = "evgri243/opaque-integration", subdirectory = "engine/pytorch/python/sdk" }
-ifed-compiler = { git = "https://github.com/JetBrains-Research/ifed", branch = "evgri243/opaque-integration", subdirectory = "engine/pytorch/python/compiler" }
-ifed-server = { git = "https://github.com/JetBrains-Research/ifed", branch = "evgri243/opaque-integration", subdirectory = "engine/pytorch/python/server" }
-ifed-native = { git = "https://github.com/JetBrains-Research/ifed", branch = "evgri243/opaque-integration", subdirectory = "engine/pytorch/python/native" }
+ifed-sdk = { git = "https://github.com/JetBrains-Research/ifed", branch = "claude/sdk-lifecycle-ifed-run-9p6w6w", subdirectory = "engine/pytorch/python/sdk" }
+ifed-compiler = { git = "https://github.com/JetBrains-Research/ifed", branch = "claude/sdk-lifecycle-ifed-run-9p6w6w", subdirectory = "engine/pytorch/python/compiler" }
+ifed-server = { git = "https://github.com/JetBrains-Research/ifed", branch = "claude/sdk-lifecycle-ifed-run-9p6w6w", subdirectory = "engine/pytorch/python/server" }
+ifed-native = { git = "https://github.com/JetBrains-Research/ifed", branch = "claude/sdk-lifecycle-ifed-run-9p6w6w", subdirectory = "engine/pytorch/python/native" }
 opaque-base = { path = "../../../opaque/packages/opaque-base", editable = true }
 opaque-engine = { path = "../../../opaque/packages/opaque-engine", editable = true }
 opaque-accounting = { path = "../../../opaque/packages/opaque-accounting", editable = true }

@@ -1,0 +1,30 @@
+[project]
+name = "interactive-unbounded"
+version = "1.0.0"
+requires-python = ">=3.10"
+dependencies = [
+    "ifed-sdk==4.0.0",
+    "torch==2.11.0",
+]
+
+[tool.uv.sources]
+ifed-sdk = { path = "../../engine/pytorch/python/sdk", editable = true }
+ifed-compiler = { path = "../../engine/pytorch/python/compiler", editable = true }
+ifed-server = { path = "../../engine/pytorch/python/server", editable = true }
+ifed-agent = { path = "../../engine/pytorch/python/agent", editable = true }
+ifed-player = { path = "../../engine/pytorch/python/player", editable = true }
+ifed-native = { path = "../../engine/pytorch/python/native", editable = true }
+
+# Mirror the workspace's torch resolution: prefer the CPU wheel index to avoid
+# the multi-GB CUDA download and stay ABI-compatible with the native bridge.
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+
+[tool.uv]
+index-strategy = "unsafe-first-match"

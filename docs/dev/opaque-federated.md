@@ -51,7 +51,7 @@ population = fed.Population(name="/hive")
 sampler    = fed.MinSepSampler(population, batch_size=8, bands=4)
 loader     = fed.DataLoader(population, batch_sampler=sampler, rounds=60)
 
-with ifed.Client(server="http://host:15004") as client:
+with ifed.Client(server="http://host:15004") as client:   # or ifed.Simulation(...).client()
     grad_fn, clip_state   = fed.clipped_grad(loss_fn, client, clipping_norm=1.0,
                                              params=params, data=Iris)
     noise_fn, noise_state = gaussian_noise(noise_multiplier=sigma, key=key(42))
@@ -99,7 +99,14 @@ This structure is what makes the sampler honest:
   `noise_state`, `opt_state`, accountant) across rounds; IFED is a per-round
   gradient oracle.
 
-The client seam is `ifed.Task → Client.create_task(...) → Run.iterate(state)` — see
+**Unbounded loaders.** A `DataLoader` with `rounds=None` (an open-ended participation
+schedule) maps to an unbounded interactive IFED task (`iterations=None`); the loop is then
+finished explicitly by the researcher (`run.complete()`), rather than counting down a fixed
+horizon. `clipped_grad` passes `cohort.rounds` straight through, so `None` flows to the task
+unchanged.
+
+The client seam is `ifed.Task → Client.create_task(...) → Run.iterate(state)` — the client
+comes from `ifed.Client(server=…)` (or `ifed.Simulation(...).client()` for a local run) — see
 [Federated client](federated-client.md).
 
 ## 4. Where each concept lives

@@ -209,12 +209,32 @@ The PyTorch engine supports GPU execution via CUDA (Linux) and MPS/Metal (macOS)
 ### Interactive tasks
 
 Interactive tasks (`FederatedTask.interactive`) gate every iteration on a client-submitted
-round input: `FederatedTaskWorkflow` gains `submitRoundInput`/`completeTask` signals and a
-`getRound(iteration)` query (round-input timeout fails abandoned tasks); driver endpoints
-`POST /driver/v1/tasks/{id}/rounds`, `GET .../rounds/{n}`, `POST .../{id}:complete`.
+round input. As of the SDK-4.0 lifecycle the driver contract is **acknowledged and explicit**
+(see `docs/dev/federated-client.md`, `docs/dev/opaque-federated.md`, `docs/tasks/ifed-run.md`):
+
+- **Acknowledged Updates, not signals.** `FederatedTaskWorkflow` exposes `@UpdateMethod`
+  `submitRound`/`complete` (+ validators) and a `getTaskState()` query; the deprecated
+  `submitRoundInput`/`completeTask` signals + `getRound` query remain one release for wire
+  compat. Endpoints `POST /driver/v1/tasks/{id}/rounds`, `GET .../rounds/{n}`,
+  `POST .../{id}:complete`. The validator enforces one-round-outstanding (409 →
+  `RoundInProgressError`), rejects `round <= completedRounds` as `ALREADY_FINALIZED` (replayed
+  as an idempotent ACK), and orders complete/cancel against in-flight rounds.
+- **Explicit task states.** `FederatedTaskStatus.state: TaskState?`
+  (`STARTING`/`WAITING_FOR_ROUND_INPUT`/`RUNNING`/`COMPLETING`/`SUCCEEDED`/`FAILED`/`CANCELLED`/`IDLE_DEADLINE_EXCEEDED`),
+  merged in `DriverCore.getTaskStatus` from the workflow query + `WorkflowExecutionStatus`.
+  Progress (`totalIterations`, `percentage`) is nullable — unbounded tasks report neither.
+- **Unbounded + idle deadline.** `WorkflowTask.iterationCount: Long?` (`null` = unbounded,
+  interactive only) with `continueAsNew` at round boundaries carrying `RolloverState`;
+  `idleDeadline` bounds only the between-rounds wait (exhaustion → `IDLE_DEADLINE_EXCEEDED`).
+- **Durable round manifests.** A driver-queue `RoundCatalogActivity` writes
+  `tasks/<id>/rounds/<n>.json` (+ `final.json`) to artifact storage instead of growing
+  workflow memory; `getRound` reads the manifest, and a result past `roundRetentionDays`
+  (default 7) returns HTTP 410 → `RoundResultExpiredError`.
+- **Client-generated task IDs.** `Client.create_task` sets `taskId = task-<uuid>` +
+  `REJECT_DUPLICATE`; a duplicate create returns the existing task's status (idempotent).
+
 `FederatedIterationWorkflow` and the agent flow are untouched — the round input becomes the
-iteration's `sourceState`. Three companion pieces (see `docs/dev/federated-client.md` and
-`docs/dev/opaque-federated.md`):
+iteration's `sourceState`. Companion pieces:
 
 - **`ifed.FunctionalModel`** (`sdk/src/ifed/functional.py`) — generates a jit-compatible
   `FederatedModel` from a functional `loss_fn(params, data)` with explicit params
@@ -225,16 +245,29 @@ iteration's `sourceState`. Three companion pieces (see `docs/dev/federated-clien
   dispatches on its presence. Python-side states use the `IFCP` cloudpickle blob format;
   the agent-bound prepare output stays in the C++ `IFED` torch-pickle format (empty
   containers are not torch-pickleable — use non-empty placeholders in metrics).
-- **`ifed` SDK** (`engine/pytorch/python/sdk`) — `ifed.pytorch.compile(model)` produces a
-  reusable engine plan, and `Client.create_task(Task(...))` creates native tasks. Interactive
+- **`ifed` SDK 4.0** (`engine/pytorch/python/sdk`) — `ifed.pytorch.compile(model)` produces a
+  reusable engine plan, and `Client.create_task(Task(...))` creates native tasks. `Client` is
+  **endpoint-only** (no server → `ConfigurationError`; `close()` is transport-only); a local
+  stack is stood up explicitly via the typed `ifed.Simulation([AgentGroup(...)])` context
+  manager (sources `InlineRecords`/`LocalData`/`UrlData`), which the companion wheel
+  `ifed-tool-jar` (`pip install ifed-sdk[simulation]`) supplies the tool JAR for. Interactive
   tasks wait until `run.iterate(state)` starts each round, so assign separation spans the
-  task. Omitted callbacks default to broadcast/sum/identity (pickled by value); local
-  simulation discovers `simulation.yaml`. Examples: `examples/functional-regression/`,
-  `examples/opaque-federated-regression/`.
+  task; one round outstanding at a time. Omitted callbacks default to broadcast/sum/identity
+  (pickled by value). Examples: `examples/functional-regression/`,
+  `examples/interactive-unbounded/`, `examples/opaque-federated-regression/`.
+- **`ifed run` supervisor** (`tool/RunCmd.kt` and friends) — `ifed run [flags] <script> --
+  [args]` supervises a Python script that drives interactive tasks: resolves one target
+  (`--server` / `--simulate` / discovered `simulation.yaml`), injects `IFED_SERVER`, owns
+  every reported task, and renders a live multi-task panel (`RunScreen`/`RunScreenModel`/
+  `RunTailBuffer`; plain byte-forwarding fallback off-TTY). It shares an **acknowledged
+  reporting channel** with the SDK over a loopback capability socket
+  (`tool/RunReportingServer.kt` ↔ `ifed/_reporting.py`); absent its env vars every reporting
+  call is a no-op, so scripts run identically under plain `python`.
 
 The DP consumer (opaque, `opaque.federated`) ships per-client clipping as its pickled
-`aggregate` and maps its own sampler/loader/cohort values onto native IFED task restrictions;
-noise, optimizer, and accounting stay in the researcher's local loop.
+`aggregate` and maps its own sampler/loader/cohort values onto native IFED task restrictions
+(unbounded loaders → `iterations=None`); noise, optimizer, and accounting stay in the
+researcher's local loop.
 
 ### Artifact Storage
 

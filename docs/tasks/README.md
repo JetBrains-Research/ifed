@@ -30,6 +30,7 @@ Every task has two YAML files. References:
 Test, run, inspect, adjust, repeat.
 
 - [Running tasks](running.md) — `ifed task play` (single iteration), `ifed task run` (full task), `--server` (real cluster).
+- [ifed run](ifed-run.md) — supervise a Python script that drives one or more interactive tasks (researcher-owned SDK lifecycle).
 - [Viewing results](viewing-results.md) — `export`/`--output`, `--resume`, `status`.
 - [Troubleshooting](troubleshooting.md) — every error category with the most likely fix.
 
