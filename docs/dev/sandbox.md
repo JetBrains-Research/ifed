@@ -2,7 +2,7 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Dev](README.md) / Sandbox
 
-The sandbox spawns isolated worker processes that execute plan code (PyTorch model, Kotlin DSL, TFF). The executor and agent talk to workers over a protobuf gRPC service.
+The sandbox spawns isolated worker processes that execute plan code (PyTorch model, Kotlin DSL). The executor and agent talk to workers over a protobuf gRPC service.
 
 ## Layers
 
@@ -36,7 +36,7 @@ User namespaces + bind mounts confine the worker. When `IFED_ALLOW_PYTORCH_CUDA=
 
 ## Sandbox engine RPC
 
-`SandboxEngine` (the gRPC service) is the boundary. Server-side: `engine/sandbox/server/proxy/` packages the request, sends it to a worker. Worker-side: dispatches into the appropriate engine type (`KotlinServerEngine` / `PytorchServerEngine` / `TffServerEngine`).
+`SandboxEngine` (the gRPC service) is the boundary. Server-side: `engine/sandbox/server/proxy/` packages the request, sends it to a worker. Worker-side: dispatches into the appropriate engine type (`KotlinServerEngine` / `PytorchServerEngine`).
 
 ## Failure modes
 

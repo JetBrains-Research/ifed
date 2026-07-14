@@ -2,7 +2,6 @@ package org.jetbrains.ifed.engine.api.common
 
 enum class ExecutionEngineType {
   UNKNOWN,
-  TFF,
   KOTLIN,
   PYTORCH,
 }

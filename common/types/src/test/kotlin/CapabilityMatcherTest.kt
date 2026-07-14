@@ -222,10 +222,8 @@ class CapabilityMatcherTest {
   }
 
   @Test
-  fun `tff and unknown engine types do not enforce a capability check today`() {
-    // TFF is not yet wired through the agent capabilities; UNKNOWN is the default.
-    // Either should match regardless of agent's kotlin/pytorch flags.
-    assertTrue(CapabilityMatcher.matches(caps(pytorch = false, kotlin = false), req(), ExecutionEngineType.TFF))
+  fun `unknown engine type does not enforce a capability check today`() {
+    // UNKNOWN matches regardless of agent's kotlin/pytorch flags.
     assertTrue(CapabilityMatcher.matches(caps(pytorch = false, kotlin = false), req(), ExecutionEngineType.UNKNOWN))
   }
 

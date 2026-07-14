@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 
 class ServerEngineServiceTest {
 
-  private fun service() = ServerEngineService(tffBatchSize = 1)
+  private fun service() = ServerEngineService()
 
   private fun request(
     engineType: String,
@@ -73,7 +73,7 @@ class ServerEngineServiceTest {
     val requests = listOf(
       request("BADTYPE", CommandType.CT_INIT),
       request(ExecutionEngineType.KOTLIN.name, CommandType.CT_UNDEFINED),
-      request(ExecutionEngineType.TFF.name, CommandType.CT_FEDERATE),
+      request("REMOVED_ENGINE", CommandType.CT_FEDERATE),
     )
 
     for (req in requests) {

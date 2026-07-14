@@ -86,7 +86,7 @@ class FederatedIterationWorkflowTest {
       assertEquals("a1.state", it.agentStates.refs[0].path)
       assertEquals("target/cp", it.aggrState)
       assertEquals("plan.pb", it.plan.path)
-      assertEquals(ExecutionEngineType.TFF, it.engine.type)
+      assertEquals(ExecutionEngineType.KOTLIN, it.engine.type)
     }
 
     val populationSA = WorkflowStub.fromTyped(workflow).describe().typedSearchAttributes.get(SearchAttrs.POPULATION)
@@ -151,7 +151,7 @@ class FederatedIterationWorkflowTest {
     val agentTask = workflow.agentTask()
     assertEquals("work/agent.state", agentTask.state.path)
     assertEquals("work/agent_plan.pb", agentTask.plan.path)
-    assertEquals(ExecutionEngineType.TFF, agentTask.engine.type)
+    assertEquals(ExecutionEngineType.KOTLIN, agentTask.engine.type)
     assertThrows<ExecutionException> { resultFuture.get() }
   }
 
@@ -171,7 +171,7 @@ class FederatedIterationWorkflowTest {
     ),
     storage = ArtifactStorageSpec.Fs(rootDir = Path.of("")),
     computation = WorkflowComputation(
-      engine = ComputationEngine(type = ExecutionEngineType.TFF),
+      engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
       workDir = workDir,
       serverPlan = ArtifactReference(serverPlan, ""),
       agentPlan = ArtifactReference("work/agent_plan.pb", "checksum"),

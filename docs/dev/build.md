@@ -75,4 +75,4 @@ Configuration in `agent/core/build.gradle.kts`. See [agent SDK](agent-sdk.md).
 - [Module conventions](module-conventions.md) — Gradle convention plugin.
 - [Testing](testing.md) — test commands.
 - [Ports](ports.md) — what ports the running services use.
-- [Tools](tools.md) — TFF tools, Agent Hive.
+- [Tools](tools.md) — Agent Hive.

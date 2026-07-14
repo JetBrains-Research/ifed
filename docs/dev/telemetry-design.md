@@ -199,7 +199,7 @@ Persistence latency, history shard health, matching task-queue backlog, frontend
 | `ifed_task_completed_total` | counter | service, engine, result | driver HTTP handler / finalize activity — **NOT workflow body** | task success/failed/aborted throughput |
 | `ifed_iteration_phase_total` (optional) | counter | service, phase | `FederatedIterationWorkflowImpl` via `Workflow.getMetricsScope()` only [c9] | iteration phase transitions (replay-safe) |
 
-`phase ∈ {INIT,PREPARE,AGGREGATE,FINALIZE}`, `engine ∈ {KOTLIN,PYTORCH,TFF}`, `gpu ∈ {cpu,cuda,mps}`, `result ∈ {success,failure}`. Lifecycle counts come primarily from the Temporal `temporal_workflow_*` counters above; any counter inside workflow code MUST use `Workflow.getMetricsScope()` (returns a replay-aware `com.uber.m3.tally.Scope`, **not** a Micrometer meter) [corrected: c9].
+`phase ∈ {INIT,PREPARE,AGGREGATE,FINALIZE}`, `engine ∈ {KOTLIN,PYTORCH}`, `gpu ∈ {cpu,cuda,mps}`, `result ∈ {success,failure}`. Lifecycle counts come primarily from the Temporal `temporal_workflow_*` counters above; any counter inside workflow code MUST use `Workflow.getMetricsScope()` (returns a replay-aware `com.uber.m3.tally.Scope`, **not** a Micrometer meter) [corrected: c9].
 
 ### Domain — agent assignment (assigner, plain registry)
 | name | type | labels | emitted from | purpose |

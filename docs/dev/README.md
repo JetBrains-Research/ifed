@@ -17,7 +17,7 @@ This track is for engineers extending IFED itself: services, engines, sandbox, d
 
 - [Architecture](architecture.md) — bird's-eye view, service responsibilities.
 - [Workflows](workflows.md) — Temporal workflow hierarchy with signal/query catalog.
-- [Engine factories](engine-factories.md) — Inproc vs Sandbox; KOTLIN, PYTORCH, TFF engine types.
+- [Engine factories](engine-factories.md) — Inproc vs Sandbox; KOTLIN, PYTORCH engine types.
 - [Sandbox](sandbox.md) — worker process pool, isolation profiles.
 - [Artifact storage](artifact-storage.md) — `ArtifactStorageSpec` backends.
 - [Error reporting](error-reporting.md) — `ErrorClassifier` and the abort signal flow.
@@ -44,7 +44,7 @@ This track is for engineers extending IFED itself: services, engines, sandbox, d
 - [Ports](ports.md) — Docker / dev / Kubernetes port plan.
 - [Telemetry](telemetry-design.md) — metrics design: Micrometer `/metrics`, Temporal SDK scope, self-hosted Prometheus + Grafana, metric catalog, dashboard, phased rollout.
 - [Testing](testing.md) — unit, integration, performance.
-- [Tools](tools.md) — TFF utilities, Agent Hive.
+- [Tools](tools.md) — Agent Hive.
 - [Tech debt](tech-debt.md) — open work items.
 
 ## Cross-persona
