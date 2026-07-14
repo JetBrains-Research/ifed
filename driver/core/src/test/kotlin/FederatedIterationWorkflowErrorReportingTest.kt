@@ -82,6 +82,9 @@ class FederatedIterationWorkflowErrorReportingTest {
         accessTtl = Duration.ofMinutes(10),
         interactive = false,
         roundInputTimeout = Duration.ofHours(1),
+        idleDeadline = null,
+        roundRetention = Duration.ofDays(7),
+        rollover = null,
     )
 
     private fun makeReport(

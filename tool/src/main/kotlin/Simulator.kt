@@ -22,10 +22,12 @@ import org.jetbrains.ifed.common.server.createServer
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
+import org.jetbrains.ifed.driver.api.http.RoundInputRequest
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.DRIVER_TASK_QUEUE
 import org.jetbrains.ifed.driver.core.DriverCore
 import org.jetbrains.ifed.driver.core.FederatedIterationWorkflowImpl
 import org.jetbrains.ifed.driver.core.FederatedTaskWorkflowImpl
+import org.jetbrains.ifed.driver.core.RoundCatalogActivityImpl
 import org.jetbrains.ifed.driver.service.driverRoutes
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineConfig
 import org.jetbrains.ifed.engine.factory.sandbox.server.SandboxServerEngineFactory
@@ -95,6 +97,7 @@ class Simulator(
   private val agents: MutableList<AgentApi> = mutableListOf()
   private val storageSpec = ArtifactStorageSpec.Fs(workDir)
   private val driver = DriverCore(workflowClient, storageSpec)
+  private val roundCatalog = RoundCatalogActivityImpl()
   private val dependencyStorage = System.getenv("IFED_DEPS_BASE_DIR")?.
     let { ArtifactStorageSpec.Fs(Path.of(it)) }
     ?: ArtifactStorageSpec.Http("https://packages.jetbrains.team/files/p/fed/fedor/ifed")
@@ -143,6 +146,7 @@ class Simulator(
       FederatedTaskWorkflowImpl::class.java,
       FederatedIterationWorkflowImpl::class.java
     )
+    driverWorker.registerActivitiesImplementations(roundCatalog)
 
     executorWorker.registerActivitiesImplementations(ExecutionActivityImpl(engineFactory, execDir))
     workerFactory.start()
@@ -169,6 +173,9 @@ class Simulator(
   override suspend fun getTaskStatus(taskId: String): FederatedTaskStatus = driver.getTaskStatus(taskId)
   override suspend fun abortTask(taskId: String, force: Boolean): FederatedTaskStatus = driver.abortTask(taskId, force)
   override suspend fun getUploads(targets: List<String>) = driver.getUploads(targets)
+  override suspend fun submitRound(taskId: String, input: RoundInputRequest) = driver.submitRound(taskId, input)
+  override suspend fun getRound(taskId: String, iteration: Long) = driver.getRound(taskId, iteration)
+  override suspend fun completeTask(taskId: String): FederatedTaskStatus = driver.completeTask(taskId)
 
   override suspend fun catalog() = executor.catalog()
 
@@ -208,6 +215,7 @@ class Simulator(
 
     assigner.close()
     driver.close()
+    roundCatalog.close()
     try {
       workerFactory.shutdownNow()
       workerFactory.awaitTermination(5, TimeUnit.SECONDS)

@@ -67,6 +67,9 @@ class DriverCoreAbortTest {
         accessTtl = Duration.ofMinutes(10),
         interactive = false,
         roundInputTimeout = Duration.ofHours(1),
+        idleDeadline = null,
+        roundRetention = Duration.ofDays(7),
+        rollover = null,
     )
 
     // Registers a child iteration that sleeps so the parent stays RUNNING when we call abort.

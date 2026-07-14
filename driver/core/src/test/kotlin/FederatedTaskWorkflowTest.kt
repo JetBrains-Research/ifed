@@ -14,6 +14,7 @@ import org.jetbrains.ifed.common.types.AssignSeparationPolicy
 import org.jetbrains.ifed.common.types.Requirements
 import org.jetbrains.ifed.common.types.ComputationPolicy
 import org.jetbrains.ifed.driver.api.http.FederatedIterationResult
+import org.jetbrains.ifed.driver.api.http.TaskState
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
 import org.jetbrains.ifed.driver.api.temporal.RoundInput
 import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
@@ -32,6 +33,9 @@ class FederatedTaskWorkflowTest {
   @RegisterExtension
   val testWorkflowExtension: TestWorkflowExtension = TestWorkflowExtension.newBuilder()
     .registerWorkflowImplementationTypes(FederatedTaskWorkflowImpl::class.java)
+    // The round-manifest activity is exercised through DriverCore/manifest reads in server-level
+    // tests; here a no-op impl keeps interactive workflows from blocking on an unregistered activity.
+    .setActivityImplementations(NoOpRoundCatalog())
     .setDoNotStart(true)
     // for debug uncomment:
     // .setWorkerOptions(WorkerOptions.newBuilder().setDefaultDeadlockDetectionTimeout(60000).build())
@@ -48,7 +52,7 @@ class FederatedTaskWorkflowTest {
       serverPlan = "plan"
     )
 
-    val result = workflow.execute(task)
+    val result = workflow.execute(task)!!
     val w = WorkflowStub.fromTyped(workflow).execution!!.workflowId
     assertEquals("/tmp/federated/$w/result.state", result.targetState.path)
 
@@ -75,7 +79,7 @@ class FederatedTaskWorkflowTest {
       iterationCount = 2,
     )
 
-    val result = workflow.execute(task)
+    val result = workflow.execute(task)!!
     val w = WorkflowStub.fromTyped(workflow).execution!!.workflowId
     assertEquals("/tmp/federated/$w/result.state", result.targetState.path)
     val capturedIterations = mutableListOf<WorkflowIteration>()
@@ -111,7 +115,7 @@ class FederatedTaskWorkflowTest {
       serverPlan = "plan"
     )
 
-    val result = workflow.execute(task)
+    val result = workflow.execute(task)!!
     val w = WorkflowStub.fromTyped(workflow).execution!!.workflowId
     assertEquals("/tmp/federated/$w/result.state", result.targetState.path)
 
@@ -282,7 +286,7 @@ class FederatedTaskWorkflowTest {
   }
 
   @Test
-  fun `interactive task fails when completed before any iteration`(
+  fun `interactive task completes with no result when completed before any iteration`(
     testEnv: TestWorkflowEnvironment,
     worker: Worker,
     workflow: FederatedTaskWorkflow,
@@ -293,15 +297,12 @@ class FederatedTaskWorkflowTest {
     WorkflowClient.start { workflow.execute(task) }
     workflow.completeTask()
 
-    val e = org.junit.jupiter.api.Assertions.assertThrows(Exception::class.java) {
-      WorkflowStub.fromTyped(workflow).getResult(
-        org.jetbrains.ifed.driver.api.http.FederatedTaskResult::class.java
-      )
-    }
-    org.junit.jupiter.api.Assertions.assertTrue(
-      generateSequence(e as Throwable) { it.cause }.any { it.message?.contains("before any iteration") == true },
-      "expected NoIterations failure, got: $e",
+    // No-result completion is a success returning null (replaces the old NoIterations failure).
+    val result = WorkflowStub.fromTyped(workflow).getResult(
+      org.jetbrains.ifed.driver.api.http.FederatedTaskResult::class.java
     )
+    org.junit.jupiter.api.Assertions.assertNull(result, "no-result completion should return null")
+    assertEquals(TaskState.SUCCEEDED, workflow.getTaskState())
   }
 
   @Test
@@ -328,11 +329,12 @@ class FederatedTaskWorkflowTest {
 
   fun makeTask(
     sourceState: String? = null,
-    iterationCount: Long = 1,
+    iterationCount: Long? = 1,
     population: String = "",
     serverPlan: String = "",
     interactive: Boolean = false,
     roundInputTimeout: Duration = Duration.ofHours(1),
+    idleDeadline: Duration? = null,
   ) = WorkflowTask(
     population = Population(
       name = population, cardinality = 0, version = VersionRange.of("0.0.0")
@@ -348,5 +350,8 @@ class FederatedTaskWorkflowTest {
     accessTtl = Duration.ofMinutes(10),
     interactive = interactive,
     roundInputTimeout = roundInputTimeout,
+    idleDeadline = idleDeadline,
+    roundRetention = Duration.ofDays(7),
+    rollover = null,
   )
 }

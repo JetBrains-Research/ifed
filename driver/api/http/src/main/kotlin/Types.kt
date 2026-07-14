@@ -22,25 +22,49 @@ data class Computation(
 data class FederatedTask(
   val population: Population,
   val computation: Computation,
-  val iterationCount: Long,
+  // Nullable: null = unbounded (interactive only); a positive count otherwise. HTTP DTOs may
+  // carry field defaults for wire-compat, so an older client that omits it still deserializes.
+  val iterationCount: Long? = null,
   // Interactive tasks gate every iteration on a client-submitted round input
-  // (see RoundInputRequest); iterationCount is the upper bound on rounds.
+  // (see RoundInputRequest); iterationCount is the upper bound on rounds when set.
   val interactive: Boolean = false, // why: wire-compat with older clients that omit the field
   val roundInputTimeoutSeconds: Long = 3600,
+  // Optional cumulative idle budget (seconds), consumed only while waiting for round input.
+  val idleDeadlineSeconds: Long? = null,
+  // Finalized-round retention (days); null defaults to 7 in the workflow layer.
+  val roundRetentionDays: Long? = null,
+  // Client-generated task id (also the Temporal workflow id) enabling idempotent creation.
+  val taskId: String? = null,
 )
 
 enum class IterationPhase {
   INIT, PREPARE, FEDERATE, AGGREGATE, FINALIZE,
 }
 
+/** Explicit lifecycle state of a federated task. Terminal states settle the task. */
+enum class TaskState {
+  STARTING,
+  WAITING_FOR_ROUND_INPUT,
+  RUNNING,
+  COMPLETING,
+  SUCCEEDED,
+  FAILED,
+  CANCELLED,
+  IDLE_DEADLINE_EXCEEDED;
+
+  fun isTerminal() = this == SUCCEEDED || this == FAILED || this == CANCELLED || this == IDLE_DEADLINE_EXCEEDED
+}
+
 @NoArg
 data class TaskProgress(
   val currentIteration: Long,
-  val totalIterations: Long,
+  // Nullable: unbounded tasks have no known total, so progress is indeterminate.
+  val totalIterations: Long?,
   val phase: IterationPhase,
   val submissionsReceived: Int,
   val submissionsExpected: Int,
-  val percentage: Int,
+  // Nullable: an unbounded task cannot compute a percentage.
+  val percentage: Int?,
 )
 
 @NoArg
@@ -52,6 +76,7 @@ data class FederatedTaskStatus(
   val progress: TaskProgress? = null,
   val errors: TaskErrorStats? = null,
   val cancelled: Boolean = false, // why: wire-compat with older drivers that omit the field
+  val state: TaskState? = null,   // why: null for pre-lifecycle drivers/workflows
 )
 
 @NoArg
@@ -59,12 +84,31 @@ data class AbortRequest(
   val force: Boolean,
 )
 
-fun FederatedTaskStatus.isFinished() = this.result != null || this.error != null || this.cancelled
+fun FederatedTaskStatus.isFinished() =
+  this.result != null || this.error != null || this.cancelled || this.state?.isTerminal() == true
 
 fun TaskProgress.displayLine(): String {
   val subs = if (phase == IterationPhase.FEDERATE) " [${submissionsReceived}/${submissionsExpected}]" else ""
-  return "iteration ${currentIteration}/${totalIterations} ${phase}$subs ${percentage}%"
+  val total = totalIterations?.toString() ?: "∞"
+  val pct = percentage?.let { " $it%" } ?: ""
+  return "iteration ${currentIteration}/${total} ${phase}$subs$pct"
 }
+
+/** Reason code carried in a 4xx/410 round-submit or round-query response body. */
+@NoArg
+data class RoundRejection(
+  // ROUND_IN_PROGRESS | ALREADY_FINALIZED | OUT_OF_ORDER | USE_INIT_ONLY_ROUND_1 |
+  // EXCEEDS_ITERATION_COUNT | TASK_COMPLETED | TASK_CANCELLED | NOT_INTERACTIVE |
+  // MISSING_PATH | ROUND_RESULT_EXPIRED
+  val code: String,
+  val message: String,
+)
+
+/** DriverCore -> DriverService signal: a submitRound update was rejected by the workflow validator. */
+class RoundRejectedException(val code: String, message: String) : RuntimeException(message)
+
+/** DriverCore -> DriverService signal: a round result exists but its retention window has elapsed. */
+class RoundResultExpiredException(val iteration: Long, message: String) : RuntimeException(message)
 
 @NoArg
 data class FederatedTaskResult(

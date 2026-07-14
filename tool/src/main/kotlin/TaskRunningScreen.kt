@@ -349,8 +349,10 @@ class TaskRunningScreen(
    */
   private fun computeOverallPercentage(): Int {
     val progress = status?.progress
-    if (progress != null) {
-      return TOOL_PHASE_BUDGET + (progress.percentage * (100 - TOOL_PHASE_BUDGET) / 100)
+    // Folder tasks are always bounded, so percentage is present; fall back to 0 defensively.
+    val pct = progress?.percentage
+    if (progress != null && pct != null) {
+      return TOOL_PHASE_BUDGET + (pct * (100 - TOOL_PHASE_BUDGET) / 100)
     }
     val label = toolPhaseLabel
     if (label != null) {

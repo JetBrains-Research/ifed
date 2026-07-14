@@ -1,15 +1,19 @@
 package org.jetbrains.ifed.driver.core
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.temporal.api.common.v1.WorkflowExecution
 import io.temporal.api.enums.v1.WorkflowExecutionStatus
+import io.temporal.api.enums.v1.WorkflowIdReusePolicy
 import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest
 import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionResponse
 import io.temporal.client.WorkflowClient
+import io.temporal.client.WorkflowExecutionAlreadyStarted
 import io.temporal.client.WorkflowFailedException
 import io.temporal.client.WorkflowNotFoundException
 import io.temporal.client.WorkflowOptions
+import io.temporal.client.WorkflowUpdateException
 import io.temporal.failure.ApplicationFailure
 import io.temporal.failure.ChildWorkflowFailure
 import kotlinx.coroutines.Dispatchers
@@ -20,11 +24,14 @@ import org.jetbrains.ifed.artifactStorage.api.ArtifactStorageSpec
 import org.jetbrains.ifed.artifactStorage.factory.createArtifactStorage
 import org.jetbrains.ifed.artifactStorage.gcp.client.GcsStorageProvider
 import org.jetbrains.ifed.assigner.api.http.TaskErrorStats
+import org.jetbrains.ifed.common.serialize.jsonMapper
 import org.jetbrains.ifed.driver.api.http.*
 import org.jetbrains.ifed.driver.api.temporal.Constants.Companion.DRIVER_TASK_QUEUE
+import org.jetbrains.ifed.driver.api.temporal.CompleteRequest
 import org.jetbrains.ifed.driver.api.temporal.FederatedTaskWorkflow
 import org.jetbrains.ifed.driver.api.temporal.IterationProgress
-import org.jetbrains.ifed.driver.api.temporal.RoundInput
+import org.jetbrains.ifed.driver.api.temporal.RoundManifest
+import org.jetbrains.ifed.driver.api.temporal.RoundSubmission
 import org.jetbrains.ifed.driver.api.temporal.WorkflowTask
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -40,9 +47,12 @@ class DriverCore(
   companion object {
     private val log: Logger = LoggerFactory.getLogger(DriverCore::class.java)
     private const val TASK_WORKFLOW_TYPE = "FederatedTaskWorkflow"
+    private val TASK_ID_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+    private val RUN_TIMEOUT: Duration = Duration.ofHours(24)
   }
 
   private val storage: ArtifactStorage
+  private val manifestMapper: ObjectMapper = jsonMapper()
 
   init {
     GcsStorageProvider.register()
@@ -55,20 +65,36 @@ class DriverCore(
 
   override suspend fun createTask(task: FederatedTask): FederatedTaskStatus {
     val wfTask = WorkflowTask.of(task, storageSpec, accessTtl)
-    val execution = WorkflowClient.start {
-      val options = WorkflowOptions.newBuilder()
-        .setTaskQueue(DRIVER_TASK_QUEUE)
-        .setWorkflowExecutionTimeout(Duration.ofHours(24))
-        .build()
-      client.newWorkflowStub(FederatedTaskWorkflow::class.java, options).execute(wfTask)
+    val requestedId = task.taskId
+    require(requestedId == null || TASK_ID_REGEX.matches(requestedId)) { "Invalid taskId: $requestedId" }
+
+    val builder = WorkflowOptions.newBuilder().setTaskQueue(DRIVER_TASK_QUEUE)
+    // An unbounded (interactive, iterationCount==null) task must not carry an execution timeout —
+    // that timeout spans all continue-as-new runs and would force-fail a long-lived session.
+    // A per-run timeout still bounds each individual run (continue-as-new resets it).
+    if (task.iterationCount != null) builder.setWorkflowExecutionTimeout(RUN_TIMEOUT)
+    builder.setWorkflowRunTimeout(RUN_TIMEOUT)
+    if (requestedId != null) {
+      builder.setWorkflowId(requestedId)
+        .setWorkflowIdReusePolicy(WorkflowIdReusePolicy.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE)
     }
-    val taskUrl = constructTaskUrl(execution.workflowId, execution.runId)
-    return FederatedTaskStatus(
-      taskId = execution.workflowId,
-      result = null,
-      error = null,
-      taskUrl = taskUrl,
-    )
+    val options = builder.build()
+    return try {
+      val execution = WorkflowClient.start {
+        client.newWorkflowStub(FederatedTaskWorkflow::class.java, options).execute(wfTask)
+      }
+      FederatedTaskStatus(
+        taskId = execution.workflowId,
+        result = null,
+        error = null,
+        taskUrl = constructTaskUrl(execution.workflowId, execution.runId),
+        state = TaskState.STARTING,
+      )
+    } catch (e: WorkflowExecutionAlreadyStarted) {
+      // Idempotent create: the same client-generated id already exists -> return its current status.
+      log.info("Task {} already exists; returning current status", requestedId)
+      getTaskStatus(requestedId!!)
+    }
   }
 
   // Single place defining what counts as a missing workflow (SDK type or raw gRPC NOT_FOUND).
@@ -107,8 +133,10 @@ class DriverCore(
     val workflowStub = client.newWorkflowStub(FederatedTaskWorkflow::class.java, taskId)
     val progress = queryProgress(workflowStub, taskId)
     val errors = queryErrorStats(workflowStub, taskId)
+    val stateQuery = queryTaskState(workflowStub, taskId) // null for pre-lifecycle workflows
     val draft = FederatedTaskStatus(
       taskId = taskId, result = null, error = null, taskUrl = taskUrl, progress = progress, errors = errors,
+      state = stateQuery,
     )
     return when (status) {
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CONTINUED_AS_NEW,
@@ -117,24 +145,33 @@ class DriverCore(
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED -> {
         val stub = client.newUntypedWorkflowStub(taskId)
         try {
-          val result = FederatedTaskResult(
-            targetState = storage.readAccess(stub.getResult(FederatedTaskResult::class.java).targetState, accessTtl),
-            storage = storage.accessStorage
-          )
-          draft.copy(result = result)
+          // A completion before the first round returns null (no-result success).
+          val raw = stub.getResult(FederatedTaskResult::class.java)
+          if (raw == null) {
+            draft.copy(state = stateQuery ?: TaskState.SUCCEEDED)
+          } else {
+            draft.copy(
+              result = FederatedTaskResult(
+                targetState = storage.readAccess(raw.targetState, accessTtl),
+                storage = storage.accessStorage,
+              ),
+              state = stateQuery ?: TaskState.SUCCEEDED,
+            )
+          }
         } catch (e: Exception) {
-          draft.copy(error = getResultError(taskId, e))
+          draft.copy(error = getResultError(taskId, e), state = stateQuery ?: TaskState.FAILED)
         }
       }
 
       // Cancelled/terminated: no getResult (it throws for a closed-by-cancel workflow).
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_CANCELED,
-      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TERMINATED -> draft.copy(cancelled = true)
+      WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TERMINATED ->
+        draft.copy(cancelled = true, state = TaskState.CANCELLED)
 
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_FAILED,
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_TIMED_OUT ->
         // getResult always throws for FAILED/TIMED_OUT; route the thrown failure detail into error.
-        draft.copy(error = failureDetail(taskId))
+        draft.copy(error = failureDetail(taskId), state = stateQuery ?: TaskState.FAILED)
 
       WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_UNSPECIFIED,
       WorkflowExecutionStatus.UNRECOGNIZED -> {
@@ -197,17 +234,29 @@ class DriverCore(
   override suspend fun submitRound(taskId: String, input: RoundInputRequest) {
     val stub = client.newWorkflowStub(FederatedTaskWorkflow::class.java, taskId)
     withContext(Dispatchers.IO) {
-      stub.submitRoundInput(RoundInput(input.iteration, input.path, input.checksum, input.useInit))
+      try {
+        stub.submitRound(RoundSubmission(input.iteration, input.path, input.checksum, input.useInit))
+      } catch (e: WorkflowUpdateException) {
+        val code = extractRejectionCode(e)
+        // Idempotent replay: a retried submit of a round that was already finalized (its per-run
+        // updateId dedupe lost across continue-as-new) succeeds if the durable manifest exists.
+        if (code == "ALREADY_FINALIZED" && roundManifest(taskId, input.iteration) != null) {
+          log.debug("Round {} of task {} already finalized; treating resubmit as idempotent success", input.iteration, taskId)
+          return@withContext
+        }
+        throw RoundRejectedException(code, e.message ?: code)
+      }
     }
   }
 
   override suspend fun getRound(taskId: String, iteration: Long): RoundStatusResponse {
-    val stub = client.newWorkflowStub(FederatedTaskWorkflow::class.java, taskId)
-    val info = withContext(Dispatchers.IO) { stub.getRound(iteration) }
-    if (!info.ready) {
-      return RoundStatusResponse(iteration = iteration, ready = false, storage = null, targetState = null)
+    val manifest = roundManifest(taskId, iteration)
+      ?: return RoundStatusResponse(iteration = iteration, ready = false, storage = null, targetState = null)
+    if (manifest.expiresAtEpochMs < System.currentTimeMillis()) {
+      // Real clock is fine here: getRound runs outside the deterministic workflow.
+      throw RoundResultExpiredException(iteration, "Round $iteration result expired")
     }
-    val ref = ArtifactReference(info.path, info.checksum)
+    val ref = ArtifactReference(manifest.path, manifest.checksum)
     return RoundStatusResponse(
       iteration = iteration,
       ready = true,
@@ -216,11 +265,32 @@ class DriverCore(
     )
   }
 
+  // The workflow validator carries its rejection reason as a "[CODE] ..." message prefix (the
+  // ApplicationFailure.type is not preserved across a validator rejection).
+  private val REJECTION_CODE_REGEX = Regex("\\[([A-Z0-9_]+)]")
+
+  private fun extractRejectionCode(e: Throwable): String {
+    val message = generateSequence(e) { it.cause }.mapNotNull { it.message }.firstOrNull { REJECTION_CODE_REGEX.containsMatchIn(it) }
+    return message?.let { REJECTION_CODE_REGEX.find(it)?.groupValues?.get(1) } ?: "OUT_OF_ORDER"
+  }
+
+  /** Reads a durable round manifest (survives continue-as-new + completion); null if absent. */
+  private suspend fun roundManifest(taskId: String, iteration: Long): RoundManifest? {
+    val ref = ArtifactReference("tasks/$taskId/rounds/$iteration.json", "") // empty checksum: read without verify
+    return try {
+      withContext(Dispatchers.IO) {
+        storage.read(ref).use { manifestMapper.readValue(it, RoundManifest::class.java) }
+      }
+    } catch (e: Exception) {
+      null // missing manifest -> not ready
+    }
+  }
+
   override suspend fun completeTask(taskId: String): FederatedTaskStatus {
     val stub = client.newWorkflowStub(FederatedTaskWorkflow::class.java, taskId)
     withContext(Dispatchers.IO) {
       try {
-        stub.completeTask()
+        stub.complete(CompleteRequest(force = false))
       } catch (e: Throwable) {
         // Completing an already-finished task is a no-op, not an error.
         if (!isNotFound(e)) throw e
@@ -263,9 +333,30 @@ class DriverCore(
     }
   }
 
+  private fun queryTaskState(stub: FederatedTaskWorkflow, taskId: String): TaskState? {
+    return try {
+      stub.getTaskState()
+    } catch (e: Exception) {
+      // Pre-lifecycle workflows don't expose getTaskState; treat as unknown.
+      log.debug("Failed to query task state for task {}: {}", taskId, e.message)
+      null
+    }
+  }
+
   internal fun toTaskProgress(p: IterationProgress): TaskProgress {
     val phase = p.phase
     val total = p.totalIterations
+    // Unbounded task (totalIterations <= 0): the total and percentage are indeterminate.
+    if (total <= 0) {
+      return TaskProgress(
+        currentIteration = p.iteration,
+        totalIterations = null,
+        phase = phase,
+        submissionsReceived = p.submissionsReceived,
+        submissionsExpected = p.submissionsExpected,
+        percentage = null,
+      )
+    }
     // Per-iteration weight budget = 5: PREPARE start at 0, FEDERATE start at 1 (after
     // PREPARE), FEDERATE complete at 3 (1 + 2 for federate work), AGGREGATE start at 3.5,
     // FINALIZE start at 4, iteration end at 5. Plus 1 for INIT. Cumulative within phase

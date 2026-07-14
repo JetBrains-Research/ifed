@@ -9,6 +9,7 @@ dependencies {
   implementation(project(":artifactStorage:factory"))
   implementation(project(":artifactStorage:gcp:client"))
   implementation(project(":common:temporal"))
+  implementation(project(":common:serialize"))
 
   testImplementation(platform(libs.junitBom))
   testImplementation(libs.junitJupiter)

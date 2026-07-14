@@ -127,7 +127,7 @@ class TaskProgressCalculationTest {
     )
     // FEDERATE start is at base 1.0 cumulative; PREPARE is at 0. Bar must visibly advance.
     assertTrue(
-      federateStart.percentage > prepare.percentage,
+      federateStart.percentage!! > prepare.percentage!!,
       "FEDERATE start (${federateStart.percentage}%) must exceed PREPARE (${prepare.percentage}%)"
     )
   }
@@ -140,7 +140,7 @@ class TaskProgressCalculationTest {
     val aggregate = toTaskProgress(iterationProgress(phase = IterationPhase.AGGREGATE, iteration = 1, total = 5))
     // FEDERATE complete = 3.0, AGGREGATE = 3.5 — bar still advances on phase transition.
     assertTrue(
-      aggregate.percentage > federateDone.percentage,
+      aggregate.percentage!! > federateDone.percentage!!,
       "AGGREGATE (${aggregate.percentage}%) must exceed FEDERATE-complete (${federateDone.percentage}%)"
     )
   }
@@ -181,7 +181,7 @@ class TaskProgressCalculationTest {
   @Test
   fun `FINALIZE on last iteration never exceeds 100 percent`() {
     val result = toTaskProgress(iterationProgress(phase = IterationPhase.FINALIZE, iteration = 1, total = 1))
-    assertTrue(result.percentage <= 100)
+    assertTrue(result.percentage!! <= 100)
   }
 
   @Test
@@ -234,9 +234,17 @@ class TaskProgressCalculationTest {
 
   @Test
   fun `percentage is always non-negative`() {
-    val progress = iterationProgress(phase = IterationPhase.INIT, iteration = 0, total = 0)
+    val progress = iterationProgress(phase = IterationPhase.INIT, iteration = 0, total = 5)
     val result = toTaskProgress(progress)
-    assertTrue(result.percentage >= 0)
+    assertTrue(result.percentage!! >= 0)
+  }
+
+  @Test
+  fun `unbounded task (total 0) has null total and percentage`() {
+    val result = toTaskProgress(iterationProgress(phase = IterationPhase.FEDERATE, iteration = 3, total = 0, submRec = 2, submExp = 4))
+    org.junit.jupiter.api.Assertions.assertNull(result.totalIterations)
+    org.junit.jupiter.api.Assertions.assertNull(result.percentage)
+    assertEquals(3L, result.currentIteration)
   }
 
   @Test
@@ -249,7 +257,7 @@ class TaskProgressCalculationTest {
       val submExp = if (phase == IterationPhase.FEDERATE) 10 else 0
       toTaskProgress(
         iterationProgress(phase = phase, iteration = iteration, total = total, submRec = submRec, submExp = submExp)
-      ).percentage
+      ).percentage!!
     }
     for (i in 0 until percentages.size - 1) {
       assertTrue(percentages[i] <= percentages[i + 1],

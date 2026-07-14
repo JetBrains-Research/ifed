@@ -60,6 +60,20 @@ class DriverValidationTest {
                 storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of("/tmp")),
                 uploads = emptyMap(),
             )
+
+        override suspend fun submitRound(taskId: String, input: RoundInputRequest) {
+            if (taskId == "reject-round") throw RoundRejectedException("ROUND_IN_PROGRESS", "round in progress")
+            // otherwise accepted (202)
+        }
+
+        override suspend fun getRound(taskId: String, iteration: Long): RoundStatusResponse {
+            if (taskId == "expired-round") throw RoundResultExpiredException(iteration, "expired")
+            return RoundStatusResponse(
+                iteration = iteration, ready = true,
+                storage = ArtifactStorageSpec.Fs(rootDir = java.nio.file.Path.of("/tmp")),
+                targetState = ArtifactReference("p", "c"),
+            )
+        }
     }
 
     @BeforeAll
@@ -84,7 +98,14 @@ class DriverValidationTest {
         server.stop(gracePeriodMillis = 0, timeoutMillis = 0)
     }
 
-    private fun validTask(runtimeVersion: String? = null): FederatedTask = FederatedTask(
+    private fun validTask(
+        runtimeVersion: String? = null,
+        iterationCount: Long? = 1,
+        interactive: Boolean = false,
+        taskId: String? = null,
+        idleDeadlineSeconds: Long? = null,
+        roundRetentionDays: Long? = null,
+    ): FederatedTask = FederatedTask(
         population = Population(
             name = "test/pop",
             cardinality = 1,
@@ -102,8 +123,23 @@ class DriverValidationTest {
                 require = Requirements(runtimeVersion = runtimeVersion),
             ),
         ),
-        iterationCount = 1,
+        iterationCount = iterationCount,
+        interactive = interactive,
+        taskId = taskId,
+        idleDeadlineSeconds = idleDeadlineSeconds,
+        roundRetentionDays = roundRetentionDays,
     )
+
+    private suspend fun postRound(taskId: String, iteration: Long, path: String = "s.state"): HttpResponse {
+        val url = "http://localhost:$serverPort/driver/v1/tasks/$taskId/rounds"
+        return client.post(url) {
+            contentType(ContentType.Application.Json)
+            setBody(mapper.writeValueAsBytes(RoundInputRequest(iteration = iteration, path = path, checksum = "c", useInit = false)))
+        }
+    }
+
+    private suspend fun getRound(taskId: String, iteration: Long): HttpResponse =
+        client.get("http://localhost:$serverPort/driver/v1/tasks/$taskId/rounds/$iteration")
 
     private suspend fun postTask(task: FederatedTask): HttpResponse {
         val url = "http://localhost:$serverPort/driver/v1/tasks"
@@ -182,5 +218,71 @@ class DriverValidationTest {
         // "2..1" is another malformed spec that must not reach the workflow layer.
         val response = postTask(validTask(runtimeVersion = "2..1"))
         assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    // --- lifecycle additions: nullable iterationCount, client task ids, idle deadline ---
+
+    @Test
+    fun `interactive task with null iterationCount (unbounded) is accepted`() = runTest {
+        val response = postTask(validTask(iterationCount = null, interactive = true))
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `non-interactive task with null iterationCount is rejected with 400`() = runTest {
+        val response = postTask(validTask(iterationCount = null, interactive = false))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `task with a valid client-generated taskId is accepted`() = runTest {
+        val response = postTask(validTask(taskId = "task-abc_123.def"))
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `task with an invalid client-generated taskId is rejected with 400`() = runTest {
+        val response = postTask(validTask(taskId = "bad id/with spaces"))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `task with a non-positive idleDeadline is rejected with 400`() = runTest {
+        val response = postTask(validTask(interactive = true, idleDeadlineSeconds = 0))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `task with a non-positive roundRetention is rejected with 400`() = runTest {
+        val response = postTask(validTask(roundRetentionDays = -1))
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    // --- round submission / query status-code mapping ---
+
+    @Test
+    fun `a round the workflow rejects maps to 409 with the reason code`() = runTest {
+        val response = postRound("reject-round", iteration = 2)
+        assertEquals(HttpStatusCode.Conflict, response.status)
+        assertEquals("ROUND_IN_PROGRESS", mapper.readTree(response.bodyAsText()).get("code").asText())
+    }
+
+    @Test
+    fun `an accepted round returns 202`() = runTest {
+        val response = postRound("ok-task", iteration = 1)
+        assertEquals(HttpStatusCode.Accepted, response.status)
+    }
+
+    @Test
+    fun `an expired round result returns 410`() = runTest {
+        val response = getRound("expired-round", iteration = 1)
+        assertEquals(HttpStatusCode.Gone, response.status)
+        assertEquals("ROUND_RESULT_EXPIRED", mapper.readTree(response.bodyAsText()).get("code").asText())
+    }
+
+    @Test
+    fun `a ready round returns 200`() = runTest {
+        val response = getRound("ok-task", iteration = 1)
+        assertEquals(HttpStatusCode.OK, response.status)
     }
 }
