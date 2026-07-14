@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from ifed_client._bundle import (
+from ifed._bundle import (
   build_agent_plan,
   build_server_plan,
   compile_model,

@@ -17,7 +17,7 @@ This track is for engineers extending IFED itself: services, engines, sandbox, d
 
 - [Architecture](architecture.md) — bird's-eye view, service responsibilities.
 - [Workflows](workflows.md) — Temporal workflow hierarchy with signal/query catalog.
-- [Federated client](federated-client.md) — session-driven `compile`/`submit`, `FunctionalModel`, pickled server callbacks, simulation vs. server, `ifed-client`.
+- [Federated client](federated-client.md) — `ifed.pytorch.compile`, declarative tasks, interactive rounds, `FunctionalModel`, and simulation vs. server.
 - [Engine factories](engine-factories.md) — Inproc vs Sandbox; KOTLIN, PYTORCH, TFF engine types.
 - [Sandbox](sandbox.md) — worker process pool, isolation profiles.
 - [Artifact storage](artifact-storage.md) — `ArtifactStorageSpec` backends.

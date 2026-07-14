@@ -220,10 +220,10 @@ iteration's `sourceState`. Three companion pieces (see `docs/dev/interactive-tas
   dispatches on its presence. Python-side states use the `IFCP` cloudpickle blob format;
   the agent-bound prepare output stays in the C++ `IFED` torch-pickle format (empty
   containers are not torch-pickleable — use non-empty placeholders in metrics).
-- **`ifed-client`** (`engine/pytorch/python/client`) — `Client.create_task(model, ...)` →
-  `Task.run_iteration(state)` / `submit_iteration` / `complete`; omitted callbacks default
-  to broadcast/sum/identity (pickled by value). `LocalClient(datasets=[...])` runs the same
-  surface in-process for debugging. Example: `examples/functional-regression/`.
+- **`ifed` SDK** (`engine/pytorch/python/sdk`) — `ifed.pytorch.compile(model)` packages
+  callbacks and artifacts, then `Client.create_task(Task(...))` registers a task. Interactive
+  tasks wait until `Run.iterate(state)` starts a round; default callbacks broadcast/sum/identity
+  and are pickled by value. Local simulation discovers `simulation.yaml`.
 
 The DP consumer (opaque) ships per-client clipping as its pickled `aggregate`; noise,
 optimizer, and accounting stay in the researcher's local loop.

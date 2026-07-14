@@ -2,37 +2,36 @@
 
 [IFED](../../README.md) / [Docs](../README.md) / [Dev](README.md) / Federated client
 
-The **client** (`ifed_client`) lets a researcher drive federated compute from an ordinary
-local loop. It behaves like a Spark session: it decides at construction whether it talks to a
-**server** (a running deployment) or runs a **simulation** (a real IFED stack it spins up
+The `ifed` SDK lets a researcher drive federated compute from an ordinary local
+loop. `ifed.Client` decides at construction whether it talks to a **server** (a
+running deployment) or runs a **simulation** (a real IFED stack it spins up
 locally for test/dev), then exposes one surface either way.
 
 The key idea: **the optimization loop lives in the researcher's process**; IFED executes one
-federated cycle — prepare → collect → aggregate → central release — per request. The session
-exists to **reuse the compilation** across requests. Two request shapes share one compiled plan:
-
-- **`submit`** — one standalone end-to-end task per call (`iterationCount=1`). Simplest; every
-  call is independent.
-- **`open` → `Run.next`** — ONE long-lived *interactive* task whose iterations the caller
-  drives one at a time. Use this for multi-round loops: all rounds share a task id, so
-  agent-side **assign-separation spans the whole run** (the seam a min-separation cohort
-  sampler needs) and per-round task-creation overhead disappears.
+federated cycle — prepare → collect → aggregate → central release — per request.
+PyTorch compilation is reusable and independent of task policy. A native task
+then declares population, restrictions, iteration limit, and mode.
 
 ```python
-model = ifed.FunctionalModel(loss_fn, params={...}, data=Iris, batch_size=32)
+model = ifed.FunctionalModel(loss=loss_fn, params={...}, data=Iris, batch_size=32)
+plan = ifed.pytorch.compile(model)
+task = ifed.Task(
+    plan=plan,
+    population=ifed.Population(name="/hive", cardinality=2),
+    policy=ifed.ComputationPolicy(
+        assign_separation=ifed.AssignSeparationPolicy(iteration_delta=3),
+    ),
+    iterations=60,
+    interactive=True,
+)
 
-with ifed_client.Client() as client:                              # discovers simulation.yaml (no server)
-    plan = client.compile(model, population="/hive", cardinality=2)   # compile + upload ONCE
+with ifed.Client() as client:                         # discovers simulation.yaml (no server)
+    run = client.create_task(task)                     # registration only
+    for _ in range(60):
+        result = run.iterate(ifed.ModelState(params)).result()
+        params = my_local_step(result)                 # optimizer / noise — outside IFED
 
-    result = plan.submit(state)              # ONE end-to-end task (iterationCount=1)
-
-    with plan.open(rounds=60, separation=3) as run:   # ONE interactive task
-        state = None
-        for _ in range(60):
-            result = run.next(state)         # one federated iteration
-            state  = my_local_step(result)   # optimizer / noise — outside IFED
-
-client = ifed_client.Client(server="http://host:15004")           # deployment, same surface
+client = ifed.Client(server="http://host:15004")      # deployment, same surface
 ```
 
 The motivating consumer is a functional-DP library (opaque): agents compute standard
@@ -100,73 +99,56 @@ on load, which is also how the client knows the result class: `finalize`'s retur
 
 **Trust model.** Unpickling `callbacks.pkl` executes task-owner code — the same principal and
 sandbox boundary as importing a task owner's plan `.py` today. Version skew matters: the
-client's Python/cloudpickle/torch should match the executor venv (classes travel by value;
-`ifed-client` registers its modules with `cloudpickle.register_pickle_by_value` so nothing
-references packages the executor doesn't have).
+client's Python/cloudpickle/torch should match the executor venv. The SDK bundles
+its default callback and state definitions by value, so executor environments do
+not need client transport or simulation modules.
 
-### 3. The session — `compile` once, `submit` each task
+### 3. Compilation and task registration
 
-`Client` picks its mode from `server=` (or the `IFED_SERVER` env var):
+`ifed.pytorch.compile(model, init=..., prepare=..., aggregate=..., finalize=...)`
+builds agent and pickled-server artifacts. It knows the model and dataset schema;
+it deliberately does not know the target population or execution policy.
 
-- **server** → connect a driver HTTP client to the deployment. `datasets=` is rejected (the
-  deployment's agents hold their own data).
-- **simulation** (no server) → needs `datasets=`. On first `compile`, the client writes a
-  `simulation.yaml` from the spec and launches a real local stack via `ifed server --agents
-  <simulation.yaml> --port 0` (see [Simulation](#simulation)), then connects to its port.
-  `Client.close()` tears the process down.
+`ifed.Task` combines that compiled plan with native `Population`,
+`ComputationPolicy`, iteration limit, and mode. `Client.create_task(task)` uploads
+the plan once per client and registers the driver task. A non-interactive task
+begins immediately and returns an `Execution` whose `result()` awaits the final
+state. Omit `Task.initial_state` to use the plan's initializer; provide a state to
+use it as the first iteration's source state.
 
-`client.compile(model, population=, cardinality=, iterations=1, init/prepare/aggregate/
-finalize=, requirements=, extra_requirements=) -> CompiledPlan` compiles the model, builds the
-agent + pickled-server plan zips, and uploads them **once**. `cardinality` may be omitted at
-compile time and supplied per `open` (`submit` requires it). `CompiledPlan.submit(state=None)`
-then creates one standard (`interactive=false`) `FederatedTask` with `iterationCount=iterations`
-and `sourceState=state` (`None` runs the plan's `init`), polls it to completion, and downloads
-+ decodes the released `FederatedTaskResult.targetState`. Each `submit` is a fresh task; only
-the compiled/uploaded artifacts are reused.
+### 4. Interactive runs — `Task` / `Run.iterate`
 
-In simulation mode the local stack is sized by `Client(agents=N)` (default: the compile-time
-cardinality, else 2) — decoupled from cohort cardinality so a plan compiled without one can
-still boot the simulation.
+An interactive task is waiting after `Client.create_task(task)`: no callback has
+executed. Each `Run.iterate` explicitly drives one federated iteration and returns
+a recoverable `RoundHandle`:
 
-### 4. Iterable runs — `plan.open` / `Run.next`
+- `run.iterate()` is permitted only for iteration 1. It selects the plan's
+  `init` state and starts a real round.
+- `run.iterate(server_state)` uploads a caller-owned state and uses it as that
+  iteration's `sourceState`. It is valid for iteration 1 when the caller owns
+  the initial state, and required after the first iteration.
+- `handle.result(timeout=...)` polls `GET .../rounds/{i}`, decodes the final
+  state, and raises `DriverError` for driver failure or cancellation. A
+  client-side `IterationTimeoutError` leaves the same handle usable.
+- After `Task.iterations` rounds, the task completes naturally. `complete()`
+  stops it early and `cancel()` aborts it; closing a client settles registered
+  runs in the same way.
 
-`plan.open(*, rounds, cardinality=None, separation=0, round_input_timeout=3600, population=None,
-poll_interval=None, iteration_timeout=None) -> Run` creates ONE **interactive** `FederatedTask`
-(`iterationCount=rounds`, `roundInputTimeoutSeconds=round_input_timeout`,
-`assignSeparation.iterationDelta=separation`). Each `Run.next(state=None)` then drives one
-iteration:
-
-- **Round input**: `state` is uploaded and becomes the iteration's `sourceState`
-  (`POST /driver/v1/tasks/{id}/rounds`); `state=None` is only valid on the first round and
-  runs the compiled `init` instead (`useInit`). Iterations are 1-based and strictly
-  sequential — the workflow gates iteration *i* on round input *i*.
-- **Result**: `next` polls `GET .../rounds/{i}` until ready, downloads and decodes the
-  iteration's finalized state (same result type as `submit`).
-- **Errors**: a task `error` (including the platform's `RoundInputTimeout` for abandoned
-  runs) or `cancelled` raises `DriverError` and finishes the run; a client-side poll
-  deadline raises `IterationTimeoutError` and leaves the run open (`complete()`/`cancel()`
-  still work).
-- **Finish**: after `rounds` calls the workflow's own loop ends and the run finishes by
-  itself — no `:complete` round-trip. `complete()` stops earlier (the task finishes with the
-  last state); `cancel()` aborts. As a context manager the run completes on clean exit and
-  cancels on exception. `Client.close()` sweeps still-open runs (complete if any round ran,
-  else cancel).
-
-**Why one task instead of N submits:** agent-side assign-separation history is scoped per
+**Why one task instead of N separate tasks:** agent-side assign-separation history is scoped per
 task id (`TaskHistory.findIteration`), so only a shared task makes
 `separation` mean "an agent that served round *r* sits out until round *r + separation + 1*"
 across a whole training run. That property is what `opaque.federated`'s min-separation cohort
 sampler compiles onto; see [opaque.federated](opaque-federated.md). One task also gives the
 run a single status/error-stats/TUI identity and skips per-round workflow creation.
 
-Datasets travel in the ifed dataset-spec vocabulary (`DatasetYamlSpec`): `datasets=` accepts a
-YAML path (`simulation.yaml` agent-group form, or a flat `datasets.yaml` list of dataset specs,
-wrapped into one group split across `cardinality` agents) or the equivalent Python list. The
-client only *shapes* the spec into `simulation.yaml`; the launched stack loads every format
-(`values`/`parquet`/`safetensors`/`ifed`/`url`) Kotlin-side via `AgentHiveControl`.
+Without `server=` or `IFED_SERVER`, `Client` discovers `simulation.yaml` in its
+starting directory. `datasets=` remains an explicit compatibility override for
+constructing a temporary simulation topology. The launched stack loads every
+dataset form (`values`/`parquet`/`safetensors`/`ifed`/`url`) Kotlin-side via
+`AgentHiveControl`.
 
-Implementation: `engine/pytorch/python/client/src/ifed_client/` (`client.py`, `_simulator.py`,
-`_datasets.py`, `_bundle.py`). Example:
+Implementation: `engine/pytorch/python/sdk/src/ifed/` (`client.py`,
+`pytorch.py`, `task.py`, and private transport/simulation helpers). Example:
 [examples/functional-regression](../../examples/functional-regression/README.md).
 
 ## Simulation
@@ -184,14 +166,14 @@ deployment. It requires the IFED tool JAR (`./gradlew :tool:shadowJar` →
 
 ```python
 def clipped_grad(loss_fn, client, *, clipping_norm, params, data=None, ...):
-    model = ifed.FunctionalModel(loss_fn, params=params, data=data or _dataset_of(loss_fn))
-    plan = client.compile(model, aggregate=make_clipping_aggregate(clipping_norm))  # EAGER
+    model = ifed.FunctionalModel(loss=loss_fn, params=params, data=data or _dataset_of(loss_fn))
+    plan = ifed.pytorch.compile(model, aggregate=make_clipping_aggregate(clipping_norm))
 
     def grad_fn(p, cohort, *, state):                 # central-opaque call shape
-        run = ...                                     # first call: plan.open(rounds=cohort.rounds,
-                                                      #   cardinality=cohort.size,
-                                                      #   separation=cohort.separation, ...)
-        out = run.next(RoundInput(params=p))          # ← one federated ITERATION
+        run = ...                                     # first call: client.create_task(ifed.Task(
+                                                      #   plan, Population(cohort.population.name,
+                                                      #   cohort.size), policy=..., iterations=cohort.rounds))
+        out = run.iterate(ifed.ModelState(params=p)).result()
         k = cohort.size                               # exact-cardinality cohort
         return clipped(scale(out.grads, 1 / k), max_norm=clipping_norm / k), state
 
@@ -207,9 +189,8 @@ central one. Design rationale: [opaque.federated](opaque-federated.md).
 
 ## Limitations / follow-ups
 
-- Each `submit` is a full task (workflow + artifact round-trips): seconds of overhead.
-  Multi-round loops should use `open`/`Run.next`, which creates the workflow once.
-- `submit` and `Run.next` are synchronous (block until the result releases).
+- Task registration and round submission are separate operations. `RoundHandle.result()`
+  is the explicit blocking operation.
 - `Run` rounds are strictly sequential (no pipelining) and cohort cardinality is fixed for a
   run's lifetime — per-round cardinality would have to ride the round input (future work).
 - A failed iteration fails the whole run (fresh task on restart; separation history does not

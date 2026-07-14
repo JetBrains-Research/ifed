@@ -19,7 +19,7 @@ from typing import Any, List
 
 import yaml
 
-from ifed_client._http import DriverError
+from ifed._http import DriverError
 
 
 def _load(datasets: Any) -> Any:

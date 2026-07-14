@@ -21,22 +21,20 @@ import pytest
 import torch
 
 import ifed
-from ifed import Float
-from ifed_client import (
+from ifed import (
   AssignSeparationPolicy,
   Client,
   ComputationPolicy,
   DataAvailability,
   DriverError,
+  Float,
   ModelState,
   Population,
   Requirements,
-  RoundInput,
   Task,
   pytorch,
 )
-from ifed_client._bundle import data_availability_from_config
-from ifed_client._defaults import make_default_callbacks
+from ifed._bundle import data_availability_from_config
 from ifed_server import run_phase
 from ifed_server.phases import _save_agent_state_blob
 
@@ -128,7 +126,7 @@ class _StubDriver:
       "inter_state_path": str(inter_state),
     }))
 
-    from ifed_client._defaults import AgentState
+    from ifed._defaults import AgentState
     from ifed.metrics import MetricsBundle
 
     agent_paths = []
@@ -266,41 +264,9 @@ def stub_driver():
     thread.join()
 
 
-def test_compile_and_submit(stub_driver):
-  stub, endpoint = stub_driver
-  with Client(server=endpoint) as client:
-    plan = client.compile(
-      _functional_model(), population="/hive", cardinality=2, poll_interval=0.01
-    )
-    out1 = plan.submit()                                                    # init path
-    out2 = plan.submit(RoundInput(params={"w": torch.ones(1, 1), "b": torch.zeros(1)}))
-
-  # default aggregate: sum of both agents' gradients
-  assert torch.equal(out1.grads["w"], torch.full((1, 1), 3.0))
-  assert torch.equal(out1.grads["b"], torch.full((1,), 1.0))
-  assert out1.count == 2
-  assert out2.count == 2
-
-  # two standalone batch tasks were created (one per submit)
-  assert len(stub.tasks) == 2
-  first, second = stub.tasks["task-1"], stub.tasks["task-2"]
-  assert first["interactive"] is False
-  assert first["iterationCount"] == 1
-  assert first["computation"]["engine"]["type"] == "PYTORCH"
-  assert first["computation"]["sourceState"] is None                       # init
-  assert second["computation"]["sourceState"] is not None                  # uploaded state
-  availability = first["computation"]["policy"]["dataAvailability"]
-  assert availability[0]["dataset"] == "Points"
-  assert availability[0]["fields"] == {"x": "kotlin.Float", "y": "kotlin.Float"}
-
-
 def test_pytorch_compile_builds_reusable_artifacts(tmp_path):
   model = _functional_model()
-  plan = pytorch.compile(
-    model,
-    **make_default_callbacks(model.params),
-    work_dir=str(tmp_path),
-  )
+  plan = pytorch.compile(model, work_dir=str(tmp_path))
 
   assert plan.agent_plan == tmp_path / "agent-plan.zip"
   assert plan.server_plan == tmp_path / "server-plan.zip"
@@ -477,108 +443,6 @@ def test_native_task_values_are_immutable():
     population.cardinality = 3
   with pytest.raises(FrozenInstanceError):
     policy.assign_separation = AssignSeparationPolicy(iteration_delta=1)
-
-
-def test_full_interactive_protocol(stub_driver):
-  stub, endpoint = stub_driver
-  with Client(server=endpoint) as client:
-    plan = client.compile(_functional_model(), population="/hive", poll_interval=0.01)
-    with plan.open(rounds=10, cardinality=2, separation=1, round_input_timeout=60) as run:
-      out1 = run.next()                                                     # init round
-      out2 = run.next(RoundInput(params={"w": torch.ones(1, 1), "b": torch.zeros(1)}))
-
-  # one interactive task carried both rounds
-  assert len(stub.tasks) == 1
-  spec = stub.tasks["task-1"]
-  assert spec["interactive"] is True
-  assert spec["iterationCount"] == 10
-  assert spec["roundInputTimeoutSeconds"] == 60
-  assert spec["computation"]["sourceState"] is None
-  assert spec["population"]["cardinality"] == 2
-  assert spec["computation"]["policy"]["assignSeparation"]["iterationDelta"] == 1
-
-  # both rounds executed the full cycle: sum of the two agents' gradients
-  for out in (out1, out2):
-    assert torch.equal(out.grads["w"], torch.full((1, 1), 3.0))
-    assert torch.equal(out.grads["b"], torch.full((1,), 1.0))
-    assert out.count == 2
-
-  inputs = stub.round_inputs["task-1"]
-  assert [i["iteration"] for i in inputs] == [1, 2]
-  assert inputs[0]["useInit"] is True and inputs[0]["path"] == ""
-  assert inputs[1]["useInit"] is False and inputs[1]["path"]
-
-  # context exit before exhausting the 10 rounds -> explicit :complete
-  assert "task-1" in stub.completed
-  assert "task-1" not in stub.cancelled
-
-
-def test_run_auto_finishes_after_rounds(stub_driver):
-  stub, endpoint = stub_driver
-  with Client(server=endpoint) as client:
-    plan = client.compile(_functional_model(), cardinality=2, poll_interval=0.01)
-    run = plan.open(rounds=2)
-    run.next()
-    run.next(RoundInput(params={"w": torch.ones(1, 1), "b": torch.zeros(1)}))
-    with pytest.raises(DriverError, match="finished"):
-      run.next(RoundInput(params={"w": torch.ones(1, 1), "b": torch.zeros(1)}))
-    run.complete()  # no-op: the workflow's own loop already ended
-  assert "task-1" not in stub.completed
-  assert "task-1" not in stub.cancelled
-
-
-def test_init_only_on_first_round(stub_driver):
-  stub, endpoint = stub_driver
-  with Client(server=endpoint) as client:
-    plan = client.compile(_functional_model(), cardinality=2, poll_interval=0.01)
-    with plan.open(rounds=3) as run:
-      run.next()
-      with pytest.raises(DriverError, match="first round"):
-        run.next()
-
-
-def test_run_surfaces_task_error(stub_driver):
-  stub, endpoint = stub_driver
-  with Client(server=endpoint) as client:
-    plan = client.compile(_functional_model(), cardinality=2, poll_interval=0.01)
-    run = plan.open(rounds=3)
-    stub.errors[run.task_id] = "RoundInputTimeout: boom"
-    with pytest.raises(DriverError, match="failed: RoundInputTimeout"):
-      run.next()
-
-
-def test_round_timeout_leaves_run_open(stub_driver):
-  from ifed_client import IterationTimeoutError
-
-  stub, endpoint = stub_driver
-  with Client(server=endpoint) as client:
-    plan = client.compile(_functional_model(), cardinality=2, poll_interval=0.01)
-    run = plan.open(rounds=3, iteration_timeout=0.05)
-    stub.errors[run.task_id] = ""  # falsy: no error surfaced, but no result either
-    with pytest.raises(IterationTimeoutError):
-      run.next()
-    run.complete()  # still possible after a timeout
-  assert run.task_id in stub.completed
-
-
-def test_client_close_sweeps_open_runs(stub_driver):
-  stub, endpoint = stub_driver
-  client = Client(server=endpoint)
-  plan = client.compile(_functional_model(), cardinality=2, poll_interval=0.01)
-  started = plan.open(rounds=5)
-  started.next()
-  untouched = plan.open(rounds=5)
-  client.close()
-  assert started.task_id in stub.completed      # had progress -> complete
-  assert untouched.task_id in stub.cancelled    # never ran -> cancel
-
-
-def test_submit_requires_cardinality(stub_driver):
-  _, endpoint = stub_driver
-  with Client(server=endpoint) as client:
-    plan = client.compile(_functional_model(), poll_interval=0.01)
-    with pytest.raises(DriverError, match="cardinality is required"):
-      plan.submit()
 
 
 def test_server_mode_rejects_datasets():

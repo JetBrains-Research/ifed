@@ -149,3 +149,64 @@ Build or select the repository's current simulator launcher and execute the func
 
 - Diagnose and resolve integration gaps exposed by a real local simulation, without masking failures through legacy launchers.
 - Validate that compilation, simulator startup, task registration, one interactive round, and result decoding complete successfully.
+
+# SDK Consolidation Follow-up
+
+The prototype is intentionally still early. Replace the split public `ifed` / `ifed_client` API with one clean `ifed` SDK surface; do not retain compatibility aliases, deprecated adapters, or dual canonical concepts.
+
+### ✓ Step 6: Design the clean public SDK move
+The migration has one canonical installation (`ifed-sdk`) and one import namespace (`ifed`). The client prototype is early, so remove the old package and API shapes rather than provide re-exports, warnings, aliases, or adapters.
+
+#### Target public API
+
+```python
+import ifed
+
+model = ifed.FunctionalModel(params=params_template, data=Points, loss=loss)
+plan = ifed.pytorch.compile(model)
+task = ifed.Task(
+    plan=plan,
+    population=ifed.Population(name="/hive", cardinality=8),
+    policy=ifed.ComputationPolicy(
+        assign_separation=ifed.AssignSeparationPolicy(iteration_delta=3),
+    ),
+    iterations=30,
+    interactive=True,
+)
+
+with ifed.Client() as client:
+    run = client.create_task(task)
+    result = run.iterate(ifed.ModelState(params)).result()
+```
+
+- Keep PyTorch authoring primitives (`Dataset`, `FederatedModel`, `FunctionalModel`, `Flow`, and metrics) at the top level, as today.
+- Add the engine-neutral execution surface at the top level: `Client`, `Task`, native `Population`, `ComputationPolicy`, `AssignSeparationPolicy`, `Requirements`, `DataAvailability`, `Execution`, `Run`, `RoundHandle`, `DriverError`, and `IterationTimeoutError`.
+- Publish `ifed.pytorch.compile` and its `CompiledPlan` result as the engine-specific boundary. `ModelState` is the default FunctionalModel server state; `AgentState` and `RoundMarker` stay implementation details, while callers consume the returned result value directly.
+- Delete, rather than deprecate, `ifed_client`, `Client.compile`, `CompiledPlan.submit`, `CompiledPlan.open`, `Run.next`, `RoundInput`, the SDK `Cohort`, and the schema-free `Population(uri, datasets)`. The native `Population(name, cardinality, version)` takes the top-level name.
+
+#### Package and dependency layout
+
+- Move the client modules into `engine/pytorch/python/sdk/src/ifed`: public values in `task.py` and `client.py`, PyTorch artifact construction in `pytorch.py`, and private HTTP, simulation, dataset, callback-bundle, and default-state helpers under `_*.py`. Rewrite all intra-package imports from `ifed_client` to `ifed`.
+- Move the focused client and simulator tests into `engine/pytorch/python/sdk/tests`, so the single distribution tests every exported surface. Delete the `engine/pytorch/python/client` package and remove it from the uv workspace and workspace source declarations.
+- Make `ifed-sdk` directly depend on `ifed-compiler`, `ifed-server`, `cloudpickle`, and `pyyaml`, in addition to its existing PyTorch dependencies. This is deliberately one full PyTorch researcher SDK: compilation, task declaration, HTTP transport, and local simulation are all available through the one import. Preserve `ifed-compiler` and `ifed-server` as separate internal distributions because the SDK consumes them and the server runtime packages them independently.
+- Update the executor callback pickling registration for the relocated module names. The server plan still packages default callback/state definitions by value, so executor environments remain independent of client-side transport and simulation code.
+
+#### Consumers, documentation, and paired Opaque change
+
+- Update the functional-regression example, tests, client documentation, callback documentation, workspace README, and project manifests to use only `ifed`. Remove all `ifed-client` dependencies and sources from the tutorial environments.
+- Update the in-repository Opaque regression example to the new task values and imports. Coordinate the equivalent import/API update in the sibling Opaque checkout as a paired integration change; do not retain an IFED compatibility package for it.
+- Replace the stale prototype tutorial narrative (`compile`/`submit`/`open`/`next`) with the declarative `ifed.pytorch.compile` → `ifed.Task` → `Client.create_task` → `Run.iterate` lifecycle. Retain the explicit first-round initializer and caller-owned server-state semantics established by the current design.
+
+#### Implementation and validation sequence
+
+### ✓ Step 7: Relocate the SDK implementation
+Relocate the implementation and its tests into the SDK package, update package metadata/workspace membership, and make the new top-level and `ifed.pytorch` exports the only public imports.
+
+### ✓ Step 8: Remove legacy client concepts and update consumers
+Remove the legacy client package, old execution adapters, and branch-only population/cohort code; update every in-repository caller, documentation example, and dependency source in the same change.
+
+### ✓ Step 9: Cover relocation and package isolation
+Update cloudpickle-by-value coverage plus task/round protocol tests under the new module paths, adding installation-isolation coverage that imports `ifed` from the built SDK artifact without an `ifed_client` package present.
+
+### ✓ Step 10: Validate the consolidated SDK
+Run the complete relocated Python SDK/client test suite, build the SDK wheel, resolve both tutorial environments with `uv`, and execute one local functional-regression round. Repeat the remote-server tutorial smoke test when the source launcher/runtime prerequisites are available.

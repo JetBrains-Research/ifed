@@ -20,9 +20,9 @@ from typing import Optional, get_type_hints
 import cloudpickle
 import torch
 
-import ifed_client._defaults as _defaults
+import ifed._defaults as _defaults
 from ifed.functional import FunctionalModel
-from ifed_client._defaults import make_default_callbacks
+from ifed._defaults import make_default_callbacks
 
 CALLBACK_NAMES = ("init", "prepare", "aggregate", "finalize")
 
@@ -125,11 +125,12 @@ def _pyproject_source(extra_requirements=()) -> str:
 def pickle_defaults_by_value():
   """Register the client-side default machinery for by-value cloudpickling.
 
-  Any state defined in ``ifed_client._defaults`` (ModelState / AgentState /
+  Any state defined in ``ifed._defaults`` (ModelState / AgentState /
   RoundResult) or ``ifed.functional`` that is cloudpickled while this context
   is active is embedded by value, so the server engine — whose venv has
-  ifed-sdk but no ifed-client — can unpickle it without importing ifed_client.
-  Used both when packing the callbacks and when uploading each round's state.
+  only the task dependencies — can unpickle it without importing client
+  transport or simulation code. Used both when packing the callbacks and when
+  uploading each round's state.
   """
   import ifed.functional as _functional
 
@@ -147,7 +148,7 @@ def build_server_plan(callbacks: dict, target: str, extra_requirements=()) -> st
 
   The defaults module (and ifed.functional, whose AgentState users may
   annotate with) are registered for by-value pickling: the executor venv has
-  no ifed-client, and its ifed-sdk may predate ifed.functional.
+  no dependency on the SDK's client transport or simulation implementation.
   """
   with pickle_defaults_by_value():
     payload = cloudpickle.dumps(

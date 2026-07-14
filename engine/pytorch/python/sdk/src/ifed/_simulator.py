@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
-from ifed_client._http import DriverError
+from ifed._http import DriverError
 
 _READY_MARKER = "Server running at "
 

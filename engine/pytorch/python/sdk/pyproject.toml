@@ -8,13 +8,21 @@ dynamic = ["version"]
 description = "IFED federated learning SDK for PyTorch"
 requires-python = ">=3.10"
 dependencies = [
+    "ifed-compiler==3.2.0",
+    "ifed-server==3.2.0",
     "torch==2.11.0",
     "safetensors>=0.4",
     "numpy>=1.24",
+    "cloudpickle>=3.0",
+    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]
 test = ["pytest>=7.0"]
+
+[tool.uv.sources]
+ifed-compiler = { workspace = true }
+ifed-server = { workspace = true }
 
 [tool.hatch.version]
 path = "../VERSION"

@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from typing import Any, Optional, Tuple
 
-from ifed_client._bundle import data_availability_from_config
+from ifed._bundle import data_availability_from_config
 
 _INT_MAX = 2**31 - 1
 _UNSET = object()

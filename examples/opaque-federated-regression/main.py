@@ -29,8 +29,6 @@ import yaml
 
 import ifed
 import opaque.federated as fed
-from ifed import Float
-from ifed_client import Client
 from opaque.dpsgd.noise import gaussian_noise
 from opaque.optimizers import sgd
 from opaque.random import key
@@ -40,11 +38,11 @@ DATASETS = str(HERE / "datasets.yaml")
 
 
 class Iris(ifed.Dataset):
-  sepal_length = Float()
-  sepal_width = Float()
-  petal_length = Float()
-  petal_width = Float()
-  species = Float()
+  sepal_length = ifed.Float()
+  sepal_width = ifed.Float()
+  petal_length = ifed.Float()
+  petal_width = ifed.Float()
+  species = ifed.Float()
 
 
 def loss_fn(params: Dict[str, torch.Tensor], data: Dict[str, torch.Tensor]) -> torch.Tensor:
@@ -78,19 +76,19 @@ def main():
   eval_x, eval_y = load_eval_data()
 
   # The federated data primitives — twins of dataset / sampler / loader.
-  population = ifed.Population(args.population, datasets=[Iris])
+  population = fed.Population(name=args.population)
   sampler = fed.MinSepSampler(population, batch_size=args.cohort, bands=args.bands)
   loader = fed.DataLoader(population, batch_sampler=sampler, rounds=args.rounds)
 
   # No endpoint -> a local simulation the client spins up from datasets.yaml.
   # With an endpoint -> a live deployment whose agents already hold the data.
-  with Client(server=args.endpoint or None,
-              datasets=None if args.endpoint else DATASETS,
-              agents=None if args.endpoint else max(2, args.cohort)) as client:
+  with ifed.Client(server=args.endpoint or None,
+                   datasets=None if args.endpoint else DATASETS,
+                   agents=None if args.endpoint else max(2, args.cohort)) as client:
     # Compile ONCE (eager); per-client clipping ships as the pickled aggregate.
     grad_fn, clip_state = fed.clipped_grad(
       loss_fn, client, clipping_norm=args.clip, params=params, data=Iris,
-      population=args.population,
+      population=population,
     )
     # The rest is byte-for-byte the central opaque DP-SGD chain.
     noise_fn, noise_state = gaussian_noise(noise_multiplier=args.sigma, key=key(42))

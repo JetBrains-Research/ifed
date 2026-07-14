@@ -11,7 +11,7 @@ through the **interactive-task API**: the training loop runs in your process, an
 - **`ifed.FunctionalModel`** — a jit-compatible `FederatedModel` constructed from a
   functional loss (`loss(params, data)`) with explicit parameters; agents run standard
   FedSGD gradients through the compiled TorchScript plan.
-- **One compiled PyTorch plan** — `ifed_client.pytorch.compile` packages the model and the
+- **One compiled PyTorch plan** — `ifed.pytorch.compile` packages the model and the
   default server callbacks independently of any population or transport.
 - **One declarative interactive task** — `Task` combines that plan with the native
   `Population` and `ComputationPolicy`. `Client.create_task` registers a waiting task; it

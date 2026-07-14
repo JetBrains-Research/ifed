@@ -1,4 +1,4 @@
-"""IFED PyTorch SDK — user-facing types for federated learning plans."""
+"""IFED PyTorch SDK for authoring, compiling, and executing federated tasks."""
 
 from ifed.types import (
   Dataset, _DatasetMeta,
@@ -16,8 +16,18 @@ from ifed.metrics import (
 )
 
 from ifed.functional import FunctionalModel
-
-from ifed.population import Cohort, Population
+from ifed import pytorch
+from ifed._defaults import ModelState
+from ifed._http import DriverError
+from ifed.client import Client, Execution, IterationTimeoutError, RoundHandle, Run
+from ifed.task import (
+  AssignSeparationPolicy,
+  ComputationPolicy,
+  DataAvailability,
+  Population,
+  Requirements,
+  Task,
+)
 
 from typing import Dict, Optional
 import torch
@@ -59,7 +69,10 @@ __all__ = [
   "Tokenizer",
   "EvalContext", "EvalStage", "FederateConfig", "FederatedModel", "Flow", "Optimizer", "TrainEvaluate",
   "FunctionalModel",
-  "Population", "Cohort",
+  "pytorch",
+  "Client", "Task", "Population", "ComputationPolicy", "AssignSeparationPolicy",
+  "Requirements", "DataAvailability", "Execution", "Run", "RoundHandle",
+  "DriverError", "IterationTimeoutError", "ModelState",
   "load_params", "dump_params",
   "Metrics", "BinaryMetrics", "MulticlassMetrics", "RegressionMetrics", "MetricsBundle",
   "aggregate_metrics", "classification_metrics", "multiclass_metrics", "regression_metrics",

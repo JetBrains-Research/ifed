@@ -5,11 +5,10 @@ Used when the caller doesn't supply their own ``init`` / ``prepare`` /
 gradients agents return (FedSGD dump), finalize to the summed result.
 
 Everything in this module is cloudpickled **by value** into the server plan
-(see ``_bundle.build_server_plan``): the executor's venv has ifed-sdk but not
-ifed-client, so nothing here may be pickled by reference.
+(see ``_bundle.build_server_plan``), keeping executor environments independent
+of the SDK's client transport and simulation implementation.
 """
 
-import warnings
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
 import torch
@@ -26,16 +25,6 @@ class AgentState(NamedTuple):
 class ModelState(NamedTuple):
   """Default FunctionalModel server state: parameters to broadcast to agents."""
   params: Optional[Dict[str, torch.Tensor]]
-
-
-def RoundInput(*args, **kwargs) -> ModelState:
-  """Deprecated adapter for :class:`ModelState`."""
-  warnings.warn(
-    "RoundInput is deprecated; use ModelState for FunctionalModel server state",
-    DeprecationWarning,
-    stacklevel=2,
-  )
-  return ModelState(*args, **kwargs)
 
 
 class RoundMarker(NamedTuple):

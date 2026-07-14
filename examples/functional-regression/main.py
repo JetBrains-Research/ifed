@@ -28,19 +28,17 @@ import torch
 import yaml
 
 import ifed
-from ifed import Float
-from ifed_client import Client, ComputationPolicy, ModelState, Population, Task, pytorch
 
 HERE = Path(__file__).parent
 DATASETS = str(HERE / "datasets.yaml")
 
 
 class Iris(ifed.Dataset):
-  sepal_length = Float()
-  sepal_width = Float()
-  petal_length = Float()
-  petal_width = Float()
-  species = Float()
+  sepal_length = ifed.Float()
+  sepal_width = ifed.Float()
+  petal_length = ifed.Float()
+  petal_width = ifed.Float()
+  species = ifed.Float()
 
 
 def loss(params: Dict[str, torch.Tensor], data: Dict[str, torch.Tensor]) -> torch.Tensor:
@@ -73,11 +71,11 @@ def main():
     data=Iris,
     batch_size=32,
   )
-  plan = pytorch.compile(model)
-  task = Task(
+  plan = ifed.pytorch.compile(model)
+  task = ifed.Task(
     plan=plan,
-    population=Population(name=args.population, cardinality=args.cardinality),
-    policy=ComputationPolicy(),
+    population=ifed.Population(name=args.population, cardinality=args.cardinality),
+    policy=ifed.ComputationPolicy(),
     iterations=args.rounds,
     interactive=True,
   )
@@ -87,11 +85,11 @@ def main():
 
   # Without --endpoint or IFED_SERVER, Client discovers simulation.yaml.
   # With either, it uses a live deployment whose agents already hold the data.
-  with Client(server=args.endpoint) as client:
+  with ifed.Client(server=args.endpoint) as client:
     run = client.create_task(task)
     print(f"task {run.task_id}")
     for step in range(args.rounds):
-      out = run.iterate(ModelState(params=params)).result()
+      out = run.iterate(ifed.ModelState(params=params)).result()
       params = {
         key: params[key] - args.lr * grad / out.count
         for key, grad in out.grads.items()

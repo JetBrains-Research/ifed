@@ -225,17 +225,16 @@ iteration's `sourceState`. Three companion pieces (see `docs/dev/federated-clien
   dispatches on its presence. Python-side states use the `IFCP` cloudpickle blob format;
   the agent-bound prepare output stays in the C++ `IFED` torch-pickle format (empty
   containers are not torch-pickleable — use non-empty placeholders in metrics).
-- **`ifed-client`** (`engine/pytorch/python/client`) — a session that compiles once and then
-  runs either shape: `client.compile(model, ...) -> CompiledPlan`; `plan.submit(state)` = one
-  standalone task; `plan.open(rounds=, cardinality=, separation=) -> Run` = ONE interactive
-  task, `run.next(state)` per iteration (assign-separation spans the run). Omitted callbacks
-  default to broadcast/sum/identity (pickled by value). Simulation mode (`datasets=`,
-  `agents=`) boots a real local stack. Examples: `examples/functional-regression/`,
+- **`ifed` SDK** (`engine/pytorch/python/sdk`) — `ifed.pytorch.compile(model)` produces a
+  reusable engine plan, and `Client.create_task(Task(...))` creates native tasks. Interactive
+  tasks wait until `run.iterate(state)` starts each round, so assign separation spans the
+  task. Omitted callbacks default to broadcast/sum/identity (pickled by value); local
+  simulation discovers `simulation.yaml`. Examples: `examples/functional-regression/`,
   `examples/opaque-federated-regression/`.
 
 The DP consumer (opaque, `opaque.federated`) ships per-client clipping as its pickled
-`aggregate` and maps its sampler/loader/batch twins onto `ifed.Population`/`ifed.Cohort` +
-interactive runs; noise, optimizer, and accounting stay in the researcher's local loop.
+`aggregate` and maps its own sampler/loader/cohort values onto native IFED task restrictions;
+noise, optimizer, and accounting stay in the researcher's local loop.
 
 ### Artifact Storage
 

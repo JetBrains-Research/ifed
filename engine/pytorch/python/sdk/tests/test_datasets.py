@@ -4,9 +4,9 @@ the pure-Python pieces that don't need the JVM or native bridge."""
 import pytest
 import yaml
 
-from ifed_client._datasets import write_simulation_yaml
-from ifed_client._http import DriverError
-from ifed_client._simulator import _discover_jar, _launch_command
+from ifed._datasets import write_simulation_yaml
+from ifed._http import DriverError
+from ifed._simulator import _discover_jar, _launch_command
 
 
 # -- write_simulation_yaml ----------------------------------------------------
@@ -95,6 +95,6 @@ def test_launch_command_with_jar_uses_server_subcommand(tmp_path):
 
 
 def test_launch_command_without_jar_or_ifed_raises(monkeypatch):
-  monkeypatch.setattr("ifed_client._simulator.shutil.which", lambda _: None)
+  monkeypatch.setattr("ifed._simulator.shutil.which", lambda _: None)
   with pytest.raises(DriverError, match="cannot find the IFED tool"):
     _launch_command(None, "java")

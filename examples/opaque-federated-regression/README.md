@@ -7,7 +7,7 @@ now with per-**client** clipping executed on IFED:
 
 | central | here |
 |---|---|
-| `Dataset` | `ifed.Population("/hive", datasets=[Iris])` |
+| `Dataset` | `fed.Population(name="/hive")` |
 | `BMinSepSampler` | `fed.MinSepSampler(population, batch_size, bands)` |
 | `DataLoader(dataset, batch_sampler=...)` | `fed.DataLoader(population, batch_sampler=..., rounds=N)` |
 | `clipped_grad(loss, clipping_norm=C)` | `fed.clipped_grad(loss, client, clipping_norm=C, params=..., data=Iris)` |
@@ -57,8 +57,8 @@ Useful knobs: `--cohort` (exact clients per round), `--bands` (min-separation),
 
 - `main.py` — the loop body is byte-for-byte central opaque DP-SGD; only the
   data primitives changed.
-- `opaque.federated.clipped_grad` (opaque repo) — eager compile, lazy
-  interactive-run open, `ClippedPytree` reconstruction (`max_norm = C / k`).
+- `opaque.federated.clipped_grad` (opaque repo) — eager compile, lazy native
+  task creation, `ClippedPytree` reconstruction (`max_norm = C / k`).
 - [docs/dev/opaque-federated.md](../../docs/dev/opaque-federated.md) — the
   design: session scope, exact-cardinality cohorts, sampling honesty, failure
   semantics.

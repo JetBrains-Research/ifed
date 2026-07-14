@@ -18,9 +18,9 @@ genuinely different:
 
 | central | federated | what changes |
 |---|---|---|
-| `Dataset` (examples) | `ifed.Population(uri, datasets=[...])` | a *dynamic* pool of clients holding named datasets; schema-free, non-indexable |
-| `Sampler` (yields index lists) | `opaque.federated.MinSepSampler(population, batch_size, bands)` | yields `ifed.Cohort` *specs*; selection is enforced by the platform, not enumerated by the sampler |
-| `batch` (tensors) | `ifed.Cohort(round, size, …)` | **symbolic**: per-client gradients depend on the params, so the batch cannot exist before execution |
+| `Dataset` (examples) | `opaque.federated.Population(name)` | a symbolic pool of clients owned by Opaque |
+| `Sampler` (yields index lists) | `opaque.federated.MinSepSampler(population, batch_size, bands)` | yields Opaque `Cohort` *specs*; selection is enforced by the platform, not enumerated by the sampler |
+| `batch` (tensors) | `opaque.federated.Cohort(round, size, …)` | **symbolic**: per-client gradients depend on the params, so the batch cannot exist before execution |
 | `DataLoader` | `opaque.federated.DataLoader(population, batch_sampler=…, rounds=N)` | owns the round horizon |
 | `clipped_grad` (per-example) | `opaque.federated.clipped_grad(loss_fn, client, clipping_norm=, params=)` | clips per **client** over a cohort; executes one federated iteration per call |
 
@@ -34,7 +34,6 @@ process.
 import torch, torchopt
 import ifed
 import opaque.federated as fed
-from ifed_client import Client
 from opaque.dpsgd.noise import gaussian_noise
 from opaque.optimizers import sgd
 from opaque.random import key
@@ -48,11 +47,11 @@ def loss_fn(params, data):                          # functional loss, explicit 
 
 params = {"w": torch.zeros(1, 1), "b": torch.zeros(1)}
 
-population = ifed.Population("/hive", datasets=[Iris])
+population = fed.Population(name="/hive")
 sampler    = fed.MinSepSampler(population, batch_size=8, bands=4)
 loader     = fed.DataLoader(population, batch_sampler=sampler, rounds=60)
 
-with Client(server="http://host:15004") as client:   # or datasets=... for simulation
+with ifed.Client(server="http://host:15004") as client:
     grad_fn, clip_state   = fed.clipped_grad(loss_fn, client, clipping_norm=1.0,
                                              params=params, data=Iris)
     noise_fn, noise_state = gaussian_noise(noise_multiplier=sigma, key=key(42))
@@ -67,16 +66,16 @@ with Client(server="http://host:15004") as client:   # or datasets=... for simul
 
 ## 3. Execution model: one factory = one task, one call = one iteration
 
-`clipped_grad` **compiles once and opens ONE interactive `FederatedTask`**; each
+`clipped_grad` **compiles once and creates ONE interactive `FederatedTask`**; each
 `grad_fn(params, cohort, state=)` application drives **one iteration** of it:
 
 ```
-fed.clipped_grad(loss, client, …)                 # compile + upload artifacts (eager)
-   └── first grad_fn call: plan.open(rounds=…, cardinality=k, separation=bands-1)
+fed.clipped_grad(loss, client, …)                 # compile artifacts (eager)
+   └── first grad_fn call: client.create_task(ifed.Task(...))
          → ONE interactive FederatedTask (iterationCount = loader.rounds)
 
 grad_fn(params, cohort, state=)                   # per round
-   └── run.next(RoundInput(params))
+   └── run.iterate(ifed.ModelState(params)).result()
          → POST /driver/v1/tasks/{id}/rounds      (params become the iteration's sourceState)
          → prepare → collect exactly k agents → aggregate (per-client clip) → finalize
          → GET /rounds/{i} → download → rebuild ClippedPytree
@@ -100,25 +99,26 @@ This structure is what makes the sampler honest:
   `noise_state`, `opt_state`, accountant) across rounds; IFED is a per-round
   gradient oracle.
 
-The client seam is `CompiledPlan.open(...) → Run` / `Run.next(state)` — see
+The client seam is `ifed.Task → Client.create_task(...) → Run.iterate(state)` — see
 [Federated client](federated-client.md).
 
 ## 4. Where each concept lives
 
 | concept | home | why |
 |---|---|---|
-| population (who) | `ifed.Population` — URI + dataset ids | selection is the platform's job; ids are `(name, version)`, structure travels with the compiled plan |
+| population (who) | `opaque.federated.Population` — name | Opaque owns its loader/sampler vocabulary and translates the name to a native task population |
 | dataset schema | the loss (`data=` / annotation), read at compile | the factory compiles the client, which needs the fields |
 | clipping norm | the `clipped_grad` factory | the DP sensitivity bound |
 | cohort size, min-separation | the **sampler** (`batch_size`, `bands`) | participation structure is privacy-relevant sampler vocabulary |
 | round horizon | the **loader** (`rounds=`) | like central's step count; also sets the task's `iterationCount` |
-| per-round spec | `ifed.Cohort` — symbolic batch/config carrier | resolved only by executing the round; loaders stamp `rounds`/`population`/`origin` |
+| per-round spec | `opaque.federated.Cohort` — symbolic batch/config carrier | resolved only by executing the round; loaders stamp `rounds`/`population`/`origin` |
 | which agents serve a round | the assigner + agent-side policy checks, per iteration | the population is dynamic |
 | noise, optimizer, accounting | central opaque, user-owned | unchanged by design |
 
-`Population`/`Cohort` are `ifed` vocabulary; `clipped_grad`/samplers/`DataLoader`
-are `opaque.federated` vocabulary compiled onto ifed's neutral primitives
-(`cardinality`, `assignSeparation`, dataAvailability).
+`Population`/`Cohort`, `clipped_grad`, samplers, and `DataLoader` are
+`opaque.federated` vocabulary. Opaque compiles each cohort onto IFED's native
+task values (`Population.cardinality`, `AssignSeparationPolicy`, and data
+availability).
 
 ## 5. Per-client clipping — the pickled aggregate
 
@@ -155,7 +155,7 @@ follow-up.
 ## 7. Failure semantics (v1)
 
 A failed iteration (agents keep aborting, timeouts) fails the interactive task,
-which fails the run — `Run.next` raises with the task error. Restarting means a
+which fails the run — `RoundHandle.result()` raises with the task error. Restarting means a
 fresh task: separation history does not carry over, so for BandMF-style
 accounting restart the schedule conservatively (fresh accountant or a
 conservative composition of both runs). Follow-up options, in order of
@@ -166,7 +166,7 @@ decline the retry — correct for min-sep, but can deadlock small populations).
 ## 8. Future work
 
 - **Poisson cohort sampler** — assigner-side randomized selection +
-  per-round cardinality (ride the `RoundInput`), enabling amplification
+  per-round cardinality, enabling amplification
   accounting and `PoissonSampler`/`CyclicPoissonSampler` twins.
 - **`len(Population)` / census** — a dataset-filtered agent count for
   calibration (`cohort / N` sample rates).
@@ -177,8 +177,8 @@ decline the retry — correct for min-sep, but can deadlock small populations).
 
 ## See also
 
-- [Federated client](federated-client.md) — `Client`/`CompiledPlan`/`Run`, the
-  iterable-task seam this design rides on.
+- [Federated client](federated-client.md) — `Client`/`Task`/`Run`, the
+  iterative-task seam this design rides on.
 - `opaque` repo: `packages/opaque-federated` (the twins) and
   `docs/reference/federated.md` (user-facing reference).
 - [examples/opaque-federated-regression](../../examples/opaque-federated-regression/README.md)

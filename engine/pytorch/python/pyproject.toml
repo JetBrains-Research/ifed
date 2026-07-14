@@ -8,7 +8,6 @@ dependencies = [
     "ifed-server",
     "ifed-agent",
     "ifed-player",
-    "ifed-client",
     "ifed-native",
     "pytest>=7.0",
     "twine>=5.0,<6",
@@ -22,7 +21,6 @@ members = [
     "server",
     "agent",
     "player",
-    "client",
     "playground",
     "native",
     "scaffold-task",
@@ -38,7 +36,6 @@ ifed-compiler = { workspace = true }
 ifed-server = { workspace = true }
 ifed-agent = { workspace = true }
 ifed-player = { workspace = true }
-ifed-client = { workspace = true }
 ifed-native = { workspace = true }
 
 # Resolve torch from the CPU index (avoids the multi-GB CUDA wheel and keeps the

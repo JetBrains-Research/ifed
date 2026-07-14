@@ -87,7 +87,7 @@ class DriverHttp:
       return path_or_url
     if storage.get("type") != "Http":
       raise DriverError(
-        f"cannot access {storage.get('type')} artifact storage from ifed_client; "
+        f"cannot access {storage.get('type')} artifact storage from ifed; "
         "configure the driver with Http or Gcs (signed URL) storage"
       )
     endpoint = storage["endpoint"].rstrip("/")
