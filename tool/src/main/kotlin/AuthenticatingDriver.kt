@@ -5,6 +5,8 @@ import org.jetbrains.ifed.driver.api.http.ArtifactUploadResponse
 import org.jetbrains.ifed.driver.api.http.DriverApi
 import org.jetbrains.ifed.driver.api.http.FederatedTask
 import org.jetbrains.ifed.driver.api.http.FederatedTaskStatus
+import org.jetbrains.ifed.driver.api.http.RoundInputRequest
+import org.jetbrains.ifed.driver.api.http.RoundStatusResponse
 import org.jetbrains.ifed.driver.client.DriverClient
 import org.jetbrains.ifed.driver.client.DriverClientException
 
@@ -26,6 +28,19 @@ class AuthenticatingDriver(
 
   override suspend fun getUploads(targets: List<String>): ArtifactUploadResponse {
     return withAuth { it.getUploads(targets) }
+  }
+
+  // Interactive surface: `ifed run` drives interactive tasks against a deployment.
+  override suspend fun submitRound(taskId: String, input: RoundInputRequest) {
+    return withAuth { it.submitRound(taskId, input) }
+  }
+
+  override suspend fun getRound(taskId: String, iteration: Long): RoundStatusResponse {
+    return withAuth { it.getRound(taskId, iteration) }
+  }
+
+  override suspend fun completeTask(taskId: String): FederatedTaskStatus {
+    return withAuth { it.completeTask(taskId) }
   }
 
   private suspend fun <T> withAuth(action: suspend (DriverApi) -> T): T {

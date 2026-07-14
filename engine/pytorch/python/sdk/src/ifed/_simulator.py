@@ -8,6 +8,7 @@ loaded Kotlin-side from the spec; this module reads no dataset bytes.
 """
 
 import glob
+import json
 import os
 import shutil
 import subprocess
@@ -119,7 +120,7 @@ class LocalSimulator:
 
   def start(self) -> "LocalSimulator":
     cmd = _launch_command(self._jar, self._java)
-    cmd += ["--agents", self._simulation_yaml, "--port", "0"]
+    cmd += ["--agents", self._simulation_yaml, "--port", "0", "--ready-json"]
     if self._work_dir:
       cmd += ["--work-dir", self._work_dir]
     self._proc = subprocess.Popen(
@@ -146,7 +147,20 @@ class LocalSimulator:
       self._lines.append(line)
       if self._log is not None:
         self._log(line.rstrip("\n"))
-      if self._endpoint is None and _READY_MARKER in line:
+      if self._endpoint is not None:
+        continue
+      # Prefer the machine-readable readiness line; fall back to the human marker.
+      stripped = line.strip()
+      if stripped.startswith("{") and '"event"' in stripped:
+        try:
+          event = json.loads(stripped)
+        except ValueError:
+          event = None
+        if isinstance(event, dict) and event.get("event") == "ready" and event.get("endpoint"):
+          self._endpoint = event["endpoint"]
+          self._ready.set()
+          continue
+      if _READY_MARKER in line:
         self._endpoint = line.split(_READY_MARKER, 1)[1].strip()
         self._ready.set()
 

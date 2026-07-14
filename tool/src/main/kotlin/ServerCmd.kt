@@ -44,6 +44,13 @@ class ServerCmd : Subcommand("server", "Start IFED server") {
       "the server hosts these agents so external clients can drive real federated tasks against them",
   )
 
+  private val readyJson by option(
+    ArgType.Boolean,
+    fullName = "ready-json",
+    description = "Print a machine-readable readiness line ({\"event\":\"ready\",...}) once serving; " +
+      "used by ifed.Simulation and ifed run to obtain the actual endpoint",
+  ).default(false)
+
   override fun execute() {
     configureStdoutLogging(debug)
     val workDir = workDirPath?.let { Path.of(it).toAbsolutePath().normalize() }
@@ -62,9 +69,16 @@ class ServerCmd : Subcommand("server", "Start IFED server") {
     Simulator(workDir, agentConfigs).use { simulator ->
       simulator.start()
       simulator.startHttpServer(port)
-      println("Server running at http://localhost:${simulator.resolvedPort}")
+      val endpoint = "http://localhost:${simulator.resolvedPort}"
+      // Human-readable marker (scraped by older SDKs) + optional machine-readable line.
+      println("Server running at $endpoint")
+      if (readyJson) {
+        val escapedWorkDir = workDir.toString().replace("\\", "\\\\").replace("\"", "\\\"")
+        println("{\"event\":\"ready\",\"endpoint\":\"$endpoint\",\"workDir\":\"$escapedWorkDir\"}")
+      }
       println("Work directory: $workDir")
       println("Press Ctrl+C to stop")
+      System.out.flush()
       awaitTermSignal()
     }
 

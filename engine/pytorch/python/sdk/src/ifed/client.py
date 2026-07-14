@@ -52,6 +52,14 @@ class Client:
         "ifed.Client requires an endpoint: pass server=… or set IFED_SERVER. "
         "Client never launches a simulation — use ifed.Simulation(...) for that."
       )
+    # Fast local guard under `ifed run`: an endpoint conflicting with the runner's target is
+    # rejected here (the runner's task-create-intent NACK is the authoritative backstop).
+    if os.environ.get("IFED_RUN_ACTIVE"):
+      owned = os.environ.get("IFED_SERVER")
+      if owned and normalize_endpoint(server) != normalize_endpoint(owned):
+        raise ConfigurationError(
+          f"server={server} conflicts with the endpoint the active `ifed run` owns ({owned})"
+        )
     self._endpoint = server
     self._token = token
     self._timeout = timeout

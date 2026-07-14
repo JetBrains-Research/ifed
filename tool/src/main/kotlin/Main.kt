@@ -56,6 +56,11 @@ fun run(args: Array<String>) {
     return
   }
   val argsList = effectiveArgs.toList()
+  // `ifed run [flags] <script> -- [script-args]` uses a `--` delimiter grammar that kotlinx.cli
+  // does not model, so it is dispatched before the subcommand parser (like `completions`).
+  if (argsList.firstOrNull() == "run") {
+    throw CliExit(RunCmd.execute(argsList.drop(1)))
+  }
   nestedHelp.forEach { it(argsList) }
   val (parser, showInfo) = createParser()
   parser.parse(effectiveArgs)
