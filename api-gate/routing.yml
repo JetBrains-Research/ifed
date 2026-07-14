@@ -66,7 +66,7 @@ http:
       service: assigner
       entryPoints: [ web ]
       priority: 100
-{{- if ne (env "IFED_AUTH_DISABLED") "true" }}
+{{- if ne (env "IFED_AGENT_AUTH_DISABLED") "true" }}
       middlewares:
         - auth-apikey
 {{- end }}
@@ -75,7 +75,7 @@ http:
       rule: "PathPrefix(`/assigner/`)"
       service: assigner
       entryPoints: [ web ]
-{{- if ne (env "IFED_AUTH_DISABLED") "true" }}
+{{- if ne (env "IFED_AGENT_AUTH_DISABLED") "true" }}
       middlewares:
         - auth-agent
 {{- end }}
