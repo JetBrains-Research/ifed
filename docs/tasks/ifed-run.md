@@ -57,7 +57,7 @@ ifed run examples/functional-regression/main.py --            # discover simulat
 ## What you see
 
 On an interactive terminal, `ifed run` shows a live panel: one overview row per task
-(creation order, id, state, current round, submitted/ready counts) and a detail block for the
+(creation order, id, state, current round, and a `ready/submitted` round count) and a detail block for the
 most-recently-changed task with a bounded, sanitized tail of the script's stdout/stderr. The
 child's output is captured into that tail — escape sequences from the script cannot move the
 supervisor's cursor.

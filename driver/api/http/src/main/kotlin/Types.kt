@@ -133,13 +133,16 @@ data class RoundInputRequest(
 )
 
 /** Status of one interactive iteration; `storage` + `targetState` (with read
- * access applied) are present once `ready`. */
+ * access applied) are present once `ready`. `expiresAt` (epoch millis) is the
+ * instant after which the result is reclaimed and a fetch returns HTTP 410, so a
+ * client can plan around expiry proactively rather than only reacting to the 410. */
 @NoArg
 data class RoundStatusResponse(
   val iteration: Long,
   val ready: Boolean,
   val storage: ArtifactStorageSpec?,
   val targetState: ArtifactReference?,
+  val expiresAt: Long? = null,
 )
 
 @NoArg

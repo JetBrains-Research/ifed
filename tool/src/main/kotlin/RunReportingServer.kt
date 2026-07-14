@@ -34,7 +34,10 @@ class RunReportingServer(
     private const val ACK_DEDUP_CAP = 1024
   }
 
-  private val serverSocket = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+  // Bind the IPv4 loopback explicitly (not getLoopbackAddress(), which resolves to ::1 on an
+  // IPv6-preferred host) so the advertised 127.0.0.1 endpoint always matches the bound address —
+  // the Python child connects to 127.0.0.1 and must not hit a socket listening only on ::1.
+  private val serverSocket = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
   val port: Int = serverSocket.localPort
   val endpoint: String = "127.0.0.1:$port"
   val token: String = randomToken()

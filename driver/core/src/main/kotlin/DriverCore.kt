@@ -69,11 +69,17 @@ class DriverCore(
     require(requestedId == null || TASK_ID_REGEX.matches(requestedId)) { "Invalid taskId: $requestedId" }
 
     val builder = WorkflowOptions.newBuilder().setTaskQueue(DRIVER_TASK_QUEUE)
-    // An unbounded (interactive, iterationCount==null) task must not carry an execution timeout —
-    // that timeout spans all continue-as-new runs and would force-fail a long-lived session.
-    // A per-run timeout still bounds each individual run (continue-as-new resets it).
-    if (task.iterationCount != null) builder.setWorkflowExecutionTimeout(RUN_TIMEOUT)
-    builder.setWorkflowRunTimeout(RUN_TIMEOUT)
+    // An unbounded (interactive, iterationCount==null) task carries NEITHER an execution timeout
+    // (which spans all continue-as-new runs) NOR a per-run timeout. A legitimately long-lived
+    // session may idle between rounds for longer than any fixed wall-clock bound, and history-based
+    // continue-as-new does not reset a per-run timer for a low-history idle task — so a per-run
+    // timeout would force-fail (and mis-report as timed-out rather than IDLE_DEADLINE_EXCEEDED) the
+    // exact use case unbounded tasks exist for. Liveness for unbounded tasks is governed by
+    // idleDeadline (the between-rounds gap) and roundInputTimeout (the per-round wait).
+    if (task.iterationCount != null) {
+      builder.setWorkflowExecutionTimeout(RUN_TIMEOUT)
+      builder.setWorkflowRunTimeout(RUN_TIMEOUT)
+    }
     if (requestedId != null) {
       builder.setWorkflowId(requestedId)
         .setWorkflowIdReusePolicy(WorkflowIdReusePolicy.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE)
@@ -238,8 +244,10 @@ class DriverCore(
         stub.submitRound(RoundSubmission(input.iteration, input.path, input.checksum, input.useInit))
       } catch (e: WorkflowUpdateException) {
         val code = extractRejectionCode(e)
-        // Idempotent replay: a retried submit of a round that was already finalized (its per-run
-        // updateId dedupe lost across continue-as-new) succeeds if the durable manifest exists.
+        // Idempotent replay: cross-run idempotency rides on round numbers, not a Temporal updateId
+        // (which would not survive continue-as-new). The validator rejects a resubmit of an
+        // already-finalized round as ALREADY_FINALIZED; here it is replayed as success when the
+        // durable manifest for that round still exists.
         if (code == "ALREADY_FINALIZED" && roundManifest(taskId, input.iteration) != null) {
           log.debug("Round {} of task {} already finalized; treating resubmit as idempotent success", input.iteration, taskId)
           return@withContext
@@ -262,6 +270,7 @@ class DriverCore(
       ready = true,
       storage = storage.accessStorage,
       targetState = storage.readAccess(ref, accessTtl),
+      expiresAt = manifest.expiresAtEpochMs,
     )
   }
 

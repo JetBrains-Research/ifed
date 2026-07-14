@@ -113,7 +113,8 @@ class FederatedTaskWorkflowImpl : FederatedTaskWorkflow {
       reject("ALREADY_FINALIZED", "Round ${submission.round} was already finalized (completedRounds=$completedRounds)")
 
     // (3) One-outstanding-round -> 409, unless this is an exact re-submit of the outstanding round
-    //     (idempotent retry whose per-run updateId dedupe was lost across continue-as-new).
+    //     (an idempotent network retry; identity is the round number + payload, not a Temporal
+    //     updateId, so it holds even across continue-as-new).
     outstandingRound?.let { out ->
       val p = pendingRound
       val exactResubmit = p != null && submission.round == out &&

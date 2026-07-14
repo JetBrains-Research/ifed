@@ -25,6 +25,7 @@ from ifed._http import DriverError, DriverHttp, DriverHttpError, sha256_file
 from ifed._reporting import active_reporter
 from ifed.errors import (
   ConfigurationError,
+  IdleDeadlineExceededError,
   ReporterUnavailableError,
   RoundInProgressError,
   RoundResultExpiredError,
@@ -197,6 +198,10 @@ class Client:
         local = Path(plan.work_dir) / f"{task_id}-result.state"
         http.download_file(result["storage"], ref["path"], ref.get("checksum", ""), local)
         return load_state(str(local), result_cls)
+      if status.get("state") == "IDLE_DEADLINE_EXCEEDED":
+        raise IdleDeadlineExceededError(
+          f"task {task_id} exceeded its idle deadline waiting for round input"
+        )
       if status.get("error"):
         raise DriverError(f"task {task_id} failed: {status['error']}")
       if status.get("cancelled"):
@@ -362,6 +367,11 @@ class Run:
           self._finish(unregister_only=True)
         return result
       status = self.status()
+      if status.get("state") == "IDLE_DEADLINE_EXCEEDED":
+        self._finish(unregister_only=True)
+        raise IdleDeadlineExceededError(
+          f"task {self.task_id} exceeded its idle deadline waiting for round input"
+        )
       if status.get("error"):
         self._finish(unregister_only=True)
         raise DriverError(f"task {self.task_id} failed: {status['error']}")

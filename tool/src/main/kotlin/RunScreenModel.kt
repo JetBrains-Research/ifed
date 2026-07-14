@@ -28,9 +28,11 @@ data class RunTaskDisplay(
  * reported, which one changed most recently, and a bounded tail of the child's stdout/stderr.
  *
  * It is fed by the reporting channel (task/round lifecycle events) and by the child's piped
- * output, and it renders a deterministic plain-text frame ([renderPlainFrame]) that both the
- * golden tests and the non-TTY fallback use. The live Mordant renderer ([RunScreen]) reads the
- * same structured accessors and adds color and in-place refresh on top.
+ * output, and it renders a deterministic, escape-free plain-text frame ([renderPlainFrame]) — the
+ * canonical text snapshot the golden tests assert on. The live Mordant renderer ([RunScreen], rich
+ * mode) reads the same structured accessors and adds color + in-place refresh; the non-TTY/`--plain`
+ * path in [RunScreen] deliberately byte-forwards the child's streams (lossless) rather than piping
+ * them through this model, so [renderPlainFrame] is a test/inspection surface, not that fallback.
  *
  * All mutation and reads are synchronized: events arrive on the reporting thread, output on the
  * two stream-pump threads, and renders on the ticker thread.
@@ -91,7 +93,8 @@ class RunScreenModel(
   /**
    * A deterministic, escape-free frame: header, an aligned per-task overview table, and a detail
    * block for the most-recently-changed task (its status plus the sanitized output tail). This is
-   * the exact text the non-TTY fallback prints and the golden tests assert on.
+   * the canonical text snapshot the golden tests assert on and a ready text rendering of the model
+   * state; the live non-TTY/`--plain` path byte-forwards instead (see the class doc).
    */
   fun renderPlainFrame(): String = synchronized(lock) {
     val sb = StringBuilder()

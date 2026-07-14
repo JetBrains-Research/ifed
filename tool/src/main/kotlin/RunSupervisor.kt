@@ -101,6 +101,13 @@ class RunSupervisor(
       // Escalate: force-cancel anything the driver still reports as ours.
       unfinished.forEach { runCatchingCleanup { target.cancel(it, force = true) } }
     }
+    // SIGKILL escalation: a child that ignored SIGTERM (still alive after the grace above) must not
+    // be orphaned when this JVM exits. Force-kill the whole descendant tree before stopping the
+    // owned simulation. This is the terminal rung of the SIGTERM -> grace -> SIGKILL ladder.
+    if (proc != null && proc.isAlive) {
+      log.info("Child still alive after grace; force-killing the process tree")
+      forceKillChildTree(proc)
+    }
     if (target.ownsSimulation) {
       runCatchingCleanup { target.close() }
     }
@@ -108,9 +115,15 @@ class RunSupervisor(
   }
 
   private fun stopChildTree(process: Process) {
-    // POSIX: signal the whole descendant tree, parent last.
+    // POSIX: signal the whole descendant tree, parent last (graceful SIGTERM).
     process.descendants().forEach { it.destroy() }
     process.destroy()
+  }
+
+  private fun forceKillChildTree(process: Process) {
+    // POSIX SIGKILL: the descendant tree, parent last. Unconditional — a survivor here is a leak.
+    process.descendants().forEach { runCatchingCleanup { it.destroyForcibly() } }
+    runCatchingCleanup { process.destroyForcibly() }
   }
 
   private fun onEvent(type: String, event: Map<String, Any?>): RunReportReply {

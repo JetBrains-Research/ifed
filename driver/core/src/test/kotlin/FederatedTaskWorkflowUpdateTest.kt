@@ -3,6 +3,7 @@ package org.jetbrains.ifed.driver.core
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowStub
 import io.temporal.client.WorkflowUpdateException
+import io.temporal.common.converter.DataConverter
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.TestWorkflowExtension
 import io.temporal.worker.Worker
@@ -23,6 +24,9 @@ import org.jetbrains.ifed.driver.api.temporal.IterationProgress
 import org.jetbrains.ifed.driver.api.http.IterationPhase
 import org.jetbrains.ifed.driver.api.temporal.WorkflowIteration
 import org.jetbrains.ifed.driver.api.temporal.WorkflowTask
+import org.jetbrains.ifed.assigner.api.http.ErrorCategory
+import org.jetbrains.ifed.assigner.api.http.ErrorPhase
+import org.jetbrains.ifed.assigner.api.http.IterationErrorStats
 import org.jetbrains.ifed.engine.api.common.ComputationEngine
 import org.jetbrains.ifed.population.Population
 import org.jetbrains.ifed.population.VersionRange
@@ -227,6 +231,50 @@ class FederatedTaskWorkflowUpdateTest {
     workflow.complete(CompleteRequest(false))
     val result = WorkflowStub.fromTyped(workflow).getResult(FederatedTaskResult::class.java)
     assertEquals("/tmp/federated/$w/tmp/iterations/3/result.state", result.targetState.path)
+  }
+
+  // ---- continue-as-new payload serialization ----
+
+  @Test
+  fun `continue-as-new payload round-trips through the Temporal data converter`() {
+    // Workflow.continueAsNew(task.copy(rollover = snapshot())) hands the WorkflowTask — carrying a
+    // fully-populated RolloverState — to Temporal's data converter to become the next run's input.
+    // If that payload does not serialize/deserialize faithfully, cross-run continuity silently
+    // breaks. Round-trip it through the exact converter Temporal uses and assert the carried state
+    // survives field-for-field (nested progress, error stats, maps, refs, and the scalar guards).
+    val rollover = RolloverState(
+      completedRounds = 7,
+      currentState = ArtifactReference("/tmp/federated/prev/tmp/iterations/7/result.state", "chk7"),
+      taskState = TaskState.RUNNING,
+      accumulatedIdleMillis = 123_456,
+      completeRequested = true,
+      pendingRound = null,
+      outstandingRound = 8,
+      errorStats = listOf(
+        IterationErrorStats(
+          iteration = 4,
+          totalReports = 3,
+          distinctFailedAgents = 2,
+          countsByPhase = mapOf(ErrorPhase.FEDERATE to 2, ErrorPhase.SUBMIT to 1),
+          countsByCategory = mapOf(ErrorCategory.NETWORK to 2, ErrorCategory.TIMEOUT to 1),
+          distinctAgentIds = listOf("agent-a", "agent-b"),
+        ),
+      ),
+      progress = IterationProgress(7, 0, IterationPhase.AGGREGATE, 3, 5),
+    )
+    val task = makeTask(iterationCount = null, interactive = true, rollover = rollover)
+
+    val dc = DataConverter.getDefaultInstance()
+    val payload = dc.toPayload(task).get()
+    val restored = dc.fromPayload(payload, WorkflowTask::class.java, WorkflowTask::class.java)
+
+    // The carried CAN state is the continuity-critical part — assert it deep-equals.
+    assertEquals(rollover, restored.rollover)
+    // And the task envelope fields the next run reads before restore.
+    assertEquals(task.iterationCount, restored.iterationCount)
+    assertEquals(task.interactive, restored.interactive)
+    assertEquals(task.roundRetention, restored.roundRetention)
+    assertEquals(task.idleDeadline, restored.idleDeadline)
   }
 
   // ---- helpers ----
