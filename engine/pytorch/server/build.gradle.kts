@@ -121,8 +121,20 @@ if (os.isMacOsX && arch == "aarch64") {
   if (arch == "aarch64") nativeCompileTasks.add(compileLinuxArm)
 }
 
+// single source of truth: torch generated into the catalog from engine/pytorch/contract/versions.json, resolved at config time so it's a config-cache input
+val versionsJson = rootProject.layout.projectDirectory.file("engine/pytorch/contract/versions.json")
+val torchVersion: String = providers.fileContents(versionsJson).asText.map {
+  (groovy.json.JsonSlurper().parseText(it) as? Map<*, *>)?.get("torch") as? String
+    ?: error("torch missing in engine/pytorch/contract/versions.json")
+}.get()
+
 tasks.processResources {
   dependsOn(nativeCompileTasks)
+  inputs.file(versionsJson)
+  val torch = torchVersion // local capture: the filter action must not reference the script object (config cache)
+  filesMatching("pyproject.toml") {
+    filter<org.apache.tools.ant.filters.ReplaceTokens>("tokens" to mapOf("torch" to torch))
+  }
 }
 
 // --- Kotlin dependencies ---

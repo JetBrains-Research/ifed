@@ -3,11 +3,17 @@ name = "ifed-diag-task"
 version = "0.0.0"
 requires-python = ">=3.10"
 dependencies = [
-    "ifed-player==3.2.2",
+    "ifed-player",
 ]
 
-# Standalone (excluded from the dev workspace): the diagnostic plan is compiled
-# against the PUBLISHED ifed packages, while plan.py itself is used from source.
+# Pre-freeze: source the ifed packages LOCALLY so the diag plan carries contract_major (restore the published pin post-release).
+[tool.uv.sources]
+ifed-player = { path = "../player", editable = true }
+ifed-sdk = { path = "../sdk", editable = true }
+ifed-compiler = { path = "../compiler", editable = true }
+ifed-server = { path = "../server", editable = true }
+ifed-agent = { path = "../agent", editable = true }
+
 [[tool.uv.index]]
 name = "jetbrains"
 url = "https://packages.jetbrains.team/pypi/p/fed/python/simple/"

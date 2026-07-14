@@ -39,6 +39,18 @@ def test_evalstage_is_intflag():
   assert isinstance(EvalStage.BEFORE_TRAIN, IntFlag)
 
 
+def test_evalstage_matches_schema_x_ifed_eval_stages():
+  # guard the Python EvalStage bits against the contract schema (C++ is already generated from it)
+  import json
+  from pathlib import Path
+  stages = json.loads(
+    (Path(__file__).parents[3] / "contract" / "config.schema.json").read_text()
+  )["x-ifed-eval-stages"]
+  name_map = {"NO_STAGE": "NONE", "BEFORE_TRAIN": "BEFORE_TRAIN", "AFTER_EPOCH": "AFTER_EPOCH", "AFTER_TRAIN": "AFTER_TRAIN"}
+  for schema_name, value in stages.items():
+    assert int(EvalStage[name_map[schema_name]]) == value, f"EvalStage {schema_name} drifted from schema"
+
+
 # --- Optimizer.Sgd ---
 
 def test_sgd_default_params():
@@ -283,6 +295,16 @@ def test_federate_config_to_json_full():
   j = cfg._to_json()
   assert j["flow"]["kind"] == "train"
   assert j["batch_size"] == 8
+
+
+def test_federate_config_to_json_batch_size_none_emits_full_token():
+  cfg = FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)), batch_size=None)
+  assert cfg._to_json()["batch_size"] == "full"
+
+
+def test_federate_config_to_json_positive_batch_size_passes_through():
+  cfg = FederateConfig(flow=Flow.Train(optimizer=Optimizer.Sgd(lr=0.01)), batch_size=4)
+  assert cfg._to_json()["batch_size"] == 4
 
 
 # --- Flow.Collect ---

@@ -18,7 +18,13 @@ val libtorchVariant: String = (findProperty("libtorchVariant") as? String)
   ?: System.getenv("LIBTORCH_VARIANT")
   ?: "cpu"
 
-val libtorchVersion = "2.11.0"
+// single source of truth: derive from engine/pytorch/contract/versions.json (config-cache-tracked)
+val libtorchVersion: String = providers.fileContents(
+  rootProject.layout.projectDirectory.file("engine/pytorch/contract/versions.json")
+).asText.map {
+  (groovy.json.JsonSlurper().parseText(it) as? Map<*, *>)?.get("torch") as? String
+    ?: error("torch missing in engine/pytorch/contract/versions.json")
+}.get()
 val libtorchUrlMacAarch64 = "https://download.pytorch.org/libtorch/cpu/libtorch-macos-arm64-$libtorchVersion.zip"
 val libtorchUrlLinuxX86Cpu = "https://download.pytorch.org/libtorch/cpu/libtorch-shared-with-deps-$libtorchVersion%2Bcpu.zip"
 val libtorchUrlLinuxX86Cuda = "https://download.pytorch.org/libtorch/cu124/libtorch-shared-with-deps-$libtorchVersion%2Bcu124.zip"

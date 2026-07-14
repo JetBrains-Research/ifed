@@ -1,4 +1,5 @@
 {
+  "contract_major": 1,
   "flow": {
     "kind": "train",
     "optimizer": {

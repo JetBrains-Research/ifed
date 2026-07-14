@@ -2,6 +2,13 @@ from dataclasses import dataclass
 from enum import IntFlag
 from typing import NamedTuple, Optional, Union
 
+# producer-side bounds; the agent re-enforces every one of them from config.schema.json
+EVAL_STAGE_MIN = 1
+EVAL_STAGE_MAX = 7
+DATASET_FRAC_EXCLUSIVE_MIN = 0
+DATASET_FRAC_EXCLUSIVE_MAX = 1
+FEDSGD_LOCAL_EPOCHS = 1
+
 
 class EvalContext(NamedTuple):
   stage: int
@@ -192,22 +199,25 @@ class Flow:
 def _validate_flow(flow: Union["Flow.Train", "Flow.Evaluate", "Flow.Collect"]) -> None:
   if isinstance(flow, (Flow.Evaluate, Flow.Collect)):
     return
-  if flow.optimizer is None and flow.local_epochs != 1:
+  if flow.optimizer is None and flow.local_epochs != FEDSGD_LOCAL_EPOCHS:
     raise ValueError(
-      "Flow.Train(optimizer=None) (FedSGD) requires local_epochs == 1; "
-      f"gradient accumulation across epochs without an optimizer.step() is "
-      f"meaningless (got local_epochs={flow.local_epochs})."
+      f"Flow.Train(optimizer=None) (FedSGD) requires local_epochs == "
+      f"{FEDSGD_LOCAL_EPOCHS}; gradient accumulation across epochs without an "
+      f"optimizer.step() is meaningless (got local_epochs={flow.local_epochs})."
     )
   if flow.evaluate is not None:
     ev = flow.evaluate
-    if not (0.0 < ev.dataset_frac < 1.0):
+    if not (DATASET_FRAC_EXCLUSIVE_MIN < ev.dataset_frac < DATASET_FRAC_EXCLUSIVE_MAX):
       raise ValueError(
-        f"TrainEvaluate.dataset_frac must be in (0, 1); got {ev.dataset_frac}."
+        f"TrainEvaluate.dataset_frac must be in "
+        f"({DATASET_FRAC_EXCLUSIVE_MIN}, {DATASET_FRAC_EXCLUSIVE_MAX}); "
+        f"got {ev.dataset_frac}."
       )
     stage_int = int(ev.stage)
-    if stage_int < 1 or stage_int > 7:
+    if stage_int < EVAL_STAGE_MIN or stage_int > EVAL_STAGE_MAX:
       raise ValueError(
-        f"TrainEvaluate.stage must be a bitmask in 1..7; got {stage_int}."
+        f"TrainEvaluate.stage must be a bitmask in "
+        f"{EVAL_STAGE_MIN}..{EVAL_STAGE_MAX}; got {stage_int}."
       )
 
 
@@ -230,7 +240,7 @@ class FederateConfig:
   def _to_json(self) -> dict:
     return {
       "flow": self.flow._to_json(),
-      "batch_size": self.batch_size if self.batch_size is not None else -1,
+      "batch_size": self.batch_size if self.batch_size is not None else "full",
     }
 
 

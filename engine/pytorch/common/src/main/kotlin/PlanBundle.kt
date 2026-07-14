@@ -1,12 +1,20 @@
 package org.jetbrains.ifed.engine.pytorch.common
 
+import com.fasterxml.jackson.databind.JsonNode
+import com.networknt.schema.JsonSchema
+import com.networknt.schema.JsonSchemaFactory
+import com.networknt.schema.SpecVersion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jetbrains.ifed.common.serialize.jsonMapper
 import org.jetbrains.ifed.common.std.Zip
 import org.jetbrains.ifed.common.std.deleteRecursivelyNoFollow
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.ZipFile
+
+/** Thrown when a plan bundle fails its envelope/schema/version gate; classified INVALID_CONFIG. */
+class InvalidPytorchConfig(message: String) : IllegalArgumentException(message)
 
 class PytorchServerPlanBundle private constructor(
   private val serverPaths: List<Path>,
@@ -104,21 +112,44 @@ class PytorchAgentPlanBundle private constructor(
   constructor(modelPtPath: Path, configJson: Path) :
     this(modelPtPath, Files.readAllBytes(configJson), null)
 
-  /** In-memory config for tests; serializes the modeled subset (model_class + datasets). */
-  constructor(modelPtPath: Path, config: FederateConfigJson) :
-    this(modelPtPath, config.toJsonString().toByteArray(), null)
-
   val config: FederateConfigJson by lazy { FederateConfigJson.parse(String(configBytes)) }
+
+  /** Single validation authority: schema-validate config.json, then gate on contract_major. */
+  fun validate() {
+    val node: JsonNode = schemaMapper.readTree(configBytes)
+    val errors = configSchema.validate(node)
+    if (errors.isNotEmpty()) {
+      throw InvalidPytorchConfig(
+        "config.json failed schema validation: " + errors.joinToString("; ") { it.message },
+      )
+    }
+    val major = if (node.hasNonNull("contract_major")) node.get("contract_major").asInt() else null
+    if (major != ContractVersion.MAJOR) {
+      throw InvalidPytorchConfig(
+        "config.json contract_major=$major but agent contract MAJOR=${ContractVersion.MAJOR}",
+      )
+    }
+  }
 
   companion object {
     private const val MODEL_PT = "model.pt"
     private const val CONFIG_JSON = "config.json"
+    private const val SCHEMA_RESOURCE = "/contract/config.schema.json"
+    private val schemaMapper = jsonMapper()
+    private val configSchema: JsonSchema by lazy {
+      val stream = PytorchAgentPlanBundle::class.java.getResourceAsStream(SCHEMA_RESOURCE)
+        ?: error("bundled config schema not found on classpath: $SCHEMA_RESOURCE")
+      stream.use { JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012).getSchema(it) }
+    }
 
     suspend fun load(source: Path): PytorchAgentPlanBundle = withContext(Dispatchers.IO) {
       val targetDir = Files.createTempDirectory("agent-plan").toRealPath()
       Zip.extract(source, targetDir)
       val modelPt = targetDir.resolve(MODEL_PT)
-      val configBytes = Files.readAllBytes(targetDir.resolve(CONFIG_JSON))
+      if (!Files.exists(modelPt)) throw InvalidPytorchConfig("plan bundle missing model.pt: $source")
+      val config = targetDir.resolve(CONFIG_JSON)
+      if (!Files.exists(config)) throw InvalidPytorchConfig("plan bundle missing config.json: $source")
+      val configBytes = Files.readAllBytes(config)
       PytorchAgentPlanBundle(modelPt, configBytes, targetDir)
     }
   }

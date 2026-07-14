@@ -15,7 +15,7 @@ dependencies = [
   "pyyaml==6.0.3",
   "safetensors==0.7.0",
   "setuptools==81.0.0",
-  "torch==2.11.0",
+  "torch==@torch@",
   "typing_extensions==4.15.0",
 ]
 

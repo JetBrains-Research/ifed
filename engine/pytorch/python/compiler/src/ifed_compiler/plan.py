@@ -565,7 +565,9 @@ def _extract_dataset_schema(dataset_class) -> list[dict]:
 
 
 def _extract_config(config, source_datasets) -> dict:
-  result = config._to_json()
+  from ifed._contract import CONTRACT_MAJOR
+  result = {"contract_major": CONTRACT_MAJOR}
+  result.update(config._to_json())
 
   datasets: dict = {}
   for _, ds_class_name, ds_class in source_datasets:

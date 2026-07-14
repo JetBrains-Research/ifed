@@ -1,6 +1,7 @@
 #include "training_loop.h"
 #include "safetensors.h"
 #include "config.h"
+#include "config_enums.h"
 #include "dataset_reader.h"
 #include "dataset_class.h"
 
@@ -37,10 +38,11 @@ namespace {
     return true;
   }();
 
-  constexpr int64_t EVAL_STAGE_NO_STAGE = 0;
-  constexpr int64_t EVAL_STAGE_BEFORE_TRAIN = 1;
-  constexpr int64_t EVAL_STAGE_AFTER_EPOCH = 2;
-  constexpr int64_t EVAL_STAGE_AFTER_TRAIN = 4;
+  // generated single-source stage bits (config_enums.h) so they cannot drift from the schema
+  using ifed::pytorch::contract::EVAL_STAGE_NO_STAGE;
+  using ifed::pytorch::contract::EVAL_STAGE_BEFORE_TRAIN;
+  using ifed::pytorch::contract::EVAL_STAGE_AFTER_EPOCH;
+  using ifed::pytorch::contract::EVAL_STAGE_AFTER_TRAIN;
 
   template <class F>
   class ScopeGuard {
@@ -121,6 +123,15 @@ namespace {
     torch::NoGradGuard no_grad;
     model.eval();
     auto train_guard = make_scope_guard([&] { model.train(); });
+
+    // positional bind is only sound if dataset count == source() arity (minus the implicit self arg)
+    const auto& source_schema = model.get_method("source").function().getSchema();
+    const size_t source_arity = source_schema.arguments().size() - 1;
+    if (dataset_names.size() != source_arity) {
+      throw std::runtime_error(
+          "config datasets count (" + std::to_string(dataset_names.size()) +
+          ") does not match source() parameter count (" + std::to_string(source_arity) + ")");
+    }
 
     std::vector<torch::jit::IValue> source_args;
     source_args.reserve(dataset_names.size());

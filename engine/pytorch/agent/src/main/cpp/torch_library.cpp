@@ -96,7 +96,8 @@ TORCH_LIBRARY(ifed, m) {
     .def("contains", &StringColumn::contains)
     .def("starts_with", &StringColumn::starts_with)
     .def("match", &StringColumn::match)
-    .def("unique", &StringColumn::unique)
+    // surface the C++ min_count=1 default into the TorchScript schema (mirror tokenize below)
+    .def("unique", &StringColumn::unique, "", {torch::arg("min_count") = 1})
     .def("hash", &StringColumn::hash)
     .def("to_categorical", &StringColumn::to_categorical)
     .def("tokenize", &StringColumn::tokenize, "",

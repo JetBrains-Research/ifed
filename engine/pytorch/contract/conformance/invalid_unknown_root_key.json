@@ -1,0 +1,7 @@
+{
+  "contract_major": 1,
+  "flow": { "kind": "collect" },
+  "batch_size": 4,
+  "datasets": {},
+  "bogus_key": true
+}

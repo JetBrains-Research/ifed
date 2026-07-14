@@ -111,4 +111,11 @@ class FederateConfigJsonTest {
     }
   }
 
+  @Test
+  fun `toFieldDescriptor rejects shape product overflowing Int`() {
+    assertFailsWith<IllegalStateException> {
+      FieldJson(name = "f", dtype = "float32", dims = listOf(65536, 65536)).toFieldDescriptor()
+    }
+  }
+
 }

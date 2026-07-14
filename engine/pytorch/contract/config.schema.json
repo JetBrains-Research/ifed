@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ifed.jetbrains.org/pytorch/config.schema.json",
+  "title": "IFED PyTorch federate config",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract_major", "flow", "batch_size", "datasets"],
+  "properties": {
+    "contract_major": {
+      "type": "integer",
+      "const": 1
+    },
+    "flow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["train", "evaluate", "collect"] },
+        "optimizer": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["type", "lr", "params"],
+          "properties": {
+            "type": { "enum": ["sgd", "adam", "adamw"] },
+            "lr": { "type": "number" },
+            "params": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "momentum": { "type": "number" },
+                "weight_decay": { "type": "number" },
+                "beta1": { "type": "number" },
+                "beta2": { "type": "number" }
+              }
+            }
+          },
+          "allOf": [
+            {
+              "if": { "required": ["type"], "properties": { "type": { "const": "sgd" } } },
+              "then": { "properties": { "params": { "required": ["momentum", "weight_decay"] } } }
+            },
+            {
+              "if": { "required": ["type"], "properties": { "type": { "enum": ["adam", "adamw"] } } },
+              "then": { "properties": { "params": { "required": ["beta1", "beta2", "weight_decay"] } } }
+            }
+          ]
+        },
+        "local_epochs": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+        "shuffle": { "type": "boolean" },
+        "evaluate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["stage", "dataset_frac"],
+          "properties": {
+            "stage": { "type": "integer", "minimum": 1, "maximum": 7 },
+            "dataset_frac": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "const": "train" } } },
+          "then": { "required": ["local_epochs", "shuffle", "optimizer"] }
+        },
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "enum": ["evaluate", "collect"] } } },
+          "then": {
+            "properties": {
+              "local_epochs": false,
+              "shuffle": false,
+              "evaluate": false,
+              "optimizer": false
+            }
+          }
+        }
+      ]
+    },
+    "batch_size": {
+      "anyOf": [
+        { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+        { "const": "full" }
+      ]
+    },
+    "datasets": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_]*$" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["fields"],
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "type"],
+              "properties": {
+                "name": { "type": "string" },
+                "type": { "$ref": "#/$defs/dtype" },
+                "shape": { "type": "array", "items": { "type": "integer" } }
+              }
+            }
+          }
+        }
+      }
+    },
+    "model_class": { "type": "string" },
+    "ext": { "type": "object", "additionalProperties": true }
+  },
+  "$defs": {
+    "dtype": {
+      "enum": [
+        "float16", "bfloat16", "float32", "float64",
+        "int8", "int16", "int32", "int64", "uint8",
+        "bool", "categorical", "string"
+      ]
+    }
+  },
+  "x-ifed-dtype-handling": {
+    "float16": { "data_type": "FLOAT16", "categorical": false },
+    "bfloat16": { "data_type": "BFLOAT16", "categorical": false },
+    "float32": { "data_type": "FLOAT32", "categorical": false },
+    "float64": { "data_type": "FLOAT64", "categorical": false },
+    "int8": { "data_type": "INT8", "categorical": false },
+    "int16": { "data_type": "INT16", "categorical": false },
+    "int32": { "data_type": "INT32", "categorical": false },
+    "int64": { "data_type": "INT64", "categorical": false },
+    "uint8": { "data_type": "UINT8", "categorical": false },
+    "bool": { "data_type": "BOOL", "categorical": false },
+    "categorical": { "data_type": "INT64", "categorical": true },
+    "string": { "data_type": "STRING", "categorical": false }
+  },
+  "x-ifed-eval-stages": {
+    "NO_STAGE": 0,
+    "BEFORE_TRAIN": 1,
+    "AFTER_EPOCH": 2,
+    "AFTER_TRAIN": 4
+  }
+}

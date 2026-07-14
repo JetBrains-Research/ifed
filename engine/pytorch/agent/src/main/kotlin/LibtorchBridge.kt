@@ -7,6 +7,8 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 
+class NativeTrainException(rc: Int) : RuntimeException("native training returned nonzero rc=$rc")
+
 class LibtorchBridge private constructor() {
   companion object {
     private val log = LoggerFactory.getLogger(LibtorchBridge::class.java)
@@ -72,6 +74,8 @@ class LibtorchBridge private constructor() {
     outputStatePath: String,
     device: String = "cpu",
   ) {
-    nativeTrain(modelPath, configPath, inputStatePath, datasetDir, outputStatePath, device)
+    // JNI already ThrowNew's on nonzero; this is the backstop for a path that returned an rc without raising.
+    val rc = nativeTrain(modelPath, configPath, inputStatePath, datasetDir, outputStatePath, device)
+    if (rc != 0) throw NativeTrainException(rc)
   }
 }

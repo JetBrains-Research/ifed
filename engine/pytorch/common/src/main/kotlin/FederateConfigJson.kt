@@ -25,7 +25,6 @@ data class FederateConfigJson(
     fun parse(path: Path): FederateConfigJson = parse(path.readText())
   }
 
-  fun toJsonString(): String = objectMapper.writeValueAsString(this)
 
   fun datasetSchemas(): Map<String, Map<String, FieldDescriptor>> =
     datasets.mapValues { (_, ds) -> ds.fields.associate { it.name to it.toFieldDescriptor() } }
@@ -42,22 +41,17 @@ data class FieldJson(
   @JsonProperty("shape") val dims: List<Int>? = null,
 ) {
   fun toFieldDescriptor(): FieldDescriptor {
-    val (dataType, categorical) = when (dtype.lowercase()) {
-      "float16" -> DataType.FLOAT16 to false
-      "bfloat16" -> DataType.BFLOAT16 to false
-      "float32" -> DataType.FLOAT32 to false
-      "float64" -> DataType.FLOAT64 to false
-      "int8" -> DataType.INT8 to false
-      "int16" -> DataType.INT16 to false
-      "int32" -> DataType.INT32 to false
-      "int64" -> DataType.INT64 to false
-      "uint8" -> DataType.UINT8 to false
-      "bool" -> DataType.BOOL to false
-      "categorical" -> DataType.INT64 to true
-      "string" -> DataType.STRING to false
-      else -> error("Unsupported dtype: $dtype")
+    // dtype -> DataType(+categorical) driven by the generated single-source table (ContractEnums).
+    val handling = ContractEnums.DTYPES[dtype.lowercase()] ?: error("Unsupported dtype: $dtype")
+    val totalElements = if (dims.isNullOrEmpty()) 1 else {
+      var product = 1L // overflow-safe: a malicious shape must not wrap to a negative/zero element count
+      for (d in dims) {
+        if (d < 1) error("field '$name' has non-positive shape dimension: $d")
+        product = Math.multiplyExact(product, d.toLong())
+      }
+      if (product > Int.MAX_VALUE) error("field '$name' shape product $product exceeds Int.MAX_VALUE")
+      product.toInt()
     }
-    val totalElements = if (dims.isNullOrEmpty()) 1 else dims.reduce { a, b -> a * b }
-    return FieldDescriptor(dataType, totalElements, categorical)
+    return FieldDescriptor(handling.dataType, totalElements, handling.categorical)
   }
 }

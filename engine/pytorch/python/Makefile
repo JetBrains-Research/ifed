@@ -9,6 +9,9 @@ PURE_PACKAGES := sdk compiler server agent player
 NATIVE_WHEEL_DOCKERFILE := Dockerfile.native-wheel
 PYPI_URL := https://packages.jetbrains.team/pypi/p/fed/python/legacy/
 export IFED_BRIDGE_PATH := $(REPO_ROOT)/engine/pytorch/agent/build/native-libs
+AGENT_DIR := $(REPO_ROOT)/engine/pytorch/agent
+PIP_BUILD_DIR := $(AGENT_DIR)/build/cmake-build-pip
+TOKENIZERS_SRC := $(AGENT_DIR)/build/cmake-build/_deps/tokenizers_cpp-src
 
 .PHONY: sync compile play test clean clean-dist build-native wheels-pure wheel-native-host wheels-native-linux wheels publish
 
@@ -25,12 +28,16 @@ play:
 clean:
 	rm -rf $(OUTPUT)
 
-# testing
+# testing — native lane: missing bridge must RED the P4 custom-class guards, not silently skip
 test:
-	uv run python -m pytest sdk/tests compiler/tests server/tests diag-task/plan.py scaffold-task/plan.py -v
+	IFED_REQUIRE_NATIVE_GUARDS=1 uv run python -m pytest sdk/tests compiler/tests server/tests diag-task/plan.py scaffold-task/plan.py -v
 
 canonize:
 	uv run python compiler/tests/canonize.py
+
+# re-baseline the custom-class ABI from the live registry; needs build-native first
+update-abi:
+	uv run python compiler/tests/update_abi.py
 
 # packaging
 stamp-version:
@@ -43,6 +50,14 @@ stamp-version:
 
 build-native:
 	$(REPO_ROOT)/gradlew -p $(REPO_ROOT) --console=plain :engine:pytorch:agent:copyLibtorchDeps --no-configuration-cache
+	@# ifed_native does `import torch` (pip wheel) then ctypes.CDLL(play dylib); rebuild the play dylib against pip torch so its ABI matches (the gradle step built it against the downloaded libtorch-zip).
+	set -e; \
+	PIP="$$(uv run python -c 'import torch; print(torch.utils.cmake_prefix_path)')"; \
+	EXT=$$([ "$$(uname)" = Darwin ] && echo dylib || echo so); \
+	REUSE_TOK=""; if [ -d "$(TOKENIZERS_SRC)" ]; then REUSE_TOK="-DFETCHCONTENT_SOURCE_DIR_TOKENIZERS_CPP=$(TOKENIZERS_SRC)"; fi; \
+	cmake -B $(PIP_BUILD_DIR) -S $(AGENT_DIR) -DCMAKE_PREFIX_PATH="$$PIP" -DCMAKE_BUILD_TYPE=Release $$REUSE_TOK; \
+	cmake --build $(PIP_BUILD_DIR) --target pytorch_agent_bridge_play -j; \
+	cp $(PIP_BUILD_DIR)/libpytorch_agent_bridge_play-*.$$EXT $(IFED_BRIDGE_PATH)/
 
 # Pure-python wheels — platform-independent, built once.
 wheels-pure: stamp-version

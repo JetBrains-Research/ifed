@@ -108,6 +108,7 @@ object ErrorClassifier {
       // require()/check() inside engine code typically guard configuration invariants.
       return ErrorCategory.INVALID_CONFIG
     }
+    if (typeName == "InvalidPytorchConfig") return ErrorCategory.INVALID_CONFIG
     if (typeName == "IllegalArgumentException") return ErrorCategory.INVALID_CONFIG
     if (typeName == "IOException" || typeName == "SecurityException" || typeName == "AssignerClientException") {
       return ErrorCategory.NETWORK

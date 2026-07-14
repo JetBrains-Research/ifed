@@ -1,0 +1,19 @@
+{
+  "contract_major": 1,
+  "flow": {
+    "kind": "train",
+    "local_epochs": 3,
+    "shuffle": true,
+    "optimizer": { "type": "sgd", "lr": 0.01, "params": { "momentum": 0.9, "weight_decay": 0.0001 } }
+  },
+  "batch_size": 32,
+  "datasets": {
+    "Iris": {
+      "fields": [
+        { "name": "sepal_length", "type": "float32" },
+        { "name": "species", "type": "int64" }
+      ]
+    }
+  },
+  "model_class": "IrisNet"
+}

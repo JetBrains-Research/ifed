@@ -1,0 +1,6 @@
+{
+  "contract_major": 1,
+  "flow": { "kind": "train", "local_epochs": 1, "shuffle": true },
+  "batch_size": 16,
+  "datasets": {}
+}

@@ -47,6 +47,7 @@ class PytorchAgentEngine(
     }
     try {
       PytorchAgentPlanBundle.load(Path.of(ctx.plan)).use { plan ->
+        plan.validate()
         val datasetSchemas = plan.config.datasetSchemas()
         // No datasets is valid: a generator source() synthesizes its own training data.
 

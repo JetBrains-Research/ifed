@@ -1,0 +1,21 @@
+{
+  "contract_major": 1,
+  "flow": {
+    "kind": "train",
+    "local_epochs": 2,
+    "shuffle": true,
+    "optimizer": { "type": "adam", "lr": 0.001, "params": { "beta1": 0.9, "beta2": 0.999, "weight_decay": 0.0 } },
+    "evaluate": { "stage": 4, "dataset_frac": 0.2 }
+  },
+  "batch_size": 64,
+  "datasets": {
+    "Iris": {
+      "fields": [
+        { "name": "sepal_length", "type": "float32" },
+        { "name": "embedding", "type": "float32", "shape": [128] },
+        { "name": "species", "type": "categorical" }
+      ]
+    }
+  },
+  "model_class": "AdamModel"
+}

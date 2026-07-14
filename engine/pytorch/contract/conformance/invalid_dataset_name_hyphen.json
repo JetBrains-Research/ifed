@@ -1,0 +1,8 @@
+{
+  "contract_major": 1,
+  "flow": { "kind": "collect" },
+  "batch_size": 8,
+  "datasets": {
+    "my-dataset": { "fields": [ { "name": "a", "type": "float32" } ] }
+  }
+}

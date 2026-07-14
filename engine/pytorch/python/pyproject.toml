@@ -10,6 +10,7 @@ dependencies = [
     "ifed-player",
     "ifed-native",
     "pytest>=7.0",
+    "jsonschema>=4.0",
     "twine>=5.0,<6",
     "hatchling>=1.30.1",
 ]
@@ -25,9 +26,7 @@ members = [
     "native",
     "scaffold-task",
 ]
-# diag-task is a standalone consumer project: it compiles its plan against the
-# PUBLISHED ifed packages, so it must not be a workspace member (which would
-# force local source resolution of ifed-native et al.).
+# diag-task is a standalone consumer with its own index config; pre-freeze it sources ifed via local path sources in its own pyproject (restore the published pin post-release).
 exclude = ["diag-task"]
 
 [tool.uv.sources]

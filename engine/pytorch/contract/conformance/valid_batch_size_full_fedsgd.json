@@ -1,0 +1,9 @@
+{
+  "contract_major": 1,
+  "flow": { "kind": "train", "local_epochs": 1, "shuffle": true, "optimizer": null },
+  "batch_size": "full",
+  "datasets": {
+    "Apple": { "fields": [ { "name": "a", "type": "float32" } ] }
+  },
+  "model_class": "FedSgdModel"
+}

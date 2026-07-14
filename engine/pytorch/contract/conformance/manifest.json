@@ -1,0 +1,22 @@
+{
+  "valid_train_sgd.json": "accept",
+  "valid_train_adamw.json": "accept",
+  "valid_batch_size_full_fedsgd.json": "accept",
+  "valid_evaluate_block.json": "accept",
+  "valid_evaluate_flow.json": "accept",
+  "valid_collect_flow.json": "accept",
+  "valid_dataset_field_kinds.json": "accept",
+  "invalid_missing_contract_major.json": "reject",
+  "invalid_unknown_root_key.json": "reject",
+  "invalid_missing_optimizer_for_train.json": "reject",
+  "invalid_renamed_optimizer_param.json": "reject",
+  "invalid_optimizer_missing_lr.json": "reject",
+  "invalid_adam_missing_beta1.json": "reject",
+  "invalid_batch_size_zero.json": "reject",
+  "invalid_batch_size_above_int_max.json": "reject",
+  "invalid_local_epochs_above_int_max.json": "reject",
+  "invalid_dataset_name_hyphen.json": "reject",
+  "invalid_unknown_dtype.json": "reject",
+  "invalid_dataset_frac_zero.json": "reject",
+  "invalid_eval_stage_above_max.json": "reject"
+}

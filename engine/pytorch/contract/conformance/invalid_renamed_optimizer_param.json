@@ -1,0 +1,11 @@
+{
+  "contract_major": 1,
+  "flow": {
+    "kind": "train",
+    "local_epochs": 1,
+    "shuffle": true,
+    "optimizer": { "type": "sgd", "lr": 0.01, "params": { "momentum_rate": 0.9, "weight_decay": 0.0001 } }
+  },
+  "batch_size": 8,
+  "datasets": {}
+}

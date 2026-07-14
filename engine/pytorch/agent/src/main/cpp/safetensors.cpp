@@ -1,4 +1,5 @@
 #include "safetensors.h"
+#include "config_enums.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -17,11 +18,8 @@ using json = nlohmann::json;
 
 static constexpr size_t MAX_HEADER_SIZE = 100 * 1024 * 1024; // 100 MB
 
-// 4-byte ASCII magic + 4-byte LE version distinguishes IFED archives from raw
-// torch::jit::pickle_save bytes.
-static constexpr std::array<char, 4> TORCH_ARCHIVE_MAGIC = {'I', 'F', 'E', 'D'};
-static constexpr uint32_t TORCH_ARCHIVE_VERSION = 1;
-static constexpr size_t TORCH_ARCHIVE_HEADER_SIZE = 8;
+// TORCH_ARCHIVE_MAGIC/VERSION/HEADER_SIZE are single-sourced from config_enums.h.
+static_assert(ifed::pytorch::contract::TORCH_ARCHIVE_MAGIC.size() + 4 == ifed::pytorch::contract::TORCH_ARCHIVE_HEADER_SIZE, "IFED header layout is magic + 4-byte LE version");
 static constexpr size_t MAX_TORCH_ARCHIVE_SIZE = 16ULL * 1024 * 1024 * 1024;
 
 // HIGH-1: blind fstream would follow a symlink and clobber arbitrary files.
@@ -259,10 +257,10 @@ void save_safetensors(
 namespace {
 
 void write_torch_archive_header(std::ofstream& out) {
-  out.write(TORCH_ARCHIVE_MAGIC.data(),
-            static_cast<std::streamsize>(TORCH_ARCHIVE_MAGIC.size()));
+  out.write(ifed::pytorch::contract::TORCH_ARCHIVE_MAGIC.data(),
+            static_cast<std::streamsize>(ifed::pytorch::contract::TORCH_ARCHIVE_MAGIC.size()));
   // Byte-by-byte LE write avoids host-endianness assumptions.
-  const uint32_t v = TORCH_ARCHIVE_VERSION;
+  const uint32_t v = ifed::pytorch::contract::TORCH_ARCHIVE_VERSION;
   std::array<char, 4> ver_bytes = {
       static_cast<char>(v & 0xFFu),
       static_cast<char>((v >> 8) & 0xFFu),
@@ -366,7 +364,7 @@ void write_state_for_server(const c10::IValue& value, const std::string& path) {
 
   c10::IValue cpu_value = move_ivalue_to_cpu(value);
   std::vector<char> payload = torch::jit::pickle_save(cpu_value);
-  const size_t total_size = TORCH_ARCHIVE_HEADER_SIZE + payload.size();
+  const size_t total_size = ifed::pytorch::contract::TORCH_ARCHIVE_HEADER_SIZE + payload.size();
   if (total_size > MAX_TORCH_ARCHIVE_SIZE) {
     throw std::runtime_error(
         "Torch archive too large: " + std::to_string(total_size) +
@@ -453,8 +451,8 @@ c10::IValue read_state_from_server(const std::string& path) {
     validate_ivalue_whitelist(v);
     return v;
   }
-  if (magic == TORCH_ARCHIVE_MAGIC) {
-    if (file_size < TORCH_ARCHIVE_HEADER_SIZE) {
+  if (magic == ifed::pytorch::contract::TORCH_ARCHIVE_MAGIC) {
+    if (file_size < ifed::pytorch::contract::TORCH_ARCHIVE_HEADER_SIZE) {
       throw std::runtime_error(
           "Torch archive '" + path + "' has IFED magic but is shorter than the header"
       );
@@ -463,8 +461,8 @@ c10::IValue read_state_from_server(const std::string& path) {
     if (!file) {
       throw std::runtime_error("Cannot open torch archive: " + path);
     }
-    file.seekg(static_cast<std::streamoff>(TORCH_ARCHIVE_HEADER_SIZE));
-    std::vector<char> payload(file_size - TORCH_ARCHIVE_HEADER_SIZE);
+    file.seekg(static_cast<std::streamoff>(ifed::pytorch::contract::TORCH_ARCHIVE_HEADER_SIZE));
+    std::vector<char> payload(file_size - ifed::pytorch::contract::TORCH_ARCHIVE_HEADER_SIZE);
     if (!payload.empty()) {
       file.read(payload.data(), static_cast<std::streamsize>(payload.size()));
     }

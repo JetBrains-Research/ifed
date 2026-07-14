@@ -1,0 +1,14 @@
+{
+  "contract_major": 1,
+  "flow": {
+    "kind": "train",
+    "local_epochs": 1,
+    "shuffle": true,
+    "optimizer": { "type": "adamw", "lr": 0.001, "params": { "beta1": 0.9, "beta2": 0.999, "weight_decay": 0.01 } }
+  },
+  "batch_size": 16,
+  "datasets": {
+    "Apple": { "fields": [ { "name": "a", "type": "float32" } ] }
+  },
+  "model_class": "AdamWModel"
+}

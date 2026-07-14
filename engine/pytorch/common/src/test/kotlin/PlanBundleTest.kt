@@ -1,9 +1,12 @@
 package org.jetbrains.ifed.engine.pytorch.common
 
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.ifed.common.serialize.jsonMapper
+import org.jetbrains.ifed.common.std.Zip
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
+import java.util.zip.ZipFile
 import kotlin.io.path.createDirectories
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
@@ -16,9 +19,21 @@ class PlanBundleTest {
   @Test
   fun `agent plan bundle round-trips without builders`(@TempDir tempDir: Path) = runTest {
     val modelPt = tempDir.resolve("model.pt").also { it.writeText("fake model") }
-    val config = FederateConfigJson(modelClass = "Test")
+    val configJson = tempDir.resolve("config.json").also {
+      it.writeText(
+        """
+        {
+          "contract_major": 1,
+          "flow": { "kind": "collect" },
+          "batch_size": 4,
+          "datasets": {},
+          "model_class": "Test"
+        }
+        """.trimIndent()
+      )
+    }
 
-    val bundle = PytorchAgentPlanBundle(modelPt, config)
+    val bundle = PytorchAgentPlanBundle(modelPt, configJson)
     val zipPath = tempDir.resolve("agent_plan.pt")
     bundle.save(zipPath)
 
@@ -104,19 +119,28 @@ class PlanBundleTest {
   @Test
   fun `agent plan bundle round-trips with datasets`(@TempDir tempDir: Path) = runTest {
     val modelPt = tempDir.resolve("model.pt").also { it.writeText("fake model") }
-    val config = FederateConfigJson(
-      modelClass = "IrisNet",
-      datasets = mapOf(
-        "Iris" to DatasetJson(
-          fields = listOf(
-            FieldJson(name = "sepal_length", dtype = "float32"),
-            FieldJson(name = "species", dtype = "int64"),
-          )
-        )
+    val configJson = tempDir.resolve("config.json").also {
+      it.writeText(
+        """
+        {
+          "contract_major": 1,
+          "flow": { "kind": "collect" },
+          "batch_size": 4,
+          "datasets": {
+            "Iris": {
+              "fields": [
+                { "name": "sepal_length", "type": "float32" },
+                { "name": "species", "type": "int64" }
+              ]
+            }
+          },
+          "model_class": "IrisNet"
+        }
+        """.trimIndent()
       )
-    )
+    }
 
-    val bundle = PytorchAgentPlanBundle(modelPt, config)
+    val bundle = PytorchAgentPlanBundle(modelPt, configJson)
     val zipPath = tempDir.resolve("agent_plan.pt")
     bundle.save(zipPath)
 
@@ -127,5 +151,40 @@ class PlanBundleTest {
       assertEquals("sepal_length", ds.fields[0].name)
       assertEquals("species", ds.fields[1].name)
     }
+  }
+
+  @Test
+  fun `agent plan bundle missing model_pt fails load with classified error`(@TempDir tempDir: Path) = runTest {
+    val configJson = tempDir.resolve("config.json").also { it.writeText("{}") }
+    val zipPath = tempDir.resolve("agent_plan.pt")
+    Zip.create(zipPath) {
+      entry("config.json", configJson)
+    }
+    assertFailsWith<InvalidPytorchConfig> { PytorchAgentPlanBundle.load(zipPath) }
+  }
+
+  @Test
+  fun `save writes exactly the required entry set`(@TempDir tempDir: Path) = runTest {
+    val modelPt = tempDir.resolve("model.pt").also { it.writeText("fake model") }
+    val configJson = tempDir.resolve("config.json").also { it.writeText("{}") }
+    val zipPath = tempDir.resolve("agent_plan.pt")
+    PytorchAgentPlanBundle(modelPt, configJson).save(zipPath)
+
+    val names = mutableSetOf<String>()
+    ZipFile(zipPath.toFile()).use { zip ->
+      val entries = zip.entries()
+      while (entries.hasMoreElements()) names.add(entries.nextElement().name)
+    }
+    assertEquals(setOf("config.json", "model.pt"), names)
+  }
+
+  @Test
+  fun `bundle missing config_json is rejected`(@TempDir tempDir: Path) = runTest {
+    val modelPt = tempDir.resolve("model.pt").also { it.writeText("fake model") }
+    val zipPath = tempDir.resolve("agent_plan.pt")
+    Zip.create(zipPath) {
+      entry("model.pt", modelPt)
+    }
+    assertFailsWith<InvalidPytorchConfig> { PytorchAgentPlanBundle.load(zipPath) }
   }
 }

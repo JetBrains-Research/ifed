@@ -1,0 +1,8 @@
+{
+  "contract_major": 1,
+  "flow": { "kind": "collect" },
+  "batch_size": 8,
+  "datasets": {
+    "Ds": { "fields": [ { "name": "x", "type": "complex128" } ] }
+  }
+}

@@ -6,11 +6,14 @@ import inspect
 import json
 import os
 import pathlib
+import struct
 import sys
 import types
 from typing import get_type_hints
 
 import torch
+
+from ifed._contract import IFED_MAGIC, IFED_HEADER_SIZE, STATE_ENVELOPE_FORMAT_MAJOR
 
 
 _plan_cache = {}
@@ -136,8 +139,6 @@ def _write_metrics_sink(path, envelope):
 
 
 _ZIP_MAGIC = b"PK\x03\x04"
-_IFED_MAGIC = b"IFED"
-_IFED_HEADER_SIZE = 8
 
 
 def _load_state(path, expected_cls=None):
@@ -147,9 +148,9 @@ def _load_state(path, expected_cls=None):
       f"state file too large: {size} bytes (cap: {MAX_STATE_FILE_BYTES})"
     )
   with open(path, "rb") as f:
-    magic = f.read(4)
+    head = f.read(max(len(_ZIP_MAGIC), len(IFED_MAGIC)))
 
-  if magic == _ZIP_MAGIC:
+  if head[:len(_ZIP_MAGIC)] == _ZIP_MAGIC:
     module = torch.jit.load(path, map_location="cpu")
     original_name = getattr(module, "original_name", None)
     if original_name != "_StateWrapper":
@@ -161,18 +162,25 @@ def _load_state(path, expected_cls=None):
         "Untrusted state archive must expose a 'state' attribute"
       )
     loaded = module.get_state()
-  elif magic == _IFED_MAGIC:
+  elif head[:len(IFED_MAGIC)] == IFED_MAGIC:
     with open(path, "rb") as f:
       buf = f.read()
-    if len(buf) < _IFED_HEADER_SIZE:
+    if len(buf) < IFED_HEADER_SIZE:
       raise ValueError(
         f"State file at '{path}' has IFED magic but is shorter than "
-        f"the {_IFED_HEADER_SIZE}-byte header."
+        f"the {IFED_HEADER_SIZE}-byte header."
       )
-    loaded = torch._C._pickle_load_obj(buf[_IFED_HEADER_SIZE:])
+    # reject a newer producer's layout loudly rather than misread the payload
+    version = struct.unpack("<I", buf[len(IFED_MAGIC):IFED_HEADER_SIZE])[0]
+    if version > STATE_ENVELOPE_FORMAT_MAJOR:
+      raise ValueError(
+        f"agent state format version {version} is newer than this server "
+        f"understands ({STATE_ENVELOPE_FORMAT_MAJOR}); upgrade the server."
+      )
+    loaded = torch._C._pickle_load_obj(buf[IFED_HEADER_SIZE:])
   else:
     raise ValueError(
-      f"unrecognized state file format at {path}; magic={magic!r}"
+      f"unrecognized state file format at {path}; magic={head!r}"
     )
 
   if expected_cls is None:

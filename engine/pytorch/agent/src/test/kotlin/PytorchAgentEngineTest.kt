@@ -570,14 +570,14 @@ torch.jit.save(scripted, sys.argv[1])
     val exitCode = proc.waitFor()
     check(exitCode == 0) { "Failed to compile no-loss model: $procOutput" }
 
-    // Hand-written config.json (this model bypasses the Python compiler) with a
-    // real flow block so the C++ bridge reaches its source/loss rejection path.
+    // Hand-written schema-conformant config so validate() passes and the C++ bridge reaches its source/loss rejection.
     val configPath = tmpDir.resolve("config_noloss.json")
     Files.writeString(
       configPath,
       """
       {
-        "flow": { "kind": "train", "optimizer": { "type": "sgd", "lr": 0.01 }, "local_epochs": 1, "shuffle": true },
+        "contract_major": 1,
+        "flow": { "kind": "train", "optimizer": { "type": "sgd", "lr": 0.01, "params": { "momentum": 0.0, "weight_decay": 0.0 } }, "local_epochs": 1, "shuffle": true },
         "batch_size": 4,
         "model_class": "NoLossModel",
         "datasets": {

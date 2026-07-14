@@ -175,3 +175,29 @@ def test_enforce_element_budgets_passes_within_caps():
 
   # well under both the tensor-element and list-element caps
   phases_module._enforce_element_budgets(S(w=torch.zeros(1000), xs=[1.0, 2.0, 3.0]), "/tmp/state")
+
+
+def test_load_state_rejects_newer_state_envelope_version(tmp_path):
+  import struct
+  from ifed._contract import IFED_MAGIC, STATE_ENVELOPE_FORMAT_MAJOR
+
+  # reject before the pickle load, so no native bridge is needed
+  blob = IFED_MAGIC + struct.pack("<I", STATE_ENVELOPE_FORMAT_MAJOR + 1) + b"payload"
+  state_path = tmp_path / "future_state.pt"
+  state_path.write_bytes(blob)
+  with pytest.raises(ValueError, match="newer than this server understands"):
+    phases_module._load_state(str(state_path))
+
+
+def test_load_state_accepts_current_state_envelope_version(tmp_path):
+  import struct
+  import torch
+  from ifed._contract import IFED_MAGIC, STATE_ENVELOPE_FORMAT_MAJOR
+
+  # current version + a real pickled payload loads through the IFED single-blob path
+  payload = torch._C._pickle_save(torch.zeros(3))
+  blob = IFED_MAGIC + struct.pack("<I", STATE_ENVELOPE_FORMAT_MAJOR) + payload
+  state_path = tmp_path / "current_state.pt"
+  state_path.write_bytes(blob)
+  loaded = phases_module._load_state(str(state_path))
+  assert torch.equal(loaded, torch.zeros(3))
