@@ -22,6 +22,7 @@ members = [
     "ifed-sdk",
     "ifed-server",
     "ifed-task",
+    "ifed-tool-jar",
     "ifed-workspace",
 ]
 
@@ -353,6 +354,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+simulation = [
+    { name = "ifed-tool-jar" },
+]
 test = [
     { name = "pytest" },
 ]
@@ -362,13 +366,14 @@ requires-dist = [
     { name = "cloudpickle", specifier = ">=3.0" },
     { name = "ifed-compiler", editable = "compiler" },
     { name = "ifed-server", editable = "server" },
+    { name = "ifed-tool-jar", marker = "extra == 'simulation'", editable = "tool-dist" },
     { name = "numpy", specifier = ">=1.24" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=7.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "safetensors", specifier = ">=0.4" },
     { name = "torch", specifier = "==2.11.0" },
 ]
-provides-extras = ["test"]
+provides-extras = ["simulation", "test"]
 
 [[package]]
 name = "ifed-server"
@@ -402,6 +407,10 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "ifed-player", editable = "player" }]
+
+[[package]]
+name = "ifed-tool-jar"
+source = { editable = "tool-dist" }
 
 [[package]]
 name = "ifed-workspace"
