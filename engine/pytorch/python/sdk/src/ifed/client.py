@@ -20,9 +20,12 @@ from typing import Optional
 from ifed_server import load_state, save_state_blob
 
 from ifed._bundle import pickle_defaults_by_value
+from ifed._endpoint import normalize_endpoint
 from ifed._http import DriverError, DriverHttp, DriverHttpError, sha256_file
+from ifed._reporting import active_reporter
 from ifed.errors import (
   ConfigurationError,
+  ReporterUnavailableError,
   RoundInProgressError,
   RoundResultExpiredError,
 )
@@ -103,6 +106,22 @@ class Client:
     if not isinstance(task, Task):
       raise TypeError("task must be an ifed.Task")
     task_id = f"task-{uuid.uuid4().hex}"
+    reporter = active_reporter()
+
+    # Under `ifed run`: register intent before creating the task so the runner owns it.
+    if reporter is not None:
+      intent = reporter.send_event(
+        "task-create-intent",
+        {"taskId": task_id, "endpoint": normalize_endpoint(self._endpoint), "interactive": task.interactive},
+      )
+      if intent.get("type") == "nack":
+        if intent.get("reason") == "endpoint-mismatch":
+          raise ConfigurationError(
+            f"this client targets {self._endpoint}, which conflicts with the endpoint the "
+            "active `ifed run` owns"
+          )
+        raise ReporterUnavailableError(f"task-create-intent rejected: {intent.get('reason')}")
+
     http, server_plan, agent_plan = self._upload_plan(task.plan)
     source_state = None
     if not task.interactive and task.initial_state is not _UNSET:
@@ -121,6 +140,23 @@ class Client:
     # The driver echoes the id it used (our client id in 4.0+, or its own).
     task_id = (status or {}).get("taskId") or task_id
     self._created_task_ids.append(task_id)
+
+    # Confirm creation to the runner; if this fails, the task escaped ownership —
+    # attempt to cancel it and surface the loss.
+    if reporter is not None:
+      try:
+        created = reporter.send_event("task-created", {"taskId": task_id})
+        if created.get("type") != "ack":
+          raise ReporterUnavailableError(f"task-created rejected: {created.get('reason')}")
+      except ReporterUnavailableError:
+        try:
+          http.json("POST", f"/driver/v1/tasks/{task_id}:cancel", {"force": False})
+        except Exception:
+          pass
+        raise ReporterUnavailableError(
+          f"reporting failed after creating task {task_id}; attempted compensating cancellation"
+        )
+    self._reporter = reporter
     if not task.interactive:
       return Execution(
         http,
@@ -128,6 +164,7 @@ class Client:
         plan=task.plan,
         task_id=task_id,
         result_cls=task.plan.result_cls,
+        reporter=reporter,
       )
     return Run(
       http,
@@ -139,6 +176,7 @@ class Client:
       work_dir=task.plan.work_dir,
       poll_interval=self._poll_interval,
       iteration_timeout=self._result_timeout,
+      reporter=reporter,
     )
 
   def _await_task_result(self, http, plan, task_id: str, result_cls, timeout: Optional[float]):
@@ -175,12 +213,13 @@ class Client:
 class Execution:
   """A registered non-interactive task whose finalized state can be awaited."""
 
-  def __init__(self, http, *, client, plan, task_id, result_cls):
+  def __init__(self, http, *, client, plan, task_id, result_cls, reporter=None):
     self._http = http
     self._client = client
     self._plan = plan
     self.task_id = task_id
     self.result_cls = result_cls
+    self._reporter = reporter
 
   def result(self, timeout: Optional[float] = None):
     return self._client._await_task_result(
@@ -192,6 +231,8 @@ class Execution:
 
   def cancel(self, force: bool = False) -> None:
     self._http.json("POST", f"/driver/v1/tasks/{self.task_id}:cancel", {"force": force})
+    if self._reporter is not None:
+      self._reporter.send_event("task-cancelled", {"taskId": self.task_id})
 
 
 class RoundHandle:
@@ -223,7 +264,7 @@ class Run:
   """
 
   def __init__(self, http, *, client, plan, task_id, rounds, result_cls, work_dir,
-               poll_interval, iteration_timeout):
+               poll_interval, iteration_timeout, reporter=None):
     self._http = http
     self._client = client
     self._plan = plan
@@ -236,6 +277,7 @@ class Run:
     self._next_iteration = 1
     self._outstanding: Optional[int] = None  # a submitted, not-yet-finalized round
     self._finished = False
+    self._reporter = reporter
 
   @property
   def iterations_run(self) -> int:
@@ -275,6 +317,11 @@ class Run:
       raise
     self._outstanding = iteration
     self._next_iteration += 1
+    if self._reporter is not None:
+      self._reporter.send_event(
+        "round-submitted", {"taskId": self.task_id, "round": iteration},
+        operation_id=f"{self.task_id}:round:{iteration}",
+      )
     return RoundHandle(self, iteration)
 
   def _await_round(self, iteration: int, timeout: Optional[float]):
@@ -298,6 +345,11 @@ class Run:
         result = load_state(str(local), self.result_cls)
         if self._outstanding == iteration:
           self._outstanding = None
+        if self._reporter is not None:
+          self._reporter.send_event(
+            "round-ready", {"taskId": self.task_id, "round": iteration},
+            operation_id=f"{self.task_id}:round-ready:{iteration}",
+          )
         if self.rounds is not None and iteration == self.rounds:
           self._finish(unregister_only=True)
         return result
@@ -340,6 +392,9 @@ class Run:
     verb = ":cancel" if cancel else ":complete"
     body = {"force": force} if cancel else {}
     self._http.json("POST", f"/driver/v1/tasks/{self.task_id}{verb}", body)
+    if self._reporter is not None:
+      event = "task-cancelled" if cancel else "task-completed"
+      self._reporter.send_event(event, {"taskId": self.task_id})
 
   def __enter__(self) -> "Run":
     return self

@@ -7,6 +7,7 @@ expiry mapping) against a lightweight in-memory driver and a fake plan — no
 """
 
 import json
+import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
@@ -19,12 +20,14 @@ from ifed import (
   ConfigurationError,
   ModelState,
   Population,
+  ReporterUnavailableError,
   RoundInProgressError,
   RoundResultExpiredError,
   Task,
 )
 from ifed._bundle import pickle_defaults_by_value
 from ifed._defaults import RoundResult
+from ifed._reporting import _read_frame, _write_frame, reset_active_reporter_for_tests
 from ifed_server import save_state_blob
 
 
@@ -268,3 +271,85 @@ def test_task_iterations_validation(tmp_path):
     Task(plan=plan, population=population, iterations=None, interactive=False)
   with pytest.raises(ValueError, match="idle_deadline"):
     Task(plan=plan, population=population, interactive=True, idle_deadline=0)
+
+
+# ---- reporting integration under `ifed run` ----
+
+class _Runner:
+  """A fake `ifed run` reporting endpoint that acks (or nacks the intent)."""
+
+  def __init__(self, *, nack_intent_reason=None):
+    self.nack_intent_reason = nack_intent_reason
+    self.events = []
+    self._srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    self._srv.bind(("127.0.0.1", 0))
+    self._srv.listen(1)
+    self.port = self._srv.getsockname()[1]
+    threading.Thread(target=self._serve, daemon=True).start()
+
+  def _serve(self):
+    try:
+      conn, _ = self._srv.accept()
+    except OSError:
+      return
+    with conn:
+      try:
+        _read_frame(conn)  # hello
+        _write_frame(conn, {"type": "hello-ack", "version": [1, 0]})
+        while True:
+          frame = _read_frame(conn)
+          self.events.append(frame)
+          if frame["type"] == "task-create-intent" and self.nack_intent_reason:
+            _write_frame(conn, {"type": "nack", "eventId": frame["eventId"], "reason": self.nack_intent_reason})
+          else:
+            _write_frame(conn, {"type": "ack", "eventId": frame["eventId"]})
+      except Exception:
+        return
+
+  def types(self):
+    return [e["type"] for e in self.events]
+
+  def close(self):
+    try:
+      self._srv.close()
+    except OSError:
+      pass
+
+
+@pytest.fixture
+def _reset_reporter():
+  reset_active_reporter_for_tests()
+  yield
+  reset_active_reporter_for_tests()
+
+
+def test_create_task_emits_intent_and_created_under_runner(driver, tmp_path, monkeypatch, _reset_reporter):
+  d, endpoint = driver
+  runner = _Runner()
+  monkeypatch.setenv("IFED_RUN_REPORT", f"127.0.0.1:{runner.port}")
+  monkeypatch.setenv("IFED_RUN_TOKEN", "tok")
+  try:
+    with Client(server=endpoint) as client:
+      run = client.create_task(_interactive_task(tmp_path))
+    assert runner.types()[:2] == ["task-create-intent", "task-created"]
+    # The intent carried this client's normalized endpoint and our task id.
+    intent = runner.events[0]
+    assert intent["taskId"] == run.task_id
+    assert intent["endpoint"].startswith("http://127.0.0.1")
+  finally:
+    runner.close()
+
+
+def test_endpoint_mismatch_nack_raises_configuration_error(driver, tmp_path, monkeypatch, _reset_reporter):
+  d, endpoint = driver
+  runner = _Runner(nack_intent_reason="endpoint-mismatch")
+  monkeypatch.setenv("IFED_RUN_REPORT", f"127.0.0.1:{runner.port}")
+  monkeypatch.setenv("IFED_RUN_TOKEN", "tok")
+  try:
+    with Client(server=endpoint) as client:
+      with pytest.raises(ConfigurationError, match="conflicts"):
+        client.create_task(_interactive_task(tmp_path))
+    # The task was never created on the driver.
+    assert d.tasks == {}
+  finally:
+    runner.close()
