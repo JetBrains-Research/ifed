@@ -135,7 +135,7 @@ class MetricsPushChainTest {
     population = Population(name = "pop", cardinality = 1, version = VersionRange.of("0.0.0")),
     storage = storageSpec(),
     computation = WorkflowComputation(
-      engine = ComputationEngine(type = ExecutionEngineType.TFF),
+      engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
       workDir = "",
       serverPlan = ArtifactReference("plan.pb", ""),
       agentPlan = ArtifactReference("work/agent_plan.pb", "checksum"),

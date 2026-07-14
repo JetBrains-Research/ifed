@@ -82,7 +82,6 @@ abstract class FederatedTestBase {
         tmpDir = tempDir,
         tls = tlsContext,
         sandbox = SandboxServerEngineConfig(
-          tffBatchSize = 1,
           pool = WorkerPoolConfig(
             workerCount = 1,
             idleTimeout = Duration.ofMinutes(10),

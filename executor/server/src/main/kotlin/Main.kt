@@ -40,7 +40,6 @@ fun main() {
     tls = TlsContext.fromEnv(),
     tmpDir = tmpDir,
     sandbox = SandboxServerEngineConfig(
-      tffBatchSize = System.getenv("IFED_ENGINE_BATCH_SIZE")?.toInt() ?: 1,
       venvDir = venvDir.toString(),
       pool = WorkerPoolConfig(
         workerCount = System.getenv("IFED_SANDBOX_WORKER_COUNT")?.toInt() ?: (cpuCount * 2),

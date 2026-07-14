@@ -10,13 +10,11 @@ import org.jetbrains.ifed.engine.pytorch.server.PytorchServerEngine
 import org.jetbrains.ifed.engine.sandbox.worker.AbstractEngineService
 import java.nio.file.Path
 import kotlin.io.path.isDirectory
-import org.jetbrains.ifed.engine.tff.server.TffServerEngine
 import org.jetbrains.ifed.sandbox.CommandType
 import org.jetbrains.ifed.sandbox.ExecuteRequest
 
-class ServerEngineService(tffBatchSize: Int, private val pytorchVenvPath: Path? = null) : AbstractEngineService() {
+class ServerEngineService(private val pytorchVenvPath: Path? = null) : AbstractEngineService() {
   private val kotlinEngine = KotlinServerEngine()
-  private val tffEngine = TffServerEngine(tffBatchSize)
   private var pytorchEngine: PytorchServerEngine? = null
 
   suspend fun start() {
@@ -30,7 +28,6 @@ class ServerEngineService(tffBatchSize: Int, private val pytorchVenvPath: Path? 
   override suspend fun handle(request: ExecuteRequest): ByteArray {
     val engine = when (ExecutionEngineType.valueOf(request.engineType)) {
       ExecutionEngineType.KOTLIN -> kotlinEngine
-      ExecutionEngineType.TFF -> tffEngine
       ExecutionEngineType.PYTORCH -> pytorchEngine ?: throw IllegalStateException("PyTorch engine not available: venv path not configured")
       else -> throw IllegalArgumentException("Unknown engine type: ${request.engineType}")
     }

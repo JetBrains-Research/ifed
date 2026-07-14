@@ -19,12 +19,6 @@ class IdeDetectionTest {
   }
 
   @Test
-  fun `detectIdeCommands for TFF returns empty list`() {
-    val commands = detectIdeCommands(ExecutionEngineType.TFF, "any-task")
-    assertTrue(commands.isEmpty(), "TFF engine type should return an empty list")
-  }
-
-  @Test
   fun `detectIdeCommands for PYTORCH does not suggest IntelliJ IDEA`() {
     val commands = detectIdeCommands(ExecutionEngineType.PYTORCH, "my-task")
     val hasIdea = commands.any { it.startsWith("idea ") }

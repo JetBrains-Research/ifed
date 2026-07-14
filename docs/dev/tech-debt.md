@@ -37,7 +37,7 @@ Open work items, grouped by area. Items already resolved have been dropped from 
 ## Build / runtime
 
 - Use GraalVM for all the service images.
-- [Replace JNI with WASM](https://jetbrains.team/blog/Using_Native_Libraries%2A_in_Java_Without_JNI%3A_The_GraalWasm_Approach) (currently blocked by TFF build fail).
+- [Replace JNI with WASM](https://jetbrains.team/blog/Using_Native_Libraries%2A_in_Java_Without_JNI%3A_The_GraalWasm_Approach).
 
 ## Dev experience
 

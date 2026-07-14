@@ -19,7 +19,7 @@ object CapabilityMatcher {
     when (engineType) {
       ExecutionEngineType.PYTORCH -> if (eng.pytorch != true) return false
       ExecutionEngineType.KOTLIN -> if (eng.kotlin != true) return false
-      ExecutionEngineType.TFF, ExecutionEngineType.UNKNOWN, null -> Unit
+      ExecutionEngineType.UNKNOWN, null -> Unit
     }
 
     // Numeric: agent must have at least the required value (negative requirements always match)

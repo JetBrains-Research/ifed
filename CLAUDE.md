@@ -95,7 +95,7 @@ Two factory strategies control how engines execute:
 - **InprocServerEngineFactory** — Runs engines in the same JVM process (no isolation)
 - **SandboxServerEngineFactory** — Spawns isolated worker processes from embedded JAR, communicates via protobuf RPC (`SandboxEngine` gRPC service)
 
-Engine types: `KOTLIN` (Kotlin DSL via reflection + dynamic protobuf serialization), `PYTORCH` (PyTorch via TorchScript + libtorch C++ bridge), `TFF` (TensorFlow Federated via JNI).
+Engine types: `KOTLIN` (Kotlin DSL via reflection + dynamic protobuf serialization), `PYTORCH` (PyTorch via TorchScript + libtorch C++ bridge).
 
 The sandbox system has several layers: `engine/sandbox/api/` (protobuf definitions), `engine/sandbox/pool/` (worker pool), `engine/sandbox/isolation/` (OS-level isolation with macOS implementation), `engine/sandbox/server/proxy/` and `engine/sandbox/agent/proxy/` (engine proxies).
 

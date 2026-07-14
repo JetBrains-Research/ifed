@@ -32,12 +32,6 @@ suspend fun main(args: Array<String>): Unit = coroutineScope {
     description = "Worker ID"
   ).required()
 
-  val tffBatchSize by parser.option(
-    ArgType.Int,
-    fullName = "tff-batch-size",
-    description = "TFF aggregation batch size"
-  ).required()
-
   val venvDir by parser.option(
     ArgType.String,
     fullName = "venv-dir",
@@ -46,7 +40,7 @@ suspend fun main(args: Array<String>): Unit = coroutineScope {
 
   parser.parse(args)
   val pytorchVenvPath = venvDir?.let { Path.of(it) }
-  val service = ServerEngineService(tffBatchSize, pytorchVenvPath)
+  val service = ServerEngineService(pytorchVenvPath)
   service.start()
   val hardening = when (OsPlatform.current) {
     OsPlatform.LINUX -> LinuxWorkerHardening()

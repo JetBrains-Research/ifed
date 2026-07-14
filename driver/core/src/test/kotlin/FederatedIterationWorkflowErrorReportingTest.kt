@@ -71,7 +71,7 @@ class FederatedIterationWorkflowErrorReportingTest {
             cardinality = 1,
             version = VersionRange.of("1.0.0"),
         ),
-        engine = ComputationEngine(type = ExecutionEngineType.TFF),
+        engine = ComputationEngine(type = ExecutionEngineType.KOTLIN),
         workDir = "/tmp/federated",
         serverPlan = ArtifactReference("", ""),
         agentPlan = ArtifactReference("agent_plan.pb", "checksum"),

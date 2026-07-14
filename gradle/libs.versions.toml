@@ -21,7 +21,6 @@ shadowJar = "9.2.2"
 protobufGradlePlugin = "0.9.4"
 testcontainers = "2.0.3"
 junitBom = "6.0.0"
-tffEngine = "3.0.1"
 temporal = "1.32.1"
 mockk = "1.14.6"
 jackson = "2.20.0"
@@ -108,14 +107,6 @@ mordant = { module = "com.github.ajalt.mordant:mordant", version.ref = "mordant"
 tomlj = { module = "org.tomlj:tomlj", version.ref = "tomlj" }
 nimbusJoseJwt = { module = "com.nimbusds:nimbus-jose-jwt", version.ref = "nimbusJoseJwt" }
 sqliteJdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqliteJdbc" }
-
-# Platform-specific dependencies - selected dynamically via PlatformDependencies.kt
-#noinspection UnusedVersionCatalogEntry
-tffServerEngine-osx-aarch64 = { module = "org.jetbrains:tff-engine-osx-aarch64", version.ref = "tffEngine" }
-#noinspection UnusedVersionCatalogEntry
-tffServerEngine-linux-aarch64 = { module = "org.jetbrains:tff-engine-linux-aarch64", version.ref = "tffEngine" }
-#noinspection UnusedVersionCatalogEntry
-tffServerEngine-linux-x86_64 = { module = "org.jetbrains:tff-engine-linux-x86_64", version.ref = "tffEngine" }
 
 # Netty native transports for Unix domain sockets (KQueue for macOS, Epoll for Linux)
 nettyKqueueOsxX86 = { module = "io.netty:netty-transport-native-kqueue", version.ref = "nettyNative" }

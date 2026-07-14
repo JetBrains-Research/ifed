@@ -21,9 +21,8 @@ The agent has the same split: `InprocAgentEngineFactory` vs `SandboxAgentEngineF
 |-----------|------------------------------|--------------------------------------------------------------------------|
 | `KOTLIN`  | [`engine/kotlin/`](../../engine/kotlin/) | Reflection-based plan loading; dynamic protobuf serialization.       |
 | `PYTORCH` | [`engine/pytorch/`](../../engine/pytorch/) | Python plan compiled to TorchScript (`.pt`); C++ libtorch training loop in a JNI bridge. |
-| `TFF`     | [`engine/tff/`](../../engine/tff/)   | TensorFlow Federated plans via JNI.                                  |
 
-Each plan declares its type via the `type` marker file (`KOTLIN` / `PYTORCH` / `TFF`).
+Each plan declares its type via the `type` marker file (`KOTLIN` / `PYTORCH`).
 
 ## Sandbox protocol
 

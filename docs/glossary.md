@@ -44,7 +44,7 @@ Terms are listed in roughly conceptual order, not alphabetical.
 
 ## Engine
 
-**Engine** — A backend that executes the plan. IFED has three: `KOTLIN`, `PYTORCH`, `TFF`. The engine type is recorded in the task's `type` marker file.
+**Engine** — A backend that executes the plan. IFED has two: `KOTLIN`, `PYTORCH`. The engine type is recorded in the task's `type` marker file.
 
 **Engine factory** — A strategy for spawning engine instances: `Inproc` runs them in-process; `Sandbox` spawns isolated worker processes. See [engine factories](dev/engine-factories.md).
 

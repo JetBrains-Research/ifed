@@ -11,7 +11,6 @@ dependencies {
   implementation(project(":engine:sandbox:isolation:linux"))
   implementation(project(":engine:sandbox:isolation:macos"))
   implementation(project(":engine:kotlin:server"))
-  implementation(project(":engine:tff:server"))
   implementation(project(":engine:pytorch:server"))
   implementation(platform(libs.grpcBom))
   implementation(libs.bundles.protobuf)

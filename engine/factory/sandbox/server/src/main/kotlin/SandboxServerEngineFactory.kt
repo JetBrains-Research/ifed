@@ -18,7 +18,6 @@ import org.jetbrains.ifed.engine.sandbox.server.proxy.ServerEngineProxy
 import java.nio.file.Path
 
 data class SandboxServerEngineConfig(
-  val tffBatchSize: Int = 1,
   val venvDir: String? = null,
   val pool: WorkerPoolConfig,
   val isolation: IsolationConfig,
@@ -40,7 +39,6 @@ class SandboxServerEngineFactory(config: SandboxServerEngineConfig) : ServerEngi
   private val runtimes = ProcessWorkerRuntimeFactory(
     config = ProcessWorkerRuntimeConfig(
       args = buildMap {
-        put("--tff-batch-size", config.tffBatchSize.toString())
         config.venvDir?.let { put("--venv-dir", it) }
       },
       extraEnv = config.extraEnv,
@@ -55,7 +53,7 @@ class SandboxServerEngineFactory(config: SandboxServerEngineConfig) : ServerEngi
   }
 
   private val supportedTypes = setOf(
-    ExecutionEngineType.TFF, ExecutionEngineType.KOTLIN, ExecutionEngineType.PYTORCH,
+    ExecutionEngineType.KOTLIN, ExecutionEngineType.PYTORCH,
   )
 
   override fun create(type: ExecutionEngineType): ServerEngine {
