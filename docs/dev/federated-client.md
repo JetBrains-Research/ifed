@@ -21,7 +21,7 @@ exists to **reuse the compilation** across requests. Two request shapes share on
 ```python
 model = ifed.FunctionalModel(loss_fn, params={...}, data=Iris, batch_size=32)
 
-with ifed_client.Client(datasets="simulation.yaml") as client:   # simulation (no server)
+with ifed_client.Client() as client:                              # discovers simulation.yaml (no server)
     plan = client.compile(model, population="/hive", cardinality=2)   # compile + upload ONCE
 
     result = plan.submit(state)              # ONE end-to-end task (iterationCount=1)

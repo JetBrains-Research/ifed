@@ -100,7 +100,9 @@ class Simulator(
     ?: ArtifactStorageSpec.Http("https://packages.jetbrains.team/files/p/fed/fedor/ifed")
 
   // Local dev: point agents at an already-built bridge dir (e.g. engine/pytorch/agent/build/native-libs).
-  private val localBridgeDir = System.getenv("IFED_BRIDGE_PATH")?.takeIf { it.isNotBlank() }?.let { Path.of(it) }
+  private val localBridgeDir = (System.getenv("IFED_BRIDGE_PATH") ?: System.getProperty("IFED_BRIDGE_PATH"))
+    ?.takeIf { it.isNotBlank() }
+    ?.let { Path.of(it) }
 
   private val dependencyRegistry = DependencyRegistryOverStorage(DependencyConfig(dependencyStorage))
   private val assigner = AssignerCore(DEFAULT_ASSIGNER_CONTEXT, workflowClient, dependencyRegistry)
@@ -111,7 +113,11 @@ class Simulator(
     private set
 
   fun start() = runBlocking {
-    preparePytorchVenv()
+    if (System.getProperty("ifed.pytorch.skipVenvSync").toBoolean()) {
+      log.info("Using pre-provisioned PyTorch executor environment: $EXECUTOR_VENV_DIR")
+    } else {
+      preparePytorchVenv()
+    }
     val pytorchRuntime = PytorchServerRuntimeProbe.probe(EXECUTOR_VENV_DIR)
     engineFactory = SandboxServerEngineFactory(
       SandboxServerEngineConfig(

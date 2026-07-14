@@ -1,40 +1,73 @@
-"""IFED client — drive federated compute from a local loop.
+"""IFED client — compile an engine plan and drive declarative tasks locally.
 
-One :class:`Client` behaves like a Spark session: with a ``server=`` (or
-``IFED_SERVER``) it connects to a deployment; without one it spins up a real
-local IFED simulation from ``datasets=``. Either way you ``compile`` a model
-once and ``submit`` end-to-end tasks against it::
+Compile PyTorch code without transport configuration, then declare a native
+task. A :class:`Client` connects to ``server=``/``IFED_SERVER`` or starts a
+local simulation by discovering ``simulation.yaml`` in the current directory.
+``datasets=`` remains an explicit simulation-spec override. Interactive task
+creation is inert; only :meth:`Run.iterate` starts a federated iteration::
 
     import ifed
     import ifed_client
 
-    model = ifed.FunctionalModel(loss_fn, params={...}, data=Iris, batch_size=32)
-    with ifed_client.Client(datasets="simulation.yaml") as client:
-        plan = client.compile(model, population="/hive", cardinality=2)
-        state = plan.submit(state)      # one end-to-end task; loop lives here
+    model = ifed.FunctionalModel(loss=loss, params={...}, data=Iris)
+    plan = ifed_client.pytorch.compile(model)
+    task = ifed_client.Task(
+        plan=plan,
+        population=ifed_client.Population(name="/hive", cardinality=8),
+        iterations=30,
+        interactive=True,
+    )
 
-For a multi-round loop, ``open`` a run instead — ONE interactive task whose
-iterations you drive one at a time (assign-separation spans the whole run)::
+    with ifed_client.Client() as client:
+        run = client.create_task(task)                 # registration only
+        result = run.iterate(ifed_client.ModelState(params)).result()
 
-        with plan.open(rounds=60, cardinality=8, separation=3) as run:
-            for _ in range(60):
-                state = my_local_step(run.next(state))
+For an interactive first round owned by the plan, call ``run.iterate()`` with
+no argument. Later interactive rounds require an explicit application-defined
+server state. A non-interactive :class:`Task` returns an :class:`Execution`;
+omitting its ``initial_state`` selects the plan initializer.
 """
 
-from ifed_client._defaults import AgentState, RoundInput, RoundMarker, RoundResult
+from ifed_client import pytorch
+from ifed_client._defaults import AgentState, ModelState, RoundInput, RoundMarker, RoundResult
 from ifed_client._http import DriverError
 from ifed_client._simulator import LocalSimulator
-from ifed_client.client import Client, CompiledPlan, IterationTimeoutError, Run
+from ifed_client.client import (
+  Client,
+  CompiledPlan,
+  Execution,
+  IterationTimeoutError,
+  RoundHandle,
+  Run,
+)
+from ifed_client.task import (
+  AssignSeparationPolicy,
+  ComputationPolicy,
+  DataAvailability,
+  Population,
+  Requirements,
+  Task,
+)
 
 __all__ = [
   "AgentState",
   "Client",
   "CompiledPlan",
+  "Execution",
   "DriverError",
   "IterationTimeoutError",
   "LocalSimulator",
+  "ModelState",
+  "Population",
+  "ComputationPolicy",
+  "AssignSeparationPolicy",
+  "Requirements",
+  "DataAvailability",
+  "Task",
   "RoundInput",
+  "RoundHandle",
   "RoundMarker",
   "RoundResult",
   "Run",
+  "pytorch",
 ]

@@ -67,9 +67,8 @@ def test_discover_jar_explicit_missing_raises():
 
 
 def test_discover_jar_walks_up_from_start_dir_not_cwd(tmp_path, monkeypatch):
-  """Regression: ifed_compiler.chdir()s into the plan dir and never restores
-  it, so discovery must anchor on the caller-supplied start_dir, not the
-  process's current (possibly already-relocated) working directory."""
+  """Jar discovery anchors on the caller-supplied start directory rather than
+  a process working directory changed by a lower-level compiler API."""
   repo = tmp_path / "repo"
   jar_dir = repo / "tool" / "build" / "libs"
   jar_dir.mkdir(parents=True)

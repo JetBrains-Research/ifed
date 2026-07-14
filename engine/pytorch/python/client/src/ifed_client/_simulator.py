@@ -26,10 +26,9 @@ def _discover_jar(explicit: Optional[str], start_dir: Optional[Path] = None) -> 
   launcher on PATH.
 
   Order: explicit arg → IFED_JAR env → tool/build/libs/tool-*-all.jar walking
-  up from `start_dir` (dev checkout). `start_dir` must be captured by the
-  caller before compiling anything — `ifed_compiler` chdirs into the plan
-  dir and never restores it, so `Path.cwd()` is unreliable by the time a
-  simulation needs to be launched."""
+  up from `start_dir` (dev checkout). `start_dir` should be captured by the
+  caller before compiling, so jar discovery stays anchored if a lower-level
+  compiler API changes the current directory."""
   candidates: List[str] = []
   if explicit:
     candidates.append(explicit)

@@ -4,25 +4,29 @@
 
 The same Iris regression as [pytorch-regression](../pytorch-regression/README.md), driven
 through the **interactive-task API**: the training loop runs in your process, and every
-`task.run_iteration(state)` executes one federated round on the platform.
+`run.iterate(ModelState(params)).result()` executes one federated round on the platform.
 
 ## What This Demonstrates
 
-- **`ifed.FunctionalModel`** — a jit-compatible `FederatedModel` constructed from a single
-  functional loss (`loss_fn(params, data)`) with explicit parameters; agents run standard
-  FedSGD gradients through the normal compiled TorchScript plan.
-- **Pickled server callbacks** — `init` / `prepare` / `aggregate` / `finalize` submitted as
-  cloudpickled objects. The custom `aggregate` here applies **per-client clipping** before
-  summation: the round result's sensitivity to any one client is bounded, which is exactly
-  the contract a central-DP mechanism (e.g. opaque) calibrates its noise against.
-- **The interactive loop** — noise injection and the optimizer step stay local, next to your
-  accounting; only the gradient computation is federated.
+- **`ifed.FunctionalModel`** — a jit-compatible `FederatedModel` constructed from a
+  functional loss (`loss(params, data)`) with explicit parameters; agents run standard
+  FedSGD gradients through the compiled TorchScript plan.
+- **One compiled PyTorch plan** — `ifed_client.pytorch.compile` packages the model and the
+  default server callbacks independently of any population or transport.
+- **One declarative interactive task** — `Task` combines that plan with the native
+  `Population` and `ComputationPolicy`. `Client.create_task` registers a waiting task; it
+  does not run a callback or start an iteration.
+- **The interactive loop** — every locally owned parameter state is wrapped in `ModelState`,
+  passed to `iterate`, and updated with an ordinary local SGD step after the summed gradient
+  result returns.
 
 ## Run it
 
-In-process (no services; real compile, real pickles, real native training):
+Local simulation (a real local IFED stack with two split Iris agents):
 
 ```bash
+# Run from this example directory. With neither --endpoint nor IFED_SERVER,
+# Client discovers simulation.yaml automatically.
 uv sync
 uv run python main.py
 ```
@@ -38,11 +42,12 @@ ifed data store --spec datasets.yaml   # feed each agent (see docs/cli/data.md)
 uv run python main.py --endpoint http://localhost:55004 --population /hive
 ```
 
-`task.task_id` printed at start is a regular task id — `ifed task status <id>` and
+`run.task_id` printed at start is a regular task id — `ifed task status <id>` and
 `ifed task logs <id>` work while the loop runs.
 
 ## Files
 
-- `main.py` — the functional loss, the clipping aggregate, and the local training loop.
+- `main.py` — the functional loss, task declaration, and local SGD loop.
+- `simulation.yaml` — the automatically discovered local agent topology and Iris data.
 - `datasets.yaml` — Iris records for feeding real agents in the remote path.
 - `pyproject.toml` — editor venv + dependency pins (checked against the server catalog).

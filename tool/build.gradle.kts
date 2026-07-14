@@ -118,6 +118,7 @@ tasks.withType<Test> {
     "ifed.pytorch.home",
     layout.buildDirectory.dir("pytorch-test-home").get().asFile.absolutePath
   )
+  systemProperty("ifed.pytorch.skipVenvSync", "true")
   systemProperty(
     "pytorch.native.libs",
     project(":engine:pytorch:agent").layout.buildDirectory.dir("native-libs").get().asFile.absolutePath

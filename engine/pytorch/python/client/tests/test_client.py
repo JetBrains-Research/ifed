@@ -12,6 +12,7 @@ import json
 import tempfile
 import threading
 import zipfile
+from dataclasses import FrozenInstanceError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Dict
@@ -21,8 +22,21 @@ import torch
 
 import ifed
 from ifed import Float
-from ifed_client import Client, DriverError, RoundInput
+from ifed_client import (
+  AssignSeparationPolicy,
+  Client,
+  ComputationPolicy,
+  DataAvailability,
+  DriverError,
+  ModelState,
+  Population,
+  Requirements,
+  RoundInput,
+  Task,
+  pytorch,
+)
 from ifed_client._bundle import data_availability_from_config
+from ifed_client._defaults import make_default_callbacks
 from ifed_server import run_phase
 from ifed_server.phases import _save_agent_state_blob
 
@@ -39,7 +53,7 @@ def loss_fn(params: Dict[str, torch.Tensor], data: Dict[str, torch.Tensor]) -> t
 
 def _functional_model():
   return ifed.FunctionalModel(
-    loss_fn,
+    loss=loss_fn,
     params={"w": torch.zeros(1, 1), "b": torch.zeros(1)},
     data=Points,
     batch_size=4,
@@ -61,6 +75,8 @@ class _StubDriver:
     self.completed = set()
     self.cancelled = set()
     self.errors = {}         # task_id -> message (skips execution; surfaced in status)
+    self.upload_requests = []
+    self.init_calls = 0
     self._next = 0
 
   def create_task(self, spec) -> str:
@@ -99,6 +115,7 @@ class _StubDriver:
     plan_dir = self._plan_dir(task_id)
     server_state = self.root / f"{task_id}-server.state"
     if source is None:
+      self.init_calls += 1
       run_phase("init", str(plan_dir), json.dumps({"server_state_path": str(server_state)}))
     else:
       server_state.write_bytes(self.blobs[source])
@@ -165,6 +182,7 @@ def _make_handler(stub):
 
       if self.path.startswith("/driver/v1/uploads"):
         targets = parse_qs(urlparse(self.path).query)["target"]
+        stub.upload_requests.append(tuple(targets))
         self._json({
           "storage": self._storage,
           "uploads": {t: {"path": f"uploads/{t}", "uploadUri": f"uploads/{t}"} for t in targets},
@@ -276,6 +294,191 @@ def test_compile_and_submit(stub_driver):
   assert availability[0]["fields"] == {"x": "kotlin.Float", "y": "kotlin.Float"}
 
 
+def test_pytorch_compile_builds_reusable_artifacts(tmp_path):
+  model = _functional_model()
+  plan = pytorch.compile(
+    model,
+    **make_default_callbacks(model.params),
+    work_dir=str(tmp_path),
+  )
+
+  assert plan.agent_plan == tmp_path / "agent-plan.zip"
+  assert plan.server_plan == tmp_path / "server-plan.zip"
+  assert plan.agent_plan.exists()
+  assert plan.server_plan.exists()
+  assert plan.config_json == tmp_path / "build" / "agent" / "config.json"
+  assert plan.result_cls.__name__ == "RoundResult"
+
+
+def test_pytorch_compile_restores_callers_working_directory(tmp_path, monkeypatch):
+  caller_dir = tmp_path / "caller"
+  caller_dir.mkdir()
+  monkeypatch.chdir(caller_dir)
+
+  pytorch.compile(_functional_model(), work_dir=str(tmp_path / "compiled"))
+
+  assert Path.cwd() == caller_dir
+
+
+def test_native_interactive_task_is_inert_until_iterated(stub_driver, tmp_path):
+  stub, endpoint = stub_driver
+  plan = pytorch.compile(_functional_model(), work_dir=str(tmp_path))
+  task = Task(
+    plan=plan,
+    population=Population(name="/hive", cardinality=2),
+    iterations=3,
+    interactive=True,
+  )
+
+  with Client(server=endpoint) as client:
+    run = client.create_task(task)
+    assert stub.init_calls == 0
+    assert stub.round_inputs[run.task_id] == []
+
+    first = run.iterate()
+    assert first.task_id == run.task_id
+    assert first.iteration == 1
+    out1 = first.result()
+    assert stub.init_calls == 1
+
+    with pytest.raises(DriverError, match="first round"):
+      run.iterate()
+
+    out2 = run.iterate(ModelState(
+      params={"w": torch.ones(1, 1), "b": torch.zeros(1)}
+    )).result()
+
+  assert out1.count == out2.count == 2
+  assert stub.init_calls == 1
+  inputs = stub.round_inputs["task-1"]
+  assert inputs[0]["useInit"] is True
+  assert inputs[1]["useInit"] is False and inputs[1]["path"]
+
+
+def test_native_task_serializes_policy_and_compiled_data_schema(stub_driver, tmp_path):
+  stub, endpoint = stub_driver
+  plan = pytorch.compile(_functional_model(), work_dir=str(tmp_path))
+  task = Task(
+    plan=plan,
+    population=Population(name="/native", cardinality=3, version="1.2.*"),
+    policy=ComputationPolicy(
+      data_availability=(
+        DataAvailability(Points, version="2.0.0", min_count=2, slice=4),
+      ),
+      assign_separation=AssignSeparationPolicy(iteration_delta=3),
+      requirements=Requirements(
+        cpu_count=2,
+        gpu=False,
+        os=("macos",),
+        runtime_version="3.2.*",
+      ),
+    ),
+    iterations=4,
+    interactive=True,
+    round_input_timeout=60,
+  )
+
+  with Client(server=endpoint) as client:
+    client.create_task(task)
+
+  spec = stub.tasks["task-1"]
+  assert spec["population"] == {
+    "name": "/native",
+    "cardinality": 3,
+    "version": {
+      "min": {"major": 1, "minor": 2, "patch": 0},
+      "max": {"major": 1, "minor": 2, "patch": 2**31 - 1},
+    },
+  }
+  assert spec["computation"]["policy"] == {
+    "dataAvailability": [{
+      "dataset": "Points",
+      "version": "2.0.0",
+      "minCount": 2,
+      "fields": {"x": "kotlin.Float", "y": "kotlin.Float"},
+      "slice": 4,
+    }],
+    "assignSeparation": {"iterationDelta": 3},
+    "require": {
+      "cpuCount": 2,
+      "gpu": False,
+      "os": ["macos"],
+      "runtimeVersion": "3.2.*",
+    },
+  }
+  assert spec["roundInputTimeoutSeconds"] == 60
+
+
+def test_non_interactive_task_uses_omitted_or_explicit_initial_state(stub_driver, tmp_path):
+  stub, endpoint = stub_driver
+  plan = pytorch.compile(_functional_model(), work_dir=str(tmp_path))
+  population = Population(name="/hive", cardinality=2)
+
+  with Client(server=endpoint) as client:
+    initialized = client.create_task(Task(plan=plan, population=population, iterations=1))
+    explicit = client.create_task(Task(
+      plan=plan,
+      population=population,
+      iterations=1,
+      initial_state=ModelState(params={"w": torch.ones(1, 1), "b": torch.zeros(1)}),
+    ))
+    assert initialized.result().count == explicit.result().count == 2
+
+  assert stub.init_calls == 1
+  assert stub.tasks["task-1"]["computation"]["sourceState"] is None
+  assert stub.tasks["task-2"]["computation"]["sourceState"] is not None
+  assert stub.upload_requests.count(("server-plan.zip", "agent-plan.zip")) == 1
+
+
+def test_round_handle_can_resume_after_timeout(stub_driver, tmp_path):
+  stub, endpoint = stub_driver
+  plan = pytorch.compile(_functional_model(), work_dir=str(tmp_path))
+  task = Task(
+    plan=plan,
+    population=Population(name="/hive", cardinality=2),
+    iterations=2,
+    interactive=True,
+  )
+
+  with Client(server=endpoint) as client:
+    run = client.create_task(task)
+    stub.errors[run.task_id] = ""
+    handle = run.iterate()
+    with pytest.raises(Exception, match="not ready"):
+      handle.result(timeout=0)
+
+    del stub.errors[run.task_id]
+    raw = stub._run_cycle(run.task_id, source=None)
+    path = f"results/{run.task_id}-round-1.state"
+    stub.blobs[path] = raw
+    stub.round_results[run.task_id][1] = (path, hashlib.sha256(raw).hexdigest())
+    assert handle.result().count == 2
+    assert len(stub.round_inputs[run.task_id]) == 1
+
+
+def test_task_spec_validates_mode_and_iteration_count(tmp_path):
+  plan = pytorch.compile(_functional_model(), work_dir=str(tmp_path))
+  population = Population(name="/hive", cardinality=2)
+  with pytest.raises(ValueError, match="iterations"):
+    Task(plan=plan, population=population, iterations=0)
+  with pytest.raises(ValueError, match="initial_state"):
+    Task(
+      plan=plan,
+      population=population,
+      interactive=True,
+      initial_state=ModelState(params=None),
+    )
+
+
+def test_native_task_values_are_immutable():
+  population = Population(name="/hive", cardinality=2)
+  policy = ComputationPolicy(data_availability=[DataAvailability("Points", min_count=2)])
+  with pytest.raises(FrozenInstanceError):
+    population.cardinality = 3
+  with pytest.raises(FrozenInstanceError):
+    policy.assign_separation = AssignSeparationPolicy(iteration_delta=1)
+
+
 def test_full_interactive_protocol(stub_driver):
   stub, endpoint = stub_driver
   with Client(server=endpoint) as client:
@@ -383,9 +586,43 @@ def test_server_mode_rejects_datasets():
     Client(server="http://localhost:1", datasets=[{"name": "X"}])
 
 
-def test_simulation_mode_requires_datasets():
-  with pytest.raises(Exception, match="needs datasets"):
+def test_simulation_mode_discovers_simulation_yaml(tmp_path, monkeypatch):
+  simulation = tmp_path / "simulation.yaml"
+  simulation.write_text("- datasets: []\n  population: /hive\n")
+  monkeypatch.delenv("IFED_SERVER", raising=False)
+  monkeypatch.chdir(tmp_path)
+
+  with Client() as client:
+    assert client._simulation is True
+    assert client._datasets == str(simulation)
+
+
+def test_explicit_simulation_datasets_override_discovery(tmp_path, monkeypatch):
+  (tmp_path / "simulation.yaml").write_text("- datasets: []\n  population: /hive\n")
+  explicit = [{"name": "Points", "schema": {"x": "float32"}, "values": [{"x": 1.0}]}]
+  monkeypatch.delenv("IFED_SERVER", raising=False)
+  monkeypatch.chdir(tmp_path)
+
+  with Client(datasets=explicit) as client:
+    assert client._simulation is True
+    assert client._datasets is explicit
+
+
+def test_simulation_mode_requires_discoverable_configuration(tmp_path, monkeypatch):
+  monkeypatch.delenv("IFED_SERVER", raising=False)
+  monkeypatch.chdir(tmp_path)
+  with pytest.raises(DriverError, match="simulation.yaml"):
     Client()
+
+
+def test_environment_server_skips_simulation_discovery(tmp_path, monkeypatch):
+  (tmp_path / "simulation.yaml").write_text("- datasets: []\n  population: /hive\n")
+  monkeypatch.chdir(tmp_path)
+  monkeypatch.setenv("IFED_SERVER", "http://localhost:1")
+
+  with Client() as client:
+    assert client._simulation is False
+    assert client._datasets is None
 
 
 def test_data_availability_mapping(tmp_path):

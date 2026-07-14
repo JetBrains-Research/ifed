@@ -125,7 +125,7 @@ def _pyproject_source(extra_requirements=()) -> str:
 def pickle_defaults_by_value():
   """Register the client-side default machinery for by-value cloudpickling.
 
-  Any state defined in ``ifed_client._defaults`` (RoundInput / AgentState /
+  Any state defined in ``ifed_client._defaults`` (ModelState / AgentState /
   RoundResult) or ``ifed.functional`` that is cloudpickled while this context
   is active is embedded by value, so the server engine — whose venv has
   ifed-sdk but no ifed-client — can unpickle it without importing ifed_client.

@@ -2,7 +2,7 @@
 
 [IFED](../../../README.md) / [Docs](../../README.md) / [Tasks](../README.md) / [PyTorch](README.md) / Server callbacks
 
-Server-side logic in `plan.py` is plain Python — it runs in embedded CPython, not TorchScript. Define three module-level functions plus optional `init` and `export` helpers, and a `__main__` block for [play mode](#play-mode). `prepare`, `aggregate`, and `finalize` run on the executor every iteration; `init` runs once at compile time in the tool and ships its result with the task; `export` runs in the tool after the task completes.
+Server-side logic in `plan.py` is plain Python — it runs in embedded CPython, not TorchScript. Define three module-level functions plus optional `init` and `export` helpers, and a `__main__` block for [play mode](#play-mode). `prepare`, `aggregate`, and `finalize` run on the executor every iteration; `init` produces the first server state at task runtime when the task selects the plan initializer; `export` runs in the tool after the task completes.
 
 ## Required functions
 
@@ -16,7 +16,7 @@ Optional:
 
 | Function | Signature | Description |
 |---|---|---|
-| `init` | `(dir: Optional[Path]) -> ServerState` | First iteration's state, **computed at compile time in the tool** and shipped with the task. `dir` is the `--input` seed directory, or `None` when unseeded. Omit it to default-seed (see below). |
+| `init` | `(dir: Optional[Path]) -> ServerState` | Produces the plan-owned first `ServerState` at task runtime. An interactive client chooses it with its first `iterate()` call without a state; a non-interactive task chooses it by omitting `initial_state`. `dir` is the `--input` seed directory, or `None` when unseeded. Omit it to default-seed (see below). |
 | `export` | `(state, dir) -> None` | Runs in the tool after the task completes. Receives the final `ServerState`; writes result files into the `--output` directory. |
 | `test` | `() -> None` | Eager-mode smoke test for `ifed task play`. |
 
@@ -62,6 +62,32 @@ Each iteration threads four state types through the four callbacks. `ServerState
 - **`AgentState`** ships out to each agent at the start of the round and ships back at the end. Crosses the privacy boundary. It is what `load()` consumes and `dump()` returns.
 - **`InterState`** stays on the server. Use it for anything `prepare()` computes that `finalize()` will need but agents must not see — LR schedules, privacy budgets, per-iteration scratch.
 - **`AggrState`** is the immediate output of `aggregate()`. Consumed once by `finalize()`.
+
+## Tasks and server-state ownership
+
+A compiled PyTorch plan is separate from a task. The task declares a native IFED
+population, computation policy, iteration limit, and mode; task creation uploads
+the plan and registers it with the driver.
+
+- An **interactive** task is waiting after `Client.create_task(task)`: no
+  callback has run. `run.iterate()` starts only iteration 1 using the plan's
+  `init` state. `run.iterate(server_state)` starts one iteration with the
+  caller-owned state as its `sourceState`; after iteration 1, a state is
+  required. `RoundHandle.result()` waits for and decodes that one iteration.
+- A **non-interactive** task runs its configured number of iterations after
+  registration. Omitting `Task.initial_state` selects the plan's `init` state;
+  supplying `initial_state` uploads that explicit state instead. Each finalized
+  state becomes the following iteration's source state inside the task.
+
+`ModelState(params=...)` is the default `FunctionalModel` server state. It is
+only a convenient shape for the default callbacks: custom plans may use any
+documented serializable `ServerState` accepted by their `prepare` function.
+
+An external privacy or sampling library belongs outside this API boundary. If it
+owns current model weights, its adapter creates one native interactive task and
+passes those weights as `run.iterate(ModelState(params=...))` for every request,
+including the first. It does not call the plan initializer or add sampler,
+loader, or privacy vocabulary to IFED.
 
 ## State shapes
 

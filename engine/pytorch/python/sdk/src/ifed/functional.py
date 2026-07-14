@@ -1,7 +1,7 @@
-"""FunctionalModel — a jit-compatible FederatedModel built from a functional loss.
+"""FunctionalModel — a jit-compatible FederatedModel built from functions.
 
-The opaque-style entry point for interactive tasks: instead of subclassing
-``FederatedModel``, the caller supplies a single functional loss with explicit
+The concise PyTorch authoring entry point: instead of subclassing
+``FederatedModel``, the caller supplies a functional loss with explicit
 parameters::
 
     def loss_fn(params: Dict[str, torch.Tensor], data: Dict[str, torch.Tensor]) -> torch.Tensor:
@@ -9,19 +9,20 @@ parameters::
         return ((pred.squeeze(-1) - data["sepal_width"]) ** 2).mean()
 
     model = ifed.FunctionalModel(
-        loss_fn,
+        loss=loss,
         params={"w": torch.zeros(1, 1), "b": torch.zeros(1)},
         data=Iris,
         batch_size=32,
     )
 
-``generate_plan()`` emits a normal plan module around it, using the
-forward-is-loss trick: the generated ``forward(data)`` rebuilds the params
-dict from the module's registered parameters and returns ``loss_fn(params,
-data)``; the generated ``loss(output, data)`` is the identity, so the C++
-training contract (forward -> loss -> backward) is satisfied with the output
-*being* the loss. With the default FedSGD flow (``Flow.Train(optimizer=None)``)
-gradients accumulate over the local data and ``dump()`` returns them.
+With ``forward=None`` (the default), ``generate_plan()`` uses the
+forward-is-loss trick: the generated ``forward(data)`` rebuilds the params dict
+from the module's registered parameters and returns ``loss(params, data)``;
+the generated ``loss(output, data)`` is the identity. When ``forward`` is
+provided, the generated methods rebuild the explicit params dict for both
+``forward(params, data)`` and ``loss(params, output, data)``. With the default
+FedSGD flow (``Flow.Train(optimizer=None)``), gradients accumulate over the
+local data and ``dump()`` returns them.
 
 Constraints (inherited from ``torch.jit.script`` and source generation):
 
@@ -35,10 +36,12 @@ Constraints (inherited from ``torch.jit.script`` and source generation):
   server aggregates.
 """
 
+import ast
 import inspect
 import keyword
 import os
 import textwrap
+import warnings
 from typing import Callable, Dict, NamedTuple, Optional
 
 import torch
@@ -125,25 +128,68 @@ def _source_of(obj, kind: str) -> str:
     ) from e
 
 
+def _return_annotation_source(source: str, kind: str) -> str:
+  """Extract a function's source-level return annotation for generated code."""
+  definition = next(
+    (
+      node for node in ast.parse(source).body
+      if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    ),
+    None,
+  )
+  if definition is None or definition.returns is None:
+    raise ValueError(f"{kind} must declare a return annotation")
+  return ast.unparse(definition.returns)
+
+
+def _validate_arity(fn: Callable, kind: str, expected: str, count: int) -> None:
+  if not callable(fn):
+    raise ValueError(f"{kind} must be callable")
+  signature = inspect.signature(fn)
+  if len(signature.parameters) != count:
+    raise ValueError(
+      f"{kind} must take exactly {expected}; got {list(signature.parameters)}"
+    )
+
+
 class FunctionalModel:
-  """A plan factory: functional loss + params template -> compilable plan."""
+  """A plan factory: functional callbacks + params template -> compilable plan.
+
+  ``loss=`` is the first-class loss-only form and accepts ``loss(params,
+  data)``. Supplying ``forward=`` instead produces a model from
+  ``forward(params, data)`` and ``loss(params, output, data)``. The positional
+  ``loss_fn`` argument remains temporarily as a deprecated loss-only adapter.
+  """
 
   def __init__(
     self,
-    loss_fn: Callable,
+    loss_fn: Optional[Callable] = None,
     *,
     params: Dict[str, torch.Tensor],
     data: type,
+    loss: Optional[Callable] = None,
+    forward: Optional[Callable] = None,
     flow: Optional[Flow.Train] = None,
     batch_size: Optional[int] = None,
   ):
-    if not callable(loss_fn):
-      raise ValueError("loss_fn must be callable")
-    signature = inspect.signature(loss_fn)
-    if len(signature.parameters) != 2:
-      raise ValueError(
-        f"loss_fn must take exactly (params, data); got {list(signature.parameters)}"
+    if loss_fn is not None:
+      if loss is not None:
+        raise ValueError("pass either the deprecated positional loss_fn or loss=, not both")
+      if forward is not None:
+        raise ValueError("the deprecated positional loss_fn form does not support forward=")
+      warnings.warn(
+        "passing loss_fn positionally is deprecated; pass loss=... instead",
+        DeprecationWarning,
+        stacklevel=2,
       )
+      loss = loss_fn
+    if loss is None:
+      raise ValueError("loss must be supplied")
+    if forward is None:
+      _validate_arity(loss, "loss", "(params, data)", 2)
+    else:
+      _validate_arity(forward, "forward", "(params, data)", 2)
+      _validate_arity(loss, "loss", "(params, output, data)", 3)
     if not params:
       raise ValueError("params template must contain at least one entry")
     for name, value in params.items():
@@ -158,14 +204,20 @@ class FunctionalModel:
     if not (isinstance(data, type) and issubclass(data, Dataset)):
       raise ValueError("data must be an ifed.Dataset subclass")
 
-    self.loss_fn = loss_fn
+    self.loss_fn = loss
+    self.forward_fn = forward
     self.params = dict(params)
     self.data = data
     self.flow = flow if flow is not None else Flow.Train(optimizer=None)
     self.batch_size = batch_size
     # Validate flow + sources eagerly so mistakes surface at construction.
     self._flow_src = _flow_source(self.flow)
-    self._loss_src = _source_of(loss_fn, "loss_fn")
+    self._loss_src = _source_of(loss, "loss")
+    self._forward_src = _source_of(forward, "forward") if forward is not None else None
+    self._forward_return_annotation = (
+      _return_annotation_source(self._forward_src, "forward")
+      if self._forward_src is not None else None
+    )
     self._data_src = _source_of(data, "the data Dataset class")
 
   @property
@@ -176,6 +228,7 @@ class FunctionalModel:
     """The generated plan module (model class only; server callbacks are
     submitted separately as pickled objects)."""
     loss_name = self.loss_fn.__name__
+    forward_name = self.forward_fn.__name__ if self.forward_fn is not None else None
     data_name = self.data.__name__
 
     param_defs = "\n".join(
@@ -184,6 +237,28 @@ class FunctionalModel:
       for name, tensor in self.params.items()
     )
     params_dict = ", ".join(f'"{name}": self.{name}' for name in self.params)
+    if self.forward_fn is None:
+      model_methods = f'''  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    params: Dict[str, torch.Tensor] = {{{params_dict}}}
+    return {loss_name}(params, data)
+
+  # noinspection PyMethodMayBeStatic
+  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
+    return output'''
+      function_sources = self._loss_src.rstrip()
+    else:
+      model_methods = f'''  def forward(self, data: Dict[str, torch.Tensor]) -> {self._forward_return_annotation}:
+    params: Dict[str, torch.Tensor] = {{{params_dict}}}
+    return {forward_name}(params, data)
+
+  def loss(
+    self,
+    output: {self._forward_return_annotation},
+    data: Dict[str, torch.Tensor],
+  ) -> torch.Tensor:
+    params: Dict[str, torch.Tensor] = {{{params_dict}}}
+    return {loss_name}(params, output, data)'''
+      function_sources = f"{self._forward_src.rstrip()}\n\n\n{self._loss_src.rstrip()}"
 
     return f'''"""Generated by ifed.FunctionalModel — do not edit."""
 
@@ -201,7 +276,7 @@ from ifed import (
 {self._data_src.rstrip()}
 
 
-{self._loss_src.rstrip()}
+{function_sources}
 
 
 class AgentState(NamedTuple):
@@ -227,13 +302,7 @@ class {_MODEL_CLASS_NAME}(FederatedModel):
   def source(self, data: {data_name}) -> Dict[str, torch.Tensor]:
     return data.tensors()
 
-  def forward(self, data: Dict[str, torch.Tensor]) -> torch.Tensor:
-    params: Dict[str, torch.Tensor] = {{{params_dict}}}
-    return {loss_name}(params, data)
-
-  # noinspection PyMethodMayBeStatic
-  def loss(self, output: torch.Tensor, data: Dict[str, torch.Tensor]) -> torch.Tensor:
-    return output
+{model_methods}
 '''
 
   def generate_plan(self, target_dir: str) -> str:

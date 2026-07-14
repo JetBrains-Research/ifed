@@ -9,6 +9,7 @@ Everything in this module is cloudpickled **by value** into the server plan
 ifed-client, so nothing here may be pickled by reference.
 """
 
+import warnings
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
 import torch
@@ -22,9 +23,19 @@ class AgentState(NamedTuple):
   metrics: MetricsBundle
 
 
-class RoundInput(NamedTuple):
-  """Default round input: the parameters to broadcast to agents."""
+class ModelState(NamedTuple):
+  """Default FunctionalModel server state: parameters to broadcast to agents."""
   params: Optional[Dict[str, torch.Tensor]]
+
+
+def RoundInput(*args, **kwargs) -> ModelState:
+  """Deprecated adapter for :class:`ModelState`."""
+  warnings.warn(
+    "RoundInput is deprecated; use ModelState for FunctionalModel server state",
+    DeprecationWarning,
+    stacklevel=2,
+  )
+  return ModelState(*args, **kwargs)
 
 
 class RoundMarker(NamedTuple):
@@ -39,10 +50,10 @@ class RoundResult(NamedTuple):
 
 
 def make_default_callbacks(params_template: Dict[str, torch.Tensor]) -> dict:
-  def init(seed_dir) -> RoundInput:
-    return RoundInput(params=params_template)
+  def init(seed_dir) -> ModelState:
+    return ModelState(params=params_template)
 
-  def prepare(state: RoundInput) -> Tuple[AgentState, RoundMarker]:
+  def prepare(state: ModelState) -> Tuple[AgentState, RoundMarker]:
     # Non-empty placeholder metrics: the agent-bound state is torch-pickled
     # and torch cannot type empty containers.
     metrics = MetricsBundle(scalars={"_": 0.0}, histograms={"_": [0.0]})

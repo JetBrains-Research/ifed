@@ -38,7 +38,11 @@ class PytorchTaskPlan(
   workspace: String? = null,
 ) : TaskPlan {
   private val workspaceDir: Path? = resolveWorkspace(workspace, taskDir)
-  private val venvDir = (workspaceDir ?: taskDir).resolve(".venv")
+  // Gradle integration tests provide a locked workspace venv so generated
+  // task projects do not resolve the published IFED packages again.
+  private val testVenvDir = System.getProperty("pytorch.test.venv")?.let { Path.of(it) }
+  private val venvDir = workspaceDir?.resolve(".venv") ?: testVenvDir ?: taskDir.resolve(".venv")
+  private val testPython = testVenvDir?.takeIf { workspaceDir == null }?.resolve("bin/python")
   override val engine = ExecutionEngineType.PYTORCH
   override val filename = "plan.pt"   // ytodo: remove
   override val sourceName = "plan.py"
@@ -109,8 +113,10 @@ else:
     val scriptFile = tmpDir.resolve("export_state.py").toFile()
     scriptFile.parentFile.mkdirs()
     scriptFile.writeText(script)
+    val python = testPython?.toString() ?: "uv"
+    val args = if (testPython == null) listOf("run", "python") else emptyList()
     val out = Shell.run(
-      listOf("uv", "run", "python", scriptFile.absolutePath,
+      listOf(python) + args + listOf(scriptFile.absolutePath,
         serverDir.toAbsolutePath().toString(),
         stateFile.toAbsolutePath().toString(),
         outDir.toAbsolutePath().toString()),
@@ -137,7 +143,9 @@ else:
 
   override suspend fun test(): Unit = withContext(Dispatchers.IO) {
     val entry = findMainEntry(taskDir)
-    Shell.run(listOf("uv", "run", "python", entry.fileName.toString()), dir = taskDir) { line ->
+    val command = testPython?.let { listOf(it.toString(), entry.fileName.toString()) }
+      ?: listOf("uv", "run", "python", entry.fileName.toString())
+    Shell.run(command, dir = taskDir) { line ->
       println(line)
     }
   }
@@ -160,6 +168,8 @@ else:
   override suspend fun prepare() = prepare(verbose = true)
 
   private suspend fun prepare(verbose: Boolean) {
+    if (workspaceDir == null && testVenvDir != null) return
+
     try {
       Shell.run(listOf("uv", "--version"))
     } catch (e: Exception) {
