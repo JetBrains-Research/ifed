@@ -24,6 +24,7 @@ members = [
     "playground",
     "native",
     "scaffold-task",
+    "tool-dist",
 ]
 # diag-task is a standalone consumer project: it compiles its plan against the
 # PUBLISHED ifed packages, so it must not be a workspace member (which would
@@ -37,6 +38,7 @@ ifed-server = { workspace = true }
 ifed-agent = { workspace = true }
 ifed-player = { workspace = true }
 ifed-native = { workspace = true }
+ifed-tool-jar = { workspace = true }
 
 # Resolve torch from the CPU index (avoids the multi-GB CUDA wheel and keeps the
 # build-host bridge ABI-compatible with the resolved torch).

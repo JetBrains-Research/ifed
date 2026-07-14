@@ -10,10 +10,11 @@ federated iteration for every locally owned model state.
 - IFED's default callbacks broadcast model parameters and sum gradients. The
   local loop applies an ordinary SGD update after every round.
 
-Run as a local simulation (a real IFED stack the client spins up from
-``simulation.yaml``, no services)::
+Run as an explicit local simulation (a real IFED stack, no services), or wrapped
+by ``ifed run`` which injects the endpoint::
 
-    uv run python main.py                       # discovers simulation.yaml
+    uv run python main.py                       # explicit ifed.Simulation
+    ifed run main.py                            # supervised by the runner
 
 Run against a live deployment (agents already hold Iris data)::
 
@@ -21,6 +22,8 @@ Run against a live deployment (agents already hold Iris data)::
 """
 
 import argparse
+import contextlib
+import os
 from pathlib import Path
 from typing import Dict
 
@@ -31,6 +34,14 @@ import ifed
 
 HERE = Path(__file__).parent
 DATASETS = str(HERE / "datasets.yaml")
+
+
+def _simulation_groups(cardinality: int):
+  """Build a typed simulation from the local Iris dataset spec."""
+  with open(DATASETS) as f:
+    spec = yaml.safe_load(f)[0]
+  dataset = ifed.InlineRecords(spec["name"], spec["schema"], spec["values"])
+  return [ifed.AgentGroup([dataset], instances=cardinality, split=True)]
 
 
 class Iris(ifed.Dataset):
@@ -83,9 +94,16 @@ def main():
   params = {"w": torch.zeros(1, 1), "b": torch.zeros(1)}
   eval_x, eval_y = load_eval_data()
 
-  # Without --endpoint or IFED_SERVER, Client discovers simulation.yaml.
-  # With either, it uses a live deployment whose agents already hold the data.
-  with ifed.Client(server=args.endpoint) as client:
+  # An endpoint (flag, IFED_SERVER, or injected by `ifed run`) connects to a live
+  # deployment; otherwise start an explicit local simulation over the Iris data.
+  endpoint = args.endpoint or os.environ.get("IFED_SERVER")
+  with contextlib.ExitStack() as stack:
+    if endpoint:
+      client = stack.enter_context(ifed.Client(server=endpoint))
+    else:
+      sim = stack.enter_context(ifed.Simulation(_simulation_groups(args.cardinality)))
+      client = sim.client()
+
     run = client.create_task(task)
     print(f"task {run.task_id}")
     for step in range(args.rounds):
@@ -97,6 +115,7 @@ def main():
       if step % 5 == 0 or step == args.rounds - 1:
         value = loss(params, {"sepal_length": eval_x, "sepal_width": eval_y})
         print(f"round {step + 1:3d}  loss={float(value):.4f}  w={float(params['w']):.3f}  b={float(params['b']):.3f}")
+    run.complete()
 
   print("done")
 

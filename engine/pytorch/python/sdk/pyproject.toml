@@ -8,8 +8,8 @@ dynamic = ["version"]
 description = "IFED federated learning SDK for PyTorch"
 requires-python = ">=3.10"
 dependencies = [
-    "ifed-compiler==3.2.0",
-    "ifed-server==3.2.0",
+    "ifed-compiler==4.0.0",
+    "ifed-server==4.0.0",
     "torch==2.11.0",
     "safetensors>=0.4",
     "numpy>=1.24",
@@ -19,10 +19,14 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=7.0"]
+# Local simulation needs the tool fat JAR, shipped by the ifed-tool-jar companion
+# wheel (built from :tool:shadowJar). Java is taken from PATH.
+simulation = ["ifed-tool-jar==4.0.0"]
 
 [tool.uv.sources]
 ifed-compiler = { workspace = true }
 ifed-server = { workspace = true }
+ifed-tool-jar = { workspace = true }
 
 [tool.hatch.version]
 path = "../VERSION"

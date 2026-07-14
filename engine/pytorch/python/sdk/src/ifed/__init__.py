@@ -19,7 +19,22 @@ from ifed.functional import FunctionalModel
 from ifed import pytorch
 from ifed._defaults import ModelState
 from ifed._http import DriverError
+from ifed.errors import (
+  ConfigurationError,
+  IdleDeadlineExceededError,
+  ReporterUnavailableError,
+  RoundInProgressError,
+  RoundResultExpiredError,
+)
 from ifed.client import Client, Execution, IterationTimeoutError, RoundHandle, Run
+from ifed.simulation import (
+  AgentGroup,
+  InlineRecords,
+  LocalData,
+  Simulation,
+  SimulationDataset,
+  UrlData,
+)
 from ifed.task import (
   AssignSeparationPolicy,
   ComputationPolicy,
@@ -72,7 +87,10 @@ __all__ = [
   "pytorch",
   "Client", "Task", "Population", "ComputationPolicy", "AssignSeparationPolicy",
   "Requirements", "DataAvailability", "Execution", "Run", "RoundHandle",
-  "DriverError", "IterationTimeoutError", "ModelState",
+  "Simulation", "AgentGroup", "SimulationDataset", "InlineRecords", "LocalData", "UrlData",
+  "DriverError", "IterationTimeoutError", "ConfigurationError", "RoundInProgressError",
+  "RoundResultExpiredError", "IdleDeadlineExceededError", "ReporterUnavailableError",
+  "ModelState",
   "load_params", "dump_params",
   "Metrics", "BinaryMetrics", "MulticlassMetrics", "RegressionMetrics", "MetricsBundle",
   "aggregate_metrics", "classification_metrics", "multiclass_metrics", "regression_metrics",

@@ -12,6 +12,16 @@ class DriverError(RuntimeError):
   """A driver or artifact-storage HTTP call failed."""
 
 
+class DriverHttpError(DriverError):
+  """A driver HTTP call returned a non-2xx status. Carries the status code and,
+  when the body is a JSON ``{"code": ...}`` rejection, its reason code."""
+
+  def __init__(self, message: str, *, status: int, code=None):
+    super().__init__(message)
+    self.status = status
+    self.code = code
+
+
 def sha256_file(path) -> str:
   digest = hashlib.sha256()
   with open(path, "rb") as f:
@@ -38,7 +48,16 @@ class DriverHttp:
         return resp.read()
     except urllib.error.HTTPError as e:
       body = e.read().decode("utf-8", "replace")
-      raise DriverError(f"{method} {url.split('?')[0]} returned {e.code}: {body}") from None
+      code = None
+      try:
+        parsed = json.loads(body)
+        if isinstance(parsed, dict):
+          code = parsed.get("code")
+      except (ValueError, TypeError):
+        pass
+      raise DriverHttpError(
+        f"{method} {url.split('?')[0]} returned {e.code}: {body}", status=e.code, code=code
+      ) from None
     except urllib.error.URLError as e:
       raise DriverError(f"{method} {url.split('?')[0]} failed: {e.reason}") from None
 

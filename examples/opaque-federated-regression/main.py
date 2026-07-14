@@ -20,6 +20,8 @@ Run against a live deployment (agents already hold Iris data)::
 """
 
 import argparse
+import contextlib
+import os
 from pathlib import Path
 from typing import Dict
 
@@ -35,6 +37,14 @@ from opaque.random import key
 
 HERE = Path(__file__).parent
 DATASETS = str(HERE / "datasets.yaml")
+
+
+def _simulation_groups(population: str, instances: int):
+  """Build a typed simulation from the local Iris dataset spec."""
+  with open(DATASETS) as f:
+    spec = yaml.safe_load(f)[0]
+  dataset = ifed.InlineRecords(spec["name"], spec["schema"], spec["values"])
+  return [ifed.AgentGroup([dataset], instances=instances, population=population, split=True)]
 
 
 class Iris(ifed.Dataset):
@@ -80,11 +90,18 @@ def main():
   sampler = fed.MinSepSampler(population, batch_size=args.cohort, bands=args.bands)
   loader = fed.DataLoader(population, batch_sampler=sampler, rounds=args.rounds)
 
-  # No endpoint -> a local simulation the client spins up from datasets.yaml.
-  # With an endpoint -> a live deployment whose agents already hold the data.
-  with ifed.Client(server=args.endpoint or None,
-                   datasets=None if args.endpoint else DATASETS,
-                   agents=None if args.endpoint else max(2, args.cohort)) as client:
+  # An endpoint (flag, IFED_SERVER, or injected by `ifed run`) connects to a live
+  # deployment; otherwise start an explicit local simulation over the Iris data.
+  endpoint = args.endpoint or os.environ.get("IFED_SERVER")
+  with contextlib.ExitStack() as stack:
+    if endpoint:
+      client = stack.enter_context(ifed.Client(server=endpoint))
+    else:
+      sim = stack.enter_context(
+        ifed.Simulation(_simulation_groups(args.population, max(2, args.cohort)))
+      )
+      client = sim.client()
+
     # Compile ONCE (eager); per-client clipping ships as the pickled aggregate.
     grad_fn, clip_state = fed.clipped_grad(
       loss_fn, client, clipping_norm=args.clip, params=params, data=Iris,

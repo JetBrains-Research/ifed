@@ -25,12 +25,15 @@ from ifed import (
   AssignSeparationPolicy,
   Client,
   ComputationPolicy,
+  ConfigurationError,
   DataAvailability,
   DriverError,
   Float,
   ModelState,
   Population,
   Requirements,
+  RoundInProgressError,
+  RoundResultExpiredError,
   Task,
   pytorch,
 )
@@ -61,7 +64,8 @@ def _functional_model():
 class _StubDriver:
   """Runs each task cycle: init|sourceState -> prepare -> two fake agent
   gradient states -> aggregate -> finalize; exposes the released state.
-  Batch tasks run on create; interactive tasks run one cycle per round input."""
+  Batch tasks run on create; interactive tasks run one cycle per round input.
+  Task ids are client-generated (spec["taskId"]); create is idempotent by id."""
 
   def __init__(self):
     self.root = Path(tempfile.mkdtemp(prefix="stub-driver-"))
@@ -73,13 +77,18 @@ class _StubDriver:
     self.completed = set()
     self.cancelled = set()
     self.errors = {}         # task_id -> message (skips execution; surfaced in status)
+    self.expired = set()     # (task_id, iteration) -> round result 410s
     self.upload_requests = []
     self.init_calls = 0
     self._next = 0
 
   def create_task(self, spec) -> str:
-    self._next += 1
-    task_id = f"task-{self._next}"
+    task_id = spec.get("taskId")
+    if not task_id:
+      self._next += 1
+      task_id = f"task-{self._next}"
+    if task_id in self.tasks:
+      return task_id  # idempotent create
     self.tasks[task_id] = spec
     self.round_inputs[task_id] = []
     self.round_results[task_id] = {}
@@ -197,6 +206,9 @@ def _make_handler(stub):
       elif self.path.startswith("/driver/v1/tasks/") and "/rounds/" in self.path:
         parts = self.path.split("/")
         task_id, iteration = parts[4], int(parts[6])
+        if (task_id, iteration) in stub.expired:
+          self._json({"code": "ROUND_RESULT_EXPIRED", "message": "expired"}, status=410)
+          return
         entry = stub.round_results.get(task_id, {}).get(iteration)
         if entry:
           path, checksum = entry
@@ -316,9 +328,97 @@ def test_native_interactive_task_is_inert_until_iterated(stub_driver, tmp_path):
 
   assert out1.count == out2.count == 2
   assert stub.init_calls == 1
-  inputs = stub.round_inputs["task-1"]
+  inputs = stub.round_inputs[run.task_id]
   assert inputs[0]["useInit"] is True
   assert inputs[1]["useInit"] is False and inputs[1]["path"]
+
+
+def test_client_generates_and_sends_task_id(stub_driver, tmp_path):
+  stub, endpoint = stub_driver
+  plan = pytorch.compile(_functional_model(), work_dir=str(tmp_path))
+  with Client(server=endpoint) as client:
+    run = client.create_task(Task(
+      plan=plan, population=Population(name="/hive", cardinality=2),
+      iterations=2, interactive=True,
+    ))
+  # The id the driver stored is exactly the client-generated one it returned.
+  assert run.task_id.startswith("task-")
+  assert run.task_id in stub.tasks
+  assert stub.tasks[run.task_id]["taskId"] == run.task_id
+
+
+def test_iterate_rejects_a_second_outstanding_round(stub_driver, tmp_path):
+  stub, endpoint = stub_driver
+  plan = pytorch.compile(_functional_model(), work_dir=str(tmp_path))
+  with Client(server=endpoint) as client:
+    run = client.create_task(Task(
+      plan=plan, population=Population(name="/hive", cardinality=2),
+      iterations=5, interactive=True,
+    ))
+    handle = run.iterate()
+    # A second iterate() before finalizing the first is rejected.
+    with pytest.raises(RoundInProgressError):
+      run.iterate(ModelState(params={"w": torch.ones(1, 1), "b": torch.zeros(1)}))
+    handle.result()  # finalize -> next iterate is allowed
+    run.iterate(ModelState(params={"w": torch.ones(1, 1), "b": torch.zeros(1)})).result()
+
+
+def test_unbounded_interactive_task_iterates_until_complete(stub_driver, tmp_path):
+  stub, endpoint = stub_driver
+  plan = pytorch.compile(_functional_model(), work_dir=str(tmp_path))
+  with Client(server=endpoint) as client:
+    run = client.create_task(Task(
+      plan=plan, population=Population(name="/hive", cardinality=2),
+      iterations=None, interactive=True,
+    ))
+    assert run.rounds is None
+    for _ in range(4):
+      run.iterate(ModelState(params={"w": torch.ones(1, 1), "b": torch.zeros(1)})).result()
+    assert len(stub.round_inputs[run.task_id]) == 4
+    run.complete()
+  assert stub.tasks[run.task_id]["iterationCount"] is None
+  assert run.task_id in stub.completed
+
+
+def test_complete_is_idempotent(stub_driver, tmp_path):
+  stub, endpoint = stub_driver
+  plan = pytorch.compile(_functional_model(), work_dir=str(tmp_path))
+  with Client(server=endpoint) as client:
+    run = client.create_task(Task(
+      plan=plan, population=Population(name="/hive", cardinality=2),
+      iterations=3, interactive=True,
+    ))
+    run.complete()
+    run.complete()  # no error
+  assert run.task_id in stub.completed
+
+
+def test_close_is_transport_only_and_does_not_settle_tasks(stub_driver, tmp_path):
+  stub, endpoint = stub_driver
+  plan = pytorch.compile(_functional_model(), work_dir=str(tmp_path))
+  client = Client(server=endpoint)
+  run = client.create_task(Task(
+    plan=plan, population=Population(name="/hive", cardinality=2),
+    iterations=3, interactive=True,
+  ))
+  client.close()
+  # close() must not complete or cancel the run.
+  assert run.task_id not in stub.completed
+  assert run.task_id not in stub.cancelled
+
+
+def test_expired_round_result_raises(stub_driver, tmp_path):
+  stub, endpoint = stub_driver
+  plan = pytorch.compile(_functional_model(), work_dir=str(tmp_path))
+  with Client(server=endpoint) as client:
+    run = client.create_task(Task(
+      plan=plan, population=Population(name="/hive", cardinality=2),
+      iterations=2, interactive=True,
+    ))
+    handle = run.iterate()
+    stub.expired.add((run.task_id, 1))  # the finalized round result has aged out
+    with pytest.raises(RoundResultExpiredError):
+      handle.result()
 
 
 def test_native_task_serializes_policy_and_compiled_data_schema(stub_driver, tmp_path):
@@ -342,12 +442,13 @@ def test_native_task_serializes_policy_and_compiled_data_schema(stub_driver, tmp
     iterations=4,
     interactive=True,
     round_input_timeout=60,
+    idle_deadline=120,
   )
 
   with Client(server=endpoint) as client:
-    client.create_task(task)
+    run = client.create_task(task)
 
-  spec = stub.tasks["task-1"]
+  spec = stub.tasks[run.task_id]
   assert spec["population"] == {
     "name": "/native",
     "cardinality": 3,
@@ -373,6 +474,7 @@ def test_native_task_serializes_policy_and_compiled_data_schema(stub_driver, tmp
     },
   }
   assert spec["roundInputTimeoutSeconds"] == 60
+  assert spec["idleDeadlineSeconds"] == 120
 
 
 def test_non_interactive_task_uses_omitted_or_explicit_initial_state(stub_driver, tmp_path):
@@ -391,8 +493,8 @@ def test_non_interactive_task_uses_omitted_or_explicit_initial_state(stub_driver
     assert initialized.result().count == explicit.result().count == 2
 
   assert stub.init_calls == 1
-  assert stub.tasks["task-1"]["computation"]["sourceState"] is None
-  assert stub.tasks["task-2"]["computation"]["sourceState"] is not None
+  assert stub.tasks[initialized.task_id]["computation"]["sourceState"] is None
+  assert stub.tasks[explicit.task_id]["computation"]["sourceState"] is not None
   assert stub.upload_requests.count(("server-plan.zip", "agent-plan.zip")) == 1
 
 
@@ -427,6 +529,8 @@ def test_task_spec_validates_mode_and_iteration_count(tmp_path):
   population = Population(name="/hive", cardinality=2)
   with pytest.raises(ValueError, match="iterations"):
     Task(plan=plan, population=population, iterations=0)
+  with pytest.raises(ValueError, match="unbounded"):
+    Task(plan=plan, population=population, iterations=None, interactive=False)
   with pytest.raises(ValueError, match="initial_state"):
     Task(
       plan=plan,
@@ -445,48 +549,20 @@ def test_native_task_values_are_immutable():
     policy.assign_separation = AssignSeparationPolicy(iteration_delta=1)
 
 
-def test_server_mode_rejects_datasets():
-  with pytest.raises(Exception, match="only for simulation"):
-    Client(server="http://localhost:1", datasets=[{"name": "X"}])
-
-
-def test_simulation_mode_discovers_simulation_yaml(tmp_path, monkeypatch):
-  simulation = tmp_path / "simulation.yaml"
-  simulation.write_text("- datasets: []\n  population: /hive\n")
+def test_client_requires_an_endpoint(monkeypatch):
   monkeypatch.delenv("IFED_SERVER", raising=False)
-  monkeypatch.chdir(tmp_path)
-
-  with Client() as client:
-    assert client._simulation is True
-    assert client._datasets == str(simulation)
-
-
-def test_explicit_simulation_datasets_override_discovery(tmp_path, monkeypatch):
-  (tmp_path / "simulation.yaml").write_text("- datasets: []\n  population: /hive\n")
-  explicit = [{"name": "Points", "schema": {"x": "float32"}, "values": [{"x": 1.0}]}]
-  monkeypatch.delenv("IFED_SERVER", raising=False)
-  monkeypatch.chdir(tmp_path)
-
-  with Client(datasets=explicit) as client:
-    assert client._simulation is True
-    assert client._datasets is explicit
-
-
-def test_simulation_mode_requires_discoverable_configuration(tmp_path, monkeypatch):
-  monkeypatch.delenv("IFED_SERVER", raising=False)
-  monkeypatch.chdir(tmp_path)
-  with pytest.raises(DriverError, match="simulation.yaml"):
+  with pytest.raises(ConfigurationError, match="requires an endpoint"):
     Client()
 
 
-def test_environment_server_skips_simulation_discovery(tmp_path, monkeypatch):
-  (tmp_path / "simulation.yaml").write_text("- datasets: []\n  population: /hive\n")
-  monkeypatch.chdir(tmp_path)
-  monkeypatch.setenv("IFED_SERVER", "http://localhost:1")
-
+def test_client_uses_environment_server(monkeypatch, stub_driver, tmp_path):
+  stub, endpoint = stub_driver
+  monkeypatch.setenv("IFED_SERVER", endpoint)
+  plan = pytorch.compile(_functional_model(), work_dir=str(tmp_path))
   with Client() as client:
-    assert client._simulation is False
-    assert client._datasets is None
+    assert client.endpoint == endpoint
+    execution = client.create_task(Task(plan=plan, population=Population(name="/hive", cardinality=2), iterations=1))
+    assert execution.result().count == 2
 
 
 def test_data_availability_mapping(tmp_path):

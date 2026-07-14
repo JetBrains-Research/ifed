@@ -207,15 +207,21 @@ class ComputationPolicy:
 
 @dataclass(frozen=True)
 class Task:
-  """A declarative IFED task using a compiled engine-specific plan."""
+  """A declarative IFED task using a compiled engine-specific plan.
+
+  ``iterations`` is a positive integer, or ``None`` for an unbounded interactive
+  task (finished explicitly via ``Run.complete()``). ``idle_deadline`` (seconds,
+  optional) bounds only the time spent waiting for round input.
+  """
 
   plan: Any
   population: Population
   policy: ComputationPolicy = field(default_factory=ComputationPolicy)
-  iterations: int = 1
+  iterations: Optional[int] = 1
   interactive: bool = False
   initial_state: Any = field(default=_UNSET, repr=False, compare=False)
   round_input_timeout: int = 3600
+  idle_deadline: Optional[int] = None
 
   def __post_init__(self) -> None:
     for attribute in ("engine", "agent_plan", "server_plan", "config_json", "result_cls", "work_dir"):
@@ -225,20 +231,29 @@ class Task:
       raise ValueError("population must be a Population")
     if not isinstance(self.policy, ComputationPolicy):
       raise ValueError("policy must be a ComputationPolicy")
-    if not isinstance(self.iterations, int) or self.iterations < 1:
-      raise ValueError("iterations must be >= 1")
+    if self.iterations is None:
+      if not self.interactive:
+        raise ValueError("iterations=None (unbounded) is only valid for interactive tasks")
+    elif not isinstance(self.iterations, int) or isinstance(self.iterations, bool) or self.iterations < 1:
+      raise ValueError("iterations must be a positive integer or None")
     if not isinstance(self.interactive, bool):
       raise ValueError("interactive must be a bool")
     if not isinstance(self.round_input_timeout, int) or self.round_input_timeout < 1:
       raise ValueError("round_input_timeout must be >= 1")
+    if self.idle_deadline is not None and (not isinstance(self.idle_deadline, int) or self.idle_deadline < 1):
+      raise ValueError("idle_deadline must be a positive integer of seconds or None")
     if self.interactive and self.initial_state is not _UNSET:
       raise ValueError("initial_state is only valid for non-interactive tasks")
 
 
-def driver_task_spec(task: Task, *, server_plan: dict, agent_plan: dict, source_state: Optional[dict]) -> dict:
+def driver_task_spec(
+  task: Task, *, server_plan: dict, agent_plan: dict, source_state: Optional[dict],
+  task_id: Optional[str] = None,
+) -> dict:
   """Materialize a native driver request from a task and uploaded artifacts."""
   overrides = {policy.dataset: policy._override() for policy in task.policy.data_availability}
   return {
+    "taskId": task_id,
     "population": task.population._driver_value(),
     "computation": {
       "engine": {"type": task.plan.engine},
@@ -255,4 +270,5 @@ def driver_task_spec(task: Task, *, server_plan: dict, agent_plan: dict, source_
     "iterationCount": task.iterations,
     "interactive": task.interactive,
     "roundInputTimeoutSeconds": task.round_input_timeout,
+    "idleDeadlineSeconds": task.idle_deadline,
   }

@@ -21,23 +21,48 @@ from ifed._http import DriverError
 _READY_MARKER = "Server running at "
 
 
+def _bundled_jar() -> Optional[str]:
+  """The tool fat JAR shipped by the optional ``ifed-tool-jar`` companion wheel
+  (installed via ``ifed-sdk[simulation]``), resolved with importlib.resources."""
+  try:
+    from importlib import resources
+    root = resources.files("ifed_tool_jar")
+  except (ImportError, ModuleNotFoundError, TypeError):
+    return None
+  try:
+    for entry in root.iterdir():
+      if entry.name.startswith("tool-") and entry.name.endswith("-all.jar"):
+        # importlib.resources entries may be zipped; materialize to a real path.
+        with resources.as_file(entry) as p:
+          if Path(p).is_file():
+            return str(p)
+  except (FileNotFoundError, NotADirectoryError):
+    return None
+  return None
+
+
 def _discover_jar(explicit: Optional[str], start_dir: Optional[Path] = None) -> Optional[str]:
   """Locate the IFED tool fat JAR, or None if we should fall back to an `ifed`
   launcher on PATH.
 
-  Order: explicit arg → IFED_JAR env → tool/build/libs/tool-*-all.jar walking
-  up from `start_dir` (dev checkout). `start_dir` should be captured by the
-  caller before compiling, so jar discovery stays anchored if a lower-level
-  compiler API changes the current directory."""
-  candidates: List[str] = []
+  Order: explicit arg → ``ifed-tool-jar`` companion wheel → IFED_JAR env →
+  tool/build/libs/tool-*-all.jar walking up from `start_dir` (dev checkout).
+  `start_dir` should be captured by the caller before compiling, so jar
+  discovery stays anchored if a lower-level compiler API changes the directory."""
   if explicit:
-    candidates.append(explicit)
-  if os.environ.get("IFED_JAR"):
-    candidates.append(os.environ["IFED_JAR"])
-  for cand in candidates:
-    if not Path(cand).is_file():
-      raise DriverError(f"IFED jar not found: {cand}")
-    return cand
+    if not Path(explicit).is_file():
+      raise DriverError(f"IFED jar not found: {explicit}")
+    return explicit
+
+  bundled = _bundled_jar()
+  if bundled:
+    return bundled
+
+  env_jar = os.environ.get("IFED_JAR")
+  if env_jar:
+    if not Path(env_jar).is_file():
+      raise DriverError(f"IFED jar not found: {env_jar}")
+    return env_jar
 
   here = Path(start_dir) if start_dir is not None else Path.cwd()
   for base in (here, *here.parents):

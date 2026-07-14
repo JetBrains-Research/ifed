@@ -3,22 +3,29 @@
 Compile a PyTorch model with :mod:`ifed.pytorch`, describe its native task
 values with :class:`ifed.Task`, then register it through :class:`Client`.
 Interactive task registration is inert; :meth:`Run.iterate` explicitly starts
-one federated iteration. Without ``server=`` or ``IFED_SERVER``, a client starts
-a local simulation from ``simulation.yaml`` in its starting directory.
+one federated iteration.
+
+A :class:`Client` targets an existing endpoint only — ``server=`` or the
+``IFED_SERVER`` environment variable is required. It never discovers or launches
+a simulation; use :class:`ifed.Simulation` for that. ``close()`` releases the
+transport only and never settles tasks.
 """
 
 import os
-import tempfile
 import time
+import uuid
 from pathlib import Path
 from typing import Optional
 
 from ifed_server import load_state, save_state_blob
 
 from ifed._bundle import pickle_defaults_by_value
-from ifed._datasets import write_simulation_yaml
-from ifed._http import DriverError, DriverHttp, sha256_file
-from ifed._simulator import LocalSimulator
+from ifed._http import DriverError, DriverHttp, DriverHttpError, sha256_file
+from ifed.errors import (
+  ConfigurationError,
+  RoundInProgressError,
+  RoundResultExpiredError,
+)
 from ifed.task import Task, _UNSET, driver_task_spec
 
 
@@ -33,77 +40,35 @@ class Client:
     self,
     server: Optional[str] = None,
     *,
-    datasets=None,
-    agents: Optional[int] = None,
     token: Optional[str] = None,
     timeout: float = 120,
-    jar: Optional[str] = None,
-    work_dir: Optional[str] = None,
-    log=None,
   ):
-    # Capture this before compilation so it anchors simulation.yaml discovery
-    # even when callers invoke lower-level compiler APIs directly.
-    self._start_dir = Path.cwd()
     server = server or os.environ.get("IFED_SERVER")
-    self._simulation = server is None
-    self._simulation_yaml: Optional[str] = None
-    if self._simulation and datasets is None:
-      simulation_yaml = self._start_dir / "simulation.yaml"
-      if not simulation_yaml.is_file():
-        raise DriverError(
-          "simulation mode (no server= or IFED_SERVER) needs a simulation.yaml in "
-          f"{self._start_dir} or an explicit datasets=… spec; pass server=… to connect "
-          "to a running deployment"
-        )
-      datasets = str(simulation_yaml)
-      self._simulation_yaml = datasets
-    if not self._simulation and datasets is not None:
-      raise DriverError(
-        "datasets=… is only for simulation; in server mode the agents hold their own data"
+    if not server:
+      raise ConfigurationError(
+        "ifed.Client requires an endpoint: pass server=… or set IFED_SERVER. "
+        "Client never launches a simulation — use ifed.Simulation(...) for that."
       )
-    if not self._simulation and agents is not None:
-      raise DriverError(
-        "agents=… is only for simulation; in server mode the deployment owns its agents"
-      )
-    self._datasets = datasets
-    self._agents = agents
+    self._endpoint = server
     self._token = token
     self._timeout = timeout
-    self._jar = jar
-    self._work_dir = work_dir
-    self._log = log
-    self._sim: Optional[LocalSimulator] = None
-    self._runs: list = []
+    self._http: DriverHttp = DriverHttp(server, token=token, timeout=timeout)
     self._uploaded_plans: dict[int, tuple[dict, dict]] = {}
     self._state_count = 0
     self._poll_interval = 2.0
     self._result_timeout = 3600.0
-    self._http: Optional[DriverHttp] = None if self._simulation else DriverHttp(
-      server, token=token, timeout=timeout
-    )
+    # Task ids created by this client, so a wrapping ifed.Simulation can settle
+    # unfinished work at context exit independently of client closure.
+    self._created_task_ids: list[str] = []
+    self._closed = False
 
-  def _driver(self, population: str, cardinality: Optional[int]) -> DriverHttp:
-    """The driver endpoint; spins up the local simulator on first use."""
-    if self._http is not None:
-      return self._http
-    if self._simulation_yaml is None:
-      work = Path(tempfile.mkdtemp(prefix="ifed-sim-"))
-      sim_yaml = write_simulation_yaml(
-        self._datasets, str(work / "simulation.yaml"),
-        population=population, cardinality=self._agents or cardinality or 2,
-      )
-    else:
-      sim_yaml = self._simulation_yaml
-    self._sim = LocalSimulator(
-      sim_yaml, jar=self._jar, work_dir=self._work_dir,
-      start_dir=str(self._start_dir), log=self._log,
-    ).start()
-    self._http = DriverHttp(self._sim.endpoint, token=self._token, timeout=self._timeout)
-    return self._http
+  @property
+  def endpoint(self) -> str:
+    return self._endpoint
 
-  def _upload_plan(self, plan, population) -> tuple[DriverHttp, dict, dict]:
+  def _upload_plan(self, plan) -> tuple[DriverHttp, dict, dict]:
     """Upload a compiled plan once per client, returning artifact references."""
-    http = self._driver(population.name, population.cardinality)
+    http = self._http
     cached = self._uploaded_plans.get(id(plan))
     if cached is not None:
       return http, *cached
@@ -120,8 +85,6 @@ class Client:
 
   def _upload_state(self, plan, state, target: str) -> dict:
     """Serialize and upload an explicit server state artifact."""
-    if self._http is None:
-      raise DriverError("no driver is available for state upload")
     work_dir = Path(plan.work_dir)
     local = work_dir / target
     with pickle_defaults_by_value():
@@ -132,10 +95,15 @@ class Client:
     return {"path": info["path"], "checksum": sha256_file(local)}
 
   def create_task(self, task: Task):
-    """Register a declarative task without executing an interactive round."""
+    """Register a declarative task without executing an interactive round.
+
+    The task id is generated client-side and sent to the driver, so a retried
+    create is idempotent (the driver dedupes on the id).
+    """
     if not isinstance(task, Task):
       raise TypeError("task must be an ifed.Task")
-    http, server_plan, agent_plan = self._upload_plan(task.plan, task.population)
+    task_id = f"task-{uuid.uuid4().hex}"
+    http, server_plan, agent_plan = self._upload_plan(task.plan)
     source_state = None
     if not task.interactive and task.initial_state is not _UNSET:
       self._state_count += 1
@@ -146,30 +114,32 @@ class Client:
       "POST",
       "/driver/v1/tasks",
       driver_task_spec(
-        task, server_plan=server_plan, agent_plan=agent_plan, source_state=source_state
+        task, server_plan=server_plan, agent_plan=agent_plan,
+        source_state=source_state, task_id=task_id,
       ),
     )
+    # The driver echoes the id it used (our client id in 4.0+, or its own).
+    task_id = (status or {}).get("taskId") or task_id
+    self._created_task_ids.append(task_id)
     if not task.interactive:
       return Execution(
         http,
         client=self,
         plan=task.plan,
-        task_id=status["taskId"],
+        task_id=task_id,
         result_cls=task.plan.result_cls,
       )
-    run = Run(
+    return Run(
       http,
       client=self,
       plan=task.plan,
-      task_id=status["taskId"],
+      task_id=task_id,
       rounds=task.iterations,
       result_cls=task.plan.result_cls,
       work_dir=task.plan.work_dir,
       poll_interval=self._poll_interval,
       iteration_timeout=self._result_timeout,
     )
-    self._register_run(run)
-    return run
 
   def _await_task_result(self, http, plan, task_id: str, result_cls, timeout: Optional[float]):
     deadline = time.monotonic() + (timeout if timeout is not None else self._result_timeout)
@@ -189,26 +159,10 @@ class Client:
         raise IterationTimeoutError(f"task {task_id} did not finish within the requested timeout")
       time.sleep(self._poll_interval)
 
-  def _register_run(self, run: "Run") -> None:
-    self._runs.append(run)
-
-  def _unregister_run(self, run: "Run") -> None:
-    if run in self._runs:
-      self._runs.remove(run)
-
   def close(self) -> None:
-    for run in list(self._runs):
-      try:
-        if run.iterations_run > 0:
-          run.complete()
-        else:
-          run.cancel()
-      except Exception:
-        pass  # sweeping must never mask the close
-    self._runs.clear()
-    if self._sim is not None:
-      self._sim.close()
-      self._sim = None
+    """Release the transport only. Never settles tasks — a task's lifecycle is
+    owned by its :class:`Run`/:class:`Execution`, or by a wrapping simulation."""
+    self._closed = True
 
   def __enter__(self) -> "Client":
     return self
@@ -260,9 +214,12 @@ class RoundHandle:
 class Run:
   """One interactive task, driven by explicit :meth:`iterate` calls.
 
-  The run finishes by itself after ``rounds`` calls (the workflow's iteration
-  loop ends); ``complete()`` stops it earlier and ``cancel()`` aborts it.
-  Usable as a context manager: completes on clean exit, cancels on exception.
+  Only one round may be outstanding at a time: after :meth:`iterate`, its
+  :class:`RoundHandle` must be finalized with ``result()`` before the next
+  ``iterate()`` (otherwise :class:`RoundInProgressError`). A bounded run
+  (``rounds`` set) finishes on its own after the last round; an unbounded run
+  (``rounds is None``) is finished with :meth:`complete`. Usable as a context
+  manager: completes on clean exit, cancels on exception.
   """
 
   def __init__(self, http, *, client, plan, task_id, rounds, result_cls, work_dir,
@@ -271,12 +228,13 @@ class Run:
     self._client = client
     self._plan = plan
     self.task_id = task_id
-    self.rounds = rounds
+    self.rounds = rounds  # positive int, or None for unbounded
     self.result_cls = result_cls
     self.poll_interval = poll_interval
     self.iteration_timeout = iteration_timeout
-    self._work_dir = work_dir
+    self._work_dir = Path(work_dir)
     self._next_iteration = 1
+    self._outstanding: Optional[int] = None  # a submitted, not-yet-finalized round
     self._finished = False
 
   @property
@@ -287,8 +245,13 @@ class Run:
     """Start one iteration using the plan initializer or caller-owned state."""
     if self._finished:
       raise DriverError(f"run over task {self.task_id} is finished")
+    if self._outstanding is not None:
+      raise RoundInProgressError(
+        f"round {self._outstanding} of task {self.task_id} is still in progress; "
+        "finalize its result() before iterating again"
+      )
     iteration = self._next_iteration
-    if iteration > self.rounds:
+    if self.rounds is not None and iteration > self.rounds:
       raise DriverError(f"exceeded rounds={self.rounds}")
     if server_state is _UNSET:
       if iteration != 1:
@@ -304,7 +267,13 @@ class Run:
         "checksum": ref["checksum"],
         "useInit": False,
       }
-    self._http.json("POST", f"/driver/v1/tasks/{self.task_id}/rounds", body)
+    try:
+      self._http.json("POST", f"/driver/v1/tasks/{self.task_id}/rounds", body)
+    except DriverHttpError as e:
+      if e.status == 409 and e.code == "ROUND_IN_PROGRESS":
+        raise RoundInProgressError(str(e)) from None
+      raise
+    self._outstanding = iteration
     self._next_iteration += 1
     return RoundHandle(self, iteration)
 
@@ -313,13 +282,23 @@ class Run:
       timeout if timeout is not None else self.iteration_timeout
     )
     while True:
-      info = self._http.json("GET", f"/driver/v1/tasks/{self.task_id}/rounds/{iteration}")
+      try:
+        info = self._http.json("GET", f"/driver/v1/tasks/{self.task_id}/rounds/{iteration}")
+      except DriverHttpError as e:
+        if e.status == 410:
+          self._outstanding = None
+          raise RoundResultExpiredError(
+            f"result of round {iteration} of task {self.task_id} has expired"
+          ) from None
+        raise
       if info.get("ready"):
         ref = info["targetState"]
         local = self._work_dir / f"{self.task_id}-result-{iteration}.state"
         self._http.download_file(info["storage"], ref["path"], ref.get("checksum", ""), local)
         result = load_state(str(local), self.result_cls)
-        if iteration == self.rounds:
+        if self._outstanding == iteration:
+          self._outstanding = None
+        if self.rounds is not None and iteration == self.rounds:
           self._finish(unregister_only=True)
         return result
       status = self.status()
@@ -330,8 +309,8 @@ class Run:
         self._finish(unregister_only=True)
         raise DriverError(f"task {self.task_id} was cancelled")
       if time.monotonic() > deadline:
-        # The run stays open: the round may still finish, and complete()/
-        # cancel() (or the Client.close() sweep) remain available.
+        # The run stays open and the round stays outstanding: it may still finish,
+        # and result() can be retried on the same handle.
         raise IterationTimeoutError(
           f"iteration {iteration} of task {self.task_id} not ready in time"
         )
@@ -342,7 +321,8 @@ class Run:
     return self._http.json("GET", f"/driver/v1/tasks/{self.task_id}")
 
   def complete(self) -> None:
-    """No more rounds are coming; the task finishes with the last state."""
+    """No more rounds are coming; the task finishes with the last state. Idempotent;
+    the driver drains an accepted in-flight round before completing."""
     if self._finished:
       return
     self._finish()
@@ -355,7 +335,6 @@ class Run:
   def _finish(self, *, cancel: bool = False, force: bool = False,
               unregister_only: bool = False) -> None:
     self._finished = True
-    self._client._unregister_run(self)
     if unregister_only:
       return
     verb = ":cancel" if cancel else ":complete"

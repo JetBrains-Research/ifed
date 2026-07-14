@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling<1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ifed-tool-jar"
+dynamic = ["version"]
+description = "IFED tool fat JAR, shipped as package data for ifed.Simulation"
+requires-python = ">=3.10"
+dependencies = []
+
+# Not a uv workspace member's typical Python package: it only carries the JAR that
+# ':tool:shadowJar' produces. CI builds this wheel after the shadowJar task, so the
+# force-included artifact exists. Locally it may be absent (the SDK then falls back
+# to IFED_JAR / a dev-checkout tool JAR / an `ifed` launcher on PATH).
+
+[tool.hatch.version]
+path = "../VERSION"
+pattern = "(?P<version>.+)"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ifed_tool_jar"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"../../../../tool/build/libs" = "ifed_tool_jar"
