@@ -41,7 +41,7 @@ starts the stack, injects `IFED_SERVER`, and owns the task for the child's lifet
 simulation:
 
 ```bash
-ifed run main.py --                   # runner owns the simulation + the task
+ifed run main.py                      # runner owns the simulation + the task
 ```
 
 Against a live stack:
@@ -54,7 +54,7 @@ ifed data store --spec datasets.yaml   # feed each agent (see docs/cli/data.md)
 # 2. drive the loop against the driver
 uv run python main.py --endpoint http://localhost:55004 --population /hive
 # or, supervised:
-ifed run main.py --server http://localhost:55004 -- --population /hive
+ifed run --server http://localhost:55004 main.py --population /hive
 ```
 
 `run.task_id` printed at start is a regular task id — `ifed task status <id>` and

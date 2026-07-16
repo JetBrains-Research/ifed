@@ -13,11 +13,11 @@ This is the supervisor for the researcher-driven SDK lifecycle (see
 `ifed run` supervises an arbitrary Python program that may create many tasks.
 
 ```bash
-ifed run [run-flags] <script> -- [script-args]
+ifed run [run-flags] <script> [script-args]
 ```
 
-The `--` delimiter is **required**. Everything before it is the supervisor's flags plus the
-script path; everything after it is forwarded to the script unchanged.
+The first non-option token is the script path. Runner flags come before it; every remaining
+argument is forwarded to the script unchanged, including arguments that start with `-`.
 
 ## Choosing a target
 
@@ -50,9 +50,9 @@ Creating an `ifed.Simulation` while running under `ifed run` is an error — the
 owns the endpoint.
 
 ```bash
-ifed run main.py --simulate simulation.yaml --                 # owned local stack
-ifed run main.py --server http://localhost:55004 -- --population /hive
-ifed run examples/functional-regression/main.py --            # discover simulation.yaml
+ifed run --simulate simulation.yaml main.py                    # owned local stack
+ifed run --server http://localhost:55004 main.py --population /hive
+ifed run examples/functional-regression/main.py                # discover simulation.yaml
 ```
 
 ## What you see

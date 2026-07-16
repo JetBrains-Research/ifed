@@ -1,16 +1,19 @@
 package org.jetbrains.ifed.tool
 
+import kotlinx.cli.ExperimentalCli
+import kotlinx.cli.Subcommand
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.Paths
 
 /**
- * `ifed run [run-flags] <script> -- [script-args]` — a multi-task Python-script supervisor.
+ * `ifed run [run-flags] <script> [script-args]` — a multi-task Python-script supervisor.
  *
  * Exactly one target: `--server <url|alias>`, `--simulate <simulation.yaml>`, or automatic
- * nearest-`simulation.yaml` discovery. The `--` delimiter is required. The resolved endpoint
- * (never inherited `IFED_SERVER`) is injected into the child, which is owned for its lifetime.
+ * nearest-`simulation.yaml` discovery. The first non-option token is the script; all remaining
+ * arguments are forwarded unchanged. The resolved endpoint (never inherited `IFED_SERVER`) is
+ * injected into the child, which is owned for its lifetime.
  *
  * Argument parsing and target discovery are pure functions (RunCmdParsing) so they can be unit
  * tested; execution wiring lives in RunSupervisor.
@@ -40,49 +43,39 @@ data class ParsedRunArgs(
 
 object RunCmdParsing {
   /**
-   * Split `[run-flags] <script> -- [script-args]` around the required `--` delimiter, then parse
-   * the run-flag prefix. The delimiter separates supervisor flags + script from the script's own
-   * arguments (which are forwarded unchanged).
+   * Parse runner flags until the first non-option token, then treat that token as the script and
+   * forward every remaining argument unchanged to the script.
    */
   fun parse(args: List<String>): ParsedRunArgs {
-    val delim = args.indexOf("--")
-    if (delim < 0) {
-      throw IllegalArgumentException(
-        "ifed run requires the `--` delimiter: ifed run [flags] <script> -- [script-args]"
-      )
-    }
-    val head = args.subList(0, delim)
-    val scriptArgs = args.subList(delim + 1, args.size).toList()
-
     var server: String? = null
     var simulate: String? = null
     var plain = false
     var script: String? = null
 
     var i = 0
-    while (i < head.size) {
-      val arg = head[i]
+    while (i < args.size) {
+      val arg = args[i]
       when {
         arg == "--server" || arg == "-s" -> {
-          server = head.getOrNull(++i) ?: throw IllegalArgumentException("--server requires a value")
+          server = args.getOrNull(++i) ?: throw IllegalArgumentException("--server requires a value")
         }
         arg.startsWith("--server=") -> server = arg.substringAfter("=")
         arg == "--simulate" -> {
-          simulate = head.getOrNull(++i) ?: throw IllegalArgumentException("--simulate requires a value")
+          simulate = args.getOrNull(++i) ?: throw IllegalArgumentException("--simulate requires a value")
         }
         arg.startsWith("--simulate=") -> simulate = arg.substringAfter("=")
         arg == "--plain" -> plain = true
         arg.startsWith("-") -> throw IllegalArgumentException("unknown ifed run flag: $arg")
         else -> {
-          if (script != null) {
-            throw IllegalArgumentException("unexpected extra argument before `--`: $arg (script is $script)")
-          }
           script = arg
+          i++
+          break
         }
       }
       i++
     }
-    val resolvedScript = script ?: throw IllegalArgumentException("ifed run requires a <script> before `--`")
+    val resolvedScript = script ?: throw IllegalArgumentException("ifed run requires a <script>")
+    val scriptArgs = args.drop(i)
     return ParsedRunArgs(server, simulate, plain, resolvedScript, scriptArgs)
   }
 
@@ -143,9 +136,19 @@ object RunCmdParsing {
   }
 }
 
+/** Help-surface entry; execution is custom-dispatched before kotlinx.cli parses subcommands. */
+@OptIn(ExperimentalCli::class)
+class RunCliCmd : Subcommand("run", "Run and supervise a Python script") {
+  override fun execute() {}
+}
+
 /** `ifed run` command entry point. Returns the process exit code. */
 object RunCmd {
   fun execute(args: List<String>): Int {
+    if (args.isEmpty() || args == listOf("--help") || args == listOf("-h")) {
+      println("Usage: ifed run [--server <url> | --simulate <simulation.yaml>] [--plain] <script> [script-args]")
+      return 0
+    }
     val parsed = RunCmdParsing.parse(args)
     val cwd = Paths.get("").toAbsolutePath()
     val script = RunCmdParsing.resolveScript(parsed.script, cwd)

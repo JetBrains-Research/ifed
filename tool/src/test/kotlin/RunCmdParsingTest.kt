@@ -1,5 +1,6 @@
 package org.jetbrains.ifed.tool
 
+import kotlinx.cli.ExperimentalCli
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -12,8 +13,8 @@ class RunCmdParsingTest {
   // ---- argument grammar ----
 
   @Test
-  fun `splits run-flags, script, and forwarded script args on the delimiter`() {
-    val p = RunCmdParsing.parse(listOf("--server", "http://h:1", "main.py", "--", "--epochs", "3"))
+  fun `splits run-flags, script, and forwarded script args at the script`() {
+    val p = RunCmdParsing.parse(listOf("--server", "http://h:1", "main.py", "--epochs", "3"))
     assertEquals("http://h:1", p.server)
     assertEquals("main.py", p.script)
     assertEquals(listOf("--epochs", "3"), p.scriptArgs)
@@ -21,15 +22,8 @@ class RunCmdParsingTest {
   }
 
   @Test
-  fun `requires the delimiter`() {
-    assertThrows(IllegalArgumentException::class.java) {
-      RunCmdParsing.parse(listOf("--server", "http://h", "main.py"))
-    }
-  }
-
-  @Test
-  fun `empty script args are allowed after the delimiter`() {
-    val p = RunCmdParsing.parse(listOf("main.py", "--"))
+  fun `empty script args are allowed`() {
+    val p = RunCmdParsing.parse(listOf("main.py"))
     assertEquals("main.py", p.script)
     assertEquals(emptyList<String>(), p.scriptArgs)
     assertEquals(RunTargetMode.DISCOVER, p.mode)
@@ -37,30 +31,44 @@ class RunCmdParsingTest {
 
   @Test
   fun `server and simulate are mutually exclusive`() {
-    val p = RunCmdParsing.parse(listOf("--server", "http://h", "--simulate", "sim.yaml", "main.py", "--"))
+    val p = RunCmdParsing.parse(listOf("--server", "http://h", "--simulate", "sim.yaml", "main.py"))
     assertThrows(IllegalArgumentException::class.java) { p.mode }
   }
 
   @Test
   fun `equals form and plain flag parse`() {
-    val p = RunCmdParsing.parse(listOf("--server=http://h:2", "--plain", "run.py", "--", "x"))
+    val p = RunCmdParsing.parse(listOf("--server=http://h:2", "--plain", "run.py", "x"))
     assertEquals("http://h:2", p.server)
     assertEquals(true, p.plain)
     assertEquals(listOf("x"), p.scriptArgs)
   }
 
   @Test
-  fun `unknown flag before delimiter is rejected`() {
+  fun `unknown flag before the script is rejected`() {
     assertThrows(IllegalArgumentException::class.java) {
-      RunCmdParsing.parse(listOf("--bogus", "main.py", "--"))
+      RunCmdParsing.parse(listOf("--bogus", "main.py"))
     }
+  }
+
+  @Test
+  fun `flag-looking arguments after the script are forwarded unchanged`() {
+    val p = RunCmdParsing.parse(listOf("main.py", "--plain", "--server", "child-value"))
+    assertEquals(false, p.plain)
+    assertNull(p.server)
+    assertEquals(listOf("--plain", "--server", "child-value"), p.scriptArgs)
   }
 
   @Test
   fun `missing script is rejected`() {
     assertThrows(IllegalArgumentException::class.java) {
-      RunCmdParsing.parse(listOf("--server", "http://h", "--"))
+      RunCmdParsing.parse(listOf("--server", "http://h"))
     }
+  }
+
+  @Test
+  @OptIn(ExperimentalCli::class)
+  fun `run appears in the main command surface`() {
+    assertEquals(true, mainSubcommands().any { it.name == "run" })
   }
 
   // ---- script + discovery ----

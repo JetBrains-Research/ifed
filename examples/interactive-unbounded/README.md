@@ -35,7 +35,7 @@ uv run python main.py                    # Simulation yields a URL for Client(se
 Supervised by `ifed run` (the runner discovers `simulation.yaml`, owns the stack and task):
 
 ```bash
-ifed run main.py --                      # forward flags after `--`, e.g. `-- --tol 1e-6`
+ifed run main.py --tol 1e-6              # arguments after main.py go to the script
 ```
 
 Against a live stack:

@@ -5,6 +5,7 @@ import ch.qos.logback.core.FileAppender
 import kotlinx.cli.ArgParser
 import kotlinx.cli.ArgType
 import kotlinx.cli.ExperimentalCli
+import kotlinx.cli.Subcommand
 import org.jetbrains.ifed.common.std.resourceOrNull
 import org.slf4j.LoggerFactory
 import java.time.Instant
@@ -34,9 +35,14 @@ private fun createParser(): Pair<ArgParser, Lazy<Boolean?>> {
     fullName = "info",
     description = "Show tool information"
   )
-  parser.subcommands(TaskCmd(), UpgradeCmd(), DataCmd(), ServerCmd(), AgentCmd(), BrowseCmd())
+  parser.subcommands(*mainSubcommands().toTypedArray())
   return parser to lazy { showInfo }
 }
+
+@OptIn(ExperimentalCli::class)
+internal fun mainSubcommands(): List<Subcommand> = listOf(
+  TaskCmd(), RunCliCmd(), UpgradeCmd(), DataCmd(), ServerCmd(), AgentCmd(), BrowseCmd()
+)
 
 private val nestedHelp: List<(List<String>) -> Unit> = listOf(
   TaskCmd::tryHelp,
@@ -56,8 +62,8 @@ fun run(args: Array<String>) {
     return
   }
   val argsList = effectiveArgs.toList()
-  // `ifed run [flags] <script> -- [script-args]` uses a `--` delimiter grammar that kotlinx.cli
-  // does not model, so it is dispatched before the subcommand parser (like `completions`).
+  // `ifed run [flags] <script> [script-args]` forwards everything after the script, a grammar
+  // that kotlinx.cli does not model, so it is dispatched before the parser (like `completions`).
   if (argsList.firstOrNull() == "run") {
     throw CliExit(RunCmd.execute(argsList.drop(1)))
   }
