@@ -94,28 +94,27 @@ def main():
   params = {"w": torch.zeros(1, 1), "b": torch.zeros(1)}
   eval_x, eval_y = load_eval_data()
 
-  # An endpoint (flag, IFED_SERVER, or injected by `ifed run`) connects to a live
-  # deployment; otherwise start an explicit local simulation over the Iris data.
-  endpoint = args.endpoint or os.environ.get("IFED_SERVER")
+  # Resolve an existing target first; otherwise start a local simulation and use
+  # the endpoint it yields. Client construction is identical in both cases.
   with contextlib.ExitStack() as stack:
-    if endpoint:
-      client = stack.enter_context(ifed.Client(server=endpoint))
-    else:
-      sim = stack.enter_context(ifed.Simulation(_simulation_groups(args.population, args.cardinality)))
-      client = sim.client()
+    endpoint = args.endpoint or os.environ.get("IFED_SERVER")
+    if endpoint is None:
+      endpoint = stack.enter_context(
+        ifed.Simulation(_simulation_groups(args.population, args.cardinality))
+      )
+    client = stack.enter_context(ifed.Client(server=endpoint))
 
-    run = client.create_task(task)
-    print(f"task {run.task_id}")
-    for step in range(args.rounds):
-      out = run.iterate(ifed.ModelState(params=params)).result()
-      params = {
-        key: params[key] - args.lr * grad / out.count
-        for key, grad in out.grads.items()
-      }
-      if step % 5 == 0 or step == args.rounds - 1:
-        value = loss(params, {"sepal_length": eval_x, "sepal_width": eval_y})
-        print(f"round {step + 1:3d}  loss={float(value):.4f}  w={float(params['w']):.3f}  b={float(params['b']):.3f}")
-    run.complete()
+    with client.create_task(task) as run:
+      print(f"task {run.task_id}")
+      for step in range(args.rounds):
+        out = run.iterate(ifed.ModelState(params=params)).result()
+        params = {
+          key: params[key] - args.lr * grad / out.count
+          for key, grad in out.grads.items()
+        }
+        if step % 5 == 0 or step == args.rounds - 1:
+          value = loss(params, {"sepal_length": eval_x, "sepal_width": eval_y})
+          print(f"round {step + 1:3d}  loss={float(value):.4f}  w={float(params['w']):.3f}  b={float(params['b']):.3f}")
 
   print("done")
 

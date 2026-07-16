@@ -225,9 +225,6 @@ iteration's `sourceState`. Three companion pieces (see `docs/dev/interactive-tas
   tasks wait until `Run.iterate(state)` starts a round; default callbacks broadcast/sum/identity
   and are pickled by value. Local simulation discovers `simulation.yaml`.
 
-The DP consumer (opaque) ships per-client clipping as its pickled `aggregate`; noise,
-optimizer, and accounting stay in the researcher's local loop.
-
 ### Artifact Storage
 
 Three backends behind `ArtifactStorageSpec` sealed class: `Gcs` (Google Cloud Storage), `Fs` (local filesystem), `Http` (HTTP API with signed URLs). Artifacts are referenced via `ArtifactReference(path, checksum)`.

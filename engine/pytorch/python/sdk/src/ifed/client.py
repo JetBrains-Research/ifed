@@ -69,9 +69,6 @@ class Client:
     self._state_count = 0
     self._poll_interval = 2.0
     self._result_timeout = 3600.0
-    # Task ids created by this client, so a wrapping ifed.Simulation can settle
-    # unfinished work at context exit independently of client closure.
-    self._created_task_ids: list[str] = []
     self._closed = False
 
   @property
@@ -148,7 +145,6 @@ class Client:
     )
     # The driver echoes the id it used (our client id in 4.0+, or its own).
     task_id = (status or {}).get("taskId") or task_id
-    self._created_task_ids.append(task_id)
 
     # Confirm creation to the runner; if this fails, the task escaped ownership —
     # attempt to cancel it and surface the loss.
@@ -212,7 +208,7 @@ class Client:
 
   def close(self) -> None:
     """Release the transport only. Never settles tasks — a task's lifecycle is
-    owned by its :class:`Run`/:class:`Execution`, or by a wrapping simulation."""
+    owned by its :class:`Run`/:class:`Execution` or an ``ifed run`` supervisor."""
     self._closed = True
 
   def __enter__(self) -> "Client":
@@ -415,10 +411,6 @@ class Run:
               unregister_only: bool = False) -> None:
     self._finished = True
     if unregister_only:
-      try:
-        self._client._created_task_ids.remove(self.task_id)
-      except ValueError:
-        pass
       return
     verb = ":cancel" if cancel else ":complete"
     body = {"force": force} if cancel else {}
@@ -426,10 +418,6 @@ class Run:
     if self._reporter is not None:
       event = "task-cancelled" if cancel else "task-completed"
       self._reporter.send_event(event, {"taskId": self.task_id})
-    try:
-      self._client._created_task_ids.remove(self.task_id)
-    except ValueError:
-      pass
 
   def __enter__(self) -> "Run":
     return self

@@ -3,7 +3,6 @@
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
 import pytest
 
@@ -90,8 +89,7 @@ def test_build_simulation_groups_matches_standalone_parse_agents_form():
 # ---- lifecycle (fake simulator; no JAR) ----
 
 class _FakeSim:
-  """Stands in for LocalSimulator; serves the driver cancel endpoint so cleanup
-  can exercise the real cancellation path."""
+  """Stands in for LocalSimulator and records infrastructure cleanup."""
 
   instances = []
 
@@ -103,7 +101,7 @@ class _FakeSim:
     self._server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
     self._thread.start()
-    self.endpoint = f"http://127.0.0.1:{self._server.server_port}"
+    self.endpoint = f"HTTP://127.0.0.1:{self._server.server_port}/"
     _FakeSim.instances.append(self)
 
   def _handler(self):
@@ -157,28 +155,30 @@ def _fake_simulator(monkeypatch):
   yield
 
 
-def test_simulation_generates_yaml_and_cleans_up(tmp_path):
+def test_simulation_yields_normalized_endpoint_and_cleans_up():
   groups = [AgentGroup([InlineRecords("Points", {"x": "float32"}, [{"x": 1.0}])])]
-  with Simulation(groups) as sim:
-    config_dir = sim._config_dir
+  simulation = Simulation(groups)
+  with simulation as server:
+    config_dir = simulation._config_dir
     assert (config_dir / "simulation.yaml").is_file()
-    assert sim.endpoint.startswith("http://127.0.0.1:")
     fake = _FakeSim.instances[0]
+    assert server == fake.endpoint.lower().rstrip("/")
+    assert simulation.endpoint == server
   # On exit: server stopped and generated config deleted.
   assert fake.closed is True
   assert not config_dir.exists()
 
 
-def test_simulation_cancels_tasks_created_through_its_clients(tmp_path):
+def test_simulation_uses_an_explicit_client_without_tracking_it():
   groups = [AgentGroup([InlineRecords("Points", {"x": "float32"}, [{"x": 1.0}])])]
-  with Simulation(groups) as sim:
+  simulation = Simulation(groups)
+  with simulation as server:
     fake = _FakeSim.instances[0]
-    c1 = sim.client()
-    c2 = sim.client()  # multiple clients allowed
-    assert c1.endpoint == c2.endpoint == sim.endpoint
-    c1._created_task_ids.append("task-a")
-    c2._created_task_ids.append("task-b")
-  assert set(fake.cancelled) == {"task-a", "task-b"}
+    with ifed.Client(server=server) as client:
+      assert client.endpoint == server
+    assert not hasattr(simulation, "client")
+    assert not hasattr(simulation, "_clients")
+  assert fake.cancelled == []
 
 
 def test_simulation_rejected_under_active_ifed_run(monkeypatch):

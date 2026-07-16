@@ -85,9 +85,13 @@ def test_unbounded_task_expires_idle_deadline_and_stops_simulator(tmp_path):
   )
   params = {"w": torch.zeros(1, 1), "b": torch.zeros(1)}
 
-  with ifed.Simulation([ifed.AgentGroup([records], instances=2, population="/hive", split=True)], startup_timeout=90) as simulation:
+  simulation = ifed.Simulation(
+    [ifed.AgentGroup([records], instances=2, population="/hive", split=True)],
+    startup_timeout=90,
+  )
+  with simulation as server:
     simulator_process = simulation._sim._proc
-    with simulation.client() as client:
+    with ifed.Client(server=server) as client:
       run = client.create_task(task)
       try:
         run.iterate(ModelState(params=params)).result(timeout=120)
@@ -107,6 +111,5 @@ def test_unbounded_task_expires_idle_deadline_and_stops_simulator(tmp_path):
       with pytest.raises(IdleDeadlineExceededError, match="idle deadline"):
         run.iterate(ModelState(params=params))
       assert run._finished
-      assert run.task_id not in client._created_task_ids
 
   assert simulator_process.poll() is not None

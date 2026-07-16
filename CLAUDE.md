@@ -210,7 +210,7 @@ The PyTorch engine supports GPU execution via CUDA (Linux) and MPS/Metal (macOS)
 
 Interactive tasks (`FederatedTask.interactive`) gate every iteration on a client-submitted
 round input. As of the SDK-4.0 lifecycle the driver contract is **acknowledged and explicit**
-(see `docs/dev/federated-client.md`, `docs/dev/opaque-federated.md`, `docs/tasks/ifed-run.md`):
+(see `docs/dev/federated-client.md` and `docs/tasks/ifed-run.md`):
 
 - **Acknowledged Updates, not signals.** `FederatedTaskWorkflow` exposes `@UpdateMethod`
   `submitRound`/`complete` (+ validators) and a `getTaskState()` query; the deprecated
@@ -249,12 +249,12 @@ iteration's `sourceState`. Companion pieces:
   reusable engine plan, and `Client.create_task(Task(...))` creates native tasks. `Client` is
   **endpoint-only** (no server → `ConfigurationError`; `close()` is transport-only); a local
   stack is stood up explicitly via the typed `ifed.Simulation([AgentGroup(...)])` context
-  manager (sources `InlineRecords`/`LocalData`/`UrlData`), which the companion wheel
-  `ifed-tool-jar` (`pip install ifed-sdk[simulation]`) supplies the tool JAR for. Interactive
-  tasks wait until `run.iterate(state)` starts each round, so assign separation spans the
-  task; one round outstanding at a time. Omitted callbacks default to broadcast/sum/identity
-  (pickled by value). Examples: `examples/functional-regression/`,
-  `examples/interactive-unbounded/`, `examples/opaque-federated-regression/`.
+  manager, which yields a normalized endpoint for the same `Client(server=...)` path (sources
+  `InlineRecords`/`LocalData`/`UrlData`). The companion wheel `ifed-tool-jar` (`pip install
+  ifed-sdk[simulation]`) supplies the tool JAR. Interactive tasks wait until
+  `run.iterate(state)` starts each round, so assign separation spans the task; one round
+  outstanding at a time. Omitted callbacks default to broadcast/sum/identity (pickled by
+  value). Examples: `examples/functional-regression/`, `examples/interactive-unbounded/`.
 - **`ifed run` supervisor** (`tool/RunCmd.kt` and friends) — `ifed run [flags] <script> --
   [args]` supervises a Python script that drives interactive tasks: resolves one target
   (`--server` / `--simulate` / discovered `simulation.yaml`), injects `IFED_SERVER`, owns
@@ -263,11 +263,6 @@ iteration's `sourceState`. Companion pieces:
   reporting channel** with the SDK over a loopback capability socket
   (`tool/RunReportingServer.kt` ↔ `ifed/_reporting.py`); absent its env vars every reporting
   call is a no-op, so scripts run identically under plain `python`.
-
-The DP consumer (opaque, `opaque.federated`) ships per-client clipping as its pickled
-`aggregate` and maps its own sampler/loader/cohort values onto native IFED task restrictions
-(unbounded loaders → `iterations=None`); noise, optimizer, and accounting stay in the
-researcher's local loop.
 
 ### Artifact Storage
 

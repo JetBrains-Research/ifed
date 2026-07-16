@@ -394,7 +394,6 @@ def test_iterate_normalizes_post_idle_submission_rejection(stub_driver, tmp_path
       run.iterate(ModelState(params={"w": torch.ones(1, 1), "b": torch.zeros(1)}))
 
     assert run._finished
-    assert run.task_id not in client._created_task_ids
   finally:
     client.close()
 
@@ -426,7 +425,6 @@ def test_bounded_interactive_task_completes_after_final_round(stub_driver, tmp_p
     ))
     run.iterate().result()
     assert run._finished
-    assert run.task_id not in client._created_task_ids
   assert run.task_id in stub.completed
 
 

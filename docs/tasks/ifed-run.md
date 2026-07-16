@@ -38,11 +38,12 @@ shape works both ways — plain `python` for an explicit `ifed.Simulation`, or `
 supervised one:
 
 ```python
-endpoint = args.endpoint or os.environ.get("IFED_SERVER")
-if endpoint:
-    client = ifed.Client(server=endpoint)          # ifed run injects IFED_SERVER
-else:
-    sim = ifed.Simulation([...]); client = sim.client()
+with contextlib.ExitStack() as stack:
+    endpoint = args.endpoint or os.environ.get("IFED_SERVER")
+    if endpoint is None:
+        endpoint = stack.enter_context(ifed.Simulation([...]))
+    client = stack.enter_context(ifed.Client(server=endpoint))
+    ...
 ```
 
 Creating an `ifed.Simulation` while running under `ifed run` is an error — the runner already

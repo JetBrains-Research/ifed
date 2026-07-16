@@ -24,11 +24,12 @@ improving — then finishes the task explicitly.
 
 ## Run it
 
-Explicit local simulation (a real local IFED stack with two split Iris agents):
+Explicit local simulation (a real local IFED stack with two split Iris agents whose
+endpoint is passed to an ordinary `Client`):
 
 ```bash
 uv sync
-uv run python main.py                    # opens ifed.Simulation(...) itself
+uv run python main.py                    # Simulation yields a URL for Client(server=...)
 ```
 
 Supervised by `ifed run` (the runner discovers `simulation.yaml`, owns the stack and task):
@@ -56,7 +57,6 @@ uv run python main.py --endpoint http://localhost:55004 --population /hive
 
 - `main.py` — the functional loss, the unbounded task declaration, and the
   train-until-converged loop.
-- `simulation.yaml` — the local agent topology + Iris data (explicit `Simulation` and
-  `ifed run` discovery).
+- `simulation.yaml` — the local agent topology + Iris data discovered by `ifed run`.
 - `datasets.yaml` — Iris records for feeding real agents in the remote path.
 - `pyproject.toml` — editor venv + dependency pins.

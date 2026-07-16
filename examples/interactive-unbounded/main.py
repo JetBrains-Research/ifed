@@ -112,13 +112,13 @@ def main():
   params = {"w": torch.zeros(1, 1), "b": torch.zeros(1)}
   eval_x, eval_y = load_eval_data()
 
-  endpoint = args.endpoint or os.environ.get("IFED_SERVER")
   with contextlib.ExitStack() as stack:
-    if endpoint:
-      client = stack.enter_context(ifed.Client(server=endpoint))
-    else:
-      sim = stack.enter_context(ifed.Simulation(_simulation_groups(args.population, args.cardinality)))
-      client = sim.client()
+    endpoint = args.endpoint or os.environ.get("IFED_SERVER")
+    if endpoint is None:
+      endpoint = stack.enter_context(
+        ifed.Simulation(_simulation_groups(args.population, args.cardinality))
+      )
+    client = stack.enter_context(ifed.Client(server=endpoint))
 
     # `with run:` completes the task on a clean exit and cancels it on an
     # exception — so an unbounded task never leaks even if the loop raises.

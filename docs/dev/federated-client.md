@@ -35,10 +35,10 @@ with ifed.Client(server="http://host:15004") as client:
         params = my_local_step(result)                 # optimizer / noise — outside IFED
 
 # The same surface over an explicit local simulation:
-with ifed.Simulation([ifed.AgentGroup([iris], instances=2, split=True)]) as sim:
-    client = sim.client()                              # a real IFED stack, no services
-    run = client.create_task(task)
-    ...
+with ifed.Simulation([ifed.AgentGroup([iris], instances=2, split=True)]) as server:
+    with ifed.Client(server=server) as client:          # the same endpoint-only client
+        run = client.create_task(task)
+        ...
 ```
 
 `Client(server=…)` with no reachable endpoint — and `Client()` with no `server=`
@@ -46,13 +46,6 @@ and no `IFED_SERVER` — raises `ifed.ConfigurationError` rather than silently
 starting anything. `Client.close()` is **transport-only** in 4.0: it releases the
 HTTP session and does not complete or cancel any task (lifecycle is explicit via
 `run.complete()`/`run.cancel()`).
-
-The motivating consumer is a functional-DP library (opaque): agents compute standard
-gradients on private data, **per-client clipping happens in the server-side aggregate**
-(the privacy unit is the client), and the noise/optimizer/accountant chain runs in the
-researcher's process against the clipped, bounded-sensitivity sum. Nothing in IFED is
-DP-specific; the clipping arrives as a submitted callback. See
-[opaque.federated](opaque-federated.md).
 
 ## The pieces
 
@@ -169,9 +162,8 @@ state. See [examples/interactive-unbounded](../../examples/interactive-unbounded
 **Why one task instead of N separate tasks:** agent-side assign-separation history is scoped per
 task id (`TaskHistory.findIteration`), so only a shared task makes
 `separation` mean "an agent that served round *r* sits out until round *r + separation + 1*"
-across a whole training run. That property is what `opaque.federated`'s min-separation cohort
-sampler compiles onto; see [opaque.federated](opaque-federated.md). One task also gives the
-run a single status/error-stats/TUI identity and skips per-round workflow creation.
+across a whole training run. One task also gives the run a single
+status/error-stats/TUI identity and skips per-round workflow creation.
 
 Implementation: `engine/pytorch/python/sdk/src/ifed/` (`client.py`,
 `pytorch.py`, `task.py`, `simulation.py`, and private transport/reporting helpers). Example:
@@ -191,14 +183,15 @@ instead of an implicit `Client()` fallback:
 
 ```python
 iris = ifed.InlineRecords("Iris", schema, rows)         # or LocalData / UrlData
-with ifed.Simulation([ifed.AgentGroup([iris], instances=2, split=True)]) as sim:
-    client = sim.client()                               # endpoint-bound Client, multiple OK
-    ...
+with ifed.Simulation([ifed.AgentGroup([iris], instances=2, split=True)]) as server:
+    with ifed.Client(server=server) as client:
+        ...
 ```
 
 `Simulation` writes a temporary `simulation.yaml` from the typed groups (independent of any
-user YAML), starts the stack, and on exit cancels any unfinished tasks, stops the server, and
-deletes the temp files — in that order. Sources map 1:1 onto the simulation-YAML dataset
+user YAML), starts the stack, and yields its normalized server URL. On exit it stops the
+server and deletes the temporary files; task completion and cancellation remain explicit
+through `Run` or the `ifed run` supervisor. Sources map 1:1 onto the simulation-YAML dataset
 vocabulary: `InlineRecords(name, schema, rows)`, `LocalData(name, path, format=…)`,
 `UrlData(name, url, …)`; paths are frozen at construction. Constructing a `Simulation` while
 running under `ifed run` raises `ConfigurationError` (the runner owns the endpoint).
@@ -253,31 +246,6 @@ under `ifed run`. Implementation: `tool/RunReportingServer.kt` ↔
 `engine/pytorch/python/sdk/src/ifed/_reporting.py`; endpoint identity is normalized
 identically on both sides (`tool/EndpointIdentity.kt` ↔ `ifed/_endpoint.py`).
 
-## How opaque plugs in (`opaque-federated`, other repo)
-
-```python
-def clipped_grad(loss_fn, client, *, clipping_norm, params, data=None, ...):
-    model = ifed.FunctionalModel(loss=loss_fn, params=params, data=data or _dataset_of(loss_fn))
-    plan = ifed.pytorch.compile(model, aggregate=make_clipping_aggregate(clipping_norm))
-
-    def grad_fn(p, cohort, *, state):                 # central-opaque call shape
-        run = ...                                     # first call: client.create_task(ifed.Task(
-                                                      #   plan, Population(cohort.population.name,
-                                                      #   cohort.size), policy=..., iterations=cohort.rounds))
-        out = run.iterate(ifed.ModelState(params=p)).result()
-        k = cohort.size                               # exact-cardinality cohort
-        return clipped(scale(out.grads, 1 / k), max_norm=clipping_norm / k), state
-
-    return grad_fn, FixedClipState()
-```
-
-The pickled `aggregate` clips each **client's** contribution to `clipping_norm` before
-summing (sensitivity ≤ C); the cohorts come from `fed.DataLoader(population,
-batch_sampler=fed.MinSepSampler(...), rounds=N)`, whose min-separation compiles to this
-run's `separation`. The researcher's loop — `grads, clip_state = grad_fn(params, cohort,
-state=clip_state)` followed by local noise/optimizer/accounting — is byte-for-byte the
-central one. Design rationale: [opaque.federated](opaque-federated.md).
-
 ## Limitations / follow-ups
 
 - Task registration and round submission are separate operations. `RoundHandle.result()`
@@ -301,6 +269,5 @@ central one. Design rationale: [opaque.federated](opaque-federated.md).
 
 ## See also
 
-- [opaque.federated](opaque-federated.md) — the functional-DP consumer this client serves.
 - [PyTorch engine](pytorch-engine.md) — compile pipeline, state formats, server bridge.
 - [Artifact storage](artifact-storage.md) — signed upload/download the task I/O rides on.

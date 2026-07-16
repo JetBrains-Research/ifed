@@ -2,12 +2,13 @@
 
 ``ifed.Simulation`` runs a real local IFED stack (driver + assigner + executor +
 agents + Temporal + sandbox) from typed configuration — no user-authored YAML.
-It is a context manager that owns the server: on exit it cancels tasks created
-through its clients, stops the server, and deletes the generated configuration.
+It is a context manager that owns the server: on exit it stops the server and
+deletes the generated configuration. Task lifecycle remains explicit through
+``Run`` or an ``ifed run`` supervisor.
 
     groups = [ifed.AgentGroup([ifed.InlineRecords("Points", {"x": "float32"}, [{"x": 1.0}])])]
-    with ifed.Simulation(groups) as sim:
-        client = sim.client()
+    with ifed.Simulation(groups) as server:
+        client = ifed.Client(server=server)
         run = client.create_task(task)
         ...
 
@@ -21,15 +22,14 @@ writer ``retention`` are intentionally excluded.
 import os
 import shutil
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
 
-from ifed._http import DriverHttp
+from ifed._endpoint import normalize_endpoint
 from ifed._simulator import LocalSimulator
-from ifed.client import Client
 from ifed.errors import ConfigurationError
 
 _JSON_SCALARS = (str, int, float, bool, type(None))
@@ -222,21 +222,20 @@ class Simulation:
     if os.environ.get("IFED_RUN_ACTIVE"):
       raise ConfigurationError(
         "ifed.Simulation cannot be used while an `ifed run` reporting capability is active; "
-        "the runner owns the target. Use sim.client()/ifed.Client(server=IFED_SERVER) instead."
+        "the runner owns the target. Use ifed.Client() with its injected endpoint instead."
       )
     self._groups = build_simulation_groups(groups)
     self._startup_timeout = startup_timeout
     self._config_dir: Optional[Path] = None
     self._sim: Optional[LocalSimulator] = None
-    self._clients: List[Client] = []
 
   @property
   def endpoint(self) -> str:
     if self._sim is None:
       raise ConfigurationError("simulation is not started; use it as a context manager")
-    return self._sim.endpoint
+    return normalize_endpoint(self._sim.endpoint)
 
-  def __enter__(self) -> "Simulation":
+  def __enter__(self) -> str:
     self._config_dir = Path(tempfile.mkdtemp(prefix="ifed-sim-"))
     yaml_path = self._config_dir / "simulation.yaml"
     with open(yaml_path, "w") as f:
@@ -250,18 +249,10 @@ class Simulation:
     except Exception:
       self._cleanup_config()
       raise
-    return self
-
-  def client(self, **kwargs) -> Client:
-    """A client bound to this simulation's endpoint. Multiple are allowed; the
-    server outlives any single client's ``close()``."""
-    client = Client(server=self.endpoint, **kwargs)
-    self._clients.append(client)
-    return client
+    return self.endpoint
 
   def __exit__(self, *exc) -> bool:
-    # Ownership order: cancel known tasks, stop the server, delete generated config.
-    self._cancel_tasks()
+    # Ownership order: stop the server, then delete generated configuration.
     if self._sim is not None:
       try:
         self._sim.close()
@@ -269,15 +260,6 @@ class Simulation:
         self._sim = None
     self._cleanup_config()
     return False
-
-  def _cancel_tasks(self) -> None:
-    for client in self._clients:
-      http: DriverHttp = client._http
-      for task_id in client._created_task_ids:
-        try:
-          http.json("POST", f"/driver/v1/tasks/{task_id}:cancel", {"force": False})
-        except Exception:
-          pass  # best-effort; teardown must not raise
 
   def _cleanup_config(self) -> None:
     if self._config_dir is not None:

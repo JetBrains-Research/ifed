@@ -25,13 +25,14 @@ through the **interactive-task API**: the training loop runs in your process, an
 In ifed 4.0 the `Client` no longer discovers or launches a simulation. There are two
 local ways to run, and `main.py` supports both:
 
-**Explicit `ifed.Simulation`** — the script starts a real local IFED stack itself (two
-split Iris agents built from `datasets.yaml`) when no endpoint is given:
+**Explicit `ifed.Simulation`** — when no endpoint is given, the script starts a real
+local IFED stack (two split Iris agents built from `datasets.yaml`), receives its
+endpoint, and constructs the same endpoint-only `Client` used for deployments:
 
 ```bash
 # Run from this example directory.
 uv sync
-uv run python main.py                 # main.py opens ifed.Simulation(...) itself
+uv run python main.py                 # Simulation yields a URL for Client(server=...)
 ```
 
 **Supervised by `ifed run`** — the runner discovers the nearest `simulation.yaml`,
@@ -62,7 +63,6 @@ ifed run main.py --server http://localhost:55004 -- --population /hive
 ## Files
 
 - `main.py` — the functional loss, task declaration, and local SGD loop.
-- `simulation.yaml` — the local agent topology + Iris data used by an explicit
-  `ifed.Simulation` and discovered by `ifed run`.
+- `simulation.yaml` — the local agent topology + Iris data discovered by `ifed run`.
 - `datasets.yaml` — Iris records for feeding real agents in the remote path.
 - `pyproject.toml` — editor venv + dependency pins (checked against the server catalog).
