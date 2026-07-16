@@ -52,17 +52,11 @@ fun main() {
   val jwtValidator = System.getenv("IFED_AUTH_PROOF_KEY_SPEC")
     ?.takeIf { it.isNotEmpty() }?.let { JwtValidator(it) }
 
-  // Session-token exchange: present the JBA id token once to /session/v1/create, then use the minted
-  // (auto-refreshed) ifed session token on the assigner. Absent IFED_SESSION_SIGNING_KEY, the exchange
-  // is disabled and /assigner/v2/* keeps accepting only the GCP API key. A malformed key disables the
-  // exchange (503) but must NOT take down this service, which also gates all agent + log-ingest traffic.
-  val sessionTokenService = try {
-    SessionConfig.fromEnv()?.let { SessionTokenService(it) }
-  } catch (e: Exception) {
-    log.error("Failed to initialize session-token exchange from IFED_SESSION_SIGNING_KEY; " +
-      "session endpoints will return 503. GCP API-key validation is unaffected.", e)
-    null
-  }
+  // Session-token exchange: present the JBA token once to /auth/v1/session:create, then use the minted
+  // (auto-refreshed) ifed session token on the assigner. Absent IFED_SESSION_SIGNING_KEY the exchange is
+  // simply off (fromEnv returns null); a present-but-malformed key throws, failing startup fast so the
+  // deploy rolls back (helm --atomic) rather than silently running with the employee gate disabled.
+  val sessionTokenService = SessionConfig.fromEnv()?.let { SessionTokenService(it) }
   val mapper = jsonMapper()
 
   val credentials = try {
