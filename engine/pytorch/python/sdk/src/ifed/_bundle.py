@@ -14,6 +14,7 @@ import contextlib
 import inspect
 import json
 import os
+import sys
 import zipfile
 from typing import Optional, get_type_hints
 
@@ -103,6 +104,7 @@ def _pyproject_source(extra_requirements=()) -> str:
       return dist
 
   torch_version = torch.__version__.split("+")[0]
+  python_version = f"=={sys.version_info.major}.{sys.version_info.minor}.*"
   deps = [
     f"torch=={torch_version}",
     _pin("cloudpickle"),
@@ -113,7 +115,7 @@ def _pyproject_source(extra_requirements=()) -> str:
     "[project]\n"
     'name = "ifed-interactive-task"\n'
     'version = "1.0.0"\n'
-    'requires-python = ">=3.10"\n'
+    f'requires-python = "{python_version}"\n'
     "dependencies = [\n"
     f"{dep_lines}\n"
     "]\n"

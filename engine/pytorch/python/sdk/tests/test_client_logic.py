@@ -8,7 +8,9 @@ expiry mapping) against a lightweight in-memory driver and a fake plan — no
 
 import json
 import socket
+import sys
 import threading
+import tomllib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
@@ -25,10 +27,16 @@ from ifed import (
   RoundResultExpiredError,
   Task,
 )
-from ifed._bundle import pickle_defaults_by_value
+from ifed._bundle import _pyproject_source, pickle_defaults_by_value
 from ifed._defaults import RoundResult
 from ifed._reporting import _read_frame, _write_frame, reset_active_reporter_for_tests
 from ifed_server import save_state_blob
+
+
+def test_task_environment_pins_producer_python_minor():
+  project = tomllib.loads(_pyproject_source())
+  expected = f"=={sys.version_info.major}.{sys.version_info.minor}.*"
+  assert project["project"]["requires-python"] == expected
 
 
 def _fake_plan(tmp_path):
