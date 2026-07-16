@@ -90,14 +90,15 @@ object AgentFactory {
     val hardware = CapabilityCollector.collectHardware(config.memoryLimitMb, config.cpuLimit, config.datastoreDir)
     log.info("Hardware capabilities: {}", hardware)
 
-    // accessTokenProvider (a short-lived JBA token) drives the refreshable session exchange via the
-    // auth API; accessToken (CLI/hive) is an already-usable credential sent as-is. Provider wins if both set.
+    // Single per-request credential source. accessTokenProvider (a short-lived JBA token) is exchanged
+    // for a refreshable session when the auth API is wired; accessToken (CLI/hive GCP keys) is sent as-is
+    // by leaving auth unset. accessTokenProvider wins when both are configured.
+    val jbaTokenProvider = config.accessTokenProvider
     val assigner = config.serverOverride ?: AssignerClient(
       endpoint = config.serverEndpoint,
       logApiKey = config.shareLogToken,
-      auth = AuthAgentClient(config.serverEndpoint),
-      idTokenProvider = config.accessTokenProvider,
-      staticToken = if (config.accessTokenProvider == null) config.accessToken else null,
+      auth = if (jbaTokenProvider != null) AuthAgentClient(config.serverEndpoint) else null,
+      tokenProvider = jbaTokenProvider ?: config.accessToken?.let { token -> suspend { token } },
     )
     val datastoreDir = config.datastoreDir
     val datasets = ChronicleQueueDatasetStorage(

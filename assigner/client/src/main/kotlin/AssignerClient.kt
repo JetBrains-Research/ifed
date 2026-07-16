@@ -22,30 +22,29 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * @param auth the auth-session API used to exchange the JBA token for a refreshable ifed session token.
- *   Combined with [idTokenProvider] to authenticate requests; typically an [AuthAgentClient].
- * @param idTokenProvider supplies a short-lived JBA token (id or OAuth access token) that [auth]
- *   exchanges (once, then refreshes) for an ifed session token. Used by embedders like the IDE plugin.
- * @param staticToken an already-usable bearer credential (GCP API key or a pre-minted token) sent
- *   as-is on every request. Used by the CLI `--access-token` / `IFED_ACCESS_TOKEN` and hive agents.
- *   The session path ([auth] + [idTokenProvider]) takes precedence when both are set.
+ * @param auth the auth-session API. When set (together with [tokenProvider]), the provided JBA token is
+ *   exchanged for a refreshable ifed session token and that session token authenticates requests
+ *   (the IDE embedder path); typically an [AuthAgentClient].
+ * @param tokenProvider supplies the bearer credential per request. With [auth] it is the JBA token to
+ *   exchange; without [auth] its result is sent to the assigner **as-is** — used by the CLI
+ *   `--access-token` / `IFED_ACCESS_TOKEN` and hive agents (GCP API keys / pre-minted tokens), which
+ *   must not be exchanged. A null result skips the Authorization header.
  */
 class AssignerClient(
   private val endpoint: String,
   private val logApiKey: String? = null,
   private val auth: AuthAgentApi? = null,
-  private val idTokenProvider: (suspend () -> String?)? = null,
-  private val staticToken: String? = null,
+  private val tokenProvider: (suspend () -> String?)? = null,
 ) : AssignerAgentApi {
   companion object {
     private val log: Logger = LoggerFactory.getLogger(AssignerClient::class.java)
     private val mapper = jsonMapper()
   }
 
-  // Exchanges the supplied JBA token for a refreshable ifed session token via [auth]. Null when only a
-  // static token (or no credential) was configured.
+  // Exchanges the provided JBA token for a refreshable ifed session token via [auth]. Null when [auth]
+  // is absent (then tokenProvider's result is sent as-is) or no credential was configured at all.
   private val sessionManager =
-    if (auth != null && idTokenProvider != null) SessionTokenManager(auth, idTokenProvider) else null
+    if (auth != null && tokenProvider != null) SessionTokenManager(auth, tokenProvider) else null
 
   private val client = HttpClient(CIO) {
     install(ContentNegotiation) {
@@ -63,13 +62,13 @@ class AssignerClient(
     }
 
     val manager = sessionManager
-    val fixedToken = staticToken
-    if (manager != null || fixedToken != null) {
+    val provider = tokenProvider
+    if (manager != null || provider != null) {
       install(createClientPlugin("JbfAuth") {
         onRequest { request, _ ->
-          // Prefer the auto-refreshed session token (id-token embedders); otherwise send the static
-          // token as-is. A null result (no login) skips the header.
-          val token = manager?.currentAccessToken() ?: fixedToken
+          // With a session manager, send the auto-refreshed session token (never the raw JBA token);
+          // otherwise send tokenProvider's credential as-is. A null result skips the header.
+          val token = if (manager != null) manager.currentAccessToken() else provider?.invoke()
           token?.let { request.header(HttpHeaders.Authorization, "Bearer $it") }
         }
       })
