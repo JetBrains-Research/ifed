@@ -42,6 +42,8 @@ services:
       dockerfile: auth/apikey/Dockerfile
     env_file:
       - auth/apikey/config.docker.env
+      - path: auth/apikey/.private/config.docker.env
+        required: false
   auth-forward:
     networks:
       - local

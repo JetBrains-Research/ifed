@@ -28,9 +28,34 @@ private const val TOKEN_USE_CLAIM = "token_use"
 private const val TOKEN_USE_ACCESS = "access"
 private const val TOKEN_USE_REFRESH = "refresh"
 
-/** The `email` claim is carried on the refresh token so employee status can be re-checked on every refresh. */
+// Claims read from the JetBrains-issued bootstrap token (id token or OAuth access token) to derive the
+// employee gate and a stable user id. The access token carries `user_state`/`global_user_id`/`sub`; the
+// id token carries `email`/`user_id`/`global_user_id`.
 private const val EMAIL_CLAIM = "email"
 private const val USER_ID_CLAIM = "user_id"
+private const val USER_STATE_CLAIM = "user_state"
+private const val USER_STATE_INTERNAL = "INTERNAL"
+private const val GLOBAL_USER_ID_CLAIM = "global_user_id"
+private const val SUB_CLAIM = "sub"
+
+/**
+ * Derives the "JetBrains employee" gate and a stable user id from a validated bootstrap token's claims.
+ * Accepts either credential the IDE may present:
+ *  - OAuth **access token**: employee iff `user_state == "INTERNAL"`.
+ *  - JBA **id token**: employee iff `email` ends with the allowed domain.
+ * Identity prefers `global_user_id` (present and identical in both token types), then `user_id`/`sub`.
+ * Returns the user id for an employee, or null (→ 403) otherwise. This is the single server-side point
+ * that enforces "only JetBrains employees are affected"; a bypassed IDE client cannot pass it without a
+ * genuine JetBrains-account token.
+ */
+fun resolveEmployeeIdentity(claims: JWTClaimsSet, allowedEmailDomain: String): String? {
+  val isEmployee = claims.getStringClaim(USER_STATE_CLAIM) == USER_STATE_INTERNAL ||
+                   isEmployeeEmail(claims.getStringClaim(EMAIL_CLAIM), allowedEmailDomain)
+  if (!isEmployee) return null
+  return claims.getStringClaim(GLOBAL_USER_ID_CLAIM)
+    ?: claims.getStringClaim(USER_ID_CLAIM)
+    ?: claims.getStringClaim(SUB_CLAIM)
+}
 
 /**
  * Configuration for the session-token exchange. The signing key mints ifed session tokens (and its
@@ -112,13 +137,10 @@ class SessionTokenService(private val config: SessionConfig) {
   private val verifier = RSASSAVerifier(config.signingKey.toPublicJWK().toRSAPublicKey())
   private val keyId: String? = config.signingKey.keyID
 
-  /** Result of validating an id token / refresh token: the identity claims needed to mint the next token. */
-  data class Identity(val userId: String, val email: String?)
+  /** Allowed employee email domain, for the id-token bootstrap path (see [resolveEmployeeIdentity]). */
+  val allowedEmailDomain: String get() = config.allowedEmailDomain
 
-  /** The server-side "JetBrains employees only" gate, applied to the JB id token's `email` at session creation. */
-  fun isAllowedEmail(email: String?): Boolean = isEmployeeEmail(email, config.allowedEmailDomain)
-
-  fun mint(userId: String, email: String): SessionResponse {
+  fun mint(userId: String): SessionResponse {
     val now = Instant.now()
     val accessToken = sign(
       JWTClaimsSet.Builder()
@@ -134,7 +156,6 @@ class SessionTokenService(private val config: SessionConfig) {
       JWTClaimsSet.Builder()
         .issuer(IFED_SESSION_ISSUER)
         .claim(USER_ID_CLAIM, userId)
-        .claim(EMAIL_CLAIM, email)
         .claim(TOKEN_USE_CLAIM, TOKEN_USE_REFRESH)
         .issueTime(Date.from(now))
         .expirationTime(Date.from(now.plus(config.refreshTtl)))
@@ -151,18 +172,13 @@ class SessionTokenService(private val config: SessionConfig) {
   }
 
   /**
-   * Validates the ifed **refresh** token and returns the identity to mint from, but only if the embedded
-   * email still passes the employee gate — so a user who is no longer a JetBrains employee cannot refresh.
+   * Validates the ifed **refresh** token and returns the user id to re-mint from. The employee gate is
+   * enforced at create time (and re-checked whenever the client re-bootstraps after this token's TTL),
+   * so refresh only needs to confirm our own signature, issuer, use, and expiry.
    */
-  fun validateRefreshToken(token: String): Identity? {
+  fun validateRefreshToken(token: String): String? {
     val claims = verifyIfedToken(token, TOKEN_USE_REFRESH) ?: return null
-    val userId = claims.getStringClaim(USER_ID_CLAIM) ?: return null
-    val email = claims.getStringClaim(EMAIL_CLAIM)
-    if (!isEmployeeEmail(email, config.allowedEmailDomain)) {
-      log.warn("Refresh rejected: token subject is no longer within the allowed email domain")
-      return null
-    }
-    return Identity(userId, email)
+    return claims.getStringClaim(USER_ID_CLAIM)
   }
 
   private fun verifyIfedToken(token: String, expectedUse: String): JWTClaimsSet? {

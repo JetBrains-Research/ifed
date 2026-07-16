@@ -193,18 +193,16 @@ fun main() {
           return@post
         }
         val claims = jwtValidator.validateAndExtract(idToken) ?: run {
-          log.warn("session:create rejected: invalid id token from {}", call.request.local.remoteAddress)
-          call.respond(HttpStatusCode.Unauthorized, "Invalid id token")
+          log.warn("session:create rejected: invalid bootstrap token from {}", call.request.local.remoteAddress)
+          call.respond(HttpStatusCode.Unauthorized, "Invalid token")
           return@post
         }
-        val email = claims.getStringClaim("email")
-        if (!sessionTokenService.isAllowedEmail(email)) {
-          log.warn("session:create denied: id token is not a JetBrains employee account")
+        val userId = resolveEmployeeIdentity(claims, sessionTokenService.allowedEmailDomain) ?: run {
+          log.warn("session:create denied: not a JetBrains employee account")
           call.respond(HttpStatusCode.Forbidden, "Data collection is restricted to JetBrains employees")
           return@post
         }
-        val userId = claims.getStringClaim("user_id")!! // guaranteed non-null by validateAndExtract
-        val response = sessionTokenService.mint(userId, email!!) // isAllowedEmail rejects null email
+        val response = sessionTokenService.mint(userId)
         call.respondText(mapper.writeValueAsString(response), ContentType.Application.Json)
       }
 
@@ -219,12 +217,12 @@ fun main() {
           call.respond(HttpStatusCode.Unauthorized, "Missing or invalid Authorization header")
           return@post
         }
-        val identity = sessionTokenService.validateRefreshToken(refreshToken) ?: run {
+        val userId = sessionTokenService.validateRefreshToken(refreshToken) ?: run {
           log.warn("session:refresh rejected from {}", call.request.local.remoteAddress)
           call.respond(HttpStatusCode.Unauthorized, "Invalid or expired refresh token")
           return@post
         }
-        val response = sessionTokenService.mint(identity.userId, identity.email!!) // validateRefreshToken enforces employee email
+        val response = sessionTokenService.mint(userId)
         call.respondText(mapper.writeValueAsString(response), ContentType.Application.Json)
       }
     }

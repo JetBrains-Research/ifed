@@ -84,9 +84,14 @@ The access token can be supplied in three ways:
 The JBA id token expires ~10 min after login, so a long-running agent cannot present it directly for
 the life of a session. Instead the agent exchanges it **once** for an ifed-minted session token:
 
-1. `POST /session/v1/create` with `Authorization: Bearer <JBA id token>`. The `auth/apikey` service
-   validates the id token (JB JWKS, as above) **and requires the `email` claim to end with
-   `@jetbrains.com`** (`IFED_SESSION_ALLOWED_EMAIL_DOMAIN`). On success it returns
+1. `POST /session/v1/create` with `Authorization: Bearer <token>`, where the token is the IDE's JBA
+   credential. Two shapes are accepted, both verified against the JetBrains JWKS
+   (`oauth.account.jetbrains.com`, RS256 **or** ES256):
+   - the **OAuth access token** (preferred; refresh-backed, so it's fresh even hours after login) —
+     employee gate is `user_state == "INTERNAL"`;
+   - the **JBA id token** (fallback, e.g. remote-dev hosts) — employee gate is the `email` claim ending
+     with `@jetbrains.com` (`IFED_SESSION_ALLOWED_EMAIL_DOMAIN`).
+   Identity is taken from `global_user_id` (present in both). On success it returns
    `{ accessToken, refreshToken, expiresInSeconds }`:
    - `accessToken` — short-lived (`IFED_SESSION_ACCESS_TTL_MINUTES`, default 60), `iss=ifed-session`,
      `aud=[ide]`, `user_id`, RS256-signed by `IFED_SESSION_SIGNING_KEY`.
@@ -94,9 +99,10 @@ the life of a session. Instead the agent exchanges it **once** for an ifed-minte
      and `email` so the employee gate can be re-checked on refresh.
    Non-employees are rejected with **403**.
 2. `POST /session/v1/refresh` with `Authorization: Bearer <refreshToken>` returns a fresh access token
-   (and a rotated refresh token), re-verifying the embedded `@jetbrains.com` email. When the refresh
-   token itself expires it returns **401**, forcing the agent back to `create` with a fresh id token
-   (which requires the user to still be logged in and still an employee).
+   (and a rotated refresh token). The employee gate is enforced at create time and re-checked whenever
+   the client re-bootstraps after the refresh token's TTL, so refresh only re-validates our own
+   signature/expiry. When the refresh token expires it returns **401**, and the agent re-bootstraps via
+   `create` (with a fresh access token — no interactive re-login needed while the JBA session is alive).
 
 This moves the "only JetBrains employees are affected" guarantee **server-side**: `/assigner/v2/*` now
 accepts the ifed session token (or a GCP API key), and **no longer accepts a raw JBA id token**, so a
