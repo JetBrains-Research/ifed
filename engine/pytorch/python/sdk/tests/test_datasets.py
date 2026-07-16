@@ -69,6 +69,7 @@ def test_discover_jar_explicit_missing_raises():
 def test_discover_jar_walks_up_from_start_dir_not_cwd(tmp_path, monkeypatch):
   """Jar discovery anchors on the caller-supplied start directory rather than
   a process working directory changed by a lower-level compiler API."""
+  monkeypatch.delenv("IFED_JAR", raising=False)
   repo = tmp_path / "repo"
   jar_dir = repo / "tool" / "build" / "libs"
   jar_dir.mkdir(parents=True)

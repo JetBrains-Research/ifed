@@ -29,6 +29,7 @@ from ifed import (
   DataAvailability,
   DriverError,
   Float,
+  IdleDeadlineExceededError,
   ModelState,
   Population,
   Requirements,
@@ -37,7 +38,7 @@ from ifed import (
   Task,
   pytorch,
 )
-from ifed._bundle import data_availability_from_config
+from ifed._bundle import _pyproject_source, data_availability_from_config
 from ifed_server import run_phase
 from ifed_server.phases import _save_agent_state_blob
 
@@ -78,6 +79,7 @@ class _StubDriver:
     self.cancelled = set()
     self.errors = {}         # task_id -> message (skips execution; surfaced in status)
     self.expired = set()     # (task_id, iteration) -> round result 410s
+    self.idle_expired = set()  # task ids whose next round submission is rejected after idle expiry
     self.upload_requests = []
     self.init_calls = 0
     self._next = 0
@@ -229,7 +231,13 @@ def _make_handler(stub):
             "result": {"storage": self._storage, "targetState": {"path": path, "checksum": checksum}},
           })
         else:
-          self._json({"taskId": task_id, "result": None, "error": error, "cancelled": cancelled})
+          self._json({
+            "taskId": task_id,
+            "result": None,
+            "error": error,
+            "cancelled": cancelled,
+            "state": "IDLE_DEADLINE_EXCEEDED" if task_id in stub.idle_expired else None,
+          })
       else:
         self.send_error(404)
 
@@ -247,6 +255,9 @@ def _make_handler(stub):
         self._json({"taskId": task_id, "result": None, "error": None})
       elif self.path.startswith("/driver/v1/tasks/") and self.path.endswith("/rounds"):
         task_id = self.path.split("/")[4]
+        if task_id in stub.idle_expired:
+          self._json({"code": "TASK_COMPLETED", "message": "idle deadline exceeded"}, status=409)
+          return
         stub.submit_round(task_id, json.loads(body))
         self._json({}, status=202)
       elif self.path.startswith("/driver/v1/tasks/") and self.path.endswith(":complete"):
@@ -286,6 +297,10 @@ def test_pytorch_compile_builds_reusable_artifacts(tmp_path):
   assert plan.server_plan.exists()
   assert plan.config_json == tmp_path / "build" / "agent" / "config.json"
   assert plan.result_cls.__name__ == "RoundResult"
+
+
+def test_server_plan_environment_does_not_pin_the_client_sdk():
+  assert "ifed-sdk" not in _pyproject_source()
 
 
 def test_pytorch_compile_restores_callers_working_directory(tmp_path, monkeypatch):
@@ -363,6 +378,27 @@ def test_iterate_rejects_a_second_outstanding_round(stub_driver, tmp_path):
     run.iterate(ModelState(params={"w": torch.ones(1, 1), "b": torch.zeros(1)})).result()
 
 
+def test_iterate_normalizes_post_idle_submission_rejection(stub_driver, tmp_path):
+  stub, endpoint = stub_driver
+  plan = pytorch.compile(_functional_model(), work_dir=str(tmp_path))
+  client = Client(endpoint)
+  try:
+    run = client.create_task(Task(
+      plan=plan, population=Population(name="/hive", cardinality=2),
+      iterations=None, interactive=True,
+    ))
+    run.iterate().result()
+    stub.idle_expired.add(run.task_id)
+
+    with pytest.raises(IdleDeadlineExceededError, match="idle deadline"):
+      run.iterate(ModelState(params={"w": torch.ones(1, 1), "b": torch.zeros(1)}))
+
+    assert run._finished
+    assert run.task_id not in client._created_task_ids
+  finally:
+    client.close()
+
+
 def test_unbounded_interactive_task_iterates_until_complete(stub_driver, tmp_path):
   stub, endpoint = stub_driver
   plan = pytorch.compile(_functional_model(), work_dir=str(tmp_path))
@@ -377,6 +413,20 @@ def test_unbounded_interactive_task_iterates_until_complete(stub_driver, tmp_pat
     assert len(stub.round_inputs[run.task_id]) == 4
     run.complete()
   assert stub.tasks[run.task_id]["iterationCount"] is None
+  assert run.task_id in stub.completed
+
+
+def test_bounded_interactive_task_completes_after_final_round(stub_driver, tmp_path):
+  stub, endpoint = stub_driver
+  plan = pytorch.compile(_functional_model(), work_dir=str(tmp_path))
+  with Client(server=endpoint) as client:
+    run = client.create_task(Task(
+      plan=plan, population=Population(name="/hive", cardinality=2),
+      iterations=1, interactive=True,
+    ))
+    run.iterate().result()
+    assert run._finished
+    assert run.task_id not in client._created_task_ids
   assert run.task_id in stub.completed
 
 

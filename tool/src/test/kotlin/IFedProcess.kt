@@ -77,6 +77,16 @@ class IFedProcess private constructor(
   fun output(): String =
     if (capture != null) capture.output() else synchronized(ownBuffer) { ownBuffer.toString() }
 
+  fun pid(): Long = process.pid()
+
+  fun sendSigint() {
+    check(process.isAlive) { "Cannot interrupt an exited process" }
+    val signal = ProcessBuilder("kill", "-INT", process.pid().toString()).start()
+    check(signal.waitFor(5, TimeUnit.SECONDS) && signal.exitValue() == 0) {
+      "Could not send SIGINT to ifed process ${process.pid()}"
+    }
+  }
+
   fun awaitOutput(substring: String, timeoutMs: Long = 30_000) {
     val deadline = System.currentTimeMillis() + timeoutMs
     while (System.currentTimeMillis() < deadline) {
@@ -107,6 +117,8 @@ class IFedProcess private constructor(
     val code = process.exitValue()
     if (code != 0) error("`ifed $command` failed with exit code $code:\n${output().takeLast(2_000)}")
   }
+
+  fun exitCode(): Int = process.exitValue()
 
   override fun close() {
     if (process.isAlive) {

@@ -102,12 +102,29 @@ class RunCmdParsingTest {
   }
 
   @Test
-  fun `resolvePython prefers python3 then python`() {
+  fun `resolvePython falls back to python3 then python`() {
     val fake = Path.of("/usr/bin/python3")
-    assertEquals(fake, RunCmdParsing.resolvePython { if (it == "python3") fake else null })
+    val script = Path.of("/task/main.py")
+    assertEquals(fake, RunCmdParsing.resolvePython(script) { if (it == "python3") fake else null })
     val py = Path.of("/usr/bin/python")
-    assertEquals(py, RunCmdParsing.resolvePython { if (it == "python") py else null })
-    assertThrows(IllegalStateException::class.java) { RunCmdParsing.resolvePython { null } }
+    assertEquals(py, RunCmdParsing.resolvePython(script) { if (it == "python") py else null })
+    assertThrows(IllegalStateException::class.java) { RunCmdParsing.resolvePython(script) { null } }
+  }
+
+  @Test
+  fun `resolvePython prefers an executable script local virtual environment`(@TempDir dir: Path) {
+    val script = dir.resolve("task/main.py")
+    Files.createDirectories(script.parent)
+    Files.writeString(script, "print(1)")
+    val venvPython = script.parent.resolve(".venv/bin/python")
+    Files.createDirectories(venvPython.parent)
+    Files.writeString(venvPython, "#!/bin/sh\n")
+    venvPython.toFile().setExecutable(true)
+
+    assertEquals(
+      venvPython,
+      RunCmdParsing.resolvePython(script) { Path.of("/usr/bin/python3") },
+    )
   }
 
   // ---- exit-code precedence ----

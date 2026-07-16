@@ -180,6 +180,10 @@ class Simulator(
   override suspend fun catalog() = executor.catalog()
 
   private suspend fun preparePytorchVenv() {
+    if (PytorchTaskEnvironment.isProvisioned(EXECUTOR_VENV_DIR)) {
+      log.info("Using pre-provisioned PyTorch executor environment: $EXECUTOR_VENV_DIR")
+      return
+    }
     EXECUTOR_BASE_DIR.createDirectories()
     val projectDir = withContext(Dispatchers.IO) { Files.createTempDirectory("ifed-pytorch-executor-") }
     try {

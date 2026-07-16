@@ -104,7 +104,6 @@ def _pyproject_source(extra_requirements=()) -> str:
 
   torch_version = torch.__version__.split("+")[0]
   deps = [
-    _pin("ifed-sdk"),
     f"torch=={torch_version}",
     _pin("cloudpickle"),
     *extra_requirements,

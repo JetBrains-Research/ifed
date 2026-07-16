@@ -43,6 +43,7 @@ class RunSupervisor(
   private val interrupted = AtomicBoolean(false)
   @Volatile private var cleanupFailed = false
   @Volatile private var child: Process? = null
+  @Volatile private var runnerThread: Thread? = null
 
   /** Run the child to completion (or until interrupted) and return the process exit code. */
   fun run(): Int {
@@ -68,10 +69,13 @@ class RunSupervisor(
     screen.onChildStarted(process)
 
     val childExit = try {
-      process.waitFor()
+      runnerThread = Thread.currentThread()
+      if (interrupted.get()) 130 else process.waitFor()
     } catch (e: InterruptedException) {
       interrupted.set(true)
       130
+    } finally {
+      runnerThread = null
     }
 
     val unfinished = shutdown(childExit)
@@ -80,10 +84,10 @@ class RunSupervisor(
     return exit
   }
 
-  /** Trigger the shutdown ladder immediately (first Ctrl-C). */
+  /** Wake the runner after the first Ctrl-C so it can execute the shutdown ladder once. */
   fun interrupt() {
     if (interrupted.compareAndSet(false, true)) {
-      child?.let { stopChildTree(it) }
+      runnerThread?.interrupt()
     }
   }
 
@@ -107,6 +111,10 @@ class RunSupervisor(
     if (proc != null && proc.isAlive) {
       log.info("Child still alive after grace; force-killing the process tree")
       forceKillChildTree(proc)
+      if (!proc.waitFor(GRACE_MILLIS, TimeUnit.MILLISECONDS)) {
+        cleanupFailed = true
+        log.warn("Child process tree did not terminate after force-kill")
+      }
     }
     if (target.ownsSimulation) {
       runCatchingCleanup { target.close() }

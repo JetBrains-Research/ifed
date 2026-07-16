@@ -48,12 +48,12 @@ HERE = Path(__file__).parent
 DATASETS = str(HERE / "datasets.yaml")
 
 
-def _simulation_groups(cardinality: int):
+def _simulation_groups(population: str, cardinality: int):
   """Build a typed simulation from the local Iris dataset spec."""
   with open(DATASETS) as f:
     spec = yaml.safe_load(f)[0]
   dataset = ifed.InlineRecords(spec["name"], spec["schema"], spec["values"])
-  return [ifed.AgentGroup([dataset], instances=cardinality, split=True)]
+  return [ifed.AgentGroup([dataset], instances=cardinality, population=population, split=True)]
 
 
 class Iris(ifed.Dataset):
@@ -117,7 +117,7 @@ def main():
     if endpoint:
       client = stack.enter_context(ifed.Client(server=endpoint))
     else:
-      sim = stack.enter_context(ifed.Simulation(_simulation_groups(args.cardinality)))
+      sim = stack.enter_context(ifed.Simulation(_simulation_groups(args.population, args.cardinality)))
       client = sim.client()
 
     # `with run:` completes the task on a clean exit and cancels it on an

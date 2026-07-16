@@ -327,6 +327,15 @@ class Run:
     except DriverHttpError as e:
       if e.status == 409 and e.code == "ROUND_IN_PROGRESS":
         raise RoundInProgressError(str(e)) from None
+      try:
+        status = self.status()
+      except DriverHttpError:
+        status = None
+      if status is not None and status.get("state") == "IDLE_DEADLINE_EXCEEDED":
+        self._finish(unregister_only=True)
+        raise IdleDeadlineExceededError(
+          f"task {self.task_id} exceeded its idle deadline waiting for round input"
+        ) from None
       raise
     self._outstanding = iteration
     self._next_iteration += 1
@@ -364,7 +373,7 @@ class Run:
             operation_id=f"{self.task_id}:round-ready:{iteration}",
           )
         if self.rounds is not None and iteration == self.rounds:
-          self._finish(unregister_only=True)
+          self._finish()
         return result
       status = self.status()
       if status.get("state") == "IDLE_DEADLINE_EXCEEDED":
@@ -406,6 +415,10 @@ class Run:
               unregister_only: bool = False) -> None:
     self._finished = True
     if unregister_only:
+      try:
+        self._client._created_task_ids.remove(self.task_id)
+      except ValueError:
+        pass
       return
     verb = ":cancel" if cancel else ":complete"
     body = {"force": force} if cancel else {}
@@ -413,6 +426,10 @@ class Run:
     if self._reporter is not None:
       event = "task-cancelled" if cancel else "task-completed"
       self._reporter.send_event(event, {"taskId": self.task_id})
+    try:
+      self._client._created_task_ids.remove(self.task_id)
+    except ValueError:
+      pass
 
   def __enter__(self) -> "Run":
     return self

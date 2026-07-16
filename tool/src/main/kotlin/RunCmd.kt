@@ -86,8 +86,10 @@ object RunCmdParsing {
     return ParsedRunArgs(server, simulate, plain, resolvedScript, scriptArgs)
   }
 
-  /** Resolve `python3` then `python` from the inherited PATH (unmodified environment). */
-  fun resolvePython(which: (String) -> Path? = ::whichOnPath): Path {
+  /** Resolve the script-local venv before falling back to `python3` then `python` on PATH. */
+  fun resolvePython(script: Path, which: (String) -> Path? = ::whichOnPath): Path {
+    val taskPython = script.parent.resolve(".venv/bin/python")
+    if (Files.isRegularFile(taskPython) && Files.isExecutable(taskPython)) return taskPython
     for (name in listOf("python3", "python")) {
       which(name)?.let { return it }
     }
@@ -147,7 +149,7 @@ object RunCmd {
     val parsed = RunCmdParsing.parse(args)
     val cwd = Paths.get("").toAbsolutePath()
     val script = RunCmdParsing.resolveScript(parsed.script, cwd)
-    val python = RunCmdParsing.resolvePython()
+    val python = RunCmdParsing.resolvePython(script)
 
     val target = when (parsed.mode) {
       RunTargetMode.SERVER -> RunTarget.server(parsed.server!!)
